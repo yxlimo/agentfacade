@@ -277,12 +277,19 @@ export async function zcodeChat(
       503,
     );
   }
+  // The request headers live in one place: the log line reports the request id
+  // that goes with this attempt, and that id is what the upstream files its own
+  // answer under.
+  const headers: Record<string, string> = {
+    ...zcodeHeaders(session, { sessionId: options.sessionId }),
+    accept: body.stream ? "text/event-stream" : "application/json",
+  };
+  // The model id that goes upstream: a log line without it cannot say which
+  // model was refused.
+  const model = String(body.model ?? "");
   const response = await fetch(ZCODE_MESSAGES_URL, {
     method: "POST",
-    headers: {
-      ...zcodeHeaders(session, { sessionId: options.sessionId }),
-      accept: body.stream ? "text/event-stream" : "application/json",
-    },
+    headers,
     body: JSON.stringify(
       zcodeBody(body, session, {
         effort: options.effort,
@@ -292,10 +299,14 @@ export async function zcodeChat(
     ),
     signal: AbortSignal.timeout(300_000),
   });
+  // The request id this attempt is filed under upstream, when the upstream
+  // names one.
+  const requestId = upstreamRequestId(response, headers["x-request-id"] ?? "");
   if (response.status === 401) {
-    // 401 的正文同样只有这一处能拿到：它不进 message，客户端以外看不到。
+    // The 401 body is only readable here: it does not go into the message, so
+    // nobody outside this line sees what the upstream said.
     const text = await response.text().catch(() => "");
-    log.warn(`[ZCODE] 上游 401 ${ZCODE_MESSAGES_URL}：${scrubForLog(text, 500)}`);
+    logUpstreamAnswer({ status: 401, model, requestId, body: text });
     throw new AuthError(
       "zcode rejected the session",
       "ZCode 的登录过期了（它的令牌没有刷新通道）。在面板上重新登录。",
@@ -308,9 +319,10 @@ export async function zcodeChat(
     // upstream's raw text either way.
     const gatewayPage = await isGatewayPage(response);
     const text = await response.text().catch(() => "");
-    // 正文只放在 hint 里，而日志与用量表都只记 message。上游为什么拒，
-    // 只能靠这一行（405 那次就是因为没它才查不下去）。
-    log.warn(`[ZCODE] 上游 ${response.status} ${ZCODE_MESSAGES_URL}：${scrubForLog(text, 500)}`);
+    // The body only rides in the hint; the log and the usage table carry the
+    // message and nothing else. Why the upstream refused is visible in this one
+    // line (the 405 case could not be investigated without it).
+    logUpstreamAnswer({ status: response.status, model, requestId, body: text });
     if (gatewayPage) throw new GatewayPageError(response.status, text);
     throw withUpstreamStatus(
       new AuthError(
@@ -322,10 +334,68 @@ export async function zcodeChat(
       response.status,
     );
   }
-  // 上游会用 200 带业务码报错误（额度用尽是 code 1005）。这不是答复。
+  // The upstream sometimes answers 200 with a business code (an exhausted plan
+  // is code 1005). That is not an answer.
   const peeked = await peekBusinessFailure(response, Boolean(body.stream));
-  if (peeked.failure) throw peeked.failure;
+  if (peeked.failure) {
+    // This is the refusal that becomes a 402 on our side, and the upstream's
+    // own words about it exist nowhere else: the hint carries them to the
+    // client, the router logs the status. Without this line "the plan is
+    // spent" and "refused for another reason" look the same in the logs.
+    logUpstreamAnswer({
+      status: response.status,
+      model,
+      requestId,
+      body: peeked.failureText,
+      note: "业务错误",
+    });
+    throw peeked.failure;
+  }
   return { response: peeked.response, session };
+}
+
+/**
+ * The upstream's answer, written to the log: status, model, request id, body.
+ *
+ * The body must not be dropped: the status alone cannot tell "the plan is
+ * spent" from "refused for another reason" — both are 402, and only the body
+ * says which one it was. The body is cut at 500 characters (an upstream
+ * sometimes answers with a whole HTML error page) and scrubbed on the way in
+ * (the body can carry account identifiers, tokens and cookies).
+ *
+ * The status is the upstream's own. `note` marks the ones where the upstream
+ * answered 200 and put the failure in the body — without it the line reads
+ * like a success.
+ */
+function logUpstreamAnswer(args: {
+  status: number;
+  model: string;
+  requestId: string;
+  body: string;
+  note?: string;
+}): void {
+  const body = scrubForLog(args.body, 500);
+  const requestId = args.requestId ? ` request_id=${args.requestId}` : "";
+  const note = args.note ? `（${args.note}）` : "";
+  log.warn(
+    `[ZCODE] 上游 ${args.status}${note} model=${args.model || "(没有模型)"}${requestId} ${ZCODE_MESSAGES_URL}：${body || "(空正文)"}`,
+  );
+}
+
+/**
+ * The request id this attempt is filed under upstream.
+ *
+ * The id the upstream sends back wins: that is the one its own logs are filed
+ * under. When it names none, the id we sent is used instead — that one is in
+ * the upstream's request log too, so either way the line can be traced. Capped
+ * so that a chatty upstream cannot pour a paragraph into the log.
+ */
+function upstreamRequestId(response: Response, sent: string): string {
+  for (const name of ["x-request-id", "request-id", "x-trace-id"]) {
+    const value = String(response.headers?.get?.(name) ?? "").trim();
+    if (value) return value.slice(0, 128);
+  }
+  return sent.slice(0, 128);
 }
 
 /**
@@ -337,9 +407,9 @@ export async function zcodeChat(
 async function peekBusinessFailure(
   response: Response,
   isStream: boolean,
-): Promise<{ failure: AuthError | null; response: Response }> {
+): Promise<{ failure: AuthError | null; response: Response; failureText: string }> {
   const body = response.body;
-  if (!body) return { failure: null, response };
+  if (!body) return { failure: null, response, failureText: "" };
   const reader = body.getReader();
   const decoder = new TextDecoder();
   const kept: Uint8Array[] = [];
@@ -364,7 +434,7 @@ async function peekBusinessFailure(
 
   if (failure) {
     await reader.cancel().catch(() => {});
-    return { failure, response };
+    return { failure, response, failureText: text };
   }
 
   const rest = new ReadableStream<Uint8Array>({
@@ -388,6 +458,7 @@ async function peekBusinessFailure(
   return {
     failure: null,
     response: new Response(rest, { status: response.status, headers: response.headers }),
+    failureText: "",
   };
 }
 
