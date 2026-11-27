@@ -11,25 +11,12 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { check, finish } from "./harness.ts";
 
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "admin-login-cleanup-"));
 // 测试只能用临时目录：默认回落会撞到生产数据目录。
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 /* ------------------------------------------------------------------ *
  * 登录会话：形状与 login.ts 的 saveLogin 写进 cache 的那一行一样。
@@ -131,12 +118,6 @@ check(
   String(upstreamState(secondId)),
 );
 
-console.log("");
-console.log(`pass=${pass} fail=${fail}`);
-if (problems.length) {
-  console.log("");
-  for (const problem of problems) console.log(`  - ${problem}`);
-}
 closeStore();
 fs.rmSync(DATA_DIR, { recursive: true, force: true });
-process.exit(fail ? 1 : 0);
+finish();

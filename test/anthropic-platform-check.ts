@@ -19,29 +19,11 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { check, finish, section } from "./harness.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "anthropic-platform-"));
 process.env.FACADE_DATA_DIR = tmp;
 
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(name: string): void {
-  console.log("");
-  console.log(name);
-}
 
 /* ------------------------------------------------------------------ *
  * 假上游：只认 Anthropic Messages
@@ -717,13 +699,6 @@ section("8. 401 带上游状态");
  * 收尾
  * ------------------------------------------------------------------ */
 
-console.log("");
-if (fail) {
-  console.log(`FAIL ${fail} 项`);
-  for (const problem of problems) console.log(`  - ${problem}`);
-} else {
-  console.log(`全部通过（${pass} 项）`);
-}
 server.close();
 upstream.close();
-process.exit(fail ? 1 : 0);
+finish();

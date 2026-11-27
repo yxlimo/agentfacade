@@ -22,7 +22,7 @@ import {
   CheckinState,
 } from "../lib/gen/agentfacade/admin/v1/admin_pb.ts";
 import type { BenefitOutcome } from "../lib/benefits.ts";
-import { startGateway as startHarness, type Gateway } from "./harness.ts";
+import { startGateway as startHarness, type Gateway, check, finish } from "./harness.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 // 临时目录走系统的 tmpdir：写死 /tmp 在 Windows 上落到当前盘的根上。
@@ -36,18 +36,6 @@ const PROTO = path.join(ROOT, "proto/agentfacade/admin/v1/admin.proto");
 const LOCAL_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "test-admin-contract-local-"));
 process.env.FACADE_DATA_DIR = LOCAL_DATA_DIR;
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 /* ------------------------------------------------------------------ *
  * 契约的解析
@@ -1221,12 +1209,10 @@ try {
   check("整条额度能被 protobuf JSON 编码再解码", false, String(e));
 }
 
-console.log("");
-console.log(`pass=${pass} fail=${fail}`);
 // 先关库、等网关进程退了，再删目录：Windows 上开着的库删不掉（EPERM）。
 const { closeStore } = await import("../lib/store.ts");
 closeStore();
 await router.stopAndWait();
 fs.rmSync(LOCAL_DATA_DIR, { recursive: true, force: true });
 fs.rmSync(DATA_DIR, { recursive: true, force: true });
-process.exit(fail ? 1 : 0);
+finish();

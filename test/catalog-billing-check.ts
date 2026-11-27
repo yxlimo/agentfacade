@@ -11,19 +11,8 @@
 // which currency and unit, and "no answer" when it says neither.
 
 import { BILLING_DESCRIPTORS, billingFor, readModelBilling } from "../lib/catalog-billing.ts";
+import { check, finish } from "./harness.ts";
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 // tokenrhythm: per-million prices, CNY stated, effective price equals the list price
 const tokenrhythmModel = {
@@ -261,6 +250,4 @@ const freeOpencodeGo = readModelBilling("opencode-go", {
 check("opencode-go 的 0 也是免费", freeOpencodeGo.inputPerMillion === 0, String(freeOpencodeGo.inputPerMillion));
 check("opencode-go 的 0 不给 unknown", freeOpencodeGo.unknown === undefined, String(freeOpencodeGo.unknown));
 
-console.log("");
-console.log(`pass=${pass} fail=${fail}`);
-if (fail) process.exit(1);
+finish();

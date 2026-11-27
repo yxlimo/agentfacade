@@ -21,6 +21,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { check, finish, section } from "./harness.ts";
 
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "account-id-migration-"));
 const SECOND_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "account-id-migration-2-"));
@@ -29,25 +30,6 @@ process.env.FACADE_DATA_DIR = DATA_DIR;
 
 const { store, closeStore, migrateAccountIds } = await import("../lib/store.ts");
 
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
 
 /** 一行账号。只有迁移看得上的那几列。 */
 function addProvider(id: string, alias: string, createdAt: number): void {
@@ -220,11 +202,4 @@ check(
 closeStore();
 fs.rmSync(DATA_DIR, { recursive: true, force: true });
 fs.rmSync(SECOND_DIR, { recursive: true, force: true });
-console.log("");
-if (fail === 0) {
-  console.log(`全部通过（${pass} 项）`);
-} else {
-  console.log(`FAIL: ${fail} 项没过，${pass} 项过了`);
-  for (const problem of problems) console.log(`  - ${problem}`);
-}
-process.exit(fail === 0 ? 0 : 1);
+finish();

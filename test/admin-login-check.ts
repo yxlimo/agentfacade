@@ -11,7 +11,7 @@ import os from "node:os";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
-import { startGateway as startHarness } from "./harness.ts";
+import { startGateway as startHarness, check, finish } from "./harness.ts";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 
@@ -29,18 +29,6 @@ const FAKE_VERIFIER = "VERIFIER-MUST-NOT-LEAK";
 /** 第二次要 device code 时给这一个：轮询它会同意。 */
 const GOOD_DEVICE_CODE = "DEVICE-CODE-OK";
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 /* ------------------------------------------------------------------ *
  * 假的上游
@@ -596,9 +584,7 @@ console.log("登录不再替用户建 key");
 // 退场后登录到不了那一步，登录分派对不认的流一律拒绝（上面已验），ensure 没有
 // 可达的入口了。
 
-console.log("");
-console.log(`pass=${pass} fail=${fail}`);
 // 网关是 helper 起的子进程，也由 helper 收：SIGTERM → 500ms → SIGKILL，幂等。
 gw.stop();
 mock.close();
-process.exit(fail ? 1 : 0);
+finish();

@@ -28,31 +28,13 @@ import type net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { check, finish, section } from "./harness.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "anthropic-cut-"));
 process.env.FACADE_DATA_DIR = tmp;
 // 中途那个上限设短：上游发一帧就闭嘴，这条答复要在一个安静窗口之内被掐断。
 process.env.ROUTER_STREAM_IDLE_MS = "150";
 
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(name: string): void {
-  console.log("");
-  console.log(name);
-}
 
 // 整个测试的总时限。**不 unref**：这条测试里有「上游永远不说话」的场景，真要哪里
 // 挂住了，事件循环空掉之后 node 会直接退出、一条断言都不报 —— 那比红更糟。
@@ -351,8 +333,4 @@ upstream.close();
 server.close();
 fs.rmSync(tmp, { recursive: true, force: true });
 
-console.log(`\n${pass} passed, ${fail} failed`);
-if (fail > 0) {
-  for (const problem of problems) console.log(`  - ${problem}`);
-}
-process.exit(fail > 0 ? 1 : 0);
+finish();

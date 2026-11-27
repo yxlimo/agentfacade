@@ -18,25 +18,13 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { startGateway as startHarness, type Gateway as HarnessGateway } from "./harness.ts";
+import { startGateway as startHarness, type Gateway as HarnessGateway, check, finish } from "./harness.ts";
 
 const SERVICE = "/agentfacade.admin.v1.AdminService";
 const MODEL = "MiniMax-M3.1-Flash";
 /** 公布出去的模型名：客户端写的是它，用量表里的 agent_model 也是它。 */
 const PUBLISHED = "pub-usage";
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 /* ------------------------------------------------------------------ *
  * 假上游
@@ -324,6 +312,4 @@ console.log("场景三：上游答 200 —— 成功那条仍然只有一行");
 
 upstream.close();
 
-console.log("");
-console.log(fail === 0 ? `全部通过（${pass} 项）` : `FAIL: ${fail} 项没过，${pass} 项过了`);
-if (fail > 0) process.exitCode = 1;
+finish();

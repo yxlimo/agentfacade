@@ -17,7 +17,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { startGateway as startHarness, type Gateway as HarnessGateway } from "./harness.ts";
+import { startGateway as startHarness, type Gateway as HarnessGateway, check, finish } from "./harness.ts";
 import { legacyErrorFrame, legacyQueueMessage } from "./legacy-wire.ts";
 
 const SERVICE = "/agentfacade.admin.v1.AdminService";
@@ -28,18 +28,6 @@ const MODEL_B = "MiniMax-M3";
 /** 假上游对它答 502（上游挂了）。 */
 const MODEL_BROKEN = "deepseek-v4-pro";
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 /* ------------------------------------------------------------------ *
  * 假上游
@@ -412,6 +400,4 @@ console.log("场景四：只有一个目标失败 —— 提示里不挂汇总")
 
 upstream.close();
 
-console.log("");
-console.log(fail === 0 ? `全部通过（${pass} 项）` : `FAIL: ${fail} 项没过，${pass} 项过了`);
-if (fail > 0) process.exitCode = 1;
+finish();

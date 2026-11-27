@@ -25,6 +25,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { check, finish, section } from "./harness.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "admin-config-"));
 process.env.FACADE_DATA_DIR = tmp;
@@ -48,25 +49,6 @@ const {
 const { ATTEMPT_BUDGET_DEFAULT_MS } = await import("../lib/router/upstreams/policy.ts");
 const { STREAM_LIMIT_MAX_MS } = await import("../lib/router/stream-limits.ts");
 
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
 
 /** One item on the panel, by key. */
 const item = (key: string) => configItems().find((i) => i.key === key);
@@ -398,10 +380,4 @@ check(
  * 结果
  * ------------------------------------------------------------------ */
 
-section("结果");
-console.log(`pass=${pass} fail=${fail}`);
-if (problems.length) {
-  console.log("");
-  for (const problem of problems) console.log(`  - ${problem}`);
-}
-process.exit(fail ? 1 : 0);
+finish();

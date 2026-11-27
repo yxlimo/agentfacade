@@ -32,26 +32,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { check, finish, section } from "./harness.ts";
 
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
 
 /** 消息里有 BigInt，JSON.stringify 会被绊倒。 */
 function show(value: unknown): string {
@@ -443,12 +425,5 @@ check(
  * 收尾
  * ------------------------------------------------------------------ */
 
-section("结果");
-console.log(`pass=${pass} fail=${fail}`);
-if (problems.length) {
-  console.log("");
-  console.log("查出来的问题：");
-  for (const problem of problems) console.log(`  - ${problem}`);
-}
 fs.rmSync(DATA_DIR, { recursive: true, force: true });
-process.exit(fail === 0 ? 0 : 1);
+finish();

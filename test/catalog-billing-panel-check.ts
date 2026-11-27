@@ -27,6 +27,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { CatalogModel } from "../lib/gen/agentfacade/admin/v1/admin_pb.ts";
+import { check, finish, section } from "./harness.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "catalog-billing-panel-"));
 // The data directory has to be set before the store is imported: the store opens
@@ -41,23 +42,6 @@ const { create, toJson } = await import("@bufbuild/protobuf");
 const { ListModelsRequestSchema, CatalogModelSchema } = await import("../lib/gen/agentfacade/admin/v1/admin_pb.ts");
 const { adminService } = await import("../lib/admin/service.ts");
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(name: string): void {
-  console.log("");
-  console.log(`── ${name}`);
-}
 
 // The upstream entries: the shapes the platforms really answer with, cut down to
 // the fields the reader touches (same fixtures as test/catalog-billing-check.ts).
@@ -220,6 +204,4 @@ check("线上也没有这一格", !("billing" in wireOf(barePrice)), JSON.string
 closeStore();
 fs.rmSync(tmp, { recursive: true, force: true });
 
-console.log("");
-console.log(`${pass} passed, ${fail} failed`);
-if (fail) process.exit(1);
+finish();

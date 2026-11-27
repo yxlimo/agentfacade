@@ -19,32 +19,14 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { startGateway } from "./harness.ts";
+import { startGateway, check, counts, finish, section } from "./harness.ts";
 
 // 每一趟一个自己的目录（mkdtemp 建的，已经干净）：几个测试同时跑时
 // 不能共用一个 SQLite。
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "admin-state-"));
 const SERVICE = "/agentfacade.admin.v1.AdminService";
 
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
 
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
 
 /* ------------------------------------------------------------------ *
  * 一、凭据状态的词表（不碰网关）
@@ -495,15 +477,9 @@ check(
  * 结果
  * ------------------------------------------------------------------ */
 
-section("结果");
-console.log(`pass=${pass} fail=${fail}`);
-if (problems.length) {
-  console.log("");
-  for (const problem of problems) console.log(`  - ${problem}`);
-}
-if (fail) {
+if (counts().fail) {
   console.log("");
   console.log("--- 网关的日志 ---");
   console.log(gw.log().slice(-4000));
 }
-process.exit(fail ? 1 : 0);
+finish();

@@ -11,25 +11,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { freePort, startGateway } from "./harness.ts";
+import { freePort, startGateway, check, finish } from "./harness.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 // 每一趟一个自己的目录：几个测试同时跑时不能共用一个 SQLite。
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "admin-regression-"));
 const SERVICE = "/agentfacade.admin.v1.AdminService";
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 const mockPort = await freePort();
 const mockBase = `http://127.0.0.1:${mockPort}`;
@@ -389,9 +377,7 @@ check(
     `${wrongKind.status} ${wrongKind.headers.get("buddy-error")} ${JSON.stringify(wrongKind.body)}`,
   );
 
-console.log("");
-console.log(`pass=${pass} fail=${fail}`);
 gw.stop();
 cleanup();
-process.exit(fail ? 1 : 0);
+finish();
 
