@@ -52,6 +52,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { check, finish, section, sleep } from "./harness.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "stream-idle-"));
 process.env.FACADE_DATA_DIR = tmp;
@@ -78,9 +79,6 @@ const { AuthError } = await import("../lib/credential.ts");
 /** 上游没把话说完就断了：客户端看到的那一句。 */
 const CLOSED_EARLY = "upstream closed the connection before the answer finished";
 
-let pass = 0;
-let fail = 0;
-
 // 整个测试的总时限。**不 unref**：这条测试里有「上游永远不说话」的场景，真要
 // 是哪里挂住了，事件循环空掉之后 node 会直接退出、一条断言都不报 —— 那比红更糟。
 const WATCHDOG_MS = 60_000;
@@ -88,27 +86,6 @@ const watchdog = setTimeout(() => {
   console.error(`\n[FAIL] 整个测试超过 ${WATCHDOG_MS / 1000}s 没跑完（网关可能挂住了）`);
   process.exit(1);
 }, WATCHDOG_MS);
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
-
-/** 等一会儿。 */
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 const encoder = new TextEncoder();
 
 /** 一条 Anthropic 方言的 SSE 帧。 */
@@ -1885,7 +1862,4 @@ fs.rmSync(tmp, { recursive: true, force: true });
 /* ------------------------------------------------------------------ */
 
 clearTimeout(watchdog);
-console.log("");
-console.log("结果");
-console.log(`  pass=${pass} fail=${fail}`);
-if (fail) process.exit(1);
+finish();

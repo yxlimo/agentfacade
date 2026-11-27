@@ -37,6 +37,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { check, finish, section } from "./harness.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "open-platforms-"));
@@ -68,26 +69,6 @@ const {
 // 厂商那几行不再由代码补（平台行是用户在面板上自己建的）：后面几节要用的行，
 // 测试自己造一行。
 const { insertVendorPlatform } = await import("./vendor-platform.ts");
-
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
 
 /**
  * 平台列表应该有几条。
@@ -1499,11 +1480,4 @@ check(
 );
 
 fs.rmSync(DATA_DIR, { recursive: true, force: true });
-console.log("");
-if (fail === 0) {
-  console.log(`全部通过（${pass} 项）`);
-} else {
-  console.log(`FAIL: ${fail} 项没过，${pass} 项过了`);
-  for (const problem of problems) console.log(`  - ${problem}`);
-}
-process.exit(fail === 0 ? 0 : 1);
+finish();

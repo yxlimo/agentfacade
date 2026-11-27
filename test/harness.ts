@@ -171,7 +171,7 @@ function exited(child: ChildProcess): boolean {
   return child.exitCode !== null || child.signalCode !== null;
 }
 
-function sleep(ms: number): Promise<void> {
+export function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
@@ -610,4 +610,45 @@ function removeTempDir(dataDir: string, owned: boolean): void {
   } catch {
     /* 删不掉就算了 */
   }
+}
+
+/* ------------------------------------------------------------------ *
+ * 断言基座：计数、分段、收尾
+ *
+ * 每个测试文件以前各写一遍（check 在 123 个文件里各有一份，section 有 59 份），
+ * 于是「一条断言长什么样」「收尾怎么打」有 123 种可能。这里收口到一处：调用方
+ * 只管调 check / section，收尾调 finish()。
+ * ------------------------------------------------------------------ */
+
+/** 累计的通过数与失败数。放在模块里：调用方只管调 check。 */
+let passCount = 0;
+let failCount = 0;
+
+/** 记一条断言：通过就打印 ok，失败就打印 FAIL（带细节）。 */
+export function check(name: string, ok: boolean, detail?: string): void {
+  if (ok) {
+    passCount++;
+    console.log(`  ok   ${name}`);
+  } else {
+    failCount++;
+    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
+  }
+}
+
+/** 一个小节：先空一行，再打标题。 */
+export function section(title: string): void {
+  console.log("");
+  console.log(title);
+}
+
+/** 累计的两个计数。 */
+export function counts(): { pass: number; fail: number } {
+  return { pass: passCount, fail: failCount };
+}
+
+/** 收尾：打汇总，然后按失败数退出。 */
+export function finish(): never {
+  console.log("");
+  console.log(`结果 pass=${passCount} fail=${failCount}`);
+  process.exit(failCount === 0 ? 0 : 1);
 }

@@ -32,6 +32,7 @@ import type { PlatformAvailability } from "../lib/router/availability.ts";
 import type { ProviderCandidate } from "../lib/router/provider-selection.ts";
 import type { ProviderRow } from "../lib/providers.ts";
 import { captureLog } from "./log-capture.ts";
+import { check, finish, section } from "./harness.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "policy-check-"));
 process.env.FACADE_DATA_DIR = tmp;
@@ -46,19 +47,6 @@ const {
   selectProvider,
 } = await import("../lib/router/provider-selection.ts");
 const { withBusinessCode, withCooldownUntil, withUpstreamStatus, upstreamStatusOf } = await import("../lib/upstream-status.ts");
-
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 /** 一个候选：记下自己试过没有，然后成功或者失败。 */
 function candidate(
@@ -86,8 +74,7 @@ function three(tried: string[], first: "ok" | Error): ProviderCandidate<string>[
   ]);
 }
 
-console.log("");
-console.log("单一：只调第一个，不换");
+section("单一：只调第一个，不换");
 
 {
   const tried: string[] = [];
@@ -109,8 +96,7 @@ console.log("单一：只调第一个，不换");
   check("没有换到下一个", tried.join(",") === "first", tried.join(","));
 }
 
-console.log("");
-console.log("降级：不可用的换下一个");
+section("降级：不可用的换下一个");
 
 {
   const tried: string[] = [];
@@ -134,8 +120,7 @@ console.log("降级：不可用的换下一个");
   check("只试了一个", tried.join(",") === "first", tried.join(","));
 }
 
-console.log("");
-console.log("余额到期优先：包过的单一——余额不足就换");
+section("余额到期优先：包过的单一——余额不足就换");
 
 {
   const tried: string[] = [];
@@ -196,8 +181,7 @@ console.log("余额到期优先：包过的单一——余额不足就换");
   check("第二个账户接了", value === "answer from second", value);
 }
 
-console.log("");
-console.log("次序");
+section("次序");
 
 {
   const ordered = byOrder([
@@ -209,8 +193,7 @@ console.log("次序");
   check("次序就是传进去的次序", ordered.map((c: any) => c.id).join(",") === "a,b,c");
 }
 
-console.log("");
-console.log("账号的次序（expiry_first，通用路径）");
+section("账号的次序（expiry_first，通用路径）");
 
 // 厂商 kind 退场后，expiry_first 不再是 TokenRhythm 专属：次序由余额决定，
 // 余额是额度插件报上来的那份快照（lib/router/balance-order.ts）。这条用例
@@ -287,8 +270,7 @@ const balances = {
   check("balanceOrderOf：最先到期的先上", order[0] === "2", order.join(","));
 }
 
-console.log("");
-console.log("钱包变了之后换账号（钉住）");
+section("钱包变了之后换账号（钉住）");
 
 {
   forgetPinnedAccount("p");
@@ -311,8 +293,7 @@ console.log("钱包变了之后换账号（钉住）");
   forgetPinnedAccount("p");
 }
 
-console.log("");
-console.log("只有一个账号的上游");
+section("只有一个账号的上游");
 
 /** 一个上游只有一个账号时候选长什么样。 */
 function only(tried: string[], outcome: "ok" | Error): ProviderCandidate<string>[] {
@@ -339,8 +320,7 @@ function only(tried: string[], outcome: "ok" | Error): ProviderCandidate<string>
   check("只试了那一个", tried.join(",") === "only", tried.join(","));
 }
 
-console.log("");
-console.log("降级的分类");
+section("降级的分类");
 
 {
   const cases: [string, unknown, boolean, string][] = [
@@ -479,8 +459,7 @@ console.log("降级的分类");
   check("排队 → 客户端拿到第二个目标的答复", value === "answer from second", String(value ?? caught?.name));
 }
 
-console.log("");
-console.log("平台自己的业务码");
+section("平台自己的业务码");
 
 {
   const quota = withBusinessCode(new AuthError("x", "x", 502), 2067);
@@ -541,8 +520,7 @@ console.log("平台自己的业务码");
   );
 }
 
-console.log("");
-console.log("七牛云：模型不在这个 key 的分组里");
+section("七牛云：模型不在这个 key 的分组里");
 
 {
   const { cooldownForFailure } = await import("../lib/router/account-cooldown.ts");
@@ -595,8 +573,7 @@ console.log("七牛云：模型不在这个 key 的分组里");
   );
 }
 
-console.log("");
-console.log("七牛云：免费模型被限流");
+section("七牛云：免费模型被限流");
 
 {
   const { cooldownForFailure } = await import("../lib/router/account-cooldown.ts");
@@ -647,8 +624,7 @@ console.log("七牛云：免费模型被限流");
   check("普通 429 → rate-limit", bareFailure.kind === "rate-limit", bareFailure.kind);
 }
 
-console.log("");
-console.log("不认识的策略");
+section("不认识的策略");
 
 {
   let caught: any = null;
@@ -661,8 +637,7 @@ console.log("不认识的策略");
   check("说的是不认识的策略", String(caught?.hint ?? caught?.message).includes("生效策略"), String(caught?.hint));
 }
 
-console.log("");
-console.log("日志里说得清");
+section("日志里说得清");
 
 {
   const wrapped = withUpstreamStatus(withBusinessCode(new AuthError("x", "x", 502), 2067), 429);
@@ -670,8 +645,7 @@ console.log("日志里说得清");
   check("业务码也在日志里", describeUpstreamError(wrapped).includes("2067"), describeUpstreamError(wrapped));
 }
 
-console.log("");
-console.log("重试：没有人可换时无限重试，有人可换时试三次就换人；限流最多等三回");
+section("重试：没有人可换时无限重试，有人可换时试三次就换人；限流最多等三回");
 
 {
   const { runWithRetries, settlement, transientRetryPlan, upstreamStatusError, rateLimitWaitMs } =
@@ -1574,6 +1548,4 @@ const { closeStore } = await import("../lib/store.ts");
 closeStore();
 fs.rmSync(tmp, { recursive: true, force: true });
 
-console.log("");
-console.log(`${pass} 项过了，${fail} 项没过`);
-process.exit(fail === 0 ? 0 : 1);
+finish();

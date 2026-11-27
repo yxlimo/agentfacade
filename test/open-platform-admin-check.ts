@@ -49,6 +49,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { captureLog } from "./log-capture.ts";
+import { check, finish, section } from "./harness.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "open-platform-admin-"));
 process.env.FACADE_DATA_DIR = tmp;
@@ -77,26 +78,6 @@ const {
 // 面板的答复形状：给 listQuotaPlugins 的返回值一个真类型，回调用不着再猜。
 type ListQuotaPluginsResponse =
   import("../lib/gen/agentfacade/admin/v1/admin_pb.ts").ListQuotaPluginsResponse;
-
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
 
 /**
  * 打印一个值：答复里有 bigint（时间戳），JSON.stringify 存不下。
@@ -1486,11 +1467,4 @@ upstream.close();
 fs.rmSync(tmp, { recursive: true, force: true });
 
 captured.restore();
-console.log("");
-if (fail === 0) {
-  console.log(`全部通过（${pass} 项）`);
-} else {
-  console.log(`FAIL: ${fail} 项没过，${pass} 项过了`);
-  for (const problem of problems) console.log(`  - ${problem}`);
-}
-process.exit(fail === 0 ? 0 : 1);
+finish();
