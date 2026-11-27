@@ -14,7 +14,12 @@
 //      that is the one that becomes a 402 on our side, and it used to be the
 //      one with no body in the logs at all;
 //   5. the judgement did not move: the upstream status is still the upstream
-//      status and the client still sees the same status as before.
+//      status and the client still sees the same status as before;
+//   6. a 200 whose answer carries no content at all is logged too — that path
+//      used to leave nothing behind — with the upstream's own body, the model,
+//      the request id, the content type and the content length;
+//   7. a normal answer does not get that line, and the bytes the upstream sent
+//      still reach the client unchanged.
 
 import fs from "node:fs";
 import os from "node:os";
@@ -85,17 +90,32 @@ setSecret(sessionId(accountId), "session", {
  *
  * 抓的是 log.warn（上游的拒绝都记在那儿），按 `[ZCODE]` 挑出那一行。
  */
-async function ask(): Promise<{ line: string; error: any }> {
+async function ask(options: { stream?: boolean } = {}): Promise<{
+  line: string;
+  lines: string[];
+  error: any;
+  answer: string;
+}> {
   const capture = captureLog({ methods: ["warn"] });
-  const error = await caught(() =>
-    zcodeChat(
-      { model: "glm-5.3", messages: [{ role: "user", content: "hi" }], stream: false },
+  const got: { response?: Response } = {};
+  const error = await caught(async () => {
+    const out = await zcodeChat(
+      {
+        model: "glm-5.3",
+        messages: [{ role: "user", content: "hi" }],
+        stream: options.stream === true,
+      },
       { providerId: accountId },
-    ),
-  );
-  const line = capture.lines.warn.find((one) => one.includes("[ZCODE]")) ?? "";
+    );
+    got.response = out.response;
+    return out;
+  });
+  const lines = capture.lines.warn.slice();
+  const line = lines.find((one) => one.includes("[ZCODE]")) ?? "";
   capture.restore();
-  return { line, error };
+  // The bytes the upstream sent must reach the client unchanged.
+  const answer = got.response ? await got.response.text() : "";
+  return { line, lines, error, answer };
 }
 
 /** 日志行里正文那一段（分隔符是全角冒号，URL 里没有）。 */
@@ -195,6 +215,155 @@ section("HTTP 401: the body is logged the same way");
   check("the client still sees 401", error?.status === 401, String(error?.status));
 }
 
+/* ------------------------------------------------------------------ *
+ * 6. A 200 whose answer has no content at all: the upstream's own body
+ *    goes into the log (this path used to leave nothing at all)
+ * ------------------------------------------------------------------ */
+section("A 200 with no content in the answer: the upstream's body is logged");
+
+{
+  status = 200;
+  headers = { "content-type": "text/event-stream" };
+  body = [
+    "event: ping",
+    'data: {"type":"ping","marker":"ZC-MARKER-EMPTY-PING","access_token":"zc-secret-token-must-not-be-logged"}',
+    "",
+    "event: message_stop",
+    'data: {"type":"message_stop"}',
+    "",
+  ].join("\n");
+  const before = fake.requests.length;
+  const { line, lines, answer } = await ask({ stream: true });
+  const sent = fake.requests[before]?.headers["x-request-id"] ?? "";
+  check("a [ZCODE] line was written", line !== "", line);
+  check("the line says the answer was empty", line.includes("上游 200 但答复是空的"), line);
+  check("the model's id is in the line", line.includes("model=glm-5.3"), line);
+  check("the request id we sent is in the line", Boolean(sent) && line.includes(sent), line);
+  check("the content type is in the line", line.includes("content-type=text/event-stream"), line);
+  check("the content length is in the line", line.includes("content-length="), line);
+  check("the upstream's body is in the line", line.includes("ZC-MARKER-EMPTY-PING"), line);
+  check("the token in the body is not", !line.includes("zc-secret-token-must-not-be-logged"), line);
+  check(
+    "the upstream's bytes still reach the client",
+    answer.includes("ZC-MARKER-EMPTY-PING"),
+    answer.slice(0, 80),
+  );
+  check("only that one line was written", lines.length === 1, lines.join(" | "));
+}
+
+/* ------------------------------------------------------------------ *
+ * 7. A normal streaming answer: no such line, and the bytes are untouched
+ * ------------------------------------------------------------------ */
+section("A normal streaming answer: no empty-answer line, the bytes are unchanged");
+
+{
+  status = 200;
+  headers = { "content-type": "text/event-stream" };
+  body = [
+    "event: content_block_start",
+    'data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}',
+    "",
+    "event: content_block_delta",
+    'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hello"}}',
+    "",
+    "event: message_stop",
+    'data: {"type":"message_stop"}',
+    "",
+  ].join("\n");
+  const { line, lines, answer } = await ask({ stream: true });
+  check(
+    "no empty-answer line was written",
+    !lines.some((one) => one.includes("上游 200 但答复是空的")),
+    lines.join(" | "),
+  );
+  check("no [ZCODE] line at all", line === "", line);
+  check("the answer is not empty", answer.includes('"text":"hello"'), answer.slice(0, 120));
+}
+
+/* ------------------------------------------------------------------ *
+ * 8. A normal non-streaming answer: no such line either
+ * ------------------------------------------------------------------ */
+section("A normal non-streaming answer: no empty-answer line");
+
+{
+  status = 200;
+  headers = { "content-type": "application/json" };
+  body = JSON.stringify({
+    id: "msg_zc_normal",
+    type: "message",
+    role: "assistant",
+    content: [{ type: "text", text: "hello" }],
+    stop_reason: "end_turn",
+    usage: { input_tokens: 3, output_tokens: 2 },
+  });
+  const { line, lines, answer } = await ask();
+  check(
+    "no empty-answer line was written",
+    !lines.some((one) => one.includes("上游 200 但答复是空的")),
+    lines.join(" | "),
+  );
+  check("no [ZCODE] line at all", line === "", line);
+  check("the answer reaches the client", answer.includes('"text":"hello"'), answer.slice(0, 120));
+}
+
+/* ------------------------------------------------------------------ *
+ * 9. A 200 with an empty body: the line says the body was empty
+ * ------------------------------------------------------------------ */
+section("A 200 with an empty body: the line says the body was empty");
+
+{
+  status = 200;
+  headers = { "content-type": "application/json" };
+  body = "";
+  const { line, lines, error, answer } = await ask();
+  check("a [ZCODE] line was written", line !== "", line);
+  check("the line says the answer was empty", line.includes("上游 200 但答复是空的"), line);
+  check("the line says the body was empty", line.includes("(空正文)"), line);
+  check("the client still gets the 200", !error, String(error));
+  check("the client gets the empty body", answer === "", JSON.stringify(answer));
+  check("only that one line was written", lines.length === 1, lines.join(" | "));
+}
+
+/* ------------------------------------------------------------------ *
+ * 10. A 200 with an empty content array: the same line
+ * ------------------------------------------------------------------ */
+section("A 200 with an empty content array: the same line");
+
+{
+  status = 200;
+  headers = { "content-type": "application/json" };
+  body = JSON.stringify({
+    id: "msg_zc_empty",
+    marker: "ZC-MARKER-EMPTY-CONTENT",
+    type: "message",
+    role: "assistant",
+    content: [],
+    stop_reason: "end_turn",
+    usage: { input_tokens: 3, output_tokens: 0 },
+  });
+  const { line } = await ask();
+  check("a [ZCODE] line was written", line !== "", line);
+  check("the line says the answer was empty", line.includes("上游 200 但答复是空的"), line);
+  check("the upstream's body is in the line", line.includes("ZC-MARKER-EMPTY-CONTENT"), line);
+}
+
+/* ------------------------------------------------------------------ *
+ * 11. A body that was cut in half cannot be judged: no line
+ * ------------------------------------------------------------------ */
+section("A body cut in half: nothing is claimed about it");
+
+{
+  status = 200;
+  headers = { "content-type": "application/json" };
+  body = '{"id":"msg_zc_cut","type":"message","role":"assistant"';
+  const { line, lines } = await ask();
+  check(
+    "no empty-answer line was written",
+    !lines.some((one) => one.includes("上游 200 但答复是空的")),
+    lines.join(" | "),
+  );
+  check("no [ZCODE] line at all", line === "", line);
+}
 await fake.close();
 fs.rmSync(tmp, { recursive: true, force: true });
 

@@ -346,10 +346,22 @@ export async function zcodeChat(
       status: response.status,
       model,
       requestId,
-      body: peeked.failureText,
+      body: peeked.peekedText,
       note: "业务错误",
     });
     throw peeked.failure;
+  }
+  // The upstream answered 200 and the body carries no content at all: the client
+  // gets an empty answer and the log says nothing about it. What the upstream
+  // actually said exists nowhere else, so it goes into the log here.
+  if (response.status === 200 && isEmptyUpstreamAnswer(peeked.peekedText)) {
+    logEmptyUpstreamAnswer({
+      model,
+      requestId,
+      contentType: response.headers.get("content-type") ?? "",
+      contentLength: response.headers.get("content-length") ?? "",
+      body: peeked.peekedText,
+    });
   }
   return { response: peeked.response, session };
 }
@@ -383,6 +395,81 @@ function logUpstreamAnswer(args: {
 }
 
 /**
+ * The upstream answered 200 but the answer carries no content: leave the scene
+ * in the log.
+ *
+ * This path used to leave nothing at all — the client got an empty answer and
+ * the log only had the 200. What the upstream actually said (an empty body? an
+ * SSE stream with nothing but pings? a JSON shape we do not know?) exists
+ * nowhere else, so the body rides into the log (scrubbed, and cut at 200
+ * characters like the refusal line above).
+ */
+function logEmptyUpstreamAnswer(args: {
+  model: string;
+  requestId: string;
+  contentType: string;
+  contentLength: string;
+  body: string;
+}): void {
+  const body = scrubForLog(args.body, 200);
+  const requestId = args.requestId ? ` request_id=${args.requestId}` : "";
+  const contentType = args.contentType || "(没有)";
+  const contentLength = args.contentLength || "(没有)";
+  log.warn(
+    `[ZCODE] 上游 200 但答复是空的 model=${args.model || "(没有模型)"}${requestId} content-type=${contentType} content-length=${contentLength} 正文前 200 字符：${body || "(空正文)"}`,
+  );
+}
+
+/**
+ * Does the upstream's answer carry no content at all?
+ *
+ * "Empty" means: no business code and no content marker. In the Anthropic
+ * dialect a content marker is a content_block_start / content_block_delta
+ * frame, or a non-empty content / delta.
+ */
+function isEmptyUpstreamAnswer(text: string): boolean {
+  // A business code is not an empty answer: it is a refusal, and it is logged
+  // as one.
+  if (businessFailure(text)) return false;
+  // A body that was cut in half cannot be judged: the content may still be
+  // further down. It does not produce this symptom either — the client sees
+  // broken JSON, not an empty answer.
+  if (isTruncatedJson(text)) return false;
+  return !hasContentMarker(text);
+}
+
+/**
+ * The body was cut in half: a JSON document that opens with "{" and does not
+ * close with "}" is not a whole answer.
+ */
+function isTruncatedJson(text: string): boolean {
+  const trimmed = text.trim();
+  return trimmed.startsWith("{") && !trimmed.endsWith("}");
+}
+
+/**
+ * The content markers of the Anthropic dialect.
+ *
+ * Matched with patterns instead of parsed: the body can be cut in half by the
+ * network (a streaming upstream does that all the time) and a failed parse
+ * must not flip the verdict — half an answer would read as empty and the log
+ * would claim it.
+ */
+function hasContentMarker(text: string): boolean {
+  if (!text) return false;
+  // The frame types of a streaming answer.
+  if (/content_block_(?:start|delta)/.test(text)) return true;
+  // content is a non-empty array ...
+  if (/"content"\s*:\s*\[\s*[^\]\s]/.test(text)) return true;
+  // ... or a non-empty string.
+  if (/"content"\s*:\s*"(?!")[^"]+/.test(text)) return true;
+  // The delta carries text. The stop_reason of a message_delta is not content,
+  // which is why the payload is matched instead of the delta itself.
+  if (/"(?:text|thinking|partial_json|input_json)"\s*:\s*"(?!")[^"]+/.test(text)) return true;
+  return false;
+}
+
+/**
  * The request id this attempt is filed under upstream.
  *
  * The id the upstream sends back wins: that is the one its own logs are filed
@@ -403,13 +490,16 @@ function upstreamRequestId(response: Response, sent: string): string {
  *
  * 非流式时 body 是 JSON，流式时第一帧是同一个 JSON。两种都要在看之前把它
  * 认出来 —— 写给客户端之后就收不回来了。看过的字节要原样还给下游。
+ *
+ * 顺手带回读到的那一段正文（peekedText）：「答复是空的」这个判据只能用它 ——
+ * 上游的正文读一次就够，为了判空再读一遍就是多读一遍流。
  */
 async function peekBusinessFailure(
   response: Response,
   isStream: boolean,
-): Promise<{ failure: AuthError | null; response: Response; failureText: string }> {
+): Promise<{ failure: AuthError | null; response: Response; peekedText: string }> {
   const body = response.body;
-  if (!body) return { failure: null, response, failureText: "" };
+  if (!body) return { failure: null, response, peekedText: "" };
   const reader = body.getReader();
   const decoder = new TextDecoder();
   const kept: Uint8Array[] = [];
@@ -434,7 +524,7 @@ async function peekBusinessFailure(
 
   if (failure) {
     await reader.cancel().catch(() => {});
-    return { failure, response, failureText: text };
+    return { failure, response, peekedText: text };
   }
 
   const rest = new ReadableStream<Uint8Array>({
@@ -458,7 +548,7 @@ async function peekBusinessFailure(
   return {
     failure: null,
     response: new Response(rest, { status: response.status, headers: response.headers }),
-    failureText: "",
+    peekedText: text,
   };
 }
 
