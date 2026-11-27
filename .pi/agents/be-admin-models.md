@@ -16,6 +16,8 @@ extend:
       - lib/admin/service/model-view.ts
       - lib/admin/models.ts
       - lib/model-overrides.ts
+      - lib/model-catalog.json
+      - lib/model-traits.manual.json
       - lib/model-traits.json
       - lib/model-traits-tool.json
       - lib/common-model-traits.ts

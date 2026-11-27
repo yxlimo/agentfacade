@@ -24,6 +24,10 @@ extend:
       - lib/admin/usage.ts
       - lib/admin/benefits.ts
       - lib/admin/zcode-claim.ts
+      - lib/admin/error-codes.ts
+      - lib/admin/http.ts
+      - lib/admin/policy.ts
+      - lib/admin/service.ts
       - lib/config.ts
       - lib/benefits.ts
       - lib/zcode/claim.ts
@@ -85,6 +89,7 @@ extend:
 - `lib/admin/service/system.ts`、`usage.ts`、`balance.ts`、`benefits.ts`、`zcode.ts`、`shared.ts`（视图小工具）
 - `lib/admin/service/quota-view.ts`
 - `lib/admin/config.ts`、`lib/admin/log.ts`、`lib/admin/usage.ts`、`lib/admin/benefits.ts`、`lib/admin/zcode-claim.ts`
+- `lib/admin/error-codes.ts`、`lib/admin/http.ts`、`lib/admin/policy.ts`、`lib/admin/service.ts`（管理面自身的错误码表、HTTP 壳、策略与门面）
 - `lib/config.ts`（设置项的声明与读取）、`lib/benefits.ts`
 - `lib/zcode/claim.ts`、`lib/zcode/marketing.ts`、`lib/zcode/credits.ts`（领取与额度判定）
 
