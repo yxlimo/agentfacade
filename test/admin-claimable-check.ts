@@ -11,6 +11,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { check, finish } from "./harness.ts";
 
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "admin-claimable-"));
 process.env.FACADE_DATA_DIR = DATA_DIR;
@@ -19,18 +20,6 @@ const { claimableAccounts, claimableLabel } = await import("../lib/admin/upstrea
 const { putHealthSnapshot, clearHealthSnapshot } = await import("../lib/health-cache.ts");
 const { addAccount, listProviders } = await import("../lib/providers.ts");
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 type Claim = {
   state: string;
@@ -185,6 +174,4 @@ check(
 
 fs.rmSync(DATA_DIR, { recursive: true, force: true });
 
-console.log("");
-console.log(fail === 0 ? `全部通过（${pass} 项）` : `FAIL: ${fail} 项没过，${pass} 项过了`);
-if (fail > 0) process.exitCode = 1;
+finish();

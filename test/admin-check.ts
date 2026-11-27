@@ -20,25 +20,13 @@ const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "test-admin-check-"));
 // 另一个库。
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
-const { startGateway: startHarness } = await import("./harness.ts");
+const { startGateway: startHarness, check, finish } = await import("./harness.ts");
 type Gateway = import("./harness.ts").Gateway;
 const { tokenPlanView } = await import("../lib/admin/upstreams.ts");
 const { PLATFORMS, allPlatforms } = await import("../lib/platforms.ts");
 
 const SERVICE = "/agentfacade.admin.v1.AdminService";
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 let base = "";
 
@@ -1068,7 +1056,5 @@ check("令牌没有再打一遍", !log().includes("[ADMIN] 面板令牌已生成
 check("令牌还是同一个", fs.readFileSync(tokenFile, "utf8").trim() === token);
 second.stop();
 
-console.log("");
-console.log(`pass=${pass} fail=${fail}`);
 cleanup();
-process.exit(fail ? 1 : 0);
+finish();

@@ -25,18 +25,7 @@ const { selectProvider, byOrder } = await import("../lib/router/provider-selecti
 const { setSecret, getSecret, listSecrets } = await import("../lib/store.ts");
 const { listCooldowns, setCooldown } = await import("../lib/cooldown.ts");
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
+import { check, finish } from "./harness.ts";
 
 console.log("");
 console.log("权重：大的先试");
@@ -192,6 +181,4 @@ console.log("删账号要把冷却也删掉");
   );
 }
 
-console.log("");
-console.log(fail === 0 ? `全部通过（${pass} 项）` : `FAIL: ${fail} 项`);
-process.exit(fail === 0 ? 0 : 1);
+finish();

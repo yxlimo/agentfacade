@@ -6,19 +6,8 @@
 // opencode 发 user-agent: opencode/latest/2.1.3/cli 外加 x-opencode-client。
 
 import { detectAgent, detectSession, clientForwardHeaders } from "../lib/agent.ts";
+import { check, finish } from "./harness.ts";
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 console.log("");
 console.log("认得出来的");
@@ -153,6 +142,4 @@ check(
   JSON.stringify(mixed),
 );
 
-console.log("");
-console.log(`${pass} 项过了，${fail} 项没过`);
-process.exit(fail === 0 ? 0 : 1);
+finish();
