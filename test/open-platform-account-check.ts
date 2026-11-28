@@ -23,28 +23,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { check, finish, section } from "./harness.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "open-platform-account-"));
 process.env.FACADE_DATA_DIR = tmp;
 
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(name: string): void {
-  console.log("");
-  console.log(name);
-}
 
 const { createOpenPlatform } = await import("../lib/open-platforms.ts");
 const { addAccount, provider } = await import("../lib/providers.ts");
@@ -476,11 +458,4 @@ section("控制组：别的平台不收");
 
 fs.rmSync(tmp, { recursive: true, force: true });
 
-console.log("");
-if (fail === 0) {
-  console.log(`全部通过（${pass} 项）`);
-} else {
-  console.log(`FAIL: ${fail} 项没过，${pass} 项过了`);
-  for (const problem of problems) console.log(`  - ${problem}`);
-}
-process.exit(fail === 0 ? 0 : 1);
+finish();

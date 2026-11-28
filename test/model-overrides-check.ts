@@ -34,6 +34,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ConnectError } from "@connectrpc/connect";
+import { check, finish, section } from "./harness.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "model-overrides-"));
@@ -76,23 +77,7 @@ const wireOfOverride = (m: unknown): { effortOptions?: unknown } =>
 const wireOfModel = (m: unknown): { credits?: number } =>
   toJson(CatalogModelSchema, m as never) as { credits?: number };
 
-let pass = 0;
-let fail = 0;
 
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(name: string): void {
-  console.log("");
-  console.log(name);
-}
 
 /** 一个账号行：这几家的 models() 只看平台、kind 与区域。 */
 function bareRow(platform: string, kind: string, region = "") {
@@ -836,6 +821,4 @@ try {
   /* Windows 上还占着文件时删不掉，下一次用新目录 */
 }
 
-console.log("");
-console.log(`${pass} passed, ${fail} failed`);
-process.exit(fail === 0 ? 0 : 1);
+finish();

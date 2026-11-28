@@ -18,27 +18,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { check, finish, section } from "./harness.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "models-dialect-"));
 process.env.FACADE_DATA_DIR = tmp;
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
 
 /* ------------------------------------------------------------------ *
  * 一个假的 Koa 上下文：只带 serveModels 用得着的那些
@@ -365,7 +349,4 @@ check(
  * 结果
  * ------------------------------------------------------------------ */
 
-console.log("");
-console.log("结果");
-console.log(`  pass=${pass} fail=${fail}`);
-if (fail) process.exitCode = 1;
+finish();

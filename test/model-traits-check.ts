@@ -15,23 +15,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { check, finish } from "./harness.ts";
 import { commonTraitsOf, lookupModelId, normalizeModelId } from "../lib/common-model-traits.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FILE = path.join(HERE, "..", "lib", "model-traits.json");
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 const text = fs.readFileSync(FILE, "utf8");
 const raw: unknown = JSON.parse(text);
@@ -268,6 +257,4 @@ check("two lookups are not the same object", first !== second);
 const unreachable = keys.filter((key) => commonTraitsOf(key) === null);
 check("every key in the file can be looked up", unreachable.length === 0, unreachable.join(", "));
 
-console.log("");
-console.log(fail === 0 ? `全部通过（${pass} 项）` : `FAIL: ${fail} 项没过，${pass} 项过了`);
-process.exit(fail === 0 ? 0 : 1);
+finish();

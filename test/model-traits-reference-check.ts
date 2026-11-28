@@ -26,6 +26,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { check, finish, section } from "./harness.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "model-traits-reference-"));
@@ -42,25 +43,6 @@ const { kindOf } = await import("../lib/provider-kinds.ts");
 const { commonTraitsOf } = await import("../lib/common-model-traits.ts");
 const { deleteModelOverride, upsertModelOverrides } = await import("../lib/model-overrides.ts");
 
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
 
 /** 发布出去的目录：走的是面板与客户端看的那一条路（kind 的 models + 人工元数据）。 */
 function published(platform: string) {
@@ -368,11 +350,4 @@ check(
 
 closeStore();
 fs.rmSync(tmp, { recursive: true, force: true });
-console.log("");
-if (fail === 0) {
-  console.log(`全部通过（${pass} 项）`);
-} else {
-  console.log(`FAIL: ${fail} 项没过，${pass} 项过了`);
-  for (const problem of problems) console.log(`  - ${problem}`);
-  process.exit(1);
-}
+finish();

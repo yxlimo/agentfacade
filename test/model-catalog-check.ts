@@ -19,6 +19,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { check, finish } from "./harness.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FILE = path.join(HERE, "..", "lib", "model-catalog.json");
@@ -37,18 +38,6 @@ interface Entry {
   models?: unknown;
 }
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 // Read it the way the loader would: the raw bytes are what gets committed, so
 // the privacy check below has to look at the bytes, not at a parsed object.
@@ -263,6 +252,4 @@ check(
   JSON.stringify(unsupported),
 );
 
-console.log("");
-console.log(fail === 0 ? `全部通过（${pass} 项）` : `FAIL: ${fail} 项没过，${pass} 项过了`);
-process.exit(fail === 0 ? 0 : 1);
+finish();

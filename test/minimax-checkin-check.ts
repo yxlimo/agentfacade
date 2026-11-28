@@ -23,21 +23,8 @@ import {
   streak,
   type SigninPanel,
 } from "../lib/minimax/checkin.ts";
+import { check, finish } from "./harness.ts";
 
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 function panel(days: Partial<SigninPanel["days"][number]>[]): SigninPanel {
   return {
@@ -175,9 +162,4 @@ console.log("runMiniMaxBenefits 会说今天签没签（假上游，不碰真平
   upstream.close();
 }
 
-console.log("");
-console.log(`pass=${pass} fail=${fail}`);
-if (fail) {
-  console.log(problems.map((p) => `  - ${p}`).join("\n"));
-  process.exit(1);
-}
+finish();

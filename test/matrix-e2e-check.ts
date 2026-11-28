@@ -16,27 +16,8 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { startGateway } from "./harness.ts";
+import { check, finish, section, startGateway } from "./harness.ts";
 
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(name: string): void {
-  console.log("");
-  console.log(name);
-}
 
 /* ------------------------------------------------------------------ *
  * 假上游
@@ -1163,11 +1144,4 @@ await gw3.stopAndWait();
 upstream.close();
 fs.rmSync(dataDir, { recursive: true, force: true });
 
-console.log("");
-console.log(`pass=${pass} fail=${fail}`);
-if (fail > 0) {
-  console.log("");
-  console.log("失败：");
-  for (const p of problems) console.log(`  - ${p}`);
-}
-process.exit(fail === 0 ? 0 : 1);
+finish();

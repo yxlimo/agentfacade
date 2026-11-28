@@ -17,23 +17,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { check, finish } from "./harness.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 // Each load runs in its own process: a module that was already loaded cannot
 // be loaded "first" again, and the failure this guards against happens only
@@ -109,9 +96,4 @@ for (const [first, second] of pairs) {
   check(`先 ${first} 再 ${second}`, r.ok, r.out);
 }
 
-console.log("");
-console.log(`pass=${pass} fail=${fail}`);
-if (fail) {
-  console.log(problems.map((p) => `  - ${p}`).join("\n"));
-  process.exit(1);
-}
+finish();

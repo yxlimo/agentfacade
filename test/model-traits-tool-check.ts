@@ -22,6 +22,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { check, finish } from "./harness.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SCRIPT = path.join(ROOT, "scripts", "model-traits.ts");
@@ -34,18 +35,6 @@ process.env.FACADE_DATA_DIR = dataDir;
 // 编造的样例：被测的就是「令牌不出现在输出里」，所以这一行必须存在
 const TOKEN = "sk-TESTONLY0000000000000000"; // privacy:allow — 编造的样例
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 /* ------------------------------------------------------------------ *
  * 假上游
@@ -331,6 +320,4 @@ fake.closeAllConnections();
 await new Promise<void>((resolve) => fake.close(() => resolve()));
 fs.rmSync(tmp, { recursive: true, force: true });
 
-console.log("");
-console.log(fail === 0 ? `全部通过（${pass} 项）` : `FAIL: ${fail} 项没过，${pass} 项过了`);
-process.exit(fail === 0 ? 0 : 1);
+finish();
