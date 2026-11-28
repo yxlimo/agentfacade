@@ -4,11 +4,10 @@
 // default in the code. This checks the order of them, because a service that
 // reads the wrong one changes its behaviour without saying anything.
 
-import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-
+import { equal, finish } from "./harness.ts";
 const dbFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "buddy-config-")), "data");
 process.env.FACADE_DATA_DIR = dbFile;
 
@@ -19,30 +18,19 @@ process.env.CHECK_STRING = "from-env";
 const { configString, configFlag, configNumber, configOverride, configClear, configOverrides, configSnapshot } =
   await import("../lib/config.ts");
 
-let passed = 0;
-function check(name: string, got: unknown, want: unknown): void {
-  try {
-    assert.deepEqual(got, want);
-    passed++;
-    console.log(`  ok   ${name}`);
-  } catch {
-    console.log(`  FAIL ${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
-    process.exitCode = 1;
-  }
-}
 
 // The environment is used when the database says nothing.
-check("flag from the environment", configFlag("CHECK_FLAG", false), true);
-check("string from the environment", configString("CHECK_STRING", "fallback"), "from-env");
-check("number from the default", configNumber("CHECK_NUMBER", 7), 7);
+equal("flag from the environment", configFlag("CHECK_FLAG", false), true);
+equal("string from the environment", configString("CHECK_STRING", "fallback"), "from-env");
+equal("number from the default", configNumber("CHECK_NUMBER", 7), 7);
 
 // The environment wins over the database: what the deployment pins, the
 // deployment decides.
 configOverride("CHECK_FLAG", "false");
-check("flag still from the environment", configFlag("CHECK_FLAG", true), true);
+equal("flag still from the environment", configFlag("CHECK_FLAG", true), true);
 
 // But the panel's value is not thrown away by it: it waits in the database.
-check(
+equal(
   "the panel's value is kept",
   configOverrides().find((o) => o.key === "CHECK_FLAG")?.value,
   "false",
@@ -50,16 +38,16 @@ check(
 
 // A setting the environment does not pin is the database's.
 configOverride("CHECK_NUMBER", "42");
-check("number from the database", configNumber("CHECK_NUMBER", 7), 42);
+equal("number from the database", configNumber("CHECK_NUMBER", 7), 42);
 
 // A value that makes no sense falls back rather than break the service.
 configOverride("CHECK_NUMBER", "not-a-number");
-check("unusable number falls back", configNumber("CHECK_NUMBER", 7), 7);
+equal("unusable number falls back", configNumber("CHECK_NUMBER", 7), 7);
 
 // And clearing hands the setting back to the environment.
 configClear("CHECK_FLAG");
-check("flag back from the environment", configFlag("CHECK_FLAG", false), true);
-check(
+equal("flag back from the environment", configFlag("CHECK_FLAG", false), true);
+equal(
   "the panel's value is gone",
   configOverrides().find((o) => o.key === "CHECK_FLAG"),
   undefined,
@@ -79,26 +67,26 @@ console.log("面板看到的是生效的那份，挡着的另放一份");
 
   const { configItems } = await import("../lib/admin/config.ts");
   const item = configItems().find((i) => i.key === "REQUIRE_API_KEY");
-  check("面板看到的是环境变量的值", item?.value, "true");
-  check("来源是环境变量", item?.source, "environment");
-  check("面板写的那份也在", item?.overrideValue, "false");
+  equal("面板看到的是环境变量的值", item?.value, "true");
+  equal("来源是环境变量", item?.source, "environment");
+  equal("面板写的那份也在", item?.overrideValue, "false");
 
   // 先把环境变量撤了，再清：撤了之后它才让位给库里那份。
   delete process.env.REQUIRE_API_KEY;
   configClear("REQUIRE_API_KEY");
   const after = configItems().find((i) => i.key === "REQUIRE_API_KEY");
-  check("环境变量撤了，回到默认值", after?.source, "default");
-  check("库里那份也清掉了", after?.overrideValue, "");
+  equal("环境变量撤了，回到默认值", after?.source, "default");
+  equal("库里那份也清掉了", after?.overrideValue, "");
 }
 
 const snapshot = configSnapshot();
-check("the snapshot has the settings", snapshot.length >= 3, true);
-check(
+equal("the snapshot has the settings", snapshot.length >= 3, true);
+equal(
   "the snapshot knows the source",
   snapshot.find((s) => s.key === "CHECK_STRING")?.source,
   "environment",
 );
-check(
+equal(
   "the settings are grouped",
   snapshot.find((s) => s.key === "CHECK_STRING")?.group,
   "general",
@@ -110,4 +98,4 @@ check(
 const { closeStore } = await import("../lib/store.ts");
 closeStore();
 fs.rmSync(path.dirname(dbFile), { recursive: true, force: true });
-console.log(`\nconfig checks: ${passed} passed`);
+finish();

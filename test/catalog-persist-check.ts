@@ -20,7 +20,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-
+import { check, finish } from "./harness.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "catalog-persist-"));
 // The data directory has to be set before the store is imported: the store
 // opens the file the first time it is asked for it.
@@ -36,18 +36,6 @@ interface Model {
   id: string;
 }
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 const ids = (models: Model[] | undefined): string => (models ?? []).map((m) => m.id).join(",");
 
@@ -126,6 +114,4 @@ const { closeStore } = await import("../lib/store.ts");
 closeStore();
 fs.rmSync(tmp, { recursive: true, force: true });
 
-console.log("");
-console.log(fail === 0 ? `全部通过（${pass} 项）` : `FAIL: ${fail} 项没过，${pass} 项过了`);
-process.exit(fail === 0 ? 0 : 1);
+finish();

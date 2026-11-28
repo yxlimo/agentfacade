@@ -23,7 +23,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { startGateway as startHarness, type Gateway as HarnessGateway } from "./harness.ts";
+import { startGateway as startHarness, type Gateway as HarnessGateway, check, section, finish } from "./harness.ts";
 
 const SERVICE = "/agentfacade.admin.v1.AdminService";
 const MODEL = "MiniMax-M3.1-Flash";
@@ -31,23 +31,6 @@ const MODEL = "MiniMax-M3.1-Flash";
 /** 上游正文里那句话：断言客户端拿到的是上游自己的话。 */
 const UPSTREAM_MARK = "TOO MANY REQUESTS FROM UPSTREAM";
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
 
 /* ------------------------------------------------------------------ *
  * 假上游
@@ -465,6 +448,4 @@ section("两个 kind：上游的原话都到得了客户端（只修一家会露
 
 upstream.close();
 
-console.log("");
-console.log(fail === 0 ? `全部通过（${pass} 项）` : `FAIL: ${fail} 项没过，${pass} 项过了`);
-if (fail > 0) process.exitCode = 1;
+finish();

@@ -24,29 +24,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-
+import { check, section, finish } from "./harness.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "credential-plan-"));
 process.env.FACADE_DATA_DIR = tmp;
 
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(name: string): void {
-  console.log("");
-  console.log(name);
-}
 
 function show(value: unknown): string {
   try {
@@ -614,11 +595,4 @@ for (const fixture of PROVIDER_KIND_ROWS) {
  * 结果
  * ------------------------------------------------------------------ */
 
-console.log("");
-if (fail === 0) {
-  console.log(`全部通过（${pass} 项）`);
-} else {
-  console.log(`FAIL: ${fail} 项没过，${pass} 项过了`);
-  for (const problem of problems) console.log(`  - ${problem}`);
-}
-process.exit(fail === 0 ? 0 : 1);
+finish();

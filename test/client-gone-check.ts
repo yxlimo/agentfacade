@@ -23,27 +23,11 @@ import os from "node:os";
 import path from "node:path";
 import { EventEmitter } from "node:events";
 import { DatabaseSync } from "node:sqlite";
-import { startGateway as startHarness, type Gateway as HarnessGateway } from "./harness.ts";
+import { startGateway as startHarness, type Gateway as HarnessGateway, check, sleep, finish } from "./harness.ts";
 import { legacyChunk, legacyEnd } from "./legacy-wire.ts";
 
 const SERVICE = "/agentfacade.admin.v1.AdminService";
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
-}
 
 /* ------------------------------------------------------------------ *
  * 假上游
@@ -990,10 +974,8 @@ function fakeResponse(writableFinished: boolean): { out: any; close: () => void 
   check("答复没送完就 close 了：还是「客户端走了」", gone === true, String(gone));
 }
 
-console.log("");
-console.log(`${pass} ok, ${fail} failed`);
 upstream.close();
 openUpstream.close();
 await new Promise<void>((resolve) => openServer.close(() => resolve()));
 fs.rmSync(process.env.FACADE_DATA_DIR!, { recursive: true, force: true });
-if (fail) process.exit(1);
+finish();

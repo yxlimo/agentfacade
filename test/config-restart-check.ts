@@ -22,31 +22,12 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { startGateway, type Gateway } from "./harness.ts";
+import { startGateway, type Gateway, check, section, counts, finish } from "./harness.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SERVICE = "/agentfacade.admin.v1.AdminService";
 const CLIENT_KEY = "oc-test-key-1234567890";
 
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
 
 /* ------------------------------------------------------------------ *
  * 假的上游（只是为了让网关别往外面发请求）
@@ -553,16 +534,10 @@ check("收尾之后账号又关着", upstreamOn(finalHealth, "qoder") === false,
  * 结果
  * ------------------------------------------------------------------ */
 
-section("结果");
-console.log(`pass=${pass} fail=${fail}`);
-if (problems.length) {
-  console.log("");
-  for (const problem of problems) console.log(`  - ${problem}`);
-}
-if (fail) {
+if (counts().fail) {
   // 失败时把网关的输出带上：它比断言更能说明发生了什么。
   console.log("");
   console.log("--- 网关输出 ---");
   console.log(gw.log().slice(-4000));
 }
-process.exit(fail ? 1 : 0);
+finish();

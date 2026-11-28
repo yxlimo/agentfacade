@@ -17,29 +17,12 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-
+import { check, section, finish } from "./harness.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "deliver-frames-"));
 process.env.FACADE_DATA_DIR = tmp;
 
 const { repairMessageStart } = await import("../lib/router/deliver.ts");
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
 
 /* ------------------------------------------------------------------ *
  * 1. message 是对象：只改 model
@@ -111,7 +94,4 @@ check("不是对象就不补", notJson.repaired === false && notJson.json === "h
  * 结果
  * ------------------------------------------------------------------ */
 
-console.log("");
-console.log("结果");
-console.log(`  pass=${pass} fail=${fail}`);
-if (fail) process.exitCode = 1;
+finish();

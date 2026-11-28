@@ -24,14 +24,13 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { check, sleep, finish } from "./harness.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "deliver-backpressure-"));
 process.env.FACADE_DATA_DIR = tmp;
 
 const { deliverOpenAIStream, deliverAnthropicStream } = await import("../lib/router/deliver.ts");
 
-let pass = 0;
-let fail = 0;
 
 // 整个测试的总时限：挂了就退出，别把 `mise run test` 一起吊住。
 const WATCHDOG_MS = 60_000;
@@ -41,15 +40,6 @@ const watchdog = setTimeout(() => {
 }, WATCHDOG_MS);
 watchdog.unref?.();
 
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 /**
  * 一个假的上游：它一帧一帧地吐，每帧都不小。
@@ -106,9 +96,6 @@ function fakeUpstream(
 }
 
 /** 等一会儿。 */
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 /** 一个最小的 Koa 上下文：只用到 res。 */
 function fakeCtx(res: http.ServerResponse): any {
@@ -416,6 +403,4 @@ check(
   String((quietTee.failure as any)?.name),
 );
 
-console.log("");
-console.log(`pass=${pass} fail=${fail}`);
-if (fail) process.exit(1);
+finish();

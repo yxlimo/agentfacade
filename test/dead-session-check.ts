@@ -12,24 +12,10 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-
+import { check, finish } from "./harness.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dead-session-"));
 process.env.FACADE_DATA_DIR = tmp;
 
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 /* ------------------------------------------------------------------ *
  * 假 OAuth 服务
@@ -180,6 +166,4 @@ check("还是那个拒绝", retried?.status === 503, String(retried?.status));
 
 fake.close();
 
-console.log("");
-console.log(problems.length ? `FAIL: ${problems.length} 项` : `全部通过（${pass} 项）`);
-process.exit(fail === 0 ? 0 : 1);
+finish();

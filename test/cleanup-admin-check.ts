@@ -18,30 +18,11 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
-
+import { check, section, finish } from "./harness.ts";
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "cleanup-admin-"));
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
 
 /* ------------------------------------------------------------------ *
  * 一、新装好的服务：内置上游全是关的
@@ -574,10 +555,4 @@ const { closeStore } = await import("../lib/store.ts");
 closeStore();
 fs.rmSync(DATA_DIR, { recursive: true, force: true });
 
-console.log("");
-console.log(`${pass} 项过了，${fail} 项没过`);
-if (problems.length) {
-  console.log("");
-  for (const problem of problems) console.log(`  - ${problem}`);
-}
-process.exit(fail === 0 ? 0 : 1);
+finish();

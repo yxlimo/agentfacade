@@ -19,7 +19,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { startGateway as startHarness, type Gateway as HarnessGateway } from "./harness.ts";
+import { startGateway as startHarness, type Gateway as HarnessGateway, check, counts, finish } from "./harness.ts";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url)) + "/..";
 // 临时目录走系统的 tmpdir：写死的 /tmp 在 Windows 上落到当前盘的根上，
@@ -39,17 +39,6 @@ if (fakeSessions.status !== 0) {
   throw new Error("the dummy sessions could not be written");
 }
 
-let pass = 0;
-let fail = 0;
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 /* ------------------------------------------------------------------ *
  * 网关
@@ -297,11 +286,7 @@ check(
  * 结果
  * ------------------------------------------------------------------ */
 
-console.log("");
-console.log("结果");
-console.log(`pass=${pass} fail=${fail}`);
-if (fail) {
+if (counts().fail) {
   console.log(routerLog().slice(-3000));
-  process.exit(1);
 }
-process.exit(0);
+finish();

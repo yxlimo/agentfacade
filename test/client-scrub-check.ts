@@ -18,7 +18,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-
+import { check, section, counts, finish } from "./harness.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "client-scrub-check-"));
 process.env.FACADE_DATA_DIR = tmp;
 
@@ -27,23 +27,6 @@ const { withUpstreamAnswer } = await import("../lib/upstream-status.ts");
 const { scrubForClient } = await import("../lib/log-scrub.ts");
 const { upstreamStatusError, runWithRetries } = await import("../lib/router/upstreams/policy.ts");
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
 
 /**
  * 重试用尽之后客户端拿到的那个 hint。
@@ -205,11 +188,9 @@ section("四、形态规则（key / cookie / 邮箱 / JWT / UUID）");
  * 收尾
  * ------------------------------------------------------------------ */
 
-console.log("");
-console.log(`${pass} ok, ${fail} fail`);
-if (fail > 0) {
+if (counts().fail) {
   console.log("");
   console.log("客户端拿到的上游正文里有没抹掉的东西 —— 见上面每条 FAIL。");
-  process.exit(1);
 }
 console.log("客户端那份上游正文：值抹掉了，句子还在。");
+finish();

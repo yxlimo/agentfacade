@@ -22,6 +22,7 @@
 //
 // 离线：这个 helper 只起本机的网关，不发任何真实上游请求。
 
+import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
@@ -632,6 +633,28 @@ export function check(name: string, ok: boolean, detail?: string): void {
   } else {
     failCount++;
     console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
+  }
+}
+/**
+ * 深度相等断言：给 `check(name, got, want)` 那种用法的薄适配。
+ *
+ * 判定仍是 assert.deepEqual（`config-check.ts` 原来那套语义），但计数、ok/FAIL
+ * 两行文案与收尾都和 check 共用一份。两边的值都写进失败详情：少了任何一边，
+ * 看日志的人就不知道差在哪。
+ */
+export function equal(name: string, got: unknown, want: unknown): void {
+  try {
+    assert.deepEqual(got, want);
+    check(name, true);
+  } catch (e) {
+    const show = (v: unknown): string => {
+      try {
+        return JSON.stringify(v) ?? String(v);
+      } catch {
+        return String(v);
+      }
+    };
+    check(name, false, `got ${show(got)}, want ${show(want)}（${String((e as Error)?.message ?? "").split("\n")[0]}）`);
   }
 }
 

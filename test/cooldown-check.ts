@@ -25,7 +25,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
-import { startGateway as startHarness } from "./harness.ts";
+import { startGateway as startHarness, check, finish } from "./harness.ts";
 
 const SERVICE = "/agentfacade.admin.v1.AdminService";
 const MODEL = "MiniMax-M3.1-Flash";
@@ -43,19 +43,6 @@ const BUSY_TIMEOUT_MS = 5000;
 // 跟真的那份都无关。（网关的子进程各自用自己的目录，这里不传给他们。）
 const UNIT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "cooldown-unit-"));
 process.env.FACADE_DATA_DIR = UNIT_DIR;
-
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 /* ------------------------------------------------------------------ *
  * 假上游
@@ -958,6 +945,4 @@ const { closeStore } = await import("../lib/store.ts");
 closeStore();
 fs.rmSync(UNIT_DIR, { recursive: true, force: true });
 
-console.log("");
-console.log(fail === 0 ? `全部通过（${pass} 项）` : `FAIL: ${fail} 项没过，${pass} 项过了`);
-if (fail > 0) process.exitCode = 1;
+finish();
