@@ -23,6 +23,7 @@ extend:
       - lib/admin/upstreams/**
       - lib/admin/upstream-state.ts
       - lib/admin/platform-state.ts
+      - lib/admin/platform-state/**
       - lib/admin/accounts.ts
       - lib/admin/accounts/**
       - lib/open-platforms.ts
