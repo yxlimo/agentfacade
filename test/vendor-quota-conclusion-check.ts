@@ -17,28 +17,11 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { check, section, finish } from "./harness.ts";
 
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "vendor-conclusion-"));
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
 
 /* ------------------------------------------------------------------ *
  * 假上游：一个服务，按路径区分三家
@@ -261,10 +244,4 @@ const { closeStore } = await import("../lib/store.ts");
 closeStore();
 fs.rmSync(DATA_DIR, { recursive: true, force: true });
 
-console.log("");
-console.log(`pass=${pass} fail=${fail}`);
-if (problems.length) {
-  console.log("");
-  for (const problem of problems) console.log(`  - ${problem}`);
-}
-if (fail > 0) process.exitCode = 1;
+finish();

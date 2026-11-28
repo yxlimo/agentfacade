@@ -31,6 +31,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
+import { check, section, sleep, finish } from "./harness.ts";
 /** 这一次子进程跑哪个场景。没设就是父进程。 */
 const CASE_NAME = process.env.SILENCE_CASE;
 /** 子进程卡住就掐掉：一条流挂住不许把门禁挂住。 */
@@ -66,25 +67,6 @@ const ARG_PATH = "a.txt";
 const ARG_LINES = 1;
 const ARG_MODE = "read";
 
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-    return;
-  }
-  fail++;
-  problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-  console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
 
 /* ------------------------------------------------------------------ *
  * 客户端看到的东西
@@ -369,9 +351,6 @@ function isCase(value: string | undefined): value is Case {
   );
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise<void>((resolve) => setTimeout(resolve, ms));
-}
 
 /** 等到一件事成真，或者等到时限。 */
 async function sleepUntil(done: () => boolean, ms: number): Promise<void> {
@@ -870,14 +849,7 @@ async function main(): Promise<void> {
     );
   }
 
-  console.log("");
-  if (fail === 0) {
-    console.log(`PASS: ${pass} passed, ${fail} failed`);
-  } else {
-    console.log(`FAIL: ${pass} passed, ${fail} failed`);
-    for (const problem of problems) console.log(`  - ${problem}`);
-  }
-  if (fail > 0) process.exitCode = 1;
+  finish();
 }
 
 await main();

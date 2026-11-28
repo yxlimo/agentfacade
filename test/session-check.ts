@@ -20,23 +20,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { check, finish } from "./harness.ts";
 // A data directory of its own: the tests below write sessions, and what they
 // write must not be there when the next run starts.
 process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "session-check-"));
 
 import { detectSession, clientForwardHeaders } from "../lib/agent.ts";
 
-let pass = 0;
-let fail = 0;
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 const lower = (h: Record<string, string>): Record<string, string> => {
   const out: Record<string, string> = {};
@@ -227,7 +217,4 @@ console.log("新会话到货，作废的结论也作废");
   check("新会话把那个结论作废了", deadSession(id) === null, String(deadSession(id)));
 }
 
-console.log("");
-console.log("结果");
-console.log(`pass=${pass} fail=${fail}`);
-process.exit(fail ? 1 : 0);
+finish();

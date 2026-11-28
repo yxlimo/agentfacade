@@ -16,26 +16,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { check, section, finish } from "./harness.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "token-plan-"));
 process.env.FACADE_DATA_DIR = tmp;
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
 
 /* ------------------------------------------------------------------ *
  * 一份套餐：文本窗口见底，视频窗口满着
@@ -149,6 +133,4 @@ const { closeStore } = await import("../lib/store.ts");
 closeStore();
 fs.rmSync(tmp, { recursive: true, force: true });
 
-console.log("");
-console.log(fail === 0 ? `全部通过（${pass} 项）` : `FAIL: ${fail} 项没过，${pass} 项过了`);
-if (fail > 0) process.exitCode = 1;
+finish();

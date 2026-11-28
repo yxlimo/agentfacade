@@ -21,7 +21,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { startGateway as startHarness, type Gateway as HarnessGateway } from "./harness.ts";
+import { startGateway as startHarness, type Gateway as HarnessGateway, check, section, finish } from "./harness.ts";
 import {
   legacyChunk,
   legacyEnd,
@@ -34,23 +34,6 @@ const SERVICE = "/agentfacade.admin.v1.AdminService";
 /** 假上游用的模型名（两个 Qoder 区域都serve它）。 */
 const MODEL = "glm-5.3";
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(name: string): void {
-  console.log("");
-  console.log(name);
-}
 
 /* ------------------------------------------------------------------ *
  * 一、模块本身（假时钟）
@@ -502,6 +485,4 @@ section("六、不可熔断的失败（400）连打五次也不熔断");
 globalServer.close();
 cnServer.close();
 
-console.log("");
-console.log(`${pass} 项过了，${fail} 项没过`);
-process.exit(fail === 0 ? 0 : 1);
+finish();

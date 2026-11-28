@@ -32,24 +32,8 @@ import {
   fetchTimeoutOptions,
   fetchTimeoutsAreLooserThanStreamLimit,
 } from "../lib/fetch-dispatcher.ts";
+import { check, section, finish } from "./harness.ts";
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
 
 /* ------------------------------------------------------------------ *
  * 一、下层必须比上层的上限更松
@@ -161,6 +145,4 @@ check("NaN 不算被夹（它原样交回，不是被夹）", streamLimitWasCapp
  * 结果
  * ------------------------------------------------------------------ */
 
-console.log("");
-console.log(`  ${pass} passed, ${fail} failed`);
-if (fail > 0) process.exit(1);
+finish();

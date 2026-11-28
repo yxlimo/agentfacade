@@ -14,6 +14,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { check, finish } from "./harness.ts";
 import {
   analyzePlan,
   matchRules,
@@ -24,18 +25,6 @@ import {
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 /** 任务清单相等（顺序也相等）。 */
 function sameTasks(actual: string[], expected: string[]): boolean {
@@ -327,10 +316,4 @@ check(
   realCatalogOutput.trim()
 );
 
-console.log("");
-if (fail === 0) {
-  console.log("门禁选择器：" + pass + " 项全过。");
-} else {
-  console.log("门禁选择器：" + pass + " 项过，" + fail + " 项没过。");
-  process.exitCode = 1;
-}
+finish();

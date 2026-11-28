@@ -27,7 +27,7 @@ import { lookup as dnsLookup } from "node:dns";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { startGateway as startHarness, type Gateway as HarnessGateway } from "./harness.ts";
+import { startGateway as startHarness, type Gateway as HarnessGateway, check, section, counts, finish } from "./harness.ts";
 
 const SERVICE = "/agentfacade.admin.v1.AdminService";
 const MODEL = "MiniMax-M3.1-Flash";
@@ -82,23 +82,6 @@ const RETRY_BUDGET_MS = 1500;
 const UNIT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "unreachable-unit-"));
 process.env.FACADE_DATA_DIR = UNIT_DIR;
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
 
 /* ------------------------------------------------------------------ *
  * 一、分类：哪个网络错是「永久不可达」
@@ -476,8 +459,7 @@ closeStore();
 fs.rmSync(UNIT_DIR, { recursive: true, force: true });
 
 if (preconditionOk) {
-  console.log(fail === 0 ? `全部通过（${pass} 项）` : `FAIL: ${fail} 项没过，${pass} 项过了`);
+  finish();
 } else {
-  console.log(`离线 ${pass} 项通过；端到端未运行`);
+  console.log(`离线 ${counts().pass} 项通过；端到端未运行`);
 }
-if (fail > 0) process.exitCode = 1;

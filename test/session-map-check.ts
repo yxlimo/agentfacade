@@ -4,6 +4,7 @@
 //
 // 离线：不问任何平台。
 
+import { check, finish } from "./harness.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -12,13 +13,6 @@ process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "session-map
 
 const { upstreamSessionId, clearUpstreamSessionCache } = await import("../lib/upstream-session.ts");
 
-let pass = 0;
-let fail = 0;
-const check = (name: string, ok: boolean, detail = "") => {
-  console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : ` — ${detail}`}`);
-  if (ok) pass++;
-  else fail++;
-};
 
 /** 官方桌面端的会话 id 形状：`session_` + 32 位小写 hex。 */
 const SESSION_ID = /^session_[0-9a-f]{32}$/;
@@ -73,6 +67,4 @@ console.log("客户端没给会话 id：不给上游 id");
   check("空白的也没有", upstreamSessionId("zcode", "   ") === "");
 }
 
-console.log("");
-console.log(fail === 0 ? `全部通过（${pass} 项）` : `FAIL: ${fail} 项`);
-if (fail > 0) process.exitCode = 1;
+finish();

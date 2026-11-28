@@ -1,5 +1,6 @@
 // 快照是按 Provider id 存的：按 kind 取会取到 undefined。
 import { snapshotEntry } from "../lib/admin/upstreams.ts";
+import { check, finish } from "./harness.ts";
 
 const snapshot: any = {
   minimax: { minimax: { balance: { availableCny: 42 }, tokenPlan: { windows: [1, 2] } } },
@@ -7,10 +8,6 @@ const snapshot: any = {
   qoder: { "qoder-cn": { account: { uid: "x" }, credits: { total: 100 } } },
 };
 
-const check = (name: string, ok: boolean, detail = "") => {
-  console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : ` — ${detail}`}`);
-  if (!ok) process.exitCode = 1;
-};
 
 check(
   "按 Provider id 取得到那一份",
@@ -33,3 +30,4 @@ check(
   JSON.stringify(snapshotEntry(snapshot, "qoder", "qoder-cn")),
 );
 check("没有快照就是没有", snapshotEntry(null, "minimax", "minimax") === null);
+finish();
