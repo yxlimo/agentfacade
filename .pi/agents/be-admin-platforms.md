@@ -24,6 +24,7 @@ extend:
       - lib/admin/upstream-state.ts
       - lib/admin/platform-state.ts
       - lib/admin/accounts.ts
+      - lib/admin/accounts/**
       - lib/open-platforms.ts
       - lib/platforms.ts
       - lib/platform-templates.ts
