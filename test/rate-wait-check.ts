@@ -37,7 +37,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { startGateway as startHarness, type Gateway } from "./harness.ts";
+import { check, section, finish, startGateway as startHarness, type Gateway } from "./harness.ts";
 
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "rate-wait-"));
 // 本进程要用同一个库（写账号与凭据），所以给它自己的数据目录。
@@ -47,25 +47,6 @@ const MODEL = "sensenova-6.8-flash-lite";
 // 账号 id：建行的时候才知道（自增整数，与平台名无关）。
 let ACCOUNT = "";
 
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
 
 /* ------------------------------------------------------------------ *
  * 假上游
@@ -634,10 +615,4 @@ const { closeStore } = await import("../lib/store.ts");
 closeStore();
 fs.rmSync(DATA_DIR, { recursive: true, force: true });
 
-console.log("");
-if (problems.length) {
-  console.log("查出来的问题：");
-  for (const p of problems) console.log(`  - ${p}`);
-}
-console.log(`pass=${pass} fail=${fail}`);
-process.exit(fail ? 1 : 0);
+finish();

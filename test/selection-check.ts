@@ -10,19 +10,7 @@
 
 import { select, SelectionStop } from "../lib/router/selection.ts";
 import { AuthError } from "../lib/credential.ts";
-
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
+import { check, finish } from "./harness.ts";
 
 /** 一个候选：记下自己试过没有，然后成功或者失败。 */
 function candidate(
@@ -353,6 +341,4 @@ console.log("SelectionStop 的身份：status 与 message 都从原因来");
   check("非 Error 原因不带 status", stopped.status === undefined, String(stopped.status));
 }
 
-console.log("");
-console.log(`${pass} 项过了，${fail} 项没过`);
-process.exit(fail === 0 ? 0 : 1);
+finish();

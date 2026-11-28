@@ -59,21 +59,7 @@ const { platformCooling } = await import("../lib/admin/upstream-state.ts");
 const { platformAvailability } = await import("../lib/admin/platform-state.ts");
 const { putHealthSnapshot, clearHealthSnapshot } = await import("../lib/health-cache.ts");
 
-let pass = 0;
-let fail = 0;
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
+import { check, section, finish } from "./harness.ts";
 
 // 一个 Qoder 账号：会话就是推理凭据
 const added = addAccount({ platform: "qoder", alias: "哨兵测试" });
@@ -219,6 +205,4 @@ closeStore();
 fake.close();
 fs.rmSync(tmp, { recursive: true, force: true });
 
-console.log("");
-console.log(`${pass} passed, ${fail} failed`);
-if (fail) process.exit(1);
+finish();

@@ -33,18 +33,7 @@ import {
 import { parseModelRow } from "../lib/sensenova/models.ts";
 import { withQuery } from "../lib/sensenova/platform.ts";
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
+import { check, finish } from "./harness.ts";
 
 /** 一份编出来的额度回答，形状跟平台给的一样。 */
 const USAGE_BODY = {
@@ -232,6 +221,4 @@ check("空的值不拼", withQuery("https://x.cn/a", { page_size: undefined }) =
 check("已有的问号后面用 &", withQuery("https://x.cn/a?b=1", { c: 2 }) === "https://x.cn/a?b=1&c=2");
 check("值要转义", withQuery("https://x.cn/a", { q: "a b" }) === "https://x.cn/a?q=a%20b");
 
-console.log("");
-console.log(`pass=${pass} fail=${fail}`);
-if (fail) process.exit(1);
+finish();

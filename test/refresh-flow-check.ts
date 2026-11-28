@@ -21,18 +21,7 @@ import path from "node:path";
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "test-refresh-flow-"));
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
+import { check, finish } from "./harness.ts";
 
 const { refreshSessionFlow, deadSession, clearDeadSession, markSessionDead } = await import(
   "../lib/session.ts"
@@ -222,6 +211,4 @@ console.log("平台那边卡住：到点收手，不重试");
   check("没存新的", saved.length === 0);
 }
 
-console.log("");
-console.log(fail === 0 ? `全部通过（${pass} 项）` : `FAIL: ${fail} 项`);
-process.exit(fail === 0 ? 0 : 1);
+finish();

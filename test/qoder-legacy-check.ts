@@ -47,23 +47,7 @@ const { runWithRetries } = await import("../lib/router/upstreams/policy.ts");
 const { classifyUpstreamError } = await import("../lib/router/provider-selection.ts");
 const { configOverride, configClear } = await import("../lib/config.ts");
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
+import { check, section, finish } from "./harness.ts";
 
 /* ------------------------------------------------------------------ *
  * 造帧
@@ -705,6 +689,4 @@ section("7. 录下来的那份答复：上游给的值都是同形状的合成�
   }
 }
 
-console.log("");
-console.log(`${pass} passed, ${fail} failed`);
-if (fail) process.exit(1);
+finish();

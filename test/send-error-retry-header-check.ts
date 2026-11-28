@@ -44,17 +44,7 @@ const { loadKeys } = await import("../lib/api-keys.ts");
 const { app } = await import("../lib/router/app.ts");
 const { closeStore } = await import("../lib/store.ts");
 
-let pass = 0;
-let fail = 0;
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
+import { check, finish } from "./harness.ts";
 
 // 真 Koa app：鉴权、目录、根路由都走用户真正打到的那条链路
 const appServer = http.createServer(app.callback());
@@ -365,5 +355,4 @@ await new Promise<void>((resolve) => appServer.close(() => resolve()));
 closeStore();
 fs.rmSync(tmp, { recursive: true, force: true });
 
-console.log(`\n${fail === 0 ? "PASS" : "FAIL"}: ${pass} passed, ${fail} failed`);
-if (fail > 0) process.exitCode = 1;
+finish();

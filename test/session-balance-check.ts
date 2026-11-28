@@ -26,30 +26,11 @@ import { sessionTargetOrder, select } from "../lib/router/selection.ts";
 import { extractSessionKey, sessionHeaderNames, SESSION_HEADERS } from "../lib/session-id.ts";
 import type { Json } from "../lib/json.ts";
 import { startFakeQoder } from "./fake-qoder-upstream.ts";
-import { startGateway, type Gateway } from "./harness.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SERVICE = "/agentfacade.admin.v1.AdminService";
 
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
+import { check, section, finish, startGateway, type Gateway } from "./harness.ts";
 
 /** 不带自定义头的提取（本文件前半段都跑在 SESSION_HEADER 为空的状态下）。 */
 function clearSessionHeader(): void {
@@ -521,11 +502,4 @@ fs.rmSync(dataDir, { recursive: true, force: true });
  * 收尾
  * ------------------------------------------------------------------ */
 
-console.log("");
-if (fail > 0) {
-  console.log(`FAIL：${fail} 条没过`);
-  for (const p of problems) console.log(`  - ${p}`);
-  process.exit(1);
-} else {
-  console.log(`ok：${pass} 条全过`);
-}
+finish();

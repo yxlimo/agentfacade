@@ -19,33 +19,13 @@ import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { startGateway as startHarness } from "./harness.ts";
+import { check, section, finish, counts, startGateway as startHarness } from "./harness.ts";
 
 // 临时目录走系统的 tmpdir：写死的 /tmp 在 Windows 上落到当前盘的根上，
 // 而且两次运行会撞在同一个目录上。
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "test-sensenova-intern-ai-"));
 const UNIT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "test-sensenova-intern-ai-unit-"));
 const SERVICE = "/agentfacade.admin.v1.AdminService";
-
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
 
 /* ------------------------------------------------------------------ *
  * 一、目录与能力（不碰网关）
@@ -1019,17 +999,10 @@ check("额度回来了 → UPSTREAM_STATE_READY", (await upstreamStateOf("intern
  * 结果
  * ------------------------------------------------------------------ */
 
-section("结果");
-console.log(`pass=${pass} fail=${fail}`);
-if (problems.length) {
-  console.log("");
-  console.log("查出来的问题：");
-  for (const p of problems) console.log(`  - ${p}`);
-}
-if (fail) {
+if (counts().fail) {
   console.log("");
   console.log("--- 网关的日志 ---");
   console.log(log().slice(-4000));
 }
 cleanup();
-process.exit(fail ? 1 : 0);
+finish();

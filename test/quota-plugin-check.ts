@@ -33,22 +33,7 @@ const { pluginFieldOf, writePluginField } = await import("../lib/quota-plugin-cr
 const { createOpenPlatform, openPlatformOf } = await import("../lib/open-platforms.ts");
 const { store } = await import("../lib/store.ts");
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(name: string): void {
-  console.log(name);
-}
+import { check, section, finish } from "./harness.ts";
 
 /** 深比较：键的顺序不算差别。 */
 function same(a: unknown, b: unknown): boolean {
@@ -838,5 +823,4 @@ check(
 check("尾部斜杠不影响匹配", quotaPluginForBaseUrl(`${QINIU_INFER_BASE}/`)?.id === "qiniu");
 check("空地址认不出", quotaPluginForBaseUrl("") === null);
 
-console.log(`\n${pass} passed, ${fail} failed`);
-if (fail) process.exit(1);
+finish();

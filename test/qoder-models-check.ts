@@ -25,23 +25,7 @@ import { fileURLToPath } from "node:url";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "qoder-models-"));
 process.env.FACADE_DATA_DIR = tmp;
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
+import { check, section, finish } from "./harness.ts";
 
 /* ------------------------------------------------------------------ *
  * 假上游
@@ -328,6 +312,4 @@ server.close();
 closeStore();
 fs.rmSync(tmp, { recursive: true, force: true });
 
-console.log("");
-console.log(`${pass} 项过了，${fail} 项没过`);
-process.exit(fail === 0 ? 0 : 1);
+finish();

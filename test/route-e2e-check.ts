@@ -24,29 +24,10 @@ import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { startFakeQoder } from "./fake-qoder-upstream.ts";
 import { decodeLegacyBody, legacyChunk, legacyEnd, legacyErrorFrame, legacyModelKey, legacyQueueMessage, legacyStatusErrorFrame } from "./legacy-wire.ts";
-import { startGateway, type Gateway } from "./harness.ts";
+import { check, section, finish, startGateway, type Gateway } from "./harness.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SERVICE = "/agentfacade.admin.v1.AdminService";
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
 
 /* ------------------------------------------------------------------ *
  * 假的上游
@@ -1070,13 +1051,6 @@ check(
  * 收尾
  * ------------------------------------------------------------------ */
 
-section("结果");
-console.log(`pass=${pass} fail=${fail}`);
-if (problems.length) {
-  console.log("");
-  console.log("查出来的问题：");
-  for (const p of problems) console.log(`  - ${p}`);
-}
 const routerLog = gateways.map((g) => g.log()).join("\n");
 if (routerLog.includes("[AUTH]")) {
   console.log("");
@@ -1092,4 +1066,4 @@ if (routerLog.includes("[AUTH]")) {
 for (const gw of gateways) gw.stop();
 fake.close();
 scripted.close();
-process.exit(fail === 0 ? 0 : 1);
+finish();

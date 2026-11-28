@@ -45,22 +45,7 @@ const { platformApi: twPlatformApi } = await import("../lib/tokenrhythm/platform
 const { loadSession: loadSenseSession } = await import("../lib/sensenova/auth.ts");
 const { loadSession: loadTwSession } = await import("../lib/tokenrhythm/accounts.ts");
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(name: string): void {
-  console.log(name);
-}
+import { check, section, finish } from "./harness.ts";
 
 /** 深比较：键的顺序不算差别。 */
 function same(a: unknown, b: unknown): boolean {
@@ -904,6 +889,5 @@ for (const plugin of [senseNovaPoolsPlugin, tokenRhythmWalletPlugin, internAiCre
  * 结果
  * ------------------------------------------------------------------ */
 
-console.log(`pass=${pass} fail=${fail}`);
 fs.rmSync(DATA_DIR, { recursive: true, force: true });
-process.exit(fail ? 1 : 0);
+finish();

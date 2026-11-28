@@ -21,25 +21,7 @@ import path from "node:path";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "quota-readout-"));
 process.env.FACADE_DATA_DIR = tmp;
 
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
+import { check, section, finish } from "./harness.ts";
 
 /* ------------------------------------------------------------------ *
  * 假上游
@@ -463,6 +445,4 @@ check("没有名字就是空串", mergedUnnamed?.accountName === "", JSON.string
 
 fake.close();
 
-console.log("");
-console.log(problems.length ? `FAIL: ${problems.length} 项` : "全部通过");
-process.exit(fail === 0 ? 0 : 1);
+finish();

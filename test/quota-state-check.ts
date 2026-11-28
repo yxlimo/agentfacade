@@ -37,22 +37,7 @@ const { cooldownUntil, setCooldown } = await import("../lib/cooldown.ts");
 const { insertVendorPlatform } = await import("./vendor-platform.ts");
 insertVendorPlatform("qiniu");
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(name: string): void {
-  console.log(name);
-}
+import { check, section, finish } from "./harness.ts";
 
 /** 一个账号行：这一层只用到 id。 */
 function account(id: string): any {
@@ -485,5 +470,4 @@ check(
 );
 clearCooldown(AT_ID);
 
-console.log(`\n${pass} passed, ${fail} failed`);
-if (fail) process.exit(1);
+finish();
