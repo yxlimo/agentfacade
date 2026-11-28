@@ -67,7 +67,7 @@
 ### 11128 是「请求本身的问题」，不是账号的问题
 
 它跟用哪个账号无关（换账号还是这个码），也不降级、不冷却：降了级也是白降，
-下一个账号一样被拦。分类在 `lib/router/provider-selection.ts` 的 `REQUEST_CODES` 里。
+下一个账号一样被拦。分类在 `lib/router/provider-selection/failure.ts` 的 `REQUEST_CODES` 里。
 
 ## 缓存命中数：两个字段都报，一个常常是 0
 
