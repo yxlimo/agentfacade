@@ -1,12 +1,10 @@
 // lib/zcode/rewrite.ts — ZCode's `::code-comment{...}` directive, as Markdown.
 //
-// The directive belongs to ZCode's 3.x prompt (`docs/system-prompts/zcode.md`,
-// `### Inline Code Comments`). The 4.0 prompt the gateway sends now (./system.ts)
-// has no such section, so a model has no reason to write one — but an agent
-// calling this gateway has never heard of the form either, and a directive that
-// does appear reaches the person reading the answer as the literal text
-// `::code-comment{title="…`, quotes and braces and all. So the rewrite stays:
-// what the desktop app would have drawn as a card becomes a blockquote —
+// The directive belongs to ZCode's own prompt (docs/system-prompts/zcode.md,
+// `### Inline Code Comments`) and to nothing else: an agent calling this
+// gateway has never heard of it, so it reaches the person reading the answer as
+// the literal text `::code-comment{title="…`, quotes and braces and all. What
+// the ZCode desktop app would have drawn as a card becomes a blockquote —
 // label, explanation, location, the order a review comment reads in:
 //
 //   ::code-comment{title="[P2] Off-by-one" body="Loop iterates past the end when
