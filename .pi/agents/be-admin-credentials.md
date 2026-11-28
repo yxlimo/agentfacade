@@ -16,6 +16,7 @@ extend:
       - lib/admin/service/login.ts
       - lib/admin/credentials.ts
       - lib/admin/login.ts
+      - lib/admin/login/**
       - lib/admin/token.ts
       - lib/credential.ts
       - lib/credential-ids.ts
