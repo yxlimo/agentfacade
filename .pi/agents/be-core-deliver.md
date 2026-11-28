@@ -14,6 +14,7 @@ extend:
     write:
       - lib/dialect/**
       - lib/router/deliver.ts
+      - lib/router/deliver/**
       - lib/router/stream-limits.ts
       - lib/router/app.ts
       - lib/router/client-gone.ts
