@@ -1,6 +1,4 @@
-// lib/sensenova/auth/login.ts — 登录链：账号密码换一份会话。
-//
-// 链条有四步（OAuth2 的门 → 身份服务 → 同意页 → 换 token），每一步都在下面。
+// lib/sensenova/auth/login.ts — 登录链：账号密码换一份会话，外加 PKCE 一对值与跳回地址里的取值。
 
 import crypto from "node:crypto";
 import {
@@ -11,10 +9,7 @@ import {
 } from "../config.ts";
 import { setSecret } from "../../store.ts";
 import { SenseNovaError, classify } from "./errors.ts";
-import { pkcePair } from "./pkce.ts";
-import { codeFrom, loginChallengeFrom } from "./redirect.ts";
-import { CookieJar } from "./cookies.ts";
-import { TIMEOUT_MS, hop, readJson } from "./http.ts";
+import { CookieJar, TIMEOUT_MS, hop, readJson } from "./http.ts";
 import { accountId, saveSession, storedAccount, type SenseNovaSession } from "./session.ts";
 
 /** 登录时发给身份服务的那份请求体。 */
@@ -157,4 +152,43 @@ async function exchangeCode(code: string, codeVerifier: string, state: string): 
     throw classify(r.status, body, "换 token 失败");
   }
   return body;
+}
+
+// —— 以下从 pkce.ts 并进来 ——
+
+/** PKCE 的一对值。 */
+export interface PkcePair {
+  codeVerifier: string;
+  codeChallenge: string;
+}
+
+/**
+ * 造一对 PKCE 值。
+ *
+ * challenge 是 verifier 的 SHA-256，base64url（不是 base64：URL 里要能直接放）。
+ */
+export function pkcePair(): PkcePair {
+  const codeVerifier = crypto.randomBytes(50).toString("base64url");
+  const codeChallenge = crypto.createHash("sha256").update(codeVerifier).digest("base64url");
+  return { codeVerifier, codeChallenge };
+}
+
+// —— 以下从 redirect.ts 并进来 ——
+
+/** 从跳回来的地址里取出登录用的 challenge。 */
+export function loginChallengeFrom(location: string): string {
+  try {
+    return new URL(location).searchParams.get("login_challenge") ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** 从跳回来的地址里取出授权码。 */
+export function codeFrom(location: string): string {
+  try {
+    return new URL(location).searchParams.get("code") ?? "";
+  } catch {
+    return "";
+  }
 }

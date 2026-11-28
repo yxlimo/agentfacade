@@ -21,8 +21,7 @@
 // 刷新走 lib/session.ts 的锁：refresh_token 是轮换的，两个进程同时刷新，
 // 后一个拿到的就是作废的那张票。
 //
-// 实现拆在 ./auth/ 下面（errors / pkce / redirect / cookies / session / http /
-// login / refresh / status / flow）。这个文件只把导出面原样端出去：调用方照旧
+// 实现拆在 ./auth/ 下面（errors / session / http / login / refresh / flow）。这个文件只把导出面原样端出去：调用方照旧
 // 从这里 import，函数名与签名一个没动。
 
 // 登录链的登记是副作用：import 这个文件就把 sensenova 那条流程登记上。
@@ -43,17 +42,17 @@ export type { SenseNovaSession, StoredAccount } from "./auth/session.ts";
 export { SenseNovaError, classify } from "./auth/errors.ts";
 export type { SenseNovaErrorKind } from "./auth/errors.ts";
 
-export { pkcePair } from "./auth/pkce.ts";
-export type { PkcePair } from "./auth/pkce.ts";
+export { pkcePair } from "./auth/login.ts";
+export type { PkcePair } from "./auth/login.ts";
 
-export { codeFrom, loginChallengeFrom } from "./auth/redirect.ts";
+export { codeFrom, loginChallengeFrom } from "./auth/login.ts";
 
-export { cookieHeader, cookieValue } from "./auth/cookies.ts";
+export { cookieHeader, cookieValue } from "./auth/http.ts";
 
 export { login, loginBody } from "./auth/login.ts";
 
 export { refreshSession } from "./auth/refresh.ts";
 
-export { senseNovaStatus } from "./auth/status.ts";
+export { senseNovaStatus } from "./auth/refresh.ts";
 
 export type { SenseNovaLogin } from "./auth/flow.ts";

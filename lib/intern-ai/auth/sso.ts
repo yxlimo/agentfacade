@@ -1,12 +1,9 @@
-// lib/intern-ai/auth/sso.ts — openxlab（SSO）这一段：公钥、账号密码、授权码。
-//
-// 人机校验的三个值由外部传进来：平台服务端强制要它们，带一个假的也回 B0501。
+// lib/intern-ai/auth/sso.ts — openxlab（SSO）这一段：公钥、账号密码、授权码，外加密码加密与 token 的读取。
 
+import crypto from "node:crypto";
 import { INTERN_AI_SSO_API_BASE, INTERN_AI_SSO_BASE, INTERN_AI_TOKEN_COOKIE } from "../config.ts";
 import { InternAiError, classify } from "./errors.ts";
-import { USER_AGENT, TIMEOUT_MS, readJson } from "./http.ts";
-import { cookieHeader } from "./cookies.ts";
-import { encryptSecret, pemFromRawPublicKey } from "./crypto.ts";
+import { USER_AGENT, TIMEOUT_MS, cookieHeader, readJson } from "./http.ts";
 
 /**
  * 人机校验的三个头。
@@ -126,4 +123,72 @@ export async function ssoAuthorizationCode(cookie: string, clientId: string): Pr
     throw classify(r.status, body, "换授权码失败");
   }
   return String(code);
+}
+
+// —— 以下从 crypto.ts 并进来 ——
+
+/**
+ * 把服务端的裸 base64 公钥包成 PEM。
+ *
+ * 服务端给的是 DER 的 base64（1024 位 RSA），不是 PEM。Node 的 crypto 只认
+ * PEM，所以这里补上头尾。JSEncrypt 那一版是自己补的。
+ */
+export function pemFromRawPublicKey(raw: string): string {
+  const body = raw.trim();
+  if (body.includes("BEGIN")) return body;
+  return `-----BEGIN PUBLIC KEY-----\n${body.replace(/(.{64})/g, "$1\n").trim()}\n-----END PUBLIC KEY-----`;
+}
+
+/**
+ * 加密密码。
+ *
+ * 平台的做法是 RSA(PKCS#1 v1.5) 加密 `{账号}||{密码}{unix 秒}`，base64。
+ * 账号也一起加密，是为了不把手机号明文发出去。
+ *
+ * 时间戳在里面，是服务端用来做时效校验的。
+ */
+export function encryptSecret(pubKeyPem: string, account: string, secret: string, nowMs = Date.now()): string {
+  const plain = `${account}||${secret}${Math.floor(nowMs / 1000)}`;
+  return crypto
+    .publicEncrypt({ key: pubKeyPem, padding: crypto.constants.RSA_PKCS1_PADDING }, Buffer.from(plain))
+    .toString("base64");
+}
+
+// —— 以下从 token.ts 并进来 ——
+
+/**
+ * 从 token 里读出账号的内部 id。
+ *
+ * token 是 JWT（HS512），载荷里的 jti 就是 openxlab 账号 id。控制台的 cookie
+ * 头要带 `ssouid=<它>`，所以登录的时候顺手取出来存着。
+ *
+ * 只解不验：这里只是取一个 id，不是拿它当凭据用。签名是平台自己的密钥签的，
+ * 我们没有那个密钥，也不需要。
+ */
+export function ssoUidFromToken(token: string): string {
+  const parts = token.split(".");
+  if (parts.length < 2) return "";
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1]!, "base64url").toString("utf8"));
+    return String(payload?.jti ?? "");
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * token 什么时候到期。
+ *
+ * 同样是 JWT 载荷里的 exp（unix 秒）。账号是「14 天内免登录」，所以 token 的
+ * 有效期是 14 天。
+ */
+export function tokenExpiryMs(token: string): number {
+  const parts = token.split(".");
+  if (parts.length < 2) return 0;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1]!, "base64url").toString("utf8"));
+    return Number(payload?.exp ?? 0) * 1000;
+  } catch {
+    return 0;
+  }
 }

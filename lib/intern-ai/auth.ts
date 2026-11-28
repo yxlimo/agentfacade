@@ -33,8 +33,7 @@
 // 会话存在数据库里（lib/store.ts 的 secrets 表），跟别的上游一样。
 // 刷新走 lib/session.ts 的锁：两个进程同时登录会把会话搅乱。
 //
-// 实现拆在 ./auth/ 下面（errors / http / cookies / crypto / token / session /
-// sso / login / status）。这个文件只把导出面原样端出去：调用方照旧从这里
+// 实现拆在 ./auth/ 下面（errors / http / session / sso / login）。这个文件只把导出面原样端出去：调用方照旧从这里
 // import，函数名与签名一个没动。
 
 export {
@@ -52,9 +51,9 @@ export type { InternAiSession, StoredAccount } from "./auth/session.ts";
 export { InternAiError, classify } from "./auth/errors.ts";
 export type { InternAiErrorKind } from "./auth/errors.ts";
 
-export { encryptSecret, pemFromRawPublicKey } from "./auth/crypto.ts";
+export { encryptSecret, pemFromRawPublicKey } from "./auth/sso.ts";
 
-export { ssoUidFromToken, tokenExpiryMs } from "./auth/token.ts";
+export { ssoUidFromToken, tokenExpiryMs } from "./auth/sso.ts";
 
 export { captchaHeaders, loginBody, ssoAuthorizationCode, ssoLogin, ssoPublicKey } from "./auth/sso.ts";
 export type { InternAiCaptcha } from "./auth/sso.ts";
@@ -62,6 +61,6 @@ export type { InternAiCaptcha } from "./auth/sso.ts";
 export { exchangeCode, importToken, login } from "./auth/login.ts";
 export type { InternAiLoginOptions } from "./auth/login.ts";
 
-export { internAiStatus } from "./auth/status.ts";
+export { internAiStatus } from "./auth/login.ts";
 
-export { cookieHeader } from "./auth/cookies.ts";
+export { cookieHeader } from "./auth/http.ts";

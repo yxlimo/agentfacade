@@ -1,16 +1,23 @@
-// lib/intern-ai/auth/login.ts — 登录并存会话：授权码换子站 token，落库。
+// lib/intern-ai/auth/login.ts — 登录并存会话：授权码换子站 token，落库，外加面板上用的凭据状态。
 
 import {
   INTERN_AI_DISCOVERY_BASE,
   INTERN_AI_DISCOVERY_CLIENT_ID,
   internAiCredentials,
+  internAiDiscoveryKey,
 } from "../config.ts";
+import { tokenFingerprint } from "../../credential.ts";
 import { setSecret } from "../../store.ts";
 import { InternAiError, classify } from "./errors.ts";
 import { USER_AGENT, TIMEOUT_MS, readJson } from "./http.ts";
-import { ssoAuthorizationCode, ssoLogin, type InternAiCaptcha } from "./sso.ts";
-import { ssoUidFromToken } from "./token.ts";
-import { accountId, loadSession, saveSession, storedAccount, type InternAiSession } from "./session.ts";
+import {
+  ssoAuthorizationCode,
+  ssoLogin,
+  ssoUidFromToken,
+  tokenExpiryMs,
+  type InternAiCaptcha,
+} from "./sso.ts";
+import { accountId, loadSession, saveSession, sessionId, storedAccount, type InternAiSession } from "./session.ts";
 
 /**
  * 换 token 的路径。
@@ -107,4 +114,36 @@ export function importToken(token: string, providerId = "intern-ai"): InternAiSe
   };
   saveSession(session, providerId);
   return session;
+}
+
+// —— 以下从 status.ts 并进来 ——
+
+/** 面板上的「快到期」提示线（毫秒）。 */
+const WARN_MS = 24 * 3600 * 1000;
+
+/**
+ * 面板上用的凭据状态。
+ *
+ * 与 SenseNova 一样：推理端点认的是 Discovery 那把 key，不是登录态。所以这里
+ * 报的是 key，会话的情况另放在 sessionStatus 里。
+ */
+export function internAiStatus(providerId = "intern-ai"): Record<string, unknown> {
+  const stored = storedAccount(providerId);
+  const key = internAiDiscoveryKey(stored?.discoveryKey);
+  const session = loadSession(providerId);
+  // 会话里的 token 是 JWT，载荷里的 exp 是它到期的时刻。
+  const expiresAtMs = session ? tokenExpiryMs(session.token) : 0;
+  const remainingMs = expiresAtMs ? expiresAtMs - Date.now() : 0;
+  return {
+    source: sessionId(providerId),
+    status: key ? "authenticated" : "missing",
+    fingerprint: key ? tokenFingerprint(key) : "",
+    detail: key ? "Discovery 的推理 key" : "账号上没有 Discovery 推理 key，请在面板上填一把",
+    sessionStatus: !session ? "anonymous" : remainingMs > 0 ? "authenticated" : "expired",
+    username: session?.username ?? stored?.user ?? "",
+    expiresAt: expiresAtMs ? new Date(expiresAtMs).toISOString() : "",
+    remainingSec: Math.round(remainingMs / 1000),
+    warning: remainingMs > 0 && remainingMs < WARN_MS,
+    obtainedAt: session ? new Date(session.obtainedAtMs).toISOString() : "",
+  };
 }
