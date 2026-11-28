@@ -10,26 +10,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { captureLog } from "./log-capture.ts";
+import { check, finish } from "./harness.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "periodic-off-"));
 process.env.FACADE_DATA_DIR = tmp;
 // 开关：环境变量。必须在读配置之前设好（配置读一次就定了）。
 process.env.PERIODIC_ENABLED = "false";
 
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 const { addAccount } = await import("../lib/providers.ts");
 const { registerKind } = await import("../lib/provider-kinds.ts");
@@ -104,6 +91,4 @@ await new Promise((r) => setTimeout(r, 300));
 check("没有换令牌", refreshed.length === 0, JSON.stringify(refreshed));
 check("说了为什么不动", logs.some((l) => l.includes("PERIODIC_ENABLED")), JSON.stringify(logs));
 
-console.log("");
-console.log(problems.length ? `FAIL: ${problems.length} 项` : "全部通过");
-process.exit(fail === 0 ? 0 : 1);
+finish();

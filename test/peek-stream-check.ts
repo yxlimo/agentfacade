@@ -19,6 +19,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { check, finish } from "./harness.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "peek-stream-"));
 process.env.FACADE_DATA_DIR = tmp;
@@ -26,18 +27,6 @@ process.env.FACADE_DATA_DIR = tmp;
 const { peekStream } = await import("../lib/router/deliver.ts");
 const { AuthError } = await import("../lib/credential.ts");
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 const encoder = new TextEncoder();
 
@@ -215,7 +204,4 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
 
 /* ------------------------------------------------------------------ */
 
-console.log("");
-console.log("结果");
-console.log(`  pass=${pass} fail=${fail}`);
-if (fail) process.exitCode = 1;
+finish();

@@ -25,28 +25,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { check, section, finish } from "./harness.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "platform-delete-residue-"));
 process.env.FACADE_DATA_DIR = tmp;
 
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(name: string): void {
-  console.log("");
-  console.log(name);
-}
 
 const { adminService } = await import("../lib/admin/service.ts");
 const { store } = await import("../lib/store.ts");
@@ -218,11 +200,4 @@ check("别人的条目没被动", overridesOf("keep-demo") === before, String(ov
 /* ------------------------------------------------------------------ *
  * 收尾
  * ------------------------------------------------------------------ */
-
-console.log("");
-console.log(`通过 ${pass} 条，失败 ${fail} 条`);
-if (fail) {
-  console.log("");
-  for (const problem of problems) console.log(`  FAIL ${problem}`);
-  process.exit(1);
-}
+finish();

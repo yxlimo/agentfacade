@@ -22,18 +22,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
+import { check, finish } from "./harness.ts";
 
 // ── 假上游：记住每一个请求，按路径回答 ─────────────────────────────────────
 
@@ -399,5 +388,4 @@ try {
   fs.rmSync(dataDir, { recursive: true, force: true });
 }
 
-console.log(`\n${pass} passed, ${fail} failed`);
-if (fail > 0) process.exit(1);
+finish();

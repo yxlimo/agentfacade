@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { captureLog } from "./log-capture.ts";
+import { check, section, finish } from "./harness.ts";
 
 // 临时目录走系统的 tmpdir：写死的 /tmp 在 Windows 上落到当前盘的根上，
 // 而且两次运行会撞在同一个目录上。
@@ -36,22 +37,6 @@ const { refreshHealthSnapshot } = await import("../lib/admin/upstreams.ts");
 const { quotaConclusionOf } = await import("../lib/quota-state.ts");
 const { peekHealthSnapshot } = await import("../lib/health-cache.ts");
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(name: string): void {
-  console.log(name);
-}
 
 /* ------------------------------------------------------------------ *
  * 门户的回答（形状照真的那样，值是编的）
@@ -519,5 +504,4 @@ setSecret(qiniuAccountId(legacyId), "account", {
 check("老形状里的门户 cookie 不认（空的）", qiniuPortalCookie(legacyId) === "", qiniuPortalCookie(legacyId));
 check("老形状里的推理 key 不认（空的）", openPlatformKeyOf(legacyId) === null, JSON.stringify(openPlatformKeyOf(legacyId)));
 
-console.log(`\n${pass} passed, ${fail} failed`);
-if (fail) process.exit(1);
+finish();

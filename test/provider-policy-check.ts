@@ -11,6 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { BenefitOutcome } from "../lib/benefits.ts";
+import { check, finish } from "./harness.ts";
 
 // 临时目录走系统的 tmpdir：写死的 /tmp 在 Windows 上落到当前盘的根上，
 // 而且两次运行会撞在同一个目录上。
@@ -44,18 +45,6 @@ const {
   UpdateProviderRequestSchema,
 } = await import("../lib/gen/agentfacade/admin/v1/admin_pb.ts");
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 /** 契约里的策略枚举值。 */
 type ContractPolicyValue = (typeof ContractPolicy)[keyof typeof ContractPolicy] | UnknownEnum;
@@ -452,6 +441,4 @@ check(
   signed.join(","),
 );
 
-console.log("");
-console.log(`${pass} passed, ${fail} failed`);
-if (fail) process.exitCode = 1;
+finish();

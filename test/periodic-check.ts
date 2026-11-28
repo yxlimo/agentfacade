@@ -12,24 +12,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { captureLog } from "./log-capture.ts";
+import { check, finish } from "./harness.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "session-refresh-"));
 process.env.FACADE_DATA_DIR = tmp;
 
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 const { addAccount } = await import("../lib/providers.ts");
 const { registerKind } = await import("../lib/provider-kinds.ts");
@@ -139,6 +126,4 @@ const before = warnings.length;
 await runPeriodicOnce();
 check("没有新的警告", warnings.length === before, JSON.stringify(warnings.slice(before)));
 
-console.log("");
-console.log(problems.length ? `FAIL: ${problems.length} 项` : "全部通过");
-process.exit(fail === 0 ? 0 : 1);
+finish();

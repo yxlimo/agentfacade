@@ -23,20 +23,9 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { check, finish } from "./harness.ts";
 import { ALLOW_MARKER, mask, scanFile, scanText } from "../check-privacy.ts";
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 /** The kinds the scanner reports for one piece of text. */
 function kinds(text: string): string[] {
@@ -343,7 +332,5 @@ console.log("继承的 GIT_* 环境变量");
   }
 }
 
-console.log("");
-console.log(`pass=${pass} fail=${fail}`);
-process.exit(fail === 0 ? 0 : 1);
+finish();
 

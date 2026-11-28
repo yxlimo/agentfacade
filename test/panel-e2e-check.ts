@@ -26,29 +26,10 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { startGateway } from "./harness.ts";
+import { check, section, finish, startGateway } from "./harness.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(name: string): void {
-  console.log("");
-  console.log(name);
-}
 
 /* ------------------------------------------------------------------ *
  * 面板要构建过，机子上还要有 agent-browser
@@ -64,7 +45,7 @@ if (!panelBuilt || browserSkipped) {
   if (process.env.REQUIRE_BROWSER === "1") {
     check("面板这一段跑了", false, why);
     console.log("");
-    console.log(`pass=${pass} fail=${fail}`);
+    console.log("pass=0 fail=1");
     process.exit(1);
   }
   console.log(`--  ${why} 这一段没跑。`);
@@ -479,11 +460,4 @@ try {
   fs.rmSync(gw.dataDir, { recursive: true, force: true });
 }
 
-console.log("");
-console.log(`pass=${pass} fail=${fail}`);
-if (fail > 0) {
-  console.log("");
-  console.log("失败：");
-  for (const one of problems) console.log(`  - ${one}`);
-}
-process.exit(fail === 0 ? 0 : 1);
+finish();

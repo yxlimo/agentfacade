@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import http from "node:http";
 
+import { check, finish } from "./harness.ts";
 // The module under test reaches the store while it loads, and the store wants
 // a data dir of its own. Give it a throwaway one so the check never touches a
 // real data dir, and never talks to a real upstream.
@@ -70,17 +71,6 @@ const { claimableCampaigns, qoderClaimHeaders, shouldAttemptClaim, runQoderBenef
 const { addAccount } = await import("../lib/providers.ts");
 const { setSecret } = await import("../lib/store.ts");
 
-let pass = 0;
-let fail = 0;
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 console.log("请求头");
 
@@ -281,9 +271,6 @@ function daily(key: string, status: string, startAt = nowSec - 60, endAt = nowSe
   );
 }
 
-console.log("");
-console.log("结果");
-console.log(`pass=${pass} fail=${fail}`);
 if (previousDataDir === undefined) delete process.env.FACADE_DATA_DIR;
 else process.env.FACADE_DATA_DIR = previousDataDir;
 // Close the database before removing its directory: on Windows an open
@@ -291,4 +278,4 @@ else process.env.FACADE_DATA_DIR = previousDataDir;
 const { closeStore } = await import("../lib/store.ts");
 closeStore();
 rmSync(scratchDir, { recursive: true, force: true });
-process.exit(fail ? 1 : 0);
+finish();

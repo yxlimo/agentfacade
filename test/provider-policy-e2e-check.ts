@@ -25,14 +25,12 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { startGateway as startHarness } from "./harness.ts";
+import { check, finish, startGateway as startHarness } from "./harness.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SERVICE = "/agentfacade.admin.v1.AdminService";
 const MODEL = "deepseek-v4.1-flash-1017";
 
-let pass = 0;
-let fail = 0;
 
 /** 账号 id 里可能有正则的元字符，拼进正则前先转义。 */
 function escapeRegExp(text: string): string {
@@ -46,15 +44,6 @@ function accountIds(gw: Gateway): string[] {
   return ids;
 }
 
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 /* ------------------------------------------------------------------ *
  * 假平台与假推理端点
@@ -769,6 +758,4 @@ if (panelBuilt && !browserSkipped) {
 platform.close();
 inference.close();
 
-console.log("");
-console.log(`${pass} 项过了，${fail} 项没过`);
-process.exit(fail === 0 ? 0 : 1);
+finish();
