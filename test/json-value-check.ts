@@ -29,6 +29,7 @@ import type { Json } from "../lib/json.ts";
 import type { JsonValue } from "../lib/dialect/json-value.ts";
 import os from "node:os";
 import path from "node:path";
+import { check, finish, section } from "./harness.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "json-value-"));
 process.env.FACADE_DATA_DIR = tmp;
@@ -36,24 +37,6 @@ process.env.FACADE_DATA_DIR = tmp;
 const { jsonObjectOf, jsonAt } = await import("../lib/dialect/json-value.ts");
 const { readOpenAIChunks, readSseEvents } = await import("../lib/sse-stream.ts");
 const { openaiStreamToAnthropic } = await import("../lib/dialect/stream.ts");
-
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
 
 /* ------------------------------------------------------------------ *
  * 1. A plain object goes through
@@ -236,6 +219,4 @@ check(
   JSON.stringify(convertedArguments),
 );
 
-console.log("");
-console.log(`pass=${pass} fail=${fail}`);
-if (fail) process.exit(1);
+finish();

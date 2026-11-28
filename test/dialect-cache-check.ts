@@ -15,25 +15,13 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { check, finish } from "./harness.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dialect-cache-"));
 process.env.FACADE_DATA_DIR = tmp;
 
 const { openaiToAnthropicResponse, anthropicToOpenAIResponse } = await import("../lib/dialect/response.ts");
 const { openaiStreamToAnthropic, anthropicStreamToOpenAI } = await import("../lib/dialect/stream.ts");
-
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass += 1;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 import type { Json } from "../lib/json.ts";
 /** 把一组帧喂给转换器，返回它吐出来的每一帧。 */
@@ -196,6 +184,4 @@ const anthropicStream = anthropicFrames.join("");
 check("Anthropic 的流转成 OpenAI 时 prompt_tokens 是全部输入", anthropicStream.includes('"prompt_tokens":3487'), anthropicStream.slice(-400));
 check("命中缓存的也在 prompt_tokens_details 里", anthropicStream.includes('"cached_tokens":3328'), anthropicStream.slice(-400));
 
-console.log("");
-console.log(`pass=${pass} fail=${fail}`);
-if (fail) process.exit(1);
+finish();

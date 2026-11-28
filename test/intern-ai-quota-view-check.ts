@@ -16,6 +16,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { check, finish, section } from "./harness.ts";
 
 // 临时目录走系统的 tmpdir：写死的 /tmp 在 Windows 上落到当前盘的根上，
 // 而且两次运行会撞在同一个目录上。
@@ -23,19 +24,6 @@ const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "test-intern-ai-quota-vie
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
 const { kindOf } = await import("../lib/provider-kinds.ts");
-
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 // 厂商那几行不再由代码补（平台行是用户在面板上自己建的）：这一节要用的行，
 // 测试自己造一行。
@@ -146,8 +134,7 @@ function snapshotWith(bal: any, packs: any = PACKS): any {
   return { plugins: { [PLUGIN_ID]: { [PROVIDER.id]: probe } } };
 }
 
-console.log("");
-console.log("面板看得到窗口（那才是端砚的使用限额）");
+section("面板看得到窗口（那才是端砚的使用限额）");
 
 {
   const views = kindOf("openai")?.quotas(PROVIDER, snapshotWith(balance()));
@@ -179,8 +166,7 @@ console.log("面板看得到窗口（那才是端砚的使用限额）");
   );
 }
 
-console.log("");
-console.log("墨点与窗口不混（余额是钱，窗口是限额）");
+section("墨点与窗口不混（余额是钱，窗口是限额）");
 
 {
   const credits = kindOf("openai")?.quotas(PROVIDER, snapshotWith(balance()))[0]?.credits;
@@ -190,8 +176,7 @@ console.log("墨点与窗口不混（余额是钱，窗口是限额）");
   check("note 里写着限流", String(credits?.note ?? "").includes("RPM 50"), String(credits?.note));
 }
 
-console.log("");
-console.log("窗口见底时，恢复时间取窗口自己的时刻");
+section("窗口见底时，恢复时间取窗口自己的时刻");
 
 {
   const only5h = balance({ window5h: { ...WINDOW_5H, remainingCredits: 0 } });
@@ -214,8 +199,7 @@ console.log("窗口见底时，恢复时间取窗口自己的时刻");
   );
 }
 
-console.log("");
-console.log("额度没用完时没有恢复时刻（那不是「下次重置」）");
+section("额度没用完时没有恢复时刻（那不是「下次重置」）");
 
 {
   const tomorrow = platformStamp(Date.now() + 24 * 3600_000);
@@ -229,8 +213,7 @@ console.log("额度没用完时没有恢复时刻（那不是「下次重置」�
   check("批次的到期时间还在批次上", lot?.expiresAt === platformMs(tomorrow), `${lot?.expiresAt} vs ${platformMs(tomorrow)}`);
 }
 
-console.log("");
-console.log("平台说账号不可用，就不再往它发请求");
+section("平台说账号不可用，就不再往它发请求");
 
 {
   const blocked = kindOf("openai")?.outOfCredits(PROVIDER, snapshotWith(balance({ accessStatus: 0 })));
@@ -251,6 +234,4 @@ console.log("平台说账号不可用，就不再往它发请求");
   check("老数据没有 access_status → 不误判", legacyOut === false, String(legacyOut));
 }
 
-console.log("");
-console.log(fail === 0 ? `全部通过（${pass} 项）` : `FAIL: ${fail} 项没过，${pass} 项过了`);
-process.exit(fail === 0 ? 0 : 1);
+finish();

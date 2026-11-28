@@ -20,24 +20,12 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { check, finish, section } from "./harness.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dialect-stream-"));
 process.env.FACADE_DATA_DIR = tmp;
 
 const { openaiStreamToAnthropic } = await import("../lib/dialect/stream.ts");
-
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass += 1;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 import type { Json } from "../lib/json.ts";
 /** 把一组帧喂给转换器，返回它吐出来的每一帧。 */
@@ -56,8 +44,7 @@ async function frames(chunks: unknown[]): Promise<string[]> {
   return out;
 }
 
-console.log("");
-console.log("中间夹一个 null 帧");
+section("中间夹一个 null 帧");
 
 const mixed = await frames([
   { choices: [{ delta: { content: "hello" } }] },
@@ -69,8 +56,7 @@ check("没有抛错", true);
 check("正文照常出来", joined.includes("hello") && joined.includes(" world"), joined.slice(0, 200));
 check("最后有 message_stop", joined.includes("message_stop"), joined.slice(-160));
 
-console.log("");
-console.log("null 帧不吞掉 usage");
+section("null 帧不吞掉 usage");
 
 const withUsage = await frames([
   { choices: [{ delta: { content: "hi" } }] },
@@ -81,8 +67,7 @@ const usageFrame = withUsage.join("");
 check("输入 token 记上了", usageFrame.includes('"input_tokens":7'), usageFrame.slice(-300));
 check("输出 token 记上了", usageFrame.includes('"output_tokens":3'), usageFrame.slice(-300));
 
-console.log("");
-console.log("只有 null 帧");
+section("只有 null 帧");
 
 const onlyNull = await frames([null, null]);
 const nullJoined = onlyNull.join("");
@@ -92,7 +77,4 @@ check("没有 error 帧", !nullJoined.includes('"type":"error"'), nullJoined.sli
 
 fs.rmSync(tmp, { recursive: true, force: true });
 
-console.log("");
-console.log("结果");
-console.log(`  pass=${pass} fail=${fail}`);
-process.exit(fail === 0 ? 0 : 1);
+finish();

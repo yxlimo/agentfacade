@@ -13,25 +13,12 @@
 //     它们）、模型 id。
 
 import { scrubForLog } from "../lib/log-scrub.ts";
-
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
+import { check, finish, section } from "./harness.ts";
 
 /** 一个编造的 UUID：形状是真的，内容是假的。 */
 const FAKE_UUID = "01a158db-ad50-775e-8c08-6ff8df765b64";
 
-console.log("");
-console.log("UUID 形状的账号标识");
+section("UUID 形状的账号标识");
 
 {
   // 纯文本：没有字段名可看，UUID 一律抹掉。
@@ -71,8 +58,7 @@ console.log("UUID 形状的账号标识");
   check("账号 id 还是被抹掉", !trace.includes(`"user_id":"${FAKE_UUID}"`), trace);
 }
 
-console.log("");
-console.log("用量里的那些数");
+section("用量里的那些数");
 
 {
   // token 数不是凭据。上游的正文里最要紧的就是这些数：答了 200 却没内容的
@@ -119,8 +105,7 @@ console.log("用量里的那些数");
   check("account 还是抹掉", !rid.includes(`"account":"${FAKE_UUID}"`), rid);
 }
 
-console.log("");
-console.log("凭据还是要抹掉");
+section("凭据还是要抹掉");
 
 {
   const secret = scrubForLog(
@@ -143,8 +128,7 @@ console.log("凭据还是要抹掉");
   check("那句话还读得懂", secret.includes("the token is stale"), secret);
 }
 
-console.log("");
-console.log("邮箱、令牌样的长串、JWT");
+section("邮箱、令牌样的长串、JWT");
 
 {
   const free = scrubForLog("the account someone@example.com is not allowed");
@@ -157,6 +141,4 @@ console.log("邮箱、令牌样的长串、JWT");
   check("JWT 后面那句话留着", jwt.includes("rejected"), jwt);
 }
 
-console.log("");
-console.log(`${pass} ok, ${fail} failed`);
-if (fail) process.exit(1);
+finish();

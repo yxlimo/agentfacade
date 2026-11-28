@@ -21,27 +21,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { check, finish, section } from "./harness.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "gateway-page-"));
 process.env.FACADE_DATA_DIR = tmp;
-
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(name: string): void {
-  console.log("");
-  console.log(name);
-}
 
 async function caught(run: () => Promise<unknown>): Promise<any> {
   try {
@@ -281,5 +264,4 @@ section("Panel: underPolicy records it and the platform is COOLING");
 await fake.close();
 fs.rmSync(tmp, { recursive: true, force: true });
 
-console.log(`\n${pass} passed, ${fail} failed`);
-if (fail > 0) process.exitCode = 1;
+finish();

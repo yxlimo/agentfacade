@@ -17,20 +17,9 @@ import {
   thinkingFields,
   thinkingIntentOf,
 } from "../lib/dialect/request.ts";
+import { check, finish, section } from "./harness.ts";
 
-let pass = 0;
-let fail = 0;
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-console.log("读档位");
+section("读档位");
 
 check(
   "output_config.effort 是 Anthropic 方言的写法",
@@ -58,8 +47,7 @@ check(
   String(effortOf({})),
 );
 
-console.log("");
-console.log("预算换档位");
+section("预算换档位");
 
 check("1024 是 low", effortFromBudget(1024) === "low");
 check("2048 是 low", effortFromBudget(2048) === "low");
@@ -68,8 +56,7 @@ check("16384 是 high", effortFromBudget(16384) === "high");
 check("32768 是 max", effortFromBudget(32768) === "max");
 check("64000 是 max", effortFromBudget(64000) === "max");
 
-console.log("");
-console.log("Anthropic → OpenAI");
+section("Anthropic → OpenAI");
 
 const toOpenAI = anthropicToOpenAI({
   model: "m",
@@ -94,8 +81,7 @@ const adaptive = anthropicToOpenAI({
 });
 check("自适应思考也带档位", adaptive.reasoning_effort === "max", JSON.stringify(adaptive.reasoning_effort));
 
-console.log("");
-console.log("OpenAI → Anthropic");
+section("OpenAI → Anthropic");
 
 const toAnthropic = openaiToAnthropic(
   {
@@ -115,8 +101,7 @@ check(
 //
 // 网关不知道上游按哪个名字读思考开关，所以 OpenAI 方言那边两种拼法一起发；
 // 「什么都没写」必须一个字段都不多给 —— 那是调用方没意见，不是关。
-console.log("");
-console.log("读意图");
+section("读意图");
 
 const offIntent = (body: Record<string, unknown>) => thinkingIntentOf(body)?.off === true;
 
@@ -132,8 +117,7 @@ check("什么都没写是没有意图", thinkingIntentOf({ model: "m" }) === und
 
 // 「关」有三个拼法，从哪个字段进来都得认：pi 的档位名是 off，opencode 的
 // 变体名将来也是 off，Anthropic 形状写 disabled，OpenAI 的档位里写 none。
-console.log("");
-console.log("三个拼法、三个字段");
+section("三个拼法、三个字段");
 
 for (const [field, value] of [
   ["output_config.effort", "off"],
@@ -158,8 +142,7 @@ check(
   String(effortOf({ reasoning_effort: "off", thinking: { budget_tokens: 8192 } })),
 );
 
-console.log("");
-console.log("兼容层：Anthropic → OpenAI 方言");
+section("兼容层：Anthropic → OpenAI 方言");
 
 const offToOpenAI = anthropicToOpenAI({ model: "m", messages: [], thinking: { type: "disabled" } });
 check("关：发 reasoning_effort=none", offToOpenAI.reasoning_effort === "none", String(offToOpenAI.reasoning_effort));
@@ -178,8 +161,7 @@ const bareToOpenAI = anthropicToOpenAI({ model: "m", messages: [] });
 check("没写：不强加 reasoning_effort", !("reasoning_effort" in bareToOpenAI), JSON.stringify(bareToOpenAI));
 check("没写：不强加 thinking", !("thinking" in bareToOpenAI), JSON.stringify(bareToOpenAI));
 
-console.log("");
-console.log("兼容层：OpenAI → Anthropic 方言");
+section("兼容层：OpenAI → Anthropic 方言");
 
 // 签名要求 defaultMaxTokens（body 没带 max_tokens 时兜底）：用开放平台那份
 // 8192 默认值；这些用例不断言 max_tokens。
@@ -197,8 +179,7 @@ check("分级：换成预算", lowToAnthropic.thinking?.type === "enabled" && Nu
 const bareToAnthropic = openaiToAnthropic({ model: "m", messages: [] }, 4096);
 check("没写：不强加 thinking", !("thinking" in bareToAnthropic), JSON.stringify(bareToAnthropic));
 
-console.log("");
-console.log("兼容层本身");
+section("兼容层本身");
 
 check("没意图时两个方向都是空", JSON.stringify(thinkingFields({}, "openai")) === "{}" && JSON.stringify(thinkingFields({}, "anthropic")) === "{}");
 check(
@@ -208,7 +189,4 @@ check(
   JSON.stringify(thinkingFields({ thinking: { type: "disabled" } }, "openai")),
 );
 
-console.log("");
-console.log("结果");
-console.log(`pass=${pass} fail=${fail}`);
-process.exit(fail ? 1 : 0);
+finish();

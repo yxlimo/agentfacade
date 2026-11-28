@@ -14,23 +14,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { startGateway } from "./harness.ts";
+import { check, finish, section, startGateway } from "./harness.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SERVICE = "/agentfacade.admin.v1.AdminService";
-
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 /* ------------------------------------------------------------------ *
  * 网关
@@ -107,8 +94,7 @@ async function addAccount(alias: string): Promise<string> {
   return String(made.body?.id ?? "");
 }
 
-console.log("");
-console.log("点登录：告知去填推理 Key，不留登录记录");
+section("点登录：告知去填推理 Key，不留登录记录");
 
 const account = await addAccount("迁移后的账号");
 check("账号加上了", /^\d+$/.test(account), account);
@@ -137,10 +123,8 @@ check(
 check("没有留下登录记录", loginRecordsFor(account).length === 0, JSON.stringify(loginRecordsFor(account)));
 check("面板上不说正在登录", loginActivity(account).loggingIn === false);
 
-console.log("");
-console.log(`pass=${pass} fail=${fail}`);
 db.close();
 const { closeStore } = await import(lib("lib/store.ts"));
 closeStore();
 await gateway.stopAndWait();
-process.exit(fail ? 1 : 0);
+finish();

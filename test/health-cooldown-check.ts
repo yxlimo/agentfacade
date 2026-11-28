@@ -11,6 +11,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { check, finish, section } from "./harness.ts";
 
 // 临时目录走系统的 tmpdir：写死的 /tmp 在 Windows 上落到当前盘的根上，
 // 而且两次运行会撞在同一个目录上。
@@ -20,19 +21,6 @@ process.env.FACADE_DATA_DIR = DATA_DIR;
 const { app } = await import("../lib/router/app.ts");
 const { addAccount } = await import("../lib/providers.ts");
 const { setCooldown } = await import("../lib/cooldown.ts");
-
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 /** 起一个真的网关（本进程里）：/health 是它答的。 */
 const server = app.listen(0);
@@ -51,8 +39,7 @@ function accountOf(body: any, platform: string, accountId: string): any {
   return accounts.find((row: any) => row?.id === accountId) ?? null;
 }
 
-console.log("");
-console.log("/health 看得见冷却");
+section("/health 看得见冷却");
 
 {
   const cooled = addAccount({ platform: "minimax", alias: "冷却的账号" });
@@ -75,7 +62,5 @@ console.log("/health 看得见冷却");
   check("没冷却的账号 cooldown 是 null", free !== null && free?.cooldown === null, JSON.stringify(free?.cooldown));
 }
 
-console.log("");
-console.log(fail === 0 ? `全部通过（${pass} 项）` : `FAIL: ${fail} 项没过，${pass} 项过了`);
 server.close();
-process.exit(fail === 0 ? 0 : 1);
+finish();

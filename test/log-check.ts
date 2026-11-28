@@ -11,23 +11,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { check, finish } from "./harness.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const LOG = path.join(ROOT, "lib/log.ts");
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "log-check-"));
-
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 interface RunResult {
   status: number | null;
@@ -118,7 +106,4 @@ try {
 } finally {
   fs.rmSync(dataDir, { recursive: true, force: true });
 }
-
-console.log("");
-console.log(`${pass} ok, ${fail} failed`);
-if (fail) process.exit(1);
+finish();

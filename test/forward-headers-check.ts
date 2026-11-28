@@ -18,6 +18,7 @@ import path from "node:path";
 import { createServer } from "node:http";
 import type { IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
+import { check, finish, section } from "./harness.ts";
 
 // the lib modules open the store on import, so the data dir has to point
 // somewhere disposable before they load
@@ -25,24 +26,6 @@ process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "forward-hea
 
 const { openAiPlatformChat } = await import("../lib/router/openai-platform.ts");
 const { anthropicPlatformChat } = await import("../lib/router/upstreams/open-platform.ts");
-
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
 
 /** The account's inference key. */
 const KEY = "sk-test-0123456789abcdefghij"; // privacy:allow — fabricated sample
@@ -162,12 +145,4 @@ section("四、客户端那份 content-type / authorization 顶不掉网关自�
 
 server.close();
 
-console.log("");
-console.log(`${pass} ok, ${fail} fail`);
-if (fail > 0) {
-  console.log("");
-  console.log("转发出去的头不对 —— 见上面每条 FAIL。");
-  process.exitCode = 1;
-} else {
-  console.log("转发出去的头：客户端的 User-Agent 原样到上游，网关自己的头顶不掉。");
-}
+finish();

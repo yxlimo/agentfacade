@@ -17,6 +17,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { check, finish, section } from "./harness.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "idle-retryable-"));
 process.env.FACADE_DATA_DIR = tmp;
@@ -39,18 +40,6 @@ const { addAccount } = await import("../lib/providers.ts");
 const { writeOpenPlatformKey } = await import("../lib/open-platform-credentials.ts");
 const { handle } = await import("../lib/router/handle.ts");
 const { closeStore } = await import("../lib/store.ts");
-
-let pass = 0;
-let fail = 0;
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 // 上游吐一帧就不结束，或者把连接掐断
 let scenario = "";
@@ -191,16 +180,14 @@ for (const flagOn of [false, true]) {
 if (DUMP) {
   console.log(JSON.stringify(transcripts, null, 2));
 } else {
-  console.log("");
-  console.log("A 关（默认）：静默超时的帧逐字节照旧");
+section("A 关（默认）：静默超时的帧逐字节照旧");
   const offAnthropic = transcripts["off-anthropic-stall"];
   const offOpenAI = transcripts["off-openai-stall"];
   check("Anthropic 错误帧逐字节是今天的形状", errorFrameOf(offAnthropic, "anthropic") === EXPECTED_OFF_ANTHROPIC, JSON.stringify(errorFrameOf(offAnthropic, "anthropic")));
   check("OpenAI 错误帧逐字节是今天的形状", errorFrameOf(offOpenAI, "openai") === EXPECTED_OFF_OPENAI, JSON.stringify(errorFrameOf(offOpenAI, "openai")));
   check("关的时候没有 server_error 帧", !offAnthropic.includes("server_error") && !offOpenAI.includes("server_error"));
 
-  console.log("");
-  console.log("B 开：Anthropic 文案让 pi 认得出重试");
+section("B 开：Anthropic 文案让 pi 认得出重试");
   const onAnthropic = transcripts["on-anthropic-stall"];
   const aJson = errorJsonOf(onAnthropic, "anthropic");
   check("结构没变：event: error + type api_error", errorFrameOf(onAnthropic, "anthropic").startsWith("event: error\n") && aJson?.type === "error" && aJson?.error?.type === "api_error", JSON.stringify(aJson));
@@ -208,16 +195,14 @@ if (DUMP) {
   check("文案不再含 sent nothing", typeof aJson?.error?.message === "string" && !aJson.error.message.includes("sent nothing"), String(aJson?.error?.message));
   check("秒数取实际值", typeof aJson?.error?.message === "string" && aJson.error.message.includes(`${IDLE_MS / 1000}s`), String(aJson?.error?.message));
 
-  console.log("");
-  console.log("C 开：OpenAI 帧是可重试的那一族");
+section("C 开：OpenAI 帧是可重试的那一族");
   const onOpenAI = transcripts["on-openai-stall"];
   const oJson = errorJsonOf(onOpenAI, "openai");
   check("error.type 是 server_error", oJson?.error?.type === "server_error", JSON.stringify(oJson));
   check("error.code 是 upstream_idle_timeout", oJson?.error?.code === "upstream_idle_timeout", JSON.stringify(oJson));
   check("message 含 timed out", typeof oJson?.error?.message === "string" && oJson.error.message.includes("timed out"), String(oJson?.error?.message));
 
-  console.log("");
-  console.log("D 开：别的失败照旧");
+section("D 开：别的失败照旧");
   check("Anthropic 提前断的文案不变", errorFrameOf(transcripts["on-anthropic-cut"], "anthropic") === EXPECTED_OFF_ANTHROPIC_CUT, JSON.stringify(errorFrameOf(transcripts["on-anthropic-cut"], "anthropic")));
   check("OpenAI 提前断的文案不变", errorFrameOf(transcripts["on-openai-cut"], "openai") === EXPECTED_OFF_OPENAI_CUT, JSON.stringify(errorFrameOf(transcripts["on-openai-cut"], "openai")));
   check("提前断的文案是 upstream closed early", errorJsonOf(transcripts["on-anthropic-cut"], "anthropic")?.error?.message === CLOSED, JSON.stringify(errorJsonOf(transcripts["on-anthropic-cut"], "anthropic")));
@@ -231,5 +216,4 @@ await new Promise<void>((resolve) => route.close(() => resolve()));
 closeStore();
 fs.rmSync(tmp, { recursive: true, force: true });
 
-console.log(`\n${fail === 0 ? "PASS" : "FAIL"}: ${pass} passed, ${fail} failed`);
-if (fail > 0) process.exitCode = 1;
+finish();

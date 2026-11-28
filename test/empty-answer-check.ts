@@ -10,6 +10,7 @@ import { EventEmitter } from "node:events";
 import os from "node:os";
 import path from "node:path";
 import type Koa from "koa";
+import { check, finish, section } from "./harness.ts";
 
 // 网关的模块加载时就会开库，所以先给它一个自己的数据目录。
 process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "buddy-empty-answer-"));
@@ -29,12 +30,6 @@ const uctxWith = (lastFinish?: UpstreamContext["lastFinish"]): UpstreamContext =
   workbuddyModel: () => null,
   lastFinish,
 });
-let pass = 0;
-let fail = 0;
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) { pass++; console.log(`  ok   ${name}`); }
-  else { fail++; console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`); }
-}
 
 // 正文 = 0。原来的 30684 差出来是 6，落在判据（<=5）之外，所以改掉的是
 // 这组数，不是判据：判据来自实测（100/1063 次的差值 <= 5）。
@@ -128,8 +123,7 @@ async function finishOf(frames: unknown[]): Promise<{ reason?: string; content?:
   return got;
 }
 
-console.log("");
-console.log("上游空答复：结束原因与片段结构");
+section("上游空答复：结束原因与片段结构");
 
 const reasoningStop = await finishOf([
   { choices: [{ delta: { reasoning_content: "x" }, finish_reason: null }] },
@@ -161,7 +155,4 @@ const noFinishDetail = emptyAnswerDetail(uctxWith(), "pi");
 check("没给结束原因：未给", noFinishDetail.includes("结束原因=未给"), noFinishDetail);
 check("没给片段：未给", noFinishDetail.includes("片段=未给"), noFinishDetail);
 
-console.log("");
-console.log("结果");
-console.log(`pass=${pass} fail=${fail}`);
-if (fail > 0) process.exitCode = 1;
+finish();

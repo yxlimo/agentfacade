@@ -16,19 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { startFakeUpstream } from "./fake-upstream.ts";
-
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
+import { check, finish } from "./harness.ts";
 
 // ── 模块本体 ─────────────────────────────────────────────────────────────
 
@@ -161,10 +149,4 @@ await watcher.close();
   }
 }
 
-console.log("");
-if (fail === 0) {
-  console.log("假上游与探针开关：" + pass + " 项全过。");
-} else {
-  console.log("假上游与探针开关：" + pass + " 项过，" + fail + " 项没过。");
-  process.exitCode = 1;
-}
+finish();

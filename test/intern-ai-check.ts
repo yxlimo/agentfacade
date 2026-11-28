@@ -35,22 +35,9 @@ import {
 } from "../lib/intern-ai/quota.ts";
 import { parseModelList, parseModelRow } from "../lib/intern-ai/models.ts";
 import { consoleAuthHeaders, withQuery } from "../lib/intern-ai/platform.ts";
+import { check, finish, section } from "./harness.ts";
 
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-console.log("");
-console.log("错误的归类");
+section("错误的归类");
 
 const captchaError = classify(200, { msgCode: "B0501", msg: "Human verification failed" }, "登录");
 check("人机校验是单独一类", captchaError.kind === "captcha", captchaError.kind);
@@ -68,8 +55,7 @@ check("500 是上游的问题", classify(500, {}, "测试").kind === "upstream")
 check("错误信息里带着上游说的", classify(400, { msg: "字段不对" }, "测试").message.includes("字段不对"));
 check("错误信息是中文", /[一-龥]/.test(classify(401, {}, "测试").message));
 
-console.log("");
-console.log("登录");
+section("登录");
 
 check("邮箱的 type 是 1", loginBody("a@b.com", "enc").type === "1"); // privacy:allow — 编造的样例 (fabricated sample)
 check("手机号的 type 是 2", loginBody("13800000000", "enc").type === "2");
@@ -104,8 +90,7 @@ check("解开是「账号||密码」", plain.startsWith("13800000000||s3cret"), 
 const stamp = plain.slice("13800000000||s3cret".length);
 check("解开的是十位 unix 秒", /^\d{10}$/.test(stamp), stamp);
 
-console.log("");
-console.log("token");
+section("token");
 
 // 一个编出来的 JWT：载荷里 jti 是账号 id，exp 是到期时刻
 const fakeJwt = (payload: any) =>
@@ -118,8 +103,7 @@ check("到期时刻是毫秒", tokenExpiryMs(jwt) === 1793867171000, String(toke
 check("不是 token 的时候不炸", ssoUidFromToken("not-a-jwt") === "");
 check("坏 token 的到期时刻是 0", tokenExpiryMs("not-a-jwt") === 0);
 
-console.log("");
-console.log("cookie");
+section("cookie");
 
 const jar = ["uaa-token=abc; Path=/; HttpOnly; Secure", "acw_tc=def; Path=/; HttpOnly"];
 check("cookie 头是分号隔开的", cookieHeader(jar) === "uaa-token=abc; acw_tc=def", cookieHeader(jar));
@@ -130,8 +114,7 @@ check("控制台要带 Bearer", authHeaders.Authorization === "Bearer tok");
 check("控制台还要带 cookie", authHeaders.Cookie === "uaa-token=tok; ssouid=100000001", authHeaders.Cookie);
 check("没有会话就只带 Bearer", Object.keys(consoleAuthHeaders("tok")).length === 1);
 
-console.log("");
-console.log("墨点余额");
+section("墨点余额");
 
 // 形状照平台真实回答抄的：墨点是小数字符串，时间是「本地时间，没有时区」
 const balanceBody = {
@@ -181,8 +164,7 @@ check("计算时刻读到了", bal.calculatedAt === "2026-10-22 16:28:14");
 check("没开窗口的窗口 enabled 是 false", parseCreditWindow("x", {}).enabled === false);
 check("空的回答不炸", parseBalance(null).availableCredits === 0);
 
-console.log("");
-console.log("墨点批次");
+section("墨点批次");
 
 const pack = parseCreditPack({
   pkg_id: "pkg_free_monthly_base",
@@ -207,8 +189,7 @@ check("批次的收支类型读到了", pack.incomeExpenseType === "platform_gra
 check("批次的到期时刻读到了", pack.expireAt === "2099-12-31 23:59:59");
 check("空的批次不炸", parseCreditPack({}).id === "");
 
-console.log("");
-console.log("墨点流水");
+section("墨点流水");
 
 const tx = parseTransaction({
   occurred_at: "2026-10-22 00:00:00",
@@ -250,8 +231,7 @@ check("用量汇总的墨点是小数", usage.consumedCredits === 8.302, String(
 check("用量汇总的按天明细读到了", usage.dailyUsage.length === 1 && usage.dailyUsage[0]!.consumedCredits === 5.68);
 check("空的用量汇总不炸", parseUsageSummary({}).totalTokens === 0);
 
-console.log("");
-console.log("还剩多少墨点");
+section("还剩多少墨点");
 
 const packs = [pack, parseCreditPack({ pkg_id: "pkg_2", status: "expired", remaining_credits: "999" })];
 check("能用的是余额和窗口里小的那个", usableCredits(bal, packs) === 1.698, String(usableCredits(bal, packs)));
@@ -266,8 +246,7 @@ check("状态是 voided 的批次算过期", packExpired({ ...pack, status: "voi
 check("状态是 used_up 的批次算过期", packExpired({ ...pack, status: "used_up" }));
 check("available 的批次不算过期", !packExpired(pack));
 
-console.log("");
-console.log("墨点怎么算");
+section("墨点怎么算");
 
 // 平台给的例子：缓存命中 100000 @2，未命中 500000 @10，输出 200000 @40 = 13.2
 const points = estimateInkPoints(
@@ -286,8 +265,7 @@ check(
 );
 check("空用量不扣墨点", estimateInkPoints(INTERN_AI_MODEL_PRICES["minimax-m3"]!, { cachedInputTokens: 0, inputTokens: 0, outputTokens: 0 }) === 0);
 
-console.log("");
-console.log("key");
+section("key");
 
 const dKey = parseDiscoveryKey({
   id: "ak_TESTONLY000000000000000000",
@@ -313,8 +291,7 @@ const createdKey = parseDiscoveryKey({
 check("创建的回答里带着完整的 key", createdKey.plainKey === "sk-fullvalue");
 check("创建的回答里 id 也在", createdKey.id === "ak_TESTONLY111111111111111111");
 
-console.log("");
-console.log("模型清单");
+section("模型清单");
 
 const modelList = parseModelList({
   object: "list",
@@ -342,14 +319,11 @@ check("能力读到了", row.capabilities.length === 2);
 check("支持的协议读到了", row.supportedProtocols.length === 3);
 check("空的一行也不炸", parseModelRow({}).id === "");
 
-console.log("");
-console.log("地址");
+section("地址");
 
 check("查询参数拼上了", withQuery("https://x.cn/a", { page: 5 }) === "https://x.cn/a?page=5");
 check("空的值不拼", withQuery("https://x.cn/a", { page: undefined }) === "https://x.cn/a");
 check("已有的问号后面用 &", withQuery("https://x.cn/a?b=1", { c: 2 }) === "https://x.cn/a?b=1&c=2");
 check("值要转义", withQuery("https://x.cn/a", { q: "a b" }) === "https://x.cn/a?q=a%20b");
 
-console.log("");
-console.log(`pass=${pass} fail=${fail}`);
-if (fail) process.exit(1);
+finish();
