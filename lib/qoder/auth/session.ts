@@ -52,7 +52,6 @@ export function loginHint(providerId = "qoder"): string {
 }
 
 export function loadSession(providerId = "qoder"): QoderSession | null {
-  const region = regionOf(providerId);
   return readSession<QoderSession>(sessionId(providerId), hasTokens);
 }
 
