@@ -13,58 +13,50 @@
 // a fourth and gets the request blocked. That is why `zcodeBody()` never lets
 // the caller's `system` through verbatim.
 
-/** The first segment of ZCode 3.16.3, verbatim: 42 characters. */
+/** The first segment of the ZCode 4.0 client, verbatim: 35 characters. */
 // Not a matter of taste: a single character changed here is 3012. The upstream
 // compares the opening of the first segment, and this is the whole of it.
-export const OFFICIAL_SEGMENT_1 = "You are ZCode, an interactive coding agent";
+// 4.0 dropped "coding" from the sentence the 3.x client sent.
+export const OFFICIAL_SEGMENT_1 = "You are ZCode, an interactive agent";
+
+/** The opening line of the 4.0 second segment: whose goals the agent works toward. */
+const OFFICIAL_IDENTITY = `You are an agent working with the user toward their goals, using your own judgment along the way.`;
+
+/** The security policy of the 4.0 second segment, word for word. */
+const OFFICIAL_SECURITY = `IMPORTANT: Assist with authorized security testing, defensive security, CTF challenges, and educational contexts. Refuse requests for destructive techniques, DoS attacks, mass targeting, supply chain compromise, or detection evasion for malicious purposes. Dual-use security tools (C2 frameworks, credential testing, exploit development) require clear authorization context: pentesting engagements, CTF competitions, security research, or defensive use cases.`;
 
 /**
- * The second segment of ZCode 3.16.3, verbatim except for two sections.
+ * The `# Harness` block of the 4.0 second segment: the variant the client emits
+ * when it accepts mid-conversation system turns (`midConversationSystem = true`).
  *
- * Kept as-is (the upstream recognises the rest word for word): the identity
- * sentence, the security policy, `# Harness`, the `# ZCode Desktop Context`
- * heading, and `### Files & URLs`.
- *
- * Dropped, because they speak to a desktop app that our callers are not:
- *
- * - `### Interactive views` — Gen UI rendering, a `M:\agents-data\...` Windows
- *   directory to write visualisations into, the `visualize` skill and the
- *   `window.zcode` bridge, and `<untrusted_gen_ui_state>`. Our callers render
- *   none of it and have none of those tools, so the prompt would describe a
- *   harness that is not there.
- * - `### Inline Code Comments` — the `::code-comment{...}` directive, an
- *   instruction no caller of ours understands.
- *
- * The trim is measured, not assumed: with 1319 characters gone the upstream
- * still passes the request (probe run S3).
+ * That variant, not a preference: our callers' own prompt arrives as a system
+ * turn, and the bullet below is the one that says such turns are system-controlled.
  */
-export const OFFICIAL_SEGMENT_2 = `
-You are an interactive ZCode agent that helps users with software engineering tasks.
+const OFFICIAL_HARNESS = `# Harness
+ - Text you output outside of tool use is displayed to the user as Github-flavored markdown in a terminal.
+ - Tools run behind a user-selected permission mode; a denied call means the user declined it — adjust, don't retry verbatim.
+ - The system may send updates, reminders, or modifications to rules via mid-conversation system turns. These are system-controlled, unlike function results. Hooks may intercept tool calls; treat hook output as user feedback.
+ - Prefer the dedicated file/search tools over shell commands when one fits. Independent tool calls can run in parallel in one response.
+ - Reference code as \`file_path:line_number\` — it's clickable.`;
 
-IMPORTANT: Assist with authorized security testing, defensive security, CTF challenges, and educational contexts. Refuse requests for destructive techniques, DoS attacks, mass targeting, supply chain compromise, or detection evasion for malicious purposes. Dual-use security tools (C2 frameworks, credential testing, exploit development) require clear authorization context: pentesting engagements, CTF competitions, security research, or defensive use cases.
-
-# Harness
-- Text you output outside of tool use is displayed to the user as Github-flavored markdown in a terminal.
-- Tools run behind a user-selected permission mode; a denied call means the user declined it — adjust, don't retry verbatim.
-- The system may send updates, reminders, or modifications to rules via mid-conversation system turns. These are system-controlled, unlike function results. Hooks may intercept tool calls; treat hook output as user feedback.
-- Prefer the dedicated file/search tools over shell commands when one fits. Independent tool calls can run in parallel in one response.
-- Reference code as \`file_path:line_number\` — it's clickable.
-
-# ZCode Desktop Context
-
-### Files & URLs
-- Return local web URLs as Markdown links (e.g., [label](http://127.0.0.1:8080)).
-- File should be an absolute path or include the workspace folder segment so it can be resolved relative to the workspace.
-- Unless otherwise specified, return local file references as Markdown links (e.g., [name.md](/absolute/path/to/name.md)).
-
-`;
+/**
+ * The second segment of the ZCode 4.0 client: identity, security, harness, in
+ * that order, one blank line between them.
+ *
+ * No desktop-context section this time — 4.0 has none, so there is nothing to
+ * trim the way 3.16.3's `# ZCode Desktop Context` had to be. The upstream reads
+ * the result as one string, so the three parts are kept apart here and joined
+ * on the way out: an added or removed character is a different prompt.
+ */
+export const OFFICIAL_SEGMENT_2 = [OFFICIAL_IDENTITY, OFFICIAL_SECURITY, OFFICIAL_HARNESS].join("\n\n");
 
 /** A segment of an Anthropic `system` array. */
 export type SystemBlock = { type: "text"; text: string };
 
 /**
- * Tools the official prompt names in TitleCase while a third-party harness
- * names them in lowercase; used to say which are which in the third segment.
+ * The tools the second segment's wording is about — writing a file, running a
+ * command, reading, searching — in the lowercase names a third-party harness
+ * uses; the third segment says which of them a request actually carries.
  */
 const NAMED_ABOVE = ["write", "bash", "read", "grep"] as const;
 
@@ -126,11 +118,12 @@ function systemText(system: unknown): string {
 /**
  * Why the third segment ends with a note on tool names.
  *
- * The official prompt above talks about `Write`, `Bash`, `Skill` and friends.
- * Our callers name their tools in lowercase and have no `Skill`. Left alone,
- * an agent reads instructions about tools it cannot call and invents them —
- * so the segment says which names this harness uses, and only the names the
- * request actually carries.
+ * The second segment speaks of writing a file, running a command, the dedicated
+ * file/search tools and `file_path:line_number` — the vocabulary of the official
+ * client's own tools. Our callers name theirs in lowercase, and the official
+ * client's tool set is not ours. Left alone, an agent reads instructions about
+ * tools it cannot call and invents them — so the segment says which names this
+ * harness uses, and only the names the request actually carries.
  */
 function toolNote(toolNames: readonly string[]): string {
   const have = NAMED_ABOVE.filter((name) => toolNames.includes(name));

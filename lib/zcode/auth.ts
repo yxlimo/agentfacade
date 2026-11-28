@@ -35,8 +35,14 @@ export const ZCODE_BASE = configString("ZCODE_BASE_URL", "https://zcode.z.ai").r
 /** 用哪家：智谱的 Z.ai（zai）还是 BigModel（bigmodel）。 */
 export const ZCODE_PROVIDER = configString("ZCODE_PROVIDER", "zai");
 
-/** 客户端报的版本号。 */
-export const ZCODE_VERSION = configString("ZCODE_VERSION", "3.16.3");
+/**
+ * 客户端报的版本号。
+ *
+ * 与系统提示词是一对指纹：4.0 的版本头配 3.x 的提示词，上游判成假冒
+ * （405 + code 3012），而 3.16.3 的提示词现在只拿到「200 + 空答复」。
+ * 所以换 ./system.ts 那两段的同时也换它。
+ */
+export const ZCODE_VERSION = configString("ZCODE_VERSION", "4.0.0");
 
 /** 轮询的间隔与上限。 */
 export const ZCODE_POLL_INTERVAL_MS = configNumber("ZCODE_POLL_INTERVAL_MS", 3000);

@@ -1,4 +1,4 @@
-// test/zcode-headers-check.ts — ZCode 的请求头，跟官方桌面端 3.16.3 对。
+// test/zcode-headers-check.ts — ZCode 的请求头，跟官方桌面端 4.0 对（4.0 的头与 3.x 相同，只有版本号不同）。
 //
 //   node --experimental-strip-types test/zcode-headers-check.ts
 //
