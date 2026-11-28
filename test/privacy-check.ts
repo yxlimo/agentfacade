@@ -26,6 +26,7 @@ import { fileURLToPath } from "node:url";
 import { check, finish } from "./harness.ts";
 import { ALLOW_MARKER, mask, scanFile, scanText } from "../check-privacy.ts";
 
+process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "privacy-check-"));
 
 /** The kinds the scanner reports for one piece of text. */
 function kinds(text: string): string[] {

@@ -11,6 +11,11 @@
 import { select, SelectionStop } from "../lib/router/selection.ts";
 import { AuthError } from "../lib/credential.ts";
 import { check, finish } from "./harness.ts";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "selection-check-"));
 
 /** 一个候选：记下自己试过没有，然后成功或者失败。 */
 function candidate(

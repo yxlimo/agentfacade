@@ -34,6 +34,11 @@
 import { rewriteCodeComments, codeCommentStream } from "../lib/zcode/rewrite.ts";
 import type { StreamRewriter } from "../lib/zcode/rewrite.ts";
 import { check, finish } from "./harness.ts";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "zcode-rewrite-check-"));
 
 const show = (text: string) => JSON.stringify(text);
 

@@ -1,4 +1,5 @@
 // 快照是按 Provider id 存的：按 kind 取会取到 undefined。
+import "./data-dir-setup.ts";
 import { snapshotEntry } from "../lib/admin/upstreams.ts";
 import { check, finish } from "./harness.ts";
 

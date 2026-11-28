@@ -16,6 +16,7 @@
 // 假上游只有 Qoder 那一个：400 发生在任何上游调用之前，上游只是让
 // 「single 照常路由」这一半有个能答话的地方。
 
+import "./data-dir-setup.ts";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";

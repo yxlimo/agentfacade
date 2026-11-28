@@ -14,6 +14,11 @@
 
 import { scrubForLog } from "../lib/log-scrub.ts";
 import { check, finish, section } from "./harness.ts";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "log-scrub-check-"));
 
 /** 一个编造的 UUID：形状是真的，内容是假的。 */
 const FAKE_UUID = "01a158db-ad50-775e-8c08-6ff8df765b64";

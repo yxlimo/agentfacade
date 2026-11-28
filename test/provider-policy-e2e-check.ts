@@ -26,6 +26,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { check, finish, startGateway as startHarness } from "./harness.ts";
+process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "provider-policy-e2e-check-"));
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SERVICE = "/agentfacade.admin.v1.AdminService";

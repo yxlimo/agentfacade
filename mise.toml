@@ -52,6 +52,10 @@ run = "node --experimental-strip-types check-privacy.ts"
 description = "Check the privacy scanner (the shapes it catches, the ones it lets go)"
 run = "node --experimental-strip-types test/privacy-check.ts"
 
+[tasks."test:data-dir"]
+description = "Every check that opens the DB or starts a gateway must isolate FACADE_DATA_DIR"
+run = "node --experimental-strip-types test/data-dir-guard-check.ts"
+
 [tasks."test:log"]
 description = "Check the logger: verbatim text, stdout/stderr split, level filter, JSON and multi-arg (subprocess, no network)"
 run = "node --experimental-strip-types test/log-check.ts"
@@ -709,7 +713,7 @@ depends = ["test:minimax:fallback", "test:minimax:credits", "test:minimax:credit
 
 [tasks."check:misc"]
 description = "Catalogue parity, cleanup rules, the helper scripts, the privacy scanner and the offline matrix (test/, helper/, check-privacy.ts)"
-depends = ["test:catalog-parity", "test:cleanup", "test:helper", "test:privacy", "test:log", "test:verify", "test:probe", "test:fake-upstream", "test:e2e:matrix", "test:workbuddy"]
+depends = ["test:catalog-parity", "test:cleanup", "test:helper", "test:privacy", "test:log", "test:verify", "test:probe", "test:fake-upstream", "test:e2e:matrix", "test:workbuddy", "test:data-dir"]
 
 [tasks."test:verify"]
 description = "Check the diff-based gate chooser (which gates each change needs)"

@@ -1,4 +1,5 @@
 // ZCode 登录窗口的到期时间：平台给的是秒。
+import "./data-dir-setup.ts";
 import { expiresAtMs } from "../lib/zcode/auth.ts";
 import { check, finish } from "./harness.ts";
 

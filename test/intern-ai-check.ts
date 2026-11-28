@@ -8,6 +8,7 @@
 //
 // 用的数据是按平台真实回答的形状编出来的，值不是账号里的真数。
 
+import "./data-dir-setup.ts";
 import {
   captchaHeaders,
   classify,

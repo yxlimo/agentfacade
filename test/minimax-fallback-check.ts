@@ -16,6 +16,9 @@ import http from "node:http";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { check, finish, startGateway as startHarness, type Gateway as HarnessGateway } from "./harness.ts";
+import os from "node:os";
+
+process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "minimax-fallback-check-"));
 
 const SERVICE = "/agentfacade.admin.v1.AdminService";
 const MODEL = "MiniMax-M3.1-Flash";

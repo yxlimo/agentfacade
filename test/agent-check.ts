@@ -7,6 +7,11 @@
 
 import { detectAgent, detectSession, clientForwardHeaders } from "../lib/agent.ts";
 import { check, finish } from "./harness.ts";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "agent-check-"));
 
 
 console.log("");

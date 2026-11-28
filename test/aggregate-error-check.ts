@@ -20,6 +20,9 @@ import { DatabaseSync } from "node:sqlite";
 import { startGateway as startHarness, type Gateway as HarnessGateway, check, finish } from "./harness.ts";
 import { legacyErrorFrame, legacyQueueMessage } from "./legacy-wire.ts";
 
+import os from "node:os";
+
+process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "aggregate-error-check-"));
 const SERVICE = "/agentfacade.admin.v1.AdminService";
 /** 假上游对它答 400（这个上游没有这个模型）。 */
 const MODEL_A = "MiniMax-M3.1-Flash";

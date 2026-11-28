@@ -7,6 +7,7 @@
 //
 // 用的数据是编出来的，不是账号里的真数。
 
+import "./data-dir-setup.ts";
 import {
   classify,
   cookieHeader,

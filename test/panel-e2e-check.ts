@@ -27,6 +27,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { check, section, finish, startGateway } from "./harness.ts";
+import os from "node:os";
+
+process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "panel-e2e-check-"));
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 

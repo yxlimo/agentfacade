@@ -18,6 +18,9 @@ import { fileURLToPath } from "node:url";
 import { check, finish } from "./harness.ts";
 import { commonTraitsOf, lookupModelId, normalizeModelId } from "../lib/common-model-traits.ts";
 
+import os from "node:os";
+
+process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "model-traits-check-"));
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FILE = path.join(HERE, "..", "lib", "model-traits.json");
 

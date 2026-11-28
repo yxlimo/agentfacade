@@ -13,6 +13,7 @@
 // 状态与原因都是「读数据库算出来的」：所以测试直接往数据库里写会话、写
 // 登录会话、写 /health 的缓存，然后问网关。
 
+import "./data-dir-setup.ts";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";

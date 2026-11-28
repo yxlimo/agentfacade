@@ -22,6 +22,10 @@ import {
   parseTomlTasks,
   planTasks,
 } from "../tools/verify-changes.ts";
+import fs from "node:fs";
+import os from "node:os";
+
+process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "verify-changes-check-"));
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 

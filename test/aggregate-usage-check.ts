@@ -20,6 +20,9 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { startGateway as startHarness, type Gateway as HarnessGateway, check, finish } from "./harness.ts";
 
+import os from "node:os";
+
+process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "aggregate-usage-check-"));
 const SERVICE = "/agentfacade.admin.v1.AdminService";
 const MODEL = "MiniMax-M3.1-Flash";
 /** 公布出去的模型名：客户端写的是它，用量表里的 agent_model 也是它。 */

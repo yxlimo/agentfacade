@@ -12,6 +12,11 @@
 
 import { BILLING_DESCRIPTORS, billingFor, readModelBilling } from "../lib/catalog-billing.ts";
 import { check, finish } from "./harness.ts";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "catalog-billing-check-"));
 
 
 // tokenrhythm: per-million prices, CNY stated, effective price equals the list price
