@@ -20,6 +20,7 @@ extend:
       - lib/admin/platform-headers.ts
       - lib/admin/platform-header-injection.ts
       - lib/admin/upstreams.ts
+      - lib/admin/upstreams/**
       - lib/admin/upstream-state.ts
       - lib/admin/platform-state.ts
       - lib/admin/accounts.ts
