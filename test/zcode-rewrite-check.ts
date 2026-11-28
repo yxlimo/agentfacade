@@ -33,11 +33,7 @@
 
 import { rewriteCodeComments, codeCommentStream } from "../lib/zcode/rewrite.ts";
 import type { StreamRewriter } from "../lib/zcode/rewrite.ts";
-
-const check = (name: string, ok: boolean, detail = "") => {
-  console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : ` — ${detail}`}`);
-  if (!ok) process.exitCode = 1;
-};
+import { check, finish } from "./harness.ts";
 
 const show = (text: string) => JSON.stringify(text);
 
@@ -708,5 +704,4 @@ console.log("── 9. 模型写坏的指令 ──");
   }
 }
 
-console.log("");
-console.log(process.exitCode ? "FAIL" : "全部通过");
+finish();

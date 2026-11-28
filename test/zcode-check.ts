@@ -1,10 +1,6 @@
 // ZCode 登录窗口的到期时间：平台给的是秒。
 import { expiresAtMs } from "../lib/zcode/auth.ts";
-
-const check = (name: string, ok: boolean, detail = "") => {
-  console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : ` — ${detail}`}`);
-  if (!ok) process.exitCode = 1;
-};
+import { check, finish } from "./harness.ts";
 
 const now = Date.now();
 
@@ -35,3 +31,5 @@ check(
   expiresAtMs(aSecond) > 1e11,
   String(expiresAtMs(aSecond)),
 );
+
+finish();

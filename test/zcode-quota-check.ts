@@ -33,6 +33,7 @@ import path from "node:path";
 import type { HealthSnapshot, QuotaView } from "../lib/provider-kinds.ts";
 // ProviderRow 在 lib/providers.ts 里（注册表只是用它，不导出它）。
 import type { ProviderRow } from "../lib/providers.ts";
+import { check, section, finish } from "./harness.ts";
 
 // The ZCode session layer reads config while the module is evaluated, so the
 // data directory and the fake upstream's address have to be set before the
@@ -160,26 +161,6 @@ const { setSecret } = await import("../lib/store.ts");
 const { providerSecretId } = await import("../lib/credential-ids.ts");
 const { CredentialState } = await import("../lib/gen/agentfacade/admin/v1/admin_pb.ts");
 const { zcodeStatus } = await import("../lib/zcode/auth.ts");
-
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
 
 const ACCOUNT = {
   id: "acc-zcode-1",
@@ -783,6 +764,4 @@ closeStore();
 fake.close();
 fs.rmSync(DATA_DIR, { recursive: true, force: true });
 
-console.log("");
-console.log(fail === 0 ? `全部通过（${pass} 项）` : `FAIL: ${fail} 项没过，${pass} 项过了`);
-if (fail > 0) process.exitCode = 1;
+finish();

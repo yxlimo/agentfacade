@@ -9,21 +9,13 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { check, finish } from "./harness.ts";
 
 // 自己的一份数据目录：下面写的会话不能留在下一次运行里。
 process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "zcode-session-"));
 
 const { setSecret, deleteSecret, getSecret } = await import("../lib/store.ts");
 const { loadSession, forgetSession, zcodeStatus } = await import("../lib/zcode/auth.ts");
-
-let pass = 0;
-let fail = 0;
-function check(name: string, ok: unknown, detail = ""): void {
-  const good = Boolean(ok);
-  console.log(`  ${good ? "ok  " : "FAIL"} ${name}${good ? "" : ` — ${detail}`}`);
-  if (good) pass++;
-  else fail++;
-}
 
 const SESSION_ID = "session:provider:zcode";
 
@@ -94,6 +86,4 @@ console.log("旧位置不再认：注销的账号不会带着旧身份回来");
   check("旧位置真的没了", getSecret("session:zcode") === null, String(getSecret("session:zcode")));
 }
 
-console.log("");
-console.log(fail === 0 ? `全部通过（${pass} 项）` : `FAIL: ${fail} 项`);
-if (fail > 0) process.exitCode = 1;
+finish();

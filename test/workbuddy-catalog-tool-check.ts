@@ -42,23 +42,11 @@ import {
   type CatalogEntry,
   type Probe,
 } from "../scripts/workbuddy-catalog.ts";
+import { check, finish } from "./harness.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SCRIPT = path.join(ROOT, "scripts", "workbuddy-catalog.ts");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "workbuddy-catalog-tool-"));
-
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 /* ------------------------------------------------------------------ *
  * 造一份客户端的 product config
@@ -586,6 +574,4 @@ check(
 
 fs.rmSync(tmp, { recursive: true, force: true });
 
-console.log("");
-console.log(fail === 0 ? `全部通过（${pass} 项）` : `FAIL: ${fail} 项没过，${pass} 项过了`);
-process.exit(fail === 0 ? 0 : 1);
+finish();

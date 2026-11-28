@@ -9,6 +9,7 @@ import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { check, finish } from "./harness.ts";
 
 // The store opens its file the first time it is asked for it, so the data
 // directory has to point at a temporary one before anything imports it.
@@ -20,19 +21,6 @@ const { clampEffort } = await import("../lib/workbuddy/models.ts");
 const { chatHeaders } = await import("../lib/workbuddy/auth.ts");
 const { uuidv7Hex } = await import("../lib/ids.ts");
 const { cliFetch } = await import("../lib/http.ts");
-
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 const model = {
   id: "hy3",
@@ -716,6 +704,4 @@ console.log("the panel's numbers");
   console.log(`  note: ${credits?.note}`);
 }
 
-console.log("");
-console.log(`pass=${pass} fail=${fail}`);
-if (fail) process.exit(1);
+finish();

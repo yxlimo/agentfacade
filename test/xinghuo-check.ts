@@ -7,26 +7,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { check, section, finish } from "./harness.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "xinghuo-"));
 process.env.FACADE_DATA_DIR = tmp;
-
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(name: string): void {
-  console.log(name);
-}
 
 const { kindOf, policiesOfKind } = await import("../lib/provider-kinds.ts");
 // 种类登记在注册表里：导入它，种类才都在。
@@ -195,6 +179,4 @@ const { closeStore } = await import("../lib/store.ts");
 closeStore();
 fs.rmSync(tmp, { recursive: true, force: true });
 
-console.log("");
-console.log(`${pass} 项过了，${fail} 项没过`);
-process.exit(fail === 0 ? 0 : 1);
+finish();

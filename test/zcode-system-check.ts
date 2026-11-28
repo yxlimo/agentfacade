@@ -17,6 +17,7 @@ import path from "node:path";
 import type { Json } from "../lib/json.ts";
 // Type-only, so it stays erased and the config-reads-at-import rule above holds.
 import type { ZcodeSession } from "../lib/zcode/auth.ts";
+import { check, finish } from "./harness.ts";
 
 // The ZCode session layer reads config while the module is evaluated, so the
 // import happens after the data directory is set (same reason as
@@ -29,11 +30,6 @@ const { OFFICIAL_SEGMENT_1, OFFICIAL_SEGMENT_2, zcodeSystem, toolNamesOf } = awa
   "../lib/zcode/system.ts"
 );
 const { ZCODE_MODELS, zcodeEffortFor } = await import("../lib/zcode/models.ts");
-
-const check = (name: string, ok: boolean, detail = "") => {
-  console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : ` — ${detail}`}`);
-  if (!ok) process.exitCode = 1;
-};
 
 // Declared as ZcodeSession at the source: zcodeBody takes a session object,
 // not a loose JSON bag.
@@ -388,4 +384,4 @@ console.log("反证：原样直传会被这些断言拦下");
   check("段 2 多一个字符也红", mutatedFailed.includes("a5-segment2-length"), mutatedFailed.join(","));
 }
 
-console.log("");
+finish();

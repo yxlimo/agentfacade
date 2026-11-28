@@ -17,27 +17,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { check, section, finish } from "./harness.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "zcode-retry-"));
 process.env.FACADE_DATA_DIR = tmp;
-
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(name: string): void {
-  console.log("");
-  console.log(name);
-}
 
 async function caught(run: () => Promise<unknown>): Promise<any> {
   try {
@@ -201,5 +184,4 @@ section("401/402/429: real status lands on credential/no-balance/rate-limit");
 await fake.close();
 fs.rmSync(tmp, { recursive: true, force: true });
 
-console.log(`\n${pass} passed, ${fail} failed`);
-if (fail > 0) process.exitCode = 1;
+finish();

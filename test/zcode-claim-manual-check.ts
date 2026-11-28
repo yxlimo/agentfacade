@@ -33,6 +33,7 @@ import os from "node:os";
 import path from "node:path";
 import { startFakeUpstream, type CapturedRequest } from "./fake-upstream.ts";
 import { captureLog } from "./log-capture.ts";
+import { check, section, finish } from "./harness.ts";
 
 // 会话层在模块求值时读配置，所以数据目录与假上游的地址要设好才能 import
 // （与 test/zcode-claim-check.ts 同一套做法）。
@@ -215,26 +216,6 @@ const { claimZcodePlanManually, fetchCaptchaConfig } = await import(
 const { getZcodeClaimStatus } = await import("../lib/admin/zcode-claim.ts");
 const { peekHealthSnapshot, putHealthSnapshot } = await import("../lib/health-cache.ts");
 import type { HealthSnapshot } from "../lib/provider-kinds.ts";
-
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(title: string): void {
-  console.log("");
-  console.log(title);
-}
 
 /** 每一节之前把计数与模式归零。 */
 function reset(
@@ -549,9 +530,4 @@ closeStore();
 await fake.close();
 fs.rmSync(DATA_DIR, { recursive: true, force: true });
 
-console.log("");
-console.log(fail === 0 ? `全部通过（${pass} 项）` : `FAIL: ${fail} 项没过，${pass} 项过了`);
-if (fail > 0) {
-  for (const p of problems) console.log(`  · ${p}`);
-  process.exitCode = 1;
-}
+finish();

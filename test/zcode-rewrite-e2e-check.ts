@@ -33,26 +33,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-
-let pass = 0;
-let fail = 0;
-const problems: string[] = [];
-
-function check(name: string, ok: unknown, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    problems.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
-
-function section(name: string): void {
-  console.log("");
-  console.log(name);
-}
+import { check, section, sleep, finish } from "./harness.ts";
 
 const show = (text: string) => JSON.stringify(text);
 
@@ -119,8 +100,6 @@ const USAGE = { input_tokens: 11, output_tokens: 37 };
 /* ------------------------------------------------------------------ *
  * The fake upstream
  * ------------------------------------------------------------------ */
-
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Every request the gateway made, for the "it really went upstream" assertions */
 const seen: { path: string; body: any }[] = [];
@@ -974,13 +953,6 @@ section("5. 非文本块逐字节");
  * 收尾
  * ------------------------------------------------------------------ */
 
-console.log("");
-if (fail) {
-  console.log(`FAIL ${fail} 项`);
-  for (const problem of problems) console.log(`  - ${problem}`);
-} else {
-  console.log(`全部通过（${pass} 项）`);
-}
 server.close();
 upstream.close();
-process.exit(fail ? 1 : 0);
+finish();

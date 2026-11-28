@@ -29,6 +29,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { WorkBuddyModel } from "../lib/workbuddy/models.ts";
+import { check, finish } from "./harness.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "workbuddy-catalog-"));
@@ -41,19 +42,6 @@ const { catalogId, catalogTtlMs, readStoredCatalog, writeStoredCatalog, initWork
 const { store, listCached, closeStore } = await import("../lib/store.ts");
 const { workbuddyModelList, setWorkbuddyModelList, workbuddyPublishList, parseRemoteCatalog, curateCatalog, workbuddyModel, mergeWorkBuddyCatalog, workBuddyFallbackModels } =
   await import("../lib/workbuddy/models.ts");
-
-let pass = 0;
-let fail = 0;
-
-function check(name: string, ok: boolean, detail = ""): void {
-  if (ok) {
-    pass++;
-    console.log(`  ok   ${name}`);
-  } else {
-    fail++;
-    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-  }
-}
 
 const MODELS: WorkBuddyModel[] = [
   {
@@ -518,6 +506,4 @@ check("global 公布的仍是上游那一份", ids(workbuddyPublishList("global"
 closeStore();
 fs.rmSync(tmp, { recursive: true, force: true });
 
-console.log("");
-console.log(fail === 0 ? `全部通过（${pass} 项）` : `FAIL: ${fail} 项没过，${pass} 项过了`);
-process.exit(fail === 0 ? 0 : 1);
+finish();
