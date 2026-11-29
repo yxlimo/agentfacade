@@ -1,4 +1,4 @@
-// test/zcode-headers-check.ts — ZCode 的请求头，跟官方桌面端 3.16.3 对。
+// test/zcode-headers-check.ts — ZCode 的请求头，跟官方桌面端 4.0 对。
 //
 //   node --experimental-strip-types test/zcode-headers-check.ts
 //
@@ -46,6 +46,7 @@ const OFFICIAL = [
   "authorization",
   "x-api-key",
   "anthropic-version",
+  "anthropic-beta",
   "content-type",
   "HTTP-Referer",
   "user-agent",
@@ -89,7 +90,9 @@ console.log("头的值");
   const headers = zcodeHeaders(session, { sessionId: SESSION_ID });
   check("两个鉴权头都是 jwt", headers["authorization"] === "Bearer jwt_test" && headers["x-api-key"] === "jwt_test", headers["authorization"]);
   check("时区跟官方抓包一样", headers["X-Client-Timezone"] === "Asia/Shanghai", headers["X-Client-Timezone"]);
-  check("版本头是版本号", /^ZCode\/\d+\.\d+\.\d+$/.test(headers["user-agent"]), headers["user-agent"]);
+  check("user-agent 是 4.0 带后缀的形状", headers["user-agent"] === "ZCode/4.0.0 ai-sdk/provider-utils/4.0.27 runtime/node.js/24", headers["user-agent"]);
+  check("版本头是 4.0.0", headers["X-ZCode-App-Version"] === "4.0.0", headers["X-ZCode-App-Version"]);
+  check("anthropic-beta 是官方值", headers["anthropic-beta"] === "mid-conversation-system-2026-04-07", headers["anthropic-beta"]);
   check("报的是桌面端的平台", headers["X-Platform"] === "win32-x64", headers["X-Platform"]);
   check("报的是 Windows", headers["X-Os-Category"] === "windows", headers["X-Os-Category"]);
   check("报的是 Windows 版本", /^10\.0\.\d+$/.test(headers["X-Os-Version"]), headers["X-Os-Version"]);

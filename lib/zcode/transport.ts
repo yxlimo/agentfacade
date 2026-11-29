@@ -38,7 +38,7 @@ export const ZCODE_MESSAGES_URL = `${ZCODE_BASE}/api/v1/zcode-plan/anthropic/v1/
 export const ZCODE_CLAIM_APP_VERSION = configString("ZCODE_CLAIM_APP_VERSION", "4.0.0");
 
 /** 客户端报的用户代理。 */
-const USER_AGENT = `ZCode/${ZCODE_VERSION}`;
+const USER_AGENT = `ZCode/${ZCODE_VERSION} ai-sdk/provider-utils/4.0.27 runtime/node.js/24`;
 
 /**
  * 时区与语言：官方客户端报的是它自己机器的值（`Intl.DateTimeFormat().resolvedOptions()`），
@@ -114,6 +114,7 @@ export function zcodeHeaders(
     authorization: `Bearer ${session.token}`,
     "x-api-key": session.token,
     "anthropic-version": "2023-06-01",
+    "anthropic-beta": "mid-conversation-system-2026-04-07",
     "content-type": "application/json",
     "HTTP-Referer": ZCODE_BASE,
     "user-agent": USER_AGENT,

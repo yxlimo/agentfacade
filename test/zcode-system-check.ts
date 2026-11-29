@@ -2,10 +2,9 @@
 //
 //   node --experimental-strip-types test/zcode-system-check.ts
 //
-// Offline: no request goes to ZCode. The reference is the official client's
-// own prompt (docs/zcode/system-prompt-3.16.3.json, kept on the machine that
-// recorded it) and what the live upstream accepted on 2026-11-07
-// (docs/zcode/system-segments-probe-2026-11-07.md).
+// Offline: no request goes to ZCode. The reference is the 4.0 official segment
+// kept at tools/probes/zcode-4.0/segment1.txt and what the live upstream
+// accepted on 2026-11-29
 //
 // The last block runs the same assertions against the old behaviour — the
 // caller's `system` forwarded as-is — and requires them to fail: a test that
@@ -44,6 +43,12 @@ const session: ZcodeSession = {
 
 /** A string no official segment contains, so its occurrences can be counted. */
 const MARKER = "CALLER-MARKER-7f3a";
+
+/** The 4.0 official segment from the live probe, byte for byte */
+const REFERENCE_SEGMENT_2 = fs.readFileSync(
+  new URL("../tools/probes/zcode-4.0/segment1.txt", import.meta.url),
+  "utf8",
+);
 
 /** The caller's own prompt, the way an agent sends it. */
 const CALLER = `${MARKER} You are pi. Answer in Chinese.`;
@@ -106,13 +111,13 @@ const namesTools = (text: string, tools: readonly string[]): boolean => {
 
 /**
  * The acceptance assertions, named so the counter-proof can say which of them
- * the old behaviour breaks.
+ * the old behaviour breaks
  *
  *   a1  exactly three segments, each `{type:"text", text}`
- *   a2  the first segment is the official sentence, verbatim
- *   a3  the second segment is the trimmed official one
+ *   a2  the first segment is the official 35-character sentence, verbatim
+ *   a3  the second segment matches the 4.0 official segment byte for byte
  *   a4  the caller's prompt appears once, in the third segment, with the tool note
- *   a5  the second segment is 1584 characters, the length the upstream accepted
+ *   a5  the second segment is 1229 characters, the length the upstream accepted
  */
 function audit(system: unknown): string[] {
   const failed: string[] = [];
@@ -123,30 +128,10 @@ function audit(system: unknown): string[] {
     blocks.every((block) => block?.type === "text" && typeof block?.text === "string");
   if (!shapesOk) failed.push("a1-segments");
 
-  if (blocks[0]?.text !== "You are ZCode, an interactive coding agent") failed.push("a2-segment1");
+  if (blocks[0]?.text !== "You are ZCode, an interactive agent") failed.push("a2-segment1");
 
-  const second = String(blocks[1]?.text ?? "");
-  const dropped = [
-    "::code-comment",
-    "M:\\agents-data",
-    "window.zcode",
-    "Gen UI",
-    "visualize skill",
-    "untrusted_gen_ui_state",
-    "### Interactive views",
-    "### Inline Code Comments",
-  ];
-  const kept = [
-    "You are an interactive ZCode agent",
-    "IMPORTANT: Assist with authorized security testing",
-    "# Harness",
-    "# ZCode Desktop Context",
-    "### Files & URLs",
-    "Reference code as `file_path:line_number`",
-  ];
-  const secondOk = dropped.every((s) => !second.includes(s)) && kept.every((s) => second.includes(s));
+  const secondOk = blocks[1]?.text === REFERENCE_SEGMENT_2;
   if (!secondOk) failed.push("a3-segment2");
-
   const third = String(blocks[2]?.text ?? "");
   const occurrences = allText(blocks).split(MARKER).length - 1;
   const thirdOk =
@@ -157,9 +142,9 @@ function audit(system: unknown): string[] {
     namesTools(third, HARNESS_TOOLS);
   if (!thirdOk) failed.push("a4-caller-once");
 
-  // The trim was measured (probe run S3): the upstream recognises a prompt of
-  // this length, so one character added or removed is a different prompt
-  if (second.length !== 1584) failed.push("a5-segment2-length");
+  // The 4.0 segment is pinned byte for byte, so one character changed is a
+  // different prompt
+  if (String(blocks[1]?.text ?? "").length !== 1229) failed.push("a5-segment2-length");
 
   return failed;
 }
@@ -189,10 +174,10 @@ console.log("");
 console.log("段 1：官方原句，逐字");
 
 {
-  check("42 字符", OFFICIAL_SEGMENT_1.length === 42, String(OFFICIAL_SEGMENT_1.length));
+  check("35 字符", OFFICIAL_SEGMENT_1.length === 35, String(OFFICIAL_SEGMENT_1.length));
   check(
     "内容就是那一句",
-    OFFICIAL_SEGMENT_1 === "You are ZCode, an interactive coding agent",
+    OFFICIAL_SEGMENT_1 === "You are ZCode, an interactive agent",
     OFFICIAL_SEGMENT_1,
   );
   const body = zcodeBody(requestBody(), session, { model: "GLM-5.3-Flash" });
@@ -200,35 +185,14 @@ console.log("段 1：官方原句，逐字");
 }
 
 console.log("");
-console.log("段 2：官方原文，裁掉两节");
+console.log("段 2：4.0 官方原文，逐字节");
 
 {
-  const dropped = [
-    "::code-comment",
-    "M:\\agents-data",
-    "window.zcode",
-    "Gen UI",
-    "visualize skill",
-    "untrusted_gen_ui_state",
-  ];
-  for (const s of dropped) {
-    check(`不含 ${s}`, !OFFICIAL_SEGMENT_2.includes(s));
-  }
-  const kept = [
-    "You are an interactive ZCode agent that helps users with software engineering tasks.",
-    "IMPORTANT: Assist with authorized security testing",
-    "# Harness",
-    "# ZCode Desktop Context",
-    "### Files & URLs",
-    "Reference code as `file_path:line_number`",
-  ];
-  for (const s of kept) {
-    check(`含 ${s}`, OFFICIAL_SEGMENT_2.includes(s));
-  }
-  // The measured trim: the upstream accepted this exact text (probe run S3),
-  // so the length is part of the fingerprint and a deliberate change only.
-  check("1584 字符（实测通过的那一份）", OFFICIAL_SEGMENT_2.length === 1584, String(OFFICIAL_SEGMENT_2.length));
+  check("和 4.0 原文逐字节一致", OFFICIAL_SEGMENT_2 === REFERENCE_SEGMENT_2, String(OFFICIAL_SEGMENT_2.length));
+  check("1229 字符（实测通过的那一份）", OFFICIAL_SEGMENT_2.length === 1229, String(OFFICIAL_SEGMENT_2.length));
   check("开头那个换行还在", OFFICIAL_SEGMENT_2.startsWith("\n"), JSON.stringify(OFFICIAL_SEGMENT_2.slice(0, 3)));
+  check("结尾是官方那句", OFFICIAL_SEGMENT_2.endsWith("it's clickable."), OFFICIAL_SEGMENT_2.slice(-30));
+  check("身份句用 4.0 的措辞", OFFICIAL_SEGMENT_2.includes("You are an agent working with the user toward their goals"), OFFICIAL_SEGMENT_2.slice(0, 100));
 }
 
 console.log("");
@@ -244,6 +208,13 @@ console.log("段 3：调用方自己的 + 工具名说明");
   check("带工具名说明的标题", third.includes("# Tool names"), third.slice(-200));
   check("写的是本 harness 真有的工具", namesTools(third, HARNESS_TOOLS), third.slice(-200));
   check("点名了本 harness 没有的工具", third.includes("Skill"), third.slice(-200));
+  // 官方 # Harness 里那句「优先用专用工具而不是 shell」属于 ZCode 自己的终端，
+  // 这里钉住我们明确把它交还给本 harness 的话。
+  check(
+    "工具偏好交还给本 harness（抵消官方 # Harness 那句）",
+    third.includes("Which tool to use is this harness's decision"),
+    third.slice(-260),
+  );
 
   const whole = allText(system);
   check("调用方原文只出现一次", whole.split(MARKER).length - 1 === 1, String(whole.split(MARKER).length - 1));
@@ -374,9 +345,8 @@ console.log("反证：原样直传会被这些断言拦下");
   check("改写后是绿的", audit(good).length === 0, audit(good).join(","));
   check("zcodeSystem 单独调用也是绿的", audit(zcodeSystem(CALLER, ["write", "bash", "read", "grep"])).length === 0);
 
-  // One character more or less in segment 2 is a different prompt (the trim of
-  // probe run S3 is measured), so string-level edits have to be noticed too —
-  // a3 alone looks for substrings and would miss an added or removed character.
+  // One character more or less in segment 2 is a different prompt, so the
+  // byte-for-byte comparison has to notice string-level edits too
   const mutated = good.map((block, index) =>
     index === 1 ? { ...block, text: `${String(block?.text ?? "")}x` } : block,
   );
