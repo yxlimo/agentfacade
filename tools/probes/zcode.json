@@ -47,6 +47,36 @@
       "bodyFile": "zcode-4.0/body-b.json",
       "write": true,
       "notes": "B：调用方 system 追加到第三段末尾"
+    },
+    {
+      "name": "model-4.0-c",
+      "method": "POST",
+      "path": "/api/v1/zcode-plan/anthropic/v1/messages",
+      "headers": "zcodeModelCredentials",
+      "headerFile": "zcode-4.0/headers.json",
+      "bodyFile": "zcode-4.0/body-c.json",
+      "write": true,
+      "notes": "C：只有前两段官方原文，第三段就是调用方 system（不带那 6800 字官方正文）"
+    },
+    {
+      "name": "model-4.0-d",
+      "method": "POST",
+      "path": "/api/v1/zcode-plan/anthropic/v1/messages",
+      "headers": "zcodeModelCredentials",
+      "headerFile": "zcode-4.0/headers.json",
+      "bodyFile": "zcode-4.0/body-d.json",
+      "write": true,
+      "notes": "D：只有前两段官方原文，没有第三段（问「第三段是不是必须有」）"
+    },
+    {
+      "name": "model-4.0-e",
+      "method": "POST",
+      "path": "/api/v1/zcode-plan/anthropic/v1/messages",
+      "headers": "zcodeModelCredentials",
+      "headerFile": "zcode-4.0/headers.json",
+      "bodyFile": "zcode-4.0/body-e.json",
+      "write": true,
+      "notes": "E：第一段官方 + 调用方 system（问「第二段是不是也必须官方原文」）"
     }
   ]
 }
