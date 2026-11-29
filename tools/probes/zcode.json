@@ -77,6 +77,46 @@
       "bodyFile": "zcode-4.0/body-e.json",
       "write": true,
       "notes": "E：第一段官方 + 调用方 system（问「第二段是不是也必须官方原文」）"
+    },
+    {
+      "name": "model-4.0-f",
+      "method": "POST",
+      "path": "/api/v1/zcode-plan/anthropic/v1/messages",
+      "headers": "zcodeModelCredentials",
+      "headerFile": "zcode-4.0/headers.json",
+      "bodyFile": "zcode-4.0/body-f.json",
+      "write": true,
+      "notes": "F：裁掉段 1 的 # Harness（段 1 只剩 559 字）"
+    },
+    {
+      "name": "model-4.0-g",
+      "method": "POST",
+      "path": "/api/v1/zcode-plan/anthropic/v1/messages",
+      "headers": "zcodeModelCredentials",
+      "headerFile": "zcode-4.0/headers.json",
+      "bodyFile": "zcode-4.0/body-g.json",
+      "write": true,
+      "notes": "G：段 0 尾巴追加调用方文本（问段 0 认不认前缀）"
+    },
+    {
+      "name": "model-4.0-h",
+      "method": "POST",
+      "path": "/api/v1/zcode-plan/anthropic/v1/messages",
+      "headers": "zcodeModelCredentials",
+      "headerFile": "zcode-4.0/headers.json",
+      "bodyFile": "zcode-4.0/body-h.json",
+      "write": true,
+      "notes": "H：两段，调用方追加到段 1 末尾（问能不能不占第三段）"
+    },
+    {
+      "name": "model-4.0-i",
+      "method": "POST",
+      "path": "/api/v1/zcode-plan/anthropic/v1/messages",
+      "headers": "zcodeModelCredentials",
+      "headerFile": "zcode-4.0/headers.json",
+      "bodyFile": "zcode-4.0/body-i.json",
+      "write": true,
+      "notes": "I：段 1 只留身份句（98 字，问安全策略与 # Harness 是不是必需）"
     }
   ]
 }
