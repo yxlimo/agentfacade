@@ -27,6 +27,26 @@
       "body": { "plan_id": "$arg.planId" },
       "write": true,
       "notes": "写操作：会真的领。必须带 --yes-write"
+    },
+    {
+      "name": "model-4.0-a",
+      "method": "POST",
+      "path": "/api/v1/zcode-plan/anthropic/v1/messages",
+      "headers": "zcodeModelCredentials",
+      "headerFile": "zcode-4.0/headers.json",
+      "bodyFile": "zcode-4.0/body-a.json",
+      "write": true,
+      "notes": "A：调用方 system 在第一条 user 消息"
+    },
+    {
+      "name": "model-4.0-b",
+      "method": "POST",
+      "path": "/api/v1/zcode-plan/anthropic/v1/messages",
+      "headers": "zcodeModelCredentials",
+      "headerFile": "zcode-4.0/headers.json",
+      "bodyFile": "zcode-4.0/body-b.json",
+      "write": true,
+      "notes": "B：调用方 system 追加到第三段末尾"
     }
   ]
 }

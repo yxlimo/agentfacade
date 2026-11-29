@@ -20,6 +20,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 import { scrubForLog } from "../lib/log-scrub.ts";
 // 假上游只有两条固定入口之一：手动看探针会发什么，用 --dry-run / --fake，
 // 不许自己在 /tmp 写服务器文件用 & 起后台进程。
@@ -53,6 +54,13 @@ export const HEADER_FACTORIES: Record<string, HeaderFactory> = {
     const session = loadSession(account);
     if (!session) throw new Error(`账号 ${account} 没有 zcode 会话（先在面板里登录这个账号）`);
     return zcodeMarketingHeaders(session);
+  },
+  // Fingerprint experiments need the exact captured header set, while credentials
+  // still come from lib — never from the captured data files
+  zcodeModelCredentials(account: string) {
+    const session = loadSession(account);
+    if (!session) throw new Error(`账号 ${account} 没有 zcode 会话（先在面板里登录这个账号）`);
+    return { authorization: `Bearer ${session.token}`, "x-api-key": session.token };
   },
 };
 
@@ -90,6 +98,10 @@ export interface ProbeRequest {
   path?: string;
   query?: Record<string, ProbeValue>;
   body?: ProbeValue;
+  /** 相对 tools/probes/ 的数据文件：头铺底，白名单函数的结果覆盖 */
+  headerFile?: string;
+  /** 相对 tools/probes/ 的数据文件：整个 JSON 当请求体；不能与 body 同时给 */
+  bodyFile?: string;
   write?: boolean;
   notes?: string;
   /**
@@ -115,6 +127,7 @@ export interface ProbeConfig {
 /** 配置里不许出现的键名：探针配置只描述形状，凭据永远来自白名单函数。 */
 const CREDENTIAL_KEY = /(authorization|cookie|token|api[-_]?key|password|secret|bearer|x-api-key)/i;
 
+const CREDENTIAL_HEADER = /^(authorization|x-api-key|cookie)$/i;
 /** 值里像版本号/平台字面量的形状：配置要写常量名，不是值。 */
 const DRIFT_VALUE = [/^3\.\d+/, /^win32|^darwin|^linux/i];
 
@@ -165,6 +178,20 @@ export function validateConfig(config: ProbeConfig): void {
       problems.push(
         `请求 ${req.name} 的 headers "${req.headers}" 不在白名单里（可选：${Object.keys(HEADER_FACTORIES).join(", ")}）`,
       );
+    }
+    for (const [field, value] of [
+      ["headerFile", req.headerFile],
+      ["bodyFile", req.bodyFile],
+    ] as const) {
+      if (value === undefined) continue;
+      try {
+        resolveProbeFile(value, `请求 ${req.name} 的 ${field}`);
+      } catch (err) {
+        problems.push((err as Error).message);
+      }
+    }
+    if (req.bodyFile !== undefined && req.body !== undefined) {
+      problems.push(`请求 ${req.name} 同时给了 bodyFile 和 body —— 两处来源会互相覆盖，只留一处`);
     }
   }
   if (problems.length) throw new Error(`探针配置不合法：\n  - ${problems.join("\n  - ")}`);
@@ -220,6 +247,8 @@ function parseProbeRequest(raw: unknown): ProbeRequest {
   if (obj.write !== undefined) req.write = typeof obj.write === "boolean" ? obj.write : Boolean(obj.write);
   if (obj.notes !== undefined) req.notes = optionalString(obj.notes);
   if (obj.headers !== undefined) req.headers = optionalString(obj.headers);
+  if (obj.headerFile !== undefined) req.headerFile = optionalString(obj.headerFile);
+  if (obj.bodyFile !== undefined) req.bodyFile = optionalString(obj.bodyFile);
   return req;
 }
 
@@ -242,6 +271,60 @@ function parseProbeConfig(raw: unknown): ProbeConfig {
     config.requests = obj.requests.map(parseProbeRequest);
   }
   return config;
+}
+
+const GENERATED = "<generated>";
+
+/** 数据文件只能相对引用 tools/probes/，且必须真的落在它下面。 */
+function resolveProbeFile(file: string, where: string): string {
+  const dir = import.meta.dirname;
+  if (!dir) throw new Error("找不到 tools/probes/ 目录（import.meta.dirname 不可用）");
+  const base = path.resolve(dir, "probes");
+  if (path.isAbsolute(file) || file.split(/[\\/]/).includes("..")) {
+    throw new Error(`${where} "${file}" 越界：必须相对 tools/probes/，不许含 ..`);
+  }
+  const resolved = path.resolve(base, file);
+  const rel = path.relative(base, resolved);
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+    throw new Error(`${where} "${file}" 越界：解析后必须落在 tools/probes/ 之内`);
+  }
+  return resolved;
+}
+
+function readProbeFile(file: string, where: string): { path: string; text: string } {
+  const resolved = resolveProbeFile(file, where);
+  try {
+    return { path: resolved, text: fs.readFileSync(resolved, "utf8") };
+  } catch (err) {
+    throw new Error(`读不到探针数据文件 ${resolved}：${(err as Error).message}`);
+  }
+}
+
+function parseProbeFileJson(file: string, where: string): { path: string; value: ProbeValue } {
+  const { path: resolved, text } = readProbeFile(file, where);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (err) {
+    throw new Error(`探针数据文件 ${resolved} 不是合法 JSON：${(err as Error).message}`);
+  }
+  return { path: resolved, value: parseProbeValue(raw, where) };
+}
+
+function headerFileHeaders(file: string): Record<string, string> {
+  const { path: resolved, value } = parseProbeFileJson(file, "headerFile");
+  if (!isRecord(value)) throw new Error(`头文件 ${resolved} 必须是 JSON 对象（string → string）`);
+  const out: Record<string, string> = {};
+  for (const [key, v] of Object.entries(value)) {
+    if (CREDENTIAL_HEADER.test(key)) {
+      throw new Error(`头文件 ${resolved} 里的 ${key} 是凭据头 —— 凭据只来自白名单函数`);
+    }
+    if (typeof v !== "string") {
+      throw new Error(`头文件 ${resolved} 的 ${key} 不是字符串 —— 头文件只接受 string → string`);
+    }
+    out[key] = v === GENERATED ? crypto.randomUUID() : v;
+  }
+  return out;
 }
 
 export function loadConfig(file: string): ProbeConfig {
@@ -350,8 +433,6 @@ function substitute(
 }
 
 // ── 执行 ─────────────────────────────────────────────────────────────────
-
-const CREDENTIAL_HEADER = /^(authorization|x-api-key|cookie)$/i;
 
 export function assertCredentialHeader(headers: Record<string, string>): void {
   if (!Object.keys(headers).some((k) => CREDENTIAL_HEADER.test(k))) {
@@ -516,13 +597,17 @@ async function runOne(config: ProbeConfig, req: ProbeRequest, args: Args, file: 
     headers = headerFactory(args.account ?? "");
     assertCredentialHeader(headers);
   }
-
+  // A captured header file is the base; credentials from the whitelist win.
+  const fileHeaders = req.headerFile ? headerFileHeaders(req.headerFile) : {};
+  headers = { ...fileHeaders, ...headers };
   const { url, constErrors } = buildUrl(base, req, args.arg);
   if (constErrors.length) throw new Error(`配置引用了未登记的常量：\n  - ${constErrors.join("\n  - ")}`);
   const body =
-    req.body === undefined
-      ? undefined
-      : JSON.stringify(substitute(req.body, args.arg, "body", missing, constErrors));
+    req.bodyFile !== undefined
+      ? JSON.stringify(parseProbeFileJson(req.bodyFile, "bodyFile").value)
+      : req.body === undefined
+        ? undefined
+        : JSON.stringify(substitute(req.body, args.arg, "body", missing, constErrors));
   const method = (req.method ?? "").toUpperCase();
 
   // 「我要看这个探针到底会发什么」的标准答案，替代自己在 /tmp 写个 srv.mjs。
@@ -550,6 +635,7 @@ async function runOne(config: ProbeConfig, req: ProbeRequest, args: Args, file: 
       }
       console.log("--fake：发到进程内假上游，发出去的是：");
       describe(target);
+      // pi-lens-ignore: ts-ssrf -- target 是进程内假上游（--fake 分支），主机来自本地桩，绝不碰真上游
       const res = await fetch(target, {
         method,
         headers: { ...headers, ...(body === undefined ? {} : { "content-type": "application/json" }) },

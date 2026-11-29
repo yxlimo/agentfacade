@@ -13,7 +13,6 @@
 //   · --list 列出请求名与 notes
 //   · 配置里的凭据值字面量 → 拒绝
 
-import assert from "node:assert";
 //   · $const.X 被替换成仓库常量的真实值；未登记的名字 → 报错点名
 //   · 漂移回归：zcode.json 里不许有版本号/平台字面量
 import fs from "node:fs";
@@ -32,6 +31,7 @@ interface Recorded {
   authorization: string[];
   contentType: string | undefined;
   body: string | undefined;
+  headers: Record<string, string | string[] | undefined>;
 }
 
 const recorded: Recorded[] = [];
@@ -42,6 +42,7 @@ const server = http.createServer((req, res) => {
     recorded.push({
       method: req.method ?? "",
       url: req.url ?? "",
+      headers: req.headers,
       // fetch 会合并同名头 —— 这里把收到的都记下来，测试查「只有一个」。
       authorization: req.headers["authorization"] ? [String(req.headers["authorization"])] : [],
       contentType: req.headers["content-type"] as string | undefined,
@@ -363,10 +364,15 @@ try {
 
   // ── 10. 仓库自带的 zcode.json 本身合法、--list 不联网 ───────────────────
   {
-    const zcodeConfig = path.join(import.meta.dirname!, "../tools/probes/zcode.json");
     const r = await run(["--platform", "zcode", "--list"]);
     check("zcode.json 能通过校验并列出", r.code === 0, r.err);
     check("列出 balance / touch / claim", ["balance", "touch", "claim"].every((n) => r.out.includes(n)), r.out);
+    check("--list 列出两条 4.0 指纹实验", ["model-4.0-a", "model-4.0-b"].every((n) => r.out.includes(n)), r.out);
+    check(
+      "--list 带出 A/B 的 notes",
+      r.out.includes("A：调用方 system 在第一条 user 消息") && r.out.includes("B：调用方 system 追加到第三段末尾"),
+      r.out,
+    );
     check("claim 标成写操作", r.out.includes("[写操作]"), r.out);
     check("--list 全程没有联网", recorded.every((h) => !h.url.includes("zcode")));
   }
@@ -382,6 +388,108 @@ try {
     check("报错说清不是合法 JSON", r.err.includes("不是合法 JSON"), r.err);
     check("报错里没有甩出栈", !/\n\s+at /.test(r.err), r.err);
     check("被拒绝的配置没有发出任何请求", recorded.length === before);
+  }
+
+  // ── 12. headerFile 越界 → 配置不合法，不发请求 ───────────────────────────
+  {
+    const before = recorded.length;
+    const file = writeConfig("escape.json", {
+      platform: "probe-test",
+      headers: "zcodePlatformHeaders",
+      base: "ZCODE_BASE",
+      requests: [{ name: "escape", method: "GET", path: "/me", headerFile: "../x.json" }],
+    });
+    const r = await run(["--request", "escape"], file);
+    check("headerFile 越界被拒绝（退出码 2）", r.code === 2, `${r.code} ${r.err}`);
+    check("报错点名越界的文件", r.err.includes("../x.json") && r.err.includes("越界"), r.err);
+    check("报错说清必须相对 tools/probes/", r.err.includes("tools/probes/"), r.err);
+    check("越界配置没有发出任何请求", recorded.length === before);
+  }
+
+  // ── 13. bodyFile 与 body 同时给 → 配置不合法 ────────────────────────────
+  {
+    const before = recorded.length;
+    const file = writeConfig("both-sources.json", {
+      platform: "probe-test",
+      headers: "zcodePlatformHeaders",
+      base: "ZCODE_BASE",
+      requests: [
+        {
+          name: "both",
+          method: "POST",
+          path: "/echo",
+          bodyFile: "zcode-4.0/body-a.json",
+          body: { v: "x" },
+        },
+      ],
+    });
+    const r = await run(["--request", "both"], file);
+    check("bodyFile 与 body 同时给被拒绝（退出码 2）", r.code === 2, `${r.code} ${r.err}`);
+    check("报错说清两处来源不能同时出现", r.err.includes("bodyFile") && r.err.includes("body") && r.err.includes("同时"), r.err);
+    check("冲突配置没有发出任何请求", recorded.length === before);
+  }
+
+  // ── 14. 数据文件指纹：头铺底/白名单覆盖/<generated> 现生成/body 整个发 ──
+  {
+    const before = recorded.length;
+    const bodyFile = path.join(import.meta.dirname!, "../tools/probes/zcode-4.0/body-a.json");
+    const expectedModel = JSON.parse(fs.readFileSync(bodyFile, "utf8")).model;
+    const file = okConfig([
+      {
+        name: "fingerprint",
+        method: "POST",
+        path: "/echo",
+        headers: "zcodeModelCredentials",
+        headerFile: "zcode-4.0/headers.json",
+        bodyFile: "zcode-4.0/body-a.json",
+        write: false,
+      },
+    ]);
+    const r = await run(["--request", "fingerprint"], file);
+    check("带数据文件的请求真的发出", r.code === 0 && recorded.length === before + 1, r.err);
+    const hit = recorded.at(-1)!;
+    check("bodyFile 整个 JSON 当请求体", JSON.parse(hit.body!).model === expectedModel, String(hit.body).slice(0, 200));
+    check(
+      "头文件的固定头到达上游",
+      String(hit.headers["anthropic-beta"]) === "mid-conversation-system-2026-04-07",
+      String(hit.headers["anthropic-beta"]),
+    );
+    check(
+      "两个凭据头都来自白名单函数",
+      hit.authorization.length === 1 &&
+        hit.authorization[0] === "Bearer zcode-TESTONLY-header-probe-token" && // privacy:allow — 编造的样例
+        String(hit.headers["x-api-key"]) === "zcode-TESTONLY-header-probe-token", // privacy:allow — 编造的样例
+      JSON.stringify({ authorization: hit.authorization, keys: Object.keys(hit.headers) }),
+    );
+    const generated = [
+      hit.headers["x-request-id"],
+      hit.headers["x-query-id"],
+      hit.headers["x-zcode-trace-id"],
+    ].map(String);
+    check(
+      "<generated> 头换成每次现生成的 UUID",
+      generated.every((v) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v)),
+      JSON.stringify(generated),
+    );
+    const creds = HEADER_FACTORIES.zcodeModelCredentials("probe-test");
+    check(
+      "zcodeModelCredentials 只带两个凭据头",
+      Object.keys(creds).sort().join(",") === "authorization,x-api-key",
+      Object.keys(creds).join(", "),
+    );
+  }
+
+  // ── 15. 数据文件不存在 → 报错带解析后的绝对路径 ─────────────────────────
+  {
+    const before = recorded.length;
+    const file = okConfig([
+      { name: "missing", method: "GET", path: "/me", headerFile: "zcode-4.0/nope.json" },
+    ]);
+    const r = await run(["--request", "missing"], file);
+    const expected = path.join(import.meta.dirname!, "../tools/probes/zcode-4.0/nope.json");
+    check("数据文件不存在时退出码 2", r.code === 2, `${r.code} ${r.err}`);
+    check("报错写出解析后的绝对路径", r.err.startsWith(`读不到探针数据文件 ${expected}：`), r.err);
+    check("读不到文件时没有发出请求", recorded.length === before);
   }
 } finally {
   server.close();
