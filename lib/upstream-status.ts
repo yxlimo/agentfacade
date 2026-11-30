@@ -9,6 +9,10 @@
 // "this account is out of credit" from "this request is wrong" without
 // knowing anything about the platform's error table.
 
+// The upstream's own answer is narrowed through the shared JSON helpers, so a
+// payload that came off the wire is read through one pair of mouths.
+import { jsonAt, jsonObjectOf } from "./dialect/json-value.ts";
+
 /** An error that carries the status the upstream sent. */
 export interface UpstreamStatus {
   /** The status the upstream sent (or the one that means the same). */
@@ -192,7 +196,7 @@ export function upstreamTraceIdOf(error: unknown): string {
  * 0 不算码：有的平台成功时也回 `code: 0`，把它当成「没有码」。
  */
 export function businessCodeOfBody(text: string): number | string | null {
-  let parsed: any = null;
+  let parsed: unknown = null;
   try {
     parsed = text ? JSON.parse(text) : null;
   } catch {
@@ -210,8 +214,10 @@ export function businessCodeOfBody(text: string): number | string | null {
  * `error.code` 先看，顶层的 `code` 后看：`error` 里那个是**这个错误**的码，
  * 顶层那个有时是整个响应的码（成功时是 0）。两个都看，谁有值算谁。
  */
-export function businessCodeOfPayload(payload: any): number | string | null {
-  for (const value of [payload?.error?.code, payload?.code]) {
+export function businessCodeOfPayload(payload: unknown): number | string | null {
+  const object = jsonObjectOf(payload);
+  if (!object) return null;
+  for (const value of [jsonAt(object, "error", "code"), jsonAt(object, "code")]) {
     if (typeof value === "string") {
       const text = value.trim();
       // "0" 与 0 一样：没有码。
@@ -232,10 +238,11 @@ export function businessCodeOfPayload(payload: any): number | string | null {
  *
  * 有答复的正文（`choices` / `object` / `data`）不算：那是正常的帧。
  */
-export function isBusinessErrorEnvelope(payload: any): boolean {
-  if (!payload || typeof payload !== "object") return false;
-  if (payload.choices || payload.object || payload.data !== undefined) return false;
-  return businessCodeOfPayload(payload) !== null;
+export function isBusinessErrorEnvelope(payload: unknown): boolean {
+  const object = jsonObjectOf(payload);
+  if (!object) return false;
+  if (object.choices || object.object || object.data !== undefined) return false;
+  return businessCodeOfPayload(object) !== null;
 }
 
 /** Keep the moment the account is free again on an error. */

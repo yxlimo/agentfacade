@@ -239,7 +239,7 @@ const priced = groupCatalog(
   ]),
   "openai",
 );
-const pricedEntry = (priced.data ?? [])[0] ?? {};
+const pricedEntry: any = (priced.data ?? [])[0] ?? {};
 
 check("limit.context", pricedEntry.limit?.context === 1000000, JSON.stringify(pricedEntry.limit));
 check("limit.output", pricedEntry.limit?.output === 384000, JSON.stringify(pricedEntry.limit));
@@ -260,7 +260,7 @@ check("cost.text.output.price", pricedEntry.cost?.text?.output?.price === 0.6, J
 check("cost.text.input.cache.read", pricedEntry.cost?.text?.input?.cache?.read === 0.003, JSON.stringify(pricedEntry.cost));
 
 const plain2 = groupCatalog("acme", fakeGroup([{ id: "m-plain", displayName: "M Plain" }]), "openai");
-const plainEntry = (plain2.data ?? [])[0] ?? {};
+const plainEntry: any = (plain2.data ?? [])[0] ?? {};
 check("没有价格就没有 cost 这个键", !("cost" in plainEntry), JSON.stringify(plainEntry));
 check("没有模态就没有 modalities 这个键", !("modalities" in plainEntry), JSON.stringify(plainEntry));
 check("不知道能力就没有 capabilities 这个键", !("capabilities" in plainEntry), JSON.stringify(plainEntry));
@@ -271,7 +271,7 @@ const halfKnown = groupCatalog(
   fakeGroup([{ id: "m-half", displayName: "M Half", maxOutputTokens: 128 }]),
   "openai",
 );
-const halfEntry = (halfKnown.data ?? [])[0] ?? {};
+const halfEntry: any = (halfKnown.data ?? [])[0] ?? {};
 check("只有输出上限时 limit 里没有 context", !("context" in (halfEntry.limit ?? {})), JSON.stringify(halfEntry.limit));
 check("只有输出上限时 limit.output 在", halfEntry.limit?.output === 128, JSON.stringify(halfEntry.limit));
 
@@ -287,7 +287,7 @@ const multiplier = groupCatalog(
   ]),
   "openai",
 );
-const multEntry = (multiplier.data ?? [])[0] ?? {};
+const multEntry: any = (multiplier.data ?? [])[0] ?? {};
 check("倍率计费不发 cost", !("cost" in multEntry), JSON.stringify(multEntry));
 
 /* ------------------------------------------------------------------ *

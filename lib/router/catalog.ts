@@ -19,6 +19,7 @@ import {
   createdMemo,
   factsOf,
   openAIEntry,
+  type AnthropicEntry,
   type CatalogDialect,
 } from "./catalog-entry.ts";
 import "../kinds/index.ts";
@@ -39,6 +40,25 @@ export interface CatalogGroup {
   models: CatalogModel[];
 }
 
+/**
+ * The model list in the OpenAI shape.
+ *
+ * The entries are the opencode-go catalogue shape, which the entry builder
+ * assembles field by field (`openAIEntry`): the fields it knows are there, the
+ * ones nobody said are not.
+ */
+export interface OpenAICatalogListing {
+  object: "list";
+  data: Record<string, unknown>[];
+}
+
+/** The model list in the Anthropic shape. */
+export interface AnthropicCatalogListing {
+  data: AnthropicEntry[];
+  has_more: boolean;
+  first_id: string | null;
+  last_id: string | null;
+}
 /**
  * 每个平台的模型目录。
  *
@@ -72,27 +92,48 @@ export function platformGroups(availabilities?: Map<string, PlatformAvailability
   return groups;
 }
 
-export function groupCatalog(group: UpstreamGroup, groups: CatalogGroup[], dialect: CatalogDialect): any {
+export function groupCatalog(
+  group: UpstreamGroup,
+  groups: CatalogGroup[],
+  dialect: "openai",
+): OpenAICatalogListing;
+export function groupCatalog(
+  group: UpstreamGroup,
+  groups: CatalogGroup[],
+  dialect: "anthropic",
+): AnthropicCatalogListing;
+export function groupCatalog(
+  group: UpstreamGroup,
+  groups: CatalogGroup[],
+  dialect: CatalogDialect,
+): OpenAICatalogListing | AnthropicCatalogListing;
+export function groupCatalog(
+  group: UpstreamGroup,
+  groups: CatalogGroup[],
+  dialect: CatalogDialect,
+): OpenAICatalogListing | AnthropicCatalogListing {
   const found = groups.find((g) => g.group === group);
   const models = found?.models ?? [];
   const createdFor = createdMemo();
   const created = createdFor(group);
   if (dialect === "openai") {
-    return {
+    const listing: OpenAICatalogListing = {
       object: "list",
       data: models.map((m) => openAIEntry(m.id, m.displayName, group, created, factsOf(m))),
     };
+    return listing;
   }
   const data = models.map((m) => {
     const entry = anthropicEntry(m.id, m.displayName, created, factsOf(m));
     return m.backend ? { ...entry, backend: m.backend } : entry;
   });
-  return {
+  const listing: AnthropicCatalogListing = {
     data,
     has_more: false,
     first_id: data.length ? data[0].id : null,
     last_id: data.length ? data[data.length - 1].id : null,
   };
+  return listing;
 }
 
 export interface AggregateTargetSpec {
@@ -244,7 +285,7 @@ export function aggregateCatalog(groups: CatalogGroup[], configured: AggregateMo
  * The root route publishes one list, whether the models come from the
  * database or from the upstreams themselves.
  */
-export function aggregateOpenAICatalog(entries: AggregateEntry[]): any {
+export function aggregateOpenAICatalog(entries: AggregateEntry[]): OpenAICatalogListing {
   const createdFor = createdMemo();
   return {
     object: "list",
@@ -271,7 +312,7 @@ export function aggregateOpenAICatalog(entries: AggregateEntry[]): any {
 /**
  * The aggregate catalog in the Anthropic shape, with the metadata pi reads.
  */
-export function aggregateAnthropicCatalog(entries: AggregateEntry[]): any {
+export function aggregateAnthropicCatalog(entries: AggregateEntry[]): AnthropicCatalogListing {
   const createdFor = createdMemo();
   const data = entries.map((e) =>
     anthropicEntry(e.id, e.displayName, createdFor(e.targets[0]?.group ?? ""), {
