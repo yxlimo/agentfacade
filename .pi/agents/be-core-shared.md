@@ -31,7 +31,8 @@ extend:
       - lib/quota-plugin-registry.ts
       - lib/quota-plugin-credentials.ts
       - tools/**
-      - test/**
+      - test/shared/**
+      - test/misc/**
       - tests/**
       - .e2e
       - mise.toml

@@ -33,7 +33,7 @@ extend:
       - lib/zcode/claim.ts
       - lib/zcode/marketing.ts
       - lib/zcode/credits.ts
-      - test/**
+      - test/admin/**
       - tests/**
       - .e2e
       - mise.toml

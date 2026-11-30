@@ -26,7 +26,7 @@ extend:
       - lib/device-identity.ts
       - lib/upstream-session.ts
       - tools/probes/**
-      - test/**
+      - test/kinds/**
       - tests/**
       - .e2e
       - mise.toml

@@ -20,7 +20,7 @@ extend:
       - lib/upstream-gateway-page.ts
       - lib/upstream-status.ts
       - router-proxy.ts
-      - test/**
+      - test/routing/**
       - tests/**
       - .e2e
       - mise.toml

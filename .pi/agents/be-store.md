@@ -15,7 +15,7 @@ extend:
       - lib/store/**
       - lib/store.ts
       - lib/usage.ts
-      - test/**
+      - test/store/**
       - tests/**
       - .e2e
       - mise.toml

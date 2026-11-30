@@ -24,7 +24,7 @@ extend:
       - lib/login-flow.ts
       - lib/intern-ai/login-flow.ts
       - lib/session.ts
-      - test/**
+      - test/admin/**
       - tests/**
       - .e2e
       - mise.toml

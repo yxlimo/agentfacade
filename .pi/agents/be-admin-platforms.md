@@ -33,7 +33,7 @@ extend:
       - lib/sensenova/**
       - lib/intern-ai/**
       - lib/tokenrhythm/**
-      - test/**
+      - test/admin/**
       - tests/**
       - .e2e
       - mise.toml

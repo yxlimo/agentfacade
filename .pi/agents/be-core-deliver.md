@@ -19,7 +19,7 @@ extend:
       - lib/router/app.ts
       - lib/router/client-gone.ts
       - lib/router/upstreams/**
-      - test/**
+      - test/deliver/**
       - tests/**
       - .e2e
       - mise.toml

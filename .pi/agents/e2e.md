@@ -14,7 +14,7 @@ extend:
   permissions:
     scope: ["."]
     write:
-      - test/**
+      - test/e2e/**
       - tests/**
       - .e2e
       - web/.gen

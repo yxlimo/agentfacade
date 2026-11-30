@@ -27,7 +27,7 @@ extend:
       - lib/catalog.ts
       - lib/model-catalog.ts
       - lib/aggregate.ts
-      - test/**
+      - test/admin/**
       - tests/**
       - .e2e
       - mise.toml
