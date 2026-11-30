@@ -22,6 +22,8 @@ extend:
       - web/dist
       - web/node_modules
       - mise.toml
+      - test/.tmp
+      - test/.smoke-logs
       - .pi/worklogs
     budgets:
       deny: 5

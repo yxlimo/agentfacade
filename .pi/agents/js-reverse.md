@@ -14,6 +14,8 @@ extend:
   permissions:
     scope: ["."]
     write:
+      - test/.tmp
+      - test/.smoke-logs
       - .pi/worklogs
       - reference
       - docs

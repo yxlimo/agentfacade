@@ -24,6 +24,8 @@ extend:
       - tests/**
       - .e2e
       - mise.toml
+      - test/.tmp
+      - test/.smoke-logs
       - .pi/worklogs
     budgets:
       deny: 5
