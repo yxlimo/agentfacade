@@ -28,7 +28,13 @@
 import { log } from "./log.ts";
 import { parseBool, readEnvValue } from "./env.ts";
 import { deleteConfig, getConfig, listConfig, setConfig } from "./store.ts";
-
+import { INTERN_AI_CONFIG_GROUPS } from "./intern-ai/config-group.ts";
+import { MINIMAX_CONFIG_GROUPS } from "./minimax/config-group.ts";
+import { QODER_CONFIG_GROUPS } from "./qoder/config-group.ts";
+import { SENSENOVA_CONFIG_GROUPS } from "./sensenova/config-group.ts";
+import { TOKENRHYTHM_CONFIG_GROUPS } from "./tokenrhythm/config-group.ts";
+import { WORKBUDDY_CONFIG_GROUPS } from "./workbuddy/config-group.ts";
+import { ZCODE_CONFIG_GROUPS } from "./zcode/config-group.ts";
 /** Where the value of a setting came from. */
 export type ConfigSource = "database" | "environment" | "default";
 
@@ -88,16 +94,35 @@ export function markHotSetting(key: string): void {
 /**
  * Which panel a setting belongs to.
  *
- * The name of the setting says it — the prefix is the upstream it is about.
+ * A platform declares its own rules so that adding one does not require a
+ * branch in this shared layer. Only the gateway's own prefixes stay here,
+ * because no platform owns those settings.
  */
+export interface ConfigGroupRule {
+  /** A rule matches a key prefix, an exact key, or either */
+  prefix?: string;
+  key?: string;
+  group: string;
+}
+
+const configGroups: readonly ConfigGroupRule[] = [
+  ...MINIMAX_CONFIG_GROUPS,
+  ...QODER_CONFIG_GROUPS,
+  ...WORKBUDDY_CONFIG_GROUPS,
+  ...TOKENRHYTHM_CONFIG_GROUPS,
+  ...SENSENOVA_CONFIG_GROUPS,
+  ...INTERN_AI_CONFIG_GROUPS,
+  ...ZCODE_CONFIG_GROUPS,
+];
+
 export function groupOf(key: string): string {
-  if (key.startsWith("MINIMAX_")) return "minimax";
-  if (key.startsWith("QODER_")) return "qoder";
-  if (key.startsWith("WORKBUDDY_")) return "workbuddy";
-  if (key.startsWith("TOKENRHYTHM_") || key.startsWith("TOKEN_RHYTHM_")) return "tokenrhythm";
-  if (key === "TOKENRHYTHM") return "tokenrhythm";
-  if (key.startsWith("SENSENOVA_")) return "sensenova";
-  if (key.startsWith("INTERN_AI_")) return "intern-ai";
+  for (const rule of configGroups) {
+    const byPrefix = rule.prefix !== undefined && key.startsWith(rule.prefix);
+    const byKey = rule.key !== undefined && key === rule.key;
+    if (byPrefix || byKey) {
+      return rule.group;
+    }
+  }
   if (key.startsWith("ROUTER_") || key.startsWith("HEALTH_") || key.startsWith("REQUIRE_")) return "gateway";
   if (key.startsWith("USAGE_")) return "gateway";
   if (key.startsWith("PERIODIC_")) return "gateway";
