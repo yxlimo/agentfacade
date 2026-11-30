@@ -44,12 +44,12 @@ check() {
 # does: without a session there is nothing to send. (They used to come from the
 # machine's own files, which is why this test needed a machine that had been
 # logged in.)
-node --experimental-strip-types test/aggregate-setup.ts seed
+node --experimental-strip-types test/shared/aggregate-setup.ts seed
 
-# 网关与假上游交给 test/serve.ts（端口由共享 helper 挑，撞了换号重来）。
+# 网关与假上游交给 test/shared/serve.ts（端口由共享 helper 挑，撞了换号重来）。
 READY="$LOG_DIR/ready.json"
 rm -f "$READY"
-node --experimental-strip-types test/serve.ts --mock --data-dir "$FACADE_DATA_DIR" \
+node --experimental-strip-types test/shared/serve.ts --mock --data-dir "$FACADE_DATA_DIR" \
   --ready-file "$READY" > $LOG_DIR/aggregate-serve.log 2>&1 &
 ROUTER_PID=$!
 
@@ -126,7 +126,7 @@ echo "the fallback"
 
 # The request carries tools, and the mock has no answer of that shape for the first
 # target, so it fails; the second answers.
-node --experimental-strip-types test/aggregate-setup.ts clear-usage > /dev/null
+node --experimental-strip-types test/shared/aggregate-setup.ts clear-usage > /dev/null
 code=$(curl -s -o $LOG_DIR/aggregate-fallback.json -w '%{http_code}' \
   -X POST "$BASE/v1/chat/completions" -H 'content-type: application/json' \
   -d '{"model":"smart","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"f","description":"d","parameters":{"type":"object","properties":{}}}}]}')

@@ -130,12 +130,69 @@ const RULES: Rule[] = [
     patterns: ["proto/**"],
     why: "契约变了 → 先生成两份产物，再验面板后端与前端",
   },
+  // 测试按领域分了目录（test/<领域>/）。规则跟着目录走：改哪一摊用例就只跑
+  // 那一组，别再一律落到 check:misc。
+  {
+    id: "test-admin",
+    tasks: ["check:admin"],
+    patterns: ["test/admin/**"],
+    why: "面板后端那一摊用例变了 → 跑 check:admin",
+  },
+  {
+    id: "test-routing",
+    tasks: ["check:routing"],
+    patterns: ["test/routing/**"],
+    why: "选号降级那一摊用例变了 → 跑 check:routing",
+  },
+  {
+    id: "test-deliver",
+    tasks: ["check:deliver"],
+    patterns: ["test/deliver/**"],
+    why: "投递与方言那一摊用例变了 → 跑 check:deliver",
+  },
+  {
+    id: "test-kinds",
+    tasks: ["check:kinds"],
+    patterns: ["test/kinds/**"],
+    why: "各家上游那一摊用例变了 → 跑 check:kinds",
+  },
+  {
+    id: "test-store",
+    tasks: ["check:admin"],
+    patterns: ["test/store/**"],
+    why: "迁移与持久化的用例挂在 check:admin 那一组",
+  },
+  {
+    id: "test-misc",
+    tasks: ["check:misc"],
+    patterns: ["test/misc/**"],
+    why: "仓库级工具用例（隐私、探针、日志）→ 跑 check:misc",
+  },
+  {
+    id: "test-shared",
+    // 共享件（harness、假上游、数据目录 helper）是所有分组的底座：改它就得全量，
+    // 只挑一组跑是自欺 —— 别处可能因为同样的夹具变化而红。
+    tasks: ["check"],
+    patterns: ["test/shared/**"],
+    why: "测试基座变了 → 影响所有分组，跑全量",
+  },
+  {
+    id: "test-e2e",
+    // 端到端用例分布在多个 check 组（matrix 在 misc、silence 在 deliver、
+    // route 在 routing、panel 在 panel），逐条对应不如全量稳妥。
+    tasks: ["check"],
+    patterns: ["test/e2e/**"],
+    why: "端到端用例横跨多个分组 → 跑全量",
+  },
   {
     id: "misc",
     tasks: ["check:misc"],
     patterns: [
       "mise.toml",
-      "test/**",
+      // 用例已按领域分进 test/<领域>/，各自有自己的规则（见上面 test-admin 等）。
+      // 这里只兜底 test/ 根上的散件（*.sh、fixtures/）：漏在根上又没规则的，
+      // 宁可跑 check:misc 也别漏跑。
+      "test/*",
       "tools/**",
       "check-privacy.ts",
       "tsconfig*.json",

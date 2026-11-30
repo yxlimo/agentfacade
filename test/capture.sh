@@ -25,14 +25,14 @@ mkdir -p "$FIXTURES"
 
 # The China region answers slowly and does not go through the proxy, so it is
 # recorded on its own.
-node --experimental-strip-types test/capture-legacy.ts || true
+node --experimental-strip-types test/shared/capture-legacy.ts || true
 
-node --experimental-strip-types test/record-proxy.ts "$PROXY_PORT" > /tmp/opencode/record-proxy.log 2>&1 &
+node --experimental-strip-types test/shared/record-proxy.ts "$PROXY_PORT" > /tmp/opencode/record-proxy.log 2>&1 &
 PROXY_PID=$!
 
-# 网关交给 test/serve.ts：端口由共享 helper 挑，上游指向录制代理。
+# 网关交给 test/shared/serve.ts：端口由共享 helper 挑，上游指向录制代理。
 READY="$(mktemp -d)/ready.json"
-node --experimental-strip-types test/serve.ts --upstream "http://127.0.0.1:$PROXY_PORT" \
+node --experimental-strip-types test/shared/serve.ts --upstream "http://127.0.0.1:$PROXY_PORT" \
   --ready-file "$READY" > /tmp/opencode/capture-serve.log 2>&1 &
 ROUTER_PID=$!
 

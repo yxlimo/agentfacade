@@ -50,20 +50,20 @@ run = "node --experimental-strip-types check-privacy.ts"
 
 [tasks."test:privacy"]
 description = "Check the privacy scanner (the shapes it catches, the ones it lets go)"
-run = "node --experimental-strip-types test/privacy-check.ts"
+run = "node --experimental-strip-types test/misc/privacy-check.ts"
 
 [tasks."test:data-dir"]
 description = "Every check that opens the DB or starts a gateway must isolate FACADE_DATA_DIR"
-run = "node --experimental-strip-types test/data-dir-guard-check.ts"
+run = "node --experimental-strip-types test/misc/data-dir-guard-check.ts"
 
 [tasks."test:log"]
 description = "Check the logger: verbatim text, stdout/stderr split, level filter, JSON and multi-arg (subprocess, no network)"
-run = "node --experimental-strip-types test/log-check.ts"
+run = "node --experimental-strip-types test/misc/log-check.ts"
 
 [tasks.test]
 description = "Run the offline tests (the mock upstream, no tokens spent)"
 run = "bash test/smoke.sh"
-depends = ["test:router:session-balance", "test:platform-header-template", "test:selection", "test:policy", "test:upstream:status", "test:minimax:fallback", "test:minimax:credits", "test:minimax:credits:view", "test:minimax:checkin", "test:minimax:cycle", "test:policy:e2e", "test:catalog-parity", "test:cleanup", "test:cleanup:admin", "test:account-id", "test:open-platform:admin", "test:quota:plugin", "test:quota:plugins:three", "test:quota:state", "test:open-platform:kind", "test:anthropic-platform", "test:open-platform:account", "test:admin:state", "test:credential:fault", "test:credential:plan", "test:admin:parity", "test:platform:availability", "test:admin", "test:open-platforms", "test:platform:migration", "test:platform:delete", "test:quota", "test:dead-session", "test:periodic", "test:periodic:off", "test:workbuddy:benefits", "test:workbuddy:catalog", "test:workbuddy:catalog:tool", "test:refresh-flow", "test:zcode", "test:zcode:headers", "test:zcode:upstream-log", "test:zcode:system", "test:zcode:session", "test:zcode:quota", "test:vendor:quota:conclusion", "test:zcode:claim", "test:zcode:claim:manual", "test:zcode:rewrite", "test:zcode:rewrite:e2e", "test:session", "test:agent", "test:session-map", "test:tokenrhythm", "test:balance-account", "test:timer-refresh", "test:account-weight", "test:token-plan", "test:model-visibility", "test:models:dialect", "test:cooldown", "test:cooldown:single", "test:unreachable", "test:route", "test:snapshot", "test:health:cooldown", "test:aggregate", "test:aggregate:error", "test:aggregate:usage", "test:usage", "test:admin:contract", "test:admin:login", "test:admin:login-cleanup", "test:login:record", "test:catalog:billing", "test:catalog:billing:panel", "test:catalog:persist", "test:model-catalog", "test:model-overrides", "test:model-traits", "test:model-traits:tool", "test:model:duplicate", "test:upstream:cooldown", "test:upstream:breaker", "test:admin:regression", "test:deliver:frames", "test:deliver:backpressure", "test:peek:stream", "test:stream:idle", "test:idle:retryable", "test:send-error:retry-header", "test:deliver:cut", "test:stream:limits", "test:empty-answer", "test:dialect:stream", "test:dialect:cache", "test:json:value", "test:effort", "test:client:gone", "test:log:scrub", "test:scrub:client", "test:admin:policy", "test:sensenova:intern", "test:intern-ai", "test:intern-ai:quota", "test:qiniu", "test:qiniu:keys", "test:xinghuo", "test:rate:wait", "test:qoder:benefits", "test:qoder:legacy", "test:qoder:models", "test:qoder:credits:sentinel", "test:helper", "test:config", "test:admin:config", "test:privacy", "test:log", "test:probe", "test:e2e:matrix", "test:fake-upstream", "test:admin:claimable", "test:gateway-page", "test:zcode:retry"]
+depends = ["test:router:session-balance", "test:platform-header-template", "test:selection", "test:policy", "test:upstream:status", "test:minimax:fallback", "test:minimax:credits", "test:minimax:credits:view", "test:minimax:checkin", "test:minimax:cycle", "test:policy:e2e", "test:catalog-parity", "test:cleanup", "test:cleanup:admin", "test:account-id", "test:open-platform:admin", "test:quota:plugin", "test:quota:plugins:three", "test:quota:state", "test:open-platform:kind", "test:anthropic-platform", "test:open-platform:account", "test:admin:state", "test:credential:fault", "test:credential:plan", "test:admin:parity", "test:platform:availability", "test:admin", "test:open-platforms", "test:platform:migration", "test:platform:delete", "test:quota", "test:dead-session", "test:periodic", "test:periodic:off", "test:workbuddy:benefits", "test:workbuddy:catalog", "test:workbuddy:catalog:tool", "test:refresh-flow", "test:zcode", "test:zcode:headers", "test:zcode:upstream-log", "test:zcode:system", "test:zcode:session", "test:zcode:quota", "test:vendor:quota:conclusion", "test:zcode:claim", "test:zcode:claim:manual", "test:zcode:rewrite", "test:zcode:rewrite:e2e", "test:session", "test:agent", "test:session-map", "test:tokenrhythm", "test:balance-account", "test:timer-refresh", "test:account-weight", "test:token-plan", "test:model-visibility", "test:models:dialect", "test:cooldown", "test:cooldown:single", "test:unreachable", "test:route", "test:snapshot", "test:health:cooldown", "test:aggregate", "test:aggregate:error", "test:aggregate:usage", "test:usage", "test:admin:contract", "test:admin:login", "test:admin:login-cleanup", "test:login:record", "test:catalog:billing", "test:catalog:billing:panel", "test:catalog:persist", "test:model-catalog", "test:model-overrides", "test:model-traits", "test:model-traits:tool", "test:model:duplicate", "test:upstream:cooldown", "test:upstream:breaker", "test:admin:regression", "test:deliver:frames", "test:deliver:backpressure", "test:peek:stream", "test:stream:idle", "test:idle:retryable", "test:send-error:retry-header", "test:deliver:cut", "test:stream:limits", "test:empty-answer", "test:dialect:stream", "test:dialect:cache", "test:json:value", "test:effort", "test:client:gone", "test:log:scrub", "test:scrub:client", "test:admin:policy", "test:sensenova", "test:sensenova:intern", "test:intern-ai", "test:intern-ai:quota", "test:qiniu", "test:qiniu:keys", "test:xinghuo", "test:rate:wait", "test:qoder:benefits", "test:qoder:legacy", "test:qoder:models", "test:qoder:credits:sentinel", "test:helper", "test:config", "test:admin:config", "test:privacy", "test:log", "test:probe", "test:e2e:matrix", "test:fake-upstream", "test:admin:claimable", "test:gateway-page", "test:zcode:retry"]
 
 
 [tasks."helper:todo"]
@@ -84,241 +84,241 @@ run = "python3 -m unittest discover -s helper -p 'test_*.py'"
 
 [tasks."test:selection"]
 description = "Check the shared selection package (the order, the fallback, the stop)"
-run = "node --experimental-strip-types test/selection-check.ts"
+run = "node --experimental-strip-types test/routing/selection-check.ts"
 
 [tasks."test:router:session-balance"]
 description = "Check the root route's balance strategy: the session key chain, HRW stickiness and shares, the 400 without a session (a fake upstream)"
-run = "node --experimental-strip-types test/session-balance-check.ts"
+run = "node --experimental-strip-types test/routing/session-balance-check.ts"
 
 
 [tasks."test:platform-header-template"]
 description = "Check open-platform header templates: validation, rendering, injection into forwarded requests, the 400 without a session, and the simulated-client boundary (a fake upstream)"
-run = "node --experimental-strip-types test/platform-header-template-check.ts"
+run = "node --experimental-strip-types test/admin/platform-header-template-check.ts"
 
 [tasks."test:policy"]
 description = "Check the upstream policies (the accounts, the order, the failure kinds)"
-run = "node --experimental-strip-types test/policy-check.ts"
+run = "node --experimental-strip-types test/routing/policy-check.ts"
 
 [tasks."test:upstream:status"]
 description = "Check that the transports keep the upstream's own status (a fake upstream)"
-run = "node --experimental-strip-types test/upstream-status-check.ts"
+run = "node --experimental-strip-types test/routing/upstream-status-check.ts"
 
 [tasks."test:upstream:cooldown"]
 description = "Check that the panel sees the cooldown (the state, the deadline, the reason)"
-run = "node --experimental-strip-types test/upstream-cooldown-check.ts"
+run = "node --experimental-strip-types test/routing/upstream-cooldown-check.ts"
 
 [tasks."test:upstream:breaker"]
 description = "Check the upstream-level breaker (the skip, the half-open probe, the window)"
-run = "node --experimental-strip-types test/upstream-breaker-check.ts"
+run = "node --experimental-strip-types test/routing/upstream-breaker-check.ts"
 
 [tasks."test:gateway-page"]
 description = "Check that an HTML gateway page is one attempt, a cooldown and a visible platform (a fake upstream)"
-run = "node --experimental-strip-types test/gateway-page-check.ts"
+run = "node --experimental-strip-types test/routing/gateway-page-check.ts"
 
 [tasks."test:zcode:retry"]
 description = "Check that a zcode 4xx keeps the real upstream status and is not retried, while a 500 is (a fake upstream)"
-run = "node --experimental-strip-types test/zcode-retry-check.ts"
+run = "node --experimental-strip-types test/routing/zcode-retry-check.ts"
 
 
 [tasks."test:policy:e2e"]
 description = "Check that the policy takes effect at once (a fake upstream, no tokens spent)"
-run = "node --experimental-strip-types test/provider-policy-e2e-check.ts"
+run = "node --experimental-strip-types test/routing/provider-policy-e2e-check.ts"
 
 [tasks."test:minimax:fallback"]
 description = "Check that a rejected MiniMax account is left for the next one"
-run = "node --experimental-strip-types test/minimax-fallback-check.ts"
+run = "node --experimental-strip-types test/kinds/minimax-fallback-check.ts"
 
 [tasks."test:minimax:credits"]
 description = "Check the MiniMax availability: the plan windows, or the points plus the auto-spend switch"
-run = "node --experimental-strip-types test/minimax-credits-check.ts"
+run = "node --experimental-strip-types test/kinds/minimax-credits-check.ts"
 
 # Not in the gate: the same file as test:policy:e2e, but with REQUIRE_BROWSER=1 — it
 # needs a real browser and a built panel, so a skip counts as a failure. Run it by
 # hand after `cd web && pnpm build`.
 [tasks."test:policy:browser"]
 description = "Check the policy in the real panel (needs the panel: cd web && pnpm build)"
-run = "REQUIRE_BROWSER=1 node --experimental-strip-types test/provider-policy-e2e-check.ts"
+run = "REQUIRE_BROWSER=1 node --experimental-strip-types test/routing/provider-policy-e2e-check.ts"
 
 [tasks."test:cleanup"]
 description = "Check the cleanup: the simulated client name, the key interface, the catalog cache"
-run = "node --experimental-strip-types test/cleanup-check.ts"
+run = "node --experimental-strip-types test/store/cleanup-check.ts"
 
 [tasks."test:cleanup:admin"]
 description = "Check the cleanup on the panel side: the upstream switch, the credential ids, the retention setting"
-run = "node --experimental-strip-types test/cleanup-admin-check.ts"
+run = "node --experimental-strip-types test/admin/cleanup-admin-check.ts"
 
 [tasks."test:account-id"]
 description = "Check the account id migration: the old platform-name ids become numbers, the credentials and cooldowns follow"
-run = "node --experimental-strip-types test/account-id-migration-check.ts"
+run = "node --experimental-strip-types test/store/account-id-migration-check.ts"
 
 [tasks."test:quota"]
 description = "Check the quota readout: the MiniMax plan by session, the SenseNova pools, the ZCode quota"
-run = "node --experimental-strip-types test/quota-readout-check.ts"
+run = "node --experimental-strip-types test/admin/quota-readout-check.ts"
 
 [tasks."test:quota:plugin"]
 description = "Check the quota plugins: the registry, 七牛's plugin, and the open platform reading its quota through a plugin"
-run = "node --experimental-strip-types test/quota-plugin-check.ts"
+run = "node --experimental-strip-types test/admin/quota-plugin-check.ts"
 
 [tasks."test:quota:plugins:three"]
 description = "Check the three platforms' quota plugins: SenseNova's pools, TokenRhythm's wallet, 书生·端砚's credits"
-run = "node --experimental-strip-types test/quota-plugins-three-check.ts"
+run = "node --experimental-strip-types test/admin/quota-plugins-three-check.ts"
 
 [tasks."test:quota:state"]
 description = "Check the quota states: the seven a probe can end in, and what the platform does with each"
-run = "node --experimental-strip-types test/quota-state-check.ts"
+run = "node --experimental-strip-types test/admin/quota-state-check.ts"
 
 [tasks."test:dead-session"]
 description = "Check that a refused session is not asked about again"
-run = "node --experimental-strip-types test/dead-session-check.ts"
+run = "node --experimental-strip-types test/routing/dead-session-check.ts"
 
 [tasks."test:periodic:off"]
 description = "Check that the timer can be turned off (no refresh, no check-in)"
-run = "node --experimental-strip-types test/periodic-off-check.ts"
+run = "node --experimental-strip-types test/routing/periodic-off-check.ts"
 
 [tasks."test:periodic"]
 description = "Check the periodic work: the sessions are refreshed and the balances scanned on a timer"
-run = "node --experimental-strip-types test/periodic-check.ts"
+run = "node --experimental-strip-types test/routing/periodic-check.ts"
 
 [tasks."test:balance-account"]
 description = "Check the balance account: the scan, the order, the pinned one"
-run = "node --experimental-strip-types test/balance-account-check.ts"
+run = "node --experimental-strip-types test/routing/balance-account-check.ts"
 
 [tasks."test:timer-refresh"]
 description = "Check that only the timer refreshes a token, and only when it is due"
-run = "node --experimental-strip-types test/timer-refresh-check.ts"
+run = "node --experimental-strip-types test/routing/timer-refresh-check.ts"
 
 [tasks."test:account-weight"]
 description = "Check the account weight and that deleting an account leaves nothing behind"
-run = "node --experimental-strip-types test/account-weight-check.ts"
+run = "node --experimental-strip-types test/admin/account-weight-check.ts"
 
 [tasks."test:token-plan"]
 description = "Check that the video window is ignored (the gateway serves text only)"
-run = "node --experimental-strip-types test/token-plan-check.ts"
+run = "node --experimental-strip-types test/routing/token-plan-check.ts"
 
 [tasks."test:model-visibility"]
 description = "Check that a spent account hides no model (503 with Retry-After, not 400)"
-run = "node --experimental-strip-types test/model-visibility-check.ts"
+run = "node --experimental-strip-types test/admin/model-visibility-check.ts"
 
 [tasks."test:platform:availability"]
 description = "Check whether a platform can take requests (no account, off, no credential, ready, out of credits, cooling)"
-run = "node --experimental-strip-types test/platform-availability-check.ts"
+run = "node --experimental-strip-types test/admin/platform-availability-check.ts"
 
 [tasks."test:credential:fault"]
 description = "Check what the route and the dispatch say when a credential is expired or cannot be read (no network)"
-run = "node --experimental-strip-types test/credential-fault-check.ts"
+run = "node --experimental-strip-types test/admin/credential-fault-check.ts"
 
 [tasks."test:deliver:frames"]
 description = "Check the frames the client reads (a message_start without a message gets one)"
-run = "node --experimental-strip-types test/deliver-frames-check.ts"
+run = "node --experimental-strip-types test/deliver/deliver-frames-check.ts"
 
 [tasks."test:deliver:backpressure"]
 description = "Check that a client reading slowly does not lose the tail of a long answer"
-run = "node --experimental-strip-types test/deliver-backpressure-check.ts"
+run = "node --experimental-strip-types test/deliver/deliver-backpressure-check.ts"
 
 [tasks."test:peek:stream"]
 description = "Check the first frame of an upstream answer (a locked stream is read once, and the error frame is parsed)"
-run = "node --experimental-strip-types test/peek-stream-check.ts"
+run = "node --experimental-strip-types test/deliver/peek-stream-check.ts"
 
 [tasks."test:stream:idle"]
 description = "Check that a quiet upstream ends the answer instead of hanging the request (the idle limit, the sentence the client sees)"
-run = "node --experimental-strip-types test/stream-idle-check.ts"
+run = "node --experimental-strip-types test/deliver/stream-idle-check.ts"
 
 
 [tasks."test:silence:e2e"]
 description = "The six shapes of a quiet upstream end to end: heartbeats are not progress, slow tool arguments are, the tool window, the same-upstream resend, the usage row"
-run = "node --experimental-strip-types test/silence-e2e-check.ts"
+run = "node --experimental-strip-types test/e2e/silence-e2e-check.ts"
 
 
 [tasks."test:idle:retryable"]
 description = "Check that the idle-timeout error frame is byte-identical by default and retryable when the flag is on"
-run = "node --experimental-strip-types test/idle-error-retryable-check.ts"
+run = "node --experimental-strip-types test/deliver/idle-error-retryable-check.ts"
 
 [tasks."test:send-error:retry-header"]
 description = "Check that HTTP failures carry x-should-retry from the shared error classification"
-run = "node --experimental-strip-types test/send-error-retry-header-check.ts"
+run = "node --experimental-strip-types test/deliver/send-error-retry-header-check.ts"
 [tasks."test:deliver:cut"]
 description = "Check that a stream cut mid-answer is settled as a failure on both dialects (the usage row says 504)"
-run = "node --experimental-strip-types test/anthropic-stream-cut-check.ts"
+run = "node --experimental-strip-types test/deliver/anthropic-stream-cut-check.ts"
 
 [tasks."test:forward:headers"]
 description = "Check that the forwarded headers carry the client's User-Agent and never the gateway's own name"
-run = "node --experimental-strip-types test/forward-headers-check.ts"
+run = "node --experimental-strip-types test/deliver/forward-headers-check.ts"
 
 [tasks."test:stream:limits"]
 description = "Check the stream limit ceiling and that the fetch layer below it stays looser"
-run = "node --experimental-strip-types test/stream-limits-check.ts"
+run = "node --experimental-strip-types test/deliver/stream-limits-check.ts"
 
 [tasks."test:empty-answer"]
 description = "Upstream answered 200 with no content: warn once"
-run = "node --experimental-strip-types test/empty-answer-check.ts"
+run = "node --experimental-strip-types test/deliver/empty-answer-check.ts"
 
 [tasks."test:dialect:stream"]
 description = "Check that a `data: null` frame from an upstream does not break the answer (it used to throw while reading .usage)"
-run = "node --experimental-strip-types test/dialect-stream-check.ts"
+run = "node --experimental-strip-types test/deliver/dialect-stream-check.ts"
 
 [tasks."test:dialect:cache"]
 description = "Check the cached part of the input: the two dialects count it differently"
-run = "node --experimental-strip-types test/dialect-cache-check.ts"
+run = "node --experimental-strip-types test/deliver/dialect-cache-check.ts"
 
 [tasks."test:json:value"]
 description = "Check the JSON narrow mouths: an array goes through jsonObjectOf (an upstream frame can be an array carrying named fields) and jsonAt stops where the path cannot go on"
-run = "node --experimental-strip-types test/json-value-check.ts"
+run = "node --experimental-strip-types test/deliver/json-value-check.ts"
 
 [tasks."test:client:gone"]
 description = "Check that a client that left does not cool the account, switch targets, or keep the upstream running"
-run = "node --experimental-strip-types test/client-gone-check.ts"
+run = "node --experimental-strip-types test/deliver/client-gone-check.ts"
 
 [tasks."test:log:scrub"]
 description = "Check that log scrubbing keeps the readable parts and drops identifiers, tokens, and usage counts stay"
-run = "node --experimental-strip-types test/log-scrub-check.ts"
+run = "node --experimental-strip-types test/deliver/log-scrub-check.ts"
 
 [tasks."test:scrub:client"]
 description = "Check that the upstream body handed to the client is scrubbed too (the same rules as the log)"
-run = "node --experimental-strip-types test/client-scrub-check.ts"
+run = "node --experimental-strip-types test/deliver/client-scrub-check.ts"
 
 [tasks."test:cooldown"]
 description = "Check the cooldown: a failed account is set aside, and how long (a fake upstream, no tokens spent)"
-run = "node --experimental-strip-types test/cooldown-check.ts"
+run = "node --experimental-strip-types test/routing/cooldown-check.ts"
 
 [tasks."test:unreachable"]
 description = "Check that an unresolvable upstream host is tried once and then set aside (an unresolvable address, no tokens spent)"
-run = "node --experimental-strip-types test/unreachable-check.ts"
+run = "node --experimental-strip-types test/routing/unreachable-check.ts"
 
 [tasks."test:cooldown:single"]
 description = "Check that a platform with nobody to switch to does not record a cooldown (a fake upstream, no tokens spent)"
-run = "node --experimental-strip-types test/cooldown-single-check.ts"
+run = "node --experimental-strip-types test/routing/cooldown-single-check.ts"
 
 [tasks."test:rate:wait"]
 description = "Check that a rate limit the gateway can wait out is waited out (a fake upstream, no tokens spent)"
-run = "node --experimental-strip-types test/rate-wait-check.ts"
+run = "node --experimental-strip-types test/routing/rate-wait-check.ts"
 
 [tasks."test:health:cooldown"]
 description = "Check that /health says which account is cooling down, and until when"
-run = "node --experimental-strip-types test/health-cooldown-check.ts"
+run = "node --experimental-strip-types test/routing/health-cooldown-check.ts"
 
 [tasks."test:aggregate:error"]
 description = "Check which failure the root route shows the client (a fake upstream, no tokens spent)"
-run = "node --experimental-strip-types test/aggregate-error-check.ts"
+run = "node --experimental-strip-types test/routing/aggregate-error-check.ts"
 
 [tasks."test:aggregate:usage"]
 description = "Check that a request that never reached the upstream still leaves a usage row (a fake upstream, no tokens spent)"
-run = "node --experimental-strip-types test/aggregate-usage-check.ts"
+run = "node --experimental-strip-types test/routing/aggregate-usage-check.ts"
 
 [tasks."test:minimax:cycle"]
 description = "Check that the MiniMax modules load, whichever one is the entry"
-run = "node --experimental-strip-types test/minimax-module-cycle-check.ts"
+run = "node --experimental-strip-types test/kinds/minimax-module-cycle-check.ts"
 
 [tasks."test:minimax:credits:view"]
 description = "Check that the panel's credit list leaves the expired lots out (the same rule the routing uses)"
-run = "node --experimental-strip-types test/minimax-credits-view-check.ts"
+run = "node --experimental-strip-types test/kinds/minimax-credits-view-check.ts"
 
 [tasks."test:admin:contract"]
 description = "Check the panel's API against the contract, field by field"
-run = "node --experimental-strip-types test/admin-contract-check.ts"
+run = "node --experimental-strip-types test/admin/admin-contract-check.ts"
 
 [tasks."test:admin:regression"]
 description = "Check that the proxy's own endpoints still behave"
-run = "node --experimental-strip-types test/admin-regression-check.ts"
+run = "node --experimental-strip-types test/admin/admin-regression-check.ts"
 
 [tasks."test:aggregate"]
 description = "Run the tests for the published models"
@@ -326,284 +326,288 @@ run = "bash test/aggregate.sh"
 
 [tasks."test:admin:claimable"]
 description = "Check the platform-level count of accounts with claimable allowance (snapshot only)"
-run = "node --experimental-strip-types test/admin-claimable-check.ts"
+run = "node --experimental-strip-types test/admin/admin-claimable-check.ts"
 
 [tasks."test:admin"]
 description = "Run the tests for the panel's API (Connect)"
-run = "node --experimental-strip-types test/admin-check.ts"
+run = "node --experimental-strip-types test/admin/admin-check.ts"
 depends = ["test:admin:policy"]
 
 [tasks."test:admin:policy"]
 description = "Check the upstream provider policy (read, write, validation, the check-in accounts)"
-run = "node --experimental-strip-types test/provider-policy-check.ts"
+run = "node --experimental-strip-types test/admin/provider-policy-check.ts"
 
 [tasks."test:open-platforms"]
 description = "Check the platform data source: the table, the id rules, the catalogue the simulated clients do not fetch"
-run = "node --experimental-strip-types test/open-platforms-check.ts"
+run = "node --experimental-strip-types test/admin/open-platforms-check.ts"
 
 [tasks."test:platform:migration"]
 description = "Check the simulated-client platform rows: seeded at startup, idempotent across restarts, an old database upgraded"
-run = "node --experimental-strip-types test/platform-migration-check.ts"
+run = "node --experimental-strip-types test/store/platform-migration-check.ts"
 
 [tasks."test:platform:delete"]
 description = "Check the cleanup on deleting a platform: the manual model metadata, the policy, the accounts and the session map all go with it"
-run = "node --experimental-strip-types test/platform-delete-residue-check.ts"
+run = "node --experimental-strip-types test/admin/platform-delete-residue-check.ts"
 
 [tasks."test:open-platform:account"]
 description = "Check the open platform account's credential: the key, the panel's view, clearing it, deleting the account"
-run = "node --experimental-strip-types test/open-platform-account-check.ts"
+run = "node --experimental-strip-types test/admin/open-platform-account-check.ts"
 
 [tasks."test:open-platform:kind"]
 description = "Check the open platform kind: the registration, the catalogue, the forwarding and the automatic catalogue fetch (a fake upstream)"
-run = "node --experimental-strip-types test/open-platform-kind-check.ts"
+run = "node --experimental-strip-types test/admin/open-platform-kind-check.ts"
 
 [tasks."test:open-platform:admin"]
 description = "Check the open platform panel's API: the five methods and the three new fields in the list"
-run = "node --experimental-strip-types test/open-platform-admin-check.ts"
+run = "node --experimental-strip-types test/admin/open-platform-admin-check.ts"
 
 [tasks."test:anthropic-platform"]
 description = "Check the Anthropic-speaking open platform: the dialect, the auth headers, the stream and the usage (a fake upstream)"
-run = "node --experimental-strip-types test/anthropic-platform-check.ts"
+run = "node --experimental-strip-types test/kinds/anthropic-platform-check.ts"
 
 [tasks."test:sensenova:intern"]
 description = "Check SenseNova and 书生·端砚 offline: their catalogues, keys and quotas, against a fake upstream"
-run = "node --experimental-strip-types test/sensenova-intern-ai-check.ts"
+run = "node --experimental-strip-types test/kinds/sensenova-intern-ai-check.ts"
+
+[tasks."test:sensenova"]
+description = "Check the SenseNova quota plugin and catalogue offline (no upstream requests)"
+run = "node --experimental-strip-types test/kinds/sensenova-check.ts"
 
 [tasks."test:admin:login"]
 description = "Run the tests for the panel's login flows (a fake upstream, no real login)"
-run = "node --experimental-strip-types test/admin-login-check.ts"
+run = "node --experimental-strip-types test/admin/admin-login-check.ts"
 
 [tasks."test:admin:login-cleanup"]
 description = "Deleting an account clears its pending login sessions (ids get reused)"
-run = "node --experimental-strip-types test/admin-login-session-cleanup-check.ts"
+run = "node --experimental-strip-types test/admin/admin-login-session-cleanup-check.ts"
 
 [tasks."test:login:record"]
 description = "Check that a password login closes its login record (the panel must not stay on 'logging in')"
-run = "node --experimental-strip-types test/login-record-check.ts"
+run = "node --experimental-strip-types test/admin/login-record-check.ts"
 
 [tasks."test:effort"]
 description = "Check that the thinking level survives the dialect conversion"
-run = "node --experimental-strip-types test/effort-check.ts"
+run = "node --experimental-strip-types test/deliver/effort-check.ts"
 
 [tasks."test:models:dialect"]
 description = "Check the model list's two shapes: OpenAI by default, Anthropic on request, and the fields each one carries"
-run = "node --experimental-strip-types test/models-dialect-check.ts"
+run = "node --experimental-strip-types test/routing/models-dialect-check.ts"
 
 [tasks."test:catalog-parity"]
 description = "Check that the panel's published models and the root route publish the same numbers"
-run = "node --experimental-strip-types test/catalog-parity-check.ts"
+run = "node --experimental-strip-types test/misc/catalog-parity-check.ts"
 
 [tasks."test:harness:presets"]
 description = "Check that startGateway seeds the visible simulated-client platform rows through the panel API"
-run = "node --experimental-strip-types test/harness-presets-check.ts"
+run = "node --experimental-strip-types test/misc/harness-presets-check.ts"
 
 [tasks."test:config"]
 description = "Check that the settings the panel can change take effect at once (no restart)"
-run = "node --experimental-strip-types test/config-restart-check.ts"
+run = "node --experimental-strip-types test/admin/config-restart-check.ts"
 
 [tasks."test:config:sources"]
 description = "Check the settings' three sources and their order (database, environment, code default)"
 depends = ["test:config:groups"]
-run = "node --experimental-strip-types test/config-check.ts"
+run = "node --experimental-strip-types test/admin/config-check.ts"
 
 [tasks."test:config:groups"]
 description = "Check that each simulated client declares its own panel grouping"
-run = "node --experimental-strip-types test/config-group-check.ts"
+run = "node --experimental-strip-types test/misc/config-group-check.ts"
 
 [tasks."test:admin:config"]
 description = "Check the settings on the panel: the list, the defaults of the timeout knobs, the environment winning over the panel"
-run = "node --experimental-strip-types test/admin-config-check.ts"
+run = "node --experimental-strip-types test/admin/admin-config-check.ts"
 
 [tasks."test:admin:state"]
 description = "Check the upstream states, the credential enum and the unpublished reasons"
-run = "node --experimental-strip-types test/admin-state-check.ts"
+run = "node --experimental-strip-types test/admin/admin-state-check.ts"
 
 [tasks."test:admin:parity"]
 description = "Check that the panel and the route say the same thing (no account, off, no credential)"
-run = "node --experimental-strip-types test/admin-parity-check.ts"
+run = "node --experimental-strip-types test/admin/admin-parity-check.ts"
 
 [tasks."test:credential:plan"]
 description = "Check that every kind of account lists the same credential rows on the panel as it did before the plan registry"
-run = "node --experimental-strip-types test/credential-plan-check.ts"
+run = "node --experimental-strip-types test/store/credential-plan-check.ts"
 
 [tasks."test:intern-ai"]
 description = "Run the tests for the intern-ai module (no network)"
-run = "node --experimental-strip-types test/intern-ai-check.ts"
+run = "node --experimental-strip-types test/kinds/intern-ai-check.ts"
 
 [tasks."test:intern-ai:quota"]
 description = "Check what the panel sees for intern-ai (the windows, the balance, the recovery)"
-run = "node --experimental-strip-types test/intern-ai-quota-view-check.ts"
+run = "node --experimental-strip-types test/kinds/intern-ai-quota-view-check.ts"
 
 [tasks."test:qiniu"]
 description = "Check 七牛云 offline: the resource packs, the quota view, the registration"
-run = "node --experimental-strip-types test/qiniu-check.ts"
+run = "node --experimental-strip-types test/kinds/qiniu-check.ts"
 
 [tasks."test:qiniu:keys"]
 description = "Check 七牛云's two-part credential: the inference key and the portal cookie"
-run = "node --experimental-strip-types test/qiniu-keys-check.ts"
+run = "node --experimental-strip-types test/kinds/qiniu-keys-check.ts"
 
 [tasks."test:xinghuo"]
 description = "Check 讯飞星火 offline: the registration, the catalogue, the API key and the login refusal"
-run = "node --experimental-strip-types test/xinghuo-check.ts"
+run = "node --experimental-strip-types test/kinds/xinghuo-check.ts"
 
 [tasks."test:route"]
 description = "Check the root route end to end (a fake upstream, no tokens spent)"
-run = "node --experimental-strip-types test/route-e2e-check.ts"
+run = "node --experimental-strip-types test/e2e/route-e2e-check.ts"
 
 # 离线、13 秒。它在四种平台族上各走一遍真实的 Connect 端点，所以算门禁的一部分。
 [tasks."test:e2e:matrix"]
 description = "Run the end-to-end matrix (platforms, logins, catalogue, weights, restart) against a fake upstream"
-run = "node --experimental-strip-types test/matrix-e2e-check.ts"
+run = "node --experimental-strip-types test/e2e/matrix-e2e-check.ts"
 
 # 要真浏览器（agent-browser）与构建过的面板（web/dist），所以不进 `test` 的 depends。
 # 面板没构建时打印原因并跳过（exit 0）；REQUIRE_BROWSER=1 时跳过了算失败。
 [tasks."test:e2e:panel"]
 description = "Click through the panel in a real browser (the model dialog, the greyed-out saves, the refresh button) — needs `cd web && pnpm build`"
-run = "node --experimental-strip-types test/panel-e2e-check.ts"
+run = "node --experimental-strip-types test/e2e/panel-e2e-check.ts"
 
 [tasks."test:qoder:benefits"]
 description = "Check which Qoder campaigns are worth claiming"
-run = "node --experimental-strip-types test/qoder-benefits-check.ts"
+run = "node --experimental-strip-types test/kinds/qoder-benefits-check.ts"
 
 [tasks."test:qoder:legacy"]
 description = "Check the legacy protocol's queue answer: it is waited out once, then handed over (degradable, no cooldown), and logged"
-run = "node --experimental-strip-types test/qoder-legacy-check.ts"
+run = "node --experimental-strip-types test/kinds/qoder-legacy-check.ts"
 
 [tasks."test:qoder:models"]
 description = "Check which key each Qoder model goes out as, over the one protocol both regions serve"
-run = "node --experimental-strip-types test/qoder-models-check.ts"
+run = "node --experimental-strip-types test/kinds/qoder-models-check.ts"
 
 [tasks."test:qoder:credits:sentinel"]
 description = "Qoder credit lots: the never-expires sentinel is not shown as a year-9999 reset, and routing is unchanged"
-run = "node --experimental-strip-types test/qoder-credits-sentinel-check.ts"
+run = "node --experimental-strip-types test/kinds/qoder-credits-sentinel-check.ts"
 
 [tasks."test:workbuddy:catalog"]
 description = "Check the WorkBuddy catalogue in the database: it survives a restart, and a stale one still counts"
-run = "node --experimental-strip-types test/workbuddy-catalog-check.ts"
+run = "node --experimental-strip-types test/kinds/workbuddy-catalog-check.ts"
 
 [tasks."test:workbuddy"]
 description = "Check the WorkBuddy client's fingerprint parts that were aligned with the official one"
-run = "node --experimental-strip-types test/workbuddy-check.ts"
+run = "node --experimental-strip-types test/misc/workbuddy-check.ts"
 
 [tasks."test:workbuddy:catalog:tool"]
 description = "Check the tool that writes the WorkBuddy cn table: the values, the filter, and a stable file"
-run = "node --experimental-strip-types test/workbuddy-catalog-tool-check.ts"
+run = "node --experimental-strip-types test/kinds/workbuddy-catalog-tool-check.ts"
 
 [tasks."test:catalog:billing"]
 description = "Check the billing read out of the four upstream catalogue shapes (the prices, the units, the \"0 is not free\" rule)"
-run = "node --experimental-strip-types test/catalog-billing-check.ts"
+run = "node --experimental-strip-types test/admin/catalog-billing-check.ts"
 
 [tasks."test:catalog:billing:panel"]
 description = "Check that the billing an upstream reports reaches the panel's ListModels answer and survives a restart"
-run = "node --experimental-strip-types test/catalog-billing-panel-check.ts"
+run = "node --experimental-strip-types test/admin/catalog-billing-panel-check.ts"
 
 [tasks."test:catalog:persist"]
 description = "Check the model catalogue that lives in the database: it survives a restart, and a stale one still counts"
-run = "node --experimental-strip-types test/catalog-persist-check.ts"
+run = "node --experimental-strip-types test/admin/catalog-persist-check.ts"
 
 [tasks."test:model-catalog"]
 description = "Check the known model catalogue that ships with the repo: the shape, the lookup, and that no credential leaked into it"
-run = "node --experimental-strip-types test/model-catalog-check.ts"
+run = "node --experimental-strip-types test/admin/model-catalog-check.ts"
 
 [tasks."test:model-overrides"]
 description = "Check the model metadata a person writes: the merge order, the replacement, the validation, and that nothing changes without one"
-run = "node --experimental-strip-types test/model-overrides-check.ts"
+run = "node --experimental-strip-types test/admin/model-overrides-check.ts"
 
 [tasks."test:model:duplicate"]
 description = "Check the main route's model targets: no duplicate (platform, upstream model) pair gets saved, a normal fallback still saves, and an unexpected 500 leaves a trace in the log"
-run = "node --experimental-strip-types test/model-target-duplicate-check.ts"
+run = "node --experimental-strip-types test/admin/model-target-duplicate-check.ts"
 
 [tasks."test:model-traits"]
 description = "Check the common table: the data's shape, the id normalisation, and the two-level lookup (exact, then unambiguous prefix/suffix)"
-run = "node --experimental-strip-types test/model-traits-check.ts"
+run = "node --experimental-strip-types test/admin/model-traits-check.ts"
 
 [tasks."test:model-traits:tool"]
 description = "Check scripts/model-traits.ts against a fake upstream: no overwriting what a person wrote, deterministic output, honest skips"
-run = "node --experimental-strip-types test/model-traits-tool-check.ts"
+run = "node --experimental-strip-types test/admin/model-traits-tool-check.ts"
 
 [tasks."test:model-traits:reference"]
 description = "Check that the reference table fills what nobody stated and never overrides a clearer layer (the switch, the backfill, no prices)"
-run = "node --experimental-strip-types test/model-traits-reference-check.ts"
+run = "node --experimental-strip-types test/admin/model-traits-reference-check.ts"
 
 [tasks."test:refresh-flow"]
 description = "Check the shared refresh flow: not due, refused, failed, no session"
-run = "node --experimental-strip-types test/refresh-flow-check.ts"
+run = "node --experimental-strip-types test/routing/refresh-flow-check.ts"
 
 [tasks."test:workbuddy:benefits"]
 description = "Check the Buddy's trip: the gift is picked up, the Buddy is not sent away with it"
-run = "node --experimental-strip-types test/workbuddy-benefits-check.ts"
+run = "node --experimental-strip-types test/kinds/workbuddy-benefits-check.ts"
 
 [tasks."test:session"]
 description = "Check that a request's session and parent session are recognised"
-run = "node --experimental-strip-types test/session-check.ts"
+run = "node --experimental-strip-types test/routing/session-check.ts"
 
 [tasks."test:usage"]
 description = "Run the tests for the request-level usage log (no network)"
-run = "node --experimental-strip-types test/usage-check.ts"
+run = "node --experimental-strip-types test/routing/usage-check.ts"
 
 [tasks."test:zcode"]
 description = "Run the tests for the ZCode login window (no network)"
-run = "node --experimental-strip-types test/zcode-check.ts"
+run = "node --experimental-strip-types test/kinds/zcode-check.ts"
 
 [tasks."test:zcode:headers"]
 description = "Check the ZCode request headers against the official client's (no network)"
-run = "node --experimental-strip-types test/zcode-headers-check.ts"
+run = "node --experimental-strip-types test/kinds/zcode-headers-check.ts"
 
 [tasks."test:zcode:upstream-log"]
 description = "Check that a refused ZCode request puts the upstream's own body into the log: status, model, request id, 500 characters, scrubbed (a fake upstream)"
-run = "node --experimental-strip-types test/zcode-upstream-log-check.ts"
+run = "node --experimental-strip-types test/kinds/zcode-upstream-log-check.ts"
 
 [tasks."test:zcode:system"]
 description = "Check the ZCode system segments: three of them, the official two first, the caller's own last"
-run = "node --experimental-strip-types test/zcode-system-check.ts"
+run = "node --experimental-strip-types test/kinds/zcode-system-check.ts"
 
 [tasks."test:zcode:session"]
 description = "Check the ZCode session: an unknown expiry is not an expired session (no network)"
-run = "node --experimental-strip-types test/zcode-session-check.ts"
+run = "node --experimental-strip-types test/kinds/zcode-session-check.ts"
 
 [tasks."test:zcode:quota"]
 description = "Check what a spent ZCode plan looks like: the platform answers 200 with no bucket, and that is 'used up', not 'nothing known'"
-run = "node --experimental-strip-types test/zcode-quota-check.ts"
+run = "node --experimental-strip-types test/kinds/zcode-quota-check.ts"
 
 [tasks."test:vendor:quota:conclusion"]
 description = "Check the four-state quota conclusions of MiniMax, Qoder and WorkBuddy, their credential views and login-time invalidation (a fake upstream)"
-run = "node --experimental-strip-types test/vendor-quota-conclusion-check.ts"
+run = "node --experimental-strip-types test/kinds/vendor-quota-conclusion-check.ts"
 
 [tasks."test:zcode:claim"]
 description = "Check the ZCode activity-allowance claim: preview says whether there is one, claim takes exactly one, and the terminal codes are not retried (a fake upstream)"
-run = "node --experimental-strip-types test/zcode-claim-check.ts"
+run = "node --experimental-strip-types test/kinds/zcode-claim-check.ts"
 
 [tasks."test:zcode:claim:manual"]
 description = "Check the panel-triggered ZCode claim: the browser's captcha goes into the request, the model headers stay out, and the five conclusions stay apart (a fake upstream)"
-run = "node --experimental-strip-types test/zcode-claim-manual-check.ts"
+run = "node --experimental-strip-types test/kinds/zcode-claim-manual-check.ts"
 
 [tasks."test:zcode:rewrite"]
 description = "Check the `::code-comment` rewrite: the whole text, the streamed pieces, and the reverse proof"
-run = "node --experimental-strip-types test/zcode-rewrite-check.ts"
+run = "node --experimental-strip-types test/kinds/zcode-rewrite-check.ts"
 
 [tasks."test:zcode:rewrite:e2e"]
 description = "Check that the rewrite is wired into the ZCode answer: both dialects, both ways, non-text blocks untouched (a fake upstream)"
-run = "node --experimental-strip-types test/zcode-rewrite-e2e-check.ts"
+run = "node --experimental-strip-types test/kinds/zcode-rewrite-e2e-check.ts"
 
 [tasks."test:session-map"]
 description = "Check the client's session id mapping to the upstream's (no network)"
-run = "node --experimental-strip-types test/session-map-check.ts"
+run = "node --experimental-strip-types test/routing/session-map-check.ts"
 
 [tasks."test:snapshot"]
 description = "Run the tests for reading the health snapshot by provider id (no network)"
-run = "node --experimental-strip-types test/snapshot-entry-check.ts"
+run = "node --experimental-strip-types test/routing/snapshot-entry-check.ts"
 
 [tasks."test:tokenrhythm"]
 description = "Run the tests for the TokenRhythm tenant choice (no network)"
-run = "node --experimental-strip-types test/tokenrhythm-check.ts"
+run = "node --experimental-strip-types test/kinds/tokenrhythm-check.ts"
 
 [tasks."test:agent"]
 description = "Run the tests for telling the agents apart by their headers"
-run = "node --experimental-strip-types test/agent-check.ts"
+run = "node --experimental-strip-types test/routing/agent-check.ts"
 
 [tasks."test:minimax:checkin"]
 description = "Run the tests for the MiniMax Code daily sign-in"
-run = "node --experimental-strip-types test/minimax-checkin-check.ts"
+run = "node --experimental-strip-types test/kinds/minimax-checkin-check.ts"
 
 [tasks.proto]
 description = "Regenerate the TypeScript client from the contract (router and panel)"
@@ -718,7 +722,7 @@ depends = ["test:deliver:frames", "test:deliver:backpressure", "test:peek:stream
 
 [tasks."check:kinds"]
 description = "The upstream kinds: simulated clients and open platforms (lib/kinds, lib/qoder, lib/workbuddy, lib/minimax, lib/zcode, lib/tokenrhythm, lib/intern-ai, lib/qiniu, lib/xinghuo, lib/sensenova)"
-depends = ["test:minimax:fallback", "test:minimax:credits", "test:minimax:credits:view", "test:minimax:checkin", "test:minimax:cycle", "test:qoder:benefits", "test:qoder:legacy", "test:qoder:models", "test:qoder:credits:sentinel", "test:workbuddy:benefits", "test:workbuddy:catalog", "test:workbuddy:catalog:tool", "test:zcode", "test:zcode:headers", "test:zcode:upstream-log", "test:zcode:system", "test:zcode:session", "test:zcode:quota", "test:vendor:quota:conclusion", "test:zcode:claim", "test:zcode:claim:manual", "test:zcode:rewrite", "test:zcode:rewrite:e2e", "test:tokenrhythm", "test:sensenova:intern", "test:intern-ai", "test:intern-ai:quota", "test:qiniu", "test:qiniu:keys", "test:xinghuo", "test:anthropic-platform"]
+depends = ["test:minimax:fallback", "test:minimax:credits", "test:minimax:credits:view", "test:minimax:checkin", "test:minimax:cycle", "test:qoder:benefits", "test:qoder:legacy", "test:qoder:models", "test:qoder:credits:sentinel", "test:workbuddy:benefits", "test:workbuddy:catalog", "test:workbuddy:catalog:tool", "test:zcode", "test:zcode:headers", "test:zcode:upstream-log", "test:zcode:system", "test:zcode:session", "test:zcode:quota", "test:vendor:quota:conclusion", "test:zcode:claim", "test:zcode:claim:manual", "test:zcode:rewrite", "test:zcode:rewrite:e2e", "test:tokenrhythm", "test:sensenova", "test:sensenova:intern", "test:intern-ai", "test:intern-ai:quota", "test:qiniu", "test:qiniu:keys", "test:xinghuo", "test:anthropic-platform"]
 
 [tasks."check:misc"]
 description = "Catalogue parity, cleanup rules, the helper scripts, the privacy scanner and the offline matrix (test/, helper/, check-privacy.ts)"
@@ -726,7 +730,7 @@ depends = ["test:catalog-parity", "test:harness:presets", "test:cleanup", "test:
 
 [tasks."test:verify"]
 description = "Check the diff-based gate chooser (which gates each change needs)"
-run = "node --experimental-strip-types test/verify-changes-check.ts"
+run = "node --experimental-strip-types test/misc/verify-changes-check.ts"
 
 [tasks.verify]
 description = "按 diff 决定要跑哪些门禁并顺序跑它们（--plan 只打印计划，--base <rev> 指定基线）"
@@ -738,11 +742,11 @@ run = "node --experimental-strip-types tools/probe.ts"
 
 [tasks."test:probe"]
 description = "Check the probe tool offline (the 127.0.0.1 fake upstream: whitelist headers, the write gate, the $arg substitution)"
-run = "node --experimental-strip-types test/probe-check.ts"
+run = "node --experimental-strip-types test/misc/probe-check.ts"
 
 [tasks."test:fake-upstream"]
 description = "Check the fake upstream module and the probe's --dry-run / --fake switches, plus the pre-commit hook is still in place"
-run = "node --experimental-strip-types test/fake-upstream-check.ts"
+run = "node --experimental-strip-types test/misc/fake-upstream-check.ts"
 
 [tasks."hooks:install"]
 description = "Install the pre-commit hook (git config core.hooksPath .githooks; idempotent)"

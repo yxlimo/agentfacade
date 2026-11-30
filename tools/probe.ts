@@ -24,7 +24,7 @@ import crypto from "node:crypto";
 import { scrubForLog } from "../lib/log-scrub.ts";
 // 假上游只有两条固定入口之一：手动看探针会发什么，用 --dry-run / --fake，
 // 不许自己在 /tmp 写服务器文件用 & 起后台进程。
-import { startFakeUpstream } from "../test/fake-upstream.ts";
+import { startFakeUpstream } from "../test/shared/fake-upstream.ts";
 import { loadSession, ZCODE_BASE, ZCODE_VERSION } from "../lib/zcode/auth.ts";
 import { ZCODE_CLAIM_APP_VERSION } from "../lib/zcode/claim.ts";
 import { zcodeMarketingHeaders } from "../lib/zcode/marketing.ts";
