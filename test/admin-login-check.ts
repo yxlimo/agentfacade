@@ -563,6 +563,9 @@ check("空 token 不导入", noToken.body?.ok !== true, JSON.stringify(noToken.b
 
 const wrongImport = await call("ImportLoginToken", { upstreamId: "qoder", token: "x" });
 check("不用回填的上游会拒绝", wrongImport.body?.ok !== true, JSON.stringify(wrongImport.body));
+check("回填按平台登记的能力判，不是按平台名", String(wrongImport.body?.message ?? "") === "这个平台不使用回填 token：qoder", JSON.stringify(wrongImport.body));
+const wrongExchange = await call("ExchangeLoginCode", { upstreamId: "qoder", code: "x" });
+check("换码按平台登记的能力判，不是按平台名", wrongExchange.body?.ok !== true && String(wrongExchange.body?.message ?? "") === "这个平台不使用授权码：qoder", JSON.stringify(wrongExchange.body));
 
 const noCode = await call("ExchangeLoginCode", { upstreamId: "intern-ai", code: "" });
 check("空授权码不换", noCode.body?.ok !== true, JSON.stringify(noCode.body));

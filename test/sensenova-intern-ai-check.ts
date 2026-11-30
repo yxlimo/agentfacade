@@ -431,6 +431,11 @@ const fake = http.createServer(async (req, res) => {
     });
     return;
   }
+
+  if (route === "/api/user-center/v1/users/auth" && req.method === "POST") {
+    json({ code: 0, msg: "ok", data: { token: "fake-discovery-token-from-code" } });
+    return;
+  }
   // 书生·端砚的控制台：墨点与在售的模型。
   if (route === "/api/tokenplan/v1/credits/balance") {
     json({ code: 0, msg: "ok", data: internBalanceRaw });
@@ -718,6 +723,17 @@ check(
   String(readSecret(`key:provider:${INTERN_ID}:key`) ?? ""),
 );
 
+const exchanged = await admin("ExchangeLoginCode", {
+  upstreamId: "intern-ai",
+  accountId: INTERN_ID,
+  code: "fake-authorization-code",
+});
+check("intern-ai：授权码换凭据成功", exchanged?.ok === true, JSON.stringify(exchanged));
+check(
+  "intern-ai：没有推理 key 时换码成功会说明要填一把",
+  String(exchanged?.message ?? "") === "凭据已更新。账号上没有推理用的 API key，请在面板上填一把。",
+  String(exchanged?.message ?? ""),
+);
 // key 是用户自己填进去的（迁移后的位置：key:provider:<账号>:key，形状 {apiKey}）。
 writeSecret(`key:provider:${SENSE_ID}:key`, "key", { apiKey: "sk-sensenova-test" });
 writeSecret(`session:provider:${INTERN_ID}`, "session", {
