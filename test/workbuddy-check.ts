@@ -533,8 +533,12 @@ console.log("the regions");
 {
   const { ENDPOINTS } = await import("../lib/workbuddy/auth.ts");
   const { platformOf } = await import("../lib/platforms.ts");
+  const { ensureSimulatedPlatform } = await import("./simulated-platform.ts");
   const { kindOf } = await import("../lib/provider-kinds.ts");
 
+  // Nothing seeds these rows at startup: create them from the same catalog.
+  ensureSimulatedPlatform("workbuddy-global");
+  ensureSimulatedPlatform("workbuddy-cn");
   check("the China endpoints did not move", ENDPOINTS.cn.base === "https://www.workbuddy.cn" && ENDPOINTS.cn.origin === "https://www.codebuddy.cn");
   check(
     "the international endpoints are the ones the client uses",

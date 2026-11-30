@@ -41,6 +41,7 @@ const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "credential-fault-"));
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
 const { addAccount, listProviders } = await import("../lib/providers.ts");
+const { ensureSimulatedPlatform } = await import("./simulated-platform.ts");
 const { setSecret, store } = await import("../lib/store.ts");
 const { setPlatformPolicy } = await import("../lib/platforms.ts");
 const { platformAvailability } = await import("../lib/router/availability.ts");
@@ -93,6 +94,9 @@ function routingContextOf(availability: PlatformAvailability): RoutingContext {
  * ------------------------------------------------------------------ */
 
 section("凭据过期了");
+
+// No platform row is seeded at startup; create the one this account needs.
+ensureSimulatedPlatform("qoder");
 
 const made = addAccount({ platform: "qoder", alias: "凭据过期的" });
 if (!made.ok || !made.id) throw new Error(`加不了 Qoder 的账号：${made.message}`);

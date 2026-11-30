@@ -55,6 +55,7 @@ const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "admin-parity-"));
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
 const { addAccount, setProviderEnabled } = await import("../lib/providers.ts");
+const { ensureSimulatedPlatform } = await import("./simulated-platform.ts");
 const { writePluginField } = await import("../lib/quota-plugin-credentials.ts");
 const { QINIU_ACCOUNT_FIELD } = await import("../lib/qiniu/account.ts");
 // 迁移后推理 key 的写入口就是面板那条路（kind=openai 的凭据声明）。
@@ -224,6 +225,8 @@ section("会话过期了");
 
 // 会话型平台的推理凭据就是登录会话。会话过期只说明定时器还没刷好 —— 说成
 // 「没有凭据」会把人引到「填 API Key」上，而这类平台压根没有 API Key 这一说。
+// Nothing seeds simulated client rows at startup: create the row the account hangs off.
+ensureSimulatedPlatform("qoder");
 const expiredAccount = addAccount({ platform: "qoder", alias: "会话过期的" });
 if (!expiredAccount.ok || !expiredAccount.id) {
   throw new Error(`加不了 Qoder 的账号：${expiredAccount.message}`);
@@ -338,6 +341,7 @@ for (const kind of kinds) {
     );
     continue;
   }
+  ensureSimulatedPlatform(platform);
   const made = addAccount({ platform, alias: `测试 ${kind.kind}` });
   if (!made.ok || !made.id) {
     check(`${kind.kind}：账号建得起来`, false, made.message);

@@ -377,6 +377,10 @@ section("额度属于谁");
 const { store } = await import("../lib/store.ts");
 const { putHealthSnapshot } = await import("../lib/health-cache.ts");
 const { upstreamQuotas } = await import("../lib/admin/upstreams.ts");
+const { ensureSimulatedPlatform } = await import("./simulated-platform.ts");
+
+// The account below is written by hand; its platform row still has to exist.
+ensureSimulatedPlatform("minimax");
 
 const identityNow = Date.now();
 store()

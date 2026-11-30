@@ -24,6 +24,7 @@ import path from "node:path";
 import { EventEmitter } from "node:events";
 import { DatabaseSync } from "node:sqlite";
 import { startGateway as startHarness, type Gateway as HarnessGateway, check, sleep, finish } from "./harness.ts";
+import { simulatedPlatformInput } from "./simulated-platform.ts";
 import { legacyChunk, legacyEnd } from "./legacy-wire.ts";
 
 const SERVICE = "/agentfacade.admin.v1.AdminService";
@@ -230,6 +231,13 @@ async function startGateway(): Promise<Gateway> {
   const now = Date.now();
 
   const local: Gateway = { ...gw, token, qoderId: "", workbuddyId: "", minimaxIds: [] };
+  // Simulated client rows are not seeded at startup: create them via the panel API.
+  for (const id of ["qoder", "workbuddy-cn", "minimax"]) {
+    const made = await call(local, "AddPlatform", simulatedPlatformInput(id));
+    if (made.body?.platform?.id !== id && made.body?.code !== "already_exists") {
+      throw new Error(`建不了 ${id} 的平台行：${JSON.stringify(made.body)}`);
+    }
+  }
   const qoder = await call(local, "AddAccount", { platform: "qoder", alias: "Qoder" });
   const qoderId = String(qoder.body?.id ?? "");
   insertSecret.run(
@@ -679,6 +687,7 @@ const { createOpenPlatform, syncPlatformModels } = await import("../lib/open-pla
 const { addAccount } = await import("../lib/providers.ts");
 const { writeOpenPlatformKey } = await import("../lib/open-platform-credentials.ts");
 const { setPlatformPolicy } = await import("../lib/platforms.ts");
+const { ensureSimulatedPlatform } = await import("./simulated-platform.ts");
 const { store } = await import("../lib/store.ts");
 const { anthropicPlatformChat } = await import("../lib/router/upstreams/open-platform.ts");
 const { toMinimax } = await import("../lib/router/upstreams/minimax.ts");
@@ -851,6 +860,8 @@ console.log("MiniMax Code：客户端走了的时候，上游的那一笔账记�
   //
   // 这里直接调 toMinimax：客户端已经走了的时候，答复是发不回去的，经由网关
   // 发请求看不到那个错对象。
+  // Nothing seeds platform rows at startup: create the row this account needs.
+  ensureSimulatedPlatform("minimax");
   const account = addAccount({ platform: "minimax" });
   if (!account.ok || !account.id) throw new Error(`MiniMax 账号加不起来：${account.message}`);
   const now = Date.now();

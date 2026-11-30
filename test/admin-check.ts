@@ -24,6 +24,7 @@ const { startGateway: startHarness, check, finish } = await import("./harness.ts
 type Gateway = import("./harness.ts").Gateway;
 const { tokenPlanView } = await import("../lib/admin/upstreams.ts");
 const { PLATFORMS, allPlatforms } = await import("../lib/platforms.ts");
+const { simulatedPlatformInput } = await import("./simulated-platform.ts");
 
 const SERVICE = "/agentfacade.admin.v1.AdminService";
 
@@ -199,6 +200,11 @@ insertVendorPlatform("tokenrhythm");
 // 行上没有「指名插件」这一格：造行只要把地址写成七牛的规范地址就够了。
 insertVendorPlatform("qiniu", "qiniu");
 
+// Simulated client rows are not seeded at startup: create them through the panel API.
+for (const id of ["qoder-cn", "qoder", "minimax"]) {
+  const made = await call("AddPlatform", simulatedPlatformInput(id), token);
+  if (made.body?.platform?.id !== id) throw new Error(`cannot create platform ${id}: ${JSON.stringify(made.body)}`);
+}
 for (const platform of ["qoder-cn", "qoder", "tokenrhythm", "qiniu"]) {
   const res = await call("AddAccount", { platform, alias: `${platform} 主账号` }, token);
   created[platform] = String(res.body?.id ?? "");

@@ -16,11 +16,12 @@
 
 import { setSecret } from "../lib/store.ts";
 import { addAccount } from "../lib/providers.ts";
+import { createOpenPlatform } from "../lib/open-platforms.ts";
 import { saveTokenRhythmCredential } from "../lib/tokenrhythm/accounts.ts";
 import { writeOpenPlatformKey } from "../lib/open-platform-credentials.ts";
 import { store } from "../lib/store.ts";
 import { insertVendorPlatform, VENDOR_QUOTA_PLUGINS } from "./vendor-platform.ts";
-import { isSimulatedClientId } from "../lib/platform-catalog.ts";
+import { isSimulatedClientId, SIMULATED_CLIENTS } from "../lib/platform-catalog.ts";
 import "../lib/kinds/index.ts";
 
 const now = Date.now();
@@ -73,15 +74,31 @@ const VENDOR_ENV_BASE: Record<string, string> = {
   tokenrhythm: "TOKENRHYTHM_INFER_BASE",
 };
 for (const platform of on) {
-  // 厂商那几行不再由代码补（平台行是用户在面板上自己建的），kind 也退场了：
-  // 测试自己造迁移后的形状（kind=openai + 规范地址，插件按地址认）。模拟
-  // 客户端那一族启动时自己播出来，不归这里管。
+  // Startup seeds no platform rows, so the test creates the shape it needs:
+  // vendor rows keep the post-migration form, simulated clients come from the catalog.
   if (platform in VENDOR_QUOTA_PLUGINS) {
     const envName = VENDOR_ENV_BASE[platform];
     const envBase = envName ? process.env[envName] : undefined;
     insertVendorPlatform(platform, platform, envBase ? { baseUrl: envBase } : {});
-  } else if (!isSimulatedClientId(platform)) {
-    throw new Error(`TEST_UPSTREAMS 里的 ${platform} 既不是模拟客户端也不是已知厂商平台`);
+  } else {
+    if (!isSimulatedClientId(platform)) {
+      throw new Error(`TEST_UPSTREAMS 里的 ${platform} 既不是模拟客户端也不是已知厂商平台`);
+    }
+    // Nothing seeds simulated clients now, so the platform row must exist before
+    // addAccount can attach an account to that id. Read id/kind/label from the
+    // catalog instead of a second list that would drift from the product.
+    const preset = SIMULATED_CLIENTS.find((client) => client.id === platform);
+    if (!preset) throw new Error(`TEST_UPSTREAMS 里的 ${platform} 不在模拟客户端目录里`);
+    const created = createOpenPlatform({
+      id: platform,
+      label: preset.label,
+      baseUrl: "",
+      kind: preset.kind,
+    });
+    // Re-running the same test against the same data directory keeps the row.
+    if (!created.ok && created.code !== "PLATFORM_ALREADY_EXISTS") {
+      throw new Error(`建不了 ${platform} 的平台行：${created.message}`);
+    }
   }
   const made = addAccount({ platform, alias: "测试账号" });
   if (!made.ok || !made.id) throw new Error(`加不了 ${platform} 的账号：${made.message}`);

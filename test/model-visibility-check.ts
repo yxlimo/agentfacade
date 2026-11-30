@@ -69,8 +69,11 @@ const { putHealthSnapshot } = await import("../lib/health-cache.ts");
 const { serveModels } = await import("../lib/router/catalog-routes.ts");
 const { handle } = await import("../lib/router/handle.ts");
 const { routeInGroup } = await import("../lib/router/routes.ts");
+const { ensureSimulatedPlatform } = await import("./simulated-platform.ts");
 
 const MODEL = "MiniMax-M3.1-Flash";
+// No platform rows are seeded at startup: create the one this account needs.
+ensureSimulatedPlatform("minimax");
 const added = addAccount({ platform: "minimax" });
 if (!added.ok) throw new Error(`cannot seed the account: ${added.message}`);
 const accountId = String(added.id);

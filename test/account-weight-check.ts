@@ -24,12 +24,15 @@ const { deleteAccount } = await import("../lib/admin/accounts.ts");
 const { selectProvider, byOrder } = await import("../lib/router/provider-selection.ts");
 const { setSecret, getSecret, listSecrets } = await import("../lib/store.ts");
 const { listCooldowns, setCooldown } = await import("../lib/cooldown.ts");
+const { ensureSimulatedPlatform } = await import("./simulated-platform.ts");
 
 import { check, finish } from "./harness.ts";
 
 console.log("");
 console.log("权重：大的先试");
 
+// No platform rows are seeded at startup: create the ones this test uses.
+for (const id of ["qoder", "qoder-cn"]) ensureSimulatedPlatform(id);
 const first = addAccount({ platform: "qoder", alias: "第一个" });
 const second = addAccount({ platform: "qoder", alias: "第二个" });
 check("两个账号都建好了", Boolean(first.id && second.id), `${first.id} ${second.id}`);

@@ -26,6 +26,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
 import { startGateway as startHarness, check, finish } from "./harness.ts";
+import { simulatedPlatformInput } from "./simulated-platform.ts";
 
 const SERVICE = "/agentfacade.admin.v1.AdminService";
 const MODEL = "MiniMax-M3.1-Flash";
@@ -242,6 +243,11 @@ async function startGateway(dataDir?: string): Promise<Gateway> {
     dataDir: dir,
   };
 
+  // No platform rows are seeded at startup: create the row these accounts need.
+  const platformMade = await call(gw, "AddPlatform", simulatedPlatformInput("minimax"));
+  if (platformMade.body?.platform?.id !== "minimax" && platformMade.body?.code !== "already_exists") {
+    throw new Error(`建不了 minimax 的平台行：${JSON.stringify(platformMade.body)}`);
+  }
   // 账号与凭据：只在这个测试自己的库里。
   const seed = new DatabaseSync(path.join(dir, "agentfacade.db"), { timeout: BUSY_TIMEOUT_MS });
   const insertSecret = seed.prepare(

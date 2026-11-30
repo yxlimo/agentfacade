@@ -69,6 +69,7 @@ const { claimableCampaigns, qoderClaimHeaders, shouldAttemptClaim, runQoderBenef
   "../lib/qoder/benefits.ts"
 );
 const { addAccount } = await import("../lib/providers.ts");
+const { ensureSimulatedPlatform } = await import("./simulated-platform.ts");
 const { setSecret } = await import("../lib/store.ts");
 
 
@@ -165,6 +166,9 @@ console.log("");
 console.log("签到结果：签到了就是签到了");
 
 // 账号 id 是自增整数，与平台 id 无关：凭据与调用都揣账号自己的 id。
+// Nothing seeds platform rows at startup: create the two Qoder rows first.
+ensureSimulatedPlatform("qoder-cn");
+ensureSimulatedPlatform("qoder");
 const cn = addAccount({ platform: "qoder-cn" });
 const global = addAccount({ platform: "qoder" });
 const cnId = String(cn.id ?? "");

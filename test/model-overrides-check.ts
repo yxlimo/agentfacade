@@ -50,6 +50,7 @@ type ModelOverrideRow = import("../lib/model-overrides.ts").ModelOverrideRow;
 const { kindOf } = await import("../lib/provider-kinds.ts");
 const { addAccount } = await import("../lib/providers.ts");
 const { createOpenPlatform, syncPlatformModels } = await import("../lib/open-platforms.ts");
+const { ensureSimulatedPlatform } = await import("./simulated-platform.ts");
 const {
   workbuddyModel,
   workbuddyModelList,
@@ -124,6 +125,9 @@ const writeOverrides = (platformId: string, rows: ModelOverrideRow[]) => {
 section("没有人工条目时，每个平台的目录与改动前逐字段相同");
 
 // 先造一个开放平台：它走的是「表里那一行说了算」那条路。
+// The simulated-client rows are no longer seeded at startup: build the ones
+// whose catalogs this test compares.
+for (const id of ["workbuddy-cn", "qoder", "minimax", "zcode"]) ensureSimulatedPlatform(id);
 const OPEN = "over-probe";
 createOpenPlatform({ id: OPEN, label: "Probe", baseUrl: "https://probe.example" });
 // 目录是上游那一份：这里直接写进行里（等价于上游答了一次）。

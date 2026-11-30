@@ -15,6 +15,7 @@ import { startGateway as startHarness, check, finish } from "./harness.ts";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 
+import { simulatedPlatformInput } from "./simulated-platform.ts";
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 // 临时目录走系统的 tmpdir：写死的 /tmp 在 Windows 上落到当前盘的根上，
 // 而且两次运行会撞在同一个目录上。
@@ -257,6 +258,14 @@ async function call(method: string, body: unknown = {}): Promise<{ status: numbe
 // 自增整数，所以这里把它们记下来，下面的断言与凭据格子都用真的那份。
 const accountIdOf: Record<string, string> = {};
 for (const platform of ["minimax", "qiniu", "qoder", "qoder-cn", "workbuddy-cn", "tokenrhythm", "sensenova", "intern-ai"]) {
+  // Vendor rows were inserted above; simulated clients are built from the catalog.
+  if (!VENDOR_PLATFORMS.some(([id]) => id === platform)) {
+    const built = await call("AddPlatform", simulatedPlatformInput(platform));
+    if (built.body?.platform?.id !== platform) {
+      console.log(`  （建不了 ${platform} 的平台：${JSON.stringify(built.body)}）`);
+      continue;
+    }
+  }
   const made = await call("AddAccount", { platform });
   if (typeof made.body?.id === "string" && made.body.id) accountIdOf[platform] = made.body.id;
   else console.log(`  （加不了 ${platform} 的账号：${JSON.stringify(made.body)}）`);

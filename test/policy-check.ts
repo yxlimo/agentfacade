@@ -1240,7 +1240,10 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
     const { underPolicy } = await import("../lib/router/upstreams/policy.ts");
     const { addAccount, provider, updateProvider } = await import("../lib/providers.ts");
     const { setPlatformPolicy } = await import("../lib/platforms.ts");
+    const { ensureSimulatedPlatform } = await import("./simulated-platform.ts");
 
+    // The platform row is not seeded at startup: create it before adding accounts.
+    ensureSimulatedPlatform("qoder");
     // 降级策略：这个平台的生效策略存在 platform_policy 表里。
     setPlatformPolicy("qoder", "fallback");
 

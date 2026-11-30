@@ -21,6 +21,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { startGateway, check, counts, finish, section } from "./harness.ts";
+const { simulatedPlatformInput } = await import("./simulated-platform.ts");
 
 // 每一趟一个自己的目录（mkdtemp 建的，已经干净）：几个测试同时跑时
 // 不能共用一个 SQLite。
@@ -124,8 +125,13 @@ check("网关起来了", (await fetch(`${base}/health`)).ok);
 
 const token = fs.readFileSync(path.join(DATA_DIR, "admin-token"), "utf8").trim();
 
-// 启动不再插行：新库里一个账号都没有，先按面板的做法加一行出来。
-// 平台是模板（九个服务），账号才是 provider 表的行。
+// Startup inserts no platform rows: the test creates the platform before adding an account.
+async function addSimulatedPlatform(platform: string): Promise<void> {
+  const made = await admin("AddPlatform", simulatedPlatformInput(platform));
+  if (made.platform?.id !== platform && made.errorCode !== "PLATFORM_ALREADY_EXISTS") {
+    throw new Error(`建不了 ${platform} 的平台行：${JSON.stringify(made)}`);
+  }
+}
 async function addAccount(platform: string, alias = ""): Promise<string> {
   const res = await admin("AddAccount", { platform, alias });
   return String(res.id ?? "");
@@ -138,11 +144,15 @@ async function admin(method: string, body: unknown = {}): Promise<any> {
     body: JSON.stringify(body),
   });
   const text = await res.text();
-  try {
-    return JSON.parse(text);
-  } catch {
-    return { raw: text, httpStatus: res.status };
-  }
+  const errorCode = res.headers.get("buddy-error");
+  const decoded = (() => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return { raw: text };
+    }
+  })();
+  return { ...decoded, httpStatus: res.status, ...(errorCode ? { errorCode } : {}) };
 }
 
 /** 直接写数据库：会话、登录会话、缓存。 */
@@ -272,6 +282,7 @@ async function setEnabled(accountId: string, enabled: boolean): Promise<void> {
 section("上游的状态");
 
 // 先把这个平台下的账号建出来：账号 id 由服务起（`qoder`、`qoder-2`……）。
+await addSimulatedPlatform("qoder");
 const qoderAccountId = await addAccount("qoder", "Qoder 主账号");
 // 账号 id 是自增数，跟平台 id 无关：后面的凭据都挂在它上面。
 check("账号加得出来", /^\d+$/.test(qoderAccountId), qoderAccountId);

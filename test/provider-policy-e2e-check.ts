@@ -26,6 +26,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { check, finish, startGateway as startHarness } from "./harness.ts";
+import { simulatedPlatformInput } from "./simulated-platform.ts";
 process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "provider-policy-e2e-check-"));
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -269,6 +270,12 @@ async function startGateway(expiryFirst = false): Promise<Gateway> {
     log: () => running.log(),
     stop: () => running.stop(),
   };
+  // Simulated clients are no longer seeded at startup: build the qoder row the
+  // panel policy checks below need.
+  const qoderRow = await call(gw, "AddPlatform", simulatedPlatformInput("qoder"));
+  if (qoderRow.body?.platform?.id !== "qoder") {
+    throw new Error(`建不了 qoder 的平台行：${JSON.stringify(qoderRow.body)}`);
+  }
   // 中转站的账号：一个账号一个钱包。三个账号，第三个没钱（测试里也不该有真
   // 凭据）。凭据挂在账号行上，直接写这个测试自己的库 —— 一个真请求都不发。
   const seed = new DatabaseSync(path.join(dataDir, "agentfacade.db"));

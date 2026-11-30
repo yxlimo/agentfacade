@@ -24,6 +24,7 @@ const { create } = await import("@bufbuild/protobuf");
 const { accountsOfPlatform, addAccount, listProviders, provider, updateProvider } = await import(
   "../lib/providers.ts"
 );
+const { ensureSimulatedPlatform } = await import("./simulated-platform.ts");
 const { platformPolicies, platformPolicy, setPlatformPolicy } = await import("../lib/platforms.ts");
 const { policyEnum, policyErrorText, policyFromEnum, unsupportedPolicyText } = await import(
   "../lib/admin/policy.ts"
@@ -77,6 +78,8 @@ insertVendorPlatform("tokenrhythm");
 insertVendorPlatform("qiniu");
 insertVendorPlatform("sensenova");
 insertVendorPlatform("intern-ai");
+// Simulated clients are no longer seeded at startup: create the rows this test uses.
+for (const id of ["qoder", "minimax", "workbuddy-cn"]) ensureSimulatedPlatform(id);
 
 check("写得进去", setPlatformPolicy("qoder", "single").ok === true);
 // 每个平台都收降级：读回来也得是 fallback。（厂商 kind 退场后，迁移后的行上是

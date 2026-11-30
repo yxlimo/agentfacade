@@ -54,6 +54,7 @@ process.env.QODER_GLOBAL_OPENAPI_BASE = `http://127.0.0.1:${port}`;
 const { fetchQoderCredits, qoderResetsAt } = await import("../lib/qoder/credits.ts");
 const { setSecret, closeStore } = await import("../lib/store.ts");
 const { addAccount, provider } = await import("../lib/providers.ts");
+const { ensureSimulatedPlatform } = await import("./simulated-platform.ts");
 const { kindOf } = await import("../lib/provider-kinds.ts");
 const { platformCooling } = await import("../lib/admin/upstream-state.ts");
 const { platformAvailability } = await import("../lib/admin/platform-state.ts");
@@ -62,6 +63,7 @@ const { putHealthSnapshot, clearHealthSnapshot } = await import("../lib/health-c
 import { check, section, finish } from "./harness.ts";
 
 // 一个 Qoder 账号：会话就是推理凭据
+ensureSimulatedPlatform("qoder");
 const added = addAccount({ platform: "qoder", alias: "哨兵测试" });
 if (!added.ok || !added.id) throw new Error(`账号建不出来：${added.message}`);
 const accountId = String(added.id);

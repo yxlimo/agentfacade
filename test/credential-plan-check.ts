@@ -44,6 +44,7 @@ const { allKinds, credentialsOfKind, selectableKinds } = await import("../lib/pr
 const { setSecret } = await import("../lib/store.ts");
 const { createOpenPlatform } = await import("../lib/open-platforms.ts");
 const { insertVendorPlatform } = await import("./vendor-platform.ts");
+const { ensureSimulatedPlatform } = await import("./simulated-platform.ts");
 const { registerQuotaPlugin, allQuotaPlugins, quotaPluginOf } = await import("../lib/quota-plugins.ts");
 const { pluginFieldOf } = await import("../lib/quota-plugin-credentials.ts");
 const { CredentialState } = await import("../lib/gen/agentfacade/admin/v1/admin_pb.ts");
@@ -129,10 +130,11 @@ const accountOf: Record<string, string> = {};
 const platformOfAccount: Record<string, string> = {};
 for (const platform of Object.keys(PLATFORM_ROWS)) {
   // 厂商那几家（七牛云 / 星火 / SenseNova / 端砚 / TokenRhythm）的行是用户在面板
-  // 上建的：库里没有就是没有，测试自己插一行。模拟客户端那一族启动时已经播种好了
-  // （它们没有 defaultBaseUrl，不是「厂商那几行」的口径）。
+  // Vendor rows are created by the test; simulated client rows must be too.
   if (platform in VENDOR_PLUGIN) {
     insertVendorPlatform(platform, platform);
+  } else {
+    ensureSimulatedPlatform(platform);
   }
   const made = addAccount({ platform, alias: `测试 ${platform}` });
   if (!made.ok || !made.id) {

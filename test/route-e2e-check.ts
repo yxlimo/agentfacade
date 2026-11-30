@@ -15,6 +15,7 @@
 // 假上游的「模型名」是 Qoder 上游协议里的 key：gmodel 是 GLM-5.3，dmodel 是
 // DeepSeek-V4-Pro，kmodel 是 Kimi-K2.8-Preview，mmodel 是 MiniMax-M3.1-Flash。
 
+import "./data-dir-setup.ts";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";

@@ -19,6 +19,7 @@ process.env.FACADE_DATA_DIR = DATA_DIR;
 const { claimableAccounts, claimableLabel } = await import("../lib/admin/upstreams.ts");
 const { putHealthSnapshot, clearHealthSnapshot } = await import("../lib/health-cache.ts");
 const { addAccount, listProviders } = await import("../lib/providers.ts");
+const { ensureSimulatedPlatform } = await import("./simulated-platform.ts");
 
 
 type Claim = {
@@ -35,6 +36,9 @@ function snapshotOf(claims: Record<string, Claim>) {
   for (const [id, claim] of Object.entries(claims)) zcode[id] = { quota: null, claim };
   return { qoder: {}, minimax: {}, zcode, workbuddy: {}, plugins: {} };
 }
+
+// Startup no longer seeds simulated clients: the test owns the platform row.
+ensureSimulatedPlatform("zcode");
 
 const first = addAccount({ platform: "zcode", alias: "可领" });
 const second = addAccount({ platform: "zcode", alias: "已领" });

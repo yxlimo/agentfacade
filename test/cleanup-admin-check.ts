@@ -34,9 +34,10 @@ const { listProviders, addAccount } = await import("../lib/providers.ts");
 const { allPlatforms } = await import("../lib/platforms.ts");
 const { listOpenPlatforms } = await import("../lib/open-platforms.ts");
 const { SIMULATED_CLIENTS } = await import("../lib/platform-catalog.ts");
+const { ensureSimulatedPlatform } = await import("./simulated-platform.ts");
 
-// 启动不再插账号行：新装好的服务里一个账号都没有，平台是表里的行（模拟客户端
-// 那几条由启动时播出来；厂商那几行是用户在面板上自己建的）。
+// A fresh install has neither accounts nor platform rows: tests create the rows
+// they need from the catalog, including the simulated clients.
 const builtIn = listProviders();
 check("新装好的服务里一个账号都没有", builtIn.length === 0, builtIn.map((p) => p.id).join(","));
 // 目录里的全部 id（含 hidden 的）：唯一性要按整张目录算。
@@ -46,16 +47,21 @@ check(
   new Set(builtInIds).size === builtInIds.length,
   builtInIds.join(","),
 );
-// 会播种的那几条：目录里的 hidden 条目（zcode）不播 —— 它在目录里，但表里没有
-// 行。所以「会播种的」与「目录里有的」不是一回事，不能拿 builtInIds 当行数用。
 const seededIds = SIMULATED_CLIENTS.filter((c) => !c.hidden).map((c) => c.id);
-// 平台全在表里：会播种的模拟客户端就是表里那几行（厂商那几行不再由代码补）。
+// Nothing seeds platform rows at startup.
 check(
-  "平台就是表里那几行（启动播进来的）",
-  seededIds.every((id) => typeof id === "string" && id.length > 0) &&
-    listOpenPlatforms().length === seededIds.length &&
-    allPlatforms().length === listOpenPlatforms().length,
-  `${seededIds.join(",")} / ${listOpenPlatforms().length}`,
+  "新库里没有平台行",
+  listOpenPlatforms().length === 0 && allPlatforms().length === 0,
+  `${listOpenPlatforms().length} / ${allPlatforms().length}`,
+);
+// Build the visible simulated clients from the catalog before using them below.
+for (const preset of SIMULATED_CLIENTS.filter((c) => !c.hidden)) ensureSimulatedPlatform(preset.id);
+check(
+  "建出来的平台就是目录里可见的那几行",
+  listOpenPlatforms().length === seededIds.length &&
+    allPlatforms().length === listOpenPlatforms().length &&
+    seededIds.every((id) => listOpenPlatforms().some((row) => row.id === id)),
+  `${seededIds.join(",")} / ${listOpenPlatforms().map((row) => row.id).join(",")}`,
 );
 check(
   "上游的开关不在环境里了",
@@ -533,14 +539,11 @@ try {
 } catch {
   envRun_body = { platforms: 0, platformRows: 0, rows: [] };
 }
-// 子进程用的是另一个（干净的）库：它看得到的是目录里该播的那几条 —— 厂商那
-// 几行是这一节之前造进本进程那个库的，两个库的平台集合本来就不一样。
-const SEEDED_ROWS = SIMULATED_CLIENTS.filter((c) => !c.hidden).length;
+// A fresh database has no platform rows either: environment switches must not
+// create accounts or platforms on their own.
 check(
-  "环境里的开关被忽略了（一个账号都没有）",
-  envRun_body.platforms === SEEDED_ROWS &&
-    envRun_body.platformRows === SEEDED_ROWS &&
-    envRun_body.rows.length === 0,
+  "环境里的开关被忽略了（一个账号与平台都没有）",
+  envRun_body.platforms === 0 && envRun_body.platformRows === 0 && envRun_body.rows.length === 0,
   JSON.stringify(envRun_body),
 );
 fs.rmSync(ENV_DIR, { recursive: true, force: true });

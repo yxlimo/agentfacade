@@ -16,6 +16,7 @@ import http from "node:http";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { check, finish, startGateway as startHarness, type Gateway as HarnessGateway } from "./harness.ts";
+import { simulatedPlatformInput } from "./simulated-platform.ts";
 import os from "node:os";
 
 process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "minimax-fallback-check-"));
@@ -123,6 +124,11 @@ async function startGateway(): Promise<Gateway> {
     "INSERT INTO secrets (id, kind, data, updated_at) VALUES (?, ?, ?, ?) " +
       "ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
   );
+  // No platform rows are seeded at startup: create the row these accounts need.
+  const platformMade = await call(local, "AddPlatform", simulatedPlatformInput("minimax"));
+  if (platformMade.body?.platform?.id !== "minimax" && platformMade.body?.code !== "already_exists") {
+    throw new Error(`建不了 minimax 的平台行：${JSON.stringify(platformMade.body)}`);
+  }
   for (const index of [1, 2]) {
     const made = await call(local, "AddAccount", { platform: "minimax", alias: `MiniMax ${index}` });
     const id = String(made.body?.id ?? "");

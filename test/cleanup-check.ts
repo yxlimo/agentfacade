@@ -95,9 +95,12 @@ check(
 );
 
 // 「qoder 与 qoder-cn 是同一个模拟端」这句话本身：两个平台 id 不同，
-// 但它们是同一个 kind，所以模拟端的名字也一样。平台是代码里的模板，所以这里
-// 问的是模板，不是表里的行。
+// The two platform ids differ but share a kind, so they are the same simulated
+// client. Nothing seeds rows at startup: build them from the catalog first.
 const { platformOf } = await import("../lib/platforms.ts");
+const { ensureSimulatedPlatform } = await import("./simulated-platform.ts");
+ensureSimulatedPlatform("qoder");
+ensureSimulatedPlatform("qoder-cn");
 check("qoder-cn 是一个平台", platformOf("qoder-cn") !== null, String(platformOf("qoder-cn")?.id));
 check(
   "qoder-cn 的 kind 是 qoder（与全球区同一个模拟端）",

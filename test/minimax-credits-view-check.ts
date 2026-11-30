@@ -20,12 +20,15 @@ process.env.FACADE_DATA_DIR = DATA_DIR;
 
 const { kindOf } = await import("../lib/provider-kinds.ts");
 const { addAccount, provider } = await import("../lib/providers.ts");
+const { ensureSimulatedPlatform } = await import("./simulated-platform.ts");
 
 
 console.log("");
 console.log("面板的积分明细不含已过期的条目");
 
 {
+  // Nothing seeds platform rows at startup: create the row this account needs.
+  ensureSimulatedPlatform("minimax");
   const account = addAccount({ platform: "minimax", alias: "有积分的账号" });
   const row = provider(account.id!);
   const kind = kindOf("minimax");

@@ -19,6 +19,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { startGateway as startHarness, type Gateway as HarnessGateway, check, finish } from "./harness.ts";
 import { legacyErrorFrame, legacyQueueMessage } from "./legacy-wire.ts";
+import { simulatedPlatformInput } from "./simulated-platform.ts";
 
 import os from "node:os";
 
@@ -131,6 +132,11 @@ async function startGateway(): Promise<Gateway> {
   const now = Date.now();
   const local: Gateway = { ...gw, token };
 
+  // No platform rows are seeded at startup: create the rows these accounts need.
+  for (const id of ["minimax", "qoder"]) {
+    const made = await call(local, "AddPlatform", simulatedPlatformInput(id));
+    if (made.body?.platform?.id !== id) throw new Error(`建不了 ${id} 的平台行：${JSON.stringify(made.body)}`);
+  }
   const minimax = await call(local, "AddAccount", { platform: "minimax", alias: "MiniMax" });
   const minimaxId = String(minimax.body?.id ?? "");
   check("MiniMax 的账号建出来了", Boolean(minimaxId), JSON.stringify(minimax.body));

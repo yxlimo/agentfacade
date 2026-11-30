@@ -68,7 +68,10 @@ const { serveModels } = await import("../lib/router/catalog-routes.ts");
 const { groupCatalog } = await import("../lib/router/catalog.ts");
 const { parseModelList } = await import("../lib/open-platform-catalog.ts");
 const { saveAggregateModel, reloadAggregate } = await import("../lib/aggregate.ts");
+const { ensureSimulatedPlatform } = await import("./simulated-platform.ts");
 
+// No platform rows are seeded at startup: create the one this account needs.
+ensureSimulatedPlatform("minimax");
 const added = addAccount({ platform: "minimax" });
 if (!added.ok) throw new Error(`cannot seed the account: ${added.message}`);
 const now = Date.now();

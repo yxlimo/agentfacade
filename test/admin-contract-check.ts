@@ -23,6 +23,7 @@ import {
 } from "../lib/gen/agentfacade/admin/v1/admin_pb.ts";
 import type { BenefitOutcome } from "../lib/benefits.ts";
 import { startGateway as startHarness, type Gateway, check, finish } from "./harness.ts";
+import { simulatedPlatformInput, ensureSimulatedPlatform } from "./simulated-platform.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 // 临时目录走系统的 tmpdir：写死 /tmp 在 Windows 上落到当前盘的根上。
@@ -245,6 +246,14 @@ try {
 const base = router.base;
 
 const token = fs.readFileSync(path.join(DATA_DIR, "admin-token"), "utf8").trim();
+
+// Startup inserts no platform rows: create the rows the checks below need.
+for (const id of ["qoder", "minimax", "workbuddy-cn"]) {
+  const made = await call("AddPlatform", simulatedPlatformInput(id));
+  if (made.body?.platform?.id !== id) {
+    throw new Error(`AddPlatform 没有建出 ${id}：${made.text.slice(0, 200)}`);
+  }
+}
 
 // 启动不再插行：新库里一个账号都没有。凭据、到期时间那几条断言要一个真账号，
 // 所以按面板的做法加一个，再往它的会话那一格写一份会话。
@@ -1001,6 +1010,7 @@ console.log("权益：签到那一行写什么");
   const { adminService } = await import("../lib/admin/service.ts");
   const { benefits } = await import("../lib/admin/benefits.ts");
   const { addAccount } = await import("../lib/providers.ts");
+  ensureSimulatedPlatform("qoder-cn");
   const account = addAccount({ platform: "qoder-cn" });
   const accountId = String(account.id ?? "");
   check("加好了中国区的账号", account.ok === true && accountId !== "", JSON.stringify(account));

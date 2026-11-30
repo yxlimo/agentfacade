@@ -16,6 +16,7 @@ import { saveAggregateModel, deleteAggregateModel, clearAggregateUsage, listAggr
 import { clearUsage } from "../lib/usage.ts";
 import { setSecret } from "../lib/store.ts";
 import { accountsOfPlatform, addAccount } from "../lib/providers.ts";
+import { ensureSimulatedPlatform } from "./simulated-platform.ts";
 
 const [, , command, ...rest] = process.argv;
 
@@ -48,8 +49,10 @@ switch (command) {
     // The two sessions the test's requests need. The mock does not check the
     // token; the router does need one to send a request at all.
     const now = Date.now();
-    // 账号是数据，平台是模板：没有账号行就没有地方挂会话，路由也选不到它。
+    // No platform rows are seeded at startup; create them from the catalog first.
     // 凭据挂在账号自己的 id 上 —— 账号 id 与平台 id 是两回事。
+    ensureSimulatedPlatform("qoder");
+    ensureSimulatedPlatform("workbuddy-cn");
     const qoderId = accountsOfPlatform("qoder")[0]?.id ?? addAccount({ platform: "qoder" }).id;
     const workbuddyId = accountsOfPlatform("workbuddy-cn")[0]?.id ?? addAccount({ platform: "workbuddy-cn" }).id;
     if (!qoderId || !workbuddyId) throw new Error("账号没有建出来");

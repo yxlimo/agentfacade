@@ -57,6 +57,7 @@ const { setCooldown, clearCooldown } = await import("../lib/cooldown.ts");
 // 厂商那几行不再由代码补（平台行是用户在面板上自己建的）：这一节要用的行，
 // 测试自己造一行。
 const { insertVendorPlatform } = await import("./vendor-platform.ts");
+const { ensureSimulatedPlatform, simulatedPlatformInput } = await import("./simulated-platform.ts");
 insertVendorPlatform("qiniu");
 insertVendorPlatform("sensenova");
 // 目录是上游那一份：这一节要的是「目录归平台，账号的状态不摘模型」，所以先
@@ -207,6 +208,8 @@ section("派发：没有推理凭据的账号不进候选");
 //
 // 派发自己判的时候只看得见开关，于是会挑中权重大的那个 —— 请求打上去才报
 // 「账号上没有推理用的 API key」。那时候答复已经要写给客户端了。
+// Simulated clients have no startup rows either: create the platform first.
+ensureSimulatedPlatform("qoder");
 const heavy = addAccount({ platform: "qoder", alias: "没有凭据的" });
 const light = addAccount({ platform: "qoder", alias: "有凭据的" });
 if (!heavy.ok || !heavy.id || !light.ok || !light.id) {
@@ -636,6 +639,9 @@ let seededQoderId = "";
 async function seedQoderAccount(): Promise<void> {
   // 建行走网关自己的 AddAccount（那个进程才是这个库的主人），再按它给的 id
   // 把会话写进去。
+  // The gateway owns that database, so create the row through its admin API.
+  const built = await admin("AddPlatform", simulatedPlatformInput("qoder"));
+  if (built?.platform?.id !== "qoder") throw new Error(`qoder 的平台建不出来：${JSON.stringify(built)}`);
   const made = await admin("AddAccount", { platform: "qoder", alias: "测试 Qoder" });
   seededQoderId = String(made?.id ?? "");
   if (!/^\d+$/.test(seededQoderId)) throw new Error(`qoder 的账号建不出来：${JSON.stringify(made)}`);

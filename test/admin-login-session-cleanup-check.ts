@@ -25,6 +25,7 @@ process.env.FACADE_DATA_DIR = DATA_DIR;
 
 const { setCached, listCached, peekCached, closeStore } = await import("../lib/store.ts");
 const { addAccount } = await import("../lib/providers.ts");
+const { ensureSimulatedPlatform } = await import("./simulated-platform.ts");
 // 删账号走 admin 层那条（providers 层只删行，不清会话）。
 const { deleteAccount } = await import("../lib/admin/accounts.ts");
 const { loginActivity } = await import("../lib/admin/login.ts");
@@ -80,6 +81,8 @@ console.log("");
 console.log("删账号清掉登录会话");
 
 // 一、建两个账号，各起一条 pending 会话。
+// No platform rows are seeded at startup: create the row the test's accounts hang off.
+ensureSimulatedPlatform("minimax");
 const first = addAccount({ platform: "minimax", alias: "第一个" });
 const firstId = String(first.id ?? "");
 check("建出了账号", Boolean(firstId) && first.ok === true, JSON.stringify(first));
