@@ -17,6 +17,7 @@ import {
   vendorUnauthorized,
   type VendorProbe,
 } from "../provider-kinds.ts";
+import type { Json } from "../json.ts";
 import { resolveHost } from "./hosts.ts";
 
 /**
@@ -97,7 +98,7 @@ export async function fetchMiniMaxBalance(
       return vendorUnauthorized(`上游拒绝了这把令牌（HTTP ${r.status}）`);
     }
     if (!r.ok) return vendorFailed(`上游答了 HTTP ${r.status}`);
-    const body: any = await r.json().catch(() => null);
+    const body: Json | null = await r.json().catch(() => null);
     if (!body) return vendorFailed("上游的答复不是 JSON");
     const code = Number(body?.base_resp?.status_code ?? 0);
     if (code !== 0) {
@@ -181,7 +182,7 @@ export async function fetchMiniMaxTokenPlanWithSession(
       return vendorUnauthorized(`上游拒绝了这把令牌（HTTP ${r.status}）`);
     }
     if (!r.ok) return vendorFailed(`上游答了 HTTP ${r.status}`);
-    const body: any = await r.json().catch(() => null);
+    const body: Json | null = await r.json().catch(() => null);
     if (!body) return vendorFailed("上游的答复不是 JSON");
     const code = Number(body?.base_resp?.status_code ?? 0);
     if (code !== 0) {
@@ -192,7 +193,7 @@ export async function fetchMiniMaxTokenPlanWithSession(
     }
     const rows = Array.isArray(body.model_remains) ? body.model_remains : [];
     return vendorOk({
-      windows: rows.map((row: any) => ({
+      windows: rows.map((row: Json) => ({
         model: String(row?.model_name ?? ""),
         intervalPercent: percent(row?.current_interval_total_percent) - percent(row?.current_interval_used_percent),
         weeklyPercent: percent(row?.current_weekly_total_percent) - percent(row?.current_weekly_used_percent),

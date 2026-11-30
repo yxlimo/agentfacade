@@ -148,7 +148,7 @@ export function buildChatBody(
  * the first system and user message decide it, and they do not change while
  * the conversation grows. A client that brings its own id keeps it.
  */
-export function conversationIdFor(messages: any[], given?: string): string {
+export function conversationIdFor(messages: unknown, given?: string): string {
   if (typeof given === "string" && given.trim()) return given.trim();
   const head = (Array.isArray(messages) ? messages : [])
     .slice(0, 2)
@@ -373,7 +373,7 @@ export async function aggregateStream(response: Response, model: string, signal?
   const content: string[] = [];
   const reasoning: string[] = [];
   const toolCalls = new Map<number, { id: string; type: string; function: { name: string; arguments: string } }>();
-  let usage: any = null;
+  let usage: Json | null = null;
   let id = "";
   let finish = "stop";
 

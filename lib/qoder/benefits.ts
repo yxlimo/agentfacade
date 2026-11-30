@@ -12,10 +12,21 @@ import {
   type QoderSession,
 } from "./auth.ts";
 import type { BenefitOutcome } from "../benefits.ts";
+import type { Json } from "../json.ts";
+
+interface CampaignRow {
+  actionType?: string | null;
+  startAt?: number | null;
+  endAt?: number | null;
+  claimStatus?: string | null;
+  campaignKey?: string | number | null;
+  campaignId?: string | number | null;
+  benefit?: { amount?: number | string | null; kind?: string | null } | null;
+}
 
 interface ApiResult {
   status: number;
-  body: any;
+  body: Json | null;
 }
 
 /**
@@ -85,7 +96,7 @@ async function qoderCall(
     if (method === "POST") init.body = "";
     const res = await fetch(`${claimBase(region)}${path}`, init);
     const text = await res.text();
-    let body: any = null;
+    let body: Json | null = null;
     try {
       body = text ? JSON.parse(text) : null;
     } catch {
@@ -106,8 +117,8 @@ async function qoderCall(
  *
  * 窗口是秒，不是毫秒。
  */
-export function claimableCampaigns(rows: any[], nowSeconds: number): any[] {
-  const out: any[] = [];
+export function claimableCampaigns(rows: CampaignRow[], nowSeconds: number): CampaignRow[] {
+  const out: CampaignRow[] = [];
   for (const row of rows) {
     // The window check and the activity-type check live in one place.
     // Infinity means "no window was ever tried", so only CLAIMABLE rows
@@ -127,7 +138,7 @@ export function claimableCampaigns(rows: any[], nowSeconds: number): any[] {
  * 还没试过。
  */
 export function shouldAttemptClaim(
-  row: any,
+  row: CampaignRow,
   nowSeconds: number,
   lastAttemptedWindowStart: number,
 ): boolean {
@@ -153,7 +164,7 @@ export function shouldAttemptClaim(
  */
 async function claimCampaign(
   session: QoderSession,
-  row: any,
+  row: CampaignRow,
   region: QoderRegion,
   upstream: string,
 ): Promise<{ credits: number; lines: string[]; signedIn: boolean }> {
@@ -208,7 +219,7 @@ async function claimCampaign(
  */
 async function claimAll(
   session: QoderSession,
-  rows: any[],
+  rows: CampaignRow[],
   now: number,
   region: QoderRegion,
   upstream: string,
@@ -278,14 +289,14 @@ export async function runQoderBenefits(providerId = "qoder-cn"): Promise<Benefit
       report.push(`查活动失败（HTTP ${campaigns.status}）`);
       return { upstream, ok: false, credits, report, at: new Date().toISOString() };
     }
-    const rows: any[] = Array.isArray(campaigns.body?.campaigns) ? campaigns.body.campaigns : [];
+    const rows: CampaignRow[] = Array.isArray(campaigns.body?.campaigns) ? campaigns.body.campaigns : [];
     // The list is worth a line of its own: when the daily campaign is missing
     // from it there is nothing to claim, and that is invisible in the report
     // unless the campaigns are named.
     log.info(
       `[BENEFITS] ${upstream}: ${rows.length} campaign(s)` +
         (rows.length
-          ? ` — ${rows.map((r: any) => `${r.campaignKey}:${r.claimStatus}`).join(", ")}`
+          ? ` — ${rows.map((r) => `${r.campaignKey}:${r.claimStatus}`).join(", ")}`
           : ""),
     );
     // "No daily check-in in the list" is a different thing from "already
@@ -293,7 +304,7 @@ export async function runQoderBenefits(providerId = "qoder-cn"): Promise<Benefit
     // list (the global region only carries VIEW_DETAILS ones), and saying
     // "claimed" there would claim a win that never happened. This line comes
     // first so it is not hidden behind the per-campaign lines.
-    const hasDailyCampaign = rows.some((r: any) => r.actionType === "CLAIM_BENEFIT");
+    const hasDailyCampaign = rows.some((r) => r.actionType === "CLAIM_BENEFIT");
     // No CLAIM_BENEFIT in the list means the check-in's state is not in front
     // of us: the global region's check-in lives on the web host, which only
     // takes a browser cookie. Say "could not confirm", not "no check-in".
@@ -306,7 +317,7 @@ export async function runQoderBenefits(providerId = "qoder-cn"): Promise<Benefit
     }
     const now = Math.floor(Date.now() / 1000);
     const creditCampaigns = rows.filter(
-      (r: any) => r.actionType === "CLAIM_BENEFIT" || r.actionType === "VIEW_DETAILS",
+      (r) => r.actionType === "CLAIM_BENEFIT" || r.actionType === "VIEW_DETAILS",
     ).length;
     const outcome = await claimAll(session, rows, now, region, upstream, hasDailyCampaign);
     credits += outcome.credits;

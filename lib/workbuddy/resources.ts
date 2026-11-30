@@ -14,6 +14,7 @@ import {
   vendorUnauthorized,
   type VendorProbe,
 } from "../provider-kinds.ts";
+import type { Json } from "../json.ts";
 
 /** The summary endpoint. Note: this one has no /v2 prefix. */
 const SUMMARY_PATH = "/billing/meter/get-user-resource-summary";
@@ -87,7 +88,7 @@ function localTime(value: unknown): number {
 }
 
 /** The lots out of the packages answer. */
-function parseLots(packagesData: any): WorkBuddyCreditLot[] {
+function parseLots(packagesData: Json | null): WorkBuddyCreditLot[] {
   const data = dataOf(packagesData);
   const accounts = Array.isArray(data?.Accounts) ? data.Accounts : [];
   const lots: WorkBuddyCreditLot[] = [];
@@ -116,7 +117,7 @@ function parseLots(packagesData: any): WorkBuddyCreditLot[] {
  * Pure: it takes the JSON and answers with the ledger. The packages part may
  * be missing — then the ledger has the totals but no lots.
  */
-export function parseWorkBuddyResources(summaryData: any, packagesData: any = null): WorkBuddyResources {
+export function parseWorkBuddyResources(summaryData: Json, packagesData: Json | null = null): WorkBuddyResources {
   const summary = dataOf(summaryData);
   const groups: WorkBuddyCreditGroup[] = [];
   const raw = Array.isArray(summary?.CreditGroups) ? summary.CreditGroups : [];
@@ -186,9 +187,9 @@ export async function fetchWorkBuddyResourcesWith(call: WorkBuddyApiCall): Promi
 
   // The lots are asked for by the codes the summary hands out.
   const codes = Array.isArray(data.Packages)
-    ? data.Packages.map((p: any) => p?.PackageCode).filter((c: any): c is string => typeof c === "string" && c !== "")
+    ? data.Packages.map((p: unknown) => (p as { PackageCode?: unknown } | null)?.PackageCode).filter((c: unknown): c is string => typeof c === "string" && c !== "")
     : [];
-  let packagesData: any = null;
+  let packagesData: Json | null = null;
   if (codes.length) {
     try {
       const res = await call(PACKAGES_PATH, { PageNumber: 1, PageSize: 50, PackageCodes: codes, Status: [] });

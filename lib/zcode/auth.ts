@@ -28,6 +28,7 @@ import {
   type LoginTicket,
   type PollResult,
 } from "../login-flow.ts";
+import type { Json } from "../json.ts";
 
 /** ZCode 自己的站点。 */
 export const ZCODE_BASE = configString("ZCODE_BASE_URL", "https://zcode.z.ai").replace(/\/+$/, "");
@@ -114,7 +115,7 @@ export async function beginLogin(platform = ZCODE_PROVIDER): Promise<ZcodeLogin>
       502,
     );
   }
-  let body: any = null;
+  let body: Json | null = null;
   try {
     body = text ? JSON.parse(text) : null;
   } catch {
@@ -174,7 +175,7 @@ export async function pollLogin(
     signal: AbortSignal.timeout(30_000),
   });
   const text = await r.text().catch(() => "");
-  let body: any = null;
+  let body: Json | null = null;
   try {
     body = text ? JSON.parse(text) : null;
   } catch {
@@ -237,12 +238,13 @@ export function saveSession(session: ZcodeSession, providerId = "zcode"): void {
  * 过期的不算会话 —— zcode JWT 不能刷新，过期了只能重登。
  */
 export function loadSession(providerId = "zcode"): ZcodeSession | null {
-  const valid = (raw: any) => {
-    if (!raw?.token) return false;
+  const valid = (raw: unknown) => {
+    const session = raw as Partial<ZcodeSession> | null;
+    if (!session?.token) return false;
     // expiresAtMs 是 0 就是「不知道什么时候过期」：官方客户端的 zcode JWT
     // 没有 exp，到期由平台说了算，客户端也不记到期时间。不知道就当还有效，
     // 让平台的回答来判断。
-    if (typeof raw.expiresAtMs === "number" && raw.expiresAtMs > 0 && raw.expiresAtMs < Date.now()) {
+    if (typeof session.expiresAtMs === "number" && session.expiresAtMs > 0 && session.expiresAtMs < Date.now()) {
       return false;
     }
     return true;

@@ -32,6 +32,20 @@ import { configNumber } from "../config.ts";
 import { scrubForLog } from "../log-scrub.ts";
 import { ZCODE_BASE, loadSession } from "./auth.ts";
 import { ZCODE_CLAIM_APP_VERSION, zcodePlatformApiHeaders } from "./transport.ts";
+import type { Json } from "../json.ts";
+
+interface RawClaimEntitlement {
+  entitlement_id?: unknown;
+  show_name?: unknown;
+  meter?: unknown;
+  unit_type?: unknown;
+  capabilities?: unknown;
+  grant_units?: unknown;
+  period?: unknown;
+  priority?: unknown;
+  effective_at?: unknown;
+}
+
 
 /**
  * 账单域（领取与投放）用的客户端版本。
@@ -144,12 +158,12 @@ function isoOf(value: unknown): string | null {
 }
 
 function entitlementsOf(rows: unknown): ZcodeClaimEntitlement[] {
-  return (Array.isArray(rows) ? rows : []).map((row: any) => ({
+  return (Array.isArray(rows) ? rows : []).map((row: RawClaimEntitlement) => ({
     entitlementId: String(row?.entitlement_id ?? ""),
     showName: String(row?.show_name ?? ""),
     meter: String(row?.meter ?? ""),
     unitType: String(row?.unit_type ?? ""),
-    capabilities: (Array.isArray(row?.capabilities) ? row.capabilities : []).map((c: any) => String(c)),
+    capabilities: (Array.isArray(row?.capabilities) ? row.capabilities : []).map((c: unknown) => String(c)),
     grantUnits: num(row?.grant_units),
     period: String(row?.period ?? ""),
     priority: num(row?.priority),
@@ -304,7 +318,7 @@ export async function claimPlan(
   if (!r.ok) {
     return { state: "failed", at: Date.now(), code: null, message: `上游答了 HTTP ${r.status}` };
   }
-  const body: any = await r.json().catch(() => null);
+  const body: Json | null = await r.json().catch(() => null);
   if (!body) {
     return { state: "failed", at: Date.now(), code: null, message: "上游的答复不是 JSON" };
   }

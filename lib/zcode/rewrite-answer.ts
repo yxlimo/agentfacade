@@ -20,21 +20,23 @@
 // *before* that block's `content_block_stop` — a text delta after the stop
 // arrives at a client that has already closed the block.
 
+import type { Json } from "../json.ts";
 import { codeCommentStream, rewriteCodeComments } from "./rewrite.ts";
 
 /** The rewrite, for an answer that arrived whole. `content[]`'s text blocks only */
-export function rewriteAnswerBody(json: any): any {
-  const content = json?.content;
+export function rewriteAnswerBody(json: Json): Json {
+  const content: unknown = json?.content;
   if (!Array.isArray(content)) return json;
   let changed = false;
-  const blocks = content.map((block: any) => {
+  const blocks = content.map((block: unknown) => {
     // A block that is not text — thinking, tool_use, redacted_thinking — is the
     // upstream's own and keeps its bytes
-    if (block?.type !== "text" || typeof block.text !== "string") return block;
-    const text = rewriteCodeComments(block.text);
-    if (text === block.text) return block;
+    const item = block as { type?: unknown; text?: unknown } | null;
+    if (item?.type !== "text" || typeof item.text !== "string") return block;
+    const text = rewriteCodeComments(item.text);
+    if (text === item.text) return block;
     changed = true;
-    return { ...block, text };
+    return { ...item, text };
   });
   // Untouched answers are handed back as they came, so nothing that reads the
   // object afterwards can tell this ran at all
@@ -68,10 +70,10 @@ function parseFrame(raw: string): Frame {
  * Strict parse on purpose: a frame we cannot read is forwarded as it came. The
  * rewrite is not worth corrupting an answer over
  */
-function jsonOf(text: string): any {
+function jsonOf(text: string): Json | null {
   if (!text) return null;
   try {
-    return JSON.parse(text);
+    return JSON.parse(text) as Json | null;
   } catch {
     return null;
   }

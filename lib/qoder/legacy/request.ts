@@ -215,7 +215,11 @@ function buildLegacyBody(req: LegacyRequestBody): Json {
     if (typeof content === "string") return content;
     if (Array.isArray(content)) {
       return content
-        .map((part: any) => (typeof part === "string" ? part : (part?.text ?? part?.content ?? "")))
+        .map((part: unknown) => {
+          if (typeof part === "string") return part;
+          const item = part as { text?: unknown; content?: unknown } | null;
+          return item?.text ?? item?.content ?? "";
+        })
         .filter(Boolean)
         .join("\n");
     }

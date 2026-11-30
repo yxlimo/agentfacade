@@ -17,6 +17,7 @@ import { CACHE_MS, ENDPOINTS, REFRESH_BUFFER_MS, USER_AGENT, WARN_MS } from "./e
 import { deviceIdentity, parseGrant } from "./device.ts";
 import { loadSession, loginHint, regionOf, saveSession, sessionId, type QoderSession } from "./session.ts";
 
+import type { Json } from "../../json.ts";
 function machineFields(session: QoderSession): Record<string, string> {
   // The derived fingerprint, not the one that was stored at login time: the
   // account has to keep looking like the same machine.
@@ -40,7 +41,7 @@ async function postJson(
   body: unknown,
   token?: string,
   signal?: AbortSignal,
-): Promise<{ status: number; body: any }> {
+): Promise<{ status: number; body: Json | undefined }> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "application/json",

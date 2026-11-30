@@ -20,7 +20,7 @@ import { zcodeModelsInUse } from "../zcode/models.ts";
 import { ZCODE_MESSAGES_URL } from "../zcode/transport.ts";
 import { peekHealthSnapshot } from "../health-cache.ts";
 import { CredentialState } from "../gen/agentfacade/admin/v1/admin_pb.ts";
-import type { ZcodePlan, ZcodeQuota } from "../zcode/credits.ts";
+import type { ZcodeBucket, ZcodePlan, ZcodeQuota } from "../zcode/credits.ts";
 
 /**
  * 快照里这个账号那一次的结论。null = 没问过（快照里没有这一份）。
@@ -91,7 +91,7 @@ function zcodeRefused(providerId: string, snapshot?: HealthSnapshot | null): boo
  * 这一段现在读的是结论（VendorProbe）：「上游拒了令牌」「这一轮问不到」「本地
  * 没有会话」也各有各的形状，见 zcodeProbeOf。
  */
-function zcodeBucketsOf(provider: ProviderRow, snapshot: HealthSnapshot): any[] | null {
+function zcodeBucketsOf(provider: ProviderRow, snapshot: HealthSnapshot): ZcodeBucket[] | null {
   const probe = zcodeProbeOf(provider.id, snapshot);
   if (!probe || probe.state !== "ok") return null;
   const buckets = probe.value?.buckets;
@@ -360,7 +360,7 @@ registerKind({
     // 现在确实一个字节都用不了，只是等一会儿就有了。区别体现在恢复时刻与
     // 额度卡的那句 note 上。
     if (!buckets.length) return true;
-    return buckets.every((b: any) => Number(b.remaining ?? 0) <= 0);
+    return buckets.every((b) => Number(b.remaining ?? 0) <= 0);
   },
   recoverAt: (provider, snapshot) => {
     const probe = zcodeProbeOf(provider.id, snapshot);
@@ -376,7 +376,7 @@ registerKind({
     const now = Date.now();
     let soonest: number | null = null;
     for (const bucket of buckets) {
-      for (const key of ["expiresAt", "periodEnd"]) {
+      for (const key of ["expiresAt", "periodEnd"] as const) {
         if (!bucket?.[key]) continue;
         const at = Date.parse(String(bucket[key]));
         if (!Number.isFinite(at) || at <= now) continue;

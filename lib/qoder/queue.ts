@@ -17,6 +17,7 @@
 
 import { AuthError } from "../credential.ts";
 import { withGatewayOwnStatus } from "../upstream-status.ts";
+import type { Json } from "../json.ts";
 
 /**
  * The upstream says a model is queued with
@@ -32,7 +33,7 @@ export interface LimitDetail {
 export function parseLimitError(text: string): LimitDetail | undefined {
   try {
     const outer = JSON.parse(text);
-    let inner: any = outer;
+    let inner: Json = outer;
     if (typeof outer?.message === "string") {
       try {
         inner = JSON.parse(outer.message);

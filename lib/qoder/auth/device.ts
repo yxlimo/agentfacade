@@ -9,6 +9,7 @@ import { AuthError } from "../../credential.ts";
 import { deriveDeviceIdentity, deviceSalt, type DeviceIdentity } from "../../device-identity.ts";
 import { CLIENT_ID, ENDPOINTS, POLL_INTERVAL_MS, POLL_TIMEOUT_MS, REGION, USER_AGENT } from "./endpoints.ts";
 import { dataDir, loadSession, regionOf, type QoderSession } from "./session.ts";
+import type { Json } from "../../json.ts";
 /** The CLI keeps one machine identity per install and sends it back on refresh. */
 export function newMachineIdentity(): { machineId: string; machineToken: string; machineType: string } {
   const machineId = randomUUID();
@@ -34,7 +35,7 @@ export function deviceIdentity(providerId = "qoder"): DeviceIdentity | null {
 }
 
 /** The grant response uses `token` / `refresh_token`, not the OAuth `access_token`. */
-export function parseGrant(body: any, previous?: QoderSession | null): QoderSession {
+export function parseGrant(body: Json, previous?: QoderSession | null): QoderSession {
   // The login answers `token`, the refresh answers `device_token` — same thing.
   const accessToken =
     typeof body?.token === "string" ? body.token : typeof body?.device_token === "string" ? body.device_token : "";

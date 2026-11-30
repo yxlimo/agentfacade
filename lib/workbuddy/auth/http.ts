@@ -6,10 +6,11 @@ import { deriveDeviceIdentity, deviceSalt } from "../../device-identity.ts";
 import { ENDPOINTS } from "./endpoints.ts";
 import { DESKTOP_VERSION_CN } from "./shared.ts";
 import { dataDir, type WorkBuddySession } from "./session.ts";
+import type { Json } from "../../json.ts";
 
 interface JsonResponse {
   status: number;
-  body: any;
+  body: Json | null;
 }
 
 export async function requestJson(
@@ -23,7 +24,7 @@ export async function requestJson(
   try {
     const res = await cliFetch(url, { ...init, signal });
     const text = await res.text();
-    let body: any = null;
+    let body: Json | null = null;
     try {
       body = text ? JSON.parse(text) : null;
     } catch {

@@ -7,6 +7,7 @@
 import { log } from "../log.ts";
 import { configString } from "../config.ts";
 import { accountHeaders, loadSession, regionOf, type WorkBuddySession } from "./auth.ts";
+import type { Json } from "../json.ts";
 
 /** The host the account's own API is on, and the account's own domain. */
 function apiBase(providerId: string): { base: string; accountHost: string | null } {
@@ -51,12 +52,12 @@ function warnOnDomainMismatch(session: WorkBuddySession, providerId: string, acc
 
 export interface ApiResult {
   status: number;
-  body: any;
+  body: Json | null;
 }
 
 /** The payload of a successful answer — the API wraps it in `data`. */
-export function dataOf(body: any): any {
-  return body && typeof body === "object" && "data" in body ? body.data : body;
+export function dataOf(body: Json | null): Json {
+  return body && typeof body === "object" && "data" in body ? (body.data as Json) : (body as Json);
 }
 
 function workbuddyHeaders(session: WorkBuddySession): Record<string, string> {
@@ -83,7 +84,7 @@ export async function workbuddyApi(
       body: method === "POST" ? JSON.stringify(payload ?? {}) : undefined,
     });
     const text = await res.text();
-    let body: any = null;
+    let body: Json | null = null;
     try {
       body = text ? JSON.parse(text) : null;
     } catch {

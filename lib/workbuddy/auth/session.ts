@@ -5,6 +5,7 @@ import { getSecret } from "../../store.ts";
 import { dataDir as sharedDataDir } from "../../paths.ts";
 import type { WorkBuddyRegion } from "./endpoints.ts";
 import { WARN_MS } from "./shared.ts";
+import type { Json } from "../../json.ts";
 
 export interface WorkBuddySession {
   accessToken: string;
@@ -138,7 +139,7 @@ export function normalizeEpoch(value: unknown): number {
  * The answer keeps the shape of the login: the token is in `data.data` (or in
  * `data`).
  */
-export function workbuddySessionFrom(body: any, session: WorkBuddySession): WorkBuddySession {
+export function workbuddySessionFrom(body: Json | null, session: WorkBuddySession): WorkBuddySession {
   const data = body?.data?.data ?? body?.data ?? {};
   const token = String(data.accessToken ?? "");
   if (!token) {

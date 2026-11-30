@@ -11,9 +11,10 @@
 import { loadSession as loadWorkBuddySession, type WorkBuddySession } from "./auth.ts";
 import { clientToken, dataOf, GROWTH, workbuddyApi } from "./api.ts";
 import type { BenefitOutcome } from "../benefits.ts";
+import type { Json } from "../json.ts";
 
 /** The numeric code the API answers with, when it answers with one. */
-function businessCode(body: any): number {
+function businessCode(body: Json | null): number {
   const code = body?.code;
   return typeof code === "number" ? code : 0;
 }
@@ -210,10 +211,10 @@ for (const t of list) {
  */
 const ACTIVITY_START = "2026-06-17";
 
-function pickMissedDays(heatmap: any, streak: any): string[] {
+function pickMissedDays(heatmap: Json, streak: Json | null | undefined): string[] {
   const today = heatmap?.today?.date;
   if (typeof today !== "string") return [];
-  const cells: any[] = Array.isArray(heatmap?.cells) ? heatmap.cells : [];
+  const cells = (Array.isArray(heatmap?.cells) ? heatmap.cells : []) as { date?: unknown; score?: unknown }[];
   const madeUp = new Set(
     Array.isArray(streak?.makeup_dates) ? streak.makeup_dates.map((d: unknown) => String(d)) : [],
   );

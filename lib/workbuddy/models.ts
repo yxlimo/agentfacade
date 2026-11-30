@@ -32,6 +32,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Json } from "../json.ts";
 export interface WorkBuddyModel {
   id: string;
   display_name: string;
@@ -190,7 +191,7 @@ export function workBuddyFallbackModels(): WorkBuddyModel[] {
  * so the merge keeps what the table says. That is what separates "this model has
  * no levels" from "this answer did not say".
  */
-function parseReasoning(reasoning: any): {
+function parseReasoning(reasoning: Json | null | undefined): {
   efforts?: string[];
   defaultEffort?: string;
   canDisableThinking?: boolean;
@@ -234,13 +235,13 @@ function parseCredits(raw: unknown): number | undefined {
  * metadata lives in a separate `models[]` array. An unusable credential
  * answers 200 with an empty list, which is not a catalogue.
  */
-export function parseRemoteCatalog(payload: any): RemoteCatalog | null {
+export function parseRemoteCatalog(payload: Json | null): RemoteCatalog | null {
   if (!payload || typeof payload !== "object") return null;
   const data = payload.data ?? payload;
-  const agents = Array.isArray(data?.agents) ? data.agents : [];
+  const agents = (Array.isArray(data?.agents) ? data.agents : []) as { models?: unknown }[];
   const lists = agents
-    .filter((a: any) => Array.isArray(a?.models))
-    .map((a: any) => a.models as string[])
+    .filter((a) => Array.isArray(a?.models))
+    .map((a) => a.models as string[])
     .filter((l: string[]) => l.length);
   const best = lists.sort((a: string[], b: string[]) => b.length - a.length)[0];
   if (!best?.length) return null;
@@ -254,13 +255,14 @@ export function parseRemoteCatalog(payload: any): RemoteCatalog | null {
   }
 
   const meta: Record<string, Partial<WorkBuddyModel>> = {};
-  const walk = (node: any): void => {
+  const walk = (node: unknown): void => {
     if (Array.isArray(node)) {
       for (const item of node) walk(item);
       return;
     }
     if (!node || typeof node !== "object") return;
-    const models = node.models;
+    const obj = node as { models?: unknown };
+    const models = obj.models;
     if (Array.isArray(models) && models[0] && typeof models[0] === "object" && models[0].id) {
       for (const item of models) {
         const id = String(item.id ?? "").trim();

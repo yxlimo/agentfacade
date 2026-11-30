@@ -27,6 +27,41 @@ import { configNumber } from "../config.ts";
 import { ZCODE_BASE, ZCODE_VERSION, loadSession } from "./auth.ts";
 import { setZcodeCapabilities } from "./models.ts";
 import { zcodePlatformHeaders } from "./transport.ts";
+import type { Json } from "../json.ts";
+
+interface RawBucket {
+  show_name?: unknown;
+  meter?: unknown;
+  unit_type?: unknown;
+  capabilities?: unknown;
+  total_units?: unknown;
+  used_units?: unknown;
+  remaining_units?: unknown;
+  available_units?: unknown;
+  period_start?: unknown;
+  period_end?: unknown;
+  expires_at?: unknown;
+}
+
+interface RawEntitlement {
+  entitlement_id?: unknown;
+  show_name?: unknown;
+  capabilities?: unknown;
+  grant_units?: unknown;
+  period?: unknown;
+  effective_at?: unknown;
+}
+
+interface RawPlan {
+  user_plan_id?: unknown;
+  plan_id?: unknown;
+  name?: unknown;
+  status?: unknown;
+  starts_at?: unknown;
+  ends_at?: unknown;
+  entitlements?: unknown;
+}
+
 
 export interface ZcodeBucket {
   /** 桶的名字。 */
@@ -153,18 +188,18 @@ export async function fetchZcodeQuota(providerId = "zcode"): Promise<ZcodeQuotaP
     return vendorUnauthorized(`上游拒绝了这把令牌（HTTP ${r.status}）`);
   }
   if (!r.ok) return vendorFailed(`上游答了 HTTP ${r.status}`);
-  const body: any = await r.json().catch(() => null);
+  const body: Json | null = await r.json().catch(() => null);
   if (!body) return vendorFailed("上游的答复不是 JSON");
   if (body?.code !== 0) {
     return vendorFailed(`上游报了业务错误 ${body?.code ?? "?"}：${String(body?.msg ?? "")}`);
   }
   try {
     const data = body?.data ?? {};
-    const buckets: ZcodeBucket[] = (Array.isArray(data.balances) ? data.balances : []).map((row: any) => ({
+    const buckets: ZcodeBucket[] = (Array.isArray(data.balances) ? data.balances : []).map((row: RawBucket) => ({
       showName: String(row?.show_name ?? ""),
       meter: String(row?.meter ?? ""),
       unitType: String(row?.unit_type ?? ""),
-      capabilities: (Array.isArray(row?.capabilities) ? row.capabilities : []).map((c: any) => String(c)),
+      capabilities: (Array.isArray(row?.capabilities) ? row.capabilities : []).map((c: unknown) => String(c)),
       total: num(row?.total_units),
       used: num(row?.used_units),
       remaining: num(row?.remaining_units ?? row?.available_units),
@@ -174,17 +209,17 @@ export async function fetchZcodeQuota(providerId = "zcode"): Promise<ZcodeQuotaP
     }));
     // plans 与 buckets 各读各的：balances 空不代表没有计划（额度领到了、还没生效
     // 时上游就只给 plans 不给 balances），plans 空也不代表没有桶。
-    const plans: ZcodePlan[] = (Array.isArray(data.plans) ? data.plans : []).map((row: any) => ({
+    const plans: ZcodePlan[] = (Array.isArray(data.plans) ? data.plans : []).map((row: RawPlan) => ({
       userPlanId: String(row?.user_plan_id ?? ""),
       planId: String(row?.plan_id ?? ""),
       name: String(row?.name ?? ""),
       status: String(row?.status ?? ""),
       startsAt: isoFromSeconds(row?.starts_at),
       endsAt: isoFromSeconds(row?.ends_at),
-      entitlements: (Array.isArray(row?.entitlements) ? row.entitlements : []).map((e: any) => ({
+      entitlements: (Array.isArray(row?.entitlements) ? row.entitlements : []).map((e: RawEntitlement) => ({
         entitlementId: String(e?.entitlement_id ?? ""),
         showName: String(e?.show_name ?? ""),
-        capabilities: (Array.isArray(e?.capabilities) ? e.capabilities : []).map((c: any) => String(c)),
+        capabilities: (Array.isArray(e?.capabilities) ? e.capabilities : []).map((c: unknown) => String(c)),
         grantUnits: num(e?.grant_units),
         period: String(e?.period ?? ""),
         effectiveAt: isoFromSeconds(e?.effective_at),

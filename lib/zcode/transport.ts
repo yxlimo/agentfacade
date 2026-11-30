@@ -557,7 +557,7 @@ async function peekBusinessFailure(
 function businessFailure(text: string): AuthError | null {
   const trimmed = text.trim();
   if (!trimmed.startsWith("{")) return null;
-  let body: any;
+  let body: Json | null = null;
   try {
     body = JSON.parse(trimmed);
   } catch {

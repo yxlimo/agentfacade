@@ -23,6 +23,7 @@ import {
   vendorUnauthorized,
   type VendorProbe,
 } from "../provider-kinds.ts";
+import type { Json } from "../json.ts";
 
 export interface QoderAccountHealth {
   region: QoderRegion;
@@ -113,11 +114,14 @@ export async function fetchQoderCredits(providerId = "qoder"): Promise<QoderCred
     }
     const body = await r.json().catch(() => undefined);
     if (!body || typeof body !== "object") return vendorFailed("上游的答复不是 JSON 对象");
-    const pot = (p: any) => ({
-      total: Number(p?.total ?? 0),
-      used: Number(p?.used ?? 0),
-      remaining: Number(p?.remaining ?? 0),
-    });
+    const pot = (p: unknown) => {
+      const value = p as { total?: unknown; used?: unknown; remaining?: unknown } | null;
+      return {
+        total: Number(value?.total ?? 0),
+        used: Number(value?.used ?? 0),
+        remaining: Number(value?.remaining ?? 0),
+      };
+    };
     return vendorOk({
       region,
       plan: pot(body?.userQuota),
@@ -148,7 +152,7 @@ export async function checkAccountHealth(providerId = "qoder"): Promise<QoderAcc
   });
   if (!r.ok) {
     const text = await r.text().catch(() => "");
-    let body: any = undefined;
+    let body: Json | undefined = undefined;
     try {
       body = text ? JSON.parse(text) : undefined;
     } catch {

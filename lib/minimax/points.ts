@@ -43,6 +43,7 @@
 import { log } from "../log.ts";
 import { buildRequest } from "./checkin.ts";
 import { resolveHost } from "./hosts.ts";
+import type { Json } from "../json.ts";
 
 /** The matrix host (the points). The sign-in gateway is a third host. */
 const AGENT_HOSTS: Record<"cn" | "en", string> = {
@@ -144,7 +145,7 @@ async function selectedWorkspace(token: string, region: string): Promise<Workspa
   if (cached && cached.token === token && Date.now() - cached.at < WORKSPACE_TTL_MS) return cached.value;
   const req = signedRequest(EXTRA_PATH, "POST", token, region);
   const body = await ask(req.url, "POST", req.headers, req.body);
-  const rows: any[] = Array.isArray(body?.data?.workspaces)
+  const rows: Json[] = Array.isArray(body?.data?.workspaces)
     ? body.data.workspaces
     : Array.isArray(body?.workspaces)
       ? body.workspaces
@@ -224,7 +225,7 @@ export async function fetchMiniMaxLedger(
     const req = signedRequest(CREDIT_PATH, "GET", accessToken, region);
     const body = await ask(req.url, "GET", req.headers);
     if (!body) return null;
-    const rows: any[] | null = Array.isArray(body.details) ? body.details : null;
+    const rows: Json[] | null = Array.isArray(body.details) ? body.details : null;
     if (!rows) {
       log.warn("[MINIMAX] 积分明细答复里没有 details 数组，当作不知道");
       return null;

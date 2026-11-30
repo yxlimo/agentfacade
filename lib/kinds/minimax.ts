@@ -23,7 +23,8 @@ import { CredentialState } from "../gen/agentfacade/admin/v1/admin_pb.ts";
 import { refreshSession as refreshMiniMaxSession } from "../minimax/oauth.ts";
 import { runMiniMaxBenefits } from "../minimax/checkin.ts";
 import { MINIMAX_MODELS } from "../minimax/models.ts";
-import { isLotExpired } from "../minimax/points.ts";
+import { isLotExpired, type CreditLot } from "../minimax/points.ts";
+import type { MiniMaxQuotaWindow } from "../minimax/credits.ts";
 import { MINIMAX_UPSTREAM } from "../minimax/transport.ts";
 
 /** 这一账号那两次探测的结论（余额、套餐）。 */
@@ -49,8 +50,8 @@ function minimaxQuotas(provider: ProviderRow, snapshot: HealthSnapshot): QuotaVi
   const plan = minimaxTokenPlan(provider, snapshot);
   // 过期的不算：路由的判定（pointsFromLedger）跳过它们，面板也得跳过 ——
   // 不然同一个账号「面板有积分、路由判没钱」，两边说的不是一回事。
-  const lots = ((snapshot.minimax?.[provider.id]?.credits ?? []) as any[]).filter(
-    (lot: any) => !isLotExpired(Number(lot?.expireAtMs ?? 0)),
+  const lots = ((snapshot.minimax?.[provider.id]?.credits ?? []) as CreditLot[]).filter(
+    (lot) => !isLotExpired(Number(lot?.expireAtMs ?? 0)),
   );
   if (!balance && !plan && !lots.length) return [];
   // 积分：签到给的那种。账户余额（query_balance）说的是平台上的钱，Code
@@ -66,7 +67,7 @@ function minimaxQuotas(provider: ProviderRow, snapshot: HealthSnapshot): QuotaVi
         total: granted,
         used: consumed,
         remaining,
-        lots: lots.map((lot: any, index: number) => ({
+        lots: lots.map((lot, index) => ({
           id: `minimax-credit-${index}`,
           sourceLabel: Number(lot?.creditType) === 2 ? "签到积分" : "账户积分",
           remaining: Number(lot?.remaining ?? 0),
@@ -109,12 +110,12 @@ function percentLeft(value: unknown): number {
  * 窗口（那一格结束了账号才有额度），多个见底窗口取最晚的那个 —— 少一个都不行；
  * 没有见底的窗口就退回还没到的最早到期点。
  */
-function planRecovery(windows: any[], now = Date.now()): number | null {
+function planRecovery(windows: MiniMaxQuotaWindow[], now = Date.now()): number | null {
   let exhausted: number | null = null;
   let soonest: number | null = null;
   for (const window of windows) {
     if (isIgnoredPlanWindow(window)) continue;
-    for (const key of ["intervalEndsAt", "weeklyEndsAt"]) {
+    for (const key of ["intervalEndsAt", "weeklyEndsAt"] as const) {
       const at = timeMs(window?.[key]);
       if (!at || at <= now) continue;
       if (soonest === null || at < soonest) soonest = at;
@@ -166,12 +167,12 @@ registerKind({
     // 账户余额不是那道闸：这个网关用的是 coding plan，余额是 0 也能跑。看 plan 的窗口。
     const mine = (snapshot.minimax?.[provider.id] ?? {}) as any;
     // 快照里存的是平台原样的窗口，视频窗口（video）也在里面 —— 排掉。
-    const windows = ((mine.tokenPlan?.windows ?? []) as any[]).filter((w) => !isIgnoredPlanWindow(w));
+    const windows = ((mine.tokenPlan?.windows ?? []) as MiniMaxQuotaWindow[]).filter((w) => !isIgnoredPlanWindow(w));
     if (!windows.length) return false;
     // 视频窗口（video）已经被 IGNORED_PLAN_WINDOWS 排掉了（网关只服务文本
     // 模型），剩下的窗口都是文本的：任一文本窗口见底，这个账号的 plan 就没了。
     const planSpent = windows.every(
-      (w: any) => Number(w.intervalPercent ?? 100) <= 0 || Number(w.weeklyPercent ?? 100) <= 0,
+      (w) => Number(w.intervalPercent ?? 100) <= 0 || Number(w.weeklyPercent ?? 100) <= 0,
     );
     if (!planSpent) return false;
     // plan 见底不等于账号不能用：平台在窗口达限后还能扣积分，前提是账号里有
@@ -187,7 +188,7 @@ registerKind({
   },
   recoverAt: (provider, snapshot) => {
     const mine = (snapshot.minimax?.[provider.id] ?? {}) as any;
-    const windows = (mine.tokenPlan?.windows ?? []) as any[];
+    const windows = (mine.tokenPlan?.windows ?? []) as MiniMaxQuotaWindow[];
     return planRecovery(windows);
   },
 });

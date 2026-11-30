@@ -28,6 +28,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { readEnvValue } from "../env.ts";
+import type { Json } from "../json.ts";
 import { dataDir } from "../paths.ts";
 
 /**
@@ -283,7 +284,7 @@ function parseInfo(stdout: string): SgsdkMachineInfo {
   if (!line) {
     throw new SgsdkError("the component printed nothing", "empty_output", "组件没有输出，检查外网是否通。");
   }
-  let body: any;
+  let body: Json | undefined = undefined;
   try {
     body = JSON.parse(line);
   } catch {

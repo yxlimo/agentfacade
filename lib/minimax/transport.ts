@@ -187,7 +187,7 @@ export async function minimaxChat(
 }
 
 /** The message the gateway put in an error body, in its own words. */
-export function gatewayErrorMessage(status: number, body: any, text: string): { type: string; message: string } {
+export function gatewayErrorMessage(status: number, body: Json | null, text: string): { type: string; message: string } {
   const code = body?.base_resp?.status_code;
   const message =
     body?.error?.message ||

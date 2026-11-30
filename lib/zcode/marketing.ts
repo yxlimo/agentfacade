@@ -24,6 +24,7 @@ import { configNumber } from "../config.ts";
 import { ZCODE_BASE, loadSession, type ZcodeSession } from "./auth.ts";
 import { ZCODE_CLAIM_APP_VERSION } from "./claim.ts";
 import { ZCODE_CLIENT_LANGUAGE, zcodePlatformHeaders } from "./transport.ts";
+import type { Json } from "../json.ts";
 
 /** 投放接口的路径。探针配置里的那条「可领」判据必须指向它（见 test/probe-check.ts）。 */
 export const ZCODE_MARKETING_TOUCH_PATH = "/api/v1/marketing/touch";
@@ -231,7 +232,7 @@ export async function fetchTouch(providerId = "zcode"): Promise<ZcodeTouchResult
   if (!response.ok) {
     return { state: "failed", at: Date.now(), message: `上游答了 HTTP ${response.status}` };
   }
-  const body: any = await response.json().catch(() => null);
+  const body: Json | null = await response.json().catch(() => null);
   if (!body) return { state: "failed", at: Date.now(), message: "上游的答复不是 JSON" };
   if (body?.code !== 0) {
     return {

@@ -77,7 +77,11 @@ export function refusedByCurrentSession(
  * 一次只取一行：凭据的 id 是全表唯一的，按前缀列表再把不要的挑出去是那个函数的
  * 用法（列一整片），不是这里的。
  */
-export function secretRecord(id: string): { data: any; updatedAt: number } {
+function recordOf(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : null;
+}
+
+export function secretRecord(id: string): { data: unknown; updatedAt: number } {
   const row = listSecrets(id).find((r) => r.id === id);
   return { data: row?.data ?? null, updatedAt: Number(row?.updatedAt ?? 0) };
 }
@@ -95,9 +99,9 @@ export function sessionSlot(
   options: {
     label?: string;
     /** 会话记录里哪一段是值：各家字段名不一样。 */
-    token?: (raw: any) => string;
+    token?: (raw: unknown) => string;
     /** 换一种读法：有的平台要先按自己的规矩读一遍会话。 */
-    load?: (accountId: string) => any;
+    load?: (accountId: string) => unknown;
     /**
      * 这一份会话是不是被上游拒过了。
      *
@@ -108,10 +112,13 @@ export function sessionSlot(
     refused?: (accountId: string) => boolean;
   } = {},
 ): CredentialSlot {
-  const defaultToken = (raw: any): string => String(raw?.accessToken ?? raw?.cookie ?? raw?.token ?? "");
+  const defaultToken = (raw: unknown): string => {
+    const data = recordOf(raw);
+    return String(data?.accessToken ?? data?.cookie ?? data?.token ?? "");
+  };
   const tokenOf = options.token ?? defaultToken;
   const id = (account: CredentialOwner) => providerSecretId(account.id);
-  const rawOf = (account: CredentialOwner): { raw: any; updatedAt: number } => {
+  const rawOf = (account: CredentialOwner): { raw: unknown; updatedAt: number } => {
     if (options.load) return { raw: options.load(account.id), updatedAt: 0 };
     const record = secretRecord(id(account));
     return { raw: record.data, updatedAt: record.updatedAt };
@@ -122,15 +129,16 @@ export function sessionSlot(
     alwaysList: true,
     read: (account) => {
       const { raw, updatedAt } = rawOf(account);
+      const data = recordOf(raw);
       return {
         id: id(account),
         present: raw != null,
         value: tokenOf(raw),
         updatedAt,
         session: {
-          expiresAt: Number(raw?.expiresAtMs ?? 0),
-          generation: Number(raw?.generation ?? 0),
-          lastOkAt: Number(raw?.refreshedAtMs ?? raw?.obtainedAtMs ?? raw?.loginAtMs ?? 0),
+          expiresAt: Number(data?.expiresAtMs ?? 0),
+          generation: Number(data?.generation ?? 0),
+          lastOkAt: Number(data?.refreshedAtMs ?? data?.obtainedAtMs ?? data?.loginAtMs ?? 0),
           refused: Boolean(deadSession(id(account))) || options.refused?.(account.id) === true,
         },
       };
@@ -153,7 +161,8 @@ export function tokenSlot(options: { label?: string } = {}): CredentialSlot {
     alwaysList: true,
     read: (account) => {
       const record = secretRecord(id(account));
-      const token = String(record.data?.token ?? "");
+      const data = recordOf(record.data);
+      const token = String(data?.token ?? "");
       return {
         id: id(account),
         present: token !== "",
@@ -162,7 +171,7 @@ export function tokenSlot(options: { label?: string } = {}): CredentialSlot {
         session: {
           expiresAt: 0,
           generation: 0,
-          lastOkAt: Number(record.data?.obtainedAtMs ?? 0),
+          lastOkAt: Number(data?.obtainedAtMs ?? 0),
           refused: false,
         },
       };
@@ -329,9 +338,9 @@ export function openPlatformPlan(): CredentialPlan {
  * 平台给的是 ISO 字符串，这里换成毫秒时间戳。到期时间没有就是 0。
  */
 export function tokenPlanView(plan: unknown): TokenPlanView | undefined {
-  const raw = plan as any;
-  const all = Array.isArray(raw?.windows) ? raw.windows : [];
-  const windows = all.filter((w: any) => !isIgnoredPlanWindow(w));
+  const raw = plan as { windows?: unknown } | null;
+  const all: unknown[] = Array.isArray(raw?.windows) ? raw.windows : [];
+  const windows = all.filter((w) => !isIgnoredPlanWindow(w));
   if (!windows.length) return undefined;
   const at = (value: unknown): number => {
     if (!value) return 0;
@@ -339,12 +348,15 @@ export function tokenPlanView(plan: unknown): TokenPlanView | undefined {
     return Number.isFinite(parsed) ? parsed : 0;
   };
   return {
-    windows: windows.map((window: any) => ({
-      label: String(window?.model ?? ""),
-      intervalPercent: Math.round(Number(window?.intervalPercent ?? 0)),
-      weeklyPercent: Math.round(Number(window?.weeklyPercent ?? 0)),
-      intervalEndsAt: at(window?.intervalEndsAt),
-      weeklyEndsAt: at(window?.weeklyEndsAt),
-    })),
+    windows: windows.map((window) => {
+      const w = recordOf(window) ?? {};
+      return {
+        label: String(w.model ?? ""),
+        intervalPercent: Math.round(Number(w.intervalPercent ?? 0)),
+        weeklyPercent: Math.round(Number(w.weeklyPercent ?? 0)),
+        intervalEndsAt: at(w.intervalEndsAt),
+        weeklyEndsAt: at(w.weeklyEndsAt),
+      };
+    }),
   };
 }

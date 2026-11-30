@@ -35,6 +35,7 @@ import { claimPlan, type ZcodeClaimResult } from "./claim.ts";
 import { recordClaimSnapshot } from "./auto-claim.ts";
 import { zcodeQuota } from "./credits.ts";
 import { fetchTouch, offerKey } from "./marketing.ts";
+import type { Json } from "../json.ts";
 import {
   ZCODE_CLAIM_APP_VERSION,
   ZCODE_CLIENT_PLATFORM,
@@ -121,7 +122,7 @@ export async function fetchCaptchaConfig(
   if (!response.ok) {
     return { state: "failed", at: Date.now(), message: `上游答了 HTTP ${response.status}` };
   }
-  const body: any = await response.json().catch(() => null);
+  const body: Json | null = await response.json().catch(() => null);
   if (!body) return { state: "failed", at: Date.now(), message: "上游的答复不是 JSON" };
   if (body?.code !== undefined && body?.code !== null && Number(body.code) !== 0) {
     return {

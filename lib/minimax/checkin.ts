@@ -23,6 +23,7 @@ import { log } from "../log.ts";
 import { createHash } from "node:crypto";
 import { configString } from "../config.ts";
 import { readCredential } from "./auth.ts";
+import type { Json } from "../json.ts";
 import { regionKey, resolveHost } from "./hosts.ts";
 import type { BenefitOutcome } from "../benefits.ts";
 
@@ -227,7 +228,7 @@ async function fetchUserId(token: string, region: string): Promise<string> {
         "x-signature": md5(`${second}I*7Cf%WZ#S&%1RlZJ&C2`),
       },
     });
-    const body: any = await res.json().catch(() => ({}));
+    const body: Json | null = await res.json().catch(() => ({}));
     // `realUserID` is the account id the client sends in the query. The
     // other one, `userID`, is a different id -- sending it comes back as
     // "invalid timezone_id", because the platform looks the account's
@@ -240,7 +241,7 @@ async function fetchUserId(token: string, region: string): Promise<string> {
 
 export interface CheckinResult {
   status: number;
-  body: any;
+  body: Json | null;
 }
 
 async function call(
@@ -258,7 +259,7 @@ async function call(
       body: request.body,
     });
     const text = await res.text();
-    let body: any = null;
+    let body: Json | null = null;
     try {
       body = text ? JSON.parse(text) : null;
     } catch {
@@ -275,7 +276,7 @@ export async function minimaxCheckinStatus(
   token: string,
   userId = "",
   region = REGION,
-): Promise<{ status: number; panel: SigninPanel | null; raw: any }> {
+): Promise<{ status: number; panel: SigninPanel | null; raw: Json | null }> {
   const res = await call(STATUS_PATH, "GET", token, userId, region);
   const panel = res.body?.data ?? null;
   return { status: res.status, panel, raw: res.body };
@@ -286,7 +287,7 @@ export async function claimMiniMaxCheckin(
   token: string,
   userId = "",
   region = REGION,
-): Promise<{ status: number; claim: SigninClaim | null; raw: any }> {
+): Promise<{ status: number; claim: SigninClaim | null; raw: Json | null }> {
   const res = await call(CLAIM_PATH, "POST", token, userId, region);
   return { status: res.status, claim: res.body?.data ?? null, raw: res.body };
 }
