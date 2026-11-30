@@ -40,17 +40,3 @@ export function dbPath(): string {
 export function dataFile(name: string): string {
   return path.join(dataDir(), name);
 }
-
-/**
- * The directories the session files used to live in.
- *
- * The service reads them once, when it moves a session into the database, so
- * that nobody has to log in again because the files moved. A machine that ran
- * an older version still has them there.
- */
-export function legacyDirs(): string[] {
-  const home = os.homedir();
-  return [".minimax-proxy", ".qoder-proxy", ".workbuddy-proxy", ".tokenrhythm-proxy"].map((d) =>
-    path.join(home, d),
-  );
-}

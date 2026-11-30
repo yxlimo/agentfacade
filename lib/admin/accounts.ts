@@ -16,6 +16,6 @@ export {
   listAccounts,
   listCredentials,
 } from "./accounts/views.ts";
-export { deleteAccount, forgetAccountRecords, logoutAccount } from "./accounts/manage.ts";
+export { deleteAccount, logoutAccount } from "./accounts/manage.ts";
 export { refreshCredential, testCredential } from "./accounts/credential.ts";
 export type { AccountView, CredentialRow } from "./accounts/views.ts";
