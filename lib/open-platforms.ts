@@ -31,6 +31,8 @@ import {
   type HeaderTemplate,
 } from "./admin/platform-headers.ts";
 
+// JSON 解析结果的收窄口：解析出来的东西先是 unknown，字段一个一个认。
+import { jsonObjectOf } from "./dialect/json-value.ts";
 /**
  * 开放平台的 kind 名字。
  *
@@ -171,7 +173,10 @@ export function listOpenPlatforms(): OpenPlatformRow[] {
       "SELECT id, label, base_url, models, traits_from_common, kind, region, headers, created_at, updated_at " +
         "FROM platform ORDER BY id",
     )
-    .all() as any[];
+    // SAFETY: SELECT 的列与 PlatformDbRow 逐列对上；node:sqlite 的 all() 返回
+    // Record<string, SQLOutputValue>[]，编译器看不到列名，只能在这里说一次。
+    // 值仍是 unknown，由 toRow 一格一格收窄。
+    .all() as unknown as PlatformDbRow[];
   return rows.map(toRow);
 }
 
@@ -601,7 +606,7 @@ function modelsJson(models: OpenPlatformModels): string {
  */
 function parseModels(raw: unknown): OpenPlatformModels {
   const empty: OpenPlatformModels = { items: [], traits: {}, fetchedAt: 0 };
-  let parsed: any;
+  let parsed: unknown;
   try {
     parsed = JSON.parse(String(raw ?? ""));
   } catch {
@@ -611,13 +616,14 @@ function parseModels(raw: unknown): OpenPlatformModels {
     // 早期存的是单纯的模型名数组。
     return { items: normalizeModels(parsed), traits: {}, fetchedAt: 0 };
   }
-  if (!parsed || typeof parsed !== "object") return empty;
-  const items = normalizeModels(Array.isArray(parsed.items) ? parsed.items : []);
+  const obj = jsonObjectOf(parsed);
+  if (!obj) return empty;
+  const items = normalizeModels(Array.isArray(obj.items) ? obj.items : []);
   return {
     items,
     // 老行没有这一格：空对象 —— 我们不知道这些模型的参数，不是「什么都没」。
-    traits: normalizeTraitsMap(parsed.traits, items),
-    fetchedAt: Number(parsed.fetchedAt ?? 0) || 0,
+    traits: normalizeTraitsMap(obj.traits, items),
+    fetchedAt: Number(obj.fetchedAt ?? 0) || 0,
   };
 }
 
@@ -769,7 +775,7 @@ export function mergeModelTraits(
 }
 
 /** 一行变一个对象。 */
-function toRow(row: any): OpenPlatformRow {
+function toRow(row: PlatformDbRow): OpenPlatformRow {
   return {
     id: String(row.id),
     label: String(row.label ?? ""),

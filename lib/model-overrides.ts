@@ -24,6 +24,8 @@
 // reported, the second throws it away on purpose.
 
 import { store } from "./store.ts";
+// 读回来的那一格 JSON：形状未定，先收窄成对象再逐字段读
+import { jsonObjectOf } from "./dialect/json-value.ts";
 // 失败的机器码与排查用的事实。文案在面板那一侧，这一层只说哪一格不对。
 import type { AdminFailure, AdminResult } from "./admin/error-codes.ts";
 // 只为形状：编译后这一行就没有了。catalog-models 引了开放平台那一层，从注册表
@@ -408,35 +410,39 @@ function writeRow(row: ModelOverrideRow): string {
  * 类型不对的字段当作没写 —— 那是唯一能确定的事。
  */
 function readRow(id: string, data: unknown): ModelOverrideRow | null {
-  let parsed: any;
-  try {
-    parsed = JSON.parse(String(data ?? ""));
-  } catch {
-    return null;
-  }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+let parsed: unknown;
+try {
+  parsed = JSON.parse(String(data ?? ""));
+} catch {
+  return null;
+}
+if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+// 字段在这里开始一个个收窄：能读出来的只是 JSON 值，真正的判据在下面那几个
+// 小函数里（类型不对当作没写）
+const fields = jsonObjectOf(parsed);
+if (!fields) return null;
   const row: ModelOverrideRow = { id };
   const text = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value.trim() : undefined);
   const num = (value: unknown): number | undefined =>
     typeof value === "number" && Number.isFinite(value) ? value : undefined;
   const bool = (value: unknown): boolean | undefined => (typeof value === "boolean" ? value : undefined);
-  row.displayName = text(parsed.displayName);
-  row.contextWindow = num(parsed.contextWindow);
-  row.maxOutputTokens = num(parsed.maxOutputTokens);
-  row.reasoning = bool(parsed.reasoning);
-  row.toolCall = bool(parsed.toolCall);
-  if (Array.isArray(parsed.effortOptions)) row.effortOptions = parsed.effortOptions.map(String);
-  row.credits = num(parsed.credits);
+  row.displayName = text(fields.displayName);
+  row.contextWindow = num(fields.contextWindow);
+  row.maxOutputTokens = num(fields.maxOutputTokens);
+  row.reasoning = bool(fields.reasoning);
+  row.toolCall = bool(fields.toolCall);
+  if (Array.isArray(fields.effortOptions)) row.effortOptions = fields.effortOptions.map(String);
+  row.credits = num(fields.credits);
   // 计费那几格：认不得的方式与币种当作没写（那是唯一能确定的事），数字沿用上面
   // 的判据。
-  const mode = text(parsed.billingMode);
+  const mode = text(fields.billingMode);
   if (mode === "none" || mode === "token" || mode === "multiplier") row.billingMode = mode;
-  const currency = text(parsed.billingCurrency)?.toUpperCase();
+  const currency = text(fields.billingCurrency)?.toUpperCase();
   if (currency === "CNY" || currency === "USD") row.billingCurrency = currency;
-  row.billingInputPerMillion = num(parsed.billingInputPerMillion);
-  row.billingOutputPerMillion = num(parsed.billingOutputPerMillion);
-  row.billingCacheReadPerMillion = num(parsed.billingCacheReadPerMillion);
-  row.billingMultiplier = num(parsed.billingMultiplier);
+  row.billingInputPerMillion = num(fields.billingInputPerMillion);
+  row.billingOutputPerMillion = num(fields.billingOutputPerMillion);
+  row.billingCacheReadPerMillion = num(fields.billingCacheReadPerMillion);
+  row.billingMultiplier = num(fields.billingMultiplier);
   return cleanRow(row);
 }
 

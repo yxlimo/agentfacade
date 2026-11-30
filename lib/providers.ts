@@ -81,7 +81,10 @@ export function listProviders(): ProviderRow[] {
       "SELECT id, platform, alias, enabled, weight, created_at, updated_at " +
         "FROM provider ORDER BY platform, weight DESC, created_at, id",
     )
-    .all() as any[];
+    // SAFETY: SELECT 的列与 ProviderDbRow 逐列对上；node:sqlite 的 all() 返回
+    // Record<string, SQLOutputValue>[]，编译器看不到列名，只能在这里说一次。
+    // 值仍是 unknown，由 toRow 一格一格收窄。
+    .all() as unknown as ProviderDbRow[];
   return rows.map(toRow);
 }
 
@@ -98,11 +101,26 @@ export function accountsOfPlatform(platform: string): ProviderRow[] {
 export function provider(id: string): ProviderRow | null {
   const row = store()
     .prepare("SELECT id, platform, alias, enabled, weight, created_at, updated_at FROM provider WHERE id = ?")
-    .get(id) as any;
+    .get(id) as ProviderDbRow | undefined;
   return row ? toRow(row) : null;
 }
+/**
+ * provider 表的一行原样：列名就是库里那些，值类型不猜。
+ *
+ * 字段依据 lib/store/schema.ts 的 CREATE TABLE provider：
+ * id / platform / alias / enabled / weight / created_at / updated_at。
+ */
+interface ProviderDbRow {
+  id: unknown;
+  platform: unknown;
+  alias: unknown;
+  enabled: unknown;
+  weight: unknown;
+  created_at: unknown;
+  updated_at: unknown;
+}
 
-function toRow(row: any): ProviderRow {
+function toRow(row: ProviderDbRow): ProviderRow {
   const platform = String(row.platform ?? "");
   // 平台有两个数据源：代码里的模板与表里的开放平台。kind 与 region 从两处合起来
   // 的那一份派生 —— 开放平台不在模板里，所以它拿到的是那个占位的 kind 名，
@@ -201,7 +219,11 @@ export function addAccount(input: {
  * id 只是一把键：它跟平台无关，也不给面板看。面板认人用 alias。
  */
 function nextAccountId(): string {
-  const rows = store().prepare("SELECT id FROM provider").all() as any[];
+  // SAFETY: SELECT 只取 id 一列；node:sqlite 的 all() 返回
+  // Record<string, SQLOutputValue>[]，编译器看不到列名，只能在这里说一次。
+  const rows = store()
+    .prepare("SELECT id FROM provider")
+    .all() as unknown as { id?: unknown }[];
   let next = 1;
   const taken = new Set<string>();
   for (const row of rows) {
