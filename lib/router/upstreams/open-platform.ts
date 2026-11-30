@@ -9,6 +9,7 @@ import type Koa from "koa";
 import { randomUUID } from "node:crypto";
 import { AuthError } from "../../credential.ts";
 import { anthropicToOpenAI, openaiToAnthropic } from "../../dialect/request.ts";
+import type { Json } from "../../json.ts";
 import { ClientGoneError, deliverAnthropicStream, deliverJson, deliverOpenAIStream, type Dialect } from "../deliver.ts";
 import { upstreamModel, type Route } from "../routes.ts";
 import { retryAfterMs } from "../../upstream-status.ts";
@@ -139,9 +140,10 @@ export async function toOpenAiPlatform(
     );
 
     if (!stream) {
-      let json: any;
+      // 上游答复的形状是上游定的：这里不读字段，整份交给答复层
+      let json: Json;
       try {
-        json = await response.json();
+        json = (await response.json()) as Json;
       } catch (e) {
         // 客户端走了不是上游的错：账号不该记冷却，这个请求也不该再打一次。
         const gone = guard.fail(e);
@@ -373,9 +375,10 @@ export async function toAnthropicPlatform(
     );
 
     if (!stream) {
-      let json: any;
+      // 上游答复的形状是上游定的：这里不读字段，整份交给答复层
+      let json: Json;
       try {
-        json = await response.json();
+        json = (await response.json()) as Json;
       } catch (e) {
         // 客户端走了不是上游的错：账号不该记冷却，这个请求也不该再打一次。
         const gone = guard.fail(e);

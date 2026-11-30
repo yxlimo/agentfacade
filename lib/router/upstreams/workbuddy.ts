@@ -7,6 +7,7 @@ import { anthropicToOpenAI } from "../../dialect/request.ts";
 import { workbuddyChat, aggregateStream, conversationIdFor } from "../../workbuddy/transport.ts";
 import type { WorkBuddyModel } from "../../workbuddy/models.ts";
 import { deliverJson, deliverOpenAIStream, type Dialect } from "../deliver.ts";
+import type { Json } from "../../json.ts";
 import { upstreamModel, type Route } from "../routes.ts";
 import { runUnderClientGone } from "./client-gone.ts";
 import { type UpstreamContext, settlement, underPolicy } from "./policy.ts";
@@ -78,10 +79,11 @@ export async function toWorkBuddy(
     if (!stream) {
       // The upstream always answers with a stream, so a non-streaming request is
       // folded back into one object here.
-      let json: any;
+      // 上游的流在这里折成一个对象；折出来的形状由 aggregateStream 自己定
+      let json: Json;
       try {
         // 盯着客户端：它在这中间走了就把上游的流掐掉（上游还在算就是在计费）。
-        json = await aggregateStream(response, model, guard.signal);
+        json = (await aggregateStream(response, model, guard.signal)) as Json;
       } catch (e) {
         // 客户端走了不是上游的错：账号不该记冷却，这个请求也不该再打一次。
         const gone = guard.fail(e);

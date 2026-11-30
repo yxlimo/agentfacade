@@ -24,6 +24,7 @@ import { ClientGoneError } from "../../deliver.ts";
 import { describedForLog, errorText, unreachableFailure, whyNotCooling } from "./failure.ts";
 import { runWithRetries, type RetryBudget } from "./retry.ts";
 import { accountSpentError, coolingError, spentError, type Settlement, untilText } from "./status.ts";
+import type { Usage } from "../../../dialect/cache.ts";
 /** 平台交给路由的钩子；有就填，没有就不填 */
 export interface PlatformProfile {
   /** 上游说「排队」时等多久再试一次（毫秒） */
@@ -62,7 +63,7 @@ export interface UpstreamContext {
   /** 平台填进来的通用钩子，通用层不认识任何具体厂商 */
   profile: PlatformProfile;
   /** Told what the upstream charged for the answer, if anyone is keeping score. */
-  onUsage?: (usage: any) => void;
+  onUsage?: (usage: Usage) => void;
   /** Told how the stream ended and its structural shape, for empty-answer logs. */
   onFinish?: (finish: import("../../deliver.ts").AnswerFinish) => void;
   /**

@@ -6,6 +6,8 @@ import type Koa from "koa";
 import { AuthError } from "../../credential.ts";
 import { openaiToAnthropic } from "../../dialect/request.ts";
 import { MINIMAX_MODELS } from "../../minimax/models.ts";
+import { jsonAt, jsonObjectOf, type JsonObject } from "../../dialect/json-value.ts";
+import type { Json } from "../../json.ts";
 import { gatewayErrorMessage, minimaxChat, PING_MS } from "../../minimax/transport.ts";
 import { ClientGoneError, deliverAnthropicStream, deliverJson, type Dialect } from "../deliver.ts";
 import { withBusinessCode, withCooldownUntil, withUpstreamAnswer, retryAfterMs } from "../../upstream-status.ts";
@@ -39,8 +41,8 @@ export async function toMinimax(
   anthropicBody.stream = stream;
 
   // 生效上限：客户端给了就用它的，没给才是目录默认值。日志拿它算用掉多少。
-  if (typeof (anthropicBody as any).max_tokens === "number") {
-    ctx.upstreamMaxTokens = (anthropicBody as any).max_tokens;
+  if (typeof anthropicBody.max_tokens === "number") {
+    ctx.upstreamMaxTokens = anthropicBody.max_tokens;
   }
 
   // 客户端走了就把上游停掉：上游还在算就是在计费，账号还占着。
@@ -89,9 +91,10 @@ export async function toMinimax(
     }
 
     if (!stream) {
-      let json: any;
+      // 上游答复的形状是上游定的：先按宽松的 JSON 收着，答复层再按方言转
+      let json: Json;
       try {
-        json = await r.json();
+        json = (await r.json()) as Json;
       } catch (e) {
         // 客户端走了不是上游的错：账号不该记冷却，这个请求也不该再打一次。
         const gone = guard.fail(e);
@@ -148,9 +151,10 @@ export async function toMinimax(
  */
 export async function minimaxRejection(res: Response): Promise<AuthError> {
   const text = await res.text().catch(() => "");
-  let parsed: any = null;
+  // 上游的正文形状是它自己定的：解析出来按 JSON 对象收着，取字段走 jsonAt
+  let parsed: JsonObject | null = null;
   try {
-    parsed = text ? JSON.parse(text) : null;
+    parsed = jsonObjectOf(text ? JSON.parse(text) : null);
   } catch {
     /* not JSON */
   }
@@ -168,7 +172,7 @@ export async function minimaxRejection(res: Response): Promise<AuthError> {
   // 业务码：先在信封里找，再找正文末尾括号里的那个。MiniMax Code 报
   // Token Plan 用完时是 `当前已达到 Token Plan 用量上限…… (2067)`，码在
   // 正文里，不在字段上。
-  const code = parsed?.base_resp?.status_code ?? trailingCode(message);
+  const code = jsonAt(parsed ?? undefined, "base_resp", "status_code") ?? trailingCode(message);
   if (typeof code === "number" && Number.isFinite(code)) withBusinessCode(error, code);
   return error;
 }
