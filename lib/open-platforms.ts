@@ -1,18 +1,17 @@
 // lib/open-platforms.ts — 开放平台：平台表里的行，一行一个平台。
 //
 // 平台的唯一数据源就是这张表（代码里的模板名单已清空，见
-// lib/platform-templates.ts）：模拟客户端那一族由启动时的播种补行，厂商那几家由
-// 平台模板表补行，用户自己加的就是面板上建的那一行。
+// lib/platform-templates.ts）：面板上创建的平台都写进来，模拟客户端那一族按
+// lib/platform-catalog.ts 的预置创建，厂商那几家也由用户自己建。
 //
 // 这一层只管数据：账号、路由与面板的接线是后面的阶段。
 //
 // 它不引 lib/platforms.ts —— 那一层要引它（平台列表从这张表出），反过来引就
 // 成环。
 
-import { forgetPlatformPresetRemoved, rememberPlatformPresetRemoved, store } from "./store.ts";
+import { store } from "./store.ts";
 // 能建的平台种类：建的时候要照着它校验，拒绝时要把可选的列出来。
 import {
-  isSimulatedClientId,
   isSimulatedClientKind,
   PLATFORM_KIND_OPTIONS,
   platformCategoryOfKind,
@@ -210,7 +209,7 @@ export function openPlatformOf(id: string): OpenPlatformRow | null {
  *
  * id 必须是能放进路径里的那一段，而且不能跟网关自己的路径或者已有的账号撞 ——
  * 账号的 id 跟平台 id 共用一个命名空间，撞了面板分不清哪个是哪个。已经在表里的
- * id（包括播种进来的模拟客户端）当然也不能重。
+ * id（包括已经建好的模拟客户端）当然也不能重。
  */
 export function createOpenPlatform(input: {
   id: string;
@@ -242,8 +241,8 @@ export function createOpenPlatform(input: {
     // 所以按目录定死，请求里那几格不收。
     const presets = simulatedClientPresetsOfKind(kind);
     if (!presets.length) {
-      // 走到这里只有一种原因：目录里有这一类、但每条都 hidden（zcode 那种，行由
-      // 启动时的播种补，面板上还不给建）。说成「没有预置，得从预置里选一个」是
+      // 走到这里只有一种原因：目录里有这一类、但每条都 hidden（面板上还不给
+      // 建，目录条目留着给 id 与区域用）。说成「没有预置，得从预置里选一个」是
       // 自相矛盾，用户会以为列表没刷新。目录里根本没有这一类的进不来
       // （isSimulatedClientKind 就是「含 hidden 的条目在不在」），它们在下面
       // checkKind 里被拒，答复里列得出能建的那几种。
@@ -279,44 +278,31 @@ export function createOpenPlatform(input: {
   // 目录是空的：建平台不预填目录 —— 目录归上游（方言族）或归代码（模拟客户端），
   // 两种都不是建平台的人说了算。
   const models: OpenPlatformModels = { items: [], traits: {}, fetchedAt: 0 };
-  const db = store();
-  // 行与墓碑的清除在同一个事务里：只清墓碑而没写进行，播种就会把这个 id 当成
-  // 「用户没删过但也不存在」—— 下次启动补回一个空平台，用户刚建的配置没了。
-  db.exec("BEGIN IMMEDIATE");
+  // kind 显式写：列的默认值是 openai，靠默认值就变成「谁都没说，反正建出来是
+  // openai」—— 这一格现在由调用方定，写进去的必须是校验过的那一个。
   try {
-    // kind 显式写：列的默认值是 openai，靠默认值就变成「谁都没说，反正建出来是
-    // openai」—— 这一格现在由调用方定，写进去的必须是校验过的那一个。
-    db.prepare(
-      "INSERT INTO platform " +
-        "(id, label, base_url, models, kind, region, headers, created_at, updated_at) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    ).run(
-      id,
-      label,
-      normalizeBaseUrl(baseUrl),
-      modelsJson(models),
-      kind,
-      region,
-      serializeHeaders(checked.templates),
-      now,
-      now,
-    );
-    // 这一行回来了，墓碑就作废：用户明确要的 id（可能是预置目录里被删过的那条），
-    // 留着墓碑只会让下次启动的播种继续跳开它 —— 将来用户手写这个 id 的目录会被
-    // 一次「表里已经有它」的 INSERT OR IGNORE 盖不住，而墓碑没用。
-    forgetPlatformPresetRemoved(id);
-    db.exec("COMMIT");
+    store()
+      .prepare(
+        "INSERT INTO platform " +
+          "(id, label, base_url, models, kind, region, headers, created_at, updated_at) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(
+        id,
+        label,
+        normalizeBaseUrl(baseUrl),
+        modelsJson(models),
+        kind,
+        region,
+        serializeHeaders(checked.templates),
+        now,
+        now,
+      );
   } catch (e) {
-    try {
-      db.exec("ROLLBACK");
-    } catch {
-      /* 事务可能已经没了 */
-    }
-    // 回滚之后墓碑还在：这个 id 仍然是「用户删过」，播种不该把它插回来。
     const detail = (e as Error)?.message ?? String(e);
-    // 事务外那句 openPlatformOf 只在本进程看得到：两个进程同时建同一个 id 时，
-    // 后一个撞在 INSERT 的唯一约束上 —— 那仍然是重名，有自己的码。其余照着
-    // 原样拼进细节（字库层的原话，排查时要看）。
+    // 上面的存在性检查只在本进程看得到：两个进程同时建同一个 id 时，后一个撞在
+    // INSERT 的唯一约束上 —— 那仍然是重名，有自己的码。其余照着原样拼进细节
+    // （字库层的原话，排查时要看）。
     if (/UNIQUE/i.test(detail) && /platform/i.test(detail)) {
       return { ok: false, code: "PLATFORM_ALREADY_EXISTS", message: `platform ${id} already exists: ${detail}` };
     }
@@ -477,17 +463,10 @@ function sameTraits(a: Record<string, ModelTraits>, b: Record<string, ModelTrait
  * （那是账号层的事 —— 它才知道哪些凭据属于哪个账号）。调用方删平台之前
  * 必须自己把名下的账号删干净，否则那些账号就没有平台可挂了。
  *
- * 预置目录里的那几条删的时候多写一行墓碑（store 的 platform_preset_removed）：
- * 它们的行是启动时播的，不留记号的话删了等于重启长回来 —— 「删了就是没了」得靠
- * 这一行兑现。用户自己建的行不需要墓碑：没人会去播它。
- *
  * 存在性检查在事务里读：事务外先读一遍的话，读到行与进事务之间别的进程（NAS 上的
  * 管理脚本、另一个实例）可以把这个 id 删掉再重建 —— 本进程删掉的就是别人刚建好的
- * 那一行，还顺手记下「用户删过」，而用户看到的平台其实没被删。BEGIN IMMEDIATE 之后
- * 的读与删在同一个连接、同一个写事务里，中间插不进别人。
- *
- * 墓碑在删行成功之后写（同一个事务，原子性不受影响），没删到行就不写：一条都没删
- * 到却记「用户删过」，播种会永远跳开这个 id —— 记的是没发生过的事。
+ * 那一行，而用户看到的平台其实没被删。BEGIN IMMEDIATE 之后的读与删在同一个连接、
+ * 同一个写事务里，中间插不进别人。
  */
 export function deleteOpenPlatform(id: string): AdminResult {
   const db = store();
@@ -502,7 +481,6 @@ export function deleteOpenPlatform(id: string): AdminResult {
       db.exec("ROLLBACK");
       return { ok: false, code: "PLATFORM_NOT_FOUND", message: `no platform ${id} (nothing deleted)` };
     }
-    if (isSimulatedClientId(id)) rememberPlatformPresetRemoved(id);
     db.exec("COMMIT");
   } catch (e) {
     try {
@@ -512,7 +490,7 @@ export function deleteOpenPlatform(id: string): AdminResult {
     }
     throw new Error(
       `删除平台 ${id} 失败：${(e as Error)?.message ?? String(e)}。` +
-        `事务已全部回滚，平台行与墓碑仍保持删除前的状态。`,
+        `事务已全部回滚，平台行保持删除前的状态。`,
     );
   }
   return { ok: true, message: "已删除" };

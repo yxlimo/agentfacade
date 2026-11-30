@@ -31,15 +31,6 @@ export { getConfig, setConfig, deleteConfig, listConfig } from "./store/settings
 export type { Cached } from "./store/cache.ts";
 export { peekCached, setCached, listCached, deleteCached } from "./store/cache.ts";
 export { LockUnavailableError, withLock } from "./store/lock.ts";
-export {
-  store,
-  closeStore,
-  platformPresetRemoved,
-  rememberPlatformPresetRemoved,
-  forgetPlatformPresetRemoved,
-} from "./store/connection.ts";
+export { store, closeStore } from "./store/connection.ts";
 export { migrateAccountIds } from "./store/migrate-accounts.ts";
-export {
-  migratePlatforms,
-  migrateSimulatedClients,
-} from "./store/migrate-platforms.ts";
+export { migratePlatforms } from "./store/migrate-platforms.ts";

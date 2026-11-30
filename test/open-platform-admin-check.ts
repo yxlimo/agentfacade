@@ -8,14 +8,14 @@
 //
 //   1. AddPlatform：加得进去、库里的行数多一行、ListUpstreams 里有它
 //      （isOpenPlatform）、没有账号时状态是「没有凭据」
-//   2. AddPlatform 的三种拒绝：id 不合法、跟代码模板重名、重复建（答复里没有
-//      SQL 英文）
+//   2. AddPlatform 的三种拒绝：id 不合法、跟已有平台重名、重复建（答复里没有
+//      SQL 英文）；空库能应答、面板能建模拟客户端
 //   3. UpdatePlatform：改名生效、地址空串被拒且库没变、额度插件写进去、
 //      手工目录（models_auto=false + 清单）写进去
 //   3b. base_url / quota_plugin 带 presence：没给的格不动（只改名不会把额度插件
 //      抹掉），显式空串才清空
 //   4. DeletePlatform：平台行、账号、凭据都清掉，ListUpstreams 里不再出现；
-//      模板平台删不掉
+//      模拟客户端平台删得掉
 //   5. RefreshPlatformModels：假上游答了目录就是它；上游答 500 时保留原来那份
 //   6. ListQuotaPlugins：七牛那个插件与它要的那一段凭据
 //   7. SetPlatformPolicy 对开放平台生效
@@ -43,6 +43,8 @@
 //      原样）、模拟客户端那一族有行但照空、改头之后再列读到的是库里的新值
 //
 // 断言里不写死平台的个数：一律跟表里的行数比。
+//
+// 新库里没有平台：模拟客户端那几行由本用例通过面板建出来，再做后续断言。
 
 import fs from "node:fs";
 import http from "node:http";
@@ -55,8 +57,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "open-platform-admin-"));
 process.env.FACADE_DATA_DIR = tmp;
 
 const { adminService } = await import("../lib/admin/service.ts");
-const { store, migrateSimulatedClients, platformPresetRemoved, forgetPlatformPresetRemoved } =
-  await import("../lib/store.ts");
+const { store } = await import("../lib/store.ts");
 const { openPlatformOf, updateOpenPlatform } = await import("../lib/open-platforms.ts");
 const { PLATFORM_KIND_OPTIONS, SIMULATED_CLIENTS, platformKindChoices } = await import(
   "../lib/platform-catalog.ts"
@@ -253,6 +254,38 @@ const upstreamBase = `http://127.0.0.1:${(upstream.address() as { port: number }
 
 section("加平台");
 
+section("空库启动");
+
+check(
+  "全新库启动时平台列表是空的（库与面板两处）",
+  countPlatforms() === 0 && (await listUpstreams()).length === 0,
+  `${countPlatforms()} / ${show((await listUpstreams()).map((u: any) => u.id))}`,
+);
+check(
+  "空库的管理接口照样应答",
+  (await listPlatformKinds()).length > 0,
+  show((await listPlatformKinds()).map((k: any) => k.kind)),
+);
+
+section("面板自建模拟客户端");
+
+const qoderPreset = SIMULATED_CLIENTS.find((c) => c.id === "qoder")!;
+const builtQoder = await guard(() => addPlatform({ id: "qoder", kind: "qoder", label: qoderPreset.label }));
+check("AddPlatform 能建 qoder", builtQoder !== null, `${errCode()} ${errDetail()}`);
+const qoderRow = openPlatformOf("qoder");
+check(
+  "建出来的行照预置（kind / region / 地址）",
+  qoderRow?.kind === qoderPreset.kind && qoderRow?.region === qoderPreset.region && qoderRow?.baseUrl === "",
+  show(qoderRow),
+);
+check("列表里查得到它", (await listUpstreams()).some((u: any) => u.id === "qoder"), show(await listUpstreams()));
+
+// 后面几节拿模拟客户端做前提：没有启动播种，这里通过面板把它们建出来。
+for (const client of SIMULATED_CLIENTS.filter((c) => !c.hidden && c.id !== "qoder")) {
+  const built = await guard(() => addPlatform({ id: client.id, label: client.label, baseUrl: "", kind: client.kind }));
+  check(`${client.id} 面板建得起来`, built !== null, `${errCode()} ${errDetail()}`);
+}
+
 const platformsBefore = countPlatforms();
 const added = await guard(() =>
   addPlatform({
@@ -313,11 +346,11 @@ check("细节里只有事实（id 与规矩），没有中文文案", /[\u4e00-\
 const builtInClash = await guard(() =>
   addPlatform({
     id: SIMULATED_CLIENTS[0].id,
-    label: "撞内置平台",
+    label: "撞已有平台",
     baseUrl: "https://api.acme.test/v1",
   }),
 );
-check("跟已有的内置平台重名被拒", builtInClash === null, show(builtInClash));
+check("跟已有的平台重名被拒", builtInClash === null, show(builtInClash));
 check("机器码说的是平台已存在", errCode() === errorCodes.PLATFORM_ALREADY_EXISTS, `${errCode()} / ${errDetail()}`);
 check("状态码是 AlreadyExists", errStatus() === 6, String(errStatus()));
 
@@ -600,7 +633,7 @@ check(
 
 // zcode 也在目录里，且不再收起来：目录条目在、表里也有行、面板上看得见。
 //
-// 目录里那一条必须留着：它是 zcode 这个 kind 的预置来源，删了平台就无从播种。
+// 目录里那一条必须留着：它是 zcode 这个 kind 的预置来源，删了面板就没法再建它。
 check(
   "目录里有 zcode 那一条，且不再是 hidden",
   SIMULATED_CLIENTS.some((c) => c.id === "zcode" && c.hidden === false),
@@ -611,40 +644,27 @@ check(
   (await listUpstreams()).some((u: any) => u.id === "zcode"),
   show((await listUpstreams()).map((u: any) => u.id)),
 );
-
-// 播种的行删得掉，而且删掉之后不会在下次启动长回来（墓碑里记着）。挑一条后面几
-// 节用不到的：workbuddy-global（minimax 后面还要当对照）。
-const builtInDelete = await guard(() => deletePlatform({ id: "workbuddy-global" }));
-check("播种的模拟客户端平台删得掉", builtInDelete !== null, show(builtInDelete));
+// 面板建的行删得掉，删了就没了。挑一条后面几节用不到的：workbuddy-global。
+const selfDelete = await guard(() => deletePlatform({ id: "workbuddy-global" }));
+check("模拟客户端平台删得掉", selfDelete !== null, show(selfDelete));
 check(
   "删了就不在列表里了",
   !(await listUpstreams()).some((u: any) => u.id === "workbuddy-global"),
   show((await listUpstreams()).map((u: any) => u.id)),
 );
 check(
-  "删预置的行留了墓碑",
-  platformPresetRemoved("workbuddy-global") === true,
-  show(platformPresetRemoved("workbuddy-global")),
-);
-migrateSimulatedClients(store());
-check(
-  "删掉之后播种不补回来",
+  "库里那一行也没了",
   openPlatformOf("workbuddy-global") === null,
   show(openPlatformOf("workbuddy-global")),
 );
-check(
-  "不补回来也不会又冒出一个空平台",
-  !(await listUpstreams()).some((u: any) => u.id === "workbuddy-global"),
-  show((await listUpstreams()).map((u: any) => u.id)),
-);
-// 把墓碑清掉就回到「没删过」：后面几节按行数比，得补回基线。
-forgetPlatformPresetRemoved("workbuddy-global");
-migrateSimulatedClients(store());
-check(
-  "墓碑清掉之后播种补回来了",
-  openPlatformOf("workbuddy-global")?.kind === "workbuddy",
-  show(openPlatformOf("workbuddy-global")),
-);
+// 补回基线：后面几节按行数比，同 id 得由面板再建一次。
+const reAdded = await guard(() => addPlatform({
+  id: "workbuddy-global",
+  label: "WorkBuddy（国际区）",
+  baseUrl: "",
+  kind: "workbuddy",
+}));
+check("同 id 由面板建回来", reAdded !== null, `${errCode()} ${errDetail()}`);
 
 const missingDelete = await guard(() => deletePlatform({ id: "no-such-platform" }));
 check("删不存在的平台会说不存在", missingDelete === null, show(missingDelete));
@@ -874,13 +894,12 @@ check(
 
 section("建预置的模拟客户端");
 
-// 播种进来的 minimax 先删掉（后面几节把它当模板平台的对照）：这一节要查的是
-// 从面板建一条回来 —— 删过的那条留着墓碑，建回来得把墓碑清掉。
+// 前面建好的 minimax 先删掉：这一节要查的是从面板重新建一条回来。
 const platformsBeforeSimulated = countPlatforms();
 const removedMinimax = await guard(() => deletePlatform({ id: "minimax" }));
-check("先删掉播种进来的那一条", removedMinimax !== null, show(removedMinimax));
+check("先删掉之前建的那一条", removedMinimax !== null, show(removedMinimax));
 // 删了就不在列表里：那一行没了，from_row 与整个平台一起消失（不是变成 false 的
-// 一条残骸）。重启后仍不出现由墓碑那一段断言（workbuddy-global）。
+// 一条残骸）。删了就是没了，没有启动播种把它带回来。
 check(
   "删掉之后列表里没有它",
   !(await listUpstreams()).some((u) => u.id === "minimax"),
@@ -897,7 +916,6 @@ check(
   show(openPlatformOf("minimax")?.models),
 );
 check("地址是空串", openPlatformOf("minimax")?.baseUrl === "", show(openPlatformOf("minimax")?.baseUrl));
-check("墓碑清掉了", platformPresetRemoved("minimax") === false, show(platformPresetRemoved("minimax")));
 check(
   "表里的行数回到删之前",
   countPlatforms() === platformsBeforeSimulated,
@@ -1205,7 +1223,7 @@ section("模板平台");
 
 const templateUpstream = (await listUpstreams()).find((u) => u.id === SIMULATED_CLIENTS[0].id);
 check("模板平台不是开放平台", templateUpstream?.isOpenPlatform === false, show(templateUpstream?.isOpenPlatform));
-// 但它有表里的那一行（播种补的）：面板要能改名字、删它。isOpenPlatform 说的是
+// 但它有表里的那一行（面板建的）：面板要能改名字、删它。isOpenPlatform 说的是
 // 「地址与额度插件归用户填」—— 两件事分开报，否则拿 isOpenPlatform 当判据的
 // 面板上，模拟客户端那一族没有编辑与删除入口。
 check("模拟客户端的 from_row 是 true", templateUpstream?.fromRow === true, show(templateUpstream?.fromRow));

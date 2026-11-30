@@ -263,9 +263,10 @@ async function call(
 }
 
 const { listOpenPlatforms } = await import("../lib/open-platforms.ts");
+const { SIMULATED_CLIENTS } = await import("../lib/platform-catalog.ts");
 const { addAccount, accountsOfPlatform, updateProvider, provider: providerRow } = await import("../lib/providers.ts");
 const { setProviderKeys } = await import("../lib/admin/credentials.ts");
-const { setSecret, getSecret, listSecrets, store, platformPresetRemoved } = await import("../lib/store.ts");
+const { setSecret, getSecret, listSecrets, store } = await import("../lib/store.ts");
 const { listCooldowns, setCooldown } = await import("../lib/cooldown.ts");
 
 const users = [{ role: "user", content: "say ok" }];
@@ -419,12 +420,14 @@ check(
  * ------------------------------------------------------------------ */
 
 section("C 模拟客户端（minimax）");
-
-// 播种是启动时做的事：minimax 那一行已经在库里了，所以「同 id 再建一次」必然
-// 回「这个平台已存在」。要验的是「删掉之后同 id 能建回来，而且墓碑不把它改回
-// 播种的名字」——先把播种出来的那一行删掉。
+// 新库里没有平台：模拟客户端那几行先通过面板按预置建出来，后面 C/D/F/G/I/H 各节
+// 拿它们当前提。同 id 再建一次必然回「这个平台已存在」；换 id 会回「id 不是预置」。
+for (const preset of SIMULATED_CLIENTS.filter((c) => !c.hidden)) {
+  const made = await rpc("AddPlatform", { id: preset.id, label: preset.label, baseUrl: "", kind: preset.kind });
+  check(`C0 面板建出 ${preset.id}`, !errorCodeOf(made), JSON.stringify(made).slice(0, 200));
+}
 check(
-  "C10 库里已经有播种的 minimax",
+  "C10 面板建的 minimax 在库里",
   listOpenPlatforms().some((p) => p.id === "minimax"),
   listOpenPlatforms().map((p) => p.id).join(","),
 );
@@ -439,15 +442,15 @@ check(
 );
 
 const delSeeded = await rpc("DeletePlatform", { id: "minimax" });
-check("C10 删掉播种的 minimax", !errorCodeOf(delSeeded), JSON.stringify(delSeeded).slice(0, 200));
+check("C10 删掉面板建的 minimax", !errorCodeOf(delSeeded), JSON.stringify(delSeeded).slice(0, 200));
 const madeMinimax = await rpc("AddPlatform", { id: "minimax", label: "MiniMax Code", baseUrl: "", kind: "minimax" });
 check("C10 删完同 id 能建回", madeMinimax.platform?.id === "minimax" && !errorCodeOf(madeMinimax), JSON.stringify(madeMinimax).slice(0, 200));
 
 // C11：zcode 已经是预置平台了（d4a7659b 把 platform-catalog.ts 里那条的 hidden
-// 改成 false）：它跟 minimax 走同一条路 —— 启动时播进行里，面板上直接就能建账号，
+// C11：zcode 也是面板按预置建的，跟 minimax 走同一条路 —— 面板上能直接建账号，
 // 同 id 再建被「已经存在」挡回。
 check(
-  "C11 zcode 已经由播种建好",
+  "C11 zcode 已经由面板建好",
   listOpenPlatforms().some((p) => p.id === "zcode" && p.kind === "zcode"),
   listOpenPlatforms().map((p) => `${p.id}:${p.kind}`).join(","),
 );
@@ -477,6 +480,11 @@ const minLogin = accMin.id ? await loginViaPanel("minimax", accMin.id) : null;
 check(
   "C12 minimax device 登录批准",
   minLogin?.session?.status === "approved",
+  JSON.stringify(minLogin?.session ?? minLogin).slice(0, 240),
+);
+check(
+  "C12 刚建的平台就能登录（不是平台不存在）",
+  !!minLogin && errorCodeOf(minLogin) === "" && !JSON.stringify(minLogin).includes("PLATFORM_NOT_FOUND"),
   JSON.stringify(minLogin?.session ?? minLogin).slice(0, 240),
 );
 check(
@@ -680,8 +688,8 @@ check("D17 列表少一行", listOpenPlatforms().length === beforeDeleteMinimax 
 // D17 的真重启在收尾那一节（同一份 FACADE_DATA_DIR 再起一次网关）。
 
 const kinds = await rpc("ListPlatformKinds", {});
-// D18：zcode 是预置的模拟客户端（hidden 改成 false 之后），所以两处都该看得见它 ——
-// 下拉里是「模拟客户端」那一族的一条，列表里是播进去的那一行。
+// D18：zcode 是预置的模拟客户端（hidden 改成 false 之后），两处都该看得见它 ——
+// 下拉里是「模拟客户端」那一族的一条，列表里是面板建的那一行。
 const zcodeKind = (kinds.kinds ?? []).find((k: any) => k.presetId === "zcode");
 check(
   "D18 ListPlatformKinds 里 zcode 是预置的那一条",
@@ -1077,11 +1085,10 @@ check(
 
 section("D17 真重启（同一份 FACADE_DATA_DIR）");
 
-// 第一次重启：刚删掉 minimax 就重启，它不该被播种复活。
+// 第一次重启：刚删掉 minimax 就重启，它不该复活。
 // （F 那一节为了验目录把它建回来过，所以这里再删一次。）
 const delAgain = await rpc("DeletePlatform", { id: "minimax" });
 check("D17 重启前再删掉 minimax", !errorCodeOf(delAgain), JSON.stringify(delAgain).slice(0, 200));
-check("D17 删掉的预置平台留了墓磑", platformPresetRemoved("minimax") === true, String(platformPresetRemoved("minimax")));
 await gw.stopAndWait();
 const gw2 = await startGateway({
   dataDir,
@@ -1117,14 +1124,13 @@ check(
 
 const again = await rpcOn("AddPlatform", { id: "minimax", label: "用户起的名字", baseUrl: "", kind: "minimax" });
 check("D17 同 id 建回成功", again.platform?.id === "minimax" && !errorCodeOf(again), JSON.stringify(again).slice(0, 200));
-check("D17 建回来就把墓磑清掉了", platformPresetRemoved("minimax") === false, String(platformPresetRemoved("minimax")));
 check(
-  "D17 名字是用户填的（墓碑清掉，没被播种改回）",
+  "D17 名字是用户填的（重启也没被改回）",
   listOpenPlatforms().find((p) => p.id === "minimax")?.label === "用户起的名字",
   String(listOpenPlatforms().find((p) => p.id === "minimax")?.label),
 );
 
-// 第二次重启：名字还是用户填的那个（播种不会把它改回去）。
+// 第二次重启：名字还是用户填的那个（重启不改用户的值）。
 await gw2.stopAndWait();
 const gw3 = await startGateway({
   dataDir,

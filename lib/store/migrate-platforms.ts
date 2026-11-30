@@ -1,14 +1,13 @@
 // lib/store/migrate-platforms.ts — 平台那一侧的一次性迁移。
 //
 // 从 store.ts 原样搬来：平台表补列、schema 版本号、厂商 kind 退场、额度插件
-// 改按地址认、模拟客户端播种。都拿调用方传进来的 db，迁移的先后顺序由 store()
+// 改按地址认。都拿调用方传进来的 db，迁移的先后顺序由 store()
 // 那一层调度 —— 顺序是行为的一部分（哪个先跑决定旧库能不能正确升级），不许重排。
 
 import type { DatabaseSync } from "node:sqlite";
 // 环境变量的白名单读取（叶子模块）：legacySetting 要按部署钉住的地址填行。
 import { readEnvValue } from "../env.ts";
 // 预置的模拟客户端目录（叶子模块）：播种按它把表里的行播出来。
-import { SIMULATED_CLIENTS } from "../platform-catalog.ts";
 // 凭据 id 的唯一算法（叶子模块）：厂商 kind 退场要按账号定位推理 key 原来存哪。
 import { providerSecretId } from "../credential-ids.ts";
 import { jsonObjectOf } from "../dialect/json-value.ts";
@@ -302,43 +301,4 @@ export function migratePlatformHeaders(db: DatabaseSync): void {
     db.exec("ALTER TABLE platform ADD COLUMN headers TEXT NOT NULL DEFAULT '[]'");
   }
   setSchemaVersion(db, PLATFORM_HEADERS_VERSION);
-}
-/**
- * 模拟客户端那一族的平台补成表里的行。
- *
- * 必须在启动时播完，不能等第一次用到再建：PLATFORMS 已经清空
- * （lib/platform-templates.ts），表里没有的行就等于这个平台不存在 —— 路由、面板、
- * 额度、目录全都按表里的行找平台。少一行，那个客户端的请求就整条路断掉。
- *
- * 只播 `hidden === false` 的：hidden 是「目录里先备着、面板上还不给」。播出来就是
- * 一个地址空、目录空、额度空的平台，面板上看得见却用不了 —— 那样 hidden 就没意义
- * 了。将来把它改成 false，下一次启动自然就播。
- *
- * 删过的不播（platform_preset_removed 的墓碑）：删了就是没了，重启不该插回来。
- * 用户自己建回来会清墓碑（lib/open-platforms.ts 的 createOpenPlatform）。
- *
- * 幂等：存在就不插，已经有的行一个字段都不改 —— 名字用户在面板上能改，那是用户
- * 的值；目录与额度插件归别处维护，重启不该把它们拨回去。
- *
- * 判存在与判墓碑都在同一条语句里（INSERT … SELECT … WHERE NOT EXISTS），不再有
- * 两次读之间的窗口：先读墓碑、再读平台行、再插，中间别人写一条墓碑或建一行，播
- * 出来就是「删掉的长回来了」或者「盖掉用户刚建的行」。一句里判完，窗口就没了。
- *
- * 目录是空的：模拟客户端那一族的目录由各 kind 自己的 models() 给出，不从上游
- * 拉 —— 上游那份是那个封闭客户端的目录，网关拿不到也不该拿。
- */
-export function migrateSimulatedClients(db: DatabaseSync): void {
-  const insert = db.prepare(
-    "INSERT INTO platform " +
-      "(id, label, base_url, models, kind, region, created_at, updated_at) " +
-      "SELECT ?, ?, '', '[]', ?, ?, ?, ? " +
-      "WHERE NOT EXISTS (SELECT 1 FROM platform_preset_removed WHERE id = ?) " +
-      "AND NOT EXISTS (SELECT 1 FROM platform WHERE id = ?)",
-  );
-  const now = Date.now();
-  for (const client of SIMULATED_CLIENTS) {
-    // hidden 是目录数据（「面板上还不给」），不是库里的状态，留在 JS 这一层判。
-    if (client.hidden) continue;
-    insert.run(client.id, client.label, client.kind, client.region, now, now, client.id, client.id);
-  }
 }

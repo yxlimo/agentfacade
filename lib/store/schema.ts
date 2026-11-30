@@ -111,20 +111,6 @@ export function createTables(db: DatabaseSync): void {
       updated_at   INTEGER NOT NULL
     )`,
   );
-  // 预置平台被删掉的墓碑：一行一个 id。
-  //
-  // 播种是「表里没有就补一行」，补不出「用户删过它」这件事 —— 删掉 minimax 的
-  // 行，下次启动又插回一个空平台，等于删不掉。所以删的那一下在这里留一条，播种
-  // 见到就跳过；用户自己把它建回来（createOpenPlatform）就把墓碑清掉。
-  //
-  // 只记预置目录（platform-catalog.ts 的 SIMULATED_CLIENTS）里的 id：用户自己建
-  // 的平台没有播种这一层，删了本来就没了。
-  db.exec(
-    `CREATE TABLE IF NOT EXISTS platform_preset_removed (
-      id         TEXT PRIMARY KEY,
-      removed_at INTEGER NOT NULL
-    )`,
-  );
   // 人给某个模型的元数据：一行一个模型，只放**写了的**那些字段（JSON）。
   //
   // 平台一级一份：模板平台与开放平台共用这一张表 —— 目录的来源是两回事（有的

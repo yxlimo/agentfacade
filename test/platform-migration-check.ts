@@ -1,32 +1,24 @@
-// test/platform-migration-check.ts — 模拟客户端那一族的平台行：播种与幂等。
+// test/platform-migration-check.ts — 平台表那一侧：启动不播种，全新库从零开始。
 //
 //   node --experimental-strip-types test/platform-migration-check.ts
 //
 // 离线：临时数据目录，不起服务，不发请求，不碰真凭据。
 //
-// 平台的唯一数据源是表（lib/open-platforms.ts）。代码里的模板名单已经清空
-// （lib/platform-templates.ts 的 PLATFORMS 是空数组），所以模拟客户端那一族
-// 靠启动时的播种补行（lib/store.ts 的 migrateSimulatedClients，目录在
-// lib/platform-catalog.ts 的 SIMULATED_CLIENTS）。播种晚一步，那个客户端的
-// 请求就是 404 —— 这一份查的就是「晚没晚」与「会不会盖掉用户的值」。
+// 这一份查的是「启动不改平台表」：模拟客户端那一族不再在启动时播进行里 —— 播种
+// 那一步与为它服务的墓碑表一起退场了。平台行现在只有两个来源：用户在面板上自己
+// 建的那一行，和老库里本来就有的那些。
 //
-//   1. 空库启动后 hidden === false 的那几条都在，kind 与 region 跟目录一致；
-//      hidden 的那一条（zcode）不播，但目录里的条目还在
-//   1.1 厂商那几行不再补：表里只有目录里该播的那几条（平台模板表已删，平台行
-//       是用户在面板上自己建的）
-//   1.2 已有库的行不被任何启动逻辑改写（目录空着的行，重启之后还是空的）
-//   2. 老库升级：已有的一行一个字段都不改（用户改过的名字留着）
-//   3. 重启两次：行数与字段都不变
-//   4. PLATFORMS 为空时平台仍然在 —— 清空模板与播种这对改动的判别力
-//   5. 表里已经有个叫 qoder 的开放平台：播种不覆盖它、也不报错
-//   6. 删掉的预置平台不会在重启时长回来（墓碑表），用户自己建回来会清墓碑
-//   7. 墓碑表里躺着一个不相干的 id：不影响别的平台播种
-//   8. 墓碑与删行同一步生效：删完之后墓碑在、行没有，再播种也补不回来
-//   9. 删 → 建 → 删：第二次删要把墓碑重新写上（少了它就重启长回来）
-//  10. 删两次：第二次报「没有这个平台」，且不重写墓碑（没删到东西就不记用户删过）
+//   1. 全新库：platform 表建出来是空的，启动不报错；同一个库连开两次也不报错、
+//      数据不变
+//   2. 墓碑表没了：全新库里没有 platform_preset_removed 这张表
+//   3. 目录里的那几条不会自己出现在表里（播种没了）
+//   4. 用户建的一行：重启之后原样留着（启动一个字都不改）
+//   5. 老库升级：已有的行一个字段都不改，缺的行也不再被补上
+//   6. 老库里的墓碑表：留着不动（不写破坏性的删表迁移），启动不报错
+//   7. 删掉的行不会长回来（没有播种，就没有东西把它补回来）
+//   8. 厂商 kind 退场 / quota_plugin 退场 / 自建部署的地址：迁移照旧（回归）
 //
-// 这一份查的是「删了就是没了」：播种是「表里没有就补一行」，补不出「用户删过它」
-// 这件事 —— 不留墓碑的话，删掉的平台下次启动就带着空配置回来。
+// 面板那条路（建平台、删平台）归另一份用例：这里的断言都落在库这一层。
 
 import fs from "node:fs";
 import os from "node:os";
@@ -40,16 +32,10 @@ const FRESH_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "platform-migration-fres
 process.env.FACADE_DATA_DIR = FRESH_DIR;
 
 const { PLATFORMS, allPlatforms } = await import("../lib/platforms.ts");
-const { openPlatformOf, listOpenPlatforms, createOpenPlatform, deleteOpenPlatform } = await import(
-  "../lib/open-platforms.ts"
-);
-const { SIMULATED_CLIENTS, platformCategoryOfKind } = await import("../lib/platform-catalog.ts");
-const { store, closeStore, migrateSimulatedClients, platformPresetRemoved } = await import(
-  "../lib/store.ts"
-);
+const { openPlatformOf, listOpenPlatforms } = await import("../lib/open-platforms.ts");
+const { SIMULATED_CLIENTS } = await import("../lib/platform-catalog.ts");
+const { store, closeStore } = await import("../lib/store.ts");
 const { quotaPluginForBaseUrl } = await import("../lib/quota-plugins.ts");
-
-const SEEDED = SIMULATED_CLIENTS.filter((c) => !c.hidden);
 
 /**
  * 表里所有平台行的样子（连时间戳一起）。
@@ -68,126 +54,124 @@ function snapshot(): string {
   );
 }
 
+/** 库里有哪些表（用来断言墓碑表没有了）。 */
+function tableNames(): string[] {
+  const rows = store().prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as {
+    name?: string;
+  }[];
+  return rows.map((r) => String(r.name ?? ""));
+}
+
+/** 开库；抛了就把错收下（启动不该出错，出了错要看得见是哪一句）。 */
+function bootError(): string {
+  try {
+    store();
+    return "";
+  } catch (e) {
+    return (e as Error)?.message ?? String(e);
+  }
+}
+
 /* ------------------------------------------------------------------ *
- * 一、空库启动
+ * 一、全新库
  * ------------------------------------------------------------------ */
 
-section("空库启动");
+section("全新库");
 
+check("全新库开起来不报错", bootError() === "", bootError());
 check("代码里的模板名单是空的", PLATFORMS.length === 0, String(PLATFORMS.length));
 
-const booted = allPlatforms();
-// 判别力就在这一条：代码里的名单空了，平台仍然在，因为启动时把目录播进了表。
-// 播种那一步没了的话，这里红。
+const freshRows = store().prepare("SELECT id FROM platform").all();
+check("全新库的 platform 表是空的", freshRows.length === 0, JSON.stringify(freshRows));
+check("列出来的平台是空的", listOpenPlatforms().length === 0, String(listOpenPlatforms().length));
+check("allPlatforms() 也是空的", allPlatforms().length === 0, JSON.stringify(allPlatforms()));
+
+// 墓碑表是为播种服务的：播种没了，它就没有存在理由。新库不再建它。
 check(
-  "PLATFORMS 为空时模拟客户端仍然在",
-  PLATFORMS.length === 0 && SEEDED.every((c) => booted.some((p) => p.id === c.id)),
-  `${PLATFORMS.length} / ${SEEDED.filter((c) => !booted.some((p) => p.id === c.id))
-    .map((c) => c.id)
-    .join(",")}`,
-);
-for (const client of SEEDED) {
-  const platform = booted.find((p) => p.id === client.id);
-  check(`${client.id} 的 kind 是 ${client.kind}`, platform?.kind === client.kind, String(platform?.kind));
-  check(
-    `${client.id} 的 region 是 ${JSON.stringify(client.region)}`,
-    platform?.region === client.region,
-    JSON.stringify(platform?.region),
-  );
-}
-// 目录条目全留着，`hidden` 这个开关也留着 —— 收起来的条目没了就没有开关了。
-check(
-  "目录里每一条都是 hidden: false",
-  SIMULATED_CLIENTS.every((c) => c.hidden === false),
-  SIMULATED_CLIENTS.map((c) => `${c.id}:${c.hidden}`).join(","),
-);
-// zcode 放开之后跟别的条目一样播种：表里那一行的 kind 与 region 照目录。
-const zcodePreset = SIMULATED_CLIENTS.find((c) => c.id === "zcode");
-const zcodeRow = openPlatformOf("zcode");
-check(
-  "zcode 也按目录播进了表里",
-  zcodePreset !== undefined && zcodeRow?.kind === zcodePreset.kind && zcodeRow?.region === zcodePreset.region,
-  `${String(zcodeRow?.kind)} / ${JSON.stringify(zcodeRow?.region)}`,
-);
-// 厂商那几行（七牛云、星火、SenseNova、端砚、TokenRhythm）不再补：平台行是
-// 用户在面板上自己建的，代码里没有模板表了。表里只有目录里该播的那几条。
-check(
-  "新库启动后表里只有目录里该播的那几条",
-  booted.map((p) => p.id).sort().join(",") === SEEDED.map((c) => c.id).sort().join(","),
-  booted.map((p) => p.id).join(","),
+  "墓碑表没有了",
+  !tableNames().includes("platform_preset_removed"),
+  tableNames().join(","),
 );
 
-// 播种写进去的那几格：地址空串、目录空、不自动拉、没有额度插件。
-const seededRow = openPlatformOf(SIMULATED_CLIENTS[0].id);
-check("播种的行地址是空串", seededRow?.baseUrl === "", JSON.stringify(seededRow?.baseUrl));
-check("播种的行目录是空的", (seededRow?.models.items ?? []).length === 0, JSON.stringify(seededRow?.models));
-check(
-  "播种的那一行是模拟客户端（目录由代码给出）",
-  platformCategoryOfKind(seededRow?.kind ?? "") === "simulated",
-  seededRow?.kind ?? "",
-);
-// 额度插件没有「行上那一格」了：插件按地址认（地址空串 → 认不出 → 没有额度）。
+// 目录里的那几条曾经是被播进行里的：现在它们只是「目录里的条目」，不是平台行。
+const leaked = SIMULATED_CLIENTS.filter((c) => openPlatformOf(c.id) !== null).map((c) => c.id);
+check("目录里的那几条没有自己出现在表里", leaked.length === 0, leaked.join(","));
 
-// 已有库的行不被任何启动逻辑改写：插一行目录空着的厂商行（以前那一轮播种会
-// 把它填上），重启之后它还是那样 —— 空的还是空的，那一格开关也没被动。
-store()
-  .prepare(
-    "INSERT INTO platform " +
-      "(id, label, base_url, models, models_auto, kind, region, created_at, updated_at) " +
-      "VALUES (?, ?, ?, ?, ?, ?, '', ?, ?)",
-  )
-  .run(
-    "vendor-keep",
-    "Vendor Keep",
-    "https://vendor.test/v1",
-    JSON.stringify({ items: [], fetchedAt: 0, source: "auto" }),
-    1,
-    "qiniu",
-    Date.now(),
-    Date.now(),
-  );
+// 幂等：同一个库连开两次，第二次不报错、数据不变。
+closeStore();
+check("同一个库连开两次不报错", bootError() === "", bootError());
+check("连开两次之后表还是空的", store().prepare("SELECT id FROM platform").all().length === 0);
+
+closeStore();
+fs.rmSync(FRESH_DIR, { recursive: true, force: true });
 
 /* ------------------------------------------------------------------ *
- * 二、重启两次
+ * 二、用户建的一行：启动一个字都不改
  * ------------------------------------------------------------------ */
 
-section("重启两次");
+section("已有的行不被启动改写");
 
-const afterBoot = snapshot();
-const rowsAfterBoot = listOpenPlatforms().length;
+const KEEP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "platform-migration-keep-"));
+process.env.FACADE_DATA_DIR = KEEP_DIR;
+check("开库不报错", bootError() === "", bootError());
+
+const now = Date.now();
+const insertPlatform = store().prepare(
+  "INSERT INTO platform " +
+    "(id, label, base_url, models, models_auto, kind, region, created_at, updated_at) " +
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+);
+// 用户在面板上建的一行：目录、地址、kind 都是用户自己写的。
+insertPlatform.run(
+  "user-relay",
+  "用户的中转站",
+  "https://relay.test/v1",
+  JSON.stringify({ items: ["relay-1"], traits: {}, fetchedAt: 0 }),
+  0,
+  "openai",
+  "",
+  now,
+  now,
+);
+// 一行厂商 kind、目录空着的行：以前那一轮播种会把它填上，重启之后它该还是那样。
+insertPlatform.run(
+  "vendor-keep",
+  "Vendor Keep",
+  "https://vendor.test/v1",
+  JSON.stringify({ items: [], traits: {}, fetchedAt: 0 }),
+  1,
+  "qiniu",
+  "",
+  now,
+  now,
+);
+
+const beforeRestart = snapshot();
 closeStore();
-allPlatforms();
-check("重启一次行数不变", listOpenPlatforms().length === rowsAfterBoot, String(listOpenPlatforms().length));
-check("重启一次字段不变", snapshot() === afterBoot, snapshot());
-closeStore();
-allPlatforms();
-check("重启两次行数不变", listOpenPlatforms().length === rowsAfterBoot, String(listOpenPlatforms().length));
-check("重启两次字段不变", snapshot() === afterBoot, snapshot());
-// 那一行目录空着的厂商行：启动不改写它（不再有播种这一说）。
+check("重启不报错", bootError() === "", bootError());
+check("重启之后行数不变", store().prepare("SELECT id FROM platform").all().length === 2);
+check("重启之后字段不变", snapshot() === beforeRestart, snapshot());
+
 const keptRow = openPlatformOf("vendor-keep");
 check(
   "已有库的行没被启动改写（目录还是空的）",
   (keptRow?.models.items ?? []).length === 0,
   JSON.stringify(keptRow?.models),
 );
-check(
-  "已有库的行没被启动改写（目录还是空的）",
-  (keptRow?.models.items ?? []).length === 0,
-  JSON.stringify(keptRow?.models),
-);
+check("已有库的行没被启动改写（kind 还是原样）", keptRow?.kind === "qiniu", String(keptRow?.kind));
 
 closeStore();
-fs.rmSync(FRESH_DIR, { recursive: true, force: true });
+fs.rmSync(KEEP_DIR, { recursive: true, force: true });
 
 /* ------------------------------------------------------------------ *
- * 三、老库升级
+ * 三、老库升级：已有的行不动，缺的行也不再补
  * ------------------------------------------------------------------ */
 
 section("老库升级");
 
 // 手搭一个「老库」：平台表还是没迁移之前的样子（没有 kind 与 region 两列），
 // 里面已经有一行 minimax（用户改过名字），还有一行叫 qoder 的开放平台 ——
-// id 跟模拟客户端撞了，这种库不该有，但播种得容得下它。
+// id 跟目录里那条撞了，这种库不该有，但升级得容得下它。
 const OLD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "platform-migration-old-"));
 const OLD_FILE = path.join(OLD_DIR, "agentfacade.db");
 {
@@ -204,6 +188,13 @@ const OLD_FILE = path.join(OLD_DIR, "agentfacade.db");
       updated_at   INTEGER NOT NULL
     )`,
   );
+  // 老库里的墓碑表：留着（我们不写破坏性的删表迁移），但它不再有任何作用。
+  old.exec(
+    `CREATE TABLE platform_preset_removed (
+      id         TEXT PRIMARY KEY,
+      removed_at INTEGER NOT NULL
+    )`,
+  );
   const now = Date.now();
   const insert = old.prepare(
     "INSERT INTO platform (id, label, base_url, models, models_auto, quota_plugin, created_at, updated_at) " +
@@ -211,31 +202,30 @@ const OLD_FILE = path.join(OLD_DIR, "agentfacade.db");
   );
   insert.run("minimax", "我改过的名字", "", "[]", 0, "", now, now);
   insert.run("qoder", "我的中转站", "https://relay.test/v1", '["relay-1"]', 0, "", now, now);
+  old.prepare("INSERT INTO platform_preset_removed (id, removed_at) VALUES (?, ?)").run("minimax", 1);
   old.close();
 }
 process.env.FACADE_DATA_DIR = OLD_DIR;
 
-// 打开库就是跑迁移（openDatabase 里有播种）。
+// 打开库就是跑迁移。
+check("老库开起来不报错", bootError() === "", bootError());
+
+// 升级后表里就是老库里那两行：不多不少。缺的行不再被补上 —— 播种没了。
 const upgraded = allPlatforms();
-// 老库开出来就是「会播种的那几条」：厂商那几行不再补（模板表没了），原本那
-// 两行（minimax 与 qoder）本来就是目录里该播的。
-const expectedIds = SEEDED.map((c) => c.id).sort();
 check(
-  "老库里那两行还在，缺的行补上了",
-  upgraded.map((p) => p.id).sort().join(",") === expectedIds.join(","),
+  "老库里那两行还在，没有多的行被补上",
+  upgraded.map((p) => p.id).sort().join(",") === "minimax,qoder",
   upgraded.map((p) => p.id).join(","),
 );
+
 const minimaxRow = openPlatformOf("minimax");
-check(
-  "已有的 minimax 行没被改名",
-  minimaxRow?.label === "我改过的名字",
-  String(minimaxRow?.label),
-);
+check("已有的 minimax 行没被改名", minimaxRow?.label === "我改过的名字", String(minimaxRow?.label));
 check(
   "已有的 minimax 行的 kind 没被动（老库里它是默认的 openai）",
   minimaxRow?.kind === "openai",
   String(minimaxRow?.kind),
 );
+
 const qoderRow = openPlatformOf("qoder");
 check(
   "叫 qoder 的开放平台没被覆盖",
@@ -247,37 +237,48 @@ check(
   (qoderRow?.models.items ?? []).join(",") === "relay-1",
   JSON.stringify(qoderRow?.models),
 );
-check(
-  "没撞上的那几条是播种写的（kind 跟目录一致）",
-  SEEDED.filter((c) => c.id !== "minimax" && c.id !== "qoder").every(
-    (c) => openPlatformOf(c.id)?.kind === c.kind,
-  ),
-  SEEDED.filter((c) => c.id !== "minimax" && c.id !== "qoder")
-    .map((c) => `${c.id}:${String(openPlatformOf(c.id)?.kind)}`)
-    .join(","),
-);
-check(
-  "老库里撞车不报错（库开着就说明没抛）",
-  qoderRow !== null,
-  JSON.stringify(qoderRow?.id),
-);
 
-// 再播种一次：一个字段都不动，也不报错。
-const beforeRepeat = snapshot();
-let repeatError = "";
-try {
-  migrateSimulatedClients(store());
-} catch (e) {
-  repeatError = (e as Error)?.message ?? String(e);
-}
-check("再播种一次不报错", repeatError === "", repeatError);
-check("再播种一次一个字段都不动", snapshot() === beforeRepeat, snapshot());
+// 老库里的墓碑表：留着不动（删表是破坏性操作，没有收益），启动也不报错。
+check("老库里的墓碑表留着没动", tableNames().includes("platform_preset_removed"), tableNames().join(","));
+const legacyTombstone = store()
+  .prepare("SELECT removed_at FROM platform_preset_removed WHERE id = ?")
+  .get("minimax") as { removed_at?: number } | undefined;
+check("墓碑里那一行也没被动", Number(legacyTombstone?.removed_at ?? 0) === 1, String(legacyTombstone?.removed_at));
 
 closeStore();
 fs.rmSync(OLD_DIR, { recursive: true, force: true });
 
 /* ------------------------------------------------------------------ *
- * 三、五、厂商 kind 退场：存量行迁到 openai，凭据搬到新位置
+ * 四、删掉的行不会长回来
+ * ------------------------------------------------------------------ */
+
+section("删掉的行不会长回来");
+
+const GONE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "platform-migration-gone-"));
+process.env.FACADE_DATA_DIR = GONE_DIR;
+check("开库不报错", bootError() === "", bootError());
+
+store()
+  .prepare(
+    "INSERT INTO platform " +
+      "(id, label, base_url, models, models_auto, kind, region, created_at, updated_at) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  )
+  .run("gone", "删掉的平台", "https://gone.test/v1", "[]", 1, "openai", "", Date.now(), Date.now());
+check("删之前那一行在", openPlatformOf("gone") !== null);
+store().prepare("DELETE FROM platform WHERE id = ?").run("gone");
+check("删之后那一行没了", openPlatformOf("gone") === null);
+
+closeStore();
+check("重启不报错", bootError() === "", bootError());
+check("重启之后那一行没长回来（没有播种）", openPlatformOf("gone") === null, "gone");
+check("重启之后表还是空的", store().prepare("SELECT id FROM platform").all().length === 0);
+
+closeStore();
+fs.rmSync(GONE_DIR, { recursive: true, force: true });
+
+/* ------------------------------------------------------------------ *
+ * 五、厂商 kind 退场：存量行迁到 openai，凭据搬到新位置
  * ------------------------------------------------------------------ */
 
 section("厂商 kind 退场：存量行迁到 openai");
@@ -307,7 +308,7 @@ const VENDOR_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "platform-migration-ven
 }
 
 // 重开库：迁移在开库时跑。
-allPlatforms();
+check("重开不报错", bootError() === "", bootError());
 
 const vendorRow = openPlatformOf("qiniu");
 check("kind 改成了 openai", vendorRow?.kind === "openai", String(vendorRow?.kind));
@@ -319,7 +320,9 @@ check(
 check(
   "quota_plugin 列已退场（插件按地址认，地址就是迁移写进去的那台）",
   vendorRow !== null &&
-    (store().prepare("PRAGMA table_info(platform)").all() as { name?: string }[]).every((c) => c.name !== "quota_plugin") &&
+    (store().prepare("PRAGMA table_info(platform)").all() as { name?: string }[]).every(
+      (c) => c.name !== "quota_plugin",
+    ) &&
     quotaPluginForBaseUrl(String(vendorRow?.baseUrl))?.id === "qiniu",
   `${String(vendorRow?.baseUrl)} / ${String(quotaPluginForBaseUrl(String(vendorRow?.baseUrl ?? ""))?.id)}`,
 );
@@ -354,7 +357,7 @@ check(
 
 // 幂等：再跑一遍迁移，什么都不要再动。
 closeStore();
-allPlatforms();
+check("再开一次不报错", bootError() === "", bootError());
 const vendorRowAgain = openPlatformOf("qiniu");
 check(
   "重跑一遍迁移：行还是迁移后的样子",
@@ -366,7 +369,7 @@ closeStore();
 fs.rmSync(VENDOR_DIR, { recursive: true, force: true });
 
 /* ------------------------------------------------------------------ *
- * 三、七、额度插件改按地址认：quota_plugin 列退场（版本 4）
+ * 六、quota_plugin 列退场（版本 4）
  * ------------------------------------------------------------------ */
 
 section("版本 4：quota_plugin 列退场");
@@ -412,7 +415,7 @@ const QP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "platform-migration-quota-p
   closeStore();
 }
 
-allPlatforms();
+check("重开不报错", bootError() === "", bootError());
 {
   const columns = (store().prepare("PRAGMA table_info(platform)").all() as { name?: string }[]).map(
     (c) => c.name ?? "",
@@ -427,7 +430,6 @@ allPlatforms();
       quotaPluginForBaseUrl(String(empty?.baseUrl ?? ""))?.id === "qiniu",
     String(empty?.baseUrl),
   );
-
   // 用户自己填的地址：一个字都不动。
   const custom = openPlatformOf("custom-base");
   check(
@@ -457,8 +459,12 @@ allPlatforms();
   // 幂等：重启一遍，什么都不要再动。
   const again = JSON.stringify(store().prepare("SELECT id, base_url FROM platform ORDER BY id").all());
   closeStore();
-  allPlatforms();
-  check("重跑一遍迁移：行还是迁完的样子", JSON.stringify(store().prepare("SELECT id, base_url FROM platform ORDER BY id").all()) === again, again);
+  check("再开一次不报错", bootError() === "", bootError());
+  check(
+    "重跑一遍迁移：行还是迁完的样子",
+    JSON.stringify(store().prepare("SELECT id, base_url FROM platform ORDER BY id").all()) === again,
+    again,
+  );
 }
 closeStore();
 fs.rmSync(QP_DIR, { recursive: true, force: true });
@@ -489,7 +495,7 @@ const ENV_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "platform-migration-env-")
   fresh.exec("PRAGMA user_version = 3");
   closeStore();
 
-  allPlatforms();
+  check("重开不报错", bootError() === "", bootError());
   const row = openPlatformOf("tr-empty");
   check(
     "自建部署补的是自建地址，不是厂商地址",
@@ -500,203 +506,6 @@ const ENV_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "platform-migration-env-")
 }
 closeStore();
 fs.rmSync(ENV_DIR, { recursive: true, force: true });
-
-/* ------------------------------------------------------------------ *
- * 四、删掉的预置平台不会长回来
- * ------------------------------------------------------------------ */
-
-section("墓碑：删了就是没了");
-
-const TOMB_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "platform-tombstone-"));
-process.env.FACADE_DATA_DIR = TOMB_DIR;
-allPlatforms();
-
-// 脏墓碑：一个目录里根本没有的 id（早先删过、目录里早就不存在了）。它不该拖累
-// 别人 —— 播种是按 id 比对的，比不到就当没这一条。
-//
-// 先把平台行清空：行还在的话「播种没被挡住」这一条恒真，什么也证不了。
-store().exec("DELETE FROM platform");
-store()
-  .prepare("INSERT OR REPLACE INTO platform_preset_removed (id, removed_at) VALUES (?, ?)")
-  .run("ghost-preset", Date.now());
-closeStore();
-allPlatforms();
-check(
-  "墓碑表里的脏 id 不影响别的平台播种",
-  SEEDED.every((c) => openPlatformOf(c.id) !== null),
-  SEEDED.filter((c) => openPlatformOf(c.id) === null)
-    .map((c) => c.id)
-    .join(","),
-);
-check("脏 id 自己也没被播成平台", openPlatformOf("ghost-preset") === null, "ghost-preset");
-
-// 1. 删 minimax → 重启不长回来
-check("删之前 minimax 在", openPlatformOf("minimax") !== null);
-const deletedMinimax = deleteOpenPlatform("minimax");
-check("minimax 删得掉", deletedMinimax.ok === true, deletedMinimax.message);
-check("删完之后行没了", openPlatformOf("minimax") === null);
-check("删预置平台留了墓碑", platformPresetRemoved("minimax") === true);
-closeStore();
-allPlatforms();
-check("删掉的不会被重启播种长回来", openPlatformOf("minimax") === null, JSON.stringify(openPlatformOf("minimax")));
-// 3. 回归：没删过的照常播种，且一个字段都没被动。
-check(
-  "没删过的照旧在",
-  SEEDED.filter((c) => c.id !== "minimax").every((c) => openPlatformOf(c.id)?.kind === c.kind),
-  SEEDED.filter((c) => c.id !== "minimax")
-    .map((c) => `${c.id}:${String(openPlatformOf(c.id)?.kind)}`)
-    .join(","),
-);
-check(
-  "重启没把名字拨回目录值",
-  SEEDED.filter((c) => c.id !== "minimax").every((c) => openPlatformOf(c.id)?.label === c.label),
-  SEEDED.filter((c) => c.id !== "minimax")
-    .map((c) => `${c.id}:${String(openPlatformOf(c.id)?.label)}`)
-    .join(","),
-);
-
-// 2. 用户明确把它建回来：墓碑清掉，行是用户的（名字、地址都是他写的）
-const rebuilt = createOpenPlatform({
-  id: "minimax",
-  label: "我的 MiniMax",
-  baseUrl: "https://minimax.test/v1",
-});
-check("同名建得回来", rebuilt.ok === true, rebuilt.message);
-check("建回来之后墓碑清掉了", platformPresetRemoved("minimax") === false);
-closeStore();
-allPlatforms();
-check("重启之后行还在", openPlatformOf("minimax") !== null);
-check(
-  "重启之后名字还是用户起的那个（没被播种盖成目录值）",
-  openPlatformOf("minimax")?.label === "我的 MiniMax",
-  String(openPlatformOf("minimax")?.label),
-);
-check(
-  "重启之后地址也是用户填的",
-  openPlatformOf("minimax")?.baseUrl === "https://minimax.test/v1",
-  String(openPlatformOf("minimax")?.baseUrl),
-);
-
-closeStore();
-fs.rmSync(TOMB_DIR, { recursive: true, force: true });
-
-/* ------------------------------------------------------------------ *
- * 五、墓碑与删行是一件事
- * ------------------------------------------------------------------ */
-
-section("墓碑与删行是一件事");
-
-// 两句分开写（先删行、后写墓碑）时，中间被杀就出现「行没了、墓碑也没了」——
-// 下面是那个残局的反面：删完这一下读回来，墓碑与「行没了」必须同时成立。
-// 判断的判别力在预置 id 上：非预置的 id 不写墓碑，比了也证不了什么。
-const ATOMIC_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "platform-tombstone-atomic-"));
-process.env.FACADE_DATA_DIR = ATOMIC_DIR;
-allPlatforms();
-
-check("删之前 qoder-cn 在", openPlatformOf("qoder-cn") !== null);
-const deletedQoderCn = deleteOpenPlatform("qoder-cn");
-check("qoder-cn 删得掉", deletedQoderCn.ok === true, deletedQoderCn.message);
-check(
-  "删完之后墓碑在、行没有（两件事一起成立）",
-  platformPresetRemoved("qoder-cn") === true && openPlatformOf("qoder-cn") === null,
-  JSON.stringify([platformPresetRemoved("qoder-cn"), openPlatformOf("qoder-cn")]),
-);
-// 不重启，直接再播一次：播种读的就是墓碑，读到就跳。
-migrateSimulatedClients(store());
-check(
-  "删完之后直接播种也补不回来",
-  platformPresetRemoved("qoder-cn") === true && openPlatformOf("qoder-cn") === null,
-  JSON.stringify([platformPresetRemoved("qoder-cn"), openPlatformOf("qoder-cn")]),
-);
-closeStore();
-allPlatforms();
-check("重启之后 qoder-cn 仍然没有", openPlatformOf("qoder-cn") === null, "qoder-cn");
-
-// 删 → 建 → 删：建的时候清墓碑、第二次删的时候必须重新写上。少写那一句的话，
-// 第二次删之后墓碑是空的，重启把平台带着空配置插回来 —— 用户的删除被吞掉。
-const removedOnce = deleteOpenPlatform("workbuddy-cn");
-check("workbuddy-cn 第一次删得掉", removedOnce.ok === true, removedOnce.message);
-const rebuiltCn = createOpenPlatform({
-  id: "workbuddy-cn",
-  label: "我又建了一次",
-  baseUrl: "https://workbuddy.test/v1",
-});
-check("workbuddy-cn 建得回来", rebuiltCn.ok === true, rebuiltCn.message);
-check("建回来之后墓碑清掉了", platformPresetRemoved("workbuddy-cn") === false);
-const removedTwice = deleteOpenPlatform("workbuddy-cn");
-check("workbuddy-cn 第二次也删得掉", removedTwice.ok === true, removedTwice.message);
-check(
-  "第二次删之后墓碑仍在、行仍没有",
-  platformPresetRemoved("workbuddy-cn") === true && openPlatformOf("workbuddy-cn") === null,
-  JSON.stringify([platformPresetRemoved("workbuddy-cn"), openPlatformOf("workbuddy-cn")]),
-);
-migrateSimulatedClients(store());
-closeStore();
-allPlatforms();
-check(
-  "第二次删之后重启也不长回来（墓碑重写了）",
-  platformPresetRemoved("workbuddy-cn") === true && openPlatformOf("workbuddy-cn") === null,
-  JSON.stringify([platformPresetRemoved("workbuddy-cn"), openPlatformOf("workbuddy-cn")]),
-);
-
-closeStore();
-fs.rmSync(ATOMIC_DIR, { recursive: true, force: true });
-
-/* ------------------------------------------------------------------ *
- * 六、删不到东西就不该记「用户删过」
- * ------------------------------------------------------------------ */
-
-section("删两次：第二次不动墓碑");
-
-// 存在性检查留在事务外的话，读到行与进事务之间别的进程能把这一行删掉 —— 那一删
-// 与这一删落到同一次「删」，下面的断言查的就是这一路：删不到东西的时候既不报
-// 成功，也不写墓碑。
-const TWICE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "platform-tombstone-twice-"));
-process.env.FACADE_DATA_DIR = TWICE_DIR;
-allPlatforms();
-
-/** 墓碑里记的时刻。没有这一行就是 null。 */
-function tombstoneAt(id: string): number | null {
-  const row = store()
-    .prepare("SELECT removed_at FROM platform_preset_removed WHERE id = ?")
-    .get(id) as { removed_at?: number } | undefined;
-  return row ? Number(row.removed_at ?? 0) : null;
-}
-
-check("删之前 minimax 在", openPlatformOf("minimax") !== null);
-const twiceFirst = deleteOpenPlatform("minimax");
-check("第一次删得掉", twiceFirst.ok === true, twiceFirst.message);
-check("第一次删完墓碑在", tombstoneAt("minimax") !== null, String(tombstoneAt("minimax")));
-// 重写墓碑用的也是 Date.now()，与第一次同一毫秒的话比时间戳看不出差别。钉一个
-// Date.now() 造不出来的值：「墓碑被重写」就一定看得见。
-store().prepare("UPDATE platform_preset_removed SET removed_at = 1 WHERE id = ?").run("minimax");
-const twiceSecond = deleteOpenPlatform("minimax");
-check(
-  "第二次删不到东西：机器码是 PLATFORM_NOT_FOUND",
-  twiceSecond.ok === false && twiceSecond.code === "PLATFORM_NOT_FOUND",
-  JSON.stringify(twiceSecond),
-);
-check("第二次没重写墓碑", tombstoneAt("minimax") === 1, String(tombstoneAt("minimax")));
-
-// 墓碑留着，行没了：再删一次仍然是这一对状态 —— 墓碑不该被「再删一次」顺手抹掉。
-check("删之前 qoder 在", openPlatformOf("qoder") !== null);
-const qoderDeleted = deleteOpenPlatform("qoder");
-check("预置平台删得掉", qoderDeleted.ok === true, qoderDeleted.message);
-check(
-  "删完墓碑在、行没有",
-  tombstoneAt("qoder") !== null && openPlatformOf("qoder") === null,
-  JSON.stringify([tombstoneAt("qoder"), openPlatformOf("qoder")]),
-);
-const qoderAgain = deleteOpenPlatform("qoder");
-check(
-  "再删一次仍报没有这个平台（PLATFORM_NOT_FOUND）",
-  qoderAgain.ok === false && qoderAgain.code === "PLATFORM_NOT_FOUND",
-  JSON.stringify(qoderAgain),
-);
-check("墓碑仍在", tombstoneAt("qoder") !== null, String(tombstoneAt("qoder")));
-
-closeStore();
-fs.rmSync(TWICE_DIR, { recursive: true, force: true });
 
 /* ------------------------------------------------------------------ *
  * 结果

@@ -4,24 +4,22 @@
 //
 // 离线：一个临时数据目录，不起服务，不发请求，不碰真凭据。
 //
-// 平台的唯一数据源是表（lib/open-platforms.ts 那张 platform 表）：模拟客户端那一族
-// 由启动时的播种补行（lib/platform-catalog.ts 的 SIMULATED_CLIENTS），厂商那几家由
-// 平台模板表补行，用户自己加的就是面板上建的那一行。代码里的模板名单已清空
-// （lib/platform-templates.ts 的 PLATFORMS 是空的）。
+// 平台的唯一数据源是表（lib/open-platforms.ts 那张 platform 表）：面板上建一行才有
+// 一个平台，模拟客户端那一族按 lib/platform-catalog.ts 的预置建，厂商那几家也是用户
+// 自己建的。代码里没有模板行（lib/platform-templates.ts 的 PLATFORMS 是空的）。
 //
 // 这里查的是：
 //
 //   1. 建一行 → 平台列表多出一条，kind 是 openai
-//   2. id 的规矩：不合法、保留字、跟播种进来的行重名、跟账号重名、重名，都不收
-//   3. 播种进来的那一族就是普通的行：改得动、删得掉；删过的留墓碑，重启不长
-//      回来，用户再建回来就清墓碑
+//   2. id 的规矩：不合法、保留字、跟已经建好的行重名、跟账号重名，都不收
+//   3. 建出来的模拟客户端行就是普通的行：改得动、删得掉；删了不会长回来，
+//      用户再建回来就是他自己的配置
 //   4. 改名字、改地址、改模型目录（手写的目录 source 是 manual）；没收登记的
 //      额度插件 id（没登记就不写库，原值留着）
 //   5. 删掉以后平台列表回到基线
 //   6. 坏掉的目录 JSON 读成空目录，不抛
 //   7. 账号 id 与平台 id 相互独立：账号 id 是自增数，关联只靠 provider.platform
-//   8. 只加载 lib/open-platforms.ts 的进程里，播种照样跑完（不靠谁先引平台层）
-//   9. 表里那几行的 kind 是它们自己那一类（不是清一色的 openai）
+//   8. 只加载 lib/open-platforms.ts 的进程也能建平台：不靠谁先引平台层
 //  10. 能建的平台种类：建的时候带 kind 写进去的是它、不带是 openai、不在清单
 //      里的（厂商那几家）拒收、建好之后换不了类型
 //  11. 预置的模拟客户端：按（kind, id）挑预置，建出来地址空、目录不自动拉、
@@ -54,8 +52,7 @@ const {
   syncPlatformModels,
 } = await import("../lib/open-platforms.ts");
 const { addAccount, provider } = await import("../lib/providers.ts");
-const { store, closeStore, migratePlatforms, migrateSimulatedClients, platformPresetRemoved } =
-  await import("../lib/store.ts");
+const { store, closeStore, migratePlatforms } = await import("../lib/store.ts");
 const { kindOf } = await import("../lib/provider-kinds.ts");
 // 引用即登记：这一节要拿 kind.models() 报的代码目录做对照。
 await import("../lib/kinds/index.ts");
@@ -79,16 +76,16 @@ function expectedPlatformCount(): number {
   return listOpenPlatforms().length;
 }
 
-/** 启动时播进来的那几行的 id：目录里 hidden 的不播。 */
+/** 面板会建的模拟客户端 id：目录里 hidden 的不给建。 */
 const SEEDED_IDS = new Set(SIMULATED_CLIENTS.filter((c) => !c.hidden).map((c) => c.id));
 
-/** 目录里会播种的那几条：hidden 的不播（目录里留着条目，表里没有行）。 */
+/** 目录里能从面板建的那几条：hidden 的不给建（目录里仍留着条目）。 */
 const SEEDED = SIMULATED_CLIENTS.filter((c) => !c.hidden);
 
 /**
- * 用户自己建的行：不是启动时播进来的那几行。
+ * 用户自己建的行：不是预置 id 的那几行。
  *
- * 播进来的那几行用的是目录里的 id（minimax、qoder-cn 之类），它们在表里，但不算
+ * 预置 id 那几行（minimax、qoder-cn 之类）虽然也在表里，但不算这一节要数的
  * 「用户加的开放平台」。
  */
 function userPlatformRows(): { id: string }[] {
@@ -118,9 +115,9 @@ function codeRow(platform: string) {
 section("新库");
 
 check(
-  "新库里的平台就是模板 + 迁移补进来的那几行",
-  allPlatforms().length === expectedPlatformCount(),
-  `${allPlatforms().length} vs ${expectedPlatformCount()}`,
+  "全新库启动后一条平台都没有",
+  listOpenPlatforms().length === 0 && allPlatforms().length === 0,
+  `${listOpenPlatforms().length} / ${allPlatforms().length}`,
 );
 check(
   "新库里没有用户自己建的开放平台行",
@@ -128,16 +125,16 @@ check(
   userPlatformRows().map((r) => r.id).join(","),
 );
 check(
-  "平台列表跟数据源对得上",
-  allPlatforms().length === expectedPlatformCount(),
-  `${allPlatforms().length} vs ${expectedPlatformCount()}`,
+  "空平台列表的查询不报错（读得回空数组）",
+  Array.isArray(allPlatforms()) && allPlatforms().length === 0,
+  JSON.stringify(allPlatforms().map((p) => p.id)),
 );
 
 section("厂商那几行：不在表里");
 
 // 厂商那几行（七牛云、星火、SenseNova、端砚、TokenRhythm）不再由代码补：平台行
-// 是用户在面板上自己建的，代码里没有模板表了。新库启动后表里只有目录里该播的
-// 那几条。
+// 是用户在面板上自己建的，代码里没有模板表了。新库启动后表里一条都没有，需要
+// 面板自己建。
 const VENDOR_ROWS = ["qiniu", "xinghuo", "sensenova", "intern-ai", "tokenrhythm"];
 check(
   "新库启动后厂商那几行都不在表里",
@@ -174,12 +171,17 @@ check(
 // 删掉：后面的计数按「用户自己建的行」算。
 deleteOpenPlatform("seed-manual-row");
 
-// 模拟客户端那一族：该播的那几条都播成了表里的行，kind、区域与名字跟目录一致。
+// 后面几节的前提：模拟客户端那几行现在由面板/数据层自己建，不再随启动出现。
+for (const client of SEEDED) {
+  const built = createOpenPlatform({ id: client.id, label: client.label, baseUrl: "", kind: client.kind });
+  check(`${client.id} 这一行自己建得起来`, built.ok === true, built.message);
+}
+
+// 模拟客户端那一族：从面板按目录建出来的行，kind、区域与名字跟目录一致。
 //
-// 「清空模板 + 播种」这一对改动的判别力就在这里：代码里的名单空了，平台仍然
-// 在，因为启动时把目录播进了表。
+// 判别力在这里：代码里没有模板行，平台仍然存在，因为是自己建的。
 check(
-  "该播种的模拟客户端都播成了行",
+  "面板建的模拟客户端都在表里",
   SEEDED.length > 0 && SEEDED.every((c) => openPlatformOf(c.id) !== null),
   SEEDED.filter((c) => openPlatformOf(c.id) === null)
     .map((c) => c.id)
@@ -202,9 +204,9 @@ for (const client of SEEDED) {
   check(`${client.id} 的地址是空的`, seeded?.baseUrl === "", JSON.stringify(seeded?.baseUrl));
   check(`${client.id} 的目录是空的（那一族的目录由代码给出）`, seeded?.models.items.length === 0, JSON.stringify(seeded?.models));
 }
-// 目录里的每一条都要播成行：`hidden` 是「备着、先不给」的开关，现在全都放开了。
+// 目录里的每一条都建得出来：hidden 是「面板上不给建」的开关，现在全都放开了。
 check(
-  "目录里每一条都播成了行",
+  "目录里每一条都能从面板建出来",
   SIMULATED_CLIENTS.every((c) => openPlatformOf(c.id) !== null),
   SIMULATED_CLIENTS.filter((c) => openPlatformOf(c.id) === null)
     .map((c) => c.id)
@@ -253,10 +255,10 @@ check(
   createOpenPlatform({ id: "acme", label: "又一个", baseUrl: "https://api.acme.test/v1" }).ok === false,
 );
 check(
-  "跟播种进来的模拟客户端同 id 的不收",
+  "跟已经建好的模拟客户端同 id 的不收",
   createOpenPlatform({
     id: "qoder",
-    label: "撞播种",
+    label: "撞已有",
     baseUrl: "https://api.acme.test/v1",
   }).ok === false,
 );
@@ -291,10 +293,9 @@ check(
   userPlatformRows().map((r) => r.id).join(","),
 );
 
-section("播种的行就是普通的行");
+section("自己建的模拟客户端行就是普通的行");
 
-// 上一单里这些行是代码里的模板：改不了、删不了，表里同 id 的那一行当没有。
-// 现在它们是表里的行，跟用户自己建的没有区别 —— 差别只在 kind（lib/platform-catalog.ts
+// 这几行是面板建的：跟用户自己建的没有区别 —— 差别只在 kind（lib/platform-catalog.ts
 // 的 isSimulatedClientKind），面板与路由按 kind 判别，不按「在不在代码名单里」。
 const seededId = SIMULATED_CLIENTS[0].id;
 // 名字是用户的值（面板、脚本都能写）：模拟客户端那一行也改得动，只是地址不收
@@ -306,49 +307,34 @@ check(
   openPlatformOf(seededId)?.baseUrl === "",
   JSON.stringify(openPlatformOf(seededId)?.baseUrl),
 );
-// 再跑一次迁移：已有的行不动 —— 用户改的名字不能被启动时的播种拨回目录值。
-migrateSimulatedClients(store());
-check(
-  "再播种一次不覆盖用户改的名字",
-  openPlatformOf(seededId)?.label === "我改的名字",
-  String(openPlatformOf(seededId)?.label),
-);
 const rowsBeforeDelete = listOpenPlatforms().length;
 const seededDelete = deleteOpenPlatform(seededId);
-check("播种的行删得掉", seededDelete.ok === true, seededDelete.message);
+check("建出来的模拟客户端行删得掉", seededDelete.ok === true, seededDelete.message);
 check(
   "表里少了一行",
   listOpenPlatforms().length === rowsBeforeDelete - 1,
   listOpenPlatforms().map((r) => r.id).join(","),
 );
-// 删预置的行要留墓碑：只删行的话，下次启动播种又插回一个地址、目录、额度全空的
-// 平台 —— 「删了就是没了」得由这一行兑现。
-//
-// 这一条不能只看「行没长回来」：把播种整段去掉也能过，那等于把功能删了也绿。
-check("删预置的行留了墓碑", platformPresetRemoved(seededId) === true);
-migrateSimulatedClients(store());
+// 删了就是没了：没有播种，重启也不该把这一行长回来。要验的是删行这件事本身，
+// 不是靠墓碑挡住播种。
 check(
   "删掉之后重启不长回来",
   openPlatformOf(seededId) === null,
   String(openPlatformOf(seededId)?.label),
 );
-// 用户明确要它回来：建回来会清墓碑，否则下次启动播种仍然跳过它 —— 而这一行现在
-// 归用户（名字与地址都是他写的），跟播种无关。
+// 用户明确要它回来：自己建回来，这一行是他写的配置。
 const rebuilt = createOpenPlatform({
   id: seededId,
   label: "建回来的 MiniMax",
-  baseUrl: "https://rebuilt.test/v1",
+  baseUrl: "",
+  kind: SIMULATED_CLIENTS[0].kind,
 });
 check("同名建得回来", rebuilt.ok === true, rebuilt.message);
+// 重启之后用户写的那一个值留着。
+closeStore();
+store();
 check(
-  "建回来之后墓碑清掉了",
-  platformPresetRemoved(seededId) === false,
-  String(platformPresetRemoved(seededId)),
-);
-// 再播种一次：行在，播种按 id 跳过，用户写的那两个值留着。
-migrateSimulatedClients(store());
-check(
-  "播种没把建回来的名字盖回目录值",
+  "重启没把建回来的名字盖回目录值",
   openPlatformOf(seededId)?.label === "建回来的 MiniMax",
   String(openPlatformOf(seededId)?.label),
 );
@@ -513,8 +499,7 @@ for (const kind of ["sensenova"]) {
 
 // 预置的模拟客户端：面板上从目录里挑一个，id 与地址都由预置定死。
 //
-// 挑一条播种过的先删再建：删过的那条留着墓碑，建回来要清掉（否则下次启动
-// 播种仍然跳过它）。
+// 这条本来就在前面建好了：先删再建，删掉之后也不留记号。
 const simulatedPreset = SIMULATED_CLIENTS.find((c) => c.id === "workbuddy-global")!;
 const rowsBeforeSimulated = listOpenPlatforms().length;
 deleteOpenPlatform(simulatedPreset.id);
@@ -557,7 +542,7 @@ check(
   `${listOpenPlatforms().length} vs ${rowsBeforeSimulated}`,
 );
 
-// 预置的平台已经播成了行，再建一次是「已存在」而不是又插一行。
+// 预置的平台已经建成了行，再建一次是「已存在」而不是又插一行。
 const presetAgain = SIMULATED_CLIENTS.find((c) => c.id === "zcode")!;
 const presetBuild = createOpenPlatform({
   id: presetAgain.id,
@@ -565,7 +550,7 @@ const presetBuild = createOpenPlatform({
   baseUrl: "",
   kind: presetAgain.kind,
 });
-check("播过的预置再建一次被拒", presetBuild.ok === false, presetBuild.message);
+check("建过的预置再建一次被拒", presetBuild.ok === false, presetBuild.message);
 check("表里还是那一行", openPlatformOf("zcode")?.kind === presetAgain.kind);
 
 // 一个 kind 名下不止一个平台（Qoder 的全球区与中国区）：id 挑的是哪一条。
@@ -800,8 +785,8 @@ check(
 
 section("只加载 open-platforms 的进程");
 
-// 一个只引 lib/open-platforms.ts 的进程（不引 lib/platforms.ts）：播种照样跑完 ——
-// 播种在开库那一步（lib/store.ts 的 openDatabase），不靠谁先引平台层。
+// 一个只引 lib/open-platforms.ts 的进程（不引 lib/platforms.ts）：空库里照样能
+// 从这一层建出模拟客户端，不靠谁先引平台层。
 const ONLY_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "open-platforms-only-"));
 const onlyRun = spawnSync(
   process.execPath,
@@ -810,8 +795,10 @@ const onlyRun = spawnSync(
     "-e",
     `
       const { createOpenPlatform, listOpenPlatforms } = await import(${JSON.stringify(path.join(ROOT, "lib/open-platforms.ts"))});
-      const res = createOpenPlatform({ id: "qoder", label: "撞播种", baseUrl: "https://only.test/v1" });
-      console.log(JSON.stringify({ ok: res.ok, code: res.ok ? "" : res.code, message: res.message, rows: listOpenPlatforms().map((r) => r.id) }));
+      const empty = listOpenPlatforms().map((r) => r.id);
+      const first = createOpenPlatform({ id: "qoder", label: "Only Qoder", baseUrl: "", kind: "qoder" });
+      const res = createOpenPlatform({ id: "qoder", label: "撞已有", baseUrl: "", kind: "qoder" });
+      console.log(JSON.stringify({ empty, first: first.ok, ok: res.ok, code: res.ok ? "" : res.code, rows: listOpenPlatforms().map((r) => r.id) }));
     `,
   ],
   {
@@ -821,17 +808,21 @@ const onlyRun = spawnSync(
   },
 );
 check("只加载 open-platforms 的进程跑得起来", onlyRun.status === 0, onlyRun.stderr?.slice(-300) ?? "");
-let onlyBody: { ok?: boolean; code?: string; message?: string; rows?: string[] } = {};
+let onlyBody: { empty?: string[]; first?: boolean; ok?: boolean; code?: string; rows?: string[] } = {};
+let onlyParseError = "";
 try {
   onlyBody = JSON.parse(onlyRun.stdout.trim().split("\n").pop() ?? "{}");
-} catch {
-  onlyBody = {};
+} catch (error) {
+  // 子进程的答复解析不出来，后面的断言拿到的是空对象，看起来像是「建不出来」
+  onlyParseError = error instanceof Error ? error.message : String(error);
 }
+check("那个进程的答复是 JSON", onlyParseError === "", onlyParseError);
 check(
-  "那个进程里该播种的模拟客户端已经在了",
-  SEEDED.every((c) => (onlyBody.rows ?? []).includes(c.id)),
-  JSON.stringify(onlyBody.rows),
+  "只加载 open-platforms 的进程里新库是空的",
+  (onlyBody.empty ?? []).length === 0,
+  JSON.stringify(onlyBody.empty),
 );
+check("那个进程里也能建模拟客户端", onlyBody.first === true, JSON.stringify(onlyBody));
 check(
   "那个进程里撞已有行的 id 照样被拒，机器码是「已有」",
   onlyBody.ok === false && onlyBody.code === "PLATFORM_ALREADY_EXISTS",
@@ -849,8 +840,8 @@ section("模拟客户端不拉目录");
 const { openPlatformCatalogRefreshable, refreshOpenPlatformCatalog } = await import(
   "../lib/open-platform-catalog.ts"
 );
-// 用一条没被动过的播种行：上面那条（minimax）删过又建回来了，现在是一条用户建的
-// 开放平台，kind 已经不是模拟端那一族，拿它验不到这里要验的东西。
+// 用一条没被动过的模拟客户端行：上面那条（minimax）删过又建回来了，虽然 kind
+// 还是模拟端，这里换一条更干净的行做对照。
 const simId = SEEDED.find((c) => c.id !== SIMULATED_CLIENTS[0].id)!.id;
 check(
   "模拟客户端那一族：不问上游",
