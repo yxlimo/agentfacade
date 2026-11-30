@@ -399,7 +399,12 @@ run = "node --experimental-strip-types test/config-restart-check.ts"
 
 [tasks."test:config:sources"]
 description = "Check the settings' three sources and their order (database, environment, code default)"
+depends = ["test:config:groups"]
 run = "node --experimental-strip-types test/config-check.ts"
+
+[tasks."test:config:groups"]
+description = "Check that each simulated client declares its own panel grouping"
+run = "node --experimental-strip-types test/config-group-check.ts"
 
 [tasks."test:admin:config"]
 description = "Check the settings on the panel: the list, the defaults of the timeout knobs, the environment winning over the panel"
