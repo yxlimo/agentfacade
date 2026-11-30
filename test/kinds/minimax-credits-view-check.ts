@@ -56,7 +56,7 @@ console.log("面板的积分明细不含已过期的条目");
   check(
     "剩下的是没过期的那笔",
     lots[0]?.remaining === 40,
-    JSON.stringify(lots.map((lot: any) => lot.remaining)),
+    JSON.stringify(lots.map((lot) => lot.remaining)),
   );
   check(
     "剩下的额度也不含过期的那笔",

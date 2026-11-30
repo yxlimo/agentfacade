@@ -26,6 +26,9 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { check, finish, section } from "../shared/harness.ts";
+import type { HealthSnapshot } from "../../lib/provider-kinds.ts";
+import type { ProviderRow } from "../../lib/providers.ts";
+import type { MiniMaxTokenPlan } from "../../lib/minimax/credits.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "minimax-credits-"));
 process.env.FACADE_DATA_DIR = tmp;
@@ -42,7 +45,29 @@ const now = Date.now();
 let mode: "ok" | "error" = "ok";
 
 /** workspace 列表：真机在根级，id 叫 workspace_id，数字。 */
-let workspaceRows: any[] | null = [
+/** get_user_extra_info 里的一条 workspace（字段按上游原样）。 */
+interface WorkspaceRow {
+  workspace_id?: number;
+  workspace_name?: string;
+  workspace_type?: number;
+  selected?: boolean;
+  op_group_id?: string;
+  personal_plan_type?: number;
+  opcredit_balance?: number;
+  total_remains_credit?: number;
+  has_token_plan?: boolean;
+  token_plan_tier?: string;
+}
+
+/** credit/details 里的一条（金额是字符串）。 */
+interface CreditDetailRow {
+  credit_type?: number;
+  granted_amount?: string;
+  remaining_amount?: string;
+  expire_at_ms?: number;
+}
+
+let workspaceRows: WorkspaceRow[] | null = [
   {
     workspace_id: 7,
     workspace_name: "other",
@@ -65,7 +90,7 @@ let workspaceRows: any[] | null = [
 ];
 
 /** 积分明细：一页一行组；返回 null 就是答复里没有 details。 */
-let creditPageRows: (page: number) => any[] | null = () => [
+let creditPageRows: (page: number) => CreditDetailRow[] | null = () => [
   {
     credit_type: 2,
     granted_amount: "500.00",
@@ -303,16 +328,19 @@ check(
 
 await import("../../lib/kinds/index.ts");
 
+// 这个 kind 的判定只读账号 id 与快照：其余几格是行上本来就有的默认值。
 const account = {
   id: "minimax",
   kind: "minimax",
+  platform: "minimax",
   alias: "",
   region: "",
   enabled: true,
   policy: "single",
+  weight: 0,
   createdAt: 0,
   updatedAt: 0,
-} as any;
+} satisfies ProviderRow;
 
 const spentPlan = {
   windows: [{ model: "general", intervalPercent: 0, weeklyPercent: 0 }],
@@ -322,7 +350,11 @@ const freshPlan = {
 };
 
 /** 一份快照：plan 窗口 + 积分 + 开关（undefined 就是读不到）。 */
-function snapshotWith(plan: unknown, points: unknown, fallback: unknown) {
+function snapshotWith(
+  plan: unknown,
+  points: number | null | undefined,
+  fallback: boolean | null | undefined,
+): HealthSnapshot {
   return {
     minimax: {
       minimax: {
@@ -333,11 +365,16 @@ function snapshotWith(plan: unknown, points: unknown, fallback: unknown) {
         creditFallbackEnabled: fallback === undefined ? undefined : { enabled: fallback, at: Date.now() },
       },
     },
-  } as any;
+    qoder: {},
+    zcode: {},
+    workbuddy: {},
+    plugins: {},
+    // 只填 MiniMax 那一个桶：别的桶这一节不读，省得把它们一个个编出来。
+  };
 }
 
 const kind = kindOf("minimax");
-const outOfCredits = (snapshot: any) => kind?.outOfCredits?.(account, snapshot);
+const outOfCredits = (snapshot: HealthSnapshot) => kind?.outOfCredits?.(account, snapshot);
 
 section("plan 见底之后看积分与开关");
 
@@ -410,7 +447,7 @@ if (!minimaxId) throw new Error("账号没有建出来");
 sessionPlanHits = 0;
 keyPlanHits = 0;
 const noSession = await miniMaxCodeTokenPlan(minimaxId);
-check("没有会话就是 missing 结论", (noSession as any)?.state === "missing", JSON.stringify(noSession));
+check("没有会话就是 missing 结论", noSession?.state === "missing", JSON.stringify(noSession));
 check(
   "没有会话就不打上游（连旧的那条路也不走）",
   sessionPlanHits === 0 && keyPlanHits === 0,
@@ -428,9 +465,11 @@ writeDbSecret(`session:provider:${minimaxId}`, "session", {
 sessionPlanHits = 0;
 keyPlanHits = 0;
 const withSession = await miniMaxCodeTokenPlan(minimaxId);
+// 「ok」那一份的值是 unknown：这里只读它的那一个窗口表。
+const withSessionPlan = withSession?.state === "ok" ? (withSession.value as MiniMaxTokenPlan) : null;
 check(
   "有会话就读到了套餐额度",
-  (withSession as any)?.state === "ok" && (withSession as any)?.value?.windows?.length === 1,
+  withSession?.state === "ok" && withSessionPlan?.windows?.length === 1,
   JSON.stringify(withSession),
 );
 check(

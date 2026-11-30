@@ -18,7 +18,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { check, section, finish } from "../shared/harness.ts";
-
+import type { HealthSnapshot, VendorProbe } from "../../lib/provider-kinds.ts";
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "vendor-conclusion-"));
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
@@ -168,15 +168,15 @@ async function snapshotOf(kind: string, mode: Mode) {
   return await refreshOneForTest(row);
 }
 
-const entries: Record<string, (s: any) => any> = {
+const entries: Record<string, (s: HealthSnapshot) => unknown> = {
   minimax: (s) => s.minimax?.[accounts.minimax],
   qoder: (s) => s.qoder?.[accounts.qoder],
   workbuddy: (s) => s.workbuddy?.[accounts.workbuddy],
 };
-const probeOf: Record<string, (e: any) => any> = {
-  minimax: (e) => e?.tokenPlanProbe,
-  qoder: (e) => e?.quota,
-  workbuddy: (e) => e?.resources,
+const probeOf: Record<string, (e: unknown) => VendorProbe<unknown> | undefined> = {
+  minimax: (e) => (e as { tokenPlanProbe?: VendorProbe<unknown> } | undefined)?.tokenPlanProbe,
+  qoder: (e) => (e as { quota?: VendorProbe<unknown> } | undefined)?.quota,
+  workbuddy: (e) => (e as { resources?: VendorProbe<unknown> } | undefined)?.resources,
 };
 
 for (const kind of ["minimax", "qoder", "workbuddy"]) {

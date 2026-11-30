@@ -30,7 +30,8 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import type { HealthSnapshot } from "../../lib/provider-kinds.ts";
+import type { HealthSnapshot, SlotReading } from "../../lib/provider-kinds.ts";
+import type { ZcodeBucket, ZcodePlan, ZcodeQuota, ZcodeQuotaProbe } from "../../lib/zcode/credits.ts";
 // ProviderRow 在 lib/providers.ts 里（注册表只是用它，不导出它）。
 import type { ProviderRow } from "../../lib/providers.ts";
 import { check, section, finish } from "../shared/harness.ts";
@@ -57,6 +58,13 @@ type Mode =
   | "reset"
   | "hang";
 
+/** 一次额度查询的结论：这里只读它身上那几格。 */
+interface ProbeShape {
+  state: string;
+  message?: string;
+  value?: ZcodeQuota;
+  at: number;
+}
 let mode: Mode = "ok";
 
 const fake = http.createServer((req, res) => {
@@ -231,28 +239,36 @@ function fullSnapshot(zcode: HealthSnapshot["zcode"] = {}): HealthSnapshot {
   return { qoder: {}, minimax: {}, zcode, workbuddy: {}, plugins: {} };
 }
 
-const okProbe = (buckets: unknown[], plans: unknown[] = [], serverTime = "2026-11-01T00:00:00.000Z"): any => ({
+const okProbe = (
+  buckets: ZcodeBucket[],
+  plans: ZcodePlan[] = [],
+  serverTime = "2026-11-01T00:00:00.000Z",
+): ZcodeQuotaProbe => ({
   state: "ok",
   value: { buckets, plans, serverTime },
   at: Date.now(),
 });
-const unauthorizedProbe = (at = Date.now()): any => ({
+const unauthorizedProbe = (at = Date.now()): ZcodeQuotaProbe => ({
   state: "unauthorized",
   message: "上游拒绝了这把令牌（HTTP 401）",
   at,
 });
-const failedProbe = (at = Date.now()): any => ({
+const failedProbe = (at = Date.now()): ZcodeQuotaProbe => ({
   state: "failed",
   message: "上游答了 HTTP 500",
   at,
 });
-const missingProbe = (at = Date.now()): any => ({ state: "missing", at });
+const missingProbe = (at = Date.now()): ZcodeQuotaProbe => ({ state: "missing", at });
 
 const BUCKET = {
   showName: "GLM-5.3",
+  meter: "token",
+  unitType: "token",
+  capabilities: ["model:glm-5.3"],
   total: 3_000_000,
   used: 120_000,
   remaining: 2_880_000,
+  periodStart: null,
   expiresAt: "2026-12-01T00:00:00.000Z",
   periodEnd: "2026-12-01T00:00:00.000Z",
 };
@@ -339,7 +355,7 @@ const EFFECTIVE_AT = NOW + HOUR;
 const EFFECTIVE_ISO = new Date(EFFECTIVE_AT).toISOString();
 
 /** 一个领到了、还没生效的计划（快照里的形状）。 */
-const PENDING_PLAN = {
+const PENDING_PLAN: ZcodePlan = {
   userPlanId: "upl-test",
   planId: "zcode-v3-start-plan-test",
   name: "ZCODE GLOBAL BUILD",
@@ -500,7 +516,7 @@ check(
 
 section("三、假上游：答复 → 结论");
 
-const probeFor = async (m: Mode): Promise<any> => {
+const probeFor = async (m: Mode): Promise<ProbeShape> => {
   mode = m;
   return await fetchZcodeQuota(ACCOUNT.id);
 };
@@ -712,7 +728,7 @@ writeSession(LOGIN_AT);
 section("账号那一行：被拒的会话在凭据行上也是过期");
 
 /** 凭据行读出来的那一份（面板上每个账号下面那一行）。 */
-const slotReading = (probe: unknown): any => {
+const slotReading = (probe: unknown): SlotReading | undefined => {
   putHealthSnapshot(snapshotOf(probe));
   const slots = kind.credentials.slots(ACCOUNT);
   return slots[0]?.read(ACCOUNT);

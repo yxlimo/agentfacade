@@ -20,6 +20,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { check, finish, section } from "../shared/harness.ts";
+import type { ProviderRow } from "../../lib/providers.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "anthropic-platform-"));
 process.env.FACADE_DATA_DIR = tmp;
@@ -29,11 +30,21 @@ process.env.FACADE_DATA_DIR = tmp;
  * 假上游：只认 Anthropic Messages
  * ------------------------------------------------------------------ */
 
+/** 假上游看到的请求体：Anthropic 形状的那些字段。 */
+interface UpstreamBody {
+  model?: string;
+  stream?: boolean;
+  max_tokens?: number;
+  messages?: { role?: string }[];
+  system?: unknown;
+  choices?: unknown;
+}
+
 interface Seen {
   method: string;
   path: string;
   headers: Record<string, string>;
-  body: any;
+  body: UpstreamBody | null;
 }
 
 const seen: Seen[] = [];
@@ -56,7 +67,7 @@ const USAGE = { input_tokens: 7, cache_read_input_tokens: 197, output_tokens: 22
  * 这种角色（system 在顶层）。少了任一条都说明发来的是别的方言 —— 换成
  * OpenAI 的报文，两条都不满足。
  */
-function anthropicShaped(body: any): string | null {
+function anthropicShaped(body: UpstreamBody | null): string | null {
   if (!body || typeof body !== "object") {
     return "body is not an object";
   }
@@ -66,7 +77,7 @@ function anthropicShaped(body: any): string | null {
   if (!Array.isArray(body.messages)) {
     return "messages is not an array";
   }
-  const bad = body.messages.find((m: any) => m?.role !== "user" && m?.role !== "assistant");
+  const bad = body.messages.find((m) => m?.role !== "user" && m?.role !== "assistant");
   if (bad) {
     return `messages has a role Anthropic does not have: ${String(bad?.role)}`;
   }
@@ -81,7 +92,7 @@ const upstream = http.createServer(async (req, res) => {
   const chunks: Buffer[] = [];
   for await (const chunk of req) chunks.push(chunk as Buffer);
   const raw = Buffer.concat(chunks).toString("utf8");
-  let body: any = null;
+  let body: UpstreamBody | null = null;
   try {
     body = raw ? JSON.parse(raw) : null;
   } catch {
@@ -114,7 +125,7 @@ const upstream = http.createServer(async (req, res) => {
     return;
   }
 
-  if (body.stream === true) {
+  if (body?.stream === true) {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
     const frame = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
     res.write(
@@ -124,7 +135,7 @@ const upstream = http.createServer(async (req, res) => {
           id: "msg_fake",
           type: "message",
           role: "assistant",
-          model: body.model,
+          model: body?.model,
           content: [],
           stop_reason: null,
           // 输入在 message_start 里报，输出在 message_delta 里报 —— 上游就是这么
@@ -156,7 +167,7 @@ const upstream = http.createServer(async (req, res) => {
       id: "msg_fake",
       type: "message",
       role: "assistant",
-      model: body.model,
+      model: body?.model,
       content: [{ type: "text", text: "ok" }],
       stop_reason: "end_turn",
       stop_sequence: null,
@@ -189,22 +200,33 @@ const server = app.listen(0, "127.0.0.1");
 await new Promise<void>((resolve) => server.once("listening", () => resolve()));
 const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 
+/** 网关答复里被断言的那几格。 */
+interface AnswerJson {
+  object?: string;
+  model?: string;
+  type?: string;
+  content?: { text?: string }[];
+  choices?: { message?: { content?: string } }[];
+  hint?: string;
+  error?: { message?: string };
+}
+
 async function call(
   path: string,
   body: unknown,
   // 会话头这类要由测试指定的头从这儿进；content-type 仍是固定的（客户端那份
   // 顶不掉网关的）。
   extraHeaders: Record<string, string> = {},
-): Promise<{ status: number; json: any; text: string }> {
+): Promise<{ status: number; json: AnswerJson | null; text: string }> {
   const res = await fetch(`${base}${path}`, {
     method: "POST",
     headers: { ...extraHeaders, "content-type": "application/json" },
     body: JSON.stringify(body),
   });
   const text = await res.text();
-  let json: any = null;
+  let json: AnswerJson | null = null;
   try {
-    json = JSON.parse(text);
+    json = JSON.parse(text) as AnswerJson;
   } catch {
     /* SSE 或者错误页 */
   }
@@ -221,6 +243,20 @@ function lastSeen(): Seen {
  * ------------------------------------------------------------------ */
 
 section("登记");
+
+/** 开放平台那一行（只有平台 id 是这里真正读的那一格）。 */
+const AUP_ROW = {
+  id: "aup-account",
+  platform: "aup",
+  kind: "anthropic",
+  region: "",
+  alias: "",
+  enabled: true,
+  weight: 0,
+  policy: "single",
+  createdAt: 0,
+  updatedAt: 0,
+} satisfies ProviderRow;
 
 const kind = kindOf("anthropic");
 check("kindOf(\"anthropic\") 不是 null", kind !== null, String(kind));
@@ -241,8 +277,8 @@ check(
 );
 check(
   "目录这一层是空的（目录走平台那一行）",
-  (kind?.models({ platform: "aup" } as any) ?? []).length === 0,
-  String((kind?.models({ platform: "aup" } as any) ?? []).length),
+  (kind?.models(AUP_ROW) ?? []).length === 0,
+  String((kind?.models(AUP_ROW) ?? []).length),
 );
 
 section("建平台与账号");
@@ -257,8 +293,8 @@ check("平台建得起来", created.ok === true, created.message);
 check("类型写进去了", openPlatformOf("aup")?.kind === "anthropic", String(openPlatformOf("aup")?.kind));
 check(
   "推理地址取的是平台那一行的",
-  kind?.baseUrl({ platform: "aup" } as any) === upstreamBase,
-  String(kind?.baseUrl({ platform: "aup" } as any)),
+  kind?.baseUrl(AUP_ROW) === upstreamBase,
+  String(kind?.baseUrl(AUP_ROW)),
 );
 
 const added = addAccount({ platform: "aup" });

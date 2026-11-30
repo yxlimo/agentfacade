@@ -92,7 +92,7 @@ check("解开的是十位 unix 秒", /^\d{10}$/.test(stamp), stamp);
 section("token");
 
 // 一个编出来的 JWT：载荷里 jti 是账号 id，exp 是到期时刻
-const fakeJwt = (payload: any) =>
+const fakeJwt = (payload: Record<string, unknown>) =>
   `${Buffer.from(JSON.stringify({ typ: "JWT", alg: "HS512" })).toString("base64url")}.${Buffer.from(
     JSON.stringify(payload),
   ).toString("base64url")}.sig`;

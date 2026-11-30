@@ -19,6 +19,7 @@ import { join } from "node:path";
 import http from "node:http";
 
 import { check, finish } from "../shared/harness.ts";
+import type { QoderSession } from "../../lib/qoder/auth/session.ts";
 // The module under test reaches the store while it loads, and the store wants
 // a data dir of its own. Give it a throwaway one so the check never touches a
 // real data dir, and never talks to a real upstream.
@@ -30,10 +31,27 @@ process.env.FACADE_DATA_DIR = scratchDir;
  * 假平台
  * ------------------------------------------------------------------ */
 
+/** 平台活动列表里的一条（字段按上游原样）。 */
+interface CampaignRow {
+  campaignKey?: string | number | null;
+  campaignId?: string | number | null;
+  claimStatus?: string | null;
+  actionType?: string | null;
+  startAt?: number | null;
+  endAt?: number | null;
+  benefit?: { amount?: number | string | null; kind?: string | null } | null;
+}
+
+/** 领取接口的答复：状态码与正文（正文是上游原样）。 */
+interface ClaimAnswer {
+  status: number;
+  body: unknown;
+}
+
 /** 每个账号的活动列表：按令牌分（每个账号一份令牌）。 */
-const lists: Record<string, any[]> = {};
+const lists: Record<string, CampaignRow[]> = {};
 /** 领取的答复：按活动 id 分。 */
-const claims: Record<string, { status: number; body: any }> = {};
+const claims: Record<string, ClaimAnswer> = {};
 /** 平台被叫了哪些接口。 */
 const hits: string[] = [];
 
@@ -80,7 +98,17 @@ const headers = qoderClaimHeaders({
   machineId: "mid",
   machineToken: "mtok",
   machineType: "mtype",
-} as any);
+  schemaVersion: 1,
+  region: "cn",
+  clientId: "cid",
+  refreshToken: "rtok",
+  userId: "uid",
+  expiresAtMs: Date.now() + 3600_000,
+  refreshExpiresAtMs: Date.now() + 86_400_000,
+  generation: 1,
+  loginAtMs: Date.now(),
+  refreshedAtMs: Date.now(),
+} satisfies QoderSession);
 const machineHeaders = Object.keys(headers).filter((k) => k.toLowerCase().startsWith("cosy-machine"));
 check("不发机器身份的头", machineHeaders.length === 0, JSON.stringify(machineHeaders));
 check("留了 Cosy-ClientType", headers["Cosy-ClientType"] === "10");
@@ -102,7 +130,7 @@ const rows = [
   { campaignKey: "act-invite", claimStatus: "CLAIMABLE", actionType: "INVITE_FRIENDS", startAt: now - 10, endAt: now + 10 },
 ];
 
-const picked = claimableCampaigns(rows, now).map((r: any) => r.campaignKey).sort();
+const picked = claimableCampaigns(rows, now).map((r) => r.campaignKey).sort();
 check(
   "VIEW_DETAILS 的也能领",
   picked.includes("act-daily"),
@@ -194,7 +222,7 @@ setSecret(`session:provider:${globalId}`, "session", {
 const nowSec = Math.floor(Date.now() / 1000);
 
 /** 一条每日签到活动。 */
-function daily(key: string, status: string, startAt = nowSec - 60, endAt = nowSec + 3600): any {
+function daily(key: string, status: string, startAt = nowSec - 60, endAt = nowSec + 3600): CampaignRow {
   return {
     campaignKey: key,
     campaignId: key,

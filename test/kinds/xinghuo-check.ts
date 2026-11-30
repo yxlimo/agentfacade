@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { check, section, finish } from "../shared/harness.ts";
+import type { ProviderRow } from "../../lib/providers.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "xinghuo-"));
 process.env.FACADE_DATA_DIR = tmp;
@@ -41,7 +42,7 @@ const PROVIDER = {
   policy: "single",
   createdAt: 0,
   updatedAt: 0,
-} as any;
+} satisfies ProviderRow;
 
 /* ------------------------------------------------------------------ *
  * 平台登记

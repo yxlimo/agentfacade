@@ -17,6 +17,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { check, finish, section } from "../shared/harness.ts";
+import type { InternAiBalance, InternAiCreditPack } from "../../lib/intern-ai/quota.ts";
+import type { InternAiCredits } from "../../lib/intern-ai/quota-plugin.ts";
+import type { HealthSnapshot } from "../../lib/provider-kinds.ts";
+import type { QuotaProbe } from "../../lib/quota-plugin-registry.ts";
+import type { ProviderRow } from "../../lib/providers.ts";
 
 // 临时目录走系统的 tmpdir：写死的 /tmp 在 Windows 上落到当前盘的根上，
 // 而且两次运行会撞在同一个目录上。
@@ -24,7 +29,6 @@ const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "test-intern-ai-quota-vie
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
 const { kindOf } = await import("../../lib/provider-kinds.ts");
-
 // 厂商那几行不再由代码补（平台行是用户在面板上自己建的）：这一节要用的行，
 // 测试自己造一行。
 const { insertVendorPlatform } = await import("../shared/vendor-platform.ts");
@@ -43,7 +47,7 @@ const PROVIDER = {
   policy: "single",
   createdAt: 0,
   updatedAt: 0,
-} as any;
+} satisfies ProviderRow;
 
 /** 平台的时刻是「本地时间（UTC+8），没有时区」。 */
 function platformStamp(ms: number): string {
@@ -75,7 +79,7 @@ const WINDOW_7D = {
   nextRecoverAt: "2026-10-29 12:56:38",
 };
 
-function balance(over: Record<string, unknown> = {}): any {
+function balance(over: Partial<InternAiBalance> = {}): InternAiBalance {
   return {
     availableCredits: 506.179,
     activePackageCount: 1,
@@ -119,9 +123,9 @@ const {
 const PLUGIN_ID = "intern-ai-credits";
 
 /** 一份结论（与 probe 落进快照的那一份同一个形状）。 */
-function snapshotWith(bal: any, packs: any = PACKS): any {
-  const credits = { balance: bal, packs };
-  let probe;
+function snapshotWith(bal: InternAiBalance | null, packs: InternAiCreditPack[] = PACKS): HealthSnapshot {
+  const credits: InternAiCredits = { balance: bal, packs };
+  let probe: QuotaProbe;
   if (!bal) {
     probe = { state: "missing", views: [], recoverAt: null, message: "没有会话" };
   } else if (internAiBlocked(bal)) {
@@ -131,7 +135,15 @@ function snapshotWith(bal: any, packs: any = PACKS): any {
   } else {
     probe = { state: "ok", views: internAiCreditsViews(PROVIDER, credits), recoverAt: null, message: "" };
   }
-  return { plugins: { [PLUGIN_ID]: { [PROVIDER.id]: probe } } };
+  // 只有插件桶：这一层读的就是它，其余桶空着也不影响。
+  // 只有插件桶：这一层读的就是它，其余桶空着也不影响。
+  return {
+    qoder: {},
+    minimax: {},
+    zcode: {},
+    workbuddy: {},
+    plugins: { [PLUGIN_ID]: { [PROVIDER.id]: probe } },
+  };
 }
 
 section("面板看得到窗口（那才是端砚的使用限额）");
@@ -229,7 +241,9 @@ section("平台说账号不可用，就不再往它发请求");
   check("平台没报 access_status（null）→ 不拦", unreportedOut === false, String(unreportedOut));
 
   const legacy = balance();
-  delete legacy.accessStatus;
+  // 老数据里压根没有 access_status 这个键：这是故意造的半个 fixture，
+  // 上游的类型把它写成必填，这里只能按实际形状删掉。
+  delete (legacy as Partial<InternAiBalance>).accessStatus;
   const legacyOut = kindOf("openai")?.outOfCredits(PROVIDER, snapshotWith(legacy));
   check("老数据没有 access_status → 不误判", legacyOut === false, String(legacyOut));
 }

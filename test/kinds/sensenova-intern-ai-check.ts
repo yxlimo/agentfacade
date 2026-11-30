@@ -20,6 +20,48 @@ import net from "node:net";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { check, section, finish, counts, startGateway as startHarness } from "../shared/harness.ts";
+import type { QuotaView } from "../../lib/provider-kinds.ts";
+
+/** 目录里的一条模型（Anthropic 形状：字段是平铺的）。 */
+interface CatalogModel {
+  id?: string;
+  context_window?: number;
+  max_output_tokens?: number;
+  reasoning?: boolean;
+  tool_call?: boolean;
+}
+
+/** 管理接口回的上游那一行。 */
+interface UpstreamRow {
+  id?: string;
+  state?: string;
+  credential?: { kind?: string; status?: string };
+  quota?: QuotaView;
+}
+
+/** 管理接口的答复（这个文件只读这几格）。 */
+interface AdminReply {
+  upstreams?: UpstreamRow[];
+  quotas?: QuotaView[];
+  id?: string;
+  ok?: boolean;
+  message?: string;
+  error?: string;
+  raw?: string;
+  httpStatus?: number;
+}
+
+/** 客户端发一次请求拿回来的答复。 */
+interface ChatReply {
+  status: number;
+  json: {
+    choices?: { message?: { content?: string } }[];
+    content?: { text?: string }[];
+    usage?: { prompt_tokens?: number };
+    error?: { message?: string };
+  } | null;
+  text: string;
+}
 
 // 临时目录走系统的 tmpdir：写死的 /tmp 在 Windows 上落到当前盘的根上，
 // 而且两次运行会撞在同一个目录上。
@@ -317,7 +359,7 @@ const fake = http.createServer(async (req, res) => {
   const chunks: Buffer[] = [];
   for await (const chunk of req) chunks.push(chunk as Buffer);
   const raw = Buffer.concat(chunks).toString("utf8");
-  let body: any = {};
+  let body: { model?: unknown; stream?: unknown } = {};
   try {
     body = raw ? JSON.parse(raw) : {};
   } catch {
@@ -514,7 +556,7 @@ await waitForSnapshot();
 
 const token = fs.readFileSync(path.join(DATA_DIR, "admin-token"), "utf8").trim();
 
-async function admin(method: string, body: unknown = {}): Promise<any> {
+async function admin(method: string, body: unknown = {}): Promise<AdminReply> {
   const res = await fetch(`${base}${SERVICE}/${method}`, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
@@ -522,7 +564,7 @@ async function admin(method: string, body: unknown = {}): Promise<any> {
   });
   const text = await res.text();
   try {
-    return JSON.parse(text);
+    return JSON.parse(text) as AdminReply;
   } catch {
     return { raw: text, httpStatus: res.status };
   }
@@ -597,7 +639,7 @@ function writeSecret(id: string, kind: string, data: unknown): void {
 function readSecret(id: string): string | null {
   const conn = db();
   try {
-    const row = conn.prepare("SELECT data FROM secrets WHERE id = ?").get(id) as any;
+    const row = conn.prepare("SELECT data FROM secrets WHERE id = ?").get(id) as { data?: string } | undefined;
     return row?.data ? String(row.data) : null;
   } finally {
     conn.close();
@@ -607,14 +649,14 @@ function readSecret(id: string): string | null {
 /** 一个上游现在的状态。 */
 async function upstreamStateOf(id: string): Promise<string> {
   const res = await admin("ListUpstreams");
-  const found = (res.upstreams ?? []).find((u: any) => u.id === id);
+  const found = (res.upstreams ?? []).find((u) => u.id === id);
   return String(found?.state ?? "");
 }
 
 /** 一个上游的凭据状态。 */
-async function upstreamCredentialOf(id: string): Promise<any> {
+async function upstreamCredentialOf(id: string): Promise<UpstreamRow["credential"] | null> {
   const res = await admin("ListUpstreams");
-  const found = (res.upstreams ?? []).find((u: any) => u.id === id);
+  const found = (res.upstreams ?? []).find((u) => u.id === id);
   return found?.credential ?? null;
 }
 
@@ -730,10 +772,10 @@ section("模型目录");
  * 显式要 Anthropic 形状：下面比的是 `context_window` / `tool_call` 这些
  * Anthropic 形状的平铺字段（默认形状是 OpenAI 的，那里没有它们）。
  */
-async function waitForModels(group: string, count: number): Promise<any[]> {
+async function waitForModels(group: string, count: number): Promise<CatalogModel[]> {
   for (let i = 0; i < 60; i++) {
     const res = await fetch(`${base}/${group}/v1/models?dialect=anthropic`);
-    const body = await res.json();
+    const body = (await res.json()) as { data?: CatalogModel[] };
     const models = body?.data ?? [];
     if (models.length >= count) {
       return models;
@@ -747,11 +789,11 @@ const senseModels = await waitForModels("sensenova", 2);
 check("SenseNova 的目录里有模型", senseModels.length >= 2, String(senseModels.length));
 check(
   "SenseNova 的模型 id 是上游的那些",
-  senseModels.some((m: any) => m.id === "sensenova-6.8-flash-lite") &&
-    senseModels.some((m: any) => m.id === "deepseek-v4-flash"),
-  JSON.stringify(senseModels.map((m: any) => m.id)),
+  senseModels.some((m) => m.id === "sensenova-6.8-flash-lite") &&
+    senseModels.some((m) => m.id === "deepseek-v4-flash"),
+  JSON.stringify(senseModels.map((m) => m.id)),
 );
-const senseLite = senseModels.find((m: any) => m.id === "sensenova-6.8-flash-lite");
+const senseLite = senseModels.find((m) => m.id === "sensenova-6.8-flash-lite");
 check("上下文是平台报的", senseLite?.context_window === 1048576, String(senseLite?.context_window));
 check("输出上限是平台报的", senseLite?.max_output_tokens === 65536, String(senseLite?.max_output_tokens));
 check("平台说能思考就是能思考", senseLite?.reasoning === true);
@@ -761,11 +803,11 @@ const internModels = await waitForModels("intern-ai", 2);
 check("书生·端砚的目录里有模型", internModels.length >= 2, String(internModels.length));
 check(
   "书生·端砚的模型 id 是上游的那些",
-  internModels.some((m: any) => m.id === "intern-s2") &&
-    internModels.some((m: any) => m.id === "qwen3.8-27b"),
-  JSON.stringify(internModels.map((m: any) => m.id)),
+  internModels.some((m) => m.id === "intern-s2") &&
+    internModels.some((m) => m.id === "qwen3.8-27b"),
+  JSON.stringify(internModels.map((m) => m.id)),
 );
-const internS2 = internModels.find((m: any) => m.id === "intern-s2");
+const internS2 = internModels.find((m) => m.id === "intern-s2");
 check("上下文是控制台那份清单给的", internS2?.context_window === 131072, String(internS2?.context_window));
 check("能力是控制台那份清单给的", internS2?.tool_call === true && internS2?.reasoning === true);
 
@@ -776,7 +818,12 @@ check("能力是控制台那份清单给的", internS2?.tool_call === true && in
 section("请求");
 
 /** 客户端发一次请求。 */
-async function chat(group: string, model: string, extra: Record<string, unknown> = {}, path = "chat/completions"): Promise<any> {
+async function chat(
+  group: string,
+  model: string,
+  extra: Record<string, unknown> = {},
+  path = "chat/completions",
+): Promise<ChatReply> {
   const res = await fetch(`${base}/${group}/v1/${path}`, {
     method: "POST",
     headers: { "content-type": "application/json", "anthropic-version": "2023-06-01" },
@@ -787,9 +834,9 @@ async function chat(group: string, model: string, extra: Record<string, unknown>
     }),
   });
   const text = await res.text();
-  let json: any = null;
+  let json: ChatReply["json"] = null;
   try {
-    json = JSON.parse(text);
+    json = JSON.parse(text) as ChatReply["json"];
   } catch {
     /* not JSON */
   }
@@ -871,8 +918,8 @@ section("额度");
 await refreshQuota();
 
 const withQuota = await admin("ListUpstreams");
-const senseUpstream = (withQuota.upstreams ?? []).find((u: any) => u.id === "sensenova");
-const internUpstream = (withQuota.upstreams ?? []).find((u: any) => u.id === "intern-ai");
+const senseUpstream = (withQuota.upstreams ?? []).find((u) => u.id === "sensenova");
+const internUpstream = (withQuota.upstreams ?? []).find((u) => u.id === "intern-ai");
 
 check("SenseNova 的额度是积分", Boolean(senseUpstream?.quota?.credits));
 check("SenseNova 没有余额（它不是中转站）", senseUpstream?.quota?.balance === undefined, JSON.stringify(senseUpstream?.quota));
@@ -942,7 +989,7 @@ check(
 await new Promise((r) => setTimeout(r, 5500));
 const balance = await admin("GetBalance", { upstreamId: "sensenova" });
 // 每一条额度是某个账号的（upstreamId 填的是账号 id，accountId 与它同一个）。
-const senseBalance = (balance.quotas ?? []).find((b: any) => b.accountId === SENSE_ID);
+const senseBalance = (balance.quotas ?? []).find((b) => b.accountId === SENSE_ID);
 check("问平台得来的也是积分", Boolean(senseBalance?.credits), JSON.stringify(senseBalance));
 check(
   "问平台得来的数与快照里的一样",

@@ -53,8 +53,37 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "workbuddy-catalog-tool-"));
  * 造一份客户端的 product config
  * ------------------------------------------------------------------ */
 
+/** 客户端那份 product config 里的一个模型（字段按脚本读的那些）。 */
+interface ProductModel {
+  id: string;
+  name?: string;
+  credits?: string;
+  maxInputTokens?: number;
+  maxOutputTokens?: number;
+  supportsImages?: boolean;
+  supportsToolCall?: boolean;
+  supportsReasoning?: boolean;
+  onlyReasoning?: boolean;
+  reasoning?: {
+    supportedEfforts?: string[];
+    defaultEffort?: string;
+    canDisableThinking?: boolean;
+    effort?: string;
+    summary?: string;
+  };
+  videoGeneration?: { aspectRatios?: string[] };
+  labels?: string[];
+}
+
+/** 客户端那份 product config：脚本按这些字段读，别的字段它不看。 */
+interface ProductConfig {
+  genieVersion: string;
+  agents: { name: string; models: string[] }[];
+  models: ProductModel[];
+}
+
 /** 一份最小的配置：两个 chat 模型，外加每一种该被过滤的。 */
-function productConfig(credits = "x0.11"): any {
+function productConfig(credits = "x0.11"): ProductConfig {
   return {
     genieVersion: "9.9.9",
     agents: [

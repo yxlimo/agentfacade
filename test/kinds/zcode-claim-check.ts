@@ -1085,7 +1085,7 @@ reset("offer");
 // 假上游的 preview 这时答的是「没有 data 字段」（实测形状）。
 const previewHitsBefore = previewHits;
 const preview = await fetch(`${process.env.ZCODE_BASE_URL}/api/v1/zcode-plan/billing/preview`);
-const previewBody: any = await preview.json();
+const previewBody = (await preview.json()) as { data?: { plans?: unknown[] } };
 const oldJudgement = Boolean(previewBody?.data?.plans?.length);
 check(
   "旧判据的前提成立：preview 此刻答的是「没有 data 字段」",

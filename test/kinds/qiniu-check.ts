@@ -25,6 +25,9 @@ const { openPlatformKeyOf } = await import("../../lib/open-platform-credentials.
 const { setSecret } = await import("../../lib/store.ts");
 const { kindOf, policiesOfKind } = await import("../../lib/provider-kinds.ts");
 import type { HealthSnapshot } from "../../lib/provider-kinds.ts";
+import type { ProviderRow } from "../../lib/providers.ts";
+import type { QuotaProbe } from "../../lib/quota-plugin-registry.ts";
+import type { QiniuQuota } from "../../lib/qiniu/quota.ts";
 // 种类登记在注册表里：导入它，种类才都在。
 await import("../../lib/kinds/index.ts");
 const { platformOfAny } = await import("../../lib/platforms.ts");
@@ -88,23 +91,21 @@ const PROVIDER = {
   policy: "single",
   createdAt: 0,
   updatedAt: 0,
-} as any;
+} satisfies ProviderRow;
 
 /**
  * 一个只带七牛云的快照。别的家是空的。
  *
  * 七牛的额度没有具名桶：它在插件桶里（插件 id → 账号 id → 那一份）。
  */
-function snapshotWith(quota: unknown): any {
+function snapshotWith(quota: QuotaProbe | null): HealthSnapshot {
   return {
     qoder: {},
     minimax: {},
     zcode: {},
     workbuddy: {},
-    tokenrhythm: {},
-    sensenova: {},
-    internAi: {},
-    plugins: { [qiniuQuotaPlugin.id]: { [PROVIDER.id]: quota } },
+    // 这一格允许是 null：那是「快照里没有这一份」的写法（见下面的空快照用例）。
+    plugins: { [qiniuQuotaPlugin.id]: { [PROVIDER.id]: quota } } as unknown as HealthSnapshot["plugins"],
   };
 }
 
@@ -117,7 +118,7 @@ const QUOTA = { respacks: parseRespackOverview(OVERVIEW), at: Date.now() };
  * 快照存的是结论（状态 + 面板那几行），不是门户的原样答复：怎么读答复是插件的事，
  * 读完了才写进快照。
  */
-function okProbe(quota: unknown): any {
+function okProbe(quota: QiniuQuota): QuotaProbe {
   return { state: "ok", views: qiniuQuotas(PROVIDER, quota), recoverAt: null, message: "" };
 }
 
@@ -202,7 +203,7 @@ check("资源包没有到期时间", credits?.lots?.[0]?.expiresAt === 0, String
 section("用尽了吗");
 
 /** 两个包都空了：门户说的一点不剩。 */
-const EMPTY_PROBE = { state: "no_quota", views: [], recoverAt: null, message: "资源包全部用尽" };
+const EMPTY_PROBE: QuotaProbe = { state: "no_quota", views: [], recoverAt: null, message: "资源包全部用尽" };
 check("两个包都空了 → 用尽", kind?.outOfCredits(PROVIDER, snapshotWith(EMPTY_PROBE)) === true);
 check(
   "还有一个包有剩 → 没用尽",

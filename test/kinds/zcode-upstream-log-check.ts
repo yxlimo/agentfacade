@@ -29,12 +29,19 @@ import { check, section, finish } from "../shared/harness.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "zcode-upstream-log-"));
 process.env.FACADE_DATA_DIR = tmp;
 
-async function caught(run: () => Promise<unknown>): Promise<any> {
+/** 抛出来的那个错误：这里只读它身上的那几格。 */
+interface CaughtError {
+  status?: number;
+  upstreamStatus?: number;
+  message?: string;
+}
+
+async function caught(run: () => Promise<unknown>): Promise<CaughtError | null> {
   try {
     await run();
     return null;
   } catch (e) {
-    return e;
+    return e as CaughtError;
   }
 }
 
@@ -79,7 +86,7 @@ setSecret(sessionId(accountId), "session", {
 async function ask(options: { stream?: boolean } = {}): Promise<{
   line: string;
   lines: string[];
-  error: any;
+  error: CaughtError | null;
   answer: string;
 }> {
   const capture = captureLog({ methods: ["warn"] });

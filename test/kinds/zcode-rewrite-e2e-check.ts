@@ -35,6 +35,48 @@ import os from "node:os";
 import path from "node:path";
 import { check, section, sleep, finish } from "../shared/harness.ts";
 
+/** 一帧 SSE 的载荷：两种方言的字段都可能出现，这里只列这个文件读的那几格。 */
+interface FramePayload {
+  type?: string;
+  index?: number;
+  delta?: DeltaBody;
+  content?: ContentBlock[];
+  choices?: { delta?: ChoicePart; message?: ChoicePart }[];
+  content_block?: ContentBlock;
+}
+
+/** Anthropic 的 delta：字段名按 delta 的类型变（text / thinking / partial_json）。 */
+interface DeltaBody {
+  type?: string;
+  text?: string;
+  thinking?: string;
+  partial_json?: string;
+  [field: string]: unknown;
+}
+
+/** Anthropic 答复里的一个内容块。 */
+interface ContentBlock {
+  type?: string;
+  text?: string;
+  thinking?: string;
+  input?: unknown;
+  id?: string;
+  name?: string;
+}
+
+/** OpenAI 的 delta / message。 */
+interface ChoicePart {
+  content?: string;
+  reasoning_content?: string;
+  tool_calls?: { function?: { arguments?: string } }[];
+}
+
+/** 上游收到的请求体：这个文件只读这几格。 */
+interface UpstreamRequest {
+  model?: string;
+  stream?: boolean;
+  tools?: unknown[];
+}
 const show = (text: string) => JSON.stringify(text);
 
 /* ------------------------------------------------------------------ *
@@ -102,7 +144,7 @@ const USAGE = { input_tokens: 11, output_tokens: 37 };
  * ------------------------------------------------------------------ */
 
 /** Every request the gateway made, for the "it really went upstream" assertions */
-const seen: { path: string; body: any }[] = [];
+const seen: { path: string; body: UpstreamRequest | null }[] = [];
 
 const frame = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 
@@ -122,8 +164,8 @@ async function writeSplit(res: http.ServerResponse, text: string, pieces = 2): P
 }
 
 /** The answer's blocks, in the order the model emits them */
-function blocksOf(withTools: boolean): any[] {
-  const blocks: any[] = [{ type: "thinking", thinking: THINKING }];
+function blocksOf(withTools: boolean): ContentBlock[] {
+  const blocks: ContentBlock[] = [{ type: "thinking", thinking: THINKING }];
   blocks.push({ type: "text", text: ANSWER_TEXT });
   if (withTools) blocks.push({ type: "tool_use", id: "toolu_fake_zcode_1", name: "read", input: TOOL_INPUT });
   return blocks;
@@ -213,9 +255,9 @@ async function writeStream(res: http.ServerResponse, withTools: boolean): Promis
 const upstream = http.createServer(async (req, res) => {
   const chunks: Buffer[] = [];
   for await (const chunk of req) chunks.push(chunk as Buffer);
-  let body: any = null;
+  let body: UpstreamRequest | null = null;
   try {
-    body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as UpstreamRequest;
   } catch {
     body = null;
   }
@@ -319,7 +361,7 @@ reloadAggregate();
 interface Answer {
   status: number;
   text: string;
-  json: any;
+  json: FramePayload | null;
 }
 
 async function post(path: string, body: unknown): Promise<Answer> {
@@ -334,9 +376,9 @@ async function post(path: string, body: unknown): Promise<Answer> {
       signal: AbortSignal.timeout(15_000),
     });
     const text = await res.text();
-    let json: any = null;
+    let json: FramePayload | null = null;
     try {
-      json = JSON.parse(text);
+      json = JSON.parse(text) as FramePayload;
     } catch {
       /* SSE */
     }
@@ -368,12 +410,12 @@ function framesOf(text: string): Frame[] {
 }
 
 /** The parsed payload of every data-carrying frame */
-function payloadsOf(frames: Frame[]): any[] {
-  const out: any[] = [];
+function payloadsOf(frames: Frame[]): FramePayload[] {
+  const out: FramePayload[] = [];
   for (const item of frames) {
     if (!item?.data || !item.data.startsWith("{")) continue;
     try {
-      out.push(JSON.parse(item.data));
+      out.push(JSON.parse(item.data) as FramePayload);
     } catch {
       /* not JSON: not ours */
     }
@@ -382,7 +424,7 @@ function payloadsOf(frames: Frame[]): any[] {
 }
 
 /** Concatenate the `text_delta` texts of an Anthropic answer, in arrival order */
-function textOf(payloads: any[]): string {
+function textOf(payloads: FramePayload[]): string {
   let text = "";
   for (const payload of payloads) {
     if (payload?.type === "content_block_delta" && payload?.delta?.type === "text_delta") {
@@ -393,7 +435,7 @@ function textOf(payloads: any[]): string {
 }
 
 /** Concatenate the deltas of one block, by their own field */
-function blockDeltas(payloads: any[], type: string, field: string, index: number): string {
+function blockDeltas(payloads: FramePayload[], type: string, field: string, index: number): string {
   let text = "";
   for (const payload of payloads) {
     if (payload?.type !== "content_block_delta" || payload?.index !== index) continue;
@@ -418,7 +460,7 @@ const occurrences = (text: string) => text.split("::code-comment").length - 1;
  * too, so the buffered answer is counted by the same code
  * (`lib/zcode/rewrite-answer.ts` must leave thinking and tool input alone).
  */
-function anthropicCarried(payloads: any[]): string {
+function anthropicCarried(payloads: (FramePayload | null)[]): string {
   let carried = "";
   for (const payload of payloads) {
     if (Array.isArray(payload?.content)) {
@@ -438,7 +480,7 @@ function anthropicCarried(payloads: any[]): string {
 }
 
 /** The same, for an OpenAI answer: a buffered message and a streamed delta are one shape */
-function openaiCarried(payloads: any[]): string {
+function openaiCarried(payloads: (FramePayload | null)[]): string {
   let carried = "";
   for (const payload of payloads) {
     const choice = payload?.choices?.[0];
@@ -721,7 +763,7 @@ function breakingStream(piece: string, message: string): ReadableStream<Uint8Arr
 section("1. 流式 /v1/messages");
 
 let anthropicFrames: Frame[] = [];
-let anthropicPayloads: any[] = [];
+let anthropicPayloads: FramePayload[] = [];
 
 {
   const answer = await post("/v1/messages", {
@@ -814,7 +856,7 @@ section("3. 非流式");
     messages: [{ role: "user", content: "review this" }],
   });
   check("Anthropic：请求答 200", answer.status === 200, `HTTP ${answer.status} ${answer.text.slice(0, 300)}`);
-  const content: any[] = Array.isArray(answer.json?.content) ? answer.json.content : [];
+  const content: ContentBlock[] = Array.isArray(answer.json?.content) ? answer.json.content : [];
   const text = content.find((block) => block?.type === "text")?.text ?? "";
   check("Anthropic：正文是渲染后的 Markdown", text === RENDERED, `want ${show(RENDERED)}\n     got  ${show(text)}`);
   check("Anthropic：正文里没有指令原文", !text.includes("::code-comment"), show(text));
@@ -871,7 +913,7 @@ section("4. 残留的尾巴在 content_block_stop 之前");
   // client that has already closed the block
   const frames = anthropicFrames;
   /** The payload of one frame, or undefined when there is no such frame */
-  const payloadOf = (item: Frame | undefined): any => (item ? payloadsOf([item])[0] : undefined);
+  const payloadOf = (item: Frame | undefined): FramePayload | undefined => (item ? payloadsOf([item])[0] : undefined);
   const stop = frames.findIndex((item) => {
     const parsed = payloadOf(item);
     return parsed?.type === "content_block_stop" && parsed?.index === 1;
@@ -929,7 +971,7 @@ section("5. 非文本块逐字节");
         payload?.index === 0 &&
         payload?.delta?.type === "thinking_delta",
     )
-    .map((payload) => String(payload.delta.thinking ?? ""));
+    .map((payload) => String(payload.delta?.thinking ?? ""));
   check(
     `思考块的分段与上游一致（${THINKING_DELTAS.length} 段、边界相同）`,
     thinkingPieces.length === THINKING_DELTAS.length &&

@@ -86,7 +86,7 @@ const upstream = http.createServer((req, res) => {
 });
 
 await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
-const upstreamBase = `http://127.0.0.1:${(upstream.address() as any).port}`;
+const upstreamBase = `http://127.0.0.1:${(upstream.address() as { port: number }).port}`;
 
 /* ------------------------------------------------------------------ *
  * 网关
@@ -160,8 +160,20 @@ async function startGateway(): Promise<Gateway> {
   return local;
 }
 
+/** 面板方法的答复（这里用到的就这几格）。 */
+interface PanelBody {
+  id?: string;
+  code?: string;
+  ok?: boolean;
+  platform?: { id?: string };
+}
+
 /** 打一个面板的方法（Connect over HTTP）。 */
-async function call(gw: Gateway, method: string, body: unknown = {}): Promise<any> {
+async function call(
+  gw: Gateway,
+  method: string,
+  body: unknown = {},
+): Promise<{ status: number; body: PanelBody | null }> {
   const res = await fetch(`${gw.base}${SERVICE}/${method}`, {
     method: "POST",
     headers: {
@@ -171,11 +183,12 @@ async function call(gw: Gateway, method: string, body: unknown = {}): Promise<an
     body: JSON.stringify(body),
   });
   const text = await res.text();
-  let parsed: any = null;
+  let parsed: PanelBody | null = null;
   try {
-    parsed = text ? JSON.parse(text) : null;
+    parsed = text ? (JSON.parse(text) as PanelBody) : null;
   } catch {
-    parsed = text;
+    // 面板没有回 JSON：这一格读不出字段，调用方拿它当「没有这一格」。
+    parsed = null;
   }
   return { status: res.status, body: parsed };
 }

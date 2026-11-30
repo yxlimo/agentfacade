@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { check, finish } from "../shared/harness.ts";
+import type { TokenRhythmAccountStatus } from "../../lib/tokenrhythm/wallet.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tokenrhythm-check-"));
 process.env.FACADE_DATA_DIR = tmp;
 
@@ -30,15 +31,24 @@ function tenant(
   available: number,
   gift: number,
   nextExpiryAt: string | null,
-  extra: Partial<Record<string, unknown>> = {},
-): any {
+  extra: Partial<TokenRhythmAccountStatus> = {},
+): TokenRhythmAccountStatus {
   return {
     accountId: `tokenrhythm-${index}`,
     account: `190***${index}`,
     name: `账号 ${index}`,
     hasKey: true,
-    wallet: { availableCny: available, giftAvailableCny: gift },
-    credits: nextExpiryAt ? { summary: { nextExpiryAt } } : null,
+    credential: null,
+    wallet: {
+      currency: "CNY",
+      availableCny: available,
+      giftAvailableCny: gift,
+      rechargeCny: 0,
+      giftTotalCny: gift,
+      giftStatus: "active",
+      asOf: null,
+    },
+    credits: nextExpiryAt ? { summary: { expiringCny: gift, nextExpiryAt }, list: [] } : null,
     error: null,
     ...extra,
   };
@@ -91,11 +101,11 @@ markAccountOutOfMoney("tokenrhythm-4");
 const after = usableAccounts(mixed);
 check(
   "被标记的账号被排除",
-  !after.some((t: any) => t.accountId === "tokenrhythm-4"),
-  JSON.stringify(after.map((t: any) => t.accountId)),
+  !after.some((t) => t.accountId === "tokenrhythm-4"),
+  JSON.stringify(after.map((t) => t.accountId)),
 );
 check("其它账号不受影响", after.length === 2, String(after.length));
-check("剩下的是本金那个和读不到余额那个", after.map((t: any) => t.accountId).join(",") === "tokenrhythm-3,tokenrhythm-5", after.map((t: any) => t.accountId).join(","));
+check("剩下的是本金那个和读不到余额那个", after.map((t) => t.accountId).join(",") === "tokenrhythm-3,tokenrhythm-5", after.map((t) => t.accountId).join(","));
 
 console.log("");
 console.log("余额不足的错误");

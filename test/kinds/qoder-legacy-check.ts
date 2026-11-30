@@ -30,7 +30,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { captureLog } from "../shared/log-capture.ts";
-
+import type { Json } from "../../lib/json.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "qoder-legacy-"));
 process.env.FACADE_DATA_DIR = tmp;
 // 「默认」那几条断言测的是没设置时的行为：部署里钉了这个键的话，它们测的就不是
@@ -114,16 +114,23 @@ function waiter(): { waits: number[]; sleep: (ms: number) => Promise<void> } {
     },
   };
 }
+/** 抛出来的那个错误：这一节只看它身上的那几格。 */
+interface ThrownError extends Error {
+  status?: number;
+  type?: string;
+  hint?: string;
+  retryAfterSec?: number;
+}
 
 /** 把这个生成器读完。 */
-async function drain(gen: AsyncGenerator<any>): Promise<any[]> {
-  const out: any[] = [];
+async function drain(gen: AsyncGenerator<Json>): Promise<Json[]> {
+  const out: Json[] = [];
   for await (const chunk of gen) out.push(chunk);
   return out;
 }
 
 /** 跑一次，把抛出来的错误收下（不抛给测试框架）。 */
-async function thrownBy(run: () => Promise<unknown>): Promise<any> {
+async function thrownBy(run: () => Promise<unknown>): Promise<unknown> {
   try {
     await run();
     return undefined;
@@ -370,7 +377,7 @@ section("5. 等过一次仍是排队：是排队，不是账号坏了");
 {
   const { waits, sleep } = waiter();
   let calls = 0;
-  let thrown: any;
+  let thrown: ThrownError | undefined;
   try {
     await drain(
       legacyWithRetry(
@@ -383,7 +390,7 @@ section("5. 等过一次仍是排队：是排队，不是账号坏了");
       ),
     );
   } catch (e) {
-    thrown = e;
+    thrown = e as ThrownError;
   }
   const failure = thrown ? classifyUpstreamError(thrown) : null;
   const { cooldownForFailure } = await import("../../lib/router/account-cooldown.ts");
@@ -421,7 +428,7 @@ section("5b. 策略那一层不会在同一个账号上再跑一轮");
   const { waits, sleep } = waiter();
   let sends = 0;
   let runs = 0;
-  let thrown: any;
+  let thrown: ThrownError | undefined;
   try {
     await runWithRetries(
       { id: "qoder-legacy-test" },
@@ -443,7 +450,7 @@ section("5b. 策略那一层不会在同一个账号上再跑一轮");
       { sleep: async () => {} },
     );
   } catch (e) {
-    thrown = e;
+    thrown = e as ThrownError;
   }
   check("抛了", Boolean(thrown));
   check("策略只把这个账号跑了一轮", runs === 1, String(runs));
@@ -457,7 +464,7 @@ section("5c. 不是排队的错误一次都不重试");
 {
   const { waits, sleep } = waiter();
   let calls = 0;
-  let thrown: any;
+  let thrown: ThrownError | undefined;
   try {
     await drain(
       legacyWithRetry(
@@ -470,7 +477,7 @@ section("5c. 不是排队的错误一次都不重试");
       ),
     );
   } catch (e) {
-    thrown = e;
+    thrown = e as ThrownError;
   }
   check("抛了", Boolean(thrown));
   check("只打了一次上游", calls === 1, String(calls));
@@ -492,13 +499,13 @@ section("5d. 开关关着（默认）等一次；打开就一次都不等，客�
 async function queueOnlyRun(): Promise<{
   calls: number;
   waits: number[];
-  thrown: any;
+  thrown: ThrownError | undefined;
   hint: string;
   retryAfterSec: unknown;
 }> {
   const { waits, sleep } = waiter();
   let calls = 0;
-  let thrown: any;
+  let thrown: ThrownError | undefined;
   try {
     await drain(
       legacyWithRetry(
@@ -511,7 +518,7 @@ async function queueOnlyRun(): Promise<{
       ),
     );
   } catch (e) {
-    thrown = e;
+    thrown = e as ThrownError;
   }
   return { calls, waits, thrown, hint: String(thrown?.hint ?? ""), retryAfterSec: thrown?.retryAfterSec };
 }
@@ -550,7 +557,7 @@ check(
 {
   const { waits, sleep } = waiter();
   let calls = 0;
-  let thrown: any;
+  let thrown: ThrownError | undefined;
   try {
     await drain(
       legacyWithRetry(
@@ -563,7 +570,7 @@ check(
       ),
     );
   } catch (e) {
-    thrown = e;
+    thrown = e as ThrownError;
   }
   check("控制组（开关开着）：纯粹的 403 只打一次上游", calls === 1, String(calls));
   check("控制组（开关开着）：一次都没等", waits.length === 0, JSON.stringify(waits));

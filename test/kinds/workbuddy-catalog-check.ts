@@ -285,7 +285,18 @@ console.log("the effort levels the upstream declares");
 // its picker on `supportedEfforts?.length`, so `["high"]` shows a dropdown with
 // one choice in it. An empty list is the other trap: it is a value, so the merge
 // takes it over the table's list — the model then loses the levels it can pick.
-const catalogueOf = (entries: any[]): WorkBuddyModel[] => {
+/** 上游目录里的一条（这里只用 id 与 reasoning 两处）。 */
+interface CatalogueEntryInput {
+  id: string;
+  reasoning?: {
+    supportedEfforts?: string[];
+    defaultEffort?: string;
+    effort?: string;
+    summary?: string;
+  };
+}
+
+const catalogueOf = (entries: CatalogueEntryInput[]): WorkBuddyModel[] => {
   const remote = parseRemoteCatalog({ data: { agents: [{ models: entries.map((e) => e.id) }], models: entries } });
   if (!remote) throw new Error("the payload has no catalogue in it");
   return curateCatalog(remote);
