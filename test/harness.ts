@@ -54,7 +54,8 @@ const LOG_TAIL = 2000;
  * 的方法：令牌被认了才走得到路由里，答 404（unimplemented）；令牌不对就是
  * 401。别的网关有它自己的令牌 —— 所以这个 404 就是「这个端口上是我们」。
  */
-const CONNECT_PROBE_PATH = "/agentfacade.admin.v1.AdminService/__harness_probe__";
+const ADMIN_SERVICE_PATH = "/agentfacade.admin.v1.AdminService";
+const CONNECT_PROBE_PATH = `${ADMIN_SERVICE_PATH}/__harness_probe__`;
 
 export interface GatewayOptions {
   /** 不给就 mkdtemp 一个临时目录。 */
@@ -72,6 +73,12 @@ export interface GatewayOptions {
    * 之后，否则它还在写的 SQLite 会把文件写回来。
    */
   cleanupDataDir?: boolean;
+  /**
+   * Presets to create after the gateway answers health
+   *
+   * No presets are created unless the caller names ids explicitly
+   */
+  presets?: string[];
 }
 
 export interface Gateway {
@@ -367,6 +374,40 @@ async function waitForSchema(dataDir: string, child: ChildProcess): Promise<void
   throw new Error("网关起来了，但库里一直没有 secrets 表");
 }
 
+/**
+ * Create named simulated-client platform rows through the admin API
+ *
+ * The product startup no longer seeds rows, so a helper that seeds by default would show
+ * behavior users never see, such as deleted rows coming back after a restart
+ */
+async function seedPresets(base: string, dataDir: string, presets: string[] | undefined): Promise<void> {
+  const ids = presets ?? [];
+  const { simulatedPlatformInput } = await import("./simulated-platform.ts");
+  const { ADMIN_ERROR_HEADER, PLATFORM_ALREADY_EXISTS } = await import("../lib/admin/error-codes.ts");
+  if (ids.length === 0) {
+    return;
+  }
+  const token = readAdminToken(dataDir);
+  if (!token) {
+    throw new Error("播种预置平台时读不到面板令牌");
+  }
+
+  for (const id of ids) {
+    const input = simulatedPlatformInput(id);
+    const res = await fetch(`${base}${ADMIN_SERVICE_PATH}/AddPlatform`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify(input),
+      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+    });
+    const body = await res.text();
+    const already = !res.ok && res.headers.get(ADMIN_ERROR_HEADER) === PLATFORM_ALREADY_EXISTS;
+    if (!res.ok && !already) {
+      throw new Error(`预置平台 ${id} 没建起来（${res.status}）：${body.slice(0, 500)}`);
+    }
+  }
+}
+
 /** 子进程是不是在这段时间里走了。 */
 function died(child: ChildProcess, ms: number): Promise<boolean> {
   if (exited(child)) return Promise.resolve(true);
@@ -552,6 +593,16 @@ export async function startGateway(options: GatewayOptions = {}): Promise<Gatewa
         tried.push(`第 ${attempt} 次：端口 ${port} —— 子进程在建表之后退了`);
         await sleep(retryDelay());
         continue;
+      }
+      try {
+        await seedPresets(base, dataDir, options.presets);
+      } catch (e) {
+        lastOutput = output.text;
+        await terminate(child);
+        removeTempDir(dataDir, removable);
+        throw new Error(
+          `网关预置平台没建起来（第 ${attempt}/${MAX_ATTEMPTS} 次，端口 ${port}）：${String(e)}\n${output.text.slice(-LOG_TAIL)}`,
+        );
       }
       const state: GatewayState = {
         child,

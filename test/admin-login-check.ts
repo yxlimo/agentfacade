@@ -5,18 +5,15 @@
 // 不真的登录：起一个假的上游（回答 device code 与 state），看网关是不是把
 // 「开始」分派到了对的地方、状态机是不是按预期的走、半凭据有没有漏进日志。
 
-import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { startGateway as startHarness, check, finish } from "./harness.ts";
-import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 
 import { simulatedPlatformInput } from "./simulated-platform.ts";
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 // 临时目录走系统的 tmpdir：写死的 /tmp 在 Windows 上落到当前盘的根上，
 // 而且两次运行会撞在同一个目录上。
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "test-admin-login-"));

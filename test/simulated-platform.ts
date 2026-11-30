@@ -10,9 +10,13 @@ import { isSimulatedClientId, SIMULATED_CLIENTS } from "../lib/platform-catalog.
 
 /** The catalog facts an RPC caller sends to AddPlatform. */
 export function simulatedPlatformInput(id: string): { id: string; label: string; baseUrl: string; kind: string } {
-  if (!isSimulatedClientId(id)) throw new Error(`${id} is not a simulated client id`);
+  if (!isSimulatedClientId(id)) {
+    throw new Error(`${id} is not a simulated client id`);
+  }
   const preset = SIMULATED_CLIENTS.find((client) => client.id === id);
-  if (!preset) throw new Error(`${id} is not in the simulated client catalog`);
+  if (!preset) {
+    throw new Error(`${id} is not in the simulated client catalog`);
+  }
   return { id, label: preset.label, baseUrl: "", kind: preset.kind };
 }
 

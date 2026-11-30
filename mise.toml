@@ -393,6 +393,10 @@ run = "node --experimental-strip-types test/models-dialect-check.ts"
 description = "Check that the panel's published models and the root route publish the same numbers"
 run = "node --experimental-strip-types test/catalog-parity-check.ts"
 
+[tasks."test:harness:presets"]
+description = "Check that startGateway seeds the visible simulated-client platform rows through the panel API"
+run = "node --experimental-strip-types test/harness-presets-check.ts"
+
 [tasks."test:config"]
 description = "Check that the settings the panel can change take effect at once (no restart)"
 run = "node --experimental-strip-types test/config-restart-check.ts"
@@ -718,7 +722,7 @@ depends = ["test:minimax:fallback", "test:minimax:credits", "test:minimax:credit
 
 [tasks."check:misc"]
 description = "Catalogue parity, cleanup rules, the helper scripts, the privacy scanner and the offline matrix (test/, helper/, check-privacy.ts)"
-depends = ["test:catalog-parity", "test:cleanup", "test:helper", "test:privacy", "test:log", "test:verify", "test:probe", "test:fake-upstream", "test:e2e:matrix", "test:workbuddy", "test:data-dir"]
+depends = ["test:catalog-parity", "test:harness:presets", "test:cleanup", "test:helper", "test:privacy", "test:log", "test:verify", "test:probe", "test:fake-upstream", "test:e2e:matrix", "test:workbuddy", "test:data-dir"]
 
 [tasks."test:verify"]
 description = "Check the diff-based gate chooser (which gates each change needs)"

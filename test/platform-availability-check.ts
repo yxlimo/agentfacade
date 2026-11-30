@@ -49,7 +49,6 @@ const { writeOpenPlatformKey } = await import("../lib/open-platform-credentials.
 const { writePluginField } = await import("../lib/quota-plugin-credentials.ts");
 const { QINIU_ACCOUNT_FIELD } = await import("../lib/qiniu/account.ts");
 const { qiniuQuotaPlugin } = await import("../lib/qiniu/quota-plugin.ts");
-const { updateOpenPlatform } = await import("../lib/open-platforms.ts");
 const { QINIU_INFER_BASE } = await import("../lib/qiniu/config.ts");
 const { putHealthSnapshot, clearHealthSnapshot } = await import("../lib/health-cache.ts");
 const { setCooldown, clearCooldown } = await import("../lib/cooldown.ts");
