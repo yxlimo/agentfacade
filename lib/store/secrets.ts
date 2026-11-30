@@ -11,9 +11,26 @@ export type SecretKind = "session" | "key" | "account" | "salt";
 export interface SecretRow {
   id: string;
   kind: string;
-  data: any;
+  /**
+   * 存的是一段 JSON 快照，形状随 kind 而定（会话、key、门户凭据各不相同）。
+   * 这里只保证它是「从 JSON 里读出来的东西」，字段由调用方自己收窄。
+   */
+  data: unknown;
   updatedAt: number;
 }
+/**
+ * secrets 表的一行原样：列名就是库里那些，值类型不猜。
+ *
+ * 字段依据 lib/store/schema.ts 的 CREATE TABLE secrets：
+ * id / kind / data / updated_at。
+ */
+interface SecretDbRow {
+  id: unknown;
+  kind: unknown;
+  data: unknown;
+  updated_at: unknown;
+}
+
 /** Read a secret; a broken row counts as no secret. */
 export function getSecret<T>(id: string): T | null {
   const row = store().prepare("SELECT data FROM secrets WHERE id = ?").get(id) as
@@ -49,14 +66,25 @@ export function deleteSecret(id: string): void {
 export function listSecrets(prefix = ""): SecretRow[] {
   const rows = store()
     .prepare("SELECT id, kind, data, updated_at FROM secrets WHERE id LIKE ? ORDER BY id")
-    .all(`${prefix.replace(/[%_]/g, "")}%`) as any[];
+    // SAFETY: SELECT 的列与 SecretDbRow 逐列对上；node:sqlite 的 all() 返回
+    // Record<string, SQLOutputValue>[]，编译器看不到列名，只能在这里说一次。
+    // 值仍是 unknown，由下面逐列收窄。
+    .all(`${prefix.replace(/[%_]/g, "")}%`) as unknown as SecretDbRow[];
   return rows.map((r) => {
-    let data: any = null;
-    try {
-      data = JSON.parse(r.data);
-    } catch {
-      data = null;
+    let data: unknown = null;
+    // 只有文本才谈得上解析；不是文本的行当没有数据
+    if (typeof r.data === "string") {
+      try {
+        data = JSON.parse(r.data);
+      } catch {
+        data = null;
+      }
     }
-    return { id: r.id, kind: r.kind, data, updatedAt: Number(r.updated_at) };
+    return {
+      id: String(r.id ?? ""),
+      kind: String(r.kind ?? ""),
+      data,
+      updatedAt: Number(r.updated_at ?? 0),
+    };
   });
 }
