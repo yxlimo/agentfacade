@@ -1,50 +1,49 @@
 // lib/catalog-billing.ts — what an upstream's /models says about billing, in one shape.
 //
-// Every platform describes price its own way: a flat object per model with
-// per-million strings (tokenrhythm), a bare pricing object with no currency and
-// no unit (sensenova), per-token USD buried in a modality array (intern-ai), or a
-// nested cost tree with time-of-day multipliers (opencode-go). Callers should not
-// grow a branch per platform, so the differences live in a descriptor table and
-// one reader walks it.
+// A price belongs to the model reply, not to the platform row that fetched it
+// A lookup keyed by the row's id or kind mixes a user-named instance with a platform
+// template, and every new reply shape has to be added to a table before it can be read
+// Here every model object is searched with the same field families and containers, so
+// a platform nobody registered still reports whatever price its own reply stated
 //
-// Three of the four are the same object: three roles (input / output / cache read),
-// a unit and a currency. Those are pure data in BILLING_DESCRIPTORS. intern-ai
-// picks its prices out of arrays by `type`, which a plain path cannot express, so a
-// descriptor may carry a `read` hook that returns the same raw shape — the
-// normalising and assembling below stays shared. Only the platform that needs it
-// fills the hook; the table is deliberately not a generic query language.
+// Units and currencies are taken from the reply or not taken at all
+// An undeclared unit stays "unknown" and its number is reported unchanged; inferring
+// per-million from the size of a number would print a price six orders of magnitude
+// away from the truth
+// The one piece of arithmetic here is a declared per-token price becoming per-million
 //
-// Units are normalised here and only here: a per-token price becomes a per-million
-// price by ×1e6, because that is the one unit every platform can be compared in.
-//
-// Discounts are not modelled. tokenrhythm reports has_discount plus discount_* and
-// effective_* prices; this reader takes the effective price first and falls back to
-// the listed price, so what surfaces is what a request actually costs right now.
-// When the panel grows a place to show "was 8, now 4" the original price can be
-// added then — until it does, keeping the two would only create a field that
-// silently shows the list price for a discounted model.
+// A discounted model reports the price in force, because that is what a request costs
+// A time window carries only its factor: the nested `when` expression would need a
+// second parser before it could be shown, so half of it is not carried at all
 
-/** How a model is charged. */
+/** How a model is charged */
 export type BillingMode = "token" | "multiplier" | "none";
 
-/** The currencies the platforms report. Anything else is treated as unreported. */
+/** The currencies an upstream can state. Anything else is treated as unreported */
 export type BillingCurrency = "CNY" | "USD";
 
 /**
- * A price's basis as the upstream states it.
+ * The basis as the upstream stated it
  *
- * "unknown" is not "per million by default": without a unit the number cannot be
- * normalised, and guessing one would print a price that is off by six orders of
- * magnitude.
+ * "unknown" is not "per million by default": without a declaration the number cannot
+ * be normalised, and guessing one would print a price that is off by six orders of
+ * magnitude
  */
 export type BillingUnit = "per_million" | "per_token" | "unknown";
 
-/** One model's billing, platform-independent. */
+/** One model's billing, platform-independent */
 export interface ModelBilling {
   mode: BillingMode;
+  /**
+   * The basis the reply stated, or "unknown" when it stated none
+   *
+   * This is separate from `unknown`: a price with an unknown basis is still a price,
+   * while `unknown` means the reply was not a price at all
+   */
+  unit?: BillingUnit;
   /** Only in token mode; absent when the upstream does not say which currency */
   currency?: BillingCurrency;
-  /** Always per million tokens, whatever unit the upstream used */
+  /** Scaled to per million only when the reply declared a per-token basis */
   inputPerMillion?: number;
   outputPerMillion?: number;
   cacheReadPerMillion?: number;
@@ -53,26 +52,26 @@ export interface ModelBilling {
   /** Time-of-day multipliers, copied as the upstream reports them */
   multipliers?: { factor: number; note?: string }[];
   /**
-   * The platform answered, but not with a price. Callers show nothing for this
-   * model rather than 0 — see the rule in `readModelBilling`
+   * The upstream answered, but not with a price
+   * Callers show nothing for this model rather than 0 — see the rule in `readModelBilling`
    */
   unknown?: boolean;
   /**
-   * This billing came from a person's override, not from the upstream.
+   * This billing came from a person's override, not from the upstream
    *
    * It states where the value came from, not whether it differs: an override that
    * repeats the upstream's own numbers is still `overridden`. Callers label the
-   * price with it; nothing may infer it by comparing values.
+   * price with it; nothing may infer it by comparing values
    */
   overridden?: boolean;
 }
 
 /**
- * The billing a person wrote for one model, before it is checked.
+ * The billing a person wrote for one model, before it is checked
  *
  * Every field is optional: a missing `mode` is "nobody said", which is not the
  * same as `mode: "none"` — that one is a person stating the model is not charged
- * for at all.
+ * for at all
  */
 export interface BillingOverride {
   mode?: string;
@@ -83,14 +82,14 @@ export interface BillingOverride {
   multiplier?: number;
 }
 
-/** The three modes a person may pick. */
+/** The three modes a person may pick */
 const OVERRIDE_MODES: BillingMode[] = ["none", "token", "multiplier"];
 
 /**
- * What is wrong with one billing override, or null when it is fine.
+ * What is wrong with one billing override, or null when it is fine
  *
  * The message names the field instead of saying "invalid": a row carries four
- * boxes, and "invalid" alone would leave a person hunting through them.
+ * boxes, and "invalid" alone would leave a person hunting through them
  */
 export function billingOverrideProblem(billing: BillingOverride): string | null {
   if (billing.mode !== undefined && !OVERRIDE_MODES.includes(billing.mode as BillingMode)) {
@@ -99,7 +98,7 @@ export function billingOverrideProblem(billing: BillingOverride): string | null 
   if (billing.currency !== undefined) {
     const currency = billing.currency.trim().toUpperCase();
     // Only these two: another code has no symbol and no rate to normalise against,
-    // so storing one would just print a string the panel cannot read.
+    // so storing one would just print a string the panel cannot read
     if (currency !== "CNY" && currency !== "USD") {
       return `billing currency is not CNY/USD: ${billing.currency}`;
     }
@@ -119,15 +118,15 @@ export function billingOverrideProblem(billing: BillingOverride): string | null 
 }
 
 /**
- * The billing a person wrote, as the catalogue carries it.
+ * The billing a person wrote, as the catalogue carries it
  *
- * `mode` absent means no override at all: the caller keeps whatever it had.
+ * `mode` absent means no override at all: the caller keeps whatever it had
  *
  * Only the fields the chosen mode reads are carried — a price left over from the
  * mode a person switched away from would otherwise sit in the catalogue looking
  * current. Note the two meanings of `none` meeting here: a person writes it for
  * "not charged", while the reader in this file uses it for "nothing to report";
- * `overridden` is what tells them apart downstream.
+ * `overridden` is what tells them apart downstream
  */
 export function overrideBilling(billing: BillingOverride): ModelBilling | undefined {
   const mode = billing.mode as BillingMode | undefined;
@@ -149,127 +148,127 @@ export function overrideBilling(billing: BillingOverride): ModelBilling | undefi
   return out;
 }
 
-/** The billing roles a descriptor maps paths to. */
 type Role = "input" | "output" | "cacheRead";
 
-/** Where the currency comes from: a literal, a field of the model, or nowhere. */
-type CurrencySource =
-  | { kind: "literal"; value: BillingCurrency }
-  | { kind: "field"; paths: string[] }
-  | { kind: "none" };
+// Field families, folded to letters and digits so case and separators do not matter
+// An input role is also found in `input_price_per_million` and `prompt_price`
+const INPUT_KEYS = new Set([
+  "input",
+  "inputprice",
+  "prompt",
+  "promptprice",
+  "inputpricepermillion",
+  "promptpricepermillion",
+]);
+const OUTPUT_KEYS = new Set([
+  "output",
+  "outputprice",
+  "completion",
+  "completionprice",
+  "outputpricepermillion",
+  "completionpricepermillion",
+]);
+// `cached_prompt` is the name typed array entries use for a cache read
+const CACHE_KEYS = new Set([
+  "cacheread",
+  "cachereadprice",
+  "cachedinput",
+  "inputcacheread",
+  "cachedprompt",
+  "cachereadpricepermillion",
+]);
+// A value field only prices a role when the role comes from its parent object or
+// from a sibling `type` / `role`; `read` is the leaf of a nested `cache.read`
+const VALUE_KEYS = new Set(["price", "cost", "costusd", "costcny", "amount", "read"]);
+// Containers that hold counts, lists or superseded prices, never a current price
+// `discount_pricing` is the price a model was cut from; `effective_pricing` is read
+const SKIP_KEYS = new Set([
+  "limit",
+  "limits",
+  "usage",
+  "modalities",
+  "discountpricing",
+  "multipliers",
+]);
+const META_KEYS = new Set(["unit", "currency", "type", "role"]);
 
-/**
- * What a `read` hook returns. Still in the upstream's own unit — the reader below
- * scales it, so a hook never does arithmetic on prices itself.
- */
-export interface RawBillingReading {
-  input?: number;
-  output?: number;
-  cacheRead?: number;
-  /** For a platform whose unit differs per model */
-  unit?: BillingUnit;
-  /** For a platform that states the currency on the model instead of the descriptor */
-  currency?: BillingCurrency;
+// Every object in a reply is descended into, so the model itself and wrappers such
+// as `billing`, `price`, `price_info`, `token_pricing`, `model_pricing` and modality
+// arrays are covered without being named here. The three below carry precedence:
+// a currently effective price beats a listed one, which beats a nested `cost` tree
+// Paths not under any of them come last; count containers and superseded prices
+// are skipped above instead of being mistaken for a current quote
+const CONTAINER_RANKS = ["effectivepricing", "pricing", "cost"];
+
+const MAX_DEPTH = 12;
+
+function fold(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
-/** Everything that differs between platforms. */
-export interface BillingDescriptor {
-  /** Role to candidate paths, best first (a fallback is tried only if the first is missing) */
-  roles: Partial<Record<Role, string[]>>;
-  unit: BillingUnit;
-  currency: CurrencySource;
-  /** Path to a multiplier-billing number */
-  credits?: string[];
-  /** Path to an array of `{ factor }` time-of-day multipliers */
-  multipliers?: string;
-  /** Escape hatch for shapes a path cannot express */
-  read?: (model: unknown) => RawBillingReading;
-}
-
-const TOKENRHYTHM: BillingDescriptor = {
-  // effective_* is the price in force now; pricing is the list price it was cut from
-  roles: {
-    input: ["effective_pricing.prompt", "pricing.prompt"],
-    output: ["effective_pricing.completion", "pricing.completion"],
-    cacheRead: ["effective_pricing.cache_read", "pricing.cache_read"],
-  },
-  unit: "per_million",
-  currency: { kind: "field", paths: ["effective_pricing.currency", "pricing.currency", "currency"] },
-};
-
-const SENSENOVA: BillingDescriptor = {
-  roles: {
-    input: ["pricing.prompt"],
-    output: ["pricing.completion"],
-    cacheRead: ["pricing.input_cache_read"],
-  },
-  // The platform reports neither a unit nor a currency, so there is nothing to
-  // normalise against (see the unknown rule below)
-  unit: "unknown",
-  currency: { kind: "none" },
-};
-
-const INTERN_AI: BillingDescriptor = {
-  // Prices live in a per-modality array keyed by type, so roles come from the hook
-  roles: {},
-  unit: "per_token",
-  currency: { kind: "literal", value: "USD" },
-  read: (model) => {
-    const row = model as { input_modalities?: unknown; output_modalities?: unknown } | null;
-    const reading: RawBillingReading = {};
-    for (const item of pricingItems(row?.input_modalities)) {
-      const type = String(item?.type ?? "");
-      if (type === "prompt") reading.input = toNumber(item?.cost_usd);
-      else if (type === "cached_prompt") reading.cacheRead = toNumber(item?.cost_usd);
-    }
-    for (const item of pricingItems(row?.output_modalities)) {
-      if (String(item?.type ?? "") === "completion") reading.output = toNumber(item?.cost_usd);
-    }
-    return reading;
-  },
-};
-
-const OPENCODE_GO: BillingDescriptor = {
-  roles: {
-    input: ["cost.text.input.price"],
-    output: ["cost.text.output.price"],
-    cacheRead: ["cost.text.input.cache.read"],
-  },
-  unit: "per_million",
-  // No currency field; this platform prices in dollars
-  currency: { kind: "literal", value: "USD" },
-  multipliers: "cost.multipliers",
-};
-
-/**
- * The platforms whose catalogue carries billing, by the name the rest of the code
- * uses for them. A platform not in here simply has no billing to read.
- */
-export const BILLING_DESCRIPTORS: Record<string, BillingDescriptor> = {
-  tokenrhythm: TOKENRHYTHM,
-  sensenova: SENSENOVA,
-  "intern-ai": INTERN_AI,
-  "opencode-go": OPENCODE_GO,
-};
-
-/** An array of `{ pricing: [...] }` modality entries flattened to their pricing items. */
-function pricingItems(modalities: unknown): any[] {
-  if (!Array.isArray(modalities)) return [];
-  const items: any[] = [];
-  for (const modality of modalities) {
-    const pricing = (modality as { pricing?: unknown } | null)?.pricing;
-    if (Array.isArray(pricing)) items.push(...pricing);
+/** A case-insensitive string field, or undefined when it is absent or not a string */
+function stringField(node: Record<string, unknown>, wanted: string): string | undefined {
+  for (const key of Object.keys(node)) {
+    if (fold(key) !== wanted) continue;
+    const value = node[key];
+    return typeof value === "string" ? value : undefined;
   }
-  return items;
+  return undefined;
 }
 
-/**
- * A number from what the upstream sent, or undefined.
- *
- * Upstreams send prices as strings ("8.00000000"), as numbers, and as null or a
- * missing key when they have nothing to say. A bad value is "not reported", never
- * 0: 0 means a free model, and reporting one has to be deliberate
- */
+function roleOfKey(key: string): Role | undefined {
+  if (INPUT_KEYS.has(key)) return "input";
+  if (OUTPUT_KEYS.has(key)) return "output";
+  if (CACHE_KEYS.has(key) || key === "cache") return "cacheRead";
+  return undefined;
+}
+
+function roleOfType(value: unknown): Role | undefined {
+  const type = fold(typeof value === "string" ? value : "");
+  if (type === "prompt" || type === "input") return "input";
+  if (type === "completion" || type === "output") return "output";
+  if (CACHE_KEYS.has(type) || type === "cache") return "cacheRead";
+  return undefined;
+}
+
+/** A declared unit, or undefined when there is no declaration to interpret */
+function unitOf(value: unknown): BillingUnit | undefined {
+  const text = fold(typeof value === "string" ? value : "");
+  if (text === "token" || text === "tokens" || text === "pertoken" || text === "pertokens") {
+    return "per_token";
+  }
+  if (["million", "1m", "per1m", "per1mtokens", "permillion", "permilliontokens"].includes(text)) {
+    return "per_million";
+  }
+  // A declaration we cannot interpret is not a licence to guess
+  return text ? "unknown" : undefined;
+}
+
+function unitOfKey(key: string): BillingUnit | undefined {
+  if (key.endsWith("permillion") || key.endsWith("per1mtokens")) return "per_million";
+  if (key.endsWith("pertoken") || key.endsWith("tokenprice")) return "per_token";
+  return undefined;
+}
+
+function currencyOf(value: unknown): BillingCurrency | undefined {
+  const text = String(value ?? "").trim().toUpperCase();
+  return text === "CNY" || text === "USD" ? text : undefined;
+}
+
+function currencyOfKey(key: string): BillingCurrency | undefined {
+  if (key.endsWith("usd")) return "USD";
+  if (key.endsWith("cny")) return "CNY";
+  return undefined;
+}
+
+function rankOf(segments: string[]): number {
+  for (let rank = 0; rank < CONTAINER_RANKS.length; rank++) {
+    if (segments.includes(CONTAINER_RANKS[rank])) return rank;
+  }
+  return CONTAINER_RANKS.length;
+}
+
+/** A number from what the upstream sent, or undefined when it has nothing to say */
 function toNumber(value: unknown): number | undefined {
   if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
   if (typeof value !== "string") return undefined;
@@ -280,61 +279,117 @@ function toNumber(value: unknown): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
+interface Candidate {
+  role: Role;
+  value: number;
+  unit: BillingUnit;
+  currency?: BillingCurrency;
+  rank: number;
+}
+
 /**
- * A value walked out of an upstream JSON body. The shapes differ per platform, so
- * this is the widest thing a body can hold — each reader narrows what it needs
+ * Walk one reply and collect every leaf that could be a price
+ *
+ * The role comes from a role field at the leaf, an ancestor key such as `input`,
+ * or a sibling `type` on a typed array entry. The unit and currency come from the
+ * nearest declaration on the way down, then from the leaf's own field name. Their
+ * absence is carried as "unknown" and "not stated" rather than filled with a guess
  */
-type FieldValue = string | number | boolean | null | Record<string, unknown> | FieldValue[] | undefined;
-
-/** A value at a dotted path, or undefined when any step is missing. */
-function at(model: unknown, path: string): FieldValue {
-  let current: any = model;
-  for (const key of path.split(".")) {
-    if (current === null || typeof current !== "object") return undefined;
-    current = current[key];
+function collectPrices(
+  node: unknown,
+  segments: string[],
+  roleHint: Role | undefined,
+  unitHint: BillingUnit | undefined,
+  currencyHint: BillingCurrency | undefined,
+  candidates: Candidate[],
+  depth: number,
+): void {
+  if (depth > MAX_DEPTH || node === null || typeof node !== "object") return;
+  if (Array.isArray(node)) {
+    for (let index = 0; index < node.length; index++) {
+      collectPrices(node[index], segments, roleHint, unitHint, currencyHint, candidates, depth + 1);
+    }
+    return;
   }
-  return current as FieldValue;
+  const object = node as Record<string, unknown>;
+  const localUnit = unitOf(stringField(object, "unit")) ?? unitHint;
+  const localCurrency = currencyOf(stringField(object, "currency")) ?? currencyHint;
+  const typedRole = roleOfType(stringField(object, "type") ?? stringField(object, "role"));
+  for (const key of Object.keys(object)) {
+    const folded = fold(key);
+    if (META_KEYS.has(folded) || SKIP_KEYS.has(folded)) continue;
+    const value = object[key];
+    if (value === null || value === undefined) continue;
+    const nestedRole = roleOfKey(folded) ?? typedRole ?? roleHint;
+    if (typeof value === "object") {
+      collectPrices(value, [...segments, folded], nestedRole, localUnit, localCurrency, candidates, depth + 1);
+      continue;
+    }
+    const amount = toNumber(value);
+    if (amount === undefined) continue;
+    const role = roleOfKey(folded) ?? (VALUE_KEYS.has(folded) ? nestedRole : undefined);
+    if (!role) continue;
+    candidates.push({
+      role,
+      value: amount,
+      unit: localUnit ?? unitOfKey(folded) ?? "unknown",
+      currency: localCurrency ?? currencyOfKey(folded),
+      rank: rankOf(segments),
+    });
+  }
 }
 
-/** The first path that yields a number. */
-function firstNumber(model: unknown, paths: string[] | undefined): number | undefined {
-  for (const path of paths ?? []) {
-    const n = toNumber(at(model, path));
-    if (n !== undefined) return n;
+/** A scalar `credits` anywhere in the reply: a price expressed as a factor */
+function findCredits(node: unknown, depth: number): number | undefined {
+  if (depth > MAX_DEPTH || node === null || typeof node !== "object") return undefined;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = findCredits(item, depth + 1);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+  const object = node as Record<string, unknown>;
+  for (const key of Object.keys(object)) {
+    if (fold(key) !== "credits") continue;
+    const value = toNumber(object[key]);
+    if (value !== undefined) return value;
+  }
+  for (const value of Object.values(object)) {
+    const found = findCredits(value, depth + 1);
+    if (found !== undefined) return found;
   }
   return undefined;
 }
 
-/** As currencyOf, for a value that may be an unknown string. */
-function asCurrency(value: unknown): BillingCurrency | undefined {
-  return value === "CNY" || value === "USD" ? value : undefined;
-}
-
-function currencyOf(source: CurrencySource, model: unknown): BillingCurrency | undefined {
-  if (source.kind === "literal") return source.value;
-  if (source.kind === "none") return undefined;
-  for (const path of source.paths) {
-    const currency = asCurrency(at(model, path));
-    if (currency) return currency;
+/** Every `{ factor }` under a `multipliers` array, in upstream order */
+function findMultipliers(node: unknown, depth: number): { factor: number }[] {
+  if (depth > MAX_DEPTH || node === null || typeof node !== "object") return [];
+  const out: { factor: number }[] = [];
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      out.push(...findMultipliers(item, depth + 1));
+    }
+    return out;
   }
-  return undefined;
-}
-
-function readMultipliers(model: unknown, path: string | undefined): { factor: number }[] {
-  const rows = path ? at(model, path) : undefined;
-  if (!Array.isArray(rows)) return [];
-  const multipliers: { factor: number }[] = [];
-  for (const row of rows) {
-    // Only the factor travels: `when` is a nested any/all time-window expression,
-    // and inventing a readable note for it would be a second parser for the same
-    // data. Whatever display needs it can read `when` where the catalogue is kept
-    const factor = toNumber((row as { factor?: unknown } | null)?.factor);
-    if (factor !== undefined) multipliers.push({ factor });
+  const object = node as Record<string, unknown>;
+  for (const key of Object.keys(object)) {
+    const value = object[key];
+    if (fold(key) === "multipliers" && Array.isArray(value)) {
+      for (const row of value) {
+        const factor = toNumber((row as { factor?: unknown } | null)?.factor);
+        // Only the factor travels: `when` is a nested time-window expression, and
+        // inventing a readable note for it would be a second parser for the same data
+        if (factor !== undefined) out.push({ factor });
+      }
+      continue;
+    }
+    out.push(...findMultipliers(value, depth + 1));
   }
-  return multipliers;
+  return out;
 }
 
-/** A per-token price as a per-million one, minus the binary noise of the scaling. */
+/** A per-token price as a per-million one, minus the binary noise of the scaling */
 function perMillion(value: number, unit: BillingUnit): number {
   if (unit !== "per_token") return value;
   // 0.0000032 × 1e6 is 3.1999999999999997 in binary floating point; a price with
@@ -343,84 +398,47 @@ function perMillion(value: number, unit: BillingUnit): number {
 }
 
 /**
- * The two names a platform row carries, for looking its descriptor up.
+ * The two names a platform row carries, for callers that still pass them
  *
- * A row has an id and a kind. The kind is the template it was created from, the id
- * is the name the user gave it — `PLATFORM_KIND_OPTIONS` leaves `presetId` empty for
- * these platforms, so the id is nobody's fixed string. Some platforms need no help:
- * tokenrhythm, sensenova and intern-ai are kinds of their own, and those match by
- * kind whatever the row is called. `opencode-go` is the case that forces the id:
- * it is a row with kind `openai` (the OpenAI dialect) and its own base_url, and the
- * kind says nothing about whose models are behind it — only the id names the vendor.
- * So the id is tried first and the kind is the fallback, in one place, rather than
- * each caller guessing.
+ * The parser no longer looks either name up: a price is a statement in the model
+ * reply, so the row's identity has no say in what it reports
  */
 export interface BillingSubject {
-  /** The platform row's id. Absent when a parser inside a platform module only knows its kind. */
+  /** The platform row's id */
   id?: string;
-  /** The kind (template) the row was created from. */
+  /** The kind (template) the row was created from */
   kind: string;
 }
 
-/** The descriptor a platform row points at, or undefined when it has no billing to read. */
-export function descriptorFor(subject: BillingSubject): BillingDescriptor | undefined {
-  if (subject.id) {
-    const byId = BILLING_DESCRIPTORS[subject.id];
-    if (byId) return byId;
+/** Read one model's billing; the platform row's names are not part of the reading */
+export function billingFor(_subject: BillingSubject | undefined, model: unknown): ModelBilling {
+  return readModelBilling("", model);
+}
+
+/**
+ * Read one model's billing from the fields its reply actually carries
+ *
+ * The first argument is kept for callers that name a platform; it does not select
+ * a reader. A model with no price is `mode: "none"` — normal, not an error
+ *
+ * The rule that matters: **0 is not free unless the reply states a currency.** A
+ * reply that gives every role at 0 with no currency has not priced the model, so
+ * the answer is `unknown: true` with no price fields and the panel shows nothing
+ * A reply that states a currency and says 0 has a genuinely free model, and 0 is
+ * reported as 0. An undeclared unit never gets inferred from the number's size
+ */
+export function readModelBilling(_platform: string, model: unknown): ModelBilling {
+  const candidates: Candidate[] = [];
+  collectPrices(model, [], undefined, undefined, undefined, candidates, 0);
+  const best = new Map<Role, Candidate>();
+  for (const candidate of candidates) {
+    const previous = best.get(candidate.role);
+    if (!previous || candidate.rank < previous.rank) best.set(candidate.role, candidate);
   }
-  return BILLING_DESCRIPTORS[subject.kind];
-}
-
-/**
- * Read one model's billing for a platform row.
- *
- * The entry point callers use: it resolves the row's two names (see
- * `BillingSubject`) and hands the reading to the same reader below. A platform with
- * no descriptor is `mode: "none"` — most models have no price to report, which is
- * normal rather than an error.
- */
-export function billingFor(subject: BillingSubject, model: unknown): ModelBilling {
-  const descriptor = descriptorFor(subject);
-  return descriptor ? readBilling(descriptor, model) : { mode: "none" };
-}
-
-/**
- * Read one model's billing by the platform's name.
- *
- * `platform` is a name the descriptor table knows (`tokenrhythm`, `sensenova`, ...);
- * an unknown one, or a model with no billing fields, is `mode: "none"` — a model
- * without a price is normal, not an error. Platform rows go through `billingFor`
- * instead: they carry two names, not one (see `BillingSubject`).
- *
- * The rule that matters: **0 is not free unless the platform says so.** A platform
- * that reports no currency and no unit and has every role at 0 has not priced the
- * model at all (sensenova answers exactly that for every model) — so the answer is
- * `unknown: true` with no price fields, and the panel shows nothing. A platform
- * that names the currency and the unit and says 0 has a genuinely free model
- * (tokenrhythm could), and 0 is reported as 0 with no `unknown`. The same holds for
- * a per-token price with no unit: without a unit it cannot be scaled, so it is
- * reported as unknown rather than as a number six orders of magnitude wrong.
- */
-export function readModelBilling(platform: string, model: unknown): ModelBilling {
-  const descriptor = BILLING_DESCRIPTORS[platform];
-  return descriptor ? readBilling(descriptor, model) : { mode: "none" };
-}
-
-/** The reader itself: one descriptor, one model. */
-function readBilling(descriptor: BillingDescriptor, model: unknown): ModelBilling {
-  const extra = descriptor.read ? descriptor.read(model) : {};
-  const unit = extra.unit ?? descriptor.unit;
-  const currency = extra.currency ?? currencyOf(descriptor.currency, model);
-
-  // The hook and the paths are two ways to the same three roles: whichever found a
-  // role wins, so a platform can use both (a path for some roles, a hook for one)
-  const input = extra.input ?? firstNumber(model, descriptor.roles.input);
-  const output = extra.output ?? firstNumber(model, descriptor.roles.output);
-  const cacheRead = extra.cacheRead ?? firstNumber(model, descriptor.roles.cacheRead);
-  const credits = firstNumber(model, descriptor.credits);
-  const multipliers = readMultipliers(model, descriptor.multipliers);
-  const roles = [input, output, cacheRead];
-  const priced = roles.some((value) => value !== undefined);
+  const chosen = ["input", "output", "cacheRead"].map((role) => best.get(role as Role));
+  const priced = chosen.some((candidate) => candidate !== undefined);
+  const credits = findCredits(model, 0);
+  const multipliers = findMultipliers(model, 0);
 
   if (!priced) {
     // A model can be billed purely by multiplier; a bare factor still says something
@@ -430,19 +448,26 @@ function readBilling(descriptor: BillingDescriptor, model: unknown): ModelBillin
     return multipliers.length ? { mode: "multiplier", multipliers } : { mode: "none" };
   }
 
-  const allZero = roles.every((value) => value === undefined || value === 0);
-  const unsupportedUnit = unit === "unknown";
-  // Both halves are "the platform did not say enough to state a price": no unit at
-  // all, or no currency on an all-zero reply (which is how a platform says it has no
-  // price to give, not that the model is free)
-  const unstated = unsupportedUnit || (currency === undefined && allZero);
-  if (unstated) return { mode: "token", unknown: true };
+  const states = chosen.filter((candidate): candidate is Candidate => candidate !== undefined);
+  const units = new Set(states.map((candidate) => candidate.unit));
+  const unit: BillingUnit =
+    units.size === 1 ? [...units][0] : "unknown";
+  const declared = new Set<BillingCurrency>();
+  for (const candidate of states) {
+    if (candidate.currency) declared.add(candidate.currency);
+  }
+  const currency = declared.size === 1 ? [...declared][0] : undefined;
+  const allZero = states.every((candidate) => candidate.value === 0);
 
-  const billing: ModelBilling = { mode: "token" };
+  // No currency on an all-zero reply is how an upstream says it has no price to give
+  if (currency === undefined && allZero) return { mode: "token", unit, unknown: true };
+
+  const billing: ModelBilling = { mode: "token", unit };
   if (currency) billing.currency = currency;
-  if (input !== undefined) billing.inputPerMillion = perMillion(input, unit);
-  if (output !== undefined) billing.outputPerMillion = perMillion(output, unit);
-  if (cacheRead !== undefined) billing.cacheReadPerMillion = perMillion(cacheRead, unit);
+  const [input, output, cacheRead] = chosen;
+  if (input) billing.inputPerMillion = perMillion(input.value, input.unit);
+  if (output) billing.outputPerMillion = perMillion(output.value, output.unit);
+  if (cacheRead) billing.cacheReadPerMillion = perMillion(cacheRead.value, cacheRead.unit);
   if (credits !== undefined) billing.credits = credits;
   if (multipliers.length) billing.multipliers = multipliers;
   return billing;

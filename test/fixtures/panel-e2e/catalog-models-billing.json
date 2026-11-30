@@ -4,5 +4,5 @@
   "headers": {
     "content-type": "application/json; charset=utf-8"
   },
-  "body": "{\"object\":\"list\",\"data\":[{\"id\":\"billing-probe-priced\",\"object\":\"model\",\"created\":0,\"owned_by\":\"system\",\"cost\":{\"text\":{\"input\":{\"price\":\"8\",\"cache\":{\"read\":\"2\"}},\"output\":{\"price\":\"28\"}}}},{\"id\":\"billing-probe-partial\",\"object\":\"model\",\"created\":0,\"owned_by\":\"system\",\"cost\":{\"text\":{\"input\":{\"price\":\"3\"},\"output\":{\"price\":\"15\"}}}},{\"id\":\"billing-probe-unpriced\",\"object\":\"model\",\"created\":0,\"owned_by\":\"system\"}]}"
+  "body": "{\"object\":\"list\",\"data\":[{\"id\":\"billing-probe-priced\",\"object\":\"model\",\"created\":0,\"owned_by\":\"system\",\"currency\":\"USD\",\"cost\":{\"text\":{\"input\":{\"price\":\"8\",\"cache\":{\"read\":\"2\"}},\"output\":{\"price\":\"28\"}}}},{\"id\":\"billing-probe-partial\",\"object\":\"model\",\"created\":0,\"owned_by\":\"system\",\"currency\":\"USD\",\"cost\":{\"text\":{\"input\":{\"price\":\"3\"},\"output\":{\"price\":\"15\"}}}},{\"id\":\"billing-probe-unpriced\",\"object\":\"model\",\"created\":0,\"owned_by\":\"system\"}]}"
 }

@@ -15,14 +15,13 @@
 //
 // What is checked here:
 //
-//   1. tokenrhythm's prices arrive as per-million numbers with the currency the
-//      platform stated (8 / 28 / 2, CNY) and land in the row, so they are still
-//      there for a process that did not fetch the catalogue
-//   2. sensenova's all-"0" reply arrives as unknown, with no price field at all —
-//      not as a free model
-//   3. a platform the table knows nothing about has no billing field: the panel
-//      shows nothing for it, and nothing throws
-
+//   1. a priced entry arrives as per-million numbers with the currency the reply
+//      stated (8 / 28 / 2, CNY) and lands in the row, so it is still there for a
+//      process that did not fetch the catalogue
+//   2. an all-"0" reply with no currency or unit arrives as unknown, with no price
+//      field at all — not as a free model
+//   3. the same priced entry behind a user-made platform carries the same price:
+//      what the reply says is what the panel shows, whatever the row is called
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -188,18 +187,25 @@ check(
 );
 
 /* ------------------------------------------------------------------ *
- * 3. a platform nobody modelled: nothing to say, and nothing thrown
+ * 3. a user-made platform: the reply's price reaches the panel all the same
  * ------------------------------------------------------------------ */
-
-section("表里没有的平台：没有这一格");
-
+section("自建平台：答复里的价照样到面板");
 const madeUp = platformWithUpstreamCatalog("my-relay", "openai", [tokenrhythmEntry]);
 check("建起一个自建的开放平台", madeUp.ok, madeUp.message);
-
-const barePrice = modelOf(await listModels("my-relay"), tokenrhythmEntry.id);
-check("模型在答复里", Boolean(barePrice), JSON.stringify(barePrice));
-check("没有计费这一格", barePrice !== undefined && barePrice.billing === undefined, JSON.stringify(barePrice));
-check("线上也没有这一格", !("billing" in wireOf(barePrice)), JSON.stringify(wireOf(barePrice)));
+const madeUpPrice = modelOf(await listModels("my-relay"), tokenrhythmEntry.id);
+check("模型在答复里", Boolean(madeUpPrice), JSON.stringify(madeUpPrice));
+check(
+  "有计费这一格，价来自答复",
+  madeUpPrice?.billing?.mode === "token" &&
+    madeUpPrice.billing.currency === "CNY" &&
+    madeUpPrice.billing.inputPerMillion === 8,
+  JSON.stringify(madeUpPrice?.billing),
+);
+check(
+  "线上也有这一格",
+  wireOf(madeUpPrice).billing?.inputPerMillion === 8 && wireOf(madeUpPrice).billing?.currency === "CNY",
+  JSON.stringify(wireOf(madeUpPrice)),
+);
 
 closeStore();
 fs.rmSync(tmp, { recursive: true, force: true });
