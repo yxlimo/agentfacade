@@ -503,6 +503,12 @@ check("类型不对的答复是 JSON", (badType.contentType ?? "").includes("jso
 console.log("");
 console.log("语义：敏感项、继承、余额、游标、时间");
 
+// The panel reads each account's fallback order from ListAccounts, so the stored weight must survive this round trip
+const weightUpdate = await call("UpdateProvider", { id: seededId, alias: "契约测试账号", weight: 37 });
+check("账号 weight 写得进去", weightUpdate.body?.ok === true, JSON.stringify(weightUpdate.body));
+const weightAccounts = await call("ListAccounts");
+const weighted = (weightAccounts.body?.accounts ?? []).find((a: any) => a.id === seededId);
+check("ListAccounts 返回账号的 weight", weighted?.weight === 37, JSON.stringify(weighted));
 // ListConfig：敏感项的值是空串，hasValue 单独说有没有值。
 const config = await call("ListConfig");
 const items: any[] = Array.isArray(config.body?.items) ? config.body.items : [];

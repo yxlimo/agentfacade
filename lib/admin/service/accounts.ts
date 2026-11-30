@@ -89,6 +89,7 @@ export const accountMethods: Partial<ServiceImpl<typeof AdminService>> = {
           // 账号属于哪个平台。路径里用平台 id，不用账号 id。
           platform: account.platform,
           alias: account.alias,
+          weight: account.weight,
           status: credentialStateText(account.status),
           credentialCount: account.credentialCount,
           detail: account.detail,
