@@ -22,6 +22,7 @@ extend:
       - lib/credential-ids.ts
       - lib/login.ts
       - lib/login-flow.ts
+      - lib/intern-ai/login-flow.ts
       - lib/session.ts
       - test/**
       - tests/**
