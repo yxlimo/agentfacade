@@ -108,7 +108,9 @@ const fake = http.createServer((req, res) => {
     req.on("end", then);
   };
 
-  if (mode === "error") return send(500, { base_resp: { status_code: 500 } });
+  if (mode === "error") {
+    return send(500, { base_resp: { status_code: 500 } });
+  }
 
   // workspace 列表：客户端取 selected 那条。
   if (url.startsWith("/matrix/api/v1/user/get_user_extra_info")) {
@@ -129,7 +131,9 @@ const fake = http.createServer((req, res) => {
     creditHits += 1;
     const page = Number(parsed.searchParams.get("page_number") ?? "1");
     const rows = creditPageRows(page);
-    if (rows === null) return send(200, { base_resp: { status_code: 0 } });
+    if (rows === null) {
+      return send(200, { base_resp: { status_code: 0 } });
+    }
     return send(200, { details: rows, base_resp: { status_code: 0, status_msg: "success" } });
   }
 
@@ -396,6 +400,8 @@ section("套餐额度只走会话");
 const { miniMaxCodeTokenPlan } = await import("../../lib/admin/upstreams.ts");
 const { setSecret: writeDbSecret } = await import("../../lib/store.ts");
 const { addAccount } = await import("../../lib/providers.ts");
+const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
+ensureSimulatedPlatform("minimax");
 // 额度读的是某个账号的会话：参数是账号 id，不是平台名。
 const minimaxId = String(addAccount({ platform: "minimax" }).id);
 if (!minimaxId) throw new Error("账号没有建出来");

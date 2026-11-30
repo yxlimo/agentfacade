@@ -100,6 +100,8 @@ console.log("runMiniMaxBenefits 会说今天签没签（假上游，不碰真平
   process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "test-minimax-checkin-"));
   const { setSecret } = await import("../../lib/store.ts");
   const { addAccount } = await import("../../lib/providers.ts");
+  const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
+  ensureSimulatedPlatform("minimax");
   const accountId = String(addAccount({ platform: "minimax" }).id);
   setSecret(`session:provider:${accountId}`, "session", {
     accessToken: "access_test",
@@ -121,9 +123,15 @@ console.log("runMiniMaxBenefits 会说今天签没签（假上游，不碰真平
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     };
-    if (p === "/v1/api/user/info") return send(200, { data: { userInfo: { realUserID: "42" } } });
-    if (p.endsWith("/signin/status")) return send(statusHttp, { code: 0, data: statusPanel });
-    if (p.endsWith("/signin/claim")) return send(200, { code: 0, data: claimReply });
+    if (p === "/v1/api/user/info") {
+      return send(200, { data: { userInfo: { realUserID: "42" } } });
+    }
+    if (p.endsWith("/signin/status")) {
+      return send(statusHttp, { code: 0, data: statusPanel });
+    }
+    if (p.endsWith("/signin/claim")) {
+      return send(200, { code: 0, data: claimReply });
+    }
     send(200, {});
   });
   await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));

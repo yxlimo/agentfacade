@@ -73,8 +73,12 @@ const requestBody = (): Json => ({
 
 /** Every text of a `system` array, joined — what the upstream reads as one prompt. */
 const allText = (system: unknown): string => {
-  if (typeof system === "string") return system;
-  if (!Array.isArray(system)) return "";
+  if (typeof system === "string") {
+    return system;
+  }
+  if (!Array.isArray(system)) {
+    return "";
+  }
   return system.map((block) => String(block?.text ?? "")).join("\n");
 };
 
@@ -104,7 +108,9 @@ const HARNESS_TOOLS = ["write", "bash", "read", "grep"];
 const namesTools = (text: string, tools: readonly string[]): boolean => {
   const want = [...tools].sort().join(",");
   for (const run of text.match(/[a-z][a-z_]*(?:, [a-z][a-z_]*)+/g) ?? []) {
-    if (run.split(", ").sort().join(",") === want) return true;
+    if (run.split(", ").sort().join(",") === want) {
+      return true;
+    }
   }
   return false;
 };

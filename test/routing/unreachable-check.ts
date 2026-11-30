@@ -60,7 +60,9 @@ const UNREACHABLE_CODES = new Set(["ENOTFOUND", "EAI_FAIL", "ERR_INVALID_URL", "
  * never produces NXDOMAIN, without turning the probe into a permanent skip
  */
 async function probeDnsCode(injected?: string): Promise<string> {
-  if (injected !== undefined) return injected;
+  if (injected !== undefined) {
+    return injected;
+  }
   return await new Promise<string>((resolve) => {
     dnsLookup(PROBE_HOST, (err) => resolve(err?.code ?? "resolved"));
   });
@@ -210,6 +212,7 @@ interface Gateway extends HarnessGateway {
  */
 async function startGateway(accountCount: number): Promise<Gateway> {
   const gw = await startHarness({
+    presets: ["minimax"],
     env: {
       MINIMAX_BASE_URL: UNRESOLVABLE_BASE,
       MINIMAX_REGION: "cn",

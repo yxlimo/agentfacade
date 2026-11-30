@@ -16,7 +16,6 @@ import {
   loginBody,
   loginChallengeFrom,
   pkcePair,
-  type SenseNovaError,
 } from "../../lib/sensenova/auth.ts";
 import {
   classifyPoolType,

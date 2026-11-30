@@ -516,7 +516,9 @@ function fencedParts(text: string): { code: string[]; plain: string[] } {
   let inCode = false;
   let run: string[] = [];
   const endRun = () => {
-    if (!run.length) return;
+    if (!run.length) {
+      return;
+    }
     (inCode ? code : plain).push(run.join(""));
     run = [];
   };

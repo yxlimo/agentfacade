@@ -30,6 +30,10 @@ process.env.FACADE_DATA_DIR = tmp;
 
 const { setSecret } = await import("../../lib/store.ts");
 const { addAccount } = await import("../../lib/providers.ts");
+const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
+ensureSimulatedPlatform("qoder");
+ensureSimulatedPlatform("qoder-cn");
+ensureSimulatedPlatform("workbuddy-cn");
 const { setCooldown, clearCooldown } = await import("../../lib/cooldown.ts");
 const { putHealthSnapshot } = await import("../../lib/health-cache.ts");
 const { adminService } = await import("../../lib/admin/service.ts");

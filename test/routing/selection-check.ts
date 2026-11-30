@@ -29,7 +29,9 @@ function candidate(
     weight,
     run: async () => {
       tried.push(id);
-      if (outcome === "ok") return `answer from ${id}`;
+      if (outcome === "ok") {
+        return `answer from ${id}`;
+      }
       throw outcome;
     },
   };

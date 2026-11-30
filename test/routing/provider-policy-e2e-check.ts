@@ -218,8 +218,8 @@ const inference = http.createServer((req, res) => {
 
 await new Promise<void>((resolve) => platform.listen(0, "127.0.0.1", resolve));
 await new Promise<void>((resolve) => inference.listen(0, "127.0.0.1", resolve));
-const platformBase = `http://127.0.0.1:${(platform.address() as any).port}`;
-const inferenceBase = `http://127.0.0.1:${(inference.address() as any).port}`;
+const platformBase = `http://127.0.0.1:${(platform.address() as { port: number }).port}`;
+const inferenceBase = `http://127.0.0.1:${(inference.address() as { port: number }).port}`;
 
 /* ------------------------------------------------------------------ *
  * 网关
@@ -395,7 +395,9 @@ async function waitWalletSnapshot(gw: Gateway, accounts: number): Promise<void> 
     if (i === 2) console.error("BAL:", JSON.stringify(res.body).slice(0, 800));
     const rows = (res.body?.quotas ?? []) as any[];
     const funded = rows.filter((one) => Number(one?.balance?.availableCny ?? 0) > 0);
-    if (funded.length >= accounts) return;
+    if (funded.length >= accounts) {
+      return;
+    }
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error("额度快照里始终没有钱包的那几份");
@@ -688,7 +690,9 @@ async function abRetry(
   let last = { code: 1, out: "" };
   for (let i = 0; i < times; i++) {
     last = await ab(session, args);
-    if (last.code === 0) return last;
+    if (last.code === 0) {
+      return last;
+    }
     await new Promise((r) => setTimeout(r, 500));
   }
   return last;

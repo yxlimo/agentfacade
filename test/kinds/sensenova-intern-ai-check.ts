@@ -36,8 +36,6 @@ process.env.FACADE_DATA_DIR = UNIT_DIR;
 
 const { senseNovaCatalogModels, internAiCatalogModels } = await import("../../lib/catalog-models.ts");
 const { mergeCatalogModels, hasCapability } = await import("../../lib/intern-ai/models.ts");
-const { parsePoolUsage } = await import("../../lib/sensenova/quota.ts");
-const { parseBalance, parseCreditPack } = await import("../../lib/intern-ai/quota.ts");
 
 section("SenseNova 的目录");
 
@@ -188,19 +186,7 @@ const SENSE_POOLS_RAW = {
   ],
 };
 
-/** 网关把平台的回答读成的样子（快照里存的是这一份）。 */
-const _SENSE_POOLS = parsePoolUsage(SENSE_POOLS_RAW);
 
-/** 每个池子的积分都空了的样子。 */
-const _SENSE_POOLS_EMPTY = parsePoolUsage({
-  ...SENSE_POOLS_RAW,
-  pools: SENSE_POOLS_RAW.pools.map((pool) => ({
-    ...pool,
-    window_5h: { ...pool.window_5h, remaining: "0" },
-    window_7d: { ...pool.window_7d, remaining: "0" },
-    grant_balance: "0",
-  })),
-});
 
 /** 书生·端砚的墨点余额（平台给的样子）。 */
 const INTERN_BALANCE_RAW = {
@@ -230,19 +216,7 @@ const INTERN_BALANCE_RAW = {
   calculated_at: "2026-10-22 16:28:14",
 };
 
-const _INTERN_BALANCE = parseBalance(INTERN_BALANCE_RAW);
 
-/** 墨点没了。 */
-const _INTERN_BALANCE_EMPTY = parseBalance({ ...INTERN_BALANCE_RAW, available_credits: "0" });
-
-/** 5 小时的窗口用满了。 */
-const _INTERN_BALANCE_WINDOW = parseBalance({
-  ...INTERN_BALANCE_RAW,
-  usage_windows: {
-    "5h": { ...INTERN_BALANCE_RAW.usage_windows["5h"], remaining_credits: "0" },
-    "7d": INTERN_BALANCE_RAW.usage_windows["7d"],
-  },
-});
 
 /**
  * 假上游现在答的那一份。
@@ -300,7 +274,6 @@ const INTERN_PACKS_RAW = {
   ],
 };
 
-const _INTERN_PACKS = INTERN_PACKS_RAW.packages.map(parseCreditPack);
 
 /** 书生·端砚控制台上在售的模型（补上下文与能力用的那份）。 */
 const INTERN_CONSOLE_MODELS = {
@@ -531,7 +504,9 @@ async function waitForSnapshot(): Promise<void> {
   for (let i = 0; i < 80; i++) {
     const res = await fetch(`${base}/health`);
     const body = await res.json().catch(() => null);
-    if (body?.snapshot?.at && body?.snapshot?.stale === false) return;
+    if (body?.snapshot?.at && body?.snapshot?.stale === false) {
+      return;
+    }
     await new Promise((r) => setTimeout(r, 250));
   }
 }
@@ -617,16 +592,6 @@ function writeSecret(id: string, kind: string, data: unknown): void {
   }
 }
 
-function _writeCached(id: string, data: unknown): void {
-  const conn = db();
-  try {
-    conn
-      .prepare("INSERT INTO cache (id, data, at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, at = excluded.at")
-      .run(id, JSON.stringify(data), Date.now());
-  } finally {
-    conn.close();
-  }
-}
 
 /** 读一条凭据（网关写的那一份）：拿不到就是 null。 */
 function readSecret(id: string): string | null {
@@ -770,7 +735,9 @@ async function waitForModels(group: string, count: number): Promise<any[]> {
     const res = await fetch(`${base}/${group}/v1/models?dialect=anthropic`);
     const body = await res.json();
     const models = body?.data ?? [];
-    if (models.length >= count) return models;
+    if (models.length >= count) {
+      return models;
+    }
     await new Promise((r) => setTimeout(r, 250));
   }
   return [];

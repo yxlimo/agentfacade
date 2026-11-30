@@ -18,7 +18,6 @@ import {
   pemFromRawPublicKey,
   ssoUidFromToken,
   tokenExpiryMs,
-  type InternAiError,
 } from "../../lib/intern-ai/auth.ts";
 import { parseDiscoveryKey } from "../../lib/intern-ai/keys.ts";
 import {
@@ -32,7 +31,6 @@ import {
   parseUsageSummary,
   usableCredits,
   INTERN_AI_MODEL_PRICES,
-  type InternAiBalance,
 } from "../../lib/intern-ai/quota.ts";
 import { parseModelList, parseModelRow } from "../../lib/intern-ai/models.ts";
 import { consoleAuthHeaders, withQuery } from "../../lib/intern-ai/platform.ts";

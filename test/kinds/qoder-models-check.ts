@@ -67,7 +67,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-const port = (server.address() as any).port;
+const port = (server.address() as { port: number }).port;
 const fake = `http://127.0.0.1:${port}`;
 
 // 端点在模块加载时读环境：两个区都指到假上游。
@@ -80,6 +80,8 @@ process.env.QODER_CN_INFER_BASE = `${fake}/cn`;
 
 const { setSecret } = await import("../../lib/store.ts");
 const { addAccount } = await import("../../lib/providers.ts");
+const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
+ensureSimulatedPlatform("qoder");
 const { closeStore } = await import("../../lib/store.ts");
 
 const accountId = String(addAccount({ platform: "qoder" }).id);

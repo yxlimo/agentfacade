@@ -646,7 +646,9 @@ section("7. 录下来的那份答复：上游给的值都是同形状的合成�
       if (!line.startsWith("data:{")) continue;
       try {
         const payload = JSON.parse(JSON.parse(line.slice("data:".length)).body);
-        if (payload?.usage) return payload.usage;
+        if (payload?.usage) {
+          return payload.usage;
+        }
       } catch {
         // [DONE] 之类不是 JSON 帧，跳过
       }

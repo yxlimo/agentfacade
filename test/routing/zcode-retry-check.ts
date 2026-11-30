@@ -51,6 +51,8 @@ process.env.ZCODE_BASE_URL = fake.url;
 const { AuthError } = await import("../../lib/credential.ts");
 const { upstreamStatusOf } = await import("../../lib/upstream-status.ts");
 const { addAccount } = await import("../../lib/providers.ts");
+const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
+ensureSimulatedPlatform("zcode");
 const { setSecret } = await import("../../lib/store.ts");
 const { sessionId } = await import("../../lib/zcode/auth.ts");
 const { zcodeChat } = await import("../../lib/zcode/transport.ts");

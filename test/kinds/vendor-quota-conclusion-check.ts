@@ -48,10 +48,18 @@ const fake = http.createServer((req, res) => {
         ? "workbuddy"
         : "";
   const mode = modes[kind] ?? "ok";
-  if (!kind) return send(404, {});
-  if (mode === "unauthorized") return send(401, { msg: "token rejected" });
-  if (mode === "forbidden") return send(403, { msg: "token rejected" });
-  if (mode === "server-error") return send(500, { msg: "boom" });
+  if (!kind) {
+    return send(404, {});
+  }
+  if (mode === "unauthorized") {
+    return send(401, { msg: "token rejected" });
+  }
+  if (mode === "forbidden") {
+    return send(403, { msg: "token rejected" });
+  }
+  if (mode === "server-error") {
+    return send(500, { msg: "boom" });
+  }
   if (kind === "minimax") {
     return send(200, {
       base_resp: { status_code: 0 },
@@ -100,6 +108,10 @@ process.env.WORKBUDDY_CHAT_BASE = `${fakeBase}/wb`;
 
 const { setSecret } = await import("../../lib/store.ts");
 const { addAccount, provider } = await import("../../lib/providers.ts");
+const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
+ensureSimulatedPlatform("minimax");
+ensureSimulatedPlatform("qoder");
+ensureSimulatedPlatform("workbuddy-cn");
 const { kindOf } = await import("../../lib/provider-kinds.ts");
 const { CredentialState } = await import("../../lib/gen/agentfacade/admin/v1/admin_pb.ts");
 

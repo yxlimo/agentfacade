@@ -87,6 +87,8 @@ process.env.WORKBUDDY_CHAT_BASE = `http://127.0.0.1:${port}`;
 
 const { setSecret } = await import("../../lib/store.ts");
 const { addAccount } = await import("../../lib/providers.ts");
+const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
+ensureSimulatedPlatform("workbuddy-cn");
 // 会话与调用都揣账号 id：账号 id 是自增整数，不是平台名。
 const accountId = String(addAccount({ platform: "workbuddy-cn" }).id);
 if (!accountId) throw new Error("账号没有建出来");

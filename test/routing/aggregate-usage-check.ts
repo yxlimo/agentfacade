@@ -73,7 +73,7 @@ const upstream = http.createServer((req, res) => {
 });
 
 await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
-const upstreamBase = `http://127.0.0.1:${(upstream.address() as any).port}`;
+const upstreamBase = `http://127.0.0.1:${(upstream.address() as { port: number }).port}`;
 
 /* ------------------------------------------------------------------ *
  * 网关
@@ -236,7 +236,9 @@ function usageRows(dataDir: string): UsageRow[] {
     const table = db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'usage_event'")
       .get();
-    if (!table) return [];
+    if (!table) {
+      return [];
+    }
     return db.prepare("SELECT * FROM usage_event ORDER BY id").all() as unknown as UsageRow[];
   } finally {
     db.close();

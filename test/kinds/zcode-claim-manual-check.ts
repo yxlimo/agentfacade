@@ -64,7 +64,6 @@ let claimMode: ClaimMode = "ok";
 let offerCampaignId = "camp-1";
 
 /** 收到过几个请求（按路径分）。 */
-let configsHits = 0;
 let touchHits = 0;
 let claimHits = 0;
 /** 收到的每个领取请求（`.at(-1)` 取最近一次）。
@@ -112,7 +111,6 @@ const fake = await startFakeUpstream((req) => {
     body,
   });
   if (url.startsWith("/api/v1/client/configs")) {
-    configsHits++;
     if (configsMode === "missing") {
       // 上游没下发 captcha 那一段（不是「不要」，是「没有这一段」）。
       return send({ code: 0, msg: "", data: { configs: {} } });
@@ -208,6 +206,9 @@ process.env.ZCODE_MARKETING_TIMEOUT_MS = "400";
 process.env.ZCODE_MANUAL_CLAIM_TIMEOUT_MS = "400";
 
 const { addAccount } = await import("../../lib/providers.ts");
+const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
+ensureSimulatedPlatform("zcode");
+ensureSimulatedPlatform("qoder");
 const { providerSecretId } = await import("../../lib/credential-ids.ts");
 const { setSecret } = await import("../../lib/store.ts");
 const { claimZcodePlanManually, fetchCaptchaConfig } = await import(
@@ -228,7 +229,6 @@ function reset(
   touchMode = touch;
   claimMode = claim;
   offerCampaignId = campaign;
-  configsHits = 0;
   touchHits = 0;
   claimHits = 0;
   claimLog.length = 0;

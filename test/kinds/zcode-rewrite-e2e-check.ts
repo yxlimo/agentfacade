@@ -495,14 +495,20 @@ async function readWithTimeout(
   const deadline = started + ms;
   for (;;) {
     const left = deadline - Date.now();
-    if (left <= 0) return { text, timedOut: true, elapsed: Date.now() - started };
+    if (left <= 0) {
+      return { text, timedOut: true, elapsed: Date.now() - started };
+    }
     const wait = await Promise.race([
       reader.read(),
       sleep(left).then(() => "timeout" as const),
     ]);
-    if ((wait as string) === "timeout") return { text, timedOut: true, elapsed: Date.now() - started };
+    if ((wait as string) === "timeout") {
+      return { text, timedOut: true, elapsed: Date.now() - started };
+    }
     const result = wait as ReadableStreamReadResult<Uint8Array>;
-    if (result.done) return { text, timedOut: false, elapsed: Date.now() - started };
+    if (result.done) {
+      return { text, timedOut: false, elapsed: Date.now() - started };
+    }
     text += decoder.decode(result.value, { stream: true });
   }
 }
@@ -543,7 +549,9 @@ function stalledStream(piece: string, onCancel: () => void): ReadableStream<Uint
   let sent = false;
   return new ReadableStream<Uint8Array>({
     pull(controller) {
-      if (sent) return new Promise<void>(() => {});
+      if (sent) {
+        return new Promise<void>(() => {});
+      }
       sent = true;
       controller.enqueue(encoder.encode(piece));
     },

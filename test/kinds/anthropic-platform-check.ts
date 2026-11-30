@@ -57,12 +57,22 @@ const USAGE = { input_tokens: 7, cache_read_input_tokens: 197, output_tokens: 22
  * OpenAI 的报文，两条都不满足。
  */
 function anthropicShaped(body: any): string | null {
-  if (!body || typeof body !== "object") return "body is not an object";
-  if (typeof body.max_tokens !== "number") return "max_tokens is missing";
-  if (!Array.isArray(body.messages)) return "messages is not an array";
+  if (!body || typeof body !== "object") {
+    return "body is not an object";
+  }
+  if (typeof body.max_tokens !== "number") {
+    return "max_tokens is missing";
+  }
+  if (!Array.isArray(body.messages)) {
+    return "messages is not an array";
+  }
   const bad = body.messages.find((m: any) => m?.role !== "user" && m?.role !== "assistant");
-  if (bad) return `messages has a role Anthropic does not have: ${String(bad?.role)}`;
-  if (body.choices !== undefined) return "choices is an OpenAI field";
+  if (bad) {
+    return `messages has a role Anthropic does not have: ${String(bad?.role)}`;
+  }
+  if (body.choices !== undefined) {
+    return "choices is an OpenAI field";
+  }
   return null;
 }
 

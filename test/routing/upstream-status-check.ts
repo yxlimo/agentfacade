@@ -42,7 +42,7 @@ const server = http.createServer((req, res) => {
   res.end(body);
 });
 await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-const port = (server.address() as any).port;
+const port = (server.address() as { port: number }).port;
 
 // Qoder 的地址是模块加载时读的，所以环境要先把地址换掉。
 process.env.QODER_GLOBAL_LEGACY_BASE = `http://127.0.0.1:${port}`;
@@ -54,6 +54,9 @@ process.env.WORKBUDDY_CHAT_BASE = `http://127.0.0.1:${port}`;
 
 const { setSecret } = await import("../../lib/store.ts");
 const { addAccount } = await import("../../lib/providers.ts");
+const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
+ensureSimulatedPlatform("qoder");
+ensureSimulatedPlatform("workbuddy-cn");
 // 账号是表里的行：先建一行，凭据挂在它的 id 上，请求也带那个 id。
 const qoderId = String(addAccount({ platform: "qoder" }).id);
 const workbuddyId = String(addAccount({ platform: "workbuddy-cn" }).id);

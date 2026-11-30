@@ -263,7 +263,9 @@ globalThis.fetch = (async (input: unknown) => {
     throw new Error(`这个测试只认假门户：${url}`);
   }
   portalCalls++;
-  if (portalStatus !== 200) return new Response("", { status: portalStatus });
+  if (portalStatus !== 200) {
+    return new Response("", { status: portalStatus });
+  }
   return new Response(JSON.stringify(OVERVIEW), {
     status: 200,
     headers: { "content-type": "application/json" },

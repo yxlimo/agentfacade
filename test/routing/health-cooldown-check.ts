@@ -20,6 +20,8 @@ process.env.FACADE_DATA_DIR = DATA_DIR;
 
 const { app } = await import("../../lib/router/app.ts");
 const { addAccount } = await import("../../lib/providers.ts");
+const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
+ensureSimulatedPlatform("minimax");
 const { setCooldown } = await import("../../lib/cooldown.ts");
 
 /** 起一个真的网关（本进程里）：/health 是它答的。 */

@@ -202,8 +202,8 @@ const cnServer = fakeQoder(
 
 await new Promise<void>((resolve) => globalServer.listen(0, "127.0.0.1", resolve));
 await new Promise<void>((resolve) => cnServer.listen(0, "127.0.0.1", resolve));
-const globalBase = `http://127.0.0.1:${(globalServer.address() as any).port}`;
-const cnBase = `http://127.0.0.1:${(cnServer.address() as any).port}`;
+const globalBase = `http://127.0.0.1:${(globalServer.address() as { port: number }).port}`;
+const cnBase = `http://127.0.0.1:${(cnServer.address() as { port: number }).port}`;
 
 interface Gateway extends HarnessGateway {
   token: string;
@@ -216,6 +216,7 @@ interface Gateway extends HarnessGateway {
  */
 async function startGateway(breaker: boolean): Promise<Gateway> {
   const running = await startHarness({
+    presets: ["qoder", "qoder-cn"],
     env: {
       QODER_GLOBAL_LEGACY_BASE: globalBase,
       QODER_CN_INFER_BASE: cnBase,

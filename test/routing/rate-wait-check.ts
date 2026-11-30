@@ -314,7 +314,9 @@ async function waitForModels(): Promise<boolean> {
   for (let i = 0; i < 60; i++) {
     const res = await fetch(`${gw.base}/sensenova/v1/models`);
     const body = await res.json().catch(() => null);
-    if ((body?.data ?? []).length > 0) return true;
+    if ((body?.data ?? []).length > 0) {
+      return true;
+    }
     await new Promise((r) => setTimeout(r, 250));
   }
   return false;
@@ -342,7 +344,9 @@ function cooldownRow(providerId: string): { untilMs: number; reason: string } | 
     const row = conn
       .prepare("SELECT until_ms, reason FROM cooldown WHERE provider_id = ?")
       .get(providerId) as { until_ms?: number; reason?: string } | undefined;
-    if (!row) return null;
+    if (!row) {
+      return null;
+    }
     return { untilMs: Number(row.until_ms ?? 0), reason: String(row.reason ?? "") };
   } finally {
     conn.close();

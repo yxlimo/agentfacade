@@ -180,7 +180,7 @@ const upstream = http.createServer((req, res) => {
 });
 
 await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
-const upstreamBase = `http://127.0.0.1:${(upstream.address() as any).port}`;
+const upstreamBase = `http://127.0.0.1:${(upstream.address() as { port: number }).port}`;
 
 /* ------------------------------------------------------------------ *
  * 网关
@@ -343,7 +343,9 @@ function cooldownRow(dataDir: string, providerId: string): { untilMs: number; re
     const row = db
       .prepare("SELECT until_ms, reason FROM cooldown WHERE provider_id = ?")
       .get(providerId) as { until_ms?: number; reason?: string } | undefined;
-    if (!row) return null;
+    if (!row) {
+      return null;
+    }
     return { untilMs: Number(row.until_ms ?? 0), reason: String(row.reason ?? "") };
   } finally {
     db.close();
@@ -373,8 +375,12 @@ function writeCooldown(dataDir: string, providerId: string, untilMs: number, rea
 async function waitForCooldownGone(dataDir: string, providerId: string, ms = 3000): Promise<boolean> {
   const deadline = Date.now() + ms;
   for (;;) {
-    if (cooldownRow(dataDir, providerId) === null) return true;
-    if (Date.now() >= deadline) return false;
+    if (cooldownRow(dataDir, providerId) === null) {
+      return true;
+    }
+    if (Date.now() >= deadline) {
+      return false;
+    }
     await new Promise((r) => setTimeout(r, 25));
   }
 }
@@ -904,7 +910,9 @@ console.log("回归：测试自己的连接要等锁（CI 上撞过 database is 
   const waitFor = async (what: string, ms = 5000): Promise<boolean> => {
     const deadline = Date.now() + ms;
     while (!seen.includes(what)) {
-      if (Date.now() >= deadline) return false;
+      if (Date.now() >= deadline) {
+        return false;
+      }
       await new Promise((r) => setTimeout(r, 10));
     }
     return true;

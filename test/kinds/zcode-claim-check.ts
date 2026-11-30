@@ -314,7 +314,7 @@ process.env.ZCODE_MARKETING_TIMEOUT_MS = "400";
 
 await import("../../lib/kinds/zcode.ts");
 const { kindOf } = await import("../../lib/provider-kinds.ts");
-const { claimPlan } = await import("../../lib/zcode/claim.ts");
+
 const { fetchTouch, parseTouchDeliveries } = await import("../../lib/zcode/marketing.ts");
 const { claimOnce, runZcodeAutoClaim, zcodeClaimSnapshot, mergePendingClaims } = await import(
   "../../lib/zcode/auto-claim.ts"
@@ -328,6 +328,8 @@ const { putHealthSnapshot, peekHealthSnapshot, clearHealthSnapshot } = await imp
 const { setSecret } = await import("../../lib/store.ts");
 const { providerSecretId } = await import("../../lib/credential-ids.ts");
 const { addAccount, listProviders } = await import("../../lib/providers.ts");
+const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
+ensureSimulatedPlatform("zcode");
 
 /** 每一节之前把计数与模式归零。 */
 function reset(touch: TouchMode = "offer", claim: ClaimMode = "ok"): void {
@@ -1023,7 +1025,7 @@ reset("offer");
 clearHealthSnapshot();
 check("一开始就没有快照", peekHealthSnapshot() === null, JSON.stringify(peekHealthSnapshot()));
 
-const noSnapshotClaim = await claimOnce(ACCOUNT_ID);
+await claimOnce(ACCOUNT_ID);
 check(
   "没有快照时领取 → 结论仍然读得到（不丢）",
   zcodeClaimSnapshot(ACCOUNT_ID)?.state === "claimed",
@@ -1035,7 +1037,9 @@ check("没有快照时领取 → 没有留下半份快照", peekHealthSnapshot()
 // 这些桶 —— 读它的人会崩（Cannot read properties of undefined）。
 const qoderRead = (): unknown => {
   const live = peekHealthSnapshot<HealthSnapshot>()?.data;
-  if (!live) return null; // 没有快照：没有桶可读
+  if (!live) {
+    return null; // 没有快照：没有桶可读
+  }
   return live.qoder[ACCOUNT_ID] ?? null;
 };
 let qoderThrew = "";
