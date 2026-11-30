@@ -290,19 +290,42 @@ async function startGateway(breaker: boolean): Promise<Gateway> {
   return gw;
 }
 
+/** 面板答复里一个上游那一行（ListUpstreams 的）。 */
+interface UpstreamRow {
+  id?: string;
+  /** 熔断是不是已经把它跳过了。 */
+  breakerSkipped?: boolean;
+  /** 熔断到什么时候（Unix 毫秒）。 */
+  breakerUntilMs?: number;
+}
+
+/** 面板答复的正文：这些用例读得到的那几个字段。 */
+interface PanelBody {
+  /** 账号行的 id（建账号的答复里）。 */
+  id?: string;
+  /** 上游列表。 */
+  upstreams?: UpstreamRow[];
+}
+
 /** 打一个面板的方法（Connect over HTTP）。 */
-async function call(gw: Gateway, method: string, body: unknown = {}): Promise<any> {
+async function call(
+  gw: Gateway,
+  method: string,
+  body: unknown = {},
+): Promise<{ status: number; body: PanelBody | null }> {
   const res = await fetch(`${gw.base}${SERVICE}/${method}`, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${gw.token}` },
     body: JSON.stringify(body),
   });
   const text = await res.text();
-  let parsed: any = null;
+  let parsed: PanelBody | null = null;
   try {
-    parsed = text ? JSON.parse(text) : null;
+    parsed = text ? (JSON.parse(text) as PanelBody) : null;
   } catch {
-    parsed = text;
+    // 面板回的不是 JSON（错误页）：正文是原文，字段一个也没有。类型照答复说，
+    // 读字段的地方照样读不到，原文留在诊断信息里。
+    parsed = text as unknown as PanelBody;
   }
   return { status: res.status, body: parsed };
 }
@@ -325,7 +348,7 @@ async function ask(gw: Gateway, model = "pub-brk"): Promise<{ status: number; te
 /** 面板上那个平台的熔断两格。 */
 async function breakerStateOf(gw: Gateway, platform: string): Promise<{ skipped: boolean; untilMs: bigint }> {
   const res = await call(gw, "ListUpstreams");
-  const row = (res.body?.upstreams ?? []).find((u: any) => u.id === platform);
+  const row = (res.body?.upstreams ?? []).find((u) => u.id === platform);
   return { skipped: row?.breakerSkipped === true, untilMs: BigInt(row?.breakerUntilMs ?? 0) };
 }
 

@@ -319,7 +319,31 @@ const gw: Gateway = await startGateway({
 });
 const token = fs.readFileSync(path.join(gw.dataDir, "admin-token"), "utf8").trim();
 
-async function admin(method: string, body: unknown = {}): Promise<any> {
+/** 面板答复里一个上游那一行（ListUpstreams 的）。 */
+interface UpstreamRow {
+  id?: string;
+  /** 这个上游名下的账号。 */
+  accounts?: { id?: string }[];
+}
+
+/** 面板答复的正文：这些用例读得到的那几个字段。 */
+interface AdminAnswer {
+  /** 上游列表。 */
+  upstreams?: UpstreamRow[];
+  /** 保存下来的模型行的 id。 */
+  id?: string;
+  /** 答复不是 JSON 时的原文。 */
+  raw?: string;
+  /** 答复不是 JSON 时的状态码。 */
+  httpStatus?: number;
+}
+
+/** /v1/models 的答复：这些用例读得到的那几个字段。 */
+interface ModelList {
+  data?: { id?: string }[];
+}
+
+async function admin(method: string, body: unknown = {}): Promise<AdminAnswer> {
   const res = await fetch(`${gw.base}${SERVICE}/${method}`, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
@@ -340,7 +364,7 @@ async function chat(model: string, headers: Record<string, string> = {}, extra: 
     body: JSON.stringify({ model, messages: [{ role: "user", content: "say ok" }], ...extra }),
   });
   const text = await res.text();
-  let json: any = null;
+  let json: unknown = null;
   try {
     json = JSON.parse(text);
   } catch {
@@ -349,7 +373,7 @@ async function chat(model: string, headers: Record<string, string> = {}, extra: 
   return { status: res.status, json, text };
 }
 
-async function publish(id: string, strategy: string): Promise<any> {
+async function publish(id: string, strategy: string): Promise<AdminAnswer> {
   return admin("SavePublishedModel", {
     model: {
       id,
@@ -366,7 +390,7 @@ async function publish(id: string, strategy: string): Promise<any> {
 
 {
   const seeded = await admin("ListUpstreams", {});
-  const qoderRow = (seeded.upstreams ?? []).find((u: any) => u.id === "qoder");
+  const qoderRow = (seeded.upstreams ?? []).find((u) => u.id === "qoder");
   const qoderAccount = (qoderRow?.accounts ?? [])[0];
   check("Qoder 有一个账号可开", Boolean(qoderAccount?.id), JSON.stringify(qoderRow?.accounts ?? []));
   await admin("SetAccountEnabled", { accountId: qoderAccount?.id ?? "qoder", enabled: true });
@@ -401,8 +425,8 @@ async function publish(id: string, strategy: string): Promise<any> {
   check("balance 只有 body 兜底 → 照常路由", bodyKey.status === 200, `${bodyKey.status} ${bodyKey.text.slice(0, 200)}`);
 
   // 别的模型不受影响：single 仍可用（上面已经验证），models 列表仍完整
-  const listed = await fetch(`${gw.base}/v1/models`).then((r) => r.json());
-  const ids = (listed.data ?? []).map((m: any) => m.id);
+  const listed = (await fetch(`${gw.base}/v1/models`).then((r) => r.json())) as ModelList;
+  const ids = (listed.data ?? []).map((m) => m.id);
   check("两个模型都还在 /v1/models 里", ids.includes("bal-model") && ids.includes("single-model"), ids.join(","));
 }
 

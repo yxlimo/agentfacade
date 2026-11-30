@@ -48,7 +48,7 @@ const upstream = http.createServer((req, res) => {
   req.on("data", (c: Buffer) => chunks.push(c));
   req.on("end", () => {
     const raw = Buffer.concat(chunks).toString("utf8");
-    let body: any = {};
+    let body: { model?: string } = {};
     try {
       body = JSON.parse(raw);
     } catch {
@@ -92,7 +92,8 @@ const upstream = http.createServer((req, res) => {
 });
 
 await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
-const upstreamBase = `http://127.0.0.1:${(upstream.address() as any).port}`;
+const upstreamAddress = upstream.address();
+const upstreamBase = `http://127.0.0.1:${typeof upstreamAddress === "object" && upstreamAddress ? upstreamAddress.port : 0}`;
 
 /* ------------------------------------------------------------------ *
  * 网关
@@ -188,8 +189,20 @@ async function startGateway(): Promise<Gateway> {
   return local;
 }
 
+/** 面板答复的正文：这些用例读得到的那几个字段。 */
+interface PanelBody {
+  /** 账号行的 id（建账号的答复里）。 */
+  id?: string;
+  /** 平台行（建平台行的答复里）。 */
+  platform?: { id?: string };
+}
+
 /** 打一个面板的方法（Connect over HTTP）。 */
-async function call(gw: Gateway, method: string, body: unknown = {}): Promise<any> {
+async function call(
+  gw: Gateway,
+  method: string,
+  body: unknown = {},
+): Promise<{ status: number; body: PanelBody | null }> {
   const res = await fetch(`${gw.base}${SERVICE}/${method}`, {
     method: "POST",
     headers: {
@@ -199,11 +212,13 @@ async function call(gw: Gateway, method: string, body: unknown = {}): Promise<an
     body: JSON.stringify(body),
   });
   const text = await res.text();
-  let parsed: any = null;
+  let parsed: PanelBody | null = null;
   try {
-    parsed = text ? JSON.parse(text) : null;
+    parsed = text ? (JSON.parse(text) as PanelBody) : null;
   } catch {
-    parsed = text;
+    // 面板回的不是 JSON（错误页）：正文是原文，字段一个也没有。类型照答复说，
+    // 读字段的地方照样读不到，原文留在诊断信息里。
+    parsed = text as unknown as PanelBody;
   }
   return { status: res.status, body: parsed };
 }

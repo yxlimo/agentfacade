@@ -104,13 +104,19 @@ const { classifyUpstreamError, describeUpstreamError } = await import(
   "../../lib/router/provider-selection.ts"
 );
 
+/** 传输层抛出来的错误：网关的状态在上面。 */
+interface TransportError extends Error {
+  /** 给客户端看的状态码。 */
+  status?: number;
+}
+
 /** 调一次，抓住错误。 */
-async function caught(run: () => Promise<unknown>): Promise<any> {
+async function caught(run: () => Promise<unknown>): Promise<TransportError | null> {
   try {
     await run();
     return null;
   } catch (e) {
-    return e;
+    return e instanceof Error ? e : new Error(String(e));
   }
 }
 

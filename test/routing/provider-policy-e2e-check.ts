@@ -345,8 +345,45 @@ async function startGateway(expiryFirst = false): Promise<Gateway> {
   return gw;
 }
 
+/** 面板答复里一个上游那一行（ListUpstreams 的）。 */
+interface UpstreamRow {
+  id?: string;
+  /** 这个上游的生效策略。 */
+  policy?: string;
+}
+
+/** 面板答复里一个账号的额度那一行（GetBalance 的）。 */
+interface QuotaRow {
+  balance?: { availableCny?: number };
+}
+
+/** 面板答复的正文：这些用例读得到的那几个字段。 */
+interface PanelBody {
+  /** 账号行的 id（建账号的答复里）。 */
+  id?: string;
+  /** 平台行（建平台行的答复里）。 */
+  platform?: { id?: string };
+  /** 上游列表。 */
+  upstreams?: UpstreamRow[];
+  /** 每个账号一条的额度。 */
+  quotas?: QuotaRow[];
+  /** 改设置成了没有。 */
+  ok?: boolean;
+  /** 改设置时面板给的那句话。 */
+  message?: string;
+}
+
+/** 聊天答复的正文：这些用例读得到的那几个字段。 */
+interface ChatBody {
+  choices?: { message?: { content?: string } }[];
+}
+
 /** 打一个面板的方法（Connect over HTTP）。 */
-async function call(gw: Gateway, method: string, body: unknown = {}): Promise<any> {
+async function call(
+  gw: Gateway,
+  method: string,
+  body: unknown = {},
+): Promise<{ status: number; body: PanelBody | null }> {
   const res = await fetch(`${gw.base}${SERVICE}/${method}`, {
     method: "POST",
     headers: {
@@ -356,11 +393,13 @@ async function call(gw: Gateway, method: string, body: unknown = {}): Promise<an
     body: JSON.stringify(body),
   });
   const text = await res.text();
-  let parsed: any = null;
+  let parsed: PanelBody | null = null;
   try {
-    parsed = text ? JSON.parse(text) : null;
+    parsed = text ? (JSON.parse(text) as PanelBody) : null;
   } catch {
-    parsed = text;
+    // 面板回的不是 JSON（错误页）：正文是原文，字段一个也没有。类型照答复说，
+    // 读字段的地方照样读不到，原文留在诊断信息里。
+    parsed = text as unknown as PanelBody;
   }
   return { status: res.status, body: parsed };
 }
@@ -370,14 +409,14 @@ async function setPolicy(
   gw: Gateway,
   platform: string,
   policy: string,
-): Promise<{ status: number; body: any }> {
+): Promise<{ status: number; body: PanelBody | null }> {
   return call(gw, "SetPlatformPolicy", { platform, policy });
 }
 
 /** 上游列表里那一条的策略。 */
 async function policyOf(gw: Gateway, upstreamId: string): Promise<string> {
   const res = await call(gw, "ListUpstreams");
-  const row = (res.body?.upstreams ?? []).find((u: any) => u.id === upstreamId);
+  const row = (res.body?.upstreams ?? []).find((u) => u.id === upstreamId);
   return String(row?.policy ?? "");
 }
 
@@ -393,7 +432,7 @@ async function waitWalletSnapshot(gw: Gateway, accounts: number): Promise<void> 
     // 每个账号的余额 —— 数齐了就是快照备好了。
     const res = await call(gw, "GetBalance", { upstreamId: "tokenrhythm" });
     if (i === 2) console.error("BAL:", JSON.stringify(res.body).slice(0, 800));
-    const rows = (res.body?.quotas ?? []) as any[];
+    const rows = res.body?.quotas ?? [];
     const funded = rows.filter((one) => Number(one?.balance?.availableCny ?? 0) > 0);
     if (funded.length >= accounts) {
       return;
@@ -404,7 +443,7 @@ async function waitWalletSnapshot(gw: Gateway, accounts: number): Promise<void> 
 }
 
 /** 发一个请求（面板那条路：/{上游}/v1/chat/completions）。 */
-async function chat(gw: Gateway): Promise<{ status: number; body: any; text: string }> {
+async function chat(gw: Gateway): Promise<{ status: number; body: ChatBody | null; text: string }> {
   const res = await fetch(`${gw.base}/tokenrhythm/v1/chat/completions`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-api-key": "public" },
@@ -416,9 +455,9 @@ async function chat(gw: Gateway): Promise<{ status: number; body: any; text: str
     }),
   });
   const text = await res.text();
-  let parsed: any = null;
+  let parsed: ChatBody | null = null;
   try {
-    parsed = text ? JSON.parse(text) : null;
+    parsed = text ? (JSON.parse(text) as ChatBody) : null;
   } catch {
     parsed = null;
   }

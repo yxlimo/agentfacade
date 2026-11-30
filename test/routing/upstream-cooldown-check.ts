@@ -24,6 +24,14 @@ import path from "node:path";
 import type { HandlerContext } from "@connectrpc/connect";
 import { check, finish } from "../shared/harness.ts";
 
+/** 面板服务给的上游那一行（面板服务给的初值形状）。 */
+type UpstreamRow = NonNullable<
+  Awaited<ReturnType<NonNullable<typeof adminService.listUpstreams>>>["upstreams"]
+>[number];
+
+/** 面板服务给的账号那一行。 */
+type AccountRow = NonNullable<NonNullable<UpstreamRow["accounts"]>[number]>;
+
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "upstream-cooldown-"));
 process.env.FACADE_DATA_DIR = tmp;
 
@@ -69,7 +77,8 @@ function qoderSession(id: string, region = "global") {
 }
 
 /** 平台在面板上的那一条。 */
-async function upstreamOf(id: string): Promise<any> {
+/** 平台在面板上的那一条。 */
+async function upstreamOf(id: string): Promise<UpstreamRow> {
   // 进程内直调：没有 HTTP 上下文可给；列表字段在流式答复里可缺省。
   const response = await adminService.listUpstreams!(create(ListUpstreamsRequestSchema, {}), noContext);
   const found = (response.upstreams ?? []).find((u) => u.id === id);
@@ -78,8 +87,8 @@ async function upstreamOf(id: string): Promise<any> {
 }
 
 /** 平台名下某个账号在面板上的那一条。 */
-function accountOf(upstream: any, accountId: string): any {
-  const found = (upstream.accounts ?? []).find((a: any) => a.id === accountId);
+function accountOf(upstream: UpstreamRow, accountId: string): AccountRow {
+  const found = (upstream.accounts ?? []).find((a) => a.id === accountId);
   if (!found) throw new Error(`面板上没有这个账号：${accountId}`);
   return found;
 }

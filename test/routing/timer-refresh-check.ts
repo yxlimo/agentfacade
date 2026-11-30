@@ -21,6 +21,17 @@ import os from "node:os";
 import path from "node:path";
 
 import { check, finish } from "../shared/harness.ts";
+
+/** 取凭据失败时抛出来的错误：状态在上面。 */
+interface CredentialError extends Error {
+  /** 给客户端看的状态码。 */
+  status?: number;
+}
+
+/** 抓住一个错误：不是 Error 的也包成 Error，属性照样读得出来。 */
+function caughtOf(error: unknown): CredentialError {
+  return error instanceof Error ? error : new Error(String(error));
+}
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "timer-refresh-"));
 process.env.FACADE_DATA_DIR = tmp;
 
@@ -86,11 +97,11 @@ console.log("请求路径不换令牌");
 
 // 令牌已经过期了：请求路径要报过期，而不是自己去换。
 writeSession(id, session(1, "mmoat_old", "mmort_old", -5));
-let thrown: any = null;
+let thrown: CredentialError | null = null;
 try {
   await ensureCredential(providerId);
 } catch (e) {
-  thrown = e;
+  thrown = caughtOf(e);
 }
 check("过期会报错", thrown !== null, "没抛");
 check("状态是 503", thrown?.status === 503, String(thrown?.status));

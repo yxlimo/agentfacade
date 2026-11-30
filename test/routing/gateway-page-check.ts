@@ -26,13 +26,26 @@ import { check, finish, section } from "../shared/harness.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "gateway-page-"));
 process.env.FACADE_DATA_DIR = tmp;
 
-async function caught(run: () => Promise<unknown>): Promise<any> {
+/** 传输层抛出来的错误：上游的状态、正文与网关的状态都在上面。 */
+interface TransportError extends Error {
+  /** 上游自己的状态码。 */
+  upstreamStatus?: number;
+  /** 给客户端看的状态码。 */
+  status?: number;
+  /** 客户端看到的那句提示。 */
+  hint: string;
+}
+
+/** 跑一段代码，抓住它抛出来的错误（没抛就是前提不成立）。 */
+async function caught(run: () => Promise<unknown>): Promise<TransportError> {
   try {
     await run();
-    return null;
   } catch (e) {
-    return e;
+    // 传输层抛的都是带 hint 的错误（AuthError 与 GatewayPageError）。
+    return e as TransportError;
   }
+  // 这个用例期望抛出错误；没抛就是用例本身的前提没成立，明确说出来。
+  throw new Error("这个用例期望抛出错误，但没有抛");
 }
 
 // Fabricated HTML from a gateway, with a fabricated contact address to check

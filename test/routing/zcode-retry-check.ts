@@ -22,12 +22,19 @@ import { check, section, finish } from "../shared/harness.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "zcode-retry-"));
 process.env.FACADE_DATA_DIR = tmp;
 
-async function caught(run: () => Promise<unknown>): Promise<any> {
+/** 传输层抛出来的错误：网关的状态在上面。 */
+interface TransportError extends Error {
+  /** 给客户端看的状态码。 */
+  status?: number;
+}
+
+/** 跑一段代码，抓住它抛出来的错误（没抛就是 null）。 */
+async function caught(run: () => Promise<unknown>): Promise<TransportError | null> {
   try {
     await run();
     return null;
   } catch (e) {
-    return e;
+    return e instanceof Error ? e : new Error(String(e));
   }
 }
 
@@ -84,7 +91,7 @@ function ask(): Promise<{ response: Response; session: unknown }> {
  * ------------------------------------------------------------------ */
 section("JSON 405: upstream status 405, request, retrySameAccountNow false, client 502");
 
-let error405: any;
+let error405: TransportError | null | undefined;
 {
   status = 405;
   const before = fake.requests.length;

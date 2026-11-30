@@ -177,26 +177,34 @@ check(
 console.log("");
 console.log("写会话：登录要能覆盖，刷新里的旧代次不能覆盖");
 
+/** 写进去的那份会话：这个用例只关心代次与访问令牌。 */
+interface WrittenSession {
+  accessToken?: string;
+  refreshToken?: string;
+  generation?: number;
+  loginAtMs?: number;
+}
+
 {
   const { writeSession, readSession } = await import("../../lib/session.ts");
   const id = "session:provider:test-write";
 
   // 一次登录的成果（第 1 代）。
   writeSession(id, { accessToken: "a1", refreshToken: "r1", generation: 1, loginAtMs: 1000 });
-  check("写进去了", readSession<any>(id)?.generation === 1, String(readSession<any>(id)?.generation));
+  check("写进去了", readSession<WrittenSession>(id)?.generation === 1, String(readSession<WrittenSession>(id)?.generation));
 
   // 同一次登录里刷新了一次：第 2 代，比第 1 代新。
   writeSession(id, { accessToken: "a2", refreshToken: "r2", generation: 2, loginAtMs: 1000 });
-  check("同一次登录的下一代写进去了", readSession<any>(id)?.generation === 2, String(readSession<any>(id)?.generation));
+  check("同一次登录的下一代写进去了", readSession<WrittenSession>(id)?.generation === 2, String(readSession<WrittenSession>(id)?.generation));
 
   // 并发的另一个刷新：第 1 代（更旧），不该覆盖第 2 代。
   writeSession(id, { accessToken: "a3", refreshToken: "r3", generation: 1, loginAtMs: 1000 });
-  check("旧代次没有覆盖新的", readSession<any>(id)?.generation === 2, String(readSession<any>(id)?.generation));
+  check("旧代次没有覆盖新的", readSession<WrittenSession>(id)?.generation === 2, String(readSession<WrittenSession>(id)?.generation));
 
   // 重新登录：登录时刻更晚，哪怕代次又从 1 开始，也要写进去。
   writeSession(id, { accessToken: "a4", refreshToken: "r4", generation: 1, loginAtMs: 2000 });
-  check("重新登录写进去了", readSession<any>(id)?.generation === 1 && readSession<any>(id)?.accessToken === "a4",
-    JSON.stringify(readSession<any>(id)));
+  check("重新登录写进去了", readSession<WrittenSession>(id)?.generation === 1 && readSession<WrittenSession>(id)?.accessToken === "a4",
+    JSON.stringify(readSession<WrittenSession>(id)));
 }
 
 console.log("");

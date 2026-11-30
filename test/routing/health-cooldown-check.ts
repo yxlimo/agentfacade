@@ -30,15 +30,30 @@ await new Promise<void>((resolve) => server.once("listening", () => resolve()));
 const port = (server.address() as { port: number }).port;
 const base = `http://127.0.0.1:${port}`;
 
-async function health(): Promise<any> {
+/** /health 里的一个账号。 */
+interface HealthAccount {
+  id?: string;
+  /** 冷却到什么时候（没在冷却时是 null）。 */
+  cooldown?: { untilMs?: number; reason?: string } | null;
+}
+
+/** /health 的答复：这些用例读得到的那几个字段。 */
+interface HealthBody {
+  status?: string;
+  /** 每个平台一行。 */
+  upstreams?: Record<string, { accounts?: HealthAccount[] }>;
+}
+
+async function health(): Promise<HealthBody> {
   const res = await fetch(`${base}/health`);
   return res.json();
 }
 
+
 /** /health 里某个平台的某个账号。 */
-function accountOf(body: any, platform: string, accountId: string): any {
+function accountOf(body: HealthBody, platform: string, accountId: string): HealthAccount | null {
   const accounts = body?.upstreams?.[platform]?.accounts ?? [];
-  return accounts.find((row: any) => row?.id === accountId) ?? null;
+  return accounts.find((row) => row?.id === accountId) ?? null;
 }
 
 section("/health 看得见冷却");

@@ -2,12 +2,17 @@
 import "../shared/data-dir-setup.ts";
 import { snapshotEntry } from "../../lib/admin/upstreams.ts";
 import { check, finish } from "../shared/harness.ts";
+import type { HealthSnapshot } from "../../lib/provider-kinds.ts";
 
-const snapshot: any = {
+/**
+ * 故意只给一部分的快照：接口要的是完整的 HealthSnapshot，这里测的是
+ * 「按 Provider id 取」这一件事，所以造一份最小的。
+ */
+const snapshot = {
   minimax: { minimax: { balance: { availableCny: 42 }, tokenPlan: { windows: [1, 2] } } },
   tokenrhythm: { tokenrhythm: { tenants: [{ index: 1, credential: { status: "authenticated" } }] } },
   qoder: { "qoder-cn": { account: { uid: "x" }, credits: { total: 100 } } },
-};
+} as unknown as HealthSnapshot;
 
 
 check(

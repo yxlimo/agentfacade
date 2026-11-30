@@ -33,6 +33,32 @@ import type { ProviderCandidate } from "../../lib/router/provider-selection.ts";
 import type { ProviderRow } from "../../lib/providers.ts";
 import { captureLog } from "../shared/log-capture.ts";
 import { check, finish, section } from "../shared/harness.ts";
+import type { QuotaView } from "../../lib/provider-kinds.ts";
+import type { BalanceReader } from "../../lib/router/balance-order.ts";
+
+/**
+ * 抓到的错误：错误本身，加上网关挂上去的那两样。
+ *
+ * 那两样字段在 lib/credential.ts 的 AuthError 与 lib/router/upstreams/policy/status.ts
+ * 的上游答复错误上；这里只读它们。
+ */
+interface CaughtError extends Error {
+  /** 给客户端看的那句的伴随状态。 */
+  status?: number;
+  /** 客户端看到的那句提示（上游的正文就在这里）。 */
+  hint?: string;
+}
+
+/** 抓住一个错误：不是 Error 的也包成 Error，属性照样读得出来。 */
+function caughtOf(error: unknown): CaughtError {
+  return error instanceof Error ? error : new Error(String(error));
+}
+
+/** 错误上的提示句：没有就是空串。 */
+function hintOf(error: unknown): string {
+  const hint = (error as CaughtError | null | undefined)?.hint;
+  return typeof hint === "string" ? hint : "";
+}
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "policy-check-"));
 process.env.FACADE_DATA_DIR = tmp;
@@ -88,11 +114,11 @@ section("单一：只调第一个，不换");
 {
   const tried: string[] = [];
   const boom = new AuthError("no credit", "没钱了", 402);
-  let caught: any = null;
+  let caught: CaughtError | null = null;
   try {
     await selectProvider("single", three(tried, boom), { degradable: isDegradableUpstreamError });
   } catch (e) {
-    caught = e;
+    caught = caughtOf(e);
   }
   check("失败了就是失败了", caught === boom, String(caught?.message));
   check("没有换到下一个", tried.join(",") === "first", tried.join(","));
@@ -112,11 +138,11 @@ section("降级：不可用的换下一个");
 {
   const tried: string[] = [];
   const boom = new AuthError("the request is wrong", "参数错", 400);
-  let caught: any = null;
+  let caught: CaughtError | null = null;
   try {
     await selectProvider("fallback", three(tried, boom), { degradable: isDegradableUpstreamError });
   } catch (e) {
-    caught = e;
+    caught = caughtOf(e);
   }
   check("400 请求本身的问题 → 不换", caught === boom, String(caught?.message));
   check("只试了一个", tried.join(",") === "first", tried.join(","));
@@ -134,14 +160,14 @@ section("余额到期优先：包过的单一——余额不足就换");
 {
   const tried: string[] = [];
   const boom = new AuthError("no credit", "没钱了", 402);
-  let caught: any = null;
+  let caught: CaughtError | null = null;
   try {
     await selectProvider("expiry_first", three(tried, boom), {
       degradable: isDegradableUpstreamError,
       insufficient: isNoBalanceFailure,
     });
   } catch (e) {
-    caught = e;
+    caught = caughtOf(e);
   }
   check("余额不足 → 换下一个", tried.join(",") === "first,second", tried.join(","));
   check("答案是第二个给的", caught === null, String(caught?.message));
@@ -150,14 +176,14 @@ section("余额到期优先：包过的单一——余额不足就换");
 {
   const tried: string[] = [];
   const boom = new AuthError("the request is wrong", "参数错", 400);
-  let caught: any = null;
+  let caught: CaughtError | null = null;
   try {
     await selectProvider("expiry_first", three(tried, boom), {
       degradable: isDegradableUpstreamError,
       insufficient: isNoBalanceFailure,
     });
   } catch (e) {
-    caught = e;
+    caught = caughtOf(e);
   }
   check("请求本身的问题 → 不换", caught === boom, String(caught?.message));
   check("只试了一个", tried.join(",") === "first", tried.join(","));
@@ -192,7 +218,7 @@ section("次序");
     { id: "c", run: async () => "c" },
   ]);
   check("第一个最重", ordered[0].weight > ordered[1].weight && ordered[1].weight > ordered[2].weight);
-  check("次序就是传进去的次序", ordered.map((c: any) => c.id).join(",") === "a,b,c");
+  check("次序就是传进去的次序", ordered.map((c) => c.id).join(",") === "a,b,c");
 }
 
 section("账号的次序（expiry_first，通用路径）");
@@ -210,7 +236,7 @@ function wallet(
   available: number,
   expiring: number,
   nextExpiryAt: string | null,
-): any {
+): QuotaView {
   return {
     upstreamId: "platform",
     accountId,
@@ -230,8 +256,8 @@ const never = "2099-12-31T15:59:59.000Z";
 
 /** 快照读器：账号 id → views。读不到的账号就是「不知道」。 */
 function readerOf(
-  balances: Record<string, any[]>,
-): (platform: string) => Record<string, any[]> {
+  balances: Record<string, QuotaView[]>,
+): BalanceReader {
   return () => balances;
 }
 
@@ -310,13 +336,13 @@ function only(tried: string[], outcome: "ok" | Error): ProviderCandidate<string>
     check(`${policy}：只试了那一个`, tried.join(",") === "only", tried.join(","));
   }
   const tried: string[] = [];
-  let caught: any = null;
+  let caught: CaughtError | null = null;
   try {
     await selectProvider("fallback", only(tried, new AuthError("boom", "boom", 500)), {
       degradable: isDegradableUpstreamError,
     });
   } catch (e) {
-    caught = e;
+    caught = caughtOf(e);
   }
   check("只有一个账号时降级也换不了人", caught?.message === "boom", String(caught?.message));
   check("只试了那一个", tried.join(",") === "only", tried.join(","));
@@ -421,8 +447,8 @@ section("降级的分类");
       },
       { sleep: async () => {}, budgetMs: 1 },
     );
-  } catch (e: any) {
-    hint = String(e?.hint ?? "");
+  } catch (e) {
+    hint = hintOf(e);
   }
   check("排队经过重试用尽那条路，客户端仍看到排队那句", hint === queueHint, hint);
 }
@@ -433,11 +459,11 @@ section("降级的分类");
   const { QueuedError } = await import("../../lib/qoder/queue.ts");
   const queued = new QueuedError("qoder model is still queued after 2 attempts", "排队", 60);
   const tried: string[] = [];
-  let caught: any = null;
+  let caught: CaughtError | null = null;
   try {
     await selectProvider("fallback", three(tried, queued), { degradable: () => false });
   } catch (e) {
-    caught = e;
+    caught = caughtOf(e);
   }
   check("反证：当作不可降级时第二个账号没被试", tried.join(",") === "first", tried.join(","));
   check("反证：客户端拿到的是那个排队错", caught === queued, String(caught?.name));
@@ -448,14 +474,14 @@ section("降级的分类");
   const { QueuedError } = await import("../../lib/qoder/queue.ts");
   const queued = new QueuedError("qoder model is still queued after 2 attempts", "排队", 60);
   const tried: string[] = [];
-  let value: any = null;
-  let caught: any = null;
+  let value: string | null = null;
+  let caught: CaughtError | null = null;
   try {
     value = await selectProvider("fallback", three(tried, queued), {
       degradable: isDegradableUpstreamError,
     });
   } catch (e) {
-    caught = e;
+    caught = caughtOf(e);
   }
   check("排队 → 换到第二个目标", tried.join(",") === "first,second", tried.join(","));
   check("排队 → 客户端拿到第二个目标的答复", value === "answer from second", String(value ?? caught?.name));
@@ -629,11 +655,11 @@ section("七牛云：免费模型被限流");
 section("不认识的策略");
 
 {
-  let caught: any = null;
+  let caught: CaughtError | null = null;
   try {
     await selectProvider("typo" as any, three([], "ok"));
   } catch (e) {
-    caught = e;
+    caught = caughtOf(e);
   }
   check("报错，不静默按降级跑", caught instanceof Error, String(caught?.message));
   check("说的是不认识的策略", String(caught?.hint ?? caught?.message).includes("生效策略"), String(caught?.hint));
@@ -671,11 +697,17 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
     return withCooldownUntil(error, at() + waitMs);
   };
 
+  /** 一个网络错误：分类器认它的 name 与 code。 */
+  interface NetworkError extends Error {
+    /** 连接那一层的代码（ECONNRESET 之类）。 */
+    code?: string;
+  }
+
   /** 一个网络错误：名字与 code 是分类器认得的那种。 */
   const networkError = (name: string, code = ""): Error => {
-    const error = new Error(`假上游的 ${name}`);
+    const error: NetworkError = new Error(`假上游的 ${name}`);
     error.name = name;
-    if (code) (error as any).code = code;
+    if (code) error.code = code;
     return error;
   };
 
@@ -787,7 +819,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
   {
     const clock = fakeClock();
     let calls = 0;
-    let caught: any = null;
+    let caught: CaughtError | null = null;
     try {
       await runWithRetries(
         { id: "acct-until-deadline" },
@@ -799,7 +831,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
         { budgetMs: 5_000, now: clock.now, sleep: clock.sleep, unbounded: true },
       );
     } catch (e) {
-      caught = e;
+      caught = caughtOf(e);
     }
     check("一直失败到总时限：停手了（没有再打上游）", calls > 1 && clock.at() <= 5_000, `${calls} 次，${clock.at()}ms`);
     check("一直失败到总时限：客户端拿到的是上游的状态码 503", caught?.status === 503, String(caught?.status));
@@ -820,7 +852,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
     settle.failure(caught);
     check(
       "一直失败到总时限：冷却表里没有这个账号的行",
-      listCooldowns().every((row: any) => row.providerId !== "acct-until-deadline"),
+      listCooldowns().every((row) => row.providerId !== "acct-until-deadline"),
       JSON.stringify(listCooldowns()),
     );
   }
@@ -854,14 +886,14 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
   {
     let calls = 0;
     const timedOut = networkError("TimeoutError");
-    let caught: any = null;
+    let caught: CaughtError | null = null;
     try {
       await runWithRetries({ id: "acct-timeout" }, "瞬时", async () => {
         calls += 1;
         throw timedOut;
       });
     } catch (e) {
-      caught = e;
+      caught = caughtOf(e);
     }
     check("超时：上游只被叫了一次（不重试）", calls === 1, String(calls));
     check("超时：抛给客户端的就是超时那条错误", caught === timedOut, String(caught?.message));
@@ -886,14 +918,14 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
     ];
     for (const [name, error] of noRetry) {
       let calls = 0;
-      let caught: any = null;
+      let caught: CaughtError | null = null;
       try {
         await runWithRetries({ id: "acct-no-retry" }, "瞬时", async () => {
           calls += 1;
           throw error;
         });
       } catch (e) {
-        caught = e;
+        caught = caughtOf(e);
       }
       check(`${name}：不重试（只叫了一次）`, calls === 1, String(calls));
       check(`${name}：抛的就是那个错`, caught === error, String(caught?.message));
@@ -904,7 +936,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
   {
     const clock = fakeClock();
     let calls = 0;
-    let caught: any = null;
+    let caught: CaughtError | null = null;
     const limited = statusError(429);
     try {
       await runWithRetries(
@@ -917,7 +949,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
         { budgetMs: 200_000, now: clock.now, sleep: clock.sleep },
       );
     } catch (e) {
-      caught = e;
+      caught = caughtOf(e);
     }
     check(
       "限流但上游没说要等多久：上游被叫了四次（等三回 + 最后一回）",
@@ -939,7 +971,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
   // 10. 上游说了「过两分半再来」的 TPM 限流：等不起，也不是瞬时失败 —— 一次就结束。
   {
     let calls = 0;
-    let caught: any = null;
+    let caught: CaughtError | null = null;
     const tpm = withCooldownUntil(statusError(429), Date.now() + 200_000);
     withBusinessCode(tpm, "rate_limit_tpm_exceeded");
     try {
@@ -948,7 +980,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
         throw tpm;
       });
     } catch (e) {
-      caught = e;
+      caught = caughtOf(e);
     }
     check("429 + 200 秒：只叫了一次（等不起，也不叠瞬时重试）", calls === 1, String(calls));
     check("429 + 200 秒：抛的就是那个错", caught === tpm, String(caught?.message));
@@ -992,7 +1024,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
   {
     const clock = fakeClock();
     let calls = 0;
-    let caught: any = null;
+    let caught: CaughtError | null = null;
     try {
       await runWithRetries(
         { id: "acct-tpm-four" },
@@ -1004,7 +1036,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
         { budgetMs: 60_000, now: clock.now, sleep: clock.sleep },
       );
     } catch (e) {
-      caught = e;
+      caught = caughtOf(e);
     }
     check("连续四次 429：上游被叫了四次", calls === 4, String(calls));
     check("连续四次 429：只等了三次", clock.slept.length === 3, JSON.stringify(clock.slept));
@@ -1023,7 +1055,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
     const settle = settlement();
     settle.bind("acct-tpm-four", "限流");
     settle.failure(caught);
-    const row = listCooldowns().find((r: any) => r.providerId === "acct-tpm-four");
+    const row = listCooldowns().find((r) => r.providerId === "acct-tpm-four");
     check("连续四次 429：冷却表里记了这个账号", row !== undefined, JSON.stringify(listCooldowns()));
     check("连续四次 429：理由是限流", row?.reason === "rate-limit", String(row?.reason));
   }
@@ -1037,7 +1069,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
   {
     const clock = fakeClock();
     let calls = 0;
-    let caught: any = null;
+    let caught: CaughtError | null = null;
     try {
       await runWithRetries(
         { id: "acct-budget-exhausted" },
@@ -1050,7 +1082,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
         { budgetMs: 180_000, now: clock.now, sleep: clock.sleep },
       );
     } catch (e) {
-      caught = e;
+      caught = caughtOf(e);
     }
     check("预算用完：上游被叫了三次", calls === 3, String(calls));
     check(
@@ -1074,7 +1106,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
   {
     const clock = fakeClock();
     let calls = 0;
-    let caught: any = null;
+    let caught: CaughtError | null = null;
     try {
       await runWithRetries(
         { id: "acct-tpm-too-long" },
@@ -1086,7 +1118,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
         { budgetMs: 60_000, now: clock.now, sleep: clock.sleep },
       );
     } catch (e) {
-      caught = e;
+      caught = caughtOf(e);
     }
     check("429 + 200 秒：只叫了一次", calls === 1, String(calls));
     check("429 + 200 秒：一次也没等", clock.slept.length === 0, JSON.stringify(clock.slept));
@@ -1105,7 +1137,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
   {
     const clock = fakeClock();
     let calls = 0;
-    let caught: any = null;
+    let caught: CaughtError | null = null;
     try {
       await runWithRetries(
         { id: "acct-deadline" },
@@ -1118,7 +1150,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
         { budgetMs: 60_000, now: clock.now, sleep: clock.sleep },
       );
     } catch (e) {
-      caught = e;
+      caught = caughtOf(e);
     }
     check("总时限：不再等第二次（上游被叫了两次）", calls === 2, String(calls));
     check(
@@ -1184,7 +1216,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
   {
     const clock = fakeClock();
     let calls = 0;
-    let caught: any = null;
+    let caught: CaughtError | null = null;
     try {
       await runWithRetries(
         { id: "acct-call-time" },
@@ -1198,7 +1230,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
         { budgetMs: 800, now: clock.now, sleep: clock.sleep },
       );
     } catch (e) {
-      caught = e;
+      caught = caughtOf(e);
     }
     check("预算算上上游的时间：上游只被叫了一次（不是三次）", calls === 1, String(calls));
     check("预算算上上游的时间：停手时正好花到预算（800ms）", clock.at() === 800, `${clock.at()}ms`);
@@ -1208,14 +1240,14 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
   // 17. 客户端走了：不重试、不再打上游、不记冷却。
   {
     let calls = 0;
-    let caught: any = null;
+    let caught: CaughtError | null = null;
     try {
       await runWithRetries({ id: "acct-client-gone" }, "瞬时", async () => {
         calls += 1;
         throw new ClientGoneError();
       });
     } catch (e) {
-      caught = e;
+      caught = caughtOf(e);
     }
     check("客户端走了：上游只被叫了一次（不再打）", calls === 1, String(calls));
     check("客户端走了：抛的就是那个错", caught instanceof ClientGoneError, String(caught?.message));
@@ -1229,7 +1261,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
     settle.failure(caught);
     check(
       "客户端走了：冷却表里没有这个账号的行",
-      listCooldowns().every((row: any) => row.providerId !== "acct-client-gone"),
+      listCooldowns().every((row) => row.providerId !== "acct-client-gone"),
       JSON.stringify(listCooldowns()),
     );
   }
@@ -1330,7 +1362,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
     {
       const clock = fakeClock();
       let calls = 0;
-      let caught: any = null;
+      let caught: CaughtError | null = null;
       try {
         await runWithRetries(
           { id: "acct-bounded" },
@@ -1342,7 +1374,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
           { budgetMs: 60_000, now: clock.now, sleep: clock.sleep },
         );
       } catch (e) {
-        caught = e;
+        caught = caughtOf(e);
       }
       check("有人可换：只试了三次", calls === 3, String(calls));
       check(
@@ -1367,7 +1399,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
   {
     const clock = fakeClock();
     let calls = 0;
-    let caught: any = null;
+    let caught: CaughtError | null = null;
     // 402 + retry-after 30 秒：分类不是限流。
     const spent = withCooldownUntil(statusError(402), clock.now() + 30_000);
     try {
@@ -1381,7 +1413,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
         { budgetMs: 60_000, now: clock.now, sleep: clock.sleep },
       );
     } catch (e) {
-      caught = e;
+      caught = caughtOf(e);
     }
     check("402 带 retry-after：一次也没等", clock.slept.length === 0, JSON.stringify(clock.slept));
     check("402 带 retry-after：上游只被叫了一次", calls === 1, String(calls));
@@ -1454,8 +1486,8 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
     const clock = fakeClock();
     const calls: string[] = [];
     const queued = () => new QueuedError("qoder model is still queued after 2 attempts", "排队", 60);
-    let value: any = null;
-    let threw: any = null;
+    let value: string | null = null;
+    let threw: CaughtError | null = null;
     try {
       value = await underPolicy(
         "qoder",
@@ -1470,7 +1502,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
         { now: clock.now, sleep: clock.sleep },
       );
     } catch (e) {
-      threw = e;
+      threw = caughtOf(e);
     }
     check("排队：换到第二个账号并成功", value === "answer from b", String(value ?? threw?.name));
     check("排队：第一个账号只被叫了一次", calls.filter((id) => id === rowA.id).length === 1, calls.join(","));
@@ -1478,8 +1510,8 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
     check("排队：策略这一层一次也没等（等在上游那一边）", clock.slept.length === 0, JSON.stringify(clock.slept));
     check(
       "排队：冷却表里没有这个账号",
-      listCooldowns().every((row: any) => row.providerId !== rowA.id),
-      JSON.stringify(listCooldowns().filter((row: any) => row.providerId === rowA.id)),
+      listCooldowns().every((row) => row.providerId !== rowA.id),
+      JSON.stringify(listCooldowns().filter((row) => row.providerId === rowA.id)),
     );
 
     // 反证：把排队当不可降级 → 第二个账号不会被试，客户端拿到错误。
@@ -1487,7 +1519,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
     // 修过的那条判据（degradable）只要一回头，这条就红。
     const { selectProvider: select } = await import("../../lib/router/provider-selection.ts");
     const tried: string[] = [];
-    let caught: any = null;
+    let caught: CaughtError | null = null;
     try {
       await select(
         "fallback",
@@ -1504,7 +1536,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
         { degradable: () => false },
       );
     } catch (e) {
-      caught = e;
+      caught = caughtOf(e);
     }
     check("反证：当作不可降级时第二个账号没被试", tried.join(",") === rowA.id, tried.join(","));
     check("反证：客户端拿到那个排队错", caught?.name === "QueuedError", String(caught?.name));

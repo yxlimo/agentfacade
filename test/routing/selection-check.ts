@@ -15,6 +15,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+
+/** 抓住一个错误：不是 Error 的也包成 Error，属性照样读得出来。 */
+function caughtOf(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error));
+}
 process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "selection-check-"));
 
 /** 一个候选：记下自己试过没有，然后成功或者失败。 */
@@ -63,7 +68,7 @@ console.log("single");
       candidates: [candidate("first", 5, boom, tried), candidate("second", 1, "ok", tried)],
     });
   } catch (e) {
-    caught = e;
+    caught = caughtOf(e);
   }
   check("失败就是失败", caught === boom, String(caught));
   check("没有试下一个", tried.length === 1 && tried[0] === "first", tried.join(","));
@@ -72,7 +77,7 @@ console.log("single");
 {
   const tried: string[] = [];
   const boom = new Error("the upstream said no");
-  let caught: any = null;
+  let caught: Error | null = null;
   try {
     await select({
       strategy: "single",
@@ -80,7 +85,7 @@ console.log("single");
       failure: () => new Error("nothing answered"),
     });
   } catch (e) {
-    caught = e;
+    caught = caughtOf(e);
   }
   check("错误由调用方塑形", caught?.message === "nothing answered", String(caught?.message));
 }
@@ -128,7 +133,7 @@ console.log("fallback");
       degradable: () => false,
     });
   } catch (e) {
-    caught = e;
+    caught = caughtOf(e);
   }
   check("请求本身的问题不降级", caught === boom, String(caught));
   check("没有试下一个", tried.length === 1, tried.join(","));
@@ -136,7 +141,7 @@ console.log("fallback");
 
 {
   const tried: string[] = [];
-  let caught: any = null;
+  let caught: Error | null = null;
   try {
     await select({
       strategy: "fallback",
@@ -149,14 +154,14 @@ console.log("fallback");
         new Error(`nothing answered: ${triedIds.join(",")} / ${(lastError as Error).message}`),
     });
   } catch (e) {
-    caught = e;
+    caught = caughtOf(e);
   }
   check("都试过了才报错", caught?.message === "nothing answered: first,second / no credit", String(caught?.message));
 }
 
 {
   const tried: string[] = [];
-  let caught: any = null;
+  let caught: Error | null = null;
   try {
     await select({
       strategy: "fallback",
@@ -164,7 +169,7 @@ console.log("fallback");
       degradable: () => true,
     });
   } catch (e) {
-    caught = e;
+    caught = caughtOf(e);
   }
   check("没有塑形时抛最后一个错误", caught?.message === "no credit", String(caught?.message));
 }
@@ -172,7 +177,7 @@ console.log("fallback");
 {
   // The root route's invariant: without a rule every failure moves on.
   const tried: string[] = [];
-  let caught: any = null;
+  let caught: Error | null = null;
   try {
     await select({
       strategy: "fallback",
@@ -182,7 +187,7 @@ console.log("fallback");
       ],
     });
   } catch (e) {
-    caught = e;
+    caught = caughtOf(e);
   }
   check("没有 degradable 时每个错误都往下走", tried.join(",") === "first,second", tried.join(","));
   check("抛的是最后一个错误", caught?.message === "the request is wrong", String(caught?.message));
@@ -257,7 +262,7 @@ console.log("答复已经开始就不换了");
       ],
     });
   } catch (e) {
-    caught = e;
+    caught = caughtOf(e);
   }
   check("抛的是原来的错误", caught === boom, String(caught));
   check("没有试下一个", tried.length === 1, tried.join(","));
@@ -286,7 +291,7 @@ console.log("单一策略：答复开始了就不换了");
       ],
     });
   } catch (e) {
-    caught = e;
+    caught = caughtOf(e);
   }
   check("抛的是原来的错误", caught === boom, String(caught));
   check("没有试下一个", tried.length === 1, tried.join(","));
@@ -296,11 +301,11 @@ console.log("");
 console.log("不认识的策略");
 
 {
-  let caught: any = null;
+  let caught: Error | null = null;
   try {
     await select({ strategy: "typo" as any, candidates: [candidate("only", 1, "ok", [])] });
   } catch (e) {
-    caught = e;
+    caught = caughtOf(e);
   }
   check("报错，不静默按降级跑", caught instanceof Error, String(caught?.message));
   check("说的是不认识的策略", String(caught?.message).includes("unknown selection strategy"), String(caught?.message));
@@ -310,11 +315,11 @@ console.log("");
 console.log("没有候选");
 
 {
-  let caught: any = null;
+  let caught: Error | null = null;
   try {
     await select({ strategy: "fallback", candidates: [] });
   } catch (e) {
-    caught = e;
+    caught = caughtOf(e);
   }
   check("报的是错", caught instanceof Error, String(caught));
 }

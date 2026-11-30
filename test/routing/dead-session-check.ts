@@ -13,6 +13,19 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { check, finish } from "../shared/harness.ts";
+
+/** 刷新失败时抛出来的错误：状态与提示都在上面。 */
+interface RefreshError extends Error {
+  /** 给客户端看的状态码。 */
+  status?: number;
+  /** 客户端看到的那句提示。 */
+  hint?: string;
+}
+
+/** 抓住一个错误：不是 Error 的也包成 Error，属性照样读得出来。 */
+function caughtOf(error: unknown): RefreshError {
+  return error instanceof Error ? error : new Error(String(error));
+}
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dead-session-"));
 process.env.FACADE_DATA_DIR = tmp;
 
@@ -86,11 +99,11 @@ writeSession(id, session(1, "mmoat_old", "mmort_old", 1));
 
 console.log("平台拒绝了刷新");
 
-let thrown: any = null;
+let thrown: RefreshError | null = null;
 try {
   await refreshSession(providerId);
 } catch (e) {
-  thrown = e;
+  thrown = caughtOf(e);
 }
 check("抛错了", thrown !== null, "没抛");
 check("状态是 503", thrown?.status === 503, String(thrown?.status));
@@ -113,7 +126,7 @@ thrown = null;
 try {
   await refreshSession(providerId);
 } catch (e) {
-  thrown = e;
+  thrown = caughtOf(e);
 }
 check("还是抛错", thrown !== null, "没抛");
 check("状态还是 503", thrown?.status === 503, String(thrown?.status));
@@ -123,7 +136,7 @@ thrown = null;
 try {
   await ensureCredential(providerId);
 } catch (e) {
-  thrown = e;
+  thrown = caughtOf(e);
 }
 check("取凭据时也不问平台", thrown !== null && thrown?.status === 503, String(thrown?.status));
 check("平台还是没有被问", tokenCalls === 1, String(tokenCalls));
@@ -155,11 +168,11 @@ writeSession(id, session(3, "mmoat_again", "mmort_again", 1));
 await refreshSession(providerId).catch(() => {});
 check("平台拒了", tokenCalls === 3, String(tokenCalls));
 clearDeadSession(id);
-let retried: any = null;
+let retried: RefreshError | null = null;
 try {
   await refreshSession(providerId);
 } catch (e) {
-  retried = e;
+  retried = caughtOf(e);
 }
 check("平台又被问了一次", tokenCalls === 4, String(tokenCalls));
 check("还是那个拒绝", retried?.status === 503, String(retried?.status));
