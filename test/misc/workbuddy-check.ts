@@ -10,6 +10,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { check, finish } from "../shared/harness.ts";
+import type { Json } from "../../lib/json.ts";
+import type { Usage } from "../../lib/dialect/cache.ts";
 
 // The store opens its file the first time it is asked for it, so the data
 // directory has to point at a temporary one before anything imports it.
@@ -79,7 +81,7 @@ console.log("the identity of the caller");
 // The upstream's channel check reads the opening line of the system prompt and
 // refuses the request when it names a client that is not theirs (code 11128).
 const foreign = "You are Claude Code, Anthropic's official CLI for Claude.";
-const systemOf = (b: any): string => String(b.messages[0]?.content ?? "");
+const systemOf = (b: Json): string => String(b.messages[0]?.content ?? "");
 
 // The simulated client's own opening line has to be the official client's,
 // byte for byte (AGENTS.md: 模拟端的指纹要跟上游的封闭客户端对齐).
@@ -184,8 +186,8 @@ console.log("the two recorded channel checks");
   // 两次的请求体：把开头那句换掉，两个请求体应当完全相等。
   const acceptedBody = accepted?.requestBody as any;
   const rejectedBody = rejected?.requestBody as any;
-  const systemOf = (body: any): string => String(body?.messages?.[0]?.content ?? "");
-  const firstLineOf = (body: any): string => systemOf(body).split("\n")[0];
+  const systemOf = (body: Json): string => String(body?.messages?.[0]?.content ?? "");
+  const firstLineOf = (body: Json): string => systemOf(body).split("\n")[0];
 
   check("放行那次录下了请求体", Boolean(acceptedBody), "no request body");
   check("被拦那次录下了请求体", Boolean(rejectedBody), "no request body");
@@ -208,7 +210,7 @@ console.log("the two recorded channel checks");
 
   // 「不是错误信封」用生产解析器证明：aggregateStream 见到信封会抛错，跑通
   // 本身就是它不是信封的证据，同时说明整条流能被解析成一次答复。
-  let aggregated: any = null;
+  let aggregated: { choices?: { message?: { content?: unknown } }[]; usage?: Usage } | null = null;
   let aggregateError: unknown = null;
   try {
     aggregated = await aggregateStream(
@@ -267,11 +269,11 @@ console.log("the channel check inside a 200");
     status: 200,
     headers: { "content-type": "text/event-stream" },
   });
-  let caught: any = null;
+  let caught: (Error & { hint?: unknown }) | null = null;
   try {
     await aggregateStream(response, "hy3");
   } catch (e) {
-    caught = e;
+    caught = e as Error & { hint?: unknown };
   }
   check("它报错了", caught !== null, String(caught));
   check("报的是上游拒了", String(caught?.message ?? "").includes("rejected"), String(caught?.message));
@@ -650,7 +652,9 @@ const PACKAGES = {
 
   // 明细那一问失败：同样不影响总数。
   const failedLots = await fetchWorkBuddyResourcesWith(async (path) => {
-    if (path.includes("summary")) return { status: 200, body: { data: SUMMARY } };
+    if (path.includes("summary")) {
+      return { status: 200, body: { data: SUMMARY } };
+    }
     return { status: 500, body: { msg: "boom" } };
   });
   check("明细失败时总量还在", failedLots.state === "ok" && failedLots.value.total === Number("1867.97000068"), JSON.stringify(failedLots));
@@ -661,7 +665,9 @@ const PACKAGES = {
   check("总览失败时是 failed 结论", failedSummary.state === "failed", JSON.stringify(failedSummary));
 
   const answered = await fetchWorkBuddyResourcesWith(async (path) => {
-    if (path.includes("summary")) return { status: 200, body: { data: SUMMARY } };
+    if (path.includes("summary")) {
+      return { status: 200, body: { data: SUMMARY } };
+    }
     return { status: 200, body: { data: PACKAGES } };
   });
   check("两问都到时批次齐了", answered.state === "ok" && answered.value.lots.length === 2, JSON.stringify(answered));

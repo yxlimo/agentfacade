@@ -29,6 +29,16 @@ const { simulatedPlatformInput } = await import("../shared/simulated-platform.ts
 const SERVICE = "/agentfacade.admin.v1.AdminService";
 
 
+type Upstream = { id: string; label?: string; enabled?: boolean; policy?: string };
+type Account = { id: string; platform: string; enabled?: boolean; createdAt?: number; balance?: { accountId?: string } };
+type Credential = { id: string; kind: string; masked?: string; fingerprint?: string; accountId?: string };
+type ConfigItem = { key: string; label: string; source: string; description: string };
+type Model = { id: string; contextWindow?: number; targets?: { groupName?: string }[] };
+type Kind = { kind: string; policies?: unknown[] };
+type Balance = { upstreamId: string; accountId?: string; tokenPlan?: unknown };
+type BenefitRow = { upstreamId: string };
+type Event = { id: string };
+
 let base = "";
 
 /** 打一个 Connect 方法。答复里的 headers 是原样的响应头（失败的机器码就在那）。 */
@@ -46,7 +56,7 @@ async function call(
     body: JSON.stringify(body),
   });
   const text = await res.text();
-  let parsed: any = null;
+  let parsed: unknown = null;
   try {
     parsed = text ? JSON.parse(text) : null;
   } catch {
@@ -72,7 +82,9 @@ function list(value: unknown): any[] {
  * 比集合，不比个数：多一个少一个都算不一样（同一个 id 出现两次也算）。
  */
 function sameIds(a: string[], b: string[]): boolean {
-  if (a.length !== b.length) return false;
+  if (a.length !== b.length) {
+    return false;
+  }
   const wanted = new Set(b);
   return a.every((id) => wanted.has(id));
 }
@@ -156,24 +168,24 @@ check("答的是系统状态", Boolean(status.body?.version), JSON.stringify(sta
 check(
   "上游列表就是模板 + 表里的开放平台",
   sameIds(
-    list(status.body?.upstreams).map((u: any) => String(u.id)),
+    list(status.body?.upstreams).map((u: Upstream) => String(u.id)),
     allPlatforms().map((p) => p.id),
   ),
-  JSON.stringify(list(status.body?.upstreams).map((u: any) => u.id)),
+  JSON.stringify(list(status.body?.upstreams).map((u: Upstream) => u.id)),
 );
 check(
   "上游的名字与 id 都对",
-  list(status.body?.upstreams).every((u: any) => typeof u.id === "string" && typeof u.label === "string") &&
-    PLATFORMS.every((p) => list(status.body?.upstreams).some((u: any) => u.id === p.id)),
-  JSON.stringify(list(status.body?.upstreams).map((u: any) => u.id)),
+  list(status.body?.upstreams).every((u: Upstream) => typeof u.id === "string" && typeof u.label === "string") &&
+    PLATFORMS.every((p) => list(status.body?.upstreams).some((u: Upstream) => u.id === p.id)),
+  JSON.stringify(list(status.body?.upstreams).map((u: Upstream) => u.id)),
 );
 check("面板令牌已配置", status.body?.adminTokenSet === true);
 
 // 新装好的服务：内置上游全是关的（开关只有 provider.enabled 一份）。
 check(
   "内置上游默认全是关的",
-  list(status.body?.upstreams).every((u: any) => u.enabled === false),
-  JSON.stringify(list(status.body?.upstreams).filter((u: any) => u.enabled).map((u: any) => u.id)),
+  list(status.body?.upstreams).every((u: Upstream) => u.enabled === false),
+  JSON.stringify(list(status.body?.upstreams).filter((u: Upstream) => u.enabled).map((u: Upstream) => u.id)),
 );
 
 console.log("");
@@ -183,10 +195,10 @@ const upstreams = await call("ListUpstreams", {}, token);
 check(
   "上游列表就是模板 + 表里的开放平台",
   sameIds(
-    list(upstreams.body?.upstreams).map((u: any) => String(u.id)),
+    list(upstreams.body?.upstreams).map((u: Upstream) => String(u.id)),
     allPlatforms().map((p) => p.id),
   ),
-  JSON.stringify(list(upstreams.body?.upstreams).map((u: any) => u.id)),
+  JSON.stringify(list(upstreams.body?.upstreams).map((u: Upstream) => u.id)),
 );
 
 // 启动不再插行：新库里一个账号都没有。后面要用的账号按面板的做法加出来 ——
@@ -232,12 +244,12 @@ check("答复里没有 ok 与 message 两格", !("ok" in (keys.body ?? {})) && !
 const afterKeys = await call("ListCredentials", { accountId: qiniuAccountId }, token);
 check(
   "一个账号下有推理 key 与门户 cookie",
-  list(afterKeys.body?.credentials).some((c: any) => c.kind === "api_key") &&
-    list(afterKeys.body?.credentials).some((c: any) => c.kind === "cookie"),
-  JSON.stringify(list(afterKeys.body?.credentials).map((c: any) => c.kind)),
+  list(afterKeys.body?.credentials).some((c: Credential) => c.kind === "api_key") &&
+    list(afterKeys.body?.credentials).some((c: Credential) => c.kind === "cookie"),
+  JSON.stringify(list(afterKeys.body?.credentials).map((c: Credential) => c.kind)),
 );
 const afterKeysUp = await call("ListUpstreams", {}, token);
-const qiniuUpstream = list(afterKeysUp.body?.upstreams).find((u: any) => u.id === "qiniu");
+const qiniuUpstream = list(afterKeysUp.body?.upstreams).find((u: Upstream) => u.id === "qiniu");
 check("七牛云下就是一个账号", qiniuUpstream?.accountCount === 1, String(qiniuUpstream?.accountCount));
 const badKeys = await call("SetProviderKeys", { upstreamId: "no-such-account", keys: ["x"] }, token);
 check(
@@ -258,11 +270,11 @@ const config = await call("ListConfig", {}, token);
 check("配置项列出来了", Array.isArray(config.body?.items) && config.body.items.length > 0);
 check(
   "配置项带来源",
-  list(config.body?.items).every((i: any) => ["database", "environment", "default"].includes(i.source)),
+  list(config.body?.items).every((i: ConfigItem) => ["database", "environment", "default"].includes(i.source)),
 );
 check(
   "配置项带说明",
-  list(config.body?.items).some((i: any) => i.key === "REQUIRE_API_KEY" && i.description.length > 0),
+  list(config.body?.items).some((i: ConfigItem) => i.key === "REQUIRE_API_KEY" && i.description.length > 0),
 );
 
 const setConfig = await call("SetConfig", { key: "ADMIN_CORS_ORIGINS", value: "123456" }, token);
@@ -295,7 +307,7 @@ console.log("");
 console.log("生效策略");
 
 const policyList = await call("ListUpstreams", {}, token);
-const policyQoder = list(policyList.body?.upstreams).find((u: any) => u.id === "qoder");
+const policyQoder = list(policyList.body?.upstreams).find((u: Upstream) => u.id === "qoder");
 check("上游带着策略", policyQoder?.policy === "PROVIDER_POLICY_SINGLE", JSON.stringify(policyQoder?.policy));
 
 // 策略有自己的方法：改它不碰别名与开关。
@@ -308,10 +320,10 @@ const setPolicy = await call(
 check("策略改得掉", setPolicy.body?.ok === true, JSON.stringify(setPolicy.body));
 
 const afterPolicy = await call("ListUpstreams", {}, token);
-const fallbackRhythm = list(afterPolicy.body?.upstreams).find((u: any) => u.id === "tokenrhythm");
+const fallbackRhythm = list(afterPolicy.body?.upstreams).find((u: Upstream) => u.id === "tokenrhythm");
 check("改完就是降级", fallbackRhythm?.policy === "PROVIDER_POLICY_FALLBACK", JSON.stringify(fallbackRhythm?.policy));
 const aliasAfterPolicy = list((await call("ListAccounts", {}, token)).body?.accounts).find(
-  (a: any) => a.id === rhythmAccountId,
+  (a: Account) => a.id === rhythmAccountId,
 );
 check("改策略不动账号的别名", aliasAfterPolicy?.alias === "TokenRhythm", JSON.stringify(aliasAfterPolicy?.alias));
 
@@ -353,7 +365,7 @@ check("不认识的数字不收", unknownPolicy.body?.ok !== true, JSON.stringif
 const afterBad = await call("ListUpstreams", {}, token);
 check(
   "给错了策略没写进去",
-  list(afterBad.body?.upstreams).find((u: any) => u.id === "tokenrhythm")?.policy ===
+  list(afterBad.body?.upstreams).find((u: Upstream) => u.id === "tokenrhythm")?.policy ===
     "PROVIDER_POLICY_EXPIRY_FIRST",
 );
 
@@ -363,19 +375,19 @@ await call("UpdateProvider", { id: rhythmAccountId, enabled: true }, token);
 const afterAlias = await call("ListUpstreams", {}, token);
 check(
   "只改别名与开关不动策略",
-  list(afterAlias.body?.upstreams).find((u: any) => u.id === "tokenrhythm")?.policy ===
+  list(afterAlias.body?.upstreams).find((u: Upstream) => u.id === "tokenrhythm")?.policy ===
     "PROVIDER_POLICY_EXPIRY_FIRST",
 );
 await call("SetPlatformPolicy", { platform: "tokenrhythm", policy: "PROVIDER_POLICY_SINGLE" }, token);
 
 const kinds = await call("ListProviderKinds", {}, token);
-const kindPolicies = (kind: string) => list(list(kinds.body?.kinds).find((k: any) => k.kind === kind)?.policies);
+const kindPolicies = (kind: string) => list(list(kinds.body?.kinds).find((k: Kind) => k.kind === kind)?.policies);
 check("其余两个策略", kindPolicies("qoder").length === 2, JSON.stringify(kindPolicies("qoder")));
 
 // 策略集合来自一处（lib/platforms.ts），每个平台的列表里都是那三个。
 const upstreamPolicies = async (id: string) =>
   list(
-    list((await call("ListUpstreams", {}, token)).body?.upstreams).find((u: any) => u.id === id)
+    list((await call("ListUpstreams", {}, token)).body?.upstreams).find((u: Upstream) => u.id === id)
       ?.policies,
   );
 for (const id of ["qoder", "tokenrhythm"]) {
@@ -397,8 +409,8 @@ const countList = list(counts.body?.upstreams);
 const accountRows = list((await call("ListAccounts", {}, token)).body?.accounts);
 // 账号数是 provider 表的行数：跟账号列表里那几行一致。
 for (const platform of ["qoder", "qoder-cn", "tokenrhythm", "qiniu", "workbuddy-cn"]) {
-  const upstream = countList.find((u: any) => u.id === platform);
-  const rows = accountRows.filter((a: any) => a.platform === platform);
+  const upstream = countList.find((u: Upstream) => u.id === platform);
+  const rows = accountRows.filter((a: Account) => a.platform === platform);
   check(
     `${platform} 的账号数就是表里的行数`,
     Number(upstream?.accountCount ?? 0) === rows.length,
@@ -410,7 +422,7 @@ for (const platform of ["qoder", "qoder-cn", "tokenrhythm", "qiniu", "workbuddy-
 const secondRhythm = await call("AddAccount", { platform: "tokenrhythm", alias: "中转站二号" }, token);
 check("中转站能加第二个账号", /^\d+$/.test(String(secondRhythm.body?.id ?? "")), JSON.stringify(secondRhythm.body));
 const withSecond = list((await call("ListUpstreams", {}, token)).body?.upstreams).find(
-  (u: any) => u.id === "tokenrhythm",
+  (u: Upstream) => u.id === "tokenrhythm",
 );
 check("加了就是两个", withSecond?.accountCount === 2, String(withSecond?.accountCount));
 
@@ -418,7 +430,7 @@ check("加了就是两个", withSecond?.accountCount === 2, String(withSecond?.a
 const deleted = await call("DeleteAccount", { id: String(secondRhythm.body?.id ?? "") }, token);
 check("账号删得掉", deleted.body?.ok === true, JSON.stringify(deleted.body));
 const afterDelete = list((await call("ListUpstreams", {}, token)).body?.upstreams).find(
-  (u: any) => u.id === "tokenrhythm",
+  (u: Upstream) => u.id === "tokenrhythm",
 );
 check("删完就剩一个", afterDelete?.accountCount === 1, String(afterDelete?.accountCount));
 
@@ -429,12 +441,12 @@ const accounts = await call("ListAccounts", {}, token);
 check("账号列出来了", list(accounts.body?.accounts).length >= 4);
 check(
   "账号带着平台",
-  list(accounts.body?.accounts).some((a: any) => a.platform === "qoder-cn" && a.id === created["qoder-cn"]),
-  JSON.stringify(list(accounts.body?.accounts).map((a: any) => `${a.id}:${a.platform}`)),
+  list(accounts.body?.accounts).some((a: Account) => a.platform === "qoder-cn" && a.id === created["qoder-cn"]),
+  JSON.stringify(list(accounts.body?.accounts).map((a: Account) => `${a.id}:${a.platform}`)),
 );
 check(
   "账号带着开关与建出来的时刻",
-  list(accounts.body?.accounts).every((a: any) => typeof a.enabled === "boolean" && String(a.createdAt) > "0"),
+  list(accounts.body?.accounts).every((a: Account) => typeof a.enabled === "boolean" && String(a.createdAt) > "0"),
   JSON.stringify(list(accounts.body?.accounts)[0]),
 );
 
@@ -466,17 +478,17 @@ const credentials = await call("ListCredentials", {}, token);
 check("凭据列出来了", Array.isArray(list(credentials.body?.credentials)));
 check(
   "凭据只有掩码，没有原文",
-  list(credentials.body?.credentials).every((c: any) => !c.masked || c.masked.includes("…")),
+  list(credentials.body?.credentials).every((c: Credential) => !c.masked || c.masked.includes("…")),
 );
 check(
   "凭据带着指纹",
-  list(credentials.body?.credentials).some((c: any) => typeof c.fingerprint === "string" && c.fingerprint.length > 0),
+  list(credentials.body?.credentials).some((c: Credential) => typeof c.fingerprint === "string" && c.fingerprint.length > 0),
 );
 
 const oneAccount = await call("ListCredentials", { accountId: created["qoder-cn"] }, token);
 check(
   "凭据能按账号筛",
-  oneAccount.body?.credentials?.every((c: any) => c.accountId === created["qoder-cn"]),
+  oneAccount.body?.credentials?.every((c: Credential) => c.accountId === created["qoder-cn"]),
 );
 
 // 迁移后中转站不再有登录会话：它是一个 openai 平台，账号唯一的凭据就是那把
@@ -484,7 +496,7 @@ check(
 await call("SetProviderKeys", { upstreamId: rhythmAccountId, keys: ["sk-tr-test-one"] }, token);
 
 const rhythmCredentials = list((await call("ListCredentials", { accountId: rhythmAccountId }, token)).body?.credentials);
-const rhythmKey = rhythmCredentials.find((c: any) => c.kind === "api_key");
+const rhythmKey = rhythmCredentials.find((c: Credential) => c.kind === "api_key");
 check("中转站的推理 key 凭据列出来了", Boolean(rhythmKey), JSON.stringify(rhythmCredentials));
 check(
   "中转站的推理 key 凭据不是 missing",
@@ -579,9 +591,9 @@ const codeAccountId = String(codeAccount.body?.id ?? "");
 const codeCreds = await call("ListCredentials", { accountId: codeAccountId }, token);
 check(
   "MiniMax Code 的凭据只有会话",
-  list(codeCreds.body?.credentials).every((c: any) => c.kind === "session") &&
+  list(codeCreds.body?.credentials).every((c: Credential) => c.kind === "session") &&
     list(codeCreds.body?.credentials).length === 1,
-  JSON.stringify(list(codeCreds.body?.credentials).map((c: any) => [c.id, c.kind])),
+  JSON.stringify(list(codeCreds.body?.credentials).map((c: Credential) => [c.id, c.kind])),
 );
 
 console.log("");
@@ -622,10 +634,10 @@ check("模型存得进去", save.status === 200 && save.body?.id === "from-the-p
 check("存完给了 id", save.body?.id === "from-the-panel");
 
 const listed = await call("ListPublishedModels", {}, token);
-check("模型读得回来", listed.body?.models?.some((m: any) => m.id === "from-the-panel"));
+check("模型读得回来", listed.body?.models?.some((m: Model) => m.id === "from-the-panel"));
 check(
   "模型带着目标",
-  list(listed.body?.models).find((m: any) => m.id === "from-the-panel")?.targets?.[0]?.groupName === "qoder",
+  list(listed.body?.models).find((m: Model) => m.id === "from-the-panel")?.targets?.[0]?.groupName === "qoder",
 );
 
 const badSave = await call("SavePublishedModel", { model: { id: "" } }, token);
@@ -753,13 +765,13 @@ const { platformHasBenefits } = await import("../../lib/admin/benefits.ts");
 const benefitRows = list(benefitStatus.body?.benefits);
 check(
   "权益答复里没有不签到的平台",
-  benefitRows.every((row: any) => platformHasBenefits(row.upstreamId)),
-  JSON.stringify(benefitRows.map((row: any) => row.upstreamId)),
+  benefitRows.every((row: BenefitRow) => platformHasBenefits(row.upstreamId)),
+  JSON.stringify(benefitRows.map((row: BenefitRow) => row.upstreamId)),
 );
 check(
   "权益答复里有登记签到的平台",
-  benefitRows.some((row: any) => row.upstreamId === "qoder"),
-  JSON.stringify(benefitRows.map((row: any) => row.upstreamId)),
+  benefitRows.some((row: BenefitRow) => row.upstreamId === "qoder"),
+  JSON.stringify(benefitRows.map((row: BenefitRow) => row.upstreamId)),
 );
 
 const runBenefit = await call("RunBenefitNow", {}, token);
@@ -771,7 +783,7 @@ check("模型目录答得上来", models.status === 200 && Array.isArray(list(mo
 const modelsOne = await call("ListModels", { upstreamId: "qoder-cn" }, token);
 check(
   "模型目录能按上游筛",
-  modelsOne.status === 200 && list(modelsOne.body?.models).every((m: any) => m.id !== "hy3"),
+  modelsOne.status === 200 && list(modelsOne.body?.models).every((m: Model) => m.id !== "hy3"),
 );
 
 // 目录是**平台**的一组（路径里那一段是平台 id）：同一个平台下加第二个账号
@@ -782,10 +794,10 @@ const addedModels = await call("ListModels", { upstreamId: "qoder-cn" }, token);
 check(
   "同一个平台加第二个账号，目录还只有一组",
   addedModels.status === 200 && list(addedModels.body?.models).length > 0,
-  JSON.stringify(list(addedModels.body?.models).map((m: any) => m.id)),
+  JSON.stringify(list(addedModels.body?.models).map((m: Model) => m.id)),
 );
 const afterSecond = await call("ListUpstreams", {}, token);
-const modelsPerPlatform = list(afterSecond.body?.upstreams).find((u: any) => u.id === "qoder-cn");
+const modelsPerPlatform = list(afterSecond.body?.upstreams).find((u: Upstream) => u.id === "qoder-cn");
 check(
   "平台上两个账号，账号数是 2",
   modelsPerPlatform?.accountCount === 2,
@@ -818,7 +830,7 @@ const inheritSave = await call(
 check("继承的模型存得进去", inheritSave.status === 200 && Boolean(inheritSave.body?.id), JSON.stringify(inheritSave.body));
 
 const inheritList = await call("ListPublishedModels", {}, token);
-const inheritModel = list(inheritList.body?.models).find((m: any) => m.id === "inherit-test");
+const inheritModel = list(inheritList.body?.models).find((m: Model) => m.id === "inherit-test");
 check("继承的字段读回来是没有", inheritModel && inheritModel.contextWindow === undefined, JSON.stringify(inheritModel));
 check("继承的布尔读回来也是没有", inheritModel && inheritModel.reasoning === undefined, JSON.stringify(inheritModel));
 
@@ -857,7 +869,7 @@ const inheritedSave = await call(
 check("继承有目录的上游也存得进去", inheritedSave.status === 200 && Boolean(inheritedSave.body?.id), JSON.stringify(inheritedSave.body));
 
 const withCatalog = await call("ListPublishedModels", {}, token);
-const catalogModel = list(withCatalog.body?.models).find((m: any) => m.id === "inherits-a-catalog");
+const catalogModel = list(withCatalog.body?.models).find((m: Model) => m.id === "inherits-a-catalog");
 check(
   "有目录的时候，继承的字段还是没有",
   catalogModel && catalogModel.contextWindow === undefined && catalogModel.maxOutputTokens === undefined,
@@ -872,7 +884,7 @@ check(
   "effective 里的值跟根路由公布的是同一个",
   catalogModel &&
     Number(catalogModel.effective?.contextWindow) ===
-      Number(list((await call("ListModels", { upstreamId: "qoder-cn" }, token)).body?.models).find((m: any) => m.id === "glm-5.3")?.contextWindow),
+      Number(list((await call("ListModels", { upstreamId: "qoder-cn" }, token)).body?.models).find((m: Model) => m.id === "glm-5.3")?.contextWindow),
   JSON.stringify(catalogModel?.effective),
 );
 // 原样存回去，继承还在。
@@ -911,7 +923,7 @@ const row3 = db
 check("给了的值存进去了", row3?.context_window === 123456 && row3?.reasoning === 0, JSON.stringify(row3));
 
 const explicitList = await call("ListPublishedModels", {}, token);
-const explicitModel = list(explicitList.body?.models).find((m: any) => m.id === "explicit-test");
+const explicitModel = list(explicitList.body?.models).find((m: Model) => m.id === "explicit-test");
 check("给的值读得回来", explicitModel?.contextWindow === 123456, JSON.stringify(explicitModel));
 check("false 读得回来", explicitModel?.reasoning === false, JSON.stringify(explicitModel));
 
@@ -919,23 +931,23 @@ console.log("");
 console.log("上游与余额的新字段");
 
 const withUrls = await call("ListUpstreams", {}, token);
-const qoderUpstream = list(withUrls.body?.upstreams).find((u: any) => u.id === "qoder");
+const qoderUpstream = list(withUrls.body?.upstreams).find((u: Upstream) => u.id === "qoder");
 check("上游有地址", typeof qoderUpstream?.baseUrl === "string" && qoderUpstream.baseUrl.length > 0, JSON.stringify(qoderUpstream));
 check("上游有区域", qoderUpstream?.region === "global", JSON.stringify(qoderUpstream?.region));
-const cnUpstream = list(withUrls.body?.upstreams).find((u: any) => u.id === "qoder-cn");
+const cnUpstream = list(withUrls.body?.upstreams).find((u: Upstream) => u.id === "qoder-cn");
 check("中国区的区域是 cn", cnUpstream?.region === "cn", JSON.stringify(cnUpstream?.region));
 
 // 开关：平台自己没有开关，`enabled` 说的是「名下有没有开着的账号」。
 // 关掉唯一的那个账号，平台就是关的；再打开，平台又开着。开关是热的。
 await call("SetAccountEnabled", { accountId: created["qoder"], enabled: false }, token);
 const beforeSwitch = list((await call("ListUpstreams", {}, token)).body?.upstreams).find(
-  (u: any) => u.id === "qoder",
+  (u: Upstream) => u.id === "qoder",
 );
 check("账号关着的时候平台是关的", beforeSwitch?.enabled === false, JSON.stringify(beforeSwitch?.enabled));
 const setSwitch = await call("SetAccountEnabled", { accountId: created["qoder"], enabled: true }, token);
 check("开关改得掉", setSwitch.body?.ok === true, JSON.stringify(setSwitch.body));
 const afterSwitch = list((await call("ListUpstreams", {}, token)).body?.upstreams).find(
-  (u: any) => u.id === "qoder",
+  (u: Upstream) => u.id === "qoder",
 );
 check("改完 enabled 就是改后的值", afterSwitch?.enabled === true, JSON.stringify(afterSwitch?.enabled));
 // 没有「待生效」这回事：答复里根本没有这个字段。
@@ -945,22 +957,22 @@ const balanceWithIds = await call("GetBalance", {}, token);
 check(
   "余额带着上游与账号",
   list(balanceWithIds.body?.balances).every(
-    (b: any) => typeof b.upstreamId === "string" && typeof b.accountId === "string",
+    (b: Balance) => typeof b.upstreamId === "string" && typeof b.accountId === "string",
   ),
   JSON.stringify(balanceWithIds.body?.balances),
 );
 check(
   "套餐额度只有 MiniMax 有",
   list(balanceWithIds.body?.balances).every(
-    (b: any) => b.tokenPlan === undefined || b.upstreamId === "minimax",
+    (b: Balance) => b.tokenPlan === undefined || b.upstreamId === "minimax",
   ),
-  JSON.stringify(balanceWithIds.body?.balances?.map((b: any) => [b.upstreamId, b.tokenPlan !== undefined])),
+  JSON.stringify(balanceWithIds.body?.balances?.map((b: Balance) => [b.upstreamId, b.tokenPlan !== undefined])),
 );
 
 const accountsWithBalance = await call("ListAccounts", {}, token);
 check(
   "账号的余额没有就没有",
-  list(accountsWithBalance.body?.accounts).every((a: any) => a.balance === undefined || a.balance.accountId === a.id),
+  list(accountsWithBalance.body?.accounts).every((a: Account) => a.balance === undefined || a.balance.accountId === a.id),
   JSON.stringify(accountsWithBalance.body?.accounts?.slice(0, 2)),
 );
 
@@ -968,18 +980,18 @@ console.log("");
 console.log("配置项的名字");
 
 const configItems = list((await call("ListConfig", {}, token)).body?.items);
-check("配置项都有名字", configItems.every((i: any) => typeof i.label === "string" && i.label.length > 0));
-check("名字不是键名", configItems.every((i: any) => i.label !== i.key));
+check("配置项都有名字", configItems.every((i: ConfigItem) => typeof i.label === "string" && i.label.length > 0));
+check("名字不是键名", configItems.every((i: ConfigItem) => i.label !== i.key));
 check(
   "名字是人话，不是 env 键名",
-  configItems.every((i: any) => !/^[A-Z][A-Z0-9_]+$/.test(i.label)),
-  JSON.stringify(configItems.filter((i: any) => /^[A-Z][A-Z0-9_]+$/.test(i.label)).map((i: any) => i.key)),
+  configItems.every((i: ConfigItem) => !/^[A-Z][A-Z0-9_]+$/.test(i.label)),
+  JSON.stringify(configItems.filter((i: ConfigItem) => /^[A-Z][A-Z0-9_]+$/.test(i.label)).map((i: ConfigItem) => i.key)),
 );
 // 上游的开关搬到了上游那一页，配置页不再重复一份。
 check(
   "配置页里没有上游的开关",
-  configItems.every((i: any) => !["MINIMAX_CODE", "QODER_GLOBAL", "QODER_CN", "WORKBUDDY_CN", "TOKENRHYTHM"].includes(i.key)),
-  JSON.stringify(configItems.map((i: any) => i.key)),
+  configItems.every((i: ConfigItem) => !["MINIMAX_CODE", "QODER_GLOBAL", "QODER_CN", "WORKBUDDY_CN", "TOKENRHYTHM"].includes(i.key)),
+  JSON.stringify(configItems.map((i: ConfigItem) => i.key)),
 );
 
 console.log("");
@@ -1011,13 +1023,13 @@ const allEvents = await call("ListUsageEvents", { limit: 100 }, token);
 const firstPage = list(allEvents.body?.events);
 if (firstPage.length >= 2) {
   // 答复是新的在前，id 越早越小。
-  const descending = firstPage.every((e: any, i: number) => i === 0 || BigInt(firstPage[i - 1].id) > BigInt(e.id));
-  check("新的在前", descending, JSON.stringify(firstPage.map((e: any) => e.id)));
+  const descending = firstPage.every((e: Event, i: number) => i === 0 || BigInt(firstPage[i - 1].id) > BigInt(e.id));
+  check("新的在前", descending, JSON.stringify(firstPage.map((e: Event) => e.id)));
   const cursor = firstPage[firstPage.length - 1].id;
   const nextPage = await call("ListUsageEvents", { limit: 100, beforeId: cursor }, token);
   const second = list(nextPage.body?.events);
-  check("游标翻到更早的那些", second.every((e: any) => BigInt(e.id) < BigInt(cursor)), JSON.stringify(second.map((e: any) => e.id)));
-  check("游标翻页不重复", !second.some((e: any) => firstPage.some((f: any) => f.id === e.id)));
+  check("游标翻到更早的那些", second.every((e: Event) => BigInt(e.id) < BigInt(cursor)), JSON.stringify(second.map((e: Event) => e.id)));
+  check("游标翻页不重复", !second.some((e: Event) => firstPage.some((f: Event) => f.id === e.id)));
 } else {
   check("新的在前", true);
   check("游标翻到更早的那些", true);

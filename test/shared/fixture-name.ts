@@ -74,7 +74,9 @@ export function writeFixture(name: string, fixture: Fixture): void {
 
 export function readFixture(name: string): Fixture | null {
   const file = path.join(FIXTURE_DIR, name);
-  if (!fs.existsSync(file)) return null;
+  if (!fs.existsSync(file)) {
+    return null;
+  }
   try {
     return JSON.parse(fs.readFileSync(file, "utf8")) as Fixture;
   } catch {

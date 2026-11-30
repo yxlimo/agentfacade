@@ -72,14 +72,20 @@ function platformWithUpstreamCatalog(
   entries: object[],
 ): { ok: boolean; message: string } {
   const created = createOpenPlatform({ id, label: id, baseUrl: `https://${id}.test/v1`, kind });
-  if (!created.ok) return created;
+  if (!created.ok) {
+    return created;
+  }
   const parsed = parseModelList({ object: "list", data: entries }, { id, kind });
-  if (!parsed) return { ok: false, message: "upstream list not parsed" };
+  if (!parsed) {
+    return { ok: false, message: "upstream list not parsed" };
+  }
   const traits: Record<string, unknown> = {};
   for (const model of parsed) traits[model.id] = model.traits;
   syncPlatformModels(id, parsed.map((model) => model.id), traits as never);
   const added = addAccount({ platform: id });
-  if (!added.ok) return added;
+  if (!added.ok) {
+    return added;
+  }
   return { ok: true, message: "" };
 }
 

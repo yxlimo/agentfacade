@@ -302,7 +302,9 @@ function cooldownOf(accountId: string): { untilMs: number; reason: string } | nu
   const db = new DatabaseSync(path.join(dataDir, "agentfacade.db"), { readOnly: true, timeout: 5000 });
   try {
     const row = db.prepare("SELECT until_ms, reason FROM cooldown WHERE provider_id = ?").get(accountId) as any;
-    if (!row) return null;
+    if (!row) {
+      return null;
+    }
     return { untilMs: Number(row.until_ms ?? 0), reason: String(row.reason ?? "") };
   } finally {
     db.close();

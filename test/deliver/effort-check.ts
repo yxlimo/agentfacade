@@ -18,6 +18,7 @@ import {
   thinkingIntentOf,
 } from "../../lib/dialect/request.ts";
 import { check, finish, section } from "../shared/harness.ts";
+import type { Json } from "../../lib/json.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -132,7 +133,7 @@ for (const [field, value] of [
   ["effort", "disabled"],
   ["output_config.effort", "none"],
 ] as const) {
-  const body: Record<string, any> = field === "output_config.effort" ? { output_config: { effort: value } } : { [field]: value };
+  const body: Json = field === "output_config.effort" ? { output_config: { effort: value } } : { [field]: value };
   const sent = thinkingFields(body, "openai");
   check(
     `${field}="${value}" 是关，且 OpenAI 方言两种字段一起发`,

@@ -21,7 +21,6 @@ const server = http.createServer(async (req, res) => {
   const path = url.pathname;
   const chunks: Buffer[] = [];
   for await (const chunk of req) chunks.push(chunk as Buffer);
-  const body = Buffer.concat(chunks).toString("utf8");
   seen.push(`${req.method} ${path}`);
 
   const json = (status: number, payload: unknown): void => {

@@ -17,6 +17,7 @@
 
 import http from "node:http";
 import { decodeLegacyBody, legacyChunk, legacyEnd, legacyModelKey } from "./legacy-wire.ts";
+import type { Json } from "../../lib/json.ts";
 
 export interface FakeQoder {
   /** 假上游的地址。 */
@@ -47,7 +48,7 @@ export async function startFakeQoder(port = 0): Promise<FakeQoder> {
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
-    let body: any = {};
+    let body: Json = {};
     try {
       body = decodeLegacyBody(Buffer.concat(chunks).toString("utf8"));
     } catch {

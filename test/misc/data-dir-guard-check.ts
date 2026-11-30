@@ -109,7 +109,9 @@ function readQuoted(text: string, start: number): { value: string; end: number }
       j += 2;
       continue;
     }
-    if (c === quote) return { value, end: j + 1 };
+    if (c === quote) {
+      return { value, end: j + 1 };
+    }
     if (c === "\n") break;
     value += c;
     j++;
@@ -128,7 +130,9 @@ function readTemplate(text: string, start: number): number {
       continue;
     }
     if (depth === 0) {
-      if (c === "`") return j + 1;
+      if (c === "`") {
+        return j + 1;
+      }
       if (c === "$" && text[j + 1] === "{") {
         depth = 1;
         j += 2;
@@ -160,7 +164,9 @@ function readRegex(text: string, start: number): number {
       j += 2;
       continue;
     }
-    if (c === "\n") return -1;
+    if (c === "\n") {
+      return -1;
+    }
     if (inClass) {
       if (c === "]") inClass = false;
     } else if (c === "[") {
@@ -215,9 +221,15 @@ function stripSource(text: string): Stripped {
   let pendingAt = -1;
 
   const regexAllowed = (): boolean => {
-    if (prevKind === "none") return true;
-    if (prevKind === "word") return REGEX_AFTER_WORD.has(prevWord);
-    if (prevKind === "literal") return false;
+    if (prevKind === "none") {
+      return true;
+    }
+    if (prevKind === "word") {
+      return REGEX_AFTER_WORD.has(prevWord);
+    }
+    if (prevKind === "literal") {
+      return false;
+    }
     return !")]}".includes(prevPunct);
   };
 

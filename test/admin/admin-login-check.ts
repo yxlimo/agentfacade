@@ -272,7 +272,9 @@ for (const platform of ["minimax", "qiniu", "qoder", "qoder-cn", "workbuddy-cn",
 async function waitFor(fn: () => boolean | Promise<boolean>, ms = 15000): Promise<boolean> {
   const deadline = Date.now() + ms;
   while (Date.now() < deadline) {
-    if (await fn()) return true;
+    if (await fn()) {
+      return true;
+    }
     await new Promise((r) => setTimeout(r, 100));
   }
   return false;

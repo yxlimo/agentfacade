@@ -282,14 +282,14 @@ section("开放平台的推理调用");
 const { openAiPlatformChat } = await import("../../lib/router/openai-platform.ts");
 const { AuthError } = await import("../../lib/credential.ts");
 
-let caught: any = null;
+let caught: InstanceType<typeof AuthError> | null = null;
 try {
   await openAiPlatformChat(
     { id: "sensenova", label: "SenseNova", base: "http://127.0.0.1:1/v1", key: "" },
     { model: "x" },
   );
 } catch (e) {
-  caught = e;
+  caught = e as InstanceType<typeof AuthError>;
 }
 check("没有推理 key 就报错", caught instanceof AuthError, String(caught));
 check(
@@ -307,7 +307,7 @@ const rejecting = http.createServer((_req, res) => {
 });
 const REJECT_PORT = await listenOn(rejecting);
 
-let rejected: any = null;
+let rejected: InstanceType<typeof AuthError> | null = null;
 try {
   await openAiPlatformChat(
     {
@@ -319,7 +319,7 @@ try {
     { model: "x" },
   );
 } catch (e) {
-  rejected = e;
+  rejected = e as InstanceType<typeof AuthError>;
 }
 check("上游答 401 就报错", rejected instanceof AuthError, String(rejected));
 check("客户端拿到的是 502", rejected?.status === 502, String(rejected?.status));

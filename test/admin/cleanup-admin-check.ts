@@ -439,9 +439,13 @@ check(
   groups.every((g) => {
     // 目录是平台的一组：拿它名下随便哪个账号去问 kind 都是同一份。
     const row = accountsOfPlatform(g.group)[0];
-    if (!row) return false;
+    if (!row) {
+      return false;
+    }
     const kind = kindOf(row.kind);
-    if (!kind) return false;
+    if (!kind) {
+      return false;
+    }
     const expected = kind.models(row);
     return expected.length === g.models.length && expected.every((m, i) => m.id === g.models[i]?.id);
   }),

@@ -26,6 +26,8 @@ import { DatabaseSync } from "node:sqlite";
 import { startGateway as startHarness, type Gateway as HarnessGateway, check, sleep, finish } from "../shared/harness.ts";
 import { simulatedPlatformInput } from "../shared/simulated-platform.ts";
 import { legacyChunk, legacyEnd } from "../shared/legacy-wire.ts";
+import type Koa from "koa";
+import type { Json } from "../../lib/json.ts";
 
 const SERVICE = "/agentfacade.admin.v1.AdminService";
 
@@ -342,20 +344,20 @@ async function clearMinimaxCooldowns(gw: Gateway): Promise<void> {
   db.close();
 }
 
-async function call(gw: Gateway, method: string, body: unknown = {}): Promise<any> {
+async function call(gw: Gateway, method: string, body: unknown = {}): Promise<{ status: number; body: Json }> {
   const res = await fetch(`${gw.base}${SERVICE}/${method}`, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${gw.token}` },
     body: JSON.stringify(body),
   });
   const text = await res.text();
-  let parsed: any = null;
+  let parsed: Json | string | null = null;
   try {
     parsed = text ? JSON.parse(text) : null;
   } catch {
     parsed = text;
   }
-  return { status: res.status, body: parsed };
+  return { status: res.status, body: parsed as Json };
 }
 
 /**
@@ -892,7 +894,7 @@ console.log("MiniMax Code：客户端走了的时候，上游的那一笔账记�
    *
    * `leave()` 就是客户端掐断连接（koa 那边是响应上的 close 事件）。
    */
-  function fakeClient(): { out: any; leave: () => void } {
+  function fakeClient(): { out: Koa.Context; leave: () => void } {
     const res = new EventEmitter() as any;
     res.destroyed = false;
     res.headersSent = false;
@@ -901,7 +903,7 @@ console.log("MiniMax Code：客户端走了的时候，上游的那一笔账记�
     res.write = () => true;
     res.end = () => {};
     return {
-      out: { res, req: {} },
+      out: { res, req: {} } as unknown as Koa.Context,
       leave: () => {
         res.destroyed = true;
         res.emit("close");
@@ -947,7 +949,7 @@ const { runUnderClientGone } = await import("../../lib/router/upstreams/client-g
  *
  * 这一条只看「客户端走了」在 close 之后成立不成立，所以不经过网络。
  */
-function fakeResponse(writableFinished: boolean): { out: any; close: () => void } {
+function fakeResponse(writableFinished: boolean): { out: Koa.Context; close: () => void } {
   const res = new EventEmitter() as any;
   res.destroyed = false;
   res.headersSent = false;
@@ -956,7 +958,7 @@ function fakeResponse(writableFinished: boolean): { out: any; close: () => void 
   res.setHeader = () => {};
   res.write = () => true;
   res.end = () => {};
-  return { out: { res, req: {} }, close: () => res.emit("close") };
+  return { out: { res, req: {} } as unknown as Koa.Context, close: () => res.emit("close") };
 }
 
 {

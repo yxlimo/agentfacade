@@ -62,7 +62,9 @@ type Json = Record<string, unknown>;
 function parseJson(raw: string): Json | null {
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Json;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Json;
+    }
     return null;
   } catch {
     return null;
@@ -235,9 +237,13 @@ function lastUsageRow(): UsageRow | undefined {
 
 /** 一行用量：字段不对的行不认，免得把别的东西当成用量行。 */
 function toUsageRow(entry: unknown): UsageRow | null {
-  if (!entry || typeof entry !== "object") return null;
+  if (!entry || typeof entry !== "object") {
+    return null;
+  }
   const record = entry as Record<string, unknown>;
-  if (typeof record.ok !== "number" || typeof record.status !== "number" || typeof record.error !== "string") return null;
+  if (typeof record.ok !== "number" || typeof record.status !== "number" || typeof record.error !== "string") {
+    return null;
+  }
   return { ok: record.ok, status: record.status, error: record.error };
 }
 

@@ -53,6 +53,18 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { check, finish, section, sleep } from "../shared/harness.ts";
+import type Koa from "koa";
+import type { Json } from "../../lib/json.ts";
+type IdleFailure = Error & { name: string; phase?: string; idleMs?: number; hint?: string };
+interface ChildReport {
+  writes?: number;
+  flushes?: number;
+  failure?: string | null;
+  phase?: string;
+  sawErrorFrame?: boolean;
+  cancelled?: boolean;
+  threw?: string;
+}
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "stream-idle-"));
 process.env.FACADE_DATA_DIR = tmp;
@@ -205,14 +217,18 @@ function errorMessageOf(frames: string[]): string {
       .map((line) => line.slice(5).trim())
       .join("\n");
     if (!data) continue;
-    let json: any;
+    let json: Json;
     try {
       json = JSON.parse(data);
     } catch {
       continue;
     }
-    if (json?.type === "error" && json.error?.message) return String(json.error.message);
-    if (json?.error?.message) return String(json.error.message);
+    if (json?.type === "error" && json.error?.message) {
+      return String(json.error.message);
+    }
+    if (json?.error?.message) {
+      return String(json.error.message);
+    }
   }
   return "";
 }
@@ -225,9 +241,9 @@ interface ServeResult {
   /** 网关有没有抛出来。 */
   handlerError: string | null;
   /** 网关抛出来那个错本身（要看它是哪一类）。 */
-  thrown: any;
+  thrown: IdleFailure | null;
   /** 网关报给调用方的失败（如果有）。 */
-  failure: any;
+  failure: IdleFailure | null;
   /** 头 flush 了几次（SSE 头只能发一次）。 */
   flushes: number;
   /** 客户端拿到的 HTTP 状态与 content-type。 */
@@ -238,18 +254,22 @@ interface ServeResult {
 }
 
 /** 一个最小的 Koa 上下文：`sendError` 要用到的那几样（status、body、set）。 */
-function fakeCtx(res: http.ServerResponse): any {
+function fakeCtx(res: http.ServerResponse): Koa.Context {
   // Koa 的 `ctx.respond` 一开始不是 false（它只有被 `takeOver` 设成 false 时
   // 才拦着不写），所以这里也从一个「会写」的状态开始。设成 false 就等于把
   // 接管提前了，失败路径的 sendError 会白写一份谁都收不到的正文。
-  const ctx: any = { res, status: 200, respond: true };
-  ctx.set = (headers: Record<string, string>) => {
-    for (const [key, value] of Object.entries(headers)) res.setHeader(key, value);
+  const ctx = {
+    res,
+    status: 200,
+    respond: true,
+    set(headers: Record<string, string>) {
+      for (const [key, value] of Object.entries(headers)) res.setHeader(key, value);
+    },
   };
-  let body: any;
+  let body: Json | undefined;
   Object.defineProperty(ctx, "body", {
     get: () => body,
-    set: (value: any) => {
+    set: (value: Json) => {
       body = value;
       // Koa 就是在这里写响应的，而且 `respond === false` 时它不写：那一份响应
       // 被答复那一层接管了。答复一个字都没写就往外抛的场合，那一层**没有**
@@ -261,14 +281,14 @@ function fakeCtx(res: http.ServerResponse): any {
       res.end(JSON.stringify(value));
     },
   });
-  return ctx;
+  return ctx as unknown as Koa.Context;
 }
 
 /** 起一个服务，把假上游交给网关转发，把客户端收到的帧收回来。 */
 async function serve(opts: {
   source?: ReadableStream<Uint8Array>;
   /** 旧协议那个入口收的是已经解析好的帧，不是字节流。 */
-  iterable?: AsyncIterable<any>;
+  iterable?: AsyncIterable<Json>;
   entry: "openai" | "anthropic" | "chunks";
   dialect: "openai" | "anthropic";
   /** 客户端每收到一帧就叫它（看帧是什么时候到的）。 */
@@ -276,8 +296,8 @@ async function serve(opts: {
 }): Promise<ServeResult> {
   const started = Date.now();
   let handlerError: string | null = null;
-  let thrown: any = null;
-  let failure: any = null;
+  let thrown: IdleFailure | null = null;
+  let failure: IdleFailure | null = null;
   let flushes = 0;
   let handlerDone: () => void = () => {};
   const handlerFinished = new Promise<void>((resolve) => {
@@ -293,7 +313,7 @@ async function serve(opts: {
       return flush();
     }) as any;
     const report = (e: unknown) => {
-      failure = e;
+      failure = e as IdleFailure;
     };
     try {
       if (opts.entry === "openai") {
@@ -304,7 +324,7 @@ async function serve(opts: {
         await deliverAnthropicStream(ctx, opts.source!, opts.dialect, "fake-model", 0, undefined, report);
       }
     } catch (e) {
-      thrown = e;
+      thrown = e as IdleFailure;
       handlerError = (e as Error)?.message ?? String(e);
     } finally {
       handlerDone();
@@ -469,9 +489,9 @@ interface RouterResult extends ServeResult {
   /** 试了几个目标（路由层换目标就是加一）。 */
   attempts: number;
   /** 每一个目标自己的失败，按尝试先后。 */
-  errors: any[];
+  errors: IdleFailure[];
   /** 最后一个失败（看它是哪一种错）。 */
-  lastError: any;
+  lastError: IdleFailure | null;
 }
 
 /**
@@ -485,8 +505,8 @@ async function serveAsRouter(scripts: Script[], entry: "stream" | "chunks" | "an
   let flushes = 0;
   let attempts = 0;
   let handlerError: string | null = null;
-  const errors: any[] = [];
-  let lastError: any = null;
+  const errors: IdleFailure[] = [];
+  let lastError: IdleFailure | null = null;
   let handlerDone: () => void = () => {};
   const handlerFinished = new Promise<void>((resolve) => {
     handlerDone = resolve;
@@ -513,8 +533,8 @@ async function serveAsRouter(scripts: Script[], entry: "stream" | "chunks" | "an
           // 接住了：这一条就是给客户端的答复。
           return;
         } catch (e) {
-          lastError = e;
-          errors.push(e);
+          lastError = e as IdleFailure;
+          errors.push(e as IdleFailure);
           // 头已经发出去了：路由层只能在原地收尾，换不了目标。
           if (res.headersSent) return;
         }
@@ -567,7 +587,7 @@ async function serveAsRouter(scripts: Script[], entry: "stream" | "chunks" | "an
 }
 
 /** 按剧本造一个旧协议那种「已经解析好的帧」的异步序列。 */
-async function* chunksFor(script: Script): AsyncGenerator<any> {
+async function* chunksFor(script: Script): AsyncGenerator<Json> {
   switch (script.first) {
     case "error-frame":
       // 旧协议的上游拒掉一次请求时抛的就是这个（见 qoder 的 legacyError）：
@@ -840,14 +860,14 @@ section("首帧是绝对死线：心跳一直不断也不会把死线往后推")
     firstFrameMs: 200,
     idleMs: 5_000,
   }).getReader();
-  let error: any = null;
+  let error: IdleFailure | null = null;
   try {
     for (;;) {
       const { done } = await reader.read();
       if (done) break;
     }
   } catch (e) {
-    error = e;
+    error = e as IdleFailure;
   }
   const waited = Date.now() - started;
   check("超时了", error instanceof StreamIdleError, String(error?.name ?? error));
@@ -981,7 +1001,7 @@ section("整条链首帧都失败：真实状态码与上游原话");
   check("两个目标都试过了", r.attempts === 2, `${r.attempts} 次`);
   // 上游原话不能丢：它才是「为什么拒」。
   const body = r.received.join("\n\n") || r.text;
-  let json: any = null;
+  let json: Json | null = null;
   try {
     json = JSON.parse(body);
   } catch {
@@ -1071,9 +1091,9 @@ section("旧协议入口：首帧也会超时，并且把上游还回去");
   let returned = false;
   // 一条永远不说第一句话的上游。`return` 记下来：超时之后上游那条流得收掉
   // （不收就还挂着、还占着账号）。
-  const silent: AsyncIterable<any> = {
+  const silent: AsyncIterable<Json> = {
     [Symbol.asyncIterator]: () => ({
-      next: () => new Promise<IteratorResult<any>>(() => {}),
+      next: () => new Promise<IteratorResult<Json>>(() => {}),
       return: async () => {
         returned = true;
         return { done: true, value: undefined };
@@ -1523,7 +1543,7 @@ process.exit(0);
 `;
 
   const runChild = (opts: { mode: "NEVER" | "ONE"; idleMs: number; firstFrameMs: number }) =>
-    new Promise<{ report: any; stderr: string; code: number | null }>((resolve) => {
+    new Promise<{ report: ChildReport | null; stderr: string; code: number | null }>((resolve) => {
       const child = spawn(process.execPath, ["--experimental-strip-types", "--input-type=module", "-e", CHILD], {
         env: {
           ...process.env,
@@ -1540,7 +1560,7 @@ process.exit(0);
       child.stderr.on("data", (c) => (err += c.toString()));
       child.on("close", (code) => {
         const line = out.split("\n").find((l) => l.startsWith("CHILD "));
-        let report: any = null;
+        let report: ChildReport | null = null;
         if (line) {
           try {
             report = JSON.parse(line.slice("CHILD ".length));

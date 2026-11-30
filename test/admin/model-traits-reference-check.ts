@@ -88,7 +88,9 @@ function priceKeysIn(value: unknown, at: string, found: string[]): string[] {
     value.forEach((item, index) => priceKeysIn(item, `${at}[${index}]`, found));
     return found;
   }
-  if (!value || typeof value !== "object") return found;
+  if (!value || typeof value !== "object") {
+    return found;
+  }
   for (const [key, inner] of Object.entries(value as Record<string, unknown>)) {
     if (/cost|billing|price|pricing/i.test(key)) found.push(`${at}.${key}`);
     priceKeysIn(inner, `${at}.${key}`, found);

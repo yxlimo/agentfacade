@@ -20,6 +20,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { check, finish } from "../shared/harness.ts";
+import type { UpstreamBusinessCode } from "../../lib/upstream-status.ts";
+type Caught = Error & { hint?: string; status?: number } & UpstreamBusinessCode;
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "peek-stream-"));
 process.env.FACADE_DATA_DIR = tmp;
@@ -64,7 +66,9 @@ async function readAll(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> 
 }
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) return false;
+  if (a.length !== b.length) {
+    return false;
+  }
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;
 }
@@ -75,11 +79,11 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
 
 {
   const body = streamOf(['data: {"error":{"message":"boom"}}\n\n']);
-  let caught: any = null;
+  let caught: Caught | null = null;
   try {
     await peekStream(body);
   } catch (e) {
-    caught = e;
+    caught = e as Caught;
   }
   check("上游在正文里报错 → 抛 AuthError", caught instanceof AuthError, String(caught));
   // 上游原话进 hint：分类读 message，客户端读 hint，两边都不能串。
@@ -94,11 +98,11 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
 
 {
   const body = streamOf(['data: {"type":"error","error":{"type":"overloaded_error","message":"overloaded"}}\n\n']);
-  let caught: any = null;
+  let caught: Caught | null = null;
   try {
     await peekStream(body);
   } catch (e) {
-    caught = e;
+    caught = e as Caught;
   }
   check("Anthropic 的 error 帧 → 抛 AuthError", caught instanceof AuthError, String(caught));
   check("Anthropic 的原话进了 hint", String(caught?.hint ?? "").includes("overloaded"), String(caught?.hint));
@@ -174,11 +178,11 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
     ["包在一帧 data: 里", `data: ${recorded}\n\n`],
   ] as const) {
     const body = streamOf([payload]);
-    let caught: any = null;
+    let caught: Caught | null = null;
     try {
       await peekStream(body);
     } catch (e) {
-      caught = e;
+      caught = e as Caught;
     }
     check(`${name} → 抛 AuthError`, caught instanceof AuthError, String(caught));
     check(`${name} → 业务码是 11128`, caught?.businessCode === 11128, String(caught?.businessCode));

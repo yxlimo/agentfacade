@@ -60,7 +60,9 @@ const watcher = await startFakeUpstream();
 
 {
   const fake = await startFakeUpstream((req) => {
-    if (req.url === "/teapot") return { status: 418, body: { custom: true } };
+    if (req.url === "/teapot") {
+      return { status: 418, body: { custom: true } };
+    }
     return undefined;
   });
   const res = await fetch(`${fake.url}/teapot`);

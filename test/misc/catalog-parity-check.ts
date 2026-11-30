@@ -21,6 +21,24 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { startGateway as startHarness, type Gateway as HarnessGateway, check, counts, finish } from "../shared/harness.ts";
 
+interface AdminReply {
+  id?: unknown;
+  ok?: unknown;
+  code?: unknown;
+  models?: AdminReply[];
+  upstreams?: AdminReply[];
+  enabled?: unknown;
+  published?: unknown;
+  data?: AdminReply[];
+  effective?: AdminReply;
+  contextWindow?: unknown;
+  maxOutputTokens?: unknown;
+  displayName?: unknown;
+  reasoning?: unknown;
+  context_window?: unknown;
+  max_output_tokens?: unknown;
+  display_name?: unknown;
+}
 const ROOT = path.dirname(fileURLToPath(import.meta.url)) + "/../..";
 // 临时目录走系统的 tmpdir：写死的 /tmp 在 Windows 上落到当前盘的根上，
 // 而且两次运行会撞在同一个目录上。
@@ -58,7 +76,7 @@ async function adminToken(): Promise<string> {
   return fs.readFileSync(path.join(DATA_DIR, "admin-token"), "utf8").trim();
 }
 
-async function call(method: string, body: unknown = {}): Promise<any> {
+async function call(method: string, body: unknown = {}): Promise<{ status: number; body: AdminReply | null }> {
   const token = await adminToken();
   const r = await fetch(`${BASE}/agentfacade.admin.v1.AdminService/${method}`, {
     method: "POST",
@@ -69,9 +87,9 @@ async function call(method: string, body: unknown = {}): Promise<any> {
 }
 
 /** The panel's view of one published model. */
-async function panelModel(id: string): Promise<any> {
+async function panelModel(id: string): Promise<AdminReply | undefined> {
   const listed = await call("ListPublishedModels");
-  return (listed.body?.models ?? []).find((m: any) => m.id === id);
+  return (listed.body?.models ?? []).find((m: AdminReply) => m.id === id);
 }
 
 /**
@@ -80,9 +98,9 @@ async function panelModel(id: string): Promise<any> {
  * 显式要 Anthropic 形状：这里比的是 `context_window` / `display_name` 这些
  * Anthropic 形状的平铺字段（默认形状是 OpenAI 的，那里没有它们）。
  */
-async function rootModel(id: string): Promise<any> {
+async function rootModel(id: string): Promise<AdminReply | undefined> {
   const body = await (await fetch(`${BASE}/v1/models?dialect=anthropic`)).json();
-  return (body.data ?? []).find((m: any) => m.id === id);
+  return (body.data ?? []).find((m: AdminReply) => m.id === id);
 }
 
 
@@ -96,7 +114,7 @@ check("Qoder 的账号加出来了", typeof qoderOn.body?.id === "string" && Boo
 const platformOn = await call("ListUpstreams");
 check(
   "Qoder 打开了",
-  (platformOn.body?.upstreams ?? []).find((u: any) => u.id === "qoder")?.enabled === true,
+  (platformOn.body?.upstreams ?? []).find((u: AdminReply) => u.id === "qoder")?.enabled === true,
   JSON.stringify(platformOn.body).slice(0, 200),
 );
 

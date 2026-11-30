@@ -115,8 +115,12 @@ check("every entry says where it was seen", noSource.length === 0, noSource.join
 for (const field of ["sources", "providers"] as const) {
   const unsorted = keys.filter((key) => {
     const list = models[key]?.[field];
-    if (list === undefined) return false;
-    if (!Array.isArray(list) || list.some((item) => typeof item !== "string")) return true;
+    if (list === undefined) {
+      return false;
+    }
+    if (!Array.isArray(list) || list.some((item) => typeof item !== "string")) {
+      return true;
+    }
     return JSON.stringify(list) !== JSON.stringify([...list].sort());
   });
   check(`the ${field} are sorted lists of names`, unsorted.length === 0, unsorted.join(", "));

@@ -19,14 +19,15 @@ import os from "node:os";
 import path from "node:path";
 import type { PlatformAvailability } from "../../lib/router/availability.ts";
 import type { RoutingContext } from "../../lib/router/routes.ts";
+import type { AuthError } from "../../lib/credential.ts";
 import { check, section, finish } from "../shared/harness.ts";
 
 /** 跑一次，拿到它抛出来的错（没有抛就是 null）。 */
-function caught(run: () => unknown): any {
+function caught(run: () => unknown): AuthError | null {
   try {
     run();
   } catch (e) {
-    return e;
+    return e as AuthError;
   }
   return null;
 }
@@ -154,14 +155,14 @@ check("凭据读不出来 → 没有 Retry-After", retryAfterOf(platformAnswer) 
 // 派发：降级策略（不走「单一」那一支），一个能接的账号都没有。
 setPlatformPolicy("qoder", "fallback");
 const tried: string[] = [];
-let dispatchFailure: any = null;
+let dispatchFailure: AuthError | null = null;
 try {
   await underPolicy("qoder", "test", async (account) => {
     tried.push(account.id);
     return account.id;
   });
 } catch (e) {
-  dispatchFailure = e;
+  dispatchFailure = e as AuthError;
 }
 check("凭据读不出来 → 派发答 503", dispatchFailure?.status === 503, String(dispatchFailure?.status));
 check("凭据读不出来 → 文案说「读不出来」", String(dispatchFailure?.hint ?? "").includes("读不出来"), String(dispatchFailure?.hint));
@@ -181,14 +182,14 @@ section("单一策略：凭据读不出来不换账号");
 setPlatformPolicy("qoder", "single");
 
 const singleTried: string[] = [];
-let singleFailure: any = null;
+let singleFailure: AuthError | null = null;
 try {
   await underPolicy("qoder", "test", async (account) => {
     singleTried.push(account.id);
     return account.id;
   });
 } catch (e) {
-  singleFailure = e;
+  singleFailure = e as AuthError;
 }
 check("单一策略 + 凭据读不出来 → 拒绝", singleFailure !== null, "没有抛错");
 check("单一策略 + 凭据读不出来 → 答 503", singleFailure?.status === 503, String(singleFailure?.status));
@@ -219,7 +220,7 @@ const mixed: PlatformAvailability = {
 };
 
 const mixedTried: string[] = [];
-let mixedFailure: any = null;
+let mixedFailure: AuthError | null = null;
 try {
   await underPolicy(
     "qoder",
@@ -232,7 +233,7 @@ try {
     mixed,
   );
 } catch (e) {
-  mixedFailure = e;
+  mixedFailure = e as AuthError;
 }
 check("名下还有好账号时也拒绝", mixedFailure !== null, "没有抛错");
 check("名下还有好账号时答 503", mixedFailure?.status === 503, String(mixedFailure?.status));

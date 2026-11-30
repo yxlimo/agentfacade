@@ -75,7 +75,9 @@ async function capture(chat: () => Promise<Response>): Promise<IncomingHttpHeade
 /** The header value as one string, so a duplicated header is visible in the report */
 function headerValue(headers: IncomingHttpHeaders, name: string): string {
   const value = headers[name];
-  if (value === undefined) return "<absent>";
+  if (value === undefined) {
+    return "<absent>";
+  }
   return Array.isArray(value) ? value.join(", ") : value;
 }
 

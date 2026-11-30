@@ -463,7 +463,9 @@ check("C11 zcode 能直接建账号", accZcode.ok && !!accZcode.id, accZcode.mes
 async function loginViaPanel(platformId: string, accountId: string): Promise<any> {
   const begin = await rpc("BeginLogin", { upstreamId: platformId, accountId });
   const loginId = begin.session?.loginId;
-  if (!begin.ok || !loginId) return begin;
+  if (!begin.ok || !loginId) {
+    return begin;
+  }
   let final = begin;
   for (let i = 0; i < 60; i++) {
     final = await rpc("GetLoginStatus", { loginId });

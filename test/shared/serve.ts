@@ -148,7 +148,9 @@ function seedSessions(dataDir: string, env: Record<string, string>): void {
 
 /** 上游都指到一个地方：与原来 run-router.sh 的那一组完全一致。 */
 function upstreamEnv(base: string): Record<string, string> {
-  if (!base) return {};
+  if (!base) {
+    return {};
+  }
   return {
     // Qoder 两个区都只说一套协议了：假上游按路径给答复，所以两个区指向同一份。
     QODER_GLOBAL_LEGACY_BASE: `${base}/qoder-legacy`,

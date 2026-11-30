@@ -18,6 +18,8 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { check, finish, section } from "../shared/harness.ts";
+import type Koa from "koa";
+import type { Json } from "../../lib/json.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "idle-retryable-"));
 process.env.FACADE_DATA_DIR = tmp;
@@ -88,15 +90,24 @@ const account = addAccount({ platform: "idle-retry-open" });
 check("假账号建好了", account.ok === true, account.message);
 if (account.ok && account.id) writeOpenPlatformKey(account.id, "sk-idle-fake"); // privacy:allow — 编造的样例
 
-function fakeCtx(res: http.ServerResponse): any {
-  const ctx: any = { res, status: 200, respond: true };
+interface FakeCtx {
+  res: http.ServerResponse;
+  status: number;
+  respond: boolean;
+  set: (headers: Record<string, string>) => void;
+  body: Json | undefined;
+  request?: { body: Json; headers: Record<string, string | string[]> };
+}
+
+function fakeCtx(res: http.ServerResponse): FakeCtx {
+  const ctx: FakeCtx = { res, status: 200, respond: true, body: undefined, set: () => {} };
   ctx.set = (headers: Record<string, string>) => {
     for (const [key, value] of Object.entries(headers)) res.setHeader(key, value);
   };
-  let body: any;
+  let body: Json | undefined;
   Object.defineProperty(ctx, "body", {
     get: () => body,
-    set: (value: any) => {
+    set: (value: Json) => {
       body = value;
       if (ctx.respond === false || res.headersSent || res.writableEnded) return;
       res.statusCode = ctx.status;
@@ -114,7 +125,7 @@ const route = http.createServer(async (req, res) => {
     headers: { "x-idle-mode": req.headers["x-idle-mode"] ?? "", "x-scenario": req.headers["x-scenario"] ?? "" },
   };
   try {
-    await handle(ctx, req.headers["x-dialect"] === "anthropic" ? "anthropic" : "openai", "idle-retry-open");
+    await handle(ctx as unknown as Koa.Context, req.headers["x-dialect"] === "anthropic" ? "anthropic" : "openai", "idle-retry-open");
   } catch {
     // 头已经发过：错误帧才是客户端看到的那一句
   }
@@ -149,12 +160,14 @@ async function run(dialect: "openai" | "anthropic", mode: "stall" | "cut", scena
 function errorFrameOf(text: string, dialect: "openai" | "anthropic"): string {
   const marker = dialect === "anthropic" ? "event: error\ndata: " : 'data: {"error":';
   const at = text.indexOf(marker);
-  if (at < 0) return "";
+  if (at < 0) {
+    return "";
+  }
   const end = text.indexOf("\n\n", at);
   return text.slice(at, end < 0 ? text.length : end + 2);
 }
 
-function errorJsonOf(text: string, dialect: "openai" | "anthropic"): any {
+function errorJsonOf(text: string, dialect: "openai" | "anthropic"): Json | null {
   const frame = errorFrameOf(text, dialect);
   const line = frame.split("\n").find((row) => row.startsWith("data: "));
   return line ? JSON.parse(line.slice(6)) : null;

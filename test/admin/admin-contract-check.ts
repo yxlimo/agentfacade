@@ -25,6 +25,13 @@ import type { BenefitOutcome } from "../../lib/benefits.ts";
 import { startGateway as startHarness, type Gateway, check, finish } from "../shared/harness.ts";
 import { simulatedPlatformInput, ensureSimulatedPlatform } from "../shared/simulated-platform.ts";
 
+type Account = { id: string };
+type Lot = { id: string; expiresAt: unknown };
+type Quota = { upstreamId: string; balance?: unknown; credits?: unknown; tokenPlan?: unknown };
+type ConfigItem = { key: string; label: string; source?: string };
+type Upstream = { id: string; state: string; enabled?: boolean; credential: { status: string } };
+type Model = { id: string; unpublishedReason?: string; published?: boolean };
+type Provider = { enabled: boolean };
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
 // 临时目录走系统的 tmpdir：写死 /tmp 在 Windows 上落到当前盘的根上。
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "test-admin-contract-"));
@@ -172,13 +179,17 @@ function typeError(type: string, value: unknown, where: string): string | null {
     case "int64":
     case "uint64":
     case "sint64":
-      if (typeof value !== "string") return `${where} 要是字符串（int64 走字符串），拿到 ${typeof value}`;
+      if (typeof value !== "string") {
+        return `${where} 要是字符串（int64 走字符串），拿到 ${typeof value}`;
+      }
       return /^-?\d+$/.test(value) ? null : `${where} 是 int64，但不是数字：${value}`;
     default:
       break;
   }
   const message = contract.messages.get(type);
-  if (!message) return null;
+  if (!message) {
+    return null;
+  }
   return messageError(message, value as Record<string, unknown>, where);
 }
 
@@ -190,7 +201,9 @@ function messageError(message: Message, value: unknown, where: string): string |
   const obj = value as Record<string, unknown>;
   const known = new Map(message.fields.map((f) => [f.json, f]));
   for (const key of Object.keys(obj)) {
-    if (!known.has(key)) return `${where}.${key} 不在契约里`;
+    if (!known.has(key)) {
+      return `${where}.${key} 不在契约里`;
+    }
   }
   for (const field of message.fields) {
     const has = Object.prototype.hasOwnProperty.call(obj, field.json);
@@ -204,15 +217,21 @@ function messageError(message: Message, value: unknown, where: string): string |
     }
     const raw = obj[field.json];
     if (field.repeated) {
-      if (!Array.isArray(raw)) return `${where}.${field.json} 要是数组`;
+      if (!Array.isArray(raw)) {
+        return `${where}.${field.json} 要是数组`;
+      }
       for (let i = 0; i < raw.length; i++) {
         const err = typeError(field.type, raw[i], `${where}.${field.json}[${i}]`);
-        if (err) return err;
+        if (err) {
+          return err;
+        }
       }
       continue;
     }
     const err = typeError(field.type, raw, `${where}.${field.json}`);
-    if (err) return err;
+    if (err) {
+      return err;
+    }
   }
   return null;
 }
@@ -319,7 +338,7 @@ async function call(
     body: JSON.stringify(body),
   });
   const text = await res.text();
-  let parsed: any = null;
+  let parsed: unknown = null;
   try {
     parsed = text ? JSON.parse(text) : null;
   } catch {
@@ -516,7 +535,7 @@ console.log("语义：敏感项、继承、余额、游标、时间");
 const weightUpdate = await call("UpdateProvider", { id: seededId, alias: "契约测试账号", weight: 37 });
 check("账号 weight 写得进去", weightUpdate.body?.ok === true, JSON.stringify(weightUpdate.body));
 const weightAccounts = await call("ListAccounts");
-const weighted = (weightAccounts.body?.accounts ?? []).find((a: any) => a.id === seededId);
+const weighted = (weightAccounts.body?.accounts ?? []).find((a: Account) => a.id === seededId);
 check("ListAccounts 返回账号的 weight", weighted?.weight === 37, JSON.stringify(weighted));
 // ListConfig：敏感项的值是空串，hasValue 单独说有没有值。
 const config = await call("ListConfig");
@@ -619,12 +638,12 @@ check(
 );
 check(
   "余额的批次带着到期时间",
-  quotas.every((q) => (q.balance?.lots ?? []).every((l: any) => typeof l.id === "string" && l.expiresAt !== undefined)),
+  quotas.every((q) => (q.balance?.lots ?? []).every((l: Lot) => typeof l.id === "string" && l.expiresAt !== undefined)),
   JSON.stringify(quotas.slice(0, 1)),
 );
 check(
   "积分的批次带着到期时间",
-  quotas.every((q) => (q.credits?.lots ?? []).every((l: any) => typeof l.id === "string" && l.expiresAt !== undefined)),
+  quotas.every((q) => (q.credits?.lots ?? []).every((l: Lot) => typeof l.id === "string" && l.expiresAt !== undefined)),
   JSON.stringify(quotas.slice(0, 1)),
 );
 check(
@@ -635,12 +654,12 @@ check(
 const oneBalance = await call("GetBalance", { upstreamId: "tokenrhythm" });
 check(
   "额度能按上游筛",
-  Array.isArray(oneBalance.body?.quotas) && oneBalance.body.quotas.every((q: any) => q.upstreamId === "tokenrhythm"),
-  JSON.stringify(oneBalance.body?.quotas?.map((q: any) => q.upstreamId)),
+  Array.isArray(oneBalance.body?.quotas) && oneBalance.body.quotas.every((q: Quota) => q.upstreamId === "tokenrhythm"),
+  JSON.stringify(oneBalance.body?.quotas?.map((q: Quota) => q.upstreamId)),
 );
 check(
   "TokenRhythm 报的是余额（钱），不是积分",
-  oneBalance.body?.quotas?.every((q: any) => q.balance && !q.credits),
+  oneBalance.body?.quotas?.every((q: Quota) => q.balance && !q.credits),
   JSON.stringify(oneBalance.body?.quotas),
 );
 
@@ -658,37 +677,37 @@ check("改了账号立刻生效", setUpstream.body?.pendingRestart === false, JS
 const listConfigAfter = await call("ListConfig");
 check(
   "改了之后配置项的来源是 database",
-  listConfigAfter.body?.items?.some((i: any) => i.key === "ADMIN_CORS_ORIGINS" && i.source === "database"),
-  JSON.stringify(listConfigAfter.body?.items?.find((i: any) => i.key === "ADMIN_CORS_ORIGINS")),
+  listConfigAfter.body?.items?.some((i: ConfigItem) => i.key === "ADMIN_CORS_ORIGINS" && i.source === "database"),
+  JSON.stringify(listConfigAfter.body?.items?.find((i: ConfigItem) => i.key === "ADMIN_CORS_ORIGINS")),
 );
 
 // 平台自己没有开关：`enabled` 是「名下有没有开着的账号」。开关在账号上，是热的。
 await call("SetAccountEnabled", { accountId: seededId, enabled: false });
 const offBody = await call("ListUpstreams");
-const offUpstream = (offBody.body?.upstreams ?? []).find((u: any) => u.id === "qoder");
+const offUpstream = (offBody.body?.upstreams ?? []).find((u: Upstream) => u.id === "qoder");
 check("账号关着的时候平台是关的", offUpstream?.enabled === false, JSON.stringify(offUpstream?.enabled));
 const switched = await call("SetAccountEnabled", { accountId: seededId, enabled: true });
 check("账号开关改得掉", switched.body?.ok === true, JSON.stringify(switched.body));
 const afterSwitch = await call("ListUpstreams");
-const switchedUpstream = (afterSwitch.body?.upstreams ?? []).find((u: any) => u.id === "qoder");
+const switchedUpstream = (afterSwitch.body?.upstreams ?? []).find((u: Upstream) => u.id === "qoder");
 check("改完 enabled 是改后的值", switchedUpstream?.enabled === true, JSON.stringify(switchedUpstream));
 // 答复里没有「待生效」这个字段了。
 check("上游没有待生效的字段", !("pending" in (switchedUpstream ?? {})), JSON.stringify(switchedUpstream));
 
 // 配置项：每项都有给人看的名字，名字不是 env 的键名。
-check("配置项都有名字", items.every((i: any) => typeof i.label === "string" && i.label.length > 0));
-check("名字不是键名", items.every((i: any) => i.label !== i.key));
+check("配置项都有名字", items.every((i: ConfigItem) => typeof i.label === "string" && i.label.length > 0));
+check("名字不是键名", items.every((i: ConfigItem) => i.label !== i.key));
 check(
   "名字不是 env 键名的样子",
-  items.every((i: any) => !/^[A-Z][A-Z0-9_]+$/.test(i.label)),
-  JSON.stringify(items.filter((i: any) => /^[A-Z][A-Z0-9_]+$/.test(i.label)).map((i: any) => i.key)),
+  items.every((i: ConfigItem) => !/^[A-Z][A-Z0-9_]+$/.test(i.label)),
+  JSON.stringify(items.filter((i: ConfigItem) => /^[A-Z][A-Z0-9_]+$/.test(i.label)).map((i: ConfigItem) => i.key)),
 );
 
 // 套餐额度：只有 MiniMax 有这个。
 check(
   "套餐额度只有 MiniMax 有",
-  quotas.every((q: any) => q.tokenPlan === undefined || q.upstreamId === "minimax"),
-  JSON.stringify(quotas.map((q: any) => [q.upstreamId, q.tokenPlan !== undefined])),
+  quotas.every((q: Quota) => q.tokenPlan === undefined || q.upstreamId === "minimax"),
+  JSON.stringify(quotas.map((q: Quota) => [q.upstreamId, q.tokenPlan !== undefined])),
 );
 
 // 时间：毫秒还是秒。
@@ -723,25 +742,25 @@ const UNPUBLISHED_REASONS = [
 ];
 check(
   "上游的 state 是契约里的枚举",
-  list.every((u: any) => UPSTREAM_STATES.includes(u.state)),
-  JSON.stringify(list.map((u: any) => u.state)),
+  list.every((u: Upstream) => UPSTREAM_STATES.includes(u.state)),
+  JSON.stringify(list.map((u: Upstream) => u.state)),
 );
 check(
   "凭据的 status 是契约里的枚举",
-  list.every((u: any) => CREDENTIAL_STATES.includes(u.credential?.status)),
-  JSON.stringify(list.map((u: any) => u.credential?.status)),
+  list.every((u: Upstream) => CREDENTIAL_STATES.includes(u.credential?.status)),
+  JSON.stringify(list.map((u: Upstream) => u.credential?.status)),
 );
 const publishedModels = await call("ListPublishedModels");
-const publishedList: any[] = Array.isArray(publishedModels.body?.models) ? publishedModels.body.models : [];
+const publishedList: Model[] = Array.isArray(publishedModels.body?.models) ? publishedModels.body.models : [];
 check(
   "没公布的原因是契约里的枚举（公布了就没有这个字段）",
-  publishedList.every((m: any) => m.unpublishedReason === undefined || UNPUBLISHED_REASONS.includes(m.unpublishedReason)),
-  JSON.stringify(publishedList.map((m: any) => [m.id, m.unpublishedReason])),
+  publishedList.every((m: Model) => m.unpublishedReason === undefined || UNPUBLISHED_REASONS.includes(m.unpublishedReason)),
+  JSON.stringify(publishedList.map((m: Model) => [m.id, m.unpublishedReason])),
 );
 check(
   "公布了就没有理由，没公布一定有理由",
-  publishedList.every((m: any) => (m.published === true) === (m.unpublishedReason === undefined)),
-  JSON.stringify(publishedList.map((m: any) => [m.id, m.published, m.unpublishedReason])),
+  publishedList.every((m: Model) => (m.published === true) === (m.unpublishedReason === undefined)),
+  JSON.stringify(publishedList.map((m: Model) => [m.id, m.published, m.unpublishedReason])),
 );
 
 const cred = list.map((u) => u.credential).find((c) => c && c.expiresAt !== "0");
@@ -768,6 +787,7 @@ for (const w of ["hour", "day", "week", "month", "24h", "3d", "12h", "", "all"])
 
 // ListUsageEvents：游标翻页不重不漏。
 const events = await call("ListUsageEvents", { limit: 100 });
+// call() returns any here, so there is no generated event type to narrow against; the cursor checks read client and ts besides id
 const list0: any[] = Array.isArray(events.body?.events) ? events.body.events : [];
 check("用量明细答得上来", events.status === 200);
 if (list0.length >= 2) {
@@ -853,7 +873,7 @@ check(
 const healthProviders = healthBody?.providers ?? [];
 check(
   "/health 里有各上游的开关",
-  healthProviders.length > 0 && healthProviders.every((p: any) => typeof p.enabled === "boolean"),
+  healthProviders.length > 0 && healthProviders.every((p: Provider) => typeof p.enabled === "boolean"),
   JSON.stringify(healthProviders),
 );
 check("/health 里有快照", Boolean(healthBody?.snapshot?.maxAgeMs), JSON.stringify(healthBody?.snapshot));
@@ -869,7 +889,9 @@ const DIST_INDEX = path.join(ROOT, "web", "dist", "index.html");
 const HAS_DIST = fs.existsSync(DIST_INDEX);
 let skippedStatic = 0;
 function checkStatic(name: string, ok: boolean, detail = ""): void {
-  if (HAS_DIST) return check(name, ok, detail);
+  if (HAS_DIST) {
+    return check(name, ok, detail);
+  }
   skippedStatic++;
 }
 

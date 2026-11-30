@@ -79,12 +79,20 @@ function creditView(accountId: string, remaining: number): any {
 
 /** 一条额度里有没有数字（余额/积分/套餐）。 */
 function hasNumbers(view: any): boolean {
-  if (!view) return false;
+  if (!view) {
+    return false;
+  }
   const credits = view.credits;
-  if (credits && (credits.total || credits.used || credits.remaining || credits.lots?.length)) return true;
+  if (credits && (credits.total || credits.used || credits.remaining || credits.lots?.length)) {
+    return true;
+  }
   const balance = view.balance;
-  if (balance && (balance.availableCny || balance.lots?.length)) return true;
-  if (view.tokenPlan?.windows?.length) return true;
+  if (balance && (balance.availableCny || balance.lots?.length)) {
+    return true;
+  }
+  if (view.tokenPlan?.windows?.length) {
+    return true;
+  }
   return false;
 }
 

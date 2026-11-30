@@ -42,7 +42,8 @@ async function clientHint(error: unknown): Promise<{ hint: string; message: stri
     await runWithRetries({ id: "1" }, "test", async (): Promise<never> => {
       throw error;
     }, { sleep: async () => {} });
-  } catch (e: any) {
+  } catch (caught: unknown) {
+    const e = caught as { hint?: unknown; message?: unknown; status?: unknown };
     return {
       hint: String(e?.hint ?? ""),
       message: String(e?.message ?? ""),

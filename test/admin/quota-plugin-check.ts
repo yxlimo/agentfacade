@@ -37,16 +37,26 @@ import { check, section, finish } from "../shared/harness.ts";
 
 /** 深比较：键的顺序不算差别。 */
 function same(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (a === b) {
+    return true;
+  }
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) {
+    return false;
+  }
+  if (Array.isArray(a) !== Array.isArray(b)) {
+    return false;
+  }
   if (Array.isArray(a) && Array.isArray(b)) {
-    if (a.length !== b.length) return false;
+    if (a.length !== b.length) {
+      return false;
+    }
     return a.every((item, i) => same(item, b[i]));
   }
   const ka = Object.keys(a as object).sort();
   const kb = Object.keys(b as object).sort();
-  if (ka.join(",") !== kb.join(",")) return false;
+  if (ka.join(",") !== kb.join(",")) {
+    return false;
+  }
   return ka.every((key) => same((a as any)[key], (b as any)[key]));
 }
 
@@ -225,10 +235,16 @@ check("没有 cookie → 没有去问门户", portalCalls === before, String(por
  * 个字段都不许差。
  */
 function legacyQiniuQuotas(provider: any, quota: any): any[] {
-  if (!quota || typeof quota !== "object") return [];
-  if (!Array.isArray(quota.respacks)) return [];
+  if (!quota || typeof quota !== "object") {
+    return [];
+  }
+  if (!Array.isArray(quota.respacks)) {
+    return [];
+  }
   const packs = quota.respacks;
-  if (!packs.length) return [];
+  if (!packs.length) {
+    return [];
+  }
   const lots = packs.map((pack: any) => ({
     id: `${pack.itemCode}@${pack.zoneName}`,
     sourceLabel: `${pack.itemName} · ${pack.zoneName}（${pack.unit}）`,

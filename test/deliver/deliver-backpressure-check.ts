@@ -25,6 +25,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { check, sleep, finish } from "../shared/harness.ts";
+import type Koa from "koa";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "deliver-backpressure-"));
 process.env.FACADE_DATA_DIR = tmp;
@@ -98,8 +99,8 @@ function fakeUpstream(
 /** 等一会儿。 */
 
 /** 一个最小的 Koa 上下文：只用到 res。 */
-function fakeCtx(res: http.ServerResponse): any {
-  return { res, status: 200, respond: false } as any;
+function fakeCtx(res: http.ServerResponse): Koa.Context {
+  return { res, status: 200, respond: false } as unknown as Koa.Context;
 }
 
 interface ServeResult {
@@ -148,7 +149,7 @@ async function serve(opts: {
   const server = http.createServer(async (req, res) => {
     const ctx = fakeCtx(res);
     const originalWrite = res.write.bind(res);
-    res.write = ((chunk: any, ...rest: any[]) => {
+    res.write = ((chunk: unknown, ...rest: unknown[]) => {
       written++;
       return (originalWrite as any)(chunk, ...rest);
     }) as any;

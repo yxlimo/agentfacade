@@ -34,7 +34,9 @@ function load(method: string, route: string, variant: string): Fixture | null {
       fixtureName(method, candidate + suffix, "all"),
     ]) {
       const fixture = readFixture(name);
-      if (fixture) return fixture;
+      if (fixture) {
+        return fixture;
+      }
     }
   }
   return null;

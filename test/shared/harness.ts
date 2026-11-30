@@ -410,7 +410,9 @@ async function seedPresets(base: string, dataDir: string, presets: string[] | un
 
 /** 子进程是不是在这段时间里走了。 */
 function died(child: ChildProcess, ms: number): Promise<boolean> {
-  if (exited(child)) return Promise.resolve(true);
+  if (exited(child)) {
+    return Promise.resolve(true);
+  }
   return new Promise((resolve) => {
     const onExit = () => {
       clearTimeout(timer);

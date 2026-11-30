@@ -108,7 +108,9 @@ async function gatewayUp(at: string): Promise<boolean> {
 async function processGone(at: string, timeoutMs = 8000): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (!(await answering(at))) return true;
+    if (!(await answering(at))) {
+      return true;
+    }
     await new Promise((r) => setTimeout(r, 100));
   }
   return false;
@@ -152,7 +154,9 @@ function upstreamOn(body: any, id: string): boolean | undefined {
 /** 根路由公布的模型。 */
 async function publishedOnRoot(): Promise<string[]> {
   const res = await fetch(`${base}/v1/models`);
-  if (res.status === 404) return [];
+  if (res.status === 404) {
+    return [];
+  }
   const body = await res.json().catch(() => ({}));
   return (body?.data ?? []).map((m: any) => String(m.id));
 }

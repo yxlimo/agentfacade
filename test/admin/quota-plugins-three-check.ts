@@ -49,16 +49,26 @@ import { check, section, finish } from "../shared/harness.ts";
 
 /** 深比较：键的顺序不算差别。 */
 function same(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (a === b) {
+    return true;
+  }
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) {
+    return false;
+  }
+  if (Array.isArray(a) !== Array.isArray(b)) {
+    return false;
+  }
   if (Array.isArray(a) && Array.isArray(b)) {
-    if (a.length !== b.length) return false;
+    if (a.length !== b.length) {
+      return false;
+    }
     return a.every((item, i) => same(item, b[i]));
   }
   const ka = Object.keys(a as object).sort();
   const kb = Object.keys(b as object).sort();
-  if (ka.join(",") !== kb.join(",")) return false;
+  if (ka.join(",") !== kb.join(",")) {
+    return false;
+  }
   return ka.every((key) => same((a as any)[key], (b as any)[key]));
 }
 
@@ -654,11 +664,6 @@ function askedSince(from: number): string[] {
   return asked.slice(from);
 }
 
-/** 只问了一次，而且问的就是这个地址（用 URL 解析，不比手拼的字符串）。 */
-function askedAt(urls: string[], path: string, base: string): boolean {
-  return urls.length === 1 && urls[0] === new URL(path, base).toString();
-}
-
 // 1. 模板平台：行上的地址等于模板的默认值 → 额度照旧问代码里那台。
 senseSession();
 internSession();
@@ -697,10 +702,10 @@ const selfSense = createOpenPlatform({ id: "self-sensenova", label: "陌生地�
 check("陌生地址的平台建得起来（SenseNova）", selfSense.ok === true, selfSense.message);
 const selfSenseId = accountOf("self-sensenova", "陌生地址的账号").row;
 senseSession(selfSenseId);
-const selfIntern = createOpenPlatform({ id: "self-intern-ai", label: "陌生地址的平台二", baseUrl: SELF });
+createOpenPlatform({ id: "self-intern-ai", label: "陌生地址的平台二", baseUrl: SELF });
 const selfInternId = accountOf("self-intern-ai", "陌生地址的账号二").row;
 internSession(selfInternId);
-const selfTw = createOpenPlatform({ id: "self-tokenrhythm", label: "陌生地址的中转站", baseUrl: SELF });
+createOpenPlatform({ id: "self-tokenrhythm", label: "陌生地址的中转站", baseUrl: SELF });
 const selfTwId = accountOf("self-tokenrhythm", "陌生地址的中转站账号").row;
 twSession(selfTwId);
 check("三家都认不出插件", quotaPluginForBaseUrl(SELF) === null);

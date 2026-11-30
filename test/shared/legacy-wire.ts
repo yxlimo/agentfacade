@@ -8,6 +8,8 @@
 //
 // Nothing here talks to a network: it is the bytes, and nothing else.
 
+
+import type { Json } from "../../lib/json.ts";
 /** Qoder's alphabet, in the order lib/qoder/legacy.ts maps onto it. */
 const CUSTOM_ALPHABET = "_doRTgHZBKcGVjlvpC,@aFSx#DPuNJme&i*MzLOEn)sUrthbf%Y^w.(kIQyXqWA!";
 const STD_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -23,7 +25,7 @@ FROM_CUSTOM.set("$", "=");
  * Qoder's alphabet (see lib/qoder/legacy.ts), so decoding undoes both — in the
  * other order.
  */
-export function decodeLegacyBody(raw: string): any {
+export function decodeLegacyBody(raw: string): Json {
   const rearranged = [...raw].map((ch) => FROM_CUSTOM.get(ch) ?? ch).join("");
   const split = Math.floor(rearranged.length / 3);
   const first = rearranged.slice(rearranged.length - split);
@@ -33,7 +35,7 @@ export function decodeLegacyBody(raw: string): any {
 }
 
 /** The key the router asked for, in either place the body carries it. */
-export function legacyModelKey(body: any): string {
+export function legacyModelKey(body: Json): string {
   return String(body?.model_config?.key ?? body?.chat_context?.extra?.modelConfig?.key ?? "");
 }
 

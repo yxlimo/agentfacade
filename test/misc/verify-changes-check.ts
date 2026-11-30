@@ -17,7 +17,6 @@ import { fileURLToPath } from "node:url";
 import { check, finish } from "../shared/harness.ts";
 import {
   analyzePlan,
-  matchRules,
   parseGateTests,
   parseTomlTasks,
   planTasks,

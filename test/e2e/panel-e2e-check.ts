@@ -120,7 +120,9 @@ async function ab(args: string[], times = 3, stdin?: string): Promise<{ code: nu
   let last = { code: 1, out: "" };
   for (let i = 0; i < times; i++) {
     last = await runAb(args, stdin);
-    if (last.code === 0) return last;
+    if (last.code === 0) {
+      return last;
+    }
     await new Promise((r) => setTimeout(r, 400));
   }
   return last;
@@ -214,7 +216,9 @@ try {
       (() => {
         const rows = Array.from(document.querySelectorAll('tbody tr'));
         const row = rows.find((tr) => tr.textContent.includes(${JSON.stringify(platformId)}));
-        if (!row) return JSON.stringify({ found: false, labels: [] });
+        if (!row) {
+          return JSON.stringify({ found: false, labels: [] });
+        }
         const labels = Array.from(row.querySelectorAll('button'))
           .map((b) => b.textContent.replace(/\\s+/g, ' ').trim())
           .filter(Boolean);
@@ -243,10 +247,14 @@ try {
       (() => {
         const rows = Array.from(document.querySelectorAll('tbody tr'));
         const row = rows.find((tr) => tr.textContent.includes(${JSON.stringify(platformId)}));
-        if (!row) return JSON.stringify({ clicked: false, why: 'no-row' });
+        if (!row) {
+          return JSON.stringify({ clicked: false, why: 'no-row' });
+        }
         const button = Array.from(row.querySelectorAll('button'))
           .find((b) => b.textContent.replace(/\\s+/g, ' ').trim() === ${JSON.stringify(label)});
-        if (!button) return JSON.stringify({ clicked: false, why: 'no-button' });
+        if (!button) {
+          return JSON.stringify({ clicked: false, why: 'no-button' });
+        }
         button.click();
         return JSON.stringify({ clicked: true });
       })()
