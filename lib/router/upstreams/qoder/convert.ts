@@ -124,7 +124,7 @@ export async function toQoderLegacy(
               // 客户端走了不是上游的错：策略看到的是这个，它才不会给账号记冷却。
               throw guard.fail(e) ?? e;
             }),
-          ctx.legacyRetryMs,
+          ctx.profile.queuedRetryMs ?? 10000,
         ),
       settle,
       ctx.availability,

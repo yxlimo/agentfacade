@@ -22,12 +22,9 @@ import type { UpstreamContext } from "../lib/router/upstreams/policy.ts";
 // emptyAnswerDetail 只读 lastFinish：UpstreamContext 的其余格在这里填占位，
 // 每条用例只换 lastFinish。
 const uctxWith = (lastFinish?: UpstreamContext["lastFinish"]): UpstreamContext => ({
-  legacyRetryMs: 0,
-  tokenRhythmMaxAttempts: 1,
   logRoute: false,
   forwardedHeaders: {},
-  workbuddyMaxOutput: () => 0,
-  workbuddyModel: () => null,
+  profile: {},
   lastFinish,
 });
 
@@ -154,5 +151,39 @@ check("没给 usage：不判", !isAllThinking(noUsage));
 const noFinishDetail = emptyAnswerDetail(uctxWith(), "pi");
 check("没给结束原因：未给", noFinishDetail.includes("结束原因=未给"), noFinishDetail);
 check("没给片段：未给", noFinishDetail.includes("片段=未给"), noFinishDetail);
+
+// The adapter must take the output budget from the profile's catalogue hook.
+// A hardcoded default would silently override the registry's per-model budget.
+{
+  const { toWorkBuddy } = await import("../lib/router/upstreams/workbuddy.ts");
+  let catalogCalls = 0;
+  const ctx: UpstreamContext = {
+    ...uctxWith(),
+    profile: {
+      catalogMaxOutput: () => {
+        catalogCalls++;
+        return 12345;
+      },
+    },
+  };
+  const out = { res: new EventEmitter() } as any;
+  try {
+    await toWorkBuddy(
+      ctx,
+      { model: "wb-model", messages: [{ role: "user", content: "hi" }] },
+      { platform: "workbuddy-cn", model: "wb-model" } as any,
+      "openai",
+      false,
+      out,
+    );
+  } catch {
+    // offline ctx has no account; the limit is recorded before the upstream call
+  }
+  check(
+    "目录里的输出预算进了上游请求",
+    catalogCalls === 1 && ctx.upstreamMaxTokens === 12345,
+    `${catalogCalls} calls / upstreamMaxTokens=${ctx.upstreamMaxTokens}`,
+  );
+}
 
 finish();

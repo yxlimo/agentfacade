@@ -6,7 +6,6 @@
 
 import { log } from "../../../log.ts";
 import { AuthError } from "../../../credential.ts";
-import type { WorkBuddyModel } from "../../../workbuddy/models.ts";
 import { clearCooldown, setCooldown } from "../../../cooldown.ts";
 import { cooldownForFailure, cooldownStamp } from "../../account-cooldown.ts";
 import { type ProviderRow } from "../../../providers.ts";
@@ -25,18 +24,19 @@ import { ClientGoneError } from "../../deliver.ts";
 import { describedForLog, errorText, unreachableFailure, whyNotCooling } from "./failure.ts";
 import { runWithRetries, type RetryBudget } from "./retry.ts";
 import { accountSpentError, coolingError, spentError, type Settlement, untilText } from "./status.ts";
+/** 平台交给路由的钩子；有就填，没有就不填 */
+export interface PlatformProfile {
+  /** 上游说「排队」时等多久再试一次（毫秒） */
+  queuedRetryMs?: number;
+  /** 平台目录是分区域的，查一条模型时要用到它 */
+  // pi-lens-ignore: no-unknown-returns -- the common contract must not name a vendor type; each adapter narrows the catalogue value at its own boundary
+  catalogModel?(model: string): unknown;
+  /** 目录里带的输出预算 */
+  catalogMaxOutput?(model: string): number;
+}
+
 /** What the adapters need to know about the router they run in. */
 export interface UpstreamContext {
-  /**
-   * How long a queued legacy request waits before its one retry.
-   *
-   * Only the wait when the upstream gives no seconds of its own: how many
-   * times a queue is waited out is not a setting (see LEGACY_QUEUE_WAITS in
-   * upstreams/qoder.ts).
-   */
-  legacyRetryMs: number;
-  /** How often a busy relay is tried again, on the same account. */
-  tokenRhythmMaxAttempts: number;
   /** Whether a request is written to the log. */
   logRoute: boolean;
   /**
@@ -59,10 +59,8 @@ export interface UpstreamContext {
    * Empty when the client sent no session id.
    */
   clientSessionId?: string;
-  /** The output limit of a WorkBuddy model, as its own catalogue says. */
-  workbuddyMaxOutput(model: string): number;
-  /** The model itself, so the request can be built the way the client builds it. */
-  workbuddyModel(model: string): WorkBuddyModel | null;
+  /** 平台填进来的通用钩子，通用层不认识任何具体厂商 */
+  profile: PlatformProfile;
   /** Told what the upstream charged for the answer, if anyone is keeping score. */
   onUsage?: (usage: any) => void;
   /** Told how the stream ended and its structural shape, for empty-answer logs. */

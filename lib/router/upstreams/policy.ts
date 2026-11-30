@@ -11,6 +11,7 @@
 
 export {
   type UpstreamContext,
+  type PlatformProfile,
   underPolicy,
 } from "./policy/engine.ts";
 export {

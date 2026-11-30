@@ -50,7 +50,7 @@ const upstreamBase = fake.base;
  * `{ errorFrame }` 是「上游答 200，但第一帧就是一个错误对象」—— 它跟一个 5xx
  * 不是一件事：状态是成功的，错在流里。
  */
-const scripts: Record<string, (number | { errorFrame: string } | { queue: number })[]> = {};
+const scripts: Record<string, (number | { errorFrame: string } | { queue: number } | { queueNoWait: true })[]> = {};
 
 /** 剧本那个假上游收到的推理请求：上游的模型名。 */
 const scriptCalls: string[] = [];
@@ -80,6 +80,7 @@ async function startScriptedUpstream(): Promise<{ base: string; close: () => voi
       // 有可能答得上，这一层就该换。
       res.writeHead(200, { "content-type": "text/event-stream" });
       if ("queue" in step) res.end(legacyErrorFrame(legacyQueueMessage(step.queue)));
+      else if ("queueNoWait" in step) res.end(legacyErrorFrame(legacyQueueMessage()));
       else res.end(legacyStatusErrorFrame(500, step.errorFrame));
       return;
     }
@@ -911,6 +912,25 @@ check(
   JSON.stringify(cooldownOf(qoderAccount?.id ?? "qoder")),
 );
 
+// 4c. 排队帧里没说要等多久：等待用 profile 里那个数，不能是 0
+//
+// 上游自己说了秒数就用它的；没说时用 QODER_LEGACY_RETRY_MS（这里 50ms）。
+// 钉的是 ctx.profile.queuedRetryMs 真的传到了等待那一步 —— 若消费方写死成 0，
+// 这一次用时会掉到几毫秒。
+await publishScripted("e2e-retry-queue-fallback", "qmodel");
+scripts.qmodel = [{ queueNoWait: true }, 200];
+scriptCalls.length = 0;
+clearCooldowns();
+const fallbackStart = Date.now();
+const fallback = await chat("e2e-retry-queue-fallback");
+const fallbackMs = Date.now() - fallbackStart;
+check("排队没给秒数：上游被叫了两次", scriptCalls.join(",") === "qmodel,qmodel", scriptCalls.join(","));
+check("排队没给秒数：客户端拿到成功答复", fallback.status === 200, `HTTP ${fallback.status}`);
+check(
+  "排队没给秒数：等的是 profile 里的那个数（不是 0）",
+  fallbackMs >= 30,
+  `elapsed=${fallbackMs}ms`,
+);
 // 5. 401：凭据被拒，一次就结束；single 策略下没有别的账号可换，不记冷却。
 await publishScripted("e2e-retry-401", "cmodel");
 scripts.cmodel = [401, 401, 401];

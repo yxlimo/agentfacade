@@ -8,7 +8,6 @@ import { sessionHeaderNames } from "../../session-id.ts";
 import type { UpstreamContext } from "../upstreams/index.ts";
 import type { PlatformAvailability, PlatformState } from "../availability.ts";
 import type { RoutingContext } from "../routes.ts";
-const TOKENRHYTHM_MAX_ATTEMPTS = configNumber("TOKENRHYTHM_MAX_ATTEMPTS", 3);
 // 上游排队时等多久（毫秒）：上游自己说了秒数就用它的，没说就用这个。等几次不是
 // 设置 —— 排队只等一次，实测等完它给的秒数再打还是排队。
 const LEGACY_RETRY_MS = configNumber("QODER_LEGACY_RETRY_MS", 10000);
@@ -24,15 +23,17 @@ function upstreamContext(
   availabilities?: Map<string, PlatformAvailability>,
 ): UpstreamContext {
   const uctx: UpstreamContext = {
-    legacyRetryMs: LEGACY_RETRY_MS,
-    tokenRhythmMaxAttempts: TOKENRHYTHM_MAX_ATTEMPTS,
     logRoute: LOG_ROUTE,
     // 开放 API 平台原样转发，所以客户端发来的头跟着走（网关自己的几个摘掉）；
     // 模拟客户端的那些自己重建请求，这些头不会出网关。
     forwardedHeaders: {},
-    // 目录是区域的，所以查表要先知道这条路由落在哪个平台。
-    workbuddyMaxOutput: (model: string) => workbuddyCatalog(platform).find((m) => m.id === model)?.maxOutput ?? 64000,
-    workbuddyModel: (model: string) => workbuddyCatalog(platform).find((m) => m.id === model) ?? null,
+    // 组合根按平台装配这些钩子，通用层只认 profile，不认识任何具体厂商。
+    // 目录是分区域的，所以查表要先知道这条路由落在哪个平台。
+    profile: {
+      queuedRetryMs: LEGACY_RETRY_MS,
+      catalogModel: (model: string) => workbuddyCatalog(platform).find((m) => m.id === model) ?? null,
+      catalogMaxOutput: (model: string) => workbuddyCatalog(platform).find((m) => m.id === model)?.maxOutput ?? 64000,
+    },
   };
   // 这一轮算好的可用性带下去：派发要的是同一份答案，别再读一遍那几张表。
   if (platform) uctx.availability = availabilities?.get(platform);

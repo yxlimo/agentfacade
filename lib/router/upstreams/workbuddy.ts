@@ -5,6 +5,7 @@ import type Koa from "koa";
 import { AuthError } from "../../credential.ts";
 import { anthropicToOpenAI } from "../../dialect/request.ts";
 import { workbuddyChat, aggregateStream, conversationIdFor } from "../../workbuddy/transport.ts";
+import type { WorkBuddyModel } from "../../workbuddy/models.ts";
 import { deliverJson, deliverOpenAIStream, type Dialect } from "../deliver.ts";
 import { upstreamModel, type Route } from "../routes.ts";
 import { runUnderClientGone } from "./client-gone.ts";
@@ -35,7 +36,7 @@ export async function toWorkBuddy(
   // model's own output limit unless the user changed it. The upstream cuts the
   // answer there, so the number matters.
   if (typeof openaiBody.max_tokens !== "number") {
-    openaiBody.max_tokens = ctx.workbuddyMaxOutput(model);
+    openaiBody.max_tokens = ctx.profile.catalogMaxOutput?.(model) ?? 64000;
     // 记下真正发出去的上限：日志要拿它和 reasoning 一起看。
     ctx.upstreamMaxTokens = openaiBody.max_tokens;
   }
@@ -53,6 +54,8 @@ export async function toWorkBuddy(
   // 非流式那条路尤其要紧：答复要等整个上游的流读完才发出去，客户端在这
   // 中间走了（超时、按了取消），没人停上游的话它就接着算到超时（2026-11-03，
   // 作者复查发现）。
+  // The common profile hands back an unknown; this adapter knows its own catalogue's shape.
+  const wbModel = ctx.profile.catalogModel?.(model) as WorkBuddyModel | null;
   await runUnderClientGone(out, async (guard) => {
     const upstream = await underPolicy(
       route.platform,
@@ -62,7 +65,7 @@ export async function toWorkBuddy(
           providerId: account.id,
           stream,
           conversationId,
-          model: ctx.workbuddyModel(model),
+          model: wbModel,
           signal: guard.signal,
         }).catch((e) => {
           // 客户端走了不是上游的错：策略看到的是这个，它才不会给账号记冷却。
