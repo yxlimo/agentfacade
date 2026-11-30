@@ -7,7 +7,6 @@
 // of the words below
 
 import { businessCodeOf, upstreamStatusOf } from "../../upstream-status.ts";
-import { TokenRhythmNoBalanceError } from "../../tokenrhythm/transport.ts";
 import { GatewayPageError } from "../../upstream-gateway-page.ts";
 import { networkReason } from "./network.ts";
 
@@ -213,13 +212,15 @@ export function isSameUpstreamResend(error: unknown): boolean {
  * Is this failure "the account has no money left"?
  *
  * That is the hook of expiry_first: the account whose balance runs out first
- * takes the request, and when the platform says it has no credit, the next
+ * takes the request, and when the upstream says it has no credit, the next
  * one by the fresh scan takes over.
+ *
+ * Two generic answers say this: status 402 and business code 1008
+ * Both mean the account cannot pay for the request, whatever the upstream
  */
 export function isNoBalanceFailure(error: unknown): boolean {
-  if (error instanceof TokenRhythmNoBalanceError) return true;
   if (upstreamStatusOf(error) === 402) return true;
-  // MiniMax's 1008 is 「余额不足」。
+  // 1008 is the upstream's own code for an exhausted balance
   return businessCodeOf(error) === 1008;
 }
 

@@ -8,12 +8,12 @@
 import { log } from "../../../log.ts";
 import { AuthError } from "../../../credential.ts";
 import { scrubForClient, scrubForLog } from "../../../log-scrub.ts";
-import { TokenRhythmNoBalanceError } from "../../../tokenrhythm/transport.ts";
 import {
   businessCodeOfBody,
   withBusinessCode,
   withCooldownUntil,
   withUpstreamAnswer,
+  upstreamTraceIdOf,
 } from "../../../upstream-status.ts";
 import { clearCooldown, setCooldown } from "../../../cooldown.ts";
 import { cooldownForFailure, cooldownStamp } from "../../account-cooldown.ts";
@@ -99,7 +99,7 @@ export function accountFailure(
   const unreachable = unreachableFailure(lastError);
   if (unreachable) return unreachable;
   if (isNoBalanceFailure(lastError)) {
-    const trace = lastError instanceof TokenRhythmNoBalanceError ? lastError.traceId : "";
+    const trace = upstreamTraceIdOf(lastError);
     const detail = lastError instanceof Error ? lastError.message : "";
     const error = new AuthError(
       noBalance.message,

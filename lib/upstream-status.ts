@@ -21,6 +21,12 @@ export interface UpstreamBusinessCode {
   businessCode?: number | string;
 }
 
+/** An error that carries the upstream's trace id */
+export interface UpstreamTraceId {
+  /** The upstream's trace id, when the error carries one */
+  traceId?: string;
+}
+
 /**
  * An error whose own `status` is the gateway's answer, not the upstream's.
  *
@@ -83,9 +89,9 @@ export interface UpstreamBody {
  * something the upstream never said.
  *
  * 这个函数单独用是可以的，但只在错误**已经**带着自己的状态时：那时候状态与
- * 正文两样都在（不然就是「只有状态、没有正文」那个 bug）。中转站「忙」就是这种
- * 情形：它那个 503 是类自己的答复（分类要留在 server），不是上游回过的状态，
- * 所以只能补正文（见 lib/tokenrhythm/transport.ts）。
+ * 正文两样都在（不然就是「只有状态、没有正文」那个 bug）。有的错误类自带一个
+ * 表示「忙」的 503，那是类自己的答复（分类要留在 server），不是上游回过的状态
+ * 所以只能补正文（见各上游的传输层）
  */
 export function withUpstreamBody<T extends object>(error: T, body: string): T {
   (error as T & UpstreamBody).upstreamBody = body;
@@ -160,6 +166,18 @@ export function businessCodeOf(error: unknown): number | string | null {
     return text && text !== "0" ? text : null;
   }
   return null;
+}
+
+/**
+ * The upstream's trace id, if the error carries one
+ *
+ * Some transports put the trace id on the error so the router can log it
+ * without knowing which upstream produced it
+ */
+export function upstreamTraceIdOf(error: unknown): string {
+  if (!error || typeof error !== "object") return "";
+  const traceId = (error as UpstreamTraceId).traceId;
+  return typeof traceId === "string" ? traceId : "";
 }
 
 /**

@@ -96,7 +96,7 @@ setSecret(`session:provider:${workbuddyId}`, "session", {
 const { legacyChatCompletion } = await import("../lib/qoder/legacy.ts");
 const { legacyWithRetry } = await import("../lib/router/upstreams/qoder.ts");
 const { workbuddyChat } = await import("../lib/workbuddy/transport.ts");
-const { upstreamBodyOf, upstreamStatusOf } = await import("../lib/upstream-status.ts");
+const { upstreamBodyOf, upstreamStatusOf, upstreamTraceIdOf } = await import("../lib/upstream-status.ts");
 const { classifyUpstreamError, describeUpstreamError } = await import(
   "../lib/router/provider-selection.ts"
 );
@@ -275,6 +275,25 @@ function terminatedBy(name: string, code: string, message: string): TypeError {
   const failure = classifyUpstreamError(error);
   check("headers timeout 判成 timeout", failure.kind === "timeout", failure.kind);
   check("headers timeout 没有上游状态", failure.status === null, String(failure.status));
+}
+
+const { accountFailure } = await import("../lib/router/upstreams/policy/status.ts");
+
+{
+  // The no-balance answer keeps a trace id from any upstream, not only one error class
+  const answer = accountFailure(
+    Object.assign(new Error("no credit"), { status: 402, traceId: "trace-generic" }),
+    { message: "no balance", hint: "recharge" }
+  );
+  const hint = (answer as unknown as { hint: string }).hint;
+  check("no-balance answer carries a generic traceId", hint.includes("traceId=trace-generic"), hint);
+}
+
+{
+  // The trace id is one string field on the error, not a vendor error class
+  check("string traceId is read", upstreamTraceIdOf({ traceId: "trace-test" }) === "trace-test", "traceId");
+  check("non-string traceId is ignored", upstreamTraceIdOf({ traceId: 42 }) === "", "coerced traceId");
+  check("missing traceId is empty", upstreamTraceIdOf(new Error("no trace")) === "", "absent traceId");
 }
 
 server.close();
