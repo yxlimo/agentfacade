@@ -116,6 +116,9 @@ const gw = await startGateway({
 });
 const base = gw.base;
 
+type UpstreamRow = { id: string; state?: string; credential?: { status?: string } };
+type PublishedRow = { id: string; unpublishedReason?: string; published?: boolean };
+type PublishedTarget = { groupName: string; upstreamModel: string; weight: number; enabled: boolean };
 function cleanup(): void {
   fakeUpstream.close();
 }
@@ -266,7 +269,7 @@ async function refreshQuota(): Promise<void> {
 
 async function upstreamStateOf(id: string): Promise<string> {
   const res = await admin("ListUpstreams");
-  const found = (res.upstreams ?? []).find((u: any) => u.id === id);
+  const found = (res.upstreams ?? []).find((u: UpstreamRow) => u.id === id);
   return String(found?.state ?? "");
 }
 
@@ -373,7 +376,7 @@ check("一切正常 → UPSTREAM_STATE_READY", (await upstreamStateOf("qoder")) 
 
 // 凭据状态本身也是枚举。
 const upstreams = await admin("ListUpstreams");
-const qoder = (upstreams.upstreams ?? []).find((u: any) => u.id === "qoder");
+const qoder = (upstreams.upstreams ?? []).find((u: UpstreamRow) => u.id === "qoder");
 check(
   "凭据状态是枚举",
   qoder?.credential?.status === "CREDENTIAL_STATE_AUTHENTICATED",
@@ -422,11 +425,11 @@ section("没公布的原因");
 
 async function reasonOf(id: string): Promise<string> {
   const res = await admin("ListPublishedModels");
-  const found = (res.models ?? []).find((m: any) => m.id === id);
+  const found = (res.models ?? []).find((m: PublishedRow) => m.id === id);
   return String(found?.unpublishedReason ?? "");
 }
 
-async function saveModel(id: string, enabled: boolean, targets: any[]): Promise<void> {
+async function saveModel(id: string, enabled: boolean, targets: PublishedTarget[]): Promise<void> {
   const res = await admin("SavePublishedModel", {
     model: { id, displayName: id, strategy: "single", enabled, targets },
   });
@@ -477,7 +480,7 @@ await saveModel("r-mixed", true, [qoderTarget]);
 writeTarget("r-mixed", "qoder", "no-such-model", 10);
 await saveModel("r-reload-2", true, [qoderTarget]); // 存一次 = 重读一次目录
 const mixed = await admin("ListPublishedModels");
-const mixedModel = (mixed.models ?? []).find((m: any) => m.id === "r-mixed");
+const mixedModel = (mixed.models ?? []).find((m: PublishedRow) => m.id === "r-mixed");
 check(
   // 公布了就没有理由：契约里这个字段是 optional，没公布时才有。
   "有一个目标能用就是公布了，理由留空",

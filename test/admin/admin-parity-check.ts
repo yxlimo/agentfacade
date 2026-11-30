@@ -83,7 +83,7 @@ const {
 /** 面板的平台行（面板那一层看到的那个平台）。 */
 async function platformRow(id: string): Promise<any> {
   const listed = await adminService.listUpstreams!({} as any, {} as any);
-  return (listed.upstreams ?? []).find((u: any) => u.id === id);
+  return (listed.upstreams ?? []).find((u) => u.id === id);
 }
 
 healthSnapshot();
@@ -412,7 +412,8 @@ check(
 );
 
 // 面板的平台行也要列得出来：它走的是同一条路。
-let brokenRow: any = null;
+let brokenRow: unknown = null;
+// catch binds unknown, and this assertion reads the error's message
 let brokenRowError: any = null;
 try {
   brokenRow = await platformRow("qiniu");

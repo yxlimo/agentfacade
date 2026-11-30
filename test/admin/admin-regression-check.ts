@@ -13,6 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { freePort, startGateway, check, finish } from "../shared/harness.ts";
 
+import type { UsageEvent } from "../../lib/gen/agentfacade/admin/v1/admin_pb.ts";
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
 // 每一趟一个自己的目录：几个测试同时跑时不能共用一个 SQLite。
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "admin-regression-"));
@@ -123,6 +124,7 @@ process.on("exit", cleanup);
 const tokenFile = path.join(DATA_DIR, "admin-token");
 const token = fs.existsSync(tokenFile) ? fs.readFileSync(tokenFile, "utf8").trim() : "";
 
+// Each method returns a different Connect message, so the parsed body cannot be typed at this boundary
 /** 打一个 Connect 方法。 */
 async function call(method: string, body: unknown = {}): Promise<{ status: number; body: any; headers: Headers }> {
   // The server closes an idle connection after a while and the client may
@@ -144,7 +146,7 @@ async function call(method: string, body: unknown = {}): Promise<{ status: numbe
   }
   if (!res) throw new Error("no answer");
   const text = await res.text();
-  let parsed: any = null;
+  let parsed: unknown = null;
   try {
     parsed = text ? JSON.parse(text) : null;
   } catch {
@@ -186,18 +188,18 @@ const healthBody = await health.json().catch(() => null);
 // The provider list: the unique id (the path segment) and the name the user
 // gave it. The client scripts read it from here, so it has to be complete --
 // a provider the user added is in it too.
-const providerRows = healthBody?.providers;
+const providerRows: { id?: string; name?: string }[] | undefined = healthBody?.providers;
 check("/health 里有 provider 清单", Array.isArray(providerRows) && providerRows.length > 0, String(providerRows?.length));
 check(
   "每个 provider 都有唯一 id 和名字",
   Array.isArray(providerRows) &&
-    providerRows.every((p: any) => typeof p?.id === "string" && p.id && typeof p?.name === "string" && p.name),
+    providerRows.every((p) => typeof p?.id === "string" && p.id && typeof p?.name === "string" && p.name),
   JSON.stringify(providerRows?.slice(0, 2)),
 );
 check(
   "唯一 id 是路径里能用的那种",
-  Array.isArray(providerRows) && providerRows.every((p: any) => /^[a-z0-9][a-z0-9-]*$/.test(p?.id ?? "")),
-  JSON.stringify(providerRows?.map((p: any) => p?.id)?.slice(0, 4)),
+  Array.isArray(providerRows) && providerRows.every((p) => /^[a-z0-9][a-z0-9-]*$/.test(p?.id ?? "")),
+  JSON.stringify(providerRows?.map((p) => p?.id)?.slice(0, 4)),
 );
 
 // The health carries what the snapshot knows. The snapshot is keyed by the
@@ -296,11 +298,11 @@ const save = await call("SavePublishedModel", {
 check("模型存得进去", save.status === 200 && Boolean(save.body?.id), JSON.stringify(save.body));
 
 const publishedModels = await fetch(`${base}/v1/models`);
-const publishedBody = await publishedModels.json().catch(() => null);
+const publishedBody: { data?: { id: string }[] } | null = await publishedModels.json().catch(() => null);
 check("GET /v1/models 答得上来", publishedModels.status === 200, String(publishedModels.status));
 check(
   "公布的模型在列表里",
-  Array.isArray(publishedBody?.data) && publishedBody.data.some((m: any) => m.id === "regression-model"),
+  Array.isArray(publishedBody?.data) && publishedBody.data.some((m) => m.id === "regression-model"),
   JSON.stringify(publishedBody?.data),
 );
 
@@ -323,7 +325,7 @@ console.log("");
 console.log("面板的用量明细");
 
 const events = await call("ListUsageEvents", { limit: 100 });
-const rows: any[] = Array.isArray(events.body?.events) ? events.body.events : [];
+const rows: UsageEvent[] = Array.isArray(events.body?.events) ? events.body.events : [];
 check("用量明细有数据", rows.length > 0, `${rows.length} 行`);
 if (rows.length) {
   check("明细带 ts", rows.every((r) => Number(r.ts) > 1_000_000_000_000), JSON.stringify(rows.map((r) => r.ts)));
@@ -346,7 +348,7 @@ if (rows.length) {
   let cursor: number | bigint = 0;
   for (let i = 0; i < rows.length + 2; i++) {
     const page = await call("ListUsageEvents", { limit: pageSize, ...(cursor ? { beforeId: String(cursor) } : {}) });
-    const batch: any[] = Array.isArray(page.body?.events) ? page.body.events : [];
+    const batch: UsageEvent[] = Array.isArray(page.body?.events) ? page.body.events : [];
     if (!batch.length) break;
     seen.push(...batch.map((e) => String(e.id)));
     cursor = BigInt(batch[batch.length - 1].id);

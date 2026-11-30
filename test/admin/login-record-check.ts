@@ -38,6 +38,7 @@ const DATA_DIR = gateway.dataDir;
 
 const token = fs.readFileSync(path.join(DATA_DIR, "admin-token"), "utf8").trim();
 
+// Each method returns a different Connect message, so the parsed body cannot be typed at this boundary
 /** 打一个 Connect 方法。 */
 async function call(method: string, body: unknown = {}): Promise<{ status: number; body: any }> {
   const res = await fetch(`${base}${SERVICE}/${method}`, {
@@ -46,7 +47,7 @@ async function call(method: string, body: unknown = {}): Promise<{ status: numbe
     body: JSON.stringify(body),
   });
   const text = await res.text();
-  let parsed: any = null;
+  let parsed: unknown = null;
   try {
     parsed = text ? JSON.parse(text) : null;
   } catch {
@@ -70,7 +71,7 @@ db.exec("PRAGMA journal_mode = WAL");
 db.exec("PRAGMA busy_timeout = 5000");
 
 /** cache 表里这个账号名下的登录记录（没有就是 null）。 */
-function loginRecordsFor(accountId: string): any[] {
+function loginRecordsFor(accountId: string): { accountId?: string }[] {
   const rows = db.prepare("SELECT id, data FROM cache WHERE id LIKE 'login:%'").all() as any[];
   return rows
     .map((row) => {

@@ -29,9 +29,14 @@ process.env.FACADE_DATA_DIR = tmp;
  * 一个假的 Koa 上下文：只带 handle / serveModels 用得着的那些
  * ------------------------------------------------------------------ */
 
+type WireBody = {
+  data?: { id: string }[];
+  error?: { type?: string; message?: string };
+  hint?: string;
+};
 interface FakeCtx {
   status: number;
-  body: any;
+  body?: WireBody;
   headers: Record<string, string>;
   request: { body: unknown; headers: Record<string, string> };
   query: Record<string, string>;
@@ -139,7 +144,7 @@ section("额度用尽：模型还在目录里");
 
 const models = fakeCtx({}, { platform: "minimax" });
 serveModels(models as any);
-const listed: string[] = (models.body?.data ?? []).map((m: any) => String(m.id));
+const listed: string[] = (models.body?.data ?? []).map((m) => String(m.id));
 check("`/v1/models` 仍然列出这个平台的模型", listed.includes(MODEL), JSON.stringify(listed));
 
 /* ------------------------------------------------------------------ *
@@ -236,7 +241,7 @@ function publishOne(
   model: { reasoning: boolean | null; effortOptions: string[] | null },
   targetReasoning = true,
   targetTiers: string[] = TIERS,
-): any {
+): { reasoning?: boolean; effort_options?: string[] } {
   const groups = [
     {
       group: "minimax",

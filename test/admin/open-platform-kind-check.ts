@@ -113,6 +113,7 @@ const server = app.listen(0, "127.0.0.1");
 await new Promise<void>((resolve) => server.once("listening", () => resolve()));
 const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 
+// Different routes answer with different JSON shapes, so the parsed body stays untyped here
 /** 打网关一次，拿到状态码与正文。 */
 async function call(
   path: string,
@@ -125,7 +126,7 @@ async function call(
       : { headers: { "content-type": "application/json" }, body: JSON.stringify(init.body) }),
   });
   const text = await res.text();
-  let json: any = null;
+  let json: unknown = null;
   try {
     json = JSON.parse(text);
   } catch {
@@ -312,7 +313,7 @@ const prefixed = await call("/acme/v1/models");
 check("平台那条路由答 200", prefixed.status === 200, `HTTP ${prefixed.status}`);
 check(
   "列得出目录里的模型",
-  (prefixed.json?.data ?? []).some((m: any) => m.id === "m-1"),
+  (prefixed.json?.data ?? []).some((m: { id: string }) => m.id === "m-1"),
   JSON.stringify(prefixed.json?.data ?? []),
 );
 
@@ -329,13 +330,13 @@ const root = await call("/v1/models");
 check("根路由答 200", root.status === 200, `HTTP ${root.status}`);
 check(
   "根路由也列得出它",
-  (root.json?.data ?? []).some((m: any) => m.id === "m-1"),
+  (root.json?.data ?? []).some((m: { id: string }) => m.id === "m-1"),
   JSON.stringify(root.json?.data ?? []),
 );
 const rootOpenai = await call("/v1/models?dialect=openai");
 check(
   "OpenAI 形状的根路由也列得出它",
-  (rootOpenai.json?.data ?? []).some((m: any) => m.id === "m-1"),
+  (rootOpenai.json?.data ?? []).some((m: { id: string }) => m.id === "m-1"),
   JSON.stringify(rootOpenai.json?.data ?? []),
 );
 
@@ -779,7 +780,7 @@ function show(value: unknown): string {
 /** 面板上这个平台的那一行（走 ListUpstreams，不自己拼）。 */
 async function upstreamOf(id: string): Promise<any> {
   const listed = await adminService.listUpstreams!({} as never, noContext);
-  return (listed.upstreams ?? []).find((u: any) => u.id === id);
+  return (listed.upstreams ?? []).find((u) => u.id === id);
 }
 
 const RECOVER_AT = Date.now() + 2 * 60 * 60_000;
@@ -887,7 +888,7 @@ for (const c of quietStates) {
   );
   // 三处口径一致：账号那一行也是同一个结论。
   const listedAccounts = await adminService.listAccounts!({} as any, {} as any);
-  const accountQuota = (listedAccounts.accounts ?? []).find((a: any) => a.id === quotaAccountId)?.quota;
+  const accountQuota = (listedAccounts.accounts ?? []).find((a) => a.id === quotaAccountId)?.quota;
   check(
     `${c.state}：ListAccounts 上也是这个状态与那句话`,
     accountQuota?.quotaState === c.state && accountQuota?.message === c.message,

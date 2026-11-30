@@ -19,6 +19,7 @@ import { simulatedPlatformInput } from "../shared/simulated-platform.ts";
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "test-admin-login-"));
 process.env.FACADE_DATA_DIR = DATA_DIR;
 const SERVICE = "/agentfacade.admin.v1.AdminService";
+type AccountRow = { id: string; platform: string };
 
 /** 假上游给的东西：一眼就能在日志里找到。 */
 const FAKE_DEVICE_CODE = "DEVICE-CODE-MUST-NOT-LEAK";
@@ -233,6 +234,7 @@ const VENDOR_PLATFORMS: [string, string, string][] = [
 
 
 
+// Each method returns a different Connect message, so the parsed body cannot be typed at this boundary
 /** 打一个 Connect 方法。 */
 async function call(method: string, body: unknown = {}): Promise<{ status: number; body: any }> {
   const res = await fetch(`${base}${SERVICE}/${method}`, {
@@ -241,7 +243,7 @@ async function call(method: string, body: unknown = {}): Promise<{ status: numbe
     body: JSON.stringify(body),
   });
   const text = await res.text();
-  let parsed: any = null;
+  let parsed: unknown = null;
   try {
     parsed = text ? JSON.parse(text) : null;
   } catch {
@@ -551,12 +553,12 @@ console.log("账号密码、换码与回填");
 
 // 面板上要有地方点：能登录的账号都在列表里。
 const accounts = await call("ListAccounts", {});
-const accountList = Array.isArray(accounts.body?.accounts) ? accounts.body.accounts : [];
-check("MiniMax 在账号列表里", accountList.some((a: any) => a.id === accountIdOf["minimax"] && a.platform === "minimax"), JSON.stringify(accountList));
-check("Qoder 中国区在账号列表里", accountList.some((a: any) => a.id === accountIdOf["qoder-cn"] && a.platform === "qoder-cn"), JSON.stringify(accountList));
-check("WorkBuddy 在账号列表里", accountList.some((a: any) => a.id === accountIdOf["workbuddy-cn"] && a.platform === "workbuddy-cn"), JSON.stringify(accountList));
-check("SenseNova 在账号列表里", accountList.some((a: any) => a.id === accountIdOf["sensenova"] && a.platform === "sensenova"), JSON.stringify(accountList));
-check("intern-ai 在账号列表里", accountList.some((a: any) => a.id === accountIdOf["intern-ai"] && a.platform === "intern-ai"), JSON.stringify(accountList));
+const accountList: AccountRow[] = Array.isArray(accounts.body?.accounts) ? accounts.body.accounts : [];
+check("MiniMax 在账号列表里", accountList.some((a) => a.id === accountIdOf["minimax"] && a.platform === "minimax"), JSON.stringify(accountList));
+check("Qoder 中国区在账号列表里", accountList.some((a) => a.id === accountIdOf["qoder-cn"] && a.platform === "qoder-cn"), JSON.stringify(accountList));
+check("WorkBuddy 在账号列表里", accountList.some((a) => a.id === accountIdOf["workbuddy-cn"] && a.platform === "workbuddy-cn"), JSON.stringify(accountList));
+check("SenseNova 在账号列表里", accountList.some((a) => a.id === accountIdOf["sensenova"] && a.platform === "sensenova"), JSON.stringify(accountList));
+check("intern-ai 在账号列表里", accountList.some((a) => a.id === accountIdOf["intern-ai"] && a.platform === "intern-ai"), JSON.stringify(accountList));
 
 // 密码型上游不走 BeginLogin 的轮询；这里只验分派与错误。
 const wrongUpstream = await call("LoginWithPassword", { upstreamId: "qoder", username: "x", password: "y" });

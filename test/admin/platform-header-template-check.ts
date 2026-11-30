@@ -151,7 +151,7 @@ async function rpc(method: string, body: unknown = {}): Promise<any> {
     body: JSON.stringify(body),
   });
   const text = await res.text();
-  let reply: any;
+  let reply: Record<string, unknown>;
   try {
     reply = JSON.parse(text);
   } catch {
@@ -168,7 +168,7 @@ async function chat(p: string, body: unknown, headers: Record<string, string> = 
     body: JSON.stringify(body),
   });
   const text = await res.text();
-  let json: any = null;
+  let json: unknown = null;
   try {
     json = JSON.parse(text);
   } catch {
@@ -297,7 +297,7 @@ const openBase = `http://127.0.0.1:${(openFake.address() as { port: number }).po
   check("f 普通头透传", pSeen?.headers["x-custom-fwd"] === "keep-me", JSON.stringify(pSeen?.headers));
 
   // e：模拟端（qoder）即使库里有模板也不发这个头。
-  const qoderLabel = (await rpc("ListUpstreams", {})).upstreams.find((u: any) => u.id === "qoder")?.label ?? "qoder";
+  const qoderLabel = (await rpc("ListUpstreams", {})).upstreams.find((u: { id: string; label?: string }) => u.id === "qoder")?.label ?? "qoder";
   await rpc("UpdatePlatform", { id: "qoder", label: qoderLabel, headers: { items: [{ name: "x-acme-session", value: "{session-id}" }] } });
   fakeQoder.reset();
   const pub = await rpc("SavePublishedModel", {
@@ -311,7 +311,7 @@ const openBase = `http://127.0.0.1:${(openFake.address() as { port: number }).po
   });
   check("e 发布 qoder 模型", pub.id === "hdr-pub" && !pub.errorCode, JSON.stringify(pub).slice(0, 200));
   const seeded = await rpc("ListUpstreams", {});
-  const qoderRow = (seeded.upstreams ?? []).find((u: any) => u.id === "qoder");
+  const qoderRow = (seeded.upstreams ?? []).find((u: { id: string; accounts?: { id: string }[] }) => u.id === "qoder");
   await rpc("SetAccountEnabled", { accountId: (qoderRow?.accounts ?? [])[0]?.id, enabled: true });
   const sim = await chat("/v1/chat/completions", { model: "hdr-pub", messages: users });
   check("e 模拟端请求 200", sim.status === 200, `${sim.status} ${sim.text.slice(0, 200)}`);

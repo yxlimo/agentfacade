@@ -21,15 +21,18 @@ import {
   UpstreamQuotaSchema,
   CheckinState,
 } from "../../lib/gen/agentfacade/admin/v1/admin_pb.ts";
+import type { UsageEvent } from "../../lib/gen/agentfacade/admin/v1/admin_pb.ts";
 import type { BenefitOutcome } from "../../lib/benefits.ts";
 import { startGateway as startHarness, type Gateway, check, finish } from "../shared/harness.ts";
 import { simulatedPlatformInput, ensureSimulatedPlatform } from "../shared/simulated-platform.ts";
 
 type Account = { id: string };
 type Lot = { id: string; expiresAt: unknown };
-type Quota = { upstreamId: string; balance?: unknown; credits?: unknown; tokenPlan?: unknown };
-type ConfigItem = { key: string; label: string; source?: string };
-type Upstream = { id: string; state: string; enabled?: boolean; credential: { status: string } };
+type Lots = { lots?: Lot[] };
+type Quota = { upstreamId: string; accountId?: string; balance?: Lots; credits?: Lots; tokenPlan?: unknown };
+type ConfigItem = { key: string; label: string; source: string; value: string; secret: boolean; hasValue: boolean };
+type CredentialRow = { status: string; expiresAt?: string; remainingSec?: string | number };
+type Upstream = { id: string; state: string; enabled?: boolean; credential: CredentialRow };
 type Model = { id: string; unpublishedReason?: string; published?: boolean };
 type Provider = { enabled: boolean };
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -323,6 +326,7 @@ const { QINIU_INFER_BASE } = await import("../../lib/qiniu/config.ts");
   conn.close();
 }
 
+// Each method returns a different Connect message, so the parsed body cannot be typed at this boundary
 /** 打一个 Connect 方法。 */
 async function call(
   method: string,
@@ -539,7 +543,7 @@ const weighted = (weightAccounts.body?.accounts ?? []).find((a: Account) => a.id
 check("ListAccounts 返回账号的 weight", weighted?.weight === 37, JSON.stringify(weighted));
 // ListConfig：敏感项的值是空串，hasValue 单独说有没有值。
 const config = await call("ListConfig");
-const items: any[] = Array.isArray(config.body?.items) ? config.body.items : [];
+const items: ConfigItem[] = Array.isArray(config.body?.items) ? config.body.items : [];
 check("配置项列出来了", items.length > 0, String(items.length));
 const secrets = items.filter((i) => i.secret === true);
 // 目前没有真正带密钥的配置项（凭据在 secrets 表里，不在配置里），所以这里
@@ -602,6 +606,7 @@ const saveExplicit = await call("SavePublishedModel", {
 check("带元数据的模型存得进去", saveExplicit.body?.id === "contract-explicit", JSON.stringify(saveExplicit.body));
 
 const listed = await call("ListPublishedModels");
+// The assertions pass `row && boolean` to check(), which a typed find() result rejects
 const models: any[] = Array.isArray(listed.body?.models) ? listed.body.models : [];
 const inheritModel = models.find((m) => m.id === "contract-inherit");
 const explicitModel = models.find((m) => m.id === "contract-explicit");
@@ -629,7 +634,7 @@ check("effortOptions 读得回来", Array.isArray(explicitModel?.effortOptions),
 // GetBalance：每条额度带着上游与账号。余额、积分、套餐额度是三样东西，
 // 各是各的 —— 不能混着看。
 const balance = await call("GetBalance");
-const quotas: any[] = Array.isArray(balance.body?.quotas) ? balance.body.quotas : [];
+const quotas: Quota[] = Array.isArray(balance.body?.quotas) ? balance.body.quotas : [];
 check("额度答得上来", balance.status === 200);
 check(
   "每条额度有 upstreamId 与 accountId",
@@ -712,7 +717,7 @@ check(
 
 // 时间：毫秒还是秒。
 const upstreams = await call("ListUpstreams");
-const list: any[] = Array.isArray(upstreams.body?.upstreams) ? upstreams.body.upstreams : [];
+const list: Upstream[] = Array.isArray(upstreams.body?.upstreams) ? upstreams.body.upstreams : [];
 
 // 三个枚举：值只能是契约里那几个。
 const UPSTREAM_STATES = [
@@ -787,15 +792,14 @@ for (const w of ["hour", "day", "week", "month", "24h", "3d", "12h", "", "all"])
 
 // ListUsageEvents：游标翻页不重不漏。
 const events = await call("ListUsageEvents", { limit: 100 });
-// call() returns any here, so there is no generated event type to narrow against; the cursor checks read client and ts besides id
-const list0: any[] = Array.isArray(events.body?.events) ? events.body.events : [];
+const list0: UsageEvent[] = Array.isArray(events.body?.events) ? events.body.events : [];
 check("用量明细答得上来", events.status === 200);
 if (list0.length >= 2) {
   const descending = list0.every((e, i) => i === 0 || BigInt(list0[i - 1].id) > BigInt(e.id));
   check("新的在前", descending, JSON.stringify(list0.map((e) => e.id)));
   const cursor = list0[list0.length - 1].id;
   const next = await call("ListUsageEvents", { limit: 100, beforeId: cursor });
-  const second: any[] = Array.isArray(next.body?.events) ? next.body.events : [];
+  const second: UsageEvent[] = Array.isArray(next.body?.events) ? next.body.events : [];
   check("游标只给更早的那些", second.every((e) => BigInt(e.id) < BigInt(cursor)), JSON.stringify(second.map((e) => e.id)));
   check("游标翻页不重复", !second.some((e) => list0.some((f) => f.id === e.id)));
   const union = [...list0, ...second].map((e) => e.id);

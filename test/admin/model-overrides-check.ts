@@ -68,6 +68,8 @@ const {
   ListModelsRequestSchema,
   CatalogModelSchema,
 } = await import("../../lib/gen/agentfacade/admin/v1/admin_pb.ts");
+import type { ModelOverride } from "../../lib/gen/agentfacade/admin/v1/admin_pb.ts";
+
 const { adminService } = await import("../../lib/admin/service.ts");
 
 // toJson comes back as plain JsonValue: the generated code is built without the
@@ -103,8 +105,17 @@ function published(platform: string, kind: string, region = "") {
   return kindEntry.models(bareRow(platform, kind, region));
 }
 const wbModels = () => published("workbuddy-cn", "workbuddy", "cn");
-const entry = (models: any[], id: string) => models.find((m) => m.id === id);
-const ids = (models: any[]) => models.map((m) => m.id);
+// WorkBuddy rows and manual override rows both lack a guaranteed displayName
+type ModelRow = {
+  id: string;
+  displayName?: string;
+  credits?: number | null;
+  contextWindow?: number | null;
+  maxOutputTokens?: number | null;
+  effortOptions?: unknown;
+};
+const entry = (models: ModelRow[], id: string) => models.find((m) => m.id === id);
+const ids = (models: ModelRow[]) => models.map((m) => m.id);
 
 /**
  * 把某个平台的人工条目换成这一份：先显式删干净，再写这几条。
@@ -346,7 +357,7 @@ const adminErrors = await import("../../lib/admin/error-codes.ts");
 const ADMIN_ERROR_HEADER = adminErrors.ADMIN_ERROR_HEADER;
 
 /** 上一条错误。guard 每次开头清掉。 */
-let lastError: any = null;
+let lastError: InstanceType<typeof ConnectError> | null = null;
 
 /** 打一次：成功就答复复，失败就给 null（错误留给下面两个读数）。 */
 async function guard<T>(run: () => Promise<T>): Promise<T | null> {
@@ -405,18 +416,18 @@ const secondSet = await guard(() => setOverrides("workbuddy-cn", [{ id: "deepsee
 const afterSecond = (await listOverrides("workbuddy-cn")).overrides;
 check(
   "只发 A：A 那一条按发来的换了",
-  secondSet !== null && afterSecond.find((row: any) => row.id === "deepseek-v4-flash")?.contextWindow === 4096,
+  secondSet !== null && afterSecond.find((row: ModelOverride) => row.id === "deepseek-v4-flash")?.contextWindow === 4096,
   JSON.stringify(afterSecond),
 );
 check(
   "没发来的 B 还在（这就是按 id 覆盖，不是整体替换）",
-  afterSecond.length === 2 && afterSecond.some((row: any) => row.id === "glm-5.2"),
+  afterSecond.length === 2 && afterSecond.some((row: ModelOverride) => row.id === "glm-5.2"),
   JSON.stringify(afterSecond),
 );
 check(
   "B 的字段一个字没动",
-  afterSecond.find((row: any) => row.id === "glm-5.2")?.credits === 0,
-  JSON.stringify(afterSecond.find((row: any) => row.id === "glm-5.2")),
+  afterSecond.find((row: ModelOverride) => row.id === "glm-5.2")?.credits === 0,
+  JSON.stringify(afterSecond.find((row: ModelOverride) => row.id === "glm-5.2")),
 );
 check(
   "目录里 B 还是免费",
@@ -431,13 +442,13 @@ check(
   "只发 C：A、B、C 都在",
   thirdSet !== null &&
     afterThird.length === 3 &&
-    ["deepseek-v4-flash", "glm-5.2", "brand-new-model"].every((id) => afterThird.some((row: any) => row.id === id)),
+    ["deepseek-v4-flash", "glm-5.2", "brand-new-model"].every((id) => afterThird.some((row: ModelOverride) => row.id === id)),
   JSON.stringify(afterThird),
 );
 check(
   "新加的那条带着发来的字段",
-  afterThird.find((row: any) => row.id === "brand-new-model")?.displayName === "New One",
-  JSON.stringify(afterThird.find((row: any) => row.id === "brand-new-model")),
+  afterThird.find((row: ModelOverride) => row.id === "brand-new-model")?.displayName === "New One",
+  JSON.stringify(afterThird.find((row: ModelOverride) => row.id === "brand-new-model")),
 );
 check("它进了发布目录", ids(wbModels()).includes("brand-new-model"), ids(wbModels()).slice(-3).join(","));
 
@@ -447,7 +458,7 @@ const afterRemove = (await listOverrides("workbuddy-cn")).overrides;
 check("删 A：没抛错，答复里是空的（没有 ok 与 message）", removedA !== null && !("ok" in removedA) && !("message" in removedA), JSON.stringify(removedA));
 check(
   "A 没了、B 与 C 还在",
-  afterRemove.length === 2 && afterRemove.every((row: any) => row.id !== "deepseek-v4-flash"),
+  afterRemove.length === 2 && afterRemove.every((row: ModelOverride) => row.id !== "deepseek-v4-flash"),
   JSON.stringify(afterRemove),
 );
 check(
@@ -514,8 +525,8 @@ const twoRows = (await listOverrides("workbuddy-cn")).overrides;
 check(
   "同一份里一条写了空列表、一条没写，读回来仍然分得开",
   twoRows.length === 2 &&
-    twoRows.some((row: any) => row.id === "deepseek-v4-flash" && row.effortOptions !== undefined && row.effortOptions.levels.length === 0) &&
-    twoRows.some((row: any) => row.id === "glm-5.2" && row.effortOptions === undefined),
+    twoRows.some((row: ModelOverride) => row.id === "deepseek-v4-flash" && row.effortOptions !== undefined && row.effortOptions.levels.length === 0) &&
+    twoRows.some((row: ModelOverride) => row.id === "glm-5.2" && row.effortOptions === undefined),
   JSON.stringify(twoRows),
 );
 
@@ -671,7 +682,7 @@ const listModels = async (upstreamId = ""): Promise<any[]> => {
   const res = await impl.listModels(create(ListModelsRequestSchema, { upstreamId }), {});
   return [...res.models];
 };
-const modelOf = (models: any[], id: string) => models.find((m) => m.id === id);
+const modelOf = (models: ModelRow[], id: string) => models.find((m) => m.id === id);
 
 // 只写 id 的人工条目：把它加回目录，但没人说它多少倍率。
 await guard(() => setOverrides("workbuddy-cn", [{ id: "glm-5v-turbo" }]));

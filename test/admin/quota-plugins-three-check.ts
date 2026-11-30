@@ -43,6 +43,7 @@ const { createOpenPlatform } = await import("../../lib/open-platforms.ts");
 const { consoleApi: senseConsoleApi } = await import("../../lib/sensenova/platform.ts");
 const { platformApi: twPlatformApi } = await import("../../lib/tokenrhythm/platform.ts");
 const { loadSession: loadSenseSession } = await import("../../lib/sensenova/auth.ts");
+import type { ProviderRow } from "../../lib/providers.ts";
 const { loadSession: loadTwSession } = await import("../../lib/tokenrhythm/accounts.ts");
 
 import { check, section, finish } from "../shared/harness.ts";
@@ -254,7 +255,7 @@ function answer(platform: string, body: unknown): Response {
 /** 假上游收到的每一个地址（看主机与路径）。 */
 const asked: string[] = [];
 
-globalThis.fetch = (async (input: any) => {
+globalThis.fetch = (async (input: Request | string) => {
   const url = String(typeof input === "string" ? input : (input?.url ?? ""));
   asked.push(url);
   const route = new URL(url).pathname;
@@ -300,7 +301,7 @@ insertVendorPlatform("sensenova", "sensenova");
 insertVendorPlatform("intern-ai", "intern-ai");
 insertVendorPlatform("tokenrhythm", "tokenrhythm");
 
-function accountOf(platform: string, alias: string): any {
+function accountOf(platform: string, alias: string): { row: string } {
   const made = addAccount({ platform, alias });
   if (!made.ok) throw new Error(made.message);
   return { row: made.id as string };
@@ -316,12 +317,14 @@ const twRow = provider(twAccount.row)!;
 const internRow = provider(internAccount.row)!;
 
 /** 一组额度，去掉两个「这一条是谁的」的 id。 */
+// Both sides of the comparison are raw quota rows with two ids removed
 function stripIds(views: any[]): any[] {
   return views.map(({ upstreamId: _upstreamId, accountId: _accountId, ...rest }) => rest);
 }
 
 /** 快照里那一家的一份额度：插件 id → 账号 id → 那一次的结论（与 refreshOne 存的位置一样）。 */
-function snapshotWithProbe(pluginId: string, accountId: string, probe: any): any {
+// A probe fixture is a partial HealthSnapshot with only the plugin section set
+function snapshotWithProbe(pluginId: string, accountId: string, probe: unknown): any {
   return { plugins: { [pluginId]: { [accountId]: probe } } };
 }
 
@@ -370,7 +373,7 @@ function twSession(accountId: string = twRow.id): void {
  * 账号表是缓存下来的（路由读的是同一份数，几分钟内复用）。换一种上游答复之前把
  * 缓存扔掉 —— 那与等五分钟是同一件事，测试不该真等。
  */
-async function probeWallet(row: any) {
+async function probeWallet(row: ProviderRow) {
   resetTokenRhythmStatusCache(row.id);
   return tokenRhythmWalletPlugin.probe(row);
 }
@@ -710,6 +713,7 @@ const selfTwId = accountOf("self-tokenrhythm", "陌生地址的中转站账号")
 twSession(selfTwId);
 check("三家都认不出插件", quotaPluginForBaseUrl(SELF) === null);
 mark = asked.length;
+// The empty snapshot is a fixture passed to kinds that expect the full HealthSnapshot
 const selfKindSnapshot: any = { plugins: {} };
 check(
   "陌生地址 → kind 说没有额度（SenseNova）",

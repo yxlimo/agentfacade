@@ -154,7 +154,7 @@ const selfCalls: string[] = [];
 let lastPortalUrl = "";
 /** 门户这一轮答什么（换它来演「一包不剩」）。 */
 let portalBody: unknown = OVERVIEW;
-globalThis.fetch = (async (input: any) => {
+globalThis.fetch = (async (input: Request | string) => {
   const url = String(typeof input === "string" ? input : (input?.url ?? ""));
   const host = new URL(url).host;
   if (host === PORTAL_HOST) {
@@ -228,13 +228,25 @@ check("没有 cookie → missing", nothing.state === "missing", JSON.stringify(n
 check("没有 cookie → 没有额度视图", nothing.views.length === 0, JSON.stringify(nothing.views));
 check("没有 cookie → 没有去问门户", portalCalls === before, String(portalCalls));
 
+// The pre-migration fixture keeps its own pack shape, independent of QuotaView
+type LegacyPack = {
+  itemCode: string;
+  itemName: string;
+  zoneName: string;
+  unit: string;
+  remaining: number;
+  total: number;
+  used: number;
+};
+type LegacyQuota = { respacks?: LegacyPack[] } | null | undefined;
 /**
  * 迁移前的那份实现，留在这儿当尺子。
  *
  * 迁移不许动数字：插件必须给出迁移前 lib/qiniu/register.ts 给出的那一份，一
  * 个字段都不许差。
  */
-function legacyQiniuQuotas(provider: any, quota: any): any[] {
+// The old implementation reports Chinese lot statuses that QuotaView does not model
+function legacyQiniuQuotas(provider: { id: string }, quota: LegacyQuota): any[] {
   if (!quota || typeof quota !== "object") {
     return [];
   }
@@ -245,16 +257,16 @@ function legacyQiniuQuotas(provider: any, quota: any): any[] {
   if (!packs.length) {
     return [];
   }
-  const lots = packs.map((pack: any) => ({
+  const lots = packs.map((pack) => ({
     id: `${pack.itemCode}@${pack.zoneName}`,
     sourceLabel: `${pack.itemName} · ${pack.zoneName}（${pack.unit}）`,
     remaining: pack.remaining,
     expiresAt: 0,
     status: pack.remaining > 0 ? "可用" : "已用尽",
   }));
-  const total = packs.reduce((sum: number, pack: any) => sum + pack.total, 0);
-  const used = packs.reduce((sum: number, pack: any) => sum + pack.used, 0);
-  const remaining = packs.reduce((sum: number, pack: any) => sum + pack.remaining, 0);
+  const total = packs.reduce((sum: number, pack: LegacyPack) => sum + pack.total, 0);
+  const used = packs.reduce((sum: number, pack: LegacyPack) => sum + pack.used, 0);
+  const remaining = packs.reduce((sum: number, pack: LegacyPack) => sum + pack.remaining, 0);
   const unit = packs[0]?.unit ?? "";
   return [
     {
@@ -274,6 +286,7 @@ function legacyQiniuQuotas(provider: any, quota: any): any[] {
 const pluginViews = probed.views;
 // 归属（upstreamId / accountId）是后来修正过的：迁移前的实现把账号 id 当平台
 // 写，这条测的是「数字与形状没变」，所以只比数字那一半。归属另有一条断言守着。
+// Both plugin and legacy rows are compared as raw objects with two ids removed
 const withoutIdentity = (views: any[]): any[] =>
   views.map(({ upstreamId: _upstreamId, accountId: _accountId, ...rest }) => rest);
 const legacyViews = legacyQiniuQuotas(QINIU_ACCOUNT, QUOTA);
@@ -348,6 +361,7 @@ const kindSnapshot = {
 } as any;
 
 /** 一组额度，去掉两个「这一条是谁的」的 id：它们由 kind 按当前账号行重新写。 */
+// The kind rewrites ids, so the comparison reads raw objects from both sides
 function withoutIds(views: any[]): any[] {
   return views.map(({ upstreamId: _upstreamId, accountId: _accountId, ...rest }) => rest);
 }
@@ -402,6 +416,7 @@ createOpenPlatform({ id: "quota-demo-none", label: "没有额度的开放平台"
 check("地址对上 → 认出七牛的插件", quotaPluginForBaseUrl("https://api.qnaigc.com/v1")?.id === "qiniu");
 check("陌生地址 → 没有插件（不是「没配好」）", quotaPluginForBaseUrl("https://example.invalid/v1") === null);
 
+// A fixture provider row: the enum policy field is filled with its wire string
 function openAccount(id: string): any {
   return {
     id,
@@ -417,6 +432,7 @@ function openAccount(id: string): any {
   };
 }
 
+// The probe fixture is a partial HealthSnapshot: only the plugin section is set
 function snapshotWithPlugins(plugins: Record<string, Record<string, unknown>>): any {
   return { plugins };
 }

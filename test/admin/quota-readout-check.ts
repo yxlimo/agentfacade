@@ -232,7 +232,7 @@ check("有额度", quota !== undefined, JSON.stringify(quotas));
 check(
   "活动积分只剩通用池那一笔",
   quota?.credits?.lots?.length === 1,
-  JSON.stringify(quota?.credits?.lots?.map((l: any) => [l.sourceLabel, l.remaining])),
+  JSON.stringify(quota?.credits?.lots?.map((l) => [l.sourceLabel, l.remaining])),
 );
 check(
   "活动积分的数是 grant_balance，不是混在一起的总数",
@@ -252,7 +252,7 @@ check(
 check(
   "周期积分报成套餐额度：每个池子一个窗口",
   quota?.tokenPlan?.windows?.length === 2,
-  JSON.stringify(quota?.tokenPlan?.windows?.map((w: any) => w.label)),
+  JSON.stringify(quota?.tokenPlan?.windows?.map((w) => w.label)),
 );
 check(
   "5 小时窗口的百分比是 remaining / limit",
@@ -333,11 +333,11 @@ section("ZCode 的业务码");
 const { zcodeChat } = await import("../../lib/zcode/transport.ts");
 
 modelReply = { code: 1005, msg: "exceed quota limit" };
-let thrown: any = null;
+let thrown: { status?: number; hint?: string } | null = null;
 try {
   await zcodeChat({ model: "GLM-5.3-Flash", max_tokens: 16, messages: [] });
 } catch (e) {
-  thrown = e;
+  thrown = e as { status?: number; hint?: string };
 }
 check("额度用尽会抛错，不会当成答复", thrown !== null, "没抛");
 check("状态是 402", thrown?.status === 402, String(thrown?.status));
@@ -348,7 +348,7 @@ thrown = null;
 try {
   await zcodeChat({ model: "GLM-5.3-Flash", max_tokens: 16, messages: [] });
 } catch (e) {
-  thrown = e;
+  thrown = e as { status?: number; hint?: string };
 }
 check("别的业务码也抛错", thrown !== null, "没抛");
 check("状态是 502", thrown?.status === 502, String(thrown?.status));

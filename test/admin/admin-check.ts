@@ -42,6 +42,7 @@ type Event = { id: string };
 let base = "";
 
 /** 打一个 Connect 方法。答复里的 headers 是原样的响应头（失败的机器码就在那）。 */
+// Each method returns a different Connect message, so the parsed body cannot be typed at this boundary
 async function call(
   method: string,
   body: unknown = {},
@@ -72,6 +73,7 @@ function showHeaders(headers: Headers): string {
 }
 
 /** 列表字段：proto3 的 JSON 会省略空数组。 */
+// proto3 JSON omits empty arrays; each caller narrows the rows with its own structural type
 function list(value: unknown): any[] {
   return Array.isArray(value) ? value : [];
 }

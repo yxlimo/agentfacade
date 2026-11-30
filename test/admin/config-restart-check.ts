@@ -121,6 +121,10 @@ let base = gw.base;
 check("网关起来了", await gatewayUp(base));
 
 const token = fs.readFileSync(path.join(DATA_DIR, "admin-token"), "utf8").trim();
+type ProviderRow = { id: string; enabled?: boolean };
+type UpstreamRow = { id: string; enabled?: boolean; accounts?: { id: string | number }[] };
+type ConfigItemRow = { key: string; value?: string };
+type ModelRow = { id: string; published?: boolean };
 
 async function admin(method: string, body: unknown = {}): Promise<any> {
   const res = await fetch(`${base}${SERVICE}/${method}`, {
@@ -146,8 +150,8 @@ async function health(): Promise<any> {
  * 开关只有一份：provider 表里的 enabled。/health 的 providers 段报的就是它
  * （enabled 段已经删了 —— 那是同一件事的第二份拷贝）。
  */
-function upstreamOn(body: any, id: string): boolean | undefined {
-  const row = (body?.providers ?? []).find((p: any) => p.id === id);
+function upstreamOn(body: { providers?: ProviderRow[] }, id: string): boolean | undefined {
+  const row = (body?.providers ?? []).find((p: ProviderRow) => p.id === id);
   return row ? Boolean(row.enabled) : undefined;
 }
 
@@ -158,7 +162,7 @@ async function publishedOnRoot(): Promise<string[]> {
     return [];
   }
   const body = await res.json().catch(() => ({}));
-  return (body?.data ?? []).map((m: any) => String(m.id));
+  return (body?.data ?? []).map((m: ModelRow) => String(m.id));
 }
 
 /**
@@ -172,7 +176,7 @@ async function publishedOnRoot(): Promise<string[]> {
  */
 async function onlyAccountId(platform: string): Promise<string> {
   const body = await admin("ListUpstreams");
-  const accounts = (body.upstreams ?? []).find((u: any) => u.id === platform)?.accounts ?? [];
+  const accounts = (body.upstreams ?? []).find((u: UpstreamRow) => u.id === platform)?.accounts ?? [];
   if (accounts.length !== 1) throw new Error(`${platform} 名下的账号不是 1 个：${accounts.length}`);
   return String(accounts[0].id);
 }
@@ -214,10 +218,10 @@ for (const accountId of [qoderAccountId, workbuddyAccountId]) {
 
 const before = await admin("GetSystemStatus");
 check("pendingRestart 是假", before.pendingRestart === false, JSON.stringify(before.pendingRestart));
-check("Qoder 全球区现在是关着的", before.upstreams?.find((u: any) => u.id === "qoder")?.enabled === false);
+check("Qoder 全球区现在是关着的", before.upstreams?.find((u: UpstreamRow) => u.id === "qoder")?.enabled === false);
 
 const configBefore = await admin("ListConfig");
-const keys = (configBefore.items ?? []).map((i: any) => i.key);
+const keys = (configBefore.items ?? []).map((i: ConfigItemRow) => i.key);
 // 面板上这十五个：网关自己的三个、三个超时旋钮、流中途静默的可重试报错、定时任务与快照、签到、Qoder 的
 // 排队重试与「排队时不等待」、上游级熔断的开关、balance 策略的自定义会话头。
 // 这些键的个数是面板的契约：多一个或少一个，说明 USER_FACING 那边动了。
@@ -282,12 +286,12 @@ check("值进了数据库", qoderRow?.enabled === 1, JSON.stringify(rows));
 
 // 开关不在配置页里（上游那一页管），所以「读回来」问的是上游列表。
 const upstreamList = await admin("ListUpstreams");
-const qoderUpstream = (upstreamList.upstreams ?? []).find((u: any) => u.id === "qoder");
+const qoderUpstream = (upstreamList.upstreams ?? []).find((u: UpstreamRow) => u.id === "qoder");
 check("读回来是新值", qoderUpstream?.enabled === true, JSON.stringify(qoderUpstream));
 check(
   "配置页里没有上游的开关",
-  !(await admin("ListConfig")).items?.some((i: any) => i.key === "QODER_GLOBAL"),
-  JSON.stringify((await admin("ListConfig")).items?.map((i: any) => i.key)),
+  !(await admin("ListConfig")).items?.some((i: ConfigItemRow) => i.key === "QODER_GLOBAL"),
+  JSON.stringify((await admin("ListConfig")).items?.map((i: ConfigItemRow) => i.key)),
 );
 
 check("上游列表里没有待生效的标志", !("pending" in (qoderUpstream ?? {})), JSON.stringify(qoderUpstream));
@@ -333,7 +337,7 @@ const rootModels = await publishedOnRoot();
 check("根路由公布了它", rootModels.includes("hot"), JSON.stringify(rootModels));
 
 const listedModels = await admin("ListPublishedModels");
-const hot = (listedModels.models ?? []).find((m: any) => m.id === "hot");
+const hot = (listedModels.models ?? []).find((m: ModelRow) => m.id === "hot");
 check("面板说它已经公布了", hot?.published === true, JSON.stringify(hot));
 
 // 把账号关掉：模型还在库里，但没人能接了。
@@ -341,7 +345,7 @@ await admin("SetAccountEnabled", { accountId: qoderAccountId, enabled: false });
 const rootAfterOff = await publishedOnRoot();
 check("账号一关，根路由就不公布了", !rootAfterOff.includes("hot"), JSON.stringify(rootAfterOff));
 const listedAfterOff = await admin("ListPublishedModels");
-const hotAfterOff = (listedAfterOff.models ?? []).find((m: any) => m.id === "hot");
+const hotAfterOff = (listedAfterOff.models ?? []).find((m: ModelRow) => m.id === "hot");
 check("面板说它没有公布了", hotAfterOff?.published === false, JSON.stringify(hotAfterOff));
 check("模型还在库里", hotAfterOff?.id === "hot", JSON.stringify(hotAfterOff));
 
@@ -352,7 +356,7 @@ check("账号再开，根路由又公布了", rootAfterOn.includes("hot"), JSON.
 const listedAfterOn = await admin("ListPublishedModels");
 check(
   "面板也说它又公布了",
-  (listedAfterOn.models ?? []).find((m: any) => m.id === "hot")?.published === true,
+  (listedAfterOn.models ?? []).find((m: ModelRow) => m.id === "hot")?.published === true,
   JSON.stringify(listedAfterOn.models),
 );
 
@@ -407,7 +411,7 @@ check(
   configRows().find((r) => r.key === "ADMIN_CORS_ORIGINS")?.value === "http://panel.example.test",
   JSON.stringify(configRows()),
 );
-const originsRead = (await admin("ListConfig")).items?.find((i: any) => i.key === "ADMIN_CORS_ORIGINS");
+const originsRead = (await admin("ListConfig")).items?.find((i: ConfigItemRow) => i.key === "ADMIN_CORS_ORIGINS");
 check("读回来是新值", originsRead?.value === "http://panel.example.test", JSON.stringify(originsRead));
 
 // 热加载：不用重启，跨域头立刻就有了。
@@ -445,7 +449,7 @@ check(
 const idle = await admin("SetConfig", { key: "ROUTER_STREAM_IDLE_MS", value: "1234" });
 check("面板能改 ROUTER_STREAM_IDLE_MS", idle.ok === true, JSON.stringify(idle));
 check("改完没有待重启的东西（它是热的）", idle.pendingRestart === false, JSON.stringify(idle));
-const idleRead = (await admin("ListConfig")).items?.find((i: any) => i.key === "ROUTER_STREAM_IDLE_MS");
+const idleRead = (await admin("ListConfig")).items?.find((i: ConfigItemRow) => i.key === "ROUTER_STREAM_IDLE_MS");
 check("读回来是新值", idleRead?.value === "1234", JSON.stringify(idleRead));
 
 // 快照的过期时间读一次就定住了：改得动，但要重启才生效，面板要把这件事说出来。
@@ -466,7 +470,7 @@ await processGone(base);
 gw = await startOurGateway(false);
 base = gw.base;
 check("网关又起来了", await gatewayUp(base));
-const originsAfter = (await admin("ListConfig")).items?.find((i: any) => i.key === "ADMIN_CORS_ORIGINS");
+const originsAfter = (await admin("ListConfig")).items?.find((i: ConfigItemRow) => i.key === "ADMIN_CORS_ORIGINS");
 check(
   "重启之后还是那个值",
   originsAfter?.value === "http://panel.example.test",

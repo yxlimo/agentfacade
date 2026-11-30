@@ -95,7 +95,7 @@ async function listModels(upstreamId: string): Promise<any[]> {
   return [...(res.models ?? [])];
 }
 
-const modelOf = (models: any[], id: string) => models.find((model) => model.id === id);
+const modelOf = (models: CatalogModel[], id: string) => models.find((model) => model.id === id);
 // toJson comes back as plain JsonValue: the generated code is built without the
 // json_types option, so MessageJsonType falls back to JsonValue instead of the
 // message's JSON shape. These are the wire fields the assertions below read.

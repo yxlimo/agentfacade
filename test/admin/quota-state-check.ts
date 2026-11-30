@@ -38,8 +38,10 @@ const { insertVendorPlatform } = await import("../shared/vendor-platform.ts");
 insertVendorPlatform("qiniu");
 
 import { check, section, finish } from "../shared/harness.ts";
+import type { QuotaView } from "../../lib/provider-kinds.ts";
 
 /** 一个账号行：这一层只用到 id。 */
+// A fixture provider row: the enum policy field is filled with its wire string
 function account(id: string): any {
   return {
     id,
@@ -58,12 +60,13 @@ function account(id: string): any {
 }
 
 /** 一个只带插件桶的快照：这一层读不到别的桶。 */
+// A partial HealthSnapshot fixture: only the plugin section is set
 function snapshotOf(plugins: Record<string, Record<string, unknown>>): any {
   return { plugins };
 }
 
 /** 一份有数字的额度（插件在 ok 的时候给的那一种）。 */
-function creditView(accountId: string, remaining: number): any {
+function creditView(accountId: string, remaining: number): QuotaView {
   return {
     upstreamId: accountId,
     accountId,
@@ -78,7 +81,7 @@ function creditView(accountId: string, remaining: number): any {
 }
 
 /** 一条额度里有没有数字（余额/积分/套餐）。 */
-function hasNumbers(view: any): boolean {
+function hasNumbers(view: QuotaView | undefined): boolean {
   if (!view) {
     return false;
   }

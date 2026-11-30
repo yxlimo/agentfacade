@@ -362,7 +362,7 @@ check(
   JSON.stringify(withModels?.models),
 );
 const modelsRaw = store().prepare("SELECT models FROM platform WHERE id = ?").get("acme") as any;
-let modelsJson: any = null;
+let modelsJson: Record<string, unknown> | null = null;
 try {
   modelsJson = JSON.parse(String(modelsRaw?.models ?? ""));
 } catch {
@@ -1091,7 +1091,7 @@ section("刷新模型目录：自动拉关着的不拉");
 // 的 —— 光看答复里的 ok=false 分不清是拦下了还是问过之后失败。
 const hits: string[] = [];
 // 假上游这次答什么：下面有几节要换目录（换目录、少报参数），所以是可改的。
-let fakeModels: any[] = [{ id: "xinghuo-upstream-1", context_length: 8192 }];
+let fakeModels: { id: string; context_length?: number }[] = [{ id: "xinghuo-upstream-1", context_length: 8192 }];
 const fakeUpstream = http.createServer((req, res) => {
   hits.push(String(req.url ?? ""));
   res.writeHead(200, { "content-type": "application/json" });
@@ -1245,7 +1245,7 @@ const REASONING_ID = "glm-5-1";
 const NO_TIERS_ID = "tiers-demo-1";
 const UNKNOWN_ID = "not-in-the-common-table-at-all";
 // 代码表（假的）：只给这两条，且只给共性表里没有的那几格。
-const demoKnown = (id: string): any =>
+const demoKnown = (id: string): { id: string; displayName: string; toolCall: boolean; effortOptions: string[] } | undefined =>
   id === COMMON_ID
     ? { id, displayName: "LongCat Flash Lite", toolCall: true, effortOptions: ["low", "high"] }
     : id === NO_TIERS_ID
@@ -1326,7 +1326,7 @@ check(
   String(openPlatformOf("common-demo")?.traitsFromCommon),
 );
 const listedCommon = ((await (adminService as any).listUpstreams({}, {})) as any).upstreams.find(
-  (u: any) => u.id === "common-demo",
+  (u: { id: string; traitsFromCommon?: boolean; models?: unknown }) => u.id === "common-demo",
 );
 check(
   "ListUpstreams 把这一格报给面板",

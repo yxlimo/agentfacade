@@ -80,6 +80,7 @@ const {
 type ListQuotaPluginsResponse =
   import("../../lib/gen/agentfacade/admin/v1/admin_pb.ts").ListQuotaPluginsResponse;
 
+import type { PlatformKind, Upstream } from "../../lib/gen/agentfacade/admin/v1/admin_pb.ts";
 /**
  * 打印一个值：答复里有 bigint（时间戳），JSON.stringify 存不下。
  */
@@ -182,7 +183,7 @@ async function listQuotaPlugins(): Promise<ListQuotaPluginsResponse> {
   return svc.listQuotaPlugins({});
 }
 
-async function listPlatformKinds(): Promise<any[]> {
+async function listPlatformKinds(): Promise<PlatformKind[]> {
   const res = await svc.listPlatformKinds({}, {});
   return res.kinds ?? [];
 }
@@ -191,7 +192,7 @@ async function setPlatformPolicy(request: Record<string, unknown>): Promise<any>
   return svc.setPlatformPolicy(request, {});
 }
 
-async function listUpstreams(): Promise<any[]> {
+async function listUpstreams(): Promise<Upstream[]> {
   const res = await svc.listUpstreams({}, {});
   return res.upstreams ?? [];
 }
@@ -259,12 +260,12 @@ section("空库启动");
 check(
   "全新库启动时平台列表是空的（库与面板两处）",
   countPlatforms() === 0 && (await listUpstreams()).length === 0,
-  `${countPlatforms()} / ${show((await listUpstreams()).map((u: any) => u.id))}`,
+  `${countPlatforms()} / ${show((await listUpstreams()).map((u) => u.id))}`,
 );
 check(
   "空库的管理接口照样应答",
   (await listPlatformKinds()).length > 0,
-  show((await listPlatformKinds()).map((k: any) => k.kind)),
+  show((await listPlatformKinds()).map((k) => k.kind)),
 );
 
 section("面板自建模拟客户端");
@@ -278,7 +279,7 @@ check(
   qoderRow?.kind === qoderPreset.kind && qoderRow?.region === qoderPreset.region && qoderRow?.baseUrl === "",
   show(qoderRow),
 );
-check("列表里查得到它", (await listUpstreams()).some((u: any) => u.id === "qoder"), show(await listUpstreams()));
+check("列表里查得到它", (await listUpstreams()).some((u) => u.id === "qoder"), show(await listUpstreams()));
 
 // 后面几节拿模拟客户端做前提：没有启动播种，这里通过面板把它们建出来。
 for (const client of SIMULATED_CLIENTS.filter((c) => !c.hidden && c.id !== "qoder")) {
@@ -641,16 +642,16 @@ check(
 );
 check(
   "zcode 在平台列表里",
-  (await listUpstreams()).some((u: any) => u.id === "zcode"),
-  show((await listUpstreams()).map((u: any) => u.id)),
+  (await listUpstreams()).some((u) => u.id === "zcode"),
+  show((await listUpstreams()).map((u) => u.id)),
 );
 // 面板建的行删得掉，删了就没了。挑一条后面几节用不到的：workbuddy-global。
 const selfDelete = await guard(() => deletePlatform({ id: "workbuddy-global" }));
 check("模拟客户端平台删得掉", selfDelete !== null, show(selfDelete));
 check(
   "删了就不在列表里了",
-  !(await listUpstreams()).some((u: any) => u.id === "workbuddy-global"),
-  show((await listUpstreams()).map((u: any) => u.id)),
+  !(await listUpstreams()).some((u) => u.id === "workbuddy-global"),
+  show((await listUpstreams()).map((u) => u.id)),
 );
 check(
   "库里那一行也没了",
@@ -783,32 +784,32 @@ section("能建的平台种类");
 
 const kindOptions = await listPlatformKinds();
 const choices = platformKindChoices();
-const dialectKinds = kindOptions.filter((k: any) => k.category === "dialect");
-const simulatedKinds = kindOptions.filter((k: any) => k.category === "simulated");
+const dialectKinds = kindOptions.filter((k) => k.category === "dialect");
+const simulatedKinds = kindOptions.filter((k) => k.category === "simulated");
 
 // 两族：先是方言（用户自己加，选的是报文格式），再是预置的模拟客户端（从目录里
 // 挑一个）。
-check("方言那一族在答复里", dialectKinds.length === PLATFORM_KIND_OPTIONS.length, show(dialectKinds.map((k: any) => k.kind)));
+check("方言那一族在答复里", dialectKinds.length === PLATFORM_KIND_OPTIONS.length, show(dialectKinds.map((k) => k.kind)));
 check(
   "模拟客户端那一族也在答复里",
   simulatedKinds.length === SIMULATED_CLIENTS.filter((c) => !c.hidden).length,
-  show(simulatedKinds.map((k: any) => k.presetId)),
+  show(simulatedKinds.map((k) => k.presetId)),
 );
 check(
   "顺序：先方言后模拟客户端",
-  kindOptions.map((k: any) => k.kind).join(",") === choices.map((o) => o.kind).join(",") &&
-    kindOptions.slice(0, dialectKinds.length).every((k: any) => k.category === "dialect"),
-  show([kindOptions.map((k: any) => `${k.category}:${k.kind}`), choices.map((o) => `${o.category}:${o.kind}`)]),
+  kindOptions.map((k) => k.kind).join(",") === choices.map((o) => o.kind).join(",") &&
+    kindOptions.slice(0, dialectKinds.length).every((k) => k.category === "dialect"),
+  show([kindOptions.map((k) => `${k.category}:${k.kind}`), choices.map((o) => `${o.category}:${o.kind}`)]),
 );
 check(
   "每一对都是那两种之一",
-  kindOptions.every((k: any) => k.category === "dialect" || k.category === "simulated"),
-  show(kindOptions.map((k: any) => k.category)),
+  kindOptions.every((k) => k.category === "dialect" || k.category === "simulated"),
+  show(kindOptions.map((k) => k.category)),
 );
 check(
   "每一条都带名字、默认地址、category、preset_id、region 这五格",
   kindOptions.every(
-    (k: any) =>
+    (k) =>
       typeof k.kind === "string" &&
       typeof k.label === "string" &&
       typeof k.defaultBaseUrl === "string" &&
@@ -820,26 +821,26 @@ check(
 );
 check(
   "label 一个都不是空的",
-  kindOptions.every((k: any) => String(k.label ?? "").length > 0),
-  show(kindOptions.map((k: any) => k.label)),
+  kindOptions.every((k) => String(k.label ?? "").length > 0),
+  show(kindOptions.map((k) => k.label)),
 );
 
 // 方言那两条：与原来一样（id 由用户填，所以要占位地址，且能自己拉目录）。
-const pureDialects = dialectKinds.filter((k: any) => k.kind === "openai" || k.kind === "anthropic");
+const pureDialects = dialectKinds.filter((k) => k.kind === "openai" || k.kind === "anthropic");
 check(
   "方言那两条就是 openai 与 anthropic",
-  pureDialects.map((k: any) => k.kind).join(",") === "openai,anthropic",
-  show(pureDialects.map((k: any) => k.kind)),
+  pureDialects.map((k) => k.kind).join(",") === "openai,anthropic",
+  show(pureDialects.map((k) => k.kind)),
 );
 check(
   "方言类的 preset_id 与 region 都是空串（id 由用户填）",
-  pureDialects.every((k: any) => k.presetId === "" && k.region === ""),
-  show(pureDialects.map((k: any) => [k.presetId, k.region])),
+  pureDialects.every((k) => k.presetId === "" && k.region === ""),
+  show(pureDialects.map((k) => [k.presetId, k.region])),
 );
-const openaiOption = dialectKinds.find((k: any) => k.kind === "openai");
+const openaiOption = dialectKinds.find((k) => k.kind === "openai");
 check("openai 的默认地址是空串", openaiOption?.defaultBaseUrl === "", show(openaiOption?.defaultBaseUrl));
 check("openai 是方言族（目录从上游拉）", openaiOption?.category === "dialect", show(openaiOption?.category));
-const anthropicOption = dialectKinds.find((k: any) => k.kind === "anthropic");
+const anthropicOption = dialectKinds.find((k) => k.kind === "anthropic");
 check("anthropic 的默认地址是空串", anthropicOption?.defaultBaseUrl === "", show(anthropicOption?.defaultBaseUrl));
 check(
   "anthropic 是方言族（目录从上游拉）",
@@ -851,26 +852,26 @@ check(
 const visibleSimulated = SIMULATED_CLIENTS.filter((c) => !c.hidden);
 check(
   "模拟客户端那几条的 preset_id 与目录一致（含顺序）",
-  simulatedKinds.map((k: any) => k.presetId).join(",") === visibleSimulated.map((c) => c.id).join(","),
-  show([simulatedKinds.map((k: any) => k.presetId), visibleSimulated.map((c) => c.id)]),
+  simulatedKinds.map((k) => k.presetId).join(",") === visibleSimulated.map((c) => c.id).join(","),
+  show([simulatedKinds.map((k) => k.presetId), visibleSimulated.map((c) => c.id)]),
 );
 check(
   "每一条的 kind、名字、区域都照目录",
-  simulatedKinds.every((k: any) => {
+  simulatedKinds.every((k) => {
     const preset = visibleSimulated.find((c) => c.id === k.presetId);
     return preset !== undefined && preset.kind === k.kind && preset.label === k.label && preset.region === k.region;
   }),
-  show(simulatedKinds.map((k: any) => [k.presetId, k.kind, k.label, k.region])),
+  show(simulatedKinds.map((k) => [k.presetId, k.kind, k.label, k.region])),
 );
 check(
   "模拟客户端没有默认地址、目录由代码给出",
-  simulatedKinds.every((k: any) => k.defaultBaseUrl === "" && k.category === "simulated"),
-  show(simulatedKinds.map((k: any) => [k.defaultBaseUrl, k.category])),
+  simulatedKinds.every((k) => k.defaultBaseUrl === "" && k.category === "simulated"),
+  show(simulatedKinds.map((k) => [k.defaultBaseUrl, k.category])),
 );
 check(
   "zcode 在答复里",
-  kindOptions.some((k: any) => k.kind === "zcode" || k.presetId === "zcode"),
-  show(kindOptions.map((k: any) => k.presetId)),
+  kindOptions.some((k) => k.kind === "zcode" || k.presetId === "zcode"),
+  show(kindOptions.map((k) => k.presetId)),
 );
 // 厂商那五家不在下拉里，也从登记表里退场了：迁移后的行上是 kind=openai，
 // 登记表里没有它们 —— 默认地址改由迁移写进行里（lib/store.ts 的
@@ -879,8 +880,8 @@ check(
 const VENDOR_KINDS = ["qiniu", "xinghuo", "sensenova", "intern-ai", "tokenrhythm"];
 check(
   "厂商类型不在下拉里",
-  VENDOR_KINDS.every((kind) => !kindOptions.some((k: any) => k.kind === kind)),
-  show(kindOptions.map((k: any) => k.kind)),
+  VENDOR_KINDS.every((kind) => !kindOptions.some((k) => k.kind === kind)),
+  show(kindOptions.map((k) => k.kind)),
 );
 check(
   "厂商 kind 不在登记表里（退场了）",
@@ -1051,7 +1052,7 @@ check(
 const listedQiniu = (await listQuotaPlugins()).plugins?.find((p) => p.id === "qiniu");
 check(
   "插件自带的 platforms 有现在用到它的平台",
-  (listedQiniu?.platforms ?? []).some((p: any) => p.platformId === "quota-match-demo" && p.baseUrl === "https://api.qnaigc.com/v1"),
+  (listedQiniu?.platforms ?? []).some((p) => p.platformId === "quota-match-demo" && p.baseUrl === "https://api.qnaigc.com/v1"),
   show(listedQiniu?.platforms),
 );
 await guard(() => updatePlatform({
@@ -1070,7 +1071,7 @@ check(
 const listedQiniuAfter = (await listQuotaPlugins()).plugins?.find((p) => p.id === "qiniu");
 check(
   "没有平台用到它时 platforms 也跟着空",
-  !(listedQiniuAfter?.platforms ?? []).some((p: any) => p.platformId === "quota-match-demo"),
+  !(listedQiniuAfter?.platforms ?? []).some((p) => p.platformId === "quota-match-demo"),
   show(listedQiniuAfter?.platforms),
 );
 await guard(() => deletePlatform({ id: "quota-match-demo" }));
@@ -1127,15 +1128,15 @@ check(
 
 // 插件页：那个插件名下的平台清单也不能有这行 anthropic —— 同一件事的另一面。
 const pluginsListed = await listQuotaPlugins();
-const qiniuListed = pluginsListed.plugins?.find((p: any) => p.id === "qiniu");
+const qiniuListed = pluginsListed.plugins?.find((p) => p.id === "qiniu");
 check(
   "插件页：qiniu 名下没有那行 anthropic 平台",
-  !(qiniuListed?.platforms ?? []).some((p: any) => p.platformId === "quota-kind-anthropic"),
+  !(qiniuListed?.platforms ?? []).some((p) => p.platformId === "quota-kind-anthropic"),
   show(qiniuListed?.platforms),
 );
 check(
   "插件页：qiniu 名下有那行 openai 平台（对照组）",
-  (qiniuListed?.platforms ?? []).some((p: any) => p.platformId === "quota-kind-openai"),
+  (qiniuListed?.platforms ?? []).some((p) => p.platformId === "quota-kind-openai"),
   show(qiniuListed?.platforms),
 );
 
@@ -1445,7 +1446,7 @@ check("带头模板的平台加得进去", headersAdded !== null, `${errCode()} 
 const listedHeaders = (await listUpstreams()).find((u) => u.id === "acme-headers")?.headers ?? [];
 check(
   "ListUpstreams 报的两条头与建的时候一致（顺序原样）",
-  JSON.stringify(listedHeaders.map((h: any) => [h.name, h.value])) ===
+  JSON.stringify(listedHeaders.map((h) => [h.name, h.value])) ===
     JSON.stringify([
       ["X-First", "one"],
       ["X-Second", "two"],
@@ -1469,7 +1470,7 @@ const afterHeaderUpdate =
   (await listUpstreams()).find((u) => u.id === "acme-headers")?.headers ?? [];
 check(
   "改头之后再列，读到的是库里的新值",
-  JSON.stringify(afterHeaderUpdate.map((h: any) => [h.name, h.value])) ===
+  JSON.stringify(afterHeaderUpdate.map((h) => [h.name, h.value])) ===
     JSON.stringify([["X-First", "changed"]]),
   show(afterHeaderUpdate),
 );

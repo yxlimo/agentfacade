@@ -25,6 +25,8 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { PlatformAvailability } from "../../lib/router/availability.ts";
 import type { RoutingContext } from "../../lib/router/routes.ts";
+import type { HealthSnapshot } from "../../lib/provider-kinds.ts";
+type RouteFailure = { status?: number; type?: string; hint?: string; retryAfterUntilMs?: number };
 import { startFakeQoder } from "../shared/fake-qoder-upstream.ts";
 import { check, section, finish, startGateway } from "../shared/harness.ts";
 
@@ -148,7 +150,7 @@ const timedSnapshot = {
 } as any;
 
 /** 面板那一格报的时刻（走 quotaConclusionOf，不自己拼快照）。 */
-function panelRecoverAt(snapshot: any, cooling: Map<string, number>): number {
+function panelRecoverAt(snapshot: HealthSnapshot, cooling: Map<string, number>): number {
   const row = listProviders().find((r) => r.id === accountId)!;
   return quotaConclusionOf(row, snapshot, quotaPluginIdOf(row), cooling).recoverAtMs;
 }
@@ -262,11 +264,11 @@ function routingContextOf(availability: PlatformAvailability): RoutingContext {
 }
 
 /** 跑一次，拿到它抛出来的错（没有抛就是 null）。 */
-function caught(run: () => unknown): any {
+function caught(run: () => unknown): RouteFailure | null {
   try {
     run();
   } catch (e) {
-    return e;
+    return e as RouteFailure;
   }
   return null;
 }
@@ -414,14 +416,14 @@ putHealthSnapshot({
 } as any);
 
 const served: string[] = [];
-let singleFailure: any = null;
+let singleFailure: RouteFailure | null = null;
 try {
   await underPolicy("qoder", "test", async (account) => {
     served.push(account.id);
     return account.id;
   });
 } catch (e) {
-  singleFailure = e;
+  singleFailure = e as RouteFailure;
 }
 check("见底 → 答 402", singleFailure?.status === 402, String(singleFailure?.status));
 check("见底 → 类型是 usage_limit_error", singleFailure?.type === "usage_limit_error", String(singleFailure?.type));
@@ -555,6 +557,7 @@ async function admin(method: string, body: unknown = {}): Promise<any> {
   }
 }
 
+// Chat replies differ by platform and failure mode, so the parsed JSON stays untyped here
 /** 客户端发一次请求（OpenAI 方言，平台前缀那条路）。 */
 async function chat(platform: string, model: string): Promise<{ status: number; json: any; text: string }> {
   const res = await fetch(`${gw.base}/${platform}/v1/chat/completions`, {
@@ -563,7 +566,7 @@ async function chat(platform: string, model: string): Promise<{ status: number; 
     body: JSON.stringify({ model, messages: [{ role: "user", content: "say ok" }] }),
   });
   const text = await res.text();
-  let json: any = null;
+  let json: unknown = null;
   try {
     json = JSON.parse(text);
   } catch {
@@ -576,9 +579,10 @@ async function chat(platform: string, model: string): Promise<{ status: number; 
 async function publishedIds(): Promise<string[]> {
   const res = await fetch(`${gw.base}/v1/models`);
   const body = await res.json().catch(() => ({}));
-  return (body?.data ?? []).map((m: any) => String(m.id));
+  return (body?.data ?? []).map((m: { id: string }) => String(m.id));
 }
 
+// Chat replies differ by platform and failure mode, so the parsed JSON stays untyped here
 /** 根路由：模型名是发布出来的那个。 */
 async function rootChat(model: string): Promise<{ status: number; json: any; text: string }> {
   const res = await fetch(`${gw.base}/v1/chat/completions`, {
@@ -587,7 +591,7 @@ async function rootChat(model: string): Promise<{ status: number; json: any; tex
     body: JSON.stringify({ model, messages: [{ role: "user", content: "say ok" }] }),
   });
   const text = await res.text();
-  let json: any = null;
+  let json: unknown = null;
   try {
     json = JSON.parse(text);
   } catch {
@@ -847,7 +851,7 @@ check("开放平台出现在健康检查里", Boolean(zephyr), JSON.stringify(Ob
 check("开放平台是关着的", zephyr?.enabled === false, JSON.stringify(zephyr));
 check("开放平台没有账号，地址不报", zephyr?.base === null, JSON.stringify(zephyr?.base));
 check("开放平台没有模型", zephyr?.models === 0, JSON.stringify(zephyr?.models));
-const zephyrProvider = (health?.providers ?? []).find((p: any) => p.id === "zephyr");
+const zephyrProvider = (health?.providers ?? []).find((p: { id: string; enabled?: boolean; state?: string }) => p.id === "zephyr");
 check("开放平台在平台列表里也是关着的", zephyrProvider?.enabled === false, JSON.stringify(zephyrProvider));
 
 section("健康检查：每个平台都说得出状态");
@@ -869,8 +873,8 @@ check(
 );
 check(
   "平台列表里也有状态",
-  (health?.providers ?? []).every((p: any) => typeof p.state === "string" && p.state.length > 0),
-  JSON.stringify((health?.providers ?? []).map((p: any) => [p.id, p.state])),
+  (health?.providers ?? []).every((p: { id: string; enabled?: boolean; state?: string }) => typeof p.state === "string" && p.state.length > 0),
+  JSON.stringify((health?.providers ?? []).map((p: { id: string; enabled?: boolean; state?: string }) => [p.id, p.state])),
 );
 
 /* ------------------------------------------------------------------ *
