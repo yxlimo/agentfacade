@@ -4,6 +4,7 @@ import { ENDPOINTS, REFRESH_PATH } from "./endpoints.ts";
 import { authHeaders, hostOf, requestJson } from "./http.ts";
 import { loadSession, loginHint, regionOf, saveSession, sessionId, toCredential, workbuddySessionFrom, type WorkBuddySession } from "./session.ts";
 import { CACHE_MS, REFRESH_BUFFER_MS } from "./shared.ts";
+import type { Json } from "../../json.ts";
 
 /** Refresh the session when it is close to expiry, or when the token was rejected. */
 /**
@@ -17,7 +18,7 @@ import { CACHE_MS, REFRESH_BUFFER_MS } from "./shared.ts";
  */
 export async function refreshSession(providerId = "workbuddy-cn"): Promise<WorkBuddySession> {
   const id = sessionId(providerId);
-  return refreshSessionFlow<WorkBuddySession>({
+  return refreshSessionFlow<WorkBuddySession, Json | null>({
     id,
     load: () => loadSession(providerId),
     bufferMs: REFRESH_BUFFER_MS,

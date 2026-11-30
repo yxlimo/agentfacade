@@ -39,7 +39,7 @@ function toCredential(session: Session, providerId: string): Credential {
  */
 export async function refreshSession(providerId = "minimax"): Promise<Session> {
   const id = sessionId(providerId);
-  return refreshSessionFlow<Session>({
+  return refreshSessionFlow<Session, Record<string, unknown>>({
     id,
     load: () => loadSession(providerId),
     bufferMs: REFRESH_BUFFER_MS,

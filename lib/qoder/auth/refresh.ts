@@ -65,7 +65,7 @@ async function postJson(
  */
 export async function refreshSession(providerId = "qoder"): Promise<QoderSession> {
   const id = sessionId(providerId);
-  return refreshSessionFlow<QoderSession>({
+  return refreshSessionFlow<QoderSession, Json>({
     id,
     load: () => loadSession(providerId),
     bufferMs: REFRESH_BUFFER_MS,
@@ -77,7 +77,7 @@ export async function refreshSession(providerId = "qoder"): Promise<QoderSession
         signal,
       );
       const code = r.body?.errorCode ?? r.body?.code ?? r.body?.message ?? `HTTP ${r.status}`;
-      return { ok: r.status === 200, status: r.status, code: String(code), body: r.body };
+      return { ok: r.status === 200, status: r.status, code: String(code), body: r.body ?? {} };
     },
     parse: (body, session) => parseGrant(body, session),
     refused: (answer) => answer.status === 401 || answer.status === 403,

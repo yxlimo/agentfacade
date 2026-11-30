@@ -13,6 +13,7 @@
 
 import { AuthError, authLog, tokenFingerprint, type Credential } from "./credential.ts";
 import { configNumber } from "./config.ts";
+import { jsonObjectOf } from "./dialect/json-value.ts";
 import { dataDir } from "./paths.ts";
 import { LockUnavailableError, getSecret, setSecret, withLock } from "./store.ts";
 
@@ -25,8 +26,9 @@ export interface SessionTokens {
 }
 
 /** The default check: a session with both tokens in it. */
-export function hasTokens(raw: any): boolean {
-  return !!raw?.accessToken && !!raw?.refreshToken;
+export function hasTokens(raw: unknown): boolean {
+  const record = jsonObjectOf(raw);
+  return Boolean(record?.accessToken) && Boolean(record?.refreshToken);
 }
 
 /**
@@ -35,7 +37,7 @@ export function hasTokens(raw: any): boolean {
  * 只有数据库这一处。会话曾经在文件里，那份文件不再认：文件在数据卷外面，
  * 删账号时它不会被删掉，于是删掉的账号转眼又带着旧会话回来。
  */
-export function readSession<T>(id: string, valid: (raw: any) => boolean = hasTokens): T | null {
+export function readSession<T>(id: string, valid: (raw: unknown) => boolean = hasTokens): T | null {
   const fromDb = getSecret<T>(id);
   if (fromDb) return valid(fromDb) ? fromDb : null;
   return null;
@@ -145,7 +147,7 @@ export function clearDeadSession(id: string): void {
  */
 
 /** 平台对换令牌的回答。 */
-export interface RefreshAnswer {
+export interface RefreshAnswer<B = unknown> {
   /** 成没成。 */
   ok: boolean;
   /** HTTP 状态码。 */
@@ -153,11 +155,11 @@ export interface RefreshAnswer {
   /** 平台给的错误码（平台没给就自己写一个）。 */
   code: string;
   /** 平台的答复。 */
-  body: any;
+  body: B;
 }
 
 /** 一家平台换令牌要出的那几样。 */
-export interface RefreshFlow<T extends SessionTokens> {
+export interface RefreshFlow<T extends SessionTokens, B = unknown> {
   /** 会话 id：记号与日志都用它。 */
   id: string;
   /** 现在这一份会话。 */
@@ -169,11 +171,11 @@ export interface RefreshFlow<T extends SessionTokens> {
    *
    * signal 是超时的闸：平台那边卡住时它会响，调用方就知道该收手了。
    */
-  request: (session: T, signal: AbortSignal) => Promise<RefreshAnswer>;
+  request: (session: T, signal: AbortSignal) => Promise<RefreshAnswer<B>>;
   /** 平台的答复 → 新会话。 */
-  parse: (body: any, session: T) => T;
+  parse: (body: B, session: T) => T;
   /** 平台拒了这份令牌吗（401/403/invalid_grant 那些）。 */
-  refused: (answer: RefreshAnswer) => boolean;
+  refused: (answer: RefreshAnswer<B>) => boolean;
   /** 拒了的时候给操作者看的话。 */
   hint: (code: string) => string;
   /** 写回新会话。 */
@@ -196,7 +198,7 @@ export interface RefreshFlow<T extends SessionTokens> {
  * 成了返回新会话；没到临期就原样返回现在这一份；平台拒了就把这份会话记成
  * 死的（记 30 分钟），并抛出 503。
  */
-export async function refreshSessionFlow<T extends SessionTokens>(flow: RefreshFlow<T>): Promise<T> {
+export async function refreshSessionFlow<T extends SessionTokens, B = unknown>(flow: RefreshFlow<T, B>): Promise<T> {
   // 1. 平台拒过这份会话：再问一次也是同样的答复，直接回答。
   //    记的时限会续：定时器每轮都问一次，于是「坏的」这个判断一直是新的。
   const dead = deadSession(flow.id);
@@ -222,7 +224,7 @@ export async function refreshSessionFlow<T extends SessionTokens>(flow: RefreshF
   // 空闲的时候它可能根本不会响 —— 收手就收不成。
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
-  let answer: RefreshAnswer;
+  let answer: RefreshAnswer<B>;
   try {
     answer = await flow.request(session, controller.signal);
   } catch (e) {
