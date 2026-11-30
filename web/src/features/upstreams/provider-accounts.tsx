@@ -1,12 +1,12 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { KeyRound, LogIn, Stethoscope, Trash2 } from 'lucide-react'
 import { EmptyState, ErrorState, LoadingState } from '@/components/async-state'
+import { DragSortList } from '@/components/drag-sort-list'
 import { StatusBadge } from '@/components/status-badge'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import {
   Table,
@@ -24,6 +24,7 @@ import { ProviderAliasCell } from '@/features/upstreams/provider-alias'
 import { ClaimButton } from '@/features/upstreams/claim-button'
 import type { ProviderKeyAccess } from '@/features/accounts/provider-key-fields'
 import { QuotaSummary } from '@/features/balance/quota'
+import { targetWeight } from '@/features/models/model-dialog'
 import { formatDateTime, formatLocalMoment } from '@/lib/format'
 import { credentialKindLabel } from '@/lib/credential-kind'
 import type { Account, Credential } from '@/gen/agentfacade/admin/v1/admin_pb'
@@ -154,6 +155,12 @@ export function ProviderAccounts({
 }) {
   const { t } = useTranslation()
   const [picked, setPicked] = useState('')
+  /** 排序模式：只在账号够多时开，退出后行回到表格。 */
+  const [sorting, setSorting] = useState(false)
+  /** 排序草稿：账号 id 的次序；进入模式时照服务端次序。 */
+  const [draftIds, setDraftIds] = useState<string[]>([])
+  /** 上次存过的次序：退出模式时不再把同一批改动发一遍。 */
+  const committedIds = useRef<string[]>([])
   // 选中的账号：用户点过的那个；没点过就用第一个 —— 省得先点一下才看到凭据。
   const activeId =
     picked && accounts.some((account) => account.id === picked)
@@ -184,9 +191,119 @@ export function ProviderAccounts({
     )
   }
 
+  /**
+   * 落到第 index 位该拿多少权重：与主路由弹窗同一条规则，最上面的最大。
+   * 后端按权重从大到小排，保存后重新拉取次序会自己对上。
+   */
+  const commitOrder = (ids: string[]) => {
+    const before = committedIds.current
+    if (
+      ids.length === before.length &&
+      ids.every((id, index) => before[index] === id)
+    ) {
+      return
+    }
+    ids.forEach((id, index) => {
+      if (before[index] === id) return
+      const row = accounts.find((account) => account.id === id)
+      // 别名是普通 string：不带上就会被清掉，这里借已有的保存入口处理。
+      if (row) onWeightChange(row, targetWeight(index, ids.length))
+    })
+    committedIds.current = ids
+  }
+  const reorder = (from: number, to: number) => {
+    if (
+      from === to ||
+      to < 0 ||
+      from >= draftIds.length ||
+      to >= draftIds.length
+    ) {
+      return
+    }
+    const next = [...draftIds]
+    const [moved] = next.splice(from, 1)
+    next.splice(to, 0, moved)
+    setDraftIds(next)
+    commitOrder(next)
+  }
+  const toggleSorting = () => {
+    if (sorting) {
+      // 落位时已经存过：这里再走一遍只兜住还没提交的变化。
+      commitOrder(draftIds)
+      setSorting(false)
+      return
+    }
+    const ids = accounts.map((account) => account.id)
+    setDraftIds(ids)
+    committedIds.current = ids
+    setSorting(true)
+  }
+  const ordered = draftIds
+    .map((id) => accounts.find((account) => account.id === id))
+    .filter((row): row is Account => row !== undefined)
+
   // 外层已经留了边距，这里只管自己内部的排布。
   return (
     <div className='grid gap-4'>
+      {accounts.length >= 2 ? (
+        <div className='flex justify-end'>
+          <Button
+            variant='outline'
+            size='sm'
+            aria-pressed={sorting}
+            aria-label={t('upstreams.sortAccountsAria', { id: platform })}
+            onClick={toggleSorting}
+          >
+            {sorting ? t('upstreams.finishSorting') : t('upstreams.sort')}
+          </Button>
+        </div>
+      ) : null}
+      {sorting ? (
+        <DragSortList
+          items={ordered}
+          getId={(account) => account.id}
+          ariaLabel={t('upstreams.accountsSortAria', { id: platform })}
+          hint={t('upstreams.accountsSortHint')}
+          rowProps={(account) => ({ 'data-account-id': account.id })}
+          renderItem={(account) => (
+            <>
+              <span className='text-sm font-medium'>
+                {account.alias || account.id}
+              </span>
+              <span className='font-mono text-xs break-all text-muted-foreground'>
+                {account.id}
+              </span>
+            </>
+          )}
+          rowActions={(account, index, total) => (
+            <>
+              <Button
+                size='sm'
+                variant='outline'
+                aria-label={t('upstreams.moveUpAria', {
+                  id: account.alias || account.id,
+                })}
+                disabled={index === 0}
+                onClick={() => reorder(index, index - 1)}
+              >
+                {t('upstreams.moveUp')}
+              </Button>
+              <Button
+                size='sm'
+                variant='outline'
+                aria-label={t('upstreams.moveDownAria', {
+                  id: account.alias || account.id,
+                })}
+                disabled={index === total - 1}
+                onClick={() => reorder(index, index + 1)}
+              >
+                {t('upstreams.moveDown')}
+              </Button>
+            </>
+          )}
+          onMove={reorder}
+        />
+      ) : (
       <Table>
         <TableHeader>
           <TableRow>
@@ -236,26 +353,8 @@ export function ProviderAccounts({
                   </span>
                 </div>
               </TableCell>
-              <TableCell className='text-right'>
-                {/* 权重：大的先试。降级时按它排先后。 */}
-                <Input
-                  type='number'
-                  className='h-8 w-20 text-right'
-                  defaultValue={account.weight}
-                  aria-label={t('upstreams.weightAria', {
-                    name: account.alias || account.id,
-                  })}
-                  onClick={(event) => event.stopPropagation()}
-                  onBlur={(event) => {
-                    const next = Number(event.target.value)
-                    if (!Number.isFinite(next) || next === account.weight) return
-                    onWeightChange(account, next)
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key !== 'Enter') return
-                    event.currentTarget.blur()
-                  }}
-                />
+              <TableCell className='text-right font-mono'>
+                {account.weight}
               </TableCell>
               <TableCell>
                 <div className='grid gap-0.5'>
@@ -385,6 +484,7 @@ export function ProviderAccounts({
           ))}
         </TableBody>
       </Table>
+      )}
 
       <div className='grid gap-1'>
         <p className='text-sm font-medium'>

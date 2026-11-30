@@ -1,6 +1,6 @@
 import { create, type MessageInitShape } from '@bufbuild/protobuf'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
   AccountSchema,
@@ -25,6 +25,7 @@ import type { Account, Upstream } from '@/gen/agentfacade/admin/v1/admin_pb'
 import { UpstreamsPage } from '@/features/upstreams/index'
 import { mockAdminClient } from '@/test/mock-transport'
 import { renderWithClient } from '@/test/render'
+import { pointerDrag, stubRowGeometry } from '@/test/row-geometry'
 
 const { toastSuccess, toastError } = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
@@ -690,5 +691,187 @@ describe('平台下的账号', () => {
 
     // 后端冒出表里没有的类型时，把原值摆出来：这是「还没收敛干净」的信号。
     expect(await screen.findByText('plan_key')).toBeInTheDocument()
+  })
+})
+
+describe('账号的排序赋值', () => {
+  beforeEach(() => {
+    toastSuccess.mockClear()
+    toastError.mockClear()
+    window.history.replaceState(null, '', '/')
+  })
+
+  it('权重列显示后端给的只读数值，不再有输入框', async () => {
+    const user = userEvent.setup({ delay: null })
+    const client = clientWith([account({ weight: 7 })])
+
+    renderWithClient({ client, children: <UpstreamsPage /> })
+
+    await expand(user)
+    const row = (await screen.findByText('主账号')).closest('tr') as HTMLElement
+    expect(within(row).getByText('7')).toBeInTheDocument()
+    expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument()
+  })
+
+  it('拖动换位后按位次存权重，别名一起带上', async () => {
+    const user = userEvent.setup({ delay: null })
+    const sent: { id: string; alias: string; weight: number }[] = []
+    const client = clientWith(
+      [
+        account({ weight: 2 }),
+        account({ id: 'minimax-2', alias: 'M plan', weight: 1 }),
+      ],
+      {
+        UpdateProvider: (input) => {
+          sent.push({
+            id: input.id ?? '',
+            alias: input.alias ?? '',
+            weight: input.weight ?? -1,
+          })
+          return create(UpdateProviderResponseSchema, { ok: true })
+        },
+      }
+    )
+
+    renderWithClient({ client, children: <UpstreamsPage /> })
+
+    await expand(user)
+    const sort = screen.getByRole('button', {
+      name: '排序 minimax 的账号',
+    })
+    await user.click(sort)
+    expect(sort).toHaveTextContent('完成排序')
+    expect(sort).toHaveAttribute('aria-pressed', 'true')
+
+    const list = await screen.findByRole('list', {
+      name: 'minimax 的账号排序',
+    })
+    const items = within(list).getAllByRole('listitem')
+    expect(items.map((item) => item.getAttribute('data-account-id'))).toEqual([
+      'minimax',
+      'minimax-2',
+    ])
+    // 排序期间只给账号名与 id：状态、额度、开关那些列都不摆。
+    expect(screen.queryByText('已登录')).not.toBeInTheDocument()
+    expect(screen.queryByText('积分')).not.toBeInTheDocument()
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+
+    stubRowGeometry()
+    pointerDrag(items[0], 40)
+
+    await waitFor(() => {
+      expect(sent).toEqual([
+        { id: 'minimax-2', alias: 'M plan', weight: 2 },
+        { id: 'minimax', alias: '主账号', weight: 1 },
+      ])
+    })
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.getAttribute('data-account-id'))
+    ).toEqual(['minimax-2', 'minimax'])
+
+    // 退出回到表格；位次没再变，不把同一批请求发第二遍。
+    await user.click(sort)
+    expect(
+      await screen.findByRole('columnheader', { name: '账号' })
+    ).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '权重' })).toBeInTheDocument()
+    expect(
+      screen.queryByRole('list', { name: 'minimax 的账号排序' })
+    ).not.toBeInTheDocument()
+    expect(await screen.findAllByText('已登录')).toHaveLength(2)
+    expect(sent).toHaveLength(2)
+  })
+
+  it('只挪了一个账号：没动的那一个不发权重', async () => {
+    const user = userEvent.setup({ delay: null })
+    const sent: { id: string; alias: string; weight: number }[] = []
+    const client = clientWith(
+      [
+        account({ id: 'a', alias: '主账号', weight: 3 }),
+        account({ id: 'b', alias: 'M plan', weight: 2 }),
+        account({ id: 'c', alias: '备用', weight: 1 }),
+      ],
+      {
+        UpdateProvider: (input) => {
+          sent.push({
+            id: input.id ?? '',
+            alias: input.alias ?? '',
+            weight: input.weight ?? -1,
+          })
+          return create(UpdateProviderResponseSchema, { ok: true })
+        },
+      }
+    )
+
+    renderWithClient({ client, children: <UpstreamsPage /> })
+
+    await expand(user)
+    await user.click(screen.getByRole('button', { name: '排序 minimax 的账号' }))
+    const list = await screen.findByRole('list', {
+      name: 'minimax 的账号排序',
+    })
+    await user.click(within(list).getByRole('button', { name: '上移 M plan' }))
+
+    await waitFor(() => {
+      expect(sent).toEqual([
+        { id: 'b', alias: 'M plan', weight: 3 },
+        { id: 'a', alias: '主账号', weight: 2 },
+      ])
+    })
+    expect(sent).not.toContainEqual(expect.objectContaining({ id: 'c' }))
+  })
+
+  it('Alt+↓ 换位也按位次存权重', async () => {
+    const user = userEvent.setup({ delay: null })
+    const sent: { id: string; alias: string; weight: number }[] = []
+    const client = clientWith(
+      [
+        account({ weight: 2 }),
+        account({ id: 'minimax-2', alias: 'M plan', weight: 1 }),
+      ],
+      {
+        UpdateProvider: (input) => {
+          sent.push({
+            id: input.id ?? '',
+            alias: input.alias ?? '',
+            weight: input.weight ?? -1,
+          })
+          return create(UpdateProviderResponseSchema, { ok: true })
+        },
+      }
+    )
+
+    renderWithClient({ client, children: <UpstreamsPage /> })
+
+    await expand(user)
+    await user.click(screen.getByRole('button', { name: '排序 minimax 的账号' }))
+    const list = await screen.findByRole('list', {
+      name: 'minimax 的账号排序',
+    })
+    const items = within(list).getAllByRole('listitem')
+    fireEvent.keyDown(items[0], { key: 'ArrowDown', altKey: true })
+
+    await waitFor(() => {
+      expect(sent).toEqual([
+        { id: 'minimax-2', alias: 'M plan', weight: 2 },
+        { id: 'minimax', alias: '主账号', weight: 1 },
+      ])
+    })
+  })
+
+  it('单账号平台不给排序开关，平台级排序还在', async () => {
+    const user = userEvent.setup({ delay: null })
+    const client = clientWith([account()])
+
+    renderWithClient({ client, children: <UpstreamsPage /> })
+
+    await expand(user)
+    expect(await screen.findByText('主账号')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: '排序 minimax 的账号' })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '排序' })).toBeInTheDocument()
   })
 })
