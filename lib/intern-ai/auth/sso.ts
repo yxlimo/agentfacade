@@ -4,6 +4,8 @@ import crypto from "node:crypto";
 import { INTERN_AI_SSO_API_BASE, INTERN_AI_SSO_BASE, INTERN_AI_TOKEN_COOKIE } from "../config.ts";
 import { InternAiError, classify } from "./errors.ts";
 import { USER_AGENT, TIMEOUT_MS, cookieHeader, readJson } from "./http.ts";
+// 上游的答复是什么形状由上游定：读字段前先收窄。
+import { jsonObjectOf } from "../../dialect/json-value.ts";
 
 /**
  * 人机校验的三个头。
@@ -50,7 +52,7 @@ export async function ssoPublicKey(): Promise<string> {
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   const body = await readJson(r);
-  const raw = body?.data?.pubKey;
+  const raw = jsonObjectOf(jsonObjectOf(body)?.data)?.pubKey;
   if (!r.ok || !raw) {
     throw classify(r.status, body, "取登录公钥失败");
   }
@@ -84,7 +86,8 @@ export async function ssoLogin(
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   const body = await readJson(r);
-  if (!r.ok || body?.success === false || !body?.success) {
+  const record = jsonObjectOf(body);
+  if (!r.ok || record?.success === false || !record?.success) {
     throw classify(r.status, body, "登录失败");
   }
   const cookie = cookieHeader(r.headers.getSetCookie?.() ?? []);
@@ -118,7 +121,8 @@ export async function ssoAuthorizationCode(cookie: string, clientId: string): Pr
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   const body = await readJson(r);
-  const code = body?.data?.code ?? body?.code;
+  const record = jsonObjectOf(body);
+  const code = jsonObjectOf(record?.data)?.code ?? record?.code;
   if (!r.ok || !code || code === 0) {
     throw classify(r.status, body, "换授权码失败");
   }

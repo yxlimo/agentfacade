@@ -2,6 +2,8 @@
 //
 // 分类只写一处：上游的两种错误信封（控制台的 details 与推理端的 error）都在这里
 // 翻成一种错误，调用方靠 kind 决定是重试还是重新登录。
+// 上游的答复是什么形状由上游定：读字段前先收窄。
+import { jsonObjectOf } from "../../dialect/json-value.ts";
 
 /** 出错的时候分什么类，调用方靠它决定是重试还是重新登录。 */
 export type SenseNovaErrorKind = "auth" | "forbidden" | "rate" | "request" | "upstream" | "config";
@@ -33,11 +35,13 @@ export class SenseNovaError extends Error {
  * {"code":16,"details":[{"reason":…,"message":…}]}，推理端点是
  * {"error":{"code":16,"message":…}}。两种都要读得出人话。
  */
-export function classify(status: number, body: any, what: string): SenseNovaError {
-  const details = Array.isArray(body?.details) ? body.details : [];
-  const reason = String(details.find((d: any) => d?.reason)?.reason ?? "");
-  const localized = String(details.find((d: any) => d?.message)?.message ?? "");
-  const message = String(body?.message ?? body?.error_description ?? body?.error ?? localized ?? "").slice(0, 200);
+export function classify(status: number, body: unknown, what: string): SenseNovaError {
+  const record = jsonObjectOf(body);
+  const details = record?.details;
+  const items = Array.isArray(details) ? details : [];
+  const reason = String(jsonObjectOf(items.find((d) => Boolean(jsonObjectOf(d)?.reason)))?.reason ?? "");
+  const localized = String(jsonObjectOf(items.find((d) => Boolean(jsonObjectOf(d)?.message)))?.message ?? "");
+  const message = String(record?.message ?? record?.error_description ?? record?.error ?? localized ?? "").slice(0, 200);
   const tail = reason ? `（${reason}）` : message ? `：${message}` : "";
   if (status === 401) {
     return new SenseNovaError("auth", `${what}：会话已过期或没带对（HTTP 401）${tail}`, 503);

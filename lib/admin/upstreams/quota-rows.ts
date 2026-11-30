@@ -5,6 +5,7 @@
 
 import { peekHealthSnapshot } from "../../health-cache.ts";
 import type { BalanceView, CreditView, HealthSnapshot, QuotaView } from "../../provider-kinds.ts";
+import type { Json } from "../../json.ts";
 /**
  * 一个上游的额度，合并成一条。
  *
@@ -83,9 +84,11 @@ export function snapshotEntry(
   snapshot: HealthSnapshot | null,
   kind: string,
   providerId: string,
-): any {
+): Json | null {
   if (!snapshot) return null;
-  const bucket = (snapshot as any)[kind];
+  // SAFETY: 快照的每个具名桶都是「上游 id → 那一份」的表：kind 是运行时的字符串，静态上没有别的办法，只能当一张开放的表看。
+  const buckets = snapshot as unknown as Record<string, Record<string, Json> | undefined>;
+  const bucket = buckets[kind];
   if (!bucket) return null;
   return bucket[providerId] ?? null;
 }

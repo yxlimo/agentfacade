@@ -40,6 +40,18 @@ export interface ConsoleRequest {
   headers?: Record<string, string>;
 }
 
+/**
+ * 控制台回答的样子。
+ *
+ * 是一个信封：{code, msg, data}。code 是数字，0 才是成功 —— 失败的时候 HTTP 状态码
+ * 可能还是 200（文件头里说了这件事），所以信封里的 code 必须一起看。
+ */
+interface ConsoleAnswer {
+  code?: number;
+  msg?: string;
+  data?: unknown;
+}
+
 /** 把查询参数拼到地址上。空的不拼。 */
 export function withQuery(url: string, query?: Record<string, string | number | boolean | undefined>): string {
   if (!query) return url;
@@ -62,7 +74,7 @@ export function consoleAuthHeaders(token: string, session?: InternAiSession): Re
   const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
   if (session) {
     const parts = [`${INTERN_AI_TOKEN_COOKIE}=${token}`];
-    const uid = (session as any)?.ssoUid;
+    const uid = session.ssoUid;
     if (uid) parts.push(`ssouid=${uid}`);
     headers.Cookie = parts.join("; ");
   }
@@ -95,7 +107,7 @@ export async function consoleApi<T>(
     signal: AbortSignal.timeout(20_000),
   });
   const text = await r.text();
-  let body: any = null;
+  let body: ConsoleAnswer | null = null;
   try {
     body = text ? JSON.parse(text) : null;
   } catch {
@@ -115,17 +127,19 @@ export async function consoleApi<T>(
     throw error;
   }
   // 业务错误藏在信封里，状态码还是 200。
+  // 业务错误藏在信封里，状态码还是 200。
   const code = body?.code;
   if (typeof code === "number" && code !== 0) {
     if (code === -10002 || code === -10001) {
       // -10002 = 没认证；-10001 = 参数不对，但 token 过期时也报这个。
-      throw classify(403, { ...body, code: undefined }, `控制台接口 ${new URL(url).pathname} 失败`);
+      throw classify(403, { ...(body ?? {}), code: undefined }, `控制台接口 ${new URL(url).pathname} 失败`);
     }
     throw new InternAiError(
       "request",
       `控制台接口 ${new URL(url).pathname} 返回 code=${code}：${String(body?.msg ?? "")}`,
     );
   }
-  if (body && typeof body.data !== "undefined") return body.data as T;
+  const data = body?.data;
+  if (data !== undefined) return data as T;
   return body as T;
 }

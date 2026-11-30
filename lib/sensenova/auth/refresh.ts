@@ -4,7 +4,7 @@ import { SENSENOVA_CLIENT_ID, SENSENOVA_PLATFORM_BASE, senseNovaApiKey } from ".
 import { tokenFingerprint } from "../../credential.ts";
 import { classify } from "./errors.ts";
 import { TIMEOUT_MS, readJson } from "./http.ts";
-import { loadSession, saveSession, sessionId, storedAccount, type SenseNovaSession } from "./session.ts";
+import { loadSession, saveSession, sessionId, storedAccount, type OAuthTokenAnswer, type SenseNovaSession } from "./session.ts";
 
 /** 用 refresh_token 换一份新会话。 */
 export async function refreshSession(session: SenseNovaSession, providerId = "sensenova"): Promise<SenseNovaSession> {
@@ -21,14 +21,14 @@ export async function refreshSession(session: SenseNovaSession, providerId = "se
     }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  const body = await readJson(r);
+  const body = await readJson<OAuthTokenAnswer>(r);
   if (!r.ok || !body?.access_token) {
     throw classify(r.status, body, "刷新会话失败");
   }
   const next: SenseNovaSession = {
     ...session,
     accessToken: body.access_token,
-    refreshToken: body.refresh_token ?? session.refreshToken,
+    refreshToken: body.refresh_token || session.refreshToken,
     expiresAtMs: Date.now() + Math.max(60, Number(body.expires_in ?? 3600)) * 1000,
     obtainedAtMs: Date.now(),
   };

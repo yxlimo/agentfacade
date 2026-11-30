@@ -2,6 +2,8 @@
 //
 // 分类只写一处：SSO 的错误信封（msgCode）与业务接口的（code）都在这里翻成一种
 // 错误，调用方靠 kind 决定是重试还是重新登录。
+// 上游的答复是什么形状由上游定：读字段前先收窄。
+import { jsonObjectOf } from "../../dialect/json-value.ts";
 
 /** 出错的时候分什么类，调用方靠它决定是重试还是重新登录。 */
 export type InternAiErrorKind =
@@ -42,9 +44,10 @@ export class InternAiError extends Error {
  *   A0202  身份没通过
  * 业务接口的错误信封是 {code, msg}，code 是数字，0 才是成功。
  */
-export function classify(status: number, body: any, what: string): InternAiError {
-  const msg = String(body?.msg ?? body?.message ?? body?.error_description ?? body?.error ?? "").slice(0, 200);
-  const msgCode = String(body?.msgCode ?? body?.code ?? "");
+export function classify(status: number, body: unknown, what: string): InternAiError {
+  const record = jsonObjectOf(body);
+  const msg = String(record?.msg ?? record?.message ?? record?.error_description ?? record?.error ?? "").slice(0, 200);
+  const msgCode = String(record?.msgCode ?? record?.code ?? "");
   const tail = msg ? `：${msg}` : "";
 
   // 人机校验单独一类：它不是「重试一下就好」，也不是「密码错了」。

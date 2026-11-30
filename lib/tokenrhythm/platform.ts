@@ -32,6 +32,18 @@ export interface PlatformRequest {
 }
 
 /**
+ * 平台回答的信封。
+ *
+ * code 说成没成（0 或者没有就是成），data 是答案。CSRF 那一类拒法用的是一个
+ * 字符串码（"CSRF_INVALID"），所以 code 不是只有数字。
+ */
+interface PlatformEnvelope {
+  code?: number | string;
+  message?: string;
+  data?: unknown;
+}
+
+/**
  * 请求的地址。
  *
  * 没给 base、或给的就是默认那台，照旧把路径接在配置地址后面。给了别的地址
@@ -67,7 +79,7 @@ export async function platformApi<T>(
     signal: AbortSignal.timeout(20_000),
   });
   const text = await r.text();
-  let body: any = null;
+  let body: PlatformEnvelope | null = null;
   try {
     body = text ? JSON.parse(text) : null;
   } catch {

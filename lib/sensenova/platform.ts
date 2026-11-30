@@ -34,6 +34,18 @@ export interface PlatformRequest {
   base?: string;
 }
 
+/**
+ * 平台回答的样子。
+ *
+ * 控制台那边用 code 说业务错误，推理端那边把错误包在 error 里 —— 两种都要读得出
+ * 人话（见 lib/sensenova/auth/errors.ts）。
+ */
+interface PlatformAnswer {
+  code?: number;
+  message?: string;
+  error?: { message?: string };
+}
+
 /** 把查询参数拼到地址上。空的不拼。 */
 export function withQuery(url: string, query?: Record<string, string | number | undefined>): string {
   if (!query) return url;
@@ -47,7 +59,7 @@ export function withQuery(url: string, query?: Record<string, string | number | 
 }
 
 /** 发一个请求，把答案读成 JSON。 */
-async function requestJson(url: string, session: SenseNovaSession, init: PlatformRequest): Promise<any> {
+async function requestJson(url: string, session: SenseNovaSession, init: PlatformRequest): Promise<unknown> {
   const method = init.method ?? "GET";
   const r = await fetch(url, {
     method,
@@ -60,7 +72,7 @@ async function requestJson(url: string, session: SenseNovaSession, init: Platfor
     signal: AbortSignal.timeout(20_000),
   });
   const text = await r.text();
-  let body: any = null;
+  let body: PlatformAnswer | null = null;
   try {
     body = text ? JSON.parse(text) : null;
   } catch {
@@ -76,10 +88,11 @@ async function requestJson(url: string, session: SenseNovaSession, init: Platfor
     throw error;
   }
   // 有些接口用 code 表示业务错误。成功的结果里没有这个字段。
-  if (body && typeof body.code === "number" && body.code !== 0) {
+  const code = body?.code;
+  if (typeof code === "number" && code !== 0) {
     throw new SenseNovaError(
       "request",
-      `控制台接口 ${new URL(url).pathname} 返回 code=${body.code}：${String(body.message ?? "")}`,
+      `控制台接口 ${new URL(url).pathname} 返回 code=${code}：${String(body?.message ?? "")}`,
     );
   }
   return body;

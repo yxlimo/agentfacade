@@ -5,6 +5,8 @@
 import { readSession, writeSession } from "../../session.ts";
 import { deleteSecret, getSecret } from "../../store.ts";
 import { providerSecretId } from "../../providers.ts";
+// 数据库里那份会话的形状是旧版本留下的：读之前先收窄。
+import { jsonObjectOf } from "../../dialect/json-value.ts";
 
 /**
  * 会话在数据库里的名字。
@@ -50,6 +52,18 @@ export function storedAccount(providerId = "sensenova"): StoredAccount | null {
   return null;
 }
 
+/**
+ * OAuth2 换 token 时上游给的那一份。
+ *
+ * 标准的那几个字段：新的 access token、refresh token 与有效期。expires_in 没给
+ * 的时候按一小时算。换成会话之后的样子是 SenseNovaSession。
+ */
+export interface OAuthTokenAnswer {
+  access_token: string;
+  refresh_token: string;
+  expires_in?: number;
+}
+
 /** 这个会话长什么样。 */
 export interface SenseNovaSession {
   /** 登录时发的 cookie（oauth2_authentication_session 那几个）。 */
@@ -67,7 +81,10 @@ export interface SenseNovaSession {
 /** 会话还在不在。 */
 /** 数据库里的会话。 */
 export function loadSession(providerId = "sensenova"): SenseNovaSession | null {
-  const valid = (raw: any) => !!raw?.accessToken && !!raw?.refreshToken;
+  const valid = (raw: unknown): boolean => {
+    const record = jsonObjectOf(raw);
+    return Boolean(record?.accessToken) && Boolean(record?.refreshToken);
+  };
   return readSession<SenseNovaSession>(sessionId(providerId), valid);
 }
 

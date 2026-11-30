@@ -16,14 +16,18 @@ export async function hop(url: string, init: RequestInit = {}): Promise<Response
   });
 }
 
-/** 读一个 JSON 响应，读不出来就当它没有内容。 */
-export async function readJson(res: Response): Promise<any> {
+/**
+ * 读一个 JSON 响应，读不出来就当它没有内容。
+ *
+ * 答复的形状是上游定的：调用方说它要什么形状（readJson<TokenAnswer>），这里不猜。
+ */
+export async function readJson<T = unknown>(res: Response): Promise<T> {
   const text = await res.text();
-  if (!text) return null;
+  if (!text) return null as T;
   try {
     return JSON.parse(text);
   } catch {
-    return { message: text.slice(0, 200) };
+    return { message: text.slice(0, 200) } as T;
   }
 }
 

@@ -45,6 +45,36 @@ export interface TokenRhythmGift {
   status: string;
 }
 
+/** 平台回答的钱袋简况（字段名是平台的）。 */
+interface WalletSummary {
+  currency?: string;
+  availableBalanceCny?: number;
+  giftAvailableCny?: number;
+  rechargeBalanceCny?: number;
+  giftTotalCny?: number;
+  giftStatus?: string;
+  asOf?: string | null;
+}
+
+/** 平台回答的一笔赠金。 */
+interface GiftRow {
+  id?: string;
+  source?: string;
+  sourceLabel?: string;
+  remainingCny?: number;
+  expiresAt?: string | null;
+  status?: string;
+}
+
+/** 平台回答的赠金清单。 */
+interface CreditsPage {
+  list?: GiftRow[];
+  summary?: {
+    expiringBalanceCny?: number;
+    nextExpiryAt?: string | null;
+  };
+}
+
 export interface TokenRhythmCredits {
   /**
    * What the platform itself says.
@@ -90,7 +120,7 @@ function walletEndpointBase(): string {
 }
 
 export async function wallet(session: TokenRhythmSession): Promise<TokenRhythmWallet> {
-  const data = await platformApi<any>("/api/wallet/summary", session, { base: walletEndpointBase() });
+  const data = await platformApi<WalletSummary>("/api/wallet/summary", session, { base: walletEndpointBase() });
   // A fresh wallet means the cached view is stale: which account runs out
   // first may have changed, and the next request has to decide again. Only
   // this platform's view goes — another platform's accounts did not change.
@@ -107,12 +137,12 @@ export async function wallet(session: TokenRhythmSession): Promise<TokenRhythmWa
 }
 
 export async function credits(session: TokenRhythmSession): Promise<TokenRhythmCredits> {
-  const data = await platformApi<any>(
+  const data = await platformApi<CreditsPage>(
     "/api/wallet/expiring-credits?page=1&pageSize=50&includeInactive=true&includePermanent=true",
     session,
     { base: walletEndpointBase() },
   );
-  const list: TokenRhythmGift[] = (Array.isArray(data?.list) ? data.list : []).map((row: any) => ({
+  const list: TokenRhythmGift[] = (Array.isArray(data?.list) ? data.list : []).map((row) => ({
     id: String(row?.id ?? ""),
     source: String(row?.source ?? ""),
     sourceLabel: String(row?.sourceLabel ?? ""),

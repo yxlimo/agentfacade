@@ -28,7 +28,20 @@ export interface TokenRhythmApiKey {
   key?: string;
 }
 
-const toKey = (row: any): TokenRhythmApiKey => ({
+/** 平台回答的一行 key（字段名是平台的）。 */
+interface ApiKeyRow {
+  id?: string;
+  name?: string;
+  maskedKey?: string;
+  keyPrefix?: string;
+  status?: string;
+  lastUsedAt?: string | null;
+  createdAt?: string | null;
+  /** 只有创建的那一次回答里有完整值。 */
+  key?: string;
+}
+
+const toKey = (row: ApiKeyRow): TokenRhythmApiKey => ({
   id: String(row?.id ?? ""),
   name: String(row?.name ?? ""),
   maskedKey: String(row?.maskedKey ?? ""),
@@ -41,7 +54,7 @@ const toKey = (row: any): TokenRhythmApiKey => ({
 
 /** Every key of the account, masked. */
 export async function listApiKeys(session: TokenRhythmSession): Promise<TokenRhythmApiKey[]> {
-  const data = await platformApi<any>("/api/api-keys", session);
+  const data = await platformApi<ApiKeyRow[]>("/api/api-keys", session);
   return (Array.isArray(data) ? data : []).map(toKey);
 }
 
@@ -55,13 +68,13 @@ export async function createApiKey(
   session: TokenRhythmSession,
   name: string,
 ): Promise<TokenRhythmApiKey> {
-  const data = await platformApi<any>("/api/api-keys", session, { method: "POST", body: { name } });
+  const data = await platformApi<ApiKeyRow>("/api/api-keys", session, { method: "POST", body: { name } });
   return toKey(data);
 }
 
 /** Remove a key. */
 export async function deleteApiKey(session: TokenRhythmSession, id: string): Promise<void> {
-  await platformApi<any>(`/api/api-keys/${encodeURIComponent(id)}/delete`, session, {
+  await platformApi<unknown>(`/api/api-keys/${encodeURIComponent(id)}/delete`, session, {
     method: "POST",
     body: {},
   });
@@ -73,7 +86,7 @@ export async function deleteApiKey(session: TokenRhythmSession, id: string): Pro
  * 面板还没做 key 管理：这一族接口是前瞻代码，现在只有网关自己与探针在用。
  */
 export async function disableApiKey(session: TokenRhythmSession, id: string): Promise<void> {
-  await platformApi<any>(`/api/api-keys/${encodeURIComponent(id)}/disable`, session, {
+  await platformApi<unknown>(`/api/api-keys/${encodeURIComponent(id)}/disable`, session, {
     method: "POST",
     body: {},
   });
@@ -81,7 +94,7 @@ export async function disableApiKey(session: TokenRhythmSession, id: string): Pr
 
 /** Make a disabled key usable again. */
 export async function enableApiKey(session: TokenRhythmSession, id: string): Promise<void> {
-  await platformApi<any>(`/api/api-keys/${encodeURIComponent(id)}/enable`, session, {
+  await platformApi<unknown>(`/api/api-keys/${encodeURIComponent(id)}/enable`, session, {
     method: "POST",
     body: {},
   });

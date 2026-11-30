@@ -18,6 +18,8 @@ import type { InternAiSession } from "./auth.ts";
 // 计费的形状与读法只在 lib/catalog-billing.ts（描述符表 + 读取器）：这个平台把
 // 每 token 的美元价格塞在按模态分的数组里，拆法归那张表。
 import { billingFor, type ModelBilling } from "../catalog-billing.ts";
+// 上游的答复是什么形状由上游定：读字段前先收窄。
+import { jsonObjectOf } from "../dialect/json-value.ts";
 
 /** 推理端点上的一个模型。 */
 export interface InternAiModel {
@@ -66,33 +68,45 @@ function num(value: unknown): number {
 }
 
 /** 把推理端点的一行读成模型。 */
-export function parseModelRow(row: any): InternAiModel {
+export function parseModelRow(row: unknown): InternAiModel {
   // 这个模块就是书生·端砚，所以只拿 kind 查描述符：平台行叫什么名字与价格无关。
   const billing = billingFor({ kind: "intern-ai" }, row);
+  const record = jsonObjectOf(row);
+  const inputTypes = record?.input_types;
+  const capabilities = record?.capabilities;
+  const capabilitiesEn = record?.capabilities_en;
+  const protocols = record?.supported_protocols;
   return {
-    id: String(row?.id ?? ""),
-    name: String(row?.name ?? row?.id ?? ""),
-    contextLength: num(row?.context_length),
-    inputTypes: Array.isArray(row?.input_types) ? row.input_types.map(String) : [],
-    capabilities: Array.isArray(row?.capabilities) ? row.capabilities.map(String) : [],
-    capabilitiesEn: Array.isArray(row?.capabilities_en) ? row.capabilities_en.map(String) : [],
-    supportedProtocols: Array.isArray(row?.supported_protocols) ? row.supported_protocols.map(String) : [],
+    id: String(record?.id ?? ""),
+    name: String(record?.name ?? record?.id ?? ""),
+    contextLength: num(record?.context_length),
+    inputTypes: Array.isArray(inputTypes) ? inputTypes.map(String) : [],
+    capabilities: Array.isArray(capabilities) ? capabilities.map(String) : [],
+    capabilitiesEn: Array.isArray(capabilitiesEn) ? capabilitiesEn.map(String) : [],
+    supportedProtocols: Array.isArray(protocols) ? protocols.map(String) : [],
     // mode: none 是不取；unknown 是个结论，要留着。
     ...(billing.mode === "none" ? {} : { billing }),
   };
 }
 
 /** 读一次推理端点的模型清单。 */
-export function parseModelList(body: any): InternAiModelList {
-  const rows = Array.isArray(body) ? body : Array.isArray(body?.data) ? body.data : [];
-  const decision = Array.isArray(body?.models) ? body.models : [];
+export function parseModelList(body: unknown): InternAiModelList {
+  const record = jsonObjectOf(body);
+  const listed = Array.isArray(body) ? body : record?.data;
+  const rows = Array.isArray(listed) ? listed : [];
+  const decision = record?.models;
   return {
     models: rows.map(parseModelRow),
-    decisionModels: decision.map((row: any) => ({
-      name: String(row?.name ?? ""),
-      description: String(row?.description ?? ""),
-      releaseDate: String(row?.release_date ?? ""),
-    })),
+    decisionModels: Array.isArray(decision)
+      ? decision.map((row) => {
+          const item = jsonObjectOf(row);
+          return {
+            name: String(item?.name ?? ""),
+            description: String(item?.description ?? ""),
+            releaseDate: String(item?.release_date ?? ""),
+          };
+        })
+      : [],
   };
 }
 
@@ -106,14 +120,16 @@ export async function listDiscoveryModels(apiKey: string): Promise<InternAiModel
     signal: AbortSignal.timeout(20_000),
   });
   const text = await r.text();
-  let body: any = null;
+  let body: unknown = null;
   try {
     body = text ? JSON.parse(text) : null;
   } catch {
     body = null;
   }
+  const record = jsonObjectOf(body);
   if (!r.ok) {
-    const message = String(body?.error?.message ?? body?.message ?? "").slice(0, 200);
+    const error = jsonObjectOf(record?.error);
+    const message = String(error?.message ?? record?.message ?? "").slice(0, 200);
     throw new Error(`问模型清单失败（HTTP ${r.status}）${message ? `：${message}` : ""}`);
   }
   return parseModelList(body);
@@ -126,20 +142,29 @@ export async function listDiscoveryConsoleModels(
   page = 1,
   pageSize = 50,
 ): Promise<InternAiModel[]> {
-  const data = await consoleApi<any>(INTERN_AI_DISCOVERY_BASE, "/api/tokenplan/v1/models", session, token, {
+  const data = await consoleApi<unknown>(INTERN_AI_DISCOVERY_BASE, "/api/tokenplan/v1/models", session, token, {
     query: { page, page_size: pageSize },
   });
   // 数组叫 models，不叫 items。
-  const items = Array.isArray(data?.models) ? data.models : Array.isArray(data) ? data : [];
-  return items.map((row: any) => ({
-    id: String(row?.id ?? ""),
-    name: String(row?.display_name ?? row?.display_name_en ?? row?.id ?? ""),
-    contextLength: num(row?.context_length),
-    inputTypes: Array.isArray(row?.input_types) ? row.input_types.map(String) : [],
-    capabilities: Array.isArray(row?.capabilities) ? row.capabilities.map(String) : [],
-    capabilitiesEn: Array.isArray(row?.capabilities_en) ? row.capabilities_en.map(String) : [],
-    supportedProtocols: Array.isArray(row?.supported_protocols) ? row.supported_protocols.map(String) : [],
-  }));
+  const record = jsonObjectOf(data);
+  const listed = Array.isArray(data) ? data : record?.models;
+  const items = Array.isArray(listed) ? listed : [];
+  return items.map((row) => {
+    const item = jsonObjectOf(row);
+    const inputTypes = item?.input_types;
+    const capabilities = item?.capabilities;
+    const capabilitiesEn = item?.capabilities_en;
+    const protocols = item?.supported_protocols;
+    return {
+      id: String(item?.id ?? ""),
+      name: String(item?.display_name ?? item?.display_name_en ?? item?.id ?? ""),
+      contextLength: num(item?.context_length),
+      inputTypes: Array.isArray(inputTypes) ? inputTypes.map(String) : [],
+      capabilities: Array.isArray(capabilities) ? capabilities.map(String) : [],
+      capabilitiesEn: Array.isArray(capabilitiesEn) ? capabilitiesEn.map(String) : [],
+      supportedProtocols: Array.isArray(protocols) ? protocols.map(String) : [],
+    };
+  });
 }
 
 /* ------------------------------------------------------------------ *

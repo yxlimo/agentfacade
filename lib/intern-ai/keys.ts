@@ -20,6 +20,8 @@ import crypto from "node:crypto";
 import { INTERN_AI_DISCOVERY_BASE } from "./config.ts";
 import { consoleApi } from "./platform.ts";
 import type { InternAiSession } from "./auth.ts";
+// 上游的答复是什么形状由上游定：读字段前先收窄。
+import { jsonObjectOf } from "../dialect/json-value.ts";
 
 /** Discovery（TokenPlan）的一把 key。 */
 export interface DiscoveryApiKey {
@@ -47,26 +49,34 @@ function num(value: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+/** 时间字段：上游给的是字符串，没给就是 null。 */
+function textOrNull(value: unknown): string | null {
+  return value === undefined || value === null ? null : String(value);
+}
+
 /** 把接口返回的一行读成 Discovery 的 key。 */
-export function parseDiscoveryKey(row: any): DiscoveryApiKey {
+export function parseDiscoveryKey(row: unknown): DiscoveryApiKey {
+  const record = jsonObjectOf(row);
   return {
-    id: String(row?.id ?? ""),
-    name: String(row?.name ?? ""),
-    maskedKey: String(row?.masked_key ?? ""),
-    status: String(row?.status ?? ""),
-    createdAt: row?.created_at ?? null,
-    lastUsedAt: row?.last_used_at ?? null,
-    rpmLimit: num(row?.rpm_limit),
-    decisionRpmLimit: num(row?.decision_rpm_limit),
-    tpmLimit: num(row?.tpm_limit),
-    plainKey: row?.key ? String(row.key) : undefined,
+    id: String(record?.id ?? ""),
+    name: String(record?.name ?? ""),
+    maskedKey: String(record?.masked_key ?? ""),
+    status: String(record?.status ?? ""),
+    createdAt: textOrNull(record?.created_at),
+    lastUsedAt: textOrNull(record?.last_used_at),
+    rpmLimit: num(record?.rpm_limit),
+    decisionRpmLimit: num(record?.decision_rpm_limit),
+    tpmLimit: num(record?.tpm_limit),
+    plainKey: record?.key ? String(record.key) : undefined,
   };
 }
 
 /** Discovery 的 key 列表。 */
 export async function listDiscoveryKeys(session: InternAiSession, token: string): Promise<DiscoveryApiKey[]> {
-  const data = await consoleApi<any>(INTERN_AI_DISCOVERY_BASE, "/api/tokenplan/v1/keys", session, token);
-  const rows = Array.isArray(data?.items) ? data.items : Array.isArray(data) ? data : [];
+  const data = await consoleApi<unknown>(INTERN_AI_DISCOVERY_BASE, "/api/tokenplan/v1/keys", session, token);
+  const record = jsonObjectOf(data);
+  const listed = Array.isArray(data) ? data : record?.items;
+  const rows = Array.isArray(listed) ? listed : [];
   return rows.map(parseDiscoveryKey);
 }
 
@@ -82,13 +92,15 @@ export async function createDiscoveryKey(
   name: string,
   idempotencyKey?: string,
 ): Promise<DiscoveryApiKey> {
-  const data = await consoleApi<any>(INTERN_AI_DISCOVERY_BASE, "/api/tokenplan/v1/keys", session, token, {
+  const data = await consoleApi<unknown>(INTERN_AI_DISCOVERY_BASE, "/api/tokenplan/v1/keys", session, token, {
     method: "POST",
     body: { name },
     headers: { "Idempotency-Key": idempotencyKey ?? crypto.randomUUID() },
   });
+  const record = jsonObjectOf(data);
+  const item = jsonObjectOf(record?.item) ?? {};
   // 回答是平的：{id, name, key, masked_key, status, created_at}。
-  return parseDiscoveryKey({ ...(data?.item ?? {}), ...(data?.id ? data : {}) });
+  return parseDiscoveryKey({ ...item, ...(record?.id ? record : {}) });
 }
 
 /**
@@ -102,7 +114,7 @@ export async function renameDiscoveryKey(
   id: string,
   name: string,
 ): Promise<void> {
-  await consoleApi<any>(INTERN_AI_DISCOVERY_BASE, `/api/tokenplan/v1/keys/${encodeURIComponent(id)}`, session, token, {
+  await consoleApi<unknown>(INTERN_AI_DISCOVERY_BASE, `/api/tokenplan/v1/keys/${encodeURIComponent(id)}`, session, token, {
     method: "PUT",
     body: { name },
   });
@@ -110,7 +122,7 @@ export async function renameDiscoveryKey(
 
 /** 停用 Discovery 的 key。 */
 export async function disableDiscoveryKey(session: InternAiSession, token: string, id: string): Promise<void> {
-  await consoleApi<any>(
+  await consoleApi<unknown>(
     INTERN_AI_DISCOVERY_BASE,
     `/api/tokenplan/v1/keys/${encodeURIComponent(id)}/disable`,
     session,
@@ -121,7 +133,7 @@ export async function disableDiscoveryKey(session: InternAiSession, token: strin
 
 /** 重新启用 Discovery 的 key。 */
 export async function enableDiscoveryKey(session: InternAiSession, token: string, id: string): Promise<void> {
-  await consoleApi<any>(
+  await consoleApi<unknown>(
     INTERN_AI_DISCOVERY_BASE,
     `/api/tokenplan/v1/keys/${encodeURIComponent(id)}/enable`,
     session,
@@ -132,7 +144,7 @@ export async function enableDiscoveryKey(session: InternAiSession, token: string
 
 /** 注销 Discovery 的 key。 */
 export async function deleteDiscoveryKey(session: InternAiSession, token: string, id: string): Promise<void> {
-  await consoleApi<any>(
+  await consoleApi<unknown>(
     INTERN_AI_DISCOVERY_BASE,
     `/api/tokenplan/v1/keys/${encodeURIComponent(id)}`,
     session,

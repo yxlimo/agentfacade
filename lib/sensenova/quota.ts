@@ -28,6 +28,8 @@
 import { consoleApi } from "./platform.ts";
 import { SENSENOVA_PLATFORM_BASE } from "./config.ts";
 import type { SenseNovaSession } from "./auth.ts";
+// 上游的答复是什么形状由上游定：读字段前先收窄。
+import { jsonObjectOf } from "../dialect/json-value.ts";
 
 /** 一个滚动窗口。 */
 export interface SenseNovaWindow {
@@ -95,42 +97,47 @@ function num(value: unknown): number {
 }
 
 /** 读一个滚动窗口。 */
-function parseWindow(raw: any): SenseNovaWindow {
+function parseWindow(raw: unknown): SenseNovaWindow {
+  const record = jsonObjectOf(raw);
   return {
-    limit: num(raw?.limit),
-    used: num(raw?.used),
-    remaining: num(raw?.remaining),
-    resetAt: num(raw?.reset_at),
+    limit: num(record?.limit),
+    used: num(record?.used),
+    remaining: num(record?.remaining),
+    resetAt: num(record?.reset_at),
   };
 }
 
 /** 读一个池子。 */
-export function parsePool(raw: any): SenseNovaPool {
-  const poolType = String(raw?.pool_type ?? "");
+export function parsePool(raw: unknown): SenseNovaPool {
+  const record = jsonObjectOf(raw);
+  const poolType = String(record?.pool_type ?? "");
+  const modelIds = record?.model_ids;
   return {
-    id: String(raw?.id ?? ""),
-    name: String(raw?.name ?? ""),
+    id: String(record?.id ?? ""),
+    name: String(record?.name ?? ""),
     kind: classifyPoolType(poolType),
     poolType,
-    modelIds: Array.isArray(raw?.model_ids) ? raw.model_ids.map((m: unknown) => String(m)) : [],
-    window5h: parseWindow(raw?.window_5h),
-    window7d: parseWindow(raw?.window_7d),
-    grantBalance: num(raw?.grant_balance),
-    nearestGrantExpiry: num(raw?.nearest_grant_expiry),
-    nearestGrantExpiringBalance: num(raw?.nearest_grant_expiring_balance),
+    modelIds: Array.isArray(modelIds) ? modelIds.map(String) : [],
+    window5h: parseWindow(record?.window_5h),
+    window7d: parseWindow(record?.window_7d),
+    grantBalance: num(record?.grant_balance),
+    nearestGrantExpiry: num(record?.nearest_grant_expiry),
+    nearestGrantExpiringBalance: num(record?.nearest_grant_expiring_balance),
   };
 }
 
 /** 读一次额度查询。 */
-export function parsePoolUsage(body: any): SenseNovaPoolUsage {
-  const pools = Array.isArray(body?.pools) ? body.pools : [];
+export function parsePoolUsage(body: unknown): SenseNovaPoolUsage {
+  const record = jsonObjectOf(body);
+  const plan = jsonObjectOf(record?.plan);
+  const pools = record?.pools;
   return {
     plan: {
-      id: String(body?.plan?.id ?? ""),
-      name: String(body?.plan?.name ?? ""),
-      type: String(body?.plan?.type ?? ""),
+      id: String(plan?.id ?? ""),
+      name: String(plan?.name ?? ""),
+      type: String(plan?.type ?? ""),
     },
-    pools: pools.map(parsePool),
+    pools: Array.isArray(pools) ? pools.map(parsePool) : [],
   };
 }
 
@@ -232,7 +239,7 @@ export async function poolUsage(
   session: SenseNovaSession,
   endpointBase: string = SENSENOVA_PLATFORM_BASE,
 ): Promise<SenseNovaPoolUsage> {
-  const body = await consoleApi<any>("/console/v1/tokenplan/pool-usage", session, { base: endpointBase });
+  const body = await consoleApi<unknown>("/console/v1/tokenplan/pool-usage", session, { base: endpointBase });
   return parsePoolUsage(body);
 }
 

@@ -5,6 +5,8 @@
 import { readSession, writeSession } from "../../session.ts";
 import { deleteSecret, getSecret } from "../../store.ts";
 import { providerSecretId } from "../../providers.ts";
+// 数据库里那份会话的形状是旧版本留下的：读之前先收窄。
+import { jsonObjectOf } from "../../dialect/json-value.ts";
 
 /**
  * 会话在数据库里的名字。
@@ -68,7 +70,7 @@ export interface InternAiSession {
 export function loadSession(providerId = "intern-ai"): InternAiSession | null {
   // 旧记录里那个按子站分的数组不再读：里面还存着已经不用的 Chat token，
   // 也不会被任何接口用到。读不出来就当没登录，重新贴一次 token 就行。
-  const valid = (raw: any) => !!raw?.token;
+  const valid = (raw: unknown): boolean => Boolean(jsonObjectOf(raw)?.token);
   const session = readSession<InternAiSession>(sessionId(providerId), valid);
   return session;
 }

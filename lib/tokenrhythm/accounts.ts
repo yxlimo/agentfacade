@@ -31,7 +31,8 @@ import { dataDir as sharedDataDir } from "../paths.ts";
 import { deleteSecret, getSecret, setSecret } from "../store.ts";
 import { providerSecretId } from "../providers.ts";
 import { registerLoginFlow, type LoginContext, type LoginTicket, type SubmitInput } from "../login-flow.ts";
-
+// 存下来的那份会话的形状是旧版本留下的：读之前先收窄。
+import { jsonObjectOf } from "../dialect/json-value.ts";
 // 地址住在 lib/tokenrhythm/config.ts（叶子模块）：这一层与 kinds 那一层互相
 // 引着，地址放在外面，两边读的是同一份常量。
 import { TOKENRHYTHM_API_BASE } from "./config.ts";
@@ -114,14 +115,17 @@ export function sessionId(accountId: string): string {
 }
 
 /** Is this session one the platform would still accept? */
-function validSession(raw: any): boolean {
-  if (!raw?.cookie) return false;
+function validSession(raw: unknown): boolean {
+  const record = jsonObjectOf(raw);
+  if (!record?.cookie) return false;
+  const expiresAtMs = record.expiresAtMs;
   // The cookie lives for thirty days; an expired one is no session.
-  if (typeof raw.expiresAtMs === "number" && raw.expiresAtMs < Date.now()) return false;
+  if (typeof expiresAtMs === "number" && expiresAtMs < Date.now()) return false;
   // A session written before the CSRF value was read properly carries the
   // cookie's attributes with it ("…; Max-Age"). The platform would refuse
   // every write with it, so such a session is no session either.
-  if (typeof raw.csrf === "string" && raw.csrf.includes(";")) return false;
+  const csrf = record.csrf;
+  if (typeof csrf === "string" && csrf.includes(";")) return false;
   return true;
 }
 
@@ -140,7 +144,7 @@ function validSession(raw: any): boolean {
  */
 export function loadSession(accountId: string): TokenRhythmSession | null {
   const id = sessionId(accountId);
-  const raw = getSecret<any>(id);
+  const raw = getSecret<Partial<TokenRhythmSession>>(id);
   if (raw && typeof raw.cookie === "string") {
     const session = { ...(raw as TokenRhythmSession), accountId };
     return validSession(session) ? session : null;
@@ -202,6 +206,15 @@ export class TokenRhythmError extends Error {
 export type TokenRhythmErrorKind = "unauthorized" | "rate_limited" | "unknown";
 
 /**
+ * 登录回答的样子。
+ *
+ * {code, data:{user:{id,name}}}：会话在 cookie 里，正文里给的是这个账号是谁。
+ */
+interface LoginAnswer {
+  data?: { user?: { id?: string | number; name?: string } };
+}
+
+/**
  * 用一组账号密码登录，把会话拿回来（不存）。
  *
  * 存着的凭据走 login()，面板上临时输的走 loginWithCredentials()。
@@ -225,7 +238,7 @@ async function requestLogin(
   if (!cookie.includes("tr_session=")) {
     throw new TokenRhythmError("登录没有拿到会话 cookie", 502);
   }
-  let body: any = {};
+  let body: LoginAnswer = {};
   try {
     body = JSON.parse(text);
   } catch {

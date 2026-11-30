@@ -10,6 +10,8 @@ import { tokenFingerprint } from "../../credential.ts";
 import { setSecret } from "../../store.ts";
 import { InternAiError, classify } from "./errors.ts";
 import { USER_AGENT, TIMEOUT_MS, readJson } from "./http.ts";
+// 上游的答复是什么形状由上游定：读字段前先收窄。
+import { jsonObjectOf } from "../../dialect/json-value.ts";
 import {
   ssoAuthorizationCode,
   ssoLogin,
@@ -48,7 +50,7 @@ export async function exchangeCode(code: string): Promise<string> {
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   const body = await readJson(r);
-  const token = body?.data?.token;
+  const token = jsonObjectOf(jsonObjectOf(body)?.data)?.token;
   if (!r.ok || !token) {
     throw classify(r.status, body, "Discovery 子站换 token 失败");
   }

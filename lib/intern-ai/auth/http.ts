@@ -8,7 +8,7 @@ export const USER_AGENT =
   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36";
 
 /** 读一个 JSON 响应，读不出来就当它没有内容。 */
-export async function readJson(res: Response): Promise<any> {
+export async function readJson(res: Response): Promise<unknown> {
   const text = await res.text();
   if (!text) return null;
   try {

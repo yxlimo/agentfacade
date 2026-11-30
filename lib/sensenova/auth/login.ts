@@ -10,7 +10,9 @@ import {
 import { setSecret } from "../../store.ts";
 import { SenseNovaError, classify } from "./errors.ts";
 import { CookieJar, TIMEOUT_MS, hop, readJson } from "./http.ts";
-import { accountId, saveSession, storedAccount, type SenseNovaSession } from "./session.ts";
+import { accountId, saveSession, storedAccount, type OAuthTokenAnswer, type SenseNovaSession } from "./session.ts";
+// 上游的答复是什么形状由上游定：读字段前先收窄。
+import { jsonObjectOf } from "../../dialect/json-value.ts";
 
 /** 登录时发给身份服务的那份请求体。 */
 export function loginBody(user: string, password: string, challenge: string): Record<string, unknown> {
@@ -78,15 +80,16 @@ export async function loginSession(
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   const body2 = await readJson(r2);
+  const record = jsonObjectOf(body2);
   if (!r2.ok) {
     throw classify(r2.status, body2, "登录失败");
   }
-  if (!body2?.redirect) {
+  if (!record?.redirect) {
     throw new SenseNovaError("upstream", "登录失败：身份服务没有返回继续登录的地址");
   }
 
   // 第 3 步：跟着那个地址走完同意页，最后带着授权码回来。
-  const code = await followToCode(body2.redirect, cookies);
+  const code = await followToCode(String(record.redirect), cookies);
   if (!code) {
     throw new SenseNovaError("upstream", "登录失败：走完登录流程没有拿到授权码");
   }
@@ -130,7 +133,7 @@ async function followToCode(start: string, cookies: CookieJar): Promise<string> 
 }
 
 /** 授权码换 token。 */
-async function exchangeCode(code: string, codeVerifier: string, state: string): Promise<any> {
+async function exchangeCode(code: string, codeVerifier: string, state: string): Promise<OAuthTokenAnswer> {
   const r = await fetch(`${SENSENOVA_PLATFORM_BASE}/oauth2/token`, {
     method: "POST",
     headers: {
@@ -147,7 +150,7 @@ async function exchangeCode(code: string, codeVerifier: string, state: string): 
     }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  const body = await readJson(r);
+  const body = await readJson<OAuthTokenAnswer>(r);
   if (!r.ok || !body?.access_token) {
     throw classify(r.status, body, "换 token 失败");
   }

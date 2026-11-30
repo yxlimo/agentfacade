@@ -16,6 +16,8 @@ import { SENSENOVA_INFER_BASE } from "./config.ts";
 // 计费的形状与读法只在 lib/catalog-billing.ts（描述符表 + 读取器）：这里把上游回
 // 的那一条交给它，不自己拆币种与单位。
 import { billingFor, type ModelBilling } from "../catalog-billing.ts";
+// 上游的答复是什么形状由上游定：读字段前先收窄，别让形状不明的东西到处传。
+import { jsonObjectOf } from "../dialect/json-value.ts";
 
 /** 推理端点上的一个模型。 */
 export interface SenseNovaModel {
@@ -43,18 +45,22 @@ export interface SenseNovaModel {
 }
 
 /** 把接口返回的一行读成模型。 */
-export function parseModelRow(row: any): SenseNovaModel {
+export function parseModelRow(row: unknown): SenseNovaModel {
   // 这个模块就是 SenseNova，所以只拿 kind 查描述符：平台行叫什么名字与价格无关
   // （用户自己起的 id 不影响这一条怎么读）。
   const billing = billingFor({ kind: "sensenova" }, row);
+  const record = jsonObjectOf(row);
+  const inputModalities = record?.input_modalities;
+  const outputModalities = record?.output_modalities;
+  const features = record?.supported_features;
   return {
-    id: String(row?.id ?? ""),
-    name: String(row?.name ?? row?.id ?? ""),
-    contextLength: Number(row?.context_length ?? 0) || 0,
-    maxOutputLength: Number(row?.max_output_length ?? 0) || 0,
-    inputModalities: Array.isArray(row?.input_modalities) ? row.input_modalities.map(String) : [],
-    outputModalities: Array.isArray(row?.output_modalities) ? row.output_modalities.map(String) : [],
-    features: Array.isArray(row?.supported_features) ? row.supported_features.map(String) : [],
+    id: String(record?.id ?? ""),
+    name: String(record?.name ?? record?.id ?? ""),
+    contextLength: Number(record?.context_length ?? 0) || 0,
+    maxOutputLength: Number(record?.max_output_length ?? 0) || 0,
+    inputModalities: Array.isArray(inputModalities) ? inputModalities.map(String) : [],
+    outputModalities: Array.isArray(outputModalities) ? outputModalities.map(String) : [],
+    features: Array.isArray(features) ? features.map(String) : [],
     // mode: none 是不取；unknown 是个结论，要留着。
     ...(billing.mode === "none" ? {} : { billing }),
   };
@@ -74,17 +80,20 @@ export async function listModels(apiKey: string): Promise<SenseNovaModel[]> {
     signal: AbortSignal.timeout(20_000),
   });
   const text = await r.text();
-  let body: any = null;
+  let body: unknown = null;
   try {
     body = text ? JSON.parse(text) : null;
   } catch {
     body = null;
   }
+  const record = jsonObjectOf(body);
   if (!r.ok) {
-    const message = String(body?.error?.message ?? body?.message ?? "").slice(0, 200);
+    const error = jsonObjectOf(record?.error);
+    const message = String(error?.message ?? record?.message ?? "").slice(0, 200);
     // 这里的错误形状是上游自己的：{"error":{"code":16,"message":"…"}}
     throw new Error(`问模型清单失败（HTTP ${r.status}）${message ? `：${message}` : ""}`);
   }
-  const rows = Array.isArray(body) ? body : Array.isArray(body?.data) ? body.data : [];
+  const listed = Array.isArray(body) ? body : record?.data;
+  const rows = Array.isArray(listed) ? listed : [];
   return rows.map(parseModelRow);
 }

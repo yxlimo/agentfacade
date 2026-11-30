@@ -25,6 +25,8 @@
 import { INTERN_AI_DISCOVERY_BASE } from "./config.ts";
 import { consoleApi } from "./platform.ts";
 import type { InternAiSession } from "./auth.ts";
+// 上游的答复是什么形状由上游定：读字段前先收窄。
+import { jsonObjectOf } from "../dialect/json-value.ts";
 
 /** 平台的时间是「本地时间（UTC+8），没有时区」，或者 ISO 串。 */
 export type PlatformTime = string;
@@ -162,14 +164,15 @@ export function num(value: unknown): number {
 }
 
 /** 读一个额度窗口。 */
-export function parseCreditWindow(name: string, raw: any): InternAiCreditWindow {
+export function parseCreditWindow(name: string, raw: unknown): InternAiCreditWindow {
+  const record = jsonObjectOf(raw);
   return {
     window: name,
-    enabled: raw?.enabled === true,
-    limitCredits: num(raw?.limit_credits),
-    remainingCredits: num(raw?.remaining_credits),
-    usedCredits: num(raw?.used_credits),
-    nextRecoverAt: String(raw?.next_recover_at ?? ""),
+    enabled: record?.enabled === true,
+    limitCredits: num(record?.limit_credits),
+    remainingCredits: num(record?.remaining_credits),
+    usedCredits: num(record?.used_credits),
+    nextRecoverAt: String(record?.next_recover_at ?? ""),
   };
 }
 
@@ -178,86 +181,96 @@ export function parseCreditWindow(name: string, raw: any): InternAiCreditWindow 
  *
  * 窗口的 key 是 "5h" 和 "7d"，别的地方写的是 window_5h，这里是平台的原样。
  */
-export function parseBalance(body: any): InternAiBalance {
-  const windows = body?.usage_windows ?? {};
+export function parseBalance(body: unknown): InternAiBalance {
+  const record = jsonObjectOf(body);
+  const windows = jsonObjectOf(record?.usage_windows);
+  const accessStatus = record?.access_status;
   return {
-    availableCredits: num(body?.available_credits),
-    activePackageCount: num(body?.active_package_count),
-    window5h: parseCreditWindow("5h", windows["5h"]),
-    window7d: parseCreditWindow("7d", windows["7d"]),
-    used: num(body?.used),
-    accessStatus:
-      body?.access_status === undefined || body?.access_status === null
-        ? null
-        : num(body.access_status),
-    rpmLimit: num(body?.rpm_limit),
-    decisionRpmLimit: num(body?.decision_rpm_limit),
-    tpmLimit: num(body?.tpm_limit),
-    calculatedAt: String(body?.calculated_at ?? ""),
+    availableCredits: num(record?.available_credits),
+    activePackageCount: num(record?.active_package_count),
+    window5h: parseCreditWindow("5h", windows?.["5h"]),
+    window7d: parseCreditWindow("7d", windows?.["7d"]),
+    used: num(record?.used),
+    accessStatus: accessStatus === undefined || accessStatus === null ? null : num(accessStatus),
+    rpmLimit: num(record?.rpm_limit),
+    decisionRpmLimit: num(record?.decision_rpm_limit),
+    tpmLimit: num(record?.tpm_limit),
+    calculatedAt: String(record?.calculated_at ?? ""),
   };
 }
 
 /** 读一批墨点。 */
-export function parseCreditPack(row: any): InternAiCreditPack {
+export function parseCreditPack(row: unknown): InternAiCreditPack {
+  const record = jsonObjectOf(row);
+  const cycle = jsonObjectOf(record?.current_cycle);
   return {
-    id: String(row?.pkg_id ?? ""),
-    issuedAt: String(row?.issued_at ?? ""),
-    cycleType: String(row?.cycle_type ?? ""),
-    cycleStartAt: String(row?.current_cycle?.start_at ?? ""),
-    cycleEndAt: String(row?.current_cycle?.end_at ?? ""),
-    totalCredits: num(row?.total_credits),
-    remainingCredits: num(row?.remaining_credits),
-    status: String(row?.status ?? ""),
-    incomeExpenseType: String(row?.income_expense_type ?? ""),
-    remark: String(row?.remark ?? ""),
-    effectiveAt: String(row?.effective_at ?? ""),
-    expireAt: String(row?.expire_at ?? ""),
+    id: String(record?.pkg_id ?? ""),
+    issuedAt: String(record?.issued_at ?? ""),
+    cycleType: String(record?.cycle_type ?? ""),
+    cycleStartAt: String(cycle?.start_at ?? ""),
+    cycleEndAt: String(cycle?.end_at ?? ""),
+    totalCredits: num(record?.total_credits),
+    remainingCredits: num(record?.remaining_credits),
+    status: String(record?.status ?? ""),
+    incomeExpenseType: String(record?.income_expense_type ?? ""),
+    remark: String(record?.remark ?? ""),
+    effectiveAt: String(record?.effective_at ?? ""),
+    expireAt: String(record?.expire_at ?? ""),
   };
 }
 
 /** 读一笔流水。 */
-export function parseTransaction(row: any): InternAiTransaction {
+export function parseTransaction(row: unknown): InternAiTransaction {
+  const record = jsonObjectOf(row);
   return {
-    occurredAt: String(row?.occurred_at ?? ""),
-    creditDelta: num(row?.credit_delta),
-    incomeExpenseType: String(row?.income_expense_type ?? ""),
-    incomeExpenseTypeName: String(row?.income_expense_type_name ?? ""),
-    packageId: String(row?.pkg_id ?? ""),
-    model: String(row?.model ?? ""),
-    requestCount: num(row?.request_count),
-    remark: String(row?.remark ?? ""),
+    occurredAt: String(record?.occurred_at ?? ""),
+    creditDelta: num(record?.credit_delta),
+    incomeExpenseType: String(record?.income_expense_type ?? ""),
+    incomeExpenseTypeName: String(record?.income_expense_type_name ?? ""),
+    packageId: String(record?.pkg_id ?? ""),
+    model: String(record?.model ?? ""),
+    requestCount: num(record?.request_count),
+    remark: String(record?.remark ?? ""),
   };
 }
 
 /** 读一页流水。 */
-export function parseTransactionPage(body: any): InternAiTransactionPage {
-  const items = Array.isArray(body?.items) ? body.items : Array.isArray(body) ? body : [];
+export function parseTransactionPage(body: unknown): InternAiTransactionPage {
+  const record = jsonObjectOf(body);
+  const listed = Array.isArray(body) ? body : record?.items;
+  const items = Array.isArray(listed) ? listed : [];
   return {
     items: items.map(parseTransaction),
-    total: num(body?.total ?? items.length),
+    total: num(record?.total ?? items.length),
   };
 }
 
 /** 读一次用量汇总。 */
-export function parseUsageSummary(body: any): InternAiUsageSummary {
-  const summary = body?.summary ?? {};
-  const daily = Array.isArray(body?.daily_usage) ? body.daily_usage : [];
+export function parseUsageSummary(body: unknown): InternAiUsageSummary {
+  const record = jsonObjectOf(body);
+  const summary = jsonObjectOf(record?.summary);
+  const daily = record?.daily_usage;
   return {
-    ssoUid: String(body?.sso_uid ?? ""),
-    startDate: String(body?.start_date ?? ""),
-    endDate: String(body?.end_date ?? ""),
-    totalTokens: num(summary.total_tokens),
-    requestCount: num(summary.request_count),
-    consumedCredits: num(summary.consumed_credits),
-    inputCachedTokens: num(summary.input_cached_tokens),
-    inputUncachedTokens: num(summary.input_uncached_tokens),
-    outputTokens: num(summary.output_tokens),
-    dailyUsage: daily.map((row: any) => ({
-      date: String(row?.date ?? ""),
-      totalTokens: num(row?.total_tokens),
-      requestCount: num(row?.request_count),
-      consumedCredits: num(row?.consumed_credits),
-    })),
+    ssoUid: String(record?.sso_uid ?? ""),
+    startDate: String(record?.start_date ?? ""),
+    endDate: String(record?.end_date ?? ""),
+    totalTokens: num(summary?.total_tokens),
+    requestCount: num(summary?.request_count),
+    consumedCredits: num(summary?.consumed_credits),
+    inputCachedTokens: num(summary?.input_cached_tokens),
+    inputUncachedTokens: num(summary?.input_uncached_tokens),
+    outputTokens: num(summary?.output_tokens),
+    dailyUsage: Array.isArray(daily)
+      ? daily.map((row) => {
+          const item = jsonObjectOf(row);
+          return {
+            date: String(item?.date ?? ""),
+            totalTokens: num(item?.total_tokens),
+            requestCount: num(item?.request_count),
+            consumedCredits: num(item?.consumed_credits),
+          };
+        })
+      : [],
   };
 }
 
@@ -284,7 +297,7 @@ export async function balance(
   token: string,
   endpointBase: string = INTERN_AI_DISCOVERY_BASE,
 ): Promise<InternAiBalance> {
-  const data = await consoleApi<any>(
+  const data = await consoleApi<unknown>(
     consoleRoot(endpointBase),
     "/api/tokenplan/v1/credits/balance",
     session,
@@ -300,14 +313,16 @@ export async function creditPacks(
   endpointBase: string = INTERN_AI_DISCOVERY_BASE,
   query: Record<string, string | number | undefined> = {},
 ): Promise<InternAiCreditPack[]> {
-  const data = await consoleApi<any>(
+  const data = await consoleApi<unknown>(
     consoleRoot(endpointBase),
     "/api/tokenplan/v1/credits/packages",
     session,
     token,
     { query },
   );
-  const rows = Array.isArray(data?.packages) ? data.packages : Array.isArray(data) ? data : [];
+  const record = jsonObjectOf(data);
+  const listed = Array.isArray(data) ? data : record?.packages;
+  const rows = Array.isArray(listed) ? listed : [];
   return rows.map(parseCreditPack);
 }
 
@@ -317,7 +332,7 @@ export async function transactions(
   token: string,
   query: Record<string, string | number | undefined> = {},
 ): Promise<InternAiTransactionPage> {
-  const data = await consoleApi<any>(
+  const data = await consoleApi<unknown>(
     INTERN_AI_DISCOVERY_BASE,
     "/api/tokenplan/v1/credits/transactions",
     session,
@@ -337,7 +352,7 @@ export async function usageSummary(
   token: string,
   query: { start_date: string; end_date: string; model?: string },
 ): Promise<InternAiUsageSummary> {
-  const data = await consoleApi<any>(
+  const data = await consoleApi<unknown>(
     INTERN_AI_DISCOVERY_BASE,
     "/api/tokenplan/v1/usage/summary",
     session,
