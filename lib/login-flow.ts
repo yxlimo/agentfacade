@@ -72,6 +72,19 @@ export interface SubmitInput {
 }
 
 /**
+ * 换码 / 回填 token 的结果：一句话、凭据 id、落在哪个账号上。
+ *
+ * 与 admin 层的 PasswordLoginResult 形状一样但独立定义在这里：这一层是
+ * 插件（平台）与通用层之间的契约，插件不该反过来依赖 admin 层。
+ */
+export interface LoginOutcome {
+  ok: boolean;
+  message: string;
+  credentialId: string;
+  accountId: string;
+}
+
+/**
  * 一条平台的登录链。
  *
  * `poll` 与 `submit` 至少有一个。有的平台自己就在里头等到结果（WorkBuddy
@@ -101,6 +114,19 @@ export interface LoginFlow<T = unknown> {
   commit(ctx: LoginContext, session: T): Promise<string> | string;
   /** 阶段三：派生资源（推理 key / 设备 id / 租户）。失败只报告，不改登录结果。 */
   derive?(ctx: LoginContext, session: T): Promise<void>;
+  /**
+   * 授权码换凭据：浏览器里拿到 code，换成子站的 token 存上。
+   *
+   * 可选能力，由平台自己登记：通用层（lib/admin/login/exchange.ts）只问
+   * 「这个平台有没有」，不认平台名 —— 登记了的直接分派，没登记的回
+   * 「这个平台不使用授权码」，新平台登记能力即可用，不用改通用层。
+   */
+  exchangeCode?(ctx: LoginContext, code: string): Promise<LoginOutcome>;
+  /**
+   * 回填 token：人机校验要人点，让人在浏览器里点完把 token 拿回来存上。
+   * 与 exchangeCode 同理：能力由平台登记，通用层只分派。
+   */
+  importToken?(ctx: LoginContext, token: string): Promise<LoginOutcome>;
 }
 
 const flows = new Map<string, LoginFlow<any>>();

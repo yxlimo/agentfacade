@@ -19,6 +19,7 @@ import { regionOf as workBuddyRegionOf } from "../../workbuddy/auth.ts";
 import "../../tokenrhythm/accounts.ts";
 // Side-effect import: this module registers sensenova's login flow
 import "../../sensenova/auth.ts";
+
 // Side-effect import: this module registers intern-ai's login flow
 import "../../intern-ai/login-flow.ts";
 
