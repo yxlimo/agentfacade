@@ -39,7 +39,7 @@
 
 import { createServer, type Server } from 'node:http';
 import { readFileSync } from 'node:fs';
-import { decodeLegacyBody, legacyModelKey } from '../test/legacy-wire.ts';
+import { decodeLegacyBody, legacyModelKey } from '../test/shared/legacy-wire.ts';
 
 /** 假上游的端口：`test/panel-e2e-app.sh` 里的默认值与这里必须一致。 */
 export const UPSTREAM_PORT = Number(process.env.PANEL_E2E_UPSTREAM_PORT ?? 6820);

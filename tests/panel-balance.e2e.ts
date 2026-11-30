@@ -150,21 +150,27 @@ test('左连接：没有账号的平台也在，行上写「没有账号 · 暂�
   screen,
 }) => {
   await startPanelUpstream();
-  await openBalance(screen, app);
+  const emptyPlatform = 'balance-empty';
+  try {
+    // 启动播种没了：没有账号的那一行由用例自己建，断言仍是「左连接」那几件事。
+    await seedPlatform({ id: emptyPlatform, label: '没有账号的平台', kind: 'openai' });
+    await openBalance(screen, app);
 
-  // minimax 是预置行，这次运行里没有账号 —— 它照样占一行。
-  const row = rowOf(screen, 'minimax');
-  await expect(row).toBeVisible();
-  await expect(row).toContainText('没有账号');
-  await expect(row).toContainText('暂无额度数据');
+    const row = rowOf(screen, emptyPlatform);
+    await expect(row).toBeVisible();
+    await expect(row).toContainText('没有账号');
+    await expect(row).toContainText('暂无额度数据');
 
-  // 展开后明细区里摆的是那份 role="note" 的「暂无额度数据」，不是 0。
-  await rowButton(row).click();
-  const detail = screen.getByLabel('minimax 额度明细');
-  await expect(detail).toBeVisible();
-  const notice = detail.getByLabel('暂无额度数据');
-  await expect(notice).toBeVisible();
-  await expect(notice).toHaveText('暂无额度数据');
+    // 展开后明细区里摆的是那份 role="note" 的「暂无额度数据」，不是 0。
+    await rowButton(row).click();
+    const detail = screen.getByLabel(`${emptyPlatform} 额度明细`);
+    await expect(detail).toBeVisible();
+    const notice = detail.getByLabel('暂无额度数据');
+    await expect(notice).toBeVisible();
+    await expect(notice).toHaveText('暂无额度数据');
+  } finally {
+    await dropPlatform(emptyPlatform).catch(() => {});
+  }
 });
 
 test('默认收起，点开才展开；再点收起，明细区从 DOM 里拿掉（不是 hidden）', async ({
@@ -210,10 +216,12 @@ test('收起只摆前 5 条；「展开全部」之后全都在；「收起」�
   screen,
 }) => {
   await startPanelUpstream();
+  // 新库没有启动播种的 6 条：这里自己铺 6 条开放平台来验「超过 5 条」的分界。
+  const added = ['aa-extra1', 'aa-extra2', 'aa-extra3', 'aa-extra4', 'aa-extra5', 'aa-extra6'];
   try {
-    // 预置 6 条，再加两条凑过 5。
-    await seedPlatform({ id: 'aa-extra1', label: '多出来的一家', kind: 'openai' });
-    await seedPlatform({ id: 'aa-extra2', label: '再多家的一家', kind: 'openai' });
+    for (const id of added) {
+      await seedPlatform({ id, label: `多出来的一家 ${id}`, kind: 'openai' });
+    }
 
     await openBalance(screen, app);
 
@@ -238,8 +246,7 @@ test('收起只摆前 5 条；「展开全部」之后全都在；「收起」�
       screen.getByRole('button', { name: `展开全部 ${total} 个平台` }),
     ).toBeVisible();
   } finally {
-    await dropPlatform('aa-extra1').catch(() => {});
-    await dropPlatform('aa-extra2').catch(() => {});
+    for (const id of added) await dropPlatform(id).catch(() => {});
   }
 });
 

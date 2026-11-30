@@ -433,11 +433,10 @@ test('跨页一致：改完次序，额度页与签到页的行次序跟着走',
   expect(seededOrder).toEqual(['sort-gamma', 'sort-alpha', 'sort-beta']);
   await screen.getByRole('button', { name: '完成排序' }).click();
 
-  // 额度页：默认收起只摆前几条，先「展开全部」让九条都在，再读行的先后。
-  // 清单没到时页面摆的是骨架（空的 ul 同名），所以要等真行出来。
+  // 额度页：新库里只有本用例铺的三条，全部直接可见（不再有启动播种的六条，
+  // 所以没有「展开全部」按钮）；等真行出来再读行的先后。
   await screen.getByRole('link', { name: '额度' }).click();
   await expect(screen.getByRole('heading', { name: '额度' })).toBeVisible();
-  await screen.getByRole('button', { name: /展开全部/ }).click();
   for (const id of SEEDED_IDS) {
     await expect(screen.getByLabel(`${id} 额度行`, { exact: false })).toBeVisible();
   }

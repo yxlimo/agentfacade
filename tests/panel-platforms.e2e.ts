@@ -12,6 +12,7 @@ import {
   dropPlatform,
   expectSamePage,
   login,
+  ensurePlatform,
   markPage,
   seedOpenPlatform,
 } from './panel.ts';
@@ -32,22 +33,24 @@ async function openPlatforms(screen: Screen, browser: Browser): Promise<void> {
   await expect(browser).toHaveURL('/admin/upstreams');
 }
 
-test('平台页：六个预置的模拟客户端都在，行里没有地址与额度插件', async ({
+test('平台页：新库不自动建模拟客户端；按目录建出 qoder 后，行里没有地址与额度插件', async ({
   app,
   screen,
   browser,
 }) => {
-  await app.open();
-  await openPlatforms(screen, browser);
+  // 启动播种已经删掉：这一行得由用例自己建，身份从产品目录取。
+  await ensurePlatform('qoder');
+  try {
+    await app.open();
+    await openPlatforms(screen, browser);
 
-  for (const label of SIMULATED) {
-    await expect(rowOf(screen, label)).toBeVisible();
-  }
-  // 模拟客户端的地址与额度归代码，面板不摆这两格 —— 摆出来等于让人以为能填。
-  for (const label of ['MiniMax Code', 'Qoder（中国区）', 'WorkBuddy（中国区）']) {
-    const row = rowOf(screen, label);
+    const row = rowOf(screen, 'Qoder（全球区）');
+    await expect(row).toBeVisible();
+    // 模拟客户端的地址与额度归代码，面板不摆这两格 —— 摆出来等于让人以为能填。
     await expect(row.getByText('额度插件', { exact: false })).toHaveCount(0);
     await expect(row.getByText('地址', { exact: false })).toHaveCount(0);
+  } finally {
+    await dropPlatform('qoder').catch(() => {});
   }
 });
 

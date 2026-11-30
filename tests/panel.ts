@@ -12,6 +12,8 @@ import { readFileSync } from 'node:fs';
 import { expect, credentials } from 'e2e';
 import type { Screen } from 'e2e';
 import type { Browser } from '@e2e-dev/web';
+import { ADMIN_ERROR_HEADER, PLATFORM_ALREADY_EXISTS } from '../lib/admin/error-codes.ts';
+import { isSimulatedClientId, SIMULATED_CLIENTS } from '../lib/platform-catalog.ts';
 
 /** 被测实例的地址（`e2e.config.ts` 里给网关定的端口）。 */
 export const BASE = 'http://127.0.0.1:6799';
@@ -31,12 +33,9 @@ function adminToken(): string {
 
 const SERVICE = '/agentfacade.admin.v1.AdminService';
 
-/** 打一个 admin RPC 方法（Connect 的 JSON 形态，跟面板发的一样）。 */
-export async function adminRpc<T = Record<string, unknown>>(
-  method: string,
-  body: Record<string, unknown> = {},
-): Promise<T> {
-  const res = await fetch(`${BASE}${SERVICE}/${method}`, {
+/** 发一个 admin RPC，保留状态码与响应头（机器码在头上），留给幂等建行判断。 */
+async function adminFetch(method: string, body: Record<string, unknown>): Promise<Response> {
+  return await fetch(`${BASE}${SERVICE}/${method}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
@@ -44,11 +43,45 @@ export async function adminRpc<T = Record<string, unknown>>(
     },
     body: JSON.stringify(body),
   });
+}
+
+/** 打一个 admin RPC 方法（Connect 的 JSON 形态，跟面板发的一样）。 */
+export async function adminRpc<T = Record<string, unknown>>(
+  method: string,
+  body: Record<string, unknown> = {},
+): Promise<T> {
+  const res = await adminFetch(method, body);
   const text = await res.text();
   if (!res.ok) {
     throw new Error(`${method} 失败：HTTP ${res.status} ${text.slice(0, 200)}`);
   }
   return (text ? JSON.parse(text) : {}) as T;
+}
+
+/**
+ * 补一行预置模拟客户端的平台：启动播种没了，用例要用它就得自己建。
+ *
+ * 身份只从产品那份目录取（id / 名字 / kind），不在这里抄第二份。同一个网关实例
+ * 在整轮 e2e 里共用，所以「已经建过」当成功；重名的机器码在响应头上，不是正文。
+ */
+export async function ensurePlatform(id: string): Promise<void> {
+  if (!isSimulatedClientId(id)) {
+    throw new Error(`ensurePlatform 只认预置模拟客户端：${id}`);
+  }
+  const preset = SIMULATED_CLIENTS.find((client) => client.id === id && !client.hidden);
+  if (!preset) throw new Error(`预置目录里没有可见的 ${id}`);
+  const res = await adminFetch('AddPlatform', {
+    id: preset.id,
+    label: preset.label,
+    baseUrl: '',
+    kind: preset.kind,
+  });
+  if (res.ok) return;
+  if (res.status === 409 && res.headers.get(ADMIN_ERROR_HEADER) === PLATFORM_ALREADY_EXISTS) {
+    return;
+  }
+  const text = await res.text();
+  throw new Error(`AddPlatform 失败：HTTP ${res.status} ${text.slice(0, 200)}`);
 }
 
 /**
@@ -108,6 +141,9 @@ export async function addAccount(
   platform: string,
   alias: string,
 ): Promise<string> {
+  // 启动不再播种预置行：模拟客户端用到它时按目录补建（已建过当成功）。
+  // 开放平台的行由用例自己 seedPlatform，不在这里凭空造。
+  if (isSimulatedClientId(platform)) await ensurePlatform(platform);
   const result = await adminRpc<{ id?: string }>('AddAccount', {
     platform,
     alias,
