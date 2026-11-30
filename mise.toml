@@ -718,7 +718,7 @@ depends = ["test:router:session-balance", "test:selection", "test:policy", "test
 
 [tasks."check:deliver"]
 description = "Response delivery: streaming frames, backpressure, dialects, client-gone and log scrubbing (lib/router, lib/dialect, lib/log-scrub)"
-depends = ["test:deliver:frames", "test:deliver:backpressure", "test:peek:stream", "test:stream:idle", "test:silence:e2e", "test:idle:retryable", "test:send-error:retry-header", "test:deliver:cut", "test:stream:limits", "test:empty-answer", "test:dialect:stream", "test:dialect:cache", "test:json:value", "test:effort", "test:client:gone", "test:log:scrub", "test:scrub:client"]
+depends = ["test:deliver:frames", "test:deliver:backpressure", "test:peek:stream", "test:stream:idle", "test:silence:e2e", "test:idle:retryable", "test:send-error:retry-header", "test:deliver:cut", "test:stream:limits", "test:empty-answer", "test:dialect:stream", "test:dialect:cache", "test:json:value", "test:effort", "test:client:gone", "test:log:scrub", "test:scrub:client", "test:forward:headers"]
 
 [tasks."check:kinds"]
 description = "The upstream kinds: simulated clients and open platforms (lib/kinds, lib/qoder, lib/workbuddy, lib/minimax, lib/zcode, lib/tokenrhythm, lib/intern-ai, lib/qiniu, lib/xinghuo, lib/sensenova)"
@@ -726,11 +726,15 @@ depends = ["test:minimax:fallback", "test:minimax:credits", "test:minimax:credit
 
 [tasks."check:misc"]
 description = "Catalogue parity, cleanup rules, the helper scripts, the privacy scanner and the offline matrix (test/, helper/, check-privacy.ts)"
-depends = ["test:catalog-parity", "test:harness:presets", "test:cleanup", "test:helper", "test:privacy", "test:log", "test:verify", "test:probe", "test:fake-upstream", "test:e2e:matrix", "test:workbuddy", "test:data-dir"]
+depends = ["test:catalog-parity", "test:harness:presets", "test:cleanup", "test:helper", "test:privacy", "test:log", "test:verify", "test:wiring", "test:probe", "test:fake-upstream", "test:e2e:matrix", "test:workbuddy", "test:data-dir"]
 
 [tasks."test:verify"]
 description = "Check the diff-based gate chooser (which gates each change needs)"
 run = "node --experimental-strip-types test/misc/verify-changes-check.ts"
+
+[tasks."test:wiring"]
+description = "Check that every test case is wired into a gate (an orphan test file runs nowhere)"
+run = "node --experimental-strip-types test/misc/wiring-check.ts"
 
 [tasks.verify]
 description = "按 diff 决定要跑哪些门禁并顺序跑它们（--plan 只打印计划，--base <rev> 指定基线）"

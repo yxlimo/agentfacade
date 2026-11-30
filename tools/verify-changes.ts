@@ -248,36 +248,55 @@ const ORDER = [
   "privacy",
 ];
 
-/** glob 变成正则。`**` 跨目录，`*` 不跨目录。 */
-function globToRegExp(pattern: string): RegExp {
-  let out = "";
-  for (let i = 0; i < pattern.length; i++) {
-    const ch = pattern[i];
-    if (ch === "*") {
-      if (pattern[i + 1] === "*") {
-        if (pattern[i + 2] === "/") {
-          out += "(?:.*/)?";
-          i += 2;
-        } else {
-          out += ".*";
-          i += 1;
-        }
-      } else {
-        out += "[^/]*";
+/**
+ * glob 匹配：`*` 不吃 `/`，`**` 吃。
+ *
+ * 为什么不用正则：模式是拼出来的字符串，拼成正则既读不懂，也要防着转义漏掉。
+ * 这里按字符回溯，规则就两条。
+ */
+function globMatches(pattern: string, file: string): boolean {
+  return matchFrom(pattern, 0, file, 0);
+}
+
+/** 从模式与文件各自的当前位置继续匹配。 */
+function matchFrom(pattern: string, pi: number, file: string, fi: number): boolean {
+  if (pi >= pattern.length) return fi >= file.length;
+  if (pattern.startsWith("**", pi)) {
+    // `**/` 是「零个或几个目录」；`**` 后面还有东西就是「任意字符」（含 `/`）。
+    if (pattern[pi + 2] === "/") {
+      if (matchFrom(pattern, pi + 3, file, fi)) return true;
+      for (let at = file.indexOf("/", fi); at !== -1; at = file.indexOf("/", at + 1)) {
+        if (matchFrom(pattern, pi + 3, file, at + 1)) return true;
       }
-    } else if ("\\^$.|+()[]{}".includes(ch)) {
-      out += "\\" + ch;
-    } else {
-      out += ch;
+      return false;
     }
+    for (let at = fi; at <= file.length; at++) {
+      if (matchFrom(pattern, pi + 2, file, at)) return true;
+    }
+    return false;
   }
-  return new RegExp("^" + out + "$");
+  if (pattern[pi] === "*") {
+    // `*` 只吃同一个目录里的字符。
+    let end = fi;
+    while (end < file.length && file[end] !== "/") end++;
+    for (let take = 0; take <= end - fi; take++) {
+      if (matchFrom(pattern, pi + 1, file, fi + take)) return true;
+    }
+    return false;
+  }
+  if (file[fi] !== pattern[pi]) return false;
+  return matchFrom(pattern, pi + 1, file, fi + 1);
+}
+
+/** 一条模式怎么判一个路径。 */
+function globToMatcher(pattern: string): (file: string) => boolean {
+  return (file) => globMatches(pattern, file);
 }
 
 /** 预编译好的规则，省得每个文件重编。 */
 const COMPILED = RULES.map((rule) => ({
   rule,
-  matchers: rule.patterns.map(globToRegExp),
+  matchers: rule.patterns.map(globToMatcher),
 }));
 
 /** 一条规则命中了哪些文件。 */
@@ -316,7 +335,8 @@ interface TomlTask {
 /**
  * 从 mise.toml 的文本里读出所有 `[tasks."..."]` 块。
  *
- * 只认这里用到的两种字段（depends 里的字符串数组、run 里的单行字符串）。
+ * 只认这里用到的两种字段（depends 里的字符串数组、run 的命令文本）。run 有两种
+ * 写法：单行的 `run = "..."` 与多行的 `run = """…"""` / `run = '''…'''`。
  * TOML 是外部输入，宁可解析不出来让调用方从严，也不猜一个半成品清单。
  */
 export function parseTomlTasks(text: string): TomlTask[] {
@@ -326,12 +346,13 @@ export function parseTomlTasks(text: string): TomlTask[] {
     if (current) tasks.push(current);
     current = undefined;
   };
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
     if (line.startsWith("[")) {
       flush();
-      const header = /^\[tasks\."([^"]+)"\]\s*$/.exec(line);
-      current = header ? { name: header[1], depends: [], run: "" } : undefined;
+      const header = /^\[tasks\.(?:"([^"]+)"|([A-Za-z0-9_-]+))\]\s*$/.exec(line);
+      current = header ? { name: header[1] ?? header[2], depends: [], run: "" } : undefined;
       continue;
     }
     if (!current) continue;
@@ -342,7 +363,21 @@ export function parseTomlTasks(text: string): TomlTask[] {
       continue;
     }
     const run = /^run\s*=\s*"([^"\n]*)"\s*$/.exec(line);
-    if (run) current.run = run[1];
+    if (run) {
+      current.run = run[1];
+      continue;
+    }
+    // 多行的 run：整段收下来，段里的行不再当键看（里面的 [ ] 会骗过上面的判断）。
+    const block = /^run\s*=\s*("""|''')/.exec(line);
+    if (block) {
+      const quote = block[1];
+      const body: string[] = [];
+      for (i = i + 1; i < lines.length; i++) {
+        if (lines[i].trim() === quote) break;
+        body.push(lines[i]);
+      }
+      current.run = body.join("\n");
+    }
   }
   flush();
   return tasks;
@@ -435,7 +470,7 @@ export function matchRules(files: string[]): RuleHit[] {
   // 先各算各的，再让更具体的规则把笼统规则里的同一批文件拿掉。
   const matched = new Map<string, string[]>();
   for (const { rule, matchers } of COMPILED) {
-    const hit = files.filter((file) => matchers.some((m) => m.test(file)));
+    const hit = files.filter((file) => matchers.some((m) => m(file)));
     if (hit.length > 0) matched.set(rule.id, hit);
   }
   for (const { rule, matchers } of COMPILED) {
@@ -443,7 +478,7 @@ export function matchRules(files: string[]): RuleHit[] {
     for (const id of rule.supersedes) {
       const other = matched.get(id);
       if (!other) continue;
-      const remaining = other.filter((file) => !matchers.some((m) => m.test(file)));
+      const remaining = other.filter((file) => !matchers.some((m) => m(file)));
       if (remaining.length === 0) matched.delete(id);
       else matched.set(id, remaining);
     }
