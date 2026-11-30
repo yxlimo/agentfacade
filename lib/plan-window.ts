@@ -15,7 +15,8 @@
 
 import { isIgnoredPlanWindow } from "./cooldown.ts";
 import { peekHealthSnapshot } from "./health-cache.ts";
-
+import type { HealthSnapshot } from "./provider-kinds.ts";
+import { jsonObjectOf, type JsonObject, type JsonValue } from "./dialect/json-value.ts";
 /**
  * 账号当前的套餐窗口什么时候结束。
  *
@@ -29,8 +30,8 @@ export function planWindowEndsAt(accountId: string, now = Date.now()): number | 
   let soonest: number | null = null;
   for (const window of windows) {
     if (isIgnoredPlanWindow(window)) continue;
-    for (const key of ["intervalEndsAt", "weeklyEndsAt"]) {
-      const at = timeMs(window?.[key]);
+    for (const key of ["intervalEndsAt", "weeklyEndsAt"] as const) {
+      const at = timeMs(window[key]);
       if (!at || at <= now) continue;
       if (soonest === null || at < soonest) soonest = at;
     }
@@ -71,10 +72,12 @@ export function exhaustedPlanWindowEndsAt(accountId: string, now = Date.now()): 
 }
 
 /** 这个账号的套餐窗口（快照里的那几格）。 */
-function windowsOf(accountId: string): any[] {
-  const snapshot = peekHealthSnapshot<any>();
+function windowsOf(accountId: string): JsonObject[] {
+  const snapshot = peekHealthSnapshot<HealthSnapshot>();
   const mine = snapshot?.data?.minimax?.[accountId];
-  return Array.isArray(mine?.tokenPlan?.windows) ? mine.tokenPlan.windows : [];
+  const windows = jsonObjectOf(mine?.tokenPlan)?.windows;
+  if (!Array.isArray(windows)) return [];
+  return windows.map((window) => jsonObjectOf(window)).filter((window): window is JsonObject => window !== null);
 }
 
 /**
@@ -82,7 +85,7 @@ function windowsOf(accountId: string): any[] {
  *
  * 平台没报这个数字就当它还有额度（100）：没有数字不等于没有额度。
  */
-function percentLeft(value: unknown): number {
+function percentLeft(value: JsonValue | undefined): number {
   if (value === null || value === undefined || value === "") return 100;
   const text = String(value).replace("%", "").trim();
   const raw = Number(text);
@@ -90,7 +93,7 @@ function percentLeft(value: unknown): number {
 }
 
 /** 平台给的时间：毫秒或者 ISO 字符串。 */
-function timeMs(value: unknown): number {
+function timeMs(value: JsonValue | undefined): number {
   if (typeof value === "number") return Number.isFinite(value) && value > 0 ? value : 0;
   const text = String(value ?? "").trim();
   if (!text) return 0;

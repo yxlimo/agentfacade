@@ -50,6 +50,9 @@ tools/*
 # request lists, and mise runs it (`mise run probe`). Unignore the executor
 # and the config directory only.
 !tools/probe.ts
+# The fake upstream moved out of test/ so the probe no longer depends on a test
+# fixture; test/ re-exports it. It travels with the repo for the same reason.
+!tools/fake-upstream.ts
 !tools/probes/
 !tools/probes/*
 

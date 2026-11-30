@@ -9,6 +9,8 @@
 // 抹的是「值」，不是「字段名」：字段名留着（`token` 这个字段还在，只是值没了），
 // 这样读日志的人还看得懂那句话在说什么。
 
+import type { JsonObject, JsonValue } from "./dialect/json-value.ts";
+
 /**
  * 名字里带着这些词的字段，值不留。
  *
@@ -205,10 +207,10 @@ function scrubFrame(frame: string): string {
 }
 
 /** 按字段名把值抹掉。 */
-function scrubValue(value: unknown, key = ""): unknown {
+function scrubValue(value: JsonValue, key = ""): JsonValue {
   if (Array.isArray(value)) return value.map((item) => scrubValue(item));
-  if (value && typeof value === "object") {
-    const entries = Object.entries(value as Record<string, unknown>).map(([k, v]) => [
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value as JsonObject).map(([k, v]) => [
       k,
       isSensitiveField(k) ? REDACTED : scrubValue(v, k),
     ]);
@@ -270,12 +272,12 @@ function framesOf(raw: string): string[] | undefined {
  *
  * SSE 帧的 `data: ` 前缀先剥掉 —— 那是传输层的壳，不是内容。
  */
-function parseMaybeJson(raw: string): any {
+function parseMaybeJson(raw: string): JsonValue | undefined {
   let candidate = raw.trim();
   if (candidate.startsWith("data:")) candidate = candidate.slice(5).trim();
   if (!candidate.startsWith("{") && !candidate.startsWith("[")) return undefined;
   try {
-    return JSON.parse(candidate);
+    return JSON.parse(candidate) as JsonValue;
   } catch {
     return undefined;
   }

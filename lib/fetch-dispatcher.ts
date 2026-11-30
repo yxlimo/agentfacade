@@ -21,6 +21,7 @@
 
 import { log } from "./log.ts";
 import { Agent, setGlobalDispatcher, fetch as undiciFetch } from "undici";
+import type { RequestInfo as UndiciRequestInfo, RequestInit as UndiciRequestInit } from "undici";
 import { STREAM_LIMIT_MAX_MS } from "./router/stream-limits.ts";
 
 /**
@@ -87,8 +88,11 @@ export function installFetchDispatcher(): void {
   // body). The only difference is the extra `dispatcher` field, which the
   // global type does not know about -- so the cast is about the init object,
   // not about the behaviour.
-  globalThis.fetch = ((input: any, init: any) =>
-    undiciFetch(input, { ...(init ?? {}), dispatcher: agent })) as unknown as typeof globalThis.fetch;
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
+    undiciFetch(input as unknown as UndiciRequestInfo, {
+      ...(init ?? {}),
+      dispatcher: agent,
+    } as unknown as UndiciRequestInit)) as unknown as typeof globalThis.fetch;
   log.info(
     `  [FETCH] 下层超时已放宽：bodyTimeout=${FETCH_BODY_TIMEOUT_MS}ms（闸门上限 ${STREAM_LIMIT_MAX_MS}ms）`,
   );

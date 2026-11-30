@@ -151,4 +151,40 @@ await watcher.close();
   }
 }
 
+// ── 附带：产品代码不许再依赖 test/ 目录 ───────────────────────────────────
+//
+// 假上游的实现住在 tools/fake-upstream.ts：tools/probe.ts 是产品工具，它不该
+// import test/ 下的东西（test/ 一分目录就会第一个断）。这里钉住这条依赖方向。
+
+{
+  const toolsDir = path.join(import.meta.dirname!, "../../tools");
+  const offenders: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+        continue;
+      }
+      if (!entry.name.endsWith(".ts")) continue;
+      const text = fs.readFileSync(full, "utf8");
+      if (/from\s+"(\.\.\/)+test\//.test(text) || /from\s+"\.\/test\//.test(text)) {
+        offenders.push(path.relative(toolsDir, full));
+      }
+    }
+  };
+  walk(toolsDir);
+  check("tools/ 下没有文件 import test/ 目录", offenders.length === 0, offenders.join(", "));
+
+  const probeText = fs.readFileSync(path.join(toolsDir, "probe.ts"), "utf8");
+  check("probe.ts 直接 import ./fake-upstream.ts", probeText.includes('from "./fake-upstream.ts"'), "");
+  check("probe.ts 不再 import test/shared/fake-upstream.ts", !probeText.includes("test/shared/fake-upstream.ts"), "");
+  check("tools/fake-upstream.ts 存在", fs.existsSync(path.join(toolsDir, "fake-upstream.ts")));
+  check(
+    "test/shared/fake-upstream.ts 只是再导出",
+    fs.readFileSync(path.join(import.meta.dirname!, "../shared/fake-upstream.ts"), "utf8").includes('export * from "../../tools/fake-upstream.ts"'),
+    "",
+  );
+}
+
 finish();

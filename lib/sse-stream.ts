@@ -138,7 +138,7 @@ export async function readOrAbort(
  * the one the usage arrives in. Escaping the control characters instead of
  * failing keeps the numbers, which is the whole point of the frame.
  */
-export function parseLooseJson(text: string): any {
+export function parseLooseJson(text: string): Json {
   try {
     return JSON.parse(text);
   } catch {
