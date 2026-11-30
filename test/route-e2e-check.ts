@@ -26,6 +26,7 @@ import { startFakeQoder } from "./fake-qoder-upstream.ts";
 import { decodeLegacyBody, legacyChunk, legacyEnd, legacyErrorFrame, legacyModelKey, legacyQueueMessage, legacyStatusErrorFrame } from "./legacy-wire.ts";
 import { check, section, finish, startGateway, type Gateway } from "./harness.ts";
 
+import { workBuddyFallbackModels } from "../lib/workbuddy/models.ts";
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SERVICE = "/agentfacade.admin.v1.AdminService";
 
@@ -37,6 +38,54 @@ const SERVICE = "/agentfacade.admin.v1.AdminService";
 const fake = await startFakeQoder();
 const upstreamBase = fake.base;
 
+
+/**
+ * 假 WorkBuddy 上游：记下推理请求的正文，回一条最小 SSE。
+ * 目录刷新走 /v3/config：回空，让网关继续用自带的那份目录。
+ */
+async function startFakeWorkBuddy(): Promise<{ base: string; seen: any[]; reset(): void; close(): void }> {
+  const seen: any[] = [];
+  const server = http.createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    if ((req.url ?? "").includes("/billing/meter/get-user-resource-summary")) {
+      // 账本要有钱，否则平台判定「额度用尽」，请求根本到不了推理这条路上。
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ data: { TotalCredits: 1000, CreditGroups: [], Packages: [] } }));
+      return;
+    }
+    if ((req.url ?? "").includes("/v2/chat/completions")) {
+      let body: any = {};
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      } catch {
+        /* 不是 JSON：让断言把差别说出来 */
+      }
+      seen.push(body);
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.end(
+        'data: {"id":"chatcmpl-fake","choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}\n\n' +
+          "data: [DONE]\n\n",
+      );
+      return;
+    }
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end("{}");
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  const port = (server.address() as { port: number }).port;
+  return {
+    base: `http://127.0.0.1:${port}`,
+    seen,
+    reset() {
+      seen.length = 0;
+    },
+    close() {
+      server.close();
+    },
+  };
+}
+const fakeWb = await startFakeWorkBuddy();
 /* ------------------------------------------------------------------ *
  * 假上游：按剧本回答
  * ------------------------------------------------------------------ */
@@ -140,6 +189,8 @@ async function startRouter(opts: { cleanupDataDir?: boolean; inferBase?: string 
       // 重启也还在。开头用面板的 SetAccountEnabled 把这个账号打开。
       // 上游指向假上游：一个字都不出机器。
       QODER_GLOBAL_LEGACY_BASE: `${infer}/qoder-global-legacy`,
+      // WorkBuddy 也指向假上游：目录里的输出预算要能从真网关走到请求体。
+      WORKBUDDY_CHAT_BASE: fakeWb.base,
       QODER_GLOBAL_OPENAPI_BASE: `${upstreamBase}/openapi-global`,
       // 排队那条路的等待：真值（10 秒）在这个测试里等不起。上游自己说了秒数就
       // 用它的（假上游说 1 秒）。
@@ -201,6 +252,10 @@ const qoderAccount = (qoderRow?.accounts ?? [])[0];
 check("Qoder 全球区有一个账号", Boolean(qoderAccount?.id), JSON.stringify(qoderRow?.accounts ?? []));
 await admin("SetAccountEnabled", { accountId: qoderAccount?.id ?? "qoder", enabled: true });
 
+const workbuddyRow = (seeded.upstreams ?? []).find((u: any) => u.id === "workbuddy-cn");
+const workbuddyAccount = (workbuddyRow?.accounts ?? [])[0];
+check("WorkBuddy 中国区有一个账号", Boolean(workbuddyAccount?.id), JSON.stringify(workbuddyRow?.accounts ?? []));
+await admin("SetAccountEnabled", { accountId: workbuddyAccount?.id ?? "workbuddy-cn", enabled: true });
 /** 客户端发一次请求（OpenAI 方言，根路由）。 */
 async function chat(
   model: string,
@@ -1068,6 +1123,37 @@ check(
 );
 
 /* ------------------------------------------------------------------ *
+ * WorkBuddy：目录里的输出预算
+ * ------------------------------------------------------------------ */
+
+section("WorkBuddy：目录预算进了上游请求");
+
+// 组合根把 workbuddyCatalog 接进 profile.catalogMaxOutput，适配器在客户端没给
+// max_tokens 时用它。这里走真网关，只看假上游收到的请求体。
+const budgetModel = workBuddyFallbackModels().find((m) => m.id === "deepseek-v4-pro");
+const expectedBudget = Number(budgetModel?.maxOutput ?? 0);
+check("挑的模型在 WorkBuddy 目录里", Boolean(budgetModel), JSON.stringify(budgetModel ?? null));
+check("挑的模型目录预算不是默认值", expectedBudget !== 64000, `maxOutput=${expectedBudget}`);
+
+await publish({
+  id: "e2e-wb-budget",
+  displayName: "E2E WorkBuddy budget",
+  strategy: "single",
+  targets: [{ groupName: "workbuddy-cn", upstreamModel: "deepseek-v4-pro", weight: 10 }],
+});
+fakeWb.reset();
+const wbAnswered = await chat("e2e-wb-budget");
+check("WorkBuddy 请求通了", wbAnswered.status === 200, `HTTP ${wbAnswered.status} ${wbAnswered.text.slice(0, 200)}`);
+check("假上游只收到一次 WorkBuddy 请求", fakeWb.seen.length === 1, JSON.stringify(fakeWb.seen.map((b) => b?.model)));
+const wbBody = fakeWb.seen[0] ?? {};
+check("上游收到的模型是目录里那个", wbBody.model === "deepseek-v4-pro", String(wbBody.model));
+check(
+  "上游请求体里的 max_tokens 是目录预算",
+  wbBody.max_tokens === expectedBudget,
+  `max_tokens=${String(wbBody.max_tokens)} / 目录=${expectedBudget}`,
+);
+
+/* ------------------------------------------------------------------ *
  * 收尾
  * ------------------------------------------------------------------ */
 
@@ -1086,4 +1172,5 @@ if (routerLog.includes("[AUTH]")) {
 for (const gw of gateways) gw.stop();
 fake.close();
 scripted.close();
+fakeWb.close();
 finish();
