@@ -5,11 +5,11 @@
 // account, and what the failure is shaped into.
 
 import { log } from "../../../core/log.ts";
-import { AuthError } from "../../../credential.ts";
-import { clearCooldown, setCooldown } from "../../../cooldown.ts";
+import { AuthError } from "../../../account/credential.ts";
+import { clearCooldown, setCooldown } from "../../../route/cooldown.ts";
 import { cooldownForFailure, cooldownStamp } from "../../account-cooldown.ts";
-import { type ProviderRow } from "../../../providers.ts";
-import { platformPolicy } from "../../../platforms.ts";
+import { type ProviderRow } from "../../../platform/providers.ts";
+import { platformPolicy } from "../../../platform/platforms.ts";
 import { platformAvailability, type PlatformAvailability } from "../../availability.ts";
 import { credentialFaultError, platformWithoutAccount } from "../../routes.ts";
 import { forgetPinnedAccount, pinNextAccount } from "../../balance-order.ts";
@@ -47,7 +47,7 @@ export interface UpstreamContext {
    * request the way the desktop client builds it — only the fields they need,
    * everything else in the client's headers is ignored. The open platforms get
    * the request as it is, so the client's headers go along, minus the ones the
-   * gateway owns (see clientForwardHeaders in lib/agent.ts).
+   * gateway owns (see clientForwardHeaders in lib/route/agent.ts).
    */
   forwardedHeaders: Record<string, string>;
   /**
@@ -56,7 +56,7 @@ export interface UpstreamContext {
    * The simulated clients rebuild the request the way the desktop client builds
    * it, and the desktop client sends *its own* session id. The clients here
    * spell their session ids differently (pi sends a bare UUID, opencode sends
-   * `ses_…`), so the upstream id is mapped from this one (lib/upstream-session.ts).
+   * `ses_…`), so the upstream id is mapped from this one (lib/upstream/upstream-session.ts).
    * Empty when the client sent no session id.
    */
   clientSessionId?: string;

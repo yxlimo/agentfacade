@@ -17,8 +17,8 @@
 //     别人的服务器，也省掉了依赖一个会变的公钥。
 //   - 没有验证码，也没有二次验证。账号密码对了就给会话。
 //
-// 会话存在数据库里（lib/store.ts 的 secrets 表），跟别的上游一样。
-// 刷新走 lib/session.ts 的锁：refresh_token 是轮换的，两个进程同时刷新，
+// 会话存在数据库里（lib/store/index.ts 的 secrets 表），跟别的上游一样。
+// 刷新走 lib/account/session.ts 的锁：refresh_token 是轮换的，两个进程同时刷新，
 // 后一个拿到的就是作废的那张票。
 //
 // 实现拆在 ./auth/ 下面（errors / session / http / login / refresh / flow）。这个文件只把导出面原样端出去：调用方照旧

@@ -3,7 +3,7 @@
 // 一个登录态只有这一个定时器管它。每一次触发，依次：
 //
 //   1. 令牌快到期就换。这一步是唯一的主动刷新者：请求只会在令牌真的过期
-//      时才换（见 lib/session.ts 的 RefreshMode），所以两处不会同时拿同一份
+//      时才换（见 lib/account/session.ts 的 RefreshMode），所以两处不会同时拿同一份
 //      refresh token 去换——那会让其中一个被平台当成重放。
 //   2. 今天没签到就签到。平台那边是幂等的，问两次会答「已经领过了」。
 //   3. 有活动免费额度就领（ZCode 独有）。与签到分开：签到发积分，领取给活动
@@ -17,17 +17,17 @@
 // 一样，五分钟；读状态跟健康快照的缓存一样。
 
 import { log } from "./log.ts";
-import { listProviders } from "../providers.ts";
-import { platformPolicy } from "../platforms.ts";
+import { listProviders } from "../platform/providers.ts";
+import { platformPolicy } from "../platform/platforms.ts";
 // 余额到期优先的次序：余额从额度快照读，钉住的状态按平台存在那一层。
 import { pinNextAccount, pinnedAccountOf } from "../router/balance-order.ts";
-import { kindOf } from "../provider-kinds.ts";
+import { kindOf } from "../upstream/provider-kinds.ts";
 import { benefits } from "../admin/benefits.ts";
 import { HEALTH_CACHE_MS, refreshHealthSnapshot } from "../admin/upstreams.ts";
 import { BENEFITS_INTERVAL_MS } from "../admin/benefits.ts";
 import { runZcodeAutoClaim, ZCODE_CLAIM_INTERVAL_MS } from "../zcode/auto-claim.ts";
-import { configFlag } from "../config.ts";
-import { sweepExpiredCooldowns } from "../cooldown.ts";
+import { configFlag } from "../system/config.ts";
+import { sweepExpiredCooldowns } from "../route/cooldown.ts";
 
 /** 定时器多久醒一次。 */
 const INTERVAL_MS = 60_000;

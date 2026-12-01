@@ -30,8 +30,8 @@
 //       能一路跑完；
 //     - 拿不到人机校验时，报一个说人话的错，而不是含糊的 401。
 //
-// 会话存在数据库里（lib/store.ts 的 secrets 表），跟别的上游一样。
-// 刷新走 lib/session.ts 的锁：两个进程同时登录会把会话搅乱。
+// 会话存在数据库里（lib/store/index.ts 的 secrets 表），跟别的上游一样。
+// 刷新走 lib/account/session.ts 的锁：两个进程同时登录会把会话搅乱。
 //
 // 实现拆在 ./auth/ 下面（errors / http / session / sso / login）。这个文件只把导出面原样端出去：调用方照旧从这里
 // import，函数名与签名一个没动。

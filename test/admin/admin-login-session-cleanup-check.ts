@@ -23,8 +23,8 @@ process.env.FACADE_DATA_DIR = DATA_DIR;
  * 半凭据是编造的，不指向任何真东西。
  * ------------------------------------------------------------------ */
 
-const { setCached, listCached, peekCached, closeStore } = await import("../../lib/store.ts");
-const { addAccount } = await import("../../lib/providers.ts");
+const { setCached, listCached, peekCached, closeStore } = await import("../../lib/store/index.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 // 删账号走 admin 层那条（providers 层只删行，不清会话）。
 const { deleteAccount } = await import("../../lib/admin/accounts.ts");

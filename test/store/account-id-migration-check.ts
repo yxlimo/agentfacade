@@ -4,9 +4,9 @@
 //
 // 离线：两个临时数据目录，不起服务，不发请求，不碰真凭据。
 //
-// 账号 id 现在是自增整数（lib/providers.ts 的 nextAccountId），生产库里还是老
+// 账号 id 现在是自增整数（lib/platform/providers.ts 的 nextAccountId），生产库里还是老
 // 形态（`tokenrhythm`、`qoder`、`workbuddy-cn`）。启动时的
-// `migrateAccountIds`（lib/store.ts）把它们换成数字，凭据与冷却跟着搬家。
+// `migrateAccountIds`（lib/store/index.ts）把它们换成数字，凭据与冷却跟着搬家。
 //
 // 这里查的是：
 //
@@ -28,7 +28,7 @@ const SECOND_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "account-id-migration-2
 // 数据目录要在库被打开之前定下来：库是第一次用的时候才开的。
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
-const { store, closeStore, migrateAccountIds } = await import("../../lib/store.ts");
+const { store, closeStore, migrateAccountIds } = await import("../../lib/store/index.ts");
 
 
 /** 一行账号。只有迁移看得上的那几列。 */

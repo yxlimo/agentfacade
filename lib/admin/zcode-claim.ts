@@ -20,7 +20,7 @@ import {
   type ClaimZcodePlanResponse,
   type GetZcodeClaimStatusResponse,
 } from "../gen/agentfacade/admin/v1/admin_pb.ts";
-import { provider } from "../providers.ts";
+import { provider } from "../platform/providers.ts";
 import {
   claimZcodePlanManually,
   claimedOkKeys,

@@ -1,6 +1,6 @@
 ---
 name: be-core-routing
-description: 转发链路的「选路」面：模型到上游的解析、候选排序与策略、降级与冷却、熔断、会话亲和键（lib/router/**，lib/session-id.ts，lib/cooldown.ts，router-proxy.ts）。
+description: 转发链路的「选路」面：模型到上游的解析、候选排序与策略、降级与冷却、熔断、会话亲和键（lib/router/**，lib/route/session-id.ts，lib/route/cooldown.ts，router-proxy.ts）。
 inheritSkills: false
 inheritProjectContext: true
 thinking: medium
@@ -12,13 +12,8 @@ extend:
   permissions:
     scope: ["."]
     write:
+      - lib/route/**
       - lib/router/**
-      - lib/session-id.ts
-      - lib/agent.ts
-      - lib/cooldown.ts
-      - lib/upstream-breaker.ts
-      - lib/upstream-gateway-page.ts
-      - lib/upstream-status.ts
       - router-proxy.ts
       - test/routing/**
       - tests/**
@@ -76,7 +71,7 @@ extend:
 ## 范围
 
 - `lib/router/**` 里除方言与流读写之外的实现：`handle.ts`、`selection.ts`、`provider-selection.ts`、`account-cooldown.ts`、`routes.ts`、`availability.ts`、`catalog*.ts`、`balance-order.ts`、`upstreams/policy.ts`、`upstreams/index.ts`
-- `lib/session-id.ts`、`lib/cooldown.ts`、`lib/upstream-breaker.ts`、`lib/upstream-gateway-page.ts`、`lib/upstream-status.ts`
+- `lib/route/session-id.ts`、`lib/route/cooldown.ts`、`lib/route/upstream-breaker.ts`、`lib/route/upstream-gateway-page.ts`、`lib/route/upstream-status.ts`
 - `router-proxy.ts`（进程入口与装配）
 
 ## 边界

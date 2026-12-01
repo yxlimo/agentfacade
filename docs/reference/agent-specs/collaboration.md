@@ -22,7 +22,7 @@
 
 ### 2. 一波子代理的文件范围必须互斥
 
-这一条是踩出来的：第一波同时派了 be-core（改 `lib/router/**`）和 be-admin（改 `lib/admin/**`、`lib/providers.ts`），结果两个代理都碰了 `lib/router/upstreams.ts`——be-core 甚至因为同时编辑而卡住。
+这一条是踩出来的：第一波同时派了 be-core（改 `lib/router/**`）和 be-admin（改 `lib/admin/**`、`lib/platform/providers.ts`），结果两个代理都碰了 `lib/router/upstreams.ts`——be-core 甚至因为同时编辑而卡住。
 
 后来那波（core / admin / fe）拆得干净，一波下来没有冲突。**拆的维度是文件，不是功能。**
 

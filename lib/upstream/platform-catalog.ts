@@ -5,7 +5,7 @@
 // 两张表：
 //
 //   SIMULATED_CLIENTS     预置的模拟客户端（封闭客户端那一族）。启动时按它把
-//                         表里的行播出来（lib/store.ts 的 migrateSimulatedClients）。
+//                         表里的行播出来（lib/store/index.ts 的 migrateSimulatedClients）。
 //   PLATFORM_KIND_OPTIONS 面板新增平台时的下拉：能建哪几类。
 //
 // 模板表没了：平台行都是用户在面板上自己建的。区别只是 kind 决定它怎么跟上游
@@ -15,7 +15,7 @@
 //
 // 这一层不引任何模块（引了 store 就成环），所以这里只放 kind 的身份；默认地址
 // 与「目录归不归上游」的事实写在 kind 注册表里（lib/provider-kinds.ts）：
-// 那几家的地址常量住在 lib/*/config.ts，而那些文件要经 lib/config.ts 读库，
+// 那几家的地址常量住在 lib/*/config.ts，而那些文件要经 lib/system/config.ts 读库，
 // 引进来就是这个环。面板答复里的默认地址由 lib/admin/service.ts 从注册表取。
 
 /**
@@ -24,8 +24,8 @@
  * 一条 = 一个**平台**，不是一条 = 一个客户端：Qoder 的全球区与中国区是同一
  * 个客户端的两个平台，id、区域、名下的账号都分开。
  *
- * 它们曾经是代码里的平台模板（lib/platform-templates.ts 的 PLATFORMS），现在改成
- * 表里的行：启动时按这张目录播种（lib/store.ts 的 migrateSimulatedClients）。
+ * 它们曾经是代码里的平台模板（lib/platform/platform-templates.ts 的 PLATFORMS），现在改成
+ * 表里的行：启动时按这张目录播种（lib/store/index.ts 的 migrateSimulatedClients）。
  */
 export interface SimulatedClientPreset {
   /** 目录自己的键。 */
@@ -134,7 +134,7 @@ export interface PlatformKindOption {
  *
  * 厂商五家（七牛云 / 讯飞星火 / SenseNova / 书生·端砚 / TokenRhythm）不在：
  * 它们不再是「能新建的一类平台」，存量行由启动时的迁移改成通用方言
- * （lib/store.ts 的 migrateLegacyVendorKinds），从此按 openai 那一类走。
+ * （lib/store/index.ts 的 migrateLegacyVendorKinds），从此按 openai 那一类走。
  *
  * 模拟客户端那五家（minimax / qoder / qoder-cn / workbuddy-cn /
  * workbuddy-global）不在：一个客户端一份会话，靠登录拿凭据，

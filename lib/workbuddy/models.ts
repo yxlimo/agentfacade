@@ -452,7 +452,7 @@ export function setWorkbuddyModelList(models: WorkBuddyModel[], region: string =
  *            (`mergeWorkBuddyCatalog` already did that when it was stored). A
  *            model the upstream added and the table does not have is **not**
  *            published — a hand-written override can add it back
- *            (lib/model-overrides.ts), which is the deliberate way to do it.
+ *            (lib/catalog/model-overrides.ts), which is the deliberate way to do it.
  *
  *   global   nothing in the table is about this region, so the upstream's own
  *            list is published as it is.

@@ -1,16 +1,14 @@
 // lib/admin/platform-headers.ts — 开放平台转发时注入的头模板：存储形状、写入校验、纯渲染。
 //
 // 这一层不碰请求、不碰会话提取，只有数据规则：存进库之前拦住坏值，转发之前把模板
-// 渲染成一行头。会话标识从哪来是 lib/session-id.ts 的事，注入路径在
+// 渲染成一行头。会话标识从哪来是 lib/route/session-id.ts 的事，注入路径在
 // lib/admin/platform-header-injection.ts 把两者接起来。
 //
 // 机器码归 error-codes 一处登记：面板按码查文案，这里只报码。
 import {
   PLATFORM_HEADERS_INVALID,
-  PLATFORM_HEADERS_NAME_EMPTY,
   PLATFORM_HEADERS_NAME_INVALID,
   PLATFORM_HEADERS_TOO_MANY,
-  PLATFORM_HEADERS_VALUE_EMPTY,
   PLATFORM_HEADERS_VALUE_INVALID,
   PLATFORM_HEADERS_VALUE_TOO_LONG,
   type AdminErrorCode,
@@ -160,7 +158,7 @@ export function serializeHeaders(templates: readonly HeaderTemplate[]): string {
 /**
  * 取不到会话时的 400 正文：说清是哪个平台、哪个头、试过哪些来源、怎么配。
  *
- * 来源只列类别，不编具体头名 —— 内置头清单与 body 字段归 lib/session-id.ts 定，
+ * 来源只列类别，不编具体头名 —— 内置头清单与 body 字段归 lib/route/session-id.ts 定，
  * 在这里抄一份就会随那一边改而失真。全局设置的名字 SESSION_HEADER 是派单钉死的。
  */
 export function missingSessionMessage(label: string, headerName: string): string {

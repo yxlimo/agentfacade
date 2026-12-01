@@ -4,13 +4,13 @@
 //
 // 离线：只碰自己的数据库，不问任何上游。
 //
-// 策略在**平台**这一层（lib/platforms.ts 的 platform_policy 表），账号是 provider
+// 策略在**平台**这一层（lib/platform/platforms.ts 的 platform_policy 表），账号是 provider
 // 表里的行。所以这里改策略用 setPlatformPolicy，加减账号用 addAccount。
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { BenefitOutcome } from "../../lib/benefits.ts";
+import type { BenefitOutcome } from "../../lib/system/benefits.ts";
 import { check, finish } from "../shared/harness.ts";
 
 // 临时目录走系统的 tmpdir：写死的 /tmp 在 Windows 上落到当前盘的根上，
@@ -22,21 +22,21 @@ import type { UnknownEnum } from "@bufbuild/protobuf";
 import type { HandlerContext } from "@connectrpc/connect";
 const { create } = await import("@bufbuild/protobuf");
 const { accountsOfPlatform, addAccount, listProviders, provider, updateProvider } = await import(
-  "../../lib/providers.ts"
+  "../../lib/platform/providers.ts"
 );
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
-const { platformPolicies, platformPolicy, setPlatformPolicy } = await import("../../lib/platforms.ts");
+const { platformPolicies, platformPolicy, setPlatformPolicy } = await import("../../lib/platform/platforms.ts");
 const { policyEnum, policyErrorText, policyFromEnum, unsupportedPolicyText } = await import(
   "../../lib/admin/policy.ts"
 );
-const { policiesOfKind, registerKind } = await import("../../lib/provider-kinds.ts");
+const { policiesOfKind, registerKind } = await import("../../lib/upstream/provider-kinds.ts");
 // 种类登记在注册表里：导入它，种类才都在。
 await import("../../lib/kinds/index.ts");
 const { upstreamAccountCount } = await import("../../lib/admin/upstreams.ts");
 const { adminService } = await import("../../lib/admin/service.ts");
 const { benefitUpstreams } = await import("../../lib/admin/benefits.ts");
-const { runBenefits } = await import("../../lib/benefits.ts");
-const { setSecret } = await import("../../lib/store.ts");
+const { runBenefits } = await import("../../lib/system/benefits.ts");
+const { setSecret } = await import("../../lib/store/index.ts");
 const { tokenRhythmCredentialSecretId } = await import("../../lib/tokenrhythm/accounts.ts");
 const {
   CredentialState,
@@ -197,7 +197,7 @@ check(
 console.log("");
 console.log("SetPlatformPolicy");
 
-// 白名单只有一处（lib/platforms.ts 的 platformPolicies），任何已知平台都是
+// 白名单只有一处（lib/platform/platforms.ts 的 platformPolicies），任何已知平台都是
 // 这三个策略。
 for (const platform of ["qoder", "tokenrhythm", "qiniu"]) {
   check(
@@ -211,7 +211,7 @@ const trFallback = await setPolicy("tokenrhythm", ContractPolicy.FALLBACK);
 check("中转站能设降级", trFallback.ok === true, JSON.stringify(trFallback));
 check("设完就是降级", platformPolicy("tokenrhythm") === "fallback", platformPolicy("tokenrhythm"));
 
-// 余额到期优先是通用策略：白名单只在 lib/platforms.ts 一处决定，任何已知
+// 余额到期优先是通用策略：白名单只在 lib/platform/platforms.ts 一处决定，任何已知
 // 平台都能选它（选不选是平台自己的事，不是 kind 决定的）。
 const trExpiry = await setPolicy("tokenrhythm", ContractPolicy.EXPIRY_FIRST);
 check("中转站收余额到期优先", trExpiry.ok === true, JSON.stringify(trExpiry));

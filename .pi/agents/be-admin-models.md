@@ -1,6 +1,6 @@
 ---
 name: be-admin-models
-description: 面板后端的「模型与目录」面：发布模型、模型元数据/计费覆盖、模型目录与上游拉取（lib/admin/service/{models}.ts、lib/admin/models.ts、lib/catalog-*.ts、lib/model-overrides.ts）。
+description: 面板后端的「模型与目录」面：发布模型、模型元数据/计费覆盖、模型目录与上游拉取（lib/admin/service/{models}.ts、lib/admin/models.ts、lib/catalog-*.ts、lib/catalog/model-overrides.ts）。
 inheritSkills: false
 inheritProjectContext: true
 thinking: medium
@@ -12,21 +12,13 @@ extend:
   permissions:
     scope: ["."]
     write:
+      - lib/catalog/**
       - lib/admin/service/models.ts
       - lib/admin/service/model-view.ts
       - lib/admin/models.ts
       - lib/admin/models/**
-      - lib/model-overrides.ts
-      - lib/model-catalog.json
-      - lib/model-traits.manual.json
-      - lib/model-traits.json
       - lib/model-traits-tool.json
-      - lib/common-model-traits.ts
-      - lib/catalog-models.ts
-      - lib/catalog-billing.ts
       - lib/catalog.ts
-      - lib/model-catalog.ts
-      - lib/aggregate.ts
       - test/admin/**
       - tests/**
       - .e2e
@@ -84,9 +76,9 @@ extend:
 
 - `lib/admin/service/models.ts`、`model-view.ts`
 - `lib/admin/models.ts`
-- `lib/model-overrides.ts`、`lib/model-traits*.json`（数据文件按需要）、`lib/common-model-traits.ts`
-- `lib/catalog-models.ts`、`lib/catalog-billing.ts`
-- `lib/aggregate.ts`、`lib/model-catalog.ts`
+- `lib/catalog/model-overrides.ts`、`lib/model-traits*.json`（数据文件按需要）、`lib/catalog/common-model-traits.ts`
+- `lib/catalog/catalog-models.ts`、`lib/catalog/catalog-billing.ts`
+- `lib/catalog/aggregate.ts`、`lib/catalog/model-catalog.ts`
 
 ## 边界
 

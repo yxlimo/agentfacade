@@ -52,7 +52,7 @@ export {
 export { forgetAccountSnapshot, mergeQuotas, snapshotEntry } from "./upstreams/quota-rows.ts";
 
 // The panel's own view of these shapes comes from here.
-export type { BalanceView, CreditView, CredentialView, HealthSnapshot, QuotaView, TokenPlanView } from "../provider-kinds.ts";
+export type { BalanceView, CreditView, CredentialView, HealthSnapshot, QuotaView, TokenPlanView } from "../upstream/provider-kinds.ts";
 
 // MiniMax 的套餐额度：就是 lib/kinds.ts 里那一份（视频窗口在那里被排掉），
 // 这里只做转出，不再留一份副本 —— 两份实现迟早会走样。

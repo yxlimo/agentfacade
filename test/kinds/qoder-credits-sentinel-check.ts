@@ -18,7 +18,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
-import type { HealthSnapshot, VendorProbe } from "../../lib/provider-kinds.ts";
+import type { HealthSnapshot, VendorProbe } from "../../lib/upstream/provider-kinds.ts";
 import type { QoderCredits } from "../../lib/qoder/credits.ts";
 
 // 环境要在任何库模块被 import 之前定下来：store 与 ENDPOINTS 都在加载时读它们
@@ -52,10 +52,10 @@ const port = (fake.address() as { port: number }).port;
 process.env.QODER_GLOBAL_OPENAPI_BASE = `http://127.0.0.1:${port}`;
 
 const { fetchQoderCredits, qoderResetsAt } = await import("../../lib/qoder/credits.ts");
-const { setSecret, closeStore } = await import("../../lib/store.ts");
-const { addAccount, provider } = await import("../../lib/providers.ts");
+const { setSecret, closeStore } = await import("../../lib/store/index.ts");
+const { addAccount, provider } = await import("../../lib/platform/providers.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
-const { kindOf } = await import("../../lib/provider-kinds.ts");
+const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
 const { platformCooling } = await import("../../lib/admin/upstream-state.ts");
 const { platformAvailability } = await import("../../lib/admin/platform-state.ts");
 const { putHealthSnapshot, clearHealthSnapshot } = await import("../../lib/core/health-cache.ts");

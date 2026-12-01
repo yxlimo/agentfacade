@@ -15,19 +15,19 @@
 // 依据：docs/zcode/FINDINGS.md（2026-10-23 逆向，源码行号在里面）。
 
 import crypto from "node:crypto";
-import { configNumber, configString } from "../config.ts";
-import { AuthError } from "../credential.ts";
-import { readSession, writeSession } from "../session.ts";
-import { deleteSecret } from "../store.ts";
-import { providerSecretId } from "../credential-ids.ts";
-import { deriveDeviceIdentity, deviceSalt } from "../device-identity.ts";
+import { configNumber, configString } from "../system/config.ts";
+import { AuthError } from "../account/credential.ts";
+import { readSession, writeSession } from "../account/session.ts";
+import { deleteSecret } from "../store/index.ts";
+import { providerSecretId } from "../account/credential-ids.ts";
+import { deriveDeviceIdentity, deviceSalt } from "../upstream/device-identity.ts";
 import { dataDir } from "../core/paths.ts";
 import {
   registerLoginFlow,
   type LoginContext,
   type LoginTicket,
   type PollResult,
-} from "../login-flow.ts";
+} from "../account/login-flow.ts";
 import type { Json } from "../core/json.ts";
 
 /** ZCode 自己的站点。 */
@@ -294,7 +294,7 @@ export function zcodeStatus(providerId = "zcode"): Record<string, unknown> {
  * ------------------------------------------------------------------ */
 
 /**
- * ZCode 的登录链（登记给 lib/login-flow.ts）。
+ * ZCode 的登录链（登记给 lib/account/login-flow.ts）。
  *
  * 轮询的节奏与窗口判定都交给框架：这一段只管「给一条链接」与「问一次」。
  */

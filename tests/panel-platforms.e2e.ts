@@ -17,7 +17,7 @@ import {
   seedOpenPlatform,
 } from './panel.ts';
 
-/** 预置的模拟客户端（`lib/platform-catalog.ts` 的 SIMULATED_CLIENTS，名字照抄）。 */
+/** 预置的模拟客户端（`lib/upstream/platform-catalog.ts` 的 SIMULATED_CLIENTS，名字照抄）。 */
 const SIMULATED = ['MiniMax Code', 'Qoder（全球区）', 'Qoder（中国区）', 'WorkBuddy（中国区）', 'WorkBuddy（国际区）', 'ZCode'];
 
 /** 找到平台上那一行（按名字或 id）。 */

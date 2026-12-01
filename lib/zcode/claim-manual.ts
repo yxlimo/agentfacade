@@ -27,9 +27,9 @@
 // 面板会说错原因 —— 让面板念上游的原话。
 
 import { log } from "../core/log.ts";
-import { configNumber } from "../config.ts";
+import { configNumber } from "../system/config.ts";
 import { scrubForLog } from "../core/log-scrub.ts";
-import { provider } from "../providers.ts";
+import { provider } from "../platform/providers.ts";
 import { ZCODE_BASE, loadSession } from "./auth.ts";
 import { claimPlan, type ZcodeClaimResult } from "./claim.ts";
 import { recordClaimSnapshot } from "./auto-claim.ts";
@@ -42,7 +42,7 @@ import {
   zcodePlatformApiHeaders,
 } from "./transport.ts";
 import { peekHealthSnapshot } from "../core/health-cache.ts";
-import type { HealthSnapshot } from "../provider-kinds.ts";
+import type { HealthSnapshot } from "../upstream/provider-kinds.ts";
 
 /** 问一轮就收手（毫秒）。 */
 const MANUAL_CLAIM_TIMEOUT_MS = configNumber("ZCODE_MANUAL_CLAIM_TIMEOUT_MS", 20_000);

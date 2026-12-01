@@ -25,4 +25,4 @@ export {
 } from "./provider-selection/failure.ts";
 
 /** The policy of an upstream: which of its accounts takes a request. */
-export type { ProviderPolicy } from "../providers.ts";
+export type { ProviderPolicy } from "../platform/providers.ts";

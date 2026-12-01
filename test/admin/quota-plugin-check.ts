@@ -24,14 +24,14 @@ const {
 import type { QuotaPlugin } from "../../lib/core/quota-plugin-registry.ts";
 // 种类与插件都是导入时登记的：导入它，它们才都在。
 await import("../../lib/kinds/index.ts");
-const { kindOf } = await import("../../lib/provider-kinds.ts");
+const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
 const { parseRespackOverview, fetchQiniuQuota } = await import("../../lib/qiniu/quota.ts");
 const { qiniuQuotaPlugin } = await import("../../lib/qiniu/quota-plugin.ts");
 const { qiniuAccountId, QINIU_ACCOUNT_FIELD } = await import("../../lib/qiniu/account.ts");
-const { writeOpenPlatformKey } = await import("../../lib/open-platform-credentials.ts");
+const { writeOpenPlatformKey } = await import("../../lib/upstream/open-platform-credentials.ts");
 const { pluginFieldOf, writePluginField } = await import("../../lib/core/quota-plugin-credentials.ts");
-const { createOpenPlatform, openPlatformOf } = await import("../../lib/open-platforms.ts");
-const { store } = await import("../../lib/store.ts");
+const { createOpenPlatform, openPlatformOf } = await import("../../lib/platform/open-platforms.ts");
+const { store } = await import("../../lib/store/index.ts");
 
 import { check, section, finish } from "../shared/harness.ts";
 
@@ -501,7 +501,7 @@ section("插件凭据");
 
 const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
 const { credentialsOf } = await import("../../lib/admin/accounts.ts");
-const { addAccount, provider } = await import("../../lib/providers.ts");
+const { addAccount, provider } = await import("../../lib/platform/providers.ts");
 const { CredentialState } = await import("../../lib/gen/agentfacade/admin/v1/admin_pb.ts");
 
 // 一段字段就是一行凭据：写了读得回，空串清掉，没写过就是空串。

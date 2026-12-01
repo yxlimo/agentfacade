@@ -1,9 +1,9 @@
 // lib/minimax/oauth/login.ts — the browser login, and the login flow the panel
-// drives (registered for lib/login-flow.ts).
+// drives (registered for lib/account/login-flow.ts).
 import { log } from "../../core/log.ts";
-import { authLog, tokenFingerprint } from "../../credential.ts";
-import { providerSecretId } from "../../providers.ts";
-import { registerLoginFlow, type LoginContext, type LoginTicket, type PollResult } from "../../login-flow.ts";
+import { authLog, tokenFingerprint } from "../../account/credential.ts";
+import { providerSecretId } from "../../platform/providers.ts";
+import { registerLoginFlow, type LoginContext, type LoginTicket, type PollResult } from "../../account/login-flow.ts";
 import { AUDIENCE, CLIENT_ID, DEVICE_POLL_INTERVAL_MS, DEVICE_POLL_TIMEOUT_MS, SCOPES, dataDir, sessionId } from "./endpoints.ts";
 import { pollDeviceToken, pollDeviceTokenOnce, startDeviceAuthorization, type DeviceAuthorization } from "./device.ts";
 import { saveSession, type Session } from "./session.ts";
@@ -37,7 +37,7 @@ export async function login(providerId = "minimax"): Promise<Session> {
  * ------------------------------------------------------------------ */
 
 /**
- * MiniMax Code's login flow (registered for lib/login-flow.ts).
+ * MiniMax Code's login flow (registered for lib/account/login-flow.ts).
  *
  * The waiting belongs to the framework: this only hands out a link and
  * answers one question at a time.

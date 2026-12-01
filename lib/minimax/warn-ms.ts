@@ -8,8 +8,8 @@
 // can hit a binding that is not initialized yet, and the process dies before
 // it serves anything.
 //
-// The config itself has no cycle: lib/config.ts only reaches the store.
+// The config itself has no cycle: lib/system/config.ts only reaches the store.
 
-import { configNumber } from "../config.ts";
+import { configNumber } from "../system/config.ts";
 
 export const WARN_MS = configNumber("MINIMAX_AUTH_WARN_MS", 10 * 60 * 1000);

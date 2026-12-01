@@ -546,7 +546,7 @@ console.log("场景一：单一 —— 第一个账号接不了，不换");
     console.log("");
     console.log("场景四：不存在的上游被拒");
 
-    // 余额到期优先是通用策略（白名单只在 lib/platforms.ts 一处决定），任何
+    // 余额到期优先是通用策略（白名单只在 lib/platform/platforms.ts 一处决定），任何
     // 已知平台都能选它；被拒的是根本没有这个平台。
     const qoderExpiry = await setPolicy(gw, "qoder", "PROVIDER_POLICY_EXPIRY_FIRST");
     check("qoder 也收余额到期优先", qoderExpiry.body?.ok === true, JSON.stringify(qoderExpiry.body));

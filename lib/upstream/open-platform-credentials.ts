@@ -5,11 +5,11 @@
 //
 // 额度看平台给不接口：给了就查，没给就是「不知道」，不是「没钱」。
 //
-// 凭据存在 secrets 表里，id 是 lib/credential-ids.ts 里那唯一的算法：
+// 凭据存在 secrets 表里，id 是 lib/account/credential-ids.ts 里那唯一的算法：
 // key:provider:<账号>:key。
 
-import { providerSecretId } from "./credential-ids.ts";
-import { deleteSecret, getSecret, setSecret } from "./store.ts";
+import { providerSecretId } from "../account/credential-ids.ts";
+import { deleteSecret, getSecret, setSecret } from "../store/index.ts";
 
 /** 数据库里那份凭据的样子。 */
 export interface OpenPlatformCredential {

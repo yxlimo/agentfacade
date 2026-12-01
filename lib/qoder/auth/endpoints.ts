@@ -4,7 +4,7 @@
 // a base url that drifts from the path is a 405 that looks like a fingerprint
 // mismatch.
 
-import { configString, configNumber } from "../../config.ts";
+import { configString, configNumber } from "../../system/config.ts";
 export type QoderRegion = "cn" | "global";
 
 /** Prod client id, decrypted from the CLI bundle. The other one is for daily/test. */

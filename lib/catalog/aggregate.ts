@@ -10,7 +10,7 @@
  * restart and without touching the environment.
  */
 
-import { store } from "./store.ts";
+import { store } from "../store/index.ts";
 
 /**
  * The group of a published model's target.

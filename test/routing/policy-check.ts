@@ -30,16 +30,16 @@ import os from "node:os";
 import path from "node:path";
 import type { PlatformAvailability } from "../../lib/router/availability.ts";
 import type { ProviderCandidate } from "../../lib/router/provider-selection.ts";
-import type { ProviderRow } from "../../lib/providers.ts";
+import type { ProviderRow } from "../../lib/platform/providers.ts";
 import { captureLog } from "../shared/log-capture.ts";
 import { check, finish, section } from "../shared/harness.ts";
-import type { QuotaView } from "../../lib/provider-kinds.ts";
+import type { QuotaView } from "../../lib/upstream/provider-kinds.ts";
 import type { BalanceReader } from "../../lib/router/balance-order.ts";
 
 /**
  * 抓到的错误：错误本身，加上网关挂上去的那两样。
  *
- * 那两样字段在 lib/credential.ts 的 AuthError 与 lib/router/upstreams/policy/status.ts
+ * 那两样字段在 lib/account/credential.ts 的 AuthError 与 lib/router/upstreams/policy/status.ts
  * 的上游答复错误上；这里只读它们。
  */
 interface CaughtError extends Error {
@@ -63,7 +63,7 @@ function hintOf(error: unknown): string {
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "policy-check-"));
 process.env.FACADE_DATA_DIR = tmp;
 
-const { AuthError } = await import("../../lib/credential.ts");
+const { AuthError } = await import("../../lib/account/credential.ts");
 const {
   byOrder,
   classifyUpstreamError,
@@ -72,7 +72,7 @@ const {
   isNoBalanceFailure,
   selectProvider,
 } = await import("../../lib/router/provider-selection.ts");
-const { withBusinessCode, withCooldownUntil, withUpstreamStatus, upstreamStatusOf } = await import("../../lib/upstream-status.ts");
+const { withBusinessCode, withCooldownUntil, withUpstreamStatus, upstreamStatusOf } = await import("../../lib/route/upstream-status.ts");
 
 /** 一个候选：记下自己试过没有，然后成功或者失败。 */
 function candidate(
@@ -679,7 +679,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
   const { runWithRetries, settlement, transientRetryPlan, upstreamStatusError, rateLimitWaitMs } =
     await import("../../lib/router/upstreams/policy.ts");
   const { cooldownForFailure, rateWaitedOf } = await import("../../lib/router/account-cooldown.ts");
-  const { cooldownUntil, listCooldowns } = await import("../../lib/cooldown.ts");
+  const { cooldownUntil, listCooldowns } = await import("../../lib/route/cooldown.ts");
   const { ClientGoneError } = await import("../../lib/router/deliver.ts");
 
   /** 一个上游错误：状态挂上去，分类器才认得出来。 */
@@ -1272,8 +1272,8 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
   //     降级的平台：第一个账号一直 5xx 时要尽快换人，不能把它打满 180 秒。
   {
     const { underPolicy } = await import("../../lib/router/upstreams/policy.ts");
-    const { addAccount, provider, updateProvider } = await import("../../lib/providers.ts");
-    const { setPlatformPolicy } = await import("../../lib/platforms.ts");
+    const { addAccount, provider, updateProvider } = await import("../../lib/platform/providers.ts");
+    const { setPlatformPolicy } = await import("../../lib/platform/platforms.ts");
     const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 
     // The platform row is not seeded at startup: create it before adding accounts.
@@ -1448,10 +1448,10 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
   //     不冷却、换人。
   {
     const { underPolicy } = await import("../../lib/router/upstreams/policy.ts");
-    const { addAccount, provider, updateProvider } = await import("../../lib/providers.ts");
-    const { setPlatformPolicy } = await import("../../lib/platforms.ts");
+    const { addAccount, provider, updateProvider } = await import("../../lib/platform/providers.ts");
+    const { setPlatformPolicy } = await import("../../lib/platform/platforms.ts");
     const { QueuedError } = await import("../../lib/qoder/queue.ts");
-    const { listCooldowns } = await import("../../lib/cooldown.ts");
+    const { listCooldowns } = await import("../../lib/route/cooldown.ts");
     setPlatformPolicy("qoder", "fallback");
 
     const madeA = addAccount({ platform: "qoder", alias: "排队的甲" });
@@ -1581,7 +1581,7 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
 
 // Close the database before removing its directory: on Windows an open
 // file cannot be deleted (EPERM), so the handle has to go first.
-const { closeStore } = await import("../../lib/store.ts");
+const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();
 fs.rmSync(tmp, { recursive: true, force: true });
 

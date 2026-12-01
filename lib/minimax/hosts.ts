@@ -32,7 +32,7 @@
 // HostChoice for which host that is and why the shared layer cannot carry the
 // path itself.
 
-import { configString } from "../config.ts";
+import { configString } from "../system/config.ts";
 
 export interface HostChoice {
   /**

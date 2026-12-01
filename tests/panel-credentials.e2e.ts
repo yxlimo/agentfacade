@@ -93,10 +93,6 @@ async function kindBadges(screen: Screen): Promise<string[]> {
   return out;
 }
 
-/** 每一行的整行文字（「登录账号」这种字样要整行找）。 */
-async function rowTexts(screen: Screen): Promise<string[]> {
-  return credentialRows(screen).allTextContents();
-}
 
 /** 整页可见文字。 */
 async function pageText(browser: Browser): Promise<string> {
@@ -106,7 +102,7 @@ async function pageText(browser: Browser): Promise<string> {
 /**
  * 把凭据 id 从一段文字里抠掉。
  *
- * id 的形态由 `lib/credential-ids.ts` 定：`session:provider:<账号>`、
+ * id 的形态由 `lib/account/credential-ids.ts` 定：`session:provider:<账号>`、
  * `key:provider:<账号>:<后缀>`、`account:<账号>[#<后缀>]`。它们是 id，不是类
  * 型 —— 整页断言只查抠掉 id 之后的那部分。
  */

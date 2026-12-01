@@ -1,7 +1,7 @@
 import { log } from "../../core/log.ts";
 import crypto from "node:crypto";
-import { deleteCached, listCached, peekCached, setCached, withLock } from "../../store.ts";
-import { AuthError, authLog } from "../../credential.ts";
+import { deleteCached, listCached, peekCached, setCached, withLock } from "../../store/index.ts";
+import { AuthError, authLog } from "../../account/credential.ts";
 import { dataDir } from "../../core/paths.ts";
 // Side-effect import: this module registers minimax's login flow
 import "../../minimax/oauth.ts";
@@ -9,11 +9,11 @@ import type { DeviceAuthorization as MinimaxDeviceAuthorization } from "../../mi
 // Side-effect import: this module registers qoder's login flow
 import "../../qoder/auth.ts";
 import type { DeviceAuthorization as QoderDeviceAuthorization } from "../../qoder/auth.ts";
-import { accountsOfPlatform, provider, type ProviderRow } from "../../providers.ts";
+import { accountsOfPlatform, provider, type ProviderRow } from "../../platform/providers.ts";
 // Side-effect import: this module registers zcode's login flow
 import "../../zcode/auth.ts";
 import type { ZcodeLogin } from "../../zcode/auth.ts";
-import { beginLoginFlow, driveLogin, type LoginContext, type LoginMethod, type LoginTicket } from "../../login-flow.ts";
+import { beginLoginFlow, driveLogin, type LoginContext, type LoginMethod, type LoginTicket } from "../../account/login-flow.ts";
 import { regionOf as workBuddyRegionOf } from "../../workbuddy/auth.ts";
 // Side-effect import: this module registers tokenrhythm's login flow
 import "../../tokenrhythm/accounts.ts";

@@ -37,12 +37,12 @@ function show(value: unknown): string {
   }
 }
 
-const { addAccount, provider } = await import("../../lib/providers.ts");
+const { addAccount, provider } = await import("../../lib/platform/providers.ts");
 const { credentialsOf, listAccounts, listCredentials } = await import("../../lib/admin/accounts.ts");
 const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
-const { allKinds, credentialsOfKind, selectableKinds } = await import("../../lib/provider-kinds.ts");
-const { setSecret } = await import("../../lib/store.ts");
-const { createOpenPlatform } = await import("../../lib/open-platforms.ts");
+const { allKinds, credentialsOfKind, selectableKinds } = await import("../../lib/upstream/provider-kinds.ts");
+const { setSecret } = await import("../../lib/store/index.ts");
+const { createOpenPlatform } = await import("../../lib/platform/open-platforms.ts");
 const { insertVendorPlatform } = await import("../shared/vendor-platform.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 const { registerQuotaPlugin, allQuotaPlugins, quotaPluginOf } = await import("../../lib/core/quota-plugins.ts");
@@ -501,7 +501,7 @@ section("会话的状态");
  * 没有它们的话，把 sessionSlot 里的 refused/expiresAt 改成「永不过期、永不作废」
  * 也能全绿 —— 那正是等价性证据里最大的洞。
  */
-const { markSessionDead, clearDeadSession } = await import("../../lib/session.ts");
+const { markSessionDead, clearDeadSession } = await import("../../lib/account/session.ts");
 
 // ① 记录在，但 expiresAtMs 已过 → EXPIRED（不是「还能用」，也不是「没配」）。
 {

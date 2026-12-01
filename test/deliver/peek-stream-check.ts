@@ -20,14 +20,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { check, finish } from "../shared/harness.ts";
-import type { UpstreamBusinessCode } from "../../lib/upstream-status.ts";
+import type { UpstreamBusinessCode } from "../../lib/route/upstream-status.ts";
 type Caught = Error & { hint?: string; status?: number } & UpstreamBusinessCode;
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "peek-stream-"));
 process.env.FACADE_DATA_DIR = tmp;
 
 const { peekStream } = await import("../../lib/router/deliver.ts");
-const { AuthError } = await import("../../lib/credential.ts");
+const { AuthError } = await import("../../lib/account/credential.ts");
 
 
 const encoder = new TextEncoder();

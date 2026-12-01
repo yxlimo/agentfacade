@@ -57,9 +57,9 @@ const fake = await startFakeUpstream(() => ({ status, body, headers }));
 process.env.ZCODE_BASE_URL = fake.url;
 
 const { captureLog } = await import("../shared/log-capture.ts");
-const { upstreamStatusOf } = await import("../../lib/upstream-status.ts");
-const { addAccount } = await import("../../lib/providers.ts");
-const { setSecret } = await import("../../lib/store.ts");
+const { upstreamStatusOf } = await import("../../lib/route/upstream-status.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
+const { setSecret } = await import("../../lib/store/index.ts");
 const { sessionId } = await import("../../lib/zcode/auth.ts");
 const { zcodeChat } = await import("../../lib/zcode/transport.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");

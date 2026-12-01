@@ -1,7 +1,7 @@
 // lib/admin/service/models.ts — 模型目录与人工元数据的方法分片。
 //
 // 从 service.ts 原样搬来：公布模型的列表/保存/删除、人工元数据的读改删、
-// listModels（各平台目录）。目录聚合在 lib/admin/models.ts 与 lib/aggregate.ts，
+// listModels（各平台目录）。目录聚合在 lib/admin/models.ts 与 lib/catalog/aggregate.ts，
 // 这里只摆形状、记日志。
 
 import { create } from "@bufbuild/protobuf";
@@ -24,7 +24,7 @@ import {
 import { log } from "../../core/log.ts";
 import { adminError } from "../error-codes.ts";
 import { catalogModels, deletePublishedModel, publishedModels, savePublishedModel } from "../models.ts";
-import { deleteModelOverride, listModelOverrides, upsertModelOverrides } from "../../model-overrides.ts";
+import { deleteModelOverride, listModelOverrides, upsertModelOverrides } from "../../catalog/model-overrides.ts";
 import { modelBillingMessage, modelOverrideMessage, modelOverrideRow } from "./model-view.ts";
 
 export const modelMethods: Partial<ServiceImpl<typeof AdminService>> = {

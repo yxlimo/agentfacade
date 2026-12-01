@@ -8,7 +8,7 @@
 //
 // 少了这一步转换，一个 3487 令牌、其中 3328 命中缓存的请求，Anthropic 那边
 // 看到的是 input_tokens 3487 加 cache_read 3328 —— 缓存率算出来只有一半，
-// 而且记账层（lib/usage.ts 的 usageTotals）按 Anthropic 的算法再加起来，
+// 而且记账层（lib/store/usage.ts 的 usageTotals）按 Anthropic 的算法再加起来，
 // 记成 6815 个输入令牌。记账层早就是按 Anthropic 的算法写的，所以这里按它
 // 的算法改。
 

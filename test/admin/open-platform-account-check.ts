@@ -28,18 +28,18 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "open-platform-account-"));
 process.env.FACADE_DATA_DIR = tmp;
 
 
-const { createOpenPlatform } = await import("../../lib/open-platforms.ts");
-const { addAccount, provider } = await import("../../lib/providers.ts");
+const { createOpenPlatform } = await import("../../lib/platform/open-platforms.ts");
+const { addAccount, provider } = await import("../../lib/platform/providers.ts");
 const { setProviderKeys, openPlatformOfAccount } = await import("../../lib/admin/credentials.ts");
 const { canInfer, credentialsOf, deleteAccount, inferenceCredentialOf } = await import(
   "../../lib/admin/accounts.ts"
 );
 const { platformAvailability } = await import("../../lib/admin/platform-state.ts");
-const { openPlatformKeyId, openPlatformKeyOf } = await import("../../lib/open-platform-credentials.ts");
+const { openPlatformKeyId, openPlatformKeyOf } = await import("../../lib/upstream/open-platform-credentials.ts");
 const { registerQuotaPlugin } = await import("../../lib/core/quota-plugins.ts");
 const { pluginFieldOf } = await import("../../lib/core/quota-plugin-credentials.ts");
 const { CredentialState } = await import("../../lib/gen/agentfacade/admin/v1/admin_pb.ts");
-const { store } = await import("../../lib/store.ts");
+const { store } = await import("../../lib/store/index.ts");
 
 section("平台与账号");
 
@@ -181,8 +181,8 @@ const { storedAccount: storedInternAi } = await import("../../lib/intern-ai/auth
 const { tokenRhythmCredentialOf, saveTokenRhythmCredential } = await import(
   "../../lib/tokenrhythm/accounts.ts"
 );
-const { setSecret } = await import("../../lib/store.ts");
-const { providerSecretId } = await import("../../lib/credential-ids.ts");
+const { setSecret } = await import("../../lib/store/index.ts");
+const { providerSecretId } = await import("../../lib/account/credential-ids.ts");
 
 // 厂商那几行不再由代码补（平台行是用户在面板上自己建的）：这一节要用的行，
 // 测试自己造一行。

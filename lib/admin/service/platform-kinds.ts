@@ -13,8 +13,8 @@ import {
   PlatformKindSchema,
   ProviderKindSchema,
 } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
-import { platformKindChoices } from "../../platform-catalog.ts";
-import { kindOf, selectableKinds } from "../../provider-kinds.ts";
+import { platformKindChoices } from "../../upstream/platform-catalog.ts";
+import { kindOf, selectableKinds } from "../../upstream/provider-kinds.ts";
 import { policyEnum } from "../policy.ts";
 
 export const platformKindMethods: Partial<ServiceImpl<typeof AdminService>> = {

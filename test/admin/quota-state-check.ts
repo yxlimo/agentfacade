@@ -29,7 +29,7 @@ process.env.FACADE_DATA_DIR = DATA_DIR;
 
 const { applyProbeEffect, outOfCreditsOf, probeOf, quotaConclusionOf, quotaProbe, quotaViewsOf, recoverAtOf } =
   await import("../../lib/core/quota-state.ts");
-const { cooldownUntil, setCooldown } = await import("../../lib/cooldown.ts");
+const { cooldownUntil, setCooldown } = await import("../../lib/route/cooldown.ts");
 // 插件按行上的地址认（这里造的是七牛云的规范地址）：恢复时刻要和路由那边一样
 // 从同一处取（kind.recoverAt 就是按它找插件的），认不出插件两边都读不到时刻。
 // 厂商那几行不再由代码补（平台行是用户在面板上自己建的）：这一节要用的行，
@@ -38,7 +38,7 @@ const { insertVendorPlatform } = await import("../shared/vendor-platform.ts");
 insertVendorPlatform("qiniu");
 
 import { check, section, finish } from "../shared/harness.ts";
-import type { QuotaView } from "../../lib/provider-kinds.ts";
+import type { QuotaView } from "../../lib/upstream/provider-kinds.ts";
 
 /** 一个账号行：这一层只用到 id。 */
 // A fixture provider row: the enum policy field is filled with its wire string
@@ -421,7 +421,7 @@ section("恢复时刻：一处算，面板与路由读同一个数");
 // 定时长兜底 —— 同一份快照两处报不一样的时刻。现在只有 accountRecoveryAtMs
 // 一处算，两边都读它。
 const { accountRecoveryAtMs } = await import("../../lib/admin/platform-state.ts");
-const { clearCooldown, listCooldowns } = await import("../../lib/cooldown.ts");
+const { clearCooldown, listCooldowns } = await import("../../lib/route/cooldown.ts");
 
 const AT_ID = "quota-state-recover-at";
 const atRow = account(AT_ID);

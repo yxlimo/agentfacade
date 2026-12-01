@@ -4,20 +4,20 @@
 // 按时刷新，端点回答最后已知的状态。别家（lib/router/、面板）读的是同一份。
 
 import { log } from "../../core/log.ts";
-import { configNumber } from "../../config.ts";
-import { OPEN_PLATFORM_KIND_NAME } from "../../open-platforms.ts";
+import { configNumber } from "../../system/config.ts";
+import { OPEN_PLATFORM_KIND_NAME } from "../../platform/open-platforms.ts";
 import { quotaPluginOf, type QuotaProbe } from "../../core/quota-plugin-registry.ts";
 import { applyProbeEffect, quotaPluginIdOf, quotaProbe } from "../../core/quota-state.ts";
 import { clearHealthSnapshot, peekHealthSnapshot, putHealthSnapshot } from "../../core/health-cache.ts";
-import { isPlatform } from "../../platforms.ts";
-import { accountsOfPlatform, listProviders, provider } from "../../providers.ts";
+import { isPlatform } from "../../platform/platforms.ts";
+import { accountsOfPlatform, listProviders, provider } from "../../platform/providers.ts";
 import { mergePendingClaims, zcodeClaimSnapshot } from "../../zcode/auto-claim.ts";
 import { zcodeQuota } from "../../zcode/credits.ts";
 import { checkAccountHealth, fetchQoderCredits } from "../../qoder/credits.ts";
 import { fetchWorkBuddyCredits } from "../../workbuddy/credits.ts";
 import { fetchWorkBuddyResources, type WorkBuddySnapshotEntry } from "../../workbuddy/resources.ts";
-import type { ProviderRow } from "../../providers.ts";
-import type { HealthSnapshot } from "../../provider-kinds.ts";
+import type { ProviderRow } from "../../platform/providers.ts";
+import type { HealthSnapshot } from "../../upstream/provider-kinds.ts";
 import { miniMaxBalance, miniMaxCodeTokenPlan, miniMaxCreditFallback, miniMaxCreditLedger } from "./minimax.ts";
 
 /* ------------------------------------------------------------------ *

@@ -17,9 +17,9 @@ import {
   billingOverrideProblem,
   readModelBilling,
   type ModelBilling,
-} from "../../lib/catalog-billing.ts";
-import { mergeModelOverrides, type ModelOverrideRow } from "../../lib/model-overrides.ts";
-import type { CatalogModel } from "../../lib/catalog-models.ts";
+} from "../../lib/catalog/catalog-billing.ts";
+import { mergeModelOverrides, type ModelOverrideRow } from "../../lib/catalog/model-overrides.ts";
+import type { CatalogModel } from "../../lib/catalog/catalog-models.ts";
 import { check, finish, section } from "../shared/harness.ts";
 import fs from "node:fs";
 import os from "node:os";

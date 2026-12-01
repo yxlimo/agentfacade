@@ -25,7 +25,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { PlatformAvailability } from "../../lib/router/availability.ts";
 import type { RoutingContext } from "../../lib/router/routes.ts";
-import type { HealthSnapshot } from "../../lib/provider-kinds.ts";
+import type { HealthSnapshot } from "../../lib/upstream/provider-kinds.ts";
 type RouteFailure = { status?: number; type?: string; hint?: string; retryAfterUntilMs?: number };
 import { startFakeQoder } from "../shared/fake-qoder-upstream.ts";
 import { check, section, finish, startGateway } from "../shared/harness.ts";
@@ -41,19 +41,19 @@ const UNIT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "availability-unit-"));
 // 数据目录要在导入库模块之前定下来：store 是进程里的单例。
 process.env.FACADE_DATA_DIR = UNIT_DIR;
 
-const { addAccount, listProviders, setProviderEnabled, updateProvider } = await import("../../lib/providers.ts");
+const { addAccount, listProviders, setProviderEnabled, updateProvider } = await import("../../lib/platform/providers.ts");
 const { quotaConclusionOf, quotaPluginIdOf } = await import("../../lib/core/quota-state.ts");
 const { cooldownStamp } = await import("../../lib/router/account-cooldown.ts");
 const { platformAvailability } = await import("../../lib/router/availability.ts");
 const { inferenceCredentialOf } = await import("../../lib/admin/accounts.ts");
 const { hasUsableCredential } = await import("../../lib/admin/credentials.ts");
-const { writeOpenPlatformKey } = await import("../../lib/open-platform-credentials.ts");
+const { writeOpenPlatformKey } = await import("../../lib/upstream/open-platform-credentials.ts");
 const { writePluginField } = await import("../../lib/core/quota-plugin-credentials.ts");
 const { QINIU_ACCOUNT_FIELD } = await import("../../lib/qiniu/account.ts");
 const { qiniuQuotaPlugin } = await import("../../lib/qiniu/quota-plugin.ts");
 const { QINIU_INFER_BASE } = await import("../../lib/qiniu/config.ts");
 const { putHealthSnapshot, clearHealthSnapshot } = await import("../../lib/core/health-cache.ts");
-const { setCooldown, clearCooldown } = await import("../../lib/cooldown.ts");
+const { setCooldown, clearCooldown } = await import("../../lib/route/cooldown.ts");
 
 // 厂商那几行不再由代码补（平台行是用户在面板上自己建的）：这一节要用的行，
 // 测试自己造一行。
@@ -63,7 +63,7 @@ insertVendorPlatform("qiniu");
 insertVendorPlatform("sensenova");
 // 目录是上游那一份：这一节要的是「目录归平台，账号的状态不摘模型」，所以先
 // 往行里写一份（等价于上游答了一次）。
-const { syncPlatformModels } = await import("../../lib/open-platforms.ts");
+const { syncPlatformModels } = await import("../../lib/platform/open-platforms.ts");
 syncPlatformModels("qiniu", [
   "deepseek/deepseek-v4.1-flash-1017",
   "qiniu/conatus-free",
@@ -219,7 +219,7 @@ if (!heavy.ok || !heavy.id || !light.ok || !light.id) {
 updateProvider(heavy.id, { weight: 900 });
 updateProvider(light.id, { weight: 100 });
 
-const { setSecret } = await import("../../lib/store.ts");
+const { setSecret } = await import("../../lib/store/index.ts");
 // Qoder 的推理凭据就是登录会话本身。
 setSecret(`session:provider:${light.id}`, "session", qoderSessionSecret());
 
@@ -469,7 +469,7 @@ section("排队：最近每次请求都排不上去时，绿的就绪是假的")
 // 判定看得见的四样里一样都不动，所以这一档只能靠「最近几次请求的结果」来判：
 // 记账住在 lib/core/upstream-failures.ts（纯内存，最多 20 条），窗口由判定给（十分钟）。
 const { noteUpstreamFailure, recentUpstreamFailures } = await import("../../lib/core/upstream-failures.ts");
-const { listCooldowns } = await import("../../lib/cooldown.ts");
+const { listCooldowns } = await import("../../lib/route/cooldown.ts");
 const { upstreamStateOf } = await import("../../lib/admin/upstreams.ts");
 const { UpstreamState } = await import("../../lib/gen/agentfacade/admin/v1/admin_pb.ts");
 

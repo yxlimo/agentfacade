@@ -22,7 +22,7 @@ import {
   CheckinState,
 } from "../../lib/gen/agentfacade/admin/v1/admin_pb.ts";
 import type { UsageEvent } from "../../lib/gen/agentfacade/admin/v1/admin_pb.ts";
-import type { BenefitOutcome } from "../../lib/benefits.ts";
+import type { BenefitOutcome } from "../../lib/system/benefits.ts";
 import { startGateway as startHarness, type Gateway, check, finish } from "../shared/harness.ts";
 import { simulatedPlatformInput, ensureSimulatedPlatform } from "../shared/simulated-platform.ts";
 
@@ -1035,7 +1035,7 @@ console.log("权益：签到那一行写什么");
 {
   const { adminService } = await import("../../lib/admin/service.ts");
   const { benefits } = await import("../../lib/admin/benefits.ts");
-  const { addAccount } = await import("../../lib/providers.ts");
+  const { addAccount } = await import("../../lib/platform/providers.ts");
   ensureSimulatedPlatform("qoder-cn");
   const account = addAccount({ platform: "qoder-cn" });
   const accountId = String(account.id ?? "");
@@ -1252,7 +1252,7 @@ try {
 }
 
 // 先关库、等网关进程退了，再删目录：Windows 上开着的库删不掉（EPERM）。
-const { closeStore } = await import("../../lib/store.ts");
+const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();
 await router.stopAndWait();
 fs.rmSync(LOCAL_DATA_DIR, { recursive: true, force: true });

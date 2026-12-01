@@ -12,8 +12,8 @@
 // 用户不必再填第二个东西。会话不在 —— 那是「还没登录」，翻成 missing。
 
 import { log } from "../core/log.ts";
-import type { CreditLotView, QuotaView } from "../provider-kinds.ts";
-import type { ProviderRow } from "../providers.ts";
+import type { CreditLotView, QuotaView } from "../upstream/provider-kinds.ts";
+import type { ProviderRow } from "../platform/providers.ts";
 import { quotaProbe } from "../core/quota-state.ts";
 import { registerQuotaPlugin, type QuotaProbe } from "../core/quota-plugin-registry.ts";
 import { INTERN_AI_DISCOVERY_BASE } from "./config.ts";

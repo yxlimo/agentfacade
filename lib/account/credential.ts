@@ -7,7 +7,7 @@
 //   lib/minimax/oauth.ts       owns its own session (logs in, refreshes)
 // lib/minimax/auth.ts picks between them.
 
-import { log } from "./core/log.ts";
+import { log } from "../core/log.ts";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -32,14 +32,15 @@ export const DEFAULT_REGION = "cn";
  * detail, not into the event: with `toStdout: false` only the event is echoed.
  */
 export function authLog(dir: string, event: string, detail = "", options: { toStdout?: boolean } = {}): void {
-  const line = `${new Date().toISOString()} ${event}${detail ? " " + detail : ""}`;
+  const suffix = detail ? ` ${detail}` : "";
+  const line = `${new Date().toISOString()} ${event}${suffix}`;
   try {
     fs.mkdirSync(dir, { recursive: true });
-    fs.appendFileSync(path.join(dir, "auth.log"), line + "\n");
+    fs.appendFileSync(path.join(dir, "auth.log"), `${line}\n`);
   } catch {
     /* logging must never break a request */
   }
-  const shown = options.toStdout === false ? event : `${event}${detail ? " " + detail : ""}`;
+  const shown = options.toStdout === false ? event : `${event}${suffix}`;
   log.info(`[AUTH] ${shown}`);
 }
 

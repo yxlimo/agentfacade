@@ -1,5 +1,5 @@
 // scripts/model-traits.ts — 从各平台的上游 /models 实拉参数，增量并进共性表
-// （lib/model-traits.json）。
+// （lib/catalog/model-traits.json）。
 //
 //   node --experimental-strip-types scripts/model-traits.ts            # 拉 → 合并 → 写回 + 打印差异
 //   node --experimental-strip-types scripts/model-traits.ts --check    # 只比对：有差异退出码 1
@@ -27,7 +27,7 @@
 //
 // FACADE_DATA_DIR 指向的那个库（与网关同一个约定，见 lib/core/paths.ts 的 dbPath()）：
 // platform 行的 base_url / kind，推理 key 走 kind 登记表的 keyOf —— 与「问上游要
-// 模型目录」（lib/open-platform-catalog.ts 的 accountKeyOf）同一个口径，不另写一套
+// 模型目录」（lib/upstream/open-platform-catalog.ts 的 accountKeyOf）同一个口径，不另写一套
 // 凭据解析。
 //
 // ## 输出里不出现什么
@@ -42,21 +42,21 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { normalizeModelId } from "../lib/common-model-traits.ts";
+import { normalizeModelId } from "../lib/catalog/common-model-traits.ts";
 // 参数 → 上游键路径的那张表只存在一份（TRAIT_PATHS）。这里不按平台写分支，
 // 也不重抄一遍路径：新家多报一个名字，改的是那一张表。
-import { parseModelList, TRAIT_PATHS } from "../lib/open-platform-catalog.ts";
-import { listOpenPlatforms } from "../lib/open-platforms.ts";
-import type { ModelTraits } from "../lib/open-platforms.ts";
-import { kindOf } from "../lib/provider-kinds.ts";
-import { accountsOfPlatform } from "../lib/providers.ts";
+import { parseModelList, TRAIT_PATHS } from "../lib/upstream/open-platform-catalog.ts";
+import { listOpenPlatforms } from "../lib/platform/open-platforms.ts";
+import type { ModelTraits } from "../lib/platform/open-platforms.ts";
+import { kindOf } from "../lib/upstream/provider-kinds.ts";
+import { accountsOfPlatform } from "../lib/platform/providers.ts";
 // 引用即登记：推理 key 要问各平台模块的 keyOf，而登记发生在求值期。
 import "../lib/kinds/index.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 /** 仓库里那张表。 */
-export const DEFAULT_TABLE = path.join(ROOT, "lib", "model-traits.json");
+export const DEFAULT_TABLE = path.join(ROOT, "lib", "catalog", "model-traits.json");
 
 /**
  * 拉一次等多久（毫秒）。
@@ -197,7 +197,7 @@ export interface PlatformSource {
 /**
  * 这个平台发推理请求用的那把 key。
  *
- * 与 lib/open-platform-catalog.ts 的 accountKeyOf 同一口径：走 kind 登记表的
+ * 与 lib/upstream/open-platform-catalog.ts 的 accountKeyOf 同一口径：走 kind 登记表的
  * `keyOf`，不按「key 存在 key:provider:<id>:key」去找 —— 各家的凭据块不一样。
  * 判据是 `inferWith === "api_key"`：配了门户 cookie 的七牛云账号一个推理请求也发
  * 不出去，拿它去问模型清单只会被上游拒。
@@ -249,7 +249,7 @@ function failureOf(error: unknown): string {
  * 问一个平台要模型清单。
  *
  * 参数从 `parseModelList` 里取（它用的就是 TRAIT_PATHS）：清单的形状、取哪几个键都
- * 只有那一处定义。请求本身在这里发，因为 lib/open-platform-catalog.ts 的那一份把
+ * 只有那一处定义。请求本身在这里发，因为 lib/upstream/open-platform-catalog.ts 的那一份把
  * 失败折成一个 null（它跑在后台，只记一行日志），而这个工具要说出「哪家、什么错」，
  * 并且不能把失败当差异。鉴权头仍然问 kind 登记表，不自己拼。
  */
@@ -320,7 +320,7 @@ function cloneValue<T>(value: T): T {
  *   1. 表里已有的字段不覆盖。上游报了同样的键就跳过 —— 人写的（或量过的）值优先
  *   2. 表里没有的键才补。上游没给的键不写，不拿 0 / false / [] 顶上去
  *   3. 模型 id 一律过 normalizeModelId：上游的压缩写法（`xopdeepseekv4flash0731`）
- *      归一化后原样进表，不在这里做近似匹配 —— 那是 lib/common-model-traits.ts
+ *      归一化后原样进表，不在这里做近似匹配 —— 那是 lib/catalog/common-model-traits.ts
  *      查询时的事
  *
  * 来源（`sources`）是「谁报过它」的记录：这次报过的平台 id 追加进去、排序去重。

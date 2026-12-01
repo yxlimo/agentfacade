@@ -1,7 +1,7 @@
 // lib/admin/login/exchange.ts — 授权码换凭据、回填 token：通用分派。
 //
 // 这两条路原来是平台专属的，逻辑内联在这里。现在能力由平台在自己的
-// 登录链上登记（lib/login-flow.ts 的 exchangeCode / importToken），这一层
+// 登录链上登记（lib/account/login-flow.ts 的 exchangeCode / importToken），这一层
 // 只问「这个平台有没有这个能力」，不认平台名：新平台登记了能力就能用，
 // 不用改这里。
 //
@@ -9,7 +9,7 @@
 // 缺失，不是平台名不对。空串校验留在分派之前：带着空码去问上游，只会换来
 // 一句看不懂的上游错误。
 
-import { loginFlowOf, type LoginContext, type LoginOutcome } from "../../login-flow.ts";
+import { loginFlowOf, type LoginContext, type LoginOutcome } from "../../account/login-flow.ts";
 
 /** 照密码登录那条路的造法：平台即上游，没有地区的平台 region 留空串。 */
 function ctxOf(input: { upstreamId: string; accountId: string }): LoginContext {

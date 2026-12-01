@@ -301,11 +301,11 @@ process.env.BENEFITS_DISABLED = "1";
 process.env.PERIODIC_ENABLED = "false";
 
 const { app } = await import("../../lib/router/app.ts");
-const { store } = await import("../../lib/store.ts");
-const { addAccount } = await import("../../lib/providers.ts");
+const { store } = await import("../../lib/store/index.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
 const { saveSession } = await import("../../lib/zcode/auth.ts");
 const { rewriteAnswerStream } = await import("../../lib/zcode/rewrite-answer.ts");
-const { saveAggregateModel, reloadAggregate } = await import("../../lib/aggregate.ts");
+const { saveAggregateModel, reloadAggregate } = await import("../../lib/catalog/aggregate.ts");
 const { platformAvailability } = await import("../../lib/admin/platform-state.ts");
 
 const server = app.listen(0, "127.0.0.1");
@@ -318,7 +318,7 @@ const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 
 section("准备：一个 ZCode 账号、一个发布模型");
 
-// ZCode 的平台行在目录里是 `hidden` 的那一条（lib/platform-catalog.ts），启动时不
+// ZCode 的平台行在目录里是 `hidden` 的那一条（lib/upstream/platform-catalog.ts），启动时不
 // 播种 —— 所以这一趟自己造一行，与面板上建一行等价。ZCode 是模拟客户端那一族：
 // kind 必须还是 `zcode`（厂商 kind 迁移只波及那五家），地址指向假上游。
 {

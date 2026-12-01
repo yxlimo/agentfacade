@@ -12,10 +12,10 @@
 // The sessions used to come from the machine's own files (~/.qoder-proxy and
 // friends), which is why the test broke on a machine that had none.
 
-import { saveAggregateModel, deleteAggregateModel, clearAggregateUsage, listAggregateModels } from "../../lib/aggregate.ts";
-import { clearUsage } from "../../lib/usage.ts";
-import { setSecret } from "../../lib/store.ts";
-import { accountsOfPlatform, addAccount } from "../../lib/providers.ts";
+import { saveAggregateModel, deleteAggregateModel, clearAggregateUsage, listAggregateModels } from "../../lib/catalog/aggregate.ts";
+import { clearUsage } from "../../lib/store/usage.ts";
+import { setSecret } from "../../lib/store/index.ts";
+import { accountsOfPlatform, addAccount } from "../../lib/platform/providers.ts";
 import { ensureSimulatedPlatform } from "./simulated-platform.ts";
 
 const [, , command, ...rest] = process.argv;

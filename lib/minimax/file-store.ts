@@ -22,13 +22,13 @@
 // scope_upgrade_required).
 
 import { log } from "../core/log.ts";
-import { configString, configNumber } from "../config.ts";
+import { configString, configNumber } from "../system/config.ts";
 import { readEnvValue } from "../core/env.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { AuthError, DEFAULT_CLIENT_ID, DEFAULT_REGION } from "../credential.ts";
-import type { Credential } from "../credential.ts";
+import { AuthError, DEFAULT_CLIENT_ID, DEFAULT_REGION } from "../account/credential.ts";
+import type { Credential } from "../account/credential.ts";
 import { WARN_MS } from "./warn-ms.ts";
 
 export interface StoredCredential {

@@ -2,9 +2,9 @@
 //
 // 会话归 provider 所有：两个 SenseNova 账号各有各的会话，账号信息也一样。
 
-import { readSession, writeSession } from "../../session.ts";
-import { deleteSecret, getSecret } from "../../store.ts";
-import { providerSecretId } from "../../providers.ts";
+import { readSession, writeSession } from "../../account/session.ts";
+import { deleteSecret, getSecret } from "../../store/index.ts";
+import { providerSecretId } from "../../platform/providers.ts";
 // 数据库里那份会话的形状是旧版本留下的：读之前先收窄。
 import { jsonObjectOf } from "../../dialect/json-value.ts";
 

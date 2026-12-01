@@ -1,11 +1,11 @@
-// lib/sensenova/auth/flow.ts — 登记给 lib/login-flow.ts 的那条登录链。
+// lib/sensenova/auth/flow.ts — 登记给 lib/account/login-flow.ts 的那条登录链。
 //
 // 面板上就是账号密码：没有链接，没有轮询，一次提交就完事。会话在 commit 那一步
 // 落库 —— 那是唯一写它的地方。
 
-import { registerLoginFlow, type LoginContext, type LoginTicket, type SubmitInput } from "../../login-flow.ts";
+import { registerLoginFlow, type LoginContext, type LoginTicket, type SubmitInput } from "../../account/login-flow.ts";
 import { senseNovaApiKey } from "../config.ts";
-import { providerSecretId } from "../../providers.ts";
+import { providerSecretId } from "../../platform/providers.ts";
 import { loginSession } from "./login.ts";
 import { saveSession, storedAccount, type SenseNovaSession } from "./session.ts";
 
@@ -22,7 +22,7 @@ export interface SenseNovaLogin {
 }
 
 /**
- * SenseNova 的登录链（登记给 lib/login-flow.ts）。
+ * SenseNova 的登录链（登记给 lib/account/login-flow.ts）。
  *
  * 面板上就是账号密码：没有链接，没有轮询，一次提交就完事。会话在 commit 那
  * 一步落库 —— 那是唯一写它的地方。

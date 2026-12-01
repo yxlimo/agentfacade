@@ -20,7 +20,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { clientForwardHeaders } from "../../lib/agent.ts";
+import { clientForwardHeaders } from "../../lib/route/agent.ts";
 import {
   MAX_HEADER_TEMPLATES,
   MAX_HEADER_TEMPLATE_VALUE,
@@ -177,7 +177,7 @@ async function chat(p: string, body: unknown, headers: Record<string, string> = 
   return { status: res.status, json, text };
 }
 
-const { addAccount } = await import("../../lib/providers.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
 const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
 
 const users = [{ role: "user", content: "say ok" }];

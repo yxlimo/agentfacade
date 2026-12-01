@@ -1,7 +1,7 @@
 // lib/kinds/openai.ts — 开放平台（用户自己加的平台）是什么，写成一段声明。
 //
 // 开放平台不是代码里的平台，是用户在面板上加的一行：地址、key、模型目录都在
-// 表里（lib/open-platforms.ts）。所以这一类上游没有自己的传输层 —— 请求是
+// 表里（lib/platform/open-platforms.ts）。所以这一类上游没有自己的传输层 —— 请求是
 // OpenAI 形状原样过去，答案原样回来，鉴权是一把 API key 作 Bearer，与别的
 // 开放平台完全一样（lib/router/openai-platform.ts）。
 //
@@ -12,24 +12,24 @@
 // 回答「怎么问」与「怎么读」。对不上插件、快照里没有这个账号的那一份 —— 两种
 // 都是「不知道」，而「不知道」跟 0 不是一回事。
 
-import { tokenFingerprint } from "../credential.ts";
-import { declareNoLoginFlow } from "../login-flow.ts";
-import { openPlatformKeyOf } from "../open-platform-credentials.ts";
-// 开放平台的 kind 名字住在 lib/open-platforms.ts（那一层不引 lib/platforms.ts）。
-// 从那里取而不是从 lib/platforms.ts 转出来：环上的模块不能在求值期读别人的
+import { tokenFingerprint } from "../account/credential.ts";
+import { declareNoLoginFlow } from "../account/login-flow.ts";
+import { openPlatformKeyOf } from "../upstream/open-platform-credentials.ts";
+// 开放平台的 kind 名字住在 lib/platform/open-platforms.ts（那一层不引 lib/platform/platforms.ts）。
+// 从那里取而不是从 lib/platform/platforms.ts 转出来：环上的模块不能在求值期读别人的
 // 常量，转出来等于把环用回来了，现在能跑只靠依赖求值顺序。
-import { openPlatformOf, OPEN_PLATFORM_KIND_NAME } from "../open-platforms.ts";
+import { openPlatformOf, OPEN_PLATFORM_KIND_NAME } from "../platform/open-platforms.ts";
 // 引用即登记：开放平台按地址认插件，认的是登记表（lib/core/quota-plugin-registry.ts
 // 的 map）。登记的副作用集中在 hub（lib/core/quota-plugins.ts）：以前靠各家插件文件
 // 反向 import 额度端点函数被顺带加载，那函数退场后没人拉它了 —— 不在这里引
 // 一把，登记表在只走 kind 链的进程里是空的，按地址解析认不出任何插件。
 import "../core/quota-plugins.ts";
-import { fromUpstreamStatus } from "../provider-kinds.ts";
+import { fromUpstreamStatus } from "../upstream/provider-kinds.ts";
 import { openPlatformPlan } from "./shared.ts";
 import { outOfCreditsOf, quotaPluginIdOf, quotaViewsOf, recoverAtOf } from "../core/quota-state.ts";
 import { registerCompatiblePlatform } from "../router/compatible-platform.ts";
-import { catalogModelsFromRow, type CatalogModel } from "../catalog-models.ts";
-import type { ProviderRow } from "../providers.ts";
+import { catalogModelsFromRow, type CatalogModel } from "../catalog/catalog-models.ts";
+import type { ProviderRow } from "../platform/providers.ts";
 
 /**
  * 这个平台的模型目录。
@@ -75,7 +75,7 @@ export const openaiKind = registerCompatiblePlatform({
   // 地址是表里那一行的。拿不到时返回空串，不抛：抛出去会让「平台列表」这类
   // 只读路径也炸。地址为空的话转发层只会看到一个笼统的上游错误（fetch 一个
   // 空地址会 TypeError，转发层把它当成上游 5xx），所以空地址在写入侧就被
-  // checkBaseUrl 挡住了（lib/open-platforms.ts）。
+  // checkBaseUrl 挡住了（lib/platform/open-platforms.ts）。
   baseUrl: (provider) => openPlatformOf(provider.platform)?.baseUrl ?? "",
   // The key is per account: the policy picks the account, the account has the key.
   keyOf: (provider, accountId) => openPlatformKeyOf(accountId ?? provider.id)?.apiKey ?? "",

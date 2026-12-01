@@ -11,7 +11,7 @@
 
 // The upstream's own answer is narrowed through the shared JSON helpers, so a
 // payload that came off the wire is read through one pair of mouths.
-import { jsonAt, jsonObjectOf } from "./dialect/json-value.ts";
+import { jsonAt, jsonObjectOf } from "../dialect/json-value.ts";
 
 /** An error that carries the status the upstream sent. */
 export interface UpstreamStatus {

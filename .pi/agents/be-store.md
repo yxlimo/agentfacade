@@ -13,8 +13,6 @@ extend:
     scope: ["."]
     write:
       - lib/store/**
-      - lib/store.ts
-      - lib/usage.ts
       - test/store/**
       - tests/**
       - .e2e
@@ -70,7 +68,7 @@ extend:
 
 ## 范围
 
-`lib/store/**`、`lib/store.ts`（门面，只有 re-export）。
+`lib/store/**`、`lib/store/index.ts`（门面，只有 re-export）。
 
 ## 边界
 

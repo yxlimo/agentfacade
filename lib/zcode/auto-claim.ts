@@ -27,11 +27,11 @@
 // 开关：`FACADE_ZCODE_AUTO_CLAIM`（默认开）。关掉时一个请求都不发。
 
 import { log } from "../core/log.ts";
-import { configFlag, configNumber, markHotSetting } from "../config.ts";
+import { configFlag, configNumber, markHotSetting } from "../system/config.ts";
 import { parseBool, readEnvValue } from "../core/env.ts";
-import { listProviders, provider, type ProviderRow } from "../providers.ts";
+import { listProviders, provider, type ProviderRow } from "../platform/providers.ts";
 import { peekHealthSnapshot } from "../core/health-cache.ts";
-import type { HealthSnapshot, ZcodeClaimSnapshot } from "../provider-kinds.ts";
+import type { HealthSnapshot, ZcodeClaimSnapshot } from "../upstream/provider-kinds.ts";
 import { claimPlan, describeClaimedPlan, logClaimAttempt } from "./claim.ts";
 import { fetchTouch, offerKey, type ZcodeMarketingOffer } from "./marketing.ts";
 
@@ -50,7 +50,7 @@ configFlag("FACADE_ZCODE_AUTO_CLAIM", true);
 /**
  * 领取的结论（面板读的那一格）。
  *
- * 形状在 lib/provider-kinds.ts 里（快照那一格归它管），这里转出去一份别名，
+ * 形状在 lib/upstream/provider-kinds.ts 里（快照那一格归它管），这里转出去一份别名，
  * 免得两处各写一遍、写着写着就走样。
  */
 export type { ZcodeClaimSnapshot };

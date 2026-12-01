@@ -24,7 +24,7 @@
 
 | 任务 | 覆盖 |
 | --- | --- |
-| `mise run check:admin` | 面板后端：账号、凭据、平台、模型目录（`lib/admin`、`lib/provider-kinds.ts`、`lib/platforms*`、`lib/model-catalog*`） |
+| `mise run check:admin` | 面板后端：账号、凭据、平台、模型目录（`lib/admin`、`lib/upstream/provider-kinds.ts`、`lib/platforms*`、`lib/model-catalog*`） |
 | `mise run check:routing` | 选号、降级、冷却、健康、用量、定时任务（`lib/router`、`lib/cooldown*`、`lib/session*`、`lib/periodic*`） |
 | `mise run check:deliver` | 响应投递：帧、背压、方言、客户端离开、日志脱敏（`lib/router/handle.ts`、`lib/dialect`、`lib/log-scrub*`） |
 | `mise run check:kinds` | 上游 kind、模拟端与开放平台（`lib/kinds`、`lib/minimax`、`lib/qoder`、`lib/workbuddy`、`lib/zcode`、`lib/tokenrhythm`、`lib/intern-ai`、`lib/qiniu`、`lib/xinghuo`、`lib/sensenova`） |
@@ -75,7 +75,7 @@
 
 后端只用 `lib/core/log.ts` 的 `log.debug/info/warn/error`，不要直接 `console.*`（`tools/`、`test/`、`scripts/`、`config-cli.ts` 除外，那里的 console 是产品输出或测试结果）。消息文本照原样传，默认格式逐字节输出，线上靠 `podman logs | grep '[ZCODE]'` 这类用法排查，改一个字就断。
 
-两个环境变量（直接读 `process.env`，不走 `lib/config.ts`，因为日志要在库打开之前就能用）：`FACADE_LOG_LEVEL` 取 `debug|info|warn|error|silent`，默认 `info`；`FACADE_LOG_FORMAT=json` 时每行输出一个 JSON 对象（带 `level`、`message`、`timestamp`），其余情况用纯文本。
+两个环境变量（直接读 `process.env`，不走 `lib/system/config.ts`，因为日志要在库打开之前就能用）：`FACADE_LOG_LEVEL` 取 `debug|info|warn|error|silent`，默认 `info`；`FACADE_LOG_FORMAT=json` 时每行输出一个 JSON 对象（带 `level`、`message`、`timestamp`），其余情况用纯文本。
 
 ## 不要碰别人的文件
 

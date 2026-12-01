@@ -21,7 +21,7 @@ import path from "node:path";
 import { check, finish, section } from "../shared/harness.ts";
 
 import type { CatalogGroup } from "../../lib/router/catalog.ts";
-import type { CatalogModel } from "../../lib/catalog-models.ts";
+import type { CatalogModel } from "../../lib/catalog/catalog-models.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "models-dialect-"));
 process.env.FACADE_DATA_DIR = tmp;
 
@@ -104,12 +104,12 @@ function fakeCtx(options: {
  * ------------------------------------------------------------------ */
 
 await import("../../lib/kinds/index.ts");
-const { addAccount } = await import("../../lib/providers.ts");
-const { setSecret } = await import("../../lib/store.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
+const { setSecret } = await import("../../lib/store/index.ts");
 const { serveModels } = await import("../../lib/router/catalog-routes.ts");
 const { groupCatalog } = await import("../../lib/router/catalog.ts");
-const { parseModelList } = await import("../../lib/open-platform-catalog.ts");
-const { saveAggregateModel, reloadAggregate } = await import("../../lib/aggregate.ts");
+const { parseModelList } = await import("../../lib/upstream/open-platform-catalog.ts");
+const { saveAggregateModel, reloadAggregate } = await import("../../lib/catalog/aggregate.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 
 // No platform rows are seeded at startup: create the one this account needs.

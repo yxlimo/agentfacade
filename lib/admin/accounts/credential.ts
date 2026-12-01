@@ -8,17 +8,17 @@ import { loadSession as loadQoderSession } from "../../qoder/auth.ts";
 import { loadSession as loadWorkBuddySession } from "../../workbuddy/auth.ts";
 import { fetchWorkBuddyCredits } from "../../workbuddy/credits.ts";
 import { zcodeStatus } from "../../zcode/auth.ts";
-import { provider, type ProviderRow } from "../../providers.ts";
-import { kindOf } from "../../provider-kinds.ts";
+import { provider, type ProviderRow } from "../../platform/providers.ts";
+import { kindOf } from "../../upstream/provider-kinds.ts";
 // The kinds register themselves; importing the file is what makes them known.
 // 这一条 import 绕成 accounts → kinds → … → platform-state → accounts 的环，
 // 所以环上的模块不能在求值期读别人的常量（这里读的都是函数，调用时才取值）。
 import "../../kinds/index.ts";
 import { readCredential } from "../../minimax/auth.ts";
-import { openPlatformOf } from "../../open-platforms.ts";
-import { fetchOpenPlatformModels } from "../../open-platform-catalog.ts";
+import { openPlatformOf } from "../../platform/open-platforms.ts";
+import { fetchOpenPlatformModels } from "../../upstream/open-platform-catalog.ts";
 import { quotaPluginOfAccount } from "../../core/quota-state.ts";
-import { clearDeadSession } from "../../session.ts";
+import { clearDeadSession } from "../../account/session.ts";
 import { openPlatformOfAccount, parseCredentialId } from "../credentials.ts";
 import { credentialsOf } from "./views.ts";
 

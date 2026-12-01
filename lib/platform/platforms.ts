@@ -6,7 +6,7 @@
 // 一部分，改名等于把调用方的 base_url 打断。
 //
 // 平台的唯一数据源是表里那些行（lib/open-platforms.ts）：模拟客户端那一族由启动时
-// 的播种补行（lib/platform-catalog.ts 的 SIMULATED_CLIENTS），厂商那几家由平台模板
+// 的播种补行（lib/upstream/platform-catalog.ts 的 SIMULATED_CLIENTS），厂商那几家由平台模板
 // 表补行，用户自己加的就是面板上建的那一行。
 //
 // 代码里的模板名单（lib/platform-templates.ts 的 PLATFORMS）已经清空，这里的「模板
@@ -17,8 +17,8 @@
 // 「怎么说话」（kind）、「在哪个区域」、「支持哪些选账号的策略」；账号说
 // 「用哪份登录」。
 
-import { log } from "./core/log.ts";
-import { store } from "./store.ts";
+import { log } from "../core/log.ts";
+import { store } from "../store/index.ts";
 import { PROVIDER_POLICIES, type ProviderPolicy } from "./providers.ts";
 import { listOpenPlatforms, openPlatformOf, OPEN_PLATFORM_KIND_NAME } from "./open-platforms.ts";
 import { PLATFORMS, type Platform } from "./platform-templates.ts";
@@ -26,7 +26,7 @@ import { PLATFORMS, type Platform } from "./platform-templates.ts";
 // 上游是什么」）。这条 import 会绕成 platforms → kinds → … 的环，所以环上任何
 // 模块都不能在模块求值期读别人的常量（lib/qoder/benefits.ts 就是为此改成函数
 // 内取值的）。
-import "./kinds/index.ts";
+import "../kinds/index.ts";
 
 // 模板住在叶子模块里（lib/platform-templates.ts）：表里的开放平台也要认得
 // 模板的 id 名单，而它不引这一层（会成环）。这里转出去，调用方的 import

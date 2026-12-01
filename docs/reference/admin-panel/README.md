@@ -36,7 +36,7 @@
 | 运行时 | Node 24.21，TS 原生类型剥离，容器内无构建步骤 | `node -v` |
 | SQLite | `node:sqlite` 内置可用（`DatabaseSync`），零原生依赖 | 本机实测通过 |
 | 用量数据 | 方言层**已经解析好了**（`lib/dialect/response.ts` 出 input/output/cached/reasoning，`stream.ts` 在流末 chunk 给 usage），只差落库 | 读代码 |
-| 会话与凭据 | `lib/session.ts` 管会话文件：0600、原子写、锁文件防重复轮换；`lib/minimax/file-store.ts` 是桌面端 store 的**只读**视图，不能搬 | 读代码 |
+| 会话与凭据 | `lib/account/session.ts` 管会话文件：0600、原子写、锁文件防重复轮换；`lib/minimax/file-store.ts` 是桌面端 store 的**只读**视图，不能搬 | 读代码 |
 | 配置读取面 | `readEnv*` 共 **72 处调用、17 个文件**；模块级常量在 import 时求值 | `grep` |
 | `/health` | `router.get("/health")` 上没挂 `requireKey` 中间件 → **公开**，返回余额、凭据状态、赠金、账号可用性 | 读代码 |
 | 前门 | `.env` 里没有 `REQUIRE_API_KEY` → 默认公开模式；`KEYS_FILE=/data/api-keys.json`（可写卷） | 读代码 + `.env` |
@@ -136,7 +136,7 @@ credit_lot(id TEXT PK, account_id TEXT, kind TEXT, amount REAL,
 
 如果把「env 不读」理解成「72 个键全进库」，会把实现细节也搬进 DB，配置界面会被旋钮淹没。三类分开，上面只有第一类进库。
 
-**模块级常量保持不动**：`const ENABLED_MINIMAX = readEnvFlag(...)` 在 import 时求值这件事，正好和「不热生效」一致 —— 启动时从 SQLite 取一份快照塞进这些常量即可，72 处 `readEnv*` 只需要改指向 `lib/config.ts` 的快照，不改成实时读。
+**模块级常量保持不动**：`const ENABLED_MINIMAX = readEnvFlag(...)` 在 import 时求值这件事，正好和「不热生效」一致 —— 启动时从 SQLite 取一份快照塞进这些常量即可，72 处 `readEnv*` 只需要改指向 `lib/system/config.ts` 的快照，不改成实时读。
 
 **迁移现有部署**：一次性命令，把 compose `environment` 与 `.env` 白名单里的业务键写进库：
 
@@ -161,7 +161,7 @@ docker compose run --rm router node scripts/import-env-config.ts
 
 凭据是**数据**不是配置：增删改立刻生效（每次请求都会去读），不受 4.2 的「重启才生效」限制。这条区分要在面板上体现清楚。
 
-敏感字段：secret 只写不读。列表返回掩码 + 指纹（复用 `lib/credential.ts` 的 `tokenFingerprint`）。
+敏感字段：secret 只写不读。列表返回掩码 + 指纹（复用 `lib/account/credential.ts` 的 `tokenFingerprint`）。
 
 ### 4.4 管理接口的传输层：protobuf + Connect（2026-10-22 定案）
 
@@ -317,7 +317,7 @@ Connect 的服务端流没有 EventSource 语义（`Last-Event-ID`、代理兼�
 
 - `balance_snapshot`：账户、时点、余额、币种 → 历史曲线
 - `credit_lot`：赠金批次（类型、金额、到期、永久标记、来源）→ 到期倒计时和「花哪批」
-- 采集：面板动作触发 + 定时（`lib/benefits.ts` 的 runner 顺带做）
+- 采集：面板动作触发 + 定时（`lib/system/benefits.ts` 的 runner 顺带做）
 - 已知坑（2026-10-21 实测）：平台的 `summary.expiringBalanceCny` 把永久赠额也算成会过期，金额要按批次自己算；平台用 `2099-12-31` 标记「永不过期」；选账号用 `summary.nextExpiryAt`
 
 ### 4.8 前端模板：套哪个的结构和 CSS
@@ -382,7 +382,7 @@ src/
 ### 5.2 三条接口边界（重构与计划之间的缝）
 
 1. **凭据存储边界**：`credentialStore.get(accountId, kind)` / `.put(...)` / `.list(...)`。auth 模块不再直接碰文件或数据库，只认这个接口。P1 的迁移与重构可以各自推进。
-2. **配置边界**：`config.get(key)`，启动时读一次。模块不再自己调 `readEnv*`，由 `lib/config.ts` 在启动时把 SQLite + env 合并成一份快照。
+2. **配置边界**：`config.get(key)`，启动时读一次。模块不再自己调 `readEnv*`，由 `lib/system/config.ts` 在启动时把 SQLite + env 合并成一份快照。
 3. **用量事件出口**：响应完成后产出 `{model, agentModel, dialect, client, tokens{in,out,cached,reasoning}, latencyMs, status, error}`。无论重构把方言层改成什么样，P2 只依赖这个形状。
 
 ### 5.3 重构完成后要重新核对的清单

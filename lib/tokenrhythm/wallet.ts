@@ -20,8 +20,8 @@ import {
   type TokenRhythmSession,
 } from "./accounts.ts";
 import { TOKENRHYTHM_API_BASE } from "./config.ts";
-import { accountsOfPlatform, provider } from "../providers.ts";
-import { platformOf } from "../platforms.ts";
+import { accountsOfPlatform, provider } from "../platform/providers.ts";
+import { platformOf } from "../platform/platforms.ts";
 
 export interface TokenRhythmWallet {
   currency: string;

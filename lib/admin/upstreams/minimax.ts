@@ -3,12 +3,12 @@
 // 路由器握着会话，所以只有路由器能问平台；这里只把凭据读出来交给
 // lib/minimax/ 的那几个抓取函数，读不到就是「不知道」（vendorMissing）。
 
-import { configString } from "../../config.ts";
+import { configString } from "../../system/config.ts";
 import { regionKey } from "../../minimax/hosts.ts";
 import { readCredential } from "../../minimax/auth.ts";
 import { fetchMiniMaxBalance, fetchMiniMaxTokenPlanWithSession } from "../../minimax/credits.ts";
 import { fetchMiniMaxCreditFallback, fetchMiniMaxCreditsAndPoints, type CreditLot } from "../../minimax/points.ts";
-import { vendorMissing, type VendorProbe } from "../../provider-kinds.ts";
+import { vendorMissing, type VendorProbe } from "../../upstream/provider-kinds.ts";
 /**
  * MiniMax 的区域，读进来就归一成 hosts.ts 的那两个键。
  *

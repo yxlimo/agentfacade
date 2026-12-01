@@ -11,7 +11,7 @@ import {
   vendorOk,
   vendorUnauthorized,
   type VendorProbe,
-} from "../provider-kinds.ts";
+} from "../upstream/provider-kinds.ts";
 
 export interface WorkBuddyCredits {
   /** The credits the daily check-in hands out. */

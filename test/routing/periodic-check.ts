@@ -18,8 +18,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "session-refresh-"));
 process.env.FACADE_DATA_DIR = tmp;
 
 
-const { addAccount } = await import("../../lib/providers.ts");
-const { registerKind } = await import("../../lib/provider-kinds.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
+const { registerKind } = await import("../../lib/upstream/provider-kinds.ts");
 const { runPeriodicOnce } = await import("../../lib/core/periodic.ts");
 
 let refreshed: string[] = [];
@@ -86,7 +86,7 @@ check(
 // 余额的定时那一件事不再是 kind.scan：它是「余额到期优先」平台的重新钉号
 // （repinBalancedPlatforms，按平台那一行的策略）。给中转站标上这个策略，
 // 看定时器真的把它的账号钉住了。
-const { setPlatformPolicy } = await import("../../lib/platforms.ts");
+const { setPlatformPolicy } = await import("../../lib/platform/platforms.ts");
 const { pinnedAccountOf } = await import("../../lib/router/balance-order.ts");
 setPlatformPolicy("tokenrhythm", "expiry_first");
 await runPeriodicOnce();

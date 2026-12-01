@@ -13,9 +13,9 @@
 // 池子决定它先扣哪一个池的积分（见 lib/sensenova/quota.ts）。
 
 import { SENSENOVA_INFER_BASE } from "./config.ts";
-// 计费的形状与读法只在 lib/catalog-billing.ts（描述符表 + 读取器）：这里把上游回
+// 计费的形状与读法只在 lib/catalog/catalog-billing.ts（描述符表 + 读取器）：这里把上游回
 // 的那一条交给它，不自己拆币种与单位。
-import { billingFor, type ModelBilling } from "../catalog-billing.ts";
+import { billingFor, type ModelBilling } from "../catalog/catalog-billing.ts";
 // 上游的答复是什么形状由上游定：读字段前先收窄，别让形状不明的东西到处传。
 import { jsonObjectOf } from "../dialect/json-value.ts";
 

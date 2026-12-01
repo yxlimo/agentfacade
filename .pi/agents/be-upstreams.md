@@ -1,6 +1,6 @@
 ---
 name: be-upstreams
-description: 模拟端与平台种类：ZCode / Qoder / WorkBuddy / MiniMax 的登录、会话、指纹重建与目录，平台种类模板与目录（lib/zcode/**、lib/qoder/**、lib/workbuddy/**、lib/minimax/**、lib/qiniu/**、lib/xinghuo/**、lib/kinds/**、lib/provider-kinds.ts）。
+description: 模拟端与平台种类：ZCode / Qoder / WorkBuddy / MiniMax 的登录、会话、指纹重建与目录，平台种类模板与目录（lib/zcode/**、lib/qoder/**、lib/workbuddy/**、lib/minimax/**、lib/qiniu/**、lib/xinghuo/**、lib/kinds/**、lib/upstream/provider-kinds.ts）。
 inheritSkills: false
 inheritProjectContext: true
 thinking: medium
@@ -12,6 +12,7 @@ extend:
   permissions:
     scope: ["."]
     write:
+      - lib/upstream/**
       - lib/zcode/**
       - lib/qoder/**
       - lib/workbuddy/**
@@ -19,12 +20,6 @@ extend:
       - lib/qiniu/**
       - lib/xinghuo/**
       - lib/kinds/**
-      - lib/provider-kinds.ts
-      - lib/platform-catalog.ts
-      - lib/open-platform-catalog.ts
-      - lib/open-platform-credentials.ts
-      - lib/device-identity.ts
-      - lib/upstream-session.ts
       - tools/probes/**
       - test/kinds/**
       - tests/**
@@ -83,8 +78,8 @@ extend:
 
 - 模拟端：`lib/zcode/**`、`lib/qoder/**`、`lib/workbuddy/**`、`lib/minimax/**`
 - 厂商平台：`lib/qiniu/**`、`lib/xinghuo/**`
-- 平台种类与目录：`lib/kinds/**`、`lib/provider-kinds.ts`、`lib/platform-catalog.ts`、`lib/open-platform-catalog.ts`、`lib/open-platform-credentials.ts`
-- 会话与设备身份：`lib/device-identity.ts`、`lib/upstream-session.ts`
+- 平台种类与目录：`lib/kinds/**`、`lib/upstream/provider-kinds.ts`、`lib/upstream/platform-catalog.ts`、`lib/upstream/open-platform-catalog.ts`、`lib/upstream/open-platform-credentials.ts`
+- 会话与设备身份：`lib/upstream/device-identity.ts`、`lib/upstream/upstream-session.ts`
 - 探针配置：`tools/probes/**`
 
 ## 边界

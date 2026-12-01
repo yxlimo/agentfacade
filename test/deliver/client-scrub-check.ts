@@ -22,8 +22,8 @@ import { check, section, counts, finish } from "../shared/harness.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "client-scrub-check-"));
 process.env.FACADE_DATA_DIR = tmp;
 
-const { AuthError } = await import("../../lib/credential.ts");
-const { withUpstreamAnswer } = await import("../../lib/upstream-status.ts");
+const { AuthError } = await import("../../lib/account/credential.ts");
+const { withUpstreamAnswer } = await import("../../lib/route/upstream-status.ts");
 const { scrubForClient } = await import("../../lib/core/log-scrub.ts");
 const { upstreamStatusError, runWithRetries } = await import("../../lib/router/upstreams/policy.ts");
 
@@ -112,7 +112,7 @@ section("一、重试用尽：客户端拿到的上游正文里，敏感值都�
   check("业务码还在", hint.includes("RATE_LIMITED"), hint.slice(0, 400));
   // 客户端看到的 status 是网关给的那个（upstreamStatusError 说的是 502），上游自己
   // 那个 429 留在错误上：路由要它，客户端不看它。
-  const { upstreamStatusOf } = await import("../../lib/upstream-status.ts");
+  const { upstreamStatusOf } = await import("../../lib/route/upstream-status.ts");
   check("上游自己的状态还在错误上", upstreamStatusOf(refused) === 429, String(upstreamStatusOf(refused)));
 }
 

@@ -3,7 +3,7 @@
 // Leaf module: imports winston and nothing from this repo. Nearly every module
 // imports log, so importing a repo module here would close a cycle.
 //
-// Level and format come straight from process.env, not lib/config.ts: logging
+// Level and format come straight from process.env, not lib/system/config.ts: logging
 // must work before the database (which config reads) is opened.
 //
 // FACADE_LOG_LEVEL  debug|info|warn|error|silent — default info, anything else

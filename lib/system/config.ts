@@ -22,19 +22,19 @@
 //
 // The credentials (a rotated key in .env must not be shadowed by a stale copy
 // in the database) and the paths that decide where the database itself is are
-// read through lib/core/env.ts and lib/store.ts, not through here — they have
+// read through lib/core/env.ts and lib/store/index.ts, not through here — they have
 // nowhere else to live.
 
-import { log } from "./core/log.ts";
-import { parseBool, readEnvValue } from "./core/env.ts";
-import { deleteConfig, getConfig, listConfig, setConfig } from "./store.ts";
-import { INTERN_AI_CONFIG_GROUPS } from "./intern-ai/config-group.ts";
-import { MINIMAX_CONFIG_GROUPS } from "./minimax/config-group.ts";
-import { QODER_CONFIG_GROUPS } from "./qoder/config-group.ts";
-import { SENSENOVA_CONFIG_GROUPS } from "./sensenova/config-group.ts";
-import { TOKENRHYTHM_CONFIG_GROUPS } from "./tokenrhythm/config-group.ts";
-import { WORKBUDDY_CONFIG_GROUPS } from "./workbuddy/config-group.ts";
-import { ZCODE_CONFIG_GROUPS } from "./zcode/config-group.ts";
+import { log } from "../core/log.ts";
+import { parseBool, readEnvValue } from "../core/env.ts";
+import { deleteConfig, getConfig, listConfig, setConfig } from "../store/index.ts";
+import { INTERN_AI_CONFIG_GROUPS } from "../intern-ai/config-group.ts";
+import { MINIMAX_CONFIG_GROUPS } from "../minimax/config-group.ts";
+import { QODER_CONFIG_GROUPS } from "../qoder/config-group.ts";
+import { SENSENOVA_CONFIG_GROUPS } from "../sensenova/config-group.ts";
+import { TOKENRHYTHM_CONFIG_GROUPS } from "../tokenrhythm/config-group.ts";
+import { WORKBUDDY_CONFIG_GROUPS } from "../workbuddy/config-group.ts";
+import { ZCODE_CONFIG_GROUPS } from "../zcode/config-group.ts";
 /** Where the value of a setting came from. */
 export type ConfigSource = "database" | "environment" | "default";
 

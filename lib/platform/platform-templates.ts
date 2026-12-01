@@ -1,7 +1,7 @@
 // lib/platform-templates.ts — 代码里的平台模板。现在一个都没有。
 //
 // 平台全在表里了（lib/open-platforms.ts 那张 platform 表）：模拟客户端那一族由启动
-// 时的播种按目录补齐（lib/platform-catalog.ts 的 SIMULATED_CLIENTS），厂商那几家由
+// 时的播种按目录补齐（lib/upstream/platform-catalog.ts 的 SIMULATED_CLIENTS），厂商那几家由
 // 平台模板表补，用户自己加的本来就是表里的行。
 //
 // 这一层只剩类型与一个空名单。名单留着的理由是 import：lib/platforms.ts 还在转出
@@ -10,10 +10,10 @@
 //
 // 这一层是叶子：不引任何模块。按 id 判「是不是模板平台」的那些判别条件因此全部
 // 失效（空名单对谁都答不属于）—— 平台之间的区别现在只剩 kind，判别函数在
-// lib/platform-catalog.ts（isSimulatedClientKind）。
+// lib/upstream/platform-catalog.ts（isSimulatedClientKind）。
 
 // 注入头模板的类型：只有表里的开放平台有这一格，模板名单那边是 undefined
-import type { HeaderTemplate } from "./admin/platform-headers.ts";
+import type { HeaderTemplate } from "../admin/platform-headers.ts";
 /** 一个平台：代码里的模板，或者表里的开放平台。 */
 export interface Platform {
   /** 路径里那一段。改它等于打断调用方。 */

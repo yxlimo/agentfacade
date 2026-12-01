@@ -7,11 +7,11 @@
 1. `lib/zcode/credits.ts` 的 `if (!r.ok) return null` —— 401 与「没问」「问不到」一起折成 null
 2. `lib/kinds/zcode.ts` 的 `quota === null` → `quotas()` 返回 []，面板连卡片都不出现
 3. `lib/zcode/auth.ts` 的 JWT 没有 exp → 只凭会话在不在，一律答 authenticated
-4. `lib/provider-kinds.ts` 的凭据状态映射 → AUTHENTICATED
+4. `lib/upstream/provider-kinds.ts` 的凭据状态映射 → AUTHENTICATED
 
 做法：
 
-- 定义共用的探测结论形状 `VendorProbe<T>`（lib/provider-kinds.ts，kinds/shared.ts 再导出）
+- 定义共用的探测结论形状 `VendorProbe<T>`（lib/upstream/provider-kinds.ts，kinds/shared.ts 再导出）
 - `fetchZcodeQuota` / `zcodeQuota` 返回结论而不是 `ZcodeQuota | null`
 - 快照里写整个结论（含 at 与会话的 loginAtMs）
 - 凭据：unauthorized 且结论时刻晚于会话的 loginAtMs → EXPIRED（重登自动清红）
@@ -20,7 +20,7 @@
 
 ## 步骤
 
-- 读代码，定型 `VendorProbe`（放在 lib/provider-kinds.ts：它是注册表的词汇表，
+- 读代码，定型 `VendorProbe`（放在 lib/upstream/provider-kinds.ts：它是注册表的词汇表，
   厂商模块（lib/zcode/credits.ts）也要说同一套话，从 kinds/shared.ts 反向依赖
   是朝上依赖）
 - 改 `lib/zcode/credits.ts`：401/403 → unauthorized，其余失败 → failed，没会话 →
@@ -38,7 +38,7 @@
 
 ### 改了哪些文件
 
-- `lib/provider-kinds.ts`：`VendorProbe<T>` 与它的四个造法、两个读法；快照里
+- `lib/upstream/provider-kinds.ts`：`VendorProbe<T>` 与它的四个造法、两个读法；快照里
   zcode 那一桶多一个 `loginAtMs`
 - `lib/kinds/shared.ts`：再导出 `VendorProbe` 那一套；`sessionSlot` 多一个
   `refused` 钩子，`sessionOnlyPlan` 把它传下去

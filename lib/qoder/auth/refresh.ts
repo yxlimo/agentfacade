@@ -4,7 +4,7 @@
 // with), so refreshing is unambiguous. The refresh token rotates on every
 // call, so the file must survive restarts.
 
-import { AuthError, type Credential } from "../../credential.ts";
+import { AuthError, type Credential } from "../../account/credential.ts";
 import {
   clearHint,
   deadSession,
@@ -12,7 +12,7 @@ import {
   refreshSessionFlow,
   toCredential as credentialFromSession,
   type CredentialCache,
-} from "../../session.ts";
+} from "../../account/session.ts";
 import { CACHE_MS, ENDPOINTS, REFRESH_BUFFER_MS, USER_AGENT, WARN_MS } from "./endpoints.ts";
 import { deviceIdentity, parseGrant } from "./device.ts";
 import { loadSession, loginHint, regionOf, saveSession, sessionId, type QoderSession } from "./session.ts";

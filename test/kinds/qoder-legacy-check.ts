@@ -45,7 +45,7 @@ const { legacyWithRetry, isRetryableLegacy, legacyWaitMs, legacyError } = await 
 );
 const { runWithRetries } = await import("../../lib/router/upstreams/policy.ts");
 const { classifyUpstreamError } = await import("../../lib/router/provider-selection.ts");
-const { configOverride, configClear } = await import("../../lib/config.ts");
+const { configOverride, configClear } = await import("../../lib/system/config.ts");
 
 import { check, section, finish } from "../shared/harness.ts";
 

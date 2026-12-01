@@ -2,12 +2,12 @@
 //
 // 生产里厂商那几行（七牛云 / 讯飞星火 / SenseNova / 书生·端砚 / TokenRhythm）
 // 面板上**不再提供新建**：它们只能来自存量行，或者经接口直接建。它们的 kind
-// 已经退场（lib/store.ts 的 migrateLegacyVendorKinds 把存量行改成 `openai` +
+// 已经退场（lib/store/index.ts 的 migrateLegacyVendorKinds 把存量行改成 `openai` +
 // 行上写死的默认地址），所以测试造的也是迁移后的形状：kind 是 `openai`，地址
 // 是各家的常量地址（与迁移写进库里的那一份一致），凭据按迁移后的位置
 // （推理 key 在 `key:provider:<账号>:key`）。
 
-import { store } from "../../lib/store.ts";
+import { store } from "../../lib/store/index.ts";
 
 /**
  * 厂商那几家的额度插件（按行上的地址认，不再有「行上指名插件」这一格）。
@@ -22,7 +22,7 @@ export const VENDOR_QUOTA_PLUGINS: Readonly<Record<string, string>> = {
 };
 
 /**
- * 五家厂商的默认推理地址。与 lib/store.ts 的 LEGACY_VENDOR_KINDS 一字不差：
+ * 五家厂商的默认推理地址。与 lib/store/index.ts 的 LEGACY_VENDOR_KINDS 一字不差：
  * 迁移把这些地址写进行里，测试造的行也用同一份 —— 两处不一致的话，测的就不是
  * 生产会跑出来的形状。
  */

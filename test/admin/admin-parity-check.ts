@@ -54,15 +54,15 @@ const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "admin-parity-"));
 // 数据目录要在导入库模块之前定下来：store 是进程里的单例。
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
-const { addAccount, setProviderEnabled } = await import("../../lib/providers.ts");
+const { addAccount, setProviderEnabled } = await import("../../lib/platform/providers.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 const { writePluginField } = await import("../../lib/core/quota-plugin-credentials.ts");
 const { QINIU_ACCOUNT_FIELD } = await import("../../lib/qiniu/account.ts");
 // 迁移后推理 key 的写入口就是面板那条路（kind=openai 的凭据声明）。
 const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
-const { setSecret, store } = await import("../../lib/store.ts");
-const { allKinds } = await import("../../lib/provider-kinds.ts");
-const { isPlatform } = await import("../../lib/platforms.ts");
+const { setSecret, store } = await import("../../lib/store/index.ts");
+const { allKinds } = await import("../../lib/upstream/provider-kinds.ts");
+const { isPlatform } = await import("../../lib/platform/platforms.ts");
 const { canInfer, credentialsOf, listAccounts } = await import("../../lib/admin/accounts.ts");
 const { platformAvailability } = await import("../../lib/router/availability.ts");
 const {
@@ -318,7 +318,7 @@ function seedCredentials(kind: string, accountId: string): void {
   }
 }
 
-// 每个 kind 用哪个平台建账号。平台的 id 就是目录里的 id（lib/platform-catalog.ts
+// 每个 kind 用哪个平台建账号。平台的 id 就是目录里的 id（lib/upstream/platform-catalog.ts
 // 的 SIMULATED_CLIENTS 与 PLATFORM_TEMPLATES）：平台全在表里，每一类都造得出账号。
 const KIND_PLATFORM: Record<string, string> = {
   minimax: "minimax",

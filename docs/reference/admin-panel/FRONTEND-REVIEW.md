@@ -424,7 +424,7 @@ setChecking(false)
    FAIL 改完要重启才生效      （SetConfig 之后 pending_restart 应为 true）
    FAIL 改了上游要重启才生效  （SetUpstreamEnabled 之后 pending_restart 应为 true）
    ```
-   原因在 `lib/config.ts:216-223`：`configPendingRestart()` 遍历 `listConfig()`，但 `startup` 里只有**进程运行时问过过的键**；自测里上游全关，`HEALTH_CACHE_MS` 这类键压根没被问过 → `continue` 跳过 → 返回 false。面板上的「配置改了，重启后生效」徽章（`overview/index.tsx:55-60`、`config/index.tsx:94-96`）全靠这个字段，所以这个 bug 会直接让面板**不提示待重启**。
+   原因在 `lib/system/config.ts:216-223`：`configPendingRestart()` 遍历 `listConfig()`，但 `startup` 里只有**进程运行时问过过的键**；自测里上游全关，`HEALTH_CACHE_MS` 这类键压根没被问过 → `continue` 跳过 → 返回 false。面板上的「配置改了，重启后生效」徽章（`overview/index.tsx:55-60`、`config/index.tsx:94-96`）全靠这个字段，所以这个 bug 会直接让面板**不提示待重启**。
 2. **`lib/admin/http.ts:72` 的 CORS 是 `Access-Control-Allow-Origin: *`，而且是无条件设的**（生产环境同源也设）。任何一个网站都能对网关的 admin API 发跨域请求；令牌是唯一的门槛，而令牌是要让人手工复制到浏览器里的。生产环境建议按源收紧，或者至少不要在同源部署时发这个头。
 3. **Dockerfile 没有把 `web/dist` 拷进镜像**（`Dockerfile:15-16` 只 COPY 了 `router-proxy.ts`、`config-cli.ts`、`lib/`），而 `lib/admin/http.ts:103-114` 的 `webDistDir()` 指向 `/app/web/dist` → 容器里 `hasWebDist()` 恒为 false → 镜像里的面板是 404。`mise.toml` 的 `build` 任务已经依赖 `web.build` 了，`.dockerignore` 也没排掉 `web/`，所以只差 Dockerfile 里一步 `COPY web/dist/ ./web/dist/`（多阶段的话在 builder 阶段跑 `pnpm build`）。按 `docs/reference/admin-panel/PLAN.md`，这一步本来就是「集成（我做）」的活。
-4. **仓库里现在什么前端东西都没提交**：`git status` 显示 `web/`、`lib/admin/`、`test/admin-check.ts` 都是未跟踪，`proto/`、`lib/gen/`、`router-proxy.ts`、`lib/config.ts`、`mise.toml` 是已修改未提交。契约改过（`git diff proto/` 有 54 行变更）且 `lib/gen/` 已重新生成 —— 前后端现在是对得上的，但**还没进版本库**。
+4. **仓库里现在什么前端东西都没提交**：`git status` 显示 `web/`、`lib/admin/`、`test/admin-check.ts` 都是未跟踪，`proto/`、`lib/gen/`、`router-proxy.ts`、`lib/system/config.ts`、`mise.toml` 是已修改未提交。契约改过（`git diff proto/` 有 54 行变更）且 `lib/gen/` 已重新生成 —— 前后端现在是对得上的，但**还没进版本库**。

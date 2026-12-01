@@ -7,7 +7,7 @@
 // 才认这两条路径，其余用例照旧 404）。哪个账号剩多少按 Authorization 的
 // token 认：会话由 tests/seed-session.ts 铺（第三段给令牌）。
 //
-// 平台清单是那 6 条预置行（lib/platform-catalog.ts），加上用例自己加的。
+// 平台清单是那 6 条预置行（lib/upstream/platform-catalog.ts），加上用例自己加的。
 // 整个运行里网关是同一个实例，所以每个用例收尾都要把自己加的平台与账号删掉。
 
 import { execFileSync } from 'node:child_process';

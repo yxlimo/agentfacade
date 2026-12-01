@@ -18,8 +18,8 @@ import { check, finish } from "../shared/harness.ts";
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "test-minimax-credits-view-"));
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
-const { kindOf } = await import("../../lib/provider-kinds.ts");
-const { addAccount, provider } = await import("../../lib/providers.ts");
+const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
+const { addAccount, provider } = await import("../../lib/platform/providers.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 
 

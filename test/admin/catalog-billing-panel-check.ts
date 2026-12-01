@@ -33,10 +33,10 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "catalog-billing-panel-"));
 // the file the first time it is asked for it.
 process.env.FACADE_DATA_DIR = tmp;
 
-const { closeStore } = await import("../../lib/store.ts");
-const { createOpenPlatform, openPlatformOf, syncPlatformModels } = await import("../../lib/open-platforms.ts");
-const { addAccount } = await import("../../lib/providers.ts");
-const { parseModelList } = await import("../../lib/open-platform-catalog.ts");
+const { closeStore } = await import("../../lib/store/index.ts");
+const { createOpenPlatform, openPlatformOf, syncPlatformModels } = await import("../../lib/platform/open-platforms.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
+const { parseModelList } = await import("../../lib/upstream/open-platform-catalog.ts");
 const { create, toJson } = await import("@bufbuild/protobuf");
 const { ListModelsRequestSchema, CatalogModelSchema } = await import("../../lib/gen/agentfacade/admin/v1/admin_pb.ts");
 const { adminService } = await import("../../lib/admin/service.ts");
@@ -117,7 +117,7 @@ const wireOf = (m: unknown): { billing?: BillingWire } =>
 section("tokenrhythm：上游报的价，原样到面板");
 
 // 一家原来的中转站平台，迁移之后就是这个形状：id 还是原来那个，kind 已经是
-// openai、地址在行上（lib/store.ts 的 migrateLegacyVendorKinds）。这里直接从
+// openai、地址在行上（lib/store/index.ts 的 migrateLegacyVendorKinds）。这里直接从
 // 这个形状开始建。
 const tokenrhythm = platformWithUpstreamCatalog("tokenrhythm", "openai", [tokenrhythmEntry]);
 check("建起一个 tokenrhythm 平台（目录来自上游那一份）", tokenrhythm.ok, tokenrhythm.message);

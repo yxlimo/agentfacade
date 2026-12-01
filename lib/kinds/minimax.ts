@@ -3,7 +3,7 @@
 // MiniMax Code is the closed client's gateway: a device login, an Anthropic
 // endpoint, one session per account.
 
-import { minimaxCatalogModels } from "../catalog-models.ts";
+import { minimaxCatalogModels } from "../catalog/catalog-models.ts";
 import {
   currentHealthSnapshot,
   fromUpstreamStatus,

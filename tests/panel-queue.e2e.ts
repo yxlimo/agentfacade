@@ -25,7 +25,7 @@ import type { Locator, Screen } from 'e2e';
 import { BASE, addAccount, adminRpc, dataDir, login } from './panel.ts';
 import { FIXTURE, startPanelUpstream } from './panel-upstream.ts';
 
-/** 平台那一行（预置的模拟客户端，名字照抄 lib/platform-catalog.ts）。 */
+/** 平台那一行（预置的模拟客户端，名字照抄 lib/upstream/platform-catalog.ts）。 */
 const PLATFORM = 'qoder-cn';
 const LABEL = 'Qoder（中国区）';
 

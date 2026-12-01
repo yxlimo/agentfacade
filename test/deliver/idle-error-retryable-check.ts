@@ -36,12 +36,12 @@ const EXPECTED_OFF_ANTHROPIC_CUT = 'event: error\ndata: {"type":"error","error":
 const EXPECTED_OFF_OPENAI_CUT = 'data: {"error":{"type":"api_error","message":"upstream closed the connection before the answer finished"}}\n\n';
 const DUMP = process.env.DUMP_IDLE_RETRYABLE === "1";
 
-const { reloadConfig } = await import("../../lib/config.ts");
-const { createOpenPlatform, syncPlatformModels } = await import("../../lib/open-platforms.ts");
-const { addAccount } = await import("../../lib/providers.ts");
-const { writeOpenPlatformKey } = await import("../../lib/open-platform-credentials.ts");
+const { reloadConfig } = await import("../../lib/system/config.ts");
+const { createOpenPlatform, syncPlatformModels } = await import("../../lib/platform/open-platforms.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
+const { writeOpenPlatformKey } = await import("../../lib/upstream/open-platform-credentials.ts");
 const { handle } = await import("../../lib/router/handle.ts");
-const { closeStore } = await import("../../lib/store.ts");
+const { closeStore } = await import("../../lib/store/index.ts");
 
 // 上游吐一帧就不结束，或者把连接掐断
 let scenario = "";

@@ -76,7 +76,7 @@ export function createTables(db: DatabaseSync): void {
   );
   // 开放平台：用户自己加的平台，一行一个。
   //
-  // 代码里的模板（lib/platform-templates.ts）与这张表是两处数据源：模板优先 ——
+  // 代码里的模板（lib/platform/platform-templates.ts）与这张表是两处数据源：模板优先 ——
   // 模板里有的 id，表里的那一行当没有。这样把模板加回代码时不用先清库，
   // 回滚是安全的。
   //
@@ -92,7 +92,7 @@ export function createTables(db: DatabaseSync): void {
   //
   // `traits_from_common` 是「上游与代码都没说清时从共性表补参数」那个开关。
   //
-  // 默认开：共性表只补前几层都没说的字段（lib/catalog-models.ts 的顺序），它不会
+  // 默认开：共性表只补前几层都没说的字段（lib/catalog/catalog-models.ts 的顺序），它不会
   // 盖掉上游明确说的任何一句。关着的时候屏幕上是「窗口/档位不知道」的模型，客户端
   // 只好用自己那份默认形状 —— 那比一条近似值更容易出错。要关的那个平台仍然能关
   // （面板上，或者 updatePlatform）。

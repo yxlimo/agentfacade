@@ -20,7 +20,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { check, finish, section } from "../shared/harness.ts";
-import type { ProviderRow } from "../../lib/providers.ts";
+import type { ProviderRow } from "../../lib/platform/providers.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "anthropic-platform-"));
 process.env.FACADE_DATA_DIR = tmp;
@@ -186,15 +186,15 @@ const upstreamBase = `http://127.0.0.1:${upstreamPort}`;
  * ------------------------------------------------------------------ */
 
 const { app } = await import("../../lib/router/app.ts");
-const { kindOf, policiesOfKind } = await import("../../lib/provider-kinds.ts");
-const { createOpenPlatform, openPlatformOf } = await import("../../lib/open-platforms.ts");
-const { addAccount } = await import("../../lib/providers.ts");
+const { kindOf, policiesOfKind } = await import("../../lib/upstream/provider-kinds.ts");
+const { createOpenPlatform, openPlatformOf } = await import("../../lib/platform/open-platforms.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
 const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
 const { platformAvailability } = await import("../../lib/admin/platform-state.ts");
-const { openPlatformKeyOf } = await import("../../lib/open-platform-credentials.ts");
-const { saveAggregateModel, reloadAggregate } = await import("../../lib/aggregate.ts");
-const { listUsage } = await import("../../lib/usage.ts");
-const { PLATFORM_KIND_OPTIONS } = await import("../../lib/platform-catalog.ts");
+const { openPlatformKeyOf } = await import("../../lib/upstream/open-platform-credentials.ts");
+const { saveAggregateModel, reloadAggregate } = await import("../../lib/catalog/aggregate.ts");
+const { listUsage } = await import("../../lib/store/usage.ts");
+const { PLATFORM_KIND_OPTIONS } = await import("../../lib/upstream/platform-catalog.ts");
 
 const server = app.listen(0, "127.0.0.1");
 await new Promise<void>((resolve) => server.once("listening", () => resolve()));
@@ -639,8 +639,8 @@ section("7. Anthropic 方言 + 流式");
 section("8. 401 带上游状态");
 
 {
-  const { setPlatformPolicy } = await import("../../lib/platforms.ts");
-  const { listCooldowns } = await import("../../lib/cooldown.ts");
+  const { setPlatformPolicy } = await import("../../lib/platform/platforms.ts");
+  const { listCooldowns } = await import("../../lib/route/cooldown.ts");
   const messagesHits = () => seen.filter((s) => s.path === "/v1/messages");
 
   // 降级：第一个账号被上游拒，换下一个账号接手。

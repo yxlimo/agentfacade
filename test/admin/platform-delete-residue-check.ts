@@ -31,13 +31,13 @@ process.env.FACADE_DATA_DIR = tmp;
 
 
 const { adminService } = await import("../../lib/admin/service.ts");
-const { store } = await import("../../lib/store.ts");
-const { createOpenPlatform, openPlatformOf } = await import("../../lib/open-platforms.ts");
-const { listModelOverrides, upsertModelOverrides } = await import("../../lib/model-overrides.ts");
-const { setPlatformPolicy } = await import("../../lib/platforms.ts");
-const { addAccount } = await import("../../lib/providers.ts");
+const { store } = await import("../../lib/store/index.ts");
+const { createOpenPlatform, openPlatformOf } = await import("../../lib/platform/open-platforms.ts");
+const { listModelOverrides, upsertModelOverrides } = await import("../../lib/catalog/model-overrides.ts");
+const { setPlatformPolicy } = await import("../../lib/platform/platforms.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
 const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
-const { upstreamSessionId } = await import("../../lib/upstream-session.ts");
+const { upstreamSessionId } = await import("../../lib/upstream/upstream-session.ts");
 const { ConnectError } = await import("@connectrpc/connect");
 
 const svc = adminService as any;
@@ -158,7 +158,7 @@ check("会话映射没了", sessionsOf("residue-demo") === 0, String(sessionsOf(
 check("别的平台的人工条目还在", overridesOf("keep-demo") === 1, String(overridesOf("keep-demo")));
 check("别的平台的平台行还在", openPlatformOf("keep-demo") !== null, "没了");
 
-// 面板读回来的那份也得是空的：走的是缓存（lib/model-overrides.ts 里那份
+// 面板读回来的那份也得是空的：走的是缓存（lib/catalog/model-overrides.ts 里那份
 // overridesByPlatform），缓存不作废的话库里删了、面板上还看得到。
 check("面板读回来是空的", listModelOverrides("residue-demo").length === 0, String(listModelOverrides("residue-demo").length));
 
@@ -192,7 +192,7 @@ check("删不存在的平台会说不存在（不是崩）", !missing.ok && miss
 
 // 清一个没有行的平台：不报错，也不该删掉别人的。
 const before = overridesOf("keep-demo");
-const { forgetPlatformModelOverrides } = await import("../../lib/model-overrides.ts");
+const { forgetPlatformModelOverrides } = await import("../../lib/catalog/model-overrides.ts");
 const forgotten = forgetPlatformModelOverrides("no-such-platform-at-all");
 check("清一个没有行的平台不报错", forgotten === 0, String(forgotten));
 check("别人的条目没被动", overridesOf("keep-demo") === before, String(overridesOf("keep-demo")));

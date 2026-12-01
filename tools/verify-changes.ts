@@ -58,7 +58,7 @@ const RULES: Rule[] = [
     tasks: ["check:admin"],
     patterns: [
       "lib/admin/**",
-      "lib/provider-kinds.ts",
+      "lib/upstream/provider-kinds.ts",
       "lib/platforms*",
       "lib/platforms/**",
       "lib/model-catalog*",

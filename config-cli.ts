@@ -15,8 +15,8 @@
 //
 // The value is read the next time the service starts.
 
-import { configClear, configNumber, configOverride, configOverrides, configSnapshot } from "./lib/config.ts";
-import { closeStore, listSecrets } from "./lib/store.ts";
+import { configClear, configNumber, configOverride, configOverrides, configSnapshot } from "./lib/system/config.ts";
+import { closeStore, listSecrets } from "./lib/store/index.ts";
 
 // The modules that ask for settings are imported so the snapshot knows what
 // the service knows about. Without them the list would be empty, because a
@@ -25,7 +25,7 @@ await import("./lib/admin/upstreams.ts");
 await import("./lib/admin/benefits.ts");
 await import("./lib/admin/http.ts");
 await import("./lib/core/api-keys.ts");
-await import("./lib/benefits.ts");
+await import("./lib/system/benefits.ts");
 
 /**
  * The settings the entry point asks for.

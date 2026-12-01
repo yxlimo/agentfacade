@@ -56,7 +56,7 @@ const plan = {
 
 await import("../../lib/kinds/index.ts");
 const { tokenPlanView } = await import("../../lib/kinds/index.ts");
-const { kindOf } = await import("../../lib/provider-kinds.ts");
+const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
 const { putHealthSnapshot } = await import("../../lib/core/health-cache.ts");
 const { planWindowEndsAt } = await import("../../lib/router/account-cooldown.ts");
 
@@ -129,7 +129,7 @@ check("只剩视频窗口就没有恢复时间", planWindowEndsAt("minimax", now
 
 // Close the database before removing its directory: on Windows an open
 // file cannot be deleted (EPERM), so the handle has to go first.
-const { closeStore } = await import("../../lib/store.ts");
+const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();
 fs.rmSync(tmp, { recursive: true, force: true });
 

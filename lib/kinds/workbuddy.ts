@@ -3,7 +3,7 @@
 // The models are addressed by prefix only: several of them carry the same name
 // as a Qoder model, so the prefix is what tells them apart.
 
-import { workbuddyCatalogModels } from "../catalog-models.ts";
+import { workbuddyCatalogModels } from "../catalog/catalog-models.ts";
 import {
   currentHealthSnapshot,
   fromUpstreamStatus,

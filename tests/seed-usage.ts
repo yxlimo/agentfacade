@@ -6,7 +6,7 @@
 // 为什么需要它：用量页的「按会话 / 按主会话 / 按子代理」三块卡片要从
 // GetUsageSummary 的分桶里摆数据，而分桶来自真实的请求记账 —— 没有一条
 // 真请求能凭空长出十二个会话来。所以这一步把用量事件直接写进库
-// （`lib/usage.ts` 的 `recordUsage`，与网关记账走同一条路径），铺完之后
+// （`lib/store/usage.ts` 的 `recordUsage`，与网关记账走同一条路径），铺完之后
 // 面板照常从库里聚出来。这一套验的是「面板把分桶摆成什么」，不是记账
 // 本身 —— 后者有别的用例。
 //
@@ -17,7 +17,7 @@
 // 不建平台、不改任何配置；只碰 FACADE_DATA_DIR 那一份库，绝不落回
 // ~/.agentfacade 或 NAS 上的库。
 
-import { recordUsage } from '../lib/usage.ts';
+import { recordUsage } from '../lib/store/usage.ts';
 
 const [preset, upstreamId] = process.argv.slice(2);
 

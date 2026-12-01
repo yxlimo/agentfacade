@@ -11,7 +11,7 @@
 // 查的顺序：内存缓存 → 数据库 → 生成。缓存只是快路，库才是真的。
 
 import crypto from "node:crypto";
-import { store } from "./store.ts";
+import { store } from "../store/index.ts";
 
 /** 缓存里最多留多少条。超了就挤掉最老的一条（库里有，不会丢）。 */
 const CACHE_MAX = 1000;

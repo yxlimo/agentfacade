@@ -60,10 +60,10 @@ process.env.FACADE_DATA_DIR = DATA_DIR;
 const lib = (rel: string) => pathToFileURL(path.join(ROOT, rel)).href;
 // 这几个模块之间有循环引用，加载顺序得跟网关一样（router-proxy.ts 就是这个
 // 顺序），不然模块顶层会读到还没初始化的东西。
-await import(lib("lib/config.ts"));
-await import(lib("lib/store.ts"));
-await import(lib("lib/platforms.ts"));
-await import(lib("lib/providers.ts"));
+await import(lib("lib/system/config.ts"));
+await import(lib("lib/store/index.ts"));
+await import(lib("lib/platform/platforms.ts"));
+await import(lib("lib/platform/providers.ts"));
 const { loginActivity } = await import(lib("lib/admin/login.ts"));
 
 const db = new DatabaseSync(path.join(DATA_DIR, "agentfacade.db"));
@@ -125,7 +125,7 @@ check("没有留下登录记录", loginRecordsFor(account).length === 0, JSON.st
 check("面板上不说正在登录", loginActivity(account).loggingIn === false);
 
 db.close();
-const { closeStore } = await import(lib("lib/store.ts"));
+const { closeStore } = await import(lib("lib/store/index.ts"));
 closeStore();
 await gateway.stopAndWait();
 finish();

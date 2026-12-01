@@ -1,7 +1,7 @@
 /**
  * 新增/修改平台时能提前挡下的那几件错。
  *
- * 服务端那套校验（`lib/open-platforms.ts` 的 checkId / checkBaseUrl / 名字）
+ * 服务端那套校验（`lib/platform/open-platforms.ts` 的 checkId / checkBaseUrl / 名字）
  * 是兜底：别的客户端、并发、旧面板都会碰到。面板这一层的判据要做到「正常点
  * 击点不出错」—— 用户填的时候就把话说清，保存按钮灰着，请求根本不发。
  *
@@ -9,10 +9,10 @@
  * 是猜的；猜不出来的一律不拦，让服务端说。
  */
 
-/** 网关自己用的路径段：平台 id 不能是这些（与 lib/open-platforms.ts 的 RESERVED_IDS 一份）。 */
+/** 网关自己用的路径段：平台 id 不能是这些（与 lib/platform/open-platforms.ts 的 RESERVED_IDS 一份）。 */
 const RESERVED_IDS = ['v1', 'admin', 'health', 'healthz', 'metrics']
 
-/** 平台 id 的字面：小写字母与数字开头，后面是它们与连字符（与 lib/open-platforms.ts 同一份）。 */
+/** 平台 id 的字面：小写字母与数字开头，后面是它们与连字符（与 lib/platform/open-platforms.ts 同一份）。 */
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,30}$/
 
 import i18n from '@/lib/i18n'

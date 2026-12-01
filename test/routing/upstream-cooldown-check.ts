@@ -36,13 +36,13 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "upstream-cooldown-"));
 process.env.FACADE_DATA_DIR = tmp;
 
 
-const { setSecret } = await import("../../lib/store.ts");
-const { addAccount } = await import("../../lib/providers.ts");
+const { setSecret } = await import("../../lib/store/index.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 ensureSimulatedPlatform("qoder");
 ensureSimulatedPlatform("qoder-cn");
 ensureSimulatedPlatform("workbuddy-cn");
-const { setCooldown, clearCooldown } = await import("../../lib/cooldown.ts");
+const { setCooldown, clearCooldown } = await import("../../lib/route/cooldown.ts");
 const { putHealthSnapshot } = await import("../../lib/core/health-cache.ts");
 const { adminService } = await import("../../lib/admin/service.ts");
 const { publishedModels, savePublishedModel } = await import("../../lib/admin/models.ts");
@@ -335,7 +335,7 @@ console.log("refused 冷却：事实字段都填对，模型层带机器词");
 
 // Close the database before removing its directory: on Windows an open
 // file cannot be deleted (EPERM), so the handle has to go first.
-const { closeStore } = await import("../../lib/store.ts");
+const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();
 fs.rmSync(tmp, { recursive: true, force: true });
 

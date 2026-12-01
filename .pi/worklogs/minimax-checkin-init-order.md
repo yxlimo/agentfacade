@@ -7,7 +7,7 @@
 现象：`mise run test:minimax:checkin` 在**默认数据目录不可写**的环境里确定性失败：
 
 ```
-Error: attempt to write a readonly database (SQLITE_READONLY) at lib/store.ts:629 migrateSimulatedClients
+Error: attempt to write a readonly database (SQLITE_READONLY) at lib/store/index.ts:629 migrateSimulatedClients
 ```
 
 根因（任务已查实）：`test/minimax-checkin-check.ts` 第 12 行有静态 import：
@@ -35,13 +35,13 @@ checkin.ts → auth.ts → oauth.ts → warn-ms.ts → configNumber → store()
 ## Steps
 
 - 复现红：`mise run test:minimax:checkin` 在本沙箱直接失败，`SQLITE_READONLY` at
-  `lib/store.ts:629 migrateSimulatedClients`。查了默认数据目录：`dataDir()` 返回 `/data`
+  `lib/store/index.ts:629 migrateSimulatedClients`。查了默认数据目录：`dataDir()` 返回 `/data`
   （因为 `/data` 存在），目录 mode 40771、`accessSync` 报可写，但 `/data` 是**只读挂载**——
   新建文件 `EACCES`（`fs.writeFileSync('/data/.__wtest__')` → EACCES）。已有的 `/data/buddy.db`
   mode 0600 可写，但 SQLite 需要新建 WAL/journal 文件，只读挂载下写不进去 → `SQLITE_READONLY`。
   这正是任务说的「默认数据目录不可写」环境，红是真实的。
 - 读了 `lib/minimax/checkin.ts`、`lib/minimax/auth.ts`、`lib/minimax/oauth.ts`、`lib/minimax/warn-ms.ts`、
-  `lib/config.ts`、`lib/store.ts`、`lib/core/paths.ts`，确认导入链：
+  `lib/system/config.ts`、`lib/store/index.ts`、`lib/core/paths.ts`，确认导入链：
   `checkin.ts → ./auth.ts → ./oauth.ts → ./warn-ms.ts`，`warn-ms.ts` 顶层
   `export const WARN_MS = configNumber("MINIMAX_AUTH_WARN_MS", ...)`，`configNumber` → `resolve` →
   `getConfig` → `store()` → `dbPath()` → `dataDir()` 读 `BUDDY_DATA_DIR`。ESM 静态 import 先求值，
@@ -55,8 +55,8 @@ checkin.ts → auth.ts → oauth.ts → warn-ms.ts → configNumber → store()
   - `minimax-checkin-check.ts`：**有隐患**（本次修掉）。静态 import `lib/minimax/checkin.ts`，导入链在模块加载时
     走到 `store()`；顶层设 `BUDDY_DATA_DIR` 太晚。
   - `zcode-quota-check.ts` / `zcode-system-check.ts`：无隐患。静态 import 只有 `type`（`lib/core/json.ts`、
-    `lib/provider-kinds.ts`），值 import 用 `await import` 且在其前已设目录（注释也写明）。
-  - `session-check.ts`：无隐患。静态 import `lib/agent.ts` 是纯叶子模块（无 import、不碰 store）。
+    `lib/upstream/provider-kinds.ts`），值 import 用 `await import` 且在其前已设目录（注释也写明）。
+  - `session-check.ts`：无隐患。静态 import `lib/route/agent.ts` 是纯叶子模块（无 import、不碰 store）。
   - `admin-contract-check.ts`：无隐患。静态 import `lib/gen/...`（生成 proto）与 `./harness.ts`
     （只引 node 内置模块），都不碰 store。
   - 其余设 `BUDDY_DATA_DIR` 的测试：静态 import 只有 node 内置模块、type-only lib import，或

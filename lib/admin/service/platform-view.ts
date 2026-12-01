@@ -11,21 +11,21 @@ import {
   QuotaPluginFieldSchema,
   UpstreamSchema,
 } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
-import { breakerPanelState } from "../../upstream-breaker.ts";
-import { isSimulatedClientKind } from "../../platform-catalog.ts";
+import { breakerPanelState } from "../../route/upstream-breaker.ts";
+import { isSimulatedClientKind } from "../../upstream/platform-catalog.ts";
 import { quotaPluginOfAccount } from "../../core/quota-state.ts";
-import { accountsOfPlatform } from "../../providers.ts";
-import { listModelOverrides } from "../../model-overrides.ts";
+import { accountsOfPlatform } from "../../platform/providers.ts";
+import { listModelOverrides } from "../../catalog/model-overrides.ts";
 import {
   listOpenPlatforms,
   type OpenPlatformRow,
-} from "../../open-platforms.ts";
+} from "../../platform/open-platforms.ts";
 import {
   allPlatforms,
   platformOfAny,
   platformPolicies,
   type Platform,
-} from "../../platforms.ts";
+} from "../../platform/platforms.ts";
 import { listAccounts, type AccountView } from "../accounts.ts";
 import { platformAvailabilities, type PlatformAvailability } from "../platform-state.ts";
 import {

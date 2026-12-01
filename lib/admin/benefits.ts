@@ -3,12 +3,12 @@
 // 签到是幂等的：问两次，平台会答「已经领过了」。所以这里不需要自己的状态
 // 文件，跑一次记一次就行。
 
-import { configFlag, configNumber } from "../config.ts";
+import { configFlag, configNumber } from "../system/config.ts";
 import { BenefitsRunner } from "../router/benefits.ts";
-import type { BenefitUpstream } from "../benefits.ts";
-import { listProviders } from "../providers.ts";
-import { kindOf } from "../provider-kinds.ts";
-import { platformOfAny } from "../platforms.ts";
+import type { BenefitUpstream } from "../system/benefits.ts";
+import { listProviders } from "../platform/providers.ts";
+import { kindOf } from "../upstream/provider-kinds.ts";
+import { platformOfAny } from "../platform/platforms.ts";
 // The kinds register themselves; importing the file is what makes them known.
 import "../kinds/index.ts";
 

@@ -23,7 +23,7 @@ process.env.FACADE_DATA_DIR = DATA_DIR;
 const { startGateway: startHarness, check, finish } = await import("../shared/harness.ts");
 type Gateway = import("../shared/harness.ts").Gateway;
 const { tokenPlanView } = await import("../../lib/admin/upstreams.ts");
-const { PLATFORMS, allPlatforms } = await import("../../lib/platforms.ts");
+const { PLATFORMS, allPlatforms } = await import("../../lib/platform/platforms.ts");
 const { simulatedPlatformInput } = await import("../shared/simulated-platform.ts");
 
 const SERVICE = "/agentfacade.admin.v1.AdminService";
@@ -336,7 +336,7 @@ const setExpiry = await call(
 );
 check("余额到期优先也改得掉", setExpiry.body?.ok === true, JSON.stringify(setExpiry.body));
 
-// 每个平台都收降级与余额到期优先：白名单只在 lib/platforms.ts 一处决定，
+// 每个平台都收降级与余额到期优先：白名单只在 lib/platform/platforms.ts 一处决定，
 // 与 kind 无关。
 const qoderFallback = await call(
   "SetPlatformPolicy",
@@ -386,7 +386,7 @@ const kinds = await call("ListProviderKinds", {}, token);
 const kindPolicies = (kind: string) => list(list(kinds.body?.kinds).find((k: Kind) => k.kind === kind)?.policies);
 check("其余两个策略", kindPolicies("qoder").length === 2, JSON.stringify(kindPolicies("qoder")));
 
-// 策略集合来自一处（lib/platforms.ts），每个平台的列表里都是那三个。
+// 策略集合来自一处（lib/platform/platforms.ts），每个平台的列表里都是那三个。
 const upstreamPolicies = async (id: string) =>
   list(
     list((await call("ListUpstreams", {}, token)).body?.upstreams).find((u: Upstream) => u.id === id)

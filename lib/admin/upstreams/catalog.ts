@@ -3,9 +3,9 @@
 // 目录本身是平台的 kind 说的；这里只把它按平台分组交出去，并转发
 // WorkBuddy 那份按区域存的目录（住在 lib/workbuddy/models.ts）。
 
-import { listProviders } from "../../providers.ts";
-import { platformOfAny } from "../../platforms.ts";
-import { kindOf } from "../../provider-kinds.ts";
+import { listProviders } from "../../platform/providers.ts";
+import { platformOfAny } from "../../platform/platforms.ts";
+import { kindOf } from "../../upstream/provider-kinds.ts";
 import { regionOf } from "../../workbuddy/auth.ts";
 import { setWorkbuddyModelList, workbuddyModelList, type WorkBuddyModel } from "../../workbuddy/models.ts";
 import type { CatalogGroup } from "../../router/catalog.ts";

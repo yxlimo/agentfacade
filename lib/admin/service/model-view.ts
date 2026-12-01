@@ -6,9 +6,9 @@
 
 import { create } from "@bufbuild/protobuf";
 import { EffortListSchema, ModelBillingSchema, ModelOverrideSchema, type ModelOverride } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
-// 计费的形状在 lib/catalog-billing.ts 一处定：这一层只把它摆成契约里的样子。
-import type { ModelBilling } from "../../catalog-billing.ts";
-import type { ModelOverrideRow } from "../../model-overrides.ts";
+// 计费的形状在 lib/catalog/catalog-billing.ts 一处定：这一层只把它摆成契约里的样子。
+import type { ModelBilling } from "../../catalog/catalog-billing.ts";
+import type { ModelOverrideRow } from "../../catalog/model-overrides.ts";
 
 /** 一个模型的人工元数据，面板看的形状。 */
 export function modelOverrideMessage(row: ModelOverrideRow) {

@@ -1,9 +1,9 @@
 // lib/qoder/auth/login.ts — the login: the device flow and the chain that drives it.
 
 import { log } from "../../core/log.ts";
-import { authLog, tokenFingerprint } from "../../credential.ts";
-import { providerSecretId } from "../../providers.ts";
-import { registerLoginFlow, type LoginContext, type LoginTicket, type PollResult } from "../../login-flow.ts";
+import { authLog, tokenFingerprint } from "../../account/credential.ts";
+import { providerSecretId } from "../../platform/providers.ts";
+import { registerLoginFlow, type LoginContext, type LoginTicket, type PollResult } from "../../account/login-flow.ts";
 import { CLIENT_ID, POLL_INTERVAL_MS, POLL_TIMEOUT_MS } from "./endpoints.ts";
 import { buildDeviceAuthorization, pollDeviceToken, pollDeviceTokenOnce, type DeviceAuthorization } from "./device.ts";
 import { dataDir, regionOf, saveSession, sessionId, type QoderSession } from "./session.ts";
@@ -35,7 +35,7 @@ export async function login(providerId = "qoder"): Promise<QoderSession> {
  * ------------------------------------------------------------------ */
 
 /**
- * Qoder 的登录链，登记给 lib/login-flow.ts。
+ * Qoder 的登录链，登记给 lib/account/login-flow.ts。
  *
  * 与别家不同的地方有两处：挑战与 nonce 是本地算的（上游没有 device code
  * 端点），所以「开始」这一段不用问上游；轮询时上游用 404 说「用户还没点」，

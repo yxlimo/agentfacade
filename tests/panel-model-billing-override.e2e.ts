@@ -5,7 +5,7 @@
 //   · 界面（web/src/features/open-platforms/models-dialog.tsx 的 BillingFields）：
 //     「计费方式」四档（不设置 / 不收费 / 按倍率 / 按 token），按 token 出币种与
 //     三个单价输入，按倍率出计费倍率；
-//   · 合成（lib/catalog-billing.ts 的 overrideBilling，经 lib/model-overrides.ts
+//   · 合成（lib/catalog/catalog-billing.ts 的 overrideBilling，经 lib/catalog/model-overrides.ts
 //     在目录上生效）：人工那份盖掉上游报的那份，`overridden` 说明来处。
 //
 // 目录对着假上游回放 `test/fixtures/panel-e2e/catalog-models-billing.json`（编造的，
@@ -23,7 +23,7 @@
 //   5. 校验：单价填负数保存被挡，提示指名是哪一格，机器码不上界面；
 //   6. 0 是免费：输入 0、输出 5，保存后回显输入是 ¥0，不是「未填写」。
 //
-// 计费描述符按平台行的 **id** 认（lib/catalog-billing.ts 的 descriptorFor），
+// 计费描述符按平台行的 **id** 认（lib/catalog/catalog-billing.ts 的 descriptorFor），
 // 现存的非方言描述符只有 `opencode-go` 一条，所以每个用例的平台都得叫这个 id。
 // 删平台不清 platform_model_override 表（DeletePlatform 没碰它），同 id 重建会把
 // 上一条用例的人工条目带回来 —— 所以每条用例开头先把残留清干净。

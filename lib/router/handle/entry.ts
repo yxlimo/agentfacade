@@ -2,7 +2,7 @@
 
 import Koa from "koa";
 import type { Json } from "../../core/json.ts";
-import { allPlatforms } from "../../platforms.ts";
+import { allPlatforms } from "../../platform/platforms.ts";
 import { sendError } from "../deliver.ts";
 import { platformAvailabilities } from "../availability.ts";
 import { findAggregate, publishedModel } from "../catalog-routes.ts";

@@ -1,5 +1,5 @@
 // lib/minimax/auth.ts — which credential source the proxy uses. Both produce the same
-// Credential (lib/credential.ts), so nothing above this layer cares which one is active.
+// Credential (lib/account/credential.ts), so nothing above this layer cares which one is active.
 //
 //   MINIMAX_AUTH_MODE=oauth   (default) the proxy's own session: it logs in once and
 //                             refreshes itself. This is the Docker route, and the only
@@ -12,9 +12,9 @@
 // because the desktop app tracks a `generation` and would see a session change; the
 // oauth source is the sole writer of its own file, so refreshing is unambiguous.
 
-import { configString } from "../config.ts";
-import { AuthError } from "../credential.ts";
-import type { Credential } from "../credential.ts";
+import { configString } from "../system/config.ts";
+import { AuthError } from "../account/credential.ts";
+import type { Credential } from "../account/credential.ts";
 import * as fileStore from "./file-store.ts";
 import * as oauth from "./oauth.ts";
 

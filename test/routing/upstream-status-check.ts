@@ -52,8 +52,8 @@ process.env.WORKBUDDY_CHAT_BASE = `http://127.0.0.1:${port}`;
  * 假会话
  * ------------------------------------------------------------------ */
 
-const { setSecret } = await import("../../lib/store.ts");
-const { addAccount } = await import("../../lib/providers.ts");
+const { setSecret } = await import("../../lib/store/index.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 ensureSimulatedPlatform("qoder");
 ensureSimulatedPlatform("workbuddy-cn");
@@ -99,7 +99,7 @@ setSecret(`session:provider:${workbuddyId}`, "session", {
 const { legacyChatCompletion } = await import("../../lib/qoder/legacy.ts");
 const { legacyWithRetry } = await import("../../lib/router/upstreams/qoder.ts");
 const { workbuddyChat } = await import("../../lib/workbuddy/transport.ts");
-const { upstreamBodyOf, upstreamStatusOf, upstreamTraceIdOf } = await import("../../lib/upstream-status.ts");
+const { upstreamBodyOf, upstreamStatusOf, upstreamTraceIdOf } = await import("../../lib/route/upstream-status.ts");
 const { classifyUpstreamError, describeUpstreamError } = await import(
   "../../lib/router/provider-selection.ts"
 );
@@ -308,7 +308,7 @@ const { accountFailure } = await import("../../lib/router/upstreams/policy/statu
 server.close();
 // Close the database before removing its directory: on Windows an open
 // file cannot be deleted (EPERM), so the handle has to go first.
-const { closeStore } = await import("../../lib/store.ts");
+const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();
 fs.rmSync(tmp, { recursive: true, force: true });
 

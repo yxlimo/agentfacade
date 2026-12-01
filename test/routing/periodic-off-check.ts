@@ -18,8 +18,8 @@ process.env.FACADE_DATA_DIR = tmp;
 process.env.PERIODIC_ENABLED = "false";
 
 
-const { addAccount } = await import("../../lib/providers.ts");
-const { registerKind } = await import("../../lib/provider-kinds.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
+const { registerKind } = await import("../../lib/upstream/provider-kinds.ts");
 const { runPeriodicOnce, startPeriodic } = await import("../../lib/core/periodic.ts");
 
 let refreshed: string[] = [];

@@ -30,10 +30,10 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import type { HealthSnapshot, SlotReading } from "../../lib/provider-kinds.ts";
+import type { HealthSnapshot, SlotReading } from "../../lib/upstream/provider-kinds.ts";
 import type { ZcodeBucket, ZcodePlan, ZcodeQuota, ZcodeQuotaProbe } from "../../lib/zcode/credits.ts";
-// ProviderRow 在 lib/providers.ts 里（注册表只是用它，不导出它）。
-import type { ProviderRow } from "../../lib/providers.ts";
+// ProviderRow 在 lib/platform/providers.ts 里（注册表只是用它，不导出它）。
+import type { ProviderRow } from "../../lib/platform/providers.ts";
 import { check, section, finish } from "../shared/harness.ts";
 
 // The ZCode session layer reads config while the module is evaluated, so the
@@ -162,11 +162,11 @@ process.env.ZCODE_BASE_URL = `http://127.0.0.1:${fakePort}`;
 process.env.ZCODE_QUOTA_TIMEOUT_MS = "400";
 
 await import("../../lib/kinds/zcode.ts");
-const { kindOf } = await import("../../lib/provider-kinds.ts");
+const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
 const { fetchZcodeQuota } = await import("../../lib/zcode/credits.ts");
 const { putHealthSnapshot } = await import("../../lib/core/health-cache.ts");
-const { setSecret } = await import("../../lib/store.ts");
-const { providerSecretId } = await import("../../lib/credential-ids.ts");
+const { setSecret } = await import("../../lib/store/index.ts");
+const { providerSecretId } = await import("../../lib/account/credential-ids.ts");
 const { CredentialState } = await import("../../lib/gen/agentfacade/admin/v1/admin_pb.ts");
 const { zcodeStatus } = await import("../../lib/zcode/auth.ts");
 
@@ -775,7 +775,7 @@ putHealthSnapshot(fullSnapshot());
 
 // Close the database before removing its directory: on Windows an open file
 // cannot be deleted (EPERM), so the handle has to go first.
-const { closeStore } = await import("../../lib/store.ts");
+const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();
 fake.close();
 fs.rmSync(DATA_DIR, { recursive: true, force: true });

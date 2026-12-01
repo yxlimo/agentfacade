@@ -6,7 +6,7 @@
 //
 // 所以接一个平台的成本应该是一段声明，而不是五个文件。
 
-import { provider as providerRow, type ProviderRow } from "../providers.ts";
+import { provider as providerRow, type ProviderRow } from "../platform/providers.ts";
 import {
   fromUpstreamStatus,
   registerKind,
@@ -15,8 +15,8 @@ import {
   type HealthSnapshot,
   type ProviderKind,
   type QuotaView,
-} from "../provider-kinds.ts";
-import type { CatalogModel } from "../catalog-models.ts";
+} from "../upstream/provider-kinds.ts";
+import type { CatalogModel } from "../catalog/catalog-models.ts";
 import { openAiPlatformChat } from "./openai-platform.ts";
 import { toOpenAiPlatform } from "./upstreams/index.ts";
 

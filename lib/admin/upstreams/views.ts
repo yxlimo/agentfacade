@@ -6,17 +6,17 @@
 
 import { log } from "../../core/log.ts";
 import { CredentialState, ProviderPolicy as ContractPolicy, UpstreamState } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
-import { isPlatform, platformOfAny } from "../../platforms.ts";
-import { accountsOfPlatform, policyOf, provider, setProviderEnabled } from "../../providers.ts";
-import { kindOf } from "../../provider-kinds.ts";
+import { isPlatform, platformOfAny } from "../../platform/platforms.ts";
+import { accountsOfPlatform, policyOf, provider, setProviderEnabled } from "../../platform/providers.ts";
+import { kindOf } from "../../upstream/provider-kinds.ts";
 import { platformAvailability, type PlatformAvailability } from "../platform-state.ts";
 import { loginActivity } from "../login.ts";
 import { hasUsableCredential } from "../credentials.ts";
 import { coolingOf, platformCooling, type CoolingInfo, type PlatformCooling } from "../upstream-state.ts";
 import { policyEnum } from "../policy.ts";
 import { peekHealthSnapshot } from "../../core/health-cache.ts";
-import type { ProviderRow } from "../../providers.ts";
-import type { CredentialView, HealthSnapshot, QuotaView, ZcodeClaimSnapshot } from "../../provider-kinds.ts";
+import type { ProviderRow } from "../../platform/providers.ts";
+import type { CredentialView, HealthSnapshot, QuotaView, ZcodeClaimSnapshot } from "../../upstream/provider-kinds.ts";
 import { freshPlatformSnapshot } from "./health.ts";
 import { mergeQuotas } from "./quota-rows.ts";
 // The kinds register themselves; importing the file is what makes them known.

@@ -27,7 +27,7 @@
 //   upstream  上游挂了 → 重试可能有用
 
 import { INTERN_AI_TOKEN_COOKIE } from "./config.ts";
-import { retryAfterMs } from "../upstream-status.ts";
+import { retryAfterMs } from "../route/upstream-status.ts";
 import { InternAiError, classify, clearSession, type InternAiSession } from "./auth.ts";
 
 /** 一次调用怎么发。 */

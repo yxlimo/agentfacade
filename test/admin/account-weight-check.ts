@@ -18,12 +18,12 @@ import path from "node:path";
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "test-account-weight-"));
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
-const { accountsOfPlatform, addAccount, updateProvider, provider } = await import("../../lib/providers.ts");
+const { accountsOfPlatform, addAccount, updateProvider, provider } = await import("../../lib/platform/providers.ts");
 // 删账号走 admin 层：凭据、旧位置的记录、快照里的那段，都在那边一起删。
 const { deleteAccount } = await import("../../lib/admin/accounts.ts");
 const { selectProvider, byOrder } = await import("../../lib/router/provider-selection.ts");
-const { setSecret, getSecret, listSecrets } = await import("../../lib/store.ts");
-const { listCooldowns, setCooldown } = await import("../../lib/cooldown.ts");
+const { setSecret, getSecret, listSecrets } = await import("../../lib/store/index.ts");
+const { listCooldowns, setCooldown } = await import("../../lib/route/cooldown.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 
 import { check, finish } from "../shared/harness.ts";

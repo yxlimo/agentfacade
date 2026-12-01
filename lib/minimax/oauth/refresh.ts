@@ -1,9 +1,9 @@
 // lib/minimax/oauth/refresh.ts — the credential the transport spends, and the
 // refresh that keeps it alive.
-import { AuthError } from "../../credential.ts";
-import type { Credential } from "../../credential.ts";
-import { clearHint, ensureCredential as ensureCredentialShared, deadSession, refreshSessionFlow, toCredential as credentialFromSession, type CredentialCache } from "../../session.ts";
-import { deleteSecret } from "../../store.ts";
+import { AuthError } from "../../account/credential.ts";
+import type { Credential } from "../../account/credential.ts";
+import { clearHint, ensureCredential as ensureCredentialShared, deadSession, refreshSessionFlow, toCredential as credentialFromSession, type CredentialCache } from "../../account/session.ts";
+import { deleteSecret } from "../../store/index.ts";
 import { AUDIENCE, CACHE_MS, CLIENT_ID, ORIGIN, REFRESH_BUFFER_MS, SCOPES, sessionId } from "./endpoints.ts";
 import { parseGrant, postForm, sessionFromGrant } from "./shared.ts";
 import { loadSession, loginHint, saveSession, type Session } from "./session.ts";

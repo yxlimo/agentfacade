@@ -68,7 +68,7 @@ const port = (fake.address() as { port: number }).port;
  * 临时的库：三个平台，一个答得好、一个 404、一个不答
  * ------------------------------------------------------------------ */
 
-const { store, setSecret } = await import("../../lib/store.ts");
+const { store, setSecret } = await import("../../lib/store/index.ts");
 const db = store();
 
 function addPlatform(id: string, pathname: string, accountId: string): void {
@@ -306,7 +306,7 @@ check(
 );
 
 // 表在仓库里时打印相对路径，别的地方只留文件名
-check("仓库里的表打相对路径", displayPath(DEFAULT_TABLE) === path.join("lib", "model-traits.json"), displayPath(DEFAULT_TABLE));
+check("仓库里的表打相对路径", displayPath(DEFAULT_TABLE) === path.join("lib", "catalog", "model-traits.json"), displayPath(DEFAULT_TABLE));
 check("别处的表只留文件名", displayPath(path.join(tmp, "deep", "t6.json")) === "t6.json", displayPath(path.join(tmp, "deep", "t6.json")));
 
 console.log("");

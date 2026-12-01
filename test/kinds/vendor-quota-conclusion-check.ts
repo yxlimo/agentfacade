@@ -18,7 +18,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { check, section, finish } from "../shared/harness.ts";
-import type { HealthSnapshot, VendorProbe } from "../../lib/provider-kinds.ts";
+import type { HealthSnapshot, VendorProbe } from "../../lib/upstream/provider-kinds.ts";
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "vendor-conclusion-"));
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
@@ -106,13 +106,13 @@ process.env.WORKBUDDY_CHAT_BASE = `${fakeBase}/wb`;
  * Sessions
  * ------------------------------------------------------------------ */
 
-const { setSecret } = await import("../../lib/store.ts");
-const { addAccount, provider } = await import("../../lib/providers.ts");
+const { setSecret } = await import("../../lib/store/index.ts");
+const { addAccount, provider } = await import("../../lib/platform/providers.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 ensureSimulatedPlatform("minimax");
 ensureSimulatedPlatform("qoder");
 ensureSimulatedPlatform("workbuddy-cn");
-const { kindOf } = await import("../../lib/provider-kinds.ts");
+const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
 const { CredentialState } = await import("../../lib/gen/agentfacade/admin/v1/admin_pb.ts");
 
 const loginAt = Date.now() - 1000;
@@ -240,7 +240,7 @@ for (const kind of ["minimax", "qoder", "workbuddy"]) {
   );
   // 新会话（登录时刻晚于结论）：旧的那次拒绝不该再挂在面板上。
   const key = `session:provider:${id}`;
-  const raw = (await import("../../lib/store.ts")).getSecret<any>(key);
+  const raw = (await import("../../lib/store/index.ts")).getSecret<any>(key);
   setSecret(key, "session", { ...raw, loginAtMs: Date.now() + 10_000 });
   check(
     `${kind}：重登之后凭据恢复`,
@@ -252,7 +252,7 @@ for (const kind of ["minimax", "qoder", "workbuddy"]) {
 }
 
 fake.close();
-const { closeStore } = await import("../../lib/store.ts");
+const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();
 fs.rmSync(DATA_DIR, { recursive: true, force: true });
 

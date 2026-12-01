@@ -343,8 +343,8 @@ section("两个 kind：上游的原话都到得了客户端（只修一家会露
   process.env.FACADE_DATA_DIR ??= fs.mkdtempSync(path.join(os.tmpdir(), "upstream-answer-"));
   // 上游的地址要在 import 之前定下来：workbuddy 是每次调用时读的。
   process.env.WORKBUDDY_CHAT_BASE = upstreamBase;
-  const { AuthError } = await import("../../lib/credential.ts");
-  const { upstreamBodyOf, withUpstreamStatus } = await import("../../lib/upstream-status.ts");
+  const { AuthError } = await import("../../lib/account/credential.ts");
+  const { upstreamBodyOf, withUpstreamStatus } = await import("../../lib/route/upstream-status.ts");
   const { upstreamStatusError, runWithRetries } = await import("../../lib/router/upstreams/policy.ts");
   const { minimaxRejection } = await import("../../lib/router/upstreams/minimax.ts");
 
@@ -404,8 +404,8 @@ section("两个 kind：上游的原话都到得了客户端（只修一家会露
    * 另外一家：错误在传输层里造（workbuddy）
    * ---------------------------------------------------------------- */
 
-  const { setSecret } = await import("../../lib/store.ts");
-  const { addAccount, providerSecretId } = await import("../../lib/providers.ts");
+  const { setSecret } = await import("../../lib/store/index.ts");
+  const { addAccount, providerSecretId } = await import("../../lib/platform/providers.ts");
   const { insertVendorPlatform } = await import("../shared/vendor-platform.ts");
   const { workbuddyChat } = await import("../../lib/workbuddy/transport.ts");
 

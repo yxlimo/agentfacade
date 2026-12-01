@@ -12,16 +12,16 @@
 
 import { log } from "../core/log.ts";
 import type Koa from "koa";
-import { allPlatforms, OPEN_PLATFORM_KIND_NAME } from "../platforms.ts";
-import { kindOf } from "../provider-kinds.ts";
-import { listProviders } from "../providers.ts";
-import { openPlatformOf } from "../open-platforms.ts";
+import { allPlatforms, OPEN_PLATFORM_KIND_NAME } from "../platform/platforms.ts";
+import { kindOf } from "../upstream/provider-kinds.ts";
+import { listProviders } from "../platform/providers.ts";
+import { openPlatformOf } from "../platform/open-platforms.ts";
 import {
   openPlatformCatalogRefreshable,
   openPlatformCatalogStale,
   refreshOpenPlatformCatalog,
-} from "../open-platform-catalog.ts";
-import { aggregateModels, type AggregateModel } from "../aggregate.ts";
+} from "../upstream/open-platform-catalog.ts";
+import { aggregateModels, type AggregateModel } from "../catalog/aggregate.ts";
 import {
   aggregateAnthropicCatalog,
   aggregateCatalog,
@@ -124,7 +124,7 @@ function openPlatformsWithAccounts(): Set<string> {
  * 人写死的目录不动（那是明确的意思，不是默认值）；刚拉过的也不必再问上游
  * —— 目录刷新在请求路径上，每个请求都问一次上游是白花钱。
  *
- * 拉不到的那一行告警由目录自己写（lib/open-platform-catalog.ts），这里不重复：
+ * 拉不到的那一行告警由目录自己写（lib/upstream/open-platform-catalog.ts），这里不重复：
  * 同一次失败只留一行，两处都写就是刷屏。refreshOpenPlatformCatalog 自己不
  * reject（库开不了、SQLITE_BUSY 都归一成 { ok: false }），这里再兜一层 ——
  * 请求路径上一个没人接的 rejection 就是一次未处理的 rejection（Node 当它致命）。

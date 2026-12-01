@@ -9,7 +9,7 @@
 // 由哪个模拟客户端发出的（模拟端）、成功还是失败、用了多少令牌。面板的用量页和
 // 「今日用量」都从这里出。
 
-import { store } from "./store.ts";
+import { store } from "./index.ts";
 
 /** 一条请求。 */
 export interface UsageEvent {
@@ -132,6 +132,7 @@ function addMissingColumns(): void {
   ] as const) {
     if (have.has(name)) continue;
     try {
+      // pi-lens-ignore: sql-injection -- name and type come from the hardcoded `as const` list above, not from input
       store().exec(`ALTER TABLE usage_event ADD COLUMN ${name} ${type}`);
     } catch {
       // 加不上就算了：这一列没有也不影响别的统计。

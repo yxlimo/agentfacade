@@ -20,9 +20,9 @@ NAS 上的数据卷 `/vol1/<vol>/services/buddy-proxy/data/`：
 | `workbuddy-session.cn.json` | WorkBuddy 中国区会话 | `lib/workbuddy/auth.ts` |
 | `tokenrhythm-session.{1,2,3}.json` | 三个中转站账号的 cookie 会话 | `lib/tokenrhythm/accounts.ts` |
 | `api-keys.json` | 给客户端用的 API key | `lib/core/api-keys.ts` |
-| `identity.salt` | 设备指纹的 salt | `lib/device-identity.ts` |
-| `auth.log` | 凭据事件日志 | `lib/credential.ts` |
-| `*.lock` | 刷新时的单写者锁 | `lib/session.ts` |
+| `identity.salt` | 设备指纹的 salt | `lib/upstream/device-identity.ts` |
+| `auth.log` | 凭据事件日志 | `lib/account/credential.ts` |
+| `*.lock` | 刷新时的单写者锁 | `lib/account/session.ts` |
 
 `.env` 里还有：`TOKEN_RHYTHM_N_ACCOUNT/PASSWORD`、`TOKEN_RHYTHM_N_API_KEY`、`MINIMAX_TOKEN_PLAN_KEY`。
 
@@ -32,7 +32,7 @@ NAS 上的数据卷 `/vol1/<vol>/services/buddy-proxy/data/`：
 
 ### 一个库
 
-`lib/store.ts`，用 Node 24 自带的 `node:sqlite`（稳定版，不需要编译原生模块）。
+`lib/store/index.ts`，用 Node 24 自带的 `node:sqlite`（稳定版，不需要编译原生模块）。
 
 ```sql
 CREATE TABLE IF NOT EXISTS secrets (
@@ -64,7 +64,7 @@ WAL 模式，`busy_timeout = 5s`。
 
 ### 读写都走库
 
-`lib/session.ts` 的 `readSession` / `writeSession` / `withSessionLock` 换成按 id 读写库。各客户端的 `sessionPath()` 换成 `sessionId()`（`session:qoder:cn` 这样的字符串），其余逻辑一行不动。
+`lib/account/session.ts` 的 `readSession` / `writeSession` / `withSessionLock` 换成按 id 读写库。各客户端的 `sessionPath()` 换成 `sessionId()`（`session:qoder:cn` 这样的字符串），其余逻辑一行不动。
 
 ### 迁移：先导入，验证过再删文件
 
@@ -108,11 +108,11 @@ WAL 模式，`busy_timeout = 5s`。
 
 | 文件 | 改动 |
 |---|---|
-| `lib/store.ts` | 新增：SQLite 的封装、secrets/locks/cache 三个表 |
-| `lib/session.ts` | 读写会话改成走库；锁改成库里的锁；保留旧文件的读法作为迁移期的兜底 |
+| `lib/store/index.ts` | 新增：SQLite 的封装、secrets/locks/cache 三个表 |
+| `lib/account/session.ts` | 读写会话改成走库；锁改成库里的锁；保留旧文件的读法作为迁移期的兜底 |
 | `lib/qoder/auth.ts`、`lib/workbuddy/auth.ts`、`lib/minimax/oauth.ts`、`lib/tokenrhythm/accounts.ts` | `sessionPath()` → `sessionId()` |
 | `lib/core/api-keys.ts` | `api-keys.json` → 库 |
-| `lib/device-identity.ts` | `identity.salt` → 库 |
+| `lib/upstream/device-identity.ts` | `identity.salt` → 库 |
 | `lib/tokenrhythm/accounts.ts` | 账号密码从 `.env` 改成库里（`.env` 只是导入源） |
 | `router-proxy.ts` | `/health` 走缓存 |
 | `lib/core/health-cache.ts` | 新增：快照的存取与后台刷新 |

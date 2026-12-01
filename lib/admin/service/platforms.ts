@@ -23,22 +23,22 @@ import { log } from "../../core/log.ts";
 import { adminError } from "../error-codes.ts";
 import { policyErrorText, policyFromEnum } from "../policy.ts";
 import { deleteAccount } from "../accounts.ts";
-import { listAggregateModels } from "../../aggregate.ts";
-import { forgetPlatformModelOverrides } from "../../model-overrides.ts";
-import { forgetUpstreamSessions } from "../../upstream-session.ts";
+import { listAggregateModels } from "../../catalog/aggregate.ts";
+import { forgetPlatformModelOverrides } from "../../catalog/model-overrides.ts";
+import { forgetUpstreamSessions } from "../../upstream/upstream-session.ts";
 import {
   createOpenPlatform,
   deleteOpenPlatform,
   listOpenPlatforms,
   openPlatformOf,
   updateOpenPlatform,
-} from "../../open-platforms.ts";
-import { refreshOpenPlatformCatalog } from "../../open-platform-catalog.ts";
-import { isSimulatedClientKind } from "../../platform-catalog.ts";
+} from "../../platform/open-platforms.ts";
+import { refreshOpenPlatformCatalog } from "../../upstream/open-platform-catalog.ts";
+import { isSimulatedClientKind } from "../../upstream/platform-catalog.ts";
 import { allQuotaPlugins } from "../../core/quota-plugin-registry.ts";
 import { quotaPluginOfAccount } from "../../core/quota-state.ts";
-import { forgetPlatformPolicy, setPlatformPolicy as writePlatformPolicy } from "../../platforms.ts";
-import { accountsOfPlatform } from "../../providers.ts";
+import { forgetPlatformPolicy, setPlatformPolicy as writePlatformPolicy } from "../../platform/platforms.ts";
+import { accountsOfPlatform } from "../../platform/providers.ts";
 import { openPlatformMessage, platformMessages } from "./platform-view.ts";
 import { givenBool, givenText } from "./shared.ts";
 
@@ -160,7 +160,7 @@ export const platformMethods: Partial<ServiceImpl<typeof AdminService>> = {
       });
     }
     // 平台支不支持这个策略：只有一个账号的平台选了也没用，所以那边只给「单一」。
-    // 校验在 lib/platforms.ts 里，这里只把结果转成一句面板能看的话。
+    // 校验在 lib/platform/platforms.ts 里，这里只把结果转成一句面板能看的话。
     const result = writePlatformPolicy(platform, policy);
     if (result.ok) log.info(`[ADMIN] 平台 ${platform} 的策略改成 ${policy}`);
     return create(SetPlatformPolicyResponseSchema, { ok: result.ok, message: result.message });

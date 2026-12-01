@@ -9,7 +9,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { readEnvValue } from "../core/env.ts";
 // 预置的模拟客户端目录（叶子模块）：播种按它把表里的行播出来。
 // 凭据 id 的唯一算法（叶子模块）：厂商 kind 退场要按账号定位推理 key 原来存哪。
-import { providerSecretId } from "../credential-ids.ts";
+import { providerSecretId } from "../account/credential-ids.ts";
 import { jsonObjectOf } from "../dialect/json-value.ts";
 // legacySetting 读的设置在 settings 模块里：环境先、库里其次、默认最后。
 import { getConfig } from "./settings.ts";
@@ -27,7 +27,7 @@ export function migratePlatforms(db: DatabaseSync): void {
  * 平台表补两列：kind 与 region。
  *
  * `kind` 是「怎么跟它说话」（kind 注册表里的那一类），`region` 是「在哪个区域」。
- * 这两样以前只存在于代码里的模板（lib/platform-templates.ts），平台迁进表里就得
+ * 这两样以前只存在于代码里的模板（lib/platform/platform-templates.ts），平台迁进表里就得
  * 有地方放。旧库没有这两列：补上，缺的那一列按缺省算（kind 是 openai ——
  * 表里那些行都是用户自己加的开放平台；region 是空串）。
  */
@@ -213,9 +213,9 @@ const QUOTA_PLUGIN_BY_BASE_VERSION = 4;
 
 /**
  * 一个设置的值：环境变量先，面板写进库的那份其次，代码里的默认最后 ——
- * 与 lib/config.ts 的 resolve() 同一套次序（包括「空串也算一个值」）。
+ * 与 lib/system/config.ts 的 resolve() 同一套次序（包括「空串也算一个值」）。
  *
- * 为什么在 store 里自己读一遍：那些设置走 lib/config.ts，而 config.ts 引
+ * 为什么在 store 里自己读一遍：那些设置走 lib/system/config.ts，而 config.ts 引
  * store.ts —— store 引回去就是环。所以这里只读自己需要的那几个键，次序照抄
  * config.ts 的 resolve()。
  */

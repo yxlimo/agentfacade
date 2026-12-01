@@ -685,12 +685,12 @@ process.env.MINIMAX_BASE_URL = `${upstreamBase}/reject401`;
 process.env.MINIMAX_REGION = "cn";
 
 const { app } = await import("../../lib/router/app.ts");
-const { createOpenPlatform, syncPlatformModels } = await import("../../lib/open-platforms.ts");
-const { addAccount } = await import("../../lib/providers.ts");
-const { writeOpenPlatformKey } = await import("../../lib/open-platform-credentials.ts");
-const { setPlatformPolicy } = await import("../../lib/platforms.ts");
+const { createOpenPlatform, syncPlatformModels } = await import("../../lib/platform/open-platforms.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
+const { writeOpenPlatformKey } = await import("../../lib/upstream/open-platform-credentials.ts");
+const { setPlatformPolicy } = await import("../../lib/platform/platforms.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
-const { store } = await import("../../lib/store.ts");
+const { store } = await import("../../lib/store/index.ts");
 const { anthropicPlatformChat } = await import("../../lib/router/upstreams/open-platform.ts");
 const { toMinimax } = await import("../../lib/router/upstreams/minimax.ts");
 

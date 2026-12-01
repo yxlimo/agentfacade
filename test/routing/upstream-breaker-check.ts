@@ -46,9 +46,9 @@ process.env.FACADE_DATA_DIR = UNIT_DIR;
 process.env.UPSTREAM_BREAKER_ENABLED = "true";
 
 const { checkBreaker, noteBreakerOutcome, breakerPanelState, resetBreaker } = await import(
-  "../../lib/upstream-breaker.ts"
+  "../../lib/route/upstream-breaker.ts"
 );
-const { reloadConfig } = await import("../../lib/config.ts");
+const { reloadConfig } = await import("../../lib/system/config.ts");
 
 /** 假时钟的起点。 */
 const T0 = 1_700_000_000_000;

@@ -13,7 +13,7 @@
 // it is, and the answer comes back the same way.
 
 import type { Json } from "../core/json.ts";
-import { configString, configFlag, configNumber } from "../config.ts";
+import { configString, configFlag, configNumber } from "../system/config.ts";
 import crypto from "node:crypto";
 import { AUTH_MODE, AuthError, readCredential } from "./auth.ts";
 import { resolveHost } from "./hosts.ts";
@@ -47,7 +47,7 @@ const INFER_HOSTS = {
 /**
  * Where the call goes.
  *
- * Resolved at load, not per request: lib/config.ts answers a setting once per
+ * Resolved at load, not per request: lib/system/config.ts answers a setting once per
  * process, so asking resolveHost here yields what the module-level constant
  * used to hold.
  *
@@ -94,6 +94,7 @@ export function reloginHint(): string {
     : "MiniMax Code 的登录被服务端拒绝。打开桌面 App 重新登录，等它刷新后重试。";
 }
 
+// pi-lens-ignore: ts-weak-hash -- the upstream's COSY signature is md5 by protocol; sha256 would be rejected
 const md5 = (s: string) => crypto.createHash("md5").update(s).digest("hex");
 
 /**

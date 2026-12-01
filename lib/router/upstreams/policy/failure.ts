@@ -6,7 +6,7 @@
 // loop, the settlement and the strategy all ask questions about the same error,
 // and every one of them has to get the same answer.
 
-import { AuthError } from "../../../credential.ts";
+import { AuthError } from "../../../account/credential.ts";
 import { scrubForClient } from "../../../core/log-scrub.ts";
 import {
   businessCodeOf,
@@ -17,7 +17,7 @@ import {
   withCooldownUntil,
   withUpstreamBody,
   withUpstreamStatus,
-} from "../../../upstream-status.ts";
+} from "../../../route/upstream-status.ts";
 import { errorTextOf, rateWaitedOf, type RateWaited } from "../../account-cooldown.ts";
 import { ClientGoneError } from "../../deliver.ts";
 import { classifyUpstreamError, describeUpstreamError, networkDetailOf } from "../../provider-selection.ts";

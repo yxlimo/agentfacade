@@ -1,16 +1,16 @@
 // lib/admin/accounts/views.ts — 读视图：一家一行的账号，加上它名下的凭据。
 //
-// 账号就是 provider 表的一行（lib/providers.ts），凭据挂在它下面：secrets 表
+// 账号就是 provider 表的一行（lib/platform/providers.ts），凭据挂在它下面：secrets 表
 // 里的 id 已经说明了它是谁的（session:provider:<账号>、key:provider:<账号>:<后缀>）。
 // 这里把那些 id 读成一个面板能看的形状：这个账号手上有几条凭据，每条的状态如何。
 //
 // 敏感的值只写不读：列表里给的是掩码与指纹。
 
 import crypto from "node:crypto";
-import { authLog, tokenFingerprint } from "../../credential.ts";
-import { listProviders, provider, type ProviderRow } from "../../providers.ts";
+import { authLog, tokenFingerprint } from "../../account/credential.ts";
+import { listProviders, provider, type ProviderRow } from "../../platform/providers.ts";
 import { dataDir } from "../../core/paths.ts";
-import { credentialsOfKind, kindOf, type CredentialSlot, type SlotReading } from "../../provider-kinds.ts";
+import { credentialsOfKind, kindOf, type CredentialSlot, type SlotReading } from "../../upstream/provider-kinds.ts";
 // The kinds register themselves; importing the file is what makes them known.
 // 这一条 import 绕成 accounts → kinds → … → platform-state → accounts 的环，
 // 所以环上的模块不能在求值期读别人的常量（这里读的都是函数，调用时才取值）。
@@ -127,7 +127,7 @@ function rowOf(account: ProviderRow, slot: CredentialSlot, reading: SlotReading)
 /**
  * 一个账号的凭据。
  *
- * 形状由种类的声明说（lib/provider-kinds.ts 的 CredentialPlan）：这一段是会话、
+ * 形状由种类的声明说（lib/upstream/provider-kinds.ts 的 CredentialPlan）：这一段是会话、
  * 是推理 key、还是额度 cookie，叫什么名字，从哪儿读。这里只管遍历，不判哪一类
  * 是哪一类 —— 那种 switch 与面板、与写入那一头各写一份，三份迟早不一致（同一个
  * 平台可以有三四种叫法，就是这么来的）。

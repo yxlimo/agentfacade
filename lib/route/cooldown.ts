@@ -31,8 +31,8 @@
 // 这不是封禁：任何路径都不会写出「永远」——上限是一周（MAX_COOLDOWN_MS），
 // 到了就自动恢复重试。
 
-import { configNumber } from "./config.ts";
-import { store } from "./store.ts";
+import { configNumber } from "../system/config.ts";
+import { store } from "../store/index.ts";
 
 /** 不可用时的固定冷却时长（毫秒）。 */
 export const UNAVAILABLE_COOLDOWN_MS = 5 * 60_000;

@@ -13,11 +13,11 @@
 // 是两件事，混起来就是替上游说话。
 
 import { accountRecoveryAtMs } from "../admin/platform-state.ts";
-import { listCooldowns } from "../cooldown.ts";
-import { openPlatformOf, OPEN_PLATFORM_KIND_NAME } from "../open-platforms.ts";
+import { listCooldowns } from "../route/cooldown.ts";
+import { openPlatformOf, OPEN_PLATFORM_KIND_NAME } from "../platform/open-platforms.ts";
 import { quotaPluginForBaseUrl, type QuotaPlugin } from "./quota-plugin-registry.ts";
-import type { HealthSnapshot, QuotaView } from "../provider-kinds.ts";
-import type { ProviderRow } from "../providers.ts";
+import type { HealthSnapshot, QuotaView } from "../upstream/provider-kinds.ts";
+import type { ProviderRow } from "../platform/providers.ts";
 import type { QuotaProbe } from "./quota-plugins.ts";
 
 /**

@@ -205,18 +205,18 @@ process.env.ZCODE_CLAIM_TIMEOUT_MS = "400";
 process.env.ZCODE_MARKETING_TIMEOUT_MS = "400";
 process.env.ZCODE_MANUAL_CLAIM_TIMEOUT_MS = "400";
 
-const { addAccount } = await import("../../lib/providers.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 ensureSimulatedPlatform("zcode");
 ensureSimulatedPlatform("qoder");
-const { providerSecretId } = await import("../../lib/credential-ids.ts");
-const { setSecret } = await import("../../lib/store.ts");
+const { providerSecretId } = await import("../../lib/account/credential-ids.ts");
+const { setSecret } = await import("../../lib/store/index.ts");
 const { claimZcodePlanManually, fetchCaptchaConfig } = await import(
   "../../lib/zcode/claim-manual.ts"
 );
 const { getZcodeClaimStatus } = await import("../../lib/admin/zcode-claim.ts");
 const { peekHealthSnapshot, putHealthSnapshot } = await import("../../lib/core/health-cache.ts");
-import type { HealthSnapshot } from "../../lib/provider-kinds.ts";
+import type { HealthSnapshot } from "../../lib/upstream/provider-kinds.ts";
 
 /** 每一节之前把计数与模式归零。 */
 function reset(
@@ -525,7 +525,7 @@ if (otherAccount.ok && otherAccount.id) {
   );
 }
 
-const { closeStore } = await import("../../lib/store.ts");
+const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();
 await fake.close();
 fs.rmSync(DATA_DIR, { recursive: true, force: true });

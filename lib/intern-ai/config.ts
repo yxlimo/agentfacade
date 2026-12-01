@@ -9,7 +9,7 @@
 // 曾经还有一个 Chat（浦语）子站（chat.intern-ai.org.cn）：它的推理端点现在回
 // 401，账号也换不出它的 token，所以整套地址随之删掉了 —— 不要再加回来。
 //
-// 地址是「设置」，走 lib/config.ts 的读取层：环境 → 数据库 → 代码里的默认。
+// 地址是「设置」，走 lib/system/config.ts 的读取层：环境 → 数据库 → 代码里的默认。
 // 默认值是公开端点地址，不是凭据。
 //
 // 凭据（手机号、密码）是另一回事：它们只在这个账号名下。环境变量不再是凭据
@@ -18,7 +18,7 @@
 //
 // 值的读法：只按键名取（lib/core/env.ts 的白名单读取），不打印、不写进别处。
 
-import { configString } from "../config.ts";
+import { configString } from "../system/config.ts";
 
 /** openxlab 的 SSO（登录、OAuth 授权码）。 */
 export const INTERN_AI_SSO_BASE = configString("INTERN_AI_SSO_BASE", "https://sso.openxlab.org.cn").replace(

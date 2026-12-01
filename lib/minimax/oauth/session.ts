@@ -1,6 +1,6 @@
 // lib/minimax/oauth/session.ts — the session record itself: where it is read
 // from, written to, and how its absence is explained.
-import { clearHint, hasTokens, readSession, writeSession } from "../../session.ts";
+import { clearHint, hasTokens, readSession, writeSession } from "../../account/session.ts";
 import { sessionId } from "./endpoints.ts";
 
 /** What we persist. Field names follow the desktop app's record shape where they apply. */

@@ -12,11 +12,11 @@
 import { log } from "../core/log.ts";
 import type { Json } from "../core/json.ts";
 import crypto from "node:crypto";
-import { configString } from "../config.ts";
-import { AuthError } from "../credential.ts";
+import { configString } from "../system/config.ts";
+import { AuthError } from "../account/credential.ts";
 import { scrubForClient, scrubForLog } from "../core/log-scrub.ts";
-import { withUpstreamStatus } from "../upstream-status.ts";
-import { GatewayPageError, isGatewayPage } from "../upstream-gateway-page.ts";
+import { withUpstreamStatus } from "../route/upstream-status.ts";
+import { GatewayPageError, isGatewayPage } from "../route/upstream-gateway-page.ts";
 import { ZCODE_BASE, ZCODE_VERSION, loadSession, type ZcodeSession } from "./auth.ts";
 import { matchZcodeModel, zcodeEffortFor } from "./models.ts";
 import { toolNamesOf, zcodeSystem } from "./system.ts";
@@ -101,7 +101,7 @@ export const ZCODE_CLIENT_PLATFORM = CLIENT.platform;
  * 与桌面端真值逐项对齐（见上 CLIENT）；**不带** `X-Device-Mid` —— 那一套
  * 更全的头是平台 API 与遥测用的。
  *
- * sessionId 是上游会话 id：客户端的会话 id 映射过来的（见 lib/upstream-session.ts），
+ * sessionId 是上游会话 id：客户端的会话 id 映射过来的（见 lib/upstream/upstream-session.ts），
  * 形状是 `session_` + 32 位 hex，跟官方一致。
  * 客户端没给会话 id 时就不发这个头 —— 官方那时候也不发。
  */

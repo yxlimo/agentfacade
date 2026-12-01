@@ -6,10 +6,10 @@
 //
 // 状态词与判定顺序的理由写在 lib/admin/platform-state.ts 的文件头。
 
-import { listAggregateModels } from "../../aggregate.ts";
+import { listAggregateModels } from "../../catalog/aggregate.ts";
 import { exhaustedPlanWindowEndsAt } from "../../core/plan-window.ts";
-import { kindOf, type HealthSnapshot } from "../../provider-kinds.ts";
-import type { ProviderRow } from "../../providers.ts";
+import { kindOf, type HealthSnapshot } from "../../upstream/provider-kinds.ts";
+import type { ProviderRow } from "../../platform/providers.ts";
 
 /** 这个平台现在的状态。 */
 export type PlatformState =

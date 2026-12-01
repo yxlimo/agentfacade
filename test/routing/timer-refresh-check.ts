@@ -68,8 +68,8 @@ await new Promise<void>((resolve) => fake.listen(0, "127.0.0.1", resolve));
 const port = (fake.address() as { port: number }).port;
 process.env.MINIMAX_OAUTH_ORIGIN = `http://127.0.0.1:${port}`;
 
-const { writeSession } = await import("../../lib/session.ts");
-const { providerSecretId } = await import("../../lib/providers.ts");
+const { writeSession } = await import("../../lib/account/session.ts");
+const { providerSecretId } = await import("../../lib/platform/providers.ts");
 const { ensureCredential, refreshSession } = await import("../../lib/minimax/oauth.ts");
 
 const providerId = "minimax";
@@ -127,7 +127,7 @@ console.log("定时器不叠着跑");
 
 // 让一轮跑久一点：第二轮在第一轮没结束时来了，不该叠上去。
 const { runPeriodicOnce } = await import("../../lib/core/periodic.ts");
-const { addAccount } = await import("../../lib/providers.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 ensureSimulatedPlatform("qoder");
 addAccount({ platform: "qoder", alias: "慢账号" });

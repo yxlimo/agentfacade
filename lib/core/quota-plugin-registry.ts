@@ -10,8 +10,8 @@
 // 的其余部分在 lib/quota-plugins.ts。
 
 import type { QuotaState } from "./quota-state.ts";
-import type { QuotaView } from "../provider-kinds.ts";
-import type { ProviderRow } from "../providers.ts";
+import type { QuotaView } from "../upstream/provider-kinds.ts";
+import type { ProviderRow } from "../platform/providers.ts";
 
 /** 面板按它渲染的一个输入框。 */
 export interface QuotaField {
@@ -67,7 +67,7 @@ export interface QuotaPlugin {
  *
  * 走 URL 解析，比解析后的 origin 与 pathname：大小写、默认端口、尾部斜杠这些
  * 差异由标准库归一。地址写进库里的时候已经去过尾部斜杠
- * （lib/open-platforms.ts 的 normalizeBaseUrl），这边再兜一层。
+ * （lib/platform/open-platforms.ts 的 normalizeBaseUrl），这边再兜一层。
  */
 export function sameQuotaBase(a: string, b: string): boolean {
   try {

@@ -6,7 +6,7 @@
 // 离线：临时数据目录，一个假的上游目录（用 syncPlatformModels 写进去，与真上游拉
 // 回来时走的是同一条路），不发请求、不花额度、不碰真凭据。
 //
-// 合成目录是四层叠出来的（lib/catalog-models.ts 的顺序）：人工元数据 → 上游报的
+// 合成目录是四层叠出来的（lib/catalog/catalog-models.ts 的顺序）：人工元数据 → 上游报的
 // → 代码表 → 共性表 → 最小形状。这一份查的就是最后一层「共性表」真的通电了，并且
 // 它只补不盖：
 //
@@ -35,13 +35,13 @@ process.env.FACADE_DATA_DIR = tmp;
 
 // 引用即登记：kind 登记表在求值期填，不引这一行 kindOf() 全是 null。
 await import("../../lib/kinds/index.ts");
-const { closeStore, migratePlatforms, store } = await import("../../lib/store.ts");
+const { closeStore, migratePlatforms, store } = await import("../../lib/store/index.ts");
 const { createOpenPlatform, openPlatformOf, syncPlatformModels, updateOpenPlatform } = await import(
-  "../../lib/open-platforms.ts"
+  "../../lib/platform/open-platforms.ts"
 );
-const { kindOf } = await import("../../lib/provider-kinds.ts");
-const { commonTraitsOf } = await import("../../lib/common-model-traits.ts");
-const { deleteModelOverride, upsertModelOverrides } = await import("../../lib/model-overrides.ts");
+const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
+const { commonTraitsOf } = await import("../../lib/catalog/common-model-traits.ts");
+const { deleteModelOverride, upsertModelOverrides } = await import("../../lib/catalog/model-overrides.ts");
 
 
 /** 发布出去的目录：走的是面板与客户端看的那一条路（kind 的 models + 人工元数据）。 */
@@ -73,7 +73,7 @@ function platformOk(result: { ok: boolean; message?: string }, what: string): vo
 
 section("参考表：有粮，且没有价格");
 
-const traitsFile = path.join(ROOT, "lib", "model-traits.json");
+const traitsFile = path.join(ROOT, "lib", "catalog", "model-traits.json");
 const traitsDoc = JSON.parse(fs.readFileSync(traitsFile, "utf8")) as {
   models?: Record<string, Record<string, unknown>>;
 };
@@ -126,7 +126,7 @@ check(
 /**
  * 插一行「迁移之后」的形状：kind 是 openai，地址在行上。
  *
- * 厂商那几家已经不能经 AddPlatform 建了（lib/platform-catalog.ts 只剩两种方言），
+ * 厂商那几家已经不能经 AddPlatform 建了（lib/upstream/platform-catalog.ts 只剩两种方言），
  * 而这一节要的只是「库里有这么一行」。
  */
 function insertMigratedPlatform(id: string, label: string, baseUrl: string): void {

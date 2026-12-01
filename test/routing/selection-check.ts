@@ -9,7 +9,7 @@
 //   4. 权重相同时保持传入次序。
 
 import { select, SelectionStop } from "../../lib/router/selection.ts";
-import { AuthError } from "../../lib/credential.ts";
+import { AuthError } from "../../lib/account/credential.ts";
 import { check, finish } from "../shared/harness.ts";
 import fs from "node:fs";
 import os from "node:os";

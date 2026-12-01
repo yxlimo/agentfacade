@@ -3,7 +3,7 @@
 // 公布的模型是面板管的：对外的 id 背后有几个上游模型、怎么分流量。
 // 它们的元数据可以留空，留空就是「上游说多少就是多少」—— 两个上游 fronts
 // 同一个模型时，面板给的是两者里较小的那个上下文。
-import { allPlatforms } from "../../platforms.ts";
+import { allPlatforms } from "../../platform/platforms.ts";
 import {
   deleteAggregateModel,
   getAggregateModel,
@@ -13,7 +13,7 @@ import {
   saveAggregateModel,
   type AggregateStrategy,
   type AggregateTarget,
-} from "../../aggregate.ts";
+} from "../../catalog/aggregate.ts";
 import { catalogGroups, healthSnapshot, type UpstreamId } from "../upstreams.ts";
 import { platformAvailabilities, type PlatformAvailability } from "../platform-state.ts";
 import { aggregateCatalog, type AggregateEntry } from "../../router/catalog.ts";

@@ -1,7 +1,7 @@
 // lib/minimax/oauth/device.ts — RFC 8628 device flow, same shape as the real
 // client. Works from plain HTTP.
 import { createHash, randomBytes } from "node:crypto";
-import { AuthError } from "../../credential.ts";
+import { AuthError } from "../../account/credential.ts";
 import { AUDIENCE, CLIENT_ID, DEVICE_GRANT, ORIGIN, SCOPES } from "./endpoints.ts";
 import { parseGrant, postForm, sessionFromGrant } from "./shared.ts";
 import type { Session } from "./session.ts";
@@ -65,7 +65,7 @@ export type DevicePoll =
 /**
  * Ask the upstream once: has the browser approved this device code yet?
  *
- * The waiting belongs to the caller (lib/login-flow.ts drives it with a
+ * The waiting belongs to the caller (lib/account/login-flow.ts drives it with a
  * rhythm and a window); here we only answer what the upstream said.
  */
 export async function pollDeviceTokenOnce(auth: DeviceAuthorization): Promise<DevicePoll> {

@@ -12,8 +12,8 @@
 // former justifies spending the credit of another account
 
 import { select } from "../selection.ts";
-import { AuthError } from "../../credential.ts";
-import type { ProviderPolicy } from "../../providers.ts";
+import { AuthError } from "../../account/credential.ts";
+import type { ProviderPolicy } from "../../platform/providers.ts";
 import type { ProviderCandidate } from "./candidates.ts";
 
 /** How the upstream side picks an account. */

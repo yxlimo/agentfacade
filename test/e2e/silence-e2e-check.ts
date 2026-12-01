@@ -422,10 +422,10 @@ async function runChild(which: Case): Promise<void> {
   process.env.ROUTER_IDLE_ERROR_RETRYABLE = "false";
 
   const { app } = await import("../../lib/router/app.ts");
-  const { createOpenPlatform, syncPlatformModels } = await import("../../lib/open-platforms.ts");
-  const { addAccount } = await import("../../lib/providers.ts");
+  const { createOpenPlatform, syncPlatformModels } = await import("../../lib/platform/open-platforms.ts");
+  const { addAccount } = await import("../../lib/platform/providers.ts");
   const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
-  const { saveAggregateModel, reloadAggregate } = await import("../../lib/aggregate.ts");
+  const { saveAggregateModel, reloadAggregate } = await import("../../lib/catalog/aggregate.ts");
 
   const write = writerFor(which);
   const calls: SeenCall[] = [];

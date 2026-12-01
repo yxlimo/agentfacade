@@ -9,7 +9,7 @@
 // at.
 
 import { log } from "../core/log.ts";
-import { runBenefits, type BenefitOutcome, type BenefitUpstream } from "../benefits.ts";
+import { runBenefits, type BenefitOutcome, type BenefitUpstream } from "../system/benefits.ts";
 
 export interface BenefitsOptions {
   /** How often the check-in runs. */

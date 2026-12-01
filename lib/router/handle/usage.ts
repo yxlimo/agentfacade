@@ -3,11 +3,11 @@
 import Koa from "koa";
 import { log } from "../../core/log.ts";
 import type { Json } from "../../core/json.ts";
-import { AuthError } from "../../credential.ts";
-import { platformOfAny } from "../../platforms.ts";
-import { kindOf } from "../../provider-kinds.ts";
-import { detectAgent, detectSession, type SessionInfo } from "../../agent.ts";
-import { recordUsage } from "../../usage.ts";
+import { AuthError } from "../../account/credential.ts";
+import { platformOfAny } from "../../platform/platforms.ts";
+import { kindOf } from "../../upstream/provider-kinds.ts";
+import { detectAgent, detectSession, type SessionInfo } from "../../route/agent.ts";
+import { recordUsage } from "../../store/usage.ts";
 import type { AggregateEntry } from "../catalog.ts";
 import type { Route } from "../routes.ts";
 import type { UpstreamContext } from "../upstreams/index.ts";

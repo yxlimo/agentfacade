@@ -11,7 +11,7 @@ import path from "node:path";
 
 process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "session-map-"));
 
-const { upstreamSessionId, clearUpstreamSessionCache } = await import("../../lib/upstream-session.ts");
+const { upstreamSessionId, clearUpstreamSessionCache } = await import("../../lib/upstream/upstream-session.ts");
 
 
 /** 官方桌面端的会话 id 形状：`session_` + 32 位小写 hex。 */

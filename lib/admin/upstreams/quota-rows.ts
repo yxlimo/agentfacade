@@ -4,7 +4,7 @@
 // 要的行，或者在账号没了之后把它那一段抹掉。
 
 import { peekHealthSnapshot } from "../../core/health-cache.ts";
-import type { BalanceView, CreditView, HealthSnapshot, QuotaView } from "../../provider-kinds.ts";
+import type { BalanceView, CreditView, HealthSnapshot, QuotaView } from "../../upstream/provider-kinds.ts";
 import type { Json } from "../../core/json.ts";
 /**
  * 一个上游的额度，合并成一条。

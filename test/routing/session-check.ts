@@ -25,7 +25,7 @@ import { check, finish } from "../shared/harness.ts";
 // write must not be there when the next run starts.
 process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "session-check-"));
 
-import { detectSession, clientForwardHeaders } from "../../lib/agent.ts";
+import { detectSession, clientForwardHeaders } from "../../lib/route/agent.ts";
 
 
 const lower = (h: Record<string, string>): Record<string, string> => {
@@ -186,7 +186,7 @@ interface WrittenSession {
 }
 
 {
-  const { writeSession, readSession } = await import("../../lib/session.ts");
+  const { writeSession, readSession } = await import("../../lib/account/session.ts");
   const id = "session:provider:test-write";
 
   // 一次登录的成果（第 1 代）。
@@ -211,9 +211,9 @@ console.log("");
 console.log("新会话到货，作废的结论也作废");
 
 {
-  // lib/session.ts 里「平台拒了这份会话」的记号叫 markSessionDead / deadSession
+  // lib/account/session.ts 里「平台拒了这份会话」的记号叫 markSessionDead / deadSession
   // （旧名 markCredentialRefused 已经不在了）。
-  const { writeSession, markSessionDead, deadSession } = await import("../../lib/session.ts");
+  const { writeSession, markSessionDead, deadSession } = await import("../../lib/account/session.ts");
   const id = "session:provider:test-refused";
 
   // 探测到平台拒了这个凭据。

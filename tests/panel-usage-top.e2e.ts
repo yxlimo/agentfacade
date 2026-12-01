@@ -4,7 +4,7 @@
 // 「按会话」直接 slice，「按主会话」「按子代理」走 `top-buckets.ts` 的
 // topBuckets），说明文案「共 N 条，显示前 10」只在超过 10 条时摆出来。
 //
-// 数据是铺进去的（tests/seed-usage.ts）：事件走 `lib/usage.ts` 的
+// 数据是铺进去的（tests/seed-usage.ts）：事件走 `lib/store/usage.ts` 的
 // `recordUsage` 落库，面板照常从 GetUsageSummary 聚出来。每个用例用自己
 // 的 upstreamId 记账，再用地址参数 `/admin/usage?upstream=<id>` 把页面筛
 // 到这一份上 —— 签到跑腿那种会记账的用例留下的用量混不进来。

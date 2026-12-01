@@ -94,8 +94,8 @@ import {
   MAX_COOLDOWN_MS,
   rateCooldownMs,
   unavailableCooldownMs,
-} from "../cooldown.ts";
-import { cooldownUntilOf } from "../upstream-status.ts";
+} from "../route/cooldown.ts";
+import { cooldownUntilOf } from "../route/upstream-status.ts";
 import { exhaustedPlanWindowEndsAt, planWindowEndsAt } from "../core/plan-window.ts";
 import { classifyUpstreamError, isDegradableUpstreamError } from "./provider-selection.ts";
 

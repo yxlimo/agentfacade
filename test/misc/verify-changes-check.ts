@@ -237,7 +237,7 @@ check("同一输入两次输出一致", first === second);
 // 事故复盘：2026-11-19 清 lib/router/catalog.ts 的死导出，当时
 // test/sensenova-intern-ai-check.ts（check:kinds）直接 import 了它；路径规则
 // 只选了 admin + routing，check:kinds 没选上，坏掉的 import 没被任何门禁看见。
-// 现在那个测试已经改成 import lib/catalog-models.ts，所以用一份合成的
+// 现在那个测试已经改成 import lib/catalog/catalog-models.ts，所以用一份合成的
 // mise.toml 复现事故当时的形状 —— 规则靠解析 mise.toml，不靠手抄清单。
 
 const incidentToml = `

@@ -1,6 +1,6 @@
 ---
 name: be-admin-credentials
-description: 面板后端的「凭据与登录」面：凭据读写与状态、OAuth/密码登录流程、会话与会话映射、账号登出的彻底删除（lib/admin/service/{credentials,login}.ts、lib/admin/{login,login-flow,credential}*.ts、lib/session.ts）。
+description: 面板后端的「凭据与登录」面：凭据读写与状态、OAuth/密码登录流程、会话与会话映射、账号登出的彻底删除（lib/admin/service/{credentials,login}.ts、lib/admin/{login,login-flow,credential}*.ts、lib/account/session.ts）。
 inheritSkills: false
 inheritProjectContext: true
 thinking: medium
@@ -12,18 +12,14 @@ extend:
   permissions:
     scope: ["."]
     write:
+      - lib/account/**
       - lib/admin/service/credentials.ts
       - lib/admin/service/login.ts
       - lib/admin/credentials.ts
       - lib/admin/login.ts
       - lib/admin/login/**
       - lib/admin/token.ts
-      - lib/credential.ts
-      - lib/credential-ids.ts
-      - lib/login.ts
-      - lib/login-flow.ts
       - lib/intern-ai/login-flow.ts
-      - lib/session.ts
       - test/admin/**
       - tests/**
       - .e2e
@@ -81,7 +77,7 @@ extend:
 
 - `lib/admin/service/credentials.ts`、`login.ts`
 - `lib/admin/credentials.ts`、`lib/admin/login.ts`、`lib/admin/token.ts`
-- `lib/credential.ts`、`lib/credential-ids.ts`、`lib/login.ts`、`lib/login-flow.ts`、`lib/session.ts`
+- `lib/account/credential.ts`、`lib/account/credential-ids.ts`、`lib/account/login.ts`、`lib/account/login-flow.ts`、`lib/account/session.ts`
 - 各家的登录实现（`lib/<kind>/**` 里与登录/刷新票据直接相关的部分）
 
 ## 边界

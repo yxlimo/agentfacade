@@ -31,10 +31,10 @@ import { check, section, finish } from "../shared/harness.ts";
 const FRESH_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "platform-migration-fresh-"));
 process.env.FACADE_DATA_DIR = FRESH_DIR;
 
-const { PLATFORMS, allPlatforms } = await import("../../lib/platforms.ts");
-const { openPlatformOf, listOpenPlatforms } = await import("../../lib/open-platforms.ts");
-const { SIMULATED_CLIENTS } = await import("../../lib/platform-catalog.ts");
-const { store, closeStore } = await import("../../lib/store.ts");
+const { PLATFORMS, allPlatforms } = await import("../../lib/platform/platforms.ts");
+const { openPlatformOf, listOpenPlatforms } = await import("../../lib/platform/open-platforms.ts");
+const { SIMULATED_CLIENTS } = await import("../../lib/upstream/platform-catalog.ts");
+const { store, closeStore } = await import("../../lib/store/index.ts");
 const { quotaPluginForBaseUrl } = await import("../../lib/core/quota-plugins.ts");
 
 /**

@@ -5,7 +5,7 @@
     "version": "1.5.2",
     "generatedAt": "2026-11-13"
   },
-  "note": "参考值：模型 id → 能做什么，由 helper/build-model-traits.ts 从 pi 的内建模型库生成，人工整理的那一份在 lib/model-traits.manual.json（合并在上层，人工写了的字段不改）。这里只放近似值，不放进价格：同名模型在不同平台的价钱不一样。合成目录时它排在最后，只补上游与代码表都没说的字段（lib/catalog-models.ts）。id 是归一化后的写法（小写、去厂商前缀、去日期尾巴、点与下划线折成连字符）。",
+  "note": "参考值：模型 id → 能做什么，由 helper/build-model-traits.ts 从 pi 的内建模型库生成，人工整理的那一份在 lib/model-traits.manual.json（合并在上层，人工写了的字段不改）。这里只放近似值，不放进价格：同名模型在不同平台的价钱不一样。合成目录时它排在最后，只补上游与代码表都没说的字段（lib/catalog/catalog-models.ts）。id 是归一化后的写法（小写、去厂商前缀、去日期尾巴、点与下划线折成连字符）。",
   "models": {
     "aion-2-0": {
       "contextWindow": 131072,

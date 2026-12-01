@@ -98,8 +98,8 @@ console.log("runMiniMaxBenefits 会说今天签没签（假上游，不碰真平
   const http = await import("node:http");
   // 先定数据目录再引入 store：store 在模块加载时读 FACADE_DATA_DIR。
   process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "test-minimax-checkin-"));
-  const { setSecret } = await import("../../lib/store.ts");
-  const { addAccount } = await import("../../lib/providers.ts");
+  const { setSecret } = await import("../../lib/store/index.ts");
+  const { addAccount } = await import("../../lib/platform/providers.ts");
   const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
   ensureSimulatedPlatform("minimax");
   const accountId = String(addAccount({ platform: "minimax" }).id);

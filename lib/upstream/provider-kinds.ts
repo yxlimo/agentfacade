@@ -12,20 +12,20 @@
 // belongs to (lib/router/upstreams/) — one dispatch, not one per question.
 
 import type Koa from "koa";
-import { CredentialState } from "./gen/agentfacade/admin/v1/admin_pb.ts";
-import type { Json } from "./core/json.ts";
-import type { ProviderPolicy, ProviderRow } from "./providers.ts";
-import type { CatalogModel } from "./catalog-models.ts";
-import type { Dialect } from "./router/deliver.ts";
-import type { Route } from "./router/routes.ts";
+import { CredentialState } from "../gen/agentfacade/admin/v1/admin_pb.ts";
+import type { Json } from "../core/json.ts";
+import type { ProviderPolicy, ProviderRow } from "../platform/providers.ts";
+import type { CatalogModel } from "../catalog/catalog-models.ts";
+import type { Dialect } from "../router/deliver.ts";
+import type { Route } from "../router/routes.ts";
 // 只为快照里那一桶的类型：额度插件问回来的结论。
-import type { QuotaProbe } from "./core/quota-plugins.ts";
+import type { QuotaProbe } from "../core/quota-plugins.ts";
 // 只为 `dispatch` 的参数类型：upstreams/tokenrhythm.ts 从这边取 kindOf，值上不互相引用。
-import type { UpstreamContext } from "./router/upstreams/index.ts";
+import type { UpstreamContext } from "../router/upstreams/index.ts";
 // 人工元数据那一层：注册表是它唯一的调用方（见 registerKind）。这一条引用只
-// 引 lib/store.ts 与叶子模块，不会再绕回这里 —— 否则注册表求值期的顺序就成了
+// 引 lib/store/index.ts 与叶子模块，不会再绕回这里 —— 否则注册表求值期的顺序就成了
 // 隐患。
-import { applyModelOverrides } from "./model-overrides.ts";
+import { applyModelOverrides } from "../catalog/model-overrides.ts";
 /** 面板上登录的方式。 */
 export type ProviderLoginMethod = "device" | "browser" | "password" | "code" | "api_key";
 
@@ -653,7 +653,7 @@ const REGISTRY = new Map<string, ProviderKind>();
 /**
  * 登记一个种类。
  *
- * 目录多加一层：人写的元数据是发布目录的最后一道覆盖（lib/model-overrides.ts）。
+ * 目录多加一层：人写的元数据是发布目录的最后一道覆盖（lib/catalog/model-overrides.ts）。
  * 包在这里而不是各家 models() 里，是因为登记只有一个入口，目录出口却有好几个
  * —— 五家从 lib/kinds/shared.ts 转登记，anthropic 与 registerCompatiblePlatform
  * 直接从这一层登记；按家接，迟早漏掉一个（qoder / minimax / zcode 那次就漏了）。

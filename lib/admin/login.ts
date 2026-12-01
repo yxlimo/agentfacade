@@ -11,8 +11,8 @@
 // 半凭据（device_code / code_verifier / nonce / machine_token / state）存在
 // 这一行里，一个都不进日志。
 
-/** 面板按它决定画什么。定义在 lib/login-flow.ts，这里只是转出去。 */
-export type { LoginMethod } from "../login-flow.ts";
+/** 面板按它决定画什么。定义在 lib/account/login-flow.ts，这里只是转出去。 */
+export type { LoginMethod } from "../account/login-flow.ts";
 
 export {
   beginLogin,

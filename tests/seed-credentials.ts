@@ -19,8 +19,8 @@
 // 账号行由调用方（测试）用 admin RPC 建好，这里只写凭据：不建账号、不改开关。
 // 只碰 FACADE_DATA_DIR 那一份库，绝不落回 ~/.agentfacade 或 NAS 上的库。
 
-import { setSecret } from '../lib/store.ts';
-import { providerSecretId } from '../lib/providers.ts';
+import { setSecret } from '../lib/store/index.ts';
+import { providerSecretId } from '../lib/platform/providers.ts';
 
 const [shape, accountId] = process.argv.slice(2);
 

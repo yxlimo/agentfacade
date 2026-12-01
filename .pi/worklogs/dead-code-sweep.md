@@ -4,13 +4,13 @@
 
 按 review 已核过的清理清单删除死代码，但删前自己 grep 复核调用点。
 
-1. `deleted_provider` 相关两个函数（`lib/store.ts`）
+1. `deleted_provider` 相关两个函数（`lib/store/index.ts`）
 2. `lib/core/quota-plugins.ts` 的 `warnedUnknownPlugins`
 3. `lib/admin/accounts.ts` 里不可达的厂商 kind case（`kindOf(name)` 恒为 null）
 4. 三家 transport 的推理侧残留（tokenrhythm / sensenova / intern-ai）
 5. `writeTokenRhythmKey`
 
-边界：只改 `lib/store.ts`、`lib/core/quota-plugins.ts`、`lib/admin/accounts.ts`、`lib/tokenrhythm/**`、`lib/sensenova/transport.ts`、`lib/intern-ai/transport.ts`、对应 `test/**`、`.pi/worklogs/**`。禁止 git stash / checkout -- / restore。
+边界：只改 `lib/store/index.ts`、`lib/core/quota-plugins.ts`、`lib/admin/accounts.ts`、`lib/tokenrhythm/**`、`lib/sensenova/transport.ts`、`lib/intern-ai/transport.ts`、对应 `test/**`、`.pi/worklogs/**`。禁止 git stash / checkout -- / restore。
 
 ## 步骤
 
@@ -22,7 +22,7 @@
 
 ## 各清理点的复核与处理
 
-### 1. deleted_provider（lib/store.ts）
+### 1. deleted_provider（lib/store/index.ts）
 - `markProviderDeleted` / `providerDeleted` 全仓库零调用点。
 - 表在**生产库中存在**（老版本建的），但代码里已无建表语句。两个函数是早期设计残留，无人读这张表。
 - **只删函数，不动表，不写 drop 迁移**（为一张没人读的空表冒迁移风险不值得）。
@@ -33,7 +33,7 @@
 
 ### 3. lib/admin/accounts.ts 不可达厂商 kind case
 - 运行时验证 kindOf：sensenova / intern-ai / tokenrhythm / qiniu / xinghuo 全部 NULL（厂商 kind 退场）。
-- provider.kind 从平台行派生（lib/providers.ts toRow：`known?.kind`），厂商平台行 kind='openai'（test/vendor-platform.ts 与 lib/store.ts migrateLegacyVendorKinds 一致）。
+- provider.kind 从平台行派生（lib/platform/providers.ts toRow：`known?.kind`），厂商平台行 kind='openai'（test/vendor-platform.ts 与 lib/store/index.ts migrateLegacyVendorKinds 一致）。
 - 删除 testTarget 里 case sensenova/intern-ai/tokenrhythm/qiniu/xinghuo、refreshTarget 里 case tokenrhythm、forgetAccountRecords 里 `if (kind === "tokenrhythm")`。
 - forgetAccountRecords 的 `kind` 参数随分支一起删除，两个调用点（logoutAccount/deleteAccount）同步去掉实参。
 - 连带删除仅被这些 case 用到的 import。

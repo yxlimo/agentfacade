@@ -86,9 +86,9 @@ process.env.QODER_GLOBAL_OPENAPI_BASE = `http://127.0.0.1:${platformPort}`;
 const { claimableCampaigns, qoderClaimHeaders, shouldAttemptClaim, runQoderBenefits } = await import(
   "../../lib/qoder/benefits.ts"
 );
-const { addAccount } = await import("../../lib/providers.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
-const { setSecret } = await import("../../lib/store.ts");
+const { setSecret } = await import("../../lib/store/index.ts");
 
 
 console.log("请求头");
@@ -307,7 +307,7 @@ if (previousDataDir === undefined) delete process.env.FACADE_DATA_DIR;
 else process.env.FACADE_DATA_DIR = previousDataDir;
 // Close the database before removing its directory: on Windows an open
 // file cannot be deleted (EPERM), so the handle has to go first.
-const { closeStore } = await import("../../lib/store.ts");
+const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();
 rmSync(scratchDir, { recursive: true, force: true });
 finish();

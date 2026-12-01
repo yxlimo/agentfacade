@@ -5,8 +5,8 @@
 // take its identity from the same catalog the product uses. One copy of this
 // rule keeps test rows from drifting away from the product's platform ids.
 
-import { createOpenPlatform } from "../../lib/open-platforms.ts";
-import { isSimulatedClientId, SIMULATED_CLIENTS } from "../../lib/platform-catalog.ts";
+import { createOpenPlatform } from "../../lib/platform/open-platforms.ts";
+import { isSimulatedClientId, SIMULATED_CLIENTS } from "../../lib/upstream/platform-catalog.ts";
 
 /** The catalog facts an RPC caller sends to AddPlatform. */
 export function simulatedPlatformInput(id: string): { id: string; label: string; baseUrl: string; kind: string } {

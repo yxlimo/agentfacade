@@ -11,7 +11,7 @@
 //
 // 最后切回有价的再切回没价的：那行跟着选中项走，不是残留在页面上。
 //
-// 计费描述符按平台行的**id** 认（`lib/catalog-billing.ts` 的 `descriptorFor`）。
+// 计费描述符按平台行的**id** 认（`lib/catalog/catalog-billing.ts` 的 `descriptorFor`）。
 // 厂商那几族的描述符随它们的 kind 一起没了，还活着的非方言描述符只剩
 // `opencode-go` 这一条（一行 kind=openai、自己的 base_url）——所以这一行就叫
 // 那个 id。厂商 kind 已经不在了，建平台用的就是 openai。目录那一趟打在假上游的

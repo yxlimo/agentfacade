@@ -3,7 +3,7 @@
 // The plan is a bucket of tokens, and the endpoint speaks the Anthropic dialect
 // (lib/zcode/transport.ts).
 
-import { zcodeCatalogModels } from "../catalog-models.ts";
+import { zcodeCatalogModels } from "../catalog/catalog-models.ts";
 import {
   fromUpstreamStatus,
   registerKind,
@@ -15,7 +15,7 @@ import {
   type VendorProbe,
 } from "./shared.ts";
 import { loadSession, zcodeStatus } from "../zcode/auth.ts";
-import type { ZcodeClaimSnapshot } from "../provider-kinds.ts";
+import type { ZcodeClaimSnapshot } from "../upstream/provider-kinds.ts";
 import { zcodeModelsInUse } from "../zcode/models.ts";
 import { ZCODE_MESSAGES_URL } from "../zcode/transport.ts";
 import { peekHealthSnapshot } from "../core/health-cache.ts";
@@ -27,7 +27,7 @@ import type { ZcodeBucket, ZcodePlan, ZcodeQuota } from "../zcode/credits.ts";
  *
  * 存的是结论而不是原样答复，所以这里读出来的是四种状态之一：问到了 / 上游说
  * 凭据不行 / 问到了但没拿到答案 / 本地就没有凭据。它们长得几乎一样，后果完全
- * 不同，折成一种就会把被拒的令牌说成「正常」（见 lib/provider-kinds.ts 的
+ * 不同，折成一种就会把被拒的令牌说成「正常」（见 lib/upstream/provider-kinds.ts 的
  * VendorProbe）。
  */
 function zcodeProbeOf(

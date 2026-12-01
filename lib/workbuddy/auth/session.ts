@@ -1,7 +1,7 @@
-import { AuthError, type Credential } from "../../credential.ts";
-import { clearHint, hasTokens, readSession, toCredential as credentialFromSession, writeSession } from "../../session.ts";
-import { provider, providerSecretId } from "../../providers.ts";
-import { getSecret } from "../../store.ts";
+import { AuthError, type Credential } from "../../account/credential.ts";
+import { clearHint, hasTokens, readSession, toCredential as credentialFromSession, writeSession } from "../../account/session.ts";
+import { provider, providerSecretId } from "../../platform/providers.ts";
+import { getSecret } from "../../store/index.ts";
 import { dataDir as sharedDataDir } from "../../core/paths.ts";
 import type { WorkBuddyRegion } from "./endpoints.ts";
 import { WARN_MS } from "./shared.ts";

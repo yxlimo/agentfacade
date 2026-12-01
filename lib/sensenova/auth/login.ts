@@ -7,7 +7,7 @@ import {
   SENSENOVA_PLATFORM_BASE,
   senseNovaCredentials,
 } from "../config.ts";
-import { setSecret } from "../../store.ts";
+import { setSecret } from "../../store/index.ts";
 import { SenseNovaError, classify } from "./errors.ts";
 import { CookieJar, TIMEOUT_MS, hop, readJson } from "./http.ts";
 import { accountId, saveSession, storedAccount, type OAuthTokenAnswer, type SenseNovaSession } from "./session.ts";
@@ -30,7 +30,7 @@ export async function login(user?: string, password?: string, providerId = "sens
 /**
  * 换一份会话，不落库。
  *
- * 落库是登录链的 commit 那一件事（见 lib/login-flow.ts）：面板那条路登录成了
+ * 落库是登录链的 commit 那一件事（见 lib/account/login-flow.ts）：面板那条路登录成了
  * 才写会话，只写一次。自动登录那条路（lib/router/bootstrap.ts）自己写。
  *
  * `remember` 说的是密码留不留：面板那条路不留（下次要密码的时候再问一次），

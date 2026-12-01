@@ -6,7 +6,7 @@
 // keeps the cookie on this machine, so the browser and CookieCloud are not in
 // the way.
 //
-// Every account is a row of the provider table (lib/providers.ts), the same as
+// Every account is a row of the provider table (lib/platform/providers.ts), the same as
 // on every other platform: the platform says how to talk to it, a row is one
 // login. There is no "tenant number" any more — that was the shape before the
 // account model, when one platform row had to carry several logins.
@@ -26,11 +26,11 @@
 // any more — reading it back would hand a brand new account the identity of an
 // old tenant, and the account ids say nothing about tenancy any more.
 
-import { writeSession } from "../session.ts";
+import { writeSession } from "../account/session.ts";
 import { dataDir as sharedDataDir } from "../core/paths.ts";
-import { deleteSecret, getSecret, setSecret } from "../store.ts";
-import { providerSecretId } from "../providers.ts";
-import { registerLoginFlow, type LoginContext, type LoginTicket, type SubmitInput } from "../login-flow.ts";
+import { deleteSecret, getSecret, setSecret } from "../store/index.ts";
+import { providerSecretId } from "../platform/providers.ts";
+import { registerLoginFlow, type LoginContext, type LoginTicket, type SubmitInput } from "../account/login-flow.ts";
 // 存下来的那份会话的形状是旧版本留下的：读之前先收窄。
 import { jsonObjectOf } from "../dialect/json-value.ts";
 // 地址住在 lib/tokenrhythm/config.ts（叶子模块）：这一层与 kinds 那一层互相
@@ -273,7 +273,7 @@ export async function login(accountId: string): Promise<TokenRhythmSession> {
 /**
  * 用面板给的账号密码登录，换一份会话并记住账号。
  *
- * 不写会话：写会话是登录链的 commit 那一件事（见 lib/login-flow.ts）。
+ * 不写会话：写会话是登录链的 commit 那一件事（见 lib/account/login-flow.ts）。
  *
  * 「记住密码」：记住了就把密码也存进 secrets（新部署没有 .env 也能自动登录），
  * 没记住就只记账号 —— 密码不进数据库。
@@ -334,7 +334,7 @@ export async function sessionFor(accountId: string): Promise<TokenRhythmSession>
  * ------------------------------------------------------------------ */
 
 /**
- * TokenRhythm 的登录链（登记给 lib/login-flow.ts）。
+ * TokenRhythm 的登录链（登记给 lib/account/login-flow.ts）。
  *
  * 面板上就是账号密码：没有链接，没有轮询，一次提交就完事。会话在 commit 那
  * 一步落库 —— 那是唯一写它的地方。

@@ -21,16 +21,16 @@
 // 实现分在 lib/store/ 下（connection 建表与迁移调度、secrets、settings、cache、
 // lock、migrate-*），这里只是门面：re-export，导出名与拆分前一致，调用方不用改。
 
-import { dbPath } from "./core/paths.ts";
+import { dbPath } from "../core/paths.ts";
 
 export { dbPath };
-export type { SecretKind, SecretRow } from "./store/secrets.ts";
-export { getSecret, setSecret, deleteSecret, listSecrets } from "./store/secrets.ts";
-export type { ConfigRow } from "./store/settings.ts";
-export { getConfig, setConfig, deleteConfig, listConfig } from "./store/settings.ts";
-export type { Cached } from "./store/cache.ts";
-export { peekCached, setCached, listCached, deleteCached } from "./store/cache.ts";
-export { LockUnavailableError, withLock } from "./store/lock.ts";
-export { store, closeStore } from "./store/connection.ts";
-export { migrateAccountIds } from "./store/migrate-accounts.ts";
-export { migratePlatforms } from "./store/migrate-platforms.ts";
+export type { SecretKind, SecretRow } from "./secrets.ts";
+export { getSecret, setSecret, deleteSecret, listSecrets } from "./secrets.ts";
+export type { ConfigRow } from "./settings.ts";
+export { getConfig, setConfig, deleteConfig, listConfig } from "./settings.ts";
+export type { Cached } from "./cache.ts";
+export { peekCached, setCached, listCached, deleteCached } from "./cache.ts";
+export { LockUnavailableError, withLock } from "./lock.ts";
+export { store, closeStore } from "./connection.ts";
+export { migrateAccountIds } from "./migrate-accounts.ts";
+export { migratePlatforms } from "./migrate-platforms.ts";

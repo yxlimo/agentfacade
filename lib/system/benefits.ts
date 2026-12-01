@@ -7,10 +7,10 @@
 // (lib/kinds.ts): a kind that does not give anything is simply not asked.
 // Adding a kind is one entry there, not another branch here.
 
-import { kindOf, type BenefitOutcome } from "./provider-kinds.ts";
-import { provider } from "./providers.ts";
+import { kindOf, type BenefitOutcome } from "../upstream/provider-kinds.ts";
+import { provider } from "../platform/providers.ts";
 // The kinds register themselves; importing the file is what makes them known.
-import "./kinds/index.ts";
+import "../kinds/index.ts";
 
 export type { BenefitOutcome };
 

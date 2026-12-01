@@ -55,16 +55,16 @@ const fake = await startFakeUpstream(
 // The transport reads its base URL when the module is loaded, so set it first.
 process.env.ZCODE_BASE_URL = fake.url;
 
-const { AuthError } = await import("../../lib/credential.ts");
-const { upstreamStatusOf } = await import("../../lib/upstream-status.ts");
-const { addAccount } = await import("../../lib/providers.ts");
+const { AuthError } = await import("../../lib/account/credential.ts");
+const { upstreamStatusOf } = await import("../../lib/route/upstream-status.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 ensureSimulatedPlatform("zcode");
-const { setSecret } = await import("../../lib/store.ts");
+const { setSecret } = await import("../../lib/store/index.ts");
 const { sessionId } = await import("../../lib/zcode/auth.ts");
 const { zcodeChat } = await import("../../lib/zcode/transport.ts");
 const { classifyUpstreamError } = await import("../../lib/router/provider-selection.ts");
-const { GatewayPageError } = await import("../../lib/upstream-gateway-page.ts");
+const { GatewayPageError } = await import("../../lib/route/upstream-gateway-page.ts");
 const { underPolicy } = await import("../../lib/router/upstreams/policy.ts");
 
 const year = Date.now() + 365 * 24 * 3600 * 1000;

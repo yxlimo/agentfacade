@@ -18,7 +18,7 @@ service.ts 要先拆模块，拆完再开工。本文只记「改哪里、为什
 在 `99b9f25` 相对 `d0a9da7` 已变（balance 策略 + 测试注册 + 一处注释）。其余三个文件
 （store.ts / open-platforms.ts / service.ts）两版之间没变。拆完模块后按当时的主线重新取基线。
 
-### 1. `lib/store.ts`
+### 1. `lib/store/index.ts`
 
 - `store()` 里的 `CREATE TABLE IF NOT EXISTS platform`：在 `models` 那行后加一列
   `headers TEXT NOT NULL DEFAULT '[]'`。为什么：新库一次性建好，默认空列表（没配过模板）。
@@ -36,7 +36,7 @@ service.ts 要先拆模块，拆完再开工。本文只记「改哪里、为什
   否则旧库的 legacy/vendor/quota 迁移会被跳过。已有的迁移函数都不调用 `openPlatformOf()`，
   所以列晚一点加上不影响它们。
 
-### 2. `lib/open-platforms.ts`
+### 2. `lib/platform/open-platforms.ts`
 
 - 顶部加 `import { parseStoredHeaders, serializeHeaders, validateHeaderTemplates,
   type HeaderTemplate } from "./admin/platform-headers.ts";`。
@@ -134,13 +134,13 @@ function validateHeaderTemplates(raw: unknown):
 
 - **注入点只有一处**：`lib/router/handle.ts` 的 `callUpstream()` 里
   `if (kind?.openPlatform)` 那块，在 deny-list 透传（`clientForwardHeaders`）之后、`try` 之前。
-  不要改 `lib/agent.ts` 的 `clientForwardHeaders` 本身（模拟端与既有 `test/session-check.ts`
+  不要改 `lib/route/agent.ts` 的 `clientForwardHeaders` 本身（模拟端与既有 `test/session-check.ts`
   都用它，改了会串味），也不要改 `lib/router/upstreams/open-platform.ts` 的
   `attributionHeaders`（那里没有 body、也没有平台 label，取不到会话）。
 - **模拟端一个字都别动**（qoder / workbuddy / minimax / zcode）：它们的请求照客户端指纹重建，
   从来不读 `forwardedHeaders`，所以 `kind?.openPlatform` 这个 guard 就是天然边界 —— 即使有人
   在库里给 zcode 塞了模板，也发不出去。改它们等于改握手指纹，会断会话。
-- **会话提取只在 `extractSessionKey`**：主线 `99b9f25` 的 `lib/session-id.ts` 导出
+- **会话提取只在 `extractSessionKey`**：主线 `99b9f25` 的 `lib/route/session-id.ts` 导出
   `extractSessionKey(headers: Record<string, unknown>, body: Json): { id, source } | null`
   （走 SESSION_HEADER 设置）与 `sessionIdFrom(...)`。转发层用 `extractSessionKey`；
   `Json` 来自 `lib/core/json.ts`。**不要自己写第二套提取**。extract 拿不到 → 400。

@@ -3,7 +3,7 @@
 // One row per region: global and cn are two platforms of the same kind, each
 // with its own path and its own session.
 
-import { qoderCatalogModels } from "../catalog-models.ts";
+import { qoderCatalogModels } from "../catalog/catalog-models.ts";
 import {
   currentHealthSnapshot,
   fromUpstreamStatus,

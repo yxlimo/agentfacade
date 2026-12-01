@@ -25,9 +25,9 @@ const {
   localHour,
   maxTotals,
   usageTotals,
-} = await import("../../lib/usage.ts");
+} = await import("../../lib/store/usage.ts");
 const { usageEvents, usageSummary } = await import("../../lib/admin/usage.ts");
-const { store, closeStore } = await import("../../lib/store.ts");
+const { store, closeStore } = await import("../../lib/store/index.ts");
 
 
 function clear(): void {

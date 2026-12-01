@@ -6,7 +6,7 @@
 //   SENSENOVA_PLATFORM_BASE   控制台前端 + OAuth2 代理（登录、换 token 都走它）
 //   SENSENOVA_IAM_BASE        身份服务（登录接口、API key 的增删查）
 //
-// 地址是「设置」，走 lib/config.ts 的读取层：环境 → 数据库 → 代码里的默认。
+// 地址是「设置」，走 lib/system/config.ts 的读取层：环境 → 数据库 → 代码里的默认。
 // 默认值是公开的端点地址，不是凭据；换环境（比如内网镜像）时用配置项覆盖。
 //
 // 凭据（账号、密码、已有的 key）是另一回事：它们只在这个账号名下。环境变量
@@ -15,7 +15,7 @@
 //
 // 值的读法：只按键名取（lib/core/env.ts 的白名单读取），不打印、不写进别处。
 
-import { configString } from "../config.ts";
+import { configString } from "../system/config.ts";
 
 /** 推理端点，比如 https://token.sensenova.cn/v1 。 */
 export const SENSENOVA_INFER_BASE = configString("SENSENOVA_BASE", "https://token.sensenova.cn/v1").replace(

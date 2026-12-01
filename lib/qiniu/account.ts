@@ -2,7 +2,7 @@
 //
 // 一个账号上有两段凭据，各管各的，各自有自己的位置：
 //
-//   推理 key     key:provider:<账号>:key       开放平台那把推理 key（lib/open-platform-credentials.ts）
+//   推理 key     key:provider:<账号>:key       开放平台那把推理 key（lib/upstream/open-platform-credentials.ts）
 //   门户 cookie  key:provider:<账号>:account   额度插件要的那一段（lib/core/quota-plugin-credentials.ts）
 //
 // 两者不能互换：用 key 去问门户问不出额度，用 cookie 去推理也不行。
@@ -12,7 +12,7 @@
 // 那条路写的就是它），门户 cookie 那一段是额度插件声明的字段名。这个文件只
 // 负责把门户 cookie 那一段读出来 —— 推理 key 那把不归七牛管。
 
-import { providerSecretId } from "../credential-ids.ts";
+import { providerSecretId } from "../account/credential-ids.ts";
 import { pluginFieldOf } from "../core/quota-plugin-credentials.ts";
 
 /**

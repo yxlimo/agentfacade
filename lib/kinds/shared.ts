@@ -1,20 +1,20 @@
 // lib/kinds/shared.ts — what every kind needs.
 //
-// The registry's shape lives in lib/provider-kinds.ts; it is re-exported here so
+// The registry's shape lives in lib/upstream/provider-kinds.ts; it is re-exported here so
 // a platform module imports one module for the common part and its own for the
 // rest. The plan view is here because two platforms report a plan and both want
 // the same shape — and because the video windows are dropped in one place.
 
-import type { CredentialField, CredentialForm, CredentialOwner, CredentialPlan, CredentialSlot } from "../provider-kinds.ts";
-import type { HealthSnapshot, TokenPlanView, VendorProbe } from "../provider-kinds.ts";
-import { isIgnoredPlanWindow } from "../cooldown.ts";
-import { providerSecretId } from "../credential-ids.ts";
-import { deadSession } from "../session.ts";
-import { listSecrets } from "../store.ts";
-import { openPlatformOf } from "../open-platforms.ts";
+import type { CredentialField, CredentialForm, CredentialOwner, CredentialPlan, CredentialSlot } from "../upstream/provider-kinds.ts";
+import type { HealthSnapshot, TokenPlanView, VendorProbe } from "../upstream/provider-kinds.ts";
+import { isIgnoredPlanWindow } from "../route/cooldown.ts";
+import { providerSecretId } from "../account/credential-ids.ts";
+import { deadSession } from "../account/session.ts";
+import { listSecrets } from "../store/index.ts";
+import { openPlatformOf } from "../platform/open-platforms.ts";
 import { quotaPluginOfAccount } from "../core/quota-state.ts";
 import { pluginFieldOf, writePluginField } from "../core/quota-plugin-credentials.ts";
-import { openPlatformKeyOf, writeOpenPlatformKey } from "../open-platform-credentials.ts";
+import { openPlatformKeyOf, writeOpenPlatformKey } from "../upstream/open-platform-credentials.ts";
 import { peekHealthSnapshot } from "../core/health-cache.ts";
 
 export {
@@ -39,9 +39,9 @@ export {
   type SlotReading,
   type TokenPlanView,
   type VendorProbe,
-} from "../provider-kinds.ts";
-export { isIgnoredPlanWindow } from "../cooldown.ts";
-export type { ProviderRow } from "../providers.ts";
+} from "../upstream/provider-kinds.ts";
+export { isIgnoredPlanWindow } from "../route/cooldown.ts";
+export type { ProviderRow } from "../platform/providers.ts";
 
 /** 进程里当前那份快照（不落库，重启即无）。 */
 export function currentHealthSnapshot(): HealthSnapshot | null {

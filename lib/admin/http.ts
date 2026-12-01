@@ -7,7 +7,7 @@
 
 import { log } from "../core/log.ts";
 import fs from "node:fs";
-import { configString, markHotSetting } from "../config.ts";
+import { configString, markHotSetting } from "../system/config.ts";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { IncomingMessage, ServerResponse } from "node:http";

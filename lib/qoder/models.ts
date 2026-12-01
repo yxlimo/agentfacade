@@ -30,7 +30,7 @@
 // Which models are free depends on the account and the current promotion; the
 // `billable`/`credits` fields in the usage are the authority, not the name.
 
-import { configString } from "../config.ts";
+import { configString } from "../system/config.ts";
 
 export interface QoderModel {
   /** Id clients use. The router prefixes it with `qoder/`. */

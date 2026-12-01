@@ -32,7 +32,7 @@ const SERVICE = "/agentfacade.admin.v1.AdminService";
 const MODEL = "MiniMax-M3.1-Flash";
 
 /**
- * 测试自己那条连接等锁多久（毫秒）。网关那边的库也是 5 秒（lib/store.ts）。
+ * 测试自己那条连接等锁多久（毫秒）。网关那边的库也是 5 秒（lib/store/index.ts）。
  *
  * 少了它，CI 上会撞「database is locked」：网关刚删完冷却那一行，它的写
  * 事务可能还没完全结束（或者在做检查点），测试紧接着自己写一行就撞上排他
@@ -517,7 +517,7 @@ console.log("场景四：冷却落库 —— 重启以后还在");
   calls.length = 0;
 
   const gw = await startGateway();
-  let dataDir = gw.dataDir;
+  const dataDir = gw.dataDir;
   try {
     await call(gw, "SetPlatformPolicy", { platform: "minimax", policy: "PROVIDER_POLICY_FALLBACK" });
     const answered = await chat(gw);
@@ -695,11 +695,11 @@ console.log("场景七：连接断掉 —— 不记冷却，紧接着的下一�
 console.log("");
 console.log("算法：冷却的四条规矩");
 {
-  const { setCooldown, cooldownUntil } = await import("../../lib/cooldown.ts");
+  const { setCooldown, cooldownUntil } = await import("../../lib/route/cooldown.ts");
   const { cooldownForFailure, planWindowEndsAt } = await import("../../lib/router/account-cooldown.ts");
   const { putHealthSnapshot } = await import("../../lib/core/health-cache.ts");
-  const { withUpstreamStatus, withCooldownUntil } = await import("../../lib/upstream-status.ts");
-  const { AuthError } = await import("../../lib/credential.ts");
+  const { withUpstreamStatus, withCooldownUntil } = await import("../../lib/route/upstream-status.ts");
+  const { AuthError } = await import("../../lib/account/credential.ts");
 
   // 1. 短冷却不能盖掉长冷却。
   const long = Date.now() + 2 * 3600_000;
@@ -841,8 +841,8 @@ console.log("");
 console.log("算法：限流是分钟级的 —— 冷却一分钟，不是一下五分钟");
 {
   const { cooldownForFailure } = await import("../../lib/router/account-cooldown.ts");
-  const { withUpstreamStatus, withCooldownUntil, withBusinessCode } = await import("../../lib/upstream-status.ts");
-  const { AuthError } = await import("../../lib/credential.ts");
+  const { withUpstreamStatus, withCooldownUntil, withBusinessCode } = await import("../../lib/route/upstream-status.ts");
+  const { AuthError } = await import("../../lib/account/credential.ts");
   const now = Date.now();
 
   // 限流：429 + rate_limit_tpm_exceeded，正文里没有时间。
@@ -895,7 +895,7 @@ console.log("");
 console.log("回归：测试自己的连接要等锁（CI 上撞过 database is locked）");
 {
   // 让 store 把这个库建出来（cooldown 表在里面）。
-  const { store } = await import("../../lib/store.ts");
+  const { store } = await import("../../lib/store/index.ts");
   store();
   const dbFile = path.join(UNIT_DIR, "agentfacade.db");
 
@@ -974,7 +974,7 @@ console.log("回归：测试自己的连接要等锁（CI 上撞过 database is 
 upstream.close();
 // Close the database before removing its directory: on Windows an open
 // file cannot be deleted (EPERM), so the handle has to go first.
-const { closeStore } = await import("../../lib/store.ts");
+const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();
 fs.rmSync(UNIT_DIR, { recursive: true, force: true });
 

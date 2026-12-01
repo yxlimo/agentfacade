@@ -26,8 +26,8 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { check, finish, section } from "../shared/harness.ts";
-import type { HealthSnapshot } from "../../lib/provider-kinds.ts";
-import type { ProviderRow } from "../../lib/providers.ts";
+import type { HealthSnapshot } from "../../lib/upstream/provider-kinds.ts";
+import type { ProviderRow } from "../../lib/platform/providers.ts";
 import type { MiniMaxTokenPlan } from "../../lib/minimax/credits.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "minimax-credits-"));
@@ -224,7 +224,7 @@ section("一轮扫描只问一次 credit/details");
 // 先加载注册表：minimax 那一条会把 auth / transport 的循环依赖先跑完。从
 // checkin.ts（points.ts 用它签名）先进去会在 AUTH_MODE 初始化之前取它。
 await import("../../lib/kinds/index.ts");
-const { kindOf } = await import("../../lib/provider-kinds.ts");
+const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
 const { fetchMiniMaxCreditsAndPoints, fetchMiniMaxCreditFallback, pointsFromLedger } = await import(
   "../../lib/minimax/points.ts"
 );
@@ -435,8 +435,8 @@ check(
 section("套餐额度只走会话");
 
 const { miniMaxCodeTokenPlan } = await import("../../lib/admin/upstreams.ts");
-const { setSecret: writeDbSecret } = await import("../../lib/store.ts");
-const { addAccount } = await import("../../lib/providers.ts");
+const { setSecret: writeDbSecret } = await import("../../lib/store/index.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 ensureSimulatedPlatform("minimax");
 // 额度读的是某个账号的会话：参数是账号 id，不是平台名。
@@ -485,7 +485,7 @@ check(
 fake.close();
 // Close the database before removing its directory: on Windows an open
 // file cannot be deleted (EPERM), so the handle has to go first.
-const { closeStore } = await import("../../lib/store.ts");
+const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();
 fs.rmSync(tmp, { recursive: true, force: true });
 

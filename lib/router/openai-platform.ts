@@ -9,7 +9,7 @@
 // in the errors, and where the key comes from — so those are what the caller
 // passes in.
 
-import { AuthError } from "../credential.ts";
+import { AuthError } from "../account/credential.ts";
 
 /** 一个开放平台的推理端点。 */
 interface OpenAiPlatform {

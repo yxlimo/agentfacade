@@ -19,7 +19,7 @@ import os from "node:os";
 import path from "node:path";
 import type { PlatformAvailability } from "../../lib/router/availability.ts";
 import type { RoutingContext } from "../../lib/router/routes.ts";
-import type { AuthError } from "../../lib/credential.ts";
+import type { AuthError } from "../../lib/account/credential.ts";
 import { check, section, finish } from "../shared/harness.ts";
 
 /** 跑一次，拿到它抛出来的错（没有抛就是 null）。 */
@@ -41,10 +41,10 @@ const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "credential-fault-"));
 // 数据目录要在导入库模块之前定下来：store 是进程里的单例。
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
-const { addAccount, listProviders } = await import("../../lib/providers.ts");
+const { addAccount, listProviders } = await import("../../lib/platform/providers.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
-const { setSecret, store } = await import("../../lib/store.ts");
-const { setPlatformPolicy } = await import("../../lib/platforms.ts");
+const { setSecret, store } = await import("../../lib/store/index.ts");
+const { setPlatformPolicy } = await import("../../lib/platform/platforms.ts");
 const { platformAvailability } = await import("../../lib/router/availability.ts");
 const { routeInGroup, platformWithoutAccount } = await import("../../lib/router/routes.ts");
 const { underPolicy } = await import("../../lib/router/upstreams/policy.ts");

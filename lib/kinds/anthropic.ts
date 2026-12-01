@@ -8,23 +8,23 @@
 // （请求原样发、答案原样回）。这里的 dispatch 是 toAnthropicPlatform
 // （lib/router/upstreams/open-platform.ts），方言转换在转发层里。
 
-import { tokenFingerprint } from "../credential.ts";
-import { catalogModelsFromRow } from "../catalog-models.ts";
-import { declareNoLoginFlow } from "../login-flow.ts";
-import { openPlatformKeyOf } from "../open-platform-credentials.ts";
-import { openPlatformOf } from "../open-platforms.ts";
-import { fromUpstreamStatus, registerKind } from "../provider-kinds.ts";
+import { tokenFingerprint } from "../account/credential.ts";
+import { catalogModelsFromRow } from "../catalog/catalog-models.ts";
+import { declareNoLoginFlow } from "../account/login-flow.ts";
+import { openPlatformKeyOf } from "../upstream/open-platform-credentials.ts";
+import { openPlatformOf } from "../platform/open-platforms.ts";
+import { fromUpstreamStatus, registerKind } from "../upstream/provider-kinds.ts";
 import { openPlatformPlan } from "./shared.ts";
 import { declareNoQuotaPlugin } from "../core/quota-plugin-registry.ts";
 import { anthropicPlatformChat, ANTHROPIC_VERSION, toAnthropicPlatform } from "../router/upstreams/open-platform.ts";
-import type { ProviderRow } from "../providers.ts";
+import type { ProviderRow } from "../platform/providers.ts";
 
 /**
  * 这一类平台的 kind 名字。
  *
- * 与 openai 一样住在 kind 这一层（不放进 lib/open-platforms.ts）：那边的常量
+ * 与 openai 一样住在 kind 这一层（不放进 lib/platform/open-platforms.ts）：那边的常量
  * 是「通用的那一类」的名字，而这一类是另一个适配器。面板能建哪几类由
- * lib/platform-catalog.ts 的 PLATFORM_KIND_OPTIONS 说，两处各说各的事。
+ * lib/upstream/platform-catalog.ts 的 PLATFORM_KIND_OPTIONS 说，两处各说各的事。
  */
 export const ANTHROPIC_PLATFORM_KIND_NAME = "anthropic";
 

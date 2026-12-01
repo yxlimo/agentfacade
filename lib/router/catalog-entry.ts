@@ -8,9 +8,9 @@
 // false、发空数组都会被客户端读成「没有上限 / 不支持 / 什么都不是」—— 那
 // 是我们替上游做的结论，而结论只有上游能下。
 
-import type { ModelBilling } from "../catalog-billing.ts";
-import type { CatalogModel } from "../catalog-models.ts";
-import { openPlatformOf } from "../open-platforms.ts";
+import type { ModelBilling } from "../catalog/catalog-billing.ts";
+import type { CatalogModel } from "../catalog/catalog-models.ts";
+import { openPlatformOf } from "../platform/open-platforms.ts";
 
 /** The two shapes the model list is served in. */
 export type CatalogDialect = "openai" | "anthropic";

@@ -14,14 +14,14 @@
 //
 //   node test/fake-sessions.ts
 
-import { setSecret } from "../../lib/store.ts";
-import { addAccount } from "../../lib/providers.ts";
-import { createOpenPlatform } from "../../lib/open-platforms.ts";
+import { setSecret } from "../../lib/store/index.ts";
+import { addAccount } from "../../lib/platform/providers.ts";
+import { createOpenPlatform } from "../../lib/platform/open-platforms.ts";
 import { saveTokenRhythmCredential } from "../../lib/tokenrhythm/accounts.ts";
-import { writeOpenPlatformKey } from "../../lib/open-platform-credentials.ts";
-import { store } from "../../lib/store.ts";
+import { writeOpenPlatformKey } from "../../lib/upstream/open-platform-credentials.ts";
+import { store } from "../../lib/store/index.ts";
 import { insertVendorPlatform, VENDOR_QUOTA_PLUGINS } from "./vendor-platform.ts";
-import { isSimulatedClientId, SIMULATED_CLIENTS } from "../../lib/platform-catalog.ts";
+import { isSimulatedClientId, SIMULATED_CLIENTS } from "../../lib/upstream/platform-catalog.ts";
 import "../../lib/kinds/index.ts";
 
 const now = Date.now();

@@ -1,7 +1,7 @@
 import type Koa from "koa";
 import { log } from "../../core/log.ts";
 import { jsonAt, jsonObjectOf, type JsonValue } from "../../dialect/json-value.ts";
-import { AuthError } from "../../credential.ts";
+import { AuthError } from "../../account/credential.ts";
 import { sseEvent } from "../../core/sse-stream.ts";
 import { scrubForClient } from "../../core/log-scrub.ts";
 import { classifyUpstreamError } from "../provider-selection.ts";

@@ -14,7 +14,7 @@ import {
   sessionId,
   type QoderRegion,
 } from "./auth.ts";
-import { clearHint } from "../session.ts";
+import { clearHint } from "../account/session.ts";
 import { scrubForLog } from "../core/log-scrub.ts";
 import {
   vendorFailed,
@@ -22,7 +22,7 @@ import {
   vendorOk,
   vendorUnauthorized,
   type VendorProbe,
-} from "../provider-kinds.ts";
+} from "../upstream/provider-kinds.ts";
 import type { Json } from "../core/json.ts";
 
 export interface QoderAccountHealth {

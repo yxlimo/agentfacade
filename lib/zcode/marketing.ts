@@ -20,7 +20,7 @@
 //
 // 坏投放（缺 plan_id 之类）按客户端的做法丢弃并计数，不崩。
 
-import { configNumber } from "../config.ts";
+import { configNumber } from "../system/config.ts";
 import { ZCODE_BASE, loadSession, type ZcodeSession } from "./auth.ts";
 import { ZCODE_CLAIM_APP_VERSION } from "./claim.ts";
 import { ZCODE_CLIENT_LANGUAGE, zcodePlatformHeaders } from "./transport.ts";

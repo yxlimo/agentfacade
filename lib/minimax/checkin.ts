@@ -21,11 +21,11 @@
 
 import { log } from "../core/log.ts";
 import { createHash } from "node:crypto";
-import { configString } from "../config.ts";
+import { configString } from "../system/config.ts";
 import { readCredential } from "./auth.ts";
 import type { Json } from "../core/json.ts";
 import { regionKey, resolveHost } from "./hosts.ts";
-import type { BenefitOutcome } from "../benefits.ts";
+import type { BenefitOutcome } from "../system/benefits.ts";
 
 /**
  * The public gateway per region — the defaults, not the whole story.
@@ -219,6 +219,7 @@ async function fetchUserId(token: string, region: string): Promise<string> {
   }).toString();
   const second = Math.floor(now / 1000);
   try {
+    // pi-lens-ignore: ts-ssrf -- url is built by this module from the fixed MiniMax endpoint and the account's region
     const res = await fetch(url.toString(), {
       headers: {
         Accept: "application/json",
@@ -253,6 +254,7 @@ async function call(
 ): Promise<CheckinResult> {
   const request = buildRequest(path, method, token, userId, region, Date.now());
   try {
+    // pi-lens-ignore: ts-ssrf -- request.url is built by buildRequest from the same fixed endpoint, no caller input
     const res = await fetch(request.url, {
       method,
       headers: request.headers,

@@ -11,10 +11,10 @@ import Koa from "koa";
 import Router from "@koa/router";
 import bodyParser from "koa-bodyparser";
 import { authenticate, loadKeys, requireApiKey } from "../core/api-keys.ts";
-import { allPlatforms, platformPolicies, platformPolicy } from "../platforms.ts";
-import { listProviders } from "../providers.ts";
-import { kindOf } from "../provider-kinds.ts";
-import { detectAgent } from "../agent.ts";
+import { allPlatforms, platformPolicies, platformPolicy } from "../platform/platforms.ts";
+import { listProviders } from "../platform/providers.ts";
+import { kindOf } from "../upstream/provider-kinds.ts";
+import { detectAgent } from "../route/agent.ts";
 // The panel: the Connect routes, the token, the static files.
 import { CONNECT_PREFIX, connectMiddleware, hasWebDist, staticMiddleware, webDistDir } from "../admin/http.ts";
 import { BENEFITS_INTERVAL_MS, benefitUpstreams, benefits } from "../admin/benefits.ts";
@@ -27,7 +27,7 @@ import {
 } from "../admin/upstreams.ts";
 import { markTerminalError, sendError } from "./deliver.ts";
 import { handle } from "./handle.ts";
-import { listCooldowns, type CooldownRow } from "../cooldown.ts";
+import { listCooldowns, type CooldownRow } from "../route/cooldown.ts";
 import { serveModels } from "./catalog-routes.ts";
 import { platformAvailabilities } from "./availability.ts";
 

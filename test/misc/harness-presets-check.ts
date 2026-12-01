@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { check, finish, section, startGateway, type Gateway } from "../shared/harness.ts";
-import { visibleSimulatedClients } from "../../lib/platform-catalog.ts";
+import { visibleSimulatedClients } from "../../lib/upstream/platform-catalog.ts";
 
 const SERVICE = "/agentfacade.admin.v1.AdminService";
 

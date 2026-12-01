@@ -2,17 +2,17 @@
 
 import type { Json } from "../../core/json.ts";
 import Koa from "koa";
-import { AuthError } from "../../credential.ts";
-import { platformOfAny } from "../../platforms.ts";
-import { kindOf, type ProviderKind } from "../../provider-kinds.ts";
+import { AuthError } from "../../account/credential.ts";
+import { platformOfAny } from "../../platform/platforms.ts";
+import { kindOf, type ProviderKind } from "../../upstream/provider-kinds.ts";
 import { classifyUpstreamError } from "../provider-selection.ts";
-import { detectAgent, detectSession } from "../../agent.ts";
+import { detectAgent, detectSession } from "../../route/agent.ts";
 import { resolveForwardedHeaders } from "../../admin/platform-header-injection.ts";
 import { toMinimax, toZcode, toQoder, toWorkBuddy, type UpstreamContext } from "../upstreams/index.ts";
 import { resendSameUpstream } from "../upstreams/policy.ts";
-import { recordAggregateUsage } from "../../aggregate.ts";
+import { recordAggregateUsage } from "../../catalog/aggregate.ts";
 import { noteUpstreamFailure } from "../../core/upstream-failures.ts";
-import { noteBreakerOutcome, type BreakerVerdict } from "../../upstream-breaker.ts";
+import { noteBreakerOutcome, type BreakerVerdict } from "../../route/upstream-breaker.ts";
 import { cooldownStamp } from "../account-cooldown.ts";
 import { ClientGoneError, markTerminalError, withRetryAfter } from "../deliver.ts";
 import { SelectionStop } from "../selection.ts";

@@ -8,11 +8,11 @@
 // the prefixed form (`/qoder-cn/v1/models`) with one upstream, and the model
 // ids are the real ones there — the path already says where the model lives.
 
-import type { AggregateModel, AggregateStrategy } from "../aggregate.ts";
-import type { CatalogModel } from "../catalog-models.ts";
-import type { ModelBilling } from "../catalog-billing.ts";
-import { allPlatforms } from "../platforms.ts";
-import { kindOf } from "../provider-kinds.ts";
+import type { AggregateModel, AggregateStrategy } from "../catalog/aggregate.ts";
+import type { CatalogModel } from "../catalog/catalog-models.ts";
+import type { ModelBilling } from "../catalog/catalog-billing.ts";
+import { allPlatforms } from "../platform/platforms.ts";
+import { kindOf } from "../upstream/provider-kinds.ts";
 import { platformAvailabilities, type PlatformAvailability } from "./availability.ts";
 import {
   anthropicEntry,

@@ -6,8 +6,8 @@
 
 import { quotaProbe, type QuotaState } from "../core/quota-state.ts";
 import { registerQuotaPlugin } from "../core/quota-plugin-registry.ts";
-import type { CreditLotView, QuotaView } from "../provider-kinds.ts";
-import type { ProviderRow } from "../providers.ts";
+import type { CreditLotView, QuotaView } from "../upstream/provider-kinds.ts";
+import type { ProviderRow } from "../platform/providers.ts";
 import { qiniuPortalCookie, QINIU_ACCOUNT_FIELD } from "./account.ts";
 // 插件 id 住在一个没有依赖的地方（lib/qiniu/quota-plugin-id.ts）：本模块与
 // register 互相引用，id 若在本模块里，register 在求值期读它就会撞上「还在初始化」。

@@ -2,14 +2,14 @@
 //
 // 平台的唯一数据源就是这张表（代码里的模板名单已清空，见
 // lib/platform-templates.ts）：面板上创建的平台都写进来，模拟客户端那一族按
-// lib/platform-catalog.ts 的预置创建，厂商那几家也由用户自己建。
+// lib/upstream/platform-catalog.ts 的预置创建，厂商那几家也由用户自己建。
 //
 // 这一层只管数据：账号、路由与面板的接线是后面的阶段。
 //
 // 它不引 lib/platforms.ts —— 那一层要引它（平台列表从这张表出），反过来引就
 // 成环。
 
-import { store } from "./store.ts";
+import { store } from "../store/index.ts";
 // 能建的平台种类：建的时候要照着它校验，拒绝时要把可选的列出来。
 import {
   isSimulatedClientKind,
@@ -17,22 +17,22 @@ import {
   platformCategoryOfKind,
   platformKindOptionOf,
   simulatedClientPresetsOfKind,
-} from "./platform-catalog.ts";
+} from "../upstream/platform-catalog.ts";
 // 失败的机器码与排查用的事实。文案在面板那一侧，这里只说「哪一格不对」。
-import type { AdminFailure, AdminResult } from "./admin/error-codes.ts";
+import type { AdminFailure, AdminResult } from "../admin/error-codes.ts";
 // 计费的形状：与 contextWindow 一样是上游报的，只是它多一层结构（币种、单位、
-// 分时段倍率），所以形状在 lib/catalog-billing.ts 一处定，这里只引用。
-import type { ModelBilling } from "./catalog-billing.ts";
+// 分时段倍率），所以形状在 lib/catalog/catalog-billing.ts 一处定，这里只引用。
+import type { ModelBilling } from "../catalog/catalog-billing.ts";
 // 头模板：OpenPlatformRow 的一格。校验与序列化都归那一层，这里只收与存。
 import {
   parseStoredHeaders,
   serializeHeaders,
   validateHeaderTemplates,
   type HeaderTemplate,
-} from "./admin/platform-headers.ts";
+} from "../admin/platform-headers.ts";
 
 // JSON 解析结果的收窄口：解析出来的东西先是 unknown，字段一个一个认。
-import { jsonObjectOf } from "./dialect/json-value.ts";
+import { jsonObjectOf } from "../dialect/json-value.ts";
 /**
  * 开放平台的 kind 名字。
  *
@@ -48,7 +48,7 @@ export const OPEN_PLATFORM_KIND_NAME = "openai";
  * 模型目录：有哪些模型、上次什么时候拉的。
  *
  * 这一份目录只有一个来源：上游。平台属于哪一族决定目录归谁（见
- * lib/platform-catalog.ts 的 platformCategoryOfKind）：方言族从上游拉，
+ * lib/upstream/platform-catalog.ts 的 platformCategoryOfKind）：方言族从上游拉，
  * 模拟客户端那一族用代码里的目录（那一族的行上没有目录）。
  */
 export interface OpenPlatformModels {
@@ -71,7 +71,7 @@ export interface OpenPlatformModels {
  *
  * 每一格都可能没有。没有与「0」「false」是两件事：false 会被客户端读成「不支持
  * 这个模型调工具」，0 会被读成「免费」。所以这里全是可选字段，写进来的值一定来自
- * 上游的明确答复，取不到就不写这一格（见 lib/open-platform-catalog.ts 那张路径表）。
+ * 上游的明确答复，取不到就不写这一格（见 lib/upstream/open-platform-catalog.ts 那张路径表）。
  */
 export interface ModelTraits {
   /** 上下文窗口（token）。 */
@@ -104,7 +104,7 @@ export interface ModelTraits {
    * 让面板不必为了显示价格再打一次上游 —— 上游的原始条目解析完就丢了，不留这一格
    * 的话价格只在拉目录那一个进程里有。
    *
-   * 没有这一格 = 上游没报计费（lib/catalog-billing.ts 的 mode: "none"）；
+   * 没有这一格 = 上游没报计费（lib/catalog/catalog-billing.ts 的 mode: "none"）；
    * 有这一格而 unknown 为真 = 报了但给的不是价格（全 0 又没说币种与单位），
    * 那是个结论，不该当空丢掉。
    */
@@ -126,7 +126,7 @@ export interface OpenPlatformRow {
   /** 区域（空串就是没有）。 */
   region: string;
   /**
-   * 平台自己给的信息不足时，从共性表（lib/common-model-traits.ts）里补参数。
+   * 平台自己给的信息不足时，从共性表（lib/catalog/common-model-traits.ts）里补参数。
    *
    * 默认关：共性表是人工整理的近似，只有用户明确打开才用。它只补字段、不造
    * 模型 —— 命中与不命中都不影响 items 里有哪些模型。
@@ -405,11 +405,11 @@ export function updateOpenPlatform(
 /**
  * 把上游刚拉到的目录写进平台那一行。
  *
- * 目录由行说了算（各 kind 的 models() 读它，见 lib/catalog-models.ts），而
+ * 目录由行说了算（各 kind 的 models() 读它，见 lib/catalog/catalog-models.ts），而
  * 有些平台的目录只落在 cache 表 —— 两处不一起走，「上游答了、面板上还是空」
  * 就成了常态。
  *
- * 写不写的判据是平台的族（lib/platform-catalog.ts 的 platformCategoryOfKind）：
+ * 写不写的判据是平台的族（lib/upstream/platform-catalog.ts 的 platformCategoryOfKind）：
  * 方言族那一份归上游，写进行里；模拟客户端那一族由代码给出，不写进行里。
  *
  * 行不存在也不同步：没有行可写。
@@ -753,7 +753,7 @@ function normalizeTraitsMap(raw: unknown, ids: readonly string[]): Record<string
  * 新目录的参数：这次说了的用这次的，没说的按 id 留着行里原来那份。
  *
  * 上游这次没报某个模型的参数，意思是「它没说话」，不是「参数变成了空」—— 把旧值
- * 一起擦掉等于一次抓取就把已知的事实丢掉。刷新目录（lib/open-platform-catalog.ts）
+ * 一起擦掉等于一次抓取就把已知的事实丢掉。刷新目录（lib/upstream/open-platform-catalog.ts）
  * 与 cache 同步（syncPlatformModels）对这件事同一个口径。
  *
  * `reported` 只放上游真报了的：键不在、或者是个空对象，都当没说话。

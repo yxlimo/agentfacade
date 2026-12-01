@@ -14,7 +14,7 @@
 
 import { peekHealthSnapshot } from "../core/health-cache.ts";
 import { quotaPluginIdOf } from "../core/quota-state.ts";
-import type { HealthSnapshot, QuotaView } from "../provider-kinds.ts";
+import type { HealthSnapshot, QuotaView } from "../upstream/provider-kinds.ts";
 
 /** 一个账号的余额，按「赠金什么时候到期」关心。 */
 export interface AccountBalance {

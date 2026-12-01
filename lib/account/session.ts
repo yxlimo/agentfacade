@@ -6,16 +6,16 @@
 // the lock that keeps two writers from rotating a refresh token twice, and
 // the credential the upstream call is handed. That is what lives here.
 //
-// The sessions live in the database (lib/store.ts). The file names the simulated clients
+// The sessions live in the database (lib/store/index.ts). The file names the simulated clients
 // pass in are the ones the sessions used to have; they are only read while the
 // migration is under way, and the first read moves the session into the
 // database.
 
 import { AuthError, authLog, tokenFingerprint, type Credential } from "./credential.ts";
-import { configNumber } from "./config.ts";
-import { jsonObjectOf } from "./dialect/json-value.ts";
-import { dataDir } from "./core/paths.ts";
-import { LockUnavailableError, getSecret, setSecret, withLock } from "./store.ts";
+import { configNumber } from "../system/config.ts";
+import { jsonObjectOf } from "../dialect/json-value.ts";
+import { dataDir } from "../core/paths.ts";
+import { LockUnavailableError, getSecret, setSecret, withLock } from "../store/index.ts";
 
 /** The fields every session file has. */
 export interface SessionTokens {

@@ -209,8 +209,8 @@ const fakeBase = `http://127.0.0.1:${(fake.address() as net.AddressInfo).port}`;
  * 账号与凭据：写进这个测试自己的库
  * ------------------------------------------------------------------ */
 
-const { store } = await import("../../lib/store.ts");
-const { addAccount: addRateAccount } = await import("../../lib/providers.ts");
+const { store } = await import("../../lib/store/index.ts");
+const { addAccount: addRateAccount } = await import("../../lib/platform/providers.ts");
 const db = store();
 const now = Date.now();
 
@@ -481,8 +481,8 @@ section("场景六（控制组 B）：retry-after 90 秒 —— 超过一分钟�
 section("算法：等多久（单元）");
 {
   const { rateLimitWaitMs } = await import("../../lib/router/upstreams/policy.ts");
-  const { withCooldownUntil, withUpstreamStatus } = await import("../../lib/upstream-status.ts");
-  const { AuthError } = await import("../../lib/credential.ts");
+  const { withCooldownUntil, withUpstreamStatus } = await import("../../lib/route/upstream-status.ts");
+  const { AuthError } = await import("../../lib/account/credential.ts");
 
   const limited = withUpstreamStatus(new AuthError("upstream HTTP 429", "上游返回 429", 502), 429);
   check(
@@ -535,7 +535,7 @@ section("算法：等多久（单元）");
 
 section("取值：头优先，其次正文里的语义（单元）");
 {
-  const { retryAfterMs } = await import("../../lib/upstream-status.ts");
+  const { retryAfterMs } = await import("../../lib/route/upstream-status.ts");
 
   /** 一个只有头的答复。 */
   const withHeader = (retryAfter?: string): Response =>
@@ -615,7 +615,7 @@ await gw.stopAndWait();
 cleanup();
 // Close the database before removing its directory: on Windows an open
 // file cannot be deleted (EPERM), so the handle has to go first.
-const { closeStore } = await import("../../lib/store.ts");
+const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();
 fs.rmSync(DATA_DIR, { recursive: true, force: true });
 

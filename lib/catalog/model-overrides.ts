@@ -9,7 +9,7 @@
 //   3. nothing — a model only the override names is published as the minimal
 //      shape plus what the override states.
 //
-// The merge runs once per catalogue, in the registry (lib/provider-kinds.ts wraps
+// The merge runs once per catalogue, in the registry (lib/upstream/provider-kinds.ts wraps
 // registerKind): every kind's models() goes through it, so no exit can forget it,
 // and nothing is overridden twice — a second pass would make the source of a
 // field impossible to explain.
@@ -23,11 +23,11 @@
 // must not collapse into each other — the first keeps whatever the upstream
 // reported, the second throws it away on purpose.
 
-import { store } from "./store.ts";
+import { store } from "../store/index.ts";
 // 读回来的那一格 JSON：形状未定，先收窄成对象再逐字段读
-import { jsonObjectOf } from "./dialect/json-value.ts";
+import { jsonObjectOf } from "../dialect/json-value.ts";
 // 失败的机器码与排查用的事实。文案在面板那一侧，这一层只说哪一格不对。
-import type { AdminFailure, AdminResult } from "./admin/error-codes.ts";
+import type { AdminFailure, AdminResult } from "../admin/error-codes.ts";
 // 只为形状：编译后这一行就没有了。catalog-models 引了开放平台那一层，从注册表
 // 走过来的链上不能再长（见 registerKind 的注释）。
 import type { CatalogModel } from "./catalog-models.ts";
@@ -384,7 +384,7 @@ function fromOverride(override: ModelOverrideRow): CatalogModel {
  * 这个平台存在吗。
  *
  * 平台的唯一数据源是表里的行（模拟客户端、厂商那几家与用户自己加的都在里面）。
- * 这里不引 lib/open-platforms.ts：它把额度插件与判定那一条链拖进来，而这一层
+ * 这里不引 lib/platform/open-platforms.ts：它把额度插件与判定那一条链拖进来，而这一层
  * 是从 kind 注册表来的 —— 注册表在求值期是最敏感的地方，链上不能再长。查一下
  * 表里有没有这一行就够了。
  */

@@ -13,7 +13,7 @@
 // the account itself is the problem.
 
 import { createHash } from "node:crypto";
-import { AuthError } from "../credential.ts";
+import { AuthError } from "../account/credential.ts";
 
 /** How the candidates are used. */
 

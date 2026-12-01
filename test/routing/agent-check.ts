@@ -5,7 +5,7 @@
 // 头是从真的客户端抓的：pi 发 user-agent: pi/1.4.0 (linux; node/…)，
 // opencode 发 user-agent: opencode/latest/2.1.3/cli 外加 x-opencode-client。
 
-import { detectAgent, detectSession, clientForwardHeaders } from "../../lib/agent.ts";
+import { detectAgent, detectSession, clientForwardHeaders } from "../../lib/route/agent.ts";
 import { check, finish } from "../shared/harness.ts";
 import fs from "node:fs";
 import os from "node:os";

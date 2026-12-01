@@ -6,8 +6,8 @@ import {
   internAiCredentials,
   internAiDiscoveryKey,
 } from "../config.ts";
-import { tokenFingerprint } from "../../credential.ts";
-import { setSecret } from "../../store.ts";
+import { tokenFingerprint } from "../../account/credential.ts";
+import { setSecret } from "../../store/index.ts";
 import { InternAiError, classify } from "./errors.ts";
 import { USER_AGENT, TIMEOUT_MS, readJson } from "./http.ts";
 // 上游的答复是什么形状由上游定：读字段前先收窄。
@@ -136,12 +136,14 @@ export function internAiStatus(providerId = "intern-ai"): Record<string, unknown
   // 会话里的 token 是 JWT，载荷里的 exp 是它到期的时刻。
   const expiresAtMs = session ? tokenExpiryMs(session.token) : 0;
   const remainingMs = expiresAtMs ? expiresAtMs - Date.now() : 0;
+  let sessionStatus = "anonymous";
+  if (session !== null) sessionStatus = remainingMs > 0 ? "authenticated" : "expired";
   return {
     source: sessionId(providerId),
     status: key ? "authenticated" : "missing",
     fingerprint: key ? tokenFingerprint(key) : "",
     detail: key ? "Discovery 的推理 key" : "账号上没有 Discovery 推理 key，请在面板上填一把",
-    sessionStatus: !session ? "anonymous" : remainingMs > 0 ? "authenticated" : "expired",
+    sessionStatus,
     username: session?.username ?? stored?.user ?? "",
     expiresAt: expiresAtMs ? new Date(expiresAtMs).toISOString() : "",
     remainingSec: Math.round(remainingMs / 1000),

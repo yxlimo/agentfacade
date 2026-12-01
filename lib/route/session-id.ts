@@ -4,7 +4,7 @@
 // every `balance` session on one upstream target, and the forwarding layer
 // (lib/agent.ts's open-platform path) uses it to fill the session header an
 // upstream demands. Neither of those may be imported here, or the forwarding
-// layer drags the router in. Only lib/config.ts and node:crypto.
+// layer drags the router in. Only lib/system/config.ts and node:crypto.
 //
 // The clients spell the session differently — Claude Code, pi, OpenAI SDKs
 // each have their own header — so the lookup is a fixed chain: headers first,
@@ -16,8 +16,8 @@
 // short hash, never the id itself.
 
 import { createHash } from "node:crypto";
-import { configString } from "./config.ts";
-import type { Json } from "./core/json.ts";
+import { configString } from "../system/config.ts";
+import type { Json } from "../core/json.ts";
 
 /** A session id found in a request, and where it was found. */
 export interface SessionKey {

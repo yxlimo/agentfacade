@@ -8,7 +8,7 @@
 // kinds 引 accounts.ts）—— 地址放在这个叶子模块里，两边读的是同一份常量，
 // 也不会在模块求值期读一个还在初始化的常量。
 
-import { configString } from "../config.ts";
+import { configString } from "../system/config.ts";
 
 /** 平台的根：登录、控制台、钱包都在它下面。 */
 export const TOKENRHYTHM_API_BASE = configString("TOKENRHYTHM_API_BASE", "https://tokenrhythm.studio").replace(

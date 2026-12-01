@@ -6,7 +6,7 @@
 // to agree with each other.
 
 import { log } from "../../../core/log.ts";
-import { AuthError } from "../../../credential.ts";
+import { AuthError } from "../../../account/credential.ts";
 import { scrubForClient, scrubForLog } from "../../../core/log-scrub.ts";
 import {
   businessCodeOfBody,
@@ -14,8 +14,8 @@ import {
   withCooldownUntil,
   withUpstreamAnswer,
   upstreamTraceIdOf,
-} from "../../../upstream-status.ts";
-import { clearCooldown, setCooldown } from "../../../cooldown.ts";
+} from "../../../route/upstream-status.ts";
+import { clearCooldown, setCooldown } from "../../../route/cooldown.ts";
 import { cooldownForFailure, cooldownStamp } from "../../account-cooldown.ts";
 import { isNoBalanceFailure } from "../../provider-selection.ts";
 import { ClientGoneError, withRetryAfter } from "../../deliver.ts";

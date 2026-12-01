@@ -57,20 +57,20 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "open-platform-admin-"));
 process.env.FACADE_DATA_DIR = tmp;
 
 const { adminService } = await import("../../lib/admin/service.ts");
-const { store } = await import("../../lib/store.ts");
-const { openPlatformOf, updateOpenPlatform } = await import("../../lib/open-platforms.ts");
+const { store } = await import("../../lib/store/index.ts");
+const { openPlatformOf, updateOpenPlatform } = await import("../../lib/platform/open-platforms.ts");
 const { PLATFORM_KIND_OPTIONS, SIMULATED_CLIENTS, platformKindChoices } = await import(
-  "../../lib/platform-catalog.ts"
+  "../../lib/upstream/platform-catalog.ts"
 );
-const { addAccount } = await import("../../lib/providers.ts");
-const { kindOf } = await import("../../lib/provider-kinds.ts");
-const { platformCategoryOfKind } = await import("../../lib/platform-catalog.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
+const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
+const { platformCategoryOfKind } = await import("../../lib/upstream/platform-catalog.ts");
 const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
 const { listCredentials } = await import("../../lib/admin/accounts.ts");
-const { openPlatformKeyOf } = await import("../../lib/open-platform-credentials.ts");
+const { openPlatformKeyOf } = await import("../../lib/upstream/open-platform-credentials.ts");
 const { upstreamBaseUrl } = await import("../../lib/admin/upstreams.ts");
-const { PLATFORMS } = await import("../../lib/platform-templates.ts");
-const { saveAggregateModel, reloadAggregate } = await import("../../lib/aggregate.ts");
+const { PLATFORMS } = await import("../../lib/platform/platform-templates.ts");
+const { saveAggregateModel, reloadAggregate } = await import("../../lib/catalog/aggregate.ts");
 const {
   ProviderPolicy,
   UnpublishedReason,
@@ -874,7 +874,7 @@ check(
   show(kindOptions.map((k) => k.presetId)),
 );
 // 厂商那五家不在下拉里，也从登记表里退场了：迁移后的行上是 kind=openai，
-// 登记表里没有它们 —— 默认地址改由迁移写进行里（lib/store.ts 的
+// 登记表里没有它们 —— 默认地址改由迁移写进行里（lib/store/index.ts 的
 // LEGACY_VENDOR_KINDS，地址表另有一份在 lib/core/quota-plugin-registry.ts 的
 // VENDOR_INFERENCE_BASES，给额度端点用）。
 const VENDOR_KINDS = ["qiniu", "xinghuo", "sensenova", "intern-ai", "tokenrhythm"];

@@ -14,7 +14,7 @@
 
 import "../shared/data-dir-setup.ts";
 import { check, finish, section } from "../shared/harness.ts";
-import { groupOf } from "../../lib/config.ts";
+import { groupOf } from "../../lib/system/config.ts";
 import { INTERN_AI_CONFIG_GROUPS } from "../../lib/intern-ai/config-group.ts";
 import { MINIMAX_CONFIG_GROUPS } from "../../lib/minimax/config-group.ts";
 import { QODER_CONFIG_GROUPS } from "../../lib/qoder/config-group.ts";

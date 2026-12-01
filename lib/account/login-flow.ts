@@ -19,9 +19,9 @@
 //   · 不记 authLog（现在面板与命令行各自记一笔，合并留给迁移收尾那一步 ——
 //     现在替它们记会让一次登录留下两条记录）
 
-import { log } from "./core/log.ts";
+import { log } from "../core/log.ts";
 import { AuthError } from "./credential.ts";
-import { allKinds } from "./provider-kinds.ts";
+import { allKinds } from "../upstream/provider-kinds.ts";
 
 /** 面板按它决定画什么。 */
 export type LoginMethod = "device" | "browser" | "password" | "code" | "token" | "key";

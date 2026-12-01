@@ -1,6 +1,6 @@
 // lib/admin/usage.ts — 面板的用量：请求数、令牌数、每条请求的明细。
 //
-// 数据来自 lib/usage.ts 的请求级日志：每条走过的请求一行，记着时间、哪个
+// 数据来自 lib/store/usage.ts 的请求级日志：每条走过的请求一行，记着时间、哪个
 // 上游、哪个模型、成功还是失败、用了多少令牌。
 //
 // 时间窗按事件的落库时间筛，所以「今日」是今天真的发出去的请求数，不是把
@@ -12,7 +12,7 @@ import {
   listUsage,
   type UsageEvent,
   type UsageTotals,
-} from "../usage.ts";
+} from "../store/usage.ts";
 
 export type { UsageEvent, UsageTotals };
 

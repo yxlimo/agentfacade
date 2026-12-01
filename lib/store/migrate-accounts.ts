@@ -101,7 +101,7 @@ function platformOfLegacyRow(kind: string, region: string): string {
 }
 /**
  * 账号 id 从「平台名」换成数字。 *
- * 账号 id 现在是一个自增整数（lib/providers.ts 的 nextAccountId），面板只显示
+ * 账号 id 现在是一个自增整数（lib/platform/providers.ts 的 nextAccountId），面板只显示
  * alias，所以换号对使用者不可见 —— 但凭据与冷却都按 id 认人，得跟着搬。老库里
  * 还是「平台名」形态（`tokenrhythm`、`qoder`、`workbuddy-cn`），启动时换掉。
  *

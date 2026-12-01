@@ -164,11 +164,11 @@ const upstreamBase = `http://127.0.0.1:${upstreamPort}`;
  * ------------------------------------------------------------------ */
 
 const { app } = await import("../../lib/router/app.ts");
-const { kindOf } = await import("../../lib/provider-kinds.ts");
-const { createOpenPlatform } = await import("../../lib/open-platforms.ts");
-const { addAccount } = await import("../../lib/providers.ts");
+const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
+const { createOpenPlatform } = await import("../../lib/platform/open-platforms.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
 const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
-const { saveAggregateModel, reloadAggregate } = await import("../../lib/aggregate.ts");
+const { saveAggregateModel, reloadAggregate } = await import("../../lib/catalog/aggregate.ts");
 
 const server = app.listen(0, "127.0.0.1");
 await new Promise<void>((resolve) => server.once("listening", () => resolve()));

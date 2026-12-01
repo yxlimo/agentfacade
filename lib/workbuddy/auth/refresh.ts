@@ -1,5 +1,5 @@
-import { AuthError, type Credential } from "../../credential.ts";
-import { clearHint, deadSession, ensureCredential as ensureCredentialShared, refreshSessionFlow, type CredentialCache } from "../../session.ts";
+import { AuthError, type Credential } from "../../account/credential.ts";
+import { clearHint, deadSession, ensureCredential as ensureCredentialShared, refreshSessionFlow, type CredentialCache } from "../../account/session.ts";
 import { ENDPOINTS, REFRESH_PATH } from "./endpoints.ts";
 import { authHeaders, hostOf, requestJson } from "./http.ts";
 import { loadSession, loginHint, regionOf, saveSession, sessionId, toCredential, workbuddySessionFrom, type WorkBuddySession } from "./session.ts";

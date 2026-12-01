@@ -19,10 +19,10 @@ const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "test-health-cooldown-"))
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
 const { app } = await import("../../lib/router/app.ts");
-const { addAccount } = await import("../../lib/providers.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 ensureSimulatedPlatform("minimax");
-const { setCooldown } = await import("../../lib/cooldown.ts");
+const { setCooldown } = await import("../../lib/route/cooldown.ts");
 
 /** 起一个真的网关（本进程里）：/health 是它答的。 */
 const server = app.listen(0);

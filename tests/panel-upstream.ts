@@ -348,7 +348,7 @@ async function handle(
   // 没报档位，而「档位来自模型目录」这条路（自定义模型弹窗里那几档勾选框）必须
   // 由上游报出来才验得到 —— 拿面板自己编的值去验，等于验面板自己。
   //
-  // 键名用的是 `lib/open-platform-catalog.ts` 的 TRAIT_PATHS.efforts 认的那条
+  // 键名用的是 `lib/upstream/open-platform-catalog.ts` 的 TRAIT_PATHS.efforts 认的那条
   // （`supported_efforts`）。要它落到这条路上：平台的地址填
   // `${UPSTREAM_BASE}/efforts/v1`，于是这里收的就是 `/efforts/v1/models`。
   if (method === 'GET' && path === '/efforts/v1/models') {
@@ -362,7 +362,7 @@ async function handle(
   // 缓存读）、只报输入与输出、完全没有报价。面板那行「上游报价 …」必须由上游
   // 报出来才验得到。
   //
-  // 形状按 `lib/catalog-billing.ts` 的 opencode-go 描述符（cost.text.input.price /
+  // 形状按 `lib/catalog/catalog-billing.ts` 的 opencode-go 描述符（cost.text.input.price /
   // output.price / input.cache.read.price，币种由描述符定死成美元）：计费描述符
   // 按**平台行的 id** 认，所以平台的 id 填 `opencode-go` 就落到它。要它落到这条
   // 路上：平台的地址填 `${UPSTREAM_BASE}/billing/v1`，于是这里收的就是

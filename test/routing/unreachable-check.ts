@@ -471,7 +471,7 @@ section("降级策略（两个账号）：第一个失败，立刻换第二个�
 }
 
 console.log("");
-const { closeStore } = await import("../../lib/store.ts");
+const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();
 fs.rmSync(UNIT_DIR, { recursive: true, force: true });
 

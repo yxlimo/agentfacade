@@ -29,7 +29,7 @@ end of this file).
 | `qoder-login-poll-pending.json` | `GET https://openapi.qoder.com.cn/api/v1/deviceToken/poll` (China region) | `lib/qoder/auth.ts` `buildDeviceAuthorization` + `pollDeviceTokenOnce` | "Still waiting for the user" is a **404 by design** for Qoder, and that is the only upstream answer its login has before approval. See the note below on why there is no device code here | free |
 | `workbuddy-login-start.json` | `POST https://www.workbuddy.cn/v2/plugin/auth/state?platform=workbuddy` | `lib/workbuddy/auth.ts` `startLogin` | The panel's "log in" for WorkBuddy shows a link built from `data.authUrl`, and the state is what the poll later sends | free |
 | `zcode-login-start.json` | `POST https://zcode.z.ai/api/v1/oauth/cli/init` | `lib/zcode/auth.ts` `beginLogin` | The panel's "log in" for ZCode; and `expires_at` is the field where seconds-versus-milliseconds goes wrong (the lib treats a value under 1e11 as seconds) | free |
-| `catalog-models.json` | `GET https://api.qnaigc.com/v1/models` (Qiniu / 七牛云) | `lib/open-platform-catalog.ts` `fetchOpenPlatformModels` + `parseModelList` + `traitsFromEntry` | "Refresh the model catalogue" is a panel button that reaches a real upstream address; this is the answer it parses | free (a GET of a published list) |
+| `catalog-models.json` | `GET https://api.qnaigc.com/v1/models` (Qiniu / 七牛云) | `lib/upstream/open-platform-catalog.ts` `fetchOpenPlatformModels` + `parseModelList` + `traitsFromEntry` | "Refresh the model catalogue" is a panel button that reaches a real upstream address; this is the answer it parses | free (a GET of a published list) |
 
 Seven requests were sent in total, and six of them produced these files. The
 seventh was a first attempt at the WorkBuddy login: it went out before the

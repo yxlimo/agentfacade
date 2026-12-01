@@ -1,4 +1,4 @@
-// lib/intern-ai/login-flow.ts — 授权阶段，登记给 lib/login-flow.ts。
+// lib/intern-ai/login-flow.ts — 授权阶段，登记给 lib/account/login-flow.ts。
 //
 // 为什么单独一个文件：登录本身在 auth.ts（三段：公钥 → 账号密码 → 换子站
 // token），而「建推理 key」在 transport.ts。两个都往这儿引会成环，所以登记
@@ -14,13 +14,13 @@
 //     ImportLoginToken）。授权码换码与回填 token 两条路都登记在这条 flow 上，
 //     通用层（lib/admin/login/exchange.ts）只按登记分派，不认平台名。
 
-import { providerSecretId } from "../credential-ids.ts";
+import { providerSecretId } from "../account/credential-ids.ts";
 import {
   registerLoginFlow,
   type LoginOutcome,
   type LoginTicket,
   type SubmitInput,
-} from "../login-flow.ts";
+} from "../account/login-flow.ts";
 import {
   exchangeCode as exchangeInternAiCode,
   importToken as importInternAiToken,

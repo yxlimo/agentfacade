@@ -15,9 +15,9 @@
 import { INTERN_AI_DISCOVERY_API_BASE, INTERN_AI_DISCOVERY_BASE } from "./config.ts";
 import { consoleApi } from "./platform.ts";
 import type { InternAiSession } from "./auth.ts";
-// 计费的形状与读法只在 lib/catalog-billing.ts（描述符表 + 读取器）：这个平台把
+// 计费的形状与读法只在 lib/catalog/catalog-billing.ts（描述符表 + 读取器）：这个平台把
 // 每 token 的美元价格塞在按模态分的数组里，拆法归那张表。
-import { billingFor, type ModelBilling } from "../catalog-billing.ts";
+import { billingFor, type ModelBilling } from "../catalog/catalog-billing.ts";
 // 上游的答复是什么形状由上游定：读字段前先收窄。
 import { jsonObjectOf } from "../dialect/json-value.ts";
 

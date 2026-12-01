@@ -22,7 +22,7 @@ import {
   reloadConfig,
   type Setting,
   type ConfigType,
-} from "../config.ts";
+} from "../system/config.ts";
 import { parseBool, readEnvValue } from "../core/env.ts";
 import { ConfigKind, ConfigUnit } from "../gen/agentfacade/admin/v1/admin_pb.ts";
 import {
@@ -32,8 +32,8 @@ import {
   clampStreamLimit,
   streamLimitWasCapped,
 } from "../router/stream-limits.ts";
-import { listConfig } from "../store.ts";
-import { pruneUsage } from "../usage.ts";
+import { listConfig } from "../store/index.ts";
+import { pruneUsage } from "../store/usage.ts";
 
 // The retention is read whenever the usage log is pruned, and the panel
 // changes it without a restart: it is hot, so the panel does not keep saying
@@ -89,7 +89,7 @@ configNumber("QODER_LEGACY_RETRY_MS", 10_000);
 configFlag("QODER_SKIP_QUEUE_WAIT", false);
 
 // balance 策略用的自定义会话头：默认空（不启用）。它是在每条请求开始时读的
-// （lib/session-id.ts），所以是热设置 —— 面板改完下一个请求就生效。
+// （lib/route/session-id.ts），所以是热设置 —— 面板改完下一个请求就生效。
 // 这里显式问一次，理由与上面那几条一样：没问过的设置不在快照里。
 configString("SESSION_HEADER", "");
 markHotSetting("SESSION_HEADER");

@@ -21,7 +21,7 @@ Review 查出的缺陷：`lib/router/stream-limits.ts` 的 `clampStreamLimit` �
 ## Steps
 
 - 读了 `lib/router/stream-limits.ts`、`lib/router/deliver.ts`（`idleGates`/`withStreamIdle`/
-  `withIteratorIdle`）、`lib/config.ts`（`configNumber`）、`lib/admin/config.ts` 的夹取用法。
+  `withIteratorIdle`）、`lib/system/config.ts`（`configNumber`）、`lib/admin/config.ts` 的夹取用法。
   值流：`configNumber` 永远返回有限值（非有限回落 fallback），所以非有限只可能来自调用方传给
   `idleGates` 的 `limits.firstFrameMs`/`limits.idleMs`（目前没有调用方传）。`setTimeout` 收到
   `waitMs`（首帧 `firstDeadline - Date.now()`，中途 `idleMs`）。`NaN` 到 `setTimeout` 会被当 0 → 1ms。

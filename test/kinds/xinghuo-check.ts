@@ -8,22 +8,22 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { check, section, finish } from "../shared/harness.ts";
-import type { ProviderRow } from "../../lib/providers.ts";
+import type { ProviderRow } from "../../lib/platform/providers.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "xinghuo-"));
 process.env.FACADE_DATA_DIR = tmp;
 
-const { kindOf, policiesOfKind } = await import("../../lib/provider-kinds.ts");
+const { kindOf, policiesOfKind } = await import("../../lib/upstream/provider-kinds.ts");
 // 种类登记在注册表里：导入它，种类才都在。
 await import("../../lib/kinds/index.ts");
-const { platformOfAny } = await import("../../lib/platforms.ts");
-const { syncPlatformModels, openPlatformOf } = await import("../../lib/open-platforms.ts");
-const { addAccount } = await import("../../lib/providers.ts");
+const { platformOfAny } = await import("../../lib/platform/platforms.ts");
+const { syncPlatformModels, openPlatformOf } = await import("../../lib/platform/open-platforms.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
 const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
 const { listAccounts } = await import("../../lib/admin/accounts.ts");
 const { CredentialState } = await import("../../lib/gen/agentfacade/admin/v1/admin_pb.ts");
 const { beginLogin } = await import("../../lib/admin/login.ts");
-const { openPlatformKeyOf } = await import("../../lib/open-platform-credentials.ts");
+const { openPlatformKeyOf } = await import("../../lib/upstream/open-platform-credentials.ts");
 
 // 厂商那几行不再由代码补（平台行是用户在面板上自己建的）：这一节要用的行，
 // 测试自己造一行。
@@ -176,7 +176,7 @@ section("控制组");
 
 // Close the database before removing its directory: on Windows an open
 // file cannot be deleted (EPERM), so the handle has to go first.
-const { closeStore } = await import("../../lib/store.ts");
+const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();
 fs.rmSync(tmp, { recursive: true, force: true });
 

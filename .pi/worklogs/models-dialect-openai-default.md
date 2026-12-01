@@ -40,8 +40,8 @@ opencode-go 靠拢：`created` 稳定下来，Anthropic 的 `created_at` 变成 
    - `cost` 不发 multipliers：我们只留了 `factor`、丢了 `when` 条件，发一半
      是说谎（注释里写明了）。
 
-6. **模态是新解析的**（`lib/open-platform-catalog.ts` + `lib/open-platforms.ts`
-   + `lib/catalog-models.ts`）
+6. **模态是新解析的**（`lib/upstream/open-platform-catalog.ts` + `lib/platform/open-platforms.ts`
+   + `lib/catalog/catalog-models.ts`）
    - 上游报 `modalities.input` / `modalities.output` 才解析；没报的平台没有
      这一格。
 

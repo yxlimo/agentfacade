@@ -2,7 +2,7 @@
 
 import { log } from "../../core/log.ts";
 import type Koa from "koa";
-import { AuthError } from "../../credential.ts";
+import { AuthError } from "../../account/credential.ts";
 import { anthropicToOpenAI } from "../../dialect/request.ts";
 import { workbuddyChat, aggregateStream, conversationIdFor } from "../../workbuddy/transport.ts";
 import type { WorkBuddyModel } from "../../workbuddy/models.ts";

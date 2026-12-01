@@ -5,8 +5,8 @@
 // user has not approved yet" — it is a wait, not an error.
 
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { AuthError } from "../../credential.ts";
-import { deriveDeviceIdentity, deviceSalt, type DeviceIdentity } from "../../device-identity.ts";
+import { AuthError } from "../../account/credential.ts";
+import { deriveDeviceIdentity, deviceSalt, type DeviceIdentity } from "../../upstream/device-identity.ts";
 import { CLIENT_ID, ENDPOINTS, POLL_INTERVAL_MS, POLL_TIMEOUT_MS, REGION, USER_AGENT } from "./endpoints.ts";
 import { dataDir, loadSession, regionOf, type QoderSession } from "./session.ts";
 import type { Json } from "../../core/json.ts";
@@ -132,7 +132,7 @@ export type DevicePoll =
 /**
  * Ask the upstream once: has the browser approved this device flow yet?
  *
- * The waiting belongs to the caller (lib/login-flow.ts drives it with a rhythm
+ * The waiting belongs to the caller (lib/account/login-flow.ts drives it with a rhythm
  * and a window); here we only answer what the upstream said.
  *
  * A 404 is the upstream's way of saying "the user has not approved yet" -- it

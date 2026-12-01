@@ -2,12 +2,12 @@
 //
 // 面板与路由看的必须是同一个答案，所以判定住在一处：两边都从这里取，
 // 不各算一套。
-import { isPlatform } from "../../platforms.ts";
-import type { AggregateModel, AggregateTarget } from "../../aggregate.ts";
+import { isPlatform } from "../../platform/platforms.ts";
+import type { AggregateModel, AggregateTarget } from "../../catalog/aggregate.ts";
 import { upstreamStateOf, type UpstreamId } from "../upstreams.ts";
 import { platformCooling } from "../upstream-state.ts";
 import type { PlatformAvailability } from "../platform-state.ts";
-import type { HealthSnapshot } from "../../provider-kinds.ts";
+import type { HealthSnapshot } from "../../upstream/provider-kinds.ts";
 import { TargetBlocker, UnpublishedReason, UpstreamState } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
 
 /** 平台那一层现在接不接得上。 */

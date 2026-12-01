@@ -13,9 +13,9 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { configFlag, markHotSetting } from "../config.ts";
+import { configFlag, markHotSetting } from "../system/config.ts";
 import { readEnvValue } from "./env.ts";
-import { getSecret, setSecret } from "../store.ts";
+import { getSecret, setSecret } from "../store/index.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 

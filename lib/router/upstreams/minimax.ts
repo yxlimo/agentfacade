@@ -3,14 +3,14 @@
 // MiniMax Code speaks the Anthropic dialect natively.
 
 import type Koa from "koa";
-import { AuthError } from "../../credential.ts";
+import { AuthError } from "../../account/credential.ts";
 import { openaiToAnthropic } from "../../dialect/request.ts";
 import { MINIMAX_MODELS } from "../../minimax/models.ts";
 import { jsonAt, jsonObjectOf, type JsonObject } from "../../dialect/json-value.ts";
 import type { Json } from "../../core/json.ts";
 import { gatewayErrorMessage, minimaxChat, PING_MS } from "../../minimax/transport.ts";
 import { ClientGoneError, deliverAnthropicStream, deliverJson, type Dialect } from "../deliver.ts";
-import { withBusinessCode, withCooldownUntil, withUpstreamAnswer, retryAfterMs } from "../../upstream-status.ts";
+import { withBusinessCode, withCooldownUntil, withUpstreamAnswer, retryAfterMs } from "../../route/upstream-status.ts";
 import { scrubForClient } from "../../core/log-scrub.ts";
 import { upstreamModel, type Route } from "../routes.ts";
 import { runUnderClientGone } from "./client-gone.ts";

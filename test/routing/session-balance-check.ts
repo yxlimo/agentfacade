@@ -22,9 +22,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { configOverride, reloadConfig } from "../../lib/config.ts";
+import { configOverride, reloadConfig } from "../../lib/system/config.ts";
 import { sessionTargetOrder, select } from "../../lib/router/selection.ts";
-import { extractSessionKey, sessionHeaderNames, SESSION_HEADERS } from "../../lib/session-id.ts";
+import { extractSessionKey, sessionHeaderNames, SESSION_HEADERS } from "../../lib/route/session-id.ts";
 import type { Json } from "../../lib/core/json.ts";
 import { startFakeQoder } from "../shared/fake-qoder-upstream.ts";
 

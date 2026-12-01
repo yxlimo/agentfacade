@@ -4,7 +4,7 @@
 // 一个参数也不带，上下文长度与输出上限只有这里说得出来。填不出来的不填，
 // 填了就是编的。
 
-import type { CatalogModel } from "../catalog-models.ts";
+import type { CatalogModel } from "../catalog/catalog-models.ts";
 
 /**
  * 讯飞的模型：先写死一个（目录是上游报的那份，这里是元数据）。

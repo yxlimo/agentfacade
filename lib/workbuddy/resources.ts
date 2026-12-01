@@ -13,7 +13,7 @@ import {
   vendorOk,
   vendorUnauthorized,
   type VendorProbe,
-} from "../provider-kinds.ts";
+} from "../upstream/provider-kinds.ts";
 import type { Json } from "../core/json.ts";
 
 /** The summary endpoint. Note: this one has no /v2 prefix. */

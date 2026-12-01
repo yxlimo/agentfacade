@@ -4,10 +4,10 @@
 // （single / fallback / expiry_first）。这里是它跟契约里的枚举之间的翻译。
 //
 // 「哪一类上游支持哪几个策略」不在这里：那是种类的属性，登记在
-// lib/provider-kinds.ts 里（面板的选项从那里来，服务端也用它校验）。
+// lib/upstream/provider-kinds.ts 里（面板的选项从那里来，服务端也用它校验）。
 
 import { ProviderPolicy as ContractPolicy } from "../gen/agentfacade/admin/v1/admin_pb.ts";
-import type { ProviderPolicy } from "../providers.ts";
+import type { ProviderPolicy } from "../platform/providers.ts";
 
 /**
  * 面板上的名字。给错的时候要说给人听，所以中文在这里只有一份。

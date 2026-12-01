@@ -22,8 +22,8 @@ import {
   vendorOk,
   vendorUnauthorized,
   type VendorProbe,
-} from "../provider-kinds.ts";
-import { configNumber } from "../config.ts";
+} from "../upstream/provider-kinds.ts";
+import { configNumber } from "../system/config.ts";
 import { ZCODE_BASE, ZCODE_VERSION, loadSession } from "./auth.ts";
 import { setZcodeCapabilities } from "./models.ts";
 import { zcodePlatformHeaders } from "./transport.ts";

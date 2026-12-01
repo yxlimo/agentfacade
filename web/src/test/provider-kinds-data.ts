@@ -2,7 +2,7 @@
  * 种类登记表的数据（测试夹具的真相）。
  *
  * 面板不留自己那张按 kind 查的表：格子由服务端的种类声明说
- * （`lib/provider-kinds.ts` 的 `selectableKinds()`）。所以这一份**必须与后端
+ * （`lib/upstream/provider-kinds.ts` 的 `selectableKinds()`）。所以这一份**必须与后端
  * 一致** —— 手写出后端不会返回的格子，测试就绿在假数据上（开放平台的推理 Key
  * 那一格曾经就是这样：夹具里有，后端返回空数组，面板一格也画不出来）。
  *

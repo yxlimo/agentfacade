@@ -1,4 +1,4 @@
-import { configString } from "../../config.ts";
+import { configString } from "../../system/config.ts";
 
 export type WorkBuddyRegion = "cn" | "global";
 

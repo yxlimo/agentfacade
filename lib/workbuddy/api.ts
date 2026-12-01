@@ -5,7 +5,7 @@
 // same identity headers.
 
 import { log } from "../core/log.ts";
-import { configString } from "../config.ts";
+import { configString } from "../system/config.ts";
 import { accountHeaders, loadSession, regionOf, type WorkBuddySession } from "./auth.ts";
 import type { Json } from "../core/json.ts";
 

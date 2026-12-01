@@ -78,11 +78,11 @@ process.env.QODER_CN_INFER_BASE = `${fake}/cn`;
  * 假会话
  * ------------------------------------------------------------------ */
 
-const { setSecret } = await import("../../lib/store.ts");
-const { addAccount } = await import("../../lib/providers.ts");
+const { setSecret } = await import("../../lib/store/index.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 ensureSimulatedPlatform("qoder");
-const { closeStore } = await import("../../lib/store.ts");
+const { closeStore } = await import("../../lib/store/index.ts");
 
 const accountId = String(addAccount({ platform: "qoder" }).id);
 const now = Date.now();
@@ -275,7 +275,7 @@ check(
 {
   const authUrl = new URL("../../lib/qoder/auth.ts", import.meta.url).href;
   const kindUrl = new URL("../../lib/kinds/qoder.ts", import.meta.url).href;
-  const kindsUrl = new URL("../../lib/provider-kinds.ts", import.meta.url).href;
+  const kindsUrl = new URL("../../lib/upstream/provider-kinds.ts", import.meta.url).href;
   const script =
     `const { ENDPOINTS } = await import(${JSON.stringify(authUrl)});` +
     `await import(${JSON.stringify(kindUrl)});` +

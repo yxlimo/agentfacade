@@ -24,10 +24,10 @@ import path from "node:path";
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "test-quota-plugins-three-"));
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
-const { addAccount } = await import("../../lib/providers.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
 // 种类与插件都是导入时登记的：导入它，它们才都在。
 await import("../../lib/kinds/index.ts");
-const { kindOf } = await import("../../lib/provider-kinds.ts");
+const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
 const { allQuotaPlugins, quotaPluginOf } = await import("../../lib/core/quota-plugins.ts");
 const { senseNovaPoolsPlugin } = await import("../../lib/sensenova/quota-plugin.ts");
 const { tokenRhythmWalletPlugin } = await import("../../lib/tokenrhythm/quota-plugin.ts");
@@ -39,11 +39,11 @@ const {
 } = await import("../../lib/tokenrhythm/accounts.ts");
 const { resetTokenRhythmStatusCache } = await import("../../lib/tokenrhythm/wallet.ts");
 const { saveSession: saveInternAiSession } = await import("../../lib/intern-ai/auth.ts");
-const { createOpenPlatform } = await import("../../lib/open-platforms.ts");
+const { createOpenPlatform } = await import("../../lib/platform/open-platforms.ts");
 const { consoleApi: senseConsoleApi } = await import("../../lib/sensenova/platform.ts");
 const { platformApi: twPlatformApi } = await import("../../lib/tokenrhythm/platform.ts");
 const { loadSession: loadSenseSession } = await import("../../lib/sensenova/auth.ts");
-import type { ProviderRow } from "../../lib/providers.ts";
+import type { ProviderRow } from "../../lib/platform/providers.ts";
 const { loadSession: loadTwSession } = await import("../../lib/tokenrhythm/accounts.ts");
 
 import { check, section, finish } from "../shared/harness.ts";
@@ -311,7 +311,7 @@ const senseAccount = accountOf("sensenova", "SenseNova 插件测试账号");
 const twAccount = accountOf("tokenrhythm", "TokenRhythm 插件测试账号");
 const internAccount = accountOf("intern-ai", "端砚插件测试账号");
 
-const { provider } = await import("../../lib/providers.ts");
+const { provider } = await import("../../lib/platform/providers.ts");
 const senseRow = provider(senseAccount.row)!;
 const twRow = provider(twAccount.row)!;
 const internRow = provider(internAccount.row)!;
@@ -660,7 +660,7 @@ section("额度问哪一台");
 
 /** 自建端点。用户会填的形状：带 /v1 前缀。 */
 const SELF = "https://self-hosted.invalid/v1";
-const { store: platformDb } = await import("../../lib/store.ts");
+const { store: platformDb } = await import("../../lib/store/index.ts");
 
 /** 这一段时间里发出去的地址。 */
 function askedSince(from: number): string[] {
@@ -780,7 +780,7 @@ check(
 
 section("插件按地址认");
 
-const { openPlatformOf } = await import("../../lib/open-platforms.ts");
+const { openPlatformOf } = await import("../../lib/platform/open-platforms.ts");
 const db = platformDb();
 
 /** 这一行现在认出的插件 id（地址对不上就是空串）。 */

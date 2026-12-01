@@ -2,7 +2,7 @@
 //
 //   node --experimental-strip-types test/model-catalog-check.ts
 //
-// Offline: reads lib/model-catalog.json, no upstream, no request, no tokens.
+// Offline: reads lib/catalog/model-catalog.json, no upstream, no request, no tokens.
 //
 // The file lists the models of the vendors this repo has no code for (deepseek,
 // nvidia, opencode zen), keyed by host. Three things have to hold forever:
@@ -25,7 +25,7 @@ import os from "node:os";
 process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "model-catalog-check-"));
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const FILE = path.join(HERE, "../..", "lib", "model-catalog.json");
+const FILE = path.join(HERE, "../..", "lib", "catalog", "model-catalog.json");
 
 interface Model {
   id?: unknown;
@@ -131,7 +131,7 @@ for (const key of keys) {
 console.log("");
 console.log("the reader answers by host, and says null when it does not know");
 
-const { knownCatalogForBaseUrl, knownModelForBaseUrl } = await import("../../lib/model-catalog.ts");
+const { knownCatalogForBaseUrl, knownModelForBaseUrl } = await import("../../lib/catalog/model-catalog.ts");
 
 const deepseek = "https://api.deepseek.com";
 const catalogue = knownCatalogForBaseUrl(`${deepseek}/v1`);

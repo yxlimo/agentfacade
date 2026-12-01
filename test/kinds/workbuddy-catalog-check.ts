@@ -39,7 +39,7 @@ process.env.FACADE_DATA_DIR = tmp;
 
 const { catalogId, catalogTtlMs, readStoredCatalog, writeStoredCatalog, initWorkBuddyCatalog } =
   await import("../../lib/workbuddy/catalog-store.ts");
-const { store, listCached, closeStore } = await import("../../lib/store.ts");
+const { store, listCached, closeStore } = await import("../../lib/store/index.ts");
 const { workbuddyModelList, setWorkbuddyModelList, workbuddyPublishList, parseRemoteCatalog, curateCatalog, workbuddyModel, mergeWorkBuddyCatalog, workBuddyFallbackModels } =
   await import("../../lib/workbuddy/models.ts");
 

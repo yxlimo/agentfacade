@@ -1,8 +1,8 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { uuidv7, uuidv7Hex } from "../../core/ids.ts";
 import { cliFetch } from "../../core/http.ts";
-import { configString } from "../../config.ts";
-import { deriveDeviceIdentity, deviceSalt } from "../../device-identity.ts";
+import { configString } from "../../system/config.ts";
+import { deriveDeviceIdentity, deviceSalt } from "../../upstream/device-identity.ts";
 import { ENDPOINTS } from "./endpoints.ts";
 import { DESKTOP_VERSION_CN } from "./shared.ts";
 import { dataDir, type WorkBuddySession } from "./session.ts";

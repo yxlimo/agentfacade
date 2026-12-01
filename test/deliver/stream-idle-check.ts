@@ -87,7 +87,7 @@ const {
   STREAM_IDLE_DEFAULT_MS,
   STREAM_FIRST_FRAME_DEFAULT_MS,
 } = await import("../../lib/router/deliver.ts");
-const { AuthError } = await import("../../lib/credential.ts");
+const { AuthError } = await import("../../lib/account/credential.ts");
 /** 上游没把话说完就断了：客户端看到的那一句。 */
 const CLOSED_EARLY = "upstream closed the connection before the answer finished";
 
@@ -1650,11 +1650,11 @@ const idleUpstream = http.createServer((req, res) => {
 await new Promise<void>((resolve) => idleUpstream.listen(0, "127.0.0.1", resolve));
 const idlePort = (idleUpstream.address() as { port: number }).port;
 
-const { createOpenPlatform, syncPlatformModels } = await import("../../lib/open-platforms.ts");
-const { addAccount } = await import("../../lib/providers.ts");
-const { writeOpenPlatformKey } = await import("../../lib/open-platform-credentials.ts");
+const { createOpenPlatform, syncPlatformModels } = await import("../../lib/platform/open-platforms.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
+const { writeOpenPlatformKey } = await import("../../lib/upstream/open-platform-credentials.ts");
 const { handle } = await import("../../lib/router/handle.ts");
-const { closeStore } = await import("../../lib/store.ts");
+const { closeStore } = await import("../../lib/store/index.ts");
 
 const idleModel = "idle-open-model";
 const madePlatform = createOpenPlatform({

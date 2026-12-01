@@ -27,7 +27,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "catalog-persist-"));
 process.env.FACADE_DATA_DIR = tmp;
 
 const { CatalogCache } = await import("../../lib/router/catalog-cache.ts");
-const { store, listCached } = await import("../../lib/store.ts");
+const { store, listCached } = await import("../../lib/store/index.ts");
 
 const TTL = 30 * 60 * 1000;
 const CACHE_ID = "sensenova:catalog";
@@ -110,7 +110,7 @@ check(
 
 // Close the database before removing its directory: on Windows an open
 // file cannot be deleted (EPERM), so the handle has to go first.
-const { closeStore } = await import("../../lib/store.ts");
+const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();
 fs.rmSync(tmp, { recursive: true, force: true });
 

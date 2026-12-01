@@ -48,7 +48,7 @@
 - `lib/core/periodic.ts`：加了 `claim` 步进（30 分钟）。
 - `lib/admin/upstreams.ts`：快照的 zcode 那一格多一个 `claim`。
 - `lib/kinds/zcode.ts`：额度卡 note 带上领取结论。
-- `lib/provider-kinds.ts`：`HealthSnapshot.zcode` 多一格 `claim`，加了 `ZcodeClaimSnapshot`。
+- `lib/upstream/provider-kinds.ts`：`HealthSnapshot.zcode` 多一格 `claim`，加了 `ZcodeClaimSnapshot`。
 - `test/zcode-claim-check.ts`（新，39 项）、`test/zcode-quota-check.ts`（修 `ProviderRow` 的导入来源）。
 - `mise.toml`：登记 `test:zcode:claim`，挂进 `test` 与 `check:kinds`。
 

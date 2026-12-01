@@ -1,6 +1,6 @@
 ---
 name: be-admin-platforms
-description: 面板后端的「上游与账号」面：开放平台、平台策略、账号增删改、平台/账号的健康与冷却视图（lib/admin/service/{platforms,platform-kinds,accounts}.ts、lib/admin/upstreams.ts、lib/open-platforms.ts）。
+description: 面板后端的「上游与账号」面：开放平台、平台策略、账号增删改、平台/账号的健康与冷却视图（lib/admin/service/{platforms,platform-kinds,accounts}.ts、lib/admin/upstreams.ts、lib/platform/open-platforms.ts）。
 inheritSkills: false
 inheritProjectContext: true
 thinking: medium
@@ -12,6 +12,7 @@ extend:
   permissions:
     scope: ["."]
     write:
+      - lib/platform/**
       - lib/admin/service/platforms.ts
       - lib/admin/service/platform-kinds.ts
       - lib/admin/service/accounts.ts
@@ -26,10 +27,6 @@ extend:
       - lib/admin/platform-state/**
       - lib/admin/accounts.ts
       - lib/admin/accounts/**
-      - lib/open-platforms.ts
-      - lib/platforms.ts
-      - lib/platform-templates.ts
-      - lib/providers.ts
       - lib/sensenova/**
       - lib/intern-ai/**
       - lib/tokenrhythm/**
@@ -92,7 +89,7 @@ extend:
 - `lib/admin/service/platform-view.ts`、`account-view.ts`
 - `lib/admin/platform-headers.ts`、`platform-header-injection.ts`
 - `lib/admin/upstreams.ts`、`upstream-state.ts`、`platform-state.ts`、`accounts.ts`
-- `lib/open-platforms.ts`、`lib/platforms.ts`、`lib/platform-templates.ts`、`lib/providers.ts`
+- `lib/platform/open-platforms.ts`、`lib/platform/platforms.ts`、`lib/platform/platform-templates.ts`、`lib/platform/providers.ts`
 
 ## 边界
 

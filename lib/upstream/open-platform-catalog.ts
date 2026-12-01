@@ -12,7 +12,7 @@
 //
 // 它不碰额度：额度是那个额度插件的事，还没接。
 
-import { log } from "./core/log.ts";
+import { log } from "../core/log.ts";
 import { randomUUID } from "node:crypto";
 import {
   mergeModelTraits,
@@ -21,21 +21,21 @@ import {
   traitNumber,
   type ModelTraits,
   type OpenPlatformRow,
-} from "./open-platforms.ts";
+} from "../platform/open-platforms.ts";
 // 归因头跟推理那条路用同一个名字：两个地方各写一遍，改一处就会走样。
-import { REQUEST_ID_HEADER } from "./router/upstreams/open-platform.ts";
+import { REQUEST_ID_HEADER } from "../router/upstreams/open-platform.ts";
 // 平台属于哪一族：方言族（目录从上游拉）与模拟客户端（目录由代码给出）。
 // 判据只在一个地方定义（lib/platform-catalog.ts）。
 import { platformCategoryOfKind } from "./platform-catalog.ts";
-// 计费是一次解析的结论（见 lib/catalog-billing.ts）：上游把价格塞在同一份答复里，
+// 计费是一次解析的结论（见 lib/catalog/catalog-billing.ts）：上游把价格塞在同一份答复里，
 // 丢掉就得为了显示价格再问一次。
-import { billingFor, type BillingSubject } from "./catalog-billing.ts";
+import { billingFor, type BillingSubject } from "../catalog/catalog-billing.ts";
 import { kindOf } from "./provider-kinds.ts";
-import { accountsOfPlatform } from "./providers.ts";
+import { accountsOfPlatform } from "../platform/providers.ts";
 // 引用即登记：问目录要拿各家的推理 key，而登记发生在各平台模块的求值期。环上
 // 的模块不能在这里读别人的常量 —— 这里读的都是函数，调用时才取值（与
 // lib/admin/accounts.ts 那条 import 同一个理由）。
-import "./kinds/index.ts";
+import "../kinds/index.ts";
 
 /** 拉目录最多等多久（毫秒）：上游慢的时候不占着后台。 */
 const FETCH_TIMEOUT_MS = 10_000;
@@ -169,7 +169,7 @@ export interface ParsedModel {
  * 塞进同一格就是猜。宁可没有。
  *
  * 计费（billing）也不在这张表里，但它不是「不取」：它的形状多一层（币种、单位、
- * 分时段倍率），一张路径表说不清，所以走 lib/catalog-billing.ts 的描述符表，
+ * 分时段倍率），一张路径表说不清，所以走 lib/catalog/catalog-billing.ts 的描述符表，
  * 由 parseModelList 按平台名解析后写进同一份 traits。
  */
 export const TRAIT_PATHS = {

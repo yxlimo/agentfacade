@@ -18,11 +18,11 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "qiniu-keys-"));
 process.env.FACADE_DATA_DIR = tmp;
 
 
-const { addAccount } = await import("../../lib/providers.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
 const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
 const { credentialsOf } = await import("../../lib/admin/accounts.ts");
 const { qiniuPortalCookie } = await import("../../lib/qiniu/account.ts");
-const { openPlatformKeyOf } = await import("../../lib/open-platform-credentials.ts");
+const { openPlatformKeyOf } = await import("../../lib/upstream/open-platform-credentials.ts");
 
 /** 迁移后推理 key 的位置：开放平台读的那一处。 */
 function inferenceKey(accountId: string): string {
@@ -111,7 +111,7 @@ console.log("别的平台不放开");
 
 // Close the database before removing its directory: on Windows an open
 // file cannot be deleted (EPERM), so the handle has to go first.
-const { closeStore } = await import("../../lib/store.ts");
+const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();
 fs.rmSync(tmp, { recursive: true, force: true });
 

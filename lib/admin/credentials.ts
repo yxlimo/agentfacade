@@ -7,11 +7,11 @@
 // status 仍是字符串），那是给人看的词。
 
 import { CredentialState } from "../gen/agentfacade/admin/v1/admin_pb.ts";
-import { openPlatformOf, type OpenPlatformRow } from "../open-platforms.ts";
-import { isSimulatedClientKind } from "../platform-catalog.ts";
-import { platformOfAny } from "../platforms.ts";
-import { credentialsOfKind, kindOf } from "../provider-kinds.ts";
-import { provider, providerKindOf } from "../providers.ts";
+import { openPlatformOf, type OpenPlatformRow } from "../platform/open-platforms.ts";
+import { isSimulatedClientKind } from "../upstream/platform-catalog.ts";
+import { platformOfAny } from "../platform/platforms.ts";
+import { credentialsOfKind, kindOf } from "../upstream/provider-kinds.ts";
+import { provider, providerKindOf } from "../platform/providers.ts";
 // 失败的机器码与排查用的事实。文案在面板那一侧。
 import type { AdminResult } from "./error-codes.ts";
 
@@ -63,7 +63,7 @@ function kindNameOf(upstreamId: string): string {
  * 的。
  *
  * 要几段、各叫什么、按什么顺序写，全由种类的凭据声明说（
- * lib/provider-kinds.ts 的 CredentialPlan）：面板上那几格是同一份声明算出来
+ * lib/upstream/provider-kinds.ts 的 CredentialPlan）：面板上那几格是同一份声明算出来
  * 的，所以「面板发上来几段」与「这边按位置收几段」不会各说各的。
  *
  * 只改 key 那几格：账号、密码、会话原样留着（把它们清掉等于把登录态清了）。
@@ -194,7 +194,7 @@ export function hasUsableCredential(state: CredentialState): boolean {
 /**
  * 一条凭据 id 的形状。
  *
- * 凭据的 id 就是它在数据库里的地址（见 lib/providers.ts 的 providerSecretId）：
+ * 凭据的 id 就是它在数据库里的地址（见 lib/platform/providers.ts 的 providerSecretId）：
  * 会话是 session:provider:<账号>，钥匙是 key:provider:<账号>:<后缀>。后缀各家
  * 不同（通用开放平台是 key，账号密码类的是 account），所以认出它是哪一种要靠
  * 后缀。
@@ -237,7 +237,7 @@ export function parseCredentialId(id: string): CredentialRef | null {
   const suffix = parts[3];
   if (!accountId) return null;
   if (suffix === "account") return { accountId, form: "login", tenant: null, derived };
-  // 通用开放平台那一把推理 key 就存在这一个后缀上（lib/open-platform-credentials.ts）。
+  // 通用开放平台那一把推理 key 就存在这一个后缀上（lib/upstream/open-platform-credentials.ts）。
   // 认不出它的话，面板上那一行的「试一下」会回一句「无法识别的凭据」。
   if (suffix === "key") return { accountId, form: "api_key", tenant: null, derived };
   const key = /^key-(\d+)$/.exec(suffix);

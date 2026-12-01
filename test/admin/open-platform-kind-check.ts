@@ -96,18 +96,18 @@ process.env.SENSENOVA_BASE = upstreamBase;
  * ------------------------------------------------------------------ */
 
 const { app } = await import("../../lib/router/app.ts");
-const { kindOf } = await import("../../lib/provider-kinds.ts");
+const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
 const { createOpenPlatform, openPlatformOf, syncPlatformModels } = await import(
-  "../../lib/open-platforms.ts"
+  "../../lib/platform/open-platforms.ts"
 );
-const { platformCategoryOfKind } = await import("../../lib/platform-catalog.ts");
-const { addAccount } = await import("../../lib/providers.ts");
+const { platformCategoryOfKind } = await import("../../lib/upstream/platform-catalog.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
 const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
 const { platformAvailability } = await import("../../lib/admin/platform-state.ts");
 const { refreshOpenPlatformCatalog, openPlatformCatalogRefreshable } = await import(
-  "../../lib/open-platform-catalog.ts"
+  "../../lib/upstream/open-platform-catalog.ts"
 );
-const { saveAggregateModel, reloadAggregate } = await import("../../lib/aggregate.ts");
+const { saveAggregateModel, reloadAggregate } = await import("../../lib/catalog/aggregate.ts");
 
 const server = app.listen(0, "127.0.0.1");
 await new Promise<void>((resolve) => server.once("listening", () => resolve()));
@@ -141,7 +141,7 @@ async function call(
 
 section("0. 平台表里的厂商行");
 
-const { store, closeStore } = await import("../../lib/store.ts");
+const { store, closeStore } = await import("../../lib/store/index.ts");
 // 厂商那几行不再由代码补（平台行是用户在面板上自己建的）：后面几节要用的行，
 // 测试自己造一行。
 const { insertVendorPlatform } = await import("../shared/vendor-platform.ts");
@@ -1191,7 +1191,7 @@ check(
 // 播种已经把 qoder 这一行补进表里（模拟客户端的平台全在表里了）：直接往那一行
 // 写一份别人的目录，够验「它们的 models() 不读行」。
 putRowModels("qoder", ["row-should-be-ignored"]);
-const { qoderCatalogModels } = await import("../../lib/catalog-models.ts");
+const { qoderCatalogModels } = await import("../../lib/catalog/catalog-models.ts");
 const { qoderModelsForRegion } = await import("../../lib/qoder/models.ts");
 const { regionOf: qoderRegionOf } = await import("../../lib/qoder/auth.ts");
 const qoderRow = { ...bareRow("qoder"), id: "qoder" };
@@ -1255,7 +1255,6 @@ setRowAuto("gate-probe", true);
 // store 也拆成了门面 + lib/store/ 分片，按整个 store 模块搜，不认文件位置。
 const storeDir = path.join(import.meta.dirname, "../..", "lib", "store");
 const storeSource = [
-  path.join(import.meta.dirname, "../..", "lib", "store.ts"),
   ...fs.existsSync(storeDir)
     ? fs.readdirSync(storeDir, { recursive: true })
         .filter((f) => String(f).endsWith(".ts"))
@@ -1349,7 +1348,7 @@ const OVER = "override-probe";
 insertPlatform(OVER, "openai", "https://probe.example");
 putRowModels(OVER, ["row-one", "row-two"]);
 const { upsertModelOverrides, deleteModelOverride, listModelOverrides } = await import(
-  "../../lib/model-overrides.ts"
+  "../../lib/catalog/model-overrides.ts"
 );
 /** 写入口是按 id 覆盖、不替人删；这一节要的是「换成这一份」，所以先删干净。 */
 const replaceModelOverrides = (platform: string, rows: { id: string; [key: string]: unknown }[]) => {
@@ -1406,10 +1405,10 @@ check(
 
 section("14. 新建平台的族");
 
-// 判据只有一处（lib/platform-catalog.ts 的 platformCategoryOfKind）：方言族一律
+// 判据只有一处（lib/upstream/platform-catalog.ts 的 platformCategoryOfKind）：方言族一律
 // 从上游拉，模拟客户端那一族由代码给出。
 // 厂商那五家不再是能新建的一类：建平台被拒（它们名下的存量行由启动时的迁移
-// 改成 openai，见 lib/store.ts 的 migrateLegacyVendorKinds）。
+// 改成 openai，见 lib/store/index.ts 的 migrateLegacyVendorKinds）。
 const VENDOR_KINDS = ["qiniu", "tokenrhythm", "xinghuo", "sensenova", "intern-ai"];
 for (const kind of VENDOR_KINDS) {
   const id = `new-${kind}`;
@@ -1459,13 +1458,13 @@ section("15. ListPlatformKinds 的默认地址");
 const kindsAnswer = await adminService.listPlatformKinds!({} as any, {} as any);
 const kindsListed = (kindsAnswer.kinds ?? []) as any[];
 // 厂商那五家不再提供给新建：面板下拉那一份里没有它们（能建的清单只剩两种
-// 方言，见 lib/platform-catalog.ts）。
+// 方言，见 lib/upstream/platform-catalog.ts）。
 for (const one of VENDOR_KINDS) {
   const row = kindsListed.find((k) => k.kind === one);
   check(`${one}：下拉里不再提供`, row === undefined, String(row));
 }
 // 登记表里也没有它们了：默认地址随 kind 退场，改由迁移写进行里
-// （lib/store.ts 的 LEGACY_VENDOR_KINDS）；行上地址是不是「我们自己写的」由
+// （lib/store/index.ts 的 LEGACY_VENDOR_KINDS）；行上地址是不是「我们自己写的」由
 // 插件 id 对表判断（lib/core/quota-plugin-registry.ts 的 VENDOR_INFERENCE_BASES）。
 check(
   "厂商 kind 已从登记表退场",
@@ -1613,7 +1612,7 @@ check(
 );
 
 // 二、模拟客户端那一族：目录仍来自代码，不因这次改动变空。
-const { workbuddyCatalogModels } = await import("../../lib/catalog-models.ts");
+const { workbuddyCatalogModels } = await import("../../lib/catalog/catalog-models.ts");
 const { workbuddyPublishList } = await import("../../lib/workbuddy/models.ts");
 const workbuddyRow = { ...bareRow("workbuddy-cn"), kind: "workbuddy", region: "cn" };
 const workbuddyIds = kindOf("workbuddy")!.models(workbuddyRow).map((m) => m.id);

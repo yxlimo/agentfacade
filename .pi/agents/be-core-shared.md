@@ -12,25 +12,7 @@ extend:
   permissions:
     scope: ["."]
     write:
-      - lib/core/http.ts
-      - lib/core/json.ts
-      - lib/core/log.ts
-      - lib/core/log-scrub.ts
-      - lib/core/env.ts
-      - lib/core/ids.ts
-      - lib/core/paths.ts
-      - lib/core/sse-stream.ts
-      - lib/core/fetch-dispatcher.ts
-      - lib/dns-resolver.ts
-      - lib/core/upstream-failures.ts
-      - lib/core/health-cache.ts
-      - lib/core/periodic.ts
-      - lib/core/plan-window.ts
-      - lib/core/api-keys.ts
-      - lib/core/quota-plugins.ts
-      - lib/core/quota-state.ts
-      - lib/core/quota-plugin-registry.ts
-      - lib/core/quota-plugin-credentials.ts
+      - lib/core/**
       - tools/**
       - test/shared/**
       - test/misc/**

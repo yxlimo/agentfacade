@@ -171,7 +171,7 @@ console.log("the two recorded channel checks");
 // 用「整个请求体」而不是手抄几个字段：抄错一个字符没有人会发现。
 {
   const { readFixture } = await import("../shared/fixture-name.ts");
-  const { businessCodeOfBody } = await import("../../lib/upstream-status.ts");
+  const { businessCodeOfBody } = await import("../../lib/route/upstream-status.ts");
   const { DEFAULT_SYSTEM, rewriteSystemContent } = await import("../../lib/workbuddy/identity.ts");
   const { aggregateStream } = await import("../../lib/workbuddy/transport.ts");
   const { cachedInputOfOpenAI } = await import("../../lib/dialect/cache.ts");
@@ -277,7 +277,7 @@ console.log("the channel check inside a 200");
   }
   check("它报错了", caught !== null, String(caught));
   check("报的是上游拒了", String(caught?.message ?? "").includes("rejected"), String(caught?.message));
-  const { businessCodeOf } = await import("../../lib/upstream-status.ts");
+  const { businessCodeOf } = await import("../../lib/route/upstream-status.ts");
   check("业务码是 11128", businessCodeOf(caught) === 11128, String(businessCodeOf(caught)));
   check("理由留给客户端看", String(caught?.hint ?? "").includes("unapproved channel"), String(caught?.hint));
 }
@@ -534,9 +534,9 @@ console.log("");
 console.log("the regions");
 {
   const { ENDPOINTS } = await import("../../lib/workbuddy/auth.ts");
-  const { platformOf } = await import("../../lib/platforms.ts");
+  const { platformOf } = await import("../../lib/platform/platforms.ts");
   const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
-  const { kindOf } = await import("../../lib/provider-kinds.ts");
+  const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
 
   // Nothing seeds these rows at startup: create them from the same catalog.
   ensureSimulatedPlatform("workbuddy-global");
@@ -677,7 +677,7 @@ const PACKAGES = {
 console.log("");
 console.log("the panel's numbers");
 {
-  const { kindOf } = await import("../../lib/provider-kinds.ts");
+  const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
   const kind = kindOf("workbuddy");
   const row = { id: "workbuddy-cn", kind: "workbuddy", region: "cn", enabled: true } as any;
 

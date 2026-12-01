@@ -3,7 +3,7 @@
 //   mise run test:model-traits
 //   node --experimental-strip-types test/model-traits-check.ts
 //
-// 离线：只读 lib/model-traits.json 与 lib/common-model-traits.ts，不发请求、不花额度。
+// 离线：只读 lib/catalog/model-traits.json 与 lib/catalog/common-model-traits.ts，不发请求、不花额度。
 //
 // 这张表的价值全在「配得准」上：一条配错窗口的条目会被公布给所有客户端，而一个
 // 查不到的 id 只是少一格参数。所以这里除了数据形状，重点测两件事：
@@ -16,13 +16,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { check, finish } from "../shared/harness.ts";
-import { commonTraitsOf, lookupModelId, normalizeModelId } from "../../lib/common-model-traits.ts";
+import { commonTraitsOf, lookupModelId, normalizeModelId } from "../../lib/catalog/common-model-traits.ts";
 
 import os from "node:os";
 
 process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "model-traits-check-"));
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const FILE = path.join(HERE, "../..", "lib", "model-traits.json");
+const FILE = path.join(HERE, "../..", "lib", "catalog", "model-traits.json");
 
 
 const text = fs.readFileSync(FILE, "utf8");

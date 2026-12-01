@@ -7,8 +7,8 @@
 // (lib/core/periodic.ts).
 
 import { log } from "../core/log.ts";
-import { configNumber } from "../config.ts";
-import { AuthError } from "../credential.ts";
+import { configNumber } from "../system/config.ts";
+import { AuthError } from "../account/credential.ts";
 import { readCredential } from "../minimax/auth.ts";
 import { startPeriodic } from "../core/periodic.ts";
 import { qoderStatus } from "../qoder/auth.ts";
@@ -18,16 +18,16 @@ import {
   ensureQoderSession,
   ensureWorkBuddySession,
   providersNeedingLogin,
-} from "../login.ts";
-import { listOpenPlatforms } from "../open-platforms.ts";
+} from "../account/login.ts";
+import { listOpenPlatforms } from "../platform/open-platforms.ts";
 import {
   openPlatformCatalogRefreshable,
   openPlatformCatalogStale,
   openPlatformHasKey,
   refreshOpenPlatformCatalog,
-} from "../open-platform-catalog.ts";
+} from "../upstream/open-platform-catalog.ts";
 import { benefits } from "../admin/benefits.ts";
-import { pruneUsage } from "../usage.ts";
+import { pruneUsage } from "../store/usage.ts";
 import { refreshWorkBuddyCatalog } from "./catalog-routes.ts";
 
 /** The background work of a start: the logins, the catalogues, the timers. */
@@ -98,7 +98,7 @@ export function startUpstreams(): void {
     void refreshOpenPlatformCatalog(row.id)
       .then((outcome) => {
         if (outcome.ok) log.info(`  [OPEN-PLATFORM] ${row.id} 模型目录：${outcome.message}`);
-        // 拉不到的那一行告警由目录自己写（lib/open-platform-catalog.ts）：同一
+        // 拉不到的那一行告警由目录自己写（lib/upstream/open-platform-catalog.ts）：同一
         // 次失败只留一行，两处都写就是刷屏。
       })
       .catch((e) => log.warn(`  [OPEN-PLATFORM] ${row.id} 的模型目录没拉到：${(e as Error).message}`));

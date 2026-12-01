@@ -16,9 +16,9 @@ import {
 } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
 import { peekHealthSnapshot } from "../../core/health-cache.ts";
 import { quotaConclusionOf, quotaPluginIdOf, type QuotaConclusion } from "../../core/quota-state.ts";
-import { accountsOfPlatform, provider, type ProviderRow } from "../../providers.ts";
-import { isPlatform } from "../../platforms.ts";
-import { listProviders } from "../../providers.ts";
+import { accountsOfPlatform, provider, type ProviderRow } from "../../platform/providers.ts";
+import { isPlatform } from "../../platform/platforms.ts";
+import { listProviders } from "../../platform/providers.ts";
 import type { HealthSnapshot, QuotaView } from "../upstreams.ts";
 import { percentInt, wholeMs } from "./shared.ts";
 /**

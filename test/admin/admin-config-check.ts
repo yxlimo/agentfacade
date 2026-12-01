@@ -37,7 +37,7 @@ for (const key of ["ROUTER_FIRST_FRAME_MS", "ROUTER_STREAM_IDLE_MS", "ROUTER_RET
 
 const { configItems, setConfigValue } = await import("../../lib/admin/config.ts");
 const { configClear, configNumber, configOverride, configPendingRestart, configSnapshot, reloadConfig } = await import(
-  "../../lib/config.ts"
+  "../../lib/system/config.ts"
 );
 const { ConfigKind, ConfigUnit } = await import("../../lib/gen/agentfacade/admin/v1/admin_pb.ts");
 const {

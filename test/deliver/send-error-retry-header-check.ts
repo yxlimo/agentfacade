@@ -33,16 +33,16 @@ process.env.ROUTER_FIRST_FRAME_MS = "150";
 process.env.ROUTER_STREAM_IDLE_MS = "150";
 process.env.REQUIRE_API_KEY = "true";
 
-const { AuthError } = await import("../../lib/credential.ts");
-const { createOpenPlatform, syncPlatformModels } = await import("../../lib/open-platforms.ts");
-const { addAccount } = await import("../../lib/providers.ts");
-const { writeOpenPlatformKey } = await import("../../lib/open-platform-credentials.ts");
+const { AuthError } = await import("../../lib/account/credential.ts");
+const { createOpenPlatform, syncPlatformModels } = await import("../../lib/platform/open-platforms.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
+const { writeOpenPlatformKey } = await import("../../lib/upstream/open-platform-credentials.ts");
 const { ClientGoneError, StreamIdleError, sendError } = await import("../../lib/router/deliver.ts");
 const { classifyUpstreamError, FAILURE_KINDS, CALLER_RESEND_BY_KIND } = await import("../../lib/router/provider-selection.ts");
 const { handle } = await import("../../lib/router/handle.ts");
 const { loadKeys } = await import("../../lib/core/api-keys.ts");
 const { app } = await import("../../lib/router/app.ts");
-const { closeStore } = await import("../../lib/store.ts");
+const { closeStore } = await import("../../lib/store/index.ts");
 
 import { check, finish } from "../shared/harness.ts";
 

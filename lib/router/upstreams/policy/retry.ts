@@ -6,8 +6,8 @@
 // on the path that retries without an upper bound.
 
 import { log } from "../../../core/log.ts";
-import { configNumber, markHotSetting } from "../../../config.ts";
-import { cooldownUntilOf, withGatewayOwnStatus } from "../../../upstream-status.ts";
+import { configNumber, markHotSetting } from "../../../system/config.ts";
+import { cooldownUntilOf, withGatewayOwnStatus } from "../../../route/upstream-status.ts";
 import { withRateWaited } from "../../account-cooldown.ts";
 import { classifyUpstreamError, isSameUpstreamResend } from "../../provider-selection.ts";
 import {
@@ -207,7 +207,7 @@ export async function resendSameUpstream<T>(
  *
  * 504 is the gateway's own answer (the upstream never sent one), so it is marked as
  * such — the classifier must not read it as something the upstream said (see
- * lib/upstream-status.ts)
+ * lib/route/upstream-status.ts)
  */
 function asResendTimeout(error: unknown): Error {
   const err: Error & { status?: unknown } =

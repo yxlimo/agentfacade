@@ -17,11 +17,11 @@
 // kind 与 region 是从平台模板**派生**的，不是存的：它们是服务的属性，不是
 // 哪个登录的身份。
 
-import { store } from "./store.ts";
-import { kindOf, type ProviderKind } from "./provider-kinds.ts";
+import { store } from "../store/index.ts";
+import { kindOf, type ProviderKind } from "../upstream/provider-kinds.ts";
 import { allPlatforms, platformOfAny, platformPolicy } from "./platforms.ts";
 // 失败的机器码与排查用的事实。文案在面板那一侧，这一层只说哪个平台不存在。
-import type { AdminResult } from "./admin/error-codes.ts";
+import type { AdminResult } from "../admin/error-codes.ts";
 
 /** 一个账号。 */
 export interface ProviderRow {
@@ -283,10 +283,10 @@ export function setProviderEnabled(id: string, enabled: boolean): { ok: boolean;
   return updateProvider(id, { enabled });
 }
 
-// 凭据的 id 算法在叶子模块里（lib/credential-ids.ts）：zcode/auth.ts 要用它，
+// 凭据的 id 算法在叶子模块里（lib/account/credential-ids.ts）：zcode/auth.ts 要用它，
 // 从这里引会把各平台都拖进来（那边有模块循环），单独 import 它就会崩。
 // 这里继续转出去，调用方不用改。
-export { providerSecretId } from "./credential-ids.ts";
+export { providerSecretId } from "../account/credential-ids.ts";
 
 /** 它的 kind 在注册表里的那一条。 */
 export function providerKindOf(id: string): ProviderKind | null {

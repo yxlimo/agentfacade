@@ -32,8 +32,8 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import type { HealthSnapshot } from "../../lib/provider-kinds.ts";
-import type { ProviderRow } from "../../lib/providers.ts";
+import type { HealthSnapshot } from "../../lib/upstream/provider-kinds.ts";
+import type { ProviderRow } from "../../lib/platform/providers.ts";
 import { captureLog } from "../shared/log-capture.ts";
 import { check, section, finish } from "../shared/harness.ts";
 
@@ -313,7 +313,7 @@ process.env.ZCODE_CLAIM_TIMEOUT_MS = "400";
 process.env.ZCODE_MARKETING_TIMEOUT_MS = "400";
 
 await import("../../lib/kinds/zcode.ts");
-const { kindOf } = await import("../../lib/provider-kinds.ts");
+const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
 
 const { fetchTouch, parseTouchDeliveries } = await import("../../lib/zcode/marketing.ts");
 const { claimOnce, runZcodeAutoClaim, zcodeClaimSnapshot, mergePendingClaims } = await import(
@@ -325,9 +325,9 @@ const { ZCODE_CLAIM_APP_VERSION } = await import("../../lib/zcode/claim.ts");
 const { putHealthSnapshot, peekHealthSnapshot, clearHealthSnapshot } = await import(
   "../../lib/core/health-cache.ts"
 );
-const { setSecret } = await import("../../lib/store.ts");
-const { providerSecretId } = await import("../../lib/credential-ids.ts");
-const { addAccount, listProviders } = await import("../../lib/providers.ts");
+const { setSecret } = await import("../../lib/store/index.ts");
+const { providerSecretId } = await import("../../lib/account/credential-ids.ts");
+const { addAccount, listProviders } = await import("../../lib/platform/providers.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 ensureSimulatedPlatform("zcode");
 
@@ -1214,7 +1214,7 @@ check(
   JSON.stringify(mergedSnapshot.zcode[ACCOUNT_ID]?.claim),
 );
 
-const { closeStore } = await import("../../lib/store.ts");
+const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();
 fake.close();
 fs.rmSync(DATA_DIR, { recursive: true, force: true });

@@ -1,4 +1,4 @@
-import { configNumber, configString } from "../../config.ts";
+import { configNumber, configString } from "../../system/config.ts";
 
 /** The server answers this while the user has not approved yet. */
 export const LOGIN_PENDING = 11217;

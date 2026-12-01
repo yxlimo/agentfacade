@@ -26,19 +26,19 @@
 //   Anthropic → MiniMax passes through
 
 import { log } from "./lib/core/log.ts";
-import { configNumber, configString, logConfig } from "./lib/config.ts";
-import { deleteSecret, listSecrets } from "./lib/store.ts";
+import { configNumber, configString, logConfig } from "./lib/system/config.ts";
+import { deleteSecret, listSecrets } from "./lib/store/index.ts";
 import { requireApiKey } from "./lib/core/api-keys.ts";
-import { PLATFORMS, platformPolicy } from "./lib/platforms.ts";
-import { accountsOfPlatform } from "./lib/providers.ts";
+import { PLATFORMS, platformPolicy } from "./lib/platform/platforms.ts";
+import { accountsOfPlatform } from "./lib/platform/providers.ts";
 import { adminToken } from "./lib/admin/token.ts";
 import { CONNECT_PREFIX, hasWebDist } from "./lib/admin/http.ts";
 import { initWorkBuddyCatalog } from "./lib/workbuddy/catalog-store.ts";
-import { pruneUsage } from "./lib/usage.ts";
+import { pruneUsage } from "./lib/store/usage.ts";
 import { app } from "./lib/router/app.ts";
 import { modelsOfPlatform } from "./lib/router/catalog-routes.ts";
 import { startUpstreams } from "./lib/router/bootstrap.ts";
-import { assertLoginFlows } from "./lib/login-flow.ts";
+import { assertLoginFlows } from "./lib/account/login-flow.ts";
 import { installFetchDispatcher } from "./lib/core/fetch-dispatcher.ts";
 
 const PORT = configNumber("ROUTER_PORT", 6450);

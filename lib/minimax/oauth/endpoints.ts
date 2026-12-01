@@ -1,9 +1,9 @@
 // lib/minimax/oauth/endpoints.ts — where the MiniMax Code login endpoints are,
 // and how this host is configured.
-import { configString, configNumber } from "../../config.ts";
-import { DEFAULT_AUDIENCE, DEFAULT_CLIENT_ID, DEFAULT_REGION, DEFAULT_SCOPES } from "../../credential.ts";
+import { configString, configNumber } from "../../system/config.ts";
+import { DEFAULT_AUDIENCE, DEFAULT_CLIENT_ID, DEFAULT_REGION, DEFAULT_SCOPES } from "../../account/credential.ts";
 import { dataDir as sharedDataDir } from "../../core/paths.ts";
-import { providerSecretId } from "../../providers.ts";
+import { providerSecretId } from "../../platform/providers.ts";
 import { resolveHost } from "../hosts.ts";
 
 /** Prod OAuth origins per region (packages/oauth-core/src/endpoint-config.ts). */
@@ -19,7 +19,7 @@ export const REGION = configString("MINIMAX_REGION", DEFAULT_REGION);
 /**
  * Where the login endpoints are.
  *
- * Resolved at load, like the rest — lib/config.ts answers a setting once per
+ * Resolved at load, like the rest — lib/system/config.ts answers a setting once per
  * process.
  *
  * No shared layer, unlike the other hosts: `MINIMAX_API_BASE` moves the

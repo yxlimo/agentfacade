@@ -4,7 +4,7 @@
 //
 // 离线：不问任何平台。
 //
-// 骨架在 lib/session.ts 的 refreshSessionFlow：三个平台换令牌的样子一样，
+// 骨架在 lib/account/session.ts 的 refreshSessionFlow：三个平台换令牌的样子一样，
 // 差的那几样由各家自己出。这里盯住骨架自己的那几条：
 //
 //   1. 没到临期就不换（令牌是一次性的，多换一次就多一次被当成重放的机会）。
@@ -24,7 +24,7 @@ process.env.FACADE_DATA_DIR = DATA_DIR;
 import { check, finish } from "../shared/harness.ts";
 
 const { refreshSessionFlow, deadSession, clearDeadSession, markSessionDead } = await import(
-  "../../lib/session.ts"
+  "../../lib/account/session.ts"
 );
 
 interface Fake {

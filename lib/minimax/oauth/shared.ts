@@ -1,7 +1,7 @@
 // lib/minimax/oauth/shared.ts — the token-exchange plumbing the device flow and
 // the refresh flow both speak: the form POST, the grant the upstream answers
 // with, and the session that grant becomes.
-import { AuthError, DEFAULT_SCOPES } from "../../credential.ts";
+import { AuthError, DEFAULT_SCOPES } from "../../account/credential.ts";
 import { AUDIENCE, CLIENT_ID, REGION } from "./endpoints.ts";
 import type { Session } from "./session.ts";
 

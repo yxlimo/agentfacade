@@ -4,9 +4,9 @@
 //
 // 离线：一个临时数据目录，不起服务，不发请求，不碰真凭据。
 //
-// 平台的唯一数据源是表（lib/open-platforms.ts 那张 platform 表）：面板上建一行才有
-// 一个平台，模拟客户端那一族按 lib/platform-catalog.ts 的预置建，厂商那几家也是用户
-// 自己建的。代码里没有模板行（lib/platform-templates.ts 的 PLATFORMS 是空的）。
+// 平台的唯一数据源是表（lib/platform/open-platforms.ts 那张 platform 表）：面板上建一行才有
+// 一个平台，模拟客户端那一族按 lib/upstream/platform-catalog.ts 的预置建，厂商那几家也是用户
+// 自己建的。代码里没有模板行（lib/platform/platform-templates.ts 的 PLATFORMS 是空的）。
 //
 // 这里查的是：
 //
@@ -19,7 +19,7 @@
 //   5. 删掉以后平台列表回到基线
 //   6. 坏掉的目录 JSON 读成空目录，不抛
 //   7. 账号 id 与平台 id 相互独立：账号 id 是自增数，关联只靠 provider.platform
-//   8. 只加载 lib/open-platforms.ts 的进程也能建平台：不靠谁先引平台层
+//   8. 只加载 lib/platform/open-platforms.ts 的进程也能建平台：不靠谁先引平台层
 //  10. 能建的平台种类：建的时候带 kind 写进去的是它、不带是 openai、不在清单
 //      里的（厂商那几家）拒收、建好之后换不了类型
 //  11. 预置的模拟客户端：按（kind, id）挑预置，建出来地址空、目录不自动拉、
@@ -42,7 +42,7 @@ const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "open-platforms-"));
 // 数据目录要在库被打开之前定下来：库是第一次用的时候才开的。
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
-const { allPlatforms, platformOfAny } = await import("../../lib/platforms.ts");
+const { allPlatforms, platformOfAny } = await import("../../lib/platform/platforms.ts");
 const {
   createOpenPlatform,
   updateOpenPlatform,
@@ -50,10 +50,10 @@ const {
   listOpenPlatforms,
   openPlatformOf,
   syncPlatformModels,
-} = await import("../../lib/open-platforms.ts");
-const { addAccount, provider } = await import("../../lib/providers.ts");
-const { store, closeStore, migratePlatforms } = await import("../../lib/store.ts");
-const { kindOf } = await import("../../lib/provider-kinds.ts");
+} = await import("../../lib/platform/open-platforms.ts");
+const { addAccount, provider } = await import("../../lib/platform/providers.ts");
+const { store, closeStore, migratePlatforms } = await import("../../lib/store/index.ts");
+const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
 // 引用即登记：这一节要拿 kind.models() 报的代码目录做对照。
 await import("../../lib/kinds/index.ts");
 const {
@@ -62,7 +62,7 @@ const {
   platformCategoryOfKind,
   platformKindOptionOf,
   platformKindChoices,
-} = await import("../../lib/platform-catalog.ts");
+} = await import("../../lib/upstream/platform-catalog.ts");
 // 厂商那几行不再由代码补（平台行是用户在面板上自己建的）：后面几节要用的行，
 // 测试自己造一行。
 const { insertVendorPlatform } = await import("../shared/vendor-platform.ts");
@@ -276,7 +276,7 @@ check(
 
 section("自己建的模拟客户端行就是普通的行");
 
-// 这几行是面板建的：跟用户自己建的没有区别 —— 差别只在 kind（lib/platform-catalog.ts
+// 这几行是面板建的：跟用户自己建的没有区别 —— 差别只在 kind（lib/upstream/platform-catalog.ts
 // 的 isSimulatedClientKind），面板与路由按 kind 判别，不按「在不在代码名单里」。
 const seededId = SIMULATED_CLIENTS[0].id;
 // 名字是用户的值（面板、脚本都能写）：模拟客户端那一行也改得动，只是地址不收
@@ -461,7 +461,7 @@ check(
 check("被拒的那一行没写进表", openPlatformOf("kinds-bad") === null, JSON.stringify(openPlatformOf("kinds-bad")));
 
 // 厂商那五家不再是能建的一类：建平台被拒，一个字节也不落库。它们名下的存量行
-// 由启动时的迁移改成 openai（lib/store.ts 的 migrateLegacyVendorKinds）。
+// 由启动时的迁移改成 openai（lib/store/index.ts 的 migrateLegacyVendorKinds）。
 for (const kind of ["sensenova"]) {
   const built = createOpenPlatform({
     id: `kinds-${kind}`,
@@ -766,7 +766,7 @@ check(
 
 section("只加载 open-platforms 的进程");
 
-// 一个只引 lib/open-platforms.ts 的进程（不引 lib/platforms.ts）：空库里照样能
+// 一个只引 lib/platform/open-platforms.ts 的进程（不引 lib/platform/platforms.ts）：空库里照样能
 // 从这一层建出模拟客户端，不靠谁先引平台层。
 const ONLY_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "open-platforms-only-"));
 const onlyRun = spawnSync(
@@ -775,7 +775,7 @@ const onlyRun = spawnSync(
     "--experimental-strip-types",
     "-e",
     `
-      const { createOpenPlatform, listOpenPlatforms } = await import(${JSON.stringify(path.join(ROOT, "lib/open-platforms.ts"))});
+      const { createOpenPlatform, listOpenPlatforms } = await import(${JSON.stringify(path.join(ROOT, "lib/platform/open-platforms.ts"))});
       const empty = listOpenPlatforms().map((r) => r.id);
       const first = createOpenPlatform({ id: "qoder", label: "Only Qoder", baseUrl: "", kind: "qoder" });
       const res = createOpenPlatform({ id: "qoder", label: "撞已有", baseUrl: "", kind: "qoder" });
@@ -813,13 +813,13 @@ fs.rmSync(ONLY_DIR, { recursive: true, force: true });
 
 section("模拟客户端不拉目录");
 
-// 平台行只按 kind 分开（lib/platform-catalog.ts 的 isSimulatedClientKind）：模拟
+// 平台行只按 kind 分开（lib/upstream/platform-catalog.ts 的 isSimulatedClientKind）：模拟
 // 客户端那一族的行长得跟开放平台一样，但它们的目录归各 kind 自己的代码，不能拿去
 // 问上游要 —— 那会带着真 key 去打一个封闭客户端的接口。
 // 目录归谁管只看平台的族，不看行上那一格：模拟客户端那一族的目录由代码给出，
 // 方言族的目录从上游拉。老库里那一列（models_auto）留着，但没有人读它。
 const { openPlatformCatalogRefreshable, refreshOpenPlatformCatalog } = await import(
-  "../../lib/open-platform-catalog.ts"
+  "../../lib/upstream/open-platform-catalog.ts"
 );
 // 用一条没被动过的模拟客户端行：上面那条（minimax）删过又建回来了，虽然 kind
 // 还是模拟端，这里换一条更干净的行做对照。
@@ -875,8 +875,8 @@ section("模型参数：按路径表取");
 
 // 各家上游同一件事用不同的名字报。这里不按平台验形状：同一张路径表喂不同的
 // JSON，取到了就是取到了；换一份表也换一个结果（证明取的是表，不是另写的判断）。
-const { parseModelList, traitsFromEntry, TRAIT_PATHS } = await import("../../lib/open-platform-catalog.ts");
-const { catalogModelsFromRow } = await import("../../lib/catalog-models.ts");
+const { parseModelList, traitsFromEntry, TRAIT_PATHS } = await import("../../lib/upstream/open-platform-catalog.ts");
+const { catalogModelsFromRow } = await import("../../lib/catalog/catalog-models.ts");
 
 /** 一条清单条目自己的参数（名字都叫 m，只比参数）。 */
 function traitsOf(entry: object): Record<string, unknown> {

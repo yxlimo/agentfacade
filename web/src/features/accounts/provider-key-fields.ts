@@ -12,7 +12,7 @@ import i18n from '@/lib/i18n'
  * （第一把是推理用的那把，后面几把按额度插件 fields 的顺序）。留空的那一格表示
  * 清掉它。
  *
- * 几格、各叫什么，由服务端的种类声明说（lib/provider-kinds.ts 的
+ * 几格、各叫什么，由服务端的种类声明说（lib/upstream/provider-kinds.ts 的
  * CredentialPlan）：面板不再自己留一张按 kind 查的表。那一份两处写过一次，
  * 于是同一个平台有了三种叫法（`推理 API key` / `推理 key` / `推理 key
  * （Discovery）`）。

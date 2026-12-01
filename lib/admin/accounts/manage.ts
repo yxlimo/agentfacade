@@ -4,10 +4,10 @@
 // 顶着这个 id 的账号（凭据、冷却、「正在登录」都算）。
 
 import { log } from "../../core/log.ts";
-import { deleteProviderCredentials, deleteProviderRow, provider } from "../../providers.ts";
-import { clearOpenPlatformKey } from "../../open-platform-credentials.ts";
+import { deleteProviderCredentials, deleteProviderRow, provider } from "../../platform/providers.ts";
+import { clearOpenPlatformKey } from "../../upstream/open-platform-credentials.ts";
 import { forgetAccountSnapshot } from "../upstreams.ts";
-import { clearCooldown } from "../../cooldown.ts";
+import { clearCooldown } from "../../route/cooldown.ts";
 import { forgetLogins } from "../login.ts";
 
 /**

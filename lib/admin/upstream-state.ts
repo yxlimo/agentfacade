@@ -1,6 +1,6 @@
 // lib/admin/upstream-state.ts — 面板要看见的「冷却」。
 //
-// 冷却是账号的事（lib/cooldown.ts 落库），面板问的是平台那一层：这个平台名下
+// 冷却是账号的事（lib/route/cooldown.ts 落库），面板问的是平台那一层：这个平台名下
 // 最早的冷却到什么时候、因为什么、最早什么时候能再接。这个模块把这些算出来，
 // lib/admin/upstreams.ts 只调用它 —— 那边已经超标了，不该再往里堆逻辑。
 //
@@ -18,13 +18,13 @@
 // 它的窗口/批次什么时候满；说不出来就说不知道）。
 // 有一个账号现在就能接，这个上游就能接 —— 恢复时间就是现在（0）。
 
-import { listCooldowns } from "../cooldown.ts";
+import { listCooldowns } from "../route/cooldown.ts";
 // admin 层不引路由层：套餐窗口那一问住在 lib/core/plan-window.ts，两边问的是同一件
 // 事，答案也必须是同一个。
 import { exhaustedPlanWindowEndsAt } from "../core/plan-window.ts";
-import { kindOf } from "../provider-kinds.ts";
-import type { ProviderRow } from "../providers.ts";
-import type { HealthSnapshot } from "../provider-kinds.ts";
+import { kindOf } from "../upstream/provider-kinds.ts";
+import type { ProviderRow } from "../platform/providers.ts";
+import type { HealthSnapshot } from "../upstream/provider-kinds.ts";
 
 /** 一个账号的冷却。 */
 export interface CoolingInfo {

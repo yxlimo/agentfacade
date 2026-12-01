@@ -16,7 +16,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { getSecret, setSecret } from "./store.ts";
+import { getSecret, setSecret } from "../store/index.ts";
 
 /** Where the salt is kept. */
 const SALT_ID = "salt:device";

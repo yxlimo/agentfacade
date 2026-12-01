@@ -30,10 +30,10 @@ process.env.FACADE_DATA_DIR = DATA_DIR;
 
 section("新装好的服务");
 
-const { listProviders, addAccount } = await import("../../lib/providers.ts");
-const { allPlatforms } = await import("../../lib/platforms.ts");
-const { listOpenPlatforms } = await import("../../lib/open-platforms.ts");
-const { SIMULATED_CLIENTS } = await import("../../lib/platform-catalog.ts");
+const { listProviders, addAccount } = await import("../../lib/platform/providers.ts");
+const { allPlatforms } = await import("../../lib/platform/platforms.ts");
+const { listOpenPlatforms } = await import("../../lib/platform/open-platforms.ts");
+const { SIMULATED_CLIENTS } = await import("../../lib/upstream/platform-catalog.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 
 // A fresh install has neither accounts nor platform rows: tests create the rows
@@ -120,8 +120,8 @@ check(
  * ------------------------------------------------------------------ */
 section("删凭据的边界");
 
-const { deleteProviderCredentials } = await import("../../lib/providers.ts");
-const { getSecret, setSecret: writeSecret } = await import("../../lib/store.ts");
+const { deleteProviderCredentials } = await import("../../lib/platform/providers.ts");
+const { getSecret, setSecret: writeSecret } = await import("../../lib/store/index.ts");
 
 // 同前缀的另一个上游：它们的前缀一样，只有冒号后面不一样。
 writeSecret("session:provider:minimax", "session", { accessToken: "a" });
@@ -198,7 +198,7 @@ check(
 
 section("TokenRhythm 的凭据");
 
-const { setSecret } = await import("../../lib/store.ts");
+const { setSecret } = await import("../../lib/store/index.ts");
 const { CredentialState } = await import("../../lib/gen/agentfacade/admin/v1/admin_pb.ts");
 
 const trOne = addAccount({ platform: "tokenrhythm", alias: "中转站一号" });
@@ -259,7 +259,7 @@ check(
 
 // 注销一个账号：它自己那一份凭据全删，另一个账号的不动。
 const { logoutAccount } = await import("../../lib/admin/accounts.ts");
-const { getSecret: readSecret } = await import("../../lib/store.ts");
+const { getSecret: readSecret } = await import("../../lib/store/index.ts");
 setProviderKeys(trTwoId, ["sk_tr_two"]);
 check("它自己的凭据先在", readSecret(`key:provider:${trTwoId}:key`) !== null);
 
@@ -337,7 +337,7 @@ section("开放平台的推理 key");
 
 // 通用开放平台（openai / anthropic）的账号只有一把推理 key，地址存在 key:provider:<账号>:key。
 // 那一行点「试一下」以前回「无法识别的凭据」—— 面板上一行看得见、点了必然失败。
-const { writeOpenPlatformKey } = await import("../../lib/open-platform-credentials.ts");
+const { writeOpenPlatformKey } = await import("../../lib/upstream/open-platform-credentials.ts");
 insertVendorPlatform("openai", "open-platform-test", { baseUrl: "http://127.0.0.1:1" });
 const openRow = addAccount({ platform: "open-platform-test", alias: "测试开放平台" });
 const openId = String(openRow.id ?? "");
@@ -404,8 +404,8 @@ setConfigValue("USAGE_RETENTION_DAYS", "30", true);
 section("模型目录按平台分组");
 
 const { catalogGroups } = await import("../../lib/admin/upstreams.ts");
-const { kindOf } = await import("../../lib/provider-kinds.ts");
-const { accountsOfPlatform } = await import("../../lib/providers.ts");
+const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
+const { accountsOfPlatform } = await import("../../lib/platform/providers.ts");
 addAccount({ platform: "qoder", alias: "第一个 Qoder" });
 addAccount({ platform: "qoder", alias: "第二个 Qoder" });
 const groups = catalogGroups();
@@ -515,9 +515,9 @@ const ENV_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "cleanup-admin-env-"));
 const envRun = spawnSync(
   process.execPath,
   ["--experimental-strip-types", "-e", `
-    const { listProviders } = await import("${pathToFileURL(path.join(ROOT, "lib/providers.ts")).href}");
-    const { allPlatforms } = await import("${pathToFileURL(path.join(ROOT, "lib/platforms.ts")).href}");
-    const { listOpenPlatforms } = await import("${pathToFileURL(path.join(ROOT, "lib/open-platforms.ts")).href}");
+    const { listProviders } = await import("${pathToFileURL(path.join(ROOT, "lib/platform/providers.ts")).href}");
+    const { allPlatforms } = await import("${pathToFileURL(path.join(ROOT, "lib/platform/platforms.ts")).href}");
+    const { listOpenPlatforms } = await import("${pathToFileURL(path.join(ROOT, "lib/platform/open-platforms.ts")).href}");
     // 环境里那几个开关还在，但没人读了：一个账号都不该冒出来。
     const rows = listProviders();
     console.log(JSON.stringify({
@@ -558,7 +558,7 @@ fs.rmSync(ENV_DIR, { recursive: true, force: true });
 
 // Close the database before removing its directory: on Windows an open
 // file cannot be deleted (EPERM), so the handle has to go first.
-const { closeStore } = await import("../../lib/store.ts");
+const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();
 fs.rmSync(DATA_DIR, { recursive: true, force: true });
 

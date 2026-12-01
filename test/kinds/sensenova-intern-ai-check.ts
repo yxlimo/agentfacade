@@ -20,7 +20,7 @@ import net from "node:net";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { check, section, finish, counts, startGateway as startHarness } from "../shared/harness.ts";
-import type { QuotaView } from "../../lib/provider-kinds.ts";
+import type { QuotaView } from "../../lib/upstream/provider-kinds.ts";
 
 /** 目录里的一条模型（Anthropic 形状：字段是平铺的）。 */
 interface CatalogModel {
@@ -76,7 +76,7 @@ const SERVICE = "/agentfacade.admin.v1.AdminService";
 // 单元部分用自己的数据目录，免得跟网关抢一个库。
 process.env.FACADE_DATA_DIR = UNIT_DIR;
 
-const { senseNovaCatalogModels, internAiCatalogModels } = await import("../../lib/catalog-models.ts");
+const { senseNovaCatalogModels, internAiCatalogModels } = await import("../../lib/catalog/catalog-models.ts");
 const { mergeCatalogModels, hasCapability } = await import("../../lib/intern-ai/models.ts");
 
 section("SenseNova 的目录");
@@ -179,7 +179,7 @@ const SENSE_LIST = {
     input_modalities: m.inputModalities,
     output_modalities: m.outputModalities,
     supported_features: m.features,
-    // 迁移后目录走开放平台那条通用解析（lib/open-platform-catalog.ts 的
+    // 迁移后目录走开放平台那条通用解析（lib/upstream/open-platform-catalog.ts 的
     // TRAIT_PATHS）：能力认的是 supports_reasoning / supports_tools 这两个
     // 布尔。原厂商 kind 那套 supported_features 翻译随 kind 退场了。
     supports_reasoning: m.features.includes("reasoning"),

@@ -4,12 +4,12 @@
 // 判定的顺序与那些状态词的理由写在 lib/admin/platform-state.ts 的文件头；判定的
 // 过程（凭据、额度、冷却、排队）在同目录的 judgment.ts。
 
-import { listCooldowns } from "../../cooldown.ts";
+import { listCooldowns } from "../../route/cooldown.ts";
 import { peekHealthSnapshot } from "../../core/health-cache.ts";
-import type { CatalogModel } from "../../catalog-models.ts";
-import { listProviders, type ProviderRow } from "../../providers.ts";
-import { platformOfAny, type Platform } from "../../platforms.ts";
-import type { HealthSnapshot } from "../../provider-kinds.ts";
+import type { CatalogModel } from "../../catalog/catalog-models.ts";
+import { listProviders, type ProviderRow } from "../../platform/providers.ts";
+import { platformOfAny, type Platform } from "../../platform/platforms.ts";
+import type { HealthSnapshot } from "../../upstream/provider-kinds.ts";
 import { judge } from "./judgment.ts";
 import { declaredModels, type PlatformState } from "./state.ts";
 

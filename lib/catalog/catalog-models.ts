@@ -4,17 +4,17 @@
 // lives on its own so the provider registry (lib/kinds.ts) and the router can
 // both use it without importing each other.
 
-import { QODER_EFFORTS, qoderCredits, qoderLabel, type QoderModel } from "./qoder/models.ts";
-import { workbuddyLabel, type WorkBuddyModel } from "./workbuddy/models.ts";
+import { QODER_EFFORTS, qoderCredits, qoderLabel, type QoderModel } from "../qoder/models.ts";
+import { workbuddyLabel, type WorkBuddyModel } from "../workbuddy/models.ts";
 // 计费的形状只在那一处定义（见 lib/catalog-billing.ts）：这一层只带着它走，
 // 不重新拆一遍币种与单位。
 import type { ModelBilling } from "./catalog-billing.ts";
-import type { MiniMaxModel } from "./minimax/models.ts";
-import type { ZcodeModel } from "./zcode/models.ts";
-import type { SenseNovaModel } from "./sensenova/models.ts";
-import type { InternAiCatalogModel } from "./intern-ai/models.ts";
+import type { MiniMaxModel } from "../minimax/models.ts";
+import type { ZcodeModel } from "../zcode/models.ts";
+import type { SenseNovaModel } from "../sensenova/models.ts";
+import type { InternAiCatalogModel } from "../intern-ai/models.ts";
 // 目录是平台那一行的（见 catalogModelsFromRow）：这里只读行，不写行。
-import { openPlatformOf, type ModelTraits } from "./open-platforms.ts";
+import { openPlatformOf, type ModelTraits } from "../platform/open-platforms.ts";
 // 共性表：平台自己报不出参数时那一层「人工整理过的答案」。叶子模块，不引别处。
 import { commonTraitsOf } from "./common-model-traits.ts";
 

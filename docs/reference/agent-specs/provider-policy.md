@@ -107,7 +107,7 @@ export async function selectProvider<T>(
   - **不按 upstream 的特性设代码默认**：代码不知道哪个上游有余额、哪个有多个租户，所以不内置 `tokenrhythm = expiry_first` 这类默认。
   - **不回填**：存量行就是 `single`。
   - 用户在面板上手动设置。
-- `lib/providers.ts` 暴露 `policyOf(providerId): ProviderPolicy`（读这一列）。
+- `lib/platform/providers.ts` 暴露 `policyOf(providerId): ProviderPolicy`（读这一列）。
 
 行为变化（部署后要注意）：
 

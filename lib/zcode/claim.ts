@@ -28,7 +28,7 @@
 // 的 `claim` 步进），不塞进 benefits —— 签到页不该说成签到。
 
 import { log } from "../core/log.ts";
-import { configNumber } from "../config.ts";
+import { configNumber } from "../system/config.ts";
 import { scrubForLog } from "../core/log-scrub.ts";
 import { ZCODE_BASE, loadSession } from "./auth.ts";
 import { ZCODE_CLAIM_APP_VERSION, zcodePlatformApiHeaders } from "./transport.ts";

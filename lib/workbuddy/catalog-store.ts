@@ -18,8 +18,8 @@
 // 全新库里还没有目录时先给 cn 顶上，抓到第一份就换成真的。别的区域没有引导
 // 值，抓到之前就是空的。
 
-import { configNumber } from "../config.ts";
-import { peekCached, setCached } from "../store.ts";
+import { configNumber } from "../system/config.ts";
+import { peekCached, setCached } from "../store/index.ts";
 import { setWorkbuddyModelList, type WorkBuddyModel } from "./models.ts";
 
 /** 所有 WorkBuddy 区域。目录、内存缓存都按它分开。 */

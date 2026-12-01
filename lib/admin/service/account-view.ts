@@ -10,7 +10,7 @@ import { credentialStateText } from "../credentials.ts";
 import { type StoredLogin } from "../login.ts";
 import { upstreamQuota } from "../upstreams.ts";
 import { coolingOf } from "../upstream-state.ts";
-import { provider } from "../../providers.ts";
+import { provider } from "../../platform/providers.ts";
 import { quotaAnswerOf } from "./quota-view.ts";
 
 /** 一次登录会话，面板看的形状。 */

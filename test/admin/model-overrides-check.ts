@@ -42,14 +42,14 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "model-overrides-"));
 // the file the first time it is asked for it.
 process.env.FACADE_DATA_DIR = tmp;
 
-const { closeStore, store } = await import("../../lib/store.ts");
+const { closeStore, store } = await import("../../lib/store/index.ts");
 const { listModelOverrides, upsertModelOverrides, deleteModelOverride, mergeModelOverrides } = await import(
-  "../../lib/model-overrides.ts"
+  "../../lib/catalog/model-overrides.ts"
 );
-type ModelOverrideRow = import("../../lib/model-overrides.ts").ModelOverrideRow;
-const { kindOf } = await import("../../lib/provider-kinds.ts");
-const { addAccount } = await import("../../lib/providers.ts");
-const { createOpenPlatform, syncPlatformModels } = await import("../../lib/open-platforms.ts");
+type ModelOverrideRow = import("../../lib/catalog/model-overrides.ts").ModelOverrideRow;
+const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
+const { createOpenPlatform, syncPlatformModels } = await import("../../lib/platform/open-platforms.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 const {
   workbuddyModel,
@@ -162,7 +162,7 @@ for (const [key, value] of BASELINE) {
 // 逐字段、逐顺序与各家自己的输出一致 —— 注册表包了那一层，但对空的人工条目它
 // 必须什么都不做。三家自己拼目录的（qoder / minimax / zcode）各查一次。
 const { qoderCatalogModels, minimaxCatalogModels, zcodeCatalogModels, workbuddyCatalogModels, catalogModelsFromRow } =
-  await import("../../lib/catalog-models.ts");
+  await import("../../lib/catalog/catalog-models.ts");
 const { qoderModelsForRegion } = await import("../../lib/qoder/models.ts");
 const { regionOf: qoderRegionOf } = await import("../../lib/qoder/auth.ts");
 const { MINIMAX_MODELS } = await import("../../lib/minimax/models.ts");

@@ -14,8 +14,8 @@
 // that the list itself is wrong.
 
 import { log } from "../core/log.ts";
-import { syncPlatformModels } from "../open-platforms.ts";
-import { peekCached, setCached } from "../store.ts";
+import { syncPlatformModels } from "../platform/open-platforms.ts";
+import { peekCached, setCached } from "../store/index.ts";
 
 /** 一个上游的模型清单，缓存在这里。 */
 export class CatalogCache<T> {
@@ -28,7 +28,7 @@ export class CatalogCache<T> {
   /**
    * 这份清单属于哪个平台（没给就不往平台行里写）。
    *
-   * 目录由平台那一行说了算（各 kind 的 models() 读它，见 lib/catalog-models.ts），
+   * 目录由平台那一行说了算（各 kind 的 models() 读它，见 lib/catalog/catalog-models.ts），
    * 所以上游这份清单到手时要同步到那一行 —— 不写就变成「上游答了、面板还是
    * 空」。哪一行也跟 cacheId 一样是声明出来的，不靠猜 id 的写法。
    */

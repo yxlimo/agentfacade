@@ -1,10 +1,10 @@
 // lib/router/handle/context.ts — what the adapters and the routes need to know
 
-import { configFlag, configNumber } from "../../config.ts";
+import { configFlag, configNumber } from "../../system/config.ts";
 import { workbuddyCatalog } from "../../admin/upstreams.ts";
-import { maxTotals, usageTotals } from "../../usage.ts";
-import { kindOf } from "../../provider-kinds.ts";
-import { sessionHeaderNames } from "../../session-id.ts";
+import { maxTotals, usageTotals } from "../../store/usage.ts";
+import { kindOf } from "../../upstream/provider-kinds.ts";
+import { sessionHeaderNames } from "../../route/session-id.ts";
 import type { UpstreamContext } from "../upstreams/index.ts";
 import type { PlatformAvailability, PlatformState } from "../availability.ts";
 import type { RoutingContext } from "../routes.ts";

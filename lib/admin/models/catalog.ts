@@ -1,7 +1,7 @@
 // lib/admin/models/catalog.ts — 各上游的模型目录。
 import { catalogGroups } from "../upstreams.ts";
-// 计费的形状在 lib/catalog-billing.ts 一处定：面板这一层只把它传给契约。
-import type { ModelBilling } from "../../catalog-billing.ts";
+// 计费的形状在 lib/catalog/catalog-billing.ts 一处定：面板这一层只把它传给契约。
+import type { ModelBilling } from "../../catalog/catalog-billing.ts";
 
 /** 目录里的一个模型。 */
 export interface CatalogModelView {
@@ -9,7 +9,7 @@ export interface CatalogModelView {
   displayName: string;
   contextWindow: number;
   maxOutputTokens: number;
-  // 「不知道」在 CatalogModel 里是缺键（见 lib/catalog-models.ts）。面板这一格
+  // 「不知道」在 CatalogModel 里是缺键（见 lib/catalog/catalog-models.ts）。面板这一格
   // 走的契约（CatalogModelSchema）是 proto3 的 bool，没有 presence —— 表达不了
   // 「不知道」，所以那里只能报 false。
   reasoning: boolean;
@@ -18,7 +18,7 @@ export interface CatalogModelView {
   /**
    * 计费倍率，0 是免费。
    *
-   * 没人在这个模型上报价时是 undefined（「不知道」，见 lib/catalog-models.ts 的
+   * 没人在这个模型上报价时是 undefined（「不知道」，见 lib/catalog/catalog-models.ts 的
    * CatalogModel.credits）。以前这里写 `?? 0`，把「不知道」当成了免费。
    */
   credits?: number;

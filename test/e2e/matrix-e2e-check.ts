@@ -262,12 +262,12 @@ async function call(
   return { status: res.status, json, text };
 }
 
-const { listOpenPlatforms } = await import("../../lib/open-platforms.ts");
-const { SIMULATED_CLIENTS } = await import("../../lib/platform-catalog.ts");
-const { addAccount, accountsOfPlatform, updateProvider, provider: providerRow } = await import("../../lib/providers.ts");
+const { listOpenPlatforms } = await import("../../lib/platform/open-platforms.ts");
+const { SIMULATED_CLIENTS } = await import("../../lib/upstream/platform-catalog.ts");
+const { addAccount, accountsOfPlatform, updateProvider, provider: providerRow } = await import("../../lib/platform/providers.ts");
 const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
-const { setSecret, getSecret, listSecrets, store } = await import("../../lib/store.ts");
-const { listCooldowns, setCooldown } = await import("../../lib/cooldown.ts");
+const { setSecret, getSecret, listSecrets, store } = await import("../../lib/store/index.ts");
+const { listCooldowns, setCooldown } = await import("../../lib/route/cooldown.ts");
 
 const users = [{ role: "user", content: "say ok" }];
 
@@ -1008,7 +1008,7 @@ insertVendorPlatform("xinghuo");
 insertVendorPlatform("tokenrhythm");
 
 // 「目录归不归上游」不再由平台行上的一格说（modelsFromUpstream 已从契约里 reserve 掉），
-// 判据只剩平台的族（lib/platform-catalog.ts 的 platformCategoryOfKind），
+// 判据只剩平台的族（lib/upstream/platform-catalog.ts 的 platformCategoryOfKind），
 // ListPlatformKinds 把那一格报成 category：dialect 从上游拉，simulated 用代码里那份。
 //
 // 期望值按新的划分写：所有方言族（包括七牛云与 TokenRhythm —— 40214f23 之后它们
@@ -1066,7 +1066,7 @@ check(
   `${minCatalog.length} 条：${minCatalog.slice(0, 3).map((m) => m.id).join(",")}`,
 );
 // 库里那一列（models_auto）不再验：它留着不删只为生产库升级时不动表，已经没有
-// 人读也没有人写（lib/store.ts 的注释）。它的值就是建行时的默认值，跟目录归谁
+// 人读也没有人写（lib/store/index.ts 的注释）。它的值就是建行时的默认值，跟目录归谁
 // 没有关系 —— 拿它当判据就是拿一个陈旧副本去看一个已经搬走的语义。
 const minDbRow = store().prepare("SELECT models FROM platform WHERE id = ?").get("minimax") as any;
 check(

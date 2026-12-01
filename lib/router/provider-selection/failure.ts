@@ -6,8 +6,8 @@
 // The network cause chain is read next door (network.ts) and comes back as one
 // of the words below
 
-import { businessCodeOf, upstreamStatusOf } from "../../upstream-status.ts";
-import { GatewayPageError } from "../../upstream-gateway-page.ts";
+import { businessCodeOf, upstreamStatusOf } from "../../route/upstream-status.ts";
+import { GatewayPageError } from "../../route/upstream-gateway-page.ts";
 import { networkReason } from "./network.ts";
 
 /* ------------------------------------------------------------------ *

@@ -1,10 +1,10 @@
-// helper/build-model-traits.ts — 从 pi 的内建模型库生成共性表（lib/model-traits.json）。
+// helper/build-model-traits.ts — 从 pi 的内建模型库生成共性表（lib/catalog/model-traits.json）。
 //
 //   node --experimental-strip-types helper/build-model-traits.ts \
 //     --from <pi 包目录 | dist/bundle/chunks/chunk-XXXX.js> \
-//     --out lib/model-traits.json
+//     --out lib/catalog/model-traits.json
 //
-//   node --experimental-strip-types helper/build-model-traits.ts --out lib/model-traits.json
+//   node --experimental-strip-types helper/build-model-traits.ts --out lib/catalog/model-traits.json
 //                                                              # 自己从 pi 可执行文件推断
 //
 // ## 为什么拿 pi 的库当参考值
@@ -16,7 +16,7 @@
 //
 // ## 这一层只给「近似」，不给「结论」
 //
-// 生成出来的条目是参考值：合成目录时它排在最后（lib/catalog-models.ts 的顺序），
+// 生成出来的条目是参考值：合成目录时它排在最后（lib/catalog/catalog-models.ts 的顺序），
 // 只有上游、代码表、人工都没说话的那一格才会被填上。所以这里宁可少写一格，也不
 // 写一个「谁都没确认过」的值 —— 0 会被读成免费、false 会被读成不支持、空数组会
 // 被读成「没有档位可选」。
@@ -29,7 +29,7 @@
 //
 // ## 人工那一份在上层
 //
-// 手写的条目在 lib/model-traits.manual.json：人工整理的是实测值，pi 的库是别人
+// 手写的条目在 lib/catalog/model-traits.manual.json：人工整理的是实测值，pi 的库是别人
 // 客户端的配置。两层合起来的时候人工优先 —— 人工写了的字段，pi 说什么都不盖。
 //
 // ## 输出必须确定
@@ -45,15 +45,15 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 // 归一化只存在一处（运行期查表用的就是它）：表里的键必须与查询那一侧同一个形状，
 // 否则「按 id 完全命中」那一级会悄悄失效，只剩近似兜着。
-import { normalizeModelId } from "../lib/common-model-traits.ts";
+import { normalizeModelId } from "../lib/catalog/common-model-traits.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 /** 仓库里那张表。 */
-export const DEFAULT_OUT = path.join(ROOT, "lib", "model-traits.json");
+export const DEFAULT_OUT = path.join(ROOT, "lib", "catalog", "model-traits.json");
 
 /** 人工那一份。生成的表由它来盖最上层。 */
-export const DEFAULT_MANUAL = path.join(ROOT, "lib", "model-traits.manual.json");
+export const DEFAULT_MANUAL = path.join(ROOT, "lib", "catalog", "model-traits.manual.json");
 
 /** 从 pi 包里认它的模型库：那一个 chunk 导出了 `getProviders` / `getModels`。 */
 const PACKAGE_NAME = "@earendil-works/pi-coding-agent";
@@ -435,8 +435,8 @@ function today(): string {
 
 const NOTE =
   "参考值：模型 id → 能做什么，由 helper/build-model-traits.ts 从 pi 的内建模型库生成，" +
-  "人工整理的那一份在 lib/model-traits.manual.json（合并在上层，人工写了的字段不改）。" +
-  "这里只放近似值，不放进价格：同名模型在不同平台的价钱不一样。合成目录时它排在最后，只补上游与代码表都没说的字段（lib/catalog-models.ts）。" +
+  "人工整理的那一份在 lib/catalog/model-traits.manual.json（合并在上层，人工写了的字段不改）。" +
+  "这里只放近似值，不放进价格：同名模型在不同平台的价钱不一样。合成目录时它排在最后，只补上游与代码表都没说的字段（lib/catalog/catalog-models.ts）。" +
   "id 是归一化后的写法（小写、去厂商前缀、去日期尾巴、点与下划线折成连字符）。";
 
 /* ------------------------------------------------------------------ *

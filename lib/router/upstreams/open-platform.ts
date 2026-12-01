@@ -7,12 +7,12 @@
 import { log } from "../../core/log.ts";
 import type Koa from "koa";
 import { randomUUID } from "node:crypto";
-import { AuthError } from "../../credential.ts";
+import { AuthError } from "../../account/credential.ts";
 import { anthropicToOpenAI, openaiToAnthropic } from "../../dialect/request.ts";
 import type { Json } from "../../core/json.ts";
 import { ClientGoneError, deliverAnthropicStream, deliverJson, deliverOpenAIStream, type Dialect } from "../deliver.ts";
 import { upstreamModel, type Route } from "../routes.ts";
-import { retryAfterMs } from "../../upstream-status.ts";
+import { retryAfterMs } from "../../route/upstream-status.ts";
 import { runUnderClientGone } from "./client-gone.ts";
 import { type UpstreamContext, settlement, upstreamStatusError, underPolicy } from "./policy.ts";
 
@@ -211,7 +211,7 @@ const PING_MS = 15_000;
  * 网关无条件拼上 `/v1/messages`，不看也不猜。用户若自己已经填了 `/v1`，
  * 拼出来会是 `/v1/v1/messages` —— 那是他填错了，网关不替他纠正。
  *
- * 地址是平台行上的数据，写入时校验过一次（lib/open-platforms.ts 的
+ * 地址是平台行上的数据，写入时校验过一次（lib/platform/open-platforms.ts 的
  * checkBaseUrl），但库里可能有更早写下的行 —— 出去之前再判一次协议：只许
  * http/https，别的协议一个请求也不发。
  */

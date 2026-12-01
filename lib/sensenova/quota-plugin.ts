@@ -10,8 +10,8 @@
 // 这个插件不要任何额外的凭据段（fields 是空的）：查额度用的就是登录换来的会话，
 // 用户不必再填第二个东西。会话不在 —— 那是「还没登录」，翻成 missing。
 
-import type { QuotaView, CreditLotView } from "../provider-kinds.ts";
-import type { ProviderRow } from "../providers.ts";
+import type { QuotaView, CreditLotView } from "../upstream/provider-kinds.ts";
+import type { ProviderRow } from "../platform/providers.ts";
 import { quotaProbe } from "../core/quota-state.ts";
 import { registerQuotaPlugin, type QuotaProbe } from "../core/quota-plugin-registry.ts";
 import { SENSENOVA_PLATFORM_BASE } from "./config.ts";

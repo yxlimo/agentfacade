@@ -156,7 +156,7 @@ section("SenseNova 的积分池");
 
 // 注册表里的那一条：注册发生在 lib/kinds.ts（import 即注册）。
 await import("../../lib/kinds/index.ts");
-const { kindOf } = await import("../../lib/provider-kinds.ts");
+const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
 // 迁移后 SenseNova 那行的 kind 是 openai：额度读的是平台行指名的插件快照
 // （quota_plugin = sensenova-pools），kind 注册表里那条 openai 就是这条链。
 const senseNova = kindOf("openai");
@@ -282,8 +282,8 @@ check(
 section("ZCode 的额度");
 
 // 额度要登录态。给它造一个。
-const { setSecret } = await import("../../lib/store.ts");
-const { providerSecretId } = await import("../../lib/providers.ts");
+const { setSecret } = await import("../../lib/store/index.ts");
+const { providerSecretId } = await import("../../lib/platform/providers.ts");
 const sessionId = providerSecretId("zcode");
 setSecret(sessionId, "session", {
   token: "jwt-token",
@@ -374,7 +374,7 @@ check(
 
 section("额度属于谁");
 
-const { store } = await import("../../lib/store.ts");
+const { store } = await import("../../lib/store/index.ts");
 const { putHealthSnapshot } = await import("../../lib/core/health-cache.ts");
 const { upstreamQuotas } = await import("../../lib/admin/upstreams.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");

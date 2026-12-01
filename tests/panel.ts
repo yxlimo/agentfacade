@@ -13,7 +13,7 @@ import { expect, credentials } from 'e2e';
 import type { Screen } from 'e2e';
 import type { Browser } from '@e2e-dev/web';
 import { ADMIN_ERROR_HEADER, PLATFORM_ALREADY_EXISTS } from '../lib/admin/error-codes.ts';
-import { isSimulatedClientId, SIMULATED_CLIENTS } from '../lib/platform-catalog.ts';
+import { isSimulatedClientId, SIMULATED_CLIENTS } from '../lib/upstream/platform-catalog.ts';
 
 /** 被测实例的地址（`e2e.config.ts` 里给网关定的端口）。 */
 export const BASE = 'http://127.0.0.1:6799';

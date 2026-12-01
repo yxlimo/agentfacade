@@ -43,7 +43,7 @@ async function listenOn(server: http.Server, host = "127.0.0.1"): Promise<number
 
 section("用量表里的「模拟客户端」");
 
-const { recordUsage, listUsage } = await import("../../lib/usage.ts");
+const { recordUsage, listUsage } = await import("../../lib/store/usage.ts");
 
 recordUsage({
   upstreamId: "qoder-cn",
@@ -80,7 +80,7 @@ check(
 section("kind 注册表里的 label");
 
 await import("../../lib/kinds/index.ts");
-const { kindOf } = await import("../../lib/provider-kinds.ts");
+const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
 
 check("Qoder 的 label 是 Qoder", kindOf("qoder")?.label === "Qoder", String(kindOf("qoder")?.label));
 check(
@@ -97,7 +97,7 @@ check(
 // 「qoder 与 qoder-cn 是同一个模拟端」这句话本身：两个平台 id 不同，
 // The two platform ids differ but share a kind, so they are the same simulated
 // client. Nothing seeds rows at startup: build them from the catalog first.
-const { platformOf } = await import("../../lib/platforms.ts");
+const { platformOf } = await import("../../lib/platform/platforms.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 ensureSimulatedPlatform("qoder");
 ensureSimulatedPlatform("qoder-cn");
@@ -280,7 +280,7 @@ check("被拒之后旧的那份还在", ttl.list().join(",") === "a", ttl.list()
 section("开放平台的推理调用");
 
 const { openAiPlatformChat } = await import("../../lib/router/openai-platform.ts");
-const { AuthError } = await import("../../lib/credential.ts");
+const { AuthError } = await import("../../lib/account/credential.ts");
 
 let caught: InstanceType<typeof AuthError> | null = null;
 try {
@@ -341,7 +341,7 @@ rejecting.close();
 
 // Close the database before removing its directory: on Windows an open
 // file cannot be deleted (EPERM), so the handle has to go first.
-const { closeStore } = await import("../../lib/store.ts");
+const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();
 fs.rmSync(tmp, { recursive: true, force: true });
 

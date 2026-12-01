@@ -19,16 +19,16 @@ import path from "node:path";
 import { check, finish, section } from "../shared/harness.ts";
 import type { InternAiBalance, InternAiCreditPack } from "../../lib/intern-ai/quota.ts";
 import type { InternAiCredits } from "../../lib/intern-ai/quota-plugin.ts";
-import type { HealthSnapshot } from "../../lib/provider-kinds.ts";
+import type { HealthSnapshot } from "../../lib/upstream/provider-kinds.ts";
 import type { QuotaProbe } from "../../lib/core/quota-plugin-registry.ts";
-import type { ProviderRow } from "../../lib/providers.ts";
+import type { ProviderRow } from "../../lib/platform/providers.ts";
 
 // 临时目录走系统的 tmpdir：写死的 /tmp 在 Windows 上落到当前盘的根上，
 // 而且两次运行会撞在同一个目录上。
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "test-intern-ai-quota-view-"));
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
-const { kindOf } = await import("../../lib/provider-kinds.ts");
+const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
 // 厂商那几行不再由代码补（平台行是用户在面板上自己建的）：这一节要用的行，
 // 测试自己造一行。
 const { insertVendorPlatform } = await import("../shared/vendor-platform.ts");

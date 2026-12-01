@@ -2,7 +2,7 @@
 import "../shared/data-dir-setup.ts";
 import { snapshotEntry } from "../../lib/admin/upstreams.ts";
 import { check, finish } from "../shared/harness.ts";
-import type { HealthSnapshot } from "../../lib/provider-kinds.ts";
+import type { HealthSnapshot } from "../../lib/upstream/provider-kinds.ts";
 
 /**
  * 故意只给一部分的快照：接口要的是完整的 HealthSnapshot，这里测的是
