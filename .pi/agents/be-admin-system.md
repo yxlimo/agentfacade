@@ -12,6 +12,7 @@ extend:
   permissions:
     scope: ["."]
     write:
+      - test/system/**
       - lib/system/**
       - lib/admin/service/system.ts
       - lib/admin/service/shared.ts

@@ -94,7 +94,7 @@ fi
 # The parts of the WorkBuddy client that were changed to match the official
 # one are checked on their own too.
 echo ""
-node --experimental-strip-types test/misc/workbuddy-check.ts
+node --experimental-strip-types test/core/workbuddy-check.ts
 wb_status=$?
 if [ $wb_status -ne 0 ]; then
   status=$wb_status
@@ -104,7 +104,7 @@ fi
 # a request, the credits and the state. Against a fake upstream — no credits
 # are spent.
 echo ""
-node --experimental-strip-types test/kinds/sensenova-intern-ai-check.ts
+node --experimental-strip-types test/upstream/sensenova-intern-ai-check.ts
 sn_status=$?
 if [ $sn_status -ne 0 ]; then
   status=$sn_status

@@ -12,10 +12,11 @@ extend:
   permissions:
     scope: ["."]
     write:
+      - test/route/**
+      - test/router/**
       - lib/route/**
       - lib/router/**
       - router-proxy.ts
-      - test/routing/**
       - tests/**
       - .e2e
       - mise.toml

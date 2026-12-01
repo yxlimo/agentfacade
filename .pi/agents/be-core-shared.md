@@ -12,10 +12,11 @@ extend:
   permissions:
     scope: ["."]
     write:
+      - test/core/**
+      - test/tools/**
       - lib/core/**
       - tools/**
       - test/shared/**
-      - test/misc/**
       - tests/**
       - .e2e
       - mise.toml

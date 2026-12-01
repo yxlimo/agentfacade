@@ -148,7 +148,7 @@ check(
 const workbuddyOutput = planOutput(["lib/workbuddy/resources.ts"]);
 check(
   "计划里说清是哪条 test:* 任务把 check:misc 拉进来的",
-  workbuddyOutput.includes("test/misc/workbuddy-check.ts") &&
+  workbuddyOutput.includes("test/core/workbuddy-check.ts") &&
     workbuddyOutput.includes("经 test:workbuddy]") &&
     workbuddyOutput.includes("check:misc"),
   workbuddyOutput.trim()

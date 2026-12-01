@@ -1,8 +1,8 @@
-// test/misc/wiring-check.ts — 每个用例都得被门禁跑到。
+// test/tools/wiring-check.ts — 每个用例都得被门禁跑到。
 //
-//   node --experimental-strip-types test/misc/wiring-check.ts
+//   node --experimental-strip-types test/tools/wiring-check.ts
 //
-// 为什么有它：test/kinds/sensenova-check.ts 长期不在任何 check:* 组里，等于没人跑
+// 为什么有它：test/sensenova/sensenova-check.ts 长期不在任何 check:* 组里，等于没人跑
 // （新写的用例忘了接线，是最常漏的一段）。这里把「接线」钉成判据：
 // 每个 test/**/*-check.ts 都得有 mise 任务跑它，而且那个任务要挂在某个 check:* 组的
 // depends 里 —— 只有一个没人依赖的 test:* 任务，同样是没人跑。

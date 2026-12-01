@@ -12,6 +12,7 @@ extend:
   permissions:
     scope: ["."]
     write:
+      - test/account/**
       - lib/account/**
       - lib/admin/service/credentials.ts
       - lib/admin/service/login.ts

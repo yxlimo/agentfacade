@@ -12,6 +12,17 @@ extend:
   permissions:
     scope: ["."]
     write:
+      - test/upstream/**
+      - test/kinds/**
+      - test/minimax/**
+      - test/qoder/**
+      - test/workbuddy/**
+      - test/zcode/**
+      - test/qiniu/**
+      - test/xinghuo/**
+      - test/sensenova/**
+      - test/intern-ai/**
+      - test/tokenrhythm/**
       - lib/upstream/**
       - lib/zcode/**
       - lib/qoder/**
@@ -21,7 +32,6 @@ extend:
       - lib/xinghuo/**
       - lib/kinds/**
       - tools/probes/**
-      - test/kinds/**
       - tests/**
       - .e2e
       - mise.toml

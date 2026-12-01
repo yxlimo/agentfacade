@@ -12,6 +12,7 @@ extend:
   permissions:
     scope: ["."]
     write:
+      - test/router/**
       - lib/dialect/**
       - lib/router/deliver.ts
       - lib/router/deliver/**
@@ -19,7 +20,6 @@ extend:
       - lib/router/app.ts
       - lib/router/client-gone.ts
       - lib/router/upstreams/**
-      - test/deliver/**
       - tests/**
       - .e2e
       - mise.toml
