@@ -21,6 +21,7 @@ extend:
       - lib/paths.ts
       - lib/sse-stream.ts
       - lib/fetch-dispatcher.ts
+      - lib/dns-resolver.ts
       - lib/upstream-failures.ts
       - lib/health-cache.ts
       - lib/periodic.ts
@@ -87,7 +88,7 @@ extend:
 
 ## 范围
 
-- 传输与解析：`lib/http.ts`、`lib/sse-stream.ts`、`lib/fetch-dispatcher.ts`、`lib/json.ts`
+- 传输与解析：`lib/http.ts`、`lib/sse-stream.ts`、`lib/fetch-dispatcher.ts`、`lib/dns-resolver.ts`、`lib/json.ts`
 - 运行时基础：`lib/env.ts`、`lib/paths.ts`、`lib/ids.ts`、`lib/plan-window.ts`、`lib/periodic.ts`、`lib/health-cache.ts`
 - 日志：`lib/log.ts`、`lib/log-scrub.ts`
 - 失败与额度：`lib/upstream-failures.ts`、`lib/quota-plugins.ts`、`lib/quota-state.ts`、`lib/quota-plugin-registry.ts`、`lib/quota-plugin-credentials.ts`
