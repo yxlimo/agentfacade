@@ -23,6 +23,7 @@ import { log } from "./log.ts";
 import { Agent, setGlobalDispatcher, fetch as undiciFetch } from "undici";
 import type { RequestInfo as UndiciRequestInfo, RequestInit as UndiciRequestInit } from "undici";
 import { STREAM_LIMIT_MAX_MS } from "../router/stream-limits.ts";
+import { dnsInterceptorFor, dnsServersFromEnv } from "./dns-resolver.ts";
 
 /**
  * How long the fetch layer waits for the next byte of the body (milliseconds).
@@ -81,8 +82,16 @@ export function fetchTimeoutsAreLooserThanStreamLimit(): boolean {
  */
 export function installFetchDispatcher(): void {
   const agent = new Agent(fetchTimeoutOptions());
+  // 定制 DNS 是可选的：不设 FACADE_DNS_SERVERS 时不挂拦截器，dispatcher 与之前
+  // 完全一样；设了就让上游连接走那些解析服务器。
+  const dnsServers = dnsServersFromEnv();
+  const dnsInterceptor = dnsInterceptorFor(dnsServers);
+  const dispatcher = dnsInterceptor ? agent.compose([dnsInterceptor]) : agent;
+  if (dnsServers.length > 0) {
+    log.info(`  [FETCH] 上游连接走定制 DNS：${dnsServers.join(", ")}`);
+  }
   // Anything that asks undici directly gets the same agent.
-  setGlobalDispatcher(agent);
+  setGlobalDispatcher(dispatcher);
   // SAFETY: undici's fetch takes the same arguments as the global one and
   // returns the same kind of Response (status, headers, a web ReadableStream
   // body). The only difference is the extra `dispatcher` field, which the
@@ -91,7 +100,7 @@ export function installFetchDispatcher(): void {
   globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
     undiciFetch(input as unknown as UndiciRequestInfo, {
       ...(init ?? {}),
-      dispatcher: agent,
+      dispatcher: dispatcher,
     } as unknown as UndiciRequestInit)) as unknown as typeof globalThis.fetch;
   log.info(
     `  [FETCH] 下层超时已放宽：bodyTimeout=${FETCH_BODY_TIMEOUT_MS}ms（闸门上限 ${STREAM_LIMIT_MAX_MS}ms）`,
