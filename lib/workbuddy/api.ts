@@ -4,10 +4,10 @@
 // and the credit balance both live behind these endpoints, and both need the
 // same identity headers.
 
-import { log } from "../log.ts";
+import { log } from "../core/log.ts";
 import { configString } from "../config.ts";
 import { accountHeaders, loadSession, regionOf, type WorkBuddySession } from "./auth.ts";
-import type { Json } from "../json.ts";
+import type { Json } from "../core/json.ts";
 
 /** The host the account's own API is on, and the account's own domain. */
 function apiBase(providerId: string): { base: string; accountHost: string | null } {

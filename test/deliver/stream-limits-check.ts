@@ -15,7 +15,7 @@
 //
 // 这条测试盯住三件事：
 //   1. 不变式：下层的 bodyTimeout **严格大于**闸门的上限（STREAM_LIMIT_MAX_MS）——
-//      不变式写在 lib/fetch-dispatcher.ts 的 FETCH_BODY_TIMEOUT_MS（由上限推导，
+//      不变式写在 lib/core/fetch-dispatcher.ts 的 FETCH_BODY_TIMEOUT_MS（由上限推导，
 //      不是另一个魔数），断言在这里；
 //   2. 夹取：超过上限的夹到上限，0 与负数原样保留（那是「关闸」，不是夹取）；
 //   3. 夹取判断：streamLimitWasCapped() 对上面每一个值都判对。
@@ -31,7 +31,7 @@ import {
   FETCH_BODY_TIMEOUT_MS,
   fetchTimeoutOptions,
   fetchTimeoutsAreLooserThanStreamLimit,
-} from "../../lib/fetch-dispatcher.ts";
+} from "../../lib/core/fetch-dispatcher.ts";
 import { check, section, finish } from "../shared/harness.ts";
 import fs from "node:fs";
 import os from "node:os";

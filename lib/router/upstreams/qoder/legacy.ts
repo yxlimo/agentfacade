@@ -1,10 +1,10 @@
 // lib/router/upstreams/qoder/legacy.ts — Qoder legacy protocol: waiting and errors.
 
-import { log } from "../../../log.ts";
-import type { Json } from "../../../json.ts";
+import { log } from "../../../core/log.ts";
+import type { Json } from "../../../core/json.ts";
 import { AuthError } from "../../../credential.ts";
 import { withUpstreamAnswer } from "../../../upstream-status.ts";
-import { scrubForClient, scrubForLog } from "../../../log-scrub.ts";
+import { scrubForClient, scrubForLog } from "../../../core/log-scrub.ts";
 import { configFlag, markHotSetting } from "../../../config.ts";
 import { QueuedError, parseLimitError } from "../../../qoder/queue.ts";
 import { readLegacyFrames } from "../../../qoder/legacy.ts";

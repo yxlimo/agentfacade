@@ -8,7 +8,7 @@
 // 这一段声明只回答三件事：地址从哪来、key 从哪来、目录里有哪些模型。
 //
 // 额度是开放平台唯一自己给不出来的东西：它是数据，不是代码，所以额度插件按
-// 平台行的地址认（lib/quota-plugin-registry.ts 的 quotaPluginForBaseUrl），插件
+// 平台行的地址认（lib/core/quota-plugin-registry.ts 的 quotaPluginForBaseUrl），插件
 // 回答「怎么问」与「怎么读」。对不上插件、快照里没有这个账号的那一份 —— 两种
 // 都是「不知道」，而「不知道」跟 0 不是一回事。
 
@@ -19,14 +19,14 @@ import { openPlatformKeyOf } from "../open-platform-credentials.ts";
 // 从那里取而不是从 lib/platforms.ts 转出来：环上的模块不能在求值期读别人的
 // 常量，转出来等于把环用回来了，现在能跑只靠依赖求值顺序。
 import { openPlatformOf, OPEN_PLATFORM_KIND_NAME } from "../open-platforms.ts";
-// 引用即登记：开放平台按地址认插件，认的是登记表（lib/quota-plugin-registry.ts
-// 的 map）。登记的副作用集中在 hub（lib/quota-plugins.ts）：以前靠各家插件文件
+// 引用即登记：开放平台按地址认插件，认的是登记表（lib/core/quota-plugin-registry.ts
+// 的 map）。登记的副作用集中在 hub（lib/core/quota-plugins.ts）：以前靠各家插件文件
 // 反向 import 额度端点函数被顺带加载，那函数退场后没人拉它了 —— 不在这里引
 // 一把，登记表在只走 kind 链的进程里是空的，按地址解析认不出任何插件。
-import "../quota-plugins.ts";
+import "../core/quota-plugins.ts";
 import { fromUpstreamStatus } from "../provider-kinds.ts";
 import { openPlatformPlan } from "./shared.ts";
-import { outOfCreditsOf, quotaPluginIdOf, quotaViewsOf, recoverAtOf } from "../quota-state.ts";
+import { outOfCreditsOf, quotaPluginIdOf, quotaViewsOf, recoverAtOf } from "../core/quota-state.ts";
 import { registerCompatiblePlatform } from "../router/compatible-platform.ts";
 import { catalogModelsFromRow, type CatalogModel } from "../catalog-models.ts";
 import type { ProviderRow } from "../providers.ts";

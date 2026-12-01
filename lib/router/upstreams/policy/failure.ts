@@ -7,7 +7,7 @@
 // and every one of them has to get the same answer.
 
 import { AuthError } from "../../../credential.ts";
-import { scrubForClient } from "../../../log-scrub.ts";
+import { scrubForClient } from "../../../core/log-scrub.ts";
 import {
   businessCodeOf,
   cooldownUntilOf,
@@ -140,7 +140,7 @@ export function upstreamAnswerError(answered: { status: number; body: string }, 
     `upstream HTTP ${answered.status}`,
     // 上游的正文原样交给客户端 —— 但先抹一遍：上游回显在 401/忙/风控正文里的
     // key 片段、cookie、邮箱、JWT 不该直达调用方。抹的规矩与日志那边是同一套
-    // （见 lib/log-scrub.ts 的 scrubForClient），差别只有上限：客户端要看到上游
+    // （见 lib/core/log-scrub.ts 的 scrubForClient），差别只有上限：客户端要看到上游
     // 说了什么，不是给一行日志留 200 字。
     scrubForClient(answered.body, 4000) || `上游返回 ${answered.status}。`,
     answered.status,

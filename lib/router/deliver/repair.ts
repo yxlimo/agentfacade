@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import type { Json } from "../../json.ts";
+import type { Json } from "../../core/json.ts";
 import { jsonAt, jsonObjectOf, type JsonValue } from "../../dialect/json-value.ts";
 
 /**

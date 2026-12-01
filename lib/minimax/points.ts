@@ -40,10 +40,10 @@
 // Adding them back as a fallback would report a paying account as broke, so
 // leave them alone even when the credit ledger answers nothing.
 
-import { log } from "../log.ts";
+import { log } from "../core/log.ts";
 import { buildRequest } from "./checkin.ts";
 import { resolveHost } from "./hosts.ts";
-import type { Json } from "../json.ts";
+import type { Json } from "../core/json.ts";
 
 /** The matrix host (the points). The sign-in gateway is a third host. */
 const AGENT_HOSTS: Record<"cn" | "en", string> = {

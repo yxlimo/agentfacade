@@ -15,7 +15,7 @@ import {
   SetAccountEnabledResponseSchema,
   UpdateProviderResponseSchema,
 } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
-import { log } from "../../log.ts";
+import { log } from "../../core/log.ts";
 import { adminError } from "../error-codes.ts";
 import { addAccount, updateProvider } from "../../providers.ts";
 import { deleteAccount, listAccounts } from "../accounts.ts";

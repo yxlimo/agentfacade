@@ -10,8 +10,8 @@
 //
 // 推理用的 key 不在这里：它有自己的位置（:key），插件的字段不碰它。
 
-import { providerSecretId } from "./credential-ids.ts";
-import { deleteSecret, getSecret, setSecret } from "./store.ts";
+import { providerSecretId } from "../credential-ids.ts";
+import { deleteSecret, getSecret, setSecret } from "../store.ts";
 
 /**
  * 这段字段在这个账号上存的值；没有就是 ""。

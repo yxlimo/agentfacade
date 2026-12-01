@@ -697,7 +697,7 @@ console.log("算法：冷却的四条规矩");
 {
   const { setCooldown, cooldownUntil } = await import("../../lib/cooldown.ts");
   const { cooldownForFailure, planWindowEndsAt } = await import("../../lib/router/account-cooldown.ts");
-  const { putHealthSnapshot } = await import("../../lib/health-cache.ts");
+  const { putHealthSnapshot } = await import("../../lib/core/health-cache.ts");
   const { withUpstreamStatus, withCooldownUntil } = await import("../../lib/upstream-status.ts");
   const { AuthError } = await import("../../lib/credential.ts");
 

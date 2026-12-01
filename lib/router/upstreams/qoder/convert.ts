@@ -3,13 +3,13 @@
 // One protocol, the CLI's own (COSY): its answer is Qoder's own frame format,
 // which is unwrapped into plain chunks here.
 
-import { log } from "../../../log.ts";
-import type { Json } from "../../../json.ts";
+import { log } from "../../../core/log.ts";
+import type { Json } from "../../../core/json.ts";
 import crypto from "node:crypto";
 import type Koa from "koa";
 import { AuthError } from "../../../credential.ts";
 import { businessCodeOfPayload, isBusinessErrorEnvelope, withBusinessCode } from "../../../upstream-status.ts";
-import { scrubForClient } from "../../../log-scrub.ts";
+import { scrubForClient } from "../../../core/log-scrub.ts";
 import { anthropicToOpenAI, effortOf } from "../../../dialect/request.ts";
 import {
   resolveModelRoute,

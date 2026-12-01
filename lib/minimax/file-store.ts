@@ -21,9 +21,9 @@
 // view (anonymous / authorizing / refreshing / authenticated / expired / error /
 // scope_upgrade_required).
 
-import { log } from "../log.ts";
+import { log } from "../core/log.ts";
 import { configString, configNumber } from "../config.ts";
-import { readEnvValue } from "../env.ts";
+import { readEnvValue } from "../core/env.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

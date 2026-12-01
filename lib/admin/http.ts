@@ -5,7 +5,7 @@
 //
 // 令牌在头里，不在消息里：Authorization: Bearer <token>。/health 不要令牌。
 
-import { log } from "../log.ts";
+import { log } from "../core/log.ts";
 import fs from "node:fs";
 import { configString, markHotSetting } from "../config.ts";
 import path from "node:path";
@@ -18,7 +18,7 @@ import { AdminService } from "../gen/agentfacade/admin/v1/admin_pb.ts";
 import { adminService } from "./service.ts";
 import { ADMIN_ERROR_HEADER } from "./error-codes.ts";
 import { checkAdminToken } from "./token.ts";
-import { scrubForLog } from "../log-scrub.ts";
+import { scrubForLog } from "../core/log-scrub.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 

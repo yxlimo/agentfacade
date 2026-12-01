@@ -11,7 +11,7 @@ import { store } from "../../lib/store.ts";
 
 /**
  * 厂商那几家的额度插件（按行上的地址认，不再有「行上指名插件」这一格）。
- * 星火没有额度接口。与 lib/quota-plugin-registry.ts 登记的插件 id 一字不差。
+ * 星火没有额度接口。与 lib/core/quota-plugin-registry.ts 登记的插件 id 一字不差。
  */
 export const VENDOR_QUOTA_PLUGINS: Readonly<Record<string, string>> = {
   qiniu: "qiniu",

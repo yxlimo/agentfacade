@@ -20,7 +20,7 @@ process.env.FACADE_DATA_DIR = tmp;
 
 const { addAccount } = await import("../../lib/providers.ts");
 const { registerKind } = await import("../../lib/provider-kinds.ts");
-const { runPeriodicOnce } = await import("../../lib/periodic.ts");
+const { runPeriodicOnce } = await import("../../lib/core/periodic.ts");
 
 let refreshed: string[] = [];
 let failWith: Error | null = null;

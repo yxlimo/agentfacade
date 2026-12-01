@@ -21,14 +21,14 @@ import { readSession, writeSession } from "../session.ts";
 import { deleteSecret } from "../store.ts";
 import { providerSecretId } from "../credential-ids.ts";
 import { deriveDeviceIdentity, deviceSalt } from "../device-identity.ts";
-import { dataDir } from "../paths.ts";
+import { dataDir } from "../core/paths.ts";
 import {
   registerLoginFlow,
   type LoginContext,
   type LoginTicket,
   type PollResult,
 } from "../login-flow.ts";
-import type { Json } from "../json.ts";
+import type { Json } from "../core/json.ts";
 
 /** ZCode 自己的站点。 */
 export const ZCODE_BASE = configString("ZCODE_BASE_URL", "https://zcode.z.ai").replace(/\/+$/, "");

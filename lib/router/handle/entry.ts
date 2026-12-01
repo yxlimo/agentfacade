@@ -1,7 +1,7 @@
 // lib/router/handle/entry.ts — the request entry point
 
 import Koa from "koa";
-import type { Json } from "../../json.ts";
+import type { Json } from "../../core/json.ts";
 import { allPlatforms } from "../../platforms.ts";
 import { sendError } from "../deliver.ts";
 import { platformAvailabilities } from "../availability.ts";

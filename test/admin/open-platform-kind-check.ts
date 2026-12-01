@@ -239,7 +239,7 @@ section("0.1 额度请求打哪台");
 
 // 判据：行上的地址对上哪个插件声明的地址，额度插件就是哪个 —— 用户不选，
 // 也没有「没选」这一说。对不上任何插件就是没有额度（不是「没配好」）。
-const { quotaPluginForBaseUrl } = await import("../../lib/quota-plugins.ts");
+const { quotaPluginForBaseUrl } = await import("../../lib/core/quota-plugins.ts");
 const qiniuBase = String(openPlatformOf("qiniu")?.baseUrl ?? "");
 check(
   "前提：行上地址就是七牛的规范推理地址，插件按它认出来",
@@ -758,7 +758,7 @@ const { adminService } = await import("../../lib/admin/service.ts");
 
 // 进程内直调管理服务：没有 HTTP 上下文可给。
 const noContext = {} as HandlerContext;
-const { putHealthSnapshot } = await import("../../lib/health-cache.ts");
+const { putHealthSnapshot } = await import("../../lib/core/health-cache.ts");
 
 const quotaCreated = createOpenPlatform({
   id: "quota-demo",
@@ -1466,7 +1466,7 @@ for (const one of VENDOR_KINDS) {
 }
 // 登记表里也没有它们了：默认地址随 kind 退场，改由迁移写进行里
 // （lib/store.ts 的 LEGACY_VENDOR_KINDS）；行上地址是不是「我们自己写的」由
-// 插件 id 对表判断（lib/quota-plugin-registry.ts 的 VENDOR_INFERENCE_BASES）。
+// 插件 id 对表判断（lib/core/quota-plugin-registry.ts 的 VENDOR_INFERENCE_BASES）。
 check(
   "厂商 kind 已从登记表退场",
   VENDOR_KINDS.every((kind) => kindOf(kind) === null),

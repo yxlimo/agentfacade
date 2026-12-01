@@ -3,7 +3,7 @@
 // 插件不再是平台上选的一格：插件在登记表里声明自己服务哪些地址，服务端按
 // base_url 对上其中一个，把匹配结果（quota_plugin_id / quota_plugin_label /
 // quota_plugin_fields）随平台行带给面板，面板原样消费，不自己按地址算（见
-// lib/quota-plugin-registry.ts）。对不上任何插件的平台就是没有额度接口：额度
+// lib/core/quota-plugin-registry.ts）。对不上任何插件的平台就是没有额度接口：额度
 // 区整块不摆、不报错、不提示。
 //
 // 这里验三件事：

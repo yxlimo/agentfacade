@@ -1,8 +1,8 @@
-import { log } from "../../log.ts";
+import { log } from "../../core/log.ts";
 import type Koa from "koa";
 import type { Usage } from "../../dialect/cache.ts";
 import type { AnswerFinish, AnswerSegments } from "./context.ts";
-import { readOpenAIChunks, readSseEvents, parseLooseJson, sseData, SSE_DONE } from "../../sse-stream.ts";
+import { readOpenAIChunks, readSseEvents, parseLooseJson, sseData, SSE_DONE } from "../../core/sse-stream.ts";
 import { writeFrame, stopUpstream } from "./context.ts";
 import { reportClientGone, reportFailure, clientMessageOf, failureLine, errorEvent } from "./failure.ts";
 import { openAIErrorFrame } from "./idle.ts";

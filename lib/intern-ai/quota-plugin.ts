@@ -11,11 +11,11 @@
 // 这个插件不要任何额外的凭据段（fields 是空的）：查额度用的就是登录换来的会话，
 // 用户不必再填第二个东西。会话不在 —— 那是「还没登录」，翻成 missing。
 
-import { log } from "../log.ts";
+import { log } from "../core/log.ts";
 import type { CreditLotView, QuotaView } from "../provider-kinds.ts";
 import type { ProviderRow } from "../providers.ts";
-import { quotaProbe } from "../quota-state.ts";
-import { registerQuotaPlugin, type QuotaProbe } from "../quota-plugin-registry.ts";
+import { quotaProbe } from "../core/quota-state.ts";
+import { registerQuotaPlugin, type QuotaProbe } from "../core/quota-plugin-registry.ts";
 import { INTERN_AI_DISCOVERY_BASE } from "./config.ts";
 // 插件 id 住在一个没有依赖的地方（lib/intern-ai/quota-plugin-id.ts）：本模块与
 // register 互相引用，id 若在本模块里，register 在求值期读它就会撞上「还在初始化」。

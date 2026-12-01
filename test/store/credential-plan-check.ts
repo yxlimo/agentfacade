@@ -45,8 +45,8 @@ const { setSecret } = await import("../../lib/store.ts");
 const { createOpenPlatform } = await import("../../lib/open-platforms.ts");
 const { insertVendorPlatform } = await import("../shared/vendor-platform.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
-const { registerQuotaPlugin, allQuotaPlugins, quotaPluginOf } = await import("../../lib/quota-plugins.ts");
-const { pluginFieldOf } = await import("../../lib/quota-plugin-credentials.ts");
+const { registerQuotaPlugin, allQuotaPlugins, quotaPluginOf } = await import("../../lib/core/quota-plugins.ts");
+const { pluginFieldOf } = await import("../../lib/core/quota-plugin-credentials.ts");
 const { CredentialState } = await import("../../lib/gen/agentfacade/admin/v1/admin_pb.ts");
 
 /** 面板上的那一行，取出来比对的三样：label、形态、算不算推理凭据。 */
@@ -262,7 +262,7 @@ registerQuotaPlugin({
  * 只有 openai 那一族认额度插件：anthropic 声明过自己没有额度接口
  * （lib/kinds/anthropic.ts 的 declareNoQuotaPlugin），给它认插件就是多出两格永远
  * 没人问的凭据 —— 而面板画的格数与服务端要的段数得是同一个数（凭据计划按平台
- * 行的 kind 走，lib/quota-state.ts 的 quotaPluginOfAccount）。
+ * 行的 kind 走，lib/core/quota-state.ts 的 quotaPluginOfAccount）。
  */
 const OPEN_PLATFORMS = ["openai", "anthropic"] as const;
 

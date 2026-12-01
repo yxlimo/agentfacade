@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Json } from "../../lib/json.ts";
+import type { Json } from "../../lib/core/json.ts";
 
 // The path of this file, as the platform sees it. `new URL(...).pathname` is
 // a POSIX path — on Windows it starts with a slash ("/D:/projects/..."), and

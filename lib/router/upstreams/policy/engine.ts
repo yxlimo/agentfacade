@@ -4,7 +4,7 @@
 // policy: which account serves it, when the request moves on to the next
 // account, and what the failure is shaped into.
 
-import { log } from "../../../log.ts";
+import { log } from "../../../core/log.ts";
 import { AuthError } from "../../../credential.ts";
 import { clearCooldown, setCooldown } from "../../../cooldown.ts";
 import { cooldownForFailure, cooldownStamp } from "../../account-cooldown.ts";

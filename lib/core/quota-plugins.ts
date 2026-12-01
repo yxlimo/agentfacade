@@ -40,10 +40,10 @@ import {
 } from "./quota-plugin-registry.ts";
 // 引用即登记：四家在用的插件都在这一处进门。新增插件也加在这里 —— 别处 import
 // 插件文件等于把「哪些插件登记了」这份知识散出去。
-import "./qiniu/quota-plugin.ts";
-import "./sensenova/quota-plugin.ts";
-import "./intern-ai/quota-plugin.ts";
-import "./tokenrhythm/quota-plugin.ts";
+import "../qiniu/quota-plugin.ts";
+import "../sensenova/quota-plugin.ts";
+import "../intern-ai/quota-plugin.ts";
+import "../tokenrhythm/quota-plugin.ts";
 
 export {
   allQuotaPlugins,

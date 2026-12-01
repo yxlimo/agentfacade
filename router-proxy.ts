@@ -25,10 +25,10 @@
 //   Anthropic → Qoder  converted to Anthropic on the way in
 //   Anthropic → MiniMax passes through
 
-import { log } from "./lib/log.ts";
+import { log } from "./lib/core/log.ts";
 import { configNumber, configString, logConfig } from "./lib/config.ts";
 import { deleteSecret, listSecrets } from "./lib/store.ts";
-import { requireApiKey } from "./lib/api-keys.ts";
+import { requireApiKey } from "./lib/core/api-keys.ts";
 import { PLATFORMS, platformPolicy } from "./lib/platforms.ts";
 import { accountsOfPlatform } from "./lib/providers.ts";
 import { adminToken } from "./lib/admin/token.ts";
@@ -39,7 +39,7 @@ import { app } from "./lib/router/app.ts";
 import { modelsOfPlatform } from "./lib/router/catalog-routes.ts";
 import { startUpstreams } from "./lib/router/bootstrap.ts";
 import { assertLoginFlows } from "./lib/login-flow.ts";
-import { installFetchDispatcher } from "./lib/fetch-dispatcher.ts";
+import { installFetchDispatcher } from "./lib/core/fetch-dispatcher.ts";
 
 const PORT = configNumber("ROUTER_PORT", 6450);
 const HOST = configString("ROUTER_HOST", "0.0.0.0");

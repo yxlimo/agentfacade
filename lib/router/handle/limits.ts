@@ -1,6 +1,6 @@
 // lib/router/handle/limits.ts — unknown models, output budgets and empty answers
 
-import type { Json } from "../../json.ts";
+import type { Json } from "../../core/json.ts";
 import type { UpstreamContext } from "../upstreams/index.ts";
 import { markTerminalError } from "../deliver.ts";
 import Koa from "koa";

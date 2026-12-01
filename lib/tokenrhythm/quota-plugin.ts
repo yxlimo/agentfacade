@@ -13,8 +13,8 @@
 
 import type { BalanceLotView, QuotaView } from "../provider-kinds.ts";
 import type { ProviderRow } from "../providers.ts";
-import { quotaProbe } from "../quota-state.ts";
-import { registerQuotaPlugin, type QuotaProbe } from "../quota-plugin-registry.ts";
+import { quotaProbe } from "../core/quota-state.ts";
+import { registerQuotaPlugin, type QuotaProbe } from "../core/quota-plugin-registry.ts";
 import { tokenRhythmStatuses, type TokenRhythmAccountStatus } from "./wallet.ts";
 import { TOKENRHYTHM_INFER_BASE } from "./config.ts";
 // 插件 id 住在一个没有依赖的地方（lib/tokenrhythm/quota-plugin-id.ts）：本模块与

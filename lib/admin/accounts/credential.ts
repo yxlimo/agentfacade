@@ -17,7 +17,7 @@ import "../../kinds/index.ts";
 import { readCredential } from "../../minimax/auth.ts";
 import { openPlatformOf } from "../../open-platforms.ts";
 import { fetchOpenPlatformModels } from "../../open-platform-catalog.ts";
-import { quotaPluginOfAccount } from "../../quota-state.ts";
+import { quotaPluginOfAccount } from "../../core/quota-state.ts";
 import { clearDeadSession } from "../../session.ts";
 import { openPlatformOfAccount, parseCredentialId } from "../credentials.ts";
 import { credentialsOf } from "./views.ts";

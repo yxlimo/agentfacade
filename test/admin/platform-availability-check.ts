@@ -42,17 +42,17 @@ const UNIT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "availability-unit-"));
 process.env.FACADE_DATA_DIR = UNIT_DIR;
 
 const { addAccount, listProviders, setProviderEnabled, updateProvider } = await import("../../lib/providers.ts");
-const { quotaConclusionOf, quotaPluginIdOf } = await import("../../lib/quota-state.ts");
+const { quotaConclusionOf, quotaPluginIdOf } = await import("../../lib/core/quota-state.ts");
 const { cooldownStamp } = await import("../../lib/router/account-cooldown.ts");
 const { platformAvailability } = await import("../../lib/router/availability.ts");
 const { inferenceCredentialOf } = await import("../../lib/admin/accounts.ts");
 const { hasUsableCredential } = await import("../../lib/admin/credentials.ts");
 const { writeOpenPlatformKey } = await import("../../lib/open-platform-credentials.ts");
-const { writePluginField } = await import("../../lib/quota-plugin-credentials.ts");
+const { writePluginField } = await import("../../lib/core/quota-plugin-credentials.ts");
 const { QINIU_ACCOUNT_FIELD } = await import("../../lib/qiniu/account.ts");
 const { qiniuQuotaPlugin } = await import("../../lib/qiniu/quota-plugin.ts");
 const { QINIU_INFER_BASE } = await import("../../lib/qiniu/config.ts");
-const { putHealthSnapshot, clearHealthSnapshot } = await import("../../lib/health-cache.ts");
+const { putHealthSnapshot, clearHealthSnapshot } = await import("../../lib/core/health-cache.ts");
 const { setCooldown, clearCooldown } = await import("../../lib/cooldown.ts");
 
 // 厂商那几行不再由代码补（平台行是用户在面板上自己建的）：这一节要用的行，
@@ -467,8 +467,8 @@ section("排队：最近每次请求都排不上去时，绿的就绪是假的")
 
 // 排队不冷却账号（lib/router/account-cooldown.ts），凭据、额度、开关也都好着 ——
 // 判定看得见的四样里一样都不动，所以这一档只能靠「最近几次请求的结果」来判：
-// 记账住在 lib/upstream-failures.ts（纯内存，最多 20 条），窗口由判定给（十分钟）。
-const { noteUpstreamFailure, recentUpstreamFailures } = await import("../../lib/upstream-failures.ts");
+// 记账住在 lib/core/upstream-failures.ts（纯内存，最多 20 条），窗口由判定给（十分钟）。
+const { noteUpstreamFailure, recentUpstreamFailures } = await import("../../lib/core/upstream-failures.ts");
 const { listCooldowns } = await import("../../lib/cooldown.ts");
 const { upstreamStateOf } = await import("../../lib/admin/upstreams.ts");
 const { UpstreamState } = await import("../../lib/gen/agentfacade/admin/v1/admin_pb.ts");

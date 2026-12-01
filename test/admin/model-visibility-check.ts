@@ -70,7 +70,7 @@ function fakeCtx(body: unknown = {}, params: Record<string, string> = {}): FakeC
 await import("../../lib/kinds/index.ts");
 const { addAccount } = await import("../../lib/providers.ts");
 const { setSecret } = await import("../../lib/store.ts");
-const { putHealthSnapshot } = await import("../../lib/health-cache.ts");
+const { putHealthSnapshot } = await import("../../lib/core/health-cache.ts");
 const { serveModels } = await import("../../lib/router/catalog-routes.ts");
 const { handle } = await import("../../lib/router/handle.ts");
 const { routeInGroup } = await import("../../lib/router/routes.ts");

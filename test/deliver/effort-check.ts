@@ -18,7 +18,7 @@ import {
   thinkingIntentOf,
 } from "../../lib/dialect/request.ts";
 import { check, finish, section } from "../shared/harness.ts";
-import type { Json } from "../../lib/json.ts";
+import type { Json } from "../../lib/core/json.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

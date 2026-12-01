@@ -13,7 +13,7 @@
 // list the upstream published — its age says whether to fetch again, never
 // that the list itself is wrong.
 
-import { log } from "../log.ts";
+import { log } from "../core/log.ts";
 import { syncPlatformModels } from "../open-platforms.ts";
 import { peekCached, setCached } from "../store.ts";
 

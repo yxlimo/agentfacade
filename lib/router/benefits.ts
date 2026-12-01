@@ -8,7 +8,7 @@
 // The switch decides which accounts take part; one that is off is not looked
 // at.
 
-import { log } from "../log.ts";
+import { log } from "../core/log.ts";
 import { runBenefits, type BenefitOutcome, type BenefitUpstream } from "../benefits.ts";
 
 export interface BenefitsOptions {
@@ -81,7 +81,7 @@ export class BenefitsRunner {
   /**
    * Take the benefits now.
    *
-   * There is no timer of its own: the periodic runner (lib/periodic.ts) calls
+   * There is no timer of its own: the periodic runner (lib/core/periodic.ts) calls
    * this, so a login state has one timer over it, not two.
    */
 }

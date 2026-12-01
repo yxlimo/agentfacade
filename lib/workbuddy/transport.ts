@@ -20,7 +20,7 @@
 // opening line of the system prompt and refuses a request that names another
 // client (see lib/workbuddy/identity.ts).
 
-import type { Json } from "../json.ts";
+import type { Json } from "../core/json.ts";
 import { createHash } from "node:crypto";
 import { AuthError } from "../credential.ts";
 import { withCooldownUntil, withUpstreamAnswer, withBusinessCode, retryAfterMs } from "../upstream-status.ts";
@@ -29,7 +29,7 @@ import { logCredentialRejection, logUpstreamBody, logUpstreamPayload } from "./u
 import { businessCodeOfBody } from "../upstream-status.ts";
 import { businessCodeOfPayload, isBusinessErrorEnvelope } from "../upstream-status.ts";
 import { ClientGoneError } from "../router/deliver.ts";
-import { scrubForClient } from "../log-scrub.ts";
+import { scrubForClient } from "../core/log-scrub.ts";
 import {
   chatBase,
   chatHeaders,
@@ -39,8 +39,8 @@ import {
   type WorkBuddySession,
 } from "./auth.ts";
 import { clampEffort, curateCatalog, parseRemoteCatalog, workBuddyFallbackModels, type WorkBuddyModel } from "./models.ts";
-import { cliFetch } from "../http.ts";
-import { readOpenAIChunks, SSE_DONE } from "../sse-stream.ts";
+import { cliFetch } from "../core/http.ts";
+import { readOpenAIChunks, SSE_DONE } from "../core/sse-stream.ts";
 import { catalogTtlMs, readStoredCatalog, writeStoredCatalog } from "./catalog-store.ts";
 
 export const CHAT_PATH = "/v2/chat/completions";

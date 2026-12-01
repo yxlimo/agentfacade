@@ -73,7 +73,7 @@
 
 ## 日志
 
-后端只用 `lib/log.ts` 的 `log.debug/info/warn/error`，不要直接 `console.*`（`tools/`、`test/`、`scripts/`、`config-cli.ts` 除外，那里的 console 是产品输出或测试结果）。消息文本照原样传，默认格式逐字节输出，线上靠 `podman logs | grep '[ZCODE]'` 这类用法排查，改一个字就断。
+后端只用 `lib/core/log.ts` 的 `log.debug/info/warn/error`，不要直接 `console.*`（`tools/`、`test/`、`scripts/`、`config-cli.ts` 除外，那里的 console 是产品输出或测试结果）。消息文本照原样传，默认格式逐字节输出，线上靠 `podman logs | grep '[ZCODE]'` 这类用法排查，改一个字就断。
 
 两个环境变量（直接读 `process.env`，不走 `lib/config.ts`，因为日志要在库打开之前就能用）：`FACADE_LOG_LEVEL` 取 `debug|info|warn|error|silent`，默认 `info`；`FACADE_LOG_FORMAT=json` 时每行输出一个 JSON 对象（带 `level`、`message`、`timestamp`），其余情况用纯文本。
 

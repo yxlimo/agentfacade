@@ -96,12 +96,12 @@ import {
   unavailableCooldownMs,
 } from "../cooldown.ts";
 import { cooldownUntilOf } from "../upstream-status.ts";
-import { exhaustedPlanWindowEndsAt, planWindowEndsAt } from "../plan-window.ts";
+import { exhaustedPlanWindowEndsAt, planWindowEndsAt } from "../core/plan-window.ts";
 import { classifyUpstreamError, isDegradableUpstreamError } from "./provider-selection.ts";
 
-// 套餐窗口那一问住在 lib/plan-window.ts：admin 层也算同一个时间，它不引路由层。
+// 套餐窗口那一问住在 lib/core/plan-window.ts：admin 层也算同一个时间，它不引路由层。
 // 这里转出去，调用方的 import 不用改。
-export { planWindowEndsAt } from "../plan-window.ts";
+export { planWindowEndsAt } from "../core/plan-window.ts";
 
 /** 恢复时间之后再多留一分钟：上游说的那一刻是开始恢复，不是那一刻就好。 */
 export const COOLDOWN_GRACE_MS = 60_000;

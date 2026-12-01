@@ -27,7 +27,7 @@ process.env.FACADE_DATA_DIR = tmp;
 
 const { openaiStreamToAnthropic } = await import("../../lib/dialect/stream.ts");
 
-import type { Json } from "../../lib/json.ts";
+import type { Json } from "../../lib/core/json.ts";
 /** 把一组帧喂给转换器，返回它吐出来的每一帧。 */
 async function frames(chunks: unknown[]): Promise<string[]> {
   const out: string[] = [];

@@ -17,7 +17,7 @@
 
 import { createHash } from "node:crypto";
 import { configString } from "./config.ts";
-import type { Json } from "./json.ts";
+import type { Json } from "./core/json.ts";
 
 /** A session id found in a request, and where it was found. */
 export interface SessionKey {

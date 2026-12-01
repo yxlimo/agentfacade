@@ -9,12 +9,12 @@
 // 请求体是 Anthropic 原生的，外加 ZCode 的两个字段：thinking 与
 // output_config（思考档位），还有 metadata.user_id。
 
-import { log } from "../log.ts";
-import type { Json } from "../json.ts";
+import { log } from "../core/log.ts";
+import type { Json } from "../core/json.ts";
 import crypto from "node:crypto";
 import { configString } from "../config.ts";
 import { AuthError } from "../credential.ts";
-import { scrubForClient, scrubForLog } from "../log-scrub.ts";
+import { scrubForClient, scrubForLog } from "../core/log-scrub.ts";
 import { withUpstreamStatus } from "../upstream-status.ts";
 import { GatewayPageError, isGatewayPage } from "../upstream-gateway-page.ts";
 import { ZCODE_BASE, ZCODE_VERSION, loadSession, type ZcodeSession } from "./auth.ts";

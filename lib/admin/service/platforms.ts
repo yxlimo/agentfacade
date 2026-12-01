@@ -19,7 +19,7 @@ import {
   SetPlatformPolicyResponseSchema,
   UpdatePlatformResponseSchema,
 } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
-import { log } from "../../log.ts";
+import { log } from "../../core/log.ts";
 import { adminError } from "../error-codes.ts";
 import { policyErrorText, policyFromEnum } from "../policy.ts";
 import { deleteAccount } from "../accounts.ts";
@@ -35,8 +35,8 @@ import {
 } from "../../open-platforms.ts";
 import { refreshOpenPlatformCatalog } from "../../open-platform-catalog.ts";
 import { isSimulatedClientKind } from "../../platform-catalog.ts";
-import { allQuotaPlugins } from "../../quota-plugin-registry.ts";
-import { quotaPluginOfAccount } from "../../quota-state.ts";
+import { allQuotaPlugins } from "../../core/quota-plugin-registry.ts";
+import { quotaPluginOfAccount } from "../../core/quota-state.ts";
 import { forgetPlatformPolicy, setPlatformPolicy as writePlatformPolicy } from "../../platforms.ts";
 import { accountsOfPlatform } from "../../providers.ts";
 import { openPlatformMessage, platformMessages } from "./platform-view.ts";

@@ -27,7 +27,7 @@ import { configNumber } from "../config.ts";
 import { ZCODE_BASE, ZCODE_VERSION, loadSession } from "./auth.ts";
 import { setZcodeCapabilities } from "./models.ts";
 import { zcodePlatformHeaders } from "./transport.ts";
-import type { Json } from "../json.ts";
+import type { Json } from "../core/json.ts";
 
 interface RawBucket {
   show_name?: unknown;

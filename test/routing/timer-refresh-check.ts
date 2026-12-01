@@ -126,7 +126,7 @@ console.log("");
 console.log("定时器不叠着跑");
 
 // 让一轮跑久一点：第二轮在第一轮没结束时来了，不该叠上去。
-const { runPeriodicOnce } = await import("../../lib/periodic.ts");
+const { runPeriodicOnce } = await import("../../lib/core/periodic.ts");
 const { addAccount } = await import("../../lib/providers.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 ensureSimulatedPlatform("qoder");

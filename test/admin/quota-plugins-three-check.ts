@@ -28,7 +28,7 @@ const { addAccount } = await import("../../lib/providers.ts");
 // 种类与插件都是导入时登记的：导入它，它们才都在。
 await import("../../lib/kinds/index.ts");
 const { kindOf } = await import("../../lib/provider-kinds.ts");
-const { allQuotaPlugins, quotaPluginOf } = await import("../../lib/quota-plugins.ts");
+const { allQuotaPlugins, quotaPluginOf } = await import("../../lib/core/quota-plugins.ts");
 const { senseNovaPoolsPlugin } = await import("../../lib/sensenova/quota-plugin.ts");
 const { tokenRhythmWalletPlugin } = await import("../../lib/tokenrhythm/quota-plugin.ts");
 const { internAiCreditsPlugin } = await import("../../lib/intern-ai/quota-plugin.ts");
@@ -700,7 +700,7 @@ check(
 
 // 2. 行上的地址是陌生域名：插件不认这一行，额度就是没有 —— 一台都不问。
 //    这是反证：匹配要是没了（或者兜底到行上地址），这里就该有请求出去。
-const { quotaPluginForBaseUrl } = await import("../../lib/quota-plugins.ts");
+const { quotaPluginForBaseUrl } = await import("../../lib/core/quota-plugins.ts");
 const selfSense = createOpenPlatform({ id: "self-sensenova", label: "陌生地址的平台", baseUrl: SELF });
 check("陌生地址的平台建得起来（SenseNova）", selfSense.ok === true, selfSense.message);
 const selfSenseId = accountOf("self-sensenova", "陌生地址的账号").row;
@@ -819,7 +819,7 @@ check("别的行的地址没被动", JSON.stringify(db.prepare("SELECT id, base_
 section("刷新快照时走的是插件");
 
 const { refreshHealthSnapshot } = await import("../../lib/admin/upstreams.ts");
-const { peekHealthSnapshot } = await import("../../lib/health-cache.ts");
+const { peekHealthSnapshot } = await import("../../lib/core/health-cache.ts");
 
 // 三家都答「问到了」：这一轮的份才写得进去。会话先补回来（上面有几段清过）。
 senseSession();

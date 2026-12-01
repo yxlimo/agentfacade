@@ -14,8 +14,8 @@ import {
   UpstreamQuotaSchema,
   type UpstreamQuota,
 } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
-import { peekHealthSnapshot } from "../../health-cache.ts";
-import { quotaConclusionOf, quotaPluginIdOf, type QuotaConclusion } from "../../quota-state.ts";
+import { peekHealthSnapshot } from "../../core/health-cache.ts";
+import { quotaConclusionOf, quotaPluginIdOf, type QuotaConclusion } from "../../core/quota-state.ts";
 import { accountsOfPlatform, provider, type ProviderRow } from "../../providers.ts";
 import { isPlatform } from "../../platforms.ts";
 import { listProviders } from "../../providers.ts";

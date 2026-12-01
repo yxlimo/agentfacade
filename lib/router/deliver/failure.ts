@@ -1,9 +1,9 @@
 import type Koa from "koa";
-import { log } from "../../log.ts";
+import { log } from "../../core/log.ts";
 import { jsonAt, jsonObjectOf, type JsonValue } from "../../dialect/json-value.ts";
 import { AuthError } from "../../credential.ts";
-import { sseEvent } from "../../sse-stream.ts";
-import { scrubForClient } from "../../log-scrub.ts";
+import { sseEvent } from "../../core/sse-stream.ts";
+import { scrubForClient } from "../../core/log-scrub.ts";
 import { classifyUpstreamError } from "../provider-selection.ts";
 import { replyState, ClientGoneError } from "./context.ts";
 import { StreamIdleError, retryableIdleMessage } from "./idle.ts";

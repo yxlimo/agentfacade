@@ -1,6 +1,6 @@
 // lib/dialect/json-value.ts — values that actually came off the wire
 //
-// lib/json.ts keeps its loose index signature for payloads parsed elsewhere
+// lib/core/json.ts keeps its loose index signature for payloads parsed elsewhere
 // New parse boundaries take JsonValue and narrow it through these helpers
 // instead of scattering field assertions across call sites
 

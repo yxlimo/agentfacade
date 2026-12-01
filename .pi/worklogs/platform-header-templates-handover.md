@@ -143,7 +143,7 @@ function validateHeaderTemplates(raw: unknown):
 - **会话提取只在 `extractSessionKey`**：主线 `99b9f25` 的 `lib/session-id.ts` 导出
   `extractSessionKey(headers: Record<string, unknown>, body: Json): { id, source } | null`
   （走 SESSION_HEADER 设置）与 `sessionIdFrom(...)`。转发层用 `extractSessionKey`；
-  `Json` 来自 `lib/json.ts`。**不要自己写第二套提取**。extract 拿不到 → 400。
+  `Json` 来自 `lib/core/json.ts`。**不要自己写第二套提取**。extract 拿不到 → 400。
 - **400 的边界**：只有当某个模板值含 `{session-id}` 且提取失败才 400；纯常量头即使没有会话
   也照发。文案由 `missingSessionMessage(label, headerName)` 生成，含平台名、哪个头、试过哪些
   来源、怎么配。`resolveForwardedHeaders` 在渲染之前就把会话取好，取不到一次就打回。

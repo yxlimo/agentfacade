@@ -8,8 +8,8 @@
 
 import { authLog } from "../../credential.ts";
 import type { CatalogModel } from "../../catalog-models.ts";
-import { recentUpstreamFailures } from "../../upstream-failures.ts";
-import { dataDir } from "../../paths.ts";
+import { recentUpstreamFailures } from "../../core/upstream-failures.ts";
+import { dataDir } from "../../core/paths.ts";
 import { kindOf, type HealthSnapshot } from "../../provider-kinds.ts";
 import type { ProviderRow } from "../../providers.ts";
 import type { Platform } from "../../platforms.ts";
@@ -194,7 +194,7 @@ const QUEUE_MIN_ATTEMPTS = 2;
  * 判据是「最近的每一个记录都是排队」—— 记录里有一条成功就不是：这个平台发得
  * 出去，只是时不时要等。
  *
- * 只看最近那几次（lib/upstream-failures.ts，最多 20 条）与窗口内的：排队是会
+ * 只看最近那几次（lib/core/upstream-failures.ts，最多 20 条）与窗口内的：排队是会
  * 过去的，拿两小时前的排队说事就是一个永远摘不掉的黄灯。
  */
 function queuedEveryTime(platform: string, now: number): boolean {

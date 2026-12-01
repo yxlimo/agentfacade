@@ -14,7 +14,7 @@ import {
   vendorUnauthorized,
   type VendorProbe,
 } from "../provider-kinds.ts";
-import type { Json } from "../json.ts";
+import type { Json } from "../core/json.ts";
 
 /** The summary endpoint. Note: this one has no /v2 prefix. */
 const SUMMARY_PATH = "/billing/meter/get-user-resource-summary";

@@ -1,6 +1,6 @@
 ---
 name: be-core-shared
-description: 公共基础设施与门禁工具：HTTP/日志/环境/路径/SSE/超时与失败分类、额度插件的注册与状态映射，以及 tools/ 下的校验工具（lib/http.ts、lib/log*.ts、lib/env.ts、lib/sse-stream.ts、lib/quota-*.ts、tools/**）。
+description: 公共基础设施与门禁工具：HTTP/日志/环境/路径/SSE/超时与失败分类、额度插件的注册与状态映射，以及 tools/ 下的校验工具（lib/core/http.ts、lib/log*.ts、lib/core/env.ts、lib/core/sse-stream.ts、lib/quota-*.ts、tools/**）。
 inheritSkills: false
 inheritProjectContext: true
 thinking: medium
@@ -12,25 +12,25 @@ extend:
   permissions:
     scope: ["."]
     write:
-      - lib/http.ts
-      - lib/json.ts
-      - lib/log.ts
-      - lib/log-scrub.ts
-      - lib/env.ts
-      - lib/ids.ts
-      - lib/paths.ts
-      - lib/sse-stream.ts
-      - lib/fetch-dispatcher.ts
+      - lib/core/http.ts
+      - lib/core/json.ts
+      - lib/core/log.ts
+      - lib/core/log-scrub.ts
+      - lib/core/env.ts
+      - lib/core/ids.ts
+      - lib/core/paths.ts
+      - lib/core/sse-stream.ts
+      - lib/core/fetch-dispatcher.ts
       - lib/dns-resolver.ts
-      - lib/upstream-failures.ts
-      - lib/health-cache.ts
-      - lib/periodic.ts
-      - lib/plan-window.ts
-      - lib/api-keys.ts
-      - lib/quota-plugins.ts
-      - lib/quota-state.ts
-      - lib/quota-plugin-registry.ts
-      - lib/quota-plugin-credentials.ts
+      - lib/core/upstream-failures.ts
+      - lib/core/health-cache.ts
+      - lib/core/periodic.ts
+      - lib/core/plan-window.ts
+      - lib/core/api-keys.ts
+      - lib/core/quota-plugins.ts
+      - lib/core/quota-state.ts
+      - lib/core/quota-plugin-registry.ts
+      - lib/core/quota-plugin-credentials.ts
       - tools/**
       - test/shared/**
       - test/misc/**
@@ -88,18 +88,18 @@ extend:
 
 ## 范围
 
-- 传输与解析：`lib/http.ts`、`lib/sse-stream.ts`、`lib/fetch-dispatcher.ts`、`lib/dns-resolver.ts`、`lib/json.ts`
-- 运行时基础：`lib/env.ts`、`lib/paths.ts`、`lib/ids.ts`、`lib/plan-window.ts`、`lib/periodic.ts`、`lib/health-cache.ts`
-- 日志：`lib/log.ts`、`lib/log-scrub.ts`
-- 失败与额度：`lib/upstream-failures.ts`、`lib/quota-plugins.ts`、`lib/quota-state.ts`、`lib/quota-plugin-registry.ts`、`lib/quota-plugin-credentials.ts`
-- 凭据编址：`lib/api-keys.ts`
+- 传输与解析：`lib/core/http.ts`、`lib/core/sse-stream.ts`、`lib/core/fetch-dispatcher.ts`、`lib/dns-resolver.ts`、`lib/core/json.ts`
+- 运行时基础：`lib/core/env.ts`、`lib/core/paths.ts`、`lib/core/ids.ts`、`lib/core/plan-window.ts`、`lib/core/periodic.ts`、`lib/core/health-cache.ts`
+- 日志：`lib/core/log.ts`、`lib/core/log-scrub.ts`
+- 失败与额度：`lib/core/upstream-failures.ts`、`lib/core/quota-plugins.ts`、`lib/core/quota-state.ts`、`lib/core/quota-plugin-registry.ts`、`lib/core/quota-plugin-credentials.ts`
+- 凭据编址：`lib/core/api-keys.ts`
 - 工具：`tools/**`（`tools/probes/**` 归 `be-upstreams`）
 
 ## 边界
 
 - 不改 `lib/router/**`、`lib/admin/**`、`lib/store/**`、`lib/kinds/**`、各家 `lib/<kind>/**`、`web/**`、契约与生成物
 - 判断「要不要换账号」的判据在 `lib/router/provider-selection.ts`；这里的失败分类只描述事实（可不可重试、调用方该不该重发），不替路由做决定
-- 额度插件只实现 `probe(account)`；状态如何影响降级、冷却、快照由 `lib/quota-state.ts` 统一处理，映射只写一处
+- 额度插件只实现 `probe(account)`；状态如何影响降级、冷却、快照由 `lib/core/quota-state.ts` 统一处理，映射只写一处
 
 ## 验收
 

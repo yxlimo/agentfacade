@@ -27,9 +27,9 @@ import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { readEnvValue } from "../env.ts";
-import type { Json } from "../json.ts";
-import { dataDir } from "../paths.ts";
+import { readEnvValue } from "../core/env.ts";
+import type { Json } from "../core/json.ts";
+import { dataDir } from "../core/paths.ts";
 
 /**
  * The environments the component knows about.

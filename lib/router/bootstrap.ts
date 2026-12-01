@@ -4,13 +4,13 @@
 // in here, in the background), then the catalogues that need one. The periodic
 // timer starts once, not once per account — a token is one-shot, and a second
 // refresh of the same session looks like a replay to the platform
-// (lib/periodic.ts).
+// (lib/core/periodic.ts).
 
-import { log } from "../log.ts";
+import { log } from "../core/log.ts";
 import { configNumber } from "../config.ts";
 import { AuthError } from "../credential.ts";
 import { readCredential } from "../minimax/auth.ts";
-import { startPeriodic } from "../periodic.ts";
+import { startPeriodic } from "../core/periodic.ts";
 import { qoderStatus } from "../qoder/auth.ts";
 import { workbuddyStatus } from "../workbuddy/auth.ts";
 import {
@@ -55,7 +55,7 @@ export function startUpstreams(): void {
 
   // One timer for everything periodic: the tokens are refreshed, the
   // check-ins are taken and the state is read, one after another (see
-  // lib/periodic.ts). The client does the same in the background, so
+  // lib/core/periodic.ts). The client does the same in the background, so
   // nobody has to ask for a new token and a request never waits for one.
   //
   // It starts once, not once per account: two timers would ask the platform
@@ -122,7 +122,7 @@ export function startUpstreams(): void {
   }
 
   // The daily benefits of the China accounts — the check-in, the growth centre
-  // and the campaigns — run on the periodic timer (lib/periodic.ts).
+  // and the campaigns — run on the periodic timer (lib/core/periodic.ts).
 
   // The usage log grows one row per request, so the old rows go. The startup
   // run does the first pass; this one catches the records that age out while

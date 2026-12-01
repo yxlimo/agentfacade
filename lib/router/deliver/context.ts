@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import type Koa from "koa";
-import { log } from "../../log.ts";
+import { log } from "../../core/log.ts";
 
 /** Only structural counts — no answer text ever leaves this layer. */
 export interface AnswerSegments {

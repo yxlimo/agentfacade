@@ -1,8 +1,8 @@
-import { log } from "../../log.ts";
+import { log } from "../../core/log.ts";
 import crypto from "node:crypto";
 import { deleteCached, listCached, peekCached, setCached, withLock } from "../../store.ts";
 import { AuthError, authLog } from "../../credential.ts";
-import { dataDir } from "../../paths.ts";
+import { dataDir } from "../../core/paths.ts";
 // Side-effect import: this module registers minimax's login flow
 import "../../minimax/oauth.ts";
 import type { DeviceAuthorization as MinimaxDeviceAuthorization } from "../../minimax/oauth.ts";

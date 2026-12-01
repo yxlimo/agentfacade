@@ -1,12 +1,12 @@
 // lib/qoder/legacy/request.ts — the signed request: the session, the signature
 // and the body Qoder expects.
 
-import { log } from "../../log.ts";
-import type { Json } from "../../json.ts";
+import { log } from "../../core/log.ts";
+import type { Json } from "../../core/json.ts";
 import { configString } from "../../config.ts";
 import crypto from "node:crypto";
 import { AuthError } from "../../credential.ts";
-import { scrubForClient, scrubForLog } from "../../log-scrub.ts";
+import { scrubForClient, scrubForLog } from "../../core/log-scrub.ts";
 import { withUpstreamAnswer } from "../../upstream-status.ts";
 import {
   ensureCredential,

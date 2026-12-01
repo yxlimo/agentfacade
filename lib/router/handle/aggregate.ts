@@ -1,7 +1,7 @@
 // lib/router/handle/aggregate.ts — the published-model route and its candidates
 
-import { log } from "../../log.ts";
-import type { Json } from "../../json.ts";
+import { log } from "../../core/log.ts";
+import type { Json } from "../../core/json.ts";
 import Koa from "koa";
 import { AuthError } from "../../credential.ts";
 import { select, SelectionStop, byWeight, sessionTargetOrder } from "../selection.ts";

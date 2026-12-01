@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { dbPath } from "../paths.ts";
+import { dbPath } from "../core/paths.ts";
 // 表长什么样：建表语句归 lib/store/schema.ts。
 import { createTables } from "./schema.ts";
 // 一次性迁移：顺序是行为的一部分（哪个先跑决定旧库能不能正确升级），不许重排。

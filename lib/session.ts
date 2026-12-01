@@ -14,7 +14,7 @@
 import { AuthError, authLog, tokenFingerprint, type Credential } from "./credential.ts";
 import { configNumber } from "./config.ts";
 import { jsonObjectOf } from "./dialect/json-value.ts";
-import { dataDir } from "./paths.ts";
+import { dataDir } from "./core/paths.ts";
 import { LockUnavailableError, getSecret, setSecret, withLock } from "./store.ts";
 
 /** The fields every session file has. */
@@ -143,7 +143,7 @@ export function clearDeadSession(id: string): void {
  *
  * - 平台拒过的会话不再问：问一次是同样的答复，白白浪费往返。
  * - 没到临期不换：令牌是一次性的，多换一次就多一次被平台当成重放的机会。
- * - 只有一处换令牌：定时器（lib/periodic.ts）。请求那一条路不换。
+ * - 只有一处换令牌：定时器（lib/core/periodic.ts）。请求那一条路不换。
  */
 
 /** 平台对换令牌的回答。 */

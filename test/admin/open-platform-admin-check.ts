@@ -437,7 +437,7 @@ check("库里的名字没变", openPlatformOf("acme")?.label === "Acme Cloud", S
 // 额度插件不再有「选」这一说：地址对上哪家插件的规范推理地址，插件就是哪家。
 // 把地址改成七牛的那台：ListUpstreams 上这个平台的账号就该多出「额度 Cookie」
 // 那一段（插件按地址认出来，凭据跟着插件走）。
-const { quotaPluginForBaseUrl } = await import("../../lib/quota-plugins.ts");
+const { quotaPluginForBaseUrl } = await import("../../lib/core/quota-plugins.ts");
 const withPlugin = await guard(() => updatePlatform({
   id: "acme",
   label: "Acme Cloud",
@@ -875,7 +875,7 @@ check(
 );
 // 厂商那五家不在下拉里，也从登记表里退场了：迁移后的行上是 kind=openai，
 // 登记表里没有它们 —— 默认地址改由迁移写进行里（lib/store.ts 的
-// LEGACY_VENDOR_KINDS，地址表另有一份在 lib/quota-plugin-registry.ts 的
+// LEGACY_VENDOR_KINDS，地址表另有一份在 lib/core/quota-plugin-registry.ts 的
 // VENDOR_INFERENCE_BASES，给额度端点用）。
 const VENDOR_KINDS = ["qiniu", "xinghuo", "sensenova", "intern-ai", "tokenrhythm"];
 check(
@@ -1168,7 +1168,7 @@ await guard(() => deletePlatform({ id: "quota-kind-openai" }));
 // 每一格的名字只有一处产出：插件自己的声明。契约上发出去的必须就是它 ——
 // 面板拿它画那一格，凭据行上的 label 也是同一个值。逐个插件逐段比，不手写
 // 一份「应当叫什么」：手写的那份就是第二套词的源头。
-const { allQuotaPlugins } = await import("../../lib/quota-plugins.ts");
+const { allQuotaPlugins } = await import("../../lib/core/quota-plugins.ts");
 for (const declared of allQuotaPlugins()) {
   const sent = (plugins.plugins ?? []).find((p) => p.id === declared.id);
   check(`插件 ${declared.id}：上了契约`, Boolean(sent), declared.id);

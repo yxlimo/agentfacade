@@ -5,7 +5,7 @@
 // 过程（凭据、额度、冷却、排队）在同目录的 judgment.ts。
 
 import { listCooldowns } from "../../cooldown.ts";
-import { peekHealthSnapshot } from "../../health-cache.ts";
+import { peekHealthSnapshot } from "../../core/health-cache.ts";
 import type { CatalogModel } from "../../catalog-models.ts";
 import { listProviders, type ProviderRow } from "../../providers.ts";
 import { platformOfAny, type Platform } from "../../platforms.ts";

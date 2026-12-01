@@ -13,7 +13,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { Json } from "../../lib/json.ts";
+import type { Json } from "../../lib/core/json.ts";
 // Type-only, so it stays erased and the config-reads-at-import rule above holds.
 import type { ZcodeSession } from "../../lib/zcode/auth.ts";
 import { check, finish } from "../shared/harness.ts";

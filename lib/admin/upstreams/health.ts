@@ -3,12 +3,12 @@
 // 问上游是慢的那一半（十几个请求、五个平台），所以答案放在数据库里，后台
 // 按时刷新，端点回答最后已知的状态。别家（lib/router/、面板）读的是同一份。
 
-import { log } from "../../log.ts";
+import { log } from "../../core/log.ts";
 import { configNumber } from "../../config.ts";
 import { OPEN_PLATFORM_KIND_NAME } from "../../open-platforms.ts";
-import { quotaPluginOf, type QuotaProbe } from "../../quota-plugin-registry.ts";
-import { applyProbeEffect, quotaPluginIdOf, quotaProbe } from "../../quota-state.ts";
-import { clearHealthSnapshot, peekHealthSnapshot, putHealthSnapshot } from "../../health-cache.ts";
+import { quotaPluginOf, type QuotaProbe } from "../../core/quota-plugin-registry.ts";
+import { applyProbeEffect, quotaPluginIdOf, quotaProbe } from "../../core/quota-state.ts";
+import { clearHealthSnapshot, peekHealthSnapshot, putHealthSnapshot } from "../../core/health-cache.ts";
 import { isPlatform } from "../../platforms.ts";
 import { accountsOfPlatform, listProviders, provider } from "../../providers.ts";
 import { mergePendingClaims, zcodeClaimSnapshot } from "../../zcode/auto-claim.ts";
@@ -38,7 +38,7 @@ import { miniMaxBalance, miniMaxCodeTokenPlan, miniMaxCreditFallback, miniMaxCre
  * upstreams arrived (each upstream has its own numbers now), and an old
  * snapshot read as a new one would say the wrong thing.
  *
- * The id lives in lib/health-cache.ts: the routing layer reads the snapshot
+ * The id lives in lib/core/health-cache.ts: the routing layer reads the snapshot
  * too (a plan window says when a rate limit resets), and it should not have to
  * pull this whole module in for one string.
  */
@@ -208,7 +208,7 @@ export async function refreshHealthSnapshot(): Promise<void> {
  *
  * 每一种结论都写 —— 面板要能回答「为什么这里没有数字」：「没填凭据」「凭据
  * 被拒」「问不到」是三件不同的事，只写问到的那几种会把它们全变回「不知道」。
- * 结论带来的副作用（写冷却、交给凭据线）由 lib/quota-state.ts 统一做。
+ * 结论带来的副作用（写冷却、交给凭据线）由 lib/core/quota-state.ts 统一做。
  *
  * 对不上插件（地址认不出）、或者认出的插件没登记：不写。那不是「问过了」，
  * 是没人去问。

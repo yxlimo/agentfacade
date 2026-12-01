@@ -26,22 +26,22 @@
 // 上游的业务码与 data.message 原样带回去：那一套映射是猜的，而猜错的话
 // 面板会说错原因 —— 让面板念上游的原话。
 
-import { log } from "../log.ts";
+import { log } from "../core/log.ts";
 import { configNumber } from "../config.ts";
-import { scrubForLog } from "../log-scrub.ts";
+import { scrubForLog } from "../core/log-scrub.ts";
 import { provider } from "../providers.ts";
 import { ZCODE_BASE, loadSession } from "./auth.ts";
 import { claimPlan, type ZcodeClaimResult } from "./claim.ts";
 import { recordClaimSnapshot } from "./auto-claim.ts";
 import { zcodeQuota } from "./credits.ts";
 import { fetchTouch, offerKey } from "./marketing.ts";
-import type { Json } from "../json.ts";
+import type { Json } from "../core/json.ts";
 import {
   ZCODE_CLAIM_APP_VERSION,
   ZCODE_CLIENT_PLATFORM,
   zcodePlatformApiHeaders,
 } from "./transport.ts";
-import { peekHealthSnapshot } from "../health-cache.ts";
+import { peekHealthSnapshot } from "../core/health-cache.ts";
 import type { HealthSnapshot } from "../provider-kinds.ts";
 
 /** 问一轮就收手（毫秒）。 */

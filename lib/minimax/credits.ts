@@ -17,7 +17,7 @@ import {
   vendorUnauthorized,
   type VendorProbe,
 } from "../provider-kinds.ts";
-import type { Json } from "../json.ts";
+import type { Json } from "../core/json.ts";
 import { resolveHost } from "./hosts.ts";
 
 /**

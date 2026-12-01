@@ -58,7 +58,7 @@ const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.t
 const { kindOf } = await import("../../lib/provider-kinds.ts");
 const { platformCooling } = await import("../../lib/admin/upstream-state.ts");
 const { platformAvailability } = await import("../../lib/admin/platform-state.ts");
-const { putHealthSnapshot, clearHealthSnapshot } = await import("../../lib/health-cache.ts");
+const { putHealthSnapshot, clearHealthSnapshot } = await import("../../lib/core/health-cache.ts");
 
 import { check, section, finish } from "../shared/harness.ts";
 

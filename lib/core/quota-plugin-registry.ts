@@ -10,8 +10,8 @@
 // 的其余部分在 lib/quota-plugins.ts。
 
 import type { QuotaState } from "./quota-state.ts";
-import type { QuotaView } from "./provider-kinds.ts";
-import type { ProviderRow } from "./providers.ts";
+import type { QuotaView } from "../provider-kinds.ts";
+import type { ProviderRow } from "../providers.ts";
 
 /** 面板按它渲染的一个输入框。 */
 export interface QuotaField {

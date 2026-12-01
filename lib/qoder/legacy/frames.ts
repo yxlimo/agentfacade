@@ -1,7 +1,7 @@
 // lib/qoder/legacy/frames.ts — the private SSE format, unwrapped into plain
 // OpenAI chunks.
 
-import type { Json } from "../../json.ts";
+import type { Json } from "../../core/json.ts";
 
 /**
  * One frame of the legacy stream, already unwrapped to a plain OpenAI chunk.

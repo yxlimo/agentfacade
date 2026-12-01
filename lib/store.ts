@@ -21,7 +21,7 @@
 // 实现分在 lib/store/ 下（connection 建表与迁移调度、secrets、settings、cache、
 // lock、migrate-*），这里只是门面：re-export，导出名与拆分前一致，调用方不用改。
 
-import { dbPath } from "./paths.ts";
+import { dbPath } from "./core/paths.ts";
 
 export { dbPath };
 export type { SecretKind, SecretRow } from "./store/secrets.ts";

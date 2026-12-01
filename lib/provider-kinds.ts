@@ -13,13 +13,13 @@
 
 import type Koa from "koa";
 import { CredentialState } from "./gen/agentfacade/admin/v1/admin_pb.ts";
-import type { Json } from "./json.ts";
+import type { Json } from "./core/json.ts";
 import type { ProviderPolicy, ProviderRow } from "./providers.ts";
 import type { CatalogModel } from "./catalog-models.ts";
 import type { Dialect } from "./router/deliver.ts";
 import type { Route } from "./router/routes.ts";
 // 只为快照里那一桶的类型：额度插件问回来的结论。
-import type { QuotaProbe } from "./quota-plugins.ts";
+import type { QuotaProbe } from "./core/quota-plugins.ts";
 // 只为 `dispatch` 的参数类型：upstreams/tokenrhythm.ts 从这边取 kindOf，值上不互相引用。
 import type { UpstreamContext } from "./router/upstreams/index.ts";
 // 人工元数据那一层：注册表是它唯一的调用方（见 registerKind）。这一条引用只
@@ -468,7 +468,7 @@ export interface HealthSnapshot {
    * 那些平台没有具名桶 —— 包括开放平台（数据，插件由平台那一行指名）与三家插件
    * 随 kind 一起登记的平台（SenseNova、TokenRhythm、书生·端砚）。
    *
-   * 存结论而不存原样答复：状态怎么处理是平台的事（lib/quota-state.ts），插件只
+   * 存结论而不存原样答复：状态怎么处理是平台的事（lib/core/quota-state.ts），插件只
    * 管翻译，快照里存的就只能是翻译完的东西。
    */
   plugins: Record<string, Record<string, QuotaProbe>>;
@@ -582,7 +582,7 @@ export interface ProviderKind {
    * 定时刷新这个上游的会话。
    *
    * 官方客户端自己按时间表换令牌，不等人来点。网关也这样：种类说得出自己
-   * 怎么刷，定时器（lib/periodic.ts）只管按时叫它。
+   * 怎么刷，定时器（lib/core/periodic.ts）只管按时叫它。
    *
    * 没有这一项的种类不刷：它的凭据不是会话（key、账号密码），不轮换。
    *

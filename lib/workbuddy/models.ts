@@ -32,7 +32,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Json } from "../json.ts";
+import type { Json } from "../core/json.ts";
 export interface WorkBuddyModel {
   id: string;
   display_name: string;

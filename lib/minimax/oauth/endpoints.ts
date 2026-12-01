@@ -2,7 +2,7 @@
 // and how this host is configured.
 import { configString, configNumber } from "../../config.ts";
 import { DEFAULT_AUDIENCE, DEFAULT_CLIENT_ID, DEFAULT_REGION, DEFAULT_SCOPES } from "../../credential.ts";
-import { dataDir as sharedDataDir } from "../../paths.ts";
+import { dataDir as sharedDataDir } from "../../core/paths.ts";
 import { providerSecretId } from "../../providers.ts";
 import { resolveHost } from "../hosts.ts";
 

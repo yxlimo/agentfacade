@@ -4,7 +4,7 @@
 // accounts are two providers, each with its own session.
 
 import { clearHint, hasTokens, readSession, writeSession } from "../../session.ts";
-import { dataDir as sharedDataDir } from "../../paths.ts";
+import { dataDir as sharedDataDir } from "../../core/paths.ts";
 import { provider, providerSecretId } from "../../providers.ts";
 import { REGION, type QoderRegion } from "./endpoints.ts";
 export interface QoderSession {

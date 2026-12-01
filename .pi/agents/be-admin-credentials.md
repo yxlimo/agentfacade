@@ -88,7 +88,7 @@ extend:
 
 - 不改 `lib/store/**` 的表结构与迁移（`secrets` 的读写接口可以用）
 - 不改 `lib/router/**`、不改 `web/**`、不改契约与生成物
-- 不改额度判定（`lib/quota-state.ts`、各家 `credits.ts` 归对应角色）
+- 不改额度判定（`lib/core/quota-state.ts`、各家 `credits.ts` 归对应角色）
 - 「账号登出要清哪些行」这类跨表清单：可以提出，但由主代理确认后再动
 
 ## 验收

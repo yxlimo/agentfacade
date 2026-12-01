@@ -323,7 +323,7 @@ const { fetchZcodeQuota } = await import("../../lib/zcode/credits.ts");
 const { ZCODE_CLIENT_PLATFORM } = await import("../../lib/zcode/transport.ts");
 const { ZCODE_CLAIM_APP_VERSION } = await import("../../lib/zcode/claim.ts");
 const { putHealthSnapshot, peekHealthSnapshot, clearHealthSnapshot } = await import(
-  "../../lib/health-cache.ts"
+  "../../lib/core/health-cache.ts"
 );
 const { setSecret } = await import("../../lib/store.ts");
 const { providerSecretId } = await import("../../lib/credential-ids.ts");
@@ -671,7 +671,7 @@ check(
 
 // 定时器那一步：领取是它自己的一步（claim），不是签到（benefits）。
 reset("offer");
-const { runPeriodicOnce } = await import("../../lib/periodic.ts");
+const { runPeriodicOnce } = await import("../../lib/core/periodic.ts");
 await runPeriodicOnce();
 check(
   "定时器跑一轮就领了（claim 步进接上了）",

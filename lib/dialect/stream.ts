@@ -1,9 +1,9 @@
-import type { Json } from "../json.ts";
+import type { Json } from "../core/json.ts";
 import { cachedInputOfOpenAI, type Usage } from "./cache.ts";
 import { AuthError } from "../credential.ts";
 import { randomUUID } from "node:crypto";
-import { readSseEvents, sseData, sseEvent, SSE_DONE } from "../sse-stream.ts";
-import { scrubForClient } from "../log-scrub.ts";
+import { readSseEvents, sseData, sseEvent, SSE_DONE } from "../core/sse-stream.ts";
+import { scrubForClient } from "../core/log-scrub.ts";
 
 
 /* ------------------------------------------------------------------ *

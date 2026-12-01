@@ -21,7 +21,7 @@ import {
   SetModelOverridesResponseSchema,
   type ModelOverride,
 } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
-import { log } from "../../log.ts";
+import { log } from "../../core/log.ts";
 import { adminError } from "../error-codes.ts";
 import { catalogModels, deletePublishedModel, publishedModels, savePublishedModel } from "../models.ts";
 import { deleteModelOverride, listModelOverrides, upsertModelOverrides } from "../../model-overrides.ts";

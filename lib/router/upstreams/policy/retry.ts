@@ -5,7 +5,7 @@
 // later"), so they share one budget and one clock. The budget is the only brake
 // on the path that retries without an upper bound.
 
-import { log } from "../../../log.ts";
+import { log } from "../../../core/log.ts";
 import { configNumber, markHotSetting } from "../../../config.ts";
 import { cooldownUntilOf, withGatewayOwnStatus } from "../../../upstream-status.ts";
 import { withRateWaited } from "../../account-cooldown.ts";

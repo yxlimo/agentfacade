@@ -12,7 +12,7 @@
 // The upstream speaks the Anthropic dialect natively: the request goes out as
 // it is, and the answer comes back the same way.
 
-import type { Json } from "../json.ts";
+import type { Json } from "../core/json.ts";
 import { configString, configFlag, configNumber } from "../config.ts";
 import crypto from "node:crypto";
 import { AUTH_MODE, AuthError, readCredential } from "./auth.ts";

@@ -1,6 +1,6 @@
 // lib/minimax/oauth/login.ts — the browser login, and the login flow the panel
 // drives (registered for lib/login-flow.ts).
-import { log } from "../../log.ts";
+import { log } from "../../core/log.ts";
 import { authLog, tokenFingerprint } from "../../credential.ts";
 import { providerSecretId } from "../../providers.ts";
 import { registerLoginFlow, type LoginContext, type LoginTicket, type PollResult } from "../../login-flow.ts";

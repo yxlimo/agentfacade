@@ -22,7 +22,7 @@
 import { log } from "./log.ts";
 import { Agent, setGlobalDispatcher, fetch as undiciFetch } from "undici";
 import type { RequestInfo as UndiciRequestInfo, RequestInit as UndiciRequestInit } from "undici";
-import { STREAM_LIMIT_MAX_MS } from "./router/stream-limits.ts";
+import { STREAM_LIMIT_MAX_MS } from "../router/stream-limits.ts";
 
 /**
  * How long the fetch layer waits for the next byte of the body (milliseconds).

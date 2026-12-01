@@ -55,7 +55,7 @@ mise run web:test        → 通过（4 个文件 / 15 个用例，2.19s）
 
 我实测过：写完之后 `config` 表里就是 `{"key":"REQUIRE_API_KEY","value":"***"}`，服务端还回 `ok: true`。
 
-重启后 `configFlag("REQUIRE_API_KEY", false)` → `parseBool("***")` 返回 `null`（`lib/env.ts:17-23` 只认 `1/true/yes/on` 与 `0/false/no/off`）→ 回落到默认值 `false`。**agent 侧的前门从「要 api key」变成「公开」，而面板上从头到尾显示的是「已保存，重启后生效」。**
+重启后 `configFlag("REQUIRE_API_KEY", false)` → `parseBool("***")` 返回 `null`（`lib/core/env.ts:17-23` 只认 `1/true/yes/on` 与 `0/false/no/off`）→ 回落到默认值 `false`。**agent 侧的前门从「要 api key」变成「公开」，而面板上从头到尾显示的是「已保存，重启后生效」。**
 
 这是「敏感值只写不读」这条约定（设计文档 4.3）在前端的破口：只写不读意味着前端拿到的永远是掩码，掩码不能当输入回传。
 

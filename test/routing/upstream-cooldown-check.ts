@@ -43,7 +43,7 @@ ensureSimulatedPlatform("qoder");
 ensureSimulatedPlatform("qoder-cn");
 ensureSimulatedPlatform("workbuddy-cn");
 const { setCooldown, clearCooldown } = await import("../../lib/cooldown.ts");
-const { putHealthSnapshot } = await import("../../lib/health-cache.ts");
+const { putHealthSnapshot } = await import("../../lib/core/health-cache.ts");
 const { adminService } = await import("../../lib/admin/service.ts");
 const { publishedModels, savePublishedModel } = await import("../../lib/admin/models.ts");
 const { TargetBlocker, UpstreamState } = await import("../../lib/gen/agentfacade/admin/v1/admin_pb.ts");

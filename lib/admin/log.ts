@@ -4,7 +4,7 @@
 // 而凭据日志在数据卷里，活过重建。所以面板里能翻它。
 
 import fs from "node:fs";
-import { dataFile } from "../paths.ts";
+import { dataFile } from "../core/paths.ts";
 
 /** 一次最多读多少字节。日志再大也只翻末尾。 */
 const MAX_BYTES = 4 * 1024 * 1024;

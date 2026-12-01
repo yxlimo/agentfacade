@@ -15,7 +15,7 @@
 // use it without pulling in either side's dependencies.
 
 import { AuthError } from "./credential.ts";
-import { scrubForClient } from "./log-scrub.ts";
+import { scrubForClient } from "./core/log-scrub.ts";
 import { withUpstreamBody } from "./upstream-status.ts";
 
 /** How much of the body is inspected for an HTML opening tag. */

@@ -4,7 +4,7 @@
 // 凭据是什么状态、账号上还剩多少、现在能不能接。这里只读、只翻形状，
 // 答案本身从平台判定（lib/admin/platform-state.ts）与 kind 注册表来。
 
-import { log } from "../../log.ts";
+import { log } from "../../core/log.ts";
 import { CredentialState, ProviderPolicy as ContractPolicy, UpstreamState } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
 import { isPlatform, platformOfAny } from "../../platforms.ts";
 import { accountsOfPlatform, policyOf, provider, setProviderEnabled } from "../../providers.ts";
@@ -14,7 +14,7 @@ import { loginActivity } from "../login.ts";
 import { hasUsableCredential } from "../credentials.ts";
 import { coolingOf, platformCooling, type CoolingInfo, type PlatformCooling } from "../upstream-state.ts";
 import { policyEnum } from "../policy.ts";
-import { peekHealthSnapshot } from "../../health-cache.ts";
+import { peekHealthSnapshot } from "../../core/health-cache.ts";
 import type { ProviderRow } from "../../providers.ts";
 import type { CredentialView, HealthSnapshot, QuotaView, ZcodeClaimSnapshot } from "../../provider-kinds.ts";
 import { freshPlatformSnapshot } from "./health.ts";

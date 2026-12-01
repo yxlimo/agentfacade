@@ -3,9 +3,9 @@
 // 这一份不碰上游，也不跑刷新：它只把已经有的事实（快照、几份额度）摆成面板
 // 要的行，或者在账号没了之后把它那一段抹掉。
 
-import { peekHealthSnapshot } from "../../health-cache.ts";
+import { peekHealthSnapshot } from "../../core/health-cache.ts";
 import type { BalanceView, CreditView, HealthSnapshot, QuotaView } from "../../provider-kinds.ts";
-import type { Json } from "../../json.ts";
+import type { Json } from "../../core/json.ts";
 /**
  * 一个上游的额度，合并成一条。
  *

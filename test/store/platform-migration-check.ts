@@ -35,7 +35,7 @@ const { PLATFORMS, allPlatforms } = await import("../../lib/platforms.ts");
 const { openPlatformOf, listOpenPlatforms } = await import("../../lib/open-platforms.ts");
 const { SIMULATED_CLIENTS } = await import("../../lib/platform-catalog.ts");
 const { store, closeStore } = await import("../../lib/store.ts");
-const { quotaPluginForBaseUrl } = await import("../../lib/quota-plugins.ts");
+const { quotaPluginForBaseUrl } = await import("../../lib/core/quota-plugins.ts");
 
 /**
  * 表里所有平台行的样子（连时间戳一起）。

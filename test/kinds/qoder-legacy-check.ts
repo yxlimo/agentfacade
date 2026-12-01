@@ -30,7 +30,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { captureLog } from "../shared/log-capture.ts";
-import type { Json } from "../../lib/json.ts";
+import type { Json } from "../../lib/core/json.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "qoder-legacy-"));
 process.env.FACADE_DATA_DIR = tmp;
 // 「默认」那几条断言测的是没设置时的行为：部署里钉了这个键的话，它们测的就不是

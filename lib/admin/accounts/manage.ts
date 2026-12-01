@@ -3,7 +3,7 @@
 // 删干净是这里的全部要求：账号的 id 会被复用，留下一条旧记录就等于把它送给下一个
 // 顶着这个 id 的账号（凭据、冷却、「正在登录」都算）。
 
-import { log } from "../../log.ts";
+import { log } from "../../core/log.ts";
 import { deleteProviderCredentials, deleteProviderRow, provider } from "../../providers.ts";
 import { clearOpenPlatformKey } from "../../open-platform-credentials.ts";
 import { forgetAccountSnapshot } from "../upstreams.ts";

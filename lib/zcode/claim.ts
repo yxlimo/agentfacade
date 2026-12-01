@@ -24,15 +24,15 @@
 //     开源版那一段是空实现桩）—— 所以 3007 的结论要写明「需在官方客户端点
 //     一次领取」，而不是含糊的「失败」。
 //
-// 领取与每日签到是两件事：这里只有领取。定时器那一步也单开（lib/periodic.ts
+// 领取与每日签到是两件事：这里只有领取。定时器那一步也单开（lib/core/periodic.ts
 // 的 `claim` 步进），不塞进 benefits —— 签到页不该说成签到。
 
-import { log } from "../log.ts";
+import { log } from "../core/log.ts";
 import { configNumber } from "../config.ts";
-import { scrubForLog } from "../log-scrub.ts";
+import { scrubForLog } from "../core/log-scrub.ts";
 import { ZCODE_BASE, loadSession } from "./auth.ts";
 import { ZCODE_CLAIM_APP_VERSION, zcodePlatformApiHeaders } from "./transport.ts";
-import type { Json } from "../json.ts";
+import type { Json } from "../core/json.ts";
 
 interface RawClaimEntitlement {
   entitlement_id?: unknown;

@@ -54,7 +54,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { check, finish, section, sleep } from "../shared/harness.ts";
 import type Koa from "koa";
-import type { Json } from "../../lib/json.ts";
+import type { Json } from "../../lib/core/json.ts";
 type IdleFailure = Error & { name: string; phase?: string; idleMs?: number; hint?: string };
 interface ChildReport {
   writes?: number;

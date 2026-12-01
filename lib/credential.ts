@@ -7,7 +7,7 @@
 //   lib/minimax/oauth.ts       owns its own session (logs in, refreshes)
 // lib/minimax/auth.ts picks between them.
 
-import { log } from "./log.ts";
+import { log } from "./core/log.ts";
 import fs from "node:fs";
 import path from "node:path";
 

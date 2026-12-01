@@ -14,7 +14,7 @@ import {
   SetProviderKeysResponseSchema,
   TestCredentialResponseSchema,
 } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
-import { log } from "../../log.ts";
+import { log } from "../../core/log.ts";
 import { adminError } from "../error-codes.ts";
 import { listCredentials, logoutAccount, refreshCredential, testCredential } from "../accounts.ts";
 import { credentialStateText, setProviderKeys } from "../credentials.ts";

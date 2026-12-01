@@ -4,7 +4,7 @@
 //
 //   lib/router/deliver.ts        the two gates themselves (idleGates)
 //   lib/admin/config.ts          what the panel shows and what it may write
-//   lib/fetch-dispatcher.ts      the lower layer that must stay looser
+//   lib/core/fetch-dispatcher.ts      the lower layer that must stay looser
 //
 // Why a ceiling at all: the gate that ends a quiet upstream is ours, but the
 // layer below it (undici's bodyTimeout) also ends one. If the lower layer is

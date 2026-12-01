@@ -8,7 +8,7 @@
 // 契约在 proto/agentfacade/admin/v1/admin.proto，生成物在 lib/gen/。改契约之后跑
 // `mise run proto` 重新生成，这里跟着改。
 
-import { log } from "../log.ts";
+import { log } from "../core/log.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -163,9 +163,9 @@ import { refreshOpenPlatformCatalog } from "../open-platform-catalog.ts";
 import { forgetUpstreamSessions } from "../upstream-session.ts";
 import { breakerPanelState } from "../upstream-breaker.ts";
 import { isSimulatedClientKind, platformKindChoices } from "../platform-catalog.ts";
-import { allQuotaPlugins } from "../quota-plugin-registry.ts";
-import { quotaConclusionOf, quotaPluginIdOf, quotaPluginOfAccount, type QuotaConclusion } from "../quota-state.ts";
-import { peekHealthSnapshot } from "../health-cache.ts";
+import { allQuotaPlugins } from "../core/quota-plugin-registry.ts";
+import { quotaConclusionOf, quotaPluginIdOf, quotaPluginOfAccount, type QuotaConclusion } from "../core/quota-state.ts";
+import { peekHealthSnapshot } from "../core/health-cache.ts";
 import { listAggregateModels } from "../aggregate.ts";
 import {
   allPlatforms,

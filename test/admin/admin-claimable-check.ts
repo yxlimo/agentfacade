@@ -17,7 +17,7 @@ const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "admin-claimable-"));
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
 const { claimableAccounts, claimableLabel } = await import("../../lib/admin/upstreams.ts");
-const { putHealthSnapshot, clearHealthSnapshot } = await import("../../lib/health-cache.ts");
+const { putHealthSnapshot, clearHealthSnapshot } = await import("../../lib/core/health-cache.ts");
 const { addAccount, listProviders } = await import("../../lib/providers.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 

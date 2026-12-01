@@ -20,13 +20,13 @@ process.env.PERIODIC_ENABLED = "false";
 
 const { addAccount } = await import("../../lib/providers.ts");
 const { registerKind } = await import("../../lib/provider-kinds.ts");
-const { runPeriodicOnce, startPeriodic } = await import("../../lib/periodic.ts");
+const { runPeriodicOnce, startPeriodic } = await import("../../lib/core/periodic.ts");
 
 let refreshed: string[] = [];
 // 扫余额走的是额度插件（kind 上没有 scan 这一格了）：登记一个对准 stub 种类
 // 那个假地址的插件，probe 被叫到就记一笔 —— 断言「没扫」才有判据。
 const probed: string[] = [];
-const { registerQuotaPlugin } = await import("../../lib/quota-plugin-registry.ts");
+const { registerQuotaPlugin } = await import("../../lib/core/quota-plugin-registry.ts");
 registerQuotaPlugin({
   id: "periodic-off-probe",
   label: "探测计数",

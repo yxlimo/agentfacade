@@ -1,10 +1,10 @@
-import { log } from "../../log.ts";
-import type { Json } from "../../json.ts";
+import { log } from "../../core/log.ts";
+import type { Json } from "../../core/json.ts";
 import type Koa from "koa";
 import type { Usage } from "../../dialect/cache.ts";
 import { anthropicStreamToOpenAI, openaiStreamToAnthropic } from "../../dialect/stream.ts";
 import { anthropicToOpenAIResponse, openaiToAnthropicResponse } from "../../dialect/response.ts";
-import { parseLooseJson, readOpenAIChunks, readSseEvents, sseData, SSE_DONE } from "../../sse-stream.ts";
+import { parseLooseJson, readOpenAIChunks, readSseEvents, sseData, SSE_DONE } from "../../core/sse-stream.ts";
 import { rid, takeOver, sseHead, replyState, writeFrame, stopUpstream, onClientGone, onClientGoneTee, ClientGoneError } from "./context.ts";
 import type { Dialect, UpstreamDialect, AnswerSegments, AnswerFinish } from "./context.ts";
 import { peekStream, withStreamIdle, withIteratorIdle, openAIErrorFrame } from "./idle.ts";

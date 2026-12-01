@@ -17,7 +17,7 @@
 
 import http from "node:http";
 import { decodeLegacyBody, legacyChunk, legacyEnd, legacyModelKey } from "./legacy-wire.ts";
-import type { Json } from "../../lib/json.ts";
+import type { Json } from "../../lib/core/json.ts";
 
 export interface FakeQoder {
   /** 假上游的地址。 */

@@ -114,7 +114,7 @@ export async function seedOpenPlatform(id: string, label: string): Promise<strin
  *
  * `kind` 决定的是两件事：路由按它分派，登录也按它分派（哪一页、要不要链接）。
  * 额度插件不是平台上选的：它按 `baseUrl` 对登记表里插件声明的地址自动匹配
- * （`lib/quota-plugin-registry.ts`）。要验「额度那几段凭据」的用例把地址填成
+ * （`lib/core/quota-plugin-registry.ts`）。要验「额度那几段凭据」的用例把地址填成
  * 某个插件声明的地址（比如七牛的 `https://api.qnaigc.com/v1`）—— 凭据栏里那
  * 几行由匹配结果说了算；对不上任何插件的平台就是没有额度接口。
  */

@@ -9,7 +9,7 @@
 // 抹的是「值」，不是「字段名」：字段名留着（`token` 这个字段还在，只是值没了），
 // 这样读日志的人还看得懂那句话在说什么。
 
-import type { JsonObject, JsonValue } from "./dialect/json-value.ts";
+import type { JsonObject, JsonValue } from "../dialect/json-value.ts";
 
 /**
  * 名字里带着这些词的字段，值不留。

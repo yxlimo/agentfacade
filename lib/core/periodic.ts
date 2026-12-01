@@ -17,17 +17,17 @@
 // 一样，五分钟；读状态跟健康快照的缓存一样。
 
 import { log } from "./log.ts";
-import { listProviders } from "./providers.ts";
-import { platformPolicy } from "./platforms.ts";
+import { listProviders } from "../providers.ts";
+import { platformPolicy } from "../platforms.ts";
 // 余额到期优先的次序：余额从额度快照读，钉住的状态按平台存在那一层。
-import { pinNextAccount, pinnedAccountOf } from "./router/balance-order.ts";
-import { kindOf } from "./provider-kinds.ts";
-import { benefits } from "./admin/benefits.ts";
-import { HEALTH_CACHE_MS, refreshHealthSnapshot } from "./admin/upstreams.ts";
-import { BENEFITS_INTERVAL_MS } from "./admin/benefits.ts";
-import { runZcodeAutoClaim, ZCODE_CLAIM_INTERVAL_MS } from "./zcode/auto-claim.ts";
-import { configFlag } from "./config.ts";
-import { sweepExpiredCooldowns } from "./cooldown.ts";
+import { pinNextAccount, pinnedAccountOf } from "../router/balance-order.ts";
+import { kindOf } from "../provider-kinds.ts";
+import { benefits } from "../admin/benefits.ts";
+import { HEALTH_CACHE_MS, refreshHealthSnapshot } from "../admin/upstreams.ts";
+import { BENEFITS_INTERVAL_MS } from "../admin/benefits.ts";
+import { runZcodeAutoClaim, ZCODE_CLAIM_INTERVAL_MS } from "../zcode/auto-claim.ts";
+import { configFlag } from "../config.ts";
+import { sweepExpiredCooldowns } from "../cooldown.ts";
 
 /** 定时器多久醒一次。 */
 const INTERVAL_MS = 60_000;

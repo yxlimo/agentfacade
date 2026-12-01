@@ -2,7 +2,7 @@
 //
 // 这一步与每日签到是**两件事**：签到发积分，领取给的是活动计划的额度。两者
 // 混在一起，面板上的签到页就会把领取说成签到。所以它有自己的步进
-// （lib/periodic.ts 的 `claim`），自己的开关，自己的结论。
+// （lib/core/periodic.ts 的 `claim`），自己的开关，自己的结论。
 //
 // 一轮做三件事：
 //
@@ -26,11 +26,11 @@
 //
 // 开关：`FACADE_ZCODE_AUTO_CLAIM`（默认开）。关掉时一个请求都不发。
 
-import { log } from "../log.ts";
+import { log } from "../core/log.ts";
 import { configFlag, configNumber, markHotSetting } from "../config.ts";
-import { parseBool, readEnvValue } from "../env.ts";
+import { parseBool, readEnvValue } from "../core/env.ts";
 import { listProviders, provider, type ProviderRow } from "../providers.ts";
-import { peekHealthSnapshot } from "../health-cache.ts";
+import { peekHealthSnapshot } from "../core/health-cache.ts";
 import type { HealthSnapshot, ZcodeClaimSnapshot } from "../provider-kinds.ts";
 import { claimPlan, describeClaimedPlan, logClaimAttempt } from "./claim.ts";
 import { fetchTouch, offerKey, type ZcodeMarketingOffer } from "./marketing.ts";

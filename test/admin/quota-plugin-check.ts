@@ -20,8 +20,8 @@ const {
   quotaPluginForBaseUrl,
   quotaPluginOf,
   registerQuotaPlugin,
-} = await import("../../lib/quota-plugins.ts");
-import type { QuotaPlugin } from "../../lib/quota-plugin-registry.ts";
+} = await import("../../lib/core/quota-plugins.ts");
+import type { QuotaPlugin } from "../../lib/core/quota-plugin-registry.ts";
 // 种类与插件都是导入时登记的：导入它，它们才都在。
 await import("../../lib/kinds/index.ts");
 const { kindOf } = await import("../../lib/provider-kinds.ts");
@@ -29,7 +29,7 @@ const { parseRespackOverview, fetchQiniuQuota } = await import("../../lib/qiniu/
 const { qiniuQuotaPlugin } = await import("../../lib/qiniu/quota-plugin.ts");
 const { qiniuAccountId, QINIU_ACCOUNT_FIELD } = await import("../../lib/qiniu/account.ts");
 const { writeOpenPlatformKey } = await import("../../lib/open-platform-credentials.ts");
-const { pluginFieldOf, writePluginField } = await import("../../lib/quota-plugin-credentials.ts");
+const { pluginFieldOf, writePluginField } = await import("../../lib/core/quota-plugin-credentials.ts");
 const { createOpenPlatform, openPlatformOf } = await import("../../lib/open-platforms.ts");
 const { store } = await import("../../lib/store.ts");
 
@@ -644,7 +644,7 @@ check(
 section("额度真的被拉一次");
 
 const { refreshHealthSnapshot, upstreamQuotas } = await import("../../lib/admin/upstreams.ts");
-const { peekHealthSnapshot } = await import("../../lib/health-cache.ts");
+const { peekHealthSnapshot } = await import("../../lib/core/health-cache.ts");
 
 /** 快照里的插件桶：插件 id → 账号 id → 那一份。 */
 function pluginBucket(): Record<string, Record<string, unknown>> {

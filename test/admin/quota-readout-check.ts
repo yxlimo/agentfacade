@@ -375,7 +375,7 @@ check(
 section("额度属于谁");
 
 const { store } = await import("../../lib/store.ts");
-const { putHealthSnapshot } = await import("../../lib/health-cache.ts");
+const { putHealthSnapshot } = await import("../../lib/core/health-cache.ts");
 const { upstreamQuotas } = await import("../../lib/admin/upstreams.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 

@@ -3,7 +3,7 @@
 ## 目标
 
 - `lib/zcode/claim.ts`：preview（有没有可领）+ claim（领）。
-- `lib/periodic.ts`：独立的 `claim` 步进，30 分钟一次，默认开（`FACADE_ZCODE_AUTO_CLAIM`）。
+- `lib/core/periodic.ts`：独立的 `claim` 步进，30 分钟一次，默认开（`FACADE_ZCODE_AUTO_CLAIM`）。
 - 结论落快照 `snapshot.zcode[id].claim`，面板从额度卡 note 读出来。
 
 ## 已验证的接口事实（派单里给的，不去逆向）
@@ -33,7 +33,7 @@
 
 - [x] 读代码：periodic 步进、快照形状、额度卡 note、配置读取
 - [x] `lib/zcode/claim.ts`
-- [x] `lib/periodic.ts` 加 `claim` 步进
+- [x] `lib/core/periodic.ts` 加 `claim` 步进
 - [x] 快照加 `claim` 一格 + 额度卡 note
 - [x] `test/zcode-claim-check.ts`（假上游）
 - [x] 修 `test/zcode-quota-check.ts` 的 ProviderRow 导入
@@ -45,7 +45,7 @@
 
 - `lib/zcode/claim.ts`（新）：`previewClaims` / `claimPlan`。
 - `lib/zcode/auto-claim.ts`（新）：一轮领取（`claimOnce`）、结论的记处、开关。
-- `lib/periodic.ts`：加了 `claim` 步进（30 分钟）。
+- `lib/core/periodic.ts`：加了 `claim` 步进（30 分钟）。
 - `lib/admin/upstreams.ts`：快照的 zcode 那一格多一个 `claim`。
 - `lib/kinds/zcode.ts`：额度卡 note 带上领取结论。
 - `lib/provider-kinds.ts`：`HealthSnapshot.zcode` 多一格 `claim`，加了 `ZcodeClaimSnapshot`。

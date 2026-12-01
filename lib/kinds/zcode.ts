@@ -18,7 +18,7 @@ import { loadSession, zcodeStatus } from "../zcode/auth.ts";
 import type { ZcodeClaimSnapshot } from "../provider-kinds.ts";
 import { zcodeModelsInUse } from "../zcode/models.ts";
 import { ZCODE_MESSAGES_URL } from "../zcode/transport.ts";
-import { peekHealthSnapshot } from "../health-cache.ts";
+import { peekHealthSnapshot } from "../core/health-cache.ts";
 import { CredentialState } from "../gen/agentfacade/admin/v1/admin_pb.ts";
 import type { ZcodeBucket, ZcodePlan, ZcodeQuota } from "../zcode/credits.ts";
 

@@ -9,7 +9,7 @@ import { AuthError } from "../../credential.ts";
 import { deriveDeviceIdentity, deviceSalt, type DeviceIdentity } from "../../device-identity.ts";
 import { CLIENT_ID, ENDPOINTS, POLL_INTERVAL_MS, POLL_TIMEOUT_MS, REGION, USER_AGENT } from "./endpoints.ts";
 import { dataDir, loadSession, regionOf, type QoderSession } from "./session.ts";
-import type { Json } from "../../json.ts";
+import type { Json } from "../../core/json.ts";
 /** The CLI keeps one machine identity per install and sends it back on refresh. */
 export function newMachineIdentity(): { machineId: string; machineToken: string; machineType: string } {
   const machineId = randomUUID();

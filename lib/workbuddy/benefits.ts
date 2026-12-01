@@ -11,7 +11,7 @@
 import { loadSession as loadWorkBuddySession, type WorkBuddySession } from "./auth.ts";
 import { clientToken, dataOf, GROWTH, workbuddyApi } from "./api.ts";
 import type { BenefitOutcome } from "../benefits.ts";
-import type { Json } from "../json.ts";
+import type { Json } from "../core/json.ts";
 
 /** The numeric code the API answers with, when it answers with one. */
 function businessCode(body: Json | null): number {

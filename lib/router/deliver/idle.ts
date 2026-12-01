@@ -1,11 +1,11 @@
-import { log } from "../../log.ts";
+import { log } from "../../core/log.ts";
 import { jsonAt } from "../../dialect/json-value.ts";
 import { AuthError } from "../../credential.ts";
 import { configFlag, configNumber, markHotSetting } from "../../config.ts";
 import { STREAM_FIRST_FRAME_DEFAULT_MS, STREAM_IDLE_DEFAULT_MS, clampStreamLimit, streamLimitWasCapped } from "../stream-limits.ts";
 import { businessCodeOfPayload, withBusinessCode } from "../../upstream-status.ts";
-import { scrubForClient, scrubForLog } from "../../log-scrub.ts";
-import { readOrAbort, sseData } from "../../sse-stream.ts";
+import { scrubForClient, scrubForLog } from "../../core/log-scrub.ts";
+import { readOrAbort, sseData } from "../../core/sse-stream.ts";
 import type { UpstreamDialect } from "./context.ts";
 import { within, ClientGoneError } from "./context.ts";
 import { cancelReader, drainText, looksLikeErrorPayload, payloadIn, isHeartbeatOnly, chunkIsProgress, ToolCallTracker } from "./classify.ts";
@@ -110,7 +110,7 @@ export async function peekStream(
     // message 保持通用 —— 它被当成「哪一类失败」的标签，塞进上游正文会把
     // 分类和面板文案一起搅乱。
     // 抹一遍再出去：这句话进客户端读的 hint（上游的正文里可能有 key 片段、
-    // 邮箱、cookie），规矩与日志那边同一套（见 lib/log-scrub.ts）。
+    // 邮箱、cookie），规矩与日志那边同一套（见 lib/core/log-scrub.ts）。
     let said = scrubForClient(text.trim(), 300);
     const parsed = payloadIn(text);
     if (parsed) {

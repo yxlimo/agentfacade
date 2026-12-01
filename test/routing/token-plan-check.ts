@@ -57,7 +57,7 @@ const plan = {
 await import("../../lib/kinds/index.ts");
 const { tokenPlanView } = await import("../../lib/kinds/index.ts");
 const { kindOf } = await import("../../lib/provider-kinds.ts");
-const { putHealthSnapshot } = await import("../../lib/health-cache.ts");
+const { putHealthSnapshot } = await import("../../lib/core/health-cache.ts");
 const { planWindowEndsAt } = await import("../../lib/router/account-cooldown.ts");
 
 section("视图里只剩文本窗口");

@@ -13,7 +13,7 @@ import {
 } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
 import { breakerPanelState } from "../../upstream-breaker.ts";
 import { isSimulatedClientKind } from "../../platform-catalog.ts";
-import { quotaPluginOfAccount } from "../../quota-state.ts";
+import { quotaPluginOfAccount } from "../../core/quota-state.ts";
 import { accountsOfPlatform } from "../../providers.ts";
 import { listModelOverrides } from "../../model-overrides.ts";
 import {

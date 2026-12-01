@@ -27,7 +27,7 @@ import { startGateway as startHarness, type Gateway as HarnessGateway, check, sl
 import { simulatedPlatformInput } from "../shared/simulated-platform.ts";
 import { legacyChunk, legacyEnd } from "../shared/legacy-wire.ts";
 import type Koa from "koa";
-import type { Json } from "../../lib/json.ts";
+import type { Json } from "../../lib/core/json.ts";
 
 const SERVICE = "/agentfacade.admin.v1.AdminService";
 

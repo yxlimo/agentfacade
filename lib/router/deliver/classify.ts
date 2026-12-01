@@ -1,7 +1,7 @@
-import type { Json } from "../../json.ts";
+import type { Json } from "../../core/json.ts";
 import { jsonAt, jsonObjectOf, type JsonValue } from "../../dialect/json-value.ts";
 import type { Usage } from "../../dialect/cache.ts";
-import { parseLooseJson, SSE_DONE } from "../../sse-stream.ts";
+import { parseLooseJson, SSE_DONE } from "../../core/sse-stream.ts";
 import { isBusinessErrorEnvelope } from "../../upstream-status.ts";
 import type { AnswerFinish, AnswerSegments, UpstreamDialect } from "./context.ts";
 

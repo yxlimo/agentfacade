@@ -20,7 +20,7 @@
 // *before* that block's `content_block_stop` — a text delta after the stop
 // arrives at a client that has already closed the block.
 
-import type { Json } from "../json.ts";
+import type { Json } from "../core/json.ts";
 import { codeCommentStream, rewriteCodeComments } from "./rewrite.ts";
 
 /** The rewrite, for an answer that arrived whole. `content[]`'s text blocks only */

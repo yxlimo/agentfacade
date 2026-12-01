@@ -16,7 +16,7 @@
 // 那是**账号**的事，把同平台的好账号一起埋掉是错的。
 //
 // 叶子模块（只 import lib/config.ts）：路由写它、面板读它，两边不能互相 import
-// —— 理由与 lib/upstream-failures.ts 的文件头一样：admin 层不引路由层，路由层
+// —— 理由与 lib/core/upstream-failures.ts 的文件头一样：admin 层不引路由层，路由层
 // 也不引 admin 层。
 //
 // 纯内存：进程重启归零 —— 它是「刚发生了什么」的痕迹，不是我们自己的状态。

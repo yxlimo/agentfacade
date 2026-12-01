@@ -3,7 +3,7 @@
 // The plan's own credits, the ones bought on top of it, and the account's
 // standing (the server says PASS, WAIT, or why it may not be used).
 
-import { log } from "../log.ts";
+import { log } from "../core/log.ts";
 import {
   ENDPOINTS,
   USER_AGENT,
@@ -15,7 +15,7 @@ import {
   type QoderRegion,
 } from "./auth.ts";
 import { clearHint } from "../session.ts";
-import { scrubForLog } from "../log-scrub.ts";
+import { scrubForLog } from "../core/log-scrub.ts";
 import {
   vendorFailed,
   vendorMissing,
@@ -23,7 +23,7 @@ import {
   vendorUnauthorized,
   type VendorProbe,
 } from "../provider-kinds.ts";
-import type { Json } from "../json.ts";
+import type { Json } from "../core/json.ts";
 
 export interface QoderAccountHealth {
   region: QoderRegion;

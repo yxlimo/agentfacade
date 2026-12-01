@@ -10,7 +10,7 @@
 // publishes. The prefixed route (`/qoder-cn/v1/models`) publishes the
 // platform's own models under their real names.
 
-import { log } from "../log.ts";
+import { log } from "../core/log.ts";
 import type Koa from "koa";
 import { allPlatforms, OPEN_PLATFORM_KIND_NAME } from "../platforms.ts";
 import { kindOf } from "../provider-kinds.ts";

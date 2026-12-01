@@ -7,11 +7,11 @@
 // 生成方式跟 api-keys.json 一样（随机字节 + hex），只是落在文件里而不是
 // 数据库里 —— 面板要在数据库还是空的时候也能用。
 
-import { log } from "../log.ts";
+import { log } from "../core/log.ts";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { dataFile } from "../paths.ts";
+import { dataFile } from "../core/paths.ts";
 
 /** 令牌文件的名字。它在数据目录里，活过容器重建。 */
 const TOKEN_FILE = "admin-token";

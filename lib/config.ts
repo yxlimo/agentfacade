@@ -22,11 +22,11 @@
 //
 // The credentials (a rotated key in .env must not be shadowed by a stale copy
 // in the database) and the paths that decide where the database itself is are
-// read through lib/env.ts and lib/store.ts, not through here — they have
+// read through lib/core/env.ts and lib/store.ts, not through here — they have
 // nowhere else to live.
 
-import { log } from "./log.ts";
-import { parseBool, readEnvValue } from "./env.ts";
+import { log } from "./core/log.ts";
+import { parseBool, readEnvValue } from "./core/env.ts";
 import { deleteConfig, getConfig, listConfig, setConfig } from "./store.ts";
 import { INTERN_AI_CONFIG_GROUPS } from "./intern-ai/config-group.ts";
 import { MINIMAX_CONFIG_GROUPS } from "./minimax/config-group.ts";

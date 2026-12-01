@@ -25,7 +25,7 @@ import { fileURLToPath } from "node:url";
 import { configOverride, reloadConfig } from "../../lib/config.ts";
 import { sessionTargetOrder, select } from "../../lib/router/selection.ts";
 import { extractSessionKey, sessionHeaderNames, SESSION_HEADERS } from "../../lib/session-id.ts";
-import type { Json } from "../../lib/json.ts";
+import type { Json } from "../../lib/core/json.ts";
 import { startFakeQoder } from "../shared/fake-qoder-upstream.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");

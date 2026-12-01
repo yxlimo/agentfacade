@@ -9,8 +9,8 @@
 // 展开的 {session-id} 去问上游。
 
 import { clientForwardHeaders, type HeaderBag } from "../agent.ts";
-import type { Json } from "../json.ts";
-import { log } from "../log.ts";
+import type { Json } from "../core/json.ts";
+import { log } from "../core/log.ts";
 import { extractSessionKey } from "../session-id.ts";
 import {
   missingSessionMessage,

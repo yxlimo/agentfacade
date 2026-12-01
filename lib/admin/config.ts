@@ -9,7 +9,7 @@
 // 说清是哪种（configPendingRestart）。
 // 服务自己内部的设置（config-cli.ts 改的那些）只有重启这一条路。
 
-import { log } from "../log.ts";
+import { log } from "../core/log.ts";
 import {
   configClear,
   configFlag,
@@ -23,7 +23,7 @@ import {
   type Setting,
   type ConfigType,
 } from "../config.ts";
-import { parseBool, readEnvValue } from "../env.ts";
+import { parseBool, readEnvValue } from "../core/env.ts";
 import { ConfigKind, ConfigUnit } from "../gen/agentfacade/admin/v1/admin_pb.ts";
 import {
   STREAM_FIRST_FRAME_DEFAULT_MS,
@@ -75,7 +75,7 @@ configNumber("ROUTER_RETRY_BUDGET_MS", 180_000);
 // 重发，改默认等于悄悄换掉所有人看到的失败形状。
 configFlag("ROUTER_IDLE_ERROR_RETRYABLE", false);
 
-// 剩下这几个是「读一次就定在常量里」的（lib/periodic.ts 的定时器、
+// 剩下这几个是「读一次就定在常量里」的（lib/core/periodic.ts 的定时器、
 // lib/admin/upstreams.ts 的快照过期时间、lib/admin/benefits.ts 的间隔、
 // lib/router/handle.ts 的排队重试）：面板改得动，但要重启才生效。同样在这里显式
 // 问一次，理由与上面那三条一样。

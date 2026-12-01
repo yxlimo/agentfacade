@@ -1,6 +1,6 @@
 // lib/router/handle/call.ts — the upstream call and the target switch
 
-import type { Json } from "../../json.ts";
+import type { Json } from "../../core/json.ts";
 import Koa from "koa";
 import { AuthError } from "../../credential.ts";
 import { platformOfAny } from "../../platforms.ts";
@@ -11,7 +11,7 @@ import { resolveForwardedHeaders } from "../../admin/platform-header-injection.t
 import { toMinimax, toZcode, toQoder, toWorkBuddy, type UpstreamContext } from "../upstreams/index.ts";
 import { resendSameUpstream } from "../upstreams/policy.ts";
 import { recordAggregateUsage } from "../../aggregate.ts";
-import { noteUpstreamFailure } from "../../upstream-failures.ts";
+import { noteUpstreamFailure } from "../../core/upstream-failures.ts";
 import { noteBreakerOutcome, type BreakerVerdict } from "../../upstream-breaker.ts";
 import { cooldownStamp } from "../account-cooldown.ts";
 import { ClientGoneError, markTerminalError, withRetryAfter } from "../deliver.ts";

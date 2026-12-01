@@ -1,4 +1,4 @@
-import { log } from "../../log.ts";
+import { log } from "../../core/log.ts";
 import { AuthError, authLog, tokenFingerprint } from "../../credential.ts";
 import { providerSecretId } from "../../providers.ts";
 import { beginLoginFlow, driveLogin, registerLoginFlow, type LoginContext } from "../../login-flow.ts";

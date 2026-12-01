@@ -4,12 +4,12 @@
 // name the log uses, how the message names them, and how the call is
 // made — so the difference is passed in.
 
-import { log } from "../../log.ts";
+import { log } from "../../core/log.ts";
 import type Koa from "koa";
 import { randomUUID } from "node:crypto";
 import { AuthError } from "../../credential.ts";
 import { anthropicToOpenAI, openaiToAnthropic } from "../../dialect/request.ts";
-import type { Json } from "../../json.ts";
+import type { Json } from "../../core/json.ts";
 import { ClientGoneError, deliverAnthropicStream, deliverJson, deliverOpenAIStream, type Dialect } from "../deliver.ts";
 import { upstreamModel, type Route } from "../routes.ts";
 import { retryAfterMs } from "../../upstream-status.ts";

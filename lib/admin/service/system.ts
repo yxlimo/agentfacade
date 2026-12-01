@@ -7,7 +7,7 @@ import { create } from "@bufbuild/protobuf";
 import type { ServiceImpl } from "@connectrpc/connect";
 import { AdminService, ConfigItemSchema, GetSystemStatusResponseSchema, ListConfigResponseSchema, RestartSystemResponseSchema, SetConfigResponseSchema, TailLogResponseSchema } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
 import { serviceVersion } from "./shared.ts";
-import { log } from "../../log.ts";
+import { log } from "../../core/log.ts";
 import { tailLog } from "../log.ts";
 import { configItems, knownConfigKeys, pendingRestart, setConfigValue } from "../config.ts";
 import { healthSnapshot } from "../upstreams.ts";

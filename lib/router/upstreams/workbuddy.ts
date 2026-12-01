@@ -1,13 +1,13 @@
 // lib/router/upstreams/workbuddy.ts — WorkBuddy, the China region.
 
-import { log } from "../../log.ts";
+import { log } from "../../core/log.ts";
 import type Koa from "koa";
 import { AuthError } from "../../credential.ts";
 import { anthropicToOpenAI } from "../../dialect/request.ts";
 import { workbuddyChat, aggregateStream, conversationIdFor } from "../../workbuddy/transport.ts";
 import type { WorkBuddyModel } from "../../workbuddy/models.ts";
 import { deliverJson, deliverOpenAIStream, type Dialect } from "../deliver.ts";
-import type { Json } from "../../json.ts";
+import type { Json } from "../../core/json.ts";
 import { upstreamModel, type Route } from "../routes.ts";
 import { runUnderClientGone } from "./client-gone.ts";
 import { type UpstreamContext, settlement, underPolicy } from "./policy.ts";

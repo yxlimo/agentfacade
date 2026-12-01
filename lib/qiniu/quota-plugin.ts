@@ -4,8 +4,8 @@
 // 不是错误 —— 推理不需要它。所以 probe 从不 reject：拿不到就翻成一种说清楚原因
 // 的状态（没填 cookie / 凭据被拒 / 被限流 / 问不到）。
 
-import { quotaProbe, type QuotaState } from "../quota-state.ts";
-import { registerQuotaPlugin } from "../quota-plugin-registry.ts";
+import { quotaProbe, type QuotaState } from "../core/quota-state.ts";
+import { registerQuotaPlugin } from "../core/quota-plugin-registry.ts";
 import type { CreditLotView, QuotaView } from "../provider-kinds.ts";
 import type { ProviderRow } from "../providers.ts";
 import { qiniuPortalCookie, QINIU_ACCOUNT_FIELD } from "./account.ts";

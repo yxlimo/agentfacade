@@ -27,7 +27,7 @@
 // old tenant, and the account ids say nothing about tenancy any more.
 
 import { writeSession } from "../session.ts";
-import { dataDir as sharedDataDir } from "../paths.ts";
+import { dataDir as sharedDataDir } from "../core/paths.ts";
 import { deleteSecret, getSecret, setSecret } from "../store.ts";
 import { providerSecretId } from "../providers.ts";
 import { registerLoginFlow, type LoginContext, type LoginTicket, type SubmitInput } from "../login-flow.ts";

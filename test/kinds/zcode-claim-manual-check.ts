@@ -215,7 +215,7 @@ const { claimZcodePlanManually, fetchCaptchaConfig } = await import(
   "../../lib/zcode/claim-manual.ts"
 );
 const { getZcodeClaimStatus } = await import("../../lib/admin/zcode-claim.ts");
-const { peekHealthSnapshot, putHealthSnapshot } = await import("../../lib/health-cache.ts");
+const { peekHealthSnapshot, putHealthSnapshot } = await import("../../lib/core/health-cache.ts");
 import type { HealthSnapshot } from "../../lib/provider-kinds.ts";
 
 /** 每一节之前把计数与模式归零。 */

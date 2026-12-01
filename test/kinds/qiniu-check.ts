@@ -19,26 +19,26 @@ const { parseRespackOverview } = await import("../../lib/qiniu/quota.ts");
 const { qiniuQuotaPlugin, qiniuQuotas } = await import("../../lib/qiniu/quota-plugin.ts");
 const { cooldownUntil, listCooldowns } = await import("../../lib/cooldown.ts");
 const { writeOpenPlatformKey } = await import("../../lib/open-platform-credentials.ts");
-const { writePluginField } = await import("../../lib/quota-plugin-credentials.ts");
+const { writePluginField } = await import("../../lib/core/quota-plugin-credentials.ts");
 const { QINIU_ACCOUNT_FIELD, qiniuAccountId, qiniuPortalCookie } = await import("../../lib/qiniu/account.ts");
 const { openPlatformKeyOf } = await import("../../lib/open-platform-credentials.ts");
 const { setSecret } = await import("../../lib/store.ts");
 const { kindOf, policiesOfKind } = await import("../../lib/provider-kinds.ts");
 import type { HealthSnapshot } from "../../lib/provider-kinds.ts";
 import type { ProviderRow } from "../../lib/providers.ts";
-import type { QuotaProbe } from "../../lib/quota-plugin-registry.ts";
+import type { QuotaProbe } from "../../lib/core/quota-plugin-registry.ts";
 import type { QiniuQuota } from "../../lib/qiniu/quota.ts";
 // 种类登记在注册表里：导入它，种类才都在。
 await import("../../lib/kinds/index.ts");
 const { platformOfAny } = await import("../../lib/platforms.ts");
 const { updateOpenPlatform, syncPlatformModels, openPlatformOf } = await import("../../lib/open-platforms.ts");
-const { quotaPluginOf, quotaPluginForBaseUrl } = await import("../../lib/quota-plugins.ts");
+const { quotaPluginOf, quotaPluginForBaseUrl } = await import("../../lib/core/quota-plugins.ts");
 // 参考值那一层（共性表）：上游一个参数也没报时，公布的就是它那一份。
 const { commonTraitsOf } = await import("../../lib/common-model-traits.ts");
 const { addAccount, provider: providerRow } = await import("../../lib/providers.ts");
 const { refreshHealthSnapshot } = await import("../../lib/admin/upstreams.ts");
-const { quotaConclusionOf } = await import("../../lib/quota-state.ts");
-const { peekHealthSnapshot } = await import("../../lib/health-cache.ts");
+const { quotaConclusionOf } = await import("../../lib/core/quota-state.ts");
+const { peekHealthSnapshot } = await import("../../lib/core/health-cache.ts");
 
 
 /* ------------------------------------------------------------------ *
@@ -218,7 +218,7 @@ check(
   kind?.outOfCredits(PROVIDER, snapshotWith(null)) === false,
 );
 // 见底不是「还剩 0」：数字全 0 的占位行在说「额度是 0」。用尽这件事由结论的
-// 状态与一句话说（lib/quota-state.ts 的 quotaConclusionOf，面板上那三格）。
+// 状态与一句话说（lib/core/quota-state.ts 的 quotaConclusionOf，面板上那三格）。
 const emptyViews = kind?.quotas(PROVIDER, snapshotWith(EMPTY_PROBE)) ?? [];
 check("见底没有额度视图", emptyViews.length === 0, JSON.stringify(emptyViews));
 check(
@@ -415,7 +415,7 @@ check(
   String(openPlatformOf("qiniu")?.baseUrl),
 );
 // 插件登记：迁移后的行（kind=openai + quota_plugin=qiniu）必须取得到插件实例。
-// 登记集中在 lib/quota-plugins.ts（引用即登记），没人登记的话额度全变「不知道」。
+// 登记集中在 lib/core/quota-plugins.ts（引用即登记），没人登记的话额度全变「不知道」。
 check("额度插件登记了", quotaPluginOf("qiniu") === qiniuQuotaPlugin, String(quotaPluginOf("qiniu")?.id));
 check(
   "行上的地址是七牛的规范推理地址 → 插件按它认出来",

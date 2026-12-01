@@ -12,13 +12,13 @@
 //     （令牌、邮箱、账号 id 这类不留）。
 //   * 调试开关默认关：它记的是**用户的完整对话**。
 
-import { log } from "../log.ts";
+import { log } from "../core/log.ts";
 import fs from "node:fs";
 import path from "node:path";
-import type { Json } from "../json.ts";
+import type { Json } from "../core/json.ts";
 import { authLog } from "../credential.ts";
-import { scrubForLog } from "../log-scrub.ts";
-import { dataDir } from "../paths.ts";
+import { scrubForLog } from "../core/log-scrub.ts";
+import { dataDir } from "../core/paths.ts";
 
 /**
  * 上游把正文也记进日志。

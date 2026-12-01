@@ -19,7 +19,7 @@ import os from "node:os";
 import path from "node:path";
 import { check, finish, section } from "../shared/harness.ts";
 import type Koa from "koa";
-import type { Json } from "../../lib/json.ts";
+import type { Json } from "../../lib/core/json.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "idle-retryable-"));
 process.env.FACADE_DATA_DIR = tmp;

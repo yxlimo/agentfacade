@@ -5,12 +5,12 @@
 按 review 已核过的清理清单删除死代码，但删前自己 grep 复核调用点。
 
 1. `deleted_provider` 相关两个函数（`lib/store.ts`）
-2. `lib/quota-plugins.ts` 的 `warnedUnknownPlugins`
+2. `lib/core/quota-plugins.ts` 的 `warnedUnknownPlugins`
 3. `lib/admin/accounts.ts` 里不可达的厂商 kind case（`kindOf(name)` 恒为 null）
 4. 三家 transport 的推理侧残留（tokenrhythm / sensenova / intern-ai）
 5. `writeTokenRhythmKey`
 
-边界：只改 `lib/store.ts`、`lib/quota-plugins.ts`、`lib/admin/accounts.ts`、`lib/tokenrhythm/**`、`lib/sensenova/transport.ts`、`lib/intern-ai/transport.ts`、对应 `test/**`、`.pi/worklogs/**`。禁止 git stash / checkout -- / restore。
+边界：只改 `lib/store.ts`、`lib/core/quota-plugins.ts`、`lib/admin/accounts.ts`、`lib/tokenrhythm/**`、`lib/sensenova/transport.ts`、`lib/intern-ai/transport.ts`、对应 `test/**`、`.pi/worklogs/**`。禁止 git stash / checkout -- / restore。
 
 ## 步骤
 
@@ -27,7 +27,7 @@
 - 表在**生产库中存在**（老版本建的），但代码里已无建表语句。两个函数是早期设计残留，无人读这张表。
 - **只删函数，不动表，不写 drop 迁移**（为一张没人读的空表冒迁移风险不值得）。
 
-### 2. warnedUnknownPlugins（lib/quota-plugins.ts）
+### 2. warnedUnknownPlugins（lib/core/quota-plugins.ts）
 - 仅声明处一处，全仓库无其它引用。
 - 历史用途：平台 quota_plugin 字段指向未登记插件时警告一次。该字段已随「按地址匹配」退场（commit 0457a65f 删列），警告路径不再存在。→ 删变量与其注释块。
 

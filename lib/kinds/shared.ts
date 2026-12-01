@@ -12,10 +12,10 @@ import { providerSecretId } from "../credential-ids.ts";
 import { deadSession } from "../session.ts";
 import { listSecrets } from "../store.ts";
 import { openPlatformOf } from "../open-platforms.ts";
-import { quotaPluginOfAccount } from "../quota-state.ts";
-import { pluginFieldOf, writePluginField } from "../quota-plugin-credentials.ts";
+import { quotaPluginOfAccount } from "../core/quota-state.ts";
+import { pluginFieldOf, writePluginField } from "../core/quota-plugin-credentials.ts";
 import { openPlatformKeyOf, writeOpenPlatformKey } from "../open-platform-credentials.ts";
-import { peekHealthSnapshot } from "../health-cache.ts";
+import { peekHealthSnapshot } from "../core/health-cache.ts";
 
 export {
   fromUpstreamStatus,

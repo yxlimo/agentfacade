@@ -12,7 +12,7 @@
 //
 // 它不碰额度：额度是那个额度插件的事，还没接。
 
-import { log } from "./log.ts";
+import { log } from "./core/log.ts";
 import { randomUUID } from "node:crypto";
 import {
   mergeModelTraits,

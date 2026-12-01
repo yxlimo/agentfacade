@@ -20,7 +20,7 @@ import { check, finish, section } from "../shared/harness.ts";
 import type { InternAiBalance, InternAiCreditPack } from "../../lib/intern-ai/quota.ts";
 import type { InternAiCredits } from "../../lib/intern-ai/quota-plugin.ts";
 import type { HealthSnapshot } from "../../lib/provider-kinds.ts";
-import type { QuotaProbe } from "../../lib/quota-plugin-registry.ts";
+import type { QuotaProbe } from "../../lib/core/quota-plugin-registry.ts";
 import type { ProviderRow } from "../../lib/providers.ts";
 
 // 临时目录走系统的 tmpdir：写死的 /tmp 在 Windows 上落到当前盘的根上，

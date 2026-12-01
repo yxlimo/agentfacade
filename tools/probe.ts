@@ -21,7 +21,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { scrubForLog } from "../lib/log-scrub.ts";
+import { scrubForLog } from "../lib/core/log-scrub.ts";
 // 假上游只有两条固定入口之一：手动看探针会发什么，用 --dry-run / --fake，
 // 不许自己在 /tmp 写服务器文件用 & 起后台进程。
 import { startFakeUpstream } from "./fake-upstream.ts";

@@ -9,7 +9,7 @@
 // Nothing here talks to a network: it is the bytes, and nothing else.
 
 
-import type { Json } from "../../lib/json.ts";
+import type { Json } from "../../lib/core/json.ts";
 /** Qoder's alphabet, in the order lib/qoder/legacy.ts maps onto it. */
 const CUSTOM_ALPHABET = "_doRTgHZBKcGVjlvpC,@aFSx#DPuNJme&i*MzLOEn)sUrthbf%Y^w.(kIQyXqWA!";
 const STD_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

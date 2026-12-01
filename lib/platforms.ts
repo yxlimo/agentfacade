@@ -17,7 +17,7 @@
 // 「怎么说话」（kind）、「在哪个区域」、「支持哪些选账号的策略」；账号说
 // 「用哪份登录」。
 
-import { log } from "./log.ts";
+import { log } from "./core/log.ts";
 import { store } from "./store.ts";
 import { PROVIDER_POLICIES, type ProviderPolicy } from "./providers.ts";
 import { listOpenPlatforms, openPlatformOf, OPEN_PLATFORM_KIND_NAME } from "./open-platforms.ts";

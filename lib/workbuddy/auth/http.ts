@@ -1,12 +1,12 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { uuidv7, uuidv7Hex } from "../../ids.ts";
-import { cliFetch } from "../../http.ts";
+import { uuidv7, uuidv7Hex } from "../../core/ids.ts";
+import { cliFetch } from "../../core/http.ts";
 import { configString } from "../../config.ts";
 import { deriveDeviceIdentity, deviceSalt } from "../../device-identity.ts";
 import { ENDPOINTS } from "./endpoints.ts";
 import { DESKTOP_VERSION_CN } from "./shared.ts";
 import { dataDir, type WorkBuddySession } from "./session.ts";
-import type { Json } from "../../json.ts";
+import type { Json } from "../../core/json.ts";
 
 interface JsonResponse {
   status: number;

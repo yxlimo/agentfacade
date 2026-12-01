@@ -14,7 +14,7 @@
 //
 // 以前这四种折成一种（`ZcodeQuota | null`），于是「上游拒了这把令牌」在面板上
 // 变成「凭据可用 + 额度区空白」—— 等于告诉用户这个账号正常，而下一次请求就会
-// 吃 401。插件那一族（lib/quota-state.ts）早就把这条规矩写清楚了，厂商 kind
+// 吃 401。插件那一族（lib/core/quota-state.ts）早就把这条规矩写清楚了，厂商 kind
 // 这一族没照做；这一节把它补上。
 //
 // 断言分四块：
@@ -164,7 +164,7 @@ process.env.ZCODE_QUOTA_TIMEOUT_MS = "400";
 await import("../../lib/kinds/zcode.ts");
 const { kindOf } = await import("../../lib/provider-kinds.ts");
 const { fetchZcodeQuota } = await import("../../lib/zcode/credits.ts");
-const { putHealthSnapshot } = await import("../../lib/health-cache.ts");
+const { putHealthSnapshot } = await import("../../lib/core/health-cache.ts");
 const { setSecret } = await import("../../lib/store.ts");
 const { providerSecretId } = await import("../../lib/credential-ids.ts");
 const { CredentialState } = await import("../../lib/gen/agentfacade/admin/v1/admin_pb.ts");

@@ -9,7 +9,7 @@
 import crypto from "node:crypto";
 import { authLog, tokenFingerprint } from "../../credential.ts";
 import { listProviders, provider, type ProviderRow } from "../../providers.ts";
-import { dataDir } from "../../paths.ts";
+import { dataDir } from "../../core/paths.ts";
 import { credentialsOfKind, kindOf, type CredentialSlot, type SlotReading } from "../../provider-kinds.ts";
 // The kinds register themselves; importing the file is what makes them known.
 // 这一条 import 绕成 accounts → kinds → … → platform-state → accounts 的环，

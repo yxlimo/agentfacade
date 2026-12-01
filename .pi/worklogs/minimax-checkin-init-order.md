@@ -41,7 +41,7 @@ checkin.ts → auth.ts → oauth.ts → warn-ms.ts → configNumber → store()
   mode 0600 可写，但 SQLite 需要新建 WAL/journal 文件，只读挂载下写不进去 → `SQLITE_READONLY`。
   这正是任务说的「默认数据目录不可写」环境，红是真实的。
 - 读了 `lib/minimax/checkin.ts`、`lib/minimax/auth.ts`、`lib/minimax/oauth.ts`、`lib/minimax/warn-ms.ts`、
-  `lib/config.ts`、`lib/store.ts`、`lib/paths.ts`，确认导入链：
+  `lib/config.ts`、`lib/store.ts`、`lib/core/paths.ts`，确认导入链：
   `checkin.ts → ./auth.ts → ./oauth.ts → ./warn-ms.ts`，`warn-ms.ts` 顶层
   `export const WARN_MS = configNumber("MINIMAX_AUTH_WARN_MS", ...)`，`configNumber` → `resolve` →
   `getConfig` → `store()` → `dbPath()` → `dataDir()` 读 `BUDDY_DATA_DIR`。ESM 静态 import 先求值，
@@ -54,7 +54,7 @@ checkin.ts → auth.ts → oauth.ts → warn-ms.ts → configNumber → store()
 - 同族排查结论：
   - `minimax-checkin-check.ts`：**有隐患**（本次修掉）。静态 import `lib/minimax/checkin.ts`，导入链在模块加载时
     走到 `store()`；顶层设 `BUDDY_DATA_DIR` 太晚。
-  - `zcode-quota-check.ts` / `zcode-system-check.ts`：无隐患。静态 import 只有 `type`（`lib/json.ts`、
+  - `zcode-quota-check.ts` / `zcode-system-check.ts`：无隐患。静态 import 只有 `type`（`lib/core/json.ts`、
     `lib/provider-kinds.ts`），值 import 用 `await import` 且在其前已设目录（注释也写明）。
   - `session-check.ts`：无隐患。静态 import `lib/agent.ts` 是纯叶子模块（无 import、不碰 store）。
   - `admin-contract-check.ts`：无隐患。静态 import `lib/gen/...`（生成 proto）与 `./harness.ts`

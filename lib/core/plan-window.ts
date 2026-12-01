@@ -13,10 +13,10 @@
 // 没有见底的窗口，就退回「还没到的最早那个到期点」：那时候额度还在，窗口
 // 什么时候换跟恢复时间没关系，只是没有更好的说法。
 
-import { isIgnoredPlanWindow } from "./cooldown.ts";
+import { isIgnoredPlanWindow } from "../cooldown.ts";
 import { peekHealthSnapshot } from "./health-cache.ts";
-import type { HealthSnapshot } from "./provider-kinds.ts";
-import { jsonObjectOf, type JsonObject, type JsonValue } from "./dialect/json-value.ts";
+import type { HealthSnapshot } from "../provider-kinds.ts";
+import { jsonObjectOf, type JsonObject, type JsonValue } from "../dialect/json-value.ts";
 /**
  * 账号当前的套餐窗口什么时候结束。
  *

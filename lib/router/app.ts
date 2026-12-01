@@ -5,12 +5,12 @@
 // answered before it reaches handle() lives here. Every failure leaves in the
 // shape the clients expect, and every request leaves a line in the log.
 
-import { log } from "../log.ts";
-import type { Json } from "../json.ts";
+import { log } from "../core/log.ts";
+import type { Json } from "../core/json.ts";
 import Koa from "koa";
 import Router from "@koa/router";
 import bodyParser from "koa-bodyparser";
-import { authenticate, loadKeys, requireApiKey } from "../api-keys.ts";
+import { authenticate, loadKeys, requireApiKey } from "../core/api-keys.ts";
 import { allPlatforms, platformPolicies, platformPolicy } from "../platforms.ts";
 import { listProviders } from "../providers.ts";
 import { kindOf } from "../provider-kinds.ts";

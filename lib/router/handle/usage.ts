@@ -1,8 +1,8 @@
 // lib/router/handle/usage.ts — the usage rows this request leaves behind
 
 import Koa from "koa";
-import { log } from "../../log.ts";
-import type { Json } from "../../json.ts";
+import { log } from "../../core/log.ts";
+import type { Json } from "../../core/json.ts";
 import { AuthError } from "../../credential.ts";
 import { platformOfAny } from "../../platforms.ts";
 import { kindOf } from "../../provider-kinds.ts";

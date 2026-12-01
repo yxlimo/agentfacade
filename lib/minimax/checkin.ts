@@ -19,11 +19,11 @@
 // MINIMAX_API_BASE), which is the documented way a self-test aims the
 // sign-in at a fake upstream.
 
-import { log } from "../log.ts";
+import { log } from "../core/log.ts";
 import { createHash } from "node:crypto";
 import { configString } from "../config.ts";
 import { readCredential } from "./auth.ts";
-import type { Json } from "../json.ts";
+import type { Json } from "../core/json.ts";
 import { regionKey, resolveHost } from "./hosts.ts";
 import type { BenefitOutcome } from "../benefits.ts";
 

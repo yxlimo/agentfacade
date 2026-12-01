@@ -20,7 +20,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { ZcodeSession } from "../../lib/zcode/auth.ts";
-import type { Json } from "../../lib/json.ts";
+import type { Json } from "../../lib/core/json.ts";
 import { check, finish } from "../shared/harness.ts";
 
 // ZCode 的会话那一层在求值期就读配置，所以库会在导入期打开。给它自己的数据

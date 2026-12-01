@@ -12,7 +12,7 @@
 //
 // 额度不在这里：墨点是控制台的接口，见 lib/intern-ai/quota.ts。
 
-import { log } from "../log.ts";
+import { log } from "../core/log.ts";
 import { internAiDiscoveryKey } from "./config.ts";
 import { loadSession, storedAccount } from "./auth.ts";
 import {

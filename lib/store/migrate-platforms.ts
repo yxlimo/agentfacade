@@ -6,7 +6,7 @@
 
 import type { DatabaseSync } from "node:sqlite";
 // 环境变量的白名单读取（叶子模块）：legacySetting 要按部署钉住的地址填行。
-import { readEnvValue } from "../env.ts";
+import { readEnvValue } from "../core/env.ts";
 // 预置的模拟客户端目录（叶子模块）：播种按它把表里的行播出来。
 // 凭据 id 的唯一算法（叶子模块）：厂商 kind 退场要按账号定位推理 key 原来存哪。
 import { providerSecretId } from "../credential-ids.ts";

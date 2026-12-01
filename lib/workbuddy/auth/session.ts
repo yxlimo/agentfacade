@@ -2,10 +2,10 @@ import { AuthError, type Credential } from "../../credential.ts";
 import { clearHint, hasTokens, readSession, toCredential as credentialFromSession, writeSession } from "../../session.ts";
 import { provider, providerSecretId } from "../../providers.ts";
 import { getSecret } from "../../store.ts";
-import { dataDir as sharedDataDir } from "../../paths.ts";
+import { dataDir as sharedDataDir } from "../../core/paths.ts";
 import type { WorkBuddyRegion } from "./endpoints.ts";
 import { WARN_MS } from "./shared.ts";
-import type { Json } from "../../json.ts";
+import type { Json } from "../../core/json.ts";
 
 export interface WorkBuddySession {
   accessToken: string;

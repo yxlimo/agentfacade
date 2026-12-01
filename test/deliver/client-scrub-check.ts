@@ -9,7 +9,7 @@
 // 风控的正文里回显 key 片段、cookie、邮箱、JWT 是常有的事，所以那一份也要抹
 // —— 只抹日志那一侧，等于把这些值直接送到调用方。
 //
-// 抹的规矩与日志那边是同一套（lib/log-scrub.ts 的 scrubForClient），所以这里
+// 抹的规矩与日志那边是同一套（lib/core/log-scrub.ts 的 scrubForClient），所以这里
 // 验的不是「另一份规则」，而是「同一个规则确实接在了客户端那个出口上」：
 //   · 值抹掉，句子还在（字段名在，那句话读得懂）；
 //   · 没有敏感值的正文逐字不变（抹过头与没抹一样是坏的）；
@@ -24,7 +24,7 @@ process.env.FACADE_DATA_DIR = tmp;
 
 const { AuthError } = await import("../../lib/credential.ts");
 const { withUpstreamAnswer } = await import("../../lib/upstream-status.ts");
-const { scrubForClient } = await import("../../lib/log-scrub.ts");
+const { scrubForClient } = await import("../../lib/core/log-scrub.ts");
 const { upstreamStatusError, runWithRetries } = await import("../../lib/router/upstreams/policy.ts");
 
 
@@ -180,7 +180,7 @@ section("四、形态规则（key / cookie / 邮箱 / JWT / UUID）");
   check("句子还读得懂（字母都还在）", /a .* b .* c .* d .* e .* f/.test(out), out);
 
   // 日志那个出口同一套：给同一个函数，`maxLength` 只是短一点。
-  const { scrubForLog } = await import("../../lib/log-scrub.ts");
+  const { scrubForLog } = await import("../../lib/core/log-scrub.ts");
   const forLog = scrubForLog(lined, 4000);
   check("日志那一份抹的是同一套（同一个结果）", forLog === out, forLog);
 }

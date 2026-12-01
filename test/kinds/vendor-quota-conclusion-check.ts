@@ -156,7 +156,7 @@ setSecret(`session:provider:${accounts.workbuddy}`, "session", {
 
 await import("../../lib/kinds/index.ts");
 const { refreshOneForTest } = await import("../../lib/admin/upstreams.ts");
-const { putHealthSnapshot } = await import("../../lib/health-cache.ts");
+const { putHealthSnapshot } = await import("../../lib/core/health-cache.ts");
 
 /* ------------------------------------------------------------------ *
  * 每个 kind 的三条：unauthorized / failed / ok

@@ -25,7 +25,7 @@
 //      dialect conversion
 
 import fs from "node:fs";
-import type { Json } from "../../lib/json.ts";
+import type { Json } from "../../lib/core/json.ts";
 import type { JsonValue } from "../../lib/dialect/json-value.ts";
 import os from "node:os";
 import path from "node:path";
@@ -35,7 +35,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "json-value-"));
 process.env.FACADE_DATA_DIR = tmp;
 
 const { jsonObjectOf, jsonAt } = await import("../../lib/dialect/json-value.ts");
-const { readOpenAIChunks, readSseEvents } = await import("../../lib/sse-stream.ts");
+const { readOpenAIChunks, readSseEvents } = await import("../../lib/core/sse-stream.ts");
 const { openaiStreamToAnthropic } = await import("../../lib/dialect/stream.ts");
 
 /* ------------------------------------------------------------------ *

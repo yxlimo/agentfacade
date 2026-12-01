@@ -3,7 +3,7 @@
 // The activity service is the same service in both regions; only the host
 // differs. The account's own token is enough to claim.
 
-import { log } from "../log.ts";
+import { log } from "../core/log.ts";
 import {
   ENDPOINTS,
   loadSession as loadQoderSession,
@@ -12,7 +12,7 @@ import {
   type QoderSession,
 } from "./auth.ts";
 import type { BenefitOutcome } from "../benefits.ts";
-import type { Json } from "../json.ts";
+import type { Json } from "../core/json.ts";
 
 interface CampaignRow {
   actionType?: string | null;

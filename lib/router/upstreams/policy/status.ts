@@ -5,9 +5,9 @@
 // charged with afterwards: three answers about the same attempt, and they have
 // to agree with each other.
 
-import { log } from "../../../log.ts";
+import { log } from "../../../core/log.ts";
 import { AuthError } from "../../../credential.ts";
-import { scrubForClient, scrubForLog } from "../../../log-scrub.ts";
+import { scrubForClient, scrubForLog } from "../../../core/log-scrub.ts";
 import {
   businessCodeOfBody,
   withBusinessCode,

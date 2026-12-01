@@ -2,7 +2,7 @@
 //
 //   node --experimental-strip-types test/log-check.ts
 //
-// lib/log.ts 是叶子模块，只读 env、不发请求、不碰库。这里用子进程跑它，
+// lib/core/log.ts 是叶子模块，只读 env、不发请求、不碰库。这里用子进程跑它，
 // 分开收 stdout 与 stderr，再把看到的东西和 console.* 以前的行为对齐。
 // 不启服务器、不碰上游、不碰默认数据目录。
 
@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { check, finish } from "../shared/harness.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const LOG = path.join(ROOT, "lib/log.ts");
+const LOG = path.join(ROOT, "lib/core/log.ts");
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "log-check-"));
 
 interface RunResult {

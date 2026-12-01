@@ -12,7 +12,7 @@
 //   · 留下的：请求 id（跟上游的日志对得上）、用量里的那些数（排查时要看的就是
 //     它们）、模型 id。
 
-import { scrubForLog } from "../../lib/log-scrub.ts";
+import { scrubForLog } from "../../lib/core/log-scrub.ts";
 import { check, finish, section } from "../shared/harness.ts";
 import fs from "node:fs";
 import os from "node:os";

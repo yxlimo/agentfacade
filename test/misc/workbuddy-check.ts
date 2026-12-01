@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { check, finish } from "../shared/harness.ts";
-import type { Json } from "../../lib/json.ts";
+import type { Json } from "../../lib/core/json.ts";
 import type { Usage } from "../../lib/dialect/cache.ts";
 
 // The store opens its file the first time it is asked for it, so the data
@@ -21,8 +21,8 @@ process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "workbuddy-c
 const { buildChatBody, conversationIdFor } = await import("../../lib/workbuddy/transport.ts");
 const { clampEffort } = await import("../../lib/workbuddy/models.ts");
 const { chatHeaders } = await import("../../lib/workbuddy/auth.ts");
-const { uuidv7Hex } = await import("../../lib/ids.ts");
-const { cliFetch } = await import("../../lib/http.ts");
+const { uuidv7Hex } = await import("../../lib/core/ids.ts");
+const { cliFetch } = await import("../../lib/core/http.ts");
 
 const model = {
   id: "hy3",
@@ -288,7 +288,7 @@ console.log("the credential log");
 // 凭据被拒时，正文进凭据日志（数据卷里的 auth.log），不进 stdout。
 // 正文里可能有账号标识、令牌、邮箱，进文件之前先按字段抹一遍。
 {
-  const { scrubForLog } = await import("../../lib/log-scrub.ts");
+  const { scrubForLog } = await import("../../lib/core/log-scrub.ts");
   const scrubbed = scrubForLog(
     JSON.stringify({
       code: 401,

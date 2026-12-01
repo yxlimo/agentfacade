@@ -17,7 +17,7 @@
 
 import { AuthError } from "../credential.ts";
 import { withGatewayOwnStatus } from "../upstream-status.ts";
-import type { Json } from "../json.ts";
+import type { Json } from "../core/json.ts";
 
 /**
  * The upstream says a model is queued with
