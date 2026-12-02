@@ -1,6 +1,6 @@
-// test/admin/admin-login-session-cleanup.ts — 删账号要把它的登录会话一起清掉。
+// test/admin/accounts/manage.ts — 删账号要把它的登录会话一起清掉。
 //
-//   node --experimental-strip-types test/admin/admin-login-session-cleanup.ts
+//   node --experimental-strip-types test/admin/accounts/manage.ts
 //
 // 离线：只写临时库，不发真请求，只往 cache 表里写编造的登录会话。
 //
@@ -11,26 +11,25 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { check, finish } from "../shared/harness.ts";
+import { check, finish } from "../../shared/harness.ts";
 
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "admin-login-cleanup-"));
 // 测试只能用临时目录：默认回落会撞到生产数据目录。
 process.env.FACADE_DATA_DIR = DATA_DIR;
-
 
 /* ------------------------------------------------------------------ *
  * 登录会话：形状与 login.ts 的 saveLogin 写进 cache 的那一行一样。
  * 半凭据是编造的，不指向任何真东西。
  * ------------------------------------------------------------------ */
 
-const { setCached, listCached, peekCached, closeStore } = await import("../../lib/store/index.ts");
-const { addAccount } = await import("../../lib/platform/providers.ts");
-const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
+const { setCached, listCached, peekCached, closeStore } = await import("../../../lib/store/index.ts");
+const { addAccount } = await import("../../../lib/platform/providers.ts");
+const { ensureSimulatedPlatform } = await import("../../shared/simulated-platform.ts");
 // 删账号走 admin 层那条（providers 层只删行，不清会话）。
-const { deleteAccount } = await import("../../lib/admin/accounts.ts");
-const { loginActivity } = await import("../../lib/admin/login.ts");
-const { upstreamState } = await import("../../lib/admin/upstreams.ts");
-const { UpstreamState } = await import("../../lib/gen/agentfacade/admin/v1/admin_pb.ts");
+const { deleteAccount } = await import("../../../lib/admin/accounts.ts");
+const { loginActivity } = await import("../../../lib/admin/login.ts");
+const { upstreamState } = await import("../../../lib/admin/upstreams.ts");
+const { UpstreamState } = await import("../../../lib/gen/agentfacade/admin/v1/admin_pb.ts");
 
 interface FakeLogin {
   loginId: string;

@@ -1,9 +1,9 @@
-// test/admin/admin-claimable.ts — 平台那一层读到「名下有几个账号有可领额度」。
+// test/admin/upstreams/views.ts — 平台那一层读到「名下有几个账号有可领额度」。
 //
-//   node --experimental-strip-types test/admin/admin-claimable.ts
+//   node --experimental-strip-types test/admin/upstreams/views.ts
 //
 // 离线：临时数据目录、假账号、手写的健康快照。面板打开时不能因此多问上游，
-// 这里也只走快照（lib/admin/upstreams.ts 的 claimableAccounts）。
+// 这里也只走快照（lib/admin/upstreams/views.ts 的 claimableAccounts）。
 //
 // 反证：把 claimableAccounts 恒返回 0 → 第一组红；把 service（门面或分片）里的赋值
 // 改成 0 → 最后一组红。
@@ -11,15 +11,15 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { check, finish } from "../shared/harness.ts";
+import { check, finish } from "../../shared/harness.ts";
 
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "admin-claimable-"));
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
-const { claimableAccounts, claimableLabel } = await import("../../lib/admin/upstreams.ts");
-const { putHealthSnapshot, clearHealthSnapshot } = await import("../../lib/core/health-cache.ts");
-const { addAccount, listProviders } = await import("../../lib/platform/providers.ts");
-const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
+const { claimableAccounts, claimableLabel } = await import("../../../lib/admin/upstreams/views.ts");
+const { putHealthSnapshot, clearHealthSnapshot } = await import("../../../lib/core/health-cache.ts");
+const { addAccount, listProviders } = await import("../../../lib/platform/providers.ts");
+const { ensureSimulatedPlatform } = await import("../../shared/simulated-platform.ts");
 
 
 type Claim = {
@@ -144,11 +144,12 @@ if (!first.ok || !first.id || !second.ok || !second.id) {
 }
 
 // 面板那一条必须真的把这一格填进去（helper 自己对了但没人调也会白做）。
+// 面板那一条必须真的把这一格填进去（helper 自己对了但没人调也会白做）。
 // 面板实现拆成了门面 + lib/admin/service/ 下的分片，这一格写在哪一份里随拆分走，
 // 断言只认「赋值存在」，不认它落在哪个文件 —— 搜整个 service 模块。
-const serviceDir = path.join(import.meta.dirname, "../..", "lib", "admin", "service");
+const serviceDir = path.join(import.meta.dirname, "../../..", "lib", "admin", "service");
 const serviceSource = [
-  path.join(import.meta.dirname, "../..", "lib", "admin", "service.ts"),
+  path.join(import.meta.dirname, "../../..", "lib", "admin", "service.ts"),
   ...fs.existsSync(serviceDir)
     ? fs.readdirSync(serviceDir, { recursive: true })
         .filter((f) => String(f).endsWith(".ts"))
@@ -166,7 +167,7 @@ check(
   "",
 );
 const protoSource = fs.readFileSync(
-  path.join(import.meta.dirname, "../..", "proto", "agentfacade", "admin", "v1", "admin.proto"),
+  path.join(import.meta.dirname, "../../..", "proto", "agentfacade", "admin", "v1", "admin.proto"),
   "utf8",
 );
 check(

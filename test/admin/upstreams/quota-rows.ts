@@ -1,8 +1,8 @@
-// 快照是按 Provider id 存的：按 kind 取会取到 undefined。
-import "../shared/data-dir-setup.ts";
-import { snapshotEntry } from "../../lib/admin/upstreams.ts";
-import { check, finish } from "../shared/harness.ts";
-import type { HealthSnapshot } from "../../lib/upstream/provider-kinds.ts";
+// test/admin/upstreams/quota-rows.ts — 快照按 Provider id 取（不是按 kind）
+import "../../shared/data-dir-setup.ts";
+import { snapshotEntry } from "../../../lib/admin/upstreams.ts";
+import { check, finish } from "../../shared/harness.ts";
+import type { HealthSnapshot } from "../../../lib/upstream/provider-kinds.ts";
 
 /**
  * 故意只给一部分的快照：接口要的是完整的 HealthSnapshot，这里测的是

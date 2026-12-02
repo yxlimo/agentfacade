@@ -1,6 +1,6 @@
-// test/core/dialect-cache.ts — 缓存那部分输入，两种方言的算法不一样。
+// test/dialect/response.ts — 缓存那部分输入，两种方言的算法不一样。
 //
-//   node --experimental-strip-types test/core/dialect-cache.ts
+//   node --experimental-strip-types test/dialect/response.ts
 //
 // 离线：只测转换器里的纯函数，不起网关，不连任何上游。
 //
@@ -11,32 +11,19 @@
 // 看到的是 input_tokens 3487 加 cache_read_input_tokens 3328：缓存率算出来
 // 只有一半，记账层（usageTotals 按 Anthropic 的算法加）还会记成 6815 个输入
 // 令牌。2026-11-02，WorkBuddy 的上游其实命中 99.8%，面板上看着像没缓存。
+//
+// 流里的那份在 test/dialect/stream.ts（同一件事的两条路）。
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { check, finish } from "../shared/harness.ts";
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dialect-cache-"));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dialect-response-"));
 process.env.FACADE_DATA_DIR = tmp;
 
 const { openaiToAnthropicResponse, anthropicToOpenAIResponse } = await import("../../lib/dialect/response.ts");
-const { openaiStreamToAnthropic, anthropicStreamToOpenAI } = await import("../../lib/dialect/stream.ts");
 
-import type { Json } from "../../lib/core/json.ts";
-/** 把一组帧喂给转换器，返回它吐出来的每一帧。 */
-async function frames(chunks: Json[]): Promise<string> {
-  const out: string[] = [];
-  for await (const frame of openaiStreamToAnthropic(
-    (async function* () {
-      for (const chunk of chunks) yield chunk;
-    })(),
-    "test-model",
-  )) {
-    out.push(String(frame));
-  }
-  return out.join("");
-}
 
 console.log("");
 console.log("OpenAI 的 usage → Anthropic 的 usage");
@@ -145,43 +132,6 @@ const backToAnthropic = openaiToAnthropicResponse(
 check("转回来时写进去的还是写进去", backToAnthropic.usage?.cache_creation_input_tokens === 300, JSON.stringify(backToAnthropic.usage));
 check("转回来时没命中的只有 100", backToAnthropic.usage?.input_tokens === 100, JSON.stringify(backToAnthropic.usage));
 
-console.log("");
-console.log("流式");
-
-const streamFrame = await frames([
-  { choices: [{ delta: { content: "hi" } }] },
-  {
-    choices: [],
-    usage: { prompt_tokens: 3487, completion_tokens: 13, prompt_tokens_details: { cached_tokens: 3328 } },
-  },
-]);
-check("流里的 input_tokens 也是没命中缓存的那部分", streamFrame.includes('"input_tokens":159'), streamFrame.slice(-400));
-check("流里的 cache_read_input_tokens 也在", streamFrame.includes('"cache_read_input_tokens":3328'), streamFrame.slice(-400));
-
-// Anthropic 的流 → OpenAI 的流
-function sseBody(events: string[]): ReadableStream<Uint8Array> {
-  const encoder = new TextEncoder();
-  return new ReadableStream<Uint8Array>({
-    start(controller) {
-      for (const e of events) controller.enqueue(encoder.encode(e));
-      controller.close();
-    },
-  });
-}
-
-const anthropicFrames: string[] = [];
-for await (const frame of anthropicStreamToOpenAI(
-  sseBody([
-    `event: message_start\ndata: ${JSON.stringify({ type: "message_start", message: { id: "m1", usage: { input_tokens: 159, output_tokens: 0, cache_read_input_tokens: 3328 } } })}\n\n`,
-    `event: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "hi" } })}\n\n`,
-    `event: message_stop\ndata: ${JSON.stringify({ type: "message_stop" })}\n\n`,
-  ]),
-  "test-model",
-)) {
-  anthropicFrames.push(String(frame));
-}
-const anthropicStream = anthropicFrames.join("");
-check("Anthropic 的流转成 OpenAI 时 prompt_tokens 是全部输入", anthropicStream.includes('"prompt_tokens":3487'), anthropicStream.slice(-400));
-check("命中缓存的也在 prompt_tokens_details 里", anthropicStream.includes('"cached_tokens":3328'), anthropicStream.slice(-400));
+fs.rmSync(tmp, { recursive: true, force: true });
 
 finish();

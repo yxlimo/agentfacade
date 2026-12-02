@@ -46,6 +46,19 @@ import { check, finish } from "../shared/harness.ts";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 /** helper 模块的说明符：形状 b 认的就是它（扫 import 语句，不扫字面文本）。 */
 const HELPER_MODULE = "../shared/data-dir-setup.ts";
+/**
+ * 判定用的说明符：`test/<领域>/x.ts` 引 `../shared/…`，再下沉一层（`test/<领域>/<子目录>/x.ts`）
+ * 就成了 `../../shared/…`。写死一种层级会让嵌套目录里的正确写法匹配不到 —— 那不是「守卫更严」，
+ * 而是判据错位。所以认「末尾是 shared/data-dir-setup.ts」，不管前面几节。
+ */
+const HELPER_SPEC = /(?:\.\.\/)+shared\/data-dir-setup\.ts$/;
+/**
+ * 判据只有一个：哪一条 import 是 helper（找不到返回 -1）。判定处与自检都走这里，
+ * 于是「把判定改回写死一种层级」这种回退会让自检真的红，而不是只钉住正则本身。
+ */
+function helperImportAt(imports: { spec: string; at: number }[]): number {
+  return imports.find((it) => HELPER_SPEC.test(it.spec))?.at ?? -1;
+}
 // 层级不写死：测试分在 test/<领域>/ 下，相对路径的 `../` 有几节取决于文件在
 // 哪一层。写死 `../lib/` 会让所有下沉一层的文件一个都匹配不到 —— 覆盖范围归零，
 // 守卫却照样报通过。所以两条正则都用 `(?:\.\./)+` 吃掉任意多节。
@@ -365,6 +378,12 @@ function stripSource(text: string): Stripped {
   assert.equal(s4.imports[0].spec, HELPER_MODULE, "helper import 的说明符认得对");
   assert.equal(s4.imports[0].at, 0, "helper import 的位置认得对");
   assert.equal(s4.bare.includes(HELPER_MODULE), false, "字符串内容不进 bare 视图");
+
+  // 嵌套一层（test/<领域>/<子目录>/x.ts）引的是 "../../shared/…"。判据要是只认
+  // 一种层级，这些文件会被判成「没隔离」—— 而它们的写法本来就是对的。
+  const nested = ['import "../../shared/data-dir-setup.ts";', 'import { x } from "../../libx/store.ts";'].join("\n");
+  const s5 = stripSource(nested);
+  assert.equal(helperImportAt(s5.imports), 0, "嵌套一层的 helper import 也要认出来（判定处走同一个函数）");
 }
 // 递归收 test/** 下的用例：用例按领域分在 test/<领域>/ 里，只读自己那一层
 // （HERE）会安静地把覆盖范围缩到 10 个文件，剩下的没人管 —— 覆盖缩水比报红坏。
@@ -401,7 +420,7 @@ for (const name of files) {
   const codeRisks = [...src.code.matchAll(RISK)].map((m) => m.index ?? 0);
   const firstRisk = codeRisks.length > 0 ? Math.min(...codeRisks) : Number.POSITIVE_INFINITY;
   // 形状 b：helper 的 import 得是源码里真的 import 语句。
-  const helperAt = src.imports.find((it) => it.spec === HELPER_MODULE)?.at ?? -1;
+  const helperAt = helperImportAt(src.imports);
   const shapeA = ASSIGNMENT.test(src.bare);
   const shapeB = helperAt >= 0 && helperAt < firstRisk;
   const shapeC = !IN_PROCESS_LIB.test(text) && EXPLICIT_DIR.test(src.bare);
