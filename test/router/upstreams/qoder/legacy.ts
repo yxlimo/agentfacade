@@ -1,6 +1,6 @@
-// test/core/qoder-legacy.ts — Qoder 老协议：认出「排队」，按它给的秒数等，正文进日志。
+// test/router/upstreams/qoder/legacy.ts — Qoder 老协议：认出「排队」，按它给的秒数等，正文进日志。
 //
-//   node --experimental-strip-types test/core/qoder-legacy.ts
+//   node --experimental-strip-types test/router/upstreams/qoder/legacy.ts
 //
 // 离线：帧是本机造的，不起网关，不发一个真请求，不花额度。
 //
@@ -29,8 +29,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { captureLog } from "../shared/log-capture.ts";
-import type { Json } from "../../lib/core/json.ts";
+import { captureLog } from "../../../shared/log-capture.ts";
+import type { Json } from "../../../../lib/core/json.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "qoder-legacy-"));
 process.env.FACADE_DATA_DIR = tmp;
 // 「默认」那几条断言测的是没设置时的行为：部署里钉了这个键的话，它们测的就不是
@@ -38,16 +38,16 @@ process.env.FACADE_DATA_DIR = tmp;
 delete process.env.QODER_SKIP_QUEUE_WAIT;
 
 /** 录下来的那些上游答复就在这儿（test/shared/fixture-name.ts 的常量同源）。 */
-const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), "../fixtures");
+const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../../fixtures");
 
 const { legacyWithRetry, isRetryableLegacy, legacyWaitMs, legacyError } = await import(
-  "../../lib/router/upstreams/qoder.ts"
+  "../../../../lib/router/upstreams/qoder.ts"
 );
-const { runWithRetries } = await import("../../lib/router/upstreams/policy.ts");
-const { classifyUpstreamError } = await import("../../lib/router/provider-selection.ts");
-const { configOverride, configClear } = await import("../../lib/system/config.ts");
+const { runWithRetries } = await import("../../../../lib/router/upstreams/policy.ts");
+const { classifyUpstreamError } = await import("../../../../lib/router/provider-selection.ts");
+const { configOverride, configClear } = await import("../../../../lib/system/config.ts");
 
-import { check, section, finish } from "../shared/harness.ts";
+import { check, section, finish } from "../../../shared/harness.ts";
 
 /* ------------------------------------------------------------------ *
  * 造帧
@@ -393,7 +393,7 @@ section("5. 等过一次仍是排队：是排队，不是账号坏了");
     thrown = e as ThrownError;
   }
   const failure = thrown ? classifyUpstreamError(thrown) : null;
-  const { cooldownForFailure } = await import("../../lib/router/account-cooldown.ts");
+  const { cooldownForFailure } = await import("../../../../lib/router/account-cooldown.ts");
   check("抛了", Boolean(thrown));
   check("是排队那个形状（QueuedError）", thrown?.name === "QueuedError", String(thrown?.name));
   check("分类不是 server", failure?.kind !== "server", String(failure?.kind));

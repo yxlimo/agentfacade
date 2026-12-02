@@ -33,6 +33,7 @@ import {
   fetchTimeoutsAreLooserThanStreamLimit,
 } from "../../lib/core/fetch-dispatcher.ts";
 import { check, section, finish } from "../shared/harness.ts";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -150,4 +151,166 @@ check("NaN 不算被夹（它原样交回，不是被夹）", streamLimitWasCapp
  * 结果
  * ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ *
+ * 5. 生产默认值
+ * ------------------------------------------------------------------ */
+
+section("生产默认值：等首帧 5 分钟，中途沉默 3 分钟");
+
+// 这条测试的进程把两个上限都调短了，所以默认值只能从模块导出的那两个常量
+// 确认。调错的默认值比没有还糟：首帧那个太短，一条 thinking 的流会被砍在
+// 中间；太长，一条真的挂住的请求要等更久才换目标。
+check("等首帧的默认值是 300000ms", STREAM_FIRST_FRAME_DEFAULT_MS === 300_000, String(STREAM_FIRST_FRAME_DEFAULT_MS));
+check("中途沉默的默认值是 180000ms", STREAM_IDLE_DEFAULT_MS === 180_000, String(STREAM_IDLE_DEFAULT_MS));
+check(
+  "等第一帧比中途沉默等得久",
+  STREAM_FIRST_FRAME_DEFAULT_MS > STREAM_IDLE_DEFAULT_MS,
+  `${STREAM_FIRST_FRAME_DEFAULT_MS} vs ${STREAM_IDLE_DEFAULT_MS}`,
+);
+// 「闸关掉」那一段要起一个子进程：上限在模块求值时读一次，换进程才换得掉。
+interface ChildReport {
+  writes?: number;
+  flushes?: number;
+  failure?: string | null;
+  phase?: string;
+  sawErrorFrame?: boolean;
+  cancelled?: boolean;
+  threw?: string;
+}
+/** 中途那个窗口：自测不能真等几分钟。 */
+const IDLE_MS = 150;
+const tmp = process.env.FACADE_DATA_DIR as string;
+
+/* ------------------------------------------------------------------ *
+ * 6. 两个上限设成 0：闸关掉
+ * ------------------------------------------------------------------ */
+
+section("两个上限设成 0：闸关掉");
+
+// 0 是「关闸」：生产旋钮的契约，得钉住。两个值各管各的上限。上限在模块求值时
+// 读一次，所以只能换个进程跑。同时钉住那两句 warn：闸被关掉不能是悄悄的。
+{
+  const deliverUrl = new URL("../../lib/router/deliver.ts", import.meta.url).href;
+  const CHILD = `
+const http = await import("node:http");
+const { deliverOpenAIStream } = await import(process.env.DELIVER_URL);
+const MODE = process.env.MODE;
+let cancelled = false;
+let failure = null;
+let writes = 0;
+let sawErrorFrame = false;
+let flushes = 0;
+let started = false;
+let threw = null;
+let sent = false;
+const body = new ReadableStream({
+  async pull(controller) {
+    // ONE：先吐一帧，然后就安静（中途停住那条）。
+    if (MODE === "ONE" && !sent) {
+      sent = true;
+      controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"hi"}}]}\\n\\n'));
+      return;
+    }
+    // NEVER（默认）：一帧都不吐。
+    await new Promise(() => {});
+  },
+  cancel() { cancelled = true; },
+});
+const server = http.default.createServer(async (_req, res) => {
+  const ctx = { res, status: 200, respond: false };
+  const write = res.write.bind(res);
+  res.write = (chunk, ...rest) => {
+    writes++;
+    if (String(chunk).includes('"error"')) sawErrorFrame = true;
+    return write(chunk, ...rest);
+  };
+  const flush = res.flushHeaders.bind(res);
+  res.flushHeaders = () => { flushes++; return flush(); };
+  started = true;
+  try {
+    await deliverOpenAIStream(ctx, body, "openai", "fake-model", undefined, undefined, (e) => { failure = e; });
+  } catch (e) {
+    threw = String(e && e.name ? e.name : e);
+  }
+});
+await new Promise((resolve) => server.listen(0, resolve));
+const client = http.default.request({ port: server.address().port, host: "127.0.0.1", path: "/", method: "POST" });
+client.on("error", () => {});
+client.end("{}");
+while (!started) await new Promise((resolve) => setTimeout(resolve, 5));
+await new Promise((resolve) => setTimeout(resolve, 3 * ${IDLE_MS}));
+console.log("CHILD " + JSON.stringify({
+  writes,
+  flushes,
+  sawErrorFrame,
+  threw,
+  cancelled,
+  failure: failure ? String(failure.name) : null,
+  phase: failure && failure.phase ? String(failure.phase) : null,
+}));
+server.closeAllConnections?.();
+server.close();
+process.exit(0);
+`;
+
+  const runChild = (opts: { mode: "NEVER" | "ONE"; idleMs: number; firstFrameMs: number }) =>
+    new Promise<{ report: ChildReport | null; stderr: string; code: number | null }>((resolve) => {
+      const child = spawn(process.execPath, ["--experimental-strip-types", "--input-type=module", "-e", CHILD], {
+        env: {
+          ...process.env,
+          DELIVER_URL: deliverUrl,
+          MODE: opts.mode,
+          ROUTER_STREAM_IDLE_MS: String(opts.idleMs),
+          ROUTER_FIRST_FRAME_MS: String(opts.firstFrameMs),
+          FACADE_DATA_DIR: tmp,
+        },
+      });
+      let out = "";
+      let err = "";
+      child.stdout.on("data", (c) => (out += c.toString()));
+      child.stderr.on("data", (c) => (err += c.toString()));
+      child.on("close", (code) => {
+        const line = out.split("\n").find((l) => l.startsWith("CHILD "));
+        let report: ChildReport | null = null;
+        if (line) {
+          try {
+            report = JSON.parse(line.slice("CHILD ".length));
+          } catch {
+            report = null;
+          }
+        }
+        resolve({ report, stderr: err, code });
+      });
+      // 挂住的子进程不许把整条测试吊住。
+      setTimeout(() => child.kill(), 20_000).unref?.();
+    });
+
+  const off = await runChild({ mode: "NEVER", idleMs: 0, firstFrameMs: 0 });
+  check("子进程正常退出了", off.code === 0, `exit ${off.code}：${off.stderr.slice(0, 300)}`);
+  check("一帧都没写（没有 error 帧）", off.report?.writes === 0, String(off.report?.writes));
+  check("一个头也没发", off.report?.flushes === 0, String(off.report?.flushes));
+  check("网关没有报超时", off.report?.failure === null, String(off.report?.failure));
+  check("上游没被取消", off.report?.cancelled === false, String(off.report?.cancelled));
+  check("关中途那道闸时打了一行 warn", off.stderr.includes("空闲上限被设成 0"), off.stderr.slice(0, 300));
+  check("关首帧那道闸时也打了一行 warn", off.stderr.includes("首帧上限被设成 0"), off.stderr.slice(0, 300));
+
+  // 控制组一：上游吐一帧然后安静，中途那道闸 150ms —— 它就该写一条 error 帧
+  // （头那时已经发了）。没有这一组，上面那几张 ok 只能证明「什么都没发生」。
+  const mid = await runChild({ mode: "ONE", idleMs: IDLE_MS, firstFrameMs: 60_000 });
+  check("控制组（中途）：报的是超时", mid.report?.failure === "TimeoutError", String(mid.report?.failure));
+  check("控制组（中途）：报的是中途那一次", mid.report?.phase === "mid-stream", String(mid.report?.phase));
+  check("控制组（中途）：客户端收到了一条 error 帧", mid.report?.sawErrorFrame === true, String(mid.report?.sawErrorFrame));
+  check("控制组（中途）：头发过一次（第一帧就到了）", mid.report?.flushes === 1, String(mid.report?.flushes));
+  check("控制组（中途）：上游被取消了", mid.report?.cancelled === true, String(mid.report?.cancelled));
+
+  // 控制组二：上游一帧都不吐，首帧那道闸 150ms、中途那道 60s —— 报的必须是
+  // 首帧那一次，而且没发过头（头没发，路由器才能换目标）。
+  const first = await runChild({ mode: "NEVER", idleMs: 60_000, firstFrameMs: IDLE_MS });
+  check("控制组（首帧）：报的是超时", first.report?.failure === "TimeoutError", String(first.report?.failure));
+  check("控制组（首帧）：报的是首帧那一次", first.report?.phase === "first-frame", String(first.report?.phase));
+  check("控制组（首帧）：一个头也没发", first.report?.flushes === 0, String(first.report?.flushes));
+  check("控制组（首帧）：一帧也没写", first.report?.writes === 0, String(first.report?.writes));
+  check("控制组（首帧）：往外抛了（能换目标）", first.report?.threw === "TimeoutError", String(first.report?.threw));
+  check("控制组（首帧）：上游被取消了", first.report?.cancelled === true, String(first.report?.cancelled));
+}
 finish();

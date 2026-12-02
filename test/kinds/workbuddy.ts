@@ -33,6 +33,7 @@ const { setSecret } = await import("../../lib/store/index.ts");
 const { addAccount, provider } = await import("../../lib/platform/providers.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 ensureSimulatedPlatform("workbuddy-cn");
+ensureSimulatedPlatform("workbuddy-global");
 const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
 const { CredentialState } = await import("../../lib/gen/agentfacade/admin/v1/admin_pb.ts");
 
@@ -122,6 +123,99 @@ section("重新登录后旧的拒绝失效");
   setSecret(key, "session", { ...raw, loginAtMs: loginAt });
 }
 
+const SUMMARY = {
+  TotalCredits: "1867.97000068",
+  SubscriptionPackageName: "体验版",
+  IsPaidUser: false,
+  CreditGroups: [
+    { Kind: "plan_base", Name: "套餐基础积分", CycleTotalCapacity: "500", CycleRemainCapacity: "0", CycleUsedCapacity: "500", TotalCount: 1 },
+    { Kind: "plan_bonus", Name: "套餐赠送积分", CycleTotalCapacity: "0", CycleRemainCapacity: "0", CycleUsedCapacity: "0", TotalCount: 0 },
+    { Kind: "addon", Name: "购买积分", CycleTotalCapacity: "0", CycleRemainCapacity: "0", CycleUsedCapacity: "0", TotalCount: 0 },
+    { Kind: "benefit", Name: "平台奖励积分", CycleTotalCapacity: "3522", CycleRemainCapacity: "1867.97000068", CycleUsedCapacity: "1654.02999932", TotalCount: 27 },
+  ],
+  Packages: [{ PackageCode: "TCACA_code_007_nzdH5h4Nl0", CycleTotalCapacity: "1972", CycleRemainCapacity: "1817.97000068", TotalCount: 25 }],
+};
+
+const PACKAGES = {
+  TotalCount: 28,
+  Accounts: [
+    {
+      ResourceId: "codebuddy-k8b012gcvqr17rj",
+      PackageName: "CodeBuddy个人版拉新权益包",
+      CapacityUnit: "credits",
+      CapacityType: 1,
+      CycleCapacitySize: 1500,
+      CycleCapacityRemain: 0,
+      CycleCapacityUsed: 1500,
+      ExpiredTime: "2026-10-28 14:31:15",
+      CycleEndTime: "2026-11-21 09:21:57",
+      Status: 3,
+      CreateTime: 1792545719000,
+    },
+    {
+      ResourceId: "codebuddy-aa11bb22cc33dd44",
+      PackageName: "CodeBuddy个人版加购包",
+      CapacityUnit: "credits",
+      CapacityType: 1,
+      CycleCapacitySize: 200,
+      CycleCapacityRemain: 200,
+      CycleCapacityUsed: 0,
+      ExpiredTime: "2026-12-31 23:59:59",
+      CycleEndTime: "2026-12-31 23:59:59",
+      Status: 0,
+      CreateTime: 1792545719000,
+    },
+  ],
+};
+  const { platformOf } = await import("../../lib/platform/platforms.ts");
+console.log("");
+console.log("the panel's numbers");
+{
+  const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
+  const kind = kindOf("workbuddy");
+  const row = { id: "workbuddy-cn", kind: "workbuddy", region: "cn", enabled: true } as any;
+
+  // 账本读不到：面板上就没有额度，不许编一条签到批次出来。
+  const without = kind?.quotas?.(row, { workbuddy: { "workbuddy-cn": { credits: { daily: 100, streakDays: 3 } } } } as any) ?? [];
+  check("账本读不到时是空的", without.length === 0, JSON.stringify(without));
+
+  const { parseWorkBuddyResources } = await import("../../lib/workbuddy/resources.ts");
+  const resources = parseWorkBuddyResources(SUMMARY, PACKAGES);
+  // 快照里存的是结论，不是裸账本：账本读到了就是 ok。
+  const okResources = { state: "ok" as const, at: Date.now(), value: resources };
+  const with_ = kind?.quotas?.(row, { workbuddy: { "workbuddy-cn": { credits: null, resources: okResources } } } as any) ?? [];
+  check("账本在时有一条额度", with_.length === 1, String(with_.length));
+  const credits = with_[0]?.credits;
+  check("剩余是平台的总积分", credits?.remaining === Number("1867.97000068"), String(credits?.remaining));
+  check("总量原样给", credits?.total === Number("1867.97000068"), String(credits?.total));
+  check("用掉的是各分组的和", credits?.used === 500 + 1654.02999932, String(credits?.used));
+  check("批次是平台的那些", credits?.lots?.length === 2, String(credits?.lots?.length));
+  check(
+    "批次的来源是平台给的名字",
+    credits?.lots?.[0]?.sourceLabel === "CodeBuddy个人版拉新权益包",
+    String(credits?.lots?.[0]?.sourceLabel),
+  );
+  check(
+    "批次的状态是有效还是已失效",
+    credits?.lots?.[0]?.status === "已失效" && credits?.lots?.[1]?.status === "有效",
+    `${credits?.lots?.[0]?.status}/${credits?.lots?.[1]?.status}`,
+  );
+  check(
+    "摘要里有套餐名和各组",
+    String(credits?.note).startsWith("套餐：体验版") && String(credits?.note).includes("套餐基础积分"),
+    String(credits?.note),
+  );
+  console.log(`  note: ${credits?.note}`);
+}
+
+  // The base URL follows the account row, not a constant.
+  const kind = kindOf("workbuddy");
+  const asGlobal = kind?.baseUrl({ id: "workbuddy-global", region: "global" } as any);
+  const asCn = kind?.baseUrl({ id: "workbuddy-cn", region: "cn" } as any);
+  check("the base URL follows the row: international", asGlobal === "https://www.workbuddy.ai", String(asGlobal));
+  check("the base URL follows the row: China", asCn === "https://www.workbuddy.cn", String(asCn));
+  check("the international platform is a row of its own", platformOf("workbuddy-global")?.region === "global", JSON.stringify(platformOf("workbuddy-global")));
+  check("the China platform is still China", platformOf("workbuddy-cn")?.region === "cn", JSON.stringify(platformOf("workbuddy-cn")));
 fake.close();
 const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();

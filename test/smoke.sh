@@ -94,8 +94,10 @@ fi
 # The parts of the WorkBuddy client that were changed to match the official
 # one are checked on their own too.
 echo ""
-node --experimental-strip-types test/core/workbuddy.ts
-wb_status=$?
+wb_status=0
+for wb_part in models transport identity auth resources; do
+  node --experimental-strip-types "test/workbuddy/$wb_part.ts" || wb_status=$?
+done
 if [ $wb_status -ne 0 ]; then
   status=$wb_status
 fi

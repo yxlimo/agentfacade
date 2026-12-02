@@ -1,6 +1,6 @@
-// test/qiniu/qiniu-keys.ts — 七牛云的凭据有两段：推理 key 与门户 cookie。
+// test/qiniu/account.ts — 七牛云的凭据有两段：推理 key 与门户 cookie。
 //
-//   node --experimental-strip-types test/qiniu/qiniu-keys.ts
+//   node --experimental-strip-types test/qiniu/account.ts
 //
 // 离线：临时数据目录，不碰真凭据，不发任何请求。
 //

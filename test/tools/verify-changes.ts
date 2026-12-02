@@ -140,17 +140,17 @@ check(
 );
 
 check(
-  "lib/workbuddy/resources.ts → check:kinds + check:misc（workbuddy-check 反向依赖漏组的事故）",
-  planTasks(["lib/workbuddy/resources.ts"]).includes("check:misc"),
+  "lib/workbuddy/resources.ts → check:kinds（workbuddy-check 反向依赖漏组的事故）",
+  planTasks(["lib/workbuddy/resources.ts"]).includes("check:kinds"),
   planTasks(["lib/workbuddy/resources.ts"]).join(", ")
 );
 
 const workbuddyOutput = planOutput(["lib/workbuddy/resources.ts"]);
 check(
-  "计划里说清是哪条 test:* 任务把 check:misc 拉进来的",
-  workbuddyOutput.includes("test/core/workbuddy.ts") &&
-    workbuddyOutput.includes("经 test:workbuddy]") &&
-    workbuddyOutput.includes("check:misc"),
+  "计划里说清是哪条 test:* 任务把 check:kinds 拉进来的",
+  workbuddyOutput.includes("test/workbuddy/resources.ts") &&
+    workbuddyOutput.includes("经 test:workbuddy:resources]") &&
+    workbuddyOutput.includes("check:kinds"),
   workbuddyOutput.trim()
 );
 

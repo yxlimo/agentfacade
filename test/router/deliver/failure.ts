@@ -37,7 +37,7 @@ const { AuthError } = await import("../../../lib/account/credential.ts");
 const { createOpenPlatform, syncPlatformModels } = await import("../../../lib/platform/open-platforms.ts");
 const { addAccount } = await import("../../../lib/platform/providers.ts");
 const { writeOpenPlatformKey } = await import("../../../lib/upstream/open-platform-credentials.ts");
-const { sendError } = await import("../../../lib/router/deliver/failure.ts");
+const { sendError, clientMessageOf } = await import("../../../lib/router/deliver/failure.ts");
 const { ClientGoneError } = await import("../../../lib/router/deliver/context.ts");
 const { StreamIdleError } = await import("../../../lib/router/deliver/idle.ts");
 const { classifyUpstreamError, FAILURE_KINDS, CALLER_RESEND_BY_KIND } = await import("../../../lib/router/provider-selection.ts");
@@ -46,7 +46,7 @@ const { loadKeys } = await import("../../../lib/core/api-keys.ts");
 const { app } = await import("../../../lib/router/app.ts");
 const { closeStore } = await import("../../../lib/store/index.ts");
 
-import { check, finish } from "../../shared/harness.ts";
+import { check, section, finish } from "../../shared/harness.ts";
 
 // 真 Koa app：鉴权、目录、根路由都走用户真正打到的那条链路
 const appServer = http.createServer(app.callback());
@@ -357,4 +357,65 @@ await new Promise<void>((resolve) => appServer.close(() => resolve()));
 closeStore();
 fs.rmSync(tmp, { recursive: true, force: true });
 
+/* ------------------------------------------------------------------ *
+ * 4. clientMessageOf 的判别力
+ * ------------------------------------------------------------------ */
+
+section("clientMessageOf：发给客户端的那句话");
+
+/** 上游没把话说完就断了：客户端看到的那一句。 */
+const CLOSED_EARLY = "upstream closed the connection before the answer finished";
+/** 这个进程把两道闸都调短了（见上面那两行 env），那两个上限就是这两个数。 */
+const IDLE_MS = 150;
+const FIRST_FRAME_MS = 150;
+{
+  // Node fetch 内部的那句话：客户端看不懂，也不该看到。
+  check("TypeError(\"terminated\") → 通用人话", clientMessageOf(new TypeError("terminated")) === CLOSED_EARLY);
+  check(
+    "fetch failed → 通用人话",
+    clientMessageOf(new TypeError("fetch failed", { cause: Object.assign(new Error("x"), { code: "UND_ERR_SOCKET" }) })) ===
+      CLOSED_EARLY,
+  );
+  check(
+    "cause 上的 UND_ERR_* → 通用人话",
+    clientMessageOf(Object.assign(new Error("boom"), { cause: { code: "UND_ERR_BODY_TIMEOUT" } })) === CLOSED_EARLY,
+  );
+  check("socket hang up → 通用人话", clientMessageOf(new Error("socket hang up")) === CLOSED_EARLY);
+  // 我们自己的空闲超时：它那句话本来就是写给客户端的。
+  const idle = new StreamIdleError(IDLE_MS, "model=fake-model", "mid-stream");
+  check("空闲超时 → 它自己那句", clientMessageOf(idle) === idle.message, clientMessageOf(idle));
+  check("空闲超时那句里没有 terminated", !/terminated/i.test(idle.message), idle.message);
+  check("空闲超时的 name 是 TimeoutError", idle.name === "TimeoutError", idle.name);
+  check("中途超时那句说 mid-stream", /mid-stream/.test(idle.message), idle.message);
+  check(
+    "首帧超时那句说 waiting for the first frame",
+    /waiting for the first frame/.test(new StreamIdleError(FIRST_FRAME_MS, "model=m", "first-frame").message),
+    new StreamIdleError(FIRST_FRAME_MS, "model=m", "first-frame").message,
+  );
+  // 别的错误：既有行为不变，原样发出去。
+  check(
+    "上游拒绝的话原样",
+    clientMessageOf(new Error("upstream rejected the request")) === "upstream rejected the request",
+  );
+  check("空的 message 不会发出 undefined", clientMessageOf({}) === "upstream failed", clientMessageOf({}));
+
+  // 抛出来的可以就是个字符串（`throw "socket hang up"`）：那时没有 message，
+  // 按以前那样直接落到回落值就把原文丢了 —— 而原文往往是唯一的线索。
+  check("抛字符串：内部字眼翻成人话", clientMessageOf("socket hang up") === CLOSED_EARLY, clientMessageOf("socket hang up"));
+  check(
+    "抛字符串：terminated 也翻",
+    clientMessageOf("terminated") === CLOSED_EARLY,
+    clientMessageOf("terminated"),
+  );
+  check("抛字符串：原文不是内部字眼就照发", clientMessageOf("quota exhausted") === "quota exhausted", clientMessageOf("quota exhausted"));
+
+  // 空白不是一句话：`new Error("  ")` 不该让客户端收到一个空格。
+  check("只有空白的 message → 回落值", clientMessageOf(new Error("   ")) === "upstream failed", `"${clientMessageOf(new Error("   "))}"`);
+  check("只有空白的字符串 → 回落值", clientMessageOf("  ") === "upstream failed", `"${clientMessageOf("  ")}"`);
+  check(
+    "message 两边的空白不再发出去",
+    clientMessageOf(new Error("  boom  ")) === "boom",
+    `"${clientMessageOf(new Error("  boom  "))}"`,
+  );
+}
 finish();

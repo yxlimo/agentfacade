@@ -1,6 +1,6 @@
-// test/core/stream-idle.ts — 上游安静下来的时候，这条请求要有个尽头。
+// test/router/deliver/idle.ts — 上游安静下来的时候，这条请求要有个尽头。
 //
-//   node --experimental-strip-types test/core/stream-idle.ts
+//   node --experimental-strip-types test/router/deliver/idle.ts
 //
 // 离线：起一个本地的假上游和一个真的 HTTP 服务，不连任何真平台。
 //
@@ -46,25 +46,15 @@
 // `process.env`。两个值故意不一样：首帧与中途用的是哪一个，从错误自己报的
 // `idleMs` 就能看出来。
 
-import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
-import { check, finish, section, sleep } from "../shared/harness.ts";
+import { check, finish, section, sleep } from "../../shared/harness.ts";
 import type Koa from "koa";
-import type { Json } from "../../lib/core/json.ts";
+import type { Json } from "../../../lib/core/json.ts";
+import type { UpstreamBusinessCode } from "../../../lib/route/upstream-status.ts";
 type IdleFailure = Error & { name: string; phase?: string; idleMs?: number; hint?: string };
-interface ChildReport {
-  writes?: number;
-  flushes?: number;
-  failure?: string | null;
-  phase?: string;
-  sawErrorFrame?: boolean;
-  cancelled?: boolean;
-  threw?: string;
-}
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "stream-idle-"));
 process.env.FACADE_DATA_DIR = tmp;
@@ -80,14 +70,12 @@ const {
   deliverOpenAIStream,
   deliverOpenAIChunks,
   deliverAnthropicStream,
-  clientMessageOf,
+  peekStream,
   sendError,
   StreamIdleError,
   withStreamIdle,
-  STREAM_IDLE_DEFAULT_MS,
-  STREAM_FIRST_FRAME_DEFAULT_MS,
-} = await import("../../lib/router/deliver.ts");
-const { AuthError } = await import("../../lib/account/credential.ts");
+} = await import("../../../lib/router/deliver.ts");
+const { AuthError } = await import("../../../lib/account/credential.ts");
 /** 上游没把话说完就断了：客户端看到的那一句。 */
 const CLOSED_EARLY = "upstream closed the connection before the answer finished";
 
@@ -1396,375 +1384,6 @@ section("E2. 中途只有心跳：到窗口就报静默，不许被 ping 续命"
   }
   check("role-only 与空 delta 也算静默", error instanceof StreamIdleError && error.phase === "mid-stream", String(error));
 }
-/* ------------------------------------------------------------------ *
- * 4. clientMessageOf 的判别力
- * ------------------------------------------------------------------ */
-
-section("clientMessageOf：发给客户端的那句话");
-
-{
-  // Node fetch 内部的那句话：客户端看不懂，也不该看到。
-  check("TypeError(\"terminated\") → 通用人话", clientMessageOf(new TypeError("terminated")) === CLOSED_EARLY);
-  check(
-    "fetch failed → 通用人话",
-    clientMessageOf(new TypeError("fetch failed", { cause: Object.assign(new Error("x"), { code: "UND_ERR_SOCKET" }) })) ===
-      CLOSED_EARLY,
-  );
-  check(
-    "cause 上的 UND_ERR_* → 通用人话",
-    clientMessageOf(Object.assign(new Error("boom"), { cause: { code: "UND_ERR_BODY_TIMEOUT" } })) === CLOSED_EARLY,
-  );
-  check("socket hang up → 通用人话", clientMessageOf(new Error("socket hang up")) === CLOSED_EARLY);
-  // 我们自己的空闲超时：它那句话本来就是写给客户端的。
-  const idle = new StreamIdleError(IDLE_MS, "model=fake-model", "mid-stream");
-  check("空闲超时 → 它自己那句", clientMessageOf(idle) === idle.message, clientMessageOf(idle));
-  check("空闲超时那句里没有 terminated", !/terminated/i.test(idle.message), idle.message);
-  check("空闲超时的 name 是 TimeoutError", idle.name === "TimeoutError", idle.name);
-  check("中途超时那句说 mid-stream", /mid-stream/.test(idle.message), idle.message);
-  check(
-    "首帧超时那句说 waiting for the first frame",
-    /waiting for the first frame/.test(new StreamIdleError(FIRST_FRAME_MS, "model=m", "first-frame").message),
-    new StreamIdleError(FIRST_FRAME_MS, "model=m", "first-frame").message,
-  );
-  // 别的错误：既有行为不变，原样发出去。
-  check(
-    "上游拒绝的话原样",
-    clientMessageOf(new Error("upstream rejected the request")) === "upstream rejected the request",
-  );
-  check("空的 message 不会发出 undefined", clientMessageOf({}) === "upstream failed", clientMessageOf({}));
-
-  // 抛出来的可以就是个字符串（`throw "socket hang up"`）：那时没有 message，
-  // 按以前那样直接落到回落值就把原文丢了 —— 而原文往往是唯一的线索。
-  check("抛字符串：内部字眼翻成人话", clientMessageOf("socket hang up") === CLOSED_EARLY, clientMessageOf("socket hang up"));
-  check(
-    "抛字符串：terminated 也翻",
-    clientMessageOf("terminated") === CLOSED_EARLY,
-    clientMessageOf("terminated"),
-  );
-  check("抛字符串：原文不是内部字眼就照发", clientMessageOf("quota exhausted") === "quota exhausted", clientMessageOf("quota exhausted"));
-
-  // 空白不是一句话：`new Error("  ")` 不该让客户端收到一个空格。
-  check("只有空白的 message → 回落值", clientMessageOf(new Error("   ")) === "upstream failed", `"${clientMessageOf(new Error("   "))}"`);
-  check("只有空白的字符串 → 回落值", clientMessageOf("  ") === "upstream failed", `"${clientMessageOf("  ")}"`);
-  check(
-    "message 两边的空白不再发出去",
-    clientMessageOf(new Error("  boom  ")) === "boom",
-    `"${clientMessageOf(new Error("  boom  "))}"`,
-  );
-}
-
-/* ------------------------------------------------------------------ *
- * 5. 生产默认值
- * ------------------------------------------------------------------ */
-
-section("生产默认值：等首帧 5 分钟，中途沉默 3 分钟");
-
-// 这条测试的进程把两个上限都调短了，所以默认值只能从模块导出的那两个常量
-// 确认。调错的默认值比没有还糟：首帧那个太短，一条 thinking 的流会被砍在
-// 中间；太长，一条真的挂住的请求要等更久才换目标。
-check("等首帧的默认值是 300000ms", STREAM_FIRST_FRAME_DEFAULT_MS === 300_000, String(STREAM_FIRST_FRAME_DEFAULT_MS));
-check("中途沉默的默认值是 180000ms", STREAM_IDLE_DEFAULT_MS === 180_000, String(STREAM_IDLE_DEFAULT_MS));
-check(
-  "等第一帧比中途沉默等得久",
-  STREAM_FIRST_FRAME_DEFAULT_MS > STREAM_IDLE_DEFAULT_MS,
-  `${STREAM_FIRST_FRAME_DEFAULT_MS} vs ${STREAM_IDLE_DEFAULT_MS}`,
-);
-
-/* ------------------------------------------------------------------ *
- * 6. 两个上限设成 0：闸关掉
- * ------------------------------------------------------------------ */
-
-section("两个上限设成 0：闸关掉");
-
-// 0 是「关闸」：生产旋钮的契约，得钉住。两个值各管各的上限。上限在模块求值时
-// 读一次，所以只能换个进程跑。同时钉住那两句 warn：闸被关掉不能是悄悄的。
-{
-  const deliverUrl = new URL("../../lib/router/deliver.ts", import.meta.url).href;
-  const CHILD = `
-const http = await import("node:http");
-const { deliverOpenAIStream } = await import(process.env.DELIVER_URL);
-const MODE = process.env.MODE;
-let cancelled = false;
-let failure = null;
-let writes = 0;
-let sawErrorFrame = false;
-let flushes = 0;
-let started = false;
-let threw = null;
-let sent = false;
-const body = new ReadableStream({
-  async pull(controller) {
-    // ONE：先吐一帧，然后就安静（中途停住那条）。
-    if (MODE === "ONE" && !sent) {
-      sent = true;
-      controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"hi"}}]}\\n\\n'));
-      return;
-    }
-    // NEVER（默认）：一帧都不吐。
-    await new Promise(() => {});
-  },
-  cancel() { cancelled = true; },
-});
-const server = http.default.createServer(async (_req, res) => {
-  const ctx = { res, status: 200, respond: false };
-  const write = res.write.bind(res);
-  res.write = (chunk, ...rest) => {
-    writes++;
-    if (String(chunk).includes('"error"')) sawErrorFrame = true;
-    return write(chunk, ...rest);
-  };
-  const flush = res.flushHeaders.bind(res);
-  res.flushHeaders = () => { flushes++; return flush(); };
-  started = true;
-  try {
-    await deliverOpenAIStream(ctx, body, "openai", "fake-model", undefined, undefined, (e) => { failure = e; });
-  } catch (e) {
-    threw = String(e && e.name ? e.name : e);
-  }
-});
-await new Promise((resolve) => server.listen(0, resolve));
-const client = http.default.request({ port: server.address().port, host: "127.0.0.1", path: "/", method: "POST" });
-client.on("error", () => {});
-client.end("{}");
-while (!started) await new Promise((resolve) => setTimeout(resolve, 5));
-await new Promise((resolve) => setTimeout(resolve, 3 * ${IDLE_MS}));
-console.log("CHILD " + JSON.stringify({
-  writes,
-  flushes,
-  sawErrorFrame,
-  threw,
-  cancelled,
-  failure: failure ? String(failure.name) : null,
-  phase: failure && failure.phase ? String(failure.phase) : null,
-}));
-server.closeAllConnections?.();
-server.close();
-process.exit(0);
-`;
-
-  const runChild = (opts: { mode: "NEVER" | "ONE"; idleMs: number; firstFrameMs: number }) =>
-    new Promise<{ report: ChildReport | null; stderr: string; code: number | null }>((resolve) => {
-      const child = spawn(process.execPath, ["--experimental-strip-types", "--input-type=module", "-e", CHILD], {
-        env: {
-          ...process.env,
-          DELIVER_URL: deliverUrl,
-          MODE: opts.mode,
-          ROUTER_STREAM_IDLE_MS: String(opts.idleMs),
-          ROUTER_FIRST_FRAME_MS: String(opts.firstFrameMs),
-          FACADE_DATA_DIR: tmp,
-        },
-      });
-      let out = "";
-      let err = "";
-      child.stdout.on("data", (c) => (out += c.toString()));
-      child.stderr.on("data", (c) => (err += c.toString()));
-      child.on("close", (code) => {
-        const line = out.split("\n").find((l) => l.startsWith("CHILD "));
-        let report: ChildReport | null = null;
-        if (line) {
-          try {
-            report = JSON.parse(line.slice("CHILD ".length));
-          } catch {
-            report = null;
-          }
-        }
-        resolve({ report, stderr: err, code });
-      });
-      // 挂住的子进程不许把整条测试吊住。
-      setTimeout(() => child.kill(), 20_000).unref?.();
-    });
-
-  const off = await runChild({ mode: "NEVER", idleMs: 0, firstFrameMs: 0 });
-  check("子进程正常退出了", off.code === 0, `exit ${off.code}：${off.stderr.slice(0, 300)}`);
-  check("一帧都没写（没有 error 帧）", off.report?.writes === 0, String(off.report?.writes));
-  check("一个头也没发", off.report?.flushes === 0, String(off.report?.flushes));
-  check("网关没有报超时", off.report?.failure === null, String(off.report?.failure));
-  check("上游没被取消", off.report?.cancelled === false, String(off.report?.cancelled));
-  check("关中途那道闸时打了一行 warn", off.stderr.includes("空闲上限被设成 0"), off.stderr.slice(0, 300));
-  check("关首帧那道闸时也打了一行 warn", off.stderr.includes("首帧上限被设成 0"), off.stderr.slice(0, 300));
-
-  // 控制组一：上游吐一帧然后安静，中途那道闸 150ms —— 它就该写一条 error 帧
-  // （头那时已经发了）。没有这一组，上面那几张 ok 只能证明「什么都没发生」。
-  const mid = await runChild({ mode: "ONE", idleMs: IDLE_MS, firstFrameMs: 60_000 });
-  check("控制组（中途）：报的是超时", mid.report?.failure === "TimeoutError", String(mid.report?.failure));
-  check("控制组（中途）：报的是中途那一次", mid.report?.phase === "mid-stream", String(mid.report?.phase));
-  check("控制组（中途）：客户端收到了一条 error 帧", mid.report?.sawErrorFrame === true, String(mid.report?.sawErrorFrame));
-  check("控制组（中途）：头发过一次（第一帧就到了）", mid.report?.flushes === 1, String(mid.report?.flushes));
-  check("控制组（中途）：上游被取消了", mid.report?.cancelled === true, String(mid.report?.cancelled));
-
-  // 控制组二：上游一帧都不吐，首帧那道闸 150ms、中途那道 60s —— 报的必须是
-  // 首帧那一次，而且没发过头（头没发，路由器才能换目标）。
-  const first = await runChild({ mode: "NEVER", idleMs: 60_000, firstFrameMs: IDLE_MS });
-  check("控制组（首帧）：报的是超时", first.report?.failure === "TimeoutError", String(first.report?.failure));
-  check("控制组（首帧）：报的是首帧那一次", first.report?.phase === "first-frame", String(first.report?.phase));
-  check("控制组（首帧）：一个头也没发", first.report?.flushes === 0, String(first.report?.flushes));
-  check("控制组（首帧）：一帧也没写", first.report?.writes === 0, String(first.report?.writes));
-  check("控制组（首帧）：往外抛了（能换目标）", first.report?.threw === "TimeoutError", String(first.report?.threw));
-  check("控制组（首帧）：上游被取消了", first.report?.cancelled === true, String(first.report?.cancelled));
-}
-
-section("流中途静默之后：用量表要记失败，不能记成 200 的成功");
-
-// 这一条走完整的路由与记账链：开放平台指向本机假上游，上游吐一帧就再也不说话。
-// 与前面几段直接调 deliver 不同，这里要看的是 callUpstream 写进 usage_event 的那一行。
-/** 这个假上游一共被叫了几次：第二次走「工具在途」的剧本。 */
-let idleRequests = 0;
-const idleUpstream = http.createServer((req, res) => {
-  if (!req.url?.endsWith("/chat/completions")) {
-    res.writeHead(404, { "content-type": "application/json" });
-    res.end("{}");
-    return;
-  }
-  // 请求正文要读掉：不然 'end' 不会来。
-  req.resume();
-  req.on("end", () => {
-    // 第二次请求走另一种剧本：正文之后再来一个工具开局帧，参数一个字节都不来。
-    idleRequests++;
-    res.writeHead(200, { "content-type": "text/event-stream" });
-    res.write(
-      `data: ${JSON.stringify({
-        id: "chatcmpl-idle",
-        object: "chat.completion.chunk",
-        choices: [{ index: 0, delta: { role: "assistant", content: "hello" } }],
-      })}\n\n`,
-    );
-    if (idleRequests > 1) {
-      res.write(
-        `data: ${JSON.stringify({
-          id: "chatcmpl-idle",
-          object: "chat.completion.chunk",
-          choices: [
-            {
-              index: 0,
-              delta: {
-                tool_calls: [{ index: 0, id: "call_idle", type: "function", function: { name: "read", arguments: "" } }],
-              },
-            },
-          ],
-        })}\n\n`,
-      );
-    }
-    // 故意不 res.end()：剩余的字节由中途那个上限收尾。
-  });
-});
-await new Promise<void>((resolve) => idleUpstream.listen(0, "127.0.0.1", resolve));
-const idlePort = (idleUpstream.address() as { port: number }).port;
-
-const { createOpenPlatform, syncPlatformModels } = await import("../../lib/platform/open-platforms.ts");
-const { addAccount } = await import("../../lib/platform/providers.ts");
-const { writeOpenPlatformKey } = await import("../../lib/upstream/open-platform-credentials.ts");
-const { handle } = await import("../../lib/router/handle.ts");
-const { closeStore } = await import("../../lib/store/index.ts");
-
-const idleModel = "idle-open-model";
-const madePlatform = createOpenPlatform({
-  id: "idle-open",
-  label: "Idle Fake",
-  baseUrl: `http://127.0.0.1:${idlePort}/v1`,
-});
-check("假开放平台建好了", madePlatform.ok === true, madePlatform.message);
-syncPlatformModels("idle-open", [idleModel]);
-const madeAccount = addAccount({ platform: "idle-open" });
-check("假账号建好了", madeAccount.ok === true && typeof madeAccount.id === "string", madeAccount.message);
-if (madeAccount.ok && madeAccount.id) writeOpenPlatformKey(madeAccount.id, "sk-idle-fake"); // privacy:allow — 编造的样例
-
-/** 每次请求收工时叫一个：等它的人各自挂一个。 */
-const routeWaiters: Array<() => void> = [];
-const routeServer = http.createServer(async (_req, res) => {
-  const ctx = fakeCtx(res) as Parameters<typeof handle>[0];
-  ctx.request = {
-    body: {
-      model: idleModel,
-      stream: true,
-      messages: [{ role: "user", content: "hello" }],
-    },
-    headers: {},
-  } as Parameters<typeof handle>[0]["request"];
-  try {
-    await handle(ctx, "openai", "idle-open");
-  } finally {
-    routeWaiters.shift()?.();
-  }
-});
-await new Promise<void>((resolve) => routeServer.listen(0, "127.0.0.1", resolve));
-const routePort = (routeServer.address() as { port: number }).port;
-const clientDone = new Promise<void>((resolve) => {
-  const req = http.request({ port: routePort, host: "127.0.0.1", path: "/", method: "POST" }, (r) => {
-    r.resume();
-    r.on("end", resolve);
-    r.on("close", resolve);
-    r.on("error", resolve);
-  });
-  req.on("error", resolve);
-  req.end("{}");
-});
-const firstRouteDone = new Promise<void>((resolve) => routeWaiters.push(resolve));
-await Promise.race([firstRouteDone, new Promise<void>((resolve) => setTimeout(resolve, 5_000))]);
-await Promise.race([clientDone, new Promise<void>((resolve) => setTimeout(resolve, 1_000))]);
-
-const usageDb = new DatabaseSync(path.join(tmp, "agentfacade.db"), { readOnly: true });
-type IdleUsageRow = {
-  ok: number;
-  status: number;
-  error: string;
-  upstream_id: string;
-  agent_model: string;
-};
-const usageRows = usageDb
-  .prepare(
-    "SELECT ok, status, error, upstream_id, agent_model FROM usage_event " +
-      "WHERE upstream_id = ? AND agent_model = ? ORDER BY id DESC",
-  )
-  .all("idle-open", idleModel) as IdleUsageRow[];
-const tableHead =
-  usageRows.length === 1
-    ? []
-    : (usageDb.prepare("SELECT * FROM usage_event ORDER BY id DESC LIMIT 5").all() as Record<string, unknown>[]);
-usageDb.close();
-check(
-  "用量表里恰好一条属于这次请求的记录",
-  usageRows.length === 1,
-  JSON.stringify({ matched: usageRows, tableHead }),
-);
-const usageRow = usageRows[0];
-check("这条没记成成功", usageRow?.ok === 0, String(usageRow?.ok));
-check("状态是 504（超时），不是 500", usageRow?.status === 504, String(usageRow?.status));
-check("原因说清了是流中途静默", String(usageRow?.error).includes("sent nothing"), String(usageRow?.error));
-check("原因不是选路停下来的壳", !String(usageRow?.error).includes("the selection stopped"), String(usageRow?.error));
-
-// 同一条链上的另一种失败：工具帧已经到客户端，之后又静默。
-// 记账那一行必须是「失败 + 504」：可重试的超时，不是「上游挂了」。
-{
-  const secondRouteDone = new Promise<void>((resolve) => routeWaiters.push(resolve));
-  const secondClientDone = new Promise<void>((resolve) => {
-    const req = http.request({ port: routePort, host: "127.0.0.1", path: "/", method: "POST" }, (r) => {
-      r.resume();
-      r.on("end", resolve);
-      r.on("close", resolve);
-      r.on("error", resolve);
-    });
-    req.on("error", resolve);
-    req.end("{}");
-  });
-  await Promise.race([secondRouteDone, new Promise<void>((resolve) => setTimeout(resolve, 5_000))]);
-  await Promise.race([secondClientDone, new Promise<void>((resolve) => setTimeout(resolve, 1_000))]);
-
-  const toolDb = new DatabaseSync(path.join(tmp, "agentfacade.db"), { readOnly: true });
-  const toolRows = toolDb
-    .prepare("SELECT ok, status, error FROM usage_event WHERE upstream_id = ? AND agent_model = ? ORDER BY id DESC")
-    .all("idle-open", idleModel) as IdleUsageRow[];
-  toolDb.close();
-  const toolRow = toolRows[0];
-  check("工具在途静默也记了一条（连上前面那条共两条）", toolRows.length === 2, `${toolRows.length} 条`);
-  check("工具在途静默没记成成功", toolRow?.ok === 0, String(toolRow?.ok));
-  check("工具在途静默记的是 504（超时），不是 500", toolRow?.status === 504, String(toolRow?.status));
-  check("工具帧之后静默的原因也是流中途静默", String(toolRow?.error).includes("sent nothing"), String(toolRow?.error));
-}
-
-routeServer.closeAllConnections?.();
-routeServer.close();
-idleUpstream.closeAllConnections?.();
-idleUpstream.close();
 
 section("F. 工具调用的开局帧：照发出去，之后静默就报错");
 
@@ -1876,10 +1495,194 @@ const toolOpening = (args: string) =>
   check("[e 纯工具调用] 头只写一次并正常收工", r5.flushes === 1 && r5.handlerError === null, `${r5.flushes} 次; ${r5.handlerError ?? ""}`);
 }
 
-closeStore();
-fs.rmSync(tmp, { recursive: true, force: true });
+/* ------------------------------------------------------------------ *
+ * 6. peekStream：上游答复的第一帧
+ * ------------------------------------------------------------------ */
+
+type Caught = Error & { hint?: string; status?: number } & UpstreamBusinessCode;
+
+
+
+
+const peekEncoder = new TextEncoder();
+
+/** A stream that hands out the given chunks and then closes. */
+function peekStreamOf(chunks: string[]): ReadableStream<Uint8Array> {
+  let i = 0;
+  return new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (i >= chunks.length) {
+        controller.close();
+        return;
+      }
+      controller.enqueue(peekEncoder.encode(chunks[i++]));
+    },
+  });
+}
+
+/** Every byte a stream gives out, joined. */
+async function peekReadAll(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
+  const reader = stream.getReader();
+  const parts: Uint8Array[] = [];
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+  }
+  const total = parts.reduce((n, p) => n + p.length, 0);
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
+  }
+  return out;
+}
+
+function peekSameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/* ------------------------------------------------------------------ *
+ * 1. OpenAI 形状的错误帧
+ * ------------------------------------------------------------------ */
+
+{
+  const body = peekStreamOf(['data: {"error":{"message":"boom"}}\n\n']);
+  let caught: Caught | null = null;
+  try {
+    await peekStream(body);
+  } catch (e) {
+    caught = e as Caught;
+  }
+  check("上游在正文里报错 → 抛 AuthError", caught instanceof AuthError, String(caught));
+  // 上游原话进 hint：分类读 message，客户端读 hint，两边都不能串。
+  check("上游原话进了 hint", caught?.hint === "boom", String(caught?.hint));
+  check("message 仍是通用那句", caught?.message === "upstream rejected the request", String(caught?.message));
+  check("状态是 502", caught?.status === 502, String(caught?.status));
+}
+
+/* ------------------------------------------------------------------ *
+ * 2. Anthropic 形状的错误帧
+ * ------------------------------------------------------------------ */
+
+{
+  const body = peekStreamOf(['data: {"type":"error","error":{"type":"overloaded_error","message":"overloaded"}}\n\n']);
+  let caught: Caught | null = null;
+  try {
+    await peekStream(body);
+  } catch (e) {
+    caught = e as Caught;
+  }
+  check("Anthropic 的 error 帧 → 抛 AuthError", caught instanceof AuthError, String(caught));
+  check("Anthropic 的原话进了 hint", String(caught?.hint ?? "").includes("overloaded"), String(caught?.hint));
+  check("Anthropic 的错误状态是 502", caught?.status === 502, String(caught?.status));
+}
+
+/* ------------------------------------------------------------------ *
+ * 3. 正常的第一帧 → 字节不变
+ * ------------------------------------------------------------------ */
+
+{
+  const chunks = ['data: {"choices":[{"delta":{"content":"hello"}}]}\n\n', "data: [DONE]\n\n"];
+  const body = peekStreamOf(chunks);
+  let out: ReadableStream<Uint8Array> | null = null;
+  let error: unknown = null;
+  try {
+    out = await peekStream(body);
+  } catch (e) {
+    error = e;
+  }
+  check("正常的第一帧 → 不抛", error === null, String(error));
+  const got = out ? await peekReadAll(out) : new Uint8Array(0);
+  const want = peekEncoder.encode(chunks.join(""));
+  check("正常的第一帧 → 字节与原始一致", peekSameBytes(got, want), `${got.length} vs ${want.length}`);
+}
+
+/* ------------------------------------------------------------------ *
+ * 4. 正文里带引号的 "error" → 不误判
+ * ------------------------------------------------------------------ */
+
+{
+  const body = peekStreamOf(['data: {"choices":[{"delta":{"content":"use \\"error\\" here"}}]}\n\n']);
+  let error: unknown = null;
+  try {
+    await peekStream(body);
+  } catch (e) {
+    error = e;
+  }
+  check("正文里的 \"error\" 字样 → 不当成失败", error === null, String(error));
+}
+
+/* ------------------------------------------------------------------ *
+ * 5. 空流 → 原样返回
+ * ------------------------------------------------------------------ */
+
+{
+  const body = peekStreamOf([]);
+  let out: ReadableStream<Uint8Array> | null = null;
+  let error: unknown = null;
+  try {
+    out = await peekStream(body);
+  } catch (e) {
+    error = e;
+  }
+  check("空流 → 不抛", error === null, String(error));
+  check("空流 → 原样返回", out === body);
+}
+
+/* ------------------------------------------------------------------ *
+ * 6. 200 的正文里是一个错误信封（业务码在顶层）
+ * ------------------------------------------------------------------ */
+
+// 上游有时用 200 回一个错。这个信封没有 "error" 键，码在顶层：
+// { code: 11128, msg: "...", displayMsg: {...} }。不认它的话，这条请求会被
+// 当成一次成功的空答复 —— 客户端拿到一条空流，日志里是一次成功。
+{
+  const { readFixture } = await import("../../shared/fixture-name.ts");
+  const fixture = readFixture("workbuddy-channel-check-11128.json");
+  const recorded = fixture?.body ?? "";
+
+  for (const [name, payload] of [
+    ["整个正文就是那个信封", recorded],
+    ["包在一帧 data: 里", `data: ${recorded}\n\n`],
+  ] as const) {
+    const body = peekStreamOf([payload]);
+    let caught: Caught | null = null;
+    try {
+      await peekStream(body);
+    } catch (e) {
+      caught = e as Caught;
+    }
+    check(`${name} → 抛 AuthError`, caught instanceof AuthError, String(caught));
+    check(`${name} → 业务码是 11128`, caught?.businessCode === 11128, String(caught?.businessCode));
+    check(
+      `${name} → hint 是上游自己那句话`,
+      caught?.hint === "Illegal API invocation from an unapproved channel",
+      String(caught?.hint),
+    );
+  }
+}
+
+// 正常的帧不能被当成错误信封：code 为 0 是「没有码」。
+{
+  const body = peekStreamOf(['data: {"code":0,"data":{"x":1}}\n\n']);
+  let error: unknown = null;
+  try {
+    await peekStream(body);
+  } catch (e) {
+    error = e;
+  }
+  check("code 为 0 的正文不是错误", error === null, String(error));
+}
 
 /* ------------------------------------------------------------------ */
+
+fs.rmSync(tmp, { recursive: true, force: true });
 
 clearTimeout(watchdog);
 finish();

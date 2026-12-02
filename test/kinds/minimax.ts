@@ -127,4 +127,57 @@ const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();
 fs.rmSync(DATA_DIR, { recursive: true, force: true });
 
+section("文本额度见底就是没钱");
+{
+  const plan = {
+    windows: [
+      {
+        model: "general",
+        intervalPercent: 0,
+        weeklyPercent: 70,
+        intervalEndsAt: "2026-10-27T08:15:06.384Z",
+        weeklyEndsAt: "2026-10-31T16:00:24.293Z",
+      },
+      {
+        model: "video",
+        intervalPercent: 100,
+        weeklyPercent: 100,
+        intervalEndsAt: "2026-10-27T08:05:00.000Z",
+        weeklyEndsAt: "2026-11-01T16:00:00.000Z",
+      },
+    ],
+  };
+  const account = {
+    id: "minimax",
+    kind: "minimax",
+    alias: "",
+    region: "",
+    enabled: true,
+    policy: "single",
+    createdAt: 0,
+    updatedAt: 0,
+  } as any;
+  const kind = kindOf("minimax");
+  const snapshot = { minimax: { minimax: { balance: 0, tokenPlan: plan, credits: [] } } } as any;
+  const outOfCredits = kind?.outOfCredits?.(account, snapshot);
+  check("general 0% 就是没额度（视频满着也不算）", outOfCredits === true, String(outOfCredits));
+
+  const textFull = {
+    minimax: {
+      minimax: {
+        balance: 0,
+        tokenPlan: { windows: [{ ...plan.windows[0], intervalPercent: 80, weeklyPercent: 70 }] },
+        credits: [],
+      },
+    },
+  } as any;
+  const textOk = kind?.outOfCredits?.(account, textFull);
+  check("general 还有额度就是有", textOk === false, String(textOk));
+
+  const videoOnly = {
+    minimax: { minimax: { balance: 0, tokenPlan: { windows: [plan.windows[1]] }, credits: [] } },
+  } as any;
+  const onlyVideo = kind?.outOfCredits?.(account, videoOnly);
+  check("只有视频窗口就不算没钱", onlyVideo === false, String(onlyVideo));
+}
 finish();

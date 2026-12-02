@@ -1,6 +1,6 @@
-// test/core/client-gone.ts — 客户端走了：上游要停，账号不该背锅，也不该换目标。
+// test/router/upstreams/client-gone.ts — 客户端走了：上游要停，账号不该背锅，也不该换目标。
 //
-//   node --experimental-strip-types test/core/client-gone.ts
+//   node --experimental-strip-types test/router/upstreams/client-gone.ts
 //
 // 离线：假上游是本机的 http 服务，一个真请求都不发出去，不花任何额度。
 //
@@ -23,11 +23,11 @@ import os from "node:os";
 import path from "node:path";
 import { EventEmitter } from "node:events";
 import { DatabaseSync } from "node:sqlite";
-import { startGateway as startHarness, type Gateway as HarnessGateway, check, sleep, finish } from "../shared/harness.ts";
-import { simulatedPlatformInput } from "../shared/simulated-platform.ts";
-import { legacyChunk, legacyEnd } from "../shared/legacy-wire.ts";
+import { startGateway as startHarness, type Gateway as HarnessGateway, check, sleep, finish } from "../../shared/harness.ts";
+import { simulatedPlatformInput } from "../../shared/simulated-platform.ts";
+import { legacyChunk, legacyEnd } from "../../shared/legacy-wire.ts";
 import type Koa from "koa";
-import type { Json } from "../../lib/core/json.ts";
+import type { Json } from "../../../lib/core/json.ts";
 
 const SERVICE = "/agentfacade.admin.v1.AdminService";
 
@@ -684,15 +684,15 @@ process.env.BENEFITS_DISABLED = "1";
 process.env.MINIMAX_BASE_URL = `${upstreamBase}/reject401`;
 process.env.MINIMAX_REGION = "cn";
 
-const { app } = await import("../../lib/router/app.ts");
-const { createOpenPlatform, syncPlatformModels } = await import("../../lib/platform/open-platforms.ts");
-const { addAccount } = await import("../../lib/platform/providers.ts");
-const { writeOpenPlatformKey } = await import("../../lib/upstream/open-platform-credentials.ts");
-const { setPlatformPolicy } = await import("../../lib/platform/platforms.ts");
-const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
-const { store } = await import("../../lib/store/index.ts");
-const { anthropicPlatformChat } = await import("../../lib/router/upstreams/open-platform.ts");
-const { toMinimax } = await import("../../lib/router/upstreams/minimax.ts");
+const { app } = await import("../../../lib/router/app.ts");
+const { createOpenPlatform, syncPlatformModels } = await import("../../../lib/platform/open-platforms.ts");
+const { addAccount } = await import("../../../lib/platform/providers.ts");
+const { writeOpenPlatformKey } = await import("../../../lib/upstream/open-platform-credentials.ts");
+const { setPlatformPolicy } = await import("../../../lib/platform/platforms.ts");
+const { ensureSimulatedPlatform } = await import("../../shared/simulated-platform.ts");
+const { store } = await import("../../../lib/store/index.ts");
+const { anthropicPlatformChat } = await import("../../../lib/router/upstreams/open-platform.ts");
+const { toMinimax } = await import("../../../lib/router/upstreams/minimax.ts");
 
 const openServer = app.listen(0, "127.0.0.1");
 await new Promise<void>((resolve) => openServer.once("listening", () => resolve()));
@@ -942,7 +942,7 @@ console.log("MiniMax Code：客户端走了的时候，上游的那一笔账记�
 console.log("");
 console.log("答复送完之后 close 也会响：那一响不是「客户端走了」");
 
-const { runUnderClientGone } = await import("../../lib/router/upstreams/client-gone.ts");
+const { runUnderClientGone } = await import("../../../lib/router/upstreams/client-gone.ts");
 
 /**
  * 一个够用的假响应：`close` 能自己触发，`writableFinished` 可设。
