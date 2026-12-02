@@ -1,6 +1,6 @@
-// test/route/unreachable.ts — 主机名解析不出来：一次就够，立刻换人。
+// test/e2e/unreachable-upstream.ts — 主机名解析不出来：一次就够，立刻换人。
 //
-//   node --experimental-strip-types test/route/unreachable.ts
+//   node --experimental-strip-types test/e2e/unreachable-upstream.ts
 //
 // 离线：起本机的网关，上游地址指向一个 DNS 里查不到的域名（`.invalid` 是
 // RFC 2606 保留的，必然是 NXDOMAIN），一个上游请求都不发出去，不花任何额度。
@@ -22,12 +22,8 @@
 //   3. 端到端：单一策略一个账号 → 上游只被叫一次、冷却落库、客户端拿到人话，
 //      第二个请求立刻被冷却挡住；降级策略两个账号 → 第一个失败立刻换第二个。
 //
-// Placement: what the assertions check is lib/router/provider-selection.ts
-// (the classification of the failure) and lib/router/account-cooldown.ts
-// (the accounting of it), so the mirror paths are
-// test/router/provider-selection.ts and test/router/account-cooldown.ts.
-// Those directories belong to another domain, so this wave only annotated the
-// file and left it here.
+// Placement: 跨模块的整流程（分类、记账、起网关后的客户端答复与冷却落库），
+// 归到 test/e2e/unreachable-upstream.ts。
 
 import fs from "node:fs";
 import { lookup as dnsLookup } from "node:dns";

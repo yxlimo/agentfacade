@@ -1,6 +1,6 @@
-// test/route/cooldown-single.ts — 没有别的账号可换时，不记冷却。
+// test/e2e/cooldown-single.ts — 没有别的账号可换时，不记冷却。
 //
-//   node --experimental-strip-types test/route/cooldown-single.ts
+//   node --experimental-strip-types test/e2e/cooldown-single.ts
 //
 // 离线：假上游是本机的 http 服务，一个真请求都不发出去，不花任何额度。
 //
@@ -18,10 +18,8 @@
 //      不记）；
 //   3. 单一策略、一个账号、凭据被拒（401）→ 也不写冷却。
 //
-// Placement: what the assertions check is lib/router/account-cooldown.ts
-// (whether a failure is recorded when there is no alternative account), so the
-// mirror path is test/router/account-cooldown.ts. That directory belongs to
-// another domain, so this wave only annotated the file and left it here.
+// Placement: 这是跨模块的整流程（起网关、客户端拿到的答复、冷却表里有没有这
+// 一行三件事互相咬合），归到 test/e2e/cooldown-single.ts。
 // The "upstream words reach the client" section moved to
 // test/route/upstream-status.ts — it checks lib/route/upstream-status.ts.
 

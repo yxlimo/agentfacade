@@ -1,6 +1,6 @@
-// test/admin/model-visibility.ts — 额度用尽/冷却不让模型从目录里消失。
+// test/e2e/model-visibility.ts — 额度用尽/冷却不让模型从目录里消失。
 //
-//   node --experimental-strip-types test/admin/model-visibility.ts
+//   node --experimental-strip-types test/e2e/model-visibility.ts
 //
 // 离线：只有一份手写的健康快照，一个上游都不问。
 //
@@ -15,6 +15,10 @@
 //      额度用尽是客户端能动手的事（充值或等额度），所以是 402；
 //   3. 真正不存在的模型名仍然答 400 unknown model；
 //   4. 平台目录为空（还没拿到目录）答 503，不是 400。
+//
+// Placement: 跨模块的整流程（健康快照 → 路由 → 目录路由 → 请求处理，客户端看到
+// 的目录与答复互相咬合），归到 test/e2e/model-visibility.ts。最后一节（发布层的
+// 档位）验的是 lib/router/catalog.ts，跟着整流程一起搬。
 
 import fs from "node:fs";
 import os from "node:os";

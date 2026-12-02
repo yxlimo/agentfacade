@@ -1,7 +1,7 @@
-// test/admin/catalog-billing-panel.ts — the billing an upstream reports, all the
+// test/admin/service/models/billing.ts — the billing an upstream reports, all the
 // way to the panel's ListModels answer.
 //
-//   node --experimental-strip-types test/admin/catalog-billing-panel.ts
+//   node --experimental-strip-types test/admin/service/models/billing.ts
 //
 // Offline: a temporary data directory, no upstream, no request, no tokens.
 //
@@ -25,21 +25,21 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { CatalogModel } from "../../lib/gen/agentfacade/admin/v1/admin_pb.ts";
-import { check, finish, section } from "../shared/harness.ts";
+import type { CatalogModel } from "../../../../lib/gen/agentfacade/admin/v1/admin_pb.ts";
+import { check, finish, section } from "../../../shared/harness.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "catalog-billing-panel-"));
 // The data directory has to be set before the store is imported: the store opens
 // the file the first time it is asked for it.
 process.env.FACADE_DATA_DIR = tmp;
 
-const { closeStore } = await import("../../lib/store/index.ts");
-const { createOpenPlatform, openPlatformOf, syncPlatformModels } = await import("../../lib/platform/open-platforms.ts");
-const { addAccount } = await import("../../lib/platform/providers.ts");
-const { parseModelList } = await import("../../lib/upstream/open-platform-catalog.ts");
+const { closeStore } = await import("../../../../lib/store/index.ts");
+const { createOpenPlatform, openPlatformOf, syncPlatformModels } = await import("../../../../lib/platform/open-platforms.ts");
+const { addAccount } = await import("../../../../lib/platform/providers.ts");
+const { parseModelList } = await import("../../../../lib/upstream/open-platform-catalog.ts");
 const { create, toJson } = await import("@bufbuild/protobuf");
-const { ListModelsRequestSchema, CatalogModelSchema } = await import("../../lib/gen/agentfacade/admin/v1/admin_pb.ts");
-const { adminService } = await import("../../lib/admin/service.ts");
+const { ListModelsRequestSchema, CatalogModelSchema } = await import("../../../../lib/gen/agentfacade/admin/v1/admin_pb.ts");
+const { adminService } = await import("../../../../lib/admin/service.ts");
 
 
 // The upstream entries: the shapes the platforms really answer with, cut down to

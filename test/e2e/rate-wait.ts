@@ -1,6 +1,6 @@
-// test/route/rate-wait.ts — 上游说「过多久再来」：等得起就自己等，到点重试同一个账号。
+// test/e2e/rate-wait.ts — 上游说「过多久再来」：等得起就自己等，到点重试同一个账号。
 //
-//   node --experimental-strip-types test/route/rate-wait.ts
+//   node --experimental-strip-types test/e2e/rate-wait.ts
 //
 // 离线：假上游是本机的 http 服务，一个真请求都不发出去，不花任何额度。
 //
@@ -29,10 +29,8 @@
 // 走的是开放平台那条路（lib/router/upstreams/open-platform.ts）：SenseNova 的
 // 推理地址指到本机的假上游，账号与凭据写进这个测试自己的库。
 //
-// Placement: what the assertions check is lib/router/upstreams/policy.ts
-// (rateLimitWaitMs — how long to wait for the upstream's own window), so the
-// mirror path is test/router/upstreams/policy.ts. That directory belongs to
-// another domain, so this wave only annotated the file and left it here.
+// Placement: 跨模块的整流程（起网关、等上游说的那个窗口、客户端拿到的是 200
+// 还是失败、冷却表里有没有这一行），归到 test/e2e/rate-wait.ts。
 
 import fs from "node:fs";
 import http from "node:http";

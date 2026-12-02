@@ -1,7 +1,7 @@
-// test/catalog/model-traits-reference.ts — 参考值那一层：共性表怎么补、什么时候不许盖。
+// test/catalog/catalog-models/reference.ts — 参考值那一层：共性表怎么补、什么时候不许盖。
 //
 //   mise run test:model-traits:reference
-//   node --experimental-strip-types test/catalog/model-traits-reference.ts
+//   node --experimental-strip-types test/catalog/catalog-models/reference.ts
 //
 // 离线：临时数据目录，一个假的上游目录（用 syncPlatformModels 写进去，与真上游拉
 // 回来时走的是同一条路），不发请求、不花额度、不碰真凭据。
@@ -26,22 +26,22 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { check, finish, section } from "../shared/harness.ts";
+import { check, finish, section } from "../../shared/harness.ts";
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "model-traits-reference-"));
 // 数据目录要在库被打开之前定下来：库是第一次用的时候才开的。
 process.env.FACADE_DATA_DIR = tmp;
 
 // 引用即登记：kind 登记表在求值期填，不引这一行 kindOf() 全是 null。
-await import("../../lib/kinds/index.ts");
-const { closeStore, migratePlatforms, store } = await import("../../lib/store/index.ts");
+await import("../../../lib/kinds/index.ts");
+const { closeStore, migratePlatforms, store } = await import("../../../lib/store/index.ts");
 const { createOpenPlatform, openPlatformOf, syncPlatformModels, updateOpenPlatform } = await import(
-  "../../lib/platform/open-platforms.ts"
+  "../../../lib/platform/open-platforms.ts"
 );
-const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
-const { commonTraitsOf } = await import("../../lib/catalog/common-model-traits.ts");
-const { deleteModelOverride, upsertModelOverrides } = await import("../../lib/catalog/model-overrides.ts");
+const { kindOf } = await import("../../../lib/upstream/provider-kinds.ts");
+const { commonTraitsOf } = await import("../../../lib/catalog/common-model-traits.ts");
+const { deleteModelOverride, upsertModelOverrides } = await import("../../../lib/catalog/model-overrides.ts");
 
 
 /** 发布出去的目录：走的是面板与客户端看的那一条路（kind 的 models + 人工元数据）。 */

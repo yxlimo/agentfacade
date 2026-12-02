@@ -117,7 +117,7 @@ run = "node --experimental-strip-types test/route/upstream-breaker.ts"
 
 [tasks."test:gateway-page"]
 description = "Check that an HTML gateway page is one attempt, a cooldown and a visible platform (a fake upstream)"
-run = "node --experimental-strip-types test/route/gateway-page.ts"
+run = "node --experimental-strip-types test/e2e/gateway-page.ts"
 
 [tasks."test:zcode:retry"]
 description = "Check that a zcode 4xx keeps the real upstream status and is not retried, while a 500 is (a fake upstream)"
@@ -263,7 +263,7 @@ run = "node --experimental-strip-types test/kinds/index.ts"
 
 [tasks."test:model-visibility"]
 description = "Check that a spent account hides no model (503 with Retry-After, not 400)"
-run = "node --experimental-strip-types test/admin/model-visibility.ts"
+run = "node --experimental-strip-types test/e2e/model-visibility.ts"
 
 [tasks."test:platform:availability"]
 description = "Check whether a platform can take requests (no account, off, no credential, ready, out of credits, cooling)"
@@ -301,7 +301,7 @@ description = "Check that HTTP failures carry x-should-retry from the shared err
 run = "node --experimental-strip-types test/router/deliver/failure.ts"
 [tasks."test:deliver:cut"]
 description = "Check that a stream cut mid-answer is settled as a failure on both dialects (the usage row says 504)"
-run = "node --experimental-strip-types test/router/anthropic-stream-cut.ts"
+run = "node --experimental-strip-types test/e2e/anthropic-stream-cut.ts"
 
 [tasks."test:forward:headers"]
 description = "Check that the forwarded headers carry the client's User-Agent and never the gateway's own name"
@@ -345,19 +345,19 @@ run = "node --experimental-strip-types test/route/cooldown.ts"
 
 [tasks."test:unreachable"]
 description = "Check that an unresolvable upstream host is tried once and then set aside (an unresolvable address, no tokens spent)"
-run = "node --experimental-strip-types test/route/unreachable.ts"
+run = "node --experimental-strip-types test/e2e/unreachable-upstream.ts"
 
 [tasks."test:cooldown:single"]
 description = "Check that a platform with nobody to switch to does not record a cooldown (a fake upstream, no tokens spent)"
-run = "node --experimental-strip-types test/route/cooldown-single.ts"
+run = "node --experimental-strip-types test/e2e/cooldown-single.ts"
 
 [tasks."test:rate:wait"]
 description = "Check that a rate limit the gateway can wait out is waited out (a fake upstream, no tokens spent)"
-run = "node --experimental-strip-types test/route/rate-wait.ts"
+run = "node --experimental-strip-types test/e2e/rate-wait.ts"
 
 [tasks."test:health:cooldown"]
 description = "Check that /health says which account is cooling down, and until when"
-run = "node --experimental-strip-types test/route/health-cooldown.ts"
+run = "node --experimental-strip-types test/e2e/health-cooldown.ts"
 
 [tasks."test:aggregate:error"]
 description = "Check which failure the root route shows the client (a fake upstream, no tokens spent)"
@@ -622,7 +622,7 @@ run = "node --experimental-strip-types test/catalog/model-overrides.ts"
 
 [tasks."test:catalog:billing:panel"]
 description = "Check that the billing an upstream reports reaches the panel's ListModels answer and survives a restart"
-run = "node --experimental-strip-types test/admin/catalog-billing-panel.ts"
+run = "node --experimental-strip-types test/admin/service/models/billing.ts"
 
 [tasks."test:catalog:persist"]
 description = "Check the model catalogue that lives in the database: it survives a restart, and a stale one still counts"
@@ -654,11 +654,11 @@ run = "node --experimental-strip-types test/catalog/common-model-traits.ts"
 
 [tasks."test:model-traits:tool"]
 description = "Check scripts/model-traits.ts against a fake upstream: no overwriting what a person wrote, deterministic output, honest skips"
-run = "node --experimental-strip-types test/catalog/model-traits-tool.ts"
+run = "node --experimental-strip-types test/tools/model-traits.ts"
 
 [tasks."test:model-traits:reference"]
 description = "Check that the reference table fills what nobody stated and never overrides a clearer layer (the switch, the backfill, no prices)"
-run = "node --experimental-strip-types test/catalog/model-traits-reference.ts"
+run = "node --experimental-strip-types test/catalog/catalog-models/reference.ts"
 
 [tasks."test:account:session"]
 description = "Check the shared refresh flow: not due, refused, failed, no session"

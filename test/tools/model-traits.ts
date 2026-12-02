@@ -1,7 +1,7 @@
-// test/catalog/model-traits-tool.ts — scripts/model-traits.ts：从上游实拉参数并进共性表。
+// test/tools/model-traits.ts — scripts/model-traits.ts：从上游实拉参数并进共性表。
 //
 //   mise run test:model-traits:tool
-//   node --experimental-strip-types test/catalog/model-traits-tool.ts
+//   node --experimental-strip-types test/tools/model-traits.ts
 //
 // 离线：一个假上游（本机 http），一个临时 FACADE_DATA_DIR（库里只有三个假平台），
 // 不发真请求、不花额度、不碰仓库里那张表 —— 每一轮都写临时目录里的一份。

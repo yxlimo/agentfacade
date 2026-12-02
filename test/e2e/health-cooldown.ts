@@ -1,6 +1,6 @@
-// test/route/health-cooldown.ts — /health 要说得出哪个账号在冷却。
+// test/e2e/health-cooldown.ts — /health 要说得出哪个账号在冷却。
 //
-//   node --experimental-strip-types test/route/health-cooldown.ts
+//   node --experimental-strip-types test/e2e/health-cooldown.ts
 //
 // 离线：起的是本进程里的网关，只读自己的数据库，不问任何上游。
 //
@@ -8,10 +8,8 @@
 // 冷却是按账号记的，所以 /health 的账号那一行要带着它 —— 到什么时候为止、
 // 为什么。
 //
-// Placement: what the assertions check is lib/router/app.ts (the /health
-// answer the gateway itself writes), so the mirror path is
-// test/router/app.ts. That directory belongs to another domain, so this wave
-// only annotated the file and left it here.
+// Placement: 跨模块的整流程（起网关、客户端问 /health 拿到什么、冷却表里的
+// 那一行对不对得上），归到 test/e2e/health-cooldown.ts。
 
 import fs from "node:fs";
 import os from "node:os";

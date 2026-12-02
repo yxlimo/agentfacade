@@ -1,6 +1,6 @@
-// test/route/gateway-page.ts — an HTML gateway page is not an API answer.
+// test/e2e/gateway-page.ts — an HTML gateway page is not an API answer.
 //
-//   node --experimental-strip-types test/route/gateway-page.ts
+//   node --experimental-strip-types test/e2e/gateway-page.ts
 //
 // Offline: temp data directory plus an in-process fake upstream. No real
 // upstream is contacted, no quota is spent.
@@ -22,14 +22,8 @@
 //   5. end to end: underPolicy records the cooldown and the panel shows the
 //      platform as COOLING with reason `refused`.
 //
-// Placement: the flow spans four modules and no single mirror path covers it.
-// The pieces belong to lib/zcode/transport.ts (test/zcode/transport.ts),
-// lib/router/provider-selection.ts and lib/router/account-cooldown.ts
-// (test/router/), lib/route/cooldown.ts and lib/route/upstream-breaker.ts
-// (test/route/) and lib/admin/service.ts (test/admin/service.ts). The
-// detector alone is already filed under lib/route/upstream-gateway-page.ts in
-// test/route/upstream-gateway-page.ts. This wave did not split the flow —
-// the parts belong to other domains, so they are reported instead of moved.
+// Placement: 跨模块的整流程（检测器、传输、分类、记账、面板四个模块），归到
+// test/e2e/gateway-page.ts。检测器单独的用例在 test/route/upstream-gateway-page.ts。
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

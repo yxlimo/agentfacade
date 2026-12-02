@@ -1,6 +1,6 @@
-// test/router/anthropic-stream-cut.ts — 上游讲 Anthropic 的流中途断了，这条答复要按失败结算。
+// test/e2e/anthropic-stream-cut.ts — 上游讲 Anthropic 的流中途断了，这条答复要按失败结算。
 //
-//   node --experimental-strip-types test/router/anthropic-stream-cut.ts
+//   node --experimental-strip-types test/e2e/anthropic-stream-cut.ts
 //
 // 离线：临时数据目录 + 本进程里的假上游（只认 Anthropic Messages 报文），不连任何
 // 真平台，不花 token。
@@ -21,6 +21,9 @@
 //   B. 同上但客户端要 OpenAI 方言（anthropicStreamToOpenAI 那条分支）→ 同样的结论。
 //   C. 对照：上游答完 → 客户端没有 error 事件，调用方没有拿到错误，
 //      usage_event 仍然 ok=1 / 200 / 无错误。
+//
+// Placement: 跨模块的整流程（流式投递、方言转换、用量表结算三者咬合），归到
+// test/e2e/anthropic-stream-cut.ts。
 
 import fs from "node:fs";
 import http from "node:http";
