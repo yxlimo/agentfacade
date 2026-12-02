@@ -9,8 +9,8 @@
 // 表里的行从哪来（建、删）归 lib/platform/open-platforms.ts 管，这里只问「这一层
 // 怎么看它们」：列出来的对不对、查得到的对不对、删了之后还在不在。
 //
-// 归位说明：策略那两条断言原来在 test/platform/platform-delete-residue.ts 的「删平台
-// 之后不留东西」那一节里 —— 那一节的主体是删平台（lib/admin/service.ts），归那个域；
+// 归位说明：策略那两条断言原来在「删平台之后不留东西」那一节里 —— 那一节的主体是
+// 删平台（lib/admin/service.ts），归那个域；
 // 策略本身的主体是这一层，按主体挪到这里。
 import fs from "node:fs";
 import os from "node:os";

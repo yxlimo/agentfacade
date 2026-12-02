@@ -427,6 +427,88 @@ check(
 );
 
 /* ------------------------------------------------------------------ *
+ * 额度属于谁：平台 id、账号 id、名字
+ * ------------------------------------------------------------------ *
+ *
+ * kind 只回答「这家平台怎么读快照」，归属是账号行的事（上游出口一处定下来）。
+ * 每个 kind 各写一遍迟早写错：2026-11-09 四个 kind 把平台 id 填成了账号 id，
+ * 面板把「8」当成上游，刷新额度问错了范围。这里的账号 id 故意不叫 minimax
+ * ——两个 id 长得一样时分不出是谁写错了。
+ */
+section("额度属于谁");
+
+const { putHealthSnapshot } = await import("../../lib/core/health-cache.ts");
+const { upstreamQuotas, mergeQuotas } = await import("../../lib/admin/upstreams.ts");
+const { quotaMessage } = await import("../../lib/admin/service.ts");
+
+// 账号行的平台还得在：平台行是用户在面板上自己建的。
+ensureSimulatedPlatform("minimax");
+
+// 账号 id 用这一行真实的 id（不写死）：写死的号会跟别的段的账号撞上，
+// 而这里要钉的是「归属认账号行的 id，不是平台 id」。
+const ownershipAccount = addAccount({ platform: "minimax", alias: "Token Plan" });
+const ownershipAccountId = String(ownershipAccount.id ?? "");
+if (!ownershipAccount.ok || !ownershipAccountId) {
+  throw new Error(`账号建不出来：${JSON.stringify(ownershipAccount)}`);
+}
+
+const identityNow = Date.now();
+putHealthSnapshot({
+  minimax: {
+    [ownershipAccountId]: {
+      credits: [
+        { granted: 100, remaining: 60, consumed: 40, expireAtMs: identityNow + 7 * 24 * 3600_000, creditType: 2 },
+      ],
+    },
+  },
+} as any);
+
+const ownership = (await upstreamQuotas("minimax")).find((view) => view.accountId === ownershipAccountId);
+check("这个账号有一份额度", Boolean(ownership), JSON.stringify(ownership));
+check("upstreamId 是平台 id", ownership?.upstreamId === "minimax", String(ownership?.upstreamId));
+check("accountId 是账号 id", ownership?.accountId === ownershipAccountId, String(ownership?.accountId));
+check("accountName 是账号行上的名字", ownership?.accountName === "Token Plan", String(ownership?.accountName));
+
+// 契约那一格：面板的卡片标题用它，没有名字才是空串。
+const contracted = ownership ? quotaMessage(ownership) : null;
+check("契约里带着名字", contracted?.accountName === "Token Plan", String(contracted?.accountName));
+
+// 合并的那一步也要带上名字：同一个账号的两条（一条余额、一条积分）合成一条时，
+// 归属跟着第一条走。漏了这一格，面板上的账号卡片就只剩 id。
+const mergedNamed = mergeQuotas([
+  {
+    upstreamId: "minimax",
+    accountId: ownershipAccountId,
+    accountName: "Token Plan",
+    balance: { availableCny: 10, currency: "CNY", lots: [], nextExpiryAt: 0, expiringCny: 0 },
+  },
+  {
+    upstreamId: "minimax",
+    accountId: ownershipAccountId,
+    accountName: "Token Plan",
+    credits: { total: 100, used: 40, remaining: 60, lots: [], note: "" },
+  },
+]);
+check("合并后带着名字", mergedNamed?.accountName === "Token Plan", String(mergedNamed?.accountName));
+check("合并后 upstreamId 取第一条", mergedNamed?.upstreamId === "minimax", String(mergedNamed?.upstreamId));
+check("合并后 accountId 取第一条", mergedNamed?.accountId === ownershipAccountId, String(mergedNamed?.accountId));
+
+// 没有名字就是空串：不编一个名字，也不借隔壁账号的名字。
+const mergedUnnamed = mergeQuotas([
+  {
+    upstreamId: "minimax",
+    accountId: ownershipAccountId,
+    balance: { availableCny: 10, currency: "CNY", lots: [], nextExpiryAt: 0, expiringCny: 0 },
+  },
+  {
+    upstreamId: "minimax",
+    accountId: ownershipAccountId,
+    credits: { total: 100, used: 40, remaining: 60, lots: [], note: "" },
+  },
+]);
+check("没有名字就是空串", mergedUnnamed?.accountName === "", JSON.stringify(mergedUnnamed?.accountName));
+
+/* ------------------------------------------------------------------ *
  * 收尾
  * ------------------------------------------------------------------ */
 

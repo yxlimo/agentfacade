@@ -69,4 +69,15 @@ console.log("客户端没给会话 id：不给上游 id");
   check("空白的也没有", upstreamSessionId("zcode", "   ") === "");
 }
 
+console.log("");
+console.log("映射落库：库才是真的来源");
+{
+  const { store } = await import("../../lib/store/index.ts");
+  const session = upstreamSessionId("residue-demo", "client-session-1");
+  const rows = Number(
+    (store().prepare("SELECT COUNT(*) AS n FROM session_map WHERE upstream = ?").get("residue-demo") as any)?.n ?? 0,
+  );
+  check("会话映射写进去了", session !== "" && rows === 1, String(rows));
+}
+
 finish();

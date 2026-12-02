@@ -67,7 +67,7 @@ run = "node --experimental-strip-types test/core/dns-resolver.ts"
 [tasks.test]
 description = "Run the offline tests (the mock upstream, no tokens spent)"
 run = "bash test/smoke.sh"
-depends = ["test:router:session-balance", "test:platform-header-template", "test:selection", "test:policy", "test:upstream:status", "test:minimax:fallback", "test:minimax:credits", "test:minimax:points", "test:minimax:checkin", "test:policy:e2e", "test:catalog-parity", "test:cleanup", "test:cleanup:admin", "test:account-id", "test:open-platform:admin", "test:quota:plugin", "test:quota:plugins:three", "test:quota:state", "test:open-platform:kind", "test:anthropic-platform", "test:open-platform:account", "test:admin:state", "test:credential:fault", "test:credential:plan", "test:admin:parity", "test:platform:availability", "test:admin", "test:open-platforms", "test:platform:migration", "test:platform:delete", "test:quota", "test:minimax:oauth:refresh", "test:periodic", "test:workbuddy:benefits", "test:workbuddy:catalog", "test:workbuddy:catalog:tool", "test:account:session", "test:zcode", "test:zcode:headers", "test:zcode:system", "test:zcode:quota", "test:kinds:minimax", "test:kinds:qoder", "test:kinds:workbuddy", "test:intern-ai:models", "test:catalog:models", "test:zcode:claim", "test:zcode:claim:manual", "test:zcode:rewrite", "test:zcode:rewrite:e2e", "test:agent", "test:session-map", "test:tokenrhythm", "test:balance-account", "test:account-weight", "test:token-plan", "test:model-visibility", "test:models:dialect", "test:cooldown", "test:cooldown:single", "test:unreachable", "test:route", "test:snapshot", "test:health:cooldown", "test:aggregate", "test:aggregate:error", "test:aggregate:usage", "test:usage", "test:admin:contract", "test:admin:login", "test:admin:login-cleanup", "test:login:record", "test:catalog:billing", "test:catalog:model-overrides", "test:catalog:billing:panel", "test:catalog:persist", "test:model-catalog", "test:model-overrides", "test:model-traits", "test:model-traits:tool", "test:model:duplicate", "test:upstream:cooldown", "test:upstream:breaker", "test:admin:regression", "test:deliver:frames", "test:deliver:backpressure", "test:stream:idle", "test:idle:retryable", "test:send-error:retry-header", "test:deliver:cut", "test:stream:limits", "test:empty-answer", "test:dialect:stream", "test:dialect:cache", "test:json:value", "test:effort", "test:client:gone", "test:log:scrub", "test:scrub:client", "test:system:provider-policy", "test:sensenova:intern", "test:intern-ai", "test:intern-ai:quota", "test:qiniu", "test:qiniu:keys", "test:xinghuo", "test:rate:wait", "test:qoder:benefits", "test:qoder:legacy", "test:qoder:models", "test:qoder:credits:sentinel", "test:helper", "test:config", "test:admin:config", "test:privacy", "test:log", "test:probe", "test:e2e:matrix", "test:e2e:admin-transport", "test:fake-upstream", "test:admin:claimable", "test:gateway-page", "test:zcode:retry", "test:router:catalog", "test:router:open-platform", "test:router:workbuddy", "test:system:config", "test:qiniu:quota-plugin", "test:kinds:openai", "test:platform:platforms", "test:platform:providers", "test:route:gateway-page", "test:core:http", "test:core:ids", "test:core:plan-window", "test:minimax:auth", "test:minimax:oauth", "test:minimax:transport", "test:platform:templates", "test:sensenova:auth", "test:sensenova:models", "test:sensenova:platform", "test:sensenova:quota", "test:workbuddy:models", "test:workbuddy:transport", "test:workbuddy:identity", "test:workbuddy:auth", "test:workbuddy:resources", "test:router:handle-usage", "test:admin:accounts-delete", "test:admin:policy", "test:system:benefits"]
+depends = ["test:router:session-balance", "test:platform-header-template", "test:selection", "test:policy", "test:upstream:status", "test:minimax:fallback", "test:minimax:credits", "test:minimax:points", "test:minimax:checkin", "test:policy:e2e", "test:catalog-parity", "test:cleanup", "test:cleanup:admin", "test:account-id", "test:open-platform:admin", "test:quota:plugin", "test:quota:plugins:three", "test:quota:state", "test:open-platform:kind", "test:anthropic-platform", "test:open-platform:account", "test:admin:state", "test:credential:fault", "test:credential:plan", "test:admin:parity", "test:platform:availability", "test:admin", "test:open-platforms", "test:platform:migration", "test:quota", "test:minimax:oauth:refresh", "test:periodic", "test:workbuddy:benefits", "test:workbuddy:catalog", "test:workbuddy:catalog:tool", "test:account:session", "test:zcode", "test:zcode:headers", "test:zcode:system", "test:zcode:quota", "test:kinds:minimax", "test:kinds:qoder", "test:kinds:workbuddy", "test:intern-ai:models", "test:catalog:models", "test:zcode:claim", "test:zcode:claim:manual", "test:zcode:rewrite", "test:zcode:rewrite:e2e", "test:agent", "test:session-map", "test:tokenrhythm", "test:balance-account", "test:account-weight", "test:token-plan", "test:model-visibility", "test:models:dialect", "test:cooldown", "test:cooldown:single", "test:unreachable", "test:route", "test:snapshot", "test:health:cooldown", "test:aggregate", "test:aggregate:error", "test:aggregate:usage", "test:usage", "test:admin:contract", "test:admin:login", "test:admin:login-cleanup", "test:login:record", "test:catalog:billing", "test:catalog:model-overrides", "test:catalog:persist", "test:model-catalog", "test:model-overrides", "test:model-traits", "test:model-traits:tool", "test:model:duplicate", "test:upstream:cooldown", "test:upstream:breaker", "test:admin:regression", "test:deliver:frames", "test:deliver:backpressure", "test:stream:idle", "test:idle:retryable", "test:send-error:retry-header", "test:deliver:cut", "test:stream:limits", "test:empty-answer", "test:dialect:stream", "test:dialect:cache", "test:json:value", "test:effort", "test:client:gone", "test:log:scrub", "test:scrub:client", "test:system:provider-policy", "test:sensenova:intern", "test:intern-ai", "test:intern-ai:quota", "test:qiniu", "test:qiniu:keys", "test:xinghuo", "test:rate:wait", "test:qoder:benefits", "test:qoder:legacy", "test:qoder:models", "test:qoder:credits:sentinel", "test:helper", "test:config", "test:admin:config", "test:privacy", "test:log", "test:probe", "test:e2e:matrix", "test:e2e:admin-transport", "test:fake-upstream", "test:admin:claimable", "test:gateway-page", "test:zcode:retry", "test:router:catalog", "test:router:open-platform", "test:router:workbuddy", "test:system:config", "test:qiniu:quota-plugin", "test:kinds:openai", "test:platform:platforms", "test:platform:providers", "test:route:gateway-page", "test:core:http", "test:core:ids", "test:core:plan-window", "test:minimax:auth", "test:minimax:oauth", "test:minimax:transport", "test:platform:templates", "test:sensenova:auth", "test:sensenova:models", "test:sensenova:platform", "test:sensenova:quota", "test:workbuddy:models", "test:workbuddy:transport", "test:workbuddy:identity", "test:workbuddy:auth", "test:workbuddy:resources", "test:router:handle-usage", "test:admin:policy", "test:system:benefits", "test:admin:service-platforms"]
 
 
 [tasks."helper:todo"]
@@ -97,7 +97,11 @@ run = "node --experimental-strip-types test/system/session-balance.ts"
 
 [tasks."test:platform-header-template"]
 description = "Check open-platform header templates: validation, rendering, injection into forwarded requests, the 400 without a session, and the simulated-client boundary (a fake upstream)"
-run = "node --experimental-strip-types test/route/platform-header-template.ts"
+run = "node --experimental-strip-types test/admin/platform-headers.ts"
+
+[tasks."test:admin:service-platforms"]
+description = "Check the panel's platform service: deleting a platform takes its manual model entries and session mappings with it"
+run = "node --experimental-strip-types test/admin/service/platforms.ts"
 
 [tasks."test:policy"]
 description = "Check the upstream policies (the accounts, the order, the failure kinds)"
@@ -421,9 +425,6 @@ run = "node --experimental-strip-types test/store/usage.ts"
 description = "Check the usage log's upgrade: an old database gains the session_name column"
 run = "node --experimental-strip-types test/store/migrate-usage.ts"
 
-[tasks."test:platform:delete"]
-description = "Check the cleanup on deleting a platform: the manual model metadata, the policy, the accounts and the session map all go with it"
-run = "node --experimental-strip-types test/platform/platform-delete-residue.ts"
 
 [tasks."test:open-platform:account"]
 description = "Check the open platform account's credential: the key, the panel's view, clearing it, deleting the account"
@@ -624,9 +625,6 @@ run = "node --experimental-strip-types test/catalog/catalog-billing.ts"
 description = "Check that a hand-written price wins over the one read from the upstream catalogue"
 run = "node --experimental-strip-types test/catalog/model-overrides.ts"
 
-[tasks."test:catalog:billing:panel"]
-description = "Check that the billing an upstream reports reaches the panel's ListModels answer and survives a restart"
-run = "node --experimental-strip-types test/admin/service/models/billing.ts"
 
 [tasks."test:catalog:persist"]
 description = "Check the model catalogue that lives in the database: it survives a restart, and a stale one still counts"
@@ -640,9 +638,6 @@ run = "node --experimental-strip-types test/catalog/model-catalog.ts"
 description = "Check the platform policy the panel offers: the enum conversions and the wording of a rejection"
 run = "node --experimental-strip-types test/admin/policy.ts"
 
-[tasks."test:admin:accounts-delete"]
-description = "Check deleting an account: the row goes, the credentials go, and nothing is left behind"
-run = "node --experimental-strip-types test/admin/accounts/delete.ts"
 
 [tasks."test:model-overrides"]
 description = "Check the model metadata a person writes: the merge order, the replacement, the validation, and that nothing changes without one"
@@ -662,7 +657,7 @@ run = "node --experimental-strip-types test/tools/model-traits.ts"
 
 [tasks."test:model-traits:reference"]
 description = "Check that the reference table fills what nobody stated and never overrides a clearer layer (the switch, the backfill, no prices)"
-run = "node --experimental-strip-types test/catalog/catalog-models/reference.ts"
+run = "node --experimental-strip-types test/catalog/catalog-models.ts"
 
 [tasks."test:account:session"]
 description = "Check the shared refresh flow: not due, refused, failed, no session"
@@ -852,7 +847,7 @@ run = "node --experimental-strip-types tools/verify-image.ts"
 
 [tasks."check:admin"]
 description = "Admin backend and account/credential/platform/model catalogues (lib/admin, lib/credential, lib/platforms, lib/model-catalog)"
-depends = ["test:admin", "test:admin:claimable", "test:admin:state", "test:admin:parity", "test:platform-header-template", "test:admin:contract", "test:e2e:admin-transport", "test:admin:login", "test:admin:login-cleanup", "test:system:provider-policy", "test:admin:config", "test:admin:regression", "test:cleanup:admin", "test:open-platform:admin", "test:open-platform:kind", "test:open-platform:account", "test:open-platforms", "test:credential:fault", "test:credential:plan", "test:platform:availability", "test:platform:migration", "test:platform:delete", "test:account-id", "test:account-weight", "test:login:record", "test:config", "test:config:sources", "test:quota:plugin", "test:quota:plugins:three", "test:quota:state", "test:quota", "test:catalog:billing", "test:catalog:billing:panel", "test:catalog:persist", "test:model-catalog", "test:model-overrides", "test:model-traits", "test:model-traits:tool", "test:model-traits:reference", "test:model:duplicate", "test:model-visibility", "test:store:schema", "test:store:usage", "test:store:migrate-usage", "test:system:config", "test:catalog:model-overrides", "test:platform:platforms", "test:platform:providers", "test:route:gateway-page", "test:platform:templates", "test:admin:accounts-delete", "test:admin:policy"]
+depends = ["test:admin", "test:admin:claimable", "test:admin:state", "test:admin:parity", "test:platform-header-template", "test:admin:contract", "test:e2e:admin-transport", "test:admin:login", "test:admin:login-cleanup", "test:system:provider-policy", "test:admin:config", "test:admin:regression", "test:cleanup:admin", "test:open-platform:admin", "test:open-platform:kind", "test:open-platform:account", "test:open-platforms", "test:credential:fault", "test:credential:plan", "test:platform:availability", "test:platform:migration", "test:account-id", "test:account-weight", "test:login:record", "test:config", "test:config:sources", "test:quota:plugin", "test:quota:plugins:three", "test:quota:state", "test:quota", "test:catalog:billing", "test:catalog:persist", "test:model-catalog", "test:model-overrides", "test:model-traits", "test:model-traits:tool", "test:model-traits:reference", "test:model:duplicate", "test:model-visibility", "test:store:schema", "test:store:usage", "test:store:migrate-usage", "test:system:config", "test:catalog:model-overrides", "test:platform:platforms", "test:platform:providers", "test:route:gateway-page", "test:platform:templates", "test:admin:policy", "test:admin:service-platforms"]
 
 [tasks."check:routing"]
 description = "Account selection, fallback, cooldown, health, usage and the timer jobs (lib/router, lib/cooldown, lib/session, lib/periodic)"

@@ -1,6 +1,6 @@
-// test/route/platform-header-template.ts — 开放平台注入头模板的自测（全部离线）。
+// test/admin/platform-headers.ts — 开放平台注入头模板的自测（全部离线）。
 //
-//   node --experimental-strip-types test/route/platform-header-template.ts
+//   node --experimental-strip-types test/admin/platform-headers.ts
 //
 // 覆盖（交接单的 a–f 六组 + 反证钉住的用例）：
 //   a. 纯渲染：{session-id} 被替换、无占位符原样、多头保序、特殊字符的会话 id 不被破坏；
@@ -18,10 +18,9 @@
 // ③ 注入对模拟端也生效 → e 红。三次还原后全绿。
 //
 // Placement: what the assertions check is lib/admin/platform-headers.ts (the
-// header template rules), so the mirror path is
-// test/admin/platform-headers.ts. That directory belongs to another domain,
-// so this wave only annotated the file and left it here. The deny-list part
-// is already filed under lib/route/agent.ts in test/route/agent.ts.
+// header template rules), so the mirror path is test/admin/platform-headers.ts.
+// The deny-list part is already filed under lib/route/agent.ts in
+// test/route/agent.ts.
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";

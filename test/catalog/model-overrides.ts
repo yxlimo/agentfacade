@@ -56,4 +56,39 @@ check("合成后标成人工写的", merged[0].billing?.overridden === true, JSO
 check("币种换成人工写的 USD", merged[0].billing?.currency === "USD", String(merged[0].billing?.currency));
 check("价换成人工写的", merged[0].billing?.inputPerMillion === 4, String(merged[0].billing?.inputPerMillion));
 
+section("写进去、读回来、清空");
+
+const { createOpenPlatform } = await import("../../lib/platform/open-platforms.ts");
+const { store } = await import("../../lib/store/index.ts");
+const { listModelOverrides, upsertModelOverrides, forgetPlatformModelOverrides } = await import(
+  "../../lib/catalog/model-overrides.ts"
+);
+
+/** 这个平台名下的行有几条。 */
+function overridesOf(platformId: string): number {
+  return Number(
+    (store()
+      .prepare("SELECT COUNT(*) AS n FROM platform_model_override WHERE platform_id = ?")
+      .get(platformId) as any)?.n ?? 0,
+  );
+}
+
+createOpenPlatform({ id: "override-demo", label: "Override Demo", baseUrl: "https://api.override.test/v1" });
+createOpenPlatform({ id: "keep-demo", label: "Keep Demo", baseUrl: "https://api.keep.test/v1" });
+
+const written = upsertModelOverrides("override-demo", [
+  { id: "m-1", displayName: "自定义模型", contextWindow: 12345 },
+]);
+check("人工条目写得进去", written.ok === true, written.message);
+check("库里有一行", overridesOf("override-demo") === 1, String(overridesOf("override-demo")));
+check("读得回来", listModelOverrides("override-demo").length === 1, String(listModelOverrides("override-demo").length));
+
+// 另一个平台也写一条：写进去只动自己的那一份。
+const kept = upsertModelOverrides("keep-demo", [{ id: "m-2", displayName: "别人的" }]);
+check("另一个平台的人工条目写得进去", kept.ok === true, kept.message);
+
+// 清一个没有行的平台：不报错，也不该删掉别人的。
+const forgotten = forgetPlatformModelOverrides("no-such-platform-at-all");
+check("清一个没有行的平台不报错", forgotten === 0, String(forgotten));
+
 finish();
