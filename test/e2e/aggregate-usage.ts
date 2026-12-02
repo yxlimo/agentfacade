@@ -1,6 +1,6 @@
-// test/catalog/aggregate-usage.ts — 聚合路由：没打到上游的失败也要留在用量表里。
+// test/e2e/aggregate-usage.ts — 聚合路由：没打到上游的失败也要留在用量表里。
 //
-//   node --experimental-strip-types test/catalog/aggregate-usage.ts
+//   node --experimental-strip-types test/e2e/aggregate-usage.ts
 //
 // 离线：假上游是本机的 http 服务，一个真请求都不发出去，不花任何额度。
 //

@@ -1,6 +1,6 @@
-// test/platform/xinghuo.ts — 讯飞星火：登记对不对、目录、凭据、面板上的账号。
+// test/e2e/xinghuo.ts — 讯飞星火：登记对不对、目录、凭据、面板上的账号。
 //
-//   node --experimental-strip-types test/platform/xinghuo.ts
+//   node --experimental-strip-types test/e2e/xinghuo.ts
 //
 // 离线：临时数据目录，不碰真凭据，不发任何请求（讯飞要真 key，这里没有）。
 

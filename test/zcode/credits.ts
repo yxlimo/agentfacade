@@ -66,6 +66,8 @@ interface ProbeShape {
   at: number;
 }
 let mode: Mode = "ok";
+/** 最近一次额度请求的头：设备标识与客户端版本头是从这里看的。 */
+let lastBalanceHeaders: Record<string, string> = {};
 
 const fake = http.createServer((req, res) => {
   const url = req.url ?? "";
@@ -74,6 +76,7 @@ const fake = http.createServer((req, res) => {
     res.end(JSON.stringify({ code: 404, msg: "not found" }));
     return;
   }
+  lastBalanceHeaders = req.headers as Record<string, string>;
   const send = (code: number, body: unknown): void => {
     res.writeHead(code, { "content-type": "application/json" });
     res.end(JSON.stringify(body));
@@ -610,6 +613,45 @@ check(
 setSecret(providerSecretId("acc-zcode-none"), "session", { token: "" });
 const noSession = await fetchZcodeQuota("acc-zcode-none");
 check("没有会话 → missing", noSession?.state === "missing", JSON.stringify(noSession));
+
+/* ------------------------------------------------------------------ *
+ * 二之二、额度读出来的那几格
+ * ------------------------------------------------------------------ */
+
+section("二之二、额度读出来的那几格");
+
+// 面板上那张额度卡就是这几格：桶的模型、剩余、到期时刻。
+// （这一段原来在 test/admin/quota-readout.ts，主体是 lib/zcode/credits.ts，按主体搬到这里。）
+const readout = await probeFor("ok");
+const readoutBuckets = readout.state === "ok" ? (readout.value?.buckets ?? []) : [];
+check("问到了额度", readout.state === "ok", JSON.stringify(readout));
+check("一个额度桶", readoutBuckets.length === 1, String(readoutBuckets.length));
+check(
+  "桶的模型是 GLM-5.3",
+  readoutBuckets[0]?.showName === "GLM-5.3",
+  String(readoutBuckets[0]?.showName),
+);
+check(
+  "桶的剩余是 2880000",
+  readoutBuckets[0]?.remaining === 2880000,
+  String(readoutBuckets[0]?.remaining),
+);
+check(
+  "到期时刻是 ISO（平台给的是 unix 秒，不能直接 Date.parse）",
+  typeof readoutBuckets[0]?.expiresAt === "string" &&
+    !Number.isNaN(Date.parse(readoutBuckets[0].expiresAt!)),
+  String(readoutBuckets[0]?.expiresAt),
+);
+check(
+  "额度请求带着设备 id",
+  lastBalanceHeaders["x-device-mid"] === "device-1234",
+  JSON.stringify(lastBalanceHeaders["x-device-mid"]),
+);
+check(
+  "额度请求带着客户端的版本头",
+  lastBalanceHeaders["x-zcode-app-version"] !== undefined,
+  JSON.stringify(lastBalanceHeaders["x-zcode-app-version"]),
+);
 
 /* ------------------------------------------------------------------ *
  * 三、凭据那一头

@@ -1,6 +1,6 @@
-// test/zcode/zcode-retry.ts — an upstream's 4xx is not a 5xx to retry.
+// test/e2e/zcode-retry.ts — an upstream's 4xx is not a 5xx to retry.
 //
-//   node --experimental-strip-types test/zcode/zcode-retry.ts
+//   node --experimental-strip-types test/e2e/zcode-retry.ts
 //
 // 归属说明（为什么它单独成文件）：它验的是一条跨模块的链路，主体不在
 // lib/zcode/transport.ts 里 —— 传输层只负责把上游的真实状态码留在错误上

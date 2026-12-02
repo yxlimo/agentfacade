@@ -2,15 +2,16 @@
 //
 //   node --experimental-strip-types test/admin/quota-readout.ts
 //
-// 覆盖四件事：
+// 覆盖三件事：
 //
 //   1. MiniMax Code 的套餐额度用会话就能读（每个账号都有，不靠 plan key）；
 //   2. SenseNova 池子里的两种积分分开：30 天到期的是积分，5 小时重置的是
 //      套餐额度（按百分比）；
-//   3. ZCode 的额度接口要 X-Device-Mid 才答，而且上游会用 200 带业务码报
-//      「额度用尽」——那不是答复；
-//   4. 额度属于谁：平台 id、账号 id、账号名字由账号行定，kind 不自己拍
-//      （这一段的主体是 lib/admin/upstreams.ts，已搬到 test/admin/upstreams.ts）。
+//   3. ZCode 上游会用 200 带业务码报「额度用尽」——那不是答复。
+//
+// 归位说明：「ZCode 的额度」那一段（额度接口要 X-Device-Mid 才答、桶的模型与剩余、
+// 到期时刻是 ISO）的主体是 lib/zcode/credits.ts，已搬到 test/zcode/credits.ts；
+// 「额度属于谁」那一段的主体是 lib/admin/upstreams.ts，已搬到 test/admin/upstreams.ts。
 //
 // 上游那边是假的：本地起一个 HTTP 服务冒充开放平台与 ZCode。
 
@@ -28,7 +29,6 @@ import { check, section, finish } from "../shared/harness.ts";
  * 假上游
  * ------------------------------------------------------------------ */
 
-let lastBalanceHeaders: Record<string, string> = {};
 /** 假上游答模型请求时给的东西：改成业务错误就是错误。 */
 let modelReply: unknown = { type: "message", content: [{ type: "text", text: "ok" }] };
 
@@ -61,36 +61,6 @@ const fake = http.createServer((req, res) => {
     });
   }
 
-  if (url.startsWith("/api/v1/zcode-plan/billing/balance")) {
-    lastBalanceHeaders = req.headers as Record<string, string>;
-    // 少了 X-Device-Mid，平台答「参数错误」——这就是没读出额度的原因。
-    if (!req.headers["x-device-mid"]) {
-      return send(400, { code: 3001, msg: "parameter error" });
-    }
-    return send(200, {
-      code: 0,
-      msg: "",
-      data: {
-        server_time: 1792923642,
-        plans: [],
-        balances: [
-          {
-            bucket_id: "bucket_1",
-            show_name: "GLM-5.3",
-            meter: "model_usage",
-            unit_type: "token",
-            capabilities: ["model:glm-5.3"],
-            total_units: 3000000,
-            used_units: 120000,
-            remaining_units: 2880000,
-            period_start: 1792857600,
-            period_end: 1792943999,
-            expires_at: 1792943999,
-          },
-        ],
-      },
-    });
-  }
 
   if (url.startsWith("/api/v1/zcode-plan/anthropic/v1/messages")) {
     return send(200, modelReply);
@@ -277,12 +247,10 @@ check(
 );
 
 /* ------------------------------------------------------------------ *
- * 三、ZCode：额度接口与业务码
+ * 三、ZCode：业务码
  * ------------------------------------------------------------------ */
 
-section("ZCode 的额度");
-
-// 额度要登录态。给它造一个。
+// 额度与模型请求都要登录态。给它造一个。
 const { setSecret } = await import("../../lib/store/index.ts");
 const { providerSecretId } = await import("../../lib/platform/providers.ts");
 const sessionId = providerSecretId("zcode");
@@ -296,38 +264,6 @@ setSecret(sessionId, "session", {
   loginAtMs: Date.now(),
   expiresAtMs: Date.now() + 3600_000,
 });
-
-const { fetchZcodeQuota } = await import("../../lib/zcode/credits.ts");
-const zcodeProbe = await fetchZcodeQuota("zcode");
-check("问到了额度", zcodeProbe.state === "ok", JSON.stringify(zcodeProbe));
-const zcodeBuckets = zcodeProbe.state === "ok" ? (zcodeProbe.value.buckets ?? []) : [];
-check("一个额度桶", zcodeBuckets.length === 1, String(zcodeBuckets.length));
-check(
-  "桶的模型是 GLM-5.3",
-  zcodeBuckets[0]?.showName === "GLM-5.3",
-  String(zcodeBuckets[0]?.showName),
-);
-check(
-  "桶的剩余是 2880000",
-  zcodeBuckets[0]?.remaining === 2880000,
-  String(zcodeBuckets[0]?.remaining),
-);
-check(
-  "到期时刻是 ISO（平台给的是 unix 秒，不能直接 Date.parse）",
-  typeof zcodeBuckets[0]?.expiresAt === "string" &&
-    !Number.isNaN(Date.parse(zcodeBuckets[0].expiresAt!)),
-  String(zcodeBuckets[0]?.expiresAt),
-);
-check(
-  "额度请求带着设备 id",
-  lastBalanceHeaders["x-device-mid"] === "device-1234",
-  JSON.stringify(lastBalanceHeaders["x-device-mid"]),
-);
-check(
-  "额度请求带着客户端的版本头",
-  lastBalanceHeaders["x-zcode-app-version"] !== undefined,
-  JSON.stringify(lastBalanceHeaders["x-zcode-app-version"]),
-);
 
 section("ZCode 的业务码");
 

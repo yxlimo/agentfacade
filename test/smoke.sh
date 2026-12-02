@@ -106,7 +106,7 @@ fi
 # a request, the credits and the state. Against a fake upstream — no credits
 # are spent.
 echo ""
-node --experimental-strip-types test/platform/sensenova-intern-ai.ts
+node --experimental-strip-types test/e2e/sensenova-intern-ai.ts
 sn_status=$?
 if [ $sn_status -ne 0 ]; then
   status=$sn_status

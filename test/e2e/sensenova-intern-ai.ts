@@ -1,6 +1,6 @@
-// test/platform/sensenova-intern-ai.ts — SenseNova 与书生·端砚的离线自测。
+// test/e2e/sensenova-intern-ai.ts — SenseNova 与书生·端砚的离线自测。
 //
-//   node --experimental-strip-types test/platform/sensenova-intern-ai.ts
+//   node --experimental-strip-types test/e2e/sensenova-intern-ai.ts
 //
 // 起一个假的上游：模型清单、控制台额度、对话，它都答。网关的推理地址与控制台
 // 地址都指过去 —— 一个字都不出机器，也不花任何积分。
