@@ -67,7 +67,7 @@ run = "node --experimental-strip-types test/core/dns-resolver.ts"
 [tasks.test]
 description = "Run the offline tests (the mock upstream, no tokens spent)"
 run = "bash test/smoke.sh"
-depends = ["test:router:session-balance", "test:platform-header-template", "test:selection", "test:policy", "test:upstream:status", "test:minimax:fallback", "test:minimax:credits", "test:minimax:credits:view", "test:minimax:checkin", "test:minimax:cycle", "test:policy:e2e", "test:catalog-parity", "test:cleanup", "test:cleanup:admin", "test:account-id", "test:open-platform:admin", "test:quota:plugin", "test:quota:plugins:three", "test:quota:state", "test:open-platform:kind", "test:anthropic-platform", "test:open-platform:account", "test:admin:state", "test:credential:fault", "test:credential:plan", "test:admin:parity", "test:platform:availability", "test:admin", "test:open-platforms", "test:platform:migration", "test:platform:delete", "test:quota", "test:minimax:oauth:refresh", "test:periodic", "test:periodic:off", "test:workbuddy:benefits", "test:workbuddy:catalog", "test:workbuddy:catalog:tool", "test:account:session", "test:zcode", "test:zcode:headers", "test:zcode:upstream-log", "test:zcode:system", "test:zcode:session", "test:zcode:quota", "test:kinds:minimax", "test:kinds:qoder", "test:kinds:workbuddy", "test:intern-ai:models", "test:catalog:models", "test:zcode:claim", "test:zcode:claim:manual", "test:zcode:rewrite", "test:zcode:rewrite:e2e", "test:session", "test:agent", "test:session-map", "test:tokenrhythm", "test:balance-account", "test:account-weight", "test:token-plan", "test:model-visibility", "test:models:dialect", "test:cooldown", "test:cooldown:single", "test:unreachable", "test:route", "test:snapshot", "test:health:cooldown", "test:aggregate", "test:aggregate:error", "test:aggregate:usage", "test:usage", "test:admin:contract", "test:admin:login", "test:admin:login-cleanup", "test:login:record", "test:catalog:billing", "test:catalog:billing:panel", "test:catalog:persist", "test:model-catalog", "test:model-overrides", "test:model-traits", "test:model-traits:tool", "test:model:duplicate", "test:upstream:cooldown", "test:upstream:breaker", "test:admin:regression", "test:deliver:frames", "test:deliver:backpressure", "test:peek:stream", "test:stream:idle", "test:idle:retryable", "test:send-error:retry-header", "test:deliver:cut", "test:stream:limits", "test:empty-answer", "test:dialect:stream", "test:dialect:cache", "test:json:value", "test:effort", "test:client:gone", "test:log:scrub", "test:scrub:client", "test:admin:policy", "test:sensenova", "test:sensenova:intern", "test:intern-ai", "test:intern-ai:quota", "test:qiniu", "test:qiniu:keys", "test:xinghuo", "test:rate:wait", "test:qoder:benefits", "test:qoder:legacy", "test:qoder:models", "test:qoder:credits:sentinel", "test:helper", "test:config", "test:admin:config", "test:privacy", "test:log", "test:probe", "test:e2e:matrix", "test:e2e:admin-transport", "test:fake-upstream", "test:admin:claimable", "test:gateway-page", "test:zcode:retry", "test:router:catalog", "test:router:open-platform", "test:router:workbuddy", "test:system:config"]
+depends = ["test:router:session-balance", "test:platform-header-template", "test:selection", "test:policy", "test:upstream:status", "test:minimax:fallback", "test:minimax:credits", "test:minimax:points", "test:minimax:credits:view", "test:minimax:checkin", "test:minimax:cycle", "test:policy:e2e", "test:catalog-parity", "test:cleanup", "test:cleanup:admin", "test:account-id", "test:open-platform:admin", "test:quota:plugin", "test:quota:plugins:three", "test:quota:state", "test:open-platform:kind", "test:anthropic-platform", "test:open-platform:account", "test:admin:state", "test:credential:fault", "test:credential:plan", "test:admin:parity", "test:platform:availability", "test:admin", "test:open-platforms", "test:platform:migration", "test:platform:delete", "test:quota", "test:minimax:oauth:refresh", "test:periodic", "test:periodic:off", "test:workbuddy:benefits", "test:workbuddy:catalog", "test:workbuddy:catalog:tool", "test:account:session", "test:zcode", "test:zcode:headers", "test:zcode:upstream-log", "test:zcode:system", "test:zcode:session", "test:zcode:quota", "test:kinds:minimax", "test:kinds:qoder", "test:kinds:workbuddy", "test:intern-ai:models", "test:catalog:models", "test:zcode:claim", "test:zcode:claim:manual", "test:zcode:rewrite", "test:zcode:rewrite:e2e", "test:session", "test:agent", "test:session-map", "test:tokenrhythm", "test:balance-account", "test:account-weight", "test:token-plan", "test:model-visibility", "test:models:dialect", "test:cooldown", "test:cooldown:single", "test:unreachable", "test:route", "test:snapshot", "test:health:cooldown", "test:aggregate", "test:aggregate:error", "test:aggregate:usage", "test:usage", "test:admin:contract", "test:admin:login", "test:admin:login-cleanup", "test:login:record", "test:catalog:billing", "test:catalog:model-overrides", "test:catalog:billing:panel", "test:catalog:persist", "test:model-catalog", "test:model-overrides", "test:model-traits", "test:model-traits:tool", "test:model:duplicate", "test:upstream:cooldown", "test:upstream:breaker", "test:admin:regression", "test:deliver:frames", "test:deliver:backpressure", "test:peek:stream", "test:stream:idle", "test:idle:retryable", "test:send-error:retry-header", "test:deliver:cut", "test:stream:limits", "test:empty-answer", "test:dialect:stream", "test:dialect:cache", "test:json:value", "test:effort", "test:client:gone", "test:log:scrub", "test:scrub:client", "test:admin:policy", "test:sensenova", "test:sensenova:intern", "test:intern-ai", "test:intern-ai:quota", "test:qiniu", "test:qiniu:keys", "test:xinghuo", "test:rate:wait", "test:qoder:benefits", "test:qoder:legacy", "test:qoder:models", "test:qoder:credits:sentinel", "test:helper", "test:config", "test:admin:config", "test:privacy", "test:log", "test:probe", "test:e2e:matrix", "test:e2e:admin-transport", "test:fake-upstream", "test:admin:claimable", "test:gateway-page", "test:zcode:retry", "test:router:catalog", "test:router:open-platform", "test:router:workbuddy", "test:system:config", "test:qiniu:quota-plugin", "test:kinds:openai", "test:platform:platforms", "test:platform:providers", "test:route:gateway-page"]
 
 
 [tasks."helper:todo"]
@@ -136,6 +136,10 @@ run = "node --experimental-strip-types test/minimax/minimax-fallback.ts"
 description = "Check the MiniMax availability: the plan windows, or the points plus the auto-spend switch"
 run = "node --experimental-strip-types test/minimax/credits.ts"
 
+[tasks."test:minimax:points"]
+description = "Check the MiniMax points ledger and the auto-spend switch"
+run = "node --experimental-strip-types test/minimax/points.ts"
+
 # Not in the gate: the same file as test:policy:e2e, but with REQUIRE_BROWSER=1 — it
 # needs a real browser and a built panel, so a skip counts as a failure. Run it by
 # hand after `cd web && pnpm build`.
@@ -161,7 +165,27 @@ run = "node --experimental-strip-types test/admin/quota-readout.ts"
 
 [tasks."test:quota:plugin"]
 description = "Check the quota plugins: the registry, 七牛's plugin, and the open platform reading its quota through a plugin"
-run = "node --experimental-strip-types test/core/quota-plugin.ts"
+run = "node --experimental-strip-types test/core/quota-plugins.ts"
+
+[tasks."test:qiniu:quota-plugin"]
+description = "Check 七牛's quota plugin: which host it asks, the shape it reads back, the fields it declares"
+run = "node --experimental-strip-types test/qiniu/quota-plugin.ts"
+
+[tasks."test:kinds:openai"]
+description = "Check how the open-platform kind reads a plugin's verdict into quota views"
+run = "node --experimental-strip-types test/kinds/openai.ts"
+
+[tasks."test:platform:platforms"]
+description = "Check the platform table itself: creating a simulated client, the dependency order, the delete residue"
+run = "node --experimental-strip-types test/platform/platforms.ts"
+
+[tasks."test:platform:providers"]
+description = "Check the provider rows: the account count, the enable switch, the policy fields"
+run = "node --experimental-strip-types test/platform/providers.ts"
+
+[tasks."test:route:gateway-page"]
+description = "Check the detector that tells an upstream's gateway page from a real answer"
+run = "node --experimental-strip-types test/route/upstream-gateway-page.ts"
 
 [tasks."test:quota:plugins:three"]
 description = "Check the three platforms' quota plugins: SenseNova's pools, TokenRhythm's wallet, 书生·端砚's credits"
@@ -464,11 +488,27 @@ run = "node --experimental-strip-types test/admin/credential-plan.ts"
 
 [tasks."test:intern-ai"]
 description = "Run the tests for the intern-ai module (no network)"
-run = "node --experimental-strip-types test/intern-ai/intern-ai.ts"
+depends = ["test:intern-ai:auth", "test:intern-ai:keys", "test:intern-ai:quota:parse", "test:intern-ai:platform", "test:intern-ai:models"]
+
+[tasks."test:intern-ai:auth"]
+description = "Check the intern-ai login layer: the error classes, the login body, the password encryption, the token"
+run = "node --experimental-strip-types test/intern-ai/auth.ts"
+
+[tasks."test:intern-ai:keys"]
+description = "Check the intern-ai keys: the two shapes (the list masks the key, the creation returns it)"
+run = "node --experimental-strip-types test/intern-ai/keys.ts"
+
+[tasks."test:intern-ai:quota:parse"]
+description = "Check the intern-ai ink points: the balance, the packs, the transactions, how much is left, the price"
+run = "node --experimental-strip-types test/intern-ai/quota.ts"
+
+[tasks."test:intern-ai:platform"]
+description = "Check the intern-ai console: the request headers and the query string"
+run = "node --experimental-strip-types test/intern-ai/platform.ts"
 
 [tasks."test:intern-ai:quota"]
 description = "Check what the panel sees for intern-ai (the windows, the balance, the recovery)"
-run = "node --experimental-strip-types test/intern-ai/intern-ai-quota-view.ts"
+run = "node --experimental-strip-types test/intern-ai/quota-plugin.ts"
 
 [tasks."test:qiniu"]
 description = "Check 七牛云 offline: the resource packs, the quota view, the registration"
@@ -529,6 +569,10 @@ run = "node --experimental-strip-types test/workbuddy/workbuddy-catalog-tool.ts"
 description = "Check the billing read out of the four upstream catalogue shapes (the prices, the units, the \"0 is not free\" rule)"
 run = "node --experimental-strip-types test/catalog/catalog-billing.ts"
 
+[tasks."test:catalog:model-overrides"]
+description = "Check that a hand-written price wins over the one read from the upstream catalogue"
+run = "node --experimental-strip-types test/catalog/model-overrides.ts"
+
 [tasks."test:catalog:billing:panel"]
 description = "Check that the billing an upstream reports reaches the panel's ListModels answer and survives a restart"
 run = "node --experimental-strip-types test/admin/catalog-billing-panel.ts"
@@ -551,7 +595,7 @@ run = "node --experimental-strip-types test/admin/model-target-duplicate.ts"
 
 [tasks."test:model-traits"]
 description = "Check the common table: the data's shape, the id normalisation, and the two-level lookup (exact, then unambiguous prefix/suffix)"
-run = "node --experimental-strip-types test/catalog/model-traits.ts"
+run = "node --experimental-strip-types test/catalog/common-model-traits.ts"
 
 [tasks."test:model-traits:tool"]
 description = "Check scripts/model-traits.ts against a fake upstream: no overwriting what a person wrote, deterministic output, honest skips"
@@ -655,7 +699,7 @@ run = "node --experimental-strip-types test/route/agent.ts"
 
 [tasks."test:minimax:checkin"]
 description = "Run the tests for the MiniMax Code daily sign-in"
-run = "node --experimental-strip-types test/minimax/minimax-checkin.ts"
+run = "node --experimental-strip-types test/minimax/checkin.ts"
 
 [tasks.proto]
 description = "Regenerate the TypeScript client from the contract (router and panel)"
@@ -758,19 +802,19 @@ run = "node --experimental-strip-types tools/verify-image.ts"
 
 [tasks."check:admin"]
 description = "Admin backend and account/credential/platform/model catalogues (lib/admin, lib/credential, lib/platforms, lib/model-catalog)"
-depends = ["test:admin", "test:admin:claimable", "test:admin:state", "test:admin:parity", "test:platform-header-template", "test:admin:contract", "test:e2e:admin-transport", "test:admin:login", "test:admin:login-cleanup", "test:admin:policy", "test:admin:config", "test:admin:regression", "test:cleanup:admin", "test:open-platform:admin", "test:open-platform:kind", "test:open-platform:account", "test:open-platforms", "test:credential:fault", "test:credential:plan", "test:platform:availability", "test:platform:migration", "test:platform:delete", "test:account-id", "test:account-weight", "test:login:record", "test:config", "test:config:sources", "test:quota:plugin", "test:quota:plugins:three", "test:quota:state", "test:quota", "test:catalog:billing", "test:catalog:billing:panel", "test:catalog:persist", "test:model-catalog", "test:model-overrides", "test:model-traits", "test:model-traits:tool", "test:model-traits:reference", "test:model:duplicate", "test:model-visibility", "test:store:schema", "test:store:usage", "test:store:migrate-usage", "test:system:config"]
+depends = ["test:admin", "test:admin:claimable", "test:admin:state", "test:admin:parity", "test:platform-header-template", "test:admin:contract", "test:e2e:admin-transport", "test:admin:login", "test:admin:login-cleanup", "test:admin:policy", "test:admin:config", "test:admin:regression", "test:cleanup:admin", "test:open-platform:admin", "test:open-platform:kind", "test:open-platform:account", "test:open-platforms", "test:credential:fault", "test:credential:plan", "test:platform:availability", "test:platform:migration", "test:platform:delete", "test:account-id", "test:account-weight", "test:login:record", "test:config", "test:config:sources", "test:quota:plugin", "test:quota:plugins:three", "test:quota:state", "test:quota", "test:catalog:billing", "test:catalog:billing:panel", "test:catalog:persist", "test:model-catalog", "test:model-overrides", "test:model-traits", "test:model-traits:tool", "test:model-traits:reference", "test:model:duplicate", "test:model-visibility", "test:store:schema", "test:store:usage", "test:store:migrate-usage", "test:system:config", "test:catalog:model-overrides", "test:platform:platforms", "test:platform:providers", "test:route:gateway-page"]
 
 [tasks."check:routing"]
 description = "Account selection, fallback, cooldown, health, usage and the timer jobs (lib/router, lib/cooldown, lib/session, lib/periodic)"
-depends = ["test:router:session-balance", "test:selection", "test:policy", "test:policy:e2e", "test:route", "test:models:dialect", "test:aggregate", "test:aggregate:error", "test:aggregate:usage", "test:cooldown", "test:cooldown:single", "test:unreachable", "test:upstream:status", "test:upstream:cooldown", "test:upstream:breaker", "test:snapshot", "test:health:cooldown", "test:balance-account", "test:token-plan", "test:rate:wait", "test:account:session", "test:minimax:oauth:refresh", "test:session", "test:session-map", "test:agent", "test:usage", "test:periodic", "test:periodic:off", "test:gateway-page", "test:zcode:retry", "test:router:catalog", "test:system:config"]
+depends = ["test:router:session-balance", "test:selection", "test:policy", "test:policy:e2e", "test:route", "test:models:dialect", "test:aggregate", "test:aggregate:error", "test:aggregate:usage", "test:cooldown", "test:cooldown:single", "test:unreachable", "test:upstream:status", "test:upstream:cooldown", "test:upstream:breaker", "test:snapshot", "test:health:cooldown", "test:balance-account", "test:token-plan", "test:rate:wait", "test:account:session", "test:minimax:oauth:refresh", "test:session", "test:session-map", "test:agent", "test:usage", "test:periodic", "test:periodic:off", "test:gateway-page", "test:zcode:retry", "test:router:catalog", "test:system:config", "test:catalog:model-overrides", "test:platform:platforms", "test:platform:providers", "test:route:gateway-page"]
 
 [tasks."check:deliver"]
 description = "Response delivery: streaming frames, backpressure, dialects, client-gone and log scrubbing (lib/router, lib/dialect, lib/log-scrub)"
-depends = ["test:deliver:frames", "test:deliver:backpressure", "test:peek:stream", "test:stream:idle", "test:silence:e2e", "test:idle:retryable", "test:send-error:retry-header", "test:deliver:cut", "test:stream:limits", "test:empty-answer", "test:dialect:stream", "test:dialect:cache", "test:json:value", "test:effort", "test:client:gone", "test:log:scrub", "test:scrub:client", "test:forward:headers", "test:router:open-platform", "test:router:workbuddy"]
+depends = ["test:deliver:frames", "test:deliver:backpressure", "test:peek:stream", "test:stream:idle", "test:silence:e2e", "test:idle:retryable", "test:send-error:retry-header", "test:deliver:cut", "test:stream:limits", "test:empty-answer", "test:dialect:stream", "test:dialect:cache", "test:json:value", "test:effort", "test:client:gone", "test:log:scrub", "test:scrub:client", "test:forward:headers", "test:router:open-platform", "test:router:workbuddy", "test:route:gateway-page"]
 
 [tasks."check:kinds"]
 description = "The upstream kinds: simulated clients and open platforms (lib/kinds, lib/qoder, lib/workbuddy, lib/minimax, lib/zcode, lib/tokenrhythm, lib/intern-ai, lib/qiniu, lib/xinghuo, lib/sensenova)"
-depends = ["test:minimax:fallback", "test:minimax:credits", "test:minimax:credits:view", "test:minimax:checkin", "test:minimax:cycle", "test:qoder:benefits", "test:qoder:legacy", "test:qoder:models", "test:qoder:credits:sentinel", "test:workbuddy:benefits", "test:workbuddy:catalog", "test:workbuddy:catalog:tool", "test:zcode", "test:zcode:headers", "test:zcode:upstream-log", "test:zcode:system", "test:zcode:session", "test:zcode:quota", "test:kinds:minimax", "test:kinds:qoder", "test:kinds:workbuddy", "test:intern-ai:models", "test:catalog:models", "test:zcode:claim", "test:zcode:claim:manual", "test:zcode:rewrite", "test:zcode:rewrite:e2e", "test:tokenrhythm", "test:sensenova", "test:sensenova:intern", "test:intern-ai", "test:intern-ai:quota", "test:qiniu", "test:qiniu:keys", "test:xinghuo", "test:anthropic-platform"]
+depends = ["test:minimax:fallback", "test:minimax:credits", "test:minimax:points", "test:minimax:credits:view", "test:minimax:checkin", "test:minimax:cycle", "test:qoder:benefits", "test:qoder:legacy", "test:qoder:models", "test:qoder:credits:sentinel", "test:workbuddy:benefits", "test:workbuddy:catalog", "test:workbuddy:catalog:tool", "test:zcode", "test:zcode:headers", "test:zcode:upstream-log", "test:zcode:system", "test:zcode:session", "test:zcode:quota", "test:kinds:minimax", "test:kinds:qoder", "test:kinds:workbuddy", "test:intern-ai:models", "test:catalog:models", "test:zcode:claim", "test:zcode:claim:manual", "test:zcode:rewrite", "test:zcode:rewrite:e2e", "test:tokenrhythm", "test:sensenova", "test:sensenova:intern", "test:intern-ai", "test:intern-ai:quota", "test:qiniu", "test:qiniu:keys", "test:xinghuo", "test:anthropic-platform", "test:catalog:model-overrides", "test:qiniu:quota-plugin", "test:kinds:openai", "test:platform:platforms", "test:platform:providers"]
 
 [tasks."check:misc"]
 description = "Catalogue parity, cleanup rules, the helper scripts, the privacy scanner and the offline matrix (test/, helper/, check-privacy.ts)"

@@ -5,9 +5,13 @@
 // Offline: temp data directory plus an in-process fake upstream. No real
 // upstream is contacted, no quota is spent.
 //
+// This file is a cross-module flow — the detector, the ZCode transport, the
+// classification, the accounting and the panel are four different modules —
+// so it keeps its own path instead of being filed under one of them. The
+// detector alone is filed under its own module in
+// test/route/upstream-gateway-page.ts.
+//
 // What this pins down:
-//   1. detection: content type or an HTML opening in the first 200 bytes; a
-//      200 answer and a JSON error are not gateway pages;
 //   2. ZCode transport: a 405 HTML page throws GatewayPageError with the
 //      upstream's real status, and the raw text stays in the scrubbed hint;
 //      a JSON 405 keeps the old 502 path;
@@ -17,7 +21,6 @@
 //      when there is no alternative account; it can trip the platform breaker;
 //   5. end to end: underPolicy records the cooldown and the panel shows the
 //      platform as COOLING with reason `refused`.
-
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -76,7 +79,7 @@ const fake = await startFakeUpstream(
 // The transport reads its base URL when the module is loaded, so set it first.
 process.env.ZCODE_BASE_URL = fake.url;
 
-const { isGatewayPage, GatewayPageError } = await import("../../lib/route/upstream-gateway-page.ts");
+const { GatewayPageError } = await import("../../lib/route/upstream-gateway-page.ts");
 const { AuthError } = await import("../../lib/account/credential.ts");
 const { upstreamBodyOf, upstreamStatusOf } = await import("../../lib/route/upstream-status.ts");
 const { addAccount } = await import("../../lib/platform/providers.ts");
@@ -108,38 +111,6 @@ setSecret(sessionId(accountId), "session", {
   expiresAtMs: year,
 });
 
-/* ------------------------------------------------------------------ *
- * 1. The detector
- * ------------------------------------------------------------------ */
-section("Detection: a web page is not the upstream's API");
-
-{
-  const htmlByHeader = new Response(HTML_405, {
-    status: 405,
-    headers: { "content-type": "text/html; charset=utf-8" },
-  });
-  const htmlByBody = new Response("  <HTML lang=\"en\"><body>405</body></html>", { status: 405 });
-  const doctypeByBody = new Response("<!DOCTYPE html><html><body>405</body></html>", {
-    status: 405,
-    headers: { "content-type": "application/octet-stream" },
-  });
-  const jsonError = new Response(JSON.stringify({ error: "method not allowed" }), {
-    status: 405,
-    headers: { "content-type": "application/json" },
-  });
-  const pageTooLate = new Response(`${"x".repeat(220)}<html><body>405</body></html>`, { status: 405 });
-  const htmlOk = new Response(HTML_405, {
-    status: 200,
-    headers: { "content-type": "text/html" },
-  });
-
-  check("405 + text/html → gateway page", await isGatewayPage(htmlByHeader));
-  check("405 + <HTML after spaces, no content type → gateway page", await isGatewayPage(htmlByBody));
-  check("405 + doctype under a wrong content type → gateway page", await isGatewayPage(doctypeByBody));
-  check("405 + JSON error → not a gateway page", !(await isGatewayPage(jsonError)));
-  check("HTML opening after the first 200 bytes → not a gateway page", !(await isGatewayPage(pageTooLate)));
-  check("200 + HTML → not a gateway page", !(await isGatewayPage(htmlOk)));
-}
 
 /* ------------------------------------------------------------------ *
  * 2. The transport keeps the upstream's truth

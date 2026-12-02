@@ -18,8 +18,7 @@
 //      额度插件 id（没登记就不写库，原值留着）
 //   5. 删掉以后平台列表回到基线
 //   6. 坏掉的目录 JSON 读成空目录，不抛
-//   7. 账号 id 与平台 id 相互独立：账号 id 是自增数，关联只靠 provider.platform
-//   8. 只加载 lib/platform/open-platforms.ts 的进程也能建平台：不靠谁先引平台层
+//   7. 只加载 lib/platform/open-platforms.ts 的进程也能建平台：不靠谁先引平台层
 //  10. 能建的平台种类：建的时候带 kind 写进去的是它、不带是 openai、不在清单
 //      里的（厂商那几家）拒收、建好之后换不了类型
 //  11. 预置的模拟客户端：按（kind, id）挑预置，建出来地址空、目录不自动拉、
@@ -27,6 +26,10 @@
 //  12. 上游模型清单里的参数：按一张路径表取（不按平台分支），取不到就不写；
 //      参数跟着清单落在平台行里，行里的优先于代码表；星火的目录归上游
 //
+// 归位说明：平台层自己的断言不在这个文件里 —— 平台列表与按 id 查平台归
+// lib/platform/platforms.ts（test/platform/platforms.ts），账号行归
+// lib/platform/providers.ts（test/platform/providers.ts）。这个文件剩下的都是
+// 开放平台这一层（建、改、删、目录、参数）。
 // 断言里不写平台的个数：一律跟表里的行数比。
 
 import fs from "node:fs";
@@ -42,7 +45,7 @@ const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "open-platforms-"));
 // 数据目录要在库被打开之前定下来：库是第一次用的时候才开的。
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
-const { allPlatforms, platformOfAny } = await import("../../lib/platform/platforms.ts");
+const { allPlatforms } = await import("../../lib/platform/platforms.ts");
 const {
   createOpenPlatform,
   updateOpenPlatform,
@@ -51,7 +54,7 @@ const {
   openPlatformOf,
   syncPlatformModels,
 } = await import("../../lib/platform/open-platforms.ts");
-const { addAccount, provider } = await import("../../lib/platform/providers.ts");
+const { addAccount } = await import("../../lib/platform/providers.ts");
 const { store, closeStore, migratePlatforms } = await import("../../lib/store/index.ts");
 const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
 // 引用即登记：这一节要拿 kind.models() 报的代码目录做对照。
@@ -67,14 +70,6 @@ const {
 // 测试自己造一行。
 const { insertVendorPlatform } = await import("../shared/vendor-platform.ts");
 
-/**
- * 平台列表应该有几条。
- *
- * 就是表里的行数（代码里的模板名单已清空）：不写死个数，跟着数据源走。
- */
-function expectedPlatformCount(): number {
-  return listOpenPlatforms().length;
-}
 
 /** 面板会建的模拟客户端 id：目录里 hidden 的不给建。 */
 const SEEDED_IDS = new Set(SIMULATED_CLIENTS.filter((c) => !c.hidden).map((c) => c.id));
@@ -104,11 +99,6 @@ check(
   "新库里没有用户自己建的开放平台行",
   userPlatformRows().length === 0,
   userPlatformRows().map((r) => r.id).join(","),
-);
-check(
-  "空平台列表的查询不报错（读得回空数组）",
-  Array.isArray(allPlatforms()) && allPlatforms().length === 0,
-  JSON.stringify(allPlatforms().map((p) => p.id)),
 );
 
 section("厂商那几行：不在表里");
@@ -177,11 +167,6 @@ for (const client of SEEDED) {
     JSON.stringify(seeded?.region),
   );
   check(`${client.id} 的名字是目录里的`, seeded?.label === client.label, String(seeded?.label));
-  check(
-    `${client.id} 在平台列表里的 kind 也是它`,
-    platformOfAny(client.id)?.kind === client.kind,
-    String(platformOfAny(client.id)?.kind),
-  );
   check(`${client.id} 的地址是空的`, seeded?.baseUrl === "", JSON.stringify(seeded?.baseUrl));
   check(`${client.id} 的目录是空的（那一族的目录由代码给出）`, seeded?.models.items.length === 0, JSON.stringify(seeded?.models));
 }
@@ -194,7 +179,6 @@ check(
     .join(","),
 );
 
-const countBeforeCreate = allPlatforms().length;
 const created = createOpenPlatform({
   id: "acme",
   label: "Acme",
@@ -206,24 +190,12 @@ check(
   userPlatformRows().length === 1,
   userPlatformRows().map((r) => r.id).join(","),
 );
-check(
-  "平台列表多了一条",
-  allPlatforms().length === countBeforeCreate + 1,
-  `${allPlatforms().length} vs ${countBeforeCreate}`,
-);
 const row = openPlatformOf("acme");
 check(
   "这一行读得回来（行上没有插件格：插件按地址认）",
   row?.label === "Acme" && row?.baseUrl === "https://api.acme.test/v1",
   JSON.stringify(row),
 );
-check("查得到这个平台", platformOfAny("acme")?.id === "acme", JSON.stringify(platformOfAny("acme")));
-check(
-  "开放平台的 kind 是 openai",
-  platformOfAny("acme")?.kind === "openai",
-  String(platformOfAny("acme")?.kind),
-);
-check("开放平台没有区域", platformOfAny("acme")?.region === "", JSON.stringify(platformOfAny("acme")?.region));
 check("模型目录先是空的", row?.models.items.length === 0, JSON.stringify(row?.models));
 check("新库里的目录是空的（建平台不预填）", row?.models.items.length === 0, JSON.stringify(row?.models));
 check("开放平台那一行的 kind 是 openai", row?.kind === "openai", String(row?.kind));
@@ -319,11 +291,6 @@ check(
   openPlatformOf(seededId)?.label === "建回来的 MiniMax",
   String(openPlatformOf(seededId)?.label),
 );
-check(
-  "平台列表跟数据源对得上",
-  allPlatforms().length === expectedPlatformCount(),
-  `${allPlatforms().length} vs ${expectedPlatformCount()}`,
-);
 
 
 section("改");
@@ -409,11 +376,6 @@ check(
   "kind 写进库里了",
   openPlatformOf("kinds-demo")?.kind === "anthropic",
   String(openPlatformOf("kinds-demo")?.kind),
-);
-check(
-  "平台列表里报的也是它",
-  platformOfAny("kinds-demo")?.kind === "anthropic",
-  String(platformOfAny("kinds-demo")?.kind),
 );
 
 // 不带 kind：老面板那样建，建出来还是原来那类东西。
@@ -683,13 +645,7 @@ check(
   userPlatformRows().length === 0,
   userPlatformRows().map((r) => r.id).join(","),
 );
-check(
-  "平台列表回到基线",
-  allPlatforms().length === expectedPlatformCount(),
-  `${allPlatforms().length} vs ${expectedPlatformCount()}`,
-);
 check("删不存在的会说没有", deleteOpenPlatform("acme").ok === false);
-check("查不到了", platformOfAny("acme") === null, JSON.stringify(platformOfAny("acme")));
 
 section("坏掉的目录");
 
@@ -702,11 +658,6 @@ check(
   broken !== null && broken.label === "坏目录" && broken.baseUrl === "https://broken.test/v1",
   JSON.stringify(broken),
 );
-check(
-  "平台列表照旧",
-  allPlatforms().length === expectedPlatformCount(),
-  `${allPlatforms().length} vs ${expectedPlatformCount()}`,
-);
 
 // 存的是单纯的数组（早期那样）也读得出来：模型名在，别的按缺省算。
 store().prepare("UPDATE platform SET models = ? WHERE id = ?").run('["x1","x2"]', "broken");
@@ -714,55 +665,18 @@ const legacy = openPlatformOf("broken");
 check("数组也读得出来", legacy?.models.items.join(",") === "x1,x2", JSON.stringify(legacy?.models));
 
 deleteOpenPlatform("broken");
-check(
-  "清干净了，平台列表回到基线",
-  allPlatforms().length === expectedPlatformCount(),
-  `${allPlatforms().length} vs ${expectedPlatformCount()}`,
-);
 
-section("账号 id 与平台 id 相互独立");
+section("开放平台那一行");
 
-// 账号 id 是一个独立的自增数，不派生自平台：两边各查各的表，账号靠
-// provider.platform 关联到平台。
-const qoderFirst = addAccount({ platform: "qoder" });
-const qoderSecond = addAccount({ platform: "qoder" });
-check(
-  "同一平台的两个账号 id 不同，都是自增数",
-  Boolean(qoderFirst.id && qoderSecond.id) &&
-    qoderFirst.id !== qoderSecond.id &&
-    /^\d+$/.test(qoderFirst.id!) &&
-    /^\d+$/.test(qoderSecond.id!),
-  JSON.stringify([qoderFirst.id, qoderSecond.id]),
-);
-check(
-  "两个账号都挂在 qoder 上",
-  provider(qoderFirst.id!)?.platform === "qoder" && provider(qoderSecond.id!)?.platform === "qoder",
-  JSON.stringify([provider(qoderFirst.id!)?.platform, provider(qoderSecond.id!)?.platform]),
-);
-check(
-  "账号 id 里没有平台的名字",
-  [qoderFirst.id!, qoderSecond.id!].every((id) => !id.includes("qoder")),
-  JSON.stringify([qoderFirst.id, qoderSecond.id]),
-);
-
-// 平台表的 id 跟账号表不相干：开放平台叫什么，跟它名下账号叫什么没有关系。
+// 开放平台自己的名字跟账号不相干：账号 id 是自增数（账号那一层归
+// lib/platform/providers.ts 管，见 test/platform/providers.ts），这里只留一行
+// 平台行，后面几节拿它当「方言族」的代表。
 const zephyr = createOpenPlatform({
   id: "zephyr",
   label: "Zephyr",
   baseUrl: "https://zephyr.test/v1",
 });
 check("开放平台建得起来", zephyr.ok === true, zephyr.message);
-const zephyrAccount = addAccount({ platform: "zephyr" });
-check(
-  "新平台下的账号 id 也是自增数，不接平台 id",
-  Boolean(zephyrAccount.id) && /^\d+$/.test(zephyrAccount.id!) && zephyrAccount.id !== "zephyr",
-  String(zephyrAccount.id),
-);
-check(
-  "账号挂在它自己的平台上",
-  provider(zephyrAccount.id!)?.platform === "zephyr",
-  String(provider(zephyrAccount.id!)?.platform),
-);
 
 section("只加载 open-platforms 的进程");
 

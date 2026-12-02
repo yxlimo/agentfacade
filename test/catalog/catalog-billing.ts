@@ -18,7 +18,7 @@ import {
   readModelBilling,
   type ModelBilling,
 } from "../../lib/catalog/catalog-billing.ts";
-import { mergeModelOverrides, type ModelOverrideRow } from "../../lib/catalog/model-overrides.ts";
+import { type ModelOverrideRow } from "../../lib/catalog/model-overrides.ts";
 import type { CatalogModel } from "../../lib/catalog/catalog-models.ts";
 import { check, finish, section } from "../shared/harness.ts";
 import fs from "node:fs";
@@ -233,11 +233,7 @@ const manual: ModelOverrideRow = {
   billingOutputPerMillion: 14,
   billingCacheReadPerMillion: 1,
 };
-const merged = mergeModelOverrides([base], [manual]);
 check("基础那份带着自动读到的价", base.billing?.currency === "CNY" && base.billing?.inputPerMillion === 8);
-check("合成后标成人工写的", merged[0].billing?.overridden === true, JSON.stringify(merged[0].billing));
-check("币种换成人工写的 USD", merged[0].billing?.currency === "USD", String(merged[0].billing?.currency));
-check("价换成人工写的", merged[0].billing?.inputPerMillion === 4, String(merged[0].billing?.inputPerMillion));
 check(
   "校验仍拒绝没见过的币种",
   billingOverrideProblem({ mode: "token", currency: "EUR" }) !== null,

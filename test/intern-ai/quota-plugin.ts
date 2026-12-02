@@ -1,4 +1,4 @@
-// test/intern-ai/intern-ai-quota-view.ts — 面板看到的端砚额度，以及路由对它的判定。
+// test/intern-ai/quota-plugin.ts — 面板看到的端砚额度，以及路由对它的判定。
 //
 //   node --experimental-strip-types test/intern-ai/intern-ai-quota-view.ts
 //

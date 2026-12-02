@@ -1,6 +1,6 @@
-// test/minimax/minimax-checkin.ts — the MiniMax Code daily sign-in.
+// test/minimax/checkin.ts — the MiniMax Code daily sign-in.
 //
-//   node --experimental-strip-types test/minimax/minimax-checkin.ts
+//   node --experimental-strip-types test/minimax/checkin.ts
 //
 // The network is not touched: what is checked here is how the panel is read
 // (which day can be claimed, whether today is done, how long the streak is)
@@ -24,7 +24,6 @@ import {
   type SigninPanel,
 } from "../../lib/minimax/checkin.ts";
 import { check, finish } from "../shared/harness.ts";
-
 
 function panel(days: Partial<SigninPanel["days"][number]>[]): SigninPanel {
   return {
@@ -81,7 +80,6 @@ check("空面板连签是 0", streak(null) === 0);
 
 console.log("");
 console.log("领奖结果");
-
 check("领到了是 1", CLAIM_CLAIMED === 1);
 check("已经领过是 2", CLAIM_ALREADY_CLAIMED === 2);
 check("状态 1/2/3 的意思没变", SIGNIN_UPCOMING === 1 && SIGNIN_CLAIMABLE === 2 && SIGNIN_CLAIMED === 3);

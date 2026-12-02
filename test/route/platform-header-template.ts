@@ -12,6 +12,7 @@
 //      假上游一个请求都没收到；
 //   e. 边界：模拟端（qoder）即使库里有模板，发出去的请求也不含那个头；
 //   f. 透传：客户端自带同名头、平台没配模板时仍按 deny-list 透传。
+//      （deny-list 本身的纯函数层归 lib/route/agent.ts，在 test/route/agent.ts）
 //
 // 反证（真做，见交付记录）：① 去掉替换 → c 红；② 400 改成跳过该头 → d 红；
 // ③ 注入对模拟端也生效 → e 红。三次还原后全绿。
@@ -20,7 +21,6 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { clientForwardHeaders } from "../../lib/route/agent.ts";
 import {
   MAX_HEADER_TEMPLATES,
   MAX_HEADER_TEMPLATE_VALUE,
@@ -96,21 +96,6 @@ section("b 校验的每一条拒绝");
   );
 }
 
-/* ------------------------------------------------------------------ *
- * f 透传（纯函数层）
- * ------------------------------------------------------------------ */
-
-section("f deny-list 透传（纯函数层）");
-
-{
-  const forwarded = clientForwardHeaders({
-    "content-type": "application/json",
-    "x-custom-fwd": "keep-me",
-    authorization: "Bearer secret", // 网关自己的头要摘掉
-  });
-  check("普通客户端头透传", forwarded["x-custom-fwd"] === "keep-me", JSON.stringify(forwarded));
-  check("authorization 不透传", forwarded["authorization"] === undefined, JSON.stringify(forwarded));
-}
 
 /* ------------------------------------------------------------------ *
  * 端到端：真网关 + 假上游
