@@ -15,6 +15,11 @@
 //   3. 正常的第一帧 → 不抛，字节与原始一致；
 //   4. 正文里带引号的 "error" 字样 → 不抛（不再靠字符串判断）；
 //   5. 空流 → 原样返回，不抛。
+//
+// Placement: what the assertions check is lib/router/deliver/idle.ts
+// (peekStream — the first frame of the upstream answer), so the mirror path
+// is test/router/deliver/idle.ts. That directory belongs to another domain,
+// so this wave only annotated the file and left it here.
 
 import fs from "node:fs";
 import os from "node:os";

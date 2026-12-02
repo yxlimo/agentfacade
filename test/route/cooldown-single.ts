@@ -17,10 +17,17 @@
 //   2. 降级策略、两个账号、第一个账号 429 → 仍然写冷却（按策略分，不是一律
 //      不记）；
 //   3. 单一策略、一个账号、凭据被拒（401）→ 也不写冷却。
+//
+// Placement: what the assertions check is lib/router/account-cooldown.ts
+// (whether a failure is recorded when there is no alternative account), so the
+// mirror path is test/router/account-cooldown.ts. That directory belongs to
+// another domain, so this wave only annotated the file and left it here.
+// The "upstream words reach the client" section moved to
+// test/route/upstream-status.ts — it checks lib/route/upstream-status.ts.
 
+import "../shared/data-dir-setup.ts";
 import fs from "node:fs";
 import http from "node:http";
-import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { startGateway as startHarness, type Gateway as HarnessGateway, check, section, finish } from "../shared/harness.ts";
@@ -330,146 +337,6 @@ section("单一策略（一个账号）：凭据被拒（401），也不记冷�
     gw.stop();
   }
 }
-
-/* ------------------------------------------------------------------ *
- * 两个 kind：上游 429 的原话都要到得了客户端
- * ------------------------------------------------------------------ */
-
-section("两个 kind：上游的原话都到得了客户端（只修一家会露出来）");
-
-{
-  // 这一段在进程里直接用路由层。路由层模块加载时就要一个库，所以先给它一个
-  // 临时目录 —— 上面那些网关子进程各用自己的那一份，互不影响。
-  process.env.FACADE_DATA_DIR ??= fs.mkdtempSync(path.join(os.tmpdir(), "upstream-answer-"));
-  // 上游的地址要在 import 之前定下来：workbuddy 是每次调用时读的。
-  process.env.WORKBUDDY_CHAT_BASE = upstreamBase;
-  const { AuthError } = await import("../../lib/account/credential.ts");
-  const { upstreamBodyOf, withUpstreamStatus } = await import("../../lib/route/upstream-status.ts");
-  const { upstreamStatusError, runWithRetries } = await import("../../lib/router/upstreams/policy.ts");
-  const { minimaxRejection } = await import("../../lib/router/upstreams/minimax.ts");
-
-  // 上游拒的时候答的那份正文：它必须原样到客户端手上。
-  const text = JSON.stringify(rateLimited().body);
-  /** 上游这份答复（带它自己说的「过一秒再来」，好让放弃重试那条路走得快）。 */
-  const upstreamAnswer = (status: number): Response =>
-    new Response(text, { status, headers: { "content-type": "application/json", "retry-after": "1" } });
-
-  /** 重试用尽之后客户端拿到的 hint —— 客户端能看到的就只有这一条。 */
-  const answerHint = async (error: unknown): Promise<string> => {
-    try {
-      await runWithRetries(
-        { id: "1" },
-        "test",
-        async (): Promise<never> => {
-          throw error;
-        },
-        { sleep: async () => {} },
-      );
-      return "";
-    } catch (e) {
-      const hint = (e as { hint?: unknown }).hint;
-      return typeof hint === "string" ? hint : "";
-    }
-  };
-
-  // 两家两种做法：MiniMax 在适配器里自己造错误，其余几家走 policy 的
-  // upstreamStatusError。两条路都要留住上游的原话，只修一家就是留了一半。
-  const built: { name: string; error: object }[] = [
-    { name: "minimax", error: await minimaxRejection(upstreamAnswer(429)) },
-    { name: "zcode / tokenrhythm / 开放平台", error: upstreamStatusError(429, text, "ZCode ", 1000) },
-  ];
-
-  for (const one of built) {
-    check(
-      `${one.name}：错误上留着的是上游那份原文`,
-      upstreamBodyOf(one.error) === text,
-      String(upstreamBodyOf(one.error)),
-    );
-  }
-
-  for (const one of built) {
-    const hint = await answerHint(one.error);
-    check(`${one.name}：客户端拿到的 hint 是上游那句原话`, hint.includes(UPSTREAM_MARK), hint.slice(0, 200));
-  }
-
-  // 控制组：只有状态、没有正文的错误。这时候 hint 才是网关自己编的那一句 ——
-  // 没有这一条，「hint 里有原话」也可能只是因为网关自己把正文拼进去了。
-  {
-    const shaped = withUpstreamStatus(new AuthError("upstream HTTP 429", "", 502), 429);
-    const hint = await answerHint(shaped);
-    check("控制组：没有正文时客户端看到的是网关编的那句", hint === "上游返回 429。", hint);
-  }
-
-  /* ---------------------------------------------------------------- *
-   * 另外一家：错误在传输层里造（workbuddy）
-   * ---------------------------------------------------------------- */
-
-  const { setSecret } = await import("../../lib/store/index.ts");
-  const { addAccount, providerSecretId } = await import("../../lib/platform/providers.ts");
-  const { insertVendorPlatform } = await import("../shared/vendor-platform.ts");
-  const { workbuddyChat } = await import("../../lib/workbuddy/transport.ts");
-
-  /** 抛出来的那个错：这几家都是抛，不是返回 Response。 */
-  const thrownBy = async (run: () => Promise<unknown>): Promise<unknown> => {
-    try {
-      await run();
-      return null;
-    } catch (e) {
-      return e;
-    }
-  };
-
-  // 账号：凭据挂在它自己的 id 上，与真网关一个形状。
-  insertVendorPlatform("workbuddy", "workbuddy-cn", { baseUrl: "https://workbuddy.test/v1" });
-  const workbuddy = addAccount({ platform: "workbuddy-cn", alias: "WorkBuddy" });
-  // id 是可选格（addAccount 失败时没有）：成功也要有 id 才能往下走。
-  if (!workbuddy.ok || !workbuddy.id) throw new Error("账号没有建出来");
-  const now = Date.now();
-  setSecret(providerSecretId(workbuddy.id), "session", {
-    accessToken: "tok-wb1",
-    refreshToken: "refresh-wb1",
-    uid: "u-wb1",
-    nickname: "",
-    domain: "",
-    region: "cn",
-    generation: 1,
-    expiresAtMs: now + 3600_000,
-    refreshExpiresAtMs: now + 7200_000,
-    loginAtMs: now,
-    refreshedAtMs: now,
-  });
-
-  const askedBody = { model: "test-model", messages: [{ role: "user", content: "say ok" }] };
-
-  // workbuddy：重试用尽之后的 429（这一条最要紧：客户端是等过三个窗口才拿到它
-  // 的），以及拒凭据的 401。
-  {
-    plans = { wb1: rateLimited() };
-    const refused = await thrownBy(() =>
-      workbuddyChat(askedBody, { providerId: workbuddy.id, stream: false }),
-    );
-    check(
-      "workbuddy：429 的错误上留着上游那份原文",
-      upstreamBodyOf(refused) === JSON.stringify(rateLimited().body),
-      String(upstreamBodyOf(refused)),
-    );
-    const hint = await answerHint(refused);
-    check("workbuddy：客户端拿到的 hint 是上游那句原话", hint.includes(UPSTREAM_MARK), hint.slice(0, 200));
-  }
-
-  {
-    plans = { wb1: { status: 401, body: { code: "UNAUTHORIZED", message: UPSTREAM_MARK } } };
-    const refused = await thrownBy(() =>
-      workbuddyChat(askedBody, { providerId: workbuddy.id, stream: false }),
-    );
-    check(
-      "workbuddy：401 的错误上留着上游那份原文",
-      String(upstreamBodyOf(refused) ?? "").includes(UPSTREAM_MARK),
-      String(upstreamBodyOf(refused)),
-    );
-  }
-}
-
 upstream.close();
 
 finish();

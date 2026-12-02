@@ -305,6 +305,217 @@ const { accountFailure } = await import("../../lib/router/upstreams/policy/statu
   check("missing traceId is empty", upstreamTraceIdOf(new Error("no trace")) === "", "absent traceId");
 }
 
+/* ------------------------------------------------------------------ *
+ * retry-after：头优先，其次正文里的语义
+ * ------------------------------------------------------------------ */
+
+console.log("");
+console.log("retry-after：头优先，其次正文里的语义");
+
+{
+  const { retryAfterMs } = await import("../../lib/route/upstream-status.ts");
+
+  /**
+   * 线上真实那条：没有 retry-after 头，「多久以后」写在正文里。
+   *
+   * 这一条只用在单元里（真等三十秒的自测太慢）。
+   */
+  const ONLINE_BODY =
+    '{"error":{"type":"server_error","message":"Upstream request failed: ' +
+    '[prefill_cap_refused] the cell is at capacity; retry shortly (after 30 s)"}}';
+
+  /** 一个只有头的答复。 */
+  const withHeader = (retryAfter?: string): Response =>
+    new Response("{}", { status: 429, headers: retryAfter ? { "retry-after": retryAfter } : {} });
+
+  check(
+    "头说 5 秒、正文说 30 秒 → 取头的那 5 秒",
+    retryAfterMs(withHeader("5"), "retry after 30 seconds") === 5_000,
+    String(retryAfterMs(withHeader("5"), "retry after 30 seconds")),
+  );
+  check(
+    "没有头 + 线上那条原文 → 30 秒",
+    retryAfterMs(withHeader(), ONLINE_BODY) === 30_000,
+    String(retryAfterMs(withHeader(), ONLINE_BODY)),
+  );
+  check(
+    "没有头 + retry shortly (after 30 s) → 30 秒",
+    retryAfterMs(withHeader(), "the cell is at capacity; retry shortly (after 30 s)") === 30_000,
+    String(retryAfterMs(withHeader(), "the cell is at capacity; retry shortly (after 30 s)")),
+  );
+  check(
+    "没有头 + Please retry in 45 seconds → 45 秒",
+    retryAfterMs(withHeader(), "Please retry in 45 seconds") === 45_000,
+    String(retryAfterMs(withHeader(), "Please retry in 45 seconds")),
+  );
+  check(
+    "没有头 + try again in 20s → 20 秒",
+    retryAfterMs(withHeader(), "try again in 20s") === 20_000,
+    String(retryAfterMs(withHeader(), "try again in 20s")),
+  );
+  check(
+    "没有头 + wait 30s → 30 秒",
+    retryAfterMs(withHeader(), "wait 30s") === 30_000,
+    String(retryAfterMs(withHeader(), "wait 30s")),
+  );
+  check(
+    "没有头 + 请 30 秒后重试 → 30 秒",
+    retryAfterMs(withHeader(), "请求过于频繁，请 30 秒后重试") === 30_000,
+    String(retryAfterMs(withHeader(), "请求过于频繁，请 30 秒后重试")),
+  );
+  check(
+    "没有头 + 正文里只有错误码与模型名 → 没有时间",
+    retryAfterMs(withHeader(), '{"error":{"code":3001,"message":"model 4.5 is overloaded"}}') === null,
+    String(retryAfterMs(withHeader(), '{"error":{"code":3001,"message":"model 4.5 is overloaded"}}')),
+  );
+  check(
+    "没有头 + 说的是两小时 → 读不懂（null）",
+    retryAfterMs(withHeader(), "retry after 2 hours") === null,
+    String(retryAfterMs(withHeader(), "retry after 2 hours")),
+  );
+
+  // 没有「重试」意思的句子不是等待窗口：那是超时文案。
+  //
+  // 读出来的秒数会被写进冷却表：一句普通英文把账号关掉半小时，那不是上游的
+  // 意思。
+  const notRetry: [string, string][] = [
+    ["超时文案", "Request timed out after 30 seconds"],
+    ["凭据过期", "the key expires in 30 minutes"],
+    ["任务完成", "the job completes in 30 seconds"],
+    ["等太久（超过一分钟）", "wait 2 minutes for the model to load"],
+  ];
+  for (const [name, body] of notRetry) {
+    const got = retryAfterMs(withHeader(), body);
+    check(`没有头 + ${name} → 没有时间（null）`, got === null, String(got));
+  }
+
+  // 头里的值不受一分钟那个上限约束：等不等是 policy 的事。
+  check(
+    "头说 120 秒 → 读出来还是 120 秒（上限是 policy 判的）",
+    retryAfterMs(withHeader("120"), "") === 120_000,
+    String(retryAfterMs(withHeader("120"), "")),
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * 两个 kind：上游 429 的原话都要到得了客户端
+ * ------------------------------------------------------------------ */
+
+console.log("");
+console.log("两个 kind：上游的原话都到得了客户端（只修一家会露出来）");
+
+{
+  const { AuthError } = await import("../../lib/account/credential.ts");
+  const { upstreamBodyOf, withUpstreamStatus } = await import("../../lib/route/upstream-status.ts");
+  const { upstreamStatusError, runWithRetries } = await import("../../lib/router/upstreams/policy.ts");
+  const { minimaxRejection } = await import("../../lib/router/upstreams/minimax.ts");
+
+  /** 上游正文里那句话：断言客户端拿到的是上游自己的话。 */
+  const UPSTREAM_MARK = "TOO MANY REQUESTS FROM UPSTREAM";
+
+  /** 上游拒的时候答的那份正文：它必须原样到客户端手上。 */
+  const text = JSON.stringify({
+    type: "error",
+    error: { type: "rate_limit_error", message: UPSTREAM_MARK },
+  });
+  /** 上游这份答复（带它自己说的「过一秒再来」，好让放弃重试那条路走得快）。 */
+  const upstreamAnswer = (status: number): Response =>
+    new Response(text, { status, headers: { "content-type": "application/json", "retry-after": "1" } });
+
+  /** 重试用尽之后客户端拿到的 hint —— 客户端能看到的就只有这一条。 */
+  const answerHint = async (error: unknown): Promise<string> => {
+    try {
+      await runWithRetries(
+        { id: "1" },
+        "test",
+        async (): Promise<never> => {
+          throw error;
+        },
+        { sleep: async () => {} },
+      );
+      return "";
+    } catch (e) {
+      const hint = (e as { hint?: unknown }).hint;
+      return typeof hint === "string" ? hint : "";
+    }
+  };
+
+  // 两家两种做法：MiniMax 在适配器里自己造错误，其余几家走 policy 的
+  // upstreamStatusError。两条路都要留住上游的原话，只修一家就是留了一半。
+  const built: { name: string; error: object }[] = [
+    { name: "minimax", error: await minimaxRejection(upstreamAnswer(429)) },
+    { name: "zcode / tokenrhythm / 开放平台", error: upstreamStatusError(429, text, "ZCode ", 1000) },
+  ];
+
+  for (const one of built) {
+    check(
+      `${one.name}：错误上留着的是上游那份原文`,
+      upstreamBodyOf(one.error) === text,
+      String(upstreamBodyOf(one.error)),
+    );
+  }
+
+  for (const one of built) {
+    const hint = await answerHint(one.error);
+    check(`${one.name}：客户端拿到的 hint 是上游那句原话`, hint.includes(UPSTREAM_MARK), hint.slice(0, 200));
+  }
+
+  // 控制组：只有状态、没有正文的错误。这时候 hint 才是网关自己编的那一句 ——
+  // 没有这一条，「hint 里有原话」也可能只是因为网关自己把正文拼进去了。
+  {
+    const shaped = withUpstreamStatus(new AuthError("upstream HTTP 429", "", 502), 429);
+    const hint = await answerHint(shaped);
+    check("控制组：没有正文时客户端看到的是网关编的那句", hint === "上游返回 429。", hint);
+  }
+
+  /* ---------------------------------------------------------------- *
+   * 另外一家：错误在传输层里造（workbuddy）
+   * ---------------------------------------------------------------- */
+
+
+  /** 抛出来的那个错：这几家都是抛，不是返回 Response。 */
+  const thrownBy = async (run: () => Promise<unknown>): Promise<unknown> => {
+    try {
+      await run();
+      return null;
+    } catch (e) {
+      return e;
+    }
+  };
+
+  const askedBody = { model: "test-model", messages: [{ role: "user", content: "say ok" }] };
+
+  // workbuddy：重试用尽之后的 429（这一条最要紧：客户端是等过三个窗口才拿到它
+  // 的），以及拒凭据的 401。
+  {
+    status = 429;
+    body = text;
+    const refused = await thrownBy(() =>
+      workbuddyChat(askedBody, { providerId: workbuddyId, stream: false }),
+    );
+    check(
+      "workbuddy：429 的错误上留着上游那份原文",
+      upstreamBodyOf(refused) === text,
+      String(upstreamBodyOf(refused)),
+    );
+    const hint = await answerHint(refused);
+    check("workbuddy：客户端拿到的 hint 是上游那句原话", hint.includes(UPSTREAM_MARK), hint.slice(0, 200));
+  }
+
+  {
+    status = 401;
+    body = JSON.stringify({ code: "UNAUTHORIZED", message: UPSTREAM_MARK });
+    const refused = await thrownBy(() =>
+      workbuddyChat(askedBody, { providerId: workbuddyId, stream: false }),
+    );
+    check(
+      "workbuddy：401 的错误上留着上游那份原文",
+      String(upstreamBodyOf(refused) ?? "").includes(UPSTREAM_MARK),
+      String(upstreamBodyOf(refused)),
+    );
+  }
+}
+
 server.close();
 // Close the database before removing its directory: on Windows an open
 // file cannot be deleted (EPERM), so the handle has to go first.

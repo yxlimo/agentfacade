@@ -1,6 +1,6 @@
-// test/qoder/qoder-models.ts — which key each model goes out as, and where.
+// test/qoder/models.ts — which key each model goes out as, and where.
 //
-//   node --experimental-strip-types test/qoder/qoder-models.ts
+//   node --experimental-strip-types test/qoder/models.ts
 //
 // 离线：假上游在本机，请求是真的（签名、编码都是真的），一个字都不出机器。
 //

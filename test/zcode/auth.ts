@@ -1,21 +1,56 @@
-// test/zcode/zcode-session.ts — ZCode 的会话：什么时候算有效，到期时间不知道时怎么办。
+// test/zcode/auth.ts — ZCode 的登录窗口：到期时间怎么算，会话什么时候算有效。
 //
-//   node --experimental-strip-types test/zcode/zcode-session.ts
+//   node --experimental-strip-types test/zcode/auth.ts
+//
+// 离线：不问 ZCode，只动本地的一份会话。
 //
 // 官方客户端的 zcode JWT 里没有 exp：有效期由平台说了算，客户端自己也不记
 // 到期时间。所以「不知道什么时候过期」是常态，不是异常 —— 早先那个把
 // expiresAtMs = 0 当成「已经过期」的判断，会让一份好好在用的会话被判死。
+//
+// 自己的一份数据目录：下面写的会话不能留在下一次运行里。lib 的导入全走动态
+// import —— 静态 import 先于模块体跑，那时目录还没定下来。
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { check, finish } from "../shared/harness.ts";
 
-// 自己的一份数据目录：下面写的会话不能留在下一次运行里。
-process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "zcode-session-"));
+const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "zcode-auth-"));
+process.env.FACADE_DATA_DIR = DATA_DIR;
 
+const { expiresAtMs, loadSession, forgetSession, zcodeStatus } = await import("../../lib/zcode/auth.ts");
 const { setSecret, deleteSecret, getSecret } = await import("../../lib/store/index.ts");
-const { loadSession, forgetSession, zcodeStatus } = await import("../../lib/zcode/auth.ts");
+
+const now = Date.now();
+
+// 平台给的是秒：1,792,892,746 是 2026-10-25，不是 1970。
+const aSecond = Math.floor(now / 1000) + 300;
+check(
+  "秒换算成毫秒",
+  expiresAtMs(aSecond) === aSecond * 1000,
+  String(expiresAtMs(aSecond)),
+);
+check(
+  "本来就是毫秒的不动",
+  expiresAtMs(aSecond * 1000) === aSecond * 1000,
+  String(expiresAtMs(aSecond * 1000)),
+);
+check(
+  "没有值就用默认",
+  expiresAtMs(undefined) > now && expiresAtMs(0) > now,
+  String(expiresAtMs(0)),
+);
+check(
+  "换算之后在未来",
+  expiresAtMs(aSecond) > now,
+  `${expiresAtMs(aSecond)} vs ${now}`,
+);
+check(
+  "秒的数字不能被当成毫秒",
+  expiresAtMs(aSecond) > 1e11,
+  String(expiresAtMs(aSecond)),
+);
 
 const SESSION_ID = "session:provider:zcode";
 
@@ -85,5 +120,7 @@ console.log("旧位置不再认：注销的账号不会带着旧身份回来");
   forgetSession();
   check("旧位置真的没了", getSecret("session:zcode") === null, String(getSecret("session:zcode")));
 }
+
+fs.rmSync(DATA_DIR, { recursive: true, force: true });
 
 finish();

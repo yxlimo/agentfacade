@@ -1,7 +1,7 @@
-// test/workbuddy/workbuddy-catalog.ts — the WorkBuddy catalogue that lives in the
+// test/workbuddy/catalog-store.ts — the WorkBuddy catalogue that lives in the
 // database.
 //
-//   node --experimental-strip-types test/workbuddy/workbuddy-catalog.ts
+//   node --experimental-strip-types test/workbuddy/catalog-store.ts
 //
 // Offline: a temporary data directory, no upstream, no request, no tokens.
 //

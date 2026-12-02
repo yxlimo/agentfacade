@@ -1,6 +1,6 @@
-// test/admin/admin-login.ts — 登录授权的自测。
+// test/admin/login/sessions.ts — 登录授权的自测。
 //
-//   node --experimental-strip-types test/admin/admin-login.ts
+//   node --experimental-strip-types test/admin/login/sessions.ts
 //
 // 不真的登录：起一个假的上游（回答 device code 与 state），看网关是不是把
 // 「开始」分派到了对的地方、状态机是不是按预期的走、半凭据有没有漏进日志。
@@ -10,10 +10,10 @@ import os from "node:os";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
-import { startGateway as startHarness, check, finish } from "../shared/harness.ts";
+import { startGateway as startHarness, check, finish } from "../../shared/harness.ts";
 import { DatabaseSync } from "node:sqlite";
 
-import { simulatedPlatformInput } from "../shared/simulated-platform.ts";
+import { simulatedPlatformInput } from "../../shared/simulated-platform.ts";
 // 临时目录走系统的 tmpdir：写死的 /tmp 在 Windows 上落到当前盘的根上，
 // 而且两次运行会撞在同一个目录上。
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "test-admin-login-"));
@@ -582,8 +582,8 @@ check("空授权码不换", noCode.body?.ok !== true, JSON.stringify(noCode.body
 
 // 每个平台都得有登录链或显式声明「没有」：新接一个平台忘了登记，这条会红。
 {
-  const { allKinds } = await import("../../lib/upstream/provider-kinds.ts");
-  const { loginFlowOf, noLoginFlowReason } = await import("../../lib/account/login-flow.ts");
+  const { allKinds } = await import("../../../lib/upstream/provider-kinds.ts");
+  const { loginFlowOf, noLoginFlowReason } = await import("../../../lib/account/login-flow.ts");
   const naked = allKinds()
     .map((k) => k.kind)
     .filter((kind) => !loginFlowOf(kind) && !noLoginFlowReason(kind));

@@ -7,6 +7,11 @@
 // 查的是面板与网关对不上的那种事：面板说 READY，网关答 503「冷却中」。
 // 冷却是按账号记的，所以 /health 的账号那一行要带着它 —— 到什么时候为止、
 // 为什么。
+//
+// Placement: what the assertions check is lib/router/app.ts (the /health
+// answer the gateway itself writes), so the mirror path is
+// test/router/app.ts. That directory belongs to another domain, so this wave
+// only annotated the file and left it here.
 
 import fs from "node:fs";
 import os from "node:os";

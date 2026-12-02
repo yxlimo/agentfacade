@@ -9,8 +9,10 @@
 // 额度」，账号就会显示成可用，而文本请求必然被拒。所以：
 //
 //   1. 视图里只剩 general（video 不上屏）；
-//   2. general 见底就是没钱，视频满着也不算；
-//   3. 冷却的「窗口什么时候结束」不取视频窗口的时间。
+//   2. general 见底就是没钱，视频满着也不算。
+//
+// 冷却那一条（「窗口什么时候结束」不取视频窗口的时间）测的是 lib/core/plan-window.ts，
+// 在 test/core/plan-window.ts。
 
 import fs from "node:fs";
 import os from "node:os";
@@ -57,8 +59,6 @@ const plan = {
 await import("../../lib/kinds/index.ts");
 const { tokenPlanView } = await import("../../lib/kinds/index.ts");
 const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
-const { putHealthSnapshot } = await import("../../lib/core/health-cache.ts");
-const { planWindowEndsAt } = await import("../../lib/router/account-cooldown.ts");
 
 section("视图里只剩文本窗口");
 
@@ -106,26 +106,6 @@ const videoOnly = {
 const onlyVideo = kind?.outOfCredits?.(account, videoOnly);
 check("只有视频窗口就不算没钱", onlyVideo === false, String(onlyVideo));
 
-/* ------------------------------------------------------------------ *
- * 3) 冷却不取视频窗口的结束时间
- * ------------------------------------------------------------------ */
-
-section("冷却不取视频窗口的结束时间");
-
-putHealthSnapshot(snapshot);
-const now = Date.parse("2026-10-27T08:00:00.000Z");
-const endsAt = planWindowEndsAt("minimax", now);
-check(
-  "取的是文本窗口的 5 小时结束时间",
-  endsAt === Date.parse(GENERAL_INTERVAL_ENDS),
-  `${endsAt} ${endsAt ? new Date(endsAt).toISOString() : ""}`,
-);
-
-const withoutGeneral = {
-  minimax: { minimax: { balance: 0, tokenPlan: { windows: [plan.windows[1]] }, credits: [] } },
-} as any;
-putHealthSnapshot(withoutGeneral);
-check("只剩视频窗口就没有恢复时间", planWindowEndsAt("minimax", now) === null, String(planWindowEndsAt("minimax", now)));
 
 // Close the database before removing its directory: on Windows an open
 // file cannot be deleted (EPERM), so the handle has to go first.

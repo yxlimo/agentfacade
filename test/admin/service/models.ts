@@ -1,6 +1,6 @@
-// test/admin/model-overrides.ts — the model metadata a person writes.
+// test/admin/service/models.ts — the model metadata a person writes.
 //
-//   node --experimental-strip-types test/admin/model-overrides.ts
+//   node --experimental-strip-types test/admin/service/models.ts
 //
 // Offline: a temporary data directory, no upstream, no request, no tokens.
 //
@@ -34,23 +34,23 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ConnectError } from "@connectrpc/connect";
-import { check, finish, section } from "../shared/harness.ts";
+import { check, finish, section } from "../../shared/harness.ts";
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "model-overrides-"));
 // The data directory has to be set before the store is imported: the store opens
 // the file the first time it is asked for it.
 process.env.FACADE_DATA_DIR = tmp;
 
-const { closeStore, store } = await import("../../lib/store/index.ts");
+const { closeStore, store } = await import("../../../lib/store/index.ts");
 const { listModelOverrides, upsertModelOverrides, deleteModelOverride, mergeModelOverrides } = await import(
-  "../../lib/catalog/model-overrides.ts"
+  "../../../lib/catalog/model-overrides.ts"
 );
-type ModelOverrideRow = import("../../lib/catalog/model-overrides.ts").ModelOverrideRow;
-const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
-const { addAccount } = await import("../../lib/platform/providers.ts");
-const { createOpenPlatform, syncPlatformModels } = await import("../../lib/platform/open-platforms.ts");
-const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
+type ModelOverrideRow = import("../../../lib/catalog/model-overrides.ts").ModelOverrideRow;
+const { kindOf } = await import("../../../lib/upstream/provider-kinds.ts");
+const { addAccount } = await import("../../../lib/platform/providers.ts");
+const { createOpenPlatform, syncPlatformModels } = await import("../../../lib/platform/open-platforms.ts");
+const { ensureSimulatedPlatform } = await import("../../shared/simulated-platform.ts");
 const {
   workbuddyModel,
   workbuddyModelList,
@@ -58,7 +58,7 @@ const {
   workBuddyFallbackModels,
   parseRemoteCatalog,
   curateCatalog,
-} = await import("../../lib/workbuddy/models.ts");
+} = await import("../../../lib/workbuddy/models.ts");
 const { create, toJson } = await import("@bufbuild/protobuf");
 const {
   ModelOverrideSchema,
@@ -67,10 +67,10 @@ const {
   ListModelOverridesRequestSchema,
   ListModelsRequestSchema,
   CatalogModelSchema,
-} = await import("../../lib/gen/agentfacade/admin/v1/admin_pb.ts");
-import type { ModelOverride } from "../../lib/gen/agentfacade/admin/v1/admin_pb.ts";
+} = await import("../../../lib/gen/agentfacade/admin/v1/admin_pb.ts");
+import type { ModelOverride } from "../../../lib/gen/agentfacade/admin/v1/admin_pb.ts";
 
-const { adminService } = await import("../../lib/admin/service.ts");
+const { adminService } = await import("../../../lib/admin/service.ts");
 
 // toJson comes back as plain JsonValue: the generated code is built without the
 // json_types option, so MessageJsonType falls back to JsonValue. These are the
@@ -162,12 +162,12 @@ for (const [key, value] of BASELINE) {
 // 逐字段、逐顺序与各家自己的输出一致 —— 注册表包了那一层，但对空的人工条目它
 // 必须什么都不做。三家自己拼目录的（qoder / minimax / zcode）各查一次。
 const { qoderCatalogModels, minimaxCatalogModels, zcodeCatalogModels, workbuddyCatalogModels, catalogModelsFromRow } =
-  await import("../../lib/catalog/catalog-models.ts");
-const { qoderModelsForRegion } = await import("../../lib/qoder/models.ts");
-const { regionOf: qoderRegionOf } = await import("../../lib/qoder/auth.ts");
-const { MINIMAX_MODELS } = await import("../../lib/minimax/models.ts");
-const { zcodeModelsInUse } = await import("../../lib/zcode/models.ts");
-const { workbuddyPublishList } = await import("../../lib/workbuddy/models.ts");
+  await import("../../../lib/catalog/catalog-models.ts");
+const { qoderModelsForRegion } = await import("../../../lib/qoder/models.ts");
+const { regionOf: qoderRegionOf } = await import("../../../lib/qoder/auth.ts");
+const { MINIMAX_MODELS } = await import("../../../lib/minimax/models.ts");
+const { zcodeModelsInUse } = await import("../../../lib/zcode/models.ts");
+const { workbuddyPublishList } = await import("../../../lib/workbuddy/models.ts");
 
 const identity: [string, string, string][] = [
   ["qoder", JSON.stringify(published("qoder", "qoder", "cn")), JSON.stringify(qoderCatalogModels(qoderModelsForRegion(qoderRegionOf("qoder"))))],
@@ -353,7 +353,7 @@ const impl = adminService as any;
  * 机器码常量，不看错误消息里的中文 —— 文案在面板那一侧。
  * ------------------------------------------------------------------ */
 
-const adminErrors = await import("../../lib/admin/error-codes.ts");
+const adminErrors = await import("../../../lib/admin/error-codes.ts");
 const ADMIN_ERROR_HEADER = adminErrors.ADMIN_ERROR_HEADER;
 
 /** 上一条错误。guard 每次开头清掉。 */

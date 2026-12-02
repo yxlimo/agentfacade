@@ -1,6 +1,6 @@
-// test/tokenrhythm/balance-account.ts — 余额账号：扫描、排序、钉住。
+// test/tokenrhythm/balance.ts — 余额账号：扫描、排序、钉住。
 //
-//   node --experimental-strip-types test/tokenrhythm/balance-account.ts
+//   node --experimental-strip-types test/tokenrhythm/balance.ts
 //
 // 中转站的赠金会过期，所以最先到期的那个账户该先用。这是定时的一件事：
 // 扫描余额 → 按到期排序 → 钉住第一个。请求撞上「余额不足」时，钩子重新

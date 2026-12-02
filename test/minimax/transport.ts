@@ -1,16 +1,15 @@
-// test/minimax/minimax-module-cycle.ts — the MiniMax modules load, whichever one
-// is the entry.
+// test/minimax/transport.ts — transport.ts loads, whichever entry comes first.
 //
-//   node --experimental-strip-types test/minimax/minimax-module-cycle.ts
+//   node --experimental-strip-types test/minimax/transport.ts
 //
 // lib/minimax/auth.ts, oauth.ts and transport.ts are in one import cycle
 // (auth → oauth → providers → platforms → kinds → transport → auth). A
 // constant read across that cycle while a module loads can hit a binding that
 // is not initialized yet, and the process dies before it serves anything.
 //
-// So the entry point is the thing under test: each module is loaded first in
-// its own process, and the load order is flipped for the pair that used to
-// break. Nothing touches the network.
+// So the load order is the thing under test: transport.ts is loaded first in
+// its own process, and the order is flipped for the pair that used to break.
+// Nothing touches the network.
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -20,7 +19,6 @@ import { fileURLToPath } from "node:url";
 import { check, finish } from "../shared/harness.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
-
 
 // Each load runs in its own process: a module that was already loaded cannot
 // be loaded "first" again, and the failure this guards against happens only
@@ -76,24 +74,17 @@ function loadPair(first: string, second: string): { ok: boolean; out: string } {
 
 console.log("单个入口");
 
-for (const entry of ["auth.ts", "oauth.ts", "transport.ts"]) {
-  const r = loadAs(entry);
-  check(`从 ${entry} 加载不崩`, r.ok, r.out);
+{
+  const r = loadAs("transport.ts");
+  check("从 transport.ts 加载不崩", r.ok, r.out);
 }
 
 console.log("");
 console.log("先加载谁都行");
 
-const pairs: Array<[string, string]> = [
-  ["oauth.ts", "auth.ts"],
-  ["auth.ts", "oauth.ts"],
-  ["transport.ts", "oauth.ts"],
-  ["oauth.ts", "transport.ts"],
-];
-
-for (const [first, second] of pairs) {
-  const r = loadPair(first, second);
-  check(`先 ${first} 再 ${second}`, r.ok, r.out);
+{
+  const r = loadPair("oauth.ts", "transport.ts");
+  check("先 oauth.ts 再 transport.ts", r.ok, r.out);
 }
 
 finish();

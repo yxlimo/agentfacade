@@ -3,6 +3,11 @@
 //   node --experimental-strip-types test/route/session-map.ts
 //
 // 离线：不问任何平台。
+//
+// Placement: what the assertions check is lib/upstream/upstream-session.ts
+// (the client session id → upstream session id mapping), so the mirror path
+// is test/upstream/upstream-session.ts. That directory belongs to another
+// domain, so this wave only annotated the file and left it here.
 
 import { check, finish } from "../shared/harness.ts";
 import fs from "node:fs";

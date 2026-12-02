@@ -146,4 +146,89 @@ section("邮箱、令牌样的长串、JWT");
   check("JWT 后面那句话留着", jwt.includes("rejected"), jwt);
 }
 
+section("凭据日志的正文");
+
+// 凭据被拒时，正文进凭据日志（数据卷里的 auth.log），不进 stdout。
+// 正文里可能有账号标识、令牌、邮箱，进文件之前先按字段抹一遍。
+{
+  const scrubbed = scrubForLog(
+    JSON.stringify({
+      code: 401,
+      msg: "token invalid",
+      access_token: "abcdef0123456789abcdef0123456789",
+      email: "someone@example.com",
+      user_id: "00000000-0000-4000-8000-00000000cafe",
+      requestId: "00000000-0000-4000-8000-000000000000",
+    }),
+  );
+  check("令牌被抹掉", !scrubbed.includes("abcdef0123456789"), scrubbed);
+  check("邮箱被抹掉", !scrubbed.includes("someone@example.com"), scrubbed);
+  check("账号 id 被抹掉", !scrubbed.includes("00000000-0000-4000-8000-00000000cafe"), scrubbed);
+  check("能看懂的那部分留着", scrubbed.includes("token invalid"), scrubbed);
+  check("正文够短", scrubbed.length <= 200, String(scrubbed.length));
+
+  const plain = scrubForLog("upstream said no");
+  check("没有 JSON 也不出错", plain === "upstream said no", plain);
+  check("空正文还是空的", scrubForLog("") === "");
+
+  // JWT 那种带点的长串：不在敏感字段名下面，也会漏出去。
+  const jwt = scrubForLog(
+    JSON.stringify({ msg: "token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk rejected" }), // privacy:allow — 编造的样例（RFC 7515 里的那个例子 JWT）
+  );
+  check("JWT 被抹掉", !jwt.includes("eyJhbGciOiJIUzI1NiJ9"), jwt);
+  check("JWT 后面那句话留着", jwt.includes("rejected"), jwt);
+
+  // 正文不是 JSON 时，邮箱照样得抹掉。
+  const free = scrubForLog("the account someone@example.com is not allowed");
+  check("不是 JSON 时的邮箱也被抹掉", !free.includes("someone@example.com"), free);
+  check("不是 JSON 时那句话还读得懂", free.includes("not allowed"), free);
+
+  // 驼峰写法的字段名：accessToken 这种 32 位的令牌既没有 sk- 前缀、也不
+  // 够 40 个字符，按文本里的规则接不住 —— 得按字段名抹（2026-11-03）。
+  const camel = scrubForLog(
+    JSON.stringify({
+      accessToken: "0123456789abcdef0123456789abcdef",
+      refreshToken: "fedcba9876543210fedcba9876543210",
+      userId: "acct-8837",
+      id: "acct-4242",
+      msg: "the token is stale",
+    }),
+  );
+  check("驼峰的 accessToken 被抹掉", !camel.includes("0123456789abcdef"), camel);
+  check("驼峰的 refreshToken 被抹掉", !camel.includes("fedcba9876543210"), camel);
+  check("驼峰的 userId 被抹掉", !camel.includes("acct-8837"), camel);
+  check("光秃秃的 id 被抹掉", !camel.includes("acct-4242"), camel);
+  check("那句话还读得懂", camel.includes("the token is stale"), camel);
+
+  // 流式上游的正文是 SSE 帧：前面有 `data: `，不剥掉那层壳就当不成 JSON，
+  // 「按字段抹」的规则整条失效（2026-11-03）。
+  const sse = scrubForLog(
+    'data: {"code":401,"msg":"token invalid","accessToken":"0123456789abcdef0123456789abcdef"}\n\n',
+  );
+  check("SSE 帧里的令牌被抹掉", !sse.includes("0123456789abcdef"), sse);
+  check("SSE 帧里那句话留着", sse.includes("token invalid"), sse);
+
+  // 请求 id 抹了就没法跟上游的日志对上了：那几个不是账号标识，留着。
+  const trace = scrubForLog(JSON.stringify({ requestId: "req-123456", traceId: "trace-9", userId: "acct-1" }));
+  check("请求 id 留着", trace.includes("req-123456"), trace);
+  check("追踪 id 留着", trace.includes("trace-9"), trace);
+  check("账号 id 还是被抹掉", !trace.includes("acct-1"), trace);
+
+  // 流式上游的正文是**多帧**。整段当一坨去 parse 一定失败 —— 那样「按字段
+  // 抹」的规则对流式上游一点用都没有（2026-11-03，作者复查发现）。
+  const multi = scrubForLog(
+    'data: {"id":"c1","accessToken":"0123456789abcdef0123456789abcdef"}\n\ndata: [DONE]\n\n',
+  );
+  check("多帧里的令牌被抹掉", !multi.includes("0123456789abcdef"), multi);
+  check("多帧里的那个 id 也被抹掉", !multi.includes('"id":"c1"'), multi);
+
+  // 复数与连字符的字段名：一样要抹。
+  const plural = scrubForLog(
+    JSON.stringify({ tokens: "0123456789abcdef0123456789abcdef", "user-id": "acct-77", accessTokens: "aaaabbbbccccddddeeeeffff00001111" }),
+  );
+  check("复数的 tokens 被抹掉", !plural.includes("0123456789abcdef"), plural);
+  check("连字符的 user-id 被抹掉", !plural.includes("acct-77"), plural);
+  check("复数的 accessTokens 被抹掉", !plural.includes("aaaabbbbccccddddeeeeffff00001111"), plural);
+}
+
 finish();

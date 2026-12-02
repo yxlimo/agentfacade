@@ -1,6 +1,6 @@
-// test/admin/admin-parity.ts — 面板与路由同一套口径：没有可用凭据。
+// test/admin/upstreams.ts — 面板与路由同一套口径：没有可用凭据。
 //
-//   node --experimental-strip-types test/admin/admin-parity.ts
+//   node --experimental-strip-types test/admin/upstreams.ts
 //
 // 离线：一个请求都不发出去。
 //

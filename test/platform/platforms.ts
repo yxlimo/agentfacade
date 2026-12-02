@@ -4,10 +4,14 @@
 //
 // 离线：临时数据目录，不发请求，不碰真凭据。
 //
-// 被测的是 lib/platform/platforms.ts 的两个入口：allPlatforms() 与 platformOfAny()。
+// 被测的是 lib/platform/platforms.ts 的入口：allPlatforms() 与 platformOfAny()（平台
+// 怎么被看见），以及策略那一对（setPlatformPolicy() / forgetPlatformPolicy()）。
 // 表里的行从哪来（建、删）归 lib/platform/open-platforms.ts 管，这里只问「这一层
 // 怎么看它们」：列出来的对不对、查得到的对不对、删了之后还在不在。
-
+//
+// 归位说明：策略那两条断言原来在 test/platform/platform-delete-residue.ts 的「删平台
+// 之后不留东西」那一节里 —— 那一节的主体是删平台（lib/admin/service.ts），归那个域；
+// 策略本身的主体是这一层，按主体挪到这里。
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -17,11 +21,14 @@ import { check, section, finish } from "../shared/harness.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "platforms-"));
 process.env.FACADE_DATA_DIR = tmp;
 
-const { allPlatforms, platformOfAny } = await import("../../lib/platform/platforms.ts");
+const { allPlatforms, forgetPlatformPolicy, platformOfAny, setPlatformPolicy } = await import(
+  "../../lib/platform/platforms.ts"
+);
 const { createOpenPlatform, deleteOpenPlatform, listOpenPlatforms } = await import(
   "../../lib/platform/open-platforms.ts"
 );
 const { SIMULATED_CLIENTS } = await import("../../lib/upstream/platform-catalog.ts");
+const { store } = await import("../../lib/store/index.ts");
 
 /** 目录里没藏起来的模拟客户端：面板上能建的那些。 */
 const SEEDED = SIMULATED_CLIENTS.filter((c) => !c.hidden);
@@ -149,6 +156,30 @@ check(
   allPlatforms().length === expectedPlatformCount(),
   `${allPlatforms().length} vs ${expectedPlatformCount()}`,
 );
+/* ------------------------------------------------------------------ *
+ * 平台策略：这一层的另一个入口
+ * ------------------------------------------------------------------ */
+
+section("平台策略");
+
+// 策略是平台的事：它说的是「这个平台下的几个账号怎么选」，写在 platform_policy
+// 那张表里，按平台 id 记着。
+createOpenPlatform({ id: "policy-demo", label: "Policy Demo", baseUrl: "https://api.policy.test/v1" });
+
+/** 这个平台名下有没有策略那一行。 */
+function policyOf(platformId: string): number {
+  return Number(
+    (store().prepare("SELECT COUNT(*) AS n FROM platform_policy WHERE platform = ?").get(platformId) as any)?.n ??
+      0,
+  );
+}
+
+const policy = setPlatformPolicy("policy-demo", "fallback");
+check("平台策略写得进去", policy.ok === true, policy.message);
+check("策略那一行在", policyOf("policy-demo") === 1, String(policyOf("policy-demo")));
+// 平台没了，那一行就是一根没人认的指针：同一个 id 建回来时不该凭空继承旧策略。
+forgetPlatformPolicy("policy-demo");
+deleteOpenPlatform("policy-demo");
 
 const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();

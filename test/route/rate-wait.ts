@@ -6,11 +6,9 @@
 //
 // 覆盖的是「上游说多久后可以重试」这一个值：
 //
-//   1. 取值（单元）：`retry-after` 头优先，其次从正文里按语义读（"retry shortly
-//      (after 30 s)"、"retry in 45 seconds"、"请 30 秒后重试"）；正文里别处的数字
-//      （错误码 3001、模型名 4.5）不当秒数；正文里没有「重试」意思的句子
-//      （"Request timed out after 30 seconds"）也不当秒数；正文里读出来的值超过
-//      一分钟就当读不懂（头里的值不受这个上限约束）；
+//   1. 取值（单元）：`retry-after` 头优先，其次从正文里按语义读 —— 这一段已经归到
+//      test/route/upstream-status.ts：它验的是 lib/route/upstream-status.ts 的
+//      retryAfterMs，留在本目录就不成镜像了；本文件只留端到端与「等多久」的算法；
 //   2. 端到端：上游 429 + retry-after 1 秒 → 网关自己等，到点重试**同一个**
 //      账号。客户端拿到的是 200（不该看到 429/503），上游被打了两次，冷却表里
 //      没有这个账号；
@@ -30,6 +28,11 @@
 //
 // 走的是开放平台那条路（lib/router/upstreams/open-platform.ts）：SenseNova 的
 // 推理地址指到本机的假上游，账号与凭据写进这个测试自己的库。
+//
+// Placement: what the assertions check is lib/router/upstreams/policy.ts
+// (rateLimitWaitMs — how long to wait for the upstream's own window), so the
+// mirror path is test/router/upstreams/policy.ts. That directory belongs to
+// another domain, so this wave only annotated the file and left it here.
 
 import fs from "node:fs";
 import http from "node:http";
@@ -70,14 +73,6 @@ const RPM_BODY = {
   message: "requests per minute exceeded",
 };
 
-/**
- * 线上真实那条：没有 retry-after 头，「多久以后」写在正文里。
- *
- * 这一条只用在单元里（真等三十秒的自测太慢）：端到端那一条用一秒的窗口。
- */
-const ONLINE_BODY =
-  '{"error":{"type":"server_error","message":"Upstream request failed: ' +
-  '[prefill_cap_refused] the cell is at capacity; retry shortly (after 30 s)"}}';
 
 /** 正文里说的是 1 秒 —— 端到端真等一秒。 */
 const BODY_WAIT_1 =
@@ -533,82 +528,6 @@ section("算法：等多久（单元）");
   );
 }
 
-section("取值：头优先，其次正文里的语义（单元）");
-{
-  const { retryAfterMs } = await import("../../lib/route/upstream-status.ts");
-
-  /** 一个只有头的答复。 */
-  const withHeader = (retryAfter?: string): Response =>
-    new Response("{}", { status: 429, headers: retryAfter ? { "retry-after": retryAfter } : {} });
-
-  check(
-    "头说 5 秒、正文说 30 秒 → 取头的那 5 秒",
-    retryAfterMs(withHeader("5"), "retry after 30 seconds") === 5_000,
-    String(retryAfterMs(withHeader("5"), "retry after 30 seconds")),
-  );
-  check(
-    "没有头 + 线上那条原文 → 30 秒",
-    retryAfterMs(withHeader(), ONLINE_BODY) === 30_000,
-    String(retryAfterMs(withHeader(), ONLINE_BODY)),
-  );
-  check(
-    "没有头 + retry shortly (after 30 s) → 30 秒",
-    retryAfterMs(withHeader(), "the cell is at capacity; retry shortly (after 30 s)") === 30_000,
-    String(retryAfterMs(withHeader(), "the cell is at capacity; retry shortly (after 30 s)")),
-  );
-  check(
-    "没有头 + Please retry in 45 seconds → 45 秒",
-    retryAfterMs(withHeader(), "Please retry in 45 seconds") === 45_000,
-    String(retryAfterMs(withHeader(), "Please retry in 45 seconds")),
-  );
-  check(
-    "没有头 + try again in 20s → 20 秒",
-    retryAfterMs(withHeader(), "try again in 20s") === 20_000,
-    String(retryAfterMs(withHeader(), "try again in 20s")),
-  );
-  check(
-    "没有头 + wait 30s → 30 秒",
-    retryAfterMs(withHeader(), "wait 30s") === 30_000,
-    String(retryAfterMs(withHeader(), "wait 30s")),
-  );
-  check(
-    "没有头 + 请 30 秒后重试 → 30 秒",
-    retryAfterMs(withHeader(), "请求过于频繁，请 30 秒后重试") === 30_000,
-    String(retryAfterMs(withHeader(), "请求过于频繁，请 30 秒后重试")),
-  );
-  check(
-    "没有头 + 正文里只有错误码与模型名 → 没有时间",
-    retryAfterMs(withHeader(), '{"error":{"code":3001,"message":"model 4.5 is overloaded"}}') === null,
-    String(retryAfterMs(withHeader(), '{"error":{"code":3001,"message":"model 4.5 is overloaded"}}')),
-  );
-  check(
-    "没有头 + 说的是两小时 → 读不懂（null）",
-    retryAfterMs(withHeader(), "retry after 2 hours") === null,
-    String(retryAfterMs(withHeader(), "retry after 2 hours")),
-  );
-
-  // 没有「重试」意思的句子不是等待窗口：那是超时文案。
-  //
-  // 读出来的秒数会被写进冷却表：一句普通英文把账号关掉半小时，那不是上游的
-  // 意思。
-  const notRetry: [string, string][] = [
-    ["超时文案", "Request timed out after 30 seconds"],
-    ["凭据过期", "the key expires in 30 minutes"],
-    ["任务完成", "the job completes in 30 seconds"],
-    ["等太久（超过一分钟）", "wait 2 minutes for the model to load"],
-  ];
-  for (const [name, body] of notRetry) {
-    const got = retryAfterMs(withHeader(), body);
-    check(`没有头 + ${name} → 没有时间（null）`, got === null, String(got));
-  }
-
-  // 头里的值不受一分钟那个上限约束：等不等是 policy 的事。
-  check(
-    "头说 120 秒 → 读出来还是 120 秒（上限是 policy 判的）",
-    retryAfterMs(withHeader("120"), "") === 120_000,
-    String(retryAfterMs(withHeader("120"), "")),
-  );
-}
 
 // 等网关进程真的退了再删它的目录：Windows 上它开着的库删不掉（EPERM）。
 await gw.stopAndWait();

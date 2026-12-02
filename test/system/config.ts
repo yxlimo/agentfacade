@@ -1,13 +1,16 @@
-// test/admin/config.ts — the settings layer, checked on its own.
+// test/system/config.ts — the settings layer, checked on its own.
 //
 // The settings come from three places: the database, the environment and the
 // default in the code. This checks the order of them, because a service that
 // reads the wrong one changes its behaviour without saying anything.
-
+//
+// The second half checks the panel grouping: which panel a setting belongs to
+// is decided by the rules each platform declares, and by groupOf() here, which
+// assembles them
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { equal, finish } from "../shared/harness.ts";
+import { check, equal, finish, section } from "../shared/harness.ts";
 const dbFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "buddy-config-")), "data");
 process.env.FACADE_DATA_DIR = dbFile;
 
@@ -15,9 +18,26 @@ process.env.FACADE_DATA_DIR = dbFile;
 process.env.CHECK_FLAG = "true";
 process.env.CHECK_STRING = "from-env";
 
-const { configString, configFlag, configNumber, configOverride, configClear, configOverrides, configSnapshot } =
-  await import("../../lib/system/config.ts");
+const {
+  configString,
+  configFlag,
+  configNumber,
+  configOverride,
+  configClear,
+  configOverrides,
+  configSnapshot,
+  groupOf,
+} = await import("../../lib/system/config.ts");
 
+// The rules each platform declares are pure constants, so they are read after
+// the data directory is isolated
+const { MINIMAX_CONFIG_GROUPS } = await import("../../lib/minimax/config-group.ts");
+const { QODER_CONFIG_GROUPS } = await import("../../lib/qoder/config-group.ts");
+const { WORKBUDDY_CONFIG_GROUPS } = await import("../../lib/workbuddy/config-group.ts");
+const { TOKENRHYTHM_CONFIG_GROUPS } = await import("../../lib/tokenrhythm/config-group.ts");
+const { SENSENOVA_CONFIG_GROUPS } = await import("../../lib/sensenova/config-group.ts");
+const { INTERN_AI_CONFIG_GROUPS } = await import("../../lib/intern-ai/config-group.ts");
+const { ZCODE_CONFIG_GROUPS } = await import("../../lib/zcode/config-group.ts");
 
 // The environment is used when the database says nothing.
 equal("flag from the environment", configFlag("CHECK_FLAG", false), true);
@@ -91,6 +111,98 @@ equal(
   snapshot.find((s) => s.key === "CHECK_STRING")?.group,
   "general",
 );
+
+/* ------------------------------------------------------------------ *
+ * The panel grouping: the declarations the shared layer assembles
+ * ------------------------------------------------------------------ */
+
+const DECLARATIONS = [
+  ["minimax", MINIMAX_CONFIG_GROUPS, [{ prefix: "MINIMAX_", group: "minimax" }]],
+  ["qoder", QODER_CONFIG_GROUPS, [{ prefix: "QODER_", group: "qoder" }]],
+  ["workbuddy", WORKBUDDY_CONFIG_GROUPS, [{ prefix: "WORKBUDDY_", group: "workbuddy" }]],
+  [
+    "tokenrhythm",
+    TOKENRHYTHM_CONFIG_GROUPS,
+    [
+      { prefix: "TOKENRHYTHM_", group: "tokenrhythm" },
+      { prefix: "TOKEN_RHYTHM_", group: "tokenrhythm" },
+      { key: "TOKENRHYTHM", group: "tokenrhythm" },
+    ],
+  ],
+  ["sensenova", SENSENOVA_CONFIG_GROUPS, [{ prefix: "SENSENOVA_", group: "sensenova" }]],
+  ["intern-ai", INTERN_AI_CONFIG_GROUPS, [{ prefix: "INTERN_AI_", group: "intern-ai" }]],
+  ["zcode", ZCODE_CONFIG_GROUPS, [{ prefix: "ZCODE_", group: "zcode" }]],
+] as const;
+
+section("declarations");
+for (const [name, rules, expected] of DECLARATIONS) {
+  check(
+    `${name} declares the expected rules`,
+    JSON.stringify(rules) === JSON.stringify(expected),
+    JSON.stringify(rules),
+  );
+}
+
+section("no collisions");
+const declaredRules = DECLARATIONS.flatMap(([, declared]) => [...declared]);
+const prefixes = declaredRules.flatMap((rule) => ("prefix" in rule ? [rule.prefix] : []));
+const keys = declaredRules.flatMap((rule) => ("key" in rule ? [rule.key] : []));
+const groups = DECLARATIONS.map(([, , expected]) => expected[0].group);
+check("each prefix is owned once", new Set(prefixes).size === prefixes.length, JSON.stringify(prefixes));
+check("each exact key is owned once", new Set(keys).size === keys.length, JSON.stringify(keys));
+check("each group is owned once", new Set(groups).size === groups.length, JSON.stringify(groups));
+
+section("assembled rules decide real setting keys");
+// The ZCode keys used to land in general; each one is listed so dropping the
+// declaration from the assembly turns twelve assertions red, not just one.
+const KEY_GROUPS: readonly (readonly [string, string])[] = [
+  ["MINIMAX_CLIENT_ID", "minimax"],
+  ["MINIMAX_REGION", "minimax"],
+  ["MINIMAX_PING_MS", "minimax"],
+  ["QODER_EFFORT_TIERS", "qoder"],
+  ["QODER_USER_AGENT", "qoder"],
+  ["QODER_POLL_TIMEOUT_MS", "qoder"],
+  ["WORKBUDDY_CHAT_BASE", "workbuddy"],
+  ["WORKBUDDY_VERSION", "workbuddy"],
+  ["WORKBUDDY_LOGIN_POLL_MS", "workbuddy"],
+  ["TOKENRHYTHM_API_BASE", "tokenrhythm"],
+  ["TOKENRHYTHM_INFER_BASE", "tokenrhythm"],
+  ["TOKENRHYTHM", "tokenrhythm"],
+  ["TOKEN_RHYTHM_LEGACY", "tokenrhythm"],
+  ["SENSENOVA_BASE", "sensenova"],
+  ["SENSENOVA_CLIENT_ID", "sensenova"],
+  ["SENSENOVA_IAM_BASE", "sensenova"],
+  ["INTERN_AI_SSO_BASE", "intern-ai"],
+  ["INTERN_AI_SSO_API_BASE", "intern-ai"],
+  ["INTERN_AI_DISCOVERY_CLIENT_ID", "intern-ai"],
+  ["ZCODE_BASE_URL", "zcode"],
+  ["ZCODE_PROVIDER", "zcode"],
+  ["ZCODE_VERSION", "zcode"],
+  ["ZCODE_POLL_INTERVAL_MS", "zcode"],
+  ["ZCODE_POLL_TIMEOUT_MS", "zcode"],
+  ["ZCODE_CLAIM_INTERVAL_MS", "zcode"],
+  ["ZCODE_CLAIM_TIMEOUT_MS", "zcode"],
+  ["ZCODE_CLAIM_APP_VERSION", "zcode"],
+  ["ZCODE_MANUAL_CLAIM_TIMEOUT_MS", "zcode"],
+  ["ZCODE_CLIENT_LANGUAGE", "zcode"],
+  ["ZCODE_QUOTA_TIMEOUT_MS", "zcode"],
+  ["ZCODE_MARKETING_TIMEOUT_MS", "zcode"],
+  ["ROUTER_RETRY_BUDGET_MS", "gateway"],
+  ["HEALTH_SNAPSHOT_MS", "gateway"],
+  ["REQUIRE_API_KEY", "gateway"],
+  ["USAGE_RETENTION_DAYS", "gateway"],
+  ["PERIODIC_ENABLED", "gateway"],
+  ["BENEFITS_DISABLED", "benefits"],
+  ["UNKNOWN_SETTING", "general"],
+];
+for (const [key, expected] of KEY_GROUPS) {
+  const actual = groupOf(key);
+  check(`${key} → ${expected}`, actual === expected, `got ${actual}`);
+}
+
+section("exact keys are not prefixes");
+const nearMiss = groupOf("TOKENRHYTHMX");
+check("TOKENRHYTHMX stays general", nearMiss === "general", `got ${nearMiss}`);
 
 // Close the database before removing its directory. On Windows an open file
 // cannot be deleted — the removal fails with EPERM — so the handle has to go

@@ -69,7 +69,6 @@ const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
 const { listCredentials } = await import("../../lib/admin/accounts.ts");
 const { openPlatformKeyOf } = await import("../../lib/upstream/open-platform-credentials.ts");
 const { upstreamBaseUrl } = await import("../../lib/admin/upstreams.ts");
-const { PLATFORMS } = await import("../../lib/platform/platform-templates.ts");
 const { saveAggregateModel, reloadAggregate } = await import("../../lib/catalog/aggregate.ts");
 const {
   ProviderPolicy,
@@ -1237,10 +1236,8 @@ check("模拟客户端的地址是空串", templateUpstream?.baseUrl === "", sho
 section("from_row");
 
 // 代码里的模板名单已经空了（平台全在表里），所以列出来的每一个平台都能在表里
-// 找到自己那一行 —— 「只有代码、没有行」那一族现在一个都没有。哪天代码里再
-// 出现只存在于代码的模板，这一条会红：那时要改的是这一条断言（那族按设计
-// 删不掉），不是把 from_row 报成 true 把它们描过去。
-check("代码里的模板名单是空的", PLATFORMS.length === 0, show(PLATFORMS.map((p) => p.id)));
+// 找到自己那一行 —— 「只有代码、没有行」那一族现在一个都没有。那张名单本身归
+// lib/platform/platform-templates.ts，它的断言在 test/platform/platform-templates.ts。
 const listed = await listUpstreams();
 check(
   "列出来的每个平台都有表里那一行",

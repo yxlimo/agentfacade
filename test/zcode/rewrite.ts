@@ -1,6 +1,6 @@
-// test/zcode/zcode-rewrite.ts — the `::code-comment{...}` rewrite.
+// test/zcode/rewrite.ts — the `::code-comment{...}` rewrite.
 //
-//   node --experimental-strip-types test/zcode/zcode-rewrite.ts
+//   node --experimental-strip-types test/zcode/rewrite.ts
 //
 // Offline: nothing here talks to ZCode, or to anything else.
 //

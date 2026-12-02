@@ -21,6 +21,15 @@
 //      when there is no alternative account; it can trip the platform breaker;
 //   5. end to end: underPolicy records the cooldown and the panel shows the
 //      platform as COOLING with reason `refused`.
+//
+// Placement: the flow spans four modules and no single mirror path covers it.
+// The pieces belong to lib/zcode/transport.ts (test/zcode/transport.ts),
+// lib/router/provider-selection.ts and lib/router/account-cooldown.ts
+// (test/router/), lib/route/cooldown.ts and lib/route/upstream-breaker.ts
+// (test/route/) and lib/admin/service.ts (test/admin/service.ts). The
+// detector alone is already filed under lib/route/upstream-gateway-page.ts in
+// test/route/upstream-gateway-page.ts. This wave did not split the flow —
+// the parts belong to other domains, so they are reported instead of moved.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

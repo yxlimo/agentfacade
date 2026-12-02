@@ -121,10 +121,10 @@ check("读得回来", listModelOverrides("residue-demo").length === 1, String(li
 const kept = upsertModelOverrides("keep-demo", [{ id: "m-2", displayName: "别人的" }]);
 check("另一个平台的人工条目写得进去", kept.ok === true, kept.message);
 
-// 平台策略也写一行：它是同一类东西（按平台 id 记着）。
-const policy = setPlatformPolicy("residue-demo", "fallback");
-check("平台策略写得进去", policy.ok === true, policy.message);
-check("策略那一行在", policyOf("residue-demo") === 1, String(policyOf("residue-demo")));
+// 平台策略也写一行：它是同一类东西（按平台 id 记着）。策略这一层的断言归
+// lib/platform/platforms.ts，在 test/platform/platforms.ts；这里只把它写进去，
+// 好让删平台之后能看见那一行没了。
+setPlatformPolicy("residue-demo", "fallback");
 
 // 名下放一个账号与一把凭据：删平台要连它们一起删（既有行为，这里钉住）。
 const account = addAccount({ platform: "residue-demo" });

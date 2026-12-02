@@ -21,6 +21,13 @@
 //      的失败）；connection 仍然不记。
 //   3. 端到端：单一策略一个账号 → 上游只被叫一次、冷却落库、客户端拿到人话，
 //      第二个请求立刻被冷却挡住；降级策略两个账号 → 第一个失败立刻换第二个。
+//
+// Placement: what the assertions check is lib/router/provider-selection.ts
+// (the classification of the failure) and lib/router/account-cooldown.ts
+// (the accounting of it), so the mirror paths are
+// test/router/provider-selection.ts and test/router/account-cooldown.ts.
+// Those directories belong to another domain, so this wave only annotated the
+// file and left it here.
 
 import fs from "node:fs";
 import { lookup as dnsLookup } from "node:dns";

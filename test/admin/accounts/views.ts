@@ -1,6 +1,6 @@
-// test/admin/credential-plan.ts — 每种账号的凭据行，与收敛之前逐条一致。
+// test/admin/accounts/views.ts — 每种账号的凭据行，与收敛之前逐条一致。
 //
-//   node --experimental-strip-types test/admin/credential-plan.ts
+//   node --experimental-strip-types test/admin/accounts/views.ts
 //
 // 离线：临时数据目录，不发请求，不碰真凭据。
 //
@@ -24,7 +24,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { check, section, finish } from "../shared/harness.ts";
+import { check, section, finish } from "../../shared/harness.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "credential-plan-"));
 process.env.FACADE_DATA_DIR = tmp;
 
@@ -37,17 +37,17 @@ function show(value: unknown): string {
   }
 }
 
-const { addAccount, provider } = await import("../../lib/platform/providers.ts");
-const { credentialsOf, listAccounts, listCredentials } = await import("../../lib/admin/accounts.ts");
-const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
-const { allKinds, credentialsOfKind, selectableKinds } = await import("../../lib/upstream/provider-kinds.ts");
-const { setSecret } = await import("../../lib/store/index.ts");
-const { createOpenPlatform } = await import("../../lib/platform/open-platforms.ts");
-const { insertVendorPlatform } = await import("../shared/vendor-platform.ts");
-const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
-const { registerQuotaPlugin, allQuotaPlugins, quotaPluginOf } = await import("../../lib/core/quota-plugins.ts");
-const { pluginFieldOf } = await import("../../lib/core/quota-plugin-credentials.ts");
-const { CredentialState } = await import("../../lib/gen/agentfacade/admin/v1/admin_pb.ts");
+const { addAccount, provider } = await import("../../../lib/platform/providers.ts");
+const { credentialsOf, listAccounts, listCredentials } = await import("../../../lib/admin/accounts.ts");
+const { setProviderKeys } = await import("../../../lib/admin/credentials.ts");
+const { allKinds, credentialsOfKind, selectableKinds } = await import("../../../lib/upstream/provider-kinds.ts");
+const { setSecret } = await import("../../../lib/store/index.ts");
+const { createOpenPlatform } = await import("../../../lib/platform/open-platforms.ts");
+const { insertVendorPlatform } = await import("../../shared/vendor-platform.ts");
+const { ensureSimulatedPlatform } = await import("../../shared/simulated-platform.ts");
+const { registerQuotaPlugin, allQuotaPlugins, quotaPluginOf } = await import("../../../lib/core/quota-plugins.ts");
+const { pluginFieldOf } = await import("../../../lib/core/quota-plugin-credentials.ts");
+const { CredentialState } = await import("../../../lib/gen/agentfacade/admin/v1/admin_pb.ts");
 
 /** 面板上的那一行，取出来比对的三样：label、形态、算不算推理凭据。 */
 function rowsOf(accountId: string): [string, string, boolean][] {
@@ -501,7 +501,7 @@ section("会话的状态");
  * 没有它们的话，把 sessionSlot 里的 refused/expiresAt 改成「永不过期、永不作废」
  * 也能全绿 —— 那正是等价性证据里最大的洞。
  */
-const { markSessionDead, clearDeadSession } = await import("../../lib/account/session.ts");
+const { markSessionDead, clearDeadSession } = await import("../../../lib/account/session.ts");
 
 // ① 记录在，但 expiresAtMs 已过 → EXPIRED（不是「还能用」，也不是「没配」）。
 {
@@ -562,7 +562,7 @@ section("面板夹具与后端声明对账");
  * 它曾经手写出后端不会返回的格子（开放平台的推理 Key），于是面板那几条用例绿在
  * 假数据上。这里逐字段比：夹具里有的每一类，后端都得给出一模一样的六样。
  */
-const { PROVIDER_KIND_ROWS } = await import("../../web/src/test/provider-kinds-data.ts");
+const { PROVIDER_KIND_ROWS } = await import("../../../web/src/test/provider-kinds-data.ts");
 const declaredKinds = new Map(selectableKinds().map((row) => [row.kind, row]));
 // 厂商 kind 退场后，后端不再声明那五类；面板那份夹具归面板那条线维护
 // （web/** 不在这张单子的授权范围里），它删掉之前这里只验后端还声明的那些。

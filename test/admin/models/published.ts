@@ -1,6 +1,6 @@
-// test/admin/model-target-duplicate.ts — 主路由模型的目标不许重复；500 必须留痕。
+// test/admin/models/published.ts — 主路由模型：目标不许重复；500 必须留痕。
 //
-//   node --experimental-strip-types test/admin/model-target-duplicate.ts
+//   node --experimental-strip-types test/admin/models/published.ts
 //
 // 离线：假上游一个都不碰（本文件连网关都不必起 —— 落库的那部分在进程内做）。
 //
@@ -17,8 +17,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { captureLog } from "../shared/log-capture.ts";
-import { check, finish, section } from "../shared/harness.ts";
+import { captureLog } from "../../shared/log-capture.ts";
+import { check, finish, section } from "../../shared/harness.ts";
 
 
 /* ------------------------------------------------------------------ *
@@ -29,9 +29,9 @@ const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "model-target-duplicate-"
 // 数据目录要在导入库模块之前定下来：store 是进程里的单例。
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
-const { savePublishedModel, publishedModels } = await import("../../lib/admin/models.ts");
-const { traceUnexpected } = await import("../../lib/admin/http.ts");
-const { ADMIN_ERROR_HEADER } = await import("../../lib/admin/error-codes.ts");
+const { savePublishedModel, publishedModels } = await import("../../../lib/admin/models.ts");
+const { traceUnexpected } = await import("../../../lib/admin/http.ts");
+const { ADMIN_ERROR_HEADER } = await import("../../../lib/admin/error-codes.ts");
 const { Code, ConnectError } = await import("@connectrpc/connect");
 
 /** 面板发来的一份目标：平台 + 上游模型 + 权重。 */

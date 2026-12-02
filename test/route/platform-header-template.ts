@@ -16,6 +16,12 @@
 //
 // 反证（真做，见交付记录）：① 去掉替换 → c 红；② 400 改成跳过该头 → d 红；
 // ③ 注入对模拟端也生效 → e 红。三次还原后全绿。
+//
+// Placement: what the assertions check is lib/admin/platform-headers.ts (the
+// header template rules), so the mirror path is
+// test/admin/platform-headers.ts. That directory belongs to another domain,
+// so this wave only annotated the file and left it here. The deny-list part
+// is already filed under lib/route/agent.ts in test/route/agent.ts.
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";

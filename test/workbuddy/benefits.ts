@@ -1,6 +1,6 @@
-// test/workbuddy/workbuddy-benefits.ts — Buddy 的旅行礼物。
+// test/workbuddy/benefits.ts — Buddy 的旅行礼物。
 //
-//   node --experimental-strip-types test/workbuddy/workbuddy-benefits.ts
+//   node --experimental-strip-types test/workbuddy/benefits.ts
 //
 // 离线：假平台，不问真的 WorkBuddy。
 //

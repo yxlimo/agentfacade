@@ -17,6 +17,12 @@
 //   7. 额度用尽：平台自己说得出什么时候回来（Qoder 的重置时间）；
 //   8. 额度用尽但平台说不出来（WorkBuddy）：恢复时间留空，不猜；
 //   9. 冷却与额度同时存在：恢复时间取早的那个。
+//
+// Placement: what the assertions check is lib/admin/service.ts (the panel
+// column: state, cooldown fields, counters) plus lib/core/health-cache.ts
+// (the quota snapshot), so the mirror path is test/admin/service.ts. That
+// directory belongs to another domain, so this wave only annotated the file
+// and left it here.
 
 import fs from "node:fs";
 import os from "node:os";

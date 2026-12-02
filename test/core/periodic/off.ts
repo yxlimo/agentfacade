@@ -1,6 +1,6 @@
-// test/core/periodic-off.ts — 定时器关掉之后，网关就不动任何登录态。
+// test/core/periodic/off.ts — 定时器关掉之后，网关就不动任何登录态。
 //
-//   node --experimental-strip-types test/core/periodic-off.ts
+//   node --experimental-strip-types test/core/periodic/off.ts
 //
 // 为什么要有这个开关：换令牌时 refresh token 会轮换，而它是**一次性的**。
 // 同一份会话被换两次，平台会当成重放，把整个会话的令牌一起撤掉。调试、
@@ -9,8 +9,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { captureLog } from "../shared/log-capture.ts";
-import { check, finish } from "../shared/harness.ts";
+import { captureLog } from "../../shared/log-capture.ts";
+import { check, finish } from "../../shared/harness.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "periodic-off-"));
 process.env.FACADE_DATA_DIR = tmp;
@@ -18,15 +18,15 @@ process.env.FACADE_DATA_DIR = tmp;
 process.env.PERIODIC_ENABLED = "false";
 
 
-const { addAccount } = await import("../../lib/platform/providers.ts");
-const { registerKind } = await import("../../lib/upstream/provider-kinds.ts");
-const { runPeriodicOnce, startPeriodic } = await import("../../lib/core/periodic.ts");
+const { addAccount } = await import("../../../lib/platform/providers.ts");
+const { registerKind } = await import("../../../lib/upstream/provider-kinds.ts");
+const { runPeriodicOnce, startPeriodic } = await import("../../../lib/core/periodic.ts");
 
 let refreshed: string[] = [];
 // 扫余额走的是额度插件（kind 上没有 scan 这一格了）：登记一个对准 stub 种类
 // 那个假地址的插件，probe 被叫到就记一笔 —— 断言「没扫」才有判据。
 const probed: string[] = [];
-const { registerQuotaPlugin } = await import("../../lib/core/quota-plugin-registry.ts");
+const { registerQuotaPlugin } = await import("../../../lib/core/quota-plugin-registry.ts");
 registerQuotaPlugin({
   id: "periodic-off-probe",
   label: "探测计数",
