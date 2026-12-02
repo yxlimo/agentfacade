@@ -1,6 +1,6 @@
-// test/router/policy.ts — 上游自己的策略（lib/router/provider-selection.ts）。
+// test/router/provider-selection.ts — 上游自己的策略（lib/router/provider-selection.ts）。
 //
-//   node --experimental-strip-types test/router/policy.ts
+//   node --experimental-strip-types test/router/provider-selection.ts
 //
 // 离线：不碰网络，不问任何上游。
 //

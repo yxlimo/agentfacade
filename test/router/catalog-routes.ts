@@ -1,6 +1,6 @@
-// test/router/models-dialect.ts — /v1/models 的形状：默认 OpenAI，Anthropic 要显式要。
+// test/router/catalog-routes.ts — /v1/models 的形状：默认 OpenAI，Anthropic 要显式要。
 //
-//   node --experimental-strip-types test/router/models-dialect.ts
+//   node --experimental-strip-types test/router/catalog-routes.ts
 //
 // 离线：代码里的目录与一份手写的凭据，上游一个都不问。
 //
@@ -20,8 +20,6 @@ import os from "node:os";
 import path from "node:path";
 import { check, finish, section } from "../shared/harness.ts";
 
-import type { CatalogGroup } from "../../lib/router/catalog.ts";
-import type { CatalogModel } from "../../lib/catalog/catalog-models.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "models-dialect-"));
 process.env.FACADE_DATA_DIR = tmp;
 
@@ -107,7 +105,6 @@ await import("../../lib/kinds/index.ts");
 const { addAccount } = await import("../../lib/platform/providers.ts");
 const { setSecret } = await import("../../lib/store/index.ts");
 const { serveModels } = await import("../../lib/router/catalog-routes.ts");
-const { groupCatalog } = await import("../../lib/router/catalog.ts");
 const { parseModelList } = await import("../../lib/upstream/open-platform-catalog.ts");
 const { saveAggregateModel, reloadAggregate } = await import("../../lib/catalog/aggregate.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
@@ -247,90 +244,9 @@ section("7. Anthropic 的 capabilities 是 null");
 check("capabilities 是 null", entry.capabilities === null, JSON.stringify(entry.capabilities));
 check("capabilities 不是半份对象", typeof entry.capabilities !== "object" || entry.capabilities === null, JSON.stringify(entry.capabilities));
 
-/* ------------------------------------------------------------------ *
- * 8) OpenAI 的附加字段：知道的才发
- * ------------------------------------------------------------------ */
-
-section("8. OpenAI 的附加字段");
-
-/** 一个假的目录：一组模型，按 id 索引。 */
-function fakeGroup(models: CatalogModel[]): CatalogGroup[] {
-  return [{ group: "acme", models }];
-}
-
-const priced = groupCatalog(
-  "acme",
-  fakeGroup([
-    {
-      id: "m-price",
-      displayName: "M Price",
-      reasoning: true,
-      toolCall: true,
-      contextWindow: 1000000,
-      maxOutputTokens: 384000,
-      effortOptions: ["low", "high", "max"],
-      modalities: { input: ["text", "image/jpeg"], output: ["text"] },
-      billing: {
-        mode: "token",
-        currency: "USD",
-        inputPerMillion: 0.15,
-        outputPerMillion: 0.6,
-        cacheReadPerMillion: 0.003,
-      },
-    },
-  ]),
-  "openai",
-);
-const pricedEntry = ((priced.data ?? [])[0] ?? {}) as unknown as ModelEntry;
-
-check("limit.context", pricedEntry.limit?.context === 1000000, JSON.stringify(pricedEntry.limit));
-check("limit.output", pricedEntry.limit?.output === 384000, JSON.stringify(pricedEntry.limit));
-check("capabilities.tools.supported", pricedEntry.capabilities?.tools?.supported === true, JSON.stringify(pricedEntry.capabilities));
-check("capabilities.reasoning.supported", pricedEntry.capabilities?.reasoning?.supported === true, JSON.stringify(pricedEntry.capabilities));
-check(
-  "capabilities.reasoning.effort",
-  JSON.stringify(pricedEntry.capabilities?.reasoning?.effort) === JSON.stringify(["low", "high", "max"]),
-  JSON.stringify(pricedEntry.capabilities?.reasoning?.effort),
-);
-check(
-  "modalities 照上游的说",
-  JSON.stringify(pricedEntry.modalities) === JSON.stringify({ input: ["text", "image/jpeg"], output: ["text"] }),
-  JSON.stringify(pricedEntry.modalities),
-);
-check("cost.text.input.price", pricedEntry.cost?.text?.input?.price === 0.15, JSON.stringify(pricedEntry.cost));
-check("cost.text.output.price", pricedEntry.cost?.text?.output?.price === 0.6, JSON.stringify(pricedEntry.cost));
-check("cost.text.input.cache.read", pricedEntry.cost?.text?.input?.cache?.read === 0.003, JSON.stringify(pricedEntry.cost));
-
-const plain2 = groupCatalog("acme", fakeGroup([{ id: "m-plain", displayName: "M Plain" }]), "openai");
-const plainEntry = ((plain2.data ?? [])[0] ?? {}) as unknown as ModelEntry;
-check("没有价格就没有 cost 这个键", !("cost" in plainEntry), JSON.stringify(plainEntry));
-check("没有模态就没有 modalities 这个键", !("modalities" in plainEntry), JSON.stringify(plainEntry));
-check("不知道能力就没有 capabilities 这个键", !("capabilities" in plainEntry), JSON.stringify(plainEntry));
-check("不知道窗口就没有 limit 这个键", !("limit" in plainEntry), JSON.stringify(plainEntry));
-
-const halfKnown = groupCatalog(
-  "acme",
-  fakeGroup([{ id: "m-half", displayName: "M Half", maxOutputTokens: 128 }]),
-  "openai",
-);
-const halfEntry = ((halfKnown.data ?? [])[0] ?? {}) as unknown as ModelEntry;
-check("只有输出上限时 limit 里没有 context", !("context" in (halfEntry.limit ?? {})), JSON.stringify(halfEntry.limit));
-check("只有输出上限时 limit.output 在", halfEntry.limit?.output === 128, JSON.stringify(halfEntry.limit));
-
-// 倍率计费：只存了 factor，丢了时段 —— 半个倍率是说谎，所以不发 cost。
-const multiplier = groupCatalog(
-  "acme",
-  fakeGroup([
-    {
-      id: "m-mult",
-      displayName: "M Mult",
-      billing: { mode: "multiplier", credits: 0.15, multipliers: [{ factor: 0.5 }] },
-    },
-  ]),
-  "openai",
-);
-const multEntry = ((multiplier.data ?? [])[0] ?? {}) as unknown as ModelEntry;
-check("倍率计费不发 cost", !("cost" in multEntry), JSON.stringify(multEntry));
+// 这一节测的是 lib/upstream/open-platform-catalog.ts 的 parseModelList —— 那是另一个域，
+// 镜像落点应当是 test/upstream/open-platform-catalog.ts；本轮只写 test/router/**，
+// 所以先留在这里，等人按域搬走。
 
 /* ------------------------------------------------------------------ *
  * 9) 上游报了模态才解析

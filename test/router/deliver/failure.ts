@@ -1,6 +1,6 @@
-// test/router/send-error-retry-header.ts — HTTP 错误的 x-should-retry 头
+// test/router/deliver/failure.ts — HTTP 错误的 x-should-retry 头
 //
-//   node --experimental-strip-types test/router/send-error-retry-header.ts
+//   node --experimental-strip-types test/router/deliver/failure.ts
 //
 // 离线：本机假上游 + 假开放平台 + 真 HTTP 服务，不连任何真平台
 //
@@ -33,18 +33,20 @@ process.env.ROUTER_FIRST_FRAME_MS = "150";
 process.env.ROUTER_STREAM_IDLE_MS = "150";
 process.env.REQUIRE_API_KEY = "true";
 
-const { AuthError } = await import("../../lib/account/credential.ts");
-const { createOpenPlatform, syncPlatformModels } = await import("../../lib/platform/open-platforms.ts");
-const { addAccount } = await import("../../lib/platform/providers.ts");
-const { writeOpenPlatformKey } = await import("../../lib/upstream/open-platform-credentials.ts");
-const { ClientGoneError, StreamIdleError, sendError } = await import("../../lib/router/deliver.ts");
-const { classifyUpstreamError, FAILURE_KINDS, CALLER_RESEND_BY_KIND } = await import("../../lib/router/provider-selection.ts");
-const { handle } = await import("../../lib/router/handle.ts");
-const { loadKeys } = await import("../../lib/core/api-keys.ts");
-const { app } = await import("../../lib/router/app.ts");
-const { closeStore } = await import("../../lib/store/index.ts");
+const { AuthError } = await import("../../../lib/account/credential.ts");
+const { createOpenPlatform, syncPlatformModels } = await import("../../../lib/platform/open-platforms.ts");
+const { addAccount } = await import("../../../lib/platform/providers.ts");
+const { writeOpenPlatformKey } = await import("../../../lib/upstream/open-platform-credentials.ts");
+const { sendError } = await import("../../../lib/router/deliver/failure.ts");
+const { ClientGoneError } = await import("../../../lib/router/deliver/context.ts");
+const { StreamIdleError } = await import("../../../lib/router/deliver/idle.ts");
+const { classifyUpstreamError, FAILURE_KINDS, CALLER_RESEND_BY_KIND } = await import("../../../lib/router/provider-selection.ts");
+const { handle } = await import("../../../lib/router/handle.ts");
+const { loadKeys } = await import("../../../lib/core/api-keys.ts");
+const { app } = await import("../../../lib/router/app.ts");
+const { closeStore } = await import("../../../lib/store/index.ts");
 
-import { check, finish } from "../shared/harness.ts";
+import { check, finish } from "../../shared/harness.ts";
 
 // 真 Koa app：鉴权、目录、根路由都走用户真正打到的那条链路
 const appServer = http.createServer(app.callback());

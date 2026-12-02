@@ -1,6 +1,6 @@
-// test/router/deliver-backpressure.ts — 客户端读得慢时，流不能被砍断。
+// test/router/deliver/flow.ts — 客户端读得慢时，流不能被砍断。
 //
-//   node --experimental-strip-types test/router/deliver-backpressure.ts
+//   node --experimental-strip-types test/router/deliver/flow.ts
 //
 // 离线：起一个本地的假上游和一个真的 HTTP 服务，不连任何真平台。
 //
@@ -21,16 +21,20 @@
 // （要等它自己读）。
 
 import fs from "node:fs";
+import { EventEmitter } from "node:events";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { check, sleep, finish } from "../shared/harness.ts";
+import { check, sleep, finish, section } from "../../shared/harness.ts";
 import type Koa from "koa";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "deliver-backpressure-"));
 process.env.FACADE_DATA_DIR = tmp;
 
-const { deliverOpenAIStream, deliverAnthropicStream } = await import("../../lib/router/deliver.ts");
+const { deliverOpenAIStream, deliverAnthropicStream } = await import("../../../lib/router/deliver/flow.ts");
+const { emptyAnswerDetail, isAllThinking } = await import("../../../lib/router/handle/limits.ts");
+
+import type { UpstreamContext } from "../../../lib/router/upstreams/policy.ts";
 
 
 // 整个测试的总时限：挂了就退出，别把 `mise run test` 一起吊住。
@@ -404,4 +408,90 @@ check(
   String((quietTee.failure as any)?.name),
 );
 
+/* ------------------------------------------------------------------ *
+ * 上游答 200 但没正文：结束原因与片段结构
+ * ------------------------------------------------------------------ */
+
+/** 假上游的答复载体：只用到 res 上的那几个方法 */
+class EmptyFakeRes extends EventEmitter {
+  writableEnded = false;
+  destroyed = false;
+  setHeader(): void {}
+  flushHeaders(): void {}
+  write(_chunk: string, cb?: (err?: Error | null) => void): boolean {
+    cb?.();
+    return true;
+  }
+  end(): void {
+    this.writableEnded = true;
+  }
+}
+
+function emptyFakeCtx(): Koa.Context {
+  return { res: new EmptyFakeRes(), status: 200, respond: true, set(): void {} } as unknown as Koa.Context;
+}
+
+/** 假上游：只有结构，没有正文、思考或工具参数的内容 */
+function emptyFakeStream(frames: unknown[]): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const frame of frames) controller.enqueue(encoder.encode(`data: ${JSON.stringify(frame)}\n\n`));
+      controller.close();
+    },
+  });
+}
+
+// emptyAnswerDetail 只读 lastFinish：UpstreamContext 的其余格在这里填占位，
+// 每条用例只换 lastFinish。
+const emptyUctxWith = (lastFinish?: UpstreamContext["lastFinish"]): UpstreamContext => ({
+  logRoute: false,
+  forwardedHeaders: {},
+  profile: {},
+  lastFinish,
+});
+
+async function emptyFinishOf(frames: unknown[]): Promise<{ reason?: string; content?: number; thinking?: number; tool?: number }> {
+  const got: { reason?: string; content?: number; thinking?: number; tool?: number } = {};
+  await deliverOpenAIStream(
+    emptyFakeCtx(),
+    emptyFakeStream(frames),
+    "openai",
+    "fake-model",
+    (finish) => Object.assign(got, finish),
+  );
+  return got;
+}
+
+section("上游空答复：结束原因与片段结构");
+
+const reasoningStop = await emptyFinishOf([
+  { choices: [{ delta: { reasoning_content: "x" }, finish_reason: null }] },
+  { choices: [{ delta: {}, finish_reason: "stop" }] },
+]);
+const stopDetail = emptyAnswerDetail(
+  emptyUctxWith({ reason: reasoningStop.reason!, content: reasoningStop.content!, thinking: reasoningStop.thinking!, tool: reasoningStop.tool! }),
+  "pi",
+);
+check("stop 的结束原因写进日志", stopDetail.includes("结束原因=stop"), stopDetail);
+check("正文0/思考1/工具0 写进日志", stopDetail.includes("片段=正文0/思考1/工具0"), stopDetail);
+console.log(`  log  [UPSTREAM] fake-model 答 200 但没有正文（${stopDetail}）`);
+
+const lengthFinish = await emptyFinishOf([
+  { choices: [{ delta: { reasoning_content: "x" }, finish_reason: null }] },
+  { choices: [{ delta: { reasoning_content: "y" }, finish_reason: "length" }] },
+]);
+const lengthDetail = emptyAnswerDetail(
+  emptyUctxWith({ reason: lengthFinish.reason!, content: lengthFinish.content!, thinking: lengthFinish.thinking!, tool: lengthFinish.tool! }),
+  "pi",
+);
+check("length 单独可辨", lengthDetail.includes("结束原因=length"), lengthDetail);
+check("length 的思考片段数是 2", lengthDetail.includes("片段=正文0/思考2/工具0"), lengthDetail);
+
+// 没给 usage：isAllThinking 仍然不判，日志字段也只是「未给」，不拿 0 冒充事实。
+const noUsage = { completionTokens: 0, reasoningTokens: 0 };
+check("没给 usage：不判", !isAllThinking(noUsage));
+const noFinishDetail = emptyAnswerDetail(emptyUctxWith(), "pi");
+check("没给结束原因：未给", noFinishDetail.includes("结束原因=未给"), noFinishDetail);
+check("没给片段：未给", noFinishDetail.includes("片段=未给"), noFinishDetail);
 finish();

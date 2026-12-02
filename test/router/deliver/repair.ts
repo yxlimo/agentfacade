@@ -1,6 +1,6 @@
-// test/router/deliver-frames.ts — the message_start frame the client can read.
+// test/router/deliver/repair.ts — the message_start frame the client can read.
 //
-//   node --experimental-strip-types test/router/deliver-frames.ts
+//   node --experimental-strip-types test/router/deliver/repair.ts
 //
 // 离线：只测一个纯函数，不起网关，不连任何上游。
 //
@@ -17,11 +17,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { check, section, finish } from "../shared/harness.ts";
+import { check, section, finish } from "../../shared/harness.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "deliver-frames-"));
 process.env.FACADE_DATA_DIR = tmp;
 
-const { repairMessageStart } = await import("../../lib/router/deliver.ts");
+const { repairMessageStart } = await import("../../../lib/router/deliver/repair.ts");
 
 
 /* ------------------------------------------------------------------ *

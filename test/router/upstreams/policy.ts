@@ -1,9 +1,33 @@
-// test/router/client-scrub.ts — 交给客户端的那份上游正文也要抹。
+// test/router/upstreams/policy.ts — 上游自己的策略：派发与重试，以及交给客户端的那份上游正文。
 //
-//   node --experimental-strip-types test/router/client-scrub.ts
+//   node --experimental-strip-types test/router/upstreams/policy.ts
 //
-// 离线：一个请求都不发，全是进程里造出来的错误。
-//
+// 离线：一个请求都不发出去，全是进程里造出来的错误。
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { check, section, counts, finish } from "../../shared/harness.ts";
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "upstreams-policy-check-"));
+process.env.FACADE_DATA_DIR = tmp;
+
+const { AuthError } = await import("../../../lib/account/credential.ts");
+const { addAccount, listProviders } = await import("../../../lib/platform/providers.ts");
+const { setSecret, store } = await import("../../../lib/store/index.ts");
+const { setPlatformPolicy } = await import("../../../lib/platform/platforms.ts");
+const { underPolicy, upstreamStatusError, runWithRetries } = await import("../../../lib/router/upstreams/policy.ts");
+const { withUpstreamAnswer, upstreamStatusOf } = await import("../../../lib/route/upstream-status.ts");
+const { scrubForClient, scrubForLog } = await import("../../../lib/core/log-scrub.ts");
+const { ensureSimulatedPlatform } = await import("../../shared/simulated-platform.ts");
+
+type CaughtAuthError = InstanceType<typeof AuthError>;
+import type { PlatformAvailability } from "../../../lib/router/availability.ts";
+
+/* ------------------------------------------------------------------ *
+ * 一、交给客户端的那份上游正文也要抹
+ * ------------------------------------------------------------------ */
+
 // 网关把上游那句原话交给客户端（重试用尽时客户端拿到的是上游自己的答复，见
 // lib/router/upstreams/policy.ts 的 upstreamAnswerError）。上游在 401 / 忙 /
 // 风控的正文里回显 key 片段、cookie、邮箱、JWT 是常有的事，所以那一份也要抹
@@ -14,19 +38,6 @@
 //   · 值抹掉，句子还在（字段名在，那句话读得懂）；
 //   · 没有敏感值的正文逐字不变（抹过头与没抹一样是坏的）；
 //   · 反证：把 scrubForClient 从出口摘掉，第一条就红（值原样出现在 hint 里）。
-
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { check, section, counts, finish } from "../shared/harness.ts";
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "client-scrub-check-"));
-process.env.FACADE_DATA_DIR = tmp;
-
-const { AuthError } = await import("../../lib/account/credential.ts");
-const { withUpstreamAnswer } = await import("../../lib/route/upstream-status.ts");
-const { scrubForClient } = await import("../../lib/core/log-scrub.ts");
-const { upstreamStatusError, runWithRetries } = await import("../../lib/router/upstreams/policy.ts");
-
 
 /**
  * 重试用尽之后客户端拿到的那个 hint。
@@ -112,7 +123,6 @@ section("一、重试用尽：客户端拿到的上游正文里，敏感值都�
   check("业务码还在", hint.includes("RATE_LIMITED"), hint.slice(0, 400));
   // 客户端看到的 status 是网关给的那个（upstreamStatusError 说的是 502），上游自己
   // 那个 429 留在错误上：路由要它，客户端不看它。
-  const { upstreamStatusOf } = await import("../../lib/route/upstream-status.ts");
   check("上游自己的状态还在错误上", upstreamStatusOf(refused) === 429, String(upstreamStatusOf(refused)));
 }
 
@@ -180,10 +190,133 @@ section("四、形态规则（key / cookie / 邮箱 / JWT / UUID）");
   check("句子还读得懂（字母都还在）", /a .* b .* c .* d .* e .* f/.test(out), out);
 
   // 日志那个出口同一套：给同一个函数，`maxLength` 只是短一点。
-  const { scrubForLog } = await import("../../lib/core/log-scrub.ts");
   const forLog = scrubForLog(lined, 4000);
   check("日志那一份抹的是同一套（同一个结果）", forLog === out, forLog);
 }
+
+/* ------------------------------------------------------------------ *
+ * 五、派发：凭据读不出来就不换账号
+ * ------------------------------------------------------------------ */
+
+/** Qoder 的会话：形状与真的那份一致（推理凭据就是登录会话本身）。 */
+function qoderSession(expiresAtMs: number): Record<string, unknown> {
+  const now = Date.now();
+  return {
+    schemaVersion: 1,
+    region: "global",
+    clientId: "e883ade2-e6e3-4d6d-adf7-f92ceff5fdcb",
+    accessToken: "dt-test-token",
+    refreshToken: "drt-test-token",
+    userId: "test-user",
+    expiresAtMs,
+    refreshExpiresAtMs: expiresAtMs,
+    machineId: "test-machine",
+    machineToken: "test-machine-token",
+    machineType: "test",
+    generation: 1,
+    loginAtMs: now,
+    refreshedAtMs: now,
+  };
+}
+
+// No platform row is seeded at startup; create the one this account needs.
+ensureSimulatedPlatform("qoder");
+const made = addAccount({ platform: "qoder", alias: "凭据读不出来的" });
+if (!made.ok || !made.id) throw new Error(`加不了 Qoder 的账号：${made.message}`);
+const accountId = String(made.id);
+setSecret(`session:provider:${accountId}`, "session", qoderSession(Date.now() + 3600_000));
+
+section("五、凭据读不出来：派发答 503，不带 Retry-After");
+
+// 让凭据真的读不出来：把 secrets 表拿走。这是网关自己的故障，不是运维没配好。
+store().exec("DROP TABLE secrets");
+
+// 降级策略（不走「单一」那一支），一个能接的账号都没有。
+setPlatformPolicy("qoder", "fallback");
+const tried: string[] = [];
+let dispatchFailure: CaughtAuthError | null = null;
+try {
+  await underPolicy("qoder", "test", async (account) => {
+    tried.push(account.id);
+    return account.id;
+  });
+} catch (e) {
+  dispatchFailure = e as CaughtAuthError;
+}
+check("凭据读不出来 → 派发答 503", dispatchFailure?.status === 503, String(dispatchFailure?.status));
+check("凭据读不出来 → 文案说「读不出来」", String(dispatchFailure?.hint ?? "").includes("读不出来"), String(dispatchFailure?.hint));
+check(
+  "凭据读不出来 → 没有 Retry-After（等一会儿不会让凭据自己读出来）",
+  (dispatchFailure as unknown as { retryAfterUntilMs?: number } | null)?.retryAfterUntilMs === undefined,
+  String((dispatchFailure as unknown as { retryAfterUntilMs?: number } | null)?.retryAfterUntilMs),
+);
+check("凭据读不出来 → 一个账号都没打", tried.length === 0, tried.join(","));
+
+section("六、单一策略：凭据读不出来不换账号");
+
+setPlatformPolicy("qoder", "single");
+const singleTried: string[] = [];
+let singleFailure: CaughtAuthError | null = null;
+try {
+  await underPolicy("qoder", "test", async (account) => {
+    singleTried.push(account.id);
+    return account.id;
+  });
+} catch (e) {
+  singleFailure = e as CaughtAuthError;
+}
+check("单一策略 + 凭据读不出来 → 拒绝", singleFailure !== null, "没有抛错");
+check("单一策略 + 凭据读不出来 → 答 503", singleFailure?.status === 503, String(singleFailure?.status));
+check("单一策略 + 凭据读不出来 → 没有换到别的账号", singleTried.length === 0, singleTried.join(","));
+
+// 名下还有一个好着的账号时也一样：面板上写着单一，流量就不能悄悄落到别处。
+//
+// 这里用一份算好的可用性（underPolicy 的 availability 参数就是给这一层用的）：
+// 那个账号的凭据读不出来，另一个账号好着。
+const row = listProviders().find((r) => r.platform === "qoder");
+if (!row) throw new Error("找不到那个 Qoder 账号");
+const spare = { ...row, id: "qoder-spare", weight: 10 };
+const mixed: PlatformAvailability = {
+  platform: "qoder",
+  kind: "qoder",
+  state: "credential_unknown",
+  usable: [spare],
+  serving: [row],
+  cooling: new Map<string, number>(),
+  spent: new Map<string, number>(),
+  accounts: 2,
+  rows: [row, spare],
+  on: 2,
+  catalog: [],
+  ids: [],
+  untilMs: null,
+  reason: "凭据读不出来",
+};
+
+const mixedTried: string[] = [];
+let mixedFailure: CaughtAuthError | null = null;
+try {
+  await underPolicy(
+    "qoder",
+    "test",
+    async (account) => {
+      mixedTried.push(account.id);
+      return account.id;
+    },
+    undefined,
+    mixed,
+  );
+} catch (e) {
+  mixedFailure = e as CaughtAuthError;
+}
+check("名下还有好账号时也拒绝", mixedFailure !== null, "没有抛错");
+check("名下还有好账号时答 503", mixedFailure?.status === 503, String(mixedFailure?.status));
+check("名下还有好账号时没有换过去", mixedTried.length === 0, mixedTried.join(","));
+check(
+  "名下还有好账号时说的是凭据读不出来",
+  String(mixedFailure?.hint ?? "").includes("读不出来"),
+  String(mixedFailure?.hint),
+);
 
 /* ------------------------------------------------------------------ *
  * 收尾
@@ -194,4 +327,6 @@ if (counts().fail) {
   console.log("客户端拿到的上游正文里有没抹掉的东西 —— 见上面每条 FAIL。");
 }
 console.log("客户端那份上游正文：值抹掉了，句子还在。");
+
+fs.rmSync(tmp, { recursive: true, force: true });
 finish();

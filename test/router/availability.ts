@@ -1,6 +1,6 @@
-// test/router/platform-availability.ts — 平台能不能接请求：一个判定，四处都用它。
+// test/router/availability.ts — 平台能不能接请求：一个判定，四处都用它。
 //
-//   node --experimental-strip-types test/router/platform-availability.ts
+//   node --experimental-strip-types test/router/availability.ts
 //
 // 离线：假的上游是本机的 http 服务，一个真请求都不发出去，不花任何额度。
 //
@@ -880,6 +880,27 @@ check(
 /* ------------------------------------------------------------------ *
  * 收尾
  * ------------------------------------------------------------------ */
+
+/* ------------------------------------------------------------------ *
+ * 三、凭据读不出来：判定是 credential_unknown
+ * ------------------------------------------------------------------ */
+
+section("三、凭据读不出来");
+
+// 让凭据真的读不出来：把 secrets 表拿走。这是网关自己的故障，不是运维没配好。
+// 这一段放在最后：它把库里的 secrets 表拿掉，后面的用例就没有凭据可读了。
+const { store } = await import("../../lib/store/index.ts");
+store().exec("DROP TABLE secrets");
+
+const broken = platformAvailability("qoder");
+check("凭据读不出来 → 判定是 credential_unknown", broken.state === "credential_unknown", broken.state);
+check("凭据读不出来 → 没有恢复时刻", broken.untilMs === null, String(broken.untilMs));
+check(
+  "读不出来的账号不进 usable（不可验证的账号不该被派发挑中）",
+  broken.usable.length === 0,
+  String(broken.usable.length),
+);
+check("读不出来的账号仍算名下有账号", broken.serving.length > 0, String(broken.serving.length));
 
 gw.stop();
 fake.close();
