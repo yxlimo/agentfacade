@@ -1,6 +1,6 @@
-// test/admin/config-restart.ts — 配置改完立刻生效，不用重启。
+// test/e2e/config-restart.ts — 配置改完立刻生效，不用重启。
 //
-//   node --experimental-strip-types test/admin/config-restart.ts
+//   node --experimental-strip-types test/e2e/config-restart.ts
 //
 // 起网关（上游全关，不碰任何平台），用面板的接口改配置，然后：
 //

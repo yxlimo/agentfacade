@@ -1,6 +1,6 @@
-// test/admin/admin-regression.ts — 面板那批改动之后，代理的路还通不通。
+// test/e2e/proxy-endpoints.ts — 面板那批改动之后，代理的路还通不通。
 //
-//   node --experimental-strip-types test/admin/admin-regression.ts
+//   node --experimental-strip-types test/e2e/proxy-endpoints.ts
 //
 // 上游指着 mock server（回放录下来的真实答复），所以这一轮不碰任何平台，
 // 也不花 token。查的是四件事：两种方言答得上、流式答得上而且状态码是 200、

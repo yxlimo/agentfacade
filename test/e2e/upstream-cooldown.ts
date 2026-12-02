@@ -1,6 +1,6 @@
-// test/route/upstream-cooldown.ts — 面板要看得见冷却。
+// test/e2e/upstream-cooldown.ts — 面板要看得见冷却。
 //
-//   node --experimental-strip-types test/route/upstream-cooldown.ts
+//   node --experimental-strip-types test/e2e/upstream-cooldown.ts
 //
 // 离线：临时数据目录，不起网关，不碰真平台，不花额度。
 //
@@ -18,11 +18,10 @@
 //   8. 额度用尽但平台说不出来（WorkBuddy）：恢复时间留空，不猜；
 //   9. 冷却与额度同时存在：恢复时间取早的那个。
 //
-// Placement: what the assertions check is lib/admin/service.ts (the panel
-// column: state, cooldown fields, counters) plus lib/core/health-cache.ts
-// (the quota snapshot), so the mirror path is test/admin/service.ts. That
-// directory belongs to another domain, so this wave only annotated the file
-// and left it here.
+// Placement: 这是跨模块的整流程 —— lib/route/cooldown.ts 记下冷却，
+// lib/core/health-cache.ts 给额度快照，lib/admin/service.ts 把两者读成面板
+// 那一列，lib/admin/models.ts 把它变成模型目标的机器词。断言钉的是
+// 「记下冷却 → 面板读到什么」这条因果，跨了模块，所以归到 test/e2e/。
 
 import fs from "node:fs";
 import os from "node:os";

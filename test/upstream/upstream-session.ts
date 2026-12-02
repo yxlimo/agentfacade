@@ -1,14 +1,11 @@
-// test/route/session-map.ts — 客户端会话 id → 上游会话 id 的映射。
+// test/upstream/upstream-session.ts — 客户端会话 id → 上游会话 id 的映射。
 //
-//   node --experimental-strip-types test/route/session-map.ts
+//   node --experimental-strip-types test/upstream/upstream-session.ts
 //
 // 离线：不问任何平台。
 //
-// Placement: what the assertions check is lib/upstream/upstream-session.ts
-// (the client session id → upstream session id mapping), so the mirror path
-// is test/upstream/upstream-session.ts. That directory belongs to another
-// domain, so this wave only annotated the file and left it here.
-
+// 主体是 lib/upstream/upstream-session.ts（客户端会话 id → 上游会话 id 的映射），
+// 路径镜像它自己。
 import { check, finish } from "../shared/harness.ts";
 import fs from "node:fs";
 import os from "node:os";

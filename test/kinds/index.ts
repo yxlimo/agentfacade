@@ -57,6 +57,81 @@ section("视图里只剩文本窗口");
 
 // Close the database before removing its directory: on Windows an open
 // file cannot be deleted (EPERM), so the handle has to go first.
+/* ------------------------------------------------------------------ *
+ * 一类上游支持哪几个策略：kind 自己声明，面板按声明给选项
+ * ------------------------------------------------------------------ */
+
+console.log("");
+console.log("一类上游支持哪几个策略");
+
+const { policiesOfKind, registerKind } = await import("../../lib/upstream/provider-kinds.ts");
+const { adminService } = await import("../../lib/admin/service.ts");
+const { create } = await import("@bufbuild/protobuf");
+import type { HandlerContext } from "@connectrpc/connect";
+const { CredentialState, ListProviderKindsRequestSchema, ProviderPolicy: ContractPolicy } = await import(
+  "../../lib/gen/agentfacade/admin/v1/admin_pb.ts"
+);
+
+// 厂商那五类退场后，面板的选项表只剩各 kind 自己的声明：迁移后的行上是
+// kind=openai，与七牛当年一样是 single,fallback；expiry_first 不在 openai 的
+// 声明里（面板选不了），按余额挑账号的那套逻辑由路由自己认这个策略值。
+check(
+  "openai（迁移后的厂商行）两个",
+  policiesOfKind("openai").join(",") === "single,fallback",
+  policiesOfKind("openai").join(","),
+);
+for (const kind of ["minimax", "qoder", "workbuddy", "zcode"]) {
+  check(
+    `${kind} 收 single 与 fallback`,
+    policiesOfKind(kind).join(",") === "single,fallback",
+    policiesOfKind(kind).join(","),
+  );
+}
+check(
+  "不认识的种类只给单一",
+  policiesOfKind("no-such-kind").join(",") === "single",
+  policiesOfKind("no-such-kind").join(","),
+);
+
+// 注册一种没填 policies 的上游（只在这个进程里）：面板的选项不能因此崩，
+// 只能少一个选项。
+registerKind({
+  kind: "test-kind-no-policies",
+  label: "测试种类",
+  login: "device",
+  // 凭据这一单不在这里验；按会话种类登记，让注册表收得下。
+  inferWith: "session",
+  baseUrl: () => "https://example.invalid",
+  credential: () => ({
+    kind: "session",
+    status: CredentialState.UNSPECIFIED,
+    fingerprint: "",
+    expiresAt: 0,
+    remainingSec: 0,
+    warning: false,
+    detail: "",
+    generation: 0,
+  }),
+  models: () => [],
+  quotas: () => [],
+  outOfCredits: () => false,
+  // 凭据形状不归这些测试管：只登记一个空形状的声明（凭据这一单不在这里验）。
+  credentials: { title: "", slots: () => [], fields: () => [], write: () => 0 },
+});
+const kinds = await adminService.listProviderKinds!(
+  create(ListProviderKindsRequestSchema, {}),
+  {} as HandlerContext,
+);
+const listed = (kinds.kinds as { kind: string; policies: number[] }[]).find(
+  (k) => k.kind === "test-kind-no-policies",
+);
+check("漏填策略的种类也列得出来", !!listed, JSON.stringify(listed));
+check(
+  "漏填策略的种类给的是单一",
+  listed?.policies.join(",") === String(ContractPolicy.SINGLE),
+  listed?.policies.join(","),
+);
+
 const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();
 fs.rmSync(tmp, { recursive: true, force: true });

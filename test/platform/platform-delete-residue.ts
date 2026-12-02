@@ -13,14 +13,19 @@
 //   1. 人工写的模型元数据（platform_model_override）：写一条 → 删平台 → 没了；
 //      同 id 重建 → 读回来是空的
 //   2. 别的平台的不受影响（别把别人的东西一起删了）
-//   3. 平台策略（platform_policy）：删平台 → 那一行没了
-//   4. 账号与凭据：删平台 → 账号行、凭据、冷却都没了（这是既有行为，这里钉住）
-//   5. 上游会话映射（session_map）：删平台 → 那一行没了
-//   6. 幂等：删一个不存在的平台 → 说没有，不是崩；清一个没有行的平台 → 不报错
+//   3. 账号与凭据：删平台 → 账号行、凭据、冷却都没了（这是既有行为，这里钉住）
+//   4. 上游会话映射（session_map）：删平台 → 那一行没了
+//   5. 幂等：删一个不存在的平台 → 说没有，不是崩；清一个没有行的平台 → 不报错
 //
 // 用不到的东西一律留着：请求日志与用量统计（usage_event / aggregate_*）——
 // 「删干净」指的是旧位置上的记录，不是统计。
-
+//
+// 归位说明：平台那一行（平台行没了、别的平台的平台行还在、同 id 重建得起来）的
+// 主体是 lib/platform/open-platforms.ts，挪到了 test/platform/open-platforms.ts；
+// 策略那一行与账号行的主体分别是 lib/platform/platforms.ts 与
+// lib/platform/providers.ts，挪到了 test/platform/platforms.ts 与
+// test/platform/providers.ts。剩下的主体在 lib/catalog/**、lib/upstream/** 与
+// lib/admin/**，按「主体不动」留在原地。
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -32,7 +37,7 @@ process.env.FACADE_DATA_DIR = tmp;
 
 const { adminService } = await import("../../lib/admin/service.ts");
 const { store } = await import("../../lib/store/index.ts");
-const { createOpenPlatform, openPlatformOf } = await import("../../lib/platform/open-platforms.ts");
+const { createOpenPlatform } = await import("../../lib/platform/open-platforms.ts");
 const { listModelOverrides, upsertModelOverrides } = await import("../../lib/catalog/model-overrides.ts");
 const { setPlatformPolicy } = await import("../../lib/platform/platforms.ts");
 const { addAccount } = await import("../../lib/platform/providers.ts");
@@ -51,11 +56,6 @@ function overridesOf(platformId: string): number {
   );
 }
 
-function policyOf(platformId: string): number {
-  return Number(
-    (store().prepare("SELECT COUNT(*) AS n FROM platform_policy WHERE platform = ?").get(platformId) as any)?.n ?? 0,
-  );
-}
 
 function sessionsOf(upstream: string): number {
   return Number(
@@ -63,11 +63,6 @@ function sessionsOf(upstream: string): number {
   );
 }
 
-function providersOf(platform: string): number {
-  return Number(
-    (store().prepare("SELECT COUNT(*) AS n FROM provider WHERE platform = ?").get(platform) as any)?.n ?? 0,
-  );
-}
 
 function secretsOf(accountId: string): number {
   const rows = store().prepare("SELECT id FROM secrets").all() as any[];
@@ -147,16 +142,12 @@ section("删平台");
 const deleted = await deletePlatform("residue-demo");
 check("平台删得掉", deleted.ok, deleted.code);
 
-check("平台行没了", openPlatformOf("residue-demo") === null, "还在");
 check("人工元数据没了", overridesOf("residue-demo") === 0, String(overridesOf("residue-demo")));
-check("策略那一行没了", policyOf("residue-demo") === 0, String(policyOf("residue-demo")));
-check("账号没了", providersOf("residue-demo") === 0, String(providersOf("residue-demo")));
 check("凭据没了", secretsOf(accountId) === 0, String(secretsOf(accountId)));
 check("会话映射没了", sessionsOf("residue-demo") === 0, String(sessionsOf("residue-demo")));
 
 // 别的平台的东西一件都不少。
 check("别的平台的人工条目还在", overridesOf("keep-demo") === 1, String(overridesOf("keep-demo")));
-check("别的平台的平台行还在", openPlatformOf("keep-demo") !== null, "没了");
 
 // 面板读回来的那份也得是空的：走的是缓存（lib/catalog/model-overrides.ts 里那份
 // overridesByPlatform），缓存不作废的话库里删了、面板上还看得到。
@@ -168,14 +159,12 @@ check("面板读回来是空的", listModelOverrides("residue-demo").length === 
 
 section("同 id 重建");
 
-const rebuilt = createOpenPlatform({
+createOpenPlatform({
   id: "residue-demo",
   label: "Residue Demo Again",
   baseUrl: "https://api.residue2.test/v1",
 });
-check("同 id 重建得起来", rebuilt.ok === true, rebuilt.message);
 check("重建之后人工条目是空的", listModelOverrides("residue-demo").length === 0, String(listModelOverrides("residue-demo").length));
-check("重建之后策略是默认的（表里没有那一行）", policyOf("residue-demo") === 0, String(policyOf("residue-demo")));
 
 // 面板那一层（走的是 admin service 的 listModelOverrides）：读回来也得是空的。
 const listed = await svc.listModelOverrides({ platformId: "residue-demo" }, {});

@@ -1,6 +1,6 @@
-// test/admin/catalog-parity.ts — 面板上的主路由模型，与根路由公布的，是同一套算出来的。
+// test/e2e/catalog-parity.ts — 面板上的主路由模型，与根路由公布的，是同一套算出来的。
 //
-//   node --experimental-strip-types test/admin/catalog-parity.ts
+//   node --experimental-strip-types test/e2e/catalog-parity.ts
 //
 // 面板上每个主路由模型都写着它能用多少上下文、多少输出 token、哪些思考档位。
 // 根路由的 /v1/models 公布同一批模型。两者必须一致 —— 不是「看起来一致」，

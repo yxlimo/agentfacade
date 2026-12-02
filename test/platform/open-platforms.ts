@@ -1365,5 +1365,31 @@ check(
   JSON.stringify(openPlatformOf("slashy")),
 );
 
+/* ------------------------------------------------------------------ *
+ * 删平台之后，平台那一行真的没了；同 id 重建得起来
+ * ------------------------------------------------------------------ */
+
+section("删平台之后");
+
+createOpenPlatform({
+  id: "residue-demo",
+  label: "Residue Demo",
+  baseUrl: "https://api.residue.test/v1",
+});
+createOpenPlatform({
+  id: "keep-demo",
+  label: "Keep Demo",
+  baseUrl: "https://api.keep.test/v1",
+});
+await (adminService as any).deletePlatform({ id: "residue-demo" }, {});
+check("平台行没了", openPlatformOf("residue-demo") === null, "还在");
+check("别的平台的平台行还在", openPlatformOf("keep-demo") !== null, "没了");
+const rebuiltRow = createOpenPlatform({
+  id: "residue-demo",
+  label: "Residue Demo Again",
+  baseUrl: "https://api.residue2.test/v1",
+});
+check("同 id 重建得起来", rebuiltRow.ok === true, rebuiltRow.message);
+
 fs.rmSync(DATA_DIR, { recursive: true, force: true });
 finish();

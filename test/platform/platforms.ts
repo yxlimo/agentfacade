@@ -21,9 +21,14 @@ import { check, section, finish } from "../shared/harness.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "platforms-"));
 process.env.FACADE_DATA_DIR = tmp;
 
-const { allPlatforms, forgetPlatformPolicy, platformOfAny, setPlatformPolicy } = await import(
-  "../../lib/platform/platforms.ts"
-);
+const {
+  allPlatforms,
+  forgetPlatformPolicy,
+  platformOfAny,
+  platformPolicies,
+  platformPolicy,
+  setPlatformPolicy,
+} = await import("../../lib/platform/platforms.ts");
 const { createOpenPlatform, deleteOpenPlatform, listOpenPlatforms } = await import(
   "../../lib/platform/open-platforms.ts"
 );
@@ -180,6 +185,173 @@ check("策略那一行在", policyOf("policy-demo") === 1, String(policyOf("poli
 // 平台没了，那一行就是一根没人认的指针：同一个 id 建回来时不该凭空继承旧策略。
 forgetPlatformPolicy("policy-demo");
 deleteOpenPlatform("policy-demo");
+
+const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
+const { adminService } = await import("../../lib/admin/service.ts");
+import type { UnknownEnum } from "@bufbuild/protobuf";
+import type { HandlerContext } from "@connectrpc/connect";
+const { create } = await import("@bufbuild/protobuf");
+const { ProviderPolicy: ContractPolicy, SetPlatformPolicyRequestSchema } = await import(
+  "../../lib/gen/agentfacade/admin/v1/admin_pb.ts"
+);
+
+/** 契约里的策略枚举值。 */
+type ContractPolicyValue = (typeof ContractPolicy)[keyof typeof ContractPolicy] | UnknownEnum;
+
+/** 进程内直调，没有 HTTP 上下文可给。 */
+const noContext = {} as HandlerContext;
+
+/** 打管理服务的方法（不经 HTTP）。 */
+async function setPolicy(platform: string, policy: ContractPolicyValue) {
+  return adminService.setPlatformPolicy!(
+    create(SetPlatformPolicyRequestSchema, { platform, policy }),
+    noContext,
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * 策略的读与写：面板改策略，策略存回平台那一行
+ * ------------------------------------------------------------------ */
+
+console.log("");
+console.log("策略的读与写");
+
+// 厂商那几行不再由代码补（平台行是用户在面板上自己建的）：这一节要用的行，
+// 测试自己造一行。
+const { insertVendorPlatform } = await import("../shared/vendor-platform.ts");
+insertVendorPlatform("tokenrhythm");
+insertVendorPlatform("qiniu");
+insertVendorPlatform("sensenova");
+insertVendorPlatform("intern-ai");
+// Simulated clients are no longer seeded at startup: create the rows this test uses.
+for (const id of ["qoder", "minimax", "workbuddy-cn"]) ensureSimulatedPlatform(id);
+
+check("写得进去", setPlatformPolicy("qoder", "single").ok === true);
+// 每个平台都收降级：读回来也得是 fallback。（厂商 kind 退场后，迁移后的行上是
+// kind=openai，声明的是 single 与 fallback；expiry_first 的挑选逻辑还在路由里，
+// 但面板的选项表由 kind 声明说。）
+const fallbackOnQoder = setPlatformPolicy("qoder", "fallback");
+check("Qoder 收降级", fallbackOnQoder.ok === true, JSON.stringify(fallbackOnQoder));
+check("Qoder 读回来是 fallback", platformPolicy("qoder") === "fallback", platformPolicy("qoder"));
+const qoderBackToSingle = setPlatformPolicy("qoder", "single");
+check(
+  "Qoder 能设回 single",
+  qoderBackToSingle.ok === true && platformPolicy("qoder") === "single",
+  JSON.stringify(qoderBackToSingle),
+);
+
+const written = setPlatformPolicy("tokenrhythm", "fallback");
+check("中转站的策略写得进去", written.ok === true, JSON.stringify(written));
+check("读回来是 fallback", platformPolicy("tokenrhythm") === "fallback", platformPolicy("tokenrhythm"));
+
+const bad = setPlatformPolicy("tokenrhythm", "nope" as never);
+check("不认识的策略不收", bad.ok === false, JSON.stringify(bad));
+check(
+  "错的话说了只认哪几个",
+  bad.message.includes("single") &&
+    bad.message.includes("fallback") &&
+    bad.message.includes("expiry_first"),
+  bad.message,
+);
+check("原来的策略没被动", platformPolicy("tokenrhythm") === "fallback", platformPolicy("tokenrhythm"));
+
+const unknownPlatform = setPlatformPolicy("no-such-platform", "single");
+check("没有这个平台就不改", unknownPlatform.ok === false, JSON.stringify(unknownPlatform));
+
+const back = setPlatformPolicy("tokenrhythm", "single");
+check("改回 single", back.ok === true && platformPolicy("tokenrhythm") === "single");
+
+/* ------------------------------------------------------------------ *
+ * SetPlatformPolicy：面板那五个方法里管策略的那一个
+ * ------------------------------------------------------------------ */
+
+console.log("");
+console.log("SetPlatformPolicy");
+
+// 白名单只有一处（lib/platform/platforms.ts 的 platformPolicies），任何已知平台都是
+// 这三个策略。
+for (const platform of ["qoder", "tokenrhythm", "qiniu"]) {
+  check(
+    `${platform} 的策略白名单是单一、降级、余额到期优先`,
+    platformPolicies(platform).join(",") === "single,fallback,expiry_first",
+    platformPolicies(platform).join(","),
+  );
+}
+
+const trFallback = await setPolicy("tokenrhythm", ContractPolicy.FALLBACK);
+check("中转站能设降级", trFallback.ok === true, JSON.stringify(trFallback));
+check("设完就是降级", platformPolicy("tokenrhythm") === "fallback", platformPolicy("tokenrhythm"));
+
+// 余额到期优先是通用策略：白名单只在 lib/platform/platforms.ts 一处决定，任何已知
+// 平台都能选它（选不选是平台自己的事，不是 kind 决定的）。
+const trExpiry = await setPolicy("tokenrhythm", ContractPolicy.EXPIRY_FIRST);
+check("中转站收余额到期优先", trExpiry.ok === true, JSON.stringify(trExpiry));
+check(
+  "中转站读回来是 expiry_first",
+  platformPolicy("tokenrhythm") === "expiry_first",
+  platformPolicy("tokenrhythm"),
+);
+
+const trSingle = await setPolicy("tokenrhythm", ContractPolicy.SINGLE);
+check("中转站能设回单一", trSingle.ok === true && platformPolicy("tokenrhythm") === "single");
+
+const apiFallback = await setPolicy("qiniu", ContractPolicy.FALLBACK);
+check("七牛云能设降级", apiFallback.ok === true, JSON.stringify(apiFallback));
+const apiExpiry = await setPolicy("qiniu", ContractPolicy.EXPIRY_FIRST);
+check("七牛云也收余额到期优先", apiExpiry.ok === true, JSON.stringify(apiExpiry));
+check(
+  "七牛云读回来是 expiry_first",
+  platformPolicy("qiniu") === "expiry_first",
+  platformPolicy("qiniu"),
+);
+await setPolicy("qiniu", ContractPolicy.SINGLE);
+
+// 降级是所有平台都有的选项：逐个平台设一遍，再读回来，再设回单一。
+for (const platform of ["qoder", "minimax", "workbuddy-cn", "sensenova", "intern-ai"]) {
+  const set = await setPolicy(platform, ContractPolicy.FALLBACK);
+  check(`${platform} 收降级`, set.ok === true, JSON.stringify(set));
+  check(`${platform} 读回来是 fallback`, platformPolicy(platform) === "fallback", platformPolicy(platform));
+  const backToSingle = await setPolicy(platform, ContractPolicy.SINGLE);
+  check(
+    `${platform} 能设回单一`,
+    backToSingle.ok === true && platformPolicy(platform) === "single",
+    JSON.stringify(backToSingle),
+  );
+}
+
+const unspecified = await setPolicy("tokenrhythm", ContractPolicy.UNSPECIFIED);
+check("UNSPECIFIED 不收", unspecified.ok === false, JSON.stringify(unspecified));
+check(
+  "错的话说了只认哪几个",
+  ["single", "fallback"].every((v) => String(unspecified.message).includes(v)),
+  String(unspecified.message),
+);
+// 契约外的枚举值：线上就是一个不在表里的数字，类型上归 UnknownEnum。
+const unknown = await setPolicy("tokenrhythm", 7 as UnknownEnum);
+check("不认识的数字不收", unknown.ok === false, JSON.stringify(unknown));
+check("给错了的没写进库", platformPolicy("tokenrhythm") === "single", platformPolicy("tokenrhythm"));
+
+const noSuch = await setPolicy("no-such-platform", ContractPolicy.SINGLE);
+check("没有这个平台就不改", noSuch.ok === false, JSON.stringify(noSuch));
+
+/* ------------------------------------------------------------------ *
+ * 删平台之后，策略那一行跟着没了；同 id 重建不继承旧策略
+ * ------------------------------------------------------------------ */
+
+console.log("");
+console.log("删平台之后策略那一行");
+
+createOpenPlatform({ id: "residue-demo", label: "Residue Demo", baseUrl: "https://api.residue.test/v1" });
+setPlatformPolicy("residue-demo", "fallback");
+await (adminService as any).deletePlatform({ id: "residue-demo" }, {});
+check("策略那一行没了", policyOf("residue-demo") === 0, String(policyOf("residue-demo")));
+// 平台没了，那一行就是一根没人认的指针：同一个 id 建回来时不该凭空继承旧策略。
+createOpenPlatform({
+  id: "residue-demo",
+  label: "Residue Demo Again",
+  baseUrl: "https://api.residue2.test/v1",
+});
+check("重建之后策略是默认的（表里没有那一行）", policyOf("residue-demo") === 0, String(policyOf("residue-demo")));
 
 const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();
