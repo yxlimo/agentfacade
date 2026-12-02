@@ -1579,6 +1579,54 @@ section("重试：没有人可换时无限重试，有人可换时试三次就�
   }
 }
 
+section("降级：账号的权重决定先后");
+
+// 这一节用真实的账号行（不是伪造的候选）：权重存在 provider 表里，byOrder 读的就是
+// 它 —— 用假候选只能证明排序函数会排，证明不了「面板上改的权重真的影响到路由」。
+{
+  const { accountsOfPlatform, addAccount, updateProvider } = await import("../../lib/platform/providers.ts");
+  const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
+  for (const id of ["qoder", "qoder-cn"]) ensureSimulatedPlatform(id);
+  addAccount({ platform: "qoder", alias: "权重第一个" });
+  const second = addAccount({ platform: "qoder", alias: "权重第二个" });
+  updateProvider(second.id!, { alias: second.id!, weight: 999 });
+
+
+  {
+    const tried: string[] = [];
+    const candidates = byOrder(
+      accountsOfPlatform("qoder").map((row) => ({
+        id: row.id,
+        weight: row.weight,
+        run: async () => {
+          tried.push(row.id);
+          if (row.id === second.id) throw new Error("这个账号接不了");
+          return "答复";
+        },
+      })),
+    );
+    const result = await selectProvider("fallback", candidates, { degradable: () => true });
+    check("先试的是权重大的那个", tried[0] === second.id, tried.join(","));
+    check("接不了就换下一个", tried.length === 2, tried.join(","));
+    check("最后一个接住了", result === "答复", String(result));
+  }
+
+  {
+    const tried: string[] = [];
+    const candidates = byOrder(
+      accountsOfPlatform("qoder").map((row) => ({
+        id: row.id,
+        weight: row.weight,
+        run: async () => {
+          tried.push(row.id);
+          throw new Error("接不了");
+        },
+      })),
+    );
+    await selectProvider("single", candidates, { degradable: () => true }).catch(() => {});
+    check("单一不换人", tried.length === 1 && tried[0] === second.id, tried.join(","));
+  }
+}
 // Close the database before removing its directory: on Windows an open
 // file cannot be deleted (EPERM), so the handle has to go first.
 const { closeStore } = await import("../../lib/store/index.ts");

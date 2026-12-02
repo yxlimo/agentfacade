@@ -1,7 +1,7 @@
-// test/admin/catalog-persist.ts — the model catalogue that lives in the
+// test/router/catalog-cache.ts — the model catalogue that lives in the
 // database.
 //
-//   node --experimental-strip-types test/admin/catalog-persist.ts
+//   node --experimental-strip-types test/router/catalog-cache.ts
 //
 // Offline: a temporary data directory, no upstream, no request, no tokens.
 //

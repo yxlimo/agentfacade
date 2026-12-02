@@ -36,8 +36,9 @@ const { pluginFieldOf, writePluginField } = await import("../../lib/core/quota-p
 const { createOpenPlatform } = await import("../../lib/platform/open-platforms.ts");
 const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
 const { credentialsOf } = await import("../../lib/admin/accounts.ts");
-const { addAccount } = await import("../../lib/platform/providers.ts");
+const { addAccount, provider } = await import("../../lib/platform/providers.ts");
 const { store } = await import("../../lib/store/index.ts");
+const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
 const { refreshHealthSnapshot, upstreamQuotas } = await import("../../lib/admin/upstreams.ts");
 const { peekHealthSnapshot } = await import("../../lib/core/health-cache.ts");
 const { CredentialState } = await import("../../lib/gen/agentfacade/admin/v1/admin_pb.ts");
@@ -445,5 +446,289 @@ check(
 );
 check("尾部斜杠不影响匹配", quotaPluginForBaseUrl(`${QINIU_INFER_BASE}/`)?.id === "qiniu");
 check("空地址认不出", quotaPluginForBaseUrl("") === null);
+// 反方向：陌生地址补上斜杠，照样认不出。匹配靠 URL 解析而不是原文裁剪 ——
+// 要是靠 trim 比字符串，一个陌生的自建地址补个斜杠就可能被认成某家的插件。
+check("陌生地址带斜杠也认不出", quotaPluginForBaseUrl("https://self-hosted.invalid/v1/") === null);
+
+/* ------------------------------------------------------------------ *
+ * 三家厂商的插件在注册表里
+ *
+ * 底座只管「谁登记了插件」；这三家自己的行为在各自的镜像路径下（test/sensenova、
+ * test/tokenrhythm、test/intern-ai）。这里只钉住登记这件事。
+ * ------------------------------------------------------------------ */
+
+const { senseNovaPoolsPlugin } = await import("../../lib/sensenova/quota-plugin.ts");
+const { tokenRhythmWalletPlugin } = await import("../../lib/tokenrhythm/quota-plugin.ts");
+const { internAiCreditsPlugin } = await import("../../lib/intern-ai/quota-plugin.ts");
+
+section("登记");
+
+check("SenseNova 的插件登记了", quotaPluginOf("sensenova-pools") === senseNovaPoolsPlugin);
+check("TokenRhythm 的插件登记了", quotaPluginOf("tokenrhythm-wallet") === tokenRhythmWalletPlugin);
+check("端砚的插件登记了", quotaPluginOf("intern-ai-credits") === internAiCreditsPlugin);
+check(
+  "全部插件里有这三家",
+  ["sensenova-pools", "tokenrhythm-wallet", "intern-ai-credits"].every((id) =>
+    allQuotaPlugins().some((plugin) => plugin.id === id),
+  ),
+  allQuotaPlugins().map((plugin) => plugin.id).join(","),
+);
+check("三家都不要额外的凭据段（查额度用的是登录换来的会话）", [
+  senseNovaPoolsPlugin.fields.length,
+  tokenRhythmWalletPlugin.fields.length,
+  internAiCreditsPlugin.fields.length,
+].every((n) => n === 0));
+check("插件都有给人看的名字", [senseNovaPoolsPlugin.label, tokenRhythmWalletPlugin.label, internAiCreditsPlugin.label].every((l) => l.length > 0));
+
+/* ------------------------------------------------------------------ *
+ * 刷新那一轮走的是插件
+ *
+ * 三家各答「问到了」：这一轮的份才写得进去，而且写进的是插件桶（插件 id → 账号
+ * id），不再是具名桶。这一节是跨厂商的（refreshHealthSnapshot 刷的是所有平台），
+ * 所以留在底座这一层。
+ * ------------------------------------------------------------------ */
+
+const { insertVendorPlatform } = await import("../shared/vendor-platform.ts");
+const { saveSession: saveSenseNovaSession } = await import("../../lib/sensenova/auth.ts");
+const { saveSession: saveInternAiSession } = await import("../../lib/intern-ai/auth.ts");
+const { saveTokenRhythmCredential, saveSession: saveTokenRhythmSession } = await import("../../lib/tokenrhythm/accounts.ts");
+const { resetTokenRhythmStatusCache } = await import("../../lib/tokenrhythm/wallet.ts");
+
+insertVendorPlatform("sensenova", "sensenova");
+insertVendorPlatform("intern-ai", "intern-ai");
+insertVendorPlatform("tokenrhythm", "tokenrhythm");
+
+const VENDOR_NOW = Date.now();
+const VENDOR_HOUR = 3600_000;
+
+const SENSE_POOLS_RAW = {
+  plan: { id: "free", name: "Free Plan", type: "TOKEN_PLAN_PLAN_TYPE_FREE" },
+  pools: [
+    {
+      id: "pool_general",
+      name: "通用积分池",
+      model_ids: ["deepseek-v4-flash"],
+      window_5h: { limit: "60000", used: "1000", remaining: "59000", reset_at: String(Math.floor((VENDOR_NOW + VENDOR_HOUR) / 1000)) },
+      window_7d: {
+        limit: "600000",
+        used: "10000",
+        remaining: "590000",
+        reset_at: String(Math.floor((VENDOR_NOW + 7 * 24 * VENDOR_HOUR) / 1000)),
+      },
+      grant_balance: "5000",
+      nearest_grant_expiry: String(Math.floor((VENDOR_NOW + 30 * 24 * VENDOR_HOUR) / 1000)),
+      nearest_grant_expiring_balance: "1200",
+      pool_type: "default",
+    },
+  ],
+};
+
+const TW_EARLY = new Date(VENDOR_NOW + 2 * 24 * VENDOR_HOUR).toISOString();
+const TW_LATE = new Date(VENDOR_NOW + 9 * 24 * VENDOR_HOUR).toISOString();
+const TW_SUMMARY_RAW = {
+  currency: "CNY",
+  availableBalanceCny: 18.5,
+  giftAvailableCny: 18.5,
+  rechargeBalanceCny: 0,
+  giftTotalCny: 20,
+  giftStatus: "ACTIVE",
+  asOf: new Date(VENDOR_NOW).toISOString(),
+};
+const TW_CREDITS_RAW = {
+  summary: { expiringBalanceCny: 18.5, nextExpiryAt: TW_EARLY },
+  list: [
+    { id: "gift-a", source: "gift", sourceLabel: "新人赠金", remainingCny: 10, expiresAt: TW_EARLY, status: "active" },
+    { id: "gift-b", source: "gift", sourceLabel: "活动赠金", remainingCny: 8.5, expiresAt: TW_LATE, status: "active" },
+  ],
+};
+
+/** 平台时刻（UTC+8，不带时区）。 */
+function vendorStamp(ms: number): string {
+  const d = new Date(ms + 8 * VENDOR_HOUR);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return (
+    `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ` +
+    `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`
+  );
+}
+
+const INTERN_BALANCE_RAW = {
+  access_status: 1,
+  rpm_limit: 50,
+  decision_rpm_limit: 200,
+  tpm_limit: 2000000,
+  available_credits: "1.698000",
+  active_package_count: 1,
+  usage_windows: {
+    "5h": {
+      enabled: true,
+      limit_credits: "10.000000",
+      used_credits: "0.249000",
+      remaining_credits: "9.751000",
+      next_recover_at: vendorStamp(VENDOR_NOW + 5 * VENDOR_HOUR),
+    },
+    "7d": {
+      enabled: true,
+      limit_credits: "70.000000",
+      used_credits: "0.249000",
+      remaining_credits: "69.751000",
+      next_recover_at: vendorStamp(VENDOR_NOW + 7 * 24 * VENDOR_HOUR),
+    },
+  },
+  used: 8.302,
+  calculated_at: vendorStamp(VENDOR_NOW),
+};
+
+const INTERN_PACKS_RAW = {
+  packages: [
+    {
+      pkg_id: "pkg_free_monthly_base",
+      issued_at: vendorStamp(VENDOR_NOW - 24 * VENDOR_HOUR),
+      cycle_type: "monthly",
+      current_cycle: { start_at: vendorStamp(VENDOR_NOW - 24 * VENDOR_HOUR), end_at: vendorStamp(VENDOR_NOW + 6 * 24 * VENDOR_HOUR) },
+      total_credits: "10.000000",
+      remaining_credits: "1.698000",
+      status: "available",
+      income_expense_type: "platform_grant",
+      remark: "每月免费基础包",
+      effective_at: vendorStamp(VENDOR_NOW - 24 * VENDOR_HOUR),
+      expire_at: "2099-12-31 00:00:00",
+    },
+  ],
+};
+
+/** 假上游被问了几次（按厂商分）。 */
+const vendorCalls: Record<string, number> = { sensenova: 0, tokenrhythm: 0, intern: 0 };
+
+// 这一轮的上游：门户那台照旧，三家厂商各答「问到了」。别的地址一律当作出错 ——
+// 一次请求都不许出机器。
+globalThis.fetch = (async (input: Request | string) => {
+  const url = String(typeof input === "string" ? input : (input?.url ?? ""));
+  const host = new URL(url).host;
+  const route = new URL(url).pathname;
+  if (host === PORTAL_HOST) {
+    return new Response(JSON.stringify(OVERVIEW), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }
+  if (route.endsWith("/lite/console/v1/tokenplan/pool-usage")) {
+    vendorCalls.sensenova++;
+    return new Response(JSON.stringify(SENSE_POOLS_RAW), { status: 200, headers: { "content-type": "application/json" } });
+  }
+  if (route.endsWith("/api/wallet/summary")) {
+    vendorCalls.tokenrhythm++;
+    return new Response(JSON.stringify({ code: 0, data: TW_SUMMARY_RAW }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }
+  if (route.endsWith("/api/wallet/expiring-credits")) {
+    vendorCalls.tokenrhythm++;
+    return new Response(JSON.stringify({ code: 0, data: TW_CREDITS_RAW }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }
+  if (route.endsWith("/api/tokenplan/v1/credits/balance")) {
+    vendorCalls.intern++;
+    return new Response(JSON.stringify({ code: 0, msg: "ok", data: INTERN_BALANCE_RAW }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }
+  if (route.endsWith("/api/tokenplan/v1/credits/packages")) {
+    vendorCalls.intern++;
+    return new Response(JSON.stringify({ code: 0, msg: "ok", data: INTERN_PACKS_RAW }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }
+  throw new Error(`这个测试只认假上游：${url}`);
+}) as typeof fetch;
+
+function vendorAccount(platform: string, alias: string): string {
+  const made = addAccount({ platform, alias });
+  if (!made.ok || !made.id) throw new Error(made.message);
+  return made.id;
+}
+
+const senseVendorId = vendorAccount("sensenova", "SenseNova 刷新测试账号");
+const twVendorId = vendorAccount("tokenrhythm", "TokenRhythm 刷新测试账号");
+const internVendorId = vendorAccount("intern-ai", "端砚刷新测试账号");
+const senseVendorRow = provider(senseVendorId)!;
+const twVendorRow = provider(twVendorId)!;
+
+saveSenseNovaSession(
+  {
+    cookie: "oauth2=cookie",
+    accessToken: "access-token-for-test",
+    refreshToken: "refresh-token-for-test",
+    expiresAtMs: Date.now() + VENDOR_HOUR,
+    obtainedAtMs: Date.now(),
+    username: "tester",
+  },
+  senseVendorId,
+);
+saveInternAiSession(
+  { token: "discovery-token-for-test", ssoUid: "1", obtainedAtMs: Date.now(), username: "tester" },
+  internVendorId,
+);
+saveTokenRhythmCredential(twVendorId, { account: "tester", password: "pw-for-test", apiKey: "key-for-test" });
+saveTokenRhythmSession({
+  accountId: twVendorId,
+  cookie: "PHPSESSID=cookie-for-test",
+  csrf: "csrf-for-test",
+  userId: "1",
+  name: "tester",
+  obtainedAtMs: Date.now(),
+  expiresAtMs: Date.now() + 24 * VENDOR_HOUR,
+});
+
+section("刷新快照时走的是插件");
+
+resetTokenRhythmStatusCache(twVendorId);
+const beforeCalls = { ...vendorCalls };
+await refreshHealthSnapshot();
+const snapshot = peekHealthSnapshot<any>()?.data ?? null;
+
+check(
+  // 一次 probe 不一定是发一个请求（令牌、钱包、批次各一个）：只要还是「问到了
+  // 东西」就说明这一轮确实走到了插件，而不是照旧去读具名桶。
+  "三家都被问了（走的是插件，不是具名桶）",
+  vendorCalls.sensenova > beforeCalls.sensenova &&
+    vendorCalls.tokenrhythm > beforeCalls.tokenrhythm &&
+    vendorCalls.intern > beforeCalls.intern,
+  JSON.stringify({ beforeCalls, calls: vendorCalls }),
+);
+check(
+  "SenseNova 的份在 plugins[sensenova-pools][账号]",
+  snapshot?.plugins?.["sensenova-pools"]?.[senseVendorId]?.state === "ok",
+  JSON.stringify(snapshot?.plugins?.["sensenova-pools"]),
+);
+check(
+  "TokenRhythm 的份在 plugins[tokenrhythm-wallet][账号]",
+  snapshot?.plugins?.["tokenrhythm-wallet"]?.[twVendorId]?.state === "ok",
+  JSON.stringify(snapshot?.plugins?.["tokenrhythm-wallet"]),
+);
+check(
+  "端砚的份在 plugins[intern-ai-credits][账号]",
+  snapshot?.plugins?.["intern-ai-credits"]?.[internVendorId]?.state === "ok",
+  JSON.stringify(snapshot?.plugins?.["intern-ai-credits"]),
+);
+check(
+  "三家都不再写真名桶",
+  snapshot?.sensenova === undefined && snapshot?.internAi === undefined && snapshot?.tokenrhythm === undefined,
+  JSON.stringify(Object.keys(snapshot ?? {})),
+);
+check(
+  "面板那条路读得到数字",
+  (kindOf("openai")!.quotas(senseVendorRow, snapshot)[0]?.credits?.remaining ?? 0) === 5000 &&
+    (kindOf("openai")!.quotas(twVendorRow, snapshot)[0]?.balance?.availableCny ?? 0) === 18.5,
+  JSON.stringify({
+    sensenova: kindOf("openai")!.quotas(senseVendorRow, snapshot),
+    tokenrhythm: kindOf("openai")!.quotas(twVendorRow, snapshot),
+  }),
+);
 
 finish();

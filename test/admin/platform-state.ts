@@ -489,6 +489,50 @@ check(
 );
 
 /* ------------------------------------------------------------------ *
+ * 开放平台在面板上的状态：并入自 test/platform/open-platform-account.ts
+ *
+ * 那一段单独跑的时候有一个空库的前提，所以这里自己造平台与账号：状态只看
+ * 这个平台，不受这个文件前面那些行的影响。
+ * ------------------------------------------------------------------ */
+await (async () => {
+  const { createOpenPlatform } = await import("../../lib/platform/open-platforms.ts");
+  const { addAccount } = await import("../../lib/platform/providers.ts");
+  const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
+  const { platformAvailability } = await import("../../lib/admin/platform-state.ts");
+
+  section("开放平台的状态");
+
+  createOpenPlatform({
+    id: "acme",
+    label: "Acme",
+    baseUrl: "https://api.acme.test/v1",
+  });
+  const accountId = addAccount({ platform: "acme" }).id ?? "";
+
+  check(
+    "平台是 no_credential",
+    platformAvailability("acme").state === "no_credential",
+    platformAvailability("acme").state,
+  );
+
+  setProviderKeys(accountId, ["sk-acme-1"]);
+
+  check(
+    "平台是 ready",
+    platformAvailability("acme").state === "ready",
+    platformAvailability("acme").state,
+  );
+
+  setProviderKeys(accountId, [""]);
+
+  check(
+    "平台回到 no_credential",
+    platformAvailability("acme").state === "no_credential",
+    platformAvailability("acme").state,
+  );
+})();
+
+/* ------------------------------------------------------------------ *
  * 结果
  * ------------------------------------------------------------------ */
 

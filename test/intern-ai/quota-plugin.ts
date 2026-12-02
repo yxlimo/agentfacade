@@ -248,4 +248,308 @@ section("平台说账号不可用，就不再往它发请求");
   check("老数据没有 access_status → 不误判", legacyOut === false, String(legacyOut));
 }
 
+/* ------------------------------------------------------------------ *
+ * 插件问上游的那一半：面板读的那一份结论是怎么来的
+ *
+ * 上面几节造的是**结论**（快照里那一份），这一节真的去问：probe() 问一次得到
+ * 结论，把结论放进插件桶，再用 kindOf(...).quotas() 读出来，逐字段对一遍 ——
+ * 两边同时漂的话，「一样」是查不出来的，所以每条都另外钉住具体的数。
+ * 上游是假的（globalThis.fetch 在这里被换掉），一次请求都不出机器。
+ * ------------------------------------------------------------------ */
+
+const { addAccount, provider } = await import("../../lib/platform/providers.ts");
+const { internAiCreditsPlugin } = await import("../../lib/intern-ai/quota-plugin.ts");
+const { saveSession: saveInternAiSession, clearSession: clearInternSession } = await import("../../lib/intern-ai/auth.ts");
+const { createOpenPlatform } = await import("../../lib/platform/open-platforms.ts");
+
+/** 深比较：键的顺序不算差别。 */
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) {
+    return false;
+  }
+  if (Array.isArray(a) !== Array.isArray(b)) {
+    return false;
+  }
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) {
+      return false;
+    }
+    return a.every((item, i) => same(item, b[i]));
+  }
+  const ka = Object.keys(a as object).sort();
+  const kb = Object.keys(b as object).sort();
+  if (ka.join(",") !== kb.join(",")) {
+    return false;
+  }
+  return ka.every((key) => same((a as any)[key], (b as any)[key]));
+}
+
+const PROBE_NOW = Date.now();
+const PROBE_HOUR = 3600_000;
+
+/** 墨点余额（平台给的样子）。 */
+const INTERN_BALANCE_RAW = {
+  access_status: 1,
+  rpm_limit: 50,
+  decision_rpm_limit: 200,
+  tpm_limit: 2000000,
+  available_credits: "1.698000",
+  active_package_count: 1,
+  usage_windows: {
+    "5h": {
+      enabled: true,
+      limit_credits: "10.000000",
+      used_credits: "0.249000",
+      remaining_credits: "9.751000",
+      next_recover_at: platformStamp(PROBE_NOW + 5 * PROBE_HOUR),
+    },
+    "7d": {
+      enabled: true,
+      limit_credits: "70.000000",
+      used_credits: "0.249000",
+      remaining_credits: "69.751000",
+      next_recover_at: platformStamp(PROBE_NOW + 7 * 24 * PROBE_HOUR),
+    },
+  },
+  used: 8.302,
+  calculated_at: platformStamp(PROBE_NOW),
+};
+
+/** 墨点没了（平台给的样子）。 */
+const INTERN_BALANCE_DRAINED_RAW = { ...INTERN_BALANCE_RAW, available_credits: "0" };
+
+/** 平台说这个账号不能用。 */
+const INTERN_BALANCE_BLOCKED_RAW = { ...INTERN_BALANCE_RAW, access_status: 0 };
+
+/** 墨点批次。 */
+const INTERN_PACKS_RAW = {
+  packages: [
+    {
+      pkg_id: "pkg_free_monthly_base",
+      issued_at: platformStamp(PROBE_NOW - 24 * PROBE_HOUR),
+      cycle_type: "monthly",
+      current_cycle: { start_at: platformStamp(PROBE_NOW - 24 * PROBE_HOUR), end_at: platformStamp(PROBE_NOW + 6 * 24 * PROBE_HOUR) },
+      total_credits: "10.000000",
+      remaining_credits: "1.698000",
+      status: "available",
+      income_expense_type: "platform_grant",
+      remark: "每月免费基础包",
+      effective_at: platformStamp(PROBE_NOW - 24 * PROBE_HOUR),
+      expire_at: "2099-12-31 00:00:00",
+    },
+  ],
+};
+
+/** 这一轮怎么答：ok / drained / blocked / 401 / 429 / 500 / net。 */
+const probeMode: Record<string, string> = { intern: "ok" };
+/** 假上游被问了几次（`missing` 不该去问）。 */
+const probeCalls: Record<string, number> = { intern: 0 };
+/** 假上游收到的每一个地址（看主机与路径）。 */
+const probeAsked: string[] = [];
+
+function probeAnswer(body: unknown): Response {
+  switch (probeMode.intern) {
+    case "401":
+      return new Response("{}", { status: 401 });
+    case "429":
+      return new Response(JSON.stringify({ message: "slow down" }), {
+        status: 429,
+        headers: { "content-type": "application/json", "retry-after": "42" },
+      });
+    case "500":
+      return new Response(JSON.stringify({ message: "boom" }), { status: 500 });
+    case "net":
+      throw new TypeError("fetch failed");
+    default:
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  }
+}
+
+globalThis.fetch = (async (input: Request | string) => {
+  const url = String(typeof input === "string" ? input : (input?.url ?? ""));
+  probeAsked.push(url);
+  const route = new URL(url).pathname;
+  if (route.endsWith("/api/tokenplan/v1/credits/balance")) {
+    probeCalls.intern++;
+    const body =
+      probeMode.intern === "drained"
+        ? INTERN_BALANCE_DRAINED_RAW
+        : probeMode.intern === "blocked"
+          ? INTERN_BALANCE_BLOCKED_RAW
+          : INTERN_BALANCE_RAW;
+    return probeAnswer({ code: 0, msg: "ok", data: body });
+  }
+  if (route.endsWith("/api/tokenplan/v1/credits/packages")) {
+    probeCalls.intern++;
+    return probeAnswer({ code: 0, msg: "ok", data: INTERN_PACKS_RAW });
+  }
+  throw new Error(`这个测试只认假上游：${url}`);
+}) as typeof fetch;
+
+const internAccountMade = addAccount({ platform: "intern-ai", alias: "端砚插件测试账号" });
+if (!internAccountMade.ok) throw new Error(internAccountMade.message);
+const internRow = provider(internAccountMade.id as string)!;
+
+/** 一组额度，去掉两个「这一条是谁的」id。 */
+function stripIds(views: any[]): any[] {
+  return views.map(({ upstreamId: _upstreamId, accountId: _accountId, ...rest }) => rest);
+}
+
+/** 快照里那一家的一份额度：插件 id → 账号 id → 那一次的结论（与 refreshOne 存的位置一样）。 */
+function snapshotWithProbe(pluginId: string, accountId: string, probe: unknown): any {
+  return { plugins: { [pluginId]: { [accountId]: probe } } };
+}
+
+function internSession(accountId: string = internRow.id): void {
+  saveInternAiSession(
+    {
+      token: "discovery-token-for-test",
+      ssoUid: "1",
+      obtainedAtMs: Date.now(),
+      username: "tester",
+    },
+    accountId,
+  );
+}
+
+section("书生·端砚的墨点");
+
+internSession();
+probeMode.intern = "ok";
+const internOK = await internAiCreditsPlugin.probe(internRow);
+check("问到了 → ok", internOK.state === "ok", JSON.stringify(internOK));
+check("报一个额度", internOK.views.length === 1, JSON.stringify(internOK.views));
+check("余额是平台报的那个数", internOK.views[0]?.credits?.remaining === 1.698, String(internOK.views[0]?.credits?.remaining));
+check("一个批次报一条", internOK.views[0]?.credits?.lots?.length === 1, JSON.stringify(internOK.views[0]?.credits?.lots));
+check("两个窗口都报了", internOK.views[0]?.tokenPlan?.windows?.length === 1, JSON.stringify(internOK.views[0]?.tokenPlan));
+
+const internSnapshot = snapshotWithProbe(internAiCreditsPlugin.id, internRow.id, internOK);
+const internKindViews = kindOf("openai")!.quotas(internRow, internSnapshot);
+check(
+  "插件那一份经 kind 出来与 probe 逐字段相同（两个 id 除外）",
+  same(stripIds(internKindViews), stripIds(internOK.views)),
+  JSON.stringify(internKindViews),
+);
+check(
+  "墨点还是 1.698、一个批次、一个窗口",
+  internKindViews[0]?.credits?.remaining === 1.698 &&
+    internKindViews[0]?.credits?.lots?.length === 1 &&
+    internKindViews[0]?.tokenPlan?.windows?.length === 1,
+  JSON.stringify(internKindViews[0]),
+);
+check("墨点还没用完 → 不算见底", kindOf("openai")!.outOfCredits(internRow, internSnapshot) === false);
+
+probeMode.intern = "drained";
+const internDrained = await internAiCreditsPlugin.probe(internRow);
+check("墨点没了 → no_quota", internDrained.state === "no_quota", JSON.stringify(internDrained));
+check("见底不给数字", internDrained.views.length === 0, JSON.stringify(internDrained.views));
+check("见底有恢复时刻", typeof internDrained.recoverAt === "number", String(internDrained.recoverAt));
+
+probeMode.intern = "blocked";
+const internBlocked = await internAiCreditsPlugin.probe(internRow);
+check("access_status != 1 → blocked", internBlocked.state === "blocked", JSON.stringify(internBlocked));
+check("blocked 不是 no_quota（两种原因，两句话）", internBlocked.state !== "no_quota");
+check("blocked 那句话说的是账号不能用", internBlocked.message.includes("access_status"), internBlocked.message);
+check("blocked 不给数字", internBlocked.views.length === 0, JSON.stringify(internBlocked.views));
+check("blocked 有恢复时刻（两个窗口自己说的）", typeof internBlocked.recoverAt === "number", String(internBlocked.recoverAt));
+
+internSession();
+probeMode.intern = "401";
+const internUnauthorized = await internAiCreditsPlugin.probe(internRow);
+check("401 → unauthorized", internUnauthorized.state === "unauthorized", JSON.stringify(internUnauthorized));
+
+internSession();
+probeMode.intern = "429";
+const internRate = await internAiCreditsPlugin.probe(internRow);
+check("429 → rate_limited", internRate.state === "rate_limited", JSON.stringify(internRate));
+check(
+  "429 的恢复时刻按 retry-after 换算（42 秒）",
+  typeof internRate.recoverAt === "number" && Math.abs(internRate.recoverAt - (Date.now() + 42_000)) < 5000,
+  String(internRate.recoverAt),
+);
+
+probeMode.intern = "500";
+const internUnknown = await internAiCreditsPlugin.probe(internRow);
+check("500 → unknown", internUnknown.state === "unknown", JSON.stringify(internUnknown));
+
+probeMode.intern = "net";
+const internNet = await internAiCreditsPlugin.probe(internRow);
+check("连不上 → unknown", internNet.state === "unknown", JSON.stringify(internNet));
+
+clearInternSession(internRow.id);
+const internNoBefore = probeCalls.intern;
+const internMissing = await internAiCreditsPlugin.probe(internRow);
+check("没有会话 → missing", internMissing.state === "missing", JSON.stringify(internMissing));
+check("没有会话就不去问", probeCalls.intern === internNoBefore, String(probeCalls.intern));
+
+/* ------------------------------------------------------------------ *
+ * 额度问哪一台
+ *
+ * 额度接口的地址是代码里写死的（发现端点那台）。平台行上写的是「这个平台在跟谁
+ * 说话」：用户把地址指到别处时，额度也要问同一台 —— 否则自建/自测端点上的额度
+ * 永远问不到。断言用 URL 解析的结果，不比手拼的字符串。
+ * ------------------------------------------------------------------ */
+
+section("额度问哪一台");
+
+/** 自建端点。用户会填的形状：带 /v1 前缀。 */
+const SELF = "https://self-hosted.invalid/v1";
+const { store: platformDb } = await import("../../lib/store/index.ts");
+
+/** 这一段时间里发出去的地址。 */
+function askedSince(from: number): string[] {
+  return probeAsked.slice(from);
+}
+
+// 1. 模板平台：行上的地址等于模板的默认值 → 额度照旧问代码里那台。
+internSession();
+probeMode.intern = "ok";
+let mark = probeAsked.length;
+await internAiCreditsPlugin.probe(internRow);
+check(
+  "模板平台（端砚）问的是默认那台",
+  askedSince(mark).length === 2 &&
+    askedSince(mark).every((url) => new URL(url).host === "discovery.intern-ai.org.cn"),
+  askedSince(mark).join(" / "),
+);
+
+// 2. 行上的地址是陌生域名：插件不认这一行，额度就是没有 —— 一台都不问。
+//    这是反证：匹配要是没了（或者兜底到行上地址），这里就该有请求出去。
+createOpenPlatform({ id: "self-intern-ai", label: "陌生地址的平台二", baseUrl: SELF });
+const selfInternMade = addAccount({ platform: "self-intern-ai", alias: "陌生地址的账号二" });
+if (!selfInternMade.ok) throw new Error(selfInternMade.message);
+const selfInternId = selfInternMade.id as string;
+internSession(selfInternId);
+
+// 3. 行上地址是空的（旧库、手改过的库）：退回默认那台，不拼空地址。
+platformDb().prepare("UPDATE platform SET base_url = '' WHERE id = ?").run("self-intern-ai");
+mark = probeAsked.length;
+await internAiCreditsPlugin.probe(provider(selfInternId)!);
+check(
+  "行上没地址 → 端砚退回默认那台",
+  askedSince(mark).every((url) => new URL(url).host === "discovery.intern-ai.org.cn"),
+  askedSince(mark).join(" / "),
+);
+
+/* ------------------------------------------------------------------ *
+ * probe 从不 reject
+ * ------------------------------------------------------------------ */
+
+section("probe 从不 reject");
+
+{
+  probeMode.intern = "net";
+  // 上一段把会话清掉了：翻成 missing 也行，reject 不行。
+  let threw = false;
+  try {
+    await internAiCreditsPlugin.probe(internRow);
+  } catch {
+    threw = true;
+  }
+  check(`${internAiCreditsPlugin.id} 没抛`, threw === false);
+}
+
 finish();

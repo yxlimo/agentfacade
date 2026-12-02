@@ -248,6 +248,52 @@ check(
 /* ------------------------------------------------------------------ *
  * 结果
  * ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ *
+ * MiniMax Code 的套餐额度（用会话就能读）
+ *
+ * 额度读的是会话，不是 plan key：每个账号都有会话，所以这一段不依赖任何额外的
+ * 凭据。上游是上面那个假服务。
+ * ------------------------------------------------------------------ */
+
+section("MiniMax Code 的套餐额度");
+
+{
+  const { fetchMiniMaxTokenPlanWithSession } = await import("../../lib/minimax/credits.ts");
+  const planProbe = await fetchMiniMaxTokenPlanWithSession("session-token", "cn");
+  check("读到了套餐额度", planProbe.state === "ok", JSON.stringify(planProbe));
+  const plan = planProbe.state === "ok" ? planProbe.value : null;
+  check(
+    "一个窗口",
+    plan?.windows.length === 1,
+    String(plan?.windows.length),
+  );
+  check(
+    "模型名是 general",
+    plan?.windows[0]?.model === "general",
+    String(plan?.windows[0]?.model),
+  );
+  check(
+    "5 小时窗口：用掉 0% 就是还剩 100%",
+    plan?.windows[0]?.intervalPercent === 100,
+    String(plan?.windows[0]?.intervalPercent),
+  );
+  check(
+    "周窗口：用掉 10% 就是还剩 90%",
+    plan?.windows[0]?.weeklyPercent === 90,
+    String(plan?.windows[0]?.weeklyPercent),
+  );
+  check(
+    "5 小时窗口的结束时刻是 ISO",
+    typeof plan?.windows[0]?.intervalEndsAt === "string" && plan.windows[0].intervalEndsAt!.endsWith("Z"),
+    String(plan?.windows[0]?.intervalEndsAt),
+  );
+  check(
+    "周窗口的结束时刻是 ISO",
+    typeof plan?.windows[0]?.weeklyEndsAt === "string" && plan.windows[0].weeklyEndsAt!.endsWith("Z"),
+    String(plan?.windows[0]?.weeklyEndsAt),
+  );
+}
+
 
 fake.close();
 // Close the database before removing its directory: on Windows an open

@@ -185,6 +185,89 @@ const residueProviders = Number(
 );
 check("账号没了", residueProviders === 0, String(residueProviders));
 
+/* ------------------------------------------------------------------ *
+ * 新账号默认开启
+ * ------------------------------------------------------------------ */
+
+section("新账号默认开启");
+
+// 新加的账号都是开着的：面板上建完就能用，不该还要人手动点一下。
+const enabledByDefault = addAccount({ platform: "qoder", alias: "默认开启的账号" });
+check("新账号是开着的", provider(enabledByDefault.id!)?.enabled === true, String(provider(enabledByDefault.id!)?.enabled));
+
+/* ------------------------------------------------------------------ *
+ * 账号的权重
+ * ------------------------------------------------------------------ */
+
+section("账号的权重");
+
+// 权重大的是先试的那个：降级时按它排先后。
+{
+  const { accountsOfPlatform, updateProvider } = await import("../../lib/platform/providers.ts");
+  const { createOpenPlatform } = await import("../../lib/platform/open-platforms.ts");
+  // 单独的演示平台：这一节的次序断言要的是「这个平台自己的账号」，
+  // 跟别的平台上的账号混在一起就分不清谁是谁了。
+  createOpenPlatform({ id: "weight-demo", label: "Weight Demo", baseUrl: "https://weight.test/v1" });
+  const first = addAccount({ platform: "weight-demo", alias: "第一个" });
+  const second = addAccount({ platform: "weight-demo", alias: "第二个" });
+  check("两个账号都建好了", Boolean(first.id && second.id), `${first.id} ${second.id}`);
+
+  const rows = accountsOfPlatform("weight-demo");
+  check("新账号排在后面", rows.map((r) => r.id).join(",") === `${first.id},${second.id}`, rows.map((r) => r.id).join(","));
+  check(
+    "新账号的权重比现有的低",
+    rows[1].weight < rows[0].weight,
+    `${rows[0].weight} → ${rows[1].weight}`,
+  );
+
+  // 把第二个账号的权重调高：它就该排到前面。
+  const changed = updateProvider(second.id!, { alias: second.id!, weight: 999 });
+  check("权重改得动", changed.ok, changed.message);
+  const reordered = accountsOfPlatform("weight-demo");
+  check(
+    "权重大的排前面",
+    reordered.map((r) => r.id).join(",") === `${second.id},${first.id}`,
+    reordered.map((r) => r.id).join(","),
+  );
+  check("权重存下来了", provider(second.id!)?.weight === 999, String(provider(second.id!)?.weight));
+}
+
+/* ------------------------------------------------------------------ *
+ * 账号 id 是独立的自增数
+ * ------------------------------------------------------------------ */
+
+section("账号 id 是独立的自增数");
+
+{
+  // 同一平台连加两个：id 是 1、2 这样的自增数，跟平台 id 没有字面关系。
+  const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
+  ensureSimulatedPlatform("qoder-cn");
+  const one = addAccount({ platform: "qoder-cn", alias: "甲" });
+  const two = addAccount({ platform: "qoder-cn", alias: "乙" });
+  check("两个账号的 id 不同", Boolean(one.id && two.id) && one.id !== two.id, `${one.id} ${two.id}`);
+  check("id 是自增整数", [one.id!, two.id!].every((id) => /^\d+$/.test(id)), `${one.id} ${two.id}`);
+  check(
+    "id 里没有平台的名字",
+    [one.id!, two.id!].every((id) => !id.includes("qoder")),
+    `${one.id} ${two.id}`,
+  );
+  check(
+    "两个账号都挂在同一个平台上",
+    provider(one.id!)?.platform === "qoder-cn" && provider(two.id!)?.platform === "qoder-cn",
+    `${provider(one.id!)?.platform} ${provider(two.id!)?.platform}`,
+  );
+  check(
+    "后加的那个号比前面的大",
+    Number(two.id!) > Number(one.id!),
+    `${one.id} → ${two.id}`,
+  );
+  check(
+    "账号 id 不长成平台 id 的样子",
+    [one.id!, two.id!].every((id) => id !== "qoder-cn"),
+    `${one.id} ${two.id}`,
+  );
+}
+
 const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();
 fs.rmSync(tmp, { recursive: true, force: true });

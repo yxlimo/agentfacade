@@ -573,6 +573,45 @@ section("A body cut in half: nothing is claimed about it");
   check("no [ZCODE] line at all", line === "", line);
 }
 
+/* ------------------------------------------------------------------ *
+ * 业务码：上游用 200 带一个业务码回，那不是答复
+ *
+ * 额度用尽（code 1005）对我们是 402，别的业务码是 502；正常答复原样透传。
+ * ------------------------------------------------------------------ */
+
+section("ZCode 的业务码");
+
+{
+  upstreamStatus = 200;
+  upstreamHeaders = { "content-type": "application/json" };
+  upstreamBody = JSON.stringify({ code: 1005, msg: "exceed quota limit" });
+  let thrown: { status?: number; hint?: string } | null = null;
+  try {
+    await zcodeChat({ model: "GLM-5.3-Flash", max_tokens: 16, messages: [] }, { providerId: accountId });
+  } catch (e) {
+    thrown = e as { status?: number; hint?: string };
+  }
+  check("额度用尽会抛错，不会当成答复", thrown !== null, "没抛");
+  check("状态是 402", thrown?.status === 402, String(thrown?.status));
+  check("提示里说额度用尽", String(thrown?.hint ?? "").includes("额度用尽"), String(thrown?.hint));
+
+  upstreamBody = JSON.stringify({ code: 1007, msg: "something else" });
+  thrown = null;
+  try {
+    await zcodeChat({ model: "GLM-5.3-Flash", max_tokens: 16, messages: [] }, { providerId: accountId });
+  } catch (e) {
+    thrown = e as { status?: number; hint?: string };
+  }
+  check("别的业务码也抛错", thrown !== null, "没抛");
+  check("状态是 502", thrown?.status === 502, String(thrown?.status));
+
+  upstreamBody = JSON.stringify({ type: "message", content: [{ type: "text", text: "ok" }] });
+  const ok = await zcodeChat({ model: "GLM-5.3-Flash", max_tokens: 16, messages: [] }, { providerId: accountId });
+  check("正常答复不抛错", ok?.response?.status === 200, String(ok?.response?.status));
+  const answer = await ok.response.json();
+  check("答复原样透传", answer?.content?.[0]?.text === "ok", JSON.stringify(answer));
+}
+
 await fake.close();
 fs.rmSync(DATA_DIR, { recursive: true, force: true });
 
