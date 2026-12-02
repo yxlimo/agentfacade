@@ -6,6 +6,6 @@
 
 ## 步骤
 - 读完 lib/zcode/{claim,marketing,auto-claim,transport,credits}.ts 与 lib/admin/service.ts、
-  proto/agentfacade/admin/v1/admin.proto、test/zcode-claim-check.ts。
+  proto/agentfacade/admin/v1/admin.proto、test/upstream/zcode-claim.ts。
 - 背景事实（不重新确认）：claim 必须带阿里云验证码头；验证码配置来自
   `GET /api/v1/client/configs`；可领与否由 `marketing/touch` 决定。

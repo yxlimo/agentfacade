@@ -54,7 +54,7 @@ async function openCheckin(screen: Screen, app: { open(): Promise<void> }): Prom
 /**
  * 给 workbuddy-cn 铺一个带会话的账号。
  *
- * 会话是铺进去的（形状与 test/fake-sessions.ts 那份一致），令牌是编造的：
+ * 会话是铺进去的（形状与 test/shared/fake-sessions.ts 那份一致），令牌是编造的：
  * 假上游不看它们，签到的每一条请求都落在假上游上。
  */
 async function seedWorkBuddyAccount(alias: string): Promise<string> {

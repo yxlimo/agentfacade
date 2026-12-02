@@ -1,6 +1,6 @@
-// test/timer-refresh-check.ts — 只有定时器换令牌。
+// test/account/timer-refresh.ts — 只有定时器换令牌。
 //
-//   node --experimental-strip-types test/timer-refresh-check.ts
+//   node --experimental-strip-types test/account/timer-refresh.ts
 //
 // refresh token 是轮换的：换一次就作废，而平台在看到同一份 token 被用了两次
 // 时，会把**整个会话**的令牌一起撤掉。所以同一份会话同一时刻只能有一个

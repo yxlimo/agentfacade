@@ -1,4 +1,4 @@
-// test/data-dir-setup.ts — set FACADE_DATA_DIR before any store() call.
+// test/shared/data-dir-setup.ts — set FACADE_DATA_DIR before any store() call.
 //
 // ESM evaluates every static import before any top-level statement of the
 // importing module. Some lib modules call store() while they are evaluated

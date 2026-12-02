@@ -1,6 +1,6 @@
-// test/open-platform-kind-check.ts — 开放平台（用户自己加的平台）接上以后的样子。
+// test/platform/open-platform-kind.ts — 开放平台（用户自己加的平台）接上以后的样子。
 //
-//   node --experimental-strip-types test/open-platform-kind-check.ts
+//   node --experimental-strip-types test/platform/open-platform-kind.ts
 //
 // 离线：临时数据目录 + 本进程里的假上游，不发真请求，不碰真凭据。
 //

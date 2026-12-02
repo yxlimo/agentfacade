@@ -1,6 +1,6 @@
-// test/fake-login-upstream.ts — 假的上游：只回答登录那几条路。
+// test/shared/fake-login-upstream.ts — 假的上游：只回答登录那几条路。
 //
-//   node --experimental-strip-types test/fake-login-upstream.ts [port]
+//   node --experimental-strip-types test/shared/fake-login-upstream.ts [port]
 //
 // 面板的登录对话框有四种形态（device / browser / password / token）。
 // 这一轮不真的登录任何平台：起一个假的上游，答 device code、答授权状态、

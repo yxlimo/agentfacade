@@ -15,7 +15,7 @@ Review 查出的缺陷：`lib/router/stream-limits.ts` 的 `clampStreamLimit` �
 4. 测试先红后绿：`Infinity` → 等于上限且 `streamLimitWasCapped(Infinity)` 为真；`-Infinity` → 表示关；
    `NaN` → 按选定的语义断言；守门断言「返回值永远不是 Infinity」。反证：撤掉修复后新增用例必须红。
 
-边界：只改 `lib/router/stream-limits.ts`、`lib/router/deliver.ts`（若需要）、`test/stream-limits-check.ts`。
+边界：只改 `lib/router/stream-limits.ts`、`lib/router/deliver.ts`（若需要）、`test/router/stream-limits.ts`。
 不许碰 `mise.toml`、`web/**`、`tests/**`、`proto/**`、`lib/gen/**`。
 
 ## Steps
@@ -30,7 +30,7 @@ Review 查出的缺陷：`lib/router/stream-limits.ts` 的 `clampStreamLimit` �
 - 改了 `lib/router/stream-limits.ts`：`Infinity` → 夹到上限；`-Infinity` → 关闸；`NaN` → 原样交回。
   `streamLimitWasCapped` 让 `Infinity` 判真（确实被夹了）。
 - 改了 `lib/router/deliver.ts` 的 `idleGates`：NaN 回落默认值并 `console.warn`（`??` 挡不住 NaN）。
-- 在 `test/stream-limits-check.ts` 加了非有限值的用例与守门断言（返回值永远不是 Infinity）。
+- 在 `test/router/stream-limits.ts` 加了非有限值的用例与守门断言（返回值永远不是 Infinity）。
 - `mise run typecheck` 通过。
 - **环境阻塞**：`mise run test` 全量跑在 `test:minimax:checkin` 处确定性失败：
   `attempt to write a readonly database`（SQLITE_READONLY）。根因：`test:minimax:checkin.ts` 顶部

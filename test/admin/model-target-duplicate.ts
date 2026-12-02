@@ -1,6 +1,6 @@
-// test/model-target-duplicate-check.ts — 主路由模型的目标不许重复；500 必须留痕。
+// test/admin/model-target-duplicate.ts — 主路由模型的目标不许重复；500 必须留痕。
 //
-//   node --experimental-strip-types test/model-target-duplicate-check.ts
+//   node --experimental-strip-types test/admin/model-target-duplicate.ts
 //
 // 离线：假上游一个都不碰（本文件连网关都不必起 —— 落库的那部分在进程内做）。
 //

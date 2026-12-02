@@ -1,6 +1,6 @@
-// test/stream-limits-check.ts — 两道闸与下层超时的关系，一次说清。
+// test/router/stream-limits.ts — 两道闸与下层超时的关系，一次说清。
 //
-//   node --experimental-strip-types test/stream-limits-check.ts
+//   node --experimental-strip-types test/router/stream-limits.ts
 //
 // 离线：只 import 两个模块，不起服务、不连任何上游、不监听端口。
 //

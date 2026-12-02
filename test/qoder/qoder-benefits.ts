@@ -1,6 +1,6 @@
-// test/qoder-benefits-check.ts — Qoder 的每日活动。
+// test/qoder/qoder-benefits.ts — Qoder 的每日活动。
 //
-//   node --experimental-strip-types test/qoder-benefits-check.ts
+//   node --experimental-strip-types test/qoder/qoder-benefits.ts
 //
 // 三个坑，都是实打实漏过积分的：
 //

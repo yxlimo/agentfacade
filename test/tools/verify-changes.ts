@@ -1,6 +1,6 @@
-// test/verify-changes-check.ts — 门禁选择器自己的语义。
+// test/tools/verify-changes.ts — 门禁选择器自己的语义。
 //
-//   node --experimental-strip-types test/verify-changes-check.ts
+//   node --experimental-strip-types test/tools/verify-changes.ts
 //
 // Offline: 规则表是纯函数，这里不跑任何门禁，也不碰网络。CLI 的「计划打印」
 // 用 --files 注入假路径来验，不去改生产路径。
@@ -69,13 +69,13 @@ check("mise.toml → check:misc", sameTasks(planTasks(["mise.toml"]), ["check:mi
 
 // ── smoke.sh 里跑的脚本必须有 mise 任务 ──
 //
-// 2026-11-xx 的事故：test/workbuddy-check.ts 只在 smoke.sh 里跑，mise 里没有
+// 2026-11-xx 的事故：test/core/workbuddy.ts 只在 smoke.sh 里跑，mise 里没有
 // 任务，反向依赖图建不到它。verify 因此选了 admin/routing/kinds/misc 全绿，
 // 六分钟后的 check 才在 workbuddy-check 的断言上红。守门的判据故意只限于
 // smoke.sh —— 别的脚本有各自的入口，不该被这条管到。
 
 const smokeText = readFileSync(path.join(ROOT, "test/smoke.sh"), "utf8");
-// 只抓「直接跑这个脚本」的行：test/serve.ts 是 smoke.sh 起的网关进程，
+// 只抓「直接跑这个脚本」的行：test/shared/serve.ts 是 smoke.sh 起的网关进程，
 // 后面跟着 --mock 等参数，它不是测试任务，也进不了反向依赖图。
 const smokeScripts = Array.from(
   smokeText.matchAll(/(?:^|[^\w./-])node\s+--experimental-strip-types\s+(test\/[\w./-]+\.ts)\s*$/gm),
@@ -235,7 +235,7 @@ check("同一输入两次输出一致", first === second);
 // ── 反向依赖：测试脚本直接 import 了改动文件，脚本所在的门禁也要跑 ──
 //
 // 事故复盘：2026-11-19 清 lib/router/catalog.ts 的死导出，当时
-// test/sensenova-intern-ai-check.ts（check:kinds）直接 import 了它；路径规则
+// test/upstream/sensenova-intern-ai.ts（check:kinds）直接 import 了它；路径规则
 // 只选了 admin + routing，check:kinds 没选上，坏掉的 import 没被任何门禁看见。
 // 现在那个测试已经改成 import lib/catalog/catalog-models.ts，所以用一份合成的
 // mise.toml 复现事故当时的形状 —— 规则靠解析 mise.toml，不靠手抄清单。
@@ -245,22 +245,22 @@ const incidentToml = `
 depends = ["test:sensenova:intern"]
 
 [tasks."test:sensenova:intern"]
-run = "node --experimental-strip-types test/sensenova-intern-ai-check.ts"
+run = "node --experimental-strip-types test/upstream/sensenova-intern-ai.ts"
 
 [tasks."check:misc"]
 depends = ["test:verify"]
 
 [tasks."test:verify"]
-run = "node --experimental-strip-types test/verify-changes-check.ts"
+run = "node --experimental-strip-types test/tools/verify-changes.ts"
 `;
 
 const incidentScripts: Record<string, string> = {
   // 静态、动态、side-effect 三种 import 都在这条规则里。
-  "test/sensenova-intern-ai-check.ts": [
-    'import { x } from "../lib/sensenova/quota.ts";',
-    'const { senseNovaCatalogModels } = await import("../lib/router/catalog.ts");',
+  "test/upstream/sensenova-intern-ai.ts": [
+    'import { x } from "../../lib/sensenova/quota.ts";',
+    'const { senseNovaCatalogModels } = await import("../../lib/router/catalog.ts");',
   ].join("\n"),
-  "test/verify-changes-check.ts": 'import { planTasks } from "../tools/verify-changes.ts";',
+  "test/tools/verify-changes.ts": 'import { planTasks } from "../../tools/verify-changes.ts";',
 };
 
 function incidentPlan(files: string[]) {
@@ -279,7 +279,7 @@ check(
     (hit) =>
       hit.task === "check:kinds" &&
       hit.source === "lib/router/catalog.ts" &&
-      hit.script === "test/sensenova-intern-ai-check.ts"
+      hit.script === "test/upstream/sensenova-intern-ai.ts"
   ),
   JSON.stringify(incident.imports)
 );

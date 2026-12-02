@@ -1,6 +1,6 @@
-// test/admin-claimable-check.ts — 平台那一层读到「名下有几个账号有可领额度」。
+// test/admin/admin-claimable.ts — 平台那一层读到「名下有几个账号有可领额度」。
 //
-//   node --experimental-strip-types test/admin-claimable-check.ts
+//   node --experimental-strip-types test/admin/admin-claimable.ts
 //
 // 离线：临时数据目录、假账号、手写的健康快照。面板打开时不能因此多问上游，
 // 这里也只走快照（lib/admin/upstreams.ts 的 claimableAccounts）。

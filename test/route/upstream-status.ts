@@ -1,6 +1,6 @@
-// test/upstream-status-check.ts — 传输层把上游自己的状态带在错误上。
+// test/route/upstream-status.ts — 传输层把上游自己的状态带在错误上。
 //
-//   node --experimental-strip-types test/upstream-status-check.ts
+//   node --experimental-strip-types test/route/upstream-status.ts
 //
 // 离线：假上游，不碰真平台，不花额度。
 //
@@ -16,7 +16,7 @@
 //   4. undici 的 body/headers 超时判成 timeout（不是 connection）。
 //
 // Qoder 的排队不在这里：它现在是老协议的告诉方式（200 的帧里一个错误帧），
-// 认它、等它、据它记 busy 都在 test/qoder-legacy-check.ts 里查。
+// 认它、等它、据它记 busy 都在 test/core/qoder-legacy.ts 里查。
 
 import fs from "node:fs";
 import http from "node:http";
@@ -205,7 +205,7 @@ console.log("");
 console.log("Qoder：老协议帧里带的状态也带上那一帧自己的正文");
 
 {
-  // 真形状：一条 200 的流，第一帧的壳上写着 500（test/legacy-wire.ts 的
+  // 真形状：一条 200 的流，第一帧的壳上写着 500（test/shared/legacy-wire.ts 的
   // legacyStatusErrorFrame）。那个状态与它自己那句话要一起留在错误上。
   status = 200;
   body = legacyStatusErrorFrame(500, "upstream frame failed", "500");

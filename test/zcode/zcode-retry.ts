@@ -1,6 +1,6 @@
-// test/zcode-retry-check.ts — an upstream's 4xx is not a 5xx to retry.
+// test/zcode/zcode-retry.ts — an upstream's 4xx is not a 5xx to retry.
 //
-//   node --experimental-strip-types test/zcode-retry-check.ts
+//   node --experimental-strip-types test/zcode/zcode-retry.ts
 //
 // Offline: temp data directory plus an in-process fake upstream. No real
 // upstream is contacted, no quota is spent.

@@ -1,6 +1,6 @@
-// test/account-weight-check.ts — 账号的权重，以及删账号要删干净。
+// test/admin/account-weight.ts — 账号的权重，以及删账号要删干净。
 //
-//   node --experimental-strip-types test/account-weight-check.ts
+//   node --experimental-strip-types test/admin/account-weight.ts
 //
 // 离线：只碰自己的数据库，不问任何上游。
 //

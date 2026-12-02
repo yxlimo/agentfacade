@@ -1,6 +1,6 @@
-// test/minimax-credits-view-check.ts — 面板的积分明细与路由的判定要一个口径。
+// test/minimax/minimax-credits-view.ts — 面板的积分明细与路由的判定要一个口径。
 //
-//   node --experimental-strip-types test/minimax-credits-view-check.ts
+//   node --experimental-strip-types test/minimax/minimax-credits-view.ts
 //
 // 离线：不问任何上游，明细是造出来的快照。
 //

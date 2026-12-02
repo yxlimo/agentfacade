@@ -1,6 +1,6 @@
-// test/route-e2e-check.ts — 主路由（聚合路由）与 fallback 的端到端自测。
+// test/e2e/route.ts — 主路由（聚合路由）与 fallback 的端到端自测。
 //
-//   node --experimental-strip-types test/route-e2e-check.ts
+//   node --experimental-strip-types test/e2e/route.ts
 //
 // 起一个假的上游：它能回答，也能按上游的模型名故意失败（500）。起网关，
 // 上游指向这个假上游 —— 不碰任何平台，不花 token。

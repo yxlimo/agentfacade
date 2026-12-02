@@ -1,6 +1,6 @@
-// test/platform-header-template-check.ts — 开放平台注入头模板的自测（全部离线）。
+// test/route/platform-header-template.ts — 开放平台注入头模板的自测（全部离线）。
 //
-//   node --experimental-strip-types test/platform-header-template-check.ts
+//   node --experimental-strip-types test/route/platform-header-template.ts
 //
 // 覆盖（交接单的 a–f 六组 + 反证钉住的用例）：
 //   a. 纯渲染：{session-id} 被替换、无占位符原样、多头保序、特殊字符的会话 id 不被破坏；

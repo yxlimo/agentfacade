@@ -1,6 +1,6 @@
-// test/health-cooldown-check.ts — /health 要说得出哪个账号在冷却。
+// test/route/health-cooldown.ts — /health 要说得出哪个账号在冷却。
 //
-//   node --experimental-strip-types test/health-cooldown-check.ts
+//   node --experimental-strip-types test/route/health-cooldown.ts
 //
 // 离线：起的是本进程里的网关，只读自己的数据库，不问任何上游。
 //

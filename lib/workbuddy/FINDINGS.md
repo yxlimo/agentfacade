@@ -13,7 +13,7 @@
 - tips：「这次调用没通过渠道校验，可能不是官方客户端发出的。请用官方版本重新发送。」
 
 那次答复录下来了：[`test/fixtures/workbuddy-channel-check-11128.json`](../../test/fixtures/workbuddy-channel-check-11128.json)，
-回归在 [`test/workbuddy-check.ts`](../../test/workbuddy-check.ts) 里。
+回归在 [`test/core/workbuddy.ts`](../../test/core/workbuddy.ts) 里。
 
 放行的那次也录了：[`test/fixtures/workbuddy-channel-check-accepted.json`](../../test/fixtures/workbuddy-channel-check-accepted.json)。
 两份是对照 —— 同一个账号、同一套请求头、同一个模型、同一个问题，**只差系统提示词开头那句**：
@@ -85,7 +85,7 @@
 顶层的 `cached_tokens` —— 一次答复里这些都报。回归里盯着前两个都在。
 
 （那份样本问的是「say ok」，没什么可缓存的，所以两个字段的值都是 0 —— 它证明的是
-「字段在」，不是「取第一个非零」那条口径。那条口径由 `test/dialect-cache-check.ts`
+「字段在」，不是「取第一个非零」那条口径。那条口径由 `test/core/dialect-cache.ts`
 拿真数字断。）
 
 两种方言的算法本身也不一样：OpenAI 的 `prompt_tokens` 是**全部**输入；Anthropic 的

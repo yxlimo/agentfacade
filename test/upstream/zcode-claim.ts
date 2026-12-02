@@ -1,6 +1,6 @@
-// test/zcode-claim-check.ts — ZCode 的活动免费额度：投放接口判据 + 领取。
+// test/upstream/zcode-claim.ts — ZCode 的活动免费额度：投放接口判据 + 领取。
 //
-//   node --experimental-strip-types test/zcode-claim-check.ts
+//   node --experimental-strip-types test/upstream/zcode-claim.ts
 //
 // 离线：上游是本地起的一个假 HTTP 服务，一个真请求都不发出去。
 //
@@ -38,7 +38,7 @@ import { captureLog } from "../shared/log-capture.ts";
 import { check, section, finish } from "../shared/harness.ts";
 
 // 会话层在模块求值时读配置，所以数据目录与假上游的地址要设好才能 import
-// （与 test/zcode-quota-check.ts 同一套做法）。
+// （与 test/upstream/zcode-quota.ts 同一套做法）。
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "zcode-claim-"));
 process.env.FACADE_DATA_DIR = DATA_DIR;
 

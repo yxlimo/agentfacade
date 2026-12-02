@@ -1,6 +1,6 @@
-// test/admin-login-check.ts — 登录授权的自测。
+// test/admin/admin-login.ts — 登录授权的自测。
 //
-//   node --experimental-strip-types test/admin-login-check.ts
+//   node --experimental-strip-types test/admin/admin-login.ts
 //
 // 不真的登录：起一个假的上游（回答 device code 与 state），看网关是不是把
 // 「开始」分派到了对的地方、状态机是不是按预期的走、半凭据有没有漏进日志。

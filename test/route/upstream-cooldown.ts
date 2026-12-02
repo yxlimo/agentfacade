@@ -1,6 +1,6 @@
-// test/upstream-cooldown-check.ts — 面板要看得见冷却。
+// test/route/upstream-cooldown.ts — 面板要看得见冷却。
 //
-//   node --experimental-strip-types test/upstream-cooldown-check.ts
+//   node --experimental-strip-types test/route/upstream-cooldown.ts
 //
 // 离线：临时数据目录，不起网关，不碰真平台，不花额度。
 //

@@ -77,7 +77,7 @@ extend:
 
 ## 范围
 
-`test/e2e.sh`、`test/route-e2e-check.ts`、`test/browser-*.sh`、`test/*.sh`（离线的那几个）。
+`test/e2e.sh`、`test/e2e/route.ts`、`test/browser-*.sh`、`test/*.sh`（离线的那几个）。
 
 ## 边界
 

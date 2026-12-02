@@ -1,6 +1,6 @@
-// test/dialect-stream-check.ts — 上游发来 `data: null` 这一帧时，转换器不能崩。
+// test/core/dialect-stream.ts — 上游发来 `data: null` 这一帧时，转换器不能崩。
 //
-//   node --experimental-strip-types test/dialect-stream-check.ts
+//   node --experimental-strip-types test/core/dialect-stream.ts
 //
 // 离线：只测一个纯函数（`openaiStreamToAnthropic`），不起网关，不连任何上游。
 //

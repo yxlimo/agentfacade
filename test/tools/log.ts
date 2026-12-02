@@ -1,6 +1,6 @@
-// test/log-check.ts — 日志出口的对外行为：默认逐字节、分流、级别、JSON、多参。
+// test/tools/log.ts — 日志出口的对外行为：默认逐字节、分流、级别、JSON、多参。
 //
-//   node --experimental-strip-types test/log-check.ts
+//   node --experimental-strip-types test/tools/log.ts
 //
 // lib/core/log.ts 是叶子模块，只读 env、不发请求、不碰库。这里用子进程跑它，
 // 分开收 stdout 与 stderr，再把看到的东西和 console.* 以前的行为对齐。

@@ -1,6 +1,6 @@
-// test/open-platforms-check.ts — 平台的数据源：表里的行。
+// test/platform/open-platforms.ts — 平台的数据源：表里的行。
 //
-//   node --experimental-strip-types test/open-platforms-check.ts
+//   node --experimental-strip-types test/platform/open-platforms.ts
 //
 // 离线：一个临时数据目录，不起服务，不发请求，不碰真凭据。
 //

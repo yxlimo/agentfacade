@@ -1,6 +1,6 @@
-// test/login-record-check.ts — 密码型平台退场后的登录语义。
+// test/admin/login-record.ts — 密码型平台退场后的登录语义。
 //
-//   node --experimental-strip-types test/login-record-check.ts
+//   node --experimental-strip-types test/admin/login-record.ts
 //
 // 原来的密码登录（SenseNova / TokenRhythm 自己的 kind）随厂商 kind 一起退场了：
 // 这两类平台迁移成开放平台（kind = openai），凭据就是面板上填的一把推理 Key。

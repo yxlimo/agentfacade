@@ -1,6 +1,6 @@
-// test/silence-e2e-check.ts — 上游安静下来的六种形状，端到端。
+// test/e2e/silence.ts — 上游安静下来的六种形状，端到端。
 //
-//   node --experimental-strip-types test/silence-e2e-check.ts
+//   node --experimental-strip-types test/e2e/silence.ts
 //
 // Offline: a fake upstream, the real gateway application (lib/router/app.ts —
 // handle() behind the real routes and the real error shape) and a real client

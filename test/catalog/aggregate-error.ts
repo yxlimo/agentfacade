@@ -1,6 +1,6 @@
-// test/aggregate-error-check.ts — 聚合路由：给客户端看哪一个错。
+// test/catalog/aggregate-error.ts — 聚合路由：给客户端看哪一个错。
 //
-//   node --experimental-strip-types test/aggregate-error-check.ts
+//   node --experimental-strip-types test/catalog/aggregate-error.ts
 //
 // 离线：假上游是本机的 http 服务，一个真请求都不发出去，不花任何额度。
 //

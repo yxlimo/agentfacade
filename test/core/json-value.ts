@@ -1,6 +1,6 @@
-// test/json-value-check.ts — the two narrow mouths of lib/dialect/json-value.ts
+// test/core/json-value.ts — the two narrow mouths of lib/dialect/json-value.ts
 //
-//   node --experimental-strip-types test/json-value-check.ts
+//   node --experimental-strip-types test/core/json-value.ts
 //
 // Offline: pure functions plus a fake upstream byte stream. No gateway, no real platform.
 //

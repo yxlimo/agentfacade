@@ -1,6 +1,6 @@
-// test/gateway-page-check.ts — an HTML gateway page is not an API answer.
+// test/route/gateway-page.ts — an HTML gateway page is not an API answer.
 //
-//   node --experimental-strip-types test/gateway-page-check.ts
+//   node --experimental-strip-types test/route/gateway-page.ts
 //
 // Offline: temp data directory plus an in-process fake upstream. No real
 // upstream is contacted, no quota is spent.

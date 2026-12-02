@@ -1,6 +1,6 @@
-// test/selection-check.ts — 共用包（lib/router/selection.ts）的语义。
+// test/router/selection.ts — 共用包（lib/router/selection.ts）的语义。
 //
-//   node --experimental-strip-types test/selection-check.ts
+//   node --experimental-strip-types test/router/selection.ts
 //
 // 离线：不碰网络，只测「挑一个候选」的规矩：
 //   1. single 只试权重最大的那个，失败就是失败，不换；

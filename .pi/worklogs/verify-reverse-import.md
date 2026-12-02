@@ -14,7 +14,7 @@
   打印里写明「import → check:X  [源文件 被 脚本 直接 import]」。
 - 解析失败 / 零个任务解析出来 → 全量 check。
 - tests/** 不进图。
-- `test/verify-changes-check.ts` 加回归用例。已有 25 项没有删减；其中
+- `test/tools/verify-changes.ts` 加回归用例。已有 25 项没有删减；其中
   handle.ts 那项把预期从 2 组加到 3 组 —— admin 的 model-visibility 测试
   确实直接 import 了它，这是新规则抓到的真依赖，不是放宽。
 

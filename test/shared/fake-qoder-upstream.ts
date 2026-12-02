@@ -1,6 +1,6 @@
-// test/fake-qoder-upstream.ts — 假的上游：一个能回答的 Qoder。
+// test/shared/fake-qoder-upstream.ts — 假的上游：一个能回答的 Qoder。
 //
-//   node --experimental-strip-types test/fake-qoder-upstream.ts [port]
+//   node --experimental-strip-types test/shared/fake-qoder-upstream.ts [port]
 //
 // 它说的是 Qoder 的那一套（CLI 自己的 COSY 协议）：请求的正文是按 Qoder 的
 // base64 编好的，key 在 model_config.key 里（gmodel 是 GLM-5.3，dmodel 是

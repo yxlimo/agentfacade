@@ -1,10 +1,10 @@
-// test/record-proxy.ts — record the upstream responses.
+// test/shared/record-proxy.ts — record the upstream responses.
 //
 // A reverse proxy that forwards to the real upstream and writes every response
 // down, so the fixtures the mock server replays are the real bytes and not
 // something written by hand.
 //
-//   node --experimental-strip-types test/record-proxy.ts [port]
+//   node --experimental-strip-types test/shared/record-proxy.ts [port]
 //
 // The first path segment picks the upstream:
 //

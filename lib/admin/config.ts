@@ -59,7 +59,7 @@ configString("ADMIN_CORS_ORIGINS", "");
 // 默认值必须与路由里那份一致：lib/router/stream-limits.ts 的
 // STREAM_FIRST_FRAME_DEFAULT_MS 与 STREAM_IDLE_DEFAULT_MS、lib/router/upstreams/policy.ts 的
 // ATTEMPT_BUDGET_DEFAULT_MS。第一个问的人定的默认值就是生效的那个，所以两边
-// 一旦飘了，改的是默认值本身；test/admin-config-check.ts 盯着这一致性。
+// 一旦飘了，改的是默认值本身；test/admin/admin-config.ts 盯着这一致性。
 configNumber("ROUTER_FIRST_FRAME_MS", STREAM_FIRST_FRAME_DEFAULT_MS);
 configNumber("ROUTER_STREAM_IDLE_MS", STREAM_IDLE_DEFAULT_MS);
 // 工具开头到了、参数还没来的那段等待。默认 0：不开这个计时，沿用中途那个窗口

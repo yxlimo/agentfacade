@@ -379,7 +379,7 @@ async function handle(
 /**
  * 请求体里那个模型。
  *
- * Qoder 老协议的正文是它自己那套 base64（`test/legacy-wire.ts` 解），别的是
+ * Qoder 老协议的正文是它自己那套 base64（`test/shared/legacy-wire.ts` 解），别的是
  * 普通的 JSON。都不是就空串 —— 不猜。
  */
 function modelOf(raw: string): string {

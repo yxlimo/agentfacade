@@ -1,4 +1,4 @@
-// test/fixture-name.ts — how a fixture is named.
+// test/shared/fixture-name.ts — how a fixture is named.
 //
 // The recorder, the mock server and the capture script have to agree on it, so
 // it lives in one place.

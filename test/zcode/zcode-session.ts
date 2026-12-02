@@ -1,6 +1,6 @@
-// test/zcode-session-check.ts — ZCode 的会话：什么时候算有效，到期时间不知道时怎么办。
+// test/zcode/zcode-session.ts — ZCode 的会话：什么时候算有效，到期时间不知道时怎么办。
 //
-//   node --experimental-strip-types test/zcode-session-check.ts
+//   node --experimental-strip-types test/zcode/zcode-session.ts
 //
 // 官方客户端的 zcode JWT 里没有 exp：有效期由平台说了算，客户端自己也不记
 // 到期时间。所以「不知道什么时候过期」是常态，不是异常 —— 早先那个把

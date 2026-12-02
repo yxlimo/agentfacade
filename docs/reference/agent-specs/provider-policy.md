@@ -66,7 +66,7 @@ export async function select<T>(options: SelectionOptions<T>): Promise<T>;
   不可降级 → 立刻抛；全试完 → 抛 `failure` 造的错误（默认用最后一个错误）。
 - 候选按权重降序；权重相同时保持传入次序。
 
-主路由改造：`handleAggregate` 改为调用 `select`，行为不变（现有 `test/aggregate.sh`、`test/route-e2e-check.ts` 必须仍然通过）。主路由**不注入** `degradable`。
+主路由改造：`handleAggregate` 改为调用 `select`，行为不变（现有 `test/aggregate.sh`、`test/e2e/route.ts` 必须仍然通过）。主路由**不注入** `degradable`。
 
 ## 4. upstream 侧封装（be-core 建）
 

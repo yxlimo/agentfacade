@@ -1,6 +1,6 @@
-// test/model-visibility-check.ts — 额度用尽/冷却不让模型从目录里消失。
+// test/admin/model-visibility.ts — 额度用尽/冷却不让模型从目录里消失。
 //
-//   node --experimental-strip-types test/model-visibility-check.ts
+//   node --experimental-strip-types test/admin/model-visibility.ts
 //
 // 离线：只有一份手写的健康快照，一个上游都不问。
 //

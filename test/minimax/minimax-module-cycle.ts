@@ -1,7 +1,7 @@
-// test/minimax-module-cycle-check.ts — the MiniMax modules load, whichever one
+// test/minimax/minimax-module-cycle.ts — the MiniMax modules load, whichever one
 // is the entry.
 //
-//   node --experimental-strip-types test/minimax-module-cycle-check.ts
+//   node --experimental-strip-types test/minimax/minimax-module-cycle.ts
 //
 // lib/minimax/auth.ts, oauth.ts and transport.ts are in one import cycle
 // (auth → oauth → providers → platforms → kinds → transport → auth). A

@@ -1,6 +1,6 @@
-// test/zcode-system-check.ts — the `system` array the gateway sends to ZCode.
+// test/core/zcode-system.ts — the `system` array the gateway sends to ZCode.
 //
-//   node --experimental-strip-types test/zcode-system-check.ts
+//   node --experimental-strip-types test/core/zcode-system.ts
 //
 // Offline: no request goes to ZCode. The reference is the 4.0 official segment
 // kept at tools/probes/zcode-4.0/segment1.txt and what the live upstream
@@ -20,7 +20,7 @@ import { check, finish } from "../shared/harness.ts";
 
 // The ZCode session layer reads config while the module is evaluated, so the
 // import happens after the data directory is set (same reason as
-// test/zcode-headers-check.ts).
+// test/zcode/zcode-headers.ts).
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "zcode-system-"));
 process.env.FACADE_DATA_DIR = DATA_DIR;
 

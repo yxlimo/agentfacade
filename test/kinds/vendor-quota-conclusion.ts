@@ -1,6 +1,6 @@
-// test/vendor-quota-conclusion-check.ts — 三家厂商 kind 的额度探测结论。
+// test/kinds/vendor-quota-conclusion.ts — 三家厂商 kind 的额度探测结论。
 //
-//   node --experimental-strip-types test/vendor-quota-conclusion-check.ts
+//   node --experimental-strip-types test/kinds/vendor-quota-conclusion.ts
 //
 // 离线：三家上游都是本地假服务，不发真请求。
 //

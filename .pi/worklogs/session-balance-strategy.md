@@ -7,4 +7,4 @@
 4. `lib/catalog/aggregate.ts` / `lib/router/catalog.ts` 的 strategy 类型加 `balance`（handle 的 select 签名需要）。
 5. `lib/admin/models.ts` 接受 balance；`lib/admin/config.ts` 登记 SESSION_HEADER（热设置、USER_FACING、描述、标签）。
 6. `proto` 注释改三个值（不跑 proto）。
-7. `test/session-balance-check.ts` + mise 任务 `test:router:session-balance`，挂进 `test` 与 `check:routing`。反证三次。
+7. `test/system/session-balance.ts` + mise 任务 `test:router:session-balance`，挂进 `test` 与 `check:routing`。反证三次。

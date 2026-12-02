@@ -180,7 +180,7 @@ review 的意见里必须逐条给结论（「成立 / 违反 / 未改动」）�
 - **fork PR 的 CI 卡在 `action_required`**：不是失败，是等维护者批准（`0s`）。用 `gh api -X POST repos/<owner>/<repo>/actions/runs/<id>/approve` 批准，再看结果。
 - **`org/repo` 要显式指定**：本仓库的 `origin` 指向另一个仓库，`gh pr list` 不带 `-R` 会返回空。
 - **临时 worktree 放 `~/projects/worktrees/`**，不要放 `/tmp`：跨文件系统时 pnpm 的硬链接退化成复制（247M vs 34M）。
-- **worktree 里没有 `web/dist`**：`test/admin-contract-check.ts` 有面板静态托管那一段，不先构建面板该段必红。先 `mise run web:build`。
+- **worktree 里没有 `web/dist`**：`test/system/admin-contract.ts` 有面板静态托管那一段，不先构建面板该段必红。先 `mise run web:build`。
 - **不要在 shell 里手敲 `pnpm`**：会继承当前 `NODE_OPTIONS`（Node 26 已删的 flag 会让它直接报错）。一律 `mise run <task>` 或 `mise exec -- pnpm ...`。
 - **子代理调 `grep`/`find` 不带 `path`**：沙箱把空 path 当仓库根，连续几次就 latch 停机。
   派单时明确要求带 `path`。

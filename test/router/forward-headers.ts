@@ -1,6 +1,6 @@
-// test/forward-headers-check.ts — what the upstream actually receives
+// test/router/forward-headers.ts — what the upstream actually receives
 //
-//   node --experimental-strip-types test/forward-headers-check.ts
+//   node --experimental-strip-types test/router/forward-headers.ts
 //
 // Offline: the upstream is an http server on loopback, no request leaves the machine.
 //

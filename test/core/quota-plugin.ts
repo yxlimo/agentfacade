@@ -1,6 +1,6 @@
-// test/quota-plugin-check.ts — 额度插件：注册表、七牛那一份、开放平台怎么用它。
+// test/core/quota-plugin.ts — 额度插件：注册表、七牛那一份、开放平台怎么用它。
 //
-//   node --experimental-strip-types test/quota-plugin-check.ts
+//   node --experimental-strip-types test/core/quota-plugin.ts
 //
 // 离线：门户是假上游（globalThis.fetch 在这里被换掉），凭据是编的，数据库是
 // 临时目录。没有任何一次请求出机器。

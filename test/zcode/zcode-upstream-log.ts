@@ -1,6 +1,6 @@
-// test/zcode-upstream-log-check.ts — 上游拒了的时候，它的正文要落进日志。
+// test/zcode/zcode-upstream-log.ts — 上游拒了的时候，它的正文要落进日志。
 //
-//   node --experimental-strip-types test/zcode-upstream-log-check.ts
+//   node --experimental-strip-types test/zcode/zcode-upstream-log.ts
 //
 // Offline: a temp data directory plus an in-process fake upstream. No real
 // upstream is contacted, no quota is spent.

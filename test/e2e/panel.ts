@@ -1,8 +1,8 @@
-// test/panel-e2e-check.ts — 面板上的那几处，在真浏览器里点一遍。
+// test/e2e/panel.ts — 面板上的那几处，在真浏览器里点一遍。
 //
-//   node --experimental-strip-types test/panel-e2e-check.ts
+//   node --experimental-strip-types test/e2e/panel.ts
 //
-// 起一个真网关（test/harness.ts，随机端口，临时数据目录）+ agent-browser 打开
+// 起一个真网关（test/shared/harness.ts，随机端口，临时数据目录）+ agent-browser 打开
 // `/admin/`，用数据目录里的 admin-token 进面板。数据全用面板那条接口（Connect）
 // 铺出来：一个 openai 方言的平台，行里 12 个模型，一个开着的账号。
 //

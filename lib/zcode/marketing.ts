@@ -26,7 +26,7 @@ import { ZCODE_CLAIM_APP_VERSION } from "./claim.ts";
 import { ZCODE_CLIENT_LANGUAGE, zcodePlatformHeaders } from "./transport.ts";
 import type { Json } from "../core/json.ts";
 
-/** 投放接口的路径。探针配置里的那条「可领」判据必须指向它（见 test/probe-check.ts）。 */
+/** 投放接口的路径。探针配置里的那条「可领」判据必须指向它（见 test/tools/probe.ts）。 */
 export const ZCODE_MARKETING_TOUCH_PATH = "/api/v1/marketing/touch";
 
 /** 投放接口的完整 URL。 */

@@ -1,6 +1,6 @@
-// test/session-map-check.ts — 客户端会话 id → 上游会话 id 的映射。
+// test/route/session-map.ts — 客户端会话 id → 上游会话 id 的映射。
 //
-//   node --experimental-strip-types test/session-map-check.ts
+//   node --experimental-strip-types test/route/session-map.ts
 //
 // 离线：不问任何平台。
 

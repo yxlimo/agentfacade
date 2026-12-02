@@ -1,6 +1,6 @@
-// test/sensenova-check.ts — SenseNova 模块里那些不需要网络的逻辑。
+// test/sensenova/sensenova.ts — SenseNova 模块里那些不需要网络的逻辑。
 //
-//   node --experimental-strip-types test/sensenova-check.ts
+//   node --experimental-strip-types test/sensenova/sensenova.ts
 //
 // 覆盖的是最容易写错、又最难在真机上发现的几处：池子的分类、扣减顺序、
 // 窗口的算法、cookie 的拼法、key 的掩码、错误的归类。

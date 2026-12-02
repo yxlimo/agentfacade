@@ -1,6 +1,6 @@
-// test/credential-fault-check.ts — 凭据这一档的故障：路由与派发答什么。
+// test/router/credential-fault.ts — 凭据这一档的故障：路由与派发答什么。
 //
-//   node --experimental-strip-types test/credential-fault-check.ts
+//   node --experimental-strip-types test/router/credential-fault.ts
 //
 // 离线：一个请求都不发出去（这里只走到「答什么」这一步，连假上游都不起）。
 //

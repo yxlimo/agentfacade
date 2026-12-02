@@ -1,6 +1,6 @@
-// test/zcode-claim-manual-check.ts — 面板点一次「领取」的那条路（后端那一半）。
+// test/upstream/zcode-claim-manual.ts — 面板点一次「领取」的那条路（后端那一半）。
 //
-//   node --experimental-strip-types test/zcode-claim-manual-check.ts
+//   node --experimental-strip-types test/upstream/zcode-claim-manual.ts
 //
 // 离线：上游是本地起的一个假 HTTP 服务，一个真请求都不发出去（账号 14 那边
 // 一律不碰）。
@@ -36,7 +36,7 @@ import { captureLog } from "../shared/log-capture.ts";
 import { check, section, finish } from "../shared/harness.ts";
 
 // 会话层在模块求值时读配置，所以数据目录与假上游的地址要设好才能 import
-// （与 test/zcode-claim-check.ts 同一套做法）。
+// （与 test/upstream/zcode-claim.ts 同一套做法）。
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "zcode-claim-manual-"));
 process.env.FACADE_DATA_DIR = DATA_DIR;
 

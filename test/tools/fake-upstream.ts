@@ -1,6 +1,6 @@
-// test/fake-upstream-check.ts — 假上游模块与探针两个离线开关的自检。
+// test/tools/fake-upstream.ts — 假上游模块与探针两个离线开关的自检。
 //
-//   node --experimental-strip-types test/fake-upstream-check.ts
+//   node --experimental-strip-types test/tools/fake-upstream.ts
 //
 // 覆盖：
 //   · startFakeUpstream：默认响应、requests 按序记录（含 body）、自定义 handler
@@ -75,7 +75,7 @@ const watcher = await startFakeUpstream();
 
 // ── 探针的 --dry-run / --fake ────────────────────────────────────────────
 
-// 临时数据目录 + 一个假账号的会话（同 test/probe-check.ts 的做法）。
+// 临时数据目录 + 一个假账号的会话（同 test/tools/probe.ts 的做法）。
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "fake-upstream-check-"));
 process.env.FACADE_DATA_DIR = dataDir;
 process.env.ZCODE_BASE_URL = watcher.url;

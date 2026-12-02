@@ -1,6 +1,6 @@
-// test/deliver-backpressure-check.ts — 客户端读得慢时，流不能被砍断。
+// test/router/deliver-backpressure.ts — 客户端读得慢时，流不能被砍断。
 //
-//   node --experimental-strip-types test/deliver-backpressure-check.ts
+//   node --experimental-strip-types test/router/deliver-backpressure.ts
 //
 // 离线：起一个本地的假上游和一个真的 HTTP 服务，不连任何真平台。
 //

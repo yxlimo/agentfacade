@@ -1,4 +1,4 @@
-// test/fake-sessions.ts — write the sessions the offline test needs.
+// test/shared/fake-sessions.ts — write the sessions the offline test needs.
 //
 // The self-test runs against the mock upstream, but the router still wants a
 // credential for every upstream it is asked to serve: without one it starts
@@ -12,7 +12,7 @@
 // fresh install has every built-in upstream off. So this script turns on the
 // ones the offline test needs — the same thing the panel's switch does.
 //
-//   node test/fake-sessions.ts
+//   node test/shared/fake-sessions.ts
 
 import { setSecret } from "../../lib/store/index.ts";
 import { addAccount } from "../../lib/platform/providers.ts";
@@ -67,7 +67,7 @@ function workBuddy() {
 const ON = process.env.TEST_UPSTREAMS ?? "qoder,qoder-cn,workbuddy-cn";
 const on = ON.split(",").map((id) => id.trim()).filter(Boolean);
 const accountOf: Record<string, string> = {};
-// 厂商行的常量地址是真上游；测试里真地址由 test/serve.ts 的 env 说
+// 厂商行的常量地址是真上游；测试里真地址由 test/shared/serve.ts 的 env 说
 // （如 TOKENRHYTHM_INFER_BASE 指向假上游）。有 env 就盖掉常量，别让离线测试
 // 打真上游。别的厂商还没进 TEST_UPSTREAMS 矩阵；进来的照这个样子给 env。
 const VENDOR_ENV_BASE: Record<string, string> = {

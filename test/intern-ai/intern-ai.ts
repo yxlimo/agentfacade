@@ -1,6 +1,6 @@
-// test/intern-ai-check.ts — intern-ai 模块里那些不需要网络的逻辑。
+// test/intern-ai/intern-ai.ts — intern-ai 模块里那些不需要网络的逻辑。
 //
-//   node --experimental-strip-types test/intern-ai-check.ts
+//   node --experimental-strip-types test/intern-ai/intern-ai.ts
 //
 // 覆盖的是最容易写错、又最难在真机上发现的几处：人机校验那一类错误的归类、
 // 密码加密的形状、墨点余额和批次的解析、墨点怎么算（平台的公式，例子是官方

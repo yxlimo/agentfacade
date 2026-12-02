@@ -10,7 +10,7 @@
 Error: attempt to write a readonly database (SQLITE_READONLY) at lib/store/index.ts:629 migrateSimulatedClients
 ```
 
-根因（任务已查实）：`test/minimax-checkin-check.ts` 第 12 行有静态 import：
+根因（任务已查实）：`test/minimax/minimax-checkin.ts` 第 12 行有静态 import：
 
 ```ts
 import { claimableDay, claimedToday, streak, type SigninPanel } from "../lib/minimax/checkin.ts";
@@ -25,7 +25,7 @@ checkin.ts → auth.ts → oauth.ts → warn-ms.ts → configNumber → store()
 `store()` 在模块加载时读 `BUDDY_DATA_DIR`。测试文件第 107-108 行想「先设目录再引入 store」，但那两行在静态 import 求值完之后才跑，此时 `store()` 早已绑定默认目录。
 
 要做的：
-1. 让数据目录在任何触及 `store()` 的模块被求值之前就设好。造一个小模块（如 `test/data-dir-setup.ts`），在模块顶层设 `process.env.BUDDY_DATA_DIR`（已有值就别覆盖），测试文件**第一个** import 它。放在 `lib/` 之外的 `test/` 下。
+1. 让数据目录在任何触及 `store()` 的模块被求值之前就设好。造一个小模块（如 `test/shared/data-dir-setup.ts`），在模块顶层设 `process.env.BUDDY_DATA_DIR`（已有值就别覆盖），测试文件**第一个** import 它。放在 `lib/` 之外的 `test/` 下。
    不许靠「把静态 import 改成动态」回避。
 2. 同族测试一起查：`grep -rn "BUDDY_DATA_DIR" test/*.ts`，逐个看哪些是「设目录在静态 import 之后」的同类隐患，给结论表，只修确实有隐患的。
 3. 测试自己的行为不能变：断言一条不许少、不许放宽。
@@ -47,7 +47,7 @@ checkin.ts → auth.ts → oauth.ts → warn-ms.ts → configNumber → store()
   `getConfig` → `store()` → `dbPath()` → `dataDir()` 读 `BUDDY_DATA_DIR`。ESM 静态 import 先求值，
   所以测试文件第 108 行设 `BUDDY_DATA_DIR` 太晚。
 - 发现这是预存问题：`.pi/worklogs/stream-limit-nonfinite.md` 已记录同一环境阻塞（其它子代理也撞到）。
-- 写了 `test/data-dir-setup.ts`：模块顶层若 `BUDDY_DATA_DIR` 未设则 `mkdtempSync` 一个临时目录。
+- 写了 `test/shared/data-dir-setup.ts`：模块顶层若 `BUDDY_DATA_DIR` 未设则 `mkdtempSync` 一个临时目录。
   测试文件第一个 import 它（`import "./data-dir-setup.ts";`），放在 `checkin.ts` 静态 import 之前。
 - 红→绿：修复前 `mise run test:minimax:checkin` 报 `SQLITE_READONLY` at `migrateSimulatedClients`；
   修复后同一命令 `pass=19 fail=0` 全绿。

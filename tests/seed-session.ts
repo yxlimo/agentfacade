@@ -10,7 +10,7 @@
 // （lib/admin/platform-state.ts 的判定顺序里，凭据那一关在排队前面）。而 Qoder
 // 的登录要人在浏览器里点同意，那份「同意」之后上游给的答复没有录下来 —— 编一份
 // 就等于假造上游说过的话。所以这一步只把**会话**铺进去，形状与
-// test/fake-sessions.ts 给后端测试铺的那份一模一样，令牌是编造的。
+// test/shared/fake-sessions.ts 给后端测试铺的那份一模一样，令牌是编造的。
 //
 // 铺完之后：请求仍然从真网关发出去、真的走到假上游、真的被上游排进队列 ——
 // 「排队中」这个状态是被两次真请求推出来的，不是写进去的。
@@ -35,7 +35,7 @@ const year = now + 365 * 24 * 3600 * 1000;
 /** 会话令牌：给第三段就用它，否则还是那份默认的样例。 */
 const TOKEN = accessToken || 'dt-E2E-TESTONLY-access'; // privacy:allow — 编造的样例
 
-/** Qoder 的会话：字段与 test/fake-sessions.ts 那份一致，值是编造的样例。 */
+/** Qoder 的会话：字段与 test/shared/fake-sessions.ts 那份一致，值是编造的样例。 */
 function qoder(region: 'global' | 'cn') {
   return {
     schemaVersion: 1,
@@ -55,7 +55,7 @@ function qoder(region: 'global' | 'cn') {
   };
 }
 
-/** WorkBuddy 的会话：字段与 test/fake-sessions.ts 那份一致，值是编造的样例。 */
+/** WorkBuddy 的会话：字段与 test/shared/fake-sessions.ts 那份一致，值是编造的样例。 */
 function workBuddy() {
   return {
     accessToken: TOKEN, // privacy:allow — 编造的样例

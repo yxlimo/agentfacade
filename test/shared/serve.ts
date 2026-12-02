@@ -1,12 +1,12 @@
-// test/serve.ts — 给 shell 脚本用的网关启动器。
+// test/shared/serve.ts — 给 shell 脚本用的网关启动器。
 //
-//   node --experimental-strip-types test/serve.ts --mock --ready-file /tmp/ready.json
+//   node --experimental-strip-types test/shared/serve.ts --mock --ready-file /tmp/ready.json
 //
 // 为什么有它：五个 shell 脚本（smoke / aggregate / capture / 两个浏览器脚本）
 // 原来各自挑端口、自己 spawn、自己等 /health。固定端口（6698/6699、6708/6709、
 // 6792/6793、6797/6798）撞上别人就整跑失败，失败时子进程还没人收。
 //
-// 这里把它收口到 test/harness.ts：端口由 helper 挑（撞了换号再来），起来之后
+// 这里把它收口到 test/shared/harness.ts：端口由 helper 挑（撞了换号再来），起来之后
 // 归属探针确认「答话的是我们」，进程退出时一定杀干净。shell 只负责拿一行
 // JSON（base / port / dataDir / token），其余照旧。
 //
@@ -21,11 +21,11 @@ import { freePort, startGateway, type Gateway } from "./harness.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
-const USAGE = `用法：node --experimental-strip-types test/serve.ts [选项]
+const USAGE = `用法：node --experimental-strip-types test/shared/serve.ts [选项]
 
   --data-dir <dir>     网关的数据目录；不给就建一个临时的（退出时删掉）
   --upstream <base>    假上游基址：把各平台的上游都指过去
-  --mock               自己起 test/mock-server.ts，并把它当作上游
+  --mock               自己起 test/shared/mock-server.ts，并把它当作上游
   --env K=V            额外的环境变量，可重复；覆盖上面的默认值
   --ready-file <path>  起来之后把 {"base","port","dataDir","token"} 写进这个文件
   --log-file <path>    进程收尾时把网关的输出写到这个文件

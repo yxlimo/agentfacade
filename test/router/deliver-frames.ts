@@ -1,6 +1,6 @@
-// test/deliver-frames-check.ts — the message_start frame the client can read.
+// test/router/deliver-frames.ts — the message_start frame the client can read.
 //
-//   node --experimental-strip-types test/deliver-frames-check.ts
+//   node --experimental-strip-types test/router/deliver-frames.ts
 //
 // 离线：只测一个纯函数，不起网关，不连任何上游。
 //

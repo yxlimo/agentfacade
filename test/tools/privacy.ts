@@ -1,6 +1,6 @@
-// test/privacy-check.ts — the privacy scanner's own semantics.
+// test/tools/privacy.ts — the privacy scanner's own semantics.
 //
-//   node --experimental-strip-types test/privacy-check.ts
+//   node --experimental-strip-types test/tools/privacy.ts
 //
 // Offline: nothing here touches the network and nothing touches a real
 // account. The samples are made up, they only have the shape.

@@ -33,7 +33,7 @@
 
 ### 3. lib/admin/accounts.ts 不可达厂商 kind case
 - 运行时验证 kindOf：sensenova / intern-ai / tokenrhythm / qiniu / xinghuo 全部 NULL（厂商 kind 退场）。
-- provider.kind 从平台行派生（lib/platform/providers.ts toRow：`known?.kind`），厂商平台行 kind='openai'（test/vendor-platform.ts 与 lib/store/index.ts migrateLegacyVendorKinds 一致）。
+- provider.kind 从平台行派生（lib/platform/providers.ts toRow：`known?.kind`），厂商平台行 kind='openai'（test/shared/vendor-platform.ts 与 lib/store/index.ts migrateLegacyVendorKinds 一致）。
 - 删除 testTarget 里 case sensenova/intern-ai/tokenrhythm/qiniu/xinghuo、refreshTarget 里 case tokenrhythm、forgetAccountRecords 里 `if (kind === "tokenrhythm")`。
 - forgetAccountRecords 的 `kind` 参数随分支一起删除，两个调用点（logoutAccount/deleteAccount）同步去掉实参。
 - 连带删除仅被这些 case 用到的 import。
@@ -41,7 +41,7 @@
 ### 4. 三家 transport 推理侧残留
 - `senseNovaChat`（lib/sensenova/transport.ts）、`internAiChat`（lib/intern-ai/transport.ts）：全仓库（含 test）零调用点，直调 openAiPlatformChat 的薄壳 → 删。
 - `lib/tokenrhythm/transport.ts`：父级实测确认上游不再有那个失效场景，`tokenRhythmChat` 及其整簇（`restoreReasoningContent`、`inferenceAccount`、`TokenRhythmBusyError`、`isRelayBusy`、`busyDetail`、`upstreamSaid`）一并删除。保留 `TokenRhythmNoBalanceError`（policy.ts / provider-selection.ts / balance.ts 在用）。文件只剩这一个类。
-- `test/cooldown-single-check.ts`：删掉直接调 `tokenRhythmChat` 的那几处与随之无用的夹具（tokenrhythm 账号、TOKENRHYTHM_INFER_BASE、TokenRhythmBusyError），workbuddy 用例保留。「忙→server→不记冷却」的验证在 cooldown-check.ts 已有同等覆盖（server 5xx 不记冷却），此处不重复补。
+- `test/route/cooldown-single.ts`：删掉直接调 `tokenRhythmChat` 的那几处与随之无用的夹具（tokenrhythm 账号、TOKENRHYTHM_INFER_BASE、TokenRhythmBusyError），workbuddy 用例保留。「忙→server→不记冷却」的验证在 cooldown-check.ts 已有同等覆盖（server 5xx 不记冷却），此处不重复补。
 
 ### 5. writeTokenRhythmKey（lib/tokenrhythm/keys.ts）
 - 零调用点。

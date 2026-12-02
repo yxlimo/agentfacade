@@ -9,7 +9,7 @@ service.ts 要先拆模块，拆完再开工。本文只记「改哪里、为什
 - `lib/admin/platform-headers.ts`：纯数据层。常量、类型、校验、渲染、存储序列化、400 文案。
 - `lib/admin/platform-header-injection.ts`：注入层。`resolveForwardedHeaders()`，把会话提取与头模板接起来。
 
-**尚未写的文件**：`test/platform-header-template-check.ts` 没写（原派单以为它已存在）。
+**尚未写的文件**：`test/route/platform-header-template.ts` 没写（原派单以为它已存在）。
 它依赖会话模块、store 内部结构和假上游，见文末「测试」一节。
 
 ## 一、每个已有文件要改哪里、加什么、为什么
@@ -88,7 +88,7 @@ service.ts 要先拆模块，拆完再开工。本文只记「改哪里、为什
 ### 5. `mise.toml`（按 `99b9f25` 基线，已有 `test:router:session-balance`）
 
 - 新增 `[tasks."test:platform-header-template"]`：
-  `run = "node --experimental-strip-types test/platform-header-template-check.ts"`。
+  `run = "node --experimental-strip-types test/route/platform-header-template.ts"`。
 - 把 `"test:platform-header-template"` 加进 `[tasks.test]` 的 depends 和
   `[tasks."check:admin"]` 的 depends。为什么：离线、进单测矩阵与 check:admin。
 
@@ -134,7 +134,7 @@ function validateHeaderTemplates(raw: unknown):
 
 - **注入点只有一处**：`lib/router/handle.ts` 的 `callUpstream()` 里
   `if (kind?.openPlatform)` 那块，在 deny-list 透传（`clientForwardHeaders`）之后、`try` 之前。
-  不要改 `lib/route/agent.ts` 的 `clientForwardHeaders` 本身（模拟端与既有 `test/session-check.ts`
+  不要改 `lib/route/agent.ts` 的 `clientForwardHeaders` 本身（模拟端与既有 `test/route/session.ts`
   都用它，改了会串味），也不要改 `lib/router/upstreams/open-platform.ts` 的
   `attributionHeaders`（那里没有 body、也没有平台 label，取不到会话）。
 - **模拟端一个字都别动**（qoder / workbuddy / minimax / zcode）：它们的请求照客户端指纹重建，
@@ -160,13 +160,13 @@ function validateHeaderTemplates(raw: unknown):
 
 ## 五、测试（还没写）
 
-`test/platform-header-template-check.ts` 需要处理 a–f 六组，全部离线：
+`test/route/platform-header-template.ts` 需要处理 a–f 六组，全部离线：
 
 - a 纯函数：`{session-id}` 被替换、无占位符原样、多头保序、`sess-1` 不被破坏 —— 用
   `renderHeaderTemplates()`，现在就能写（只依赖已提交的新文件）。
 - b 校验：非法头名（空格/冒号）、CRLF、超长、超 20 条、空值逐条被拒且报错说清哪一条 —— 用
   `validateHeaderTemplates()`，现在就能写。
-- c 注入：`test/fake-upstream.ts` 起假上游，配 `x-opencode-session: {session-id}`，
+- c 注入：`test/shared/fake-upstream.ts` 起假上游，配 `x-opencode-session: {session-id}`，
   请求带 `x-session-affinity: S1`，断言假上游收到的头是 `S1` —— 依赖 store 落库 + handle 注入 +
   会话模块，等拆完模块再写。
 - d 400：配了占位符但没有任何会话来源 → 400，用假上游自己的 `fake.requests.length` 断言

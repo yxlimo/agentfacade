@@ -1,6 +1,6 @@
-// test/admin-login-session-cleanup-check.ts — 删账号要把它的登录会话一起清掉。
+// test/admin/admin-login-session-cleanup.ts — 删账号要把它的登录会话一起清掉。
 //
-//   node --experimental-strip-types test/admin-login-session-cleanup-check.ts
+//   node --experimental-strip-types test/admin/admin-login-session-cleanup.ts
 //
 // 离线：只写临时库，不发真请求，只往 cache 表里写编造的登录会话。
 //

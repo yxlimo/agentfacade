@@ -1,6 +1,6 @@
-// test/dialect-cache-check.ts — 缓存那部分输入，两种方言的算法不一样。
+// test/core/dialect-cache.ts — 缓存那部分输入，两种方言的算法不一样。
 //
-//   node --experimental-strip-types test/dialect-cache-check.ts
+//   node --experimental-strip-types test/core/dialect-cache.ts
 //
 // 离线：只测转换器里的纯函数，不起网关，不连任何上游。
 //

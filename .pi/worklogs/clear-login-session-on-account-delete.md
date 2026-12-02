@@ -11,5 +11,5 @@
 - 已读 `lib/admin/login.ts`、`lib/admin/accounts.ts`，确认 `cleanupLogins`/`loginsOf`/`cancelLogin`/`pollLoop` 的现状。
 - `login-flow.ts` 的轮询用 `sleep` 循环，没有按 loginId 记账的定时器句柄；`pollLoop` 在 `runPoll` 返回后读 `loadLogin()`，行删掉就不写回。停轮询靠 `cancelLogin`（把会话标成非 pending）。
 - 实现：`login.ts` 加 `forgetLogins(accountId)`，先 `cancelLogin` 每条 pending，再 `deleteCached` 删行；`accounts.ts` 的 `forgetAccountRecords` 开头调用它，注释写明 id 复用理由。
-- 测试：`test/admin-login-session-cleanup-check.ts`，13 项，含「另一个账号的会话不误伤」与「全删光后复用 id」。
+- 测试：`test/admin/admin-login-session-cleanup.ts`，13 项，含「另一个账号的会话不误伤」与「全删光后复用 id」。
 - 首次跑发现 id 复用要「全删光」才成立（nextAccountId 取最大号加一），改了测试结构后 13/13 绿。

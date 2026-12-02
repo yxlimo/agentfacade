@@ -1,6 +1,6 @@
-// test/models-dialect-check.ts — /v1/models 的形状：默认 OpenAI，Anthropic 要显式要。
+// test/router/models-dialect.ts — /v1/models 的形状：默认 OpenAI，Anthropic 要显式要。
 //
-//   node --experimental-strip-types test/models-dialect-check.ts
+//   node --experimental-strip-types test/router/models-dialect.ts
 //
 // 离线：代码里的目录与一份手写的凭据，上游一个都不问。
 //

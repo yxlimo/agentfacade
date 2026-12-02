@@ -1,6 +1,6 @@
-// test/open-platform-account-check.ts — 开放平台账号的凭据：存、读、面板视图、清空、删账号。
+// test/platform/open-platform-account.ts — 开放平台账号的凭据：存、读、面板视图、清空、删账号。
 //
-//   node --experimental-strip-types test/open-platform-account-check.ts
+//   node --experimental-strip-types test/platform/open-platform-account.ts
 //
 // 离线：临时数据目录，不发请求，不碰真凭据。
 //

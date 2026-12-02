@@ -1,6 +1,6 @@
-// test/upstream-breaker-check.ts — 上游级（平台级）熔断：跳过、探测、翻倍。
+// test/route/upstream-breaker.ts — 上游级（平台级）熔断：跳过、探测、翻倍。
 //
-//   node --experimental-strip-types test/upstream-breaker-check.ts
+//   node --experimental-strip-types test/route/upstream-breaker.ts
 //
 // 离线：两个本机的假上游（Qoder 全球区与中国区），一个真请求都不发到外面，
 // 不花任何额度。

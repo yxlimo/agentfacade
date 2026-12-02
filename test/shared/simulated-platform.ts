@@ -1,4 +1,4 @@
-// test/simulated-platform.ts — create the platform row an offline test needs.
+// test/shared/simulated-platform.ts — create the platform row an offline test needs.
 //
 // Tests add accounts and credentials by platform id. Nothing seeds simulated
 // client rows at startup anymore, so the test has to create the row itself and

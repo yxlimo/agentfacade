@@ -1,6 +1,6 @@
-// test/account-id-migration-check.ts — 老库的账号 id 换号。
+// test/admin/account-id-migration.ts — 老库的账号 id 换号。
 //
-//   node --experimental-strip-types test/account-id-migration-check.ts
+//   node --experimental-strip-types test/admin/account-id-migration.ts
 //
 // 离线：两个临时数据目录，不起服务，不发请求，不碰真凭据。
 //

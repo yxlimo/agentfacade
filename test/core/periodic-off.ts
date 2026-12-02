@@ -1,6 +1,6 @@
-// test/periodic-off-check.ts — 定时器关掉之后，网关就不动任何登录态。
+// test/core/periodic-off.ts — 定时器关掉之后，网关就不动任何登录态。
 //
-//   node --experimental-strip-types test/periodic-off-check.ts
+//   node --experimental-strip-types test/core/periodic-off.ts
 //
 // 为什么要有这个开关：换令牌时 refresh token 会轮换，而它是**一次性的**。
 // 同一份会话被换两次，平台会当成重放，把整个会话的令牌一起撤掉。调试、

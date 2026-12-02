@@ -1,6 +1,6 @@
-// test/minimax-checkin-check.ts — the MiniMax Code daily sign-in.
+// test/minimax/minimax-checkin.ts — the MiniMax Code daily sign-in.
 //
-//   node --experimental-strip-types test/minimax-checkin-check.ts
+//   node --experimental-strip-types test/minimax/minimax-checkin.ts
 //
 // The network is not touched: what is checked here is how the panel is read
 // (which day can be claimed, whether today is done, how long the streak is)

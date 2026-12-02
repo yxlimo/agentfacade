@@ -1,6 +1,6 @@
-// test/client-gone-check.ts — 客户端走了：上游要停，账号不该背锅，也不该换目标。
+// test/core/client-gone.ts — 客户端走了：上游要停，账号不该背锅，也不该换目标。
 //
-//   node --experimental-strip-types test/client-gone-check.ts
+//   node --experimental-strip-types test/core/client-gone.ts
 //
 // 离线：假上游是本机的 http 服务，一个真请求都不发出去，不花任何额度。
 //
@@ -263,7 +263,7 @@ async function startGateway(): Promise<Gateway> {
     }),
     now,
   );
-  // WorkBuddy 的账号与会话：会话形状与 test/fake-sessions.ts 那份一致。
+  // WorkBuddy 的账号与会话：会话形状与 test/shared/fake-sessions.ts 那份一致。
   const workbuddy = await call(local, "AddAccount", { platform: "workbuddy-cn", alias: "WorkBuddy" });
   const workbuddyId = String(workbuddy.body?.id ?? "");
   insertSecret.run(
@@ -289,7 +289,7 @@ async function startGateway(): Promise<Gateway> {
   check("WorkBuddy：账号 id 拿到了", workbuddyId !== "", workbuddyId);
 
   // MiniMax Code 的两个账号：降级策略下，客户端走了不换账号就要紧 —— 换了
-  // 就是再打一个白花钱的上游。凭据形状与 test/minimax-fallback-check.ts 一致。
+  // 就是再打一个白花钱的上游。凭据形状与 test/minimax/minimax-fallback.ts 一致。
   for (const index of [1, 2]) {
     const made = await call(local, "AddAccount", { platform: "minimax", alias: `MiniMax ${index}` });
     const id = String(made.body?.id ?? "");

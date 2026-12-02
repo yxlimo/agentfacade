@@ -102,7 +102,7 @@ async function requestJson(url: string, session: SenseNovaSession, init: Platfor
  * 一次控制台调用的地址。
  *
  * 没给 base、或给的就是默认那台，照旧把路径接在配置地址后面 —— 环境能把默认地址
- * 配成带前缀的内网镜像（test/sensenova-intern-ai-check.ts 就是那样），不能在中间
+ * 配成带前缀的内网镜像（test/upstream/sensenova-intern-ai.ts 就是那样），不能在中间
  * 插一道解析把前缀截掉。给了别的地址（平台行上那台）就按 URL 解析：以它的
  * origin 为根，用户填的地址带不带 /v1 都不影响路径。
  */

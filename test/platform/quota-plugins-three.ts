@@ -1,6 +1,6 @@
-// test/quota-plugins-three-check.ts — 三家平台的额度插件：SenseNova、TokenRhythm、书生·端砚。
+// test/platform/quota-plugins-three.ts — 三家平台的额度插件：SenseNova、TokenRhythm、书生·端砚。
 //
-//   node --experimental-strip-types test/quota-plugins-three-check.ts
+//   node --experimental-strip-types test/platform/quota-plugins-three.ts
 //
 // 离线：上游是假的（globalThis.fetch 在这里被换掉），凭据是编的，数据库是临时
 // 目录。一次请求都不出机器。

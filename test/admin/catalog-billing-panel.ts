@@ -1,11 +1,11 @@
-// test/catalog-billing-panel-check.ts — the billing an upstream reports, all the
+// test/admin/catalog-billing-panel.ts — the billing an upstream reports, all the
 // way to the panel's ListModels answer.
 //
-//   node --experimental-strip-types test/catalog-billing-panel-check.ts
+//   node --experimental-strip-types test/admin/catalog-billing-panel.ts
 //
 // Offline: a temporary data directory, no upstream, no request, no tokens.
 //
-// Read out of an upstream's /models is one thing (test/catalog-billing-check.ts);
+// Read out of an upstream's /models is one thing (test/catalog/catalog-billing.ts);
 // this is the other half: the reading has to survive the trip. Upstream entries are
 // parsed once and thrown away, so the billing is kept with the model's traits on the
 // platform row — that is also what makes the panel show a price after a restart
@@ -43,7 +43,7 @@ const { adminService } = await import("../../lib/admin/service.ts");
 
 
 // The upstream entries: the shapes the platforms really answer with, cut down to
-// the fields the reader touches (same fixtures as test/catalog-billing-check.ts).
+// the fields the reader touches (same fixtures as test/catalog/catalog-billing.ts).
 const tokenrhythmEntry = {
   id: "glm-5.1",
   object: "model",

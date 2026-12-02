@@ -1,6 +1,6 @@
-// test/config-group-check.ts — the declarations the shared config layer assembles
+// test/system/config-group.ts — the declarations the shared config layer assembles
 //
-//   node --experimental-strip-types test/config-group-check.ts
+//   node --experimental-strip-types test/system/config-group.ts
 //
 // Offline: only the declaration modules and the config layer are imported, no
 // database is written and no upstream is contacted

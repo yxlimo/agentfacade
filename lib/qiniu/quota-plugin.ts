@@ -43,7 +43,7 @@ export function qiniuQuotaOfPayload(payload: unknown): QiniuQuota | null {
  * 资源包报成积分：一个包一条，合计是各包的合计。
  *
  * 从 lib/qiniu/register.ts 原样搬过来，一个数字都没动：迁移不许动数字，迁移前
- * 的那份实现留在 test/quota-plugin-check.ts 里当尺子。
+ * 的那份实现留在 test/core/quota-plugin.ts 里当尺子。
  */
 export function qiniuQuotas(account: ProviderRow, payload: unknown): QuotaView[] {
   const quota = qiniuQuotaOfPayload(payload);

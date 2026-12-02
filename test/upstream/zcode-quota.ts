@@ -1,6 +1,6 @@
-// test/zcode-quota-check.ts — ZCode 的额度：一次探测的四种结论。
+// test/upstream/zcode-quota.ts — ZCode 的额度：一次探测的四种结论。
 //
-//   node --experimental-strip-types test/zcode-quota-check.ts
+//   node --experimental-strip-types test/upstream/zcode-quota.ts
 //
 // 离线：上游是本地起的一个假 HTTP 服务，一个真请求都不发出去。
 //
@@ -38,7 +38,7 @@ import { check, section, finish } from "../shared/harness.ts";
 
 // The ZCode session layer reads config while the module is evaluated, so the
 // data directory and the fake upstream's address have to be set before the
-// import (same as test/zcode-system-check.ts).
+// import (same as test/core/zcode-system.ts).
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "zcode-quota-"));
 process.env.FACADE_DATA_DIR = DATA_DIR;
 

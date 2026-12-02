@@ -1,4 +1,4 @@
-// test/vendor-platform.ts — 测试里造一行厂商平台。
+// test/shared/vendor-platform.ts — 测试里造一行厂商平台。
 //
 // 生产里厂商那几行（七牛云 / 讯飞星火 / SenseNova / 书生·端砚 / TokenRhythm）
 // 面板上**不再提供新建**：它们只能来自存量行，或者经接口直接建。它们的 kind

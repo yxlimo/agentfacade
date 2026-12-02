@@ -113,7 +113,7 @@ api_key: "sk-TESTONLY0000000000", // privacy:allow — fabricated sample
 
 ## 假上游只有两条固定入口
 
-- 测试里：`import { startFakeUpstream } from "./fake-upstream.ts"`（`test/fake-upstream.ts`）。端口随机、请求按序记录、`close()` 会真的关掉 keep-alive 连接。
+- 测试里：`import { startFakeUpstream } from "../shared/fake-upstream.ts"`（`test/shared/fake-upstream.ts`）。端口随机、请求按序记录、`close()` 会真的关掉 keep-alive 连接。
 - 手动看探针会发什么：`mise run probe -- … --dry-run`（不发送）或 `--fake`（发到进程内假上游，打印「发出」与「收到」两侧）。
 
 **不许**在 bash 里手写服务器文件、用 `&` 起后台进程再 `sleep` + `wait`：那条命令永不返回，看起来像卡死（已经有人这么把自己挂死过几分钟）。也别自己 `http.createServer` 再起一套 —— 收口在这两个入口里，keep-alive 挂死这类坑才不用每个用例重新踩一遍。

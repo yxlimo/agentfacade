@@ -1,6 +1,6 @@
-// test/qoder-legacy-check.ts — Qoder 老协议：认出「排队」，按它给的秒数等，正文进日志。
+// test/core/qoder-legacy.ts — Qoder 老协议：认出「排队」，按它给的秒数等，正文进日志。
 //
-//   node --experimental-strip-types test/qoder-legacy-check.ts
+//   node --experimental-strip-types test/core/qoder-legacy.ts
 //
 // 离线：帧是本机造的，不起网关，不发一个真请求，不花额度。
 //
@@ -37,7 +37,7 @@ process.env.FACADE_DATA_DIR = tmp;
 // 默认值了
 delete process.env.QODER_SKIP_QUEUE_WAIT;
 
-/** 录下来的那些上游答复就在这儿（test/fixture-name.ts 的常量同源）。 */
+/** 录下来的那些上游答复就在这儿（test/shared/fixture-name.ts 的常量同源）。 */
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), "../fixtures");
 
 const { legacyWithRetry, isRetryableLegacy, legacyWaitMs, legacyError } = await import(

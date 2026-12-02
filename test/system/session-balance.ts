@@ -1,6 +1,6 @@
-// test/session-balance-check.ts — 根路由 balance 策略的自测（全部离线）。
+// test/system/session-balance.ts — 根路由 balance 策略的自测（全部离线）。
 //
-//   node --experimental-strip-types test/session-balance-check.ts
+//   node --experimental-strip-types test/system/session-balance.ts
 //
 // 覆盖：
 //   1. 会话键提取：内置头逐个命中、优先级、SESSION_HEADER 追加不覆盖；

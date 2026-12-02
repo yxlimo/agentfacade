@@ -1,6 +1,6 @@
-// test/data-dir-guard-check.ts — 没有测试可以把库开到默认数据目录。
+// test/tools/data-dir-guard.ts — 没有测试可以把库开到默认数据目录。
 //
-//   node --experimental-strip-types test/data-dir-guard-check.ts
+//   node --experimental-strip-types test/tools/data-dir-guard.ts
 //
 // 判据（只扫 test/*-check.ts，helper 文件本来就不算用例）：
 //   1. 「会开库或起网关」：文件里出现 ../lib/** 的静态或动态 import、./harness.ts

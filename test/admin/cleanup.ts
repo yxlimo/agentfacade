@@ -1,6 +1,6 @@
-// test/cleanup-check.ts — 这一轮清理的自测。
+// test/admin/cleanup.ts — 这一轮清理的自测。
 //
-//   node --experimental-strip-types test/cleanup-check.ts
+//   node --experimental-strip-types test/admin/cleanup.ts
 //
 // 离线：不碰真上游，不发真请求，不花额度。
 //

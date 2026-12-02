@@ -1,6 +1,6 @@
-// test/empty-answer-check.ts — 「输出全在思考里」的判据。
+// test/router/empty-answer.ts — 「输出全在思考里」的判据。
 //
-//   node --experimental-strip-types test/empty-answer-check.ts
+//   node --experimental-strip-types test/router/empty-answer.ts
 //
 // 上游答 200、completion 含思考，减掉思考后没有正文，就是这条判据要抓的。
 // 用纯函数测，不起假上游、不碰数据库。

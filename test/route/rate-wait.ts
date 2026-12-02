@@ -1,6 +1,6 @@
-// test/rate-wait-check.ts — 上游说「过多久再来」：等得起就自己等，到点重试同一个账号。
+// test/route/rate-wait.ts — 上游说「过多久再来」：等得起就自己等，到点重试同一个账号。
 //
-//   node --experimental-strip-types test/rate-wait-check.ts
+//   node --experimental-strip-types test/route/rate-wait.ts
 //
 // 离线：假上游是本机的 http 服务，一个真请求都不发出去，不花任何额度。
 //
@@ -20,7 +20,7 @@
 //      single 策略没有别的账号可换，不记冷却；
 //   5. 控制组 B：retry-after 90 秒（超过一分钟）→ 不等，失败，上游只被叫一次；
 //   6. 控制组 C：限流但上游没说多久 → 等默认的 30 秒（这一条在单元里验：真等
-//      三十秒 × 三回的自测太慢，端到端那一条在 test/policy-check.ts 里用假钟
+//      三十秒 × 三回的自测太慢，端到端那一条在 test/router/policy.ts 里用假钟
 //      验）。
 //
 // 自测真等，但只等一秒级的窗口：上游说 1 秒就等 1 秒，说 2 秒就等 2 秒。

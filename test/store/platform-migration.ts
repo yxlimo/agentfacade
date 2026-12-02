@@ -1,6 +1,6 @@
-// test/platform-migration-check.ts — 平台表那一侧：启动不播种，全新库从零开始。
+// test/store/platform-migration.ts — 平台表那一侧：启动不播种，全新库从零开始。
 //
-//   node --experimental-strip-types test/platform-migration-check.ts
+//   node --experimental-strip-types test/store/platform-migration.ts
 //
 // 离线：临时数据目录，不起服务，不发请求，不碰真凭据。
 //

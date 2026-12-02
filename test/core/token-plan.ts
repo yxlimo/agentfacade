@@ -1,6 +1,6 @@
-// test/token-plan-check.ts — 套餐窗口里的视频那一格被无视。
+// test/core/token-plan.ts — 套餐窗口里的视频那一格被无视。
 //
-//   node --experimental-strip-types test/token-plan-check.ts
+//   node --experimental-strip-types test/core/token-plan.ts
 //
 // 离线：不连上游，只有一份手写的套餐快照。
 //

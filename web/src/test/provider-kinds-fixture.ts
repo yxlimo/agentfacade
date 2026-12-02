@@ -11,7 +11,7 @@ import { PROVIDER_KIND_ROWS } from '@/test/provider-kinds-data'
  * 假的服务端种类登记表：种类 → 标题与凭据格子。
  *
  * 数据在 `provider-kinds-data.ts`，那份与后端声明逐字段对账
- * （`test/credential-plan-check.ts`）。这里只把它换成契约的形状：面板不该自己
+ * （`test/admin/credential-plan.ts`）。这里只把它换成契约的形状：面板不该自己
  * 补格子，测试也不该手写出后端不会返回的格子。
  */
 

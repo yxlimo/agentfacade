@@ -1,6 +1,6 @@
-// test/log-scrub-check.ts — 日志里留下的东西：够读懂，够不到账号。
+// test/core/log-scrub.ts — 日志里留下的东西：够读懂，够不到账号。
 //
-//   node --experimental-strip-types test/log-scrub-check.ts
+//   node --experimental-strip-types test/core/log-scrub.ts
 //
 // stdout 是容器日志：它会被复制、归档、发到别处。那里不该有账号标识、邮箱、
 // 令牌。所以正文打出去之前先抹一遍。

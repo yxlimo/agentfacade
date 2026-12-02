@@ -1,6 +1,6 @@
-// test/qiniu-check.ts — 七牛云：门户的资源包怎么读、面板上看到什么、平台登记得对不对。
+// test/upstream/qiniu.ts — 七牛云：门户的资源包怎么读、面板上看到什么、平台登记得对不对。
 //
-//   node --experimental-strip-types test/qiniu-check.ts
+//   node --experimental-strip-types test/upstream/qiniu.ts
 //
 // 离线：不问门户，也不问推理端点。回答的形状照门户真的那样，值是编的。
 

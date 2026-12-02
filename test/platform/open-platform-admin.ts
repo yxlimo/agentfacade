@@ -1,6 +1,6 @@
-// test/open-platform-admin-check.ts — 开放平台的面板接口：五个方法与列表里的三个新字段。
+// test/platform/open-platform-admin.ts — 开放平台的面板接口：五个方法与列表里的三个新字段。
 //
-//   node --experimental-strip-types test/open-platform-admin-check.ts
+//   node --experimental-strip-types test/platform/open-platform-admin.ts
 //
 // 离线：临时数据目录 + 本进程里的假上游，不发真请求，不碰真凭据。
 //

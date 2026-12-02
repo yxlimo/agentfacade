@@ -1,6 +1,6 @@
-// test/admin-check.ts — 管理接口（Connect）的自测。
+// test/admin/admin.ts — 管理接口（Connect）的自测。
 //
-//   node --experimental-strip-types test/admin-check.ts
+//   node --experimental-strip-types test/admin/admin.ts
 //
 // 起一个真的网关（上游全关，不花 token），用浏览器那种 POST 打 Connect 的
 // 端点：令牌对不对、二十个方法答不答得上、老的 JSON 路由没了没有、/health

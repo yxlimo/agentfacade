@@ -1,6 +1,6 @@
-// test/send-error-retry-header-check.ts — HTTP 错误的 x-should-retry 头
+// test/router/send-error-retry-header.ts — HTTP 错误的 x-should-retry 头
 //
-//   node --experimental-strip-types test/send-error-retry-header-check.ts
+//   node --experimental-strip-types test/router/send-error-retry-header.ts
 //
 // 离线：本机假上游 + 假开放平台 + 真 HTTP 服务，不连任何真平台
 //

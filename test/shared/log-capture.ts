@@ -1,8 +1,8 @@
-// test/log-capture.ts — 抓取 log.* 打算说的话，不碰传输层。
+// test/shared/log-capture.ts — 抓取 log.* 打算说的话，不碰传输层。
 //
 // 这里 patch lib/core/log.ts 导出的 log 对象，把每次调用的文案收进数组。它抓的是
 // 「代码打算说什么」：级别过滤、stdout/stderr 分流、JSON 形状这些属于传输层，
-// 由 test/log-check.ts 用子进程钉住。抓到 log.info 不等于验了输出字节 —— 两层
+// 由 test/tools/log.ts 用子进程钉住。抓到 log.info 不等于验了输出字节 —— 两层
 // 分工，别把它们混成一个测试。
 //
 // log 是稳定的 const 对象，调用点写 log.info(...) 是调用时查属性，所以事后 patch

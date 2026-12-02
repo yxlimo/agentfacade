@@ -1,4 +1,4 @@
-// test/harness.ts — 起一个真网关的共用 helper。
+// test/shared/harness.ts — 起一个真网关的共用 helper。
 //
 //   import { startGateway } from "./harness.ts";
 //

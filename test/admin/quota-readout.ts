@@ -1,6 +1,6 @@
-// test/quota-readout-check.ts — 额度读出来的那几处。
+// test/admin/quota-readout.ts — 额度读出来的那几处。
 //
-//   node --experimental-strip-types test/quota-readout-check.ts
+//   node --experimental-strip-types test/admin/quota-readout.ts
 //
 // 覆盖四件事：
 //

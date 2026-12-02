@@ -1,11 +1,11 @@
-// test/mock-server.ts — serve the recorded upstream responses.
+// test/shared/mock-server.ts — serve the recorded upstream responses.
 //
 // The counterpart of record-proxy.ts: the same routes, but the answers come
 // from the fixtures instead of the upstream. The router cannot tell the
 // difference, so the whole pipeline — the dialect conversion, the usage, the
 // error handling — is exercised without spending a token.
 //
-//   node --experimental-strip-types test/mock-server.ts [port]
+//   node --experimental-strip-types test/shared/mock-server.ts [port]
 //
 // A request that has no fixture answers 404 with the list of the ones that do,
 // which is what a missing recording looks like.

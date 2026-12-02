@@ -1,11 +1,11 @@
-// test/capture-legacy.ts — record the China region's answer.
+// test/shared/capture-legacy.ts — record the China region's answer.
 //
 // The legacy (COSY) protocol cannot go through the recording proxy: the
 // gateway closes the connection when the request comes from another host. So
 // the call is made here, signed the same way the router signs it, and the
 // answer is written down directly.
 //
-//   node --experimental-strip-types test/capture-legacy.ts [model-key]
+//   node --experimental-strip-types test/shared/capture-legacy.ts [model-key]
 
 import { legacyChatCompletion } from "../../lib/qoder/legacy.ts";
 import { fixtureName, writeFixture } from "./fixture-name.ts";

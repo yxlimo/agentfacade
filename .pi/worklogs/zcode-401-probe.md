@@ -29,7 +29,7 @@
 - 改 `lib/kinds/zcode.ts`：卡片、用尽、恢复时刻、凭据状态
 - 改 `lib/kinds/shared.ts`：`sessionSlot` 多一个 `refused` 钩子（厂商 kind 自己
   判断「上游拒了现在这一把」），`sessionOnlyPlan` 把它传下去
-- 补 `test/zcode-quota-check.ts`：假上游（401/403/500/断连/超时/业务码/空桶/有桶）
+- 补 `test/upstream/zcode-quota.ts`：假上游（401/403/500/断连/超时/业务码/空桶/有桶）
   + 读快照的规则 + 凭据那一头 + 凭据行
 - 反证：把 `fetchZcodeQuota` 临时改回 `return null` 的旧行为 → 12 项红；
   改回来 → 49 项全过
@@ -47,8 +47,8 @@
 - `lib/zcode/auth.ts`：新增 `zcodeLoginAtMs`
 - `lib/admin/upstreams.ts`：zcode 那一支把结论整体写进快照（含 loginAtMs）
 - `lib/kinds/zcode.ts`：卡片 / 用尽 / 恢复时刻 / 凭据状态都按结论走
-- `test/zcode-quota-check.ts`：重写成四种结论的规则 + 假上游 + 凭据那一头
-- `test/quota-readout-check.ts`：跟着新的返回形状改
+- `test/upstream/zcode-quota.ts`：重写成四种结论的规则 + 假上游 + 凭据那一头
+- `test/admin/quota-readout.ts`：跟着新的返回形状改
 
 ### 验证
 

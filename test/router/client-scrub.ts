@@ -1,6 +1,6 @@
-// test/client-scrub-check.ts — 交给客户端的那份上游正文也要抹。
+// test/router/client-scrub.ts — 交给客户端的那份上游正文也要抹。
 //
-//   node --experimental-strip-types test/client-scrub-check.ts
+//   node --experimental-strip-types test/router/client-scrub.ts
 //
 // 离线：一个请求都不发，全是进程里造出来的错误。
 //

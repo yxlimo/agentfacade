@@ -1,6 +1,6 @@
-// test/periodic-check.ts — 会话是按客户端的节奏自己刷新的。
+// test/core/periodic.ts — 会话是按客户端的节奏自己刷新的。
 //
-//   node --experimental-strip-types test/periodic-check.ts
+//   node --experimental-strip-types test/core/periodic.ts
 //
 // 官方客户端不等请求来了才换令牌：它自己按时间表换。所以网关也这样——
 // 一个定时器，令牌快到点就换掉，请求来的时候拿到的令牌一定是还能用的。

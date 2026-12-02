@@ -5,7 +5,7 @@
 - 新脚本 `tools/verify-changes.ts`：算出改动文件（基线到工作区，含未提交的），
   按路径规则表选出要跑的门禁，先打印计划再顺序执行，第一个失败就停。
 - 规则表在脚本里一处，每条带注释说清归属；不认识的路径从严跑全量 `check`。
-- 新测试 `test/verify-changes-check.ts`，挂在 `mise run test:verify`，并进了
+- 新测试 `test/tools/verify-changes.ts`，挂在 `mise run test:verify`，并进了
   `check:misc`。
 - mise 新任务 `mise run verify`（`--plan` 只打印计划，`--base <rev>` 指定基线，
   `--files a,b,c` 注入假路径给测试与实验）。

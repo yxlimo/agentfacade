@@ -1,6 +1,6 @@
-// test/admin-regression-check.ts — 面板那批改动之后，代理的路还通不通。
+// test/admin/admin-regression.ts — 面板那批改动之后，代理的路还通不通。
 //
-//   node --experimental-strip-types test/admin-regression-check.ts
+//   node --experimental-strip-types test/admin/admin-regression.ts
 //
 // 上游指着 mock server（回放录下来的真实答复），所以这一轮不碰任何平台，
 // 也不花 token。查的是四件事：两种方言答得上、流式答得上而且状态码是 200、
@@ -33,7 +33,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
 // so the environment has to point there first — otherwise this would write into
 // the machine's own database.
 process.env.FACADE_DATA_DIR = DATA_DIR;
-// 账号与会话由 test/fake-sessions.ts 写（它在网关起来之前跑）：一份种的来源就够。
+// 账号与会话由 test/shared/fake-sessions.ts 写（它在网关起来之前跑）：一份种的来源就够。
 // 早先这里还直接按平台名写过一份会话，账号 id 变成自增整数之后那些格子指向
 // 不存在的账号，等于没写。
 

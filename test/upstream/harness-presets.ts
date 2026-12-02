@@ -1,6 +1,6 @@
-// test/harness-presets-check.ts - platform rows seeded when the gateway starts
+// test/upstream/harness-presets.ts - platform rows seeded when the gateway starts
 //
-//   node --experimental-strip-types test/harness-presets-check.ts
+//   node --experimental-strip-types test/upstream/harness-presets.ts
 //
 // Offline: only a local gateway, no upstream calls
 // Each case uses its own temp data dir and reads the platform list over the admin API

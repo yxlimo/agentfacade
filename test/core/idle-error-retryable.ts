@@ -1,6 +1,6 @@
-// test/idle-error-retryable-check.ts — 静默超时的错误帧能不能让客户端自动重试
+// test/core/idle-error-retryable.ts — 静默超时的错误帧能不能让客户端自动重试
 //
-//   node --experimental-strip-types test/idle-error-retryable-check.ts
+//   node --experimental-strip-types test/core/idle-error-retryable.ts
 //
 // 离线：本机假上游 + 假开放平台 + 真 HTTP 服务，不连任何真平台
 //

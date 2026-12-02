@@ -1,6 +1,6 @@
-// test/workbuddy-benefits-check.ts — Buddy 的旅行礼物。
+// test/workbuddy/workbuddy-benefits.ts — Buddy 的旅行礼物。
 //
-//   node --experimental-strip-types test/workbuddy-benefits-check.ts
+//   node --experimental-strip-types test/workbuddy/workbuddy-benefits.ts
 //
 // 离线：假平台，不问真的 WorkBuddy。
 //
@@ -269,7 +269,7 @@ console.log("今天签没签");
   check("问不到不猜，不发领取", !hit.some((c) => c.includes("daily-checkin")), hit.join(","));
 }
 
-// 状态接口答不上来时面板那一行最终是什么，在 test/admin-contract-check.ts 里
+// 状态接口答不上来时面板那一行最终是什么，在 test/system/admin-contract.ts 里
 // 走真的 adminService.getBenefitStatus 断（CheckinState.UNKNOWN）。
 
 finish();

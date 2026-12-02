@@ -1,6 +1,6 @@
-// test/model-overrides-check.ts — the model metadata a person writes.
+// test/admin/model-overrides.ts — the model metadata a person writes.
 //
-//   node --experimental-strip-types test/model-overrides-check.ts
+//   node --experimental-strip-types test/admin/model-overrides.ts
 //
 // Offline: a temporary data directory, no upstream, no request, no tokens.
 //

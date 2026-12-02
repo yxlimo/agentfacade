@@ -1,7 +1,7 @@
-// test/probe-check.ts — 探针工具的离线自检：全部打 127.0.0.1 的假上游，
+// test/tools/probe.ts — 探针工具的离线自检：全部打 127.0.0.1 的假上游，
 // 不碰真上游（真上游额度很小，测试花真钱是事故）。
 //
-//   node --experimental-strip-types test/probe-check.ts
+//   node --experimental-strip-types test/tools/probe.ts
 //
 // 覆盖的几件事：
 //   · GET 探针：URL/query 正确、头来自白名单函数、打印状态与 code

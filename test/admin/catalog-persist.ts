@@ -1,7 +1,7 @@
-// test/catalog-persist-check.ts — the model catalogue that lives in the
+// test/admin/catalog-persist.ts — the model catalogue that lives in the
 // database.
 //
-//   node --experimental-strip-types test/catalog-persist-check.ts
+//   node --experimental-strip-types test/admin/catalog-persist.ts
 //
 // Offline: a temporary data directory, no upstream, no request, no tokens.
 //

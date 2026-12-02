@@ -1,6 +1,6 @@
-// test/misc/dns-resolver-check.ts — 可选的定制 DNS（FACADE_DNS_SERVERS）。
+// test/core/dns-resolver.ts — 可选的定制 DNS（FACADE_DNS_SERVERS）。
 //
-//   node --experimental-strip-types test/misc/dns-resolver-check.ts
+//   node --experimental-strip-types test/core/dns-resolver.ts
 //
 // 这条测试要钉住两件事：
 //   1. 解析服务器列表的读法与校验（不合法就抛错，别静默）。

@@ -1,6 +1,6 @@
-// test/peek-stream-check.ts — the first frame of an upstream answer.
+// test/route/peek-stream.ts — the first frame of an upstream answer.
 //
-//   node --experimental-strip-types test/peek-stream-check.ts
+//   node --experimental-strip-types test/route/peek-stream.ts
 //
 // 离线：只测一个纯函数，不起网关，不连任何上游。
 //

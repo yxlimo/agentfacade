@@ -101,7 +101,7 @@ are the ones copied out).
 On the machine that recorded these it sits in `tools/`, which this repository keeps
 out of version control on purpose (`.gitignore`: helpers for the machine, not for
 the service). So re-recording needs that machine — or the file copied out of it —
-rather than a plain checkout. The neighbouring `test/capture-legacy.ts` is the same
+rather than a plain checkout. The neighbouring `test/shared/capture-legacy.ts` is the same
 kind of script kept inside the repository, and is the model to follow if this one is
 ever moved in.
 

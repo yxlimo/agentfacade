@@ -1,7 +1,7 @@
-// test/workbuddy-check.ts — the parts of the WorkBuddy client that were
+// test/core/workbuddy.ts — the parts of the WorkBuddy client that were
 // changed to match the official one.
 //
-//   node --experimental-strip-types test/workbuddy-check.ts
+//   node --experimental-strip-types test/core/workbuddy.ts
 //
 // Each check is one behaviour the official client has and the proxy did not.
 
@@ -227,7 +227,7 @@ console.log("the two recorded channel checks");
   // 缓存命中数在上游的 usage 里报了两次：prompt_tokens_details.cached_tokens
   // 与 prompt_cache_hit_tokens。这份样本两个都是 0（问的是「say ok」，没什么
   // 可缓存的），所以这里只断「两个字段都在」；「取第一个非零」那条口径由
-  // test/dialect-cache-check.ts 用真数字断。
+  // test/core/dialect-cache.ts 用真数字断。
   check("缓存命中数报了两次", aggregated?.usage?.prompt_tokens_details?.cached_tokens !== undefined && aggregated?.usage?.prompt_cache_hit_tokens !== undefined, JSON.stringify(aggregated?.usage ?? {}));
   // 少了 `?.` 是故意的：usage 不在的时候这句要炸（空过不算过），而不是
   // 悄悄当成 0。

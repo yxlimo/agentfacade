@@ -145,7 +145,7 @@ export async function toMinimax(
  * 必须抛，不能返回 Response——策略（underPolicy）只看得见异常。
  * 返回一个 429 给它，等于什么都没说，账号也就不会换。
  *
- * 导出是给离线测试用的（test/cooldown-single-check.ts 最后那一节）：它拿一个
+ * 导出是给离线测试用的（test/route/cooldown-single.ts 最后那一节）：它拿一个
  * 假的 429 答复进来，验的是「上游那份正文留在了错误上」。别处的调用点仍只有
  * 上面那一处。
  */

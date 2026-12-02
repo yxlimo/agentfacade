@@ -1,6 +1,6 @@
-// test/anthropic-stream-cut-check.ts — 上游讲 Anthropic 的流中途断了，这条答复要按失败结算。
+// test/router/anthropic-stream-cut.ts — 上游讲 Anthropic 的流中途断了，这条答复要按失败结算。
 //
-//   node --experimental-strip-types test/anthropic-stream-cut-check.ts
+//   node --experimental-strip-types test/router/anthropic-stream-cut.ts
 //
 // 离线：临时数据目录 + 本进程里的假上游（只认 Anthropic Messages 报文），不连任何
 // 真平台，不花 token。

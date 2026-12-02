@@ -1,6 +1,6 @@
-// test/refresh-flow-check.ts — 换令牌的骨架。
+// test/account/refresh-flow.ts — 换令牌的骨架。
 //
-//   node --experimental-strip-types test/refresh-flow-check.ts
+//   node --experimental-strip-types test/account/refresh-flow.ts
 //
 // 离线：不问任何平台。
 //

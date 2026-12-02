@@ -1,4 +1,4 @@
-// test/legacy-wire.ts — the CLI protocol's wire format, both directions.
+// test/shared/legacy-wire.ts — the CLI protocol's wire format, both directions.
 //
 // The router signs and encodes a request; the upstream answers in its own frame
 // format (`data:{"headers":…,"body":"<json>"}`). A fake upstream has to do the

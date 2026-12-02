@@ -1,6 +1,6 @@
-// test/intern-ai-quota-view-check.ts — 面板看到的端砚额度，以及路由对它的判定。
+// test/intern-ai/intern-ai-quota-view.ts — 面板看到的端砚额度，以及路由对它的判定。
 //
-//   node --experimental-strip-types test/intern-ai-quota-view-check.ts
+//   node --experimental-strip-types test/intern-ai/intern-ai-quota-view.ts
 //
 // 离线：不问任何上游，快照是造出来的（值按平台 2026-10-28 真实回答的形状编）。
 //

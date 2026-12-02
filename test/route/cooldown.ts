@@ -1,6 +1,6 @@
-// test/cooldown-check.ts — 账号的冷却：失败之后那个账号不再被路由到。
+// test/route/cooldown.ts — 账号的冷却：失败之后那个账号不再被路由到。
 //
-//   node --experimental-strip-types test/cooldown-check.ts
+//   node --experimental-strip-types test/route/cooldown.ts
 //
 // 离线：假上游是本机的 http 服务，一个真请求都不发出去，不花任何额度。
 //

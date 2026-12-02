@@ -1,6 +1,6 @@
-// test/effort-check.ts — 思考档位在方言转换里不丢。
+// test/dialect/effort.ts — 思考档位在方言转换里不丢。
 //
-//   node --experimental-strip-types test/effort-check.ts
+//   node --experimental-strip-types test/dialect/effort.ts
 //
 // agent 说的思考档位有几种写法：Anthropic 方言的 output_config.effort、
 // OpenAI 方言的 reasoning_effort、显式的 effort，还有 Anthropic 的

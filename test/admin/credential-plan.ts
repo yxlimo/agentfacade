@@ -1,6 +1,6 @@
-// test/credential-plan-check.ts — 每种账号的凭据行，与收敛之前逐条一致。
+// test/admin/credential-plan.ts — 每种账号的凭据行，与收敛之前逐条一致。
 //
-//   node --experimental-strip-types test/credential-plan-check.ts
+//   node --experimental-strip-types test/admin/credential-plan.ts
 //
 // 离线：临时数据目录，不发请求，不碰真凭据。
 //

@@ -51,7 +51,7 @@
 | 数据目录 | `MINIMAX_DATA_DIR` / `QODER_DATA_DIR` / `WORKBUDDY_DATA_DIR` / `TOKENRHYTHM_DATA_DIR` / `KEYS_FILE` 全指 `/data` | compose |
 | 重启策略 | `restart: unless-stopped` | compose |
 | 配置来源 | 上游开关（`MINIMAX_CODE` / `QODER_GLOBAL` / `QODER_CN` / `WORKBUDDY_CN` / `TOKENRHYTHM`）与 `BENEFITS_INTERVAL_MS` 写在 compose 的 `environment` 里；TokenRhythm 账号与密钥、MiniMax plan key 在 `env_file: .env` | compose |
-| 开发态 | `test/mock-server.ts` + `test/fixtures/` 已录 12 个 fixture，前端可对 mock 开发 | 读目录 |
+| 开发态 | `test/shared/mock-server.ts` + `test/fixtures/` 已录 12 个 fixture，前端可对 mock 开发 | 读目录 |
 
 由此得到两条部署性质：
 

@@ -1,8 +1,8 @@
-// test/matrix-e2e-check.ts — 端到端矩阵（A/B/C/D/F/G 的可离线部分）。
+// test/e2e/matrix.ts — 端到端矩阵（A/B/C/D/F/G 的可离线部分）。
 //
-//   node --experimental-strip-types test/matrix-e2e-check.ts
+//   node --experimental-strip-types test/e2e/matrix.ts
 //
-// 起一个真网关（test/harness.ts，ROUTER_PORT 随机）+ 本进程里的假上游。
+// 起一个真网关（test/shared/harness.ts，ROUTER_PORT 随机）+ 本进程里的假上游。
 // 假上游答：GET /v1/models、POST /v1/chat/completions（普通与 stream）、
 // POST /v1/messages（只认 x-api-key，回 anthropic 格式，普通与 stream），
 // 把收到的每个请求的方法/路径/关键头记下来。

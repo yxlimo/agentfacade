@@ -22,7 +22,7 @@
 
 - [x] 读代码、确认修复点
 - [x] `lib/qoder/credits.ts`：命名常量 `NEVER_EXPIRES_SENTINEL_MS` + 宽判据 `NEVER_EXPIRES_AFTER_MS`（100 年）+ helper `qoderResetsAt`，接入解析
-- [x] 新测试 `test/qoder-credits-sentinel-check.ts`（29 项：判据、端到端、正常/过去、控制组）+ mise.toml 挂载（test / check:kinds / 单任务）
+- [x] 新测试 `test/upstream/qoder-credits-sentinel.ts`（29 项：判据、端到端、正常/过去、控制组）+ mise.toml 挂载（test / check:kinds / 单任务）
 - [x] 反证：去掉哨兵判据后 7 项真红（线上哨兵→null、同类远期→null、resetsAt 无 9999、批次 expiresAt=0、recoverAt null、creditsRecoverAtMs 0、见底表恢复时刻 null），路由/控制组全绿；已还原，恢复后 29/0
 - [ ] 门禁：typecheck / check:kinds / check:admin / check:routing / privacy
 - [ ] 提交

@@ -1,6 +1,6 @@
-// test/agent-check.ts — 从请求头认出是谁发来的。
+// test/route/agent.ts — 从请求头认出是谁发来的。
 //
-//   node --experimental-strip-types test/agent-check.ts
+//   node --experimental-strip-types test/route/agent.ts
 //
 // 头是从真的客户端抓的：pi 发 user-agent: pi/1.4.0 (linux; node/…)，
 // opencode 发 user-agent: opencode/latest/2.1.3/cli 外加 x-opencode-client。

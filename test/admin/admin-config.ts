@@ -1,7 +1,7 @@
-// test/admin-config-check.ts — the settings the panel shows, and the three
+// test/admin/admin-config.ts — the settings the panel shows, and the three
 // timeout knobs that used to be environment-only.
 //
-//   node --experimental-strip-types test/admin-config-check.ts
+//   node --experimental-strip-types test/admin/admin-config.ts
 //
 // Offline: one temporary data directory, no network, no upstream.
 //

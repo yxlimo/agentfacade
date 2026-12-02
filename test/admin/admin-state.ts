@@ -1,6 +1,6 @@
-// test/admin-state-check.ts — 上游的状态、凭据状态的枚举、没公布的原因。
+// test/admin/admin-state.ts — 上游的状态、凭据状态的枚举、没公布的原因。
 //
-//   node --experimental-strip-types test/admin-state-check.ts
+//   node --experimental-strip-types test/admin/admin-state.ts
 //
 // 起一个网关（上游全关，不碰任何平台），然后：
 //

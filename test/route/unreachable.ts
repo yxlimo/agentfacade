@@ -1,6 +1,6 @@
-// test/unreachable-check.ts — 主机名解析不出来：一次就够，立刻换人。
+// test/route/unreachable.ts — 主机名解析不出来：一次就够，立刻换人。
 //
-//   node --experimental-strip-types test/unreachable-check.ts
+//   node --experimental-strip-types test/route/unreachable.ts
 //
 // 离线：起本机的网关，上游地址指向一个 DNS 里查不到的域名（`.invalid` 是
 // RFC 2606 保留的，必然是 NXDOMAIN），一个上游请求都不发出去，不花任何额度。

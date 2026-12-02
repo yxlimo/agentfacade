@@ -1,6 +1,6 @@
-// test/admin-contract-check.ts — 管理接口的契约、边界与静态托管的检查。
+// test/system/admin-contract.ts — 管理接口的契约、边界与静态托管的检查。
 //
-//   node --experimental-strip-types test/admin-contract-check.ts
+//   node --experimental-strip-types test/system/admin-contract.ts
 //
 // 起一个真的网关（上游全关，不花 token），把 proto/agentfacade/admin/v1/admin.proto
 // 当标准答案：逐个方法核对请求与答复的字段名、类型与语义，再走一遍错误路径、

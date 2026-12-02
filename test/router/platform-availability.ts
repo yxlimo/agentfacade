@@ -1,6 +1,6 @@
-// test/platform-availability-check.ts — 平台能不能接请求：一个判定，四处都用它。
+// test/router/platform-availability.ts — 平台能不能接请求：一个判定，四处都用它。
 //
-//   node --experimental-strip-types test/platform-availability-check.ts
+//   node --experimental-strip-types test/router/platform-availability.ts
 //
 // 离线：假的上游是本机的 http 服务，一个真请求都不发出去，不花任何额度。
 //

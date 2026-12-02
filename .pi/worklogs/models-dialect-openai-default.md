@@ -53,15 +53,15 @@ opencode-go 靠拢：`created` 稳定下来，Anthropic 的 `created_at` 变成 
   查平铺字段），语义没削弱。
 - **`test/smoke.sh` 在失败时 `tail` 一个不存在的日志**，又多一条报错，把现场
   搞成一团。加了兜底（打印「(router 日志不存在)」），退出码不动。
-- **另外两处按 Anthropic 形状读字段的测试**：`test/catalog-parity-check.ts`
-  与 `test/sensenova-intern-ai-check.ts` 改成显式 `?dialect=anthropic`，
+- **另外两处按 Anthropic 形状读字段的测试**：`test/admin/catalog-parity.ts`
+  与 `test/upstream/sensenova-intern-ai.ts` 改成显式 `?dialect=anthropic`，
   断言强度不变（只是换了个取形状的方式）。
 - **`lib/router/catalog.ts` 一度涨到 472 行**，过了仓库的 400 行线：把条目
   形状那部分搬进 `lib/router/catalog-entry.ts`。
 
 ## 验证
 
-- 新测试 `test/models-dialect-check.ts`：46 项全过。
+- 新测试 `test/router/models-dialect.ts`：46 项全过。
   反证：把默认形状临时改回 anthropic → 7 项真红（`object: list` 那几条、
   `created` 那几条、根路由默认形状那条），改回来又全绿。
 - `mise run typecheck`：过。

@@ -1,6 +1,6 @@
-// test/usage-check.ts — 请求级用量日志。
+// test/admin/usage.ts — 请求级用量日志。
 //
-//   node --experimental-strip-types test/usage-check.ts
+//   node --experimental-strip-types test/admin/usage.ts
 //
 // 覆盖的是用量统计最容易写错的地方：按天分组（「今日用量」这个说法就靠它）、
 // 按上游和按模型的分组、令牌的分摊、时间窗的边界、游标翻页、过期记录丢掉。

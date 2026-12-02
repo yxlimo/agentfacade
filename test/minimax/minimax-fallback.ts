@@ -1,6 +1,6 @@
-// test/minimax-fallback-check.ts — MiniMax Code 的 429 会不会让网关换账号。
+// test/minimax/minimax-fallback.ts — MiniMax Code 的 429 会不会让网关换账号。
 //
-//   node --experimental-strip-types test/minimax-fallback-check.ts
+//   node --experimental-strip-types test/minimax/minimax-fallback.ts
 //
 // 离线：假上游是本机的 http 服务，一个真请求都不发出去，不花任何额度。
 //

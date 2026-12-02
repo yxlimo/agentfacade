@@ -1,6 +1,6 @@
-// test/stream-idle-check.ts — 上游安静下来的时候，这条请求要有个尽头。
+// test/core/stream-idle.ts — 上游安静下来的时候，这条请求要有个尽头。
 //
-//   node --experimental-strip-types test/stream-idle-check.ts
+//   node --experimental-strip-types test/core/stream-idle.ts
 //
 // 离线：起一个本地的假上游和一个真的 HTTP 服务，不连任何真平台。
 //

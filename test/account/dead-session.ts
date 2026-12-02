@@ -1,6 +1,6 @@
-// test/dead-session-check.ts — 平台拒了刷新之后，别再拿这份会话去问平台。
+// test/account/dead-session.ts — 平台拒了刷新之后，别再拿这份会话去问平台。
 //
-//   node --experimental-strip-types test/dead-session-check.ts
+//   node --experimental-strip-types test/account/dead-session.ts
 //
 // refresh token 被拒（invalid_grant）之后，这份会话已经作废：再问一次也是
 // 同样的答复，每一次都要走一趟网络。所以网关要记住这次拒绝，直接回答；

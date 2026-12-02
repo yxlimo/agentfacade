@@ -279,7 +279,7 @@ export function parseUsageSummary(body: unknown): InternAiUsageSummary {
  *
  * 平台行把地址指到别处时只取它的 origin：路径是控制台接口自己带的，用户填的地址
  * 带不带 /v1 都不影响它。没指到别处就用默认那台，连它带的前缀一起用 —— 环境能把
- * 默认地址配成带前缀的内网镜像（test/sensenova-intern-ai-check.ts 就是那样），
+ * 默认地址配成带前缀的内网镜像（test/upstream/sensenova-intern-ai.ts 就是那样），
  * 不能在中间插一道解析把它截掉。
  */
 function consoleRoot(endpointBase: string): string {

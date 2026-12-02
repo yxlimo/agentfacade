@@ -1,6 +1,6 @@
-// test/provider-policy-check.ts — 平台的生效策略：读、写、校验，还有签到选谁。
+// test/system/provider-policy.ts — 平台的生效策略：读、写、校验，还有签到选谁。
 //
-//   node --experimental-strip-types test/provider-policy-check.ts
+//   node --experimental-strip-types test/system/provider-policy.ts
 //
 // 离线：只碰自己的数据库，不问任何上游。
 //

@@ -1,6 +1,6 @@
-// test/provider-policy-e2e-check.ts — 改策略 → 立刻生效 → 请求落到预期账号。
+// test/e2e/provider-policy.ts — 改策略 → 立刻生效 → 请求落到预期账号。
 //
-//   node --experimental-strip-types test/provider-policy-e2e-check.ts
+//   node --experimental-strip-types test/e2e/provider-policy.ts
 //
 // 离线：平台与推理端点都是本机的假服务，不碰真平台，不花额度。
 //

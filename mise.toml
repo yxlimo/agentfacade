@@ -126,7 +126,7 @@ run = "node --experimental-strip-types test/zcode/zcode-retry.ts"
 
 [tasks."test:policy:e2e"]
 description = "Check that the policy takes effect at once (a fake upstream, no tokens spent)"
-run = "node --experimental-strip-types test/platform/provider-policy-e2e.ts"
+run = "node --experimental-strip-types test/e2e/provider-policy.ts"
 
 [tasks."test:minimax:fallback"]
 description = "Check that a rejected MiniMax account is left for the next one"
@@ -141,7 +141,7 @@ run = "node --experimental-strip-types test/upstream/minimax-credits.ts"
 # hand after `cd web && pnpm build`.
 [tasks."test:policy:browser"]
 description = "Check the policy in the real panel (needs the panel: cd web && pnpm build)"
-run = "REQUIRE_BROWSER=1 node --experimental-strip-types test/platform/provider-policy-e2e.ts"
+run = "REQUIRE_BROWSER=1 node --experimental-strip-types test/e2e/provider-policy.ts"
 
 [tasks."test:cleanup"]
 description = "Check the cleanup: the simulated client name, the key interface, the catalog cache"
@@ -230,7 +230,7 @@ run = "node --experimental-strip-types test/core/stream-idle.ts"
 
 [tasks."test:silence:e2e"]
 description = "The six shapes of a quiet upstream end to end: heartbeats are not progress, slow tool arguments are, the tool window, the same-upstream resend, the usage row"
-run = "node --experimental-strip-types test/e2e/silence-e2e.ts"
+run = "node --experimental-strip-types test/e2e/silence.ts"
 
 
 [tasks."test:idle:retryable"]
@@ -456,18 +456,18 @@ run = "node --experimental-strip-types test/platform/xinghuo.ts"
 
 [tasks."test:route"]
 description = "Check the root route end to end (a fake upstream, no tokens spent)"
-run = "node --experimental-strip-types test/e2e/route-e2e.ts"
+run = "node --experimental-strip-types test/e2e/route.ts"
 
 # 离线、13 秒。它在四种平台族上各走一遍真实的 Connect 端点，所以算门禁的一部分。
 [tasks."test:e2e:matrix"]
 description = "Run the end-to-end matrix (platforms, logins, catalogue, weights, restart) against a fake upstream"
-run = "node --experimental-strip-types test/e2e/matrix-e2e.ts"
+run = "node --experimental-strip-types test/e2e/matrix.ts"
 
 # 要真浏览器（agent-browser）与构建过的面板（web/dist），所以不进 `test` 的 depends。
 # 面板没构建时打印原因并跳过（exit 0）；REQUIRE_BROWSER=1 时跳过了算失败。
 [tasks."test:e2e:panel"]
 description = "Click through the panel in a real browser (the model dialog, the greyed-out saves, the refresh button) — needs `cd web && pnpm build`"
-run = "node --experimental-strip-types test/e2e/panel-e2e.ts"
+run = "node --experimental-strip-types test/e2e/panel.ts"
 
 [tasks."test:qoder:benefits"]
 description = "Check which Qoder campaigns are worth claiming"
@@ -591,7 +591,7 @@ run = "node --experimental-strip-types test/zcode/zcode-rewrite.ts"
 
 [tasks."test:zcode:rewrite:e2e"]
 description = "Check that the rewrite is wired into the ZCode answer: both dialects, both ways, non-text blocks untouched (a fake upstream)"
-run = "node --experimental-strip-types test/zcode/zcode-rewrite-e2e.ts"
+run = "node --experimental-strip-types test/e2e/zcode-rewrite.ts"
 
 [tasks."test:session-map"]
 description = "Check the client's session id mapping to the upstream's (no network)"

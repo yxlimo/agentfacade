@@ -1,6 +1,6 @@
-// test/cooldown-single-check.ts — 没有别的账号可换时，不记冷却。
+// test/route/cooldown-single.ts — 没有别的账号可换时，不记冷却。
 //
-//   node --experimental-strip-types test/cooldown-single-check.ts
+//   node --experimental-strip-types test/route/cooldown-single.ts
 //
 // 离线：假上游是本机的 http 服务，一个真请求都不发出去，不花任何额度。
 //

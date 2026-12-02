@@ -1,6 +1,6 @@
-// test/session-check.ts — 认出请求属于哪个会话、是不是子代理。
+// test/route/session.ts — 认出请求属于哪个会话、是不是子代理。
 //
-//   node --experimental-strip-types test/session-check.ts
+//   node --experimental-strip-types test/route/session.ts
 //
 // 各客户端发的头不一样：
 //

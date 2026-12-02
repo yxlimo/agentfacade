@@ -1,4 +1,4 @@
-// test/config-check.ts — the settings layer, checked on its own.
+// test/admin/config.ts — the settings layer, checked on its own.
 //
 // The settings come from three places: the database, the environment and the
 // default in the code. This checks the order of them, because a service that

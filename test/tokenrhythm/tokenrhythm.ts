@@ -1,6 +1,6 @@
-// test/tokenrhythm-check.ts — TokenRhythm 的账号选择与余额不足时的回退。
+// test/tokenrhythm/tokenrhythm.ts — TokenRhythm 的账号选择与余额不足时的回退。
 //
-//   node --experimental-strip-types test/tokenrhythm-check.ts
+//   node --experimental-strip-types test/tokenrhythm/tokenrhythm.ts
 //
 // 覆盖三件事：
 //   1. 租户按「先到期的赠金先用」排序；

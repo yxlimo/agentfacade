@@ -1,6 +1,6 @@
-// test/platform-delete-residue-check.ts — 删平台之后，这个平台 id 名下不留东西。
+// test/platform/platform-delete-residue.ts — 删平台之后，这个平台 id 名下不留东西。
 //
-//   node --experimental-strip-types test/platform-delete-residue-check.ts
+//   node --experimental-strip-types test/platform/platform-delete-residue.ts
 //
 // 离线：临时数据目录，不发真请求，不碰真凭据。
 //

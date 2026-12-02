@@ -1,11 +1,11 @@
-// test/zcode-rewrite-e2e-check.ts — the `::code-comment{...}` rewrite, on the wire.
+// test/e2e/zcode-rewrite.ts — the `::code-comment{...}` rewrite, on the wire.
 //
-//   node --experimental-strip-types test/zcode-rewrite-e2e-check.ts
+//   node --experimental-strip-types test/e2e/zcode-rewrite.ts
 //
 // Offline: the upstream is a server in this process, answering the four
 // requests this test makes. No ZCode quota is spent.
 //
-// lib/zcode/rewrite.ts is checked on its own in test/zcode-rewrite-check.ts
+// lib/zcode/rewrite.ts is checked on its own in test/zcode/zcode-rewrite.ts
 // (the pure function, and its incremental form against every chunking). What
 // is checked here is that the rewrite is actually *plugged in* — that a
 // directive from the upstream reaches the agent as Markdown, whichever dialect
@@ -293,7 +293,7 @@ const upstreamBase = `http://127.0.0.1:${(upstream.address() as { port: number }
 
 // The gateway reads its data directory and the ZCode base at import time, so
 // both are set before anything under lib/ is loaded (same reason as
-// test/zcode-headers-check.ts).
+// test/zcode/zcode-headers.ts).
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "zcode-rewrite-e2e-"));
 process.env.FACADE_DATA_DIR = tmp;
 process.env.ZCODE_BASE_URL = upstreamBase;

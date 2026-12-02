@@ -1,6 +1,6 @@
-// test/aggregate-setup.ts — put models into the published-models table.
+// test/shared/aggregate-setup.ts — put models into the published-models table.
 //
-//   node --experimental-strip-types test/aggregate-setup.ts <command> [...]
+//   node --experimental-strip-types test/shared/aggregate-setup.ts <command> [...]
 //
 // The self-test needs the root route to publish something the upstreams do
 // not: a model whose name is the panel's, with two upstreams behind it, so the

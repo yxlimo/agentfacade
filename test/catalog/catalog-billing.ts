@@ -1,6 +1,6 @@
-// test/catalog-billing-check.ts — prices read from an upstream /models reply.
+// test/catalog/catalog-billing.ts — prices read from an upstream /models reply.
 //
-//   node --experimental-strip-types test/catalog-billing-check.ts
+//   node --experimental-strip-types test/catalog/catalog-billing.ts
 //
 // The fixtures below are the shapes real replies take, cut down to the fields the
 // reader touches. Each one is fed in with an arbitrary platform name: the reading

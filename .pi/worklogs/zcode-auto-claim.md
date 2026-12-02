@@ -35,8 +35,8 @@
 - [x] `lib/zcode/claim.ts`
 - [x] `lib/core/periodic.ts` 加 `claim` 步进
 - [x] 快照加 `claim` 一格 + 额度卡 note
-- [x] `test/zcode-claim-check.ts`（假上游）
-- [x] 修 `test/zcode-quota-check.ts` 的 ProviderRow 导入
+- [x] `test/upstream/zcode-claim.ts`（假上游）
+- [x] 修 `test/upstream/zcode-quota.ts` 的 ProviderRow 导入
 - [x] mise.toml 登记 `test:zcode:claim` 并挂进 `check:kinds`
 
 ## 交付记录
@@ -49,7 +49,7 @@
 - `lib/admin/upstreams.ts`：快照的 zcode 那一格多一个 `claim`。
 - `lib/kinds/zcode.ts`：额度卡 note 带上领取结论。
 - `lib/upstream/provider-kinds.ts`：`HealthSnapshot.zcode` 多一格 `claim`，加了 `ZcodeClaimSnapshot`。
-- `test/zcode-claim-check.ts`（新，39 项）、`test/zcode-quota-check.ts`（修 `ProviderRow` 的导入来源）。
+- `test/upstream/zcode-claim.ts`（新，39 项）、`test/upstream/zcode-quota.ts`（修 `ProviderRow` 的导入来源）。
 - `mise.toml`：登记 `test:zcode:claim`，挂进 `test` 与 `check:kinds`。
 
 ### `state` 判据的取舍

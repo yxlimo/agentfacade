@@ -14,7 +14,7 @@
 // So the lower one is derived from the upper one. There is no second magic
 // number to keep in sync: FETCH_BODY_TIMEOUT_MS is STREAM_LIMIT_MAX_MS times
 // 1.5, and the invariant "bodyTimeout is strictly greater than
-// STREAM_LIMIT_MAX_MS" is asserted in test/stream-limits-check.ts.
+// STREAM_LIMIT_MAX_MS" is asserted in test/router/stream-limits.ts.
 //
 // The whole file has exactly one caller: installFetchDispatcher(), called once
 // at process start (router-proxy.ts).
