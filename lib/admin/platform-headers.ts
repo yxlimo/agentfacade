@@ -7,10 +7,6 @@
 // 机器码归 error-codes 一处登记：面板按码查文案，这里只报码。
 import {
   PLATFORM_HEADERS_INVALID,
-  PLATFORM_HEADERS_NAME_INVALID,
-  PLATFORM_HEADERS_TOO_MANY,
-  PLATFORM_HEADERS_VALUE_INVALID,
-  PLATFORM_HEADERS_VALUE_TOO_LONG,
   type AdminErrorCode,
 } from "./error-codes.ts";
 // 只有 {session-id} 是占位符。其它 {anything} 都不认，原样发到上游 —— 上游自己

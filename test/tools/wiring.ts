@@ -1,8 +1,8 @@
-// test/tools/wiring-check.ts — 每个用例都得被门禁跑到。
+// test/tools/wiring.ts — 每个用例都得被门禁跑到。
 //
-//   node --experimental-strip-types test/tools/wiring-check.ts
+//   node --experimental-strip-types test/tools/wiring.ts
 //
-// 为什么有它：test/sensenova/sensenova-check.ts 长期不在任何 check:* 组里，等于没人跑
+// 为什么有它：test/sensenova/sensenova.ts 长期不在任何 check:* 组里，等于没人跑
 // （新写的用例忘了接线，是最常漏的一段）。这里把「接线」钉成判据：
 // 每个 test/**/*-check.ts 都得有 mise 任务跑它，而且那个任务要挂在某个 check:* 组的
 // depends 里 —— 只有一个没人依赖的 test:* 任务，同样是没人跑。
@@ -21,7 +21,7 @@ import { parseTomlTasks } from "../../tools/verify-changes.ts";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 /** 一条 run 里提到的用例脚本。一条 run 可以串多条命令（&& 连着），所以整段扫。 */
-const SCRIPT = /test\/[A-Za-z0-9_./-]*-check\.ts/g;
+const SCRIPT = /test\/[A-Za-z0-9_./-]*\.ts/g;
 
 /**
  * 故意不进任何 check:* 组的任务。
@@ -33,14 +33,16 @@ const MANUAL_TASKS: Record<string, string> = {
   "test:e2e:panel": "要真浏览器与构建好的面板（web/dist），手动跑",
 };
 
-/** 仓库里所有的用例脚本（test/ 下的 *-check.ts）。 */
+/** 仓库里所有的用例脚本：test/ 下的 .ts，test/shared/ 里的是夹具，不算用例。 */
 function caseFiles(): string[] {
   const out: string[] = [];
   const walk = (dir: string): void => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) walk(full);
-      else if (entry.name.endsWith("-check.ts")) out.push(path.relative(ROOT, full).split(path.sep).join("/"));
+      else if (entry.name.endsWith(".ts") && !full.split(path.sep).includes("shared")) {
+        out.push(path.relative(ROOT, full).split(path.sep).join("/"));
+      }
     }
   };
   walk(path.join(ROOT, "test"));

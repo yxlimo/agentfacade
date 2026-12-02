@@ -375,7 +375,7 @@ function collectChecks(dir: string): string[] {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       out.push(...collectChecks(full));
-    } else if (entry.name.endsWith("-check.ts")) {
+    } else if (entry.name.endsWith(".ts") && !full.split(path.sep).includes("shared")) {
       out.push(path.relative(TEST_ROOT, full));
     }
   }

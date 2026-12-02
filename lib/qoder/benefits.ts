@@ -1,4 +1,4 @@
-// lib/qoder/benefits.ts — the daily campaign of the Qoder account.
+// lib/qoder/benefits.ts — the daily check-in campaign of the Qoder account.
 //
 // The activity service is the same service in both regions; only the host
 // differs. The account's own token is enough to claim.
