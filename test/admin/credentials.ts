@@ -553,6 +553,30 @@ check(
 fs.rmSync(ENV_DIR, { recursive: true, force: true });
 
 /* ------------------------------------------------------------------ *
+ * 八、给两把 key（第二把是空串）：只落一行
+ * ------------------------------------------------------------------ */
+section("凭据的行数");
+
+const { store } = await import("../../lib/store/index.ts");
+
+/** 这个账号名下的凭据有几行。 */
+function secretsOf(accountId: string): number {
+  const rows = store().prepare("SELECT id FROM secrets").all() as any[];
+  return rows.filter((row) => {
+    const id = String(row.id);
+    return id.startsWith(`key:provider:${accountId}`) || id.startsWith(`session:provider:${accountId}`);
+  }).length;
+}
+
+// 开放平台的账号（那一类只有一把推理 key）。
+const residueRow = addAccount({ platform: "open-platform-test", alias: "凭据行数" });
+const residueId = String(residueRow.id ?? "");
+check("凭据行数那个账号建出来了", Boolean(residueId), residueId);
+// 第二把是空串：空的那把不该落库，所以只该有一行。
+const keyed = setProviderKeys(residueId, ["sk-TESTONLY-res", ""]); // privacy:allow — 编造的样例
+check("凭据有一行", secretsOf(residueId) === 1, `${String(secretsOf(residueId))} ${keyed.message}`);
+
+/* ------------------------------------------------------------------ *
  * 结果
  * ------------------------------------------------------------------ */
 

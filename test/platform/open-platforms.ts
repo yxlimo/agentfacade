@@ -1376,11 +1376,13 @@ createOpenPlatform({
   label: "Residue Demo",
   baseUrl: "https://api.residue.test/v1",
 });
-createOpenPlatform({
+// 第二个平台：建完一个再建一个仍然成功 —— 建平台不是「只能有一个」。
+const otherPlatform = createOpenPlatform({
   id: "keep-demo",
   label: "Keep Demo",
   baseUrl: "https://api.keep.test/v1",
 });
+check("另一个平台建得起来", otherPlatform.ok === true, otherPlatform.message);
 await (adminService as any).deletePlatform({ id: "residue-demo" }, {});
 check("平台行没了", openPlatformOf("residue-demo") === null, "还在");
 check("别的平台的平台行还在", openPlatformOf("keep-demo") !== null, "没了");

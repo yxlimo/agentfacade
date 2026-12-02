@@ -68,4 +68,8 @@ createOpenPlatform({ id: "residue-demo", label: "Residue Demo Again", baseUrl: "
 check("重建之后人工条目是空的", listModelOverrides("residue-demo").length === 0, String(listModelOverrides("residue-demo").length));
 check("别人的条目没被动", overridesOf("keep-demo") === keepBefore, String(overridesOf("keep-demo")));
 
+// 面板那一层（走 admin service 的 listModelOverrides）：读回来也得是空的。
+const listed = await (adminService as any).listModelOverrides({ platformId: "residue-demo" }, {});
+check("面板接口读回来是空的", (listed?.overrides ?? []).length === 0, String((listed?.overrides ?? []).length));
+
 finish();
