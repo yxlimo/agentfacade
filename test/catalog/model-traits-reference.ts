@@ -1,7 +1,7 @@
-// test/admin/model-traits-reference.ts — 参考值那一层：共性表怎么补、什么时候不许盖。
+// test/catalog/model-traits-reference.ts — 参考值那一层：共性表怎么补、什么时候不许盖。
 //
 //   mise run test:model-traits:reference
-//   node --experimental-strip-types test/admin/model-traits-reference.ts
+//   node --experimental-strip-types test/catalog/model-traits-reference.ts
 //
 // 离线：临时数据目录，一个假的上游目录（用 syncPlatformModels 写进去，与真上游拉
 // 回来时走的是同一条路），不发请求、不花额度、不碰真凭据。

@@ -19,11 +19,7 @@ const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "test-account-weight-"));
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
 const { accountsOfPlatform, addAccount, updateProvider, provider } = await import("../../lib/platform/providers.ts");
-// 删账号走 admin 层：凭据、旧位置的记录、快照里的那段，都在那边一起删。
-const { deleteAccount } = await import("../../lib/admin/accounts.ts");
 const { selectProvider, byOrder } = await import("../../lib/router/provider-selection.ts");
-const { setSecret, getSecret, listSecrets } = await import("../../lib/store/index.ts");
-const { listCooldowns, setCooldown } = await import("../../lib/route/cooldown.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 
 import { check, finish } from "../shared/harness.ts";
@@ -128,60 +124,5 @@ console.log("账号 id 是独立的自增数");
   );
 }
 
-console.log("");
-console.log("删账号只删它自己那一份");
-
-// 厂商那几行不再由代码补（平台行是用户在面板上自己建的）：这一节要用的行，
-// 测试自己造一行。
-const { insertVendorPlatform } = await import("../shared/vendor-platform.ts");
-insertVendorPlatform("tokenrhythm");
-
-{
-  const one = addAccount({ platform: "tokenrhythm", alias: "租户 1" });
-  const two = addAccount({ platform: "tokenrhythm", alias: "租户 2" });
-  check("两个账号建出来了", Boolean(one.id && two.id) && one.id !== two.id, `${one.id} ${two.id}`);
-  setSecret(`key:provider:${one.id}:account`, "account", { account: "acct-one", password: "pw", apiKey: "sk_tr_one" });
-  setSecret(`key:provider:${two.id}:account`, "account", { account: "acct-two", password: "pw", apiKey: "sk_tr_two" });
-
-  const result = deleteAccount(two.id!);
-  check("删掉了", result.ok, result.message);
-  check("账号行没了", provider(two.id!) === null);
-  check("它自己的凭据没了", getSecret(`key:provider:${two.id}:account`) === null);
-  check(
-    "另一个账号的凭据还在，没被连坐",
-    (getSecret<any>(`key:provider:${one.id}:account`)?.account ?? "") === "acct-one",
-    JSON.stringify(getSecret(`key:provider:${one.id}:account`)),
-  );
-  check(
-    "删号没有留下别的记录",
-    listSecrets(`key:provider:${two.id}`).length === 0 && getSecret(`session:provider:${two.id}`) === null,
-    JSON.stringify(listSecrets(`key:provider:${two.id}`).map((s) => s.id)),
-  );
-  deleteAccount(one.id!);
-}
-
-console.log("");
-console.log("删账号要把冷却也删掉");
-
-{
-  // 冷却按账号 id 认人。账号删了这一行就是孤儿 —— 指着一个不存在的账号的额度，
-  // 以后的统计与面板都要按 id 扫到它。
-  const made = addAccount({ platform: "qoder", alias: "冷却过的账号" });
-  const id = made.id!;
-  setCooldown(id, Date.now() + 10 * 60_000, "quota");
-  check(
-    "冷却写进去了",
-    listCooldowns().some((row) => row.providerId === id),
-    JSON.stringify(listCooldowns().map((row) => row.providerId)),
-  );
-
-  const result = deleteAccount(id);
-  check("账号删掉了", result.ok, result.message);
-  check(
-    "冷却也没了",
-    !listCooldowns().some((row) => row.providerId === id),
-    JSON.stringify(listCooldowns().map((row) => row.providerId)),
-  );
-}
 
 finish();

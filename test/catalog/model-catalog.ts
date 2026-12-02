@@ -1,6 +1,6 @@
-// test/admin/model-catalog.ts — the external vendors' catalogue that ships with the repo.
+// test/catalog/model-catalog.ts — the external vendors' catalogue that ships with the repo.
 //
-//   node --experimental-strip-types test/admin/model-catalog.ts
+//   node --experimental-strip-types test/catalog/model-catalog.ts
 //
 // Offline: reads lib/catalog/model-catalog.json, no upstream, no request, no tokens.
 //

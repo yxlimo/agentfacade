@@ -1,6 +1,6 @@
-// test/workbuddy/catalog-tool.ts — the tool that writes the China table.
+// test/tools/workbuddy-catalog.ts — the tool that writes the China table.
 //
-//   node --experimental-strip-types test/workbuddy/catalog-tool.ts
+//   node --experimental-strip-types test/tools/workbuddy-catalog.ts
 //
 // Offline: a made-up product config in a temporary directory, no client cache,
 // no upstream, no request.

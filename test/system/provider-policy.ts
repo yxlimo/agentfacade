@@ -26,9 +26,6 @@ const { accountsOfPlatform, addAccount, listProviders, provider, updateProvider 
 );
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 const { platformPolicies, platformPolicy, setPlatformPolicy } = await import("../../lib/platform/platforms.ts");
-const { policyEnum, policyErrorText, policyFromEnum, unsupportedPolicyText } = await import(
-  "../../lib/admin/policy.ts"
-);
 const { policiesOfKind, registerKind } = await import("../../lib/upstream/provider-kinds.ts");
 // 种类登记在注册表里：导入它，种类才都在。
 await import("../../lib/kinds/index.ts");
@@ -116,23 +113,6 @@ check("没有这个平台就不改", unknownPlatform.ok === false, JSON.stringif
 const back = setPlatformPolicy("tokenrhythm", "single");
 check("改回 single", back.ok === true && platformPolicy("tokenrhythm") === "single");
 
-console.log("");
-console.log("契约里的枚举");
-
-check("single ↔ SINGLE", policyEnum("single") === ContractPolicy.SINGLE);
-check("fallback ↔ FALLBACK", policyEnum("fallback") === ContractPolicy.FALLBACK);
-check("expiry_first ↔ EXPIRY_FIRST", policyEnum("expiry_first") === ContractPolicy.EXPIRY_FIRST);
-check("SINGLE → single", policyFromEnum(ContractPolicy.SINGLE) === "single");
-check("FALLBACK → fallback", policyFromEnum(ContractPolicy.FALLBACK) === "fallback");
-check("EXPIRY_FIRST → expiry_first", policyFromEnum(ContractPolicy.EXPIRY_FIRST) === "expiry_first");
-check("UNSPECIFIED 不认", policyFromEnum(ContractPolicy.UNSPECIFIED) === null);
-check("不认识的数字不认", policyFromEnum(7) === null);
-const errorText = policyErrorText(0);
-check(
-  "错的话是中文，说了三个值",
-  errorText.includes("单一") && errorText.includes("降级") && errorText.includes("余额到期优先"),
-  errorText,
-);
 
 console.log("");
 console.log("一类上游支持哪几个策略");
@@ -263,15 +243,6 @@ check("给错了的没写进库", platformPolicy("tokenrhythm") === "single", pl
 const noSuch = await setPolicy("no-such-platform", ContractPolicy.SINGLE);
 check("没有这个平台就不改", noSuch.ok === false, JSON.stringify(noSuch));
 
-// 余额到期优先不在 openai 的声明里，拿它当「不支持」的样本。
-const unsupportedText = unsupportedPolicyText("tokenrhythm", "expiry_first", ["single", "fallback"]);
-check(
-  "拒收的话是中文",
-  unsupportedText.includes("tokenrhythm") &&
-    unsupportedText.includes("余额到期优先") &&
-    unsupportedText.includes("single"),
-  unsupportedText,
-);
 
 console.log("");
 console.log("UpdateProvider 不再碰策略");

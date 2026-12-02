@@ -12,11 +12,111 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { captureLog } from "../shared/log-capture.ts";
 import { check, finish } from "../shared/harness.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "session-refresh-"));
 process.env.FACADE_DATA_DIR = tmp;
+
+/* ------------------------------------------------------------------ *
+ * 定时器关掉的那一场：跑在另一个进程里
+ * ------------------------------------------------------------------ *
+ *
+ * PERIODIC_ENABLED 是进程级的开关（配置读一次就定了），同一个进程没法既是开着
+ * 的又是关着的。所以这一场由本文件自己再起一个进程跑：那个进程带着
+ * FACADE_TEST_PERIODIC_CASE=off 与 PERIODIC_ENABLED=false 进来，走下面这一段，
+ * 别的进程跑主流程。
+ */
+if (process.env.FACADE_TEST_PERIODIC_CASE === "off") {
+  const { addAccount: addOffAccount } = await import("../../lib/platform/providers.ts");
+  const { registerKind: registerOffKind } = await import("../../lib/upstream/provider-kinds.ts");
+  const { runPeriodicOnce: runOffOnce, startPeriodic: startOffPeriodic } = await import(
+    "../../lib/core/periodic.ts"
+  );
+  const { registerQuotaPlugin: registerOffQuotaPlugin } = await import(
+    "../../lib/core/quota-plugin-registry.ts"
+  );
+  const { insertVendorPlatform: insertOffVendorPlatform } = await import(
+    "../shared/vendor-platform.ts"
+  );
+
+  const offRefreshed: string[] = [];
+  // 扫余额走的是额度插件（kind 上没有 scan 这一格了）：登记一个对准桩种类
+  // 那个假地址的插件，probe 被叫到就记一笔 —— 断言「没扫」才有判据。
+  const offProbed: string[] = [];
+  registerOffQuotaPlugin({
+    id: "periodic-off-probe",
+    label: "探测计数",
+    baseUrls: ["http://127.0.0.1"],
+    fields: [],
+    probe: async (account) => {
+      offProbed.push(account.id);
+      return { state: "unknown", views: [], recoverAt: null, message: "" };
+    },
+  });
+
+  /** 一个种类，只记下「刷新过」。 */
+  function stubOffKind(kind: string): void {
+    registerOffKind({
+      kind,
+      label: `测试种类 ${kind}`,
+      login: "device",
+      // 定时器不动凭据，「能不能推理」不在这些断言里；按会话种类登记。
+      inferWith: "session",
+      baseUrl: () => "http://127.0.0.1",
+      credential: () => ({
+        kind: "session",
+        status: 0 as never,
+        fingerprint: "",
+        expiresAt: 0,
+        remainingSec: 0,
+        warning: false,
+        detail: "",
+        generation: 0,
+      }),
+      // 凭据形状不归这些测试管：只登记一个空形状的声明（凭据这一单不在这里验）。
+      credentials: { title: "", slots: () => [], fields: () => [], write: () => 0 },
+      models: () => [],
+      quotas: () => [],
+      outOfCredits: () => false,
+      refresh: async (provider) => {
+        offRefreshed.push(provider.id);
+      },
+      // 不给 scan：kind 上没有这一格了，扫余额是额度插件的事（上面登记的 probe）。
+    });
+  }
+
+  // 厂商行迁移之后 kind 是 openai（lib/store/index.ts 的
+  // migrateLegacyVendorKinds）：桩要按行上真正带的那个 kind 登记，否则桩是空转，
+  // 「没有换令牌」这条断言就没有牙齿（开关坏掉时它照样绿）。
+  insertOffVendorPlatform("tokenrhythm");
+  insertOffVendorPlatform("qiniu");
+  stubOffKind("openai");
+
+  addOffAccount({ platform: "tokenrhythm", alias: "第一个" });
+  addOffAccount({ platform: "qiniu", alias: "第二个" });
+
+  console.log("定时器关了：不换令牌，也不扫余额");
+
+  await runOffOnce();
+  check("没有换令牌", offRefreshed.length === 0, JSON.stringify(offRefreshed));
+  check("没有扫余额", offProbed.length === 0, JSON.stringify(offProbed));
+
+  console.log("");
+  console.log("startPeriodic 也不起定时器");
+
+  const offCaptured = captureLog({ methods: ["info"] });
+  startOffPeriodic();
+  const offLogs = offCaptured.all;
+  offCaptured.restore();
+  await new Promise((r) => setTimeout(r, 300));
+  check("没有换令牌", offRefreshed.length === 0, JSON.stringify(offRefreshed));
+  check("说了为什么不动", offLogs.some((l) => l.includes("PERIODIC_ENABLED")), JSON.stringify(offLogs));
+
+  finish();
+}
 
 
 const { addAccount } = await import("../../lib/platform/providers.ts");
@@ -167,4 +267,25 @@ const callsBefore = minimaxTokenCalls;
 await Promise.all([runPeriodicOnce(), runPeriodicOnce(), runPeriodicOnce()]);
 check("同时叫三轮，平台没有被多问", minimaxTokenCalls === callsBefore, `${callsBefore} → ${minimaxTokenCalls}`);
 fakeOAuth.close();
+console.log("");
+console.log("定时器关掉的那一场（另一个进程）");
+const offChild = spawnSync(
+  process.execPath,
+  ["--experimental-strip-types", fileURLToPath(import.meta.url)],
+  {
+    env: {
+      ...process.env,
+      FACADE_TEST_PERIODIC_CASE: "off",
+      PERIODIC_ENABLED: "false",
+      FACADE_DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), "periodic-off-")),
+    },
+    encoding: "utf8",
+  },
+);
+check(
+  "关掉开关的那一场也绿",
+  offChild.status === 0,
+  `exit=${String(offChild.status)}\n${offChild.stdout ?? ""}${offChild.stderr ?? ""}`,
+);
+
 finish();

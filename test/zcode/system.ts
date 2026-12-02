@@ -1,6 +1,6 @@
-// test/core/zcode-system.ts — the `system` array the gateway sends to ZCode.
+// test/zcode/system.ts — the `system` array the gateway sends to ZCode.
 //
-//   node --experimental-strip-types test/core/zcode-system.ts
+//   node --experimental-strip-types test/zcode/system.ts
 //
 // Offline: no request goes to ZCode. The reference is the 4.0 official segment
 // kept at tools/probes/zcode-4.0/segment1.txt and what the live upstream
