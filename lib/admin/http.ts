@@ -16,6 +16,7 @@ import { createConnectRouter, type Interceptor } from "@connectrpc/connect";
 import { universalRequestFromNodeRequest, universalResponseToNodeResponse } from "@connectrpc/connect-node";
 import { AdminService } from "../gen/agentfacade/admin/v1/admin_pb.ts";
 import { adminService } from "./service.ts";
+import { ADMIN_JSON_OPTIONS } from "./dispatch.ts";
 import { ADMIN_ERROR_HEADER } from "./error-codes.ts";
 import { checkAdminToken } from "./token.ts";
 import { scrubForLog } from "../core/log-scrub.ts";
@@ -94,13 +95,15 @@ export const traceUnexpected: Interceptor = (next) => async (req) => {
  * 只开 Connect 一种协议：面板说的是 Connect，gRPC 那套要 HTTP/2 的 trailer，
  * 这里没有理由再开一种。
  *
- * `alwaysEmitImplicit` 让零值也出现在 JSON 里：proto3 默认是不写的，可面板上
- * 「待重启：否」与「这个字段没有」是两回事，写出来省得前端猜。
+ * `ADMIN_JSON_OPTIONS` 让零值也出现在 JSON 里：proto3 默认是不写的，可面板上
+ * 「待重启：否」与「这个字段没有」是两回事，写出来省得前端猜。这份选项只有一处
+ * （lib/admin/dispatch.ts）：进程内直调的测试与线上必须是同一份，否则测试验的是
+ * 另一套形状。
  */
 const connectRouter = createConnectRouter({
   grpc: false,
   grpcWeb: false,
-  jsonOptions: { alwaysEmitImplicit: true },
+  jsonOptions: ADMIN_JSON_OPTIONS,
   interceptors: [traceUnexpected],
 });
 connectRouter.service(AdminService, adminService);

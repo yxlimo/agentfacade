@@ -1,21 +1,26 @@
-// test/system/admin-contract.ts — 管理接口的契约、边界与静态托管的检查。
+// test/system/admin-contract.ts — 管理接口的契约与边界（进程内）。
 //
 //   node --experimental-strip-types test/system/admin-contract.ts
 //
-// 起一个真的网关（上游全关，不花 token），把 proto/agentfacade/admin/v1/admin.proto
-// 当标准答案：逐个方法核对请求与答复的字段名、类型与语义，再走一遍错误路径、
-// 静态托管与 /health。
+// 把 proto/agentfacade/admin/v1/admin.proto 当标准答案：逐个方法核对答复的字段名、
+// 类型与语义，再走一遍语义（weight 回写、敏感项、继承、余额、枚举、时间、游标）。
+//
+// 答复按线上同一份 JSON 选项序列化（lib/admin/dispatch.ts 的 ADMIN_JSON_OPTIONS），
+// 所以「零值也写出来」这件事在这里同样成立 —— 进程内与线上看到的是同一套形状。
+//
+// 传输层的事（鉴权、404、坏 JSON、静态托管、重启）在 test/e2e/admin-transport.ts 里：
+// 那些只有经 HTTP 才存在。
 //
 // 跟 admin-check.ts 的分工：那边看「方法答不答得上」，这边看「答的那份东西跟
 // 契约是不是一回事」。
 
 import fs from "node:fs";
-import net from "node:net";
 import os from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { fromJsonString, toJsonString } from "@bufbuild/protobuf";
+import { Code } from "@connectrpc/connect";
 import {
   TokenPlanWindowSchema,
   UpstreamQuotaSchema,
@@ -23,8 +28,7 @@ import {
 } from "../../lib/gen/agentfacade/admin/v1/admin_pb.ts";
 import type { UsageEvent } from "../../lib/gen/agentfacade/admin/v1/admin_pb.ts";
 import type { BenefitOutcome } from "../../lib/system/benefits.ts";
-import { startGateway as startHarness, type Gateway, check, finish } from "../shared/harness.ts";
-import { simulatedPlatformInput, ensureSimulatedPlatform } from "../shared/simulated-platform.ts";
+import { check, finish } from "../shared/harness.ts";
 
 type Account = { id: string };
 type Lot = { id: string; expiresAt: unknown };
@@ -34,19 +38,20 @@ type ConfigItem = { key: string; label: string; source: string; value: string; s
 type CredentialRow = { status: string; expiresAt?: string; remainingSec?: string | number };
 type Upstream = { id: string; state: string; enabled?: boolean; credential: CredentialRow };
 type Model = { id: string; unpublishedReason?: string; published?: boolean };
-type Provider = { enabled: boolean };
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
-// 临时目录走系统的 tmpdir：写死 /tmp 在 Windows 上落到当前盘的根上。
-const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "test-admin-contract-"));
-const SERVICE = "/agentfacade.admin.v1.AdminService";
 const PROTO = path.join(ROOT, "proto/agentfacade/admin/v1/admin.proto");
 
-// This process runs the panel's own logic too (the check-in summary), so it
-// needs a data dir of its own. The gateway below runs in another process with
-// DATA_DIR -- the two must not share one database.
+// 这个进程自己开库，所以数据目录是它自己的：临时目录走系统的 tmpdir（写死 /tmp 在
+// Windows 上落到当前盘的根上）。
 const LOCAL_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "test-admin-contract-local-"));
 process.env.FACADE_DATA_DIR = LOCAL_DATA_DIR;
 
+// 上游全关：不碰任何平台，也不花上游额度。签到那一档也关着，免得这一轮去问上游。
+process.env.PERIODIC_ENABLED = "false";
+process.env.BENEFITS_DISABLED = "1";
+for (const key of ["MINIMAX_CODE", "QODER_GLOBAL", "QODER_CN", "WORKBUDDY_CN", "TOKENRHYTHM"]) {
+  process.env[key] = "";
+}
 
 /* ------------------------------------------------------------------ *
  * 契约的解析
@@ -240,52 +245,63 @@ function messageError(message: Message, value: unknown, where: string): string |
 }
 
 /* ------------------------------------------------------------------ *
- * 网关
+ * 进程内调管理方法
  * ------------------------------------------------------------------ */
 
+// 动态 import：lib 里的模块在求值时就会开库，而数据目录是上面才定下来的。
+const { callAdminMethod } = await import("../../lib/admin/dispatch.ts");
+const { simulatedPlatformInput } = await import("../shared/simulated-platform.ts");
+// HTTP 那一层在加载的时候登记「热的设置」（ADMIN_CORS_ORIGINS 是其中之一）：不加载
+// 它，进程内看到的「待重启」就跟线上不一样（改一个热设置会被当成要重启）。
+// 网关加载它，这里也加载它 —— 这一轮验的是线上的那一面。
+await import("../../lib/admin/http.ts");
 
-// 起网关交给共用的 helper：端口被抢就换号重试，失败一定收尾。
-let router: Gateway;
-try {
-  router = await startHarness({
-    dataDir: DATA_DIR,
-    keepDataDir: true,
-    env: {
-      // 上游全关：不碰任何平台，也不花 token。
-      MINIMAX_CODE: "",
-      QODER_GLOBAL: "",
-      QODER_CN: "",
-      WORKBUDDY_CN: "",
-      TOKENRHYTHM: "",
-    },
-  });
-} catch (e) {
-  // helper 的错里带着子进程的输出：起不来的原因就在里面。
-  console.log("  FAIL 网关没起来");
-  console.log(String(e));
-  process.exit(1);
+/** 一次调用的结果。失败是服务方法抛出来的 Connect 错误（带机器码）。 */
+interface CallOk {
+  ok: true;
+  body: any;
 }
-const base = router.base;
+interface CallFail {
+  ok: false;
+  body: null;
+  /** Connect 的状态码：invalid_argument / not_found / … */
+  code: Code;
+  /** 机器码：面板靠它分辨失败的原因。 */
+  machineCode: string | null;
+  message: string;
+}
 
-const token = fs.readFileSync(path.join(DATA_DIR, "admin-token"), "utf8").trim();
+/** 打一个管理方法。 */
+async function call(method: string, request: unknown = {}): Promise<CallOk | CallFail> {
+  const res = await callAdminMethod(method, request);
+  if (res.ok) {
+    return { ok: true, body: res.body };
+  }
+  return { ok: false, body: null, code: res.code, machineCode: res.machineCode, message: res.message };
+}
 
-// Startup inserts no platform rows: create the rows the checks below need.
+/* ------------------------------------------------------------------ *
+ * 这一轮要用的数据
+ * ------------------------------------------------------------------ */
+
+// 厂商那几行不再由代码补（平台行是用户在面板上自己建的）：这一节要用的模拟客户端
+// 行，走面板自己的那条路建出来。
 for (const id of ["qoder", "minimax", "workbuddy-cn"]) {
   const made = await call("AddPlatform", simulatedPlatformInput(id));
   if (made.body?.platform?.id !== id) {
-    throw new Error(`AddPlatform 没有建出 ${id}：${made.text.slice(0, 200)}`);
+    throw new Error(`AddPlatform 没有建出 ${id}：${JSON.stringify(made.body)}`);
   }
 }
 
-// 启动不再插行：新库里一个账号都没有。凭据、到期时间那几条断言要一个真账号，
-// 所以按面板的做法加一个，再往它的会话那一格写一份会话。
+// 新库里一个账号都没有。凭据、到期时间那几条断言要一个真账号，所以按面板的做法加
+// 一个，再往它的会话那一格写一份会话。
 const seeded = await call("AddAccount", { platform: "qoder", alias: "契约测试账号" });
-const seededId = String(seeded.body?.id ?? "");
 // 账号 id 是自增整数，面板给什么就用什么；空串以往会让后面的开关调用指向
 // 一个不存在的账号，而断言却照样通过。
-if (!seededId) throw new Error(`AddAccount 没有给出账号 id：${seeded.text.slice(0, 200)}`);
+const seededId = String(seeded.body?.id ?? "");
+if (!seededId) throw new Error(`AddAccount 没有给出账号 id：${JSON.stringify(seeded.body)}`);
 {
-  const conn = new DatabaseSync(path.join(DATA_DIR, "agentfacade.db"));
+  const conn = new DatabaseSync(path.join(LOCAL_DATA_DIR, "agentfacade.db"));
   conn.exec("PRAGMA busy_timeout = 5000");
   conn
     .prepare(
@@ -309,12 +325,11 @@ if (!seededId) throw new Error(`AddAccount 没有给出账号 id：${seeded.text
   conn.close();
 }
 
-// 厂商那几行不再由代码补（平台行是用户在面板上自己建的）：这一节要用的七牛行，
-// 测试自己写进网关那个库 —— 写的是迁移后的形状：kind=openai，行上指名七牛的
-// 额度插件（额度 Cookie 那一段由它带进来，两段凭据的契约才有得验）。
+// 这一节要用的七牛行，测试自己写进库 —— 写的是迁移后的形状：kind=openai，地址是
+// 七牛的推理地址（额度插件按地址认，所以两段凭据的契约才有得验）。
 const { QINIU_INFER_BASE } = await import("../../lib/qiniu/config.ts");
 {
-  const conn = new DatabaseSync(path.join(DATA_DIR, "agentfacade.db"));
+  const conn = new DatabaseSync(path.join(LOCAL_DATA_DIR, "agentfacade.db"));
   conn.exec("PRAGMA busy_timeout = 5000");
   conn
     .prepare(
@@ -324,38 +339,6 @@ const { QINIU_INFER_BASE } = await import("../../lib/qiniu/config.ts");
     )
     .run("qiniu", "qiniu", QINIU_INFER_BASE, "[]", Date.now(), Date.now());
   conn.close();
-}
-
-// Each method returns a different Connect message, so the parsed body cannot be typed at this boundary
-/** 打一个 Connect 方法。 */
-async function call(
-  method: string,
-  body: unknown = {},
-  auth: string | null = token,
-): Promise<{ status: number; body: any; contentType: string; text: string }> {
-  const res = await fetch(`${base}${SERVICE}/${method}`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      ...(auth ? { authorization: `Bearer ${auth}` } : {}),
-    },
-    body: JSON.stringify(body),
-  });
-  const text = await res.text();
-  let parsed: unknown = null;
-  try {
-    parsed = text ? JSON.parse(text) : null;
-  } catch {
-    parsed = text;
-  }
-  return { status: res.status, body: parsed, contentType: res.headers.get("content-type") ?? "", text };
-}
-
-/** 不带令牌打一个地址。 */
-async function raw(p: string, init: RequestInit = {}): Promise<{ status: number; type: string; text: string }> {
-  const res = await fetch(`${base}${p}`, init);
-  const text = await res.text();
-  return { status: res.status, type: res.headers.get("content-type") ?? "", text };
 }
 
 console.log("");
@@ -443,7 +426,7 @@ const CALLS: Array<{ method: string; request: unknown }> = [
 ];
 
 check("契约里有四十四个方法", contract.methods.size === 44, String(contract.methods.size));
-// RestartSystem 会让进程退出，单独在最后试。
+// RestartSystem 会让进程退出，单独在最后试（test/e2e/admin-transport.ts）。
 check(
   "测的方法与契约一一对上（RestartSystem 单独试）",
   CALLS.length + 1 === contract.methods.size && CALLS.every((c) => contract.methods.has(c.method)),
@@ -457,8 +440,8 @@ for (const { method, request } of CALLS) {
     continue;
   }
   const res = await call(method, request);
-  if (res.status !== 200) {
-    check(`${method} 答得上来`, false, `${res.status} ${res.text.slice(0, 120)}`);
+  if (!res.ok) {
+    check(`${method} 答得上来`, false, `${res.code} ${res.message}`);
     continue;
   }
   const err = messageError(contract.messages.get(spec.response)!, res.body, method);
@@ -525,12 +508,30 @@ check(
   JSON.stringify(reqMsg.fields.map((f) => f.json)),
 );
 
+// 拼错的字段名被当成没有给（跟线上 Connect 的默认一样：不是错，是没给）。
 const badField = await call("ListCredentials", { accountid: "qoder-cn" });
-check("请求里拼错的字段名被忽略（不是 400）", badField.status === 200, String(badField.status));
+check("请求里拼错的字段名被忽略", badField.ok, JSON.stringify(badField.ok ? badField.body : badField));
 
-const badType = await call("ListCredentials", { accountId: 123 });
-check("请求里类型不对的是 400", badType.status === 400, String(badType.status));
-check("类型不对的答复是 JSON", (badType.contentType ?? "").includes("json"), badType.contentType);
+// 字段类型不对的请求：线上 Connect 把它变成 invalid_argument 的错误答复（400），
+// 进程内也必须是「一次失败的调用」，不是抛异常 —— 两边对不上，接缝就白搭了。
+const badType = await call("ListUsageEvents", { limit: "abc" });
+check(
+  "请求里类型不对的是一次失败的调用",
+  !badType.ok && badType.code === Code.InvalidArgument,
+  JSON.stringify(badType.ok ? badType.body : { code: badType.code }),
+);
+check(
+  "解析失败没有机器码（机器码是服务层给的）",
+  !badType.ok && badType.machineCode === null,
+  JSON.stringify(badType.ok ? badType.body : { machineCode: badType.machineCode }),
+);
+// 服务方法报的错：状态码与机器码都带（面板靠机器码分辨失败的原因）。
+const badPlatform = await call("AddPlatform", { id: "", label: "空 id", baseUrl: "" });
+check(
+  "服务方法报的错带机器码",
+  !badPlatform.ok && badPlatform.machineCode === "PLATFORM_ID_MISSING" && badPlatform.code === Code.InvalidArgument,
+  JSON.stringify(badPlatform.ok ? badPlatform.body : { code: badPlatform.code, machineCode: badPlatform.machineCode }),
+);
 
 console.log("");
 console.log("语义：敏感项、继承、余额、游标、时间");
@@ -635,7 +636,7 @@ check("effortOptions 读得回来", Array.isArray(explicitModel?.effortOptions),
 // 各是各的 —— 不能混着看。
 const balance = await call("GetBalance");
 const quotas: Quota[] = Array.isArray(balance.body?.quotas) ? balance.body.quotas : [];
-check("额度答得上来", balance.status === 200);
+check("额度答得上来", balance.ok);
 check(
   "每条额度有 upstreamId 与 accountId",
   quotas.every((q) => typeof q.upstreamId === "string" && q.upstreamId.length > 0 && typeof q.accountId === "string" && q.accountId.length > 0),
@@ -787,13 +788,13 @@ check("uptimeSec 是秒", Number(status.body?.uptimeSec) >= 0 && Number(status.b
 // GetUsageSummary 的窗口。
 for (const w of ["hour", "day", "week", "month", "24h", "3d", "12h", "", "all"]) {
   const res = await call("GetUsageSummary", { window: w });
-  check(`窗口 ${w || "(空)"} 答得上来`, res.status === 200 && res.body?.total !== undefined, String(res.status));
+  check(`窗口 ${w || "(空)"} 答得上来`, res.ok && res.body?.total !== undefined, res.ok ? String(res.body?.total) : String(res.code));
 }
 
 // ListUsageEvents：游标翻页不重不漏。
 const events = await call("ListUsageEvents", { limit: 100 });
 const list0: UsageEvent[] = Array.isArray(events.body?.events) ? events.body.events : [];
-check("用量明细答得上来", events.status === 200);
+check("用量明细答得上来", events.ok);
 if (list0.length >= 2) {
   const descending = list0.every((e, i) => i === 0 || BigInt(list0[i - 1].id) > BigInt(e.id));
   check("新的在前", descending, JSON.stringify(list0.map((e) => e.id)));
@@ -813,198 +814,8 @@ if (list0.length >= 2) {
 // 别的窗口取值也不是 400。
 for (const w of ["nonsense", "7d", "1h", "30d", "week"]) {
   const res = await call("GetUsageSummary", { window: w });
-  check(`窗口 ${w} 不报错`, res.status === 200, String(res.status));
+  check(`窗口 ${w} 不报错`, res.ok, res.ok ? "" : String(res.code));
 }
-
-console.log("");
-console.log("错误路径");
-
-const noToken = await call("GetSystemStatus", {}, null);
-check("没有令牌是 401", noToken.status === 401, String(noToken.status));
-check("没有令牌的答复是 JSON", (noToken.contentType ?? "").includes("json"), noToken.contentType);
-check("没有令牌说的是没鉴权", noToken.body?.code === "unauthenticated", JSON.stringify(noToken.body));
-
-const badToken = await call("GetSystemStatus", {}, "not-the-token");
-check("令牌不对是 401", badToken.status === 401, String(badToken.status));
-
-const noSpace = await fetch(`${base}${SERVICE}/GetSystemStatus`, {
-  method: "POST",
-  headers: { "content-type": "application/json", authorization: `Bearer${token}` },
-  body: "{}",
-});
-check("没有空格的 Bearer 也认", noSpace.status === 200, String(noSpace.status));
-
-const unknown = await call("NoSuchMethod", {});
-check("不知道的方法是 404", unknown.status === 404, String(unknown.status));
-check("不知道的方法的答复是 JSON", (unknown.contentType ?? "").includes("json"), unknown.contentType);
-check("不知道的方法说的是没这个方法", unknown.body?.code === "unimplemented", JSON.stringify(unknown.body));
-
-const badJson = await fetch(`${base}${SERVICE}/GetSystemStatus`, {
-  method: "POST",
-  headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-  body: "{not json",
-});
-const badJsonText = await badJson.text();
-check("坏 JSON 是 4xx", badJson.status >= 400 && badJson.status < 500, String(badJson.status));
-check("坏 JSON 的答复是 JSON 不是 HTML", (badJson.headers.get("content-type") ?? "").includes("json"), badJson.headers.get("content-type") ?? "");
-check("坏 JSON 的答复说得清是什么错", badJsonText.includes("invalid_argument"), badJsonText.slice(0, 120));
-
-const options = await fetch(`${base}${SERVICE}/GetSystemStatus`, { method: "OPTIONS" });
-check("OPTIONS 是 204", options.status === 204, String(options.status));
-
-console.log("");
-console.log("/health");
-
-const health = await raw("/health");
-check("/health 不带令牌也能访问", health.status === 200, String(health.status));
-const healthBody = JSON.parse(health.text);
-check("/health 的形状没变", healthBody?.status === "ok" && Array.isArray(healthBody?.dialects), health.text.slice(0, 120));
-// 每个平台一条，键就是平台 id（路径里那一段）。
-check(
-  "/health 里有各平台",
-  Boolean(healthBody?.upstreams?.minimax) &&
-    Boolean(healthBody?.upstreams?.qoder) &&
-    Boolean(healthBody?.upstreams?.["workbuddy-cn"]),
-  JSON.stringify(Object.keys(healthBody?.upstreams ?? {})),
-);
-check(
-  "/health 的平台带着区域与账号",
-  healthBody?.upstreams?.qoder?.region === "global" &&
-    Array.isArray(healthBody?.upstreams?.qoder?.accounts),
-  JSON.stringify(healthBody?.upstreams?.qoder).slice(0, 200),
-);
-// 开关只有一份：provider 表里的 enabled，/health 的 providers 段报的就是它。
-const healthProviders = healthBody?.providers ?? [];
-check(
-  "/health 里有各上游的开关",
-  healthProviders.length > 0 && healthProviders.every((p: Provider) => typeof p.enabled === "boolean"),
-  JSON.stringify(healthProviders),
-);
-check("/health 里有快照", Boolean(healthBody?.snapshot?.maxAgeMs), JSON.stringify(healthBody?.snapshot));
-check("/health 里有权益", Boolean(healthBody?.benefits), JSON.stringify(healthBody?.benefits));
-check("/health 里没有令牌", !health.text.includes(token));
-
-console.log("");
-console.log("面板的静态托管");
-
-// 静态托管读的是 web/dist：没先 web:build 就没有可托管的东西，这一段只能跳过
-// （mise run build / web:build 之后再跑就会测到）。跳过要说出来，不能装作过了。
-const DIST_INDEX = path.join(ROOT, "web", "dist", "index.html");
-const HAS_DIST = fs.existsSync(DIST_INDEX);
-let skippedStatic = 0;
-function checkStatic(name: string, ok: boolean, detail = ""): void {
-  if (HAS_DIST) {
-    return check(name, ok, detail);
-  }
-  skippedStatic++;
-}
-
-
-const index = await raw("/admin");
-checkStatic("/admin 答得上来", index.status === 200, String(index.status));
-checkStatic("/admin 答的是 HTML", index.type.includes("text/html"), index.type);
-const indexSlash = await raw("/admin/");
-checkStatic("/admin/ 答得上来", indexSlash.status === 200, String(indexSlash.status));
-const deep = await raw("/admin/config");
-checkStatic("/admin/config 是深链接", deep.status === 200, String(deep.status));
-checkStatic("/admin/config 答的是 index.html", deep.text.includes("<div id=\"root\">"), deep.text.slice(0, 120));
-const deepUsage = await raw("/admin/usage?window=day");
-checkStatic("/admin/usage 带查询串也答得上来", deepUsage.status === 200, String(deepUsage.status));
-
-const assetMatch = /src="(\/admin\/assets\/[^"]+\.js)"/.exec(index.text);
-checkStatic("index.html 里的静态资源带 /admin/ 前缀", Boolean(assetMatch), index.text.slice(0, 200));
-if (assetMatch) {
-  const asset = await raw(assetMatch[1]);
-  checkStatic("静态资源答得上来", asset.status === 200, String(asset.status));
-  checkStatic("静态资源的类型是 JS", asset.type.includes("javascript"), asset.type);
-  const rootAsset = await raw(assetMatch[1].replace("/admin", ""));
-  checkStatic("根上的那一份静态资源也答得上来", rootAsset.status === 200, String(rootAsset.status));
-}
-
-const missingAsset = await raw("/admin/assets/does-not-exist.js");
-check(
-  "不存在的静态资源是 404",
-  missingAsset.status === 404,
-  `${missingAsset.status} ${missingAsset.type}`,
-);
-const missingRoute = await raw("/admin/does-not-exist-page");
-checkStatic(
-  "不存在的深链接回 index.html",
-  missingRoute.status === 200 && missingRoute.type.includes("text/html"),
-  `${missingRoute.status} ${missingRoute.type}`,
-);
-
-const postDeep = await fetch(`${base}/admin/config`, { method: "POST" });
-check("深链接不接受 POST", postDeep.status === 404, String(postDeep.status));
-checkStatic("深链接的 404 是 JSON", (postDeep.headers.get("content-type") ?? "").includes("json"), postDeep.headers.get("content-type") ?? "");
-
-const traversal = await rawSocket("GET /admin/../../etc/passwd HTTP/1.1");
-checkStatic("目录穿越被挡住", traversal.includes("403"), traversal.split("\r\n")[0]);
-if (!HAS_DIST) console.log(`  note 没有 web/dist（先跑 web:build），跳过了 ${skippedStatic} 项静态托管检查`);
-
-/** 不让库把路径改掉：自己发一个请求。 */
-function rawSocket(request: string): Promise<string> {
-  return new Promise((resolve) => {
-    const socket = net.connect(router.port, "127.0.0.1", () => {
-      socket.write(`${request}\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n`);
-    });
-    let text = "";
-    socket.on("data", (c: Buffer) => {
-      text += c.toString();
-    });
-    socket.on("close", () => resolve(text));
-    socket.on("error", () => resolve(text));
-    setTimeout(() => socket.destroy(), 3000);
-  });
-}
-
-const oldRoute = await raw("/admin/usage");
-check("老的 JSON 路由没了", !oldRoute.text.includes('"data"'), oldRoute.text.slice(0, 80));
-
-console.log("");
-console.log("重启");
-
-// RestartSystem 会让进程退出去，所以另起一个网关来试。
-const restartData = fs.mkdtempSync(path.join(os.tmpdir(), "test-admin-contract-restart-"));
-const restartRouter = await startHarness({
-  dataDir: restartData,
-  // 这个目录本来就是临时的：helper 收尾的时候一起删掉。
-  cleanupDataDir: true,
-  env: {
-    MINIMAX_CODE: "",
-    QODER_GLOBAL: "",
-    QODER_CN: "",
-    WORKBUDDY_CN: "",
-    TOKENRHYTHM: "",
-  },
-});
-const restartBase = restartRouter.base;
-// helper 等到健康才返回，所以它一定起来了。
-check("另一个网关起来了", Boolean(restartRouter.base));
-{
-  const restartToken = fs.readFileSync(path.join(restartData, "admin-token"), "utf8").trim();
-  const res = await fetch(`${restartBase}${SERVICE}/RestartSystem`, {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${restartToken}` },
-    body: "{}",
-  });
-  const body = await res.json().catch(() => null);
-  check("RestartSystem 答得上来", res.status === 200, String(res.status));
-  check("RestartSystem 说接下了", body?.accepted === true, JSON.stringify(body));
-  // 进程会自己退出去：/health 不再答就是走了。
-  let exited = false;
-  for (let i = 0; i < 40 && !exited; i++) {
-    await new Promise((r) => setTimeout(r, 250));
-    try {
-      const alive = await fetch(`${restartBase}/health`, { signal: AbortSignal.timeout(1000) });
-      await alive.text();
-    } catch {
-      exited = true;
-    }
-  }
-  check("RestartSystem 之后进程退了出去", exited);
-}
-restartRouter.stop();
 
 console.log("");
 console.log("凭据：空串占位");
@@ -1017,7 +828,7 @@ const qiniuAccount = await call("AddAccount", { platform: "qiniu", alias: "契�
 const qiniuId = String(qiniuAccount.body?.id ?? "");
 check("加好了七牛云的账号", /^\d+$/.test(qiniuId), JSON.stringify(qiniuAccount.body));
 const qiniuKeys = await call("SetProviderKeys", { upstreamId: qiniuId, keys: ["", "c=1"] });
-check("只填 cookie 写成功了", qiniuKeys.status === 200, JSON.stringify(qiniuKeys.body));
+check("只填 cookie 写成功了", qiniuKeys.ok, JSON.stringify(qiniuKeys.ok ? qiniuKeys.body : qiniuKeys));
 check("只填 cookie 写进去一段", qiniuKeys.body?.count === 1, JSON.stringify(qiniuKeys.body));
 // 答复里没有 message 了：写了哪几段只剩日志（服务那一侧打一行）。
 check(
@@ -1030,12 +841,13 @@ console.log("");
 console.log("权益：签到那一行写什么");
 
 // The summary is the panel's own wording, and it depends on what the check-in
-// said -- not on the credits alone. It runs here: the gateway has no check-in
-// result to show (its accounts are not signed in).
+// said -- not on the credits alone. It runs here: the service module has no
+// check-in result to show (its accounts are not signed in).
 {
   const { adminService } = await import("../../lib/admin/service.ts");
   const { benefits } = await import("../../lib/admin/benefits.ts");
   const { addAccount } = await import("../../lib/platform/providers.ts");
+  const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
   ensureSimulatedPlatform("qoder-cn");
   const account = addAccount({ platform: "qoder-cn" });
   const accountId = String(account.id ?? "");
@@ -1158,7 +970,6 @@ console.log("权益：签到那一行写什么");
   const unpaid = await rowOf({ upstream: accountId, ok: true, credits: 0, signedIn: true, report: [], at });
   check("签到零积分时 credits 是 0", unpaid?.credits === 0, String(unpaid?.credits));
   check("零积分的 summary 不带「+0」", !/\+0/.test(unpaid?.summary ?? ""), unpaid?.summary ?? "");
-
   // Never asked is unknown, not "not signed in": credits stay at the zero
   // sentinel and the state says UNKNOWN
   const never = await rowOf(null);
@@ -1251,10 +1062,8 @@ try {
   check("整条额度能被 protobuf JSON 编码再解码", false, String(e));
 }
 
-// 先关库、等网关进程退了，再删目录：Windows 上开着的库删不掉（EPERM）。
+// 先关库，再删目录：Windows 上开着的库删不掉（EPERM）。
 const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();
-await router.stopAndWait();
 fs.rmSync(LOCAL_DATA_DIR, { recursive: true, force: true });
-fs.rmSync(DATA_DIR, { recursive: true, force: true });
 finish();
