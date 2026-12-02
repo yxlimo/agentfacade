@@ -1,10 +1,16 @@
-// test/account/dead-session.ts — 平台拒了刷新之后，别再拿这份会话去问平台。
+// test/minimax/oauth/refresh.ts — MiniMax 这条登录态：换令牌与取凭据。
 //
-//   node --experimental-strip-types test/account/dead-session.ts
+//   node --experimental-strip-types test/minimax/oauth/refresh.ts
+// refresh token 是轮换的：换一次就作废，而平台在看到同一份 token 被用了两次
+// 时，会把**整个会话**的令牌一起撤掉。所以同一份会话同一时刻只能有一个
+// 刷新者。
 //
-// refresh token 被拒（invalid_grant）之后，这份会话已经作废：再问一次也是
-// 同样的答复，每一次都要走一趟网络。所以网关要记住这次拒绝，直接回答；
-// 直到有新会话写进来（登录成功）才重新试。
+// 网关里那个刷新者是定时器：它每分钟问一次，快到期就换。请求那一条路不换
+// 令牌——它看到过期的就报错。这条测试守住这一点：
+//
+//   1. 请求路径（取凭据、发请求）从不向平台要令牌。
+//   2. 定时器只在临期时才换。
+//   3. 平台拒了刷新之后，别再拿这份会话去问平台（记成死的，直接回答 503）。
 //
 // 平台那边是假的：本地起一个 HTTP 服务冒充 OAuth 服务。
 
@@ -12,9 +18,10 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { check, finish } from "../shared/harness.ts";
 
-/** 刷新失败时抛出来的错误：状态与提示都在上面。 */
+import { check, finish } from "../../shared/harness.ts";
+
+/** 刷新/取凭据失败时抛出来的错误：状态与提示都在上面。 */
 interface RefreshError extends Error {
   /** 给客户端看的状态码。 */
   status?: number;
@@ -26,9 +33,9 @@ interface RefreshError extends Error {
 function caughtOf(error: unknown): RefreshError {
   return error instanceof Error ? error : new Error(String(error));
 }
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dead-session-"));
-process.env.FACADE_DATA_DIR = tmp;
 
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "minimax-oauth-refresh-"));
+process.env.FACADE_DATA_DIR = tmp;
 
 /* ------------------------------------------------------------------ *
  * 假 OAuth 服务
@@ -70,9 +77,9 @@ await new Promise<void>((resolve) => fake.listen(0, "127.0.0.1", resolve));
 const port = (fake.address() as { port: number }).port;
 process.env.MINIMAX_OAUTH_ORIGIN = `http://127.0.0.1:${port}`;
 
-const { writeSession, clearDeadSession } = await import("../../lib/account/session.ts");
-const { providerSecretId } = await import("../../lib/platform/providers.ts");
-const { ensureCredential, refreshSession } = await import("../../lib/minimax/oauth.ts");
+const { writeSession, clearDeadSession } = await import("../../../lib/account/session.ts");
+const { providerSecretId } = await import("../../../lib/platform/providers.ts");
+const { ensureCredential, refreshSession } = await import("../../../lib/minimax/oauth.ts");
 
 const providerId = "minimax";
 const id = providerSecretId(providerId);
@@ -95,11 +102,17 @@ function session(generation: number, access: string, refresh: string, minutesLef
   };
 }
 
+/** 两段用例共用这一个变量：抓到的是哪个错误，看 status 就够。 */
+let thrown: RefreshError | null = null;
+
+/* ------------------------------------------------------------------ *
+ * 平台拒了刷新之后，别再拿这份会话去问平台
+ * ------------------------------------------------------------------ */
+
 writeSession(id, session(1, "mmoat_old", "mmort_old", 1));
 
 console.log("平台拒绝了刷新");
 
-let thrown: RefreshError | null = null;
 try {
   await refreshSession(providerId);
 } catch (e) {
@@ -176,6 +189,45 @@ try {
 }
 check("平台又被问了一次", tokenCalls === 4, String(tokenCalls));
 check("还是那个拒绝", retried?.status === 503, String(retried?.status));
+
+/* ------------------------------------------------------------------ *
+ * 请求路径不换令牌
+ * ------------------------------------------------------------------ */
+
+// 平台从现在起正常答：下面这段问的都是「换不换」，不是「换不换得成」。
+refuse = false;
+// 上面那段最后把这份会话记成死的；写一份新会话会把那个记号抹掉。
+writeSession(id, session(1, "mmoat_old", "mmort_old", -5));
+
+console.log("");
+console.log("请求路径不换令牌");
+
+// 令牌已经过期了：请求路径要报过期，而不是自己去换。
+const callsBefore = tokenCalls;
+thrown = null;
+try {
+  await ensureCredential(providerId);
+} catch (e) {
+  thrown = caughtOf(e);
+}
+check("过期会报错", thrown !== null, "没抛");
+check("状态是 503", thrown?.status === 503, String(thrown?.status));
+check("平台没有被问", tokenCalls === callsBefore, String(tokenCalls));
+
+console.log("");
+console.log("临期才换");
+
+// 还有 59 分钟：不到临期，不换。
+writeSession(id, session(1, "mmoat_fresh", "mmort_fresh", 59));
+const notDue = await refreshSession(providerId);
+check("没到临期就原样返回", notDue.refreshToken === "mmort_fresh", String(notDue.refreshToken));
+check("平台没有被问", tokenCalls === callsBefore, String(tokenCalls));
+
+// 还有一分钟：临期了，换。
+writeSession(id, session(1, "mmoat_due", "mmort_due", 1));
+const refreshed = await refreshSession(providerId);
+check("临期就换了", refreshed.refreshToken === "mmort_new_refresh", String(refreshed.refreshToken));
+check("平台被问了一次", tokenCalls === callsBefore + 1, String(tokenCalls));
 
 fake.close();
 

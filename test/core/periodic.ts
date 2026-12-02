@@ -9,6 +9,7 @@
 // 是不是只说一次（别刷屏）。
 
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { captureLog } from "../shared/log-capture.ts";
@@ -126,4 +127,44 @@ const before = warnings.length;
 await runPeriodicOnce();
 check("没有新的警告", warnings.length === before, JSON.stringify(warnings.slice(before)));
 
+
+console.log("");
+console.log("定时器不叠着跑");
+
+// 平台那边是假的：本地起一个 HTTP 服务冒充 OAuth 服务，数它被问了几次。
+let minimaxTokenCalls = 0;
+const fakeOAuth = http.createServer((req, res) => {
+  const chunks: string[] = [];
+  req.on("data", (c) => chunks.push(String(c)));
+  req.on("end", () => {
+    const send = (code: number, body: unknown) => {
+      res.writeHead(code, { "content-type": "application/json" });
+      res.end(JSON.stringify(body));
+    };
+    if (req.url?.startsWith("/oauth2/token")) {
+      minimaxTokenCalls++;
+      return send(200, {
+        access_token: "mmoat_new_access",
+        refresh_token: "mmort_new_refresh",
+        token_type: "Bearer",
+        expires_in: 3600,
+        scope: "agent.default",
+      });
+    }
+    send(404, { error: "not_found" });
+  });
+});
+await new Promise<void>((resolve) => fakeOAuth.listen(0, "127.0.0.1", resolve));
+const oauthPort = (fakeOAuth.address() as { port: number }).port;
+process.env.MINIMAX_OAUTH_ORIGIN = `http://127.0.0.1:${oauthPort}`;
+
+// 慢账号：让一轮跑久一点，第二轮在第一轮没结束时来了，不该叠上去。
+const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
+ensureSimulatedPlatform("qoder");
+addAccount({ platform: "qoder", alias: "慢账号" });
+
+const callsBefore = minimaxTokenCalls;
+await Promise.all([runPeriodicOnce(), runPeriodicOnce(), runPeriodicOnce()]);
+check("同时叫三轮，平台没有被多问", minimaxTokenCalls === callsBefore, `${callsBefore} → ${minimaxTokenCalls}`);
+fakeOAuth.close();
 finish();
