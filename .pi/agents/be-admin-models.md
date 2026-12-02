@@ -12,6 +12,7 @@ extend:
   permissions:
     scope: ["."]
     write:
+      - test/**
       - test/catalog/**
       - lib/catalog/**
       - lib/admin/service/models.ts

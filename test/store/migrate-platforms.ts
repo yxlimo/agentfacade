@@ -1,6 +1,6 @@
-// test/store/platform-migration.ts — 平台表那一侧：启动不播种，全新库从零开始。
+// test/store/migrate-platforms.ts — 平台表那一步的迁移：启动不播种，全新库从零开始。
 //
-//   node --experimental-strip-types test/store/platform-migration.ts
+//   node --experimental-strip-types test/store/migrate-platforms.ts
 //
 // 离线：临时数据目录，不起服务，不发请求，不碰真凭据。
 //
@@ -8,16 +8,15 @@
 // 那一步与为它服务的墓碑表一起退场了。平台行现在只有两个来源：用户在面板上自己
 // 建的那一行，和老库里本来就有的那些。
 //
-//   1. 全新库：platform 表建出来是空的，启动不报错；同一个库连开两次也不报错、
-//      数据不变
-//   2. 墓碑表没了：全新库里没有 platform_preset_removed 这张表
-//   3. 目录里的那几条不会自己出现在表里（播种没了）
-//   4. 用户建的一行：重启之后原样留着（启动一个字都不改）
-//   5. 老库升级：已有的行一个字段都不改，缺的行也不再被补上
-//   6. 老库里的墓碑表：留着不动（不写破坏性的删表迁移），启动不报错
-//   7. 删掉的行不会长回来（没有播种，就没有东西把它补回来）
-//   8. 厂商 kind 退场 / quota_plugin 退场 / 自建部署的地址：迁移照旧（回归）
+//   1. 全新库：启动不报错；同一个库连开两次也不报错、数据不变
+//   2. 目录里的那几条不会自己出现在表里（播种没了）
+//   3. 用户建的一行：重启之后原样留着（启动一个字都不改）
+//   4. 老库升级：已有的行一个字段都不改，缺的行也不再被补上
+//   5. 老库里的墓碑表：留着不动（不写破坏性的删表迁移），启动不报错
+//   6. 删掉的行不会长回来（没有播种，就没有东西把它补回来）
+//   7. 厂商 kind 退场 / quota_plugin 退场 / 自建部署的地址：迁移照旧（回归）
 //
+// 建表那一层（全新库里 platform 表是空的、墓碑表没了）归 test/store/schema.ts。
 // 面板那条路（建平台、删平台）归另一份用例：这里的断言都落在库这一层。
 
 import fs from "node:fs";
@@ -81,17 +80,8 @@ section("全新库");
 check("全新库开起来不报错", bootError() === "", bootError());
 check("代码里的模板名单是空的", PLATFORMS.length === 0, String(PLATFORMS.length));
 
-const freshRows = store().prepare("SELECT id FROM platform").all();
-check("全新库的 platform 表是空的", freshRows.length === 0, JSON.stringify(freshRows));
 check("列出来的平台是空的", listOpenPlatforms().length === 0, String(listOpenPlatforms().length));
 check("allPlatforms() 也是空的", allPlatforms().length === 0, JSON.stringify(allPlatforms()));
-
-// 墓碑表是为播种服务的：播种没了，它就没有存在理由。新库不再建它。
-check(
-  "墓碑表没有了",
-  !tableNames().includes("platform_preset_removed"),
-  tableNames().join(","),
-);
 
 // 目录里的那几条曾经是被播进行里的：现在它们只是「目录里的条目」，不是平台行。
 const leaked = SIMULATED_CLIENTS.filter((c) => openPlatformOf(c.id) !== null).map((c) => c.id);

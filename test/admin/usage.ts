@@ -1,99 +1,36 @@
-// test/admin/usage.ts — 请求级用量日志。
+// test/admin/usage.ts — 请求级用量日志：面板那一侧的合计与分组。
 //
 //   node --experimental-strip-types test/admin/usage.ts
 //
 // 覆盖的是用量统计最容易写错的地方：按天分组（「今日用量」这个说法就靠它）、
 // 按上游和按模型的分组、令牌的分摊、时间窗的边界、游标翻页、过期记录丢掉。
 //
+// 库那一侧（usage 怎么归一化成令牌、怎么落库、usage_event 表怎么升级）归
+// test/store/usage.ts 与 test/store/migrate-usage.ts：那里的断言验的是
+// lib/store/usage.ts 的行为，不是面板这一层。
+//
 // 用的库是测试自己的（临时目录），不碰真的那个。
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
 
 import { check, finish } from "../shared/harness.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "usage-check-"));
 process.env.FACADE_DATA_DIR = tmp;
 
-const {
-  listUsage,
-  pruneUsage,
-  recordUsage,
-  localDay,
-  clearUsage,
-  localHour,
-  maxTotals,
-  usageTotals,
-} = await import("../../lib/store/usage.ts");
+const { recordUsage, listUsage, clearUsage } = await import("../../lib/store/usage.ts");
 const { usageEvents, usageSummary } = await import("../../lib/admin/usage.ts");
-const { store, closeStore } = await import("../../lib/store/index.ts");
-
+const { closeStore } = await import("../../lib/store/index.ts");
 
 function clear(): void {
   clearUsage();
 }
 
-console.log("");
-console.log("上游报的 usage 怎么算成令牌");
-
-const openai = usageTotals({ prompt_tokens: 100, completion_tokens: 20 });
-check("OpenAI 的输入就是 prompt_tokens", openai.promptTokens === 100, String(openai.promptTokens));
-check("OpenAI 的输出是 completion_tokens", openai.completionTokens === 20, String(openai.completionTokens));
-
-// Anthropic 把输入拆成三处：没命中缓存的、缓存读到的、缓存写进去的。
-const anthropic = usageTotals({
-  input_tokens: 7,
-  output_tokens: 22,
-  cache_read_input_tokens: 197,
-  cache_creation_input_tokens: 0,
-  output_tokens_details: { thinking_tokens: 18 },
-});
-check("Anthropic 的输入要加上缓存读到的", anthropic.promptTokens === 204, String(anthropic.promptTokens));
-check("Anthropic 的输出是 output_tokens", anthropic.completionTokens === 22, String(anthropic.completionTokens));
-check("推理令牌在 output_tokens_details 里", anthropic.reasoningTokens === 18, String(anthropic.reasoningTokens));
-
-const openaiDetails = usageTotals({
-  prompt_tokens: 100,
-  completion_tokens: 20,
-  completion_tokens_details: { reasoning_tokens: 5 },
-});
-check("OpenAI 的推理令牌在 completion_tokens_details 里", openaiDetails.reasoningTokens === 5);
-
-check("没有 usage 是 0", usageTotals(null).promptTokens === 0);
-check("什么都没有是 0", usageTotals({}).completionTokens === 0);
-
-console.log("");
-console.log("分几次报的 usage 要合起来");
-
-// Anthropic 的流：message_start 报 0，message_delta 报 7 + 缓存读到的 197。
-let merged = maxTotals(null, usageTotals({ input_tokens: 0, output_tokens: 0 }));
-merged = maxTotals(
-  merged,
-  usageTotals({ input_tokens: 7, output_tokens: 22, cache_read_input_tokens: 197 }),
-);
-check("输入合起来是 204", merged.promptTokens === 204, String(merged.promptTokens));
-check("输出合起来是 22", merged.completionTokens === 22, String(merged.completionTokens));
-
-// 两种口径不能重复算：message_start 报 204，message_delta 报 7+197。
-const twoWays = maxTotals(
-  maxTotals(null, usageTotals({ input_tokens: 204, output_tokens: 0 })),
-  usageTotals({ input_tokens: 7, output_tokens: 22, cache_read_input_tokens: 197 }),
-);
-check("两种口径不重复算", twoWays.promptTokens === 204, String(twoWays.promptTokens));
-
-// 累计上报的：取大的那个。
-const cumulative = maxTotals(
-  usageTotals({ prompt_tokens: 50 }),
-  usageTotals({ prompt_tokens: 120 }),
-);
-check("累计上报取大的", cumulative.promptTokens === 120, String(cumulative.promptTokens));
-
-console.log("");
-console.log("记一条请求");
-
-clear();
 const now = Date.now();
+
+// 两条基准数据：一条成功、一条失败。
+clear();
 recordUsage({
   upstreamId: "qoder",
   upstreamModel: "glm-5.3",
@@ -111,17 +48,6 @@ recordUsage({
   latencyMs: 1200,
   error: "",
 });
-
-let events = listUsage();
-check("记下一条", events.length === 1, String(events.length));
-check("令牌原样存着", events[0].promptTokens === 100 && events[0].completionTokens === 20);
-check("推理令牌单独存", events[0].reasoningTokens === 5);
-check("今天是哪天", events[0].day === localDay(now), events[0].day);
-check("id 是库里的序号", events[0].id > 0);
-
-console.log("");
-console.log("失败的请求也记");
-
 recordUsage({
   upstreamId: "minimax",
   upstreamModel: "MiniMax-M3.1-Flash",
@@ -139,11 +65,6 @@ recordUsage({
   latencyMs: 300,
   error: "upstream said no",
 });
-
-events = listUsage();
-check("两条了", events.length === 2, String(events.length));
-check("新的在前", events[0].upstreamId === "minimax");
-check("失败的那条带着原因", events[0].error === "upstream said no", events[0].error);
 
 console.log("");
 console.log("合计与分组");
@@ -210,31 +131,6 @@ check(
   "两页不重",
   !page1.some((a) => page2.some((b) => b.id === a.id)),
 );
-
-console.log("");
-console.log("丢掉太老的");
-
-recordUsage({
-  upstreamId: "qoder",
-  upstreamModel: "old",
-  agentModel: "old",
-  agent: "pi",
-  sessionId: "ses-1",
-  parentSessionId: "",
-  agentName: "be-match",
-  client: "qoder",
-  ok: true,
-  status: 200,
-  promptTokens: 1,
-  completionTokens: 1,
-  reasoningTokens: 0,
-  latencyMs: 1,
-  error: "",
-  ts: now - 200 * 24 * 60 * 60 * 1000,
-});
-const removed = pruneUsage(90);
-check("丢掉了那条", removed === 1, String(removed));
-check("剩下的还在", listUsage().length === 3, String(listUsage().length));
 
 console.log("");
 console.log("会话与子代理");
@@ -322,17 +218,6 @@ check(
   parentKeys.includes("未知"),
   JSON.stringify(parentKeys),
 );
-const stored = listUsage();
-check(
-  "事件里存着会话与父会话",
-  stored.some((e) => e.sessionId === "ses-1" && e.parentSessionId === "ses-parent"),
-  JSON.stringify(stored.map((e) => [e.sessionId, e.parentSessionId])),
-);
-check(
-  "事件里存着 agent 名",
-  stored.some((e) => e.agentName === "be-match"),
-  JSON.stringify(stored.map((e) => e.agentName)),
-);
 
 const byAgentName = bySession.byAgentName.map((b) => b.key).sort();
 check(
@@ -346,133 +231,6 @@ check(
   bySubagent.some((k) => k === "reviewer @ ses-parent"),
   JSON.stringify(bySubagent),
 );
-
-console.log("");
-console.log("会话名");
-
-clear();
-// The read-back of each stored row is the assertion: a dropped write or a
-// literal "undefined" cannot pass
-const sessionNameRow = {
-  upstreamId: "qoder",
-  upstreamModel: "glm-5.3",
-  agentModel: "glm-5.3",
-  agent: "pi",
-  parentSessionId: "",
-  agentName: "",
-  client: "qoder",
-  ok: true,
-  status: 200,
-  promptTokens: 1,
-  completionTokens: 1,
-  reasoningTokens: 0,
-  latencyMs: 1,
-  error: "",
-};
-recordUsage({ ...sessionNameRow, sessionId: "ses-named", sessionName: "fix-login" });
-recordUsage({ ...sessionNameRow, sessionId: "ses-unnamed" });
-const namedEvent = listUsage().find((e) => e.sessionId === "ses-named");
-check("写进去读回来：库里那一行是 fix-login", namedEvent?.sessionName === "fix-login", JSON.stringify(namedEvent?.sessionName));
-const unnamedEvent = listUsage().find((e) => e.sessionId === "ses-unnamed");
-check("不传 sessionName：库里那一行是空串", unnamedEvent?.sessionName === "", JSON.stringify(unnamedEvent?.sessionName));
-
-console.log("");
-console.log("老库升级：session_name 列");
-
-// The hand-built database is one migration behind and has a usage_event table
-// with no session_name column, so store() has to alter that exact table
-const OLD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "usage-session-name-old-"));
-const OLD_FILE = path.join(OLD_DIR, "agentfacade.db");
-{
-  const old = new DatabaseSync(OLD_FILE);
-  old.exec(
-    `CREATE TABLE usage_event (
-      id                INTEGER PRIMARY KEY AUTOINCREMENT,
-      ts                INTEGER NOT NULL,
-      day               TEXT NOT NULL,
-      hour              INTEGER NOT NULL,
-      upstream_id       TEXT NOT NULL,
-      upstream_model    TEXT NOT NULL,
-      agent_model       TEXT NOT NULL,
-      agent             TEXT NOT NULL,
-      session_id        TEXT NOT NULL DEFAULT '',
-      parent_session_id TEXT NOT NULL DEFAULT '',
-      agent_name        TEXT NOT NULL DEFAULT '',
-      client            TEXT NOT NULL,
-      ok                INTEGER NOT NULL,
-      status            INTEGER NOT NULL,
-      prompt_tokens     INTEGER NOT NULL DEFAULT 0,
-      completion_tokens INTEGER NOT NULL DEFAULT 0,
-      reasoning_tokens  INTEGER NOT NULL DEFAULT 0,
-      latency_ms        INTEGER NOT NULL DEFAULT 0,
-      error             TEXT NOT NULL DEFAULT ''
-    )`,
-  );
-  old
-    .prepare(
-      "INSERT INTO usage_event (ts, day, hour, upstream_id, upstream_model, agent_model, agent, " +
-        "session_id, parent_session_id, agent_name, client, ok, status, prompt_tokens, error) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    )
-    .run(
-      now,
-      localDay(now),
-      localHour(now),
-      "qoder",
-      "glm-5.3",
-      "glm-5.3",
-      "pi",
-      "old-session",
-      "",
-      "old-agent",
-      "qoder",
-      1,
-      200,
-      777,
-      "old-error",
-    );
-  const before = (old.prepare("PRAGMA table_info(usage_event)").all() as { name?: string }[]).map(
-    (column) => column.name ?? "",
-  );
-  check("旧库建出来就没有 session_name 列", !before.includes("session_name"), before.join(","));
-  old.exec("PRAGMA user_version = 5");
-  old.close();
-}
-// The singleton still points at the tmp database from the earlier cases
-closeStore();
-process.env.FACADE_DATA_DIR = OLD_DIR;
-store();
-const after = (store().prepare("PRAGMA table_info(usage_event)").all() as { name?: string }[]).map(
-  (column) => column.name ?? "",
-);
-check("store() 之后列真的补上了", after.includes("session_name"), after.join(","));
-const oldEvent = listUsage().find((e) => e.id === 1);
-check(
-  "老行还在，字段原样",
-  oldEvent?.sessionId === "old-session" &&
-    oldEvent?.agentName === "old-agent" &&
-    oldEvent?.promptTokens === 777 &&
-    oldEvent?.error === "old-error",
-  JSON.stringify(oldEvent),
-);
-check("老行读出来 sessionName 是空串", oldEvent?.sessionName === "", JSON.stringify(oldEvent?.sessionName));
-
-closeStore();
-let reopenError = "";
-try {
-  store();
-} catch (e) {
-  reopenError = (e as Error)?.message ?? String(e);
-}
-check("同一个库第二次 store() 不报错", reopenError === "", reopenError);
-const rowsAfterReopen = listUsage();
-check(
-  "第二次 store() 之后老行还在，sessionName 还是空串",
-  rowsAfterReopen.length === 1 && rowsAfterReopen[0].sessionName === "",
-  JSON.stringify(rowsAfterReopen.map((e) => [e.id, e.sessionName])),
-);
-closeStore();
-fs.rmSync(OLD_DIR, { recursive: true, force: true });
 
 // Close the database before removing its directory: on Windows an open
 // file cannot be deleted (EPERM), so the handle has to go first.

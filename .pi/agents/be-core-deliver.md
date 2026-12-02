@@ -12,6 +12,7 @@ extend:
   permissions:
     scope: ["."]
     write:
+      - test/**
       - test/router/**
       - lib/dialect/**
       - lib/router/deliver.ts

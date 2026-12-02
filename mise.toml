@@ -350,7 +350,19 @@ run = "node --experimental-strip-types test/platform/open-platforms.ts"
 
 [tasks."test:platform:migration"]
 description = "Check the simulated-client platform rows: seeded at startup, idempotent across restarts, an old database upgraded"
-run = "node --experimental-strip-types test/store/platform-migration.ts"
+run = "node --experimental-strip-types test/store/migrate-platforms.ts"
+
+[tasks."test:store:schema"]
+description = "Check the store's table creation: a brand-new database gets the tables the migrations expect"
+run = "node --experimental-strip-types test/store/schema.ts"
+
+[tasks."test:store:usage"]
+description = "Check the usage log: totals, the local-day window, paging, pruning and clearing"
+run = "node --experimental-strip-types test/store/usage.ts"
+
+[tasks."test:store:migrate-usage"]
+description = "Check the usage log's upgrade: an old database gains the session_name column"
+run = "node --experimental-strip-types test/store/migrate-usage.ts"
 
 [tasks."test:platform:delete"]
 description = "Check the cleanup on deleting a platform: the manual model metadata, the policy, the accounts and the session map all go with it"
@@ -717,7 +729,7 @@ run = "node --experimental-strip-types tools/verify-image.ts"
 
 [tasks."check:admin"]
 description = "Admin backend and account/credential/platform/model catalogues (lib/admin, lib/credential, lib/platforms, lib/model-catalog)"
-depends = ["test:admin", "test:admin:claimable", "test:admin:state", "test:admin:parity", "test:platform-header-template", "test:admin:contract", "test:e2e:admin-transport", "test:admin:login", "test:admin:login-cleanup", "test:admin:policy", "test:admin:config", "test:admin:regression", "test:cleanup:admin", "test:open-platform:admin", "test:open-platform:kind", "test:open-platform:account", "test:open-platforms", "test:credential:fault", "test:credential:plan", "test:platform:availability", "test:platform:migration", "test:platform:delete", "test:account-id", "test:account-weight", "test:login:record", "test:config", "test:config:sources", "test:quota:plugin", "test:quota:plugins:three", "test:quota:state", "test:quota", "test:catalog:billing", "test:catalog:billing:panel", "test:catalog:persist", "test:model-catalog", "test:model-overrides", "test:model-traits", "test:model-traits:tool", "test:model-traits:reference", "test:model:duplicate", "test:model-visibility"]
+depends = ["test:admin", "test:admin:claimable", "test:admin:state", "test:admin:parity", "test:platform-header-template", "test:admin:contract", "test:e2e:admin-transport", "test:admin:login", "test:admin:login-cleanup", "test:admin:policy", "test:admin:config", "test:admin:regression", "test:cleanup:admin", "test:open-platform:admin", "test:open-platform:kind", "test:open-platform:account", "test:open-platforms", "test:credential:fault", "test:credential:plan", "test:platform:availability", "test:platform:migration", "test:platform:delete", "test:account-id", "test:account-weight", "test:login:record", "test:config", "test:config:sources", "test:quota:plugin", "test:quota:plugins:three", "test:quota:state", "test:quota", "test:catalog:billing", "test:catalog:billing:panel", "test:catalog:persist", "test:model-catalog", "test:model-overrides", "test:model-traits", "test:model-traits:tool", "test:model-traits:reference", "test:model:duplicate", "test:model-visibility", "test:store:schema", "test:store:usage", "test:store:migrate-usage"]
 
 [tasks."check:routing"]
 description = "Account selection, fallback, cooldown, health, usage and the timer jobs (lib/router, lib/cooldown, lib/session, lib/periodic)"
