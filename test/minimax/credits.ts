@@ -1,6 +1,6 @@
-// test/upstream/minimax-credits.ts — MiniMax 的「还能不能用」：plan 额度，或者积分加开关。
+// test/minimax/credits.ts — MiniMax 的「还能不能用」：plan 额度，或者积分加开关。
 //
-//   node --experimental-strip-types test/upstream/minimax-credits.ts
+//   node --experimental-strip-types test/minimax/credits.ts
 //
 // 离线：上游是本地起的一个假服务，不碰真接口。
 //

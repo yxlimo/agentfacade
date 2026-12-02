@@ -1,6 +1,6 @@
-// test/upstream/zcode-quota.ts — ZCode 的额度：一次探测的四种结论。
+// test/zcode/credits.ts — ZCode 的额度：一次探测的四种结论。
 //
-//   node --experimental-strip-types test/upstream/zcode-quota.ts
+//   node --experimental-strip-types test/zcode/credits.ts
 //
 // 离线：上游是本地起的一个假 HTTP 服务，一个真请求都不发出去。
 //
@@ -260,6 +260,10 @@ const failedProbe = (at = Date.now()): ZcodeQuotaProbe => ({
 });
 const missingProbe = (at = Date.now()): ZcodeQuotaProbe => ({ state: "missing", at });
 
+// 桶的到期时间必须落在**未来**：判据只认没过期的桶，写死绝对日期的夹具会随日历
+// 失效（桶一过期，「恢复时刻」就成了 null）。相对 now 取 30 天。
+const BUCKET_EXPIRES_AT = new Date(Date.now() + 30 * 86_400_000).toISOString();
+
 const BUCKET = {
   showName: "GLM-5.3",
   meter: "token",
@@ -269,8 +273,8 @@ const BUCKET = {
   used: 120_000,
   remaining: 2_880_000,
   periodStart: null,
-  expiresAt: "2026-12-01T00:00:00.000Z",
-  periodEnd: "2026-12-01T00:00:00.000Z",
+  expiresAt: BUCKET_EXPIRES_AT,
+  periodEnd: BUCKET_EXPIRES_AT,
 };
 
 section("四种结论：面板上得到什么");

@@ -104,10 +104,20 @@ fi
 # a request, the credits and the state. Against a fake upstream — no credits
 # are spent.
 echo ""
-node --experimental-strip-types test/upstream/sensenova-intern-ai.ts
+node --experimental-strip-types test/platform/sensenova-intern-ai.ts
 sn_status=$?
 if [ $sn_status -ne 0 ]; then
   status=$sn_status
+fi
+node --experimental-strip-types test/intern-ai/models.ts
+im_status=$?
+if [ $im_status -ne 0 ]; then
+  status=$im_status
+fi
+node --experimental-strip-types test/catalog/catalog-models.ts
+cm_status=$?
+if [ $cm_status -ne 0 ]; then
+  status=$cm_status
 fi
 
 if [ "$status" -ne 0 ]; then

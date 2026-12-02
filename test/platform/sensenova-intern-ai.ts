@@ -1,6 +1,6 @@
-// test/upstream/sensenova-intern-ai.ts — SenseNova 与书生·端砚的离线自测。
+// test/platform/sensenova-intern-ai.ts — SenseNova 与书生·端砚的离线自测。
 //
-//   node --experimental-strip-types test/upstream/sensenova-intern-ai.ts
+//   node --experimental-strip-types test/platform/sensenova-intern-ai.ts
 //
 // 起一个假的上游：模型清单、控制台额度、对话，它都答。网关的推理地址与控制台
 // 地址都指过去 —— 一个字都不出机器，也不花任何积分。
@@ -66,21 +66,16 @@ interface ChatReply {
 // 临时目录走系统的 tmpdir：写死的 /tmp 在 Windows 上落到当前盘的根上，
 // 而且两次运行会撞在同一个目录上。
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "test-sensenova-intern-ai-"));
-const UNIT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "test-sensenova-intern-ai-unit-"));
 const SERVICE = "/agentfacade.admin.v1.AdminService";
 
 /* ------------------------------------------------------------------ *
  * 一、目录与能力（不碰网关）
  * ------------------------------------------------------------------ */
 
-// 单元部分用自己的数据目录，免得跟网关抢一个库。
-process.env.FACADE_DATA_DIR = UNIT_DIR;
-
-const { senseNovaCatalogModels, internAiCatalogModels } = await import("../../lib/catalog/catalog-models.ts");
-const { mergeCatalogModels, hasCapability } = await import("../../lib/intern-ai/models.ts");
-
-section("SenseNova 的目录");
-
+// 网关的数据目录：单元那部分（目录与能力）已经拆到 test/catalog/catalog-models.ts
+// 与 test/intern-ai/models.ts，这里只留端到端那一半。
+process.env.FACADE_DATA_DIR = DATA_DIR;
+// 假上游答的模型清单用这一份（SENSE_MODELS 是 SenseNova 报上来的样子）。
 const SENSE_MODELS = [
   {
     id: "sensenova-6.8-flash-lite",
@@ -101,70 +96,6 @@ const SENSE_MODELS = [
     features: ["tools"],
   },
 ];
-
-const senseCatalog = senseNovaCatalogModels(SENSE_MODELS);
-check("模型 id 是上游的那个", senseCatalog[0]?.id === "sensenova-6.8-flash-lite", String(senseCatalog[0]?.id));
-check("名字是平台给的", senseCatalog[0]?.displayName === "SenseNova 6.8 Flash Lite");
-check("平台说能思考就是能思考", senseCatalog[0]?.reasoning === true);
-check("平台没说能思考就是不能", senseCatalog[1]?.reasoning === false);
-check("平台说能调工具就是能调工具", senseCatalog[0]?.toolCall === true);
-check("上下文长度是平台报的", senseCatalog[0]?.contextWindow === 1048576, String(senseCatalog[0]?.contextWindow));
-check("输出上限是平台报的", senseCatalog[0]?.maxOutputTokens === 65536, String(senseCatalog[0]?.maxOutputTokens));
-
-const bareCatalog = senseNovaCatalogModels([
-  {
-    id: "no-info",
-    name: "",
-    contextLength: 0,
-    maxOutputLength: 0,
-    inputModalities: [],
-    outputModalities: [],
-    features: [],
-  },
-]);
-check("平台没报上下文，目录里就没有那个数", bareCatalog[0]?.contextWindow === undefined);
-check("平台没报输出上限，目录里就没有那个数", bareCatalog[0]?.maxOutputTokens === undefined);
-check("没名字就用 id", bareCatalog[0]?.displayName === "no-info");
-
-section("书生·端砚的目录");
-
-const INTERN_CATALOG_INPUT = [
-  { id: "intern-s2", name: "intern-s2", contextLength: 131072, reasoning: true, toolCall: true },
-  { id: "qwen3.8-27b", name: "Qwen3.8 27B", contextLength: 65536, reasoning: false, toolCall: true },
-];
-const internCatalog = internAiCatalogModels(INTERN_CATALOG_INPUT);
-check("模型 id 是上游的那个", internCatalog[0]?.id === "intern-s2");
-check("上下文是平台报的", internCatalog[0]?.contextWindow === 131072);
-check("平台没报输出上限，目录里就没有那个数", internCatalog[0]?.maxOutputTokens === undefined);
-check("模型能调工具", internCatalog[0]?.toolCall === true);
-
-section("两份清单合起来");
-
-const inferenceOnly = [{ id: "intern-s2", name: "intern-s2", contextLength: 0, inputTypes: [], capabilities: [], capabilitiesEn: [], supportedProtocols: [] }];
-const consoleList = [
-  {
-    id: "intern-s2",
-    name: "Intern S2",
-    contextLength: 131072,
-    inputTypes: ["text"],
-    capabilities: ["深度思考", "工具调用"],
-    capabilitiesEn: ["reasoning", "tool_call"],
-    supportedProtocols: ["openai_chat"],
-  },
-];
-const merged = mergeCatalogModels(inferenceOnly, consoleList);
-check("推理端的清单说了算：有哪些模型", merged.length === 1 && merged[0]?.id === "intern-s2");
-check("上下文来自控制台那份清单", merged[0]?.contextLength === 131072, String(merged[0]?.contextLength));
-check("中文的能力名认得出来", merged[0]?.toolCall === true && merged[0]?.reasoning === true);
-check("名字用控制台那份的（推理端只给 id）", merged[0]?.name === "Intern S2", String(merged[0]?.name));
-
-const noConsole = mergeCatalogModels(inferenceOnly, []);
-check("控制台那份没有的时候，上下文就是不知道", noConsole[0]?.contextLength === 0);
-check("控制台那份没有的时候，工具调用按有算（推理端就是 OpenAI 的接口）", noConsole[0]?.toolCall === true);
-
-check("英文的能力名认得出来", hasCapability(["tool_call"], "tool") && hasCapability(["reasoning"], "reasoning"));
-check("中文的能力名认得出来", hasCapability(["工具调用"], "tool") && hasCapability(["深度思考"], "reasoning"));
-check("没有就说没有", hasCapability([], "tool") === false && hasCapability(["json_mode"], "reasoning") === false);
 
 /* ------------------------------------------------------------------ *
  * 二、假的上游

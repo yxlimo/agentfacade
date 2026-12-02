@@ -1,6 +1,6 @@
-// test/upstream/qoder-credits-sentinel.ts — Qoder 的「永不过期」哨兵不再冒充恢复时刻
+// test/qoder/credits.ts — Qoder 的「永不过期」哨兵不再冒充恢复时刻
 //
-//   node --experimental-strip-types test/upstream/qoder-credits-sentinel.ts
+//   node --experimental-strip-types test/qoder/credits.ts
 //
 // 离线：上游是本机的假服务，凭据是编的，数据库在临时目录。不发真请求、不花额度。
 //

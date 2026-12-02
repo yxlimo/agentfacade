@@ -146,9 +146,9 @@ const RULES: Rule[] = [
   },
   {
     id: "test-catalog",
-    tasks: ["check:admin", "check:routing"],
+    tasks: ["check:admin", "check:kinds", "check:routing"],
     patterns: ["test/catalog/**"],
-    why: "test/catalog 那一摊用例变了 → 跑 check:admin check:routing",
+    why: "test/catalog 那一摊用例变了 → 跑 check:admin check:kinds check:routing",
   },
   {
     id: "test-core",
@@ -182,9 +182,9 @@ const RULES: Rule[] = [
   },
   {
     id: "test-minimax",
-    tasks: ["check:kinds"],
+    tasks: ["check:kinds", "check:routing"],
     patterns: ["test/minimax/**"],
-    why: "test/minimax 那一摊用例变了 → 跑 check:kinds",
+    why: "test/minimax 那一摊用例变了 → 跑 check:kinds check:routing",
   },
   {
     id: "test-platform",
@@ -245,12 +245,6 @@ const RULES: Rule[] = [
     tasks: ["check:misc"],
     patterns: ["test/tools/**"],
     why: "test/tools 那一摊用例变了 → 跑 check:misc",
-  },
-  {
-    id: "test-upstream",
-    tasks: ["check:admin", "check:kinds", "check:misc"],
-    patterns: ["test/upstream/**"],
-    why: "test/upstream 那一摊用例变了 → 跑 check:admin check:kinds check:misc",
   },
   {
     id: "test-workbuddy",

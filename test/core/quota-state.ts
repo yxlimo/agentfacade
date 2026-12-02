@@ -1,6 +1,6 @@
-// test/upstream/quota-state.ts — 额度探测的七种结论，以及平台按结论做的那一次处理。
+// test/core/quota-state.ts — 额度探测的七种结论，以及平台按结论做的那一次处理。
 //
-//   node --experimental-strip-types test/upstream/quota-state.ts
+//   node --experimental-strip-types test/core/quota-state.ts
 //
 // 离线：临时数据目录，不碰网络，不碰真凭据。这里只测通用那一层
 // （lib/core/quota-state.ts）—— 每家插件的翻译由各自的测试管。

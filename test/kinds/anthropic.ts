@@ -1,6 +1,6 @@
-// test/kinds/anthropic-platform.ts — 上游讲 Anthropic Messages 的开放平台。
+// test/kinds/anthropic.ts — 上游讲 Anthropic Messages 的开放平台。
 //
-//   node --experimental-strip-types test/kinds/anthropic-platform.ts
+//   node --experimental-strip-types test/kinds/anthropic.ts
 //
 // 离线：临时数据目录 + 本进程里的假上游。假上游**只认 Anthropic 报文**（形状
 // 不对就回 400），所以「下游是 OpenAI、上游是 Anthropic」这一路的翻译真的被
