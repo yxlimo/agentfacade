@@ -12,7 +12,6 @@ extend:
   permissions:
     scope: ["."]
     write:
-      - test/**
       - lib/store/**
       - test/store/**
       - tests/**

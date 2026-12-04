@@ -12,7 +12,6 @@ extend:
   permissions:
     scope: ["."]
     write:
-      - test/**
       - test/core/**
       - test/tools/**
       - lib/core/**

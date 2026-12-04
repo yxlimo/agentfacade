@@ -12,7 +12,6 @@ extend:
   permissions:
     scope: ["."]
     write:
-      - test/**
       - test/route/**
       - test/router/**
       - lib/route/**

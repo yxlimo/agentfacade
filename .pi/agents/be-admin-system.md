@@ -12,7 +12,6 @@ extend:
   permissions:
     scope: ["."]
     write:
-      - test/**
       - lib/admin/dispatch.ts
       - test/e2e/admin-transport.ts
       - test/system/**

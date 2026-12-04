@@ -12,7 +12,6 @@ extend:
   permissions:
     scope: ["."]
     write:
-      - test/**
       - test/platform/**
       - lib/platform/**
       - lib/admin/service/platforms.ts

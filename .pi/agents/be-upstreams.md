@@ -12,7 +12,6 @@ extend:
   permissions:
     scope: ["."]
     write:
-      - test/**
       - test/upstream/**
       - test/kinds/**
       - test/minimax/**
