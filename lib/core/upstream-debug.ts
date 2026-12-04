@@ -176,6 +176,10 @@ export function watchUpstreamAnswer(
 
     flush(reason: string): void {
       if (flushed) return;
+      // Taken on entry, not when the watcher was made: a silent stream is flushed
+      // minutes after its request, and this instant is the only thing that links
+      // the answer back to the body that produced it
+      const at = Date.now();
       flushed = true;
       const headText = decode(head, 0, headLen);
       const tailText = tailLen < tailCap ? decode(tail, 0, tailLen) : decodeWrapped(tail, tailStart, tailLen);
@@ -183,7 +187,7 @@ export function watchUpstreamAnswer(
         `[DEBUG] ${label} 上游响应（${reason}）：共 ${total} 字节\n` +
         `--- 头 ${headLen} 字节 ---\n${headText}\n` +
         `--- 尾 ${tailLen} 字节 ---\n${tailText}`;
-      writeDebugText(`[DEBUG] ${label} 上游响应`, text);
+      writeDebugText(`[DEBUG] ${label} 上游响应`, text, at);
     },
   };
 }
@@ -198,20 +202,45 @@ function decodeWrapped(buf: Uint8Array, start: number, len: number): string {
 }
 
 /**
+ * The marker every record opens with. The console sink prints exactly this; the
+ * file sink follows it with a timestamp.
+ */
+const DEBUG_MARKER = "[DEBUG] ";
+
+/**
+ * The record as it lands in the file: one ISO 8601 timestamp after the marker.
+ *
+ * Why the time: several sessions append to the same file, so the lines arrive
+ * interleaved and a response can only be paired with the request that produced
+ * it by its instant — a stream that went silent is flushed 240s after its
+ * request, and `flush time - 240s` is the only way back to that body.
+ *
+ * The console stays as it was: `podman logs | grep '[ZCODE]'` and every other
+ * grep over the live log would break on an extra column.
+ */
+function stampedRecord(record: string, at: number): string {
+  const stamp = `${DEBUG_MARKER}${new Date(at).toISOString()} `;
+  return record.startsWith(DEBUG_MARKER) ? stamp + record.slice(DEBUG_MARKER.length) : stamp + record;
+}
+
+/**
  * Land the text: the debug file when one is configured, the console otherwise.
  *
- * `record` is written verbatim — one line for a request, several for a response
- * — and already carries its label, so a file shared by several clients stays
- * readable. `prefix` is only for the messages this function itself says.
+ * `record` is written as one record — one line for a request, several for a
+ * response — and already carries its label, so a file shared by several clients
+ * stays readable. `prefix` is only for the messages this function itself says.
+ * `at` is when this record was produced; the caller passes it only when "now" is
+ * wrong, as for a response whose flush moment matters.
  */
-function writeDebugText(prefix: string, record: string): void {
+function writeDebugText(prefix: string, record: string, at = Date.now()): void {
   const file = debugFileInDataDir(prefix);
   if (file) {
     try {
       const cap = debugPositiveInt(prefix, "FACADE_DEBUG_UPSTREAM_MAX_BYTES", DEBUG_FILE_DEFAULT_MAX_BYTES, "8 MiB");
       const maxFiles = debugPositiveInt(prefix, "FACADE_DEBUG_UPSTREAM_MAX_FILES", DEBUG_FILE_DEFAULT_MAX_FILES, "30");
       const existing = fs.existsSync(file) ? fs.statSync(file).size : 0;
-      const incoming = Buffer.byteLength(record);
+      const stamped = stampedRecord(record, at);
+      const incoming = Buffer.byteLength(stamped);
       // Decide before writing, so one record never straddles two files. The
       // `existing > 0` guard is what keeps an oversized record from rotating
       // itself away: it goes into an empty file whole, and the write after it
@@ -219,7 +248,7 @@ function writeDebugText(prefix: string, record: string): void {
       if (existing > 0 && existing + incoming > cap) {
         rotateDebugFile(file, maxFiles);
       }
-      fs.appendFileSync(file, record);
+      fs.appendFileSync(file, stamped);
     } catch {
       log.info(`${prefix}：（写不进调试文件）`);
     }

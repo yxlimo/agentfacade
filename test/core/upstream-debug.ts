@@ -37,9 +37,39 @@ function readFile(name: string): string {
   return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
 }
 
-/** 数一个子串出现了几次。 */
-function occurrences(haystack: string, needle: string): number {
-  return haystack.split(needle).length - 1;
+/**
+ * 记录的分界：`[DEBUG] <ISO 时间戳> `。
+ *
+ * 不能按行切：响应记录结尾不带换行，两条记录会连在同一个"行"上。
+ */
+const STAMP_SOURCE = "\\[DEBUG\\] \\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z ";
+
+/** 全局匹配用；每次 match/split 都是新的一次，不会带着上次的 lastIndex。 */
+function stampPattern(): RegExp {
+  return new RegExp(STAMP_SOURCE, "g");
+}
+
+/** 文件里每条记录的时刻（毫秒），按出现顺序；缺一个就不是记录。 */
+function recordTimes(text: string): number[] {
+  return (text.match(stampPattern()) ?? []).map((marker) => Date.parse(marker.slice("[DEBUG] ".length, -1)));
+}
+
+/** 文件里每条记录去掉时间戳之后的正文，顺序同文件。 */
+function recordBodies(text: string): string[] {
+  return text.split(stampPattern()).slice(1);
+}
+
+/** 数带某个标记的记录有几条（不数正文里的同名片段）。 */
+function recordsContaining(text: string, needle: string): number {
+  return recordBodies(text).filter((body) => body.includes(needle)).length;
+}
+
+/** 同步等一小会儿：这份用例没有异步流程，不值得为 30ms 引入 await。 */
+function sleepSync(ms: number): void {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    /* 忙等 */
+  }
 }
 
 function clearEnv(): void {
@@ -89,7 +119,7 @@ process.env.FACADE_DEBUG_UPSTREAM_FILE = "debug-request.log";
   const file = path.join(tmp, "debug-request.log");
   check("文件写在数据目录里", fs.existsSync(file));
   const text = fs.existsSync(file) ? readFile("debug-request.log") : "";
-  check("内容带 label", text.includes("[DEBUG] QODER 上游请求"));
+  check("内容带 label", recordsContaining(text, "QODER 上游请求") === 1, recordBodies(text).map((body) => body.slice(0, 40)).join(" || "));
   check("内容是请求体本身", text.includes("完整对话"));
   check("写文件时不再打控制台", capture.all.length === 0, capture.all.join(" | "));
 }
@@ -148,7 +178,9 @@ section("写满就滚存：当前文件是最新窗口，.1 是上一代");
 clearEnv();
 process.env.FACADE_DEBUG_UPSTREAM = "1";
 process.env.FACADE_DEBUG_UPSTREAM_FILE = "roll.log";
-process.env.FACADE_DEBUG_UPSTREAM_MAX_BYTES = "200";
+// 260 而不是 200：记录里现在多了一个 ISO 时间戳（约 25 字节），
+// 上限得让"第一条装得下"仍然成立，否则这一段钉的就不是"没超上限不滚存"
+process.env.FACADE_DEBUG_UPSTREAM_MAX_BYTES = "260";
 {
   const pad = "r".repeat(120);
   logUpstreamRequest("QODER", { marker: "roll-1", pad });
@@ -336,7 +368,7 @@ process.env.FACADE_DEBUG_UPSTREAM_FILE = "debug-answer.log";
   check("头部保留最前 8 字节", text.includes(head), text);
   check("尾部保留最后 12 字节", text.includes(tail), text);
   check("中间那段没有被留下", !text.includes("MMM"), text.slice(0, 200));
-  check("响应记录带 label", text.includes("[DEBUG] ZCODE 上游响应"));
+  check("响应记录带 label", recordsContaining(text, "ZCODE 上游响应") === 1, recordBodies(text).map((body) => body.slice(0, 40)).join(" || "));
   check("flush 打了文件就不再打控制台", capture.all.length === 0, capture.all.join(" | "));
 }
 
@@ -355,7 +387,8 @@ section("flush 幂等：重复调用只留一条");
   capture.restore();
 
   const text = readFile("debug-answer.log");
-  check("只写了一条响应记录", occurrences(text, "[DEBUG] QODER 上游响应") === 1, String(occurrences(text, "[DEBUG] QODER 上游响应")));
+  const qoderRecords = recordsContaining(text, "QODER 上游响应");
+  check("只写了一条响应记录", qoderRecords === 1, `${qoderRecords}：${recordBodies(text).map((body) => body.slice(0, 40)).join(" || ")}`);
   check("写的是第一次的 reason", text.includes("第一次") && !text.includes("第二次"), text);
   check("重复 flush 不打日志", capture.all.length === 0, capture.all.join(" | "));
 }
@@ -383,6 +416,88 @@ section("请求体序列化失败：记一句，不抛");
     capture.all.some((line) => line.includes("记不下来")),
     capture.all.join(" | "),
   );
+}
+
+/* ------------------------------------------------------------------ *
+ * 时间戳：每条落盘记录都带时刻，静默的响应能配回它的请求
+ * ------------------------------------------------------------------ */
+section("落盘记录带时间戳：请求记落盘时刻，响应记 flush 时刻");
+
+clearEnv();
+process.env.FACADE_DEBUG_UPSTREAM = "1";
+process.env.FACADE_DEBUG_UPSTREAM_FILE = "stamped.log";
+{
+  const beforeRequest = Date.now();
+  logUpstreamRequest("QODER", { marker: "stamped-1" });
+  const afterRequest = Date.now();
+
+  const watcher = watchUpstreamAnswer("QODER", { headBytes: 4, tailBytes: 4 });
+  watcher.push(Buffer.from("tail"));
+  // 创建与 flush 之间隔开一段：判据是「记的是 flush 那一刻」，不是创建那一刻
+  sleepSync(30);
+  const beforeFlush = Date.now();
+  watcher.flush("静默");
+  const afterFlush = Date.now();
+
+  const text = readFile("stamped.log");
+  const bodies = recordBodies(text);
+  const times = recordTimes(text);
+  const requestAt = times[0] ?? Number.NaN;
+  const responseAt = times[1] ?? Number.NaN;
+
+  check(
+    "每条记录都以 [DEBUG] + ISO 时间戳开头",
+    bodies.length === 2 && times.length === 2 && times.every((one) => Number.isFinite(one)),
+    `${bodies.length} 条：${bodies.map((body) => body.slice(0, 40)).join(" || ")}`,
+  );
+  check(
+    "请求的时间戳是落盘那一刻",
+    requestAt >= beforeRequest && requestAt <= afterRequest,
+    `${requestAt} / ${beforeRequest}..${afterRequest}`,
+  );
+  check(
+    "响应的时间戳是 flush 那一刻，不是创建那一刻",
+    responseAt >= beforeFlush && responseAt <= afterFlush,
+    `${responseAt} / flush ${beforeFlush}..${afterFlush}（创建在 flush 前 30ms）`,
+  );
+  check("同一轮里请求早于响应", requestAt < responseAt, `${requestAt} < ${responseAt}`);
+  check(
+    "时间戳是毫秒精度 UTC（新 Date().toISOString() 的形状）",
+    text.includes(`[DEBUG] ${new Date(responseAt).toISOString()} QODER 上游响应`),
+    text.slice(-160),
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * 控制台那一路：格式一个字都不变
+ * ------------------------------------------------------------------ */
+section("控制台那一路不带时间戳：[DEBUG] <label> 上游请求：…");
+
+clearEnv();
+process.env.FACADE_DEBUG_UPSTREAM = "1";
+{
+  const capture = captureLog();
+  logUpstreamRequest("QODER", { marker: "console-1" });
+  const watcher = watchUpstreamAnswer("QODER");
+  watcher.push(Buffer.from("console"));
+  watcher.flush("控制台");
+  capture.restore();
+
+  const requestLine = capture.all.find((line) => line.includes("上游请求")) ?? "";
+  const responseLine = capture.all.find((line) => line.includes("上游响应")) ?? "";
+  const anyStamp = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/.test(capture.all.join("\n"));
+
+  check(
+    "控制台的请求行仍是 [DEBUG] <label> 上游请求：<body>",
+    requestLine === '[DEBUG] QODER 上游请求：{"marker":"console-1"}',
+    requestLine.slice(0, 120),
+  );
+  check(
+    "控制台的响应行仍是 [DEBUG] <label> 上游响应（<reason>）",
+    responseLine.startsWith("[DEBUG] QODER 上游响应（控制台）："),
+    responseLine.slice(0, 120),
+  );
+  check("控制台那一路一个时间戳都没有", !anyStamp, capture.all.join(" | ").slice(0, 300));
 }
 
 clearEnv();
