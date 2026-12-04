@@ -75,6 +75,11 @@ configNumber("ROUTER_RETRY_BUDGET_MS", 180_000);
 // 重发，改默认等于悄悄换掉所有人看到的失败形状。
 configFlag("ROUTER_IDLE_ERROR_RETRYABLE", false);
 
+// 静默超时但工具参数已收全时，补一个收尾帧把这一轮当成功：默认关 —— 那会把
+// 「上游卡住了」判成「这一轮办完了」，改默认等于替所有人换掉失败形状。
+// 热标记不写在这里：读它的模块在 lib/router/deliver/**，每条答复读一次，由那边标记。
+configFlag("ROUTER_IDLE_FINISH_TOOL_ARGS", false);
+
 // 剩下这几个是「读一次就定在常量里」的（lib/core/periodic.ts 的定时器、
 // lib/admin/upstreams.ts 的快照过期时间、lib/admin/benefits.ts 的间隔、
 // lib/router/handle.ts 的排队重试）：面板改得动，但要重启才生效。同样在这里显式
@@ -144,6 +149,7 @@ const DESCRIPTIONS: Record<string, string> = {
   ROUTER_STREAM_IDLE_MS: "正文或 thinking 停这么久就算静默（秒）；之后见下面三项",
   ROUTER_RETRY_BUDGET_MS: "一次请求的重试总时限（秒）",
   ROUTER_IDLE_ERROR_RETRYABLE: "静默改报可重试超时，让客户端整回合重发",
+  ROUTER_IDLE_FINISH_TOOL_ARGS: "静默超时但工具参数已收全时，补收尾帧当成功（不再报错）",
   HEALTH_CACHE_MS: "额度与状态快照多久刷新（秒）",
   BENEFITS_INTERVAL_MS: "签到任务多久跑一次（秒）",
   QODER_LEGACY_RETRY_MS: "Qoder 旧协议排队后隔多久重试（秒）",
@@ -169,6 +175,7 @@ const LABELS: Record<string, string> = {
   ROUTER_STREAM_IDLE_MS: "多久算静默",
   ROUTER_RETRY_BUDGET_MS: "重试总时限",
   ROUTER_IDLE_ERROR_RETRYABLE: "静默时报可重试",
+  ROUTER_IDLE_FINISH_TOOL_ARGS: "静默时补收尾帧",
   HEALTH_CACHE_MS: "快照刷新间隔",
   BENEFITS_INTERVAL_MS: "签到间隔",
   QODER_LEGACY_RETRY_MS: "排队重试间隔",
@@ -236,7 +243,7 @@ const NOT_SECRET = new Set(["REQUIRE_API_KEY"]);
  * 请求标识。这些改了也没用（env 覆盖了照样按代码走），而且露出来只会让人
  * 改出坏状态 —— 所以不公布。
  *
- * 面板只看到这十八个：网关自己的、用量保留、四个超时旋钮、定时任务与额度快照、
+ * 面板只看到这十六个：网关自己的、用量保留、四个超时旋钮、定时任务与额度快照、
  * 签到、Qoder 的排队重试、上游级熔断的开关。
  *
  * 上游的开关**不在这里**：上游那一页有开关，在这儿再放一份是重复的，而且
@@ -253,6 +260,7 @@ const USER_FACING = new Set([
   "ROUTER_STREAM_IDLE_MS",
   "ROUTER_RETRY_BUDGET_MS",
   "ROUTER_IDLE_ERROR_RETRYABLE",
+  "ROUTER_IDLE_FINISH_TOOL_ARGS",
   // 后台的定时任务与它刷的那份快照
   "PERIODIC_ENABLED",
   "HEALTH_CACHE_MS",

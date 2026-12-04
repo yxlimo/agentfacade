@@ -68,6 +68,7 @@ const NEW_KEYS = [
   "BENEFITS_INTERVAL_MS",
   "QODER_LEGACY_RETRY_MS",
   "ROUTER_IDLE_ERROR_RETRYABLE",
+  "ROUTER_IDLE_FINISH_TOOL_ARGS",
 ];
 const keys = configItems().map((i) => i.key);
 for (const key of NEW_KEYS) {
@@ -276,6 +277,30 @@ configClear("ROUTER_IDLE_ERROR_RETRYABLE");
 reloadConfig();
 check("清掉之后回到默认值 false", item("ROUTER_IDLE_ERROR_RETRYABLE")?.value === "false", String(item("ROUTER_IDLE_ERROR_RETRYABLE")?.value));
 
+section("静默时补收尾帧的开关");
+
+const FINISH_KEY = "ROUTER_IDLE_FINISH_TOOL_ARGS";
+check(`面板上有 ${FINISH_KEY}`, keys.includes(FINISH_KEY), JSON.stringify(keys));
+check(`${FINISH_KEY} 默认是关`, item(FINISH_KEY)?.value === "false", String(item(FINISH_KEY)?.value));
+check(`${FINISH_KEY} 面板显示的默认值也是关`, item(FINISH_KEY)?.fallback === "false", String(item(FINISH_KEY)?.fallback));
+check(`${FINISH_KEY} 是布尔控件`, item(FINISH_KEY)?.kind === ConfigKind.BOOLEAN, String(item(FINISH_KEY)?.kind));
+check(`${FINISH_KEY} 不是毫秒数`, item(FINISH_KEY)?.unit === ConfigUnit.UNSPECIFIED, String(item(FINISH_KEY)?.unit));
+check(
+  `${FINISH_KEY} 没有上下界`,
+  item(FINISH_KEY)?.hasMin === false && item(FINISH_KEY)?.hasMax === false,
+  `hasMin=${item(FINISH_KEY)?.hasMin}，hasMax=${item(FINISH_KEY)?.hasMax}`,
+);
+
+// 面板能把它打开：写库、重新加载、读回来 —— 与上面那个开关同一条路
+const finishOn = setConfigValue(FINISH_KEY, "true");
+check(`${FINISH_KEY} 能打开`, finishOn.ok === true, finishOn.message);
+reloadConfig();
+check(`${FINISH_KEY} 设成 true 后读到 true`, item(FINISH_KEY)?.value === "true", String(item(FINISH_KEY)?.value));
+
+configClear(FINISH_KEY);
+reloadConfig();
+check(`${FINISH_KEY} 清掉之后回到默认值 false`, item(FINISH_KEY)?.value === "false", String(item(FINISH_KEY)?.value));
+
 /* ------------------------------------------------------------------ *
  * 七、控件类型、单位、边界与文案
  * ------------------------------------------------------------------ */
@@ -347,6 +372,7 @@ const COPY: [string, string, string][] = [
   ["ROUTER_STREAM_IDLE_MS", "多久算静默", "正文或 thinking 停这么久就算静默（秒）；之后见下面三项"],
   ["ROUTER_RETRY_BUDGET_MS", "重试总时限", "一次请求的重试总时限（秒）"],
   ["ROUTER_IDLE_ERROR_RETRYABLE", "静默时报可重试", "静默改报可重试超时，让客户端整回合重发"],
+  ["ROUTER_IDLE_FINISH_TOOL_ARGS", "静默时补收尾帧", "静默超时但工具参数已收全时，补收尾帧当成功（不再报错）"],
   ["HEALTH_CACHE_MS", "快照刷新间隔", "额度与状态快照多久刷新（秒）"],
   ["BENEFITS_INTERVAL_MS", "签到间隔", "签到任务多久跑一次（秒）"],
   ["QODER_LEGACY_RETRY_MS", "排队重试间隔", "Qoder 旧协议排队后隔多久重试（秒）"],
