@@ -1680,6 +1680,99 @@ function peekSameBytes(a: Uint8Array, b: Uint8Array): boolean {
   check("code 为 0 的正文不是错误", error === null, String(error));
 }
 
+/* ------------------------------------------------------------------ *
+ * 调试抓取：静默现场里，既看发出去的请求体，也看上游回来的原始字节
+ *
+ * 这两样是「上游为什么说话说到一半停了」唯一还能复查的东西：客户端那边只剩一
+ * 句「没有数据」。抓取默认关着（它记的是用户整段对话），关着的时候一个文件都
+ * 不许出现在数据目录里。
+ * ------------------------------------------------------------------ */
+
+/** 把一条流读到它自己结束，返回抛出来的那个错（正常收尾是 null）。 */
+async function drainStream(body: ReadableStream<Uint8Array>): Promise<unknown> {
+  const reader = body.getReader();
+  try {
+    for (;;) {
+      const { done } = await reader.read();
+      if (done) return null;
+    }
+  } catch (e) {
+    return e;
+  }
+}
+
+section("调试抓取：关着的时候一个文件都不写");
+{
+  delete process.env.FACADE_DEBUG_UPSTREAM;
+  delete process.env.FACADE_DEBUG_UPSTREAM_FILE;
+  const before = fs.readdirSync(tmp).sort().join(",");
+  const thrown = await drainStream(
+    withStreamIdle(scriptedUpstream([{ text: "data: one\n\n" }], "stall"), "dbg-off", {
+      firstFrameMs: 200,
+      idleMs: 60,
+    }),
+  );
+  check("关着：静默的流照样判成超时（观测不改闸）", thrown instanceof StreamIdleError, String(thrown));
+  check(
+    "关着：数据目录里没有多出任何文件",
+    fs.readdirSync(tmp).sort().join(",") === before,
+    fs.readdirSync(tmp).join(","),
+  );
+}
+
+section("调试抓取：中途静默的那条流留下了头尾字节与总数");
+{
+  process.env.FACADE_DEBUG_UPSTREAM = "1";
+  process.env.FACADE_DEBUG_UPSTREAM_FILE = "debug-idle.log";
+  const file = path.join(tmp, "debug-idle.log");
+  fs.rmSync(file, { force: true });
+  // 三块，头一块、中间一块、尾巴一块：头尾都要能在记录里读到原文
+  const parts = ["HEAD-MARK-abc", "content in between\n\n", "TAIL-MARK-xyz"];
+  const thrown = await drainStream(
+    withStreamIdle(
+      scriptedUpstream(
+        parts.map((text) => ({ text })),
+        "stall",
+      ),
+      "dbg-idle",
+      { firstFrameMs: 200, idleMs: 60 },
+    ),
+  );
+  const record = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+  const total = parts.reduce((n, part) => n + Buffer.byteLength(part), 0);
+  check("开着：静默照样超时", thrown instanceof StreamIdleError, String(thrown));
+  check("开着：数据目录里出现了一个调试文件", record.length > 0, file);
+  check("开着：只记了一条（不是每块一条）", record.split("上游响应").length - 1 === 1, record.slice(0, 120));
+  check("开着：结束原因写的是 idle 与那个上限", record.includes("idle:mid-stream:60"), record.slice(0, 200));
+  check(
+    "开着：头尾字节都是可读的原文",
+    record.includes("HEAD-MARK-abc") && record.includes("TAIL-MARK-xyz"),
+    record,
+  );
+  check("开着：字节总数与上游发出来的一致", record.includes(`共 ${total} 字节`), record.slice(0, 120));
+}
+
+section("调试抓取：正常收尾的那条流记的是 done");
+{
+  process.env.FACADE_DEBUG_UPSTREAM = "1";
+  process.env.FACADE_DEBUG_UPSTREAM_FILE = "debug-done.log";
+  const file = path.join(tmp, "debug-done.log");
+  fs.rmSync(file, { force: true });
+  const thrown = await drainStream(
+    withStreamIdle(scriptedUpstream([{ text: "DONE-MARK" }], "close"), "dbg-done", {
+      firstFrameMs: 200,
+      idleMs: 60,
+    }),
+  );
+  const record = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+  check("正常收尾：没有抛错", thrown === null, String(thrown));
+  check("正常收尾：记下来了", record.includes("DONE-MARK"), record);
+  check("正常收尾：结束原因写的是 done", record.includes("（done）"), record.slice(0, 200));
+  check("正常收尾：没有写成 idle", !record.includes("idle:"), record.slice(0, 200));
+  delete process.env.FACADE_DEBUG_UPSTREAM;
+  delete process.env.FACADE_DEBUG_UPSTREAM_FILE;
+}
+
 /* ------------------------------------------------------------------ */
 
 fs.rmSync(tmp, { recursive: true, force: true });

@@ -16,6 +16,8 @@ import { retryAfterMs } from "../../route/upstream-status.ts";
 import { runUnderClientGone } from "./client-gone.ts";
 import { type UpstreamContext, settlement, upstreamStatusError, underPolicy } from "./policy.ts";
 
+import { logUpstreamRequest, upstreamDebugEnabled } from "../../core/upstream-debug.ts";
+import { openPlatformOf } from "../../platform/open-platforms.ts";
 /**
  * 归因头：这条上游请求是哪个账号发出的。
  *
@@ -91,6 +93,17 @@ export async function toOpenAiPlatform(
   const model = upstreamModel(route);
   openaiBody.model = model;
   openaiBody.stream = stream;
+  if (upstreamDebugEnabled()) {
+    // 调试抓取要能回答「这一条到底打给了谁」：body 一样、端点不同，结论就反过来
+    // 了。地址是平台那一行的事（账号只是登录身份），与 kinds/openai.ts 的
+    // baseUrl(provider) 读的是同一处，不是第二份地址知识。
+    logUpstreamRequest(`openai:${route.platform}`, {
+      baseUrl: openPlatformOf(route.platform)?.baseUrl ?? "",
+      // 与 lib/router/openai-platform.ts 里 fetch 的那个地址一致
+      path: "/chat/completions",
+      body: openaiBody,
+    });
+  }
   if (ctx.logRoute) {
     log.info(`[ROUTE] ${opts.log} model=${route.model} stream=${stream}`);
   }

@@ -7,6 +7,7 @@ import { businessCodeOfPayload, withBusinessCode } from "../../route/upstream-st
 import { scrubForClient, scrubForLog } from "../../core/log-scrub.ts";
 import { readOrAbort, sseData } from "../../core/sse-stream.ts";
 import type { UpstreamDialect } from "./context.ts";
+import { watchUpstreamAnswer } from "../../core/upstream-debug.ts";
 import { within, ClientGoneError } from "./context.ts";
 import { cancelReader, drainText, looksLikeErrorPayload, payloadIn, isHeartbeatOnly, chunkIsProgress, ToolCallTracker } from "./classify.ts";
 
@@ -252,6 +253,9 @@ export function withStreamIdle(
   let silentMs = 0;
   // 只含心跳/空 delta/role-only 的块数：诊断用，日志里记一行，免得下次又只能猜。
   let quietOnlyChunks = 0;
+  // 上游那一侧的原始字节（头尾 + 总数）。关着的时候它是同一个冻结的空操作对
+  // 象，一个字节都不多留 —— 见 lib/core/upstream-debug.ts。
+  const answer = watchUpstreamAnswer(label);
   const tracker = dialect ? new ToolCallTracker(dialect) : null;
   let timer: NodeJS.Timeout | null = null;
   const clearTimer = () => {
@@ -344,14 +348,17 @@ export function withStreamIdle(
           result = await nextChunk();
         } catch (e) {
           clearTimer();
+          answer.flush(debugFlushReason(e));
           controller.error(e);
           return;
         }
         if (result.done) {
           logQuietOnly();
+          answer.flush("done");
           controller.close();
           return;
         }
+        answer.push(result.value);
         controller.enqueue(result.value);
       },
       async cancel(reason) {
@@ -446,6 +453,18 @@ export function openAIErrorFrame(e: unknown): string | null {
 /** 「安静了多久」，写进句子给人看：一秒以内说毫秒，不然说秒。 */
 function idleSpan(idleMs: number): string {
   return idleMs < 1000 ? `${idleMs}ms` : `${Math.round(idleMs / 1000)}s`;
+}
+
+/**
+ * 调试记录里这一条是怎么结束的。
+ *
+ * 「安静到超时」与「读出错」在这道闸里是两种不同的事故（前者是上游在想或者
+ * 在挂，后者是连接没了），排查时看的就是这个标签，所以分开放，别都写成 error。
+ */
+function debugFlushReason(e: unknown): string {
+  if (e instanceof StreamIdleError) return `idle:${e.phase}:${e.idleMs}`;
+  const text = (e as Error)?.message ?? String(e);
+  return `error:${text.slice(0, 80)}`;
 }
 
 /**
