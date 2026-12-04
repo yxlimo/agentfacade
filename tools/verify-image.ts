@@ -264,8 +264,10 @@ async function checkRuns(tag: string): Promise<string> {
     if (!Array.isArray(dialects) || dialects.length === 0) {
       throw new CheckFailure("/health 没有报出 dialects");
     }
+    // 空库启动是合法的：平台行不再由启动时播种，面板自建。所以这里只要求
+    // 字段是数组，不要求它非空 —— 否则每次全新实例的镜像验证都会红。
     const providers = health["providers"];
-    if (!Array.isArray(providers) || providers.length === 0) {
+    if (!Array.isArray(providers)) {
       throw new CheckFailure("/health 没有报出 providers");
     }
     const panel = await get("http://127.0.0.1:" + port + "/admin/");
