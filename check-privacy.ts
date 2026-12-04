@@ -15,7 +15,7 @@
 //   default  the change under review: the files git status lists (new,
 //            modified, untracked) and, inside a tracked file, the lines the
 //            diff adds. Content that is already committed is not scanned —
-//            a pre-commit gate must not blame the change for the past.
+//            the pass before a commit must not blame this change for the past.
 //   --all    the whole working tree: every tracked file plus the untracked
 //            ones, every line. This is the health check of the repository as
 //            it stands.

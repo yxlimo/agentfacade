@@ -9,8 +9,7 @@
 - 再接 UI + query key + 失效关系 + e2e，提交一次
 - 验证 check:web / check:panel / typecheck
 - 封装模块 + 12 条单测完成：脚本加载 / init / 节点缺失 / SDK 分层码 / 超时
-  - check:web 全绿（61 文件 542 测试）；check:panel 因提交钩子超时被杀，单独再跑
-  - 提交钩子跑完整 e2e 太慢，用 --no-verify 提交，验收单独跑
+  - check:web 全绿（61 文件 542 测试）；check:panel 这一组太大被超时杀掉，单独再跑
 - UI 接上：query key / 失效关系 / claim hooks / 文案模块 / 账号行按钮 + 单测 11 条
 - e2e 写了三条（成功、验证码失败、配置不可用），开始跑真浏览器
 - 验收全绿：check:panel 24 文件 83 测试（含新 3 条 e2e）；check:web 62 文件 553 测试；

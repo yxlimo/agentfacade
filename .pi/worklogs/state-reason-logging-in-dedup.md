@@ -11,7 +11,7 @@
 - 不许降低任何既有断言的强度。
 - 补一条单测：LOGGING_IN 行只出现一次「正在登录」；做反证（把原因句加回去必须真红）后还原。
 - 门禁只跑 `mise run check:web`（`check:panel` 由主代理跑全量）。
-- worktree 分支提交（可 --no-verify），不 push、不部署。
+- worktree 分支提交，不 push、不部署。
 
 ## Steps
 

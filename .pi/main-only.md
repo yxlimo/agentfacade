@@ -159,8 +159,6 @@ mise run verify                        # 真跑
 
 判据容易漏的三处，都踩过：面板 e2e 用例在仓库根的 `tests/`（不是 `web/e2e/`）；`test/**`（单数）与 `tests/**` 是两个目录，归属不同；不认识的路径一律拉全量 `check`，所以新增目录时要顺手补规则。
 
-`mise run hooks:install` 把它挂成 pre-commit（`core.hooksPath=.githooks`）。hook 在环境不可用时放行并说明原因 —— 环境坏不该拦住提交，真正的漏洞在 CI 或全量 check 暴露。绕过用 `git commit --no-verify`，只在**明知**门禁环境坏掉时用。
-
 ### 子代理说「提交不了」时先看仓库本身
 
 已经发生过一次：沙箱把 `GIT_DIR` / `GIT_WORK_TREE` 传给子进程，测试里在临时目录跑 `git init` + `commit` + `config user.email` 时，git 认的是继承来的仓库 —— 一次性提交串进了子代理的分支，主仓库的 `.git/config` 被写成 `core.bare = true` 并带上 `user.email = ci@example.com`，`git status` 报「must be run in a work tree」。

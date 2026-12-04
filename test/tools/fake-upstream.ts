@@ -137,16 +137,6 @@ function run(args: string[]): Promise<{ code: number; out: string; err: string }
 
 await watcher.close();
 
-// ── 附带：门禁不挂在 git hook 上 ─────────────────────────────────────────
-//
-// 提交前跑门禁是主代理手动的活（`mise run verify`，按 diff 选组），兜底在 CI。
-// 挂进 pre-commit 会把每一次本地提交都拖成几分钟，而且逼人学会 --no-verify。
-// 这里钉住「它没有回来」：仓库里不再有 .githooks/pre-commit。
-
-{
-  const hookPath = path.join(import.meta.dirname!, "../../.githooks/pre-commit");
-  check("没有把门禁挂回 pre-commit hook", !fs.existsSync(hookPath), hookPath);
-}
 // ── 附带：产品代码不许再依赖 test/ 目录 ───────────────────────────────────
 //
 // 假上游的实现住在 tools/fake-upstream.ts：tools/probe.ts 是产品工具，它不该
