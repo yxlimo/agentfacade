@@ -207,6 +207,10 @@ run = "node --experimental-strip-types test/core/ids.ts"
 description = "Check the plan window: when a quota window ends, from a percentage and a timestamp"
 run = "node --experimental-strip-types test/core/plan-window.ts"
 
+[tasks."test:core:upstream-debug"]
+description = "排查用的上游调试抓取：开关、落盘规则、响应头尾环形缓冲"
+run = "node --experimental-strip-types test/core/upstream-debug.ts"
+
 [tasks."test:minimax:auth"]
 description = "Check the MiniMax login layer's load order and what it exposes"
 run = "node --experimental-strip-types test/minimax/auth.ts"
@@ -882,7 +886,7 @@ depends = ["test:minimax:fallback", "test:minimax:credits", "test:minimax:points
 
 [tasks."check:misc"]
 description = "Catalogue parity, cleanup rules, the helper scripts, the privacy scanner and the offline matrix (test/, helper/, check-privacy.ts)"
-depends = ["test:catalog-parity", "test:harness:presets", "test:helper", "test:privacy", "test:log", "test:dns:resolver", "test:verify", "test:wiring", "test:probe", "test:fake-upstream", "test:e2e:matrix", "test:data-dir", "test:core:http", "test:core:ids", "test:core:plan-window", "test:system:benefits"]
+depends = ["test:catalog-parity", "test:harness:presets", "test:helper", "test:privacy", "test:log", "test:dns:resolver", "test:verify", "test:wiring", "test:probe", "test:fake-upstream", "test:e2e:matrix", "test:data-dir", "test:core:http", "test:core:ids", "test:core:plan-window", "test:core:upstream-debug", "test:system:benefits"]
 
 [tasks."test:verify"]
 description = "Check the diff-based gate chooser (which gates each change needs)"
