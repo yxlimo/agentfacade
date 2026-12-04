@@ -63,7 +63,10 @@ process.env.ZCODE_BASE_URL = fake.url;
 const { zcodeHeaders, zcodePlatformHeaders, zcodeBody, ZCODE_MESSAGES_URL, zcodeChat } = await import(
   "../../lib/zcode/transport.ts"
 );
-const { setZcodeCapabilities, zcodeModelsInUse, zcodeEffortFor } = await import("../../lib/zcode/models.ts");
+const { setZcodeCapabilities, zcodeModelsInUse, zcodeEffortFor, ZCODE_MODELS } = await import(
+  "../../lib/zcode/models.ts"
+);
+const { zcodeCatalogModels } = await import("../../lib/catalog/catalog-models.ts");
 const { captureLog } = await import("../shared/log-capture.ts");
 const { upstreamStatusOf } = await import("../../lib/route/upstream-status.ts");
 const { addAccount } = await import("../../lib/platform/providers.ts");
@@ -216,6 +219,27 @@ console.log("思考怎么发：按目录里的标记（官方 zcode-builtin.json
 }
 
 {
+  // GLM-5.4：只认开/关，没有 low/high/max 这条轴 —— 只写 thinking，不发
+  // output_config（多发的 effort 上游按请求参数错误处理，code 3001）。
+  const body = zcodeBody({ model: "GLM-5.4", messages: [] } as Json, session, { model: "GLM-5.4" });
+  check("GLM-5.4 开着思考", (body as Json)["thinking"]?.["type"] === "enabled", JSON.stringify((body as Json)["thinking"]));
+  check("GLM-5.4 没有 output_config", (body as Json)["output_config"] === undefined, JSON.stringify((body as Json)["output_config"]));
+}
+
+{
+  // 同一个模型，客户端硬要一个档位时也不发 output_config：它没有档位轴。
+  const body = zcodeBody({ model: "GLM-5.4", messages: [] } as Json, session, {
+    effort: "high",
+    model: "GLM-5.4",
+  });
+  check(
+    "GLM-5.4 被要档位也不发 output_config",
+    (body as Json)["output_config"] === undefined,
+    JSON.stringify((body as Json)["output_config"]),
+  );
+}
+
+{
   // 客户端要了档位就用它（官方没指定时是 medium）。
   const body = zcodeBody({ model: "GLM-5.3-Flash", messages: [] } as Json, session, {
     effort: "low",
@@ -244,9 +268,38 @@ console.log("平台说的权益决定公布哪些模型");
 }
 
 {
+  // 权益只剩 5.4 时，目录里就只剩 5.4 —— 5.3 与 5.3-Flash 在上游回 3006，
+  // 公布出去只会让 agent 选到用不了的模型。
+  setZcodeCapabilities(["model:glm-5.4"]);
+  const ids = zcodeModelsInUse().map((m) => m.id);
+  check("权益只有 glm-5.4 时只公布 GLM-5.4", ids.join(",") === "GLM-5.4", ids.join(","));
+}
+
+{
+  // 目录里的 5.4：照客户端 zcode-builtin.json 的 `.*glm-5.*` 兜底填，没有档位轴。
+  const entry = ZCODE_MODELS.find((m) => m.id === "GLM-5.4");
+  check("目录里有 GLM-5.4", entry !== undefined, ZCODE_MODELS.map((m) => m.id).join(","));
+  check("context 是客户端兜底值", entry?.context === 200_000, String(entry?.context));
+  check("output 是客户端兜底值", entry?.output === 64_000, String(entry?.output));
+  check("没有档位轴", entry?.efforts.length === 0, JSON.stringify(entry?.efforts));
+  check("能思考", entry?.reasoning === true, String(entry?.reasoning));
+  const published = zcodeCatalogModels(ZCODE_MODELS).find((m) => m.id === "GLM-5.4");
+  check("公布的 5.4 没有 effortOptions", published !== undefined && !("effortOptions" in published), JSON.stringify(published));
+  check(
+    "公布的 5.4 带着 context/output",
+    published?.contextWindow === 200_000 && published?.maxOutputTokens === 64_000,
+    JSON.stringify(published),
+  );
+  // 有档位的模型仍然公布档位（别把这一条一起改坏）。
+  const fiveThree = zcodeCatalogModels(ZCODE_MODELS).find((m) => m.id === "GLM-5.3");
+  check("GLM-5.3 仍然公布 effortOptions", JSON.stringify(fiveThree?.effortOptions) === '["low","high","max"]', JSON.stringify(fiveThree));
+}
+
+{
   // 一个都对不上时不要把目录清空。
   setZcodeCapabilities(["model:some-new-model"]);
-  check("对不上就退回整个目录", zcodeModelsInUse().length === 2, String(zcodeModelsInUse().length));
+  check("对不上就退回整个目录", zcodeModelsInUse().length === ZCODE_MODELS.length, String(zcodeModelsInUse().length));
+  check("整个目录是三个模型", ZCODE_MODELS.length === 3, String(ZCODE_MODELS.length));
 }
 
 console.log("");

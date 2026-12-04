@@ -1,7 +1,7 @@
 // lib/zcode/models.ts — ZCode 的模型目录。
 //
 // ZCode 不用联网拉目录：它的模型表是内置的静态 JSON
-// （config/provider/zcode-builtin.json，仓库里 revision 33）。
+// （config/provider/zcode-builtin.json，仓库里 revision 44）。
 //
 // 每个模型的 context / output / 思考档位都取自那份 JSON 的 `modelConfigRules`
 // （按 `modelMatch` 正则逐条合并，后面的覆盖前面的）：
@@ -10,10 +10,19 @@
 //   .*glm-5\.3.*       → context 1000000、output 128000、档位 low/high/max
 //   .*glm-5\.3-flash.* → 只改了输入格式（支持图片/视频/PDF）
 //
+// GLM-5.4 在那份 JSON 里没有专门规则，落到 `.*glm-5.*` 的兜底：context 200000、
+// output 64000。这几个数是客户端兜底值，不是实测值 —— 5.4 的额度 2026-12-04
+// 23:00 才生效，生效后要用探针校正两件事：`output_config.effort` 到底认不认
+// （不认的话它就跟 glm-5 一样只有开/关，`efforts` 保持空），以及真实的 output 上限。
+//
 // 客户端那份 static 目录里还挂着 GLM-5.2 与 GLM-5-Turbo，但平台按账号限定的
-// capabilities 里没有它们（只有 `model:glm-5.3` 与 `model:glm-5.3-flash`），
+// capabilities 里没有它们（那时候只有 `model:glm-5.3` 与 `model:glm-5.3-flash`），
 // 发了也是 400 code 3006 `model not allowed`。实测确认后从目录里删了，
 // 免得 agent 选到用不了的模型。
+//
+// 权益会跟着套餐变：2026-12-04 实测，这个账号的权益里只剩 `model:glm-5.4`，5.3 与
+// 5.3-Flash 已经不在（所以才把 5.4 补进目录）。目录留全，公布哪些由下一段
+// 说的 capabilities 过滤决定 —— 权益一变，目录自动跟着变，不用改代码。
 //
 // **平台还会按账号限定能用哪些模型**：额度接口的每个桶带 capabilities
 // （`model:glm-5.3-flash` 这样）。不在这份清单里的模型，上游回 400 code 3006
@@ -33,7 +42,7 @@ export interface ZcodeModel {
   efforts: string[];
 }
 
-/** 目录里的模型。Start Plan 只给这两个（平台 capabilities 也只报这两个）。 */
+/** 目录里的模型。Start Plan 给的就是这几个（平台 capabilities 也只报这几个）。 */
 export const ZCODE_MODELS: ZcodeModel[] = [
   {
     id: "GLM-5.3",
@@ -52,6 +61,17 @@ export const ZCODE_MODELS: ZcodeModel[] = [
     reasoning: true,
     toolCall: true,
     efforts: ["low", "high", "max"],
+  },
+  {
+    // 空 efforts 是有意的：客户端对 glm-5 系列只写 thinking，没有 low/high/max
+    // 这条轴。zcodeBody 看到空清单就不发 output_config（多发上游回 code 3001）。
+    id: "GLM-5.4",
+    displayName: "GLM-5.4",
+    context: 200_000,
+    output: 64_000,
+    reasoning: true,
+    toolCall: true,
+    efforts: [],
   },
 ];
 

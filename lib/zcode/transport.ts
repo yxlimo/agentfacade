@@ -231,19 +231,24 @@ export function zcodeBody(
   // modelApiRules）：
   //
   //   glm-5.3 / glm-5.2  → thinking enabled + output_config.effort
-  //   glm-5-turbo        → thinking disabled（它没有 effort 这个档）
+  //   glm-5 / glm-5-turbo → 只写 thinking（没有 effort 这条轴，glm-5-turbo 还是
+  //                         disabled）
   //
   // 目录里标了 reasoning 的就是能思考的，effort 跟着客户端的要求走
   // （官方那边没指定时是 medium）。
   //
   // 每个模型认的档位不一样（glm-5.3 是 low/high/max，glm-5.2 是 high/max），
   // 实测要的值不在清单里时上游也不给好脸色，所以先换成模型认的那个。
+  //
+  // efforts 为空的模型（glm-5.4 这类只认开/关的）不发 output_config：客户端对
+  // 它们只写 thinking，多发的 effort 会被上游当请求参数错误（code 3001）。
   const entry = matchZcodeModel(String(opts.model ?? ""));
   const modelId = String(opts.model ?? "");
   const level = zcodeEffortFor(modelId, opts.effort ?? "medium");
   if (entry?.reasoning) {
     out.thinking = { type: "enabled" };
-    out.output_config = { effort: level };
+    if (entry.efforts.length) out.output_config = { effort: level };
+    else delete out.output_config;
   } else {
     out.thinking = { type: "disabled" };
     delete out.output_config;

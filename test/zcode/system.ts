@@ -279,8 +279,11 @@ console.log("思考档位：映射之后必须落在模型认的清单里");
   // (`disabled, minimal, low, medium, high, max`) and the catalog's list
   // (`low, high, max`): an allowed want goes out unchanged; `medium` is one
   // step from `low` and one from `high`, and the tie goes to the deeper one;
-  // `disabled` and `minimal` are nearest `low`. Both catalog entries carry the
-  // same list today — a model with a different list needs its own row here.
+  // `disabled` and `minimal` are nearest `low`. The models that carry a tier
+  // list carry the same one today — a model with a different list needs its own
+  // row here. Models with no tiers (`efforts: []`) have nothing to map onto:
+  // they send only `thinking`, so what the agent asked for goes out unchanged,
+  // and the two checks below only look at models that do have tiers.
   const expected: Record<string, string> = {
     disabled: "low",
     minimal: "low",
@@ -290,7 +293,7 @@ console.log("思考档位：映射之后必须落在模型认的清单里");
     max: "max",
   };
   const wrong: string[] = [];
-  for (const model of ZCODE_MODELS) {
+  for (const model of ZCODE_MODELS.filter((m) => m.efforts.length)) {
     for (const want of Object.keys(expected)) {
       const got = zcodeEffortFor(model.id, want);
       if (got !== expected[want]) wrong.push(`${model.id}:${want}->${got} (want ${expected[want]})`);
@@ -300,13 +303,25 @@ console.log("思考档位：映射之后必须落在模型认的清单里");
 
   const wanted = ["disabled", "minimal", "low", "medium", "high", "max", "", "whatever"];
   const outside: string[] = [];
-  for (const model of ZCODE_MODELS) {
+  for (const model of ZCODE_MODELS.filter((m) => m.efforts.length)) {
     for (const want of wanted) {
       const got = zcodeEffortFor(model.id, want);
       if (!model.efforts.includes(got)) outside.push(`${model.id}:${want}->${got}`);
     }
   }
   check("都在模型认的档位里", outside.length === 0, outside.join(","));
+
+  // 没有档位轴的模型（GLM-5.4 这类）没有可映射的目标：原样发出。
+  const tierless = ZCODE_MODELS.filter((m) => m.efforts.length === 0);
+  const passthrough: string[] = [];
+  for (const model of tierless) {
+    for (const want of wanted) {
+      const got = zcodeEffortFor(model.id, want);
+      if (got !== want.trim().toLowerCase()) passthrough.push(`${model.id}:${want}->${got}`);
+    }
+  }
+  check("没有档位轴的模型原样发出", passthrough.length === 0, passthrough.join(","));
+  check("目录里确实有没档位轴的模型（否则上面那条没钉住东西）", tierless.length > 0, String(tierless.length));
 }
 
 console.log("");
