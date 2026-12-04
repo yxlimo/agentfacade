@@ -183,6 +183,36 @@
       "bodyFile": "zcode-4.0/body-o.json",
       "write": true,
       "notes": "控制组：不存在的模型名，验模型校验与额度校验谁先"
+    },
+    {
+      "name": "model-5.4-p",
+      "method": "POST",
+      "path": "/api/v1/zcode-plan/anthropic/v1/messages",
+      "headers": "zcodeModelCredentials",
+      "headerFile": "zcode-4.0/headers.json",
+      "bodyFile": "zcode-4.0/body-p.json",
+      "write": true,
+      "notes": "GLM-5.4：max_tokens 128000（问真实输出上限认到多少）"
+    },
+    {
+      "name": "model-5.4-q",
+      "method": "POST",
+      "path": "/api/v1/zcode-plan/anthropic/v1/messages",
+      "headers": "zcodeModelCredentials",
+      "headerFile": "zcode-4.0/headers.json",
+      "bodyFile": "zcode-4.0/body-q.json",
+      "write": true,
+      "notes": "GLM-5.4：max_tokens 384000（找输出上限的天花板）"
+    },
+    {
+      "name": "model-5.4-r",
+      "method": "POST",
+      "path": "/api/v1/zcode-plan/anthropic/v1/messages",
+      "headers": "zcodeModelCredentials",
+      "headerFile": "zcode-4.0/headers.json",
+      "bodyFile": "zcode-4.0/body-r.json",
+      "write": true,
+      "notes": "GLM-5.4：max_tokens 131072（上游报的边界值本身）"
     }
   ]
 }
