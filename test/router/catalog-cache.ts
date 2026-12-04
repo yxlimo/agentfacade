@@ -20,7 +20,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { check, finish } from "../shared/harness.ts";
+import { check, finish, section } from "../shared/harness.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "catalog-persist-"));
 // The data directory has to be set before the store is imported: the store
 // opens the file the first time it is asked for it.
@@ -107,6 +107,37 @@ check(
   listCached("").length === 1 && listCached("")[0]?.id === CACHE_ID,
   JSON.stringify(listCached("")),
 );
+
+/* ------------------------------------------------------------------ *
+ * 内存里那份的取舍：空的清单不写、被拒之后 TTL 不重置
+ * ------------------------------------------------------------------ */
+
+// A cache without a cacheId never touches the database, so this is the plain
+// in-memory contract on its own.
+section("模型目录的缓存");
+
+const cacheBasic = new CatalogCache<string>(60_000);
+check("一开始是空的", cacheBasic.list().length === 0, String(cacheBasic.list().length));
+check("空的缓存是要问上游的", cacheBasic.stale() === true);
+
+check("空的清单不记下来", cacheBasic.update([]) === false);
+check("还是空的", cacheBasic.list().length === 0);
+
+check("有内容的才记", cacheBasic.update(["a", "b"]) === true);
+check("记下来了", cacheBasic.list().join(",") === "a,b", cacheBasic.list().join(","));
+check("刚问过不用再问", cacheBasic.stale() === false);
+check("强要刷新就刷新", cacheBasic.stale(true) === true);
+
+// 空清单被拒之后，TTL 不重置 —— 端砚原来的「空目录也写进去并重置 TTL」
+// 就是靠这条改掉的：问空了不能把缓存当成刚问过的。
+const ttlCache = new CatalogCache<string>(1);
+ttlCache.update(["a"]);
+check("刚记下的时候不用再问", ttlCache.stale() === false);
+await new Promise((r) => setTimeout(r, 20));
+check("过了有效期要再问", ttlCache.stale() === true);
+check("空清单被拒", ttlCache.update([]) === false);
+check("被拒之后还是要问（TTL 没被重置）", ttlCache.stale() === true, String(ttlCache.stale()));
+check("被拒之后旧的那份还在", ttlCache.list().join(",") === "a", ttlCache.list().join(","));
 
 // Close the database before removing its directory: on Windows an open
 // file cannot be deleted (EPERM), so the handle has to go first.

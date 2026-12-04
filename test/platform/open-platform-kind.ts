@@ -6,7 +6,7 @@
 //
 // 查的是八件事：
 //
-//   1. kind 登记了：kindOf("openai") 不是 null，平台的状态是 ready
+//   1. kind 登记了 → 搬到 test/upstream/provider-kinds.ts（按主体分的镜像路径）
 //   2. 目录公布：/v1/models（根路由）与 /<平台>/v1/models 都列得出目录里的模型
 //   3. 转发：POST /<平台>/v1/chat/completions 打到假上游并回 200
 //   4. 没有 key：平台是 no_credential、不公布模型、请求被拒并说清是「没凭据」
@@ -100,7 +100,6 @@ const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
 const { createOpenPlatform, openPlatformOf, syncPlatformModels } = await import(
   "../../lib/platform/open-platforms.ts"
 );
-const { platformCategoryOfKind } = await import("../../lib/upstream/platform-catalog.ts");
 const { addAccount } = await import("../../lib/platform/providers.ts");
 const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
 const { platformAvailability } = await import("../../lib/admin/platform-state.ts");
@@ -171,10 +170,6 @@ function modelsHits(): number {
   return seen.filter((s) => s.method === "GET" && s.path.endsWith("/models")).length;
 }
 
-/** 表里那一行现在有的目录。 */
-function rowIds(platform: string): string[] {
-  return openPlatformOf(platform)?.models.items ?? [];
-}
 
 
 /**
@@ -194,14 +189,6 @@ function insertPlatform(id: string, kind: string, baseUrl: string): void {
     .run(id, id, baseUrl, JSON.stringify({ items: [], traits: {}, fetchedAt: 0 }), kind, now, now);
 }
 
-// 全新库启动后厂商那几行不在表里：平台行是用户在面板上自己建的，代码这边只
-// 提供适配器（那一类怎么说话、默认指哪台）。
-const VENDOR_ROWS = ["qiniu", "xinghuo", "sensenova", "intern-ai", "tokenrhythm"];
-check(
-  "全新库启动后厂商那几行不在表里",
-  VENDOR_ROWS.every((id) => openPlatformOf(id) === null),
-  VENDOR_ROWS.filter((id) => openPlatformOf(id) !== null).join(","),
-);
 
 // 后面几节要用的四行：测试自己造（生产里是用户在面板上建的）。
 // 迁移后的形状：kind=openai，地址取常量表（额度插件按行上的地址认）。
@@ -209,20 +196,6 @@ insertVendorPlatform("qiniu", "qiniu");
 insertVendorPlatform("tokenrhythm", "tokenrhythm");
 insertVendorPlatform("sensenova", "sensenova");
 insertVendorPlatform("intern-ai", "intern-ai");
-check(
-  "造出来的四行厂商平台在表里",
-  ["qiniu", "tokenrhythm", "sensenova", "intern-ai"].every((id) => openPlatformOf(id) !== null),
-);
-
-// 这几行是方言族：目录从上游拉，建行的时候不预填。代码里没有第二份目录。
-for (const id of ["qiniu", "tokenrhythm", "sensenova", "intern-ai"]) {
-  check(`${id}：行里的目录是空的`, rowIds(id).length === 0, JSON.stringify(rowIds(id)));
-  check(
-    `${id}：方言族（目录从上游拉）`,
-    platformCategoryOfKind(openPlatformOf(id)?.kind ?? "") === "dialect",
-    openPlatformOf(id)?.kind ?? "",
-  );
-}
 
 // 已有库的行不被任何启动逻辑改写：插一行目录空着的厂商行，重启之后它还是那样
 // （以前那一轮播种会把它按来源填一遍）。
@@ -290,23 +263,6 @@ check(
   JSON.stringify(openPlatformOf("acme")?.models),
 );
 
-/* ------------------------------------------------------------------ *
- * 1. kind 登记了
- * ------------------------------------------------------------------ */
-
-section("1. kind 登记了");
-
-const kind = kindOf("openai");
-check("kindOf(\"openai\") 不是 null", kind !== null, String(kind));
-check("面板上的名字是开放平台", kind?.label === "开放平台（OpenAI 兼容）", String(kind?.label));
-check("登录方式是 api_key", kind?.login === "api_key", String(kind?.login));
-check("推理凭据是 api_key", kind?.inferWith === "api_key", String(kind?.inferWith));
-check("平台在可用性里是 ready", platformAvailability("acme").state === "ready", platformAvailability("acme").state);
-check(
-  "目录是平台那份（一个模型）",
-  platformAvailability("acme").ids.join(",") === "m-1",
-  platformAvailability("acme").ids.join(","),
-);
 
 /* ------------------------------------------------------------------ *
  * 2. 目录公布

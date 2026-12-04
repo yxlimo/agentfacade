@@ -32,10 +32,13 @@ process.env.FACADE_DATA_DIR = FRESH_DIR;
 
 const { PLATFORMS, allPlatforms } = await import("../../lib/platform/platforms.ts");
 const { openPlatformOf, listOpenPlatforms } = await import("../../lib/platform/open-platforms.ts");
-const { SIMULATED_CLIENTS } = await import("../../lib/upstream/platform-catalog.ts");
+const { SIMULATED_CLIENTS, platformCategoryOfKind } = await import(
+  "../../lib/upstream/platform-catalog.ts"
+);
 const { store, closeStore } = await import("../../lib/store/index.ts");
 const { quotaPluginForBaseUrl } = await import("../../lib/core/quota-plugins.ts");
 
+const { insertVendorPlatform } = await import("../shared/vendor-platform.ts");
 /**
  * 表里所有平台行的样子（连时间戳一起）。
  *
@@ -497,6 +500,44 @@ const ENV_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "platform-migration-env-")
 closeStore();
 fs.rmSync(ENV_DIR, { recursive: true, force: true });
 
+/* ------------------------------------------------------------------ *
+ * 厂商那几行：代码不播种，测试自己造
+ * ------------------------------------------------------------------ */
+
+section("厂商那几行：测试自己造");
+
+// 全新库启动后厂商那几行不在表里：平台行是用户在面板上自己建的，代码这边只提供
+// 适配器（那一类怎么说话、默认指哪台）。
+const VENDOR_SEED_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "platform-migration-vendor-"));
+process.env.FACADE_DATA_DIR = VENDOR_SEED_DIR;
+
+const VENDOR_ROWS = ["qiniu", "xinghuo", "sensenova", "intern-ai", "tokenrhythm"];
+check(
+  "全新库启动后厂商那几行不在表里",
+  VENDOR_ROWS.every((id) => openPlatformOf(id) === null),
+  VENDOR_ROWS.filter((id) => openPlatformOf(id) !== null).join(","),
+);
+
+// 方言族：目录从上游拉，建行的时候不预填。代码里没有第二份目录。
+const DIALECT_ROWS = ["qiniu", "tokenrhythm", "sensenova", "intern-ai"];
+for (const id of DIALECT_ROWS) insertVendorPlatform(id, id);
+check(
+  "造出来的四行厂商平台在表里",
+  DIALECT_ROWS.every((id) => openPlatformOf(id) !== null),
+  DIALECT_ROWS.filter((id) => openPlatformOf(id) === null).join(","),
+);
+for (const id of DIALECT_ROWS) {
+  const ids = openPlatformOf(id)?.models.items ?? [];
+  check(`${id}：行里的目录是空的`, ids.length === 0, JSON.stringify(ids));
+  check(
+    `${id}：方言族（目录从上游拉）`,
+    platformCategoryOfKind(openPlatformOf(id)?.kind ?? "") === "dialect",
+    openPlatformOf(id)?.kind ?? "",
+  );
+}
+
+closeStore();
+fs.rmSync(VENDOR_SEED_DIR, { recursive: true, force: true });
 /* ------------------------------------------------------------------ *
  * 结果
  * ------------------------------------------------------------------ */

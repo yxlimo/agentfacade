@@ -15,7 +15,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { check, finish } from "../shared/harness.ts";
+import { check, section, finish } from "../shared/harness.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "usage-check-"));
 process.env.FACADE_DATA_DIR = tmp;
 
@@ -235,6 +235,43 @@ const namedEvent = listUsage().find((e) => e.sessionId === "ses-named");
 check("写进去读回来：库里那一行是 fix-login", namedEvent?.sessionName === "fix-login", JSON.stringify(namedEvent?.sessionName));
 const unnamedEvent = listUsage().find((e) => e.sessionId === "ses-unnamed");
 check("不传 sessionName：库里那一行是空串", unnamedEvent?.sessionName === "", JSON.stringify(unnamedEvent?.sessionName));
+
+/* ------------------------------------------------------------------ *
+ * 记下的「模拟客户端」是模拟端的名字，不是上游的 id
+ * ------------------------------------------------------------------ */
+
+// 一家上游可以有多个账号、多个平台 id（Qoder 的中国区与国际区），但模拟端
+// 只有一个：用量表里的 client 写的是它的名字，upstream_id 记的才是上游的 id。
+section("用量表里的「模拟客户端」");
+
+clear();
+recordUsage({
+  upstreamId: "qoder-cn",
+  upstreamModel: "glm-5.3",
+  agentModel: "glm-5.3",
+  agent: "pi",
+  sessionId: "s1",
+  parentSessionId: "",
+  agentName: "",
+  // 模拟端的名字：Qoder 的中国区与国际区是同一个模拟端。
+  client: "Qoder",
+  ok: true,
+  status: 200,
+  promptTokens: 1,
+  completionTokens: 1,
+  reasoningTokens: 0,
+  latencyMs: 1,
+  error: "",
+});
+
+const clientEvents = listUsage();
+check("记下一条", clientEvents.length === 1, String(clientEvents.length));
+check("模拟客户端是 Qoder", clientEvents[0]?.client === "Qoder", String(clientEvents[0]?.client));
+check(
+  "模拟客户端与上游 id 是两回事",
+  clientEvents[0]?.client !== clientEvents[0]?.upstreamId,
+  `${clientEvents[0]?.client} vs ${clientEvents[0]?.upstreamId}`,
+);
 
 // Close the database before removing its directory: on Windows an open
 // file cannot be deleted (EPERM), so the handle has to go first.

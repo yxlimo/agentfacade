@@ -16,7 +16,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createServer } from "node:http";
-import type { IncomingHttpHeaders } from "node:http";
+import type { IncomingHttpHeaders, Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { check, finish, section } from "../shared/harness.ts";
 
@@ -126,5 +126,74 @@ section("四、客户端那份 content-type / authorization 顶不掉网关自�
 }
 
 server.close();
+/* ------------------------------------------------------------------ *
+ * The two errors the caller gets before a request can be answered
+ * ------------------------------------------------------------------ */
+
+const { AuthError } = await import("../../lib/account/credential.ts");
+
+/** 把服务绑在一个空端口上，返回内核给的号：不预占再放掉，免掉那半秒空窗。 */
+async function listenOn(target: Server, host = "127.0.0.1"): Promise<number> {
+  await new Promise<void>((resolve) => target.listen(0, host, resolve));
+  return (target.address() as AddressInfo).port;
+}
+
+section("三、开放平台的推理：账号上没有推理 key");
+
+let caught: InstanceType<typeof AuthError> | null = null;
+try {
+  await openAiPlatformChat(
+    { id: "sensenova", label: "SenseNova", base: "http://127.0.0.1:1/v1", key: "" },
+    { model: "x" },
+  );
+} catch (e) {
+  caught = e as InstanceType<typeof AuthError>;
+}
+check("没有推理 key 就报错", caught instanceof AuthError, String(caught));
+check(
+  "错误里说的是没有 key",
+  String(caught?.message).includes("no inference key"),
+  String(caught?.message),
+);
+check("提示里说的是平台的名字", String(caught?.hint).includes("SenseNova"), String(caught?.hint));
+
+section("五、开放平台的推理：上游答 401");
+
+// 401 特判：这一轮把它从两个 transport 搬到了 openai-platform.ts，
+// 搬完得有人看着。
+const rejecting = createServer((_req, res) => {
+  res.writeHead(401, { "content-type": "application/json" });
+  res.end(JSON.stringify({ error: { message: "invalid api key" } }));
+});
+const REJECT_PORT = await listenOn(rejecting);
+
+let rejected: InstanceType<typeof AuthError> | null = null;
+try {
+  await openAiPlatformChat(
+    {
+      id: "sensenova",
+      label: "SenseNova",
+      base: `http://127.0.0.1:${REJECT_PORT}/v1`,
+      key: "sk-not-accepted",
+    },
+    { model: "x" },
+  );
+} catch (e) {
+  rejected = e as InstanceType<typeof AuthError>;
+}
+check("上游答 401 就报错", rejected instanceof AuthError, String(rejected));
+check("客户端拿到的是 502", rejected?.status === 502, String(rejected?.status));
+check(
+  "提示里说的是 401",
+  String(rejected?.hint).includes("HTTP 401"),
+  String(rejected?.hint),
+);
+check(
+  "提示里说的是平台的名字",
+  String(rejected?.hint).includes("SenseNova"),
+  String(rejected?.hint),
+);
+rejecting.close();
+
 
 finish();

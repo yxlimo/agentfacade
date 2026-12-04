@@ -34,6 +34,7 @@ const { createOpenPlatform, deleteOpenPlatform, listOpenPlatforms } = await impo
 );
 const { SIMULATED_CLIENTS } = await import("../../lib/upstream/platform-catalog.ts");
 const { store } = await import("../../lib/store/index.ts");
+const { platformOf } = await import("../../lib/platform/platforms.ts");
 
 /** 目录里没藏起来的模拟客户端：面板上能建的那些。 */
 const SEEDED = SIMULATED_CLIENTS.filter((c) => !c.hidden);
@@ -352,6 +353,30 @@ createOpenPlatform({
   baseUrl: "https://api.residue2.test/v1",
 });
 check("重建之后策略是默认的（表里没有那一行）", policyOf("residue-demo") === 0, String(policyOf("residue-demo")));
+
+/* ------------------------------------------------------------------ *
+ * 两个平台 id、同一个模拟端
+ * ------------------------------------------------------------------ */
+
+// 「qoder 与 qoder-cn 是同一个模拟端」这句话本身：两个平台 id 不同，
+// The two platform ids differ but share a kind, so they are the same simulated
+// client. Nothing seeds rows at startup: build them from the catalog first.
+section("中国区与全球区是同一个模拟端");
+
+ensureSimulatedPlatform("qoder");
+ensureSimulatedPlatform("qoder-cn");
+check("qoder-cn 是一个平台", platformOf("qoder-cn") !== null, String(platformOf("qoder-cn")?.id));
+check(
+  "qoder-cn 的 kind 是 qoder（与全球区同一个模拟端）",
+  platformOf("qoder-cn")?.kind === "qoder",
+  String(platformOf("qoder-cn")?.kind),
+);
+check(
+  "两个平台的 kind 一样，id 不一样",
+  platformOf("qoder-cn")?.kind === platformOf("qoder")?.kind &&
+    platformOf("qoder-cn")?.id !== platformOf("qoder")?.id,
+  `${platformOf("qoder-cn")?.id} / ${platformOf("qoder")?.id}`,
+);
 
 const { closeStore } = await import("../../lib/store/index.ts");
 closeStore();

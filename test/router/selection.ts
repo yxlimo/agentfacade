@@ -6,14 +6,17 @@
 //   1. single 只试权重最大的那个，失败就是失败，不换；
 //   2. fallback 按权重降序依次试，遇到「不可用」才降级；
 //   3. 请求本身的问题不降级（degradable 说不行就立刻抛）；
-//   4. 权重相同时保持传入次序。
+//   4. 权重相同时保持传入次序；
+//   5. HRW（balance）：同一会话粘在同一个目标、份额按权重、降级确定性。
 
-import { select, SelectionStop } from "../../lib/router/selection.ts";
+import { select, SelectionStop, sessionTargetOrder } from "../../lib/router/selection.ts";
 import { AuthError } from "../../lib/account/credential.ts";
-import { check, finish } from "../shared/harness.ts";
+import { check, section, finish } from "../shared/harness.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 
 /** 抓住一个错误：不是 Error 的也包成 Error，属性照样读得出来。 */
@@ -351,6 +354,141 @@ console.log("SelectionStop 的身份：status 与 message 都从原因来");
   const stopped = new SelectionStop("socket hang up");
   check("非 Error 原因的 message 是 String(reason)", stopped.message === "socket hang up", stopped.message);
   check("非 Error 原因不带 status", stopped.status === undefined, String(stopped.status));
+}
+
+/* ------------------------------------------------------------------ *
+ * HRW：粘性、比例、降级确定性
+ * ------------------------------------------------------------------ */
+
+/** 一组按权重排好的候选。 */
+const targets = (weights: number[]) =>
+  weights.map((weight, index) => ({
+    id: `upstream-${index}`,
+    weight,
+    run: async () => `from-${index}`,
+  }));
+
+/** 仓库根：子进程探针要用绝对路径去 import lib 里的实现。 */
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+function pathToFileUrl(p: string): string {
+  return "file://" + p;
+}
+
+section("HRW：粘性");
+
+{
+  // 同一个会话反复算 50 次 + 打乱输入顺序，结果都一样
+  const winners = new Set<string>();
+  for (let round = 0; round < 50; round++) {
+    const candidates = targets([5, 3, 2]).reverse();
+    const order = sessionTargetOrder(candidates, "session-stable-1");
+    winners.add(order[0].id);
+  }
+  check("同一会话 50 次（含乱序输入）都落同一个目标", winners.size === 1, [...winners].join(","));
+  // 换一个会话名，允许换目标（粘性不等于全员同一个目标）
+  const other = sessionTargetOrder(targets([5, 3, 2]), "session-stable-2")[0].id;
+  check("不同会话可以落在不同目标", winners.size === 1 && typeof other === "string", other);
+}
+
+{
+  // 子进程里重新算一遍：跨进程稳定（sha256，不是进程内随机）
+  const probe = path.join(os.tmpdir(), "session-balance-probe.mjs");
+  fs.writeFileSync(
+    probe,
+    `import { sessionTargetOrder } from "${pathToFileUrl(path.join(ROOT, "lib/router/selection.ts"))}";
+const candidates = [{ id: "upstream-0", weight: 5 }, { id: "upstream-1", weight: 3 }, { id: "upstream-2", weight: 2 }];
+const out = ["session-stable-1", "session-stable-2"].map(
+  (s) => sessionTargetOrder(candidates, s)[0].id,
+);
+console.log(JSON.stringify(out));
+`,
+  );
+  const out = execFileSync(process.execPath, [probe], { cwd: ROOT, encoding: "utf8" });
+  fs.rmSync(probe, { force: true });
+  const subWinners = JSON.parse(out.trim()) as string[];
+  const here = ["session-stable-1", "session-stable-2"].map(
+    (s) => sessionTargetOrder(targets([5, 3, 2]), s)[0].id,
+  );
+  const inSub = ["session-stable-1", "session-stable-2"].map(
+    (s) =>
+      sessionTargetOrder(
+        // 排序只读 id 与 weight；run 是接口必填的，这里补一个不会被调的实现。
+        [
+          { id: "upstream-0", weight: 5, run: async () => "" },
+          { id: "upstream-1", weight: 3, run: async () => "" },
+          { id: "upstream-2", weight: 2, run: async () => "" },
+        ],
+        s,
+      )[0].id,
+  );
+  check("子进程算出的赢家与本进程一致", JSON.stringify(subWinners) === JSON.stringify(inSub), out.trim());
+  check("赢家与本进程另一份实现调用一致", JSON.stringify(here) === JSON.stringify(inSub), here.join(","));
+}
+
+section("HRW：比例（权重 7:3）");
+
+{
+  const two = targets([7, 3]);
+  let a = 0;
+  const total = 20_000;
+  for (let i = 0; i < total; i++) {
+    // 确定性会话名：不用真随机，免得份额抖动
+    const id = `sess-${i}-fixed`;
+    if (sessionTargetOrder(two, id)[0].id === "upstream-0") a++;
+  }
+  const shareA = (a / total) * 100;
+  check(`权重 7:3 的份额在 70±3 / 30±3 内（实测 ${shareA.toFixed(2)}%）`, shareA >= 67 && shareA <= 73, `${shareA}%`);
+}
+
+section("HRW：weight<=0 不参与");
+
+{
+  const order = sessionTargetOrder([...targets([5, 3]), { id: "upstream-dead", weight: 0, run: async () => "dead" }], "s1");
+  check("weight 0 的目标不在顺序里", !order.some((c) => c.id === "upstream-dead"), order.map((c) => c.id).join(","));
+  check("其余目标仍有完整顺序", order.length === 2, order.map((c) => c.id).join(","));
+}
+
+section("HRW：降级确定性（select 级）");
+
+{
+  const boom = new Error("the first target is down");
+  // 同一个会话，命中目标永远失败：select 走的次选必须每次都一样。
+  const triedSets = new Set<string>();
+  for (let i = 0; i < 20; i++) {
+    const tried: string[] = [];
+    // handler 每条请求都重算一遍顺序：这里同样每轮重算，粘性才有得测
+    const ordered = sessionTargetOrder(targets([5, 3, 2]), "session-stable-1");
+    const candidates = ordered.map((c, index) =>
+      index === 0
+        ? { ...c, run: async () => { tried.push(c.id); throw boom; } }
+        : { ...c, run: async () => { tried.push(c.id); return c.run(); } },
+    );
+    await select({ strategy: "balance", candidates });
+    triedSets.add(tried.join(">"));
+    if (i === 0) {
+      // tried 记到第一个成功的为止：首目标（HRW 第一名）失败，接手的是第二名
+      check("首目标失败后落到 HRW 顺序的次选", tried.join(">") === [ordered[0].id, ordered[1].id].join(">"), tried.join(">"));
+    }
+  }
+  check("20 次重试走的降级链完全一致", triedSets.size === 1, [...triedSets].join(" | "));
+}
+
+section("权重语义不变（single / fallback 仍是大权重优先）");
+
+{
+  const tried: string[] = [];
+  await select({ strategy: "fallback", candidates: targets([1, 9]).map((c) => ({
+    ...c,
+    run: async () => { tried.push(c.id); return `from ${c.id}`; },
+  })) });
+  check("fallback 仍先试大权重的", tried[0] === "upstream-1", tried.join(","));
+  const triedSingle: string[] = [];
+  await select({ strategy: "single", candidates: targets([1, 9]).map((c) => ({
+    ...c,
+    run: async () => { triedSingle.push(c.id); return `from ${c.id}`; },
+  })) });
+  check("single 仍只试大权重的", triedSingle.join(",") === "upstream-1", triedSingle.join(","));
 }
 
 finish();
