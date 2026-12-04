@@ -7,7 +7,8 @@
 //   * 开关没开时什么都不记（也不分配缓冲 —— 关着的时候每个流都要付这笔钱，
 //     代价是每次请求都在付）；
 //   * 文件只能落在数据目录里，带目录的环境变量不被"顺手取个文件名"；
-//   * 响应只留头尾，总数要准，一条流只记一次。
+//   * 响应只留头尾，总数要准，一条流只记一次；
+//   * 写满按 MAX_FILES 留几代窗口，最老的删掉，不切成半条。
 //
 // 全部离线：只写 FACADE_DATA_DIR 指的临时目录。
 
@@ -45,6 +46,7 @@ function clearEnv(): void {
   delete process.env.FACADE_DEBUG_UPSTREAM;
   delete process.env.FACADE_DEBUG_UPSTREAM_FILE;
   delete process.env.FACADE_DEBUG_UPSTREAM_MAX_BYTES;
+  delete process.env.FACADE_DEBUG_UPSTREAM_MAX_FILES;
 }
 
 /* ------------------------------------------------------------------ *
@@ -166,11 +168,12 @@ process.env.FACADE_DEBUG_UPSTREAM_MAX_BYTES = "200";
 
   logUpstreamRequest("QODER", { marker: "roll-3", pad });
   const gen1Again = readFile("roll.log.1");
-  check("再滚一次，.1 被覆盖成第二条", gen1Again.includes("roll-2") && !gen1Again.includes("roll-1"), gen1Again.slice(0, 120));
+  const gen2 = readFile("roll.log.2");
+  check("再滚一次，.1 是第二条", gen1Again.includes("roll-2") && !gen1Again.includes("roll-1"), gen1Again.slice(0, 120));
   check(
-    "只保留一代，没有 .2",
-    !fs.existsSync(path.join(tmp, "roll.log.2")),
-    filesInDataDir().join(","),
+    "更早的一代挪到 .2，不是被丢掉",
+    gen2.includes("roll-1") && !gen2.includes("roll-2"),
+    gen2.slice(0, 120),
   );
   check("当前文件里是第三条", readFile("roll.log").includes("roll-3"));
 }
@@ -198,6 +201,31 @@ process.env.FACADE_DEBUG_UPSTREAM_MAX_BYTES = "100";
 }
 
 /* ------------------------------------------------------------------ *
+ * 保留份数：MAX_FILES 说了算，最老的那一代被删掉
+ * ------------------------------------------------------------------ */
+section("保留份数：MAX_FILES=3 只留三个文件，最老的内容被删掉");
+
+clearEnv();
+process.env.FACADE_DEBUG_UPSTREAM = "1";
+process.env.FACADE_DEBUG_UPSTREAM_FILE = "ring.log";
+process.env.FACADE_DEBUG_UPSTREAM_MAX_BYTES = "200";
+process.env.FACADE_DEBUG_UPSTREAM_MAX_FILES = "3";
+{
+  const pad = "f".repeat(100);
+  for (let i = 1; i <= 6; i++) logUpstreamRequest("QODER", { marker: `ring-${i}`, pad });
+
+  const ringFiles = filesInDataDir().filter((name) => name.startsWith("ring.log"));
+  check("一共只留三个文件（当前 + 两代）", ringFiles.length === 3, ringFiles.join(","));
+  check("当前文件里是最新的那条", readFile("ring.log").includes("ring-6") && !readFile("ring.log").includes("ring-5"), readFile("ring.log").slice(-80));
+  check(".1 是它之前的那条", readFile("ring.log.1").includes("ring-5") && !readFile("ring.log.1").includes("ring-4"), readFile("ring.log.1").slice(-80));
+  check(".2 是再早的那条", readFile("ring.log.2").includes("ring-4") && !readFile("ring.log.2").includes("ring-3"), readFile("ring.log.2").slice(-80));
+  check("没有第四代 .3", !fs.existsSync(path.join(tmp, "ring.log.3")), ringFiles.join(","));
+  const everything = ringFiles.map(readFile).join("\n");
+  check("最老的两条已经不在了", !everything.includes("ring-1") && !everything.includes("ring-2"), ringFiles.join(","));
+}
+delete process.env.FACADE_DEBUG_UPSTREAM_MAX_FILES;
+
+/* ------------------------------------------------------------------ *
  * 非法上限：报一句，用默认值，记录照写
  * ------------------------------------------------------------------ */
 section("非法上限：报一句 warn，退回默认值，记录照写");
@@ -223,6 +251,37 @@ for (const bad of ["0", "-1", "abc", "", "1.5", "8mb"]) {
   check(`非法值 ${JSON.stringify(bad)} 后记录仍然写进去了`, readFile(name).includes(`bad-${badName}`), name);
   check(`非法值 ${JSON.stringify(bad)} 没有滚存`, !fs.existsSync(path.join(tmp, `${name}.1`)), filesInDataDir().join(","));
 }
+
+/* ------------------------------------------------------------------ *
+ * 非法保留份数：同样报一句，用默认 30
+ * ------------------------------------------------------------------ */
+section("非法保留份数：报一句 warn，用默认 30，记录照写");
+
+let badFilesName = 0;
+for (const bad of ["0", "-1", "abc", ""]) {
+  badFilesName++;
+  const name = `bad-files-${badFilesName}.log`;
+  clearEnv();
+  process.env.FACADE_DEBUG_UPSTREAM = "1";
+  process.env.FACADE_DEBUG_UPSTREAM_FILE = name;
+  process.env.FACADE_DEBUG_UPSTREAM_MAX_FILES = bad;
+
+  const capture = captureLog();
+  logUpstreamRequest("QODER", { marker: `bad-files-${badFilesName}` });
+  capture.restore();
+
+  check(
+    `非法保留份数 ${JSON.stringify(bad)} 报一句 warn`,
+    capture.lines.warn.some((line) => line.includes("FACADE_DEBUG_UPSTREAM_MAX_FILES")),
+    capture.all.join(" | "),
+  );
+  check(
+    `非法保留份数 ${JSON.stringify(bad)} 后记录仍然写进去了`,
+    readFile(name).includes(`bad-files-${badFilesName}`),
+    name,
+  );
+}
+delete process.env.FACADE_DEBUG_UPSTREAM_MAX_FILES;
 
 /* ------------------------------------------------------------------ *
  * 关着的时候：滚存也不发生
