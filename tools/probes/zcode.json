@@ -7,7 +7,9 @@
       "name": "balance",
       "method": "GET",
       "path": "/api/v1/zcode-plan/billing/balance",
-      "query": { "app_version": "$const.ZCODE_VERSION" },
+      "query": {
+        "app_version": "$const.ZCODE_VERSION"
+      },
       "write": false,
       "notes": "额度与计划（plans[] 里是领到的计划，balances[] 是桶）"
     },
@@ -16,7 +18,9 @@
       "method": "GET",
       "path": "/api/v1/marketing/touch",
       "headers": "zcodeMarketingHeaders",
-      "query": { "seq": "0" },
+      "query": {
+        "seq": "0"
+      },
       "write": false,
       "notes": "投放接口：**有没有可领**由这一条决定（banner 上带 claim_zcode_plan 按钮的投放才算）。billing/preview 不参与判据"
     },
@@ -24,7 +28,9 @@
       "name": "claim",
       "method": "POST",
       "path": "/api/v1/zcode-plan/billing/claim",
-      "body": { "plan_id": "$arg.planId" },
+      "body": {
+        "plan_id": "$arg.planId"
+      },
       "write": true,
       "notes": "写操作：会真的领。必须带 --yes-write"
     },
@@ -117,6 +123,66 @@
       "bodyFile": "zcode-4.0/body-i.json",
       "write": true,
       "notes": "I：段 1 只留身份句（98 字，问安全策略与 # Harness 是不是必需）"
+    },
+    {
+      "name": "model-5.4-j",
+      "method": "POST",
+      "path": "/api/v1/zcode-plan/anthropic/v1/messages",
+      "headers": "zcodeModelCredentials",
+      "headerFile": "zcode-4.0/headers.json",
+      "bodyFile": "zcode-4.0/body-j.json",
+      "write": true,
+      "notes": "GLM-5.4：只写 thinking（客户端对未知 glm-5 模型的兜底形状）"
+    },
+    {
+      "name": "model-5.4-k",
+      "method": "POST",
+      "path": "/api/v1/zcode-plan/anthropic/v1/messages",
+      "headers": "zcodeModelCredentials",
+      "headerFile": "zcode-4.0/headers.json",
+      "bodyFile": "zcode-4.0/body-k.json",
+      "write": true,
+      "notes": "GLM-5.4：thinking + output_config.effort=low（问它认不认档位）"
+    },
+    {
+      "name": "model-5.3-control",
+      "method": "POST",
+      "path": "/api/v1/zcode-plan/anthropic/v1/messages",
+      "headers": "zcodeModelCredentials",
+      "headerFile": "zcode-4.0/headers.json",
+      "bodyFile": "zcode-4.0/body-l.json",
+      "write": true,
+      "notes": "控制组：同一份最小 body 只把模型换成 glm-5.3"
+    },
+    {
+      "name": "model-5.4-m",
+      "method": "POST",
+      "path": "/api/v1/zcode-plan/anthropic/v1/messages",
+      "headers": "zcodeModelCredentials",
+      "headerFile": "zcode-4.0/headers.json",
+      "bodyFile": "zcode-4.0/body-m.json",
+      "write": true,
+      "notes": "GLM-5.4：拿已验证能通的 D 那份 body，只换模型名"
+    },
+    {
+      "name": "model-5.3-n",
+      "method": "POST",
+      "path": "/api/v1/zcode-plan/anthropic/v1/messages",
+      "headers": "zcodeModelCredentials",
+      "headerFile": "zcode-4.0/headers.json",
+      "bodyFile": "zcode-4.0/body-n.json",
+      "write": true,
+      "notes": "控制组：同一份 D，模型名换 glm-5.3"
+    },
+    {
+      "name": "model-bogus-o",
+      "method": "POST",
+      "path": "/api/v1/zcode-plan/anthropic/v1/messages",
+      "headers": "zcodeModelCredentials",
+      "headerFile": "zcode-4.0/headers.json",
+      "bodyFile": "zcode-4.0/body-o.json",
+      "write": true,
+      "notes": "控制组：不存在的模型名，验模型校验与额度校验谁先"
     }
   ]
 }
