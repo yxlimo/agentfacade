@@ -1,6 +1,6 @@
-// test/system/session-balance.ts — 根路由 balance 策略的整流程自测（全部离线）。
+// test/e2e/session-balance.ts — 根路由 balance 策略的整流程自测（全部离线）。
 //
-//   node --experimental-strip-types test/system/session-balance.ts
+//   node --experimental-strip-types test/e2e/session-balance.ts
 //
 // 覆盖（整流程：假上游 + 真网关）：
 //   1. 400：balance 模型没有会话标识 → 400 且提到 SESSION_HEADER；

@@ -2509,6 +2509,259 @@ check(
 // 收尾：把这一个删掉，别的断言如果按平台个数比也不受影响。
 await deletePlatform({ id: "acme-headers" });
 
+
+/* ------------------------------------------------------------------ *
+ * 9. 面板上的额度结论（ListUpstreams 的三格）
+ *
+ * 从 test/platform/open-platform-kind.ts 按主体搬来：判据落在 lib/admin/service.ts
+ * 的额度结论上，进程内直调，不经过路由。
+ * ------------------------------------------------------------------ */
+
+section("9. 面板上的额度结论");
+
+// 额度这一格有两半：数字（余额/积分/套餐）与结论（状态/恢复时刻/一句话）。
+// 问不到数字的账号以前被塞一条数字全 0 的额度 —— 那是在说「额度是 0」。
+// 现在只说结论：面板看得见原因，看不见一行零。
+
+// 进程内直调管理服务：没有 HTTP 上下文可给。
+const quotaNoContext = {} as import("@connectrpc/connect").HandlerContext;
+const { putHealthSnapshot } = await import("../../lib/core/health-cache.ts");
+const { createOpenPlatform } = await import("../../lib/platform/open-platforms.ts");
+const { addAccount: addQuotaAccount } = await import("../../lib/platform/providers.ts");
+const { setProviderKeys: setQuotaKeys } = await import("../../lib/admin/credentials.ts");
+
+const quotaCreated = createOpenPlatform({
+  id: "quota-demo",
+  label: "Quota Demo",
+  // 额度插件按地址认：这一行用 SenseNova 的规范推理地址，插件才认得出。
+  baseUrl: "https://token.sensenova.cn/v1",
+});
+check("开放平台建得起来（地址对上插件，额度按它读）", quotaCreated.ok === true, quotaCreated.message);
+const quotaAccount = addQuotaAccount({ platform: "quota-demo" });
+const quotaAccountId = quotaAccount.id ?? "";
+setQuotaKeys(quotaAccountId, ["sk-quota-demo"]); // privacy:allow — 编造的样例
+check("账号加得起来", quotaAccount.ok === true && quotaAccountId !== "", quotaAccount.message);
+
+/** 面板上这个平台的那一行（走 ListUpstreams，不自己拼）。 */
+async function upstreamOf(id: string): Promise<any> {
+  const listed = await adminService.listUpstreams!({} as never, quotaNoContext);
+  return (listed.upstreams ?? []).find((u) => u.id === id);
+}
+
+const QUOTA_RECOVER_AT = Date.now() + 2 * 60 * 60_000;
+putHealthSnapshot({
+  plugins: {
+    "sensenova-pools": {
+      [quotaAccountId]: {
+        state: "no_quota",
+        views: [],
+        recoverAt: QUOTA_RECOVER_AT,
+        message: "积分池用完了，等下一周期",
+      },
+    },
+  },
+});
+
+const spentUpstream = await upstreamOf("quota-demo");
+const spentQuota = spentUpstream?.quota;
+check("额度这一格报得出来", Boolean(spentQuota), show(spentUpstream));
+check("quota_state 是 no_quota", spentQuota?.quotaState === "no_quota", show(spentQuota?.quotaState));
+check(
+  "recover_at_ms 是快照里那个时刻",
+  Number(spentQuota?.recoverAtMs) === QUOTA_RECOVER_AT,
+  `${spentQuota?.recoverAtMs} / ${QUOTA_RECOVER_AT}`,
+);
+check(
+  "message 有那句话",
+  typeof spentQuota?.message === "string" && spentQuota.message.includes("用完了"),
+  show(spentQuota?.message),
+);
+check(
+  "没有数字：余额、积分、套餐额度都没给（不是 0，是没给）",
+  spentQuota?.balance === undefined && spentQuota?.credits === undefined && spentQuota?.tokenPlan === undefined,
+  show(spentQuota),
+);
+
+// 控制组：同样的路，数字在的时候状态照快照走 —— 上面那条不是写死的。
+putHealthSnapshot({
+  plugins: {
+    "sensenova-pools": {
+      [quotaAccountId]: {
+        state: "ok",
+        views: [
+          {
+            upstreamId: quotaAccountId,
+            accountId: quotaAccountId,
+            credits: { total: 100, used: 40, remaining: 60, lots: [], note: "池子剩 60" },
+          },
+        ],
+        recoverAt: null,
+        message: "池子剩 60",
+      },
+    },
+  },
+});
+const okUpstream = await upstreamOf("quota-demo");
+const okQuota = okUpstream?.quota;
+check("有数字的时候 quota_state 是 ok", okQuota?.quotaState === "ok", show(okQuota?.quotaState));
+check("数字照快照里那一份", Number(okQuota?.credits?.remaining) === 60, show(okQuota?.credits));
+check("ok 的恢复时刻是 0（不知道）", Number(okQuota?.recoverAtMs) === 0, String(okQuota?.recoverAtMs));
+
+// 没有数字的结论也要到面板。以前只放行 no_quota / blocked，其余几种在面板上
+// 一律是一个「—」—— 前端按七种状态写的那一半是死代码。状态与一句话本身就是
+// 面板要看的东西，与有没有数字是两件事。
+const quietStates = [
+  { state: "blocked", recoverAt: QUOTA_RECOVER_AT, message: "账号被停用（access_status 0）" },
+  { state: "unauthorized", recoverAt: null, message: "门户拒了这份 cookie（HTTP 401）" },
+  { state: "rate_limited", recoverAt: QUOTA_RECOVER_AT, message: "门户限流了（HTTP 429）" },
+  { state: "missing", recoverAt: null, message: "账号上没有门户 cookie" },
+  { state: "unknown", recoverAt: null, message: "门户没问到：超时" },
+] as const;
+for (const c of quietStates) {
+  putHealthSnapshot({
+    plugins: {
+      "sensenova-pools": {
+        [quotaAccountId]: { state: c.state, views: [], recoverAt: c.recoverAt, message: c.message },
+      },
+    },
+  });
+  const quiet = (await upstreamOf("quota-demo"))?.quota;
+  check(`${c.state}：额度这一格报了`, Boolean(quiet), show(quiet));
+  check(`${c.state}：quota_state 是那个状态`, quiet?.quotaState === c.state, show(quiet?.quotaState));
+  check(`${c.state}：message 是插件那句话`, quiet?.message === c.message, show(quiet?.message));
+  check(
+    `${c.state}：三格数字都没给（不是 0，是没给）`,
+    quiet?.balance === undefined && quiet?.credits === undefined && quiet?.tokenPlan === undefined,
+    show(quiet),
+  );
+  check(
+    `${c.state}：恢复时刻照快照（没有就是 0）`,
+    Number(quiet?.recoverAtMs ?? -1) === (c.recoverAt ?? 0),
+    `${quiet?.recoverAtMs} / ${c.recoverAt ?? 0}`,
+  );
+  // 三处口径一致：账号那一行也是同一个结论。
+  const listedAccounts = await adminService.listAccounts!({} as any, {} as any);
+  const accountQuota = (listedAccounts.accounts ?? []).find((a: any) => a.id === quotaAccountId)?.quota;
+  check(
+    `${c.state}：ListAccounts 上也是这个状态与那句话`,
+    accountQuota?.quotaState === c.state && accountQuota?.message === c.message,
+    show(accountQuota),
+  );
+  check(
+    `${c.state}：ListAccounts 上也没给数字`,
+    accountQuota?.balance === undefined && accountQuota?.credits === undefined && accountQuota?.tokenPlan === undefined,
+    show(accountQuota),
+  );
+}
+
+// 控制组：没有结论时就不报这一格 ——「没有结论」不是一种结论。
+putHealthSnapshot({ plugins: { "sensenova-pools": {} } });
+const noConclusion = await upstreamOf("quota-demo");
+check("没有结论就不报这一格", noConclusion?.quota === undefined, show(noConclusion?.quota));
+
+// 12 那一节刷的是「auto-cat」那一行：平台、账号、key 在这里现造，断言本身没动。
+let autoCatPayload: unknown = { data: [{ id: "m-1" }, { id: "m-2" }] };
+const autoCatUpstream = http.createServer((req, res) => {
+  if (req.method === "GET" && String(req.url ?? "").includes("/models")) {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify(autoCatPayload));
+    return;
+  }
+  res.writeHead(404, { "content-type": "application/json" });
+  res.end(JSON.stringify({ error: "no route" }));
+});
+await new Promise<void>((resolve) => autoCatUpstream.listen(0, "127.0.0.1", () => resolve()));
+const autoCatBase = `http://127.0.0.1:${(autoCatUpstream.address() as { port: number }).port}/v1`;
+
+const autoCatCreated = createOpenPlatform({
+  id: "auto-cat",
+  label: "Auto Cat",
+  baseUrl: autoCatBase,
+});
+if (!autoCatCreated.ok) throw new Error(autoCatCreated.message);
+const autoCatAccount = addQuotaAccount({ platform: "auto-cat" });
+setQuotaKeys(autoCatAccount.id ?? "", ["sk-auto-1"]); // privacy:allow — 编造的样例
+
+/* ------------------------------------------------------------------ *
+ * 12. 方言族（用户自己建的那一族）：目录一律从上游拉
+ * ------------------------------------------------------------------ */
+
+section("12. 方言族的目录一律从上游拉");
+
+// 面板上那个「刷新模型目录」按钮走的就是这条路。厂商那几行也是方言族：一样拉。
+const vendorRefresh = await adminService.refreshPlatformModels!({ platformId: "qiniu" } as any, quotaNoContext);
+check(
+  "方言族的厂商行：刷新去问上游（没 key 时答的是没有 key）",
+  vendorRefresh.ok === false && /key/.test(String(vendorRefresh.message)),
+  vendorRefresh.message,
+);
+
+autoCatPayload = { data: [{ id: "m-9" }, { id: "m-10" }] };
+const dialectRefresh = await adminService.refreshPlatformModels!({ platformId: "auto-cat" } as any, quotaNoContext);
+check("方言行：还能刷新", dialectRefresh.ok === true, dialectRefresh.message);
+const { openPlatformOf: openPlatformOfAdmin } = await import("../../lib/platform/open-platforms.ts");
+check(
+  "方言行：目录换成了上游那份",
+  openPlatformOfAdmin("auto-cat")?.models.items.join(",") === "m-9,m-10",
+  JSON.stringify(openPlatformOfAdmin("auto-cat")?.models),
+);
+
+/* ------------------------------------------------------------------ *
+ * 15. 面板的 kind 清单：默认地址取自注册表
+ * ------------------------------------------------------------------ */
+
+section("15. ListPlatformKinds 的默认地址");
+
+
+const kindsAnswer = await adminService.listPlatformKinds!({} as any, {} as any);
+const kindsListed = (kindsAnswer.kinds ?? []) as any[];
+// 厂商那五家不再提供给新建：面板下拉那一份里没有它们（能建的清单只剩两种
+// 方言，见 lib/upstream/platform-catalog.ts）。
+for (const one of VENDOR_KINDS) {
+  const row = kindsListed.find((k) => k.kind === one);
+  check(`${one}：下拉里不再提供`, row === undefined, String(row));
+}
+// 登记表里也没有它们了：默认地址随 kind 退场，改由迁移写进行里
+// （lib/store/index.ts 的 LEGACY_VENDOR_KINDS）；行上地址是不是「我们自己写的」由
+// 插件 id 对表判断（lib/core/quota-plugin-registry.ts 的 VENDOR_INFERENCE_BASES）。
+check(
+  "厂商 kind 已从登记表退场",
+  VENDOR_KINDS.every((kind) => kindOf(kind) === null),
+  VENDOR_KINDS.map((kind) => `${kind}:${String(kindOf(kind)?.kind ?? "无")}`).join(","),
+);
+check(
+  "下拉里剩下的方言就是那两种",
+  kindsListed
+    .filter((k) => k.category === "dialect")
+    .map((k) => k.kind)
+    .join(",") === "openai,anthropic",
+  kindsListed.map((k) => `${k.category}:${k.kind}`).join(","),
+);
+// 并排的一条：接口也不接 —— 「不提供」不是只在界面上藏起来，能建的白名单里
+// 已经没有它了。写不进去，所以没有要收尾的行。
+let refusedKind = "";
+try {
+  await adminService.addPlatform!(
+    {
+      id: "qiniu-rebuilt",
+      label: "重建的七牛",
+      baseUrl: "https://qiniu.example.test/v1",
+      kind: "qiniu",
+    } as any,
+    {} as any,
+  );
+} catch (e) {
+  refusedKind = String((e as { message?: string })?.message ?? e);
+}
+check("AddPlatform 不再接受 kind=qiniu", refusedKind !== "", refusedKind);
+check(
+  "那一行没写进表",
+  openPlatformOfAdmin("qiniu-rebuilt") === null,
+  String(openPlatformOfAdmin("qiniu-rebuilt")),
+);
+
+// 收尾：把这一节造的中间件收干净（网关那一摊由文件自己的收尾负责）。
+autoCatUpstream.close();
 /* ------------------------------------------------------------------ *
  * 收尾
  * ------------------------------------------------------------------ */

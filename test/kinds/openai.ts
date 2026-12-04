@@ -11,6 +11,7 @@
 
 import "../shared/data-dir-setup.ts";
 import fs from "node:fs";
+import path from "node:path";
 
 import { check, section, finish } from "../shared/harness.ts";
 
@@ -295,4 +296,356 @@ const liveViews = openKind?.quotas(provider(liveId) as any, liveSnapshot) ?? [];
 check("额度视图读得到", liveViews.length === 1, JSON.stringify(liveViews));
 check("剩下的是两个包之和", liveViews[0]?.credits?.remaining === 5000, JSON.stringify(liveViews[0]));
 
+
+/* ------------------------------------------------------------------ *
+ * 13. 行是权威：kind 的目录读平台那一行
+ *
+ * 从 test/platform/open-platform-kind.ts 按主体搬来：判据落在 lib/kinds/openai.ts
+ * 与它读的那条平台行上，与网关、面板都无关。
+ * ------------------------------------------------------------------ */
+
+const { syncPlatformModels } = await import("../../lib/platform/open-platforms.ts");
+const { openPlatformCatalogRefreshable } = await import("../../lib/upstream/open-platform-catalog.ts");
+
+section("13. 行是权威");
+
+// 目录现在由平台行说了算（各 kind 的 models() 读它），代码里的表降成「按 id 查
+// 元数据」。这一节查的就是那个次序：行说有哪些、什么顺序；表说它们是什么。
+//
+// 这几行是这一节的前提：生产里它们来自迁移（存量行）或面板，这里直接造。
+insertVendorPlatform("qiniu", "qiniu");
+insertVendorPlatform("tokenrhythm", "tokenrhythm");
+insertVendorPlatform("sensenova", "sensenova");
+insertVendorPlatform("intern-ai", "intern-ai");
+insertPlatform("qoder", "qoder", "https://qoder-row-ignored.example/v1");
+
+/** 直接写一行平台（kind 按给定值写：这一节要的是「表里那一行长这样」）。 */
+function insertPlatform(id: string, kind: string, baseUrl: string): void {
+  const now = Date.now();
+  store()
+    .prepare(
+      "INSERT INTO platform (id, label, base_url, models, kind, region, created_at, updated_at) " +
+        "VALUES (?, ?, ?, ?, ?, '', ?, ?) " +
+        "ON CONFLICT(id) DO NOTHING",
+    )
+    .run(id, id, baseUrl, JSON.stringify({ items: [], traits: {}, fetchedAt: 0 }), kind, now, now);
+}
+
+/**
+ * 一个最小的账号行：这几家的 models() 只看 kind（只有开放平台那一类看平台行）。
+ *
+ * 造它而不是真去加一个账号：这一节查的是目录，加账号会顺带写凭据。
+ */
+function bareRow(platform: string) {
+  return {
+    id: "0",
+    platform,
+    kind: openPlatformOf(platform)?.kind ?? "",
+    region: "",
+    alias: "",
+    enabled: true,
+    weight: 0,
+    policy: "single" as const,
+    createdAt: 0,
+    updatedAt: 0,
+  };
+}
+
+/** 直接写行里的目录（不经面板那条路：这一节要的是行本身的样子）。 */
+function putRowModels(platform: string, items: string[]): void {
+  store()
+    .prepare("UPDATE platform SET models = ?, updated_at = ? WHERE id = ?")
+    .run(JSON.stringify({ items, traits: {}, fetchedAt: 0 }), Date.now(), platform);
+}
+
+/** 行里的目录。 */
+function rowItems(platform: string): string[] {
+  return openPlatformOf(platform)?.models.items ?? [];
+}
+
+/** 一个不在表里的平台 id：模板行本该由迁移补出，这是「意料之外」的那一种。 */
+const orphanRow = { ...bareRow("qiniu"), platform: "no-such-platform" };
+
+// 一、行是权威。
+putRowModels("qiniu", ["only-this-one"]);
+const onlyRow = kindOf("openai")!.models(bareRow("qiniu"));
+check(
+  "qiniu：只返回行里的那一条",
+  onlyRow.length === 1 && onlyRow[0]?.id === "only-this-one",
+  JSON.stringify(onlyRow.map((m) => m.id)),
+);
+check(
+  "qiniu：displayName 就是 id（元数据表里没有它，不猜一个名字）",
+  onlyRow[0]?.displayName === "only-this-one",
+  String(onlyRow[0]?.displayName),
+);
+check(
+  "qiniu：报出去的就是行里的那一条",
+  onlyRow.map((m) => m.id).join(",") === "only-this-one",
+  JSON.stringify(onlyRow.map((m) => m.id)),
+);
+check(
+  "qiniu：元数据表里没有的 id 只给最小形状（能力不编：缺键，不是 false）",
+  onlyRow[0]?.contextWindow === undefined &&
+    onlyRow[0]?.maxOutputTokens === undefined &&
+    !("reasoning" in (onlyRow[0] ?? {})) &&
+    !("toolCall" in (onlyRow[0] ?? {})),
+  JSON.stringify(onlyRow[0]),
+);
+
+// 二、行空即没有。这是本单的判据：空退回代码目录，这一条立刻红。
+putRowModels("tokenrhythm", []);
+check(
+  "tokenrhythm：行空就是没有（不退回代码目录）",
+  kindOf("openai")!.models(bareRow("tokenrhythm")).length === 0,
+  JSON.stringify(kindOf("openai")!.models(bareRow("tokenrhythm")).map((m) => m.id)),
+);
+// 行空时它会在上游目录到手后被填上（见下面第八条），不是永久没有 —— 但「现在
+// 没有」就是没有，不从代码目录借。
+check(
+  "tokenrhythm：行空就是空（不靠退回代码目录蒙上去的）",
+  kindOf("openai")!.models(bareRow("tokenrhythm")).length === 0,
+  JSON.stringify(openPlatformOf("tokenrhythm")?.models),
+);
+
+// 三、这一族没有代码目录：行里的 id 报出去就是最小形状（不编能力）。
+putRowModels("tokenrhythm", ["relay-model-1"]);
+const tokenFromRow = kindOf("openai")!.models(bareRow("tokenrhythm"));
+check(
+  "tokenrhythm：id 是行里那个",
+  tokenFromRow[0]?.id === "relay-model-1",
+  String(tokenFromRow[0]?.id),
+);
+check(
+  "tokenrhythm：只有最小形状（没有编出来的能力与窗口）",
+  JSON.stringify(tokenFromRow[0]) === JSON.stringify({ id: "relay-model-1", displayName: "relay-model-1" }),
+  JSON.stringify(tokenFromRow[0]),
+);
+
+// 四、顺序跟着行。
+putRowModels("qiniu", ["model-b", "model-a"]);
+const orderFromRow = kindOf("openai")!
+  .models(bareRow("qiniu"))
+  .map((m) => m.id);
+check(
+  "qiniu：顺序跟着行",
+  orderFromRow.join(",") === "model-b,model-a",
+  orderFromRow.join(","),
+);
+
+// 五、模拟客户端那几家不动：它们的模型口径是逆推加实测来的，以代码为准。
+//
+// 造一行同名的平台（目录里写着别的），它们的 models() 也不许读它。
+putRowModels("qoder", ["row-should-be-ignored"]);
+const { qoderCatalogModels } = await import("../../lib/catalog/catalog-models.ts");
+const { qoderModelsForRegion } = await import("../../lib/qoder/models.ts");
+const { regionOf: qoderRegionOf } = await import("../../lib/qoder/auth.ts");
+const qoderRow = { ...bareRow("qoder"), id: "qoder" };
+const qoderIds = kindOf("qoder")!
+  .models(qoderRow)
+  .map((m) => m.id);
+const codeQoderIds = qoderCatalogModels(qoderModelsForRegion(qoderRegionOf("qoder"))).map(
+  (m) => m.id,
+);
+check(
+  "qoder：目录还是代码那一份（与改动前逐条一致）",
+  qoderIds.join(",") === codeQoderIds.join(","),
+  `${qoderIds.join(",")} / ${codeQoderIds.join(",")}`,
+);
+check(
+  "qoder：行里的目录没被读（多一个模型都不行）",
+  !qoderIds.includes("row-should-be-ignored"),
+  qoderIds.join(","),
+);
+
+// 六、行读不到：没有目录。方言族的目录只有上游那一份，代码里没有第二份。
+const orphanIds = kindOf("openai")!
+  .models(orphanRow)
+  .map((m) => m.id);
+check(
+  "行读不到：没有目录（不拿代码里的目录顶）",
+  orphanIds.length === 0,
+  orphanIds.join(","),
+);
+
+// 七、同步的那条路、拉取时刻与幂等。
+//
+// 上游目录到手以后写平台行的那条路（lib/router/catalog-cache.ts）没有闸门：
+// 方言族的目录归上游，拿到就写。老库里那一列（models_auto）留着，但没有人
+// 读它 —— 判据只有平台的族。
+
+/** 把老库里那一列翻一下：证明没有人读它。 */
+function setRowAuto(platform: string, auto: boolean): void {
+  store().prepare("UPDATE platform SET models_auto = ? WHERE id = ?").run(auto ? 1 : 0, platform);
+}
+
+const safety = createOpenPlatform({
+  id: "gate-probe",
+  label: "Gate Probe",
+  baseUrl: "https://gate-probe.example/v1",
+});
+check("闸门那行的平台建得起来", safety.ok === true, safety.message);
+putRowModels("gate-probe", ["code-pick-1"]);
+setRowAuto("gate-probe", false);
+syncPlatformModels("gate-probe", ["upstream-1", "upstream-2"]);
+check(
+  "那一列写着 0：同步照样写（判据不是那一列）",
+  rowItems("gate-probe").join(",") === "upstream-1,upstream-2",
+  JSON.stringify(openPlatformOf("gate-probe")?.models),
+);
+check(
+  "那一列写着 0：也照旧说要去拉目录",
+  openPlatformCatalogRefreshable(openPlatformOf("gate-probe")!) === true,
+  JSON.stringify(openPlatformOf("gate-probe")?.models),
+);
+setRowAuto("gate-probe", true);
+
+// 代码里不再有按厂商写死的名单：加一家平台不需要动 store（模板表加一条就行）。
+// 只查那一句真删干净了 —— 判据从此只存在库里（models_auto 那一列）。
+// store 也拆成了门面 + lib/store/ 分片，按整个 store 模块搜，不认文件位置。
+const storeDir = path.join(import.meta.dirname, "../..", "lib", "store");
+const storeSource = [
+  ...fs.existsSync(storeDir)
+    ? fs.readdirSync(storeDir, { recursive: true })
+        .filter((f) => String(f).endsWith(".ts"))
+        .map((f) => path.join(storeDir, String(f)))
+    : [],
+].map((f) => fs.readFileSync(f, "utf8")).join("\n");
+check(
+  "store 模块里没有按 kind 写死的目录名单",
+  !storeSource.includes("UPSTREAM_CATALOG_KINDS"),
+  storeSource.split("\n").filter((line) => line.includes("UPSTREAM_CATALOG_KINDS")).join(" | "),
+);
+
+// 行空的时候：kind 报空（目录只有上游那一份），上游答了就填上。
+putRowModels("sensenova", []);
+setRowAuto("sensenova", true);
+check(
+  "行空的目录：kind 报空",
+  kindOf("openai")!.models(bareRow("sensenova")).length === 0,
+  String(kindOf("openai")!.models(bareRow("sensenova")).length),
+);
+syncPlatformModels("sensenova", ["sense-new"]);
+check(
+  "上游答了就填上",
+  rowItems("sensenova").join(",") === "sense-new",
+  JSON.stringify(openPlatformOf("sensenova")?.models),
+);
+
+// 同步函数对每一行都一样 —— 上面那条不是「同步什么都不写」蒙过去的。
+putRowModels("intern-ai", []);
+setRowAuto("intern-ai", true);
+syncPlatformModels("intern-ai", ["intern-new"]);
+check(
+  "同步写进去了",
+  rowItems("intern-ai").join(",") === "intern-new",
+  JSON.stringify(openPlatformOf("intern-ai")?.models),
+);
+
+// 同步也要记「上次拉取的时刻」：0 是「没拉过」，面板照它显示「上次拉取」。
+// 刚拉回来的目录不能还说没拉过。
+const syncedAt = openPlatformOf("intern-ai")?.models.fetchedAt ?? 0;
+check(
+  "同步之后 fetchedAt 是刚才（不是 0）",
+  syncedAt > 0 && Date.now() - syncedAt < 60_000,
+  `${syncedAt} / ${Date.now()}`,
+);
+
+// 幂等：目录没变不动 updated_at（那是「最后修改」），但「上次拉取」还是要跟着
+// 往前挪 —— 两件事。
+const internUpdatedAt = openPlatformOf("intern-ai")?.updatedAt ?? 0;
+await new Promise((resolve) => setTimeout(resolve, 5));
+syncPlatformModels("intern-ai", ["intern-new"]);
+check(
+  "同步是幂等的：目录没变就不动 updated_at",
+  (openPlatformOf("intern-ai")?.updatedAt ?? 0) === internUpdatedAt,
+  `${openPlatformOf("intern-ai")?.updatedAt} / ${internUpdatedAt}`,
+);
+check(
+  "同步是幂等的：拉取时刻仍然跟着往前挪",
+  (openPlatformOf("intern-ai")?.models.fetchedAt ?? 0) > syncedAt,
+  `${openPlatformOf("intern-ai")?.models.fetchedAt} / ${syncedAt}`,
+);
+
+// 老库里那一列写着 0 的那一行：同步照样写（那一列没有人读）。
+setRowAuto("intern-ai", false);
+syncPlatformModels("intern-ai", ["intern-should-not-land"]);
+check(
+  "那一列写着 0：同步照样写",
+  rowItems("intern-ai").join(",") === "intern-should-not-land",
+  JSON.stringify(openPlatformOf("intern-ai")?.models),
+);
+setRowAuto("intern-ai", true);
+
+// 方言族的厂商行：一样从上游拉，一样写进行里。
+putRowModels("qiniu", []);
+setRowAuto("qiniu", false);
+syncPlatformModels("qiniu", ["qiniu-upstream-1"]);
+check(
+  "方言族的厂商行：上游那份写进行里",
+  rowItems("qiniu").join(",") === "qiniu-upstream-1",
+  JSON.stringify(openPlatformOf("qiniu")?.models),
+);
+
+/* ------------------------------------------------------------------ *
+ * 人工元数据：发布目录的最后一道覆盖
+ * ------------------------------------------------------------------ */
+
+// 开放平台的目录从平台那一行来（catalogModelsFromRow），模板平台的从代码表来；
+// 人工写的那一层两者都不是 —— 它是注册表在目录出口上加的一层，两条出口都得走
+// 得到它。这一节查的正是「表里那一行说了算」这条出口。
+const OVER = "override-probe";
+insertPlatform(OVER, "openai", "https://probe.example");
+putRowModels(OVER, ["row-one", "row-two"]);
+const { upsertModelOverrides, deleteModelOverride, listModelOverrides } = await import(
+  "../../lib/catalog/model-overrides.ts"
+);
+/** 写入口是按 id 覆盖、不替人删；这一节要的是「换成这一份」，所以先删干净。 */
+const replaceModelOverrides = (platform: string, rows: { id: string; [key: string]: unknown }[]) => {
+  for (const row of listModelOverrides(platform)) deleteModelOverride(platform, row.id);
+  return upsertModelOverrides(platform, rows as never);
+};
+const rowBefore = kindOf("openai")!.models(bareRow(OVER));
+check(
+  "开放平台：行里的目录就是发布的目录",
+  rowBefore.map((m) => m.id).join(",") === "row-one,row-two",
+  rowBefore.map((m) => m.id).join(","),
+);
+
+replaceModelOverrides(OVER, [{ id: "row-one", displayName: "改过的名字", contextWindow: 32768 }]);
+const rowAfter = kindOf("openai")!.models(bareRow(OVER));
+check("开放平台：人工写的名字盖上了", rowAfter[0]?.displayName === "改过的名字", JSON.stringify(rowAfter[0]));
+check("开放平台：人工写的上下文盖上了", rowAfter[0]?.contextWindow === 32768, JSON.stringify(rowAfter[0]));
+check(
+  "开放平台：没写的那几格不凭空长出来",
+  JSON.stringify(rowAfter[0]) === JSON.stringify({ id: "row-one", displayName: "改过的名字", contextWindow: 32768 }),
+  JSON.stringify(rowAfter[0]),
+);
+check("开放平台：没被写的那一条一动不动", JSON.stringify(rowAfter[1]) === JSON.stringify(rowBefore[1]), JSON.stringify(rowAfter[1]));
+
+replaceModelOverrides(OVER, [{ id: "row-three", displayName: "人工加的" }]);
+check(
+  "开放平台：人工加的模型在末尾",
+  kindOf("openai")!
+    .models(bareRow(OVER))
+    .map((m) => m.id)
+    .join(",") === "row-one,row-two,row-three",
+  kindOf("openai")!
+    .models(bareRow(OVER))
+    .map((m) => m.id)
+    .join(","),
+);
+check(
+  "开放平台：人工条目不在时不会出现在别的平台上",
+  kindOf("openai")!
+    .models(bareRow("sensenova"))
+    .every((m) => m.id !== "row-three"),
+);
+
+replaceModelOverrides(OVER, []);
+check(
+  "开放平台：清空之后逐字段回到行里的目录",
+  JSON.stringify(kindOf("openai")!.models(bareRow(OVER))) === JSON.stringify(rowBefore),
+  JSON.stringify(kindOf("openai")!.models(bareRow(OVER))),
+);
 finish();

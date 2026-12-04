@@ -4,10 +4,11 @@
 //
 // 离线：临时数据目录，上游地址是不可解析的域名，不发真请求、不碰真凭据。
 //
-// 查的是两件事：
+// 查的是三件事：
 //
 //   1. kindOf("openai") 登记了：面板上的名字、登录方式、推理凭据
 //   2. 平台在可用性里是 ready，目录取的是平台那一行（不是代码里第二份表）
+//   3. 模拟端的 label 是它们在面板上的名字（Qoder / WorkBuddy；MiniMax Code 与七牛云不同名）
 
 import fs from "node:fs";
 import os from "node:os";
@@ -57,6 +58,24 @@ check(
   "目录是平台那份（一个模型）",
   platformAvailability("acme").ids.join(",") === "m-1",
   platformAvailability("acme").ids.join(","),
+);
+
+/* ------------------------------------------------------------------ *
+ * 2. 模拟端的名字
+ * ------------------------------------------------------------------ */
+
+section("2. 模拟端的名字");
+
+check("Qoder 的 label 是 Qoder", kindOf("qoder")?.label === "Qoder", String(kindOf("qoder")?.label));
+check(
+  "WorkBuddy 的 label 是 WorkBuddy",
+  kindOf("workbuddy")?.label === "WorkBuddy",
+  String(kindOf("workbuddy")?.label),
+);
+check(
+  "MiniMax Code 与七牛云是两个名字",
+  kindOf("minimax")?.label !== kindOf("qiniu")?.label,
+  `${kindOf("minimax")?.label} / ${kindOf("qiniu")?.label}`,
 );
 
 finish();

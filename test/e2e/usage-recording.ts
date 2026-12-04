@@ -1,18 +1,12 @@
-// test/admin/cleanup.ts — 这一轮清理的自测。
+// test/e2e/usage-recording.ts — 路由层写进用量表的是模拟端的名字，不是上游 id。
 //
-//   node --experimental-strip-types test/admin/cleanup.ts
+//   node --experimental-strip-types test/e2e/usage-recording.ts
 //
-// 离线：不碰真上游，不发真请求，不花额度。
+// 离线：假上游是本机的 http 服务，一个真请求都不发出去，不花任何额度。
 //
-// 覆盖这一轮改掉的两件事：
-//
-//   1. kind 注册表里的 label（模拟端在人前的名字）；
-//   2. 路由层写进用量表的是模拟端的名字，不是上游的 id —— 这一条是真的发一次
-//      请求、读数据库里那一行。
-//
-// 按主体挪走的断言：用量行本身归 test/store/usage.ts，平台那一半归
-// test/platform/platforms.ts，模型目录的缓存归 test/router/catalog-cache.ts，
-// 开放平台推理的两种错误归 test/router/openai-platform.ts。
+// 「自己写进去再读回来」那一路（test/store/usage.ts）证明不了路由层写的是哪一样。
+// 这里真的起一个网关，让它把一条请求发到 qoder-cn（中国区），然后读数据库里
+// 那一行：client 那一列必须是「Qoder」，不能是上游的 id「qoder-cn」。
 
 import fs from "node:fs";
 import http from "node:http";
@@ -20,11 +14,11 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { startGateway as startHarness, type Gateway as HarnessGateway, check, section, finish } from "../shared/harness.ts";
 import { DatabaseSync } from "node:sqlite";
+import { startGateway as startHarness, type Gateway as HarnessGateway, check, section, finish } from "../shared/harness.ts";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cleanup-check-"));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "usage-recording-check-"));
 process.env.FACADE_DATA_DIR = tmp;
 
 /**
@@ -37,37 +31,6 @@ async function listenOn(server: http.Server, host = "127.0.0.1"): Promise<number
   await new Promise<void>((resolve) => server.listen(0, host, resolve));
   return (server.address() as any).port;
 }
-
-
-/* ------------------------------------------------------------------ *
- * 一、kind 注册表里的名字
- * ------------------------------------------------------------------ */
-
-section("kind 注册表里的 label");
-
-await import("../../lib/kinds/index.ts");
-const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
-
-check("Qoder 的 label 是 Qoder", kindOf("qoder")?.label === "Qoder", String(kindOf("qoder")?.label));
-check(
-  "WorkBuddy 的 label 是 WorkBuddy",
-  kindOf("workbuddy")?.label === "WorkBuddy",
-  String(kindOf("workbuddy")?.label),
-);
-check(
-  "MiniMax Code 与七牛云是两个名字",
-  kindOf("minimax")?.label !== kindOf("qiniu")?.label,
-  `${kindOf("minimax")?.label} / ${kindOf("qiniu")?.label}`,
-);
-
-/* ------------------------------------------------------------------ *
- * 二、路由层写进用量表的是 label，不是上游 id
- * ------------------------------------------------------------------ */
-
-// 「自己写进去再读回来」那一路（test/store/usage.ts）证明不了路由层写的是哪一样。
-// 这里真的起一个网关，让它把一条请求发到 qoder-cn（中国区），然后读
-// 数据库里那一行：client 那一列必须是「Qoder」，不能是上游的 id
-// 「qoder-cn」。
 
 section("路由层写进用量表的是模拟端的名字");
 
@@ -188,15 +151,10 @@ check(
 gw.stop();
 upstream.close();
 
-
 /* ------------------------------------------------------------------ *
  * 结果
  * ------------------------------------------------------------------ */
 
-// Close the database before removing its directory: on Windows an open
-// file cannot be deleted (EPERM), so the handle has to go first.
-const { closeStore } = await import("../../lib/store/index.ts");
-closeStore();
 fs.rmSync(tmp, { recursive: true, force: true });
 
 finish();
