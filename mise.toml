@@ -909,16 +909,9 @@ description = "Check the probe tool offline (the 127.0.0.1 fake upstream: whitel
 run = "node --experimental-strip-types test/tools/probe.ts"
 
 [tasks."test:fake-upstream"]
-description = "Check the fake upstream module and the probe's --dry-run / --fake switches, plus the pre-commit hook is still in place"
+description = "Check the fake upstream module and the probe's --dry-run / --fake switches, plus the gate is not wired back into a git hook"
 run = "node --experimental-strip-types test/tools/fake-upstream.ts"
 
-[tasks."hooks:install"]
-description = "Install the pre-commit hook (git config core.hooksPath .githooks; idempotent)"
-run = """
-git config core.hooksPath .githooks
-echo "pre-commit hook 已装上：.githooks/pre-commit（core.hooksPath → .githooks）。重复跑无害"
-echo "临时跳过一次提交：git commit --no-verify"
-"""
 
 [tasks."check:web"]
 description = "Panel frontend, no browser (web/src)"

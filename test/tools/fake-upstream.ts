@@ -8,8 +8,7 @@
 //   · close 之后连接失败
 //   · probe --dry-run：一个请求都不发，打印 URL 与头键名
 //   · probe --fake：发到探针自己进程内的假上游，打印有「发出」与「收到」两侧
-//   · 附带：pre-commit hook 存在、可执行、内容含 mise run verify（这个文件跑在
-//     check:misc 里，hook 被人删掉时门禁会红）
+//   · 附带：门禁没有挂回 git hook（提交前那道是主代理手动的，兜底在 CI）
 
 import fs from "node:fs";
 import os from "node:os";
@@ -138,19 +137,16 @@ function run(args: string[]): Promise<{ code: number; out: string; err: string }
 
 await watcher.close();
 
-// ── 附带：pre-commit hook 不许被人删掉 ──────────────────────────────────
+// ── 附带：门禁不挂在 git hook 上 ─────────────────────────────────────────
+//
+// 提交前跑门禁是主代理手动的活（`mise run verify`，按 diff 选组），兜底在 CI。
+// 挂进 pre-commit 会把每一次本地提交都拖成几分钟，而且逼人学会 --no-verify。
+// 这里钉住「它没有回来」：仓库里不再有 .githooks/pre-commit。
 
 {
   const hookPath = path.join(import.meta.dirname!, "../../.githooks/pre-commit");
-  check(".githooks/pre-commit 存在", fs.existsSync(hookPath));
-  if (fs.existsSync(hookPath)) {
-    const mode = fs.statSync(hookPath).mode & 0o111;
-    check(".githooks/pre-commit 有可执行位", mode !== 0, `mode=${fs.statSync(hookPath).mode.toString(8)}`);
-    const text = fs.readFileSync(hookPath, "utf8");
-    check("hook 内容包含 mise run verify", text.includes("mise run verify"), text.slice(0, 120));
-  }
+  check("没有把门禁挂回 pre-commit hook", !fs.existsSync(hookPath), hookPath);
 }
-
 // ── 附带：产品代码不许再依赖 test/ 目录 ───────────────────────────────────
 //
 // 假上游的实现住在 tools/fake-upstream.ts：tools/probe.ts 是产品工具，它不该
