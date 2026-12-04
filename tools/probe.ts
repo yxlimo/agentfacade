@@ -29,6 +29,15 @@ import { loadSession, ZCODE_BASE, ZCODE_VERSION } from "../lib/zcode/auth.ts";
 import { ZCODE_CLAIM_APP_VERSION } from "../lib/zcode/claim.ts";
 import { zcodeMarketingHeaders } from "../lib/zcode/marketing.ts";
 import { ZCODE_CLIENT_PLATFORM, zcodePlatformHeaders } from "../lib/zcode/transport.ts";
+// 开放平台的地址与 key 都不在代码里：地址是平台那一行、key 是账号的凭据。这里
+// 引的是 lib 自己求这两样东西的那几个函数 —— 探针不另开一条读库的路，也不把
+// 地址/头的拼法再写一份。
+import { OPEN_PLATFORM_KIND_NAME, openPlatformOf } from "../lib/platform/open-platforms.ts";
+import { provider } from "../lib/platform/providers.ts";
+import { openPlatformKeyOf } from "../lib/upstream/open-platform-credentials.ts";
+import { kindOf } from "../lib/upstream/provider-kinds.ts";
+// 引用即登记：openai 那一类的 catalogAuth 在登记表里，没 import 过就查不到。
+import "../lib/kinds/openai.ts";
 
 // ── 白名单 ────────────────────────────────────────────────────────────────
 
@@ -62,11 +71,44 @@ export const HEADER_FACTORIES: Record<string, HeaderFactory> = {
     if (!session) throw new Error(`账号 ${account} 没有 zcode 会话（先在面板里登录这个账号）`);
     return { authorization: `Bearer ${session.token}`, "x-api-key": session.token };
   },
+  /**
+   * 开放平台（kind=openai）的推理凭据：账号自己存的那把 API key，按 Bearer 发。
+   *
+   * 头的键名与前缀不在这里写死：用 lib 里这一类上游自己声明的那一段
+   * （catalogAuth）求出来 —— 那一处改了，探针跟着改，不会剩下第二份拼法。
+   */
+  openaiPlatformCredentials(account: string) {
+    const key = openPlatformKeyOf(account);
+    if (!key) throw new Error(`账号 ${account} 没有推理用的 API key（先在面板上给这个账号填一把）`);
+    const auth = kindOf(OPEN_PLATFORM_KIND_NAME)?.catalogAuth?.(key.apiKey);
+    if (!auth) throw new Error(`kind ${OPEN_PLATFORM_KIND_NAME} 没有登记鉴权头 —— 开放平台的凭据头从哪来没定义`);
+    return auth;
+  },
 };
 
-/** base 名字的登记处：配置里的 "base" 只能指向仓库里已有的常量。 */
-export const BASES: Record<string, () => string> = {
+/**
+ * base 名字的登记处：配置里的 "base" 只能指向这里登记过的来源。
+ *
+ * 名字不带值：开放平台的地址是平台那一行的 base_url（用户在面板上填的），所以
+ * 登记的是「怎么求这个地址」，账号由 --account 传进来。
+ */
+export const BASES: Record<string, (account?: string) => string> = {
   ZCODE_BASE: () => ZCODE_BASE,
+  /**
+   * 开放平台的地址：平台那一行的 base_url。
+   *
+   * lib 里求它的方式就是 openPlatformOf(平台行)?.baseUrl（lib/kinds/openai.ts）。
+   * 这里照那条路走 —— 探针问的必须是网关真的会连的那一台，代码里也没有第二份
+   * 地址常量可以不漂移地引用。
+   */
+  OPEN_PLATFORM_BASE: (account) => {
+    if (!account) throw new Error("开放平台的地址来自账号所属平台那一行：用它做 base 时必须给 --account <id>");
+    const row = provider(account);
+    if (!row) throw new Error(`账号 ${account} 不在库里 —— 先把 --account 换成面板上的账号 id`);
+    const base = openPlatformOf(row.platform)?.baseUrl ?? "";
+    if (!base) throw new Error(`平台 ${row.platform} 那一行没有 base url（先在面板上给它填地址）`);
+    return base;
+  },
 };
 
 /**
@@ -562,7 +604,8 @@ async function runOne(config: ProbeConfig, req: ProbeRequest, args: Args, file: 
   if (!headerFactory) {
     throw new Error(`headers "${headerName}" 不在白名单里 —— 这个平台的凭据头从哪来没定义`);
   }
-  const base = config.base ? BASES[config.base]?.() : undefined;
+  // 地址可能来自账号那一行（开放平台），所以账号要传进来。
+  const base = config.base ? BASES[config.base]?.(args.account) : undefined;
   if (!base) throw new Error(`base "${config.base}" 不在登记处`);
 
   // 写操作的闸门在发送之前：一旦写出去就没有降级的余地。

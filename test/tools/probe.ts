@@ -77,7 +77,7 @@ const { ZCODE_CLIENT_PLATFORM } = await import("../../lib/zcode/transport.ts");
 const { ZCODE_MARKETING_TOUCH_PATH, zcodeMarketingHeaders } = await import(
   "../../lib/zcode/marketing.ts"
 );
-const { HEADER_FACTORIES } = await import("../../tools/probe.ts");
+const { HEADER_FACTORIES, BASES } = await import("../../tools/probe.ts");
 saveSession(
   {
     // privacy:allow — 编造的样例，假上游不看内容
@@ -490,6 +490,109 @@ try {
     check("数据文件不存在时退出码 2", r.code === 2, `${r.code} ${r.err}`);
     check("报错写出解析后的绝对路径", r.err.startsWith(`读不到探针数据文件 ${expected}：`), r.err);
     check("读不到文件时没有发出请求", recorded.length === before);
+  }
+
+  // ── 16. 开放平台（kind=openai）：地址来自平台那一行、key 来自账号、头来自 lib ─
+  {
+    const { createOpenPlatform, openPlatformOf, OPEN_PLATFORM_KIND_NAME } = await import(
+      "../../lib/platform/open-platforms.ts"
+    );
+    const { addAccount } = await import("../../lib/platform/providers.ts");
+    const { writeOpenPlatformKey, openPlatformKeyOf } = await import(
+      "../../lib/upstream/open-platform-credentials.ts"
+    );
+    const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
+    // 登记是 import 的副作用：openai 那一类不进登记表，kindOf 就查不到它。
+    await import("../../lib/kinds/openai.ts");
+
+    const created = createOpenPlatform({ id: "probe-open", label: "Probe Open", baseUrl: BASE });
+    check("测试用的开放平台建出来了", created.ok, created.message);
+    const account = addAccount({ platform: "probe-open" });
+    const accountId = String(account.id ?? "");
+    check("开放平台账号建出来了", account.ok && accountId !== "", `${account.message} / ${accountId}`);
+    // privacy:allow — 编造的样例，假上游只记头不验证
+    const KEY = "sk-probe-TESTONLY-open-platform-key"; // privacy:allow — 编造的样例
+    writeOpenPlatformKey(accountId, KEY);
+
+    // 凭据头的键名与前缀都必须是 lib 里那一处给的，不许在这里再写一份字面量。
+    const libAuth = kindOf(OPEN_PLATFORM_KIND_NAME)?.catalogAuth?.(KEY) ?? {};
+    check(
+      "lib 里开放平台那一类声明了鉴权头（一个头）",
+      Object.keys(libAuth).length === 1,
+      JSON.stringify(libAuth),
+    );
+    const probeAuth = HEADER_FACTORIES.openaiPlatformCredentials(accountId);
+    check(
+      "开放平台凭据头的键名就是 lib 里那个（没有第二份）",
+      JSON.stringify(Object.keys(probeAuth)) === JSON.stringify(Object.keys(libAuth)),
+      `${JSON.stringify(probeAuth)} vs ${JSON.stringify(libAuth)}`,
+    );
+    check(
+      "开放平台凭据头的整份值等于 lib 里那份（Bearer + 账号上的 key）",
+      JSON.stringify(probeAuth) === JSON.stringify(libAuth),
+      `${JSON.stringify(probeAuth)} vs ${JSON.stringify(libAuth)}`,
+    );
+    check(
+      "探针读的就是账号在库里那把 key（走 lib 的读取路径）",
+      openPlatformKeyOf(accountId)?.apiKey === KEY,
+      String(openPlatformKeyOf(accountId)?.apiKey),
+    );
+
+    // 地址：探针用的必须是网关真的会连的那一台。
+    check(
+      "base 登记处有开放平台那一条",
+      typeof BASES.OPEN_PLATFORM_BASE === "function",
+      Object.keys(BASES).join(", "),
+    );
+    check(
+      "开放平台的 base 就是平台那一行的 base_url",
+      BASES.OPEN_PLATFORM_BASE(accountId) === (openPlatformOf("probe-open")?.baseUrl ?? ""),
+      `${BASES.OPEN_PLATFORM_BASE(accountId)} vs ${openPlatformOf("probe-open")?.baseUrl}`,
+    );
+    let baseErr = "";
+    try {
+      BASES.OPEN_PLATFORM_BASE("no-such-account");
+    } catch (err) {
+      baseErr = (err as Error).message;
+    }
+    check("账号不在库里时 base 报错并点名它", baseErr.includes("no-such-account"), baseErr);
+
+    // 端到端：配置只写平台名与头函数名，真发一次到假上游。
+    const before = recorded.length;
+    const file = writeConfig("open-platform.json", {
+      platform: "probe-open",
+      headers: "openaiPlatformCredentials",
+      base: "OPEN_PLATFORM_BASE",
+      requests: [{ name: "models", method: "GET", path: "/v1/models", write: false }],
+    });
+    const r = await run(["--account", accountId, "--platform", "probe-open", "--request", "models"], file);
+    check("开放平台的探针发出去了", r.code === 0 && recorded.length === before + 1, `${r.code} ${r.out}${r.err}`);
+    const hit = recorded.at(-1)!;
+    check(
+      "假上游收到账号上那把 key（Bearer）",
+      hit.authorization.length === 1 && hit.authorization[0] === `Bearer ${KEY}`,
+      JSON.stringify(hit.authorization),
+    );
+    check("发到的是平台那一行写的地址", hit.url === "/v1/models", hit.url);
+
+    const dry = await run(["--account", accountId, "--request", "models", "--dry-run"], file);
+    check(
+      "--dry-run 打印的凭据头是同一个键名",
+      dry.code === 0 && dry.out.includes(`${Object.keys(probeAuth)[0]}: <值长度`),
+      dry.out,
+    );
+
+    // 没有 key 的账号：拒绝发送，并说清缺什么。
+    const bare = addAccount({ platform: "probe-open" });
+    const bareId = String(bare.id ?? "");
+    const r2 = await run(["--account", bareId, "--request", "models"], file);
+    check("账号上没有 key 时拒绝执行（退出码 2）", r2.code === 2, `${r2.code} ${r2.out}${r2.err}`);
+    check(
+      "报错说清缺的是推理用的 API key 并点名账号",
+      r2.err.includes("推理用的 API key") && r2.err.includes(bareId),
+      r2.err,
+    );
+    check("缺 key 时一个请求也没发出去", recorded.length === before + 1);
   }
 } finally {
   server.close();
