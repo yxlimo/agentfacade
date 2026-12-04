@@ -54,7 +54,7 @@ import { check, finish, section, sleep } from "../../shared/harness.ts";
 import type Koa from "koa";
 import type { Json } from "../../../lib/core/json.ts";
 import type { UpstreamBusinessCode } from "../../../lib/route/upstream-status.ts";
-type IdleFailure = Error & { name: string; phase?: string; idleMs?: number; hint?: string };
+type IdleFailure = Error & { name: string; phase?: string; idleMs?: number; hint?: string; toolArgsReady?: boolean };
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "stream-idle-"));
 process.env.FACADE_DATA_DIR = tmp;
@@ -76,6 +76,8 @@ const {
   withStreamIdle,
 } = await import("../../../lib/router/deliver.ts");
 const { AuthError } = await import("../../../lib/account/credential.ts");
+/** 开关拨完了要让下一条请求看到（见 setIdleFinishToolArgs）。 */
+const { reloadConfig } = await import("../../../lib/system/config.ts");
 /** 上游没把话说完就断了：客户端看到的那一句。 */
 const CLOSED_EARLY = "upstream closed the connection before the answer finished";
 
@@ -281,6 +283,8 @@ async function serve(opts: {
   dialect: "openai" | "anthropic";
   /** 客户端每收到一帧就叫它（看帧是什么时候到的）。 */
   onFrame?: (frame: string, at: number) => void;
+  /** 这一条答复交出去的时候报的那些数（reason 与三段计数）。 */
+  onFinish?: (finish: { reason: string; content: number; thinking: number; tool: number }) => void;
 }): Promise<ServeResult> {
   const started = Date.now();
   let handlerError: string | null = null;
@@ -305,7 +309,7 @@ async function serve(opts: {
     };
     try {
       if (opts.entry === "openai") {
-        await deliverOpenAIStream(ctx, opts.source!, opts.dialect, "fake-model", undefined, undefined, report);
+        await deliverOpenAIStream(ctx, opts.source!, opts.dialect, "fake-model", opts.onFinish, undefined, report);
       } else if (opts.entry === "chunks") {
         await deliverOpenAIChunks(ctx, opts.iterable!, opts.dialect, "fake-model", undefined, report);
       } else {
@@ -1494,6 +1498,190 @@ const toolOpening = (args: string) =>
   check("[e 纯工具调用] 没有 error 帧", errorMessageOf(r5.received) === "", errorMessageOf(r5.received));
   check("[e 纯工具调用] 头只写一次并正常收工", r5.flushes === 1 && r5.handlerError === null, `${r5.flushes} 次; ${r5.handlerError ?? ""}`);
 }
+
+/* ------------------------------------------------------------------ *
+ * F2. 静默到超时，但工具参数已经收全
+ * ------------------------------------------------------------------ */
+
+// 现场（真上游抓包，opencode-go / deepseek-v4.1-flash）：参数逐字吐完之后上游
+// 不再发任何帧 —— 没有 finish_reason、没有 `[DONE]`，连接挂着。实测那一次已经收
+// 到 119,030 字节，工具参数是完整的 JSON。这一轮其实是成功的，只缺一个收尾帧。
+//
+// 所以静默超时带着「抛错那一刻参数收全了吗」这个判定出来（toolArgsReady）。开关
+// 开着就补一帧收尾按成功交付；关着（默认）的时候字节与今天逐字节一致。
+
+type Finished = { reason: string; content: number; thinking: number; tool: number };
+
+/** 一条带 id 与 created 的 OpenAI 帧：补的收尾帧要沿用这两个值。 */
+function openaiFrameWith(id: string, created: number, delta: Record<string, unknown>): string {
+  return (
+    "data: " +
+    JSON.stringify({
+      id,
+      created,
+      object: "chat.completion.chunk",
+      model: "fake-model",
+      choices: [{ index: 0, delta, finish_reason: null }],
+    }) +
+    "\n\n"
+  );
+}
+
+const TOOL_ID = "c9";
+const TOOL_CREATED = 1_700_000_000;
+/** 开局帧（role-only）：第一帧不走 tracker。 */
+const argsOpening = openaiFrameWith(TOOL_ID, TOOL_CREATED, { role: "assistant" });
+/** 参数的前半段：不是合法 JSON。 */
+const argsHalf = openaiFrameWith(TOOL_ID, TOOL_CREATED, {
+  tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: "read", arguments: '{"path":' } }],
+});
+/** 后半段：到这里参数才收全（能 JSON.parse）。 */
+const argsRest = openaiFrameWith(TOOL_ID, TOOL_CREATED, {
+  tool_calls: [{ index: 0, function: { arguments: '"a.txt"}' } }],
+});
+/** 开关关着时客户端收到的那条 error 帧（今天的样子，逐字节）。 */
+const idleErrorFrame =
+  'data: {"error":{"type":"api_error","message":"upstream sent nothing for 150ms mid-stream (model=fake-model)"}}';
+
+function setIdleFinishToolArgs(on: boolean): void {
+  if (on) process.env.ROUTER_IDLE_FINISH_TOOL_ARGS = "true";
+  else delete process.env.ROUTER_IDLE_FINISH_TOOL_ARGS;
+  reloadConfig();
+}
+
+section("静默但工具参数已收全（开关关着：字节与今天一致）");
+{
+  setIdleFinishToolArgs(false);
+  let finished: Finished | null = null;
+  const r = await serve({
+    source: scriptedUpstream([{ text: argsOpening }, { text: argsHalf }, { text: argsRest }], "stall"),
+    entry: "openai",
+    dialect: "openai",
+    onFinish: (f) => (finished = f),
+  });
+  check(
+    "开关关着：客户端收到的字节与今天一致（三帧 + error + [DONE]，没有别的）",
+    JSON.stringify(r.received) ===
+      JSON.stringify([argsOpening, argsHalf, argsRest, idleErrorFrame, "data: [DONE]"].map(withoutSep)),
+    r.received.join("\n\n").slice(0, 400),
+  );
+  check(
+    "开关关着：照旧把这条静默超时抛出来（这一条算失败）",
+    r.thrown?.name === "TimeoutError" && r.thrown?.phase === "mid-stream",
+    `${r.thrown?.name}: ${r.handlerError ?? ""}`,
+  );
+  // 判据本身与开关无关：抛错那一刻工具参数是收全的。
+  check("开关关着：抛错那一刻算出了「参数收全」", r.thrown?.toolArgsReady === true, String(r.thrown?.toolArgsReady));
+  check("开关关着：onFinish 没有被叫（没当成功交付）", finished === null, JSON.stringify(finished));
+}
+
+section("静默但工具参数已收全（开关开着：补一帧收尾，当成功交付）");
+{
+  setIdleFinishToolArgs(true);
+  let finished: Finished | null = null;
+  const r = await serve({
+    source: scriptedUpstream([{ text: argsOpening }, { text: argsHalf }, { text: argsRest }], "stall"),
+    entry: "openai",
+    dialect: "openai",
+    onFinish: (f) => (finished = f),
+  });
+  const frames = r.received;
+  const text = frames.join("\n\n");
+  check("开关开着：没有 error 帧", errorMessageOf(frames) === "", text.slice(0, 300));
+  check(
+    "开关开着：参数碎片原样都发给了客户端",
+    text.includes(withoutSep(argsHalf)) && text.includes(withoutSep(argsRest)),
+    text.slice(0, 400),
+  );
+  check("开关开着：最后一帧是 [DONE]", frames[frames.length - 1] === "data: [DONE]", String(frames[frames.length - 1]));
+  const closing = frames[frames.length - 2] ?? "";
+  let parsed: Json | null = null;
+  try {
+    parsed = JSON.parse(closing.replace(/^data: /, ""));
+  } catch {
+    /* 不是 JSON：下面那条断言会红 */
+  }
+  check("开关开着：补的那一帧带 finish_reason=tool_calls", parsed?.choices?.[0]?.finish_reason === "tool_calls", closing);
+  check("开关开着：补的那一帧 delta 是空的（不塞正文）", JSON.stringify(parsed?.choices?.[0]?.delta) === "{}", closing);
+  check(
+    "开关开着：补的那一帧沿用这条流最后一帧的 id 与 created",
+    parsed?.id === TOOL_ID && parsed?.created === TOOL_CREATED,
+    closing,
+  );
+  check("开关开着：补的那一帧用的是客户端要的那个模型名", parsed?.model === "fake-model", closing);
+  check("开关开着：网关没有抛错（这一轮当成功交出去）", r.handlerError === null, r.handlerError ?? "");
+  check("开关开着：没有报失败", r.failure === null, String(r.failure));
+  check(
+    "开关开着：onFinish 报的是 tool_calls 与这一轮累积的计数",
+    JSON.stringify(finished) === JSON.stringify({ reason: "tool_calls", content: 0, thinking: 0, tool: 2 }),
+    JSON.stringify(finished),
+  );
+}
+
+section("静默但参数只发了一半（开关开着：照旧报错）");
+{
+  setIdleFinishToolArgs(true);
+  let finished: Finished | null = null;
+  const r = await serve({
+    source: scriptedUpstream([{ text: argsOpening }, { text: argsHalf }], "stall"),
+    entry: "openai",
+    dialect: "openai",
+    onFinish: (f) => (finished = f),
+  });
+  check("参数只发了一半：照旧是一条 error 帧", errorMessageOf(r.received).includes("sent nothing"), errorMessageOf(r.received));
+  check(
+    "参数只发了一半：没有补收尾帧",
+    !r.received.some((frame) => frame.includes('"finish_reason":"tool_calls"')),
+    r.received.join("\n\n").slice(0, 300),
+  );
+  check(
+    "参数只发了一半：抛错那一刻的判定是「没收全」",
+    r.thrown?.toolArgsReady === false,
+    String(r.thrown?.toolArgsReady),
+  );
+  check(
+    "参数只发了一半：网关照旧抛错（这一条算失败）",
+    r.thrown?.name === "TimeoutError" && r.handlerError !== null,
+    String(r.thrown?.name),
+  );
+  check("参数只发了一半：onFinish 没有被叫", finished === null, JSON.stringify(finished));
+}
+
+section("静默但这条流没有工具调用（开关开着：照旧报错）");
+{
+  setIdleFinishToolArgs(true);
+  const r = await serve({
+    source: scriptedUpstream([{ text: roleOnly }, { text: openaiFrame("hello") }], "stall"),
+    entry: "openai",
+    dialect: "openai",
+  });
+  check("没有工具调用：照旧是一条 error 帧", errorMessageOf(r.received).includes("sent nothing"), errorMessageOf(r.received));
+  check(
+    "没有工具调用：没有补收尾帧",
+    !r.received.some((frame) => frame.includes('"finish_reason":"tool_calls"')),
+    r.received.join("\n\n").slice(0, 300),
+  );
+  check(
+    "没有工具调用：抛错那一刻的判定是「没有工具调用」",
+    r.thrown?.toolArgsReady === false,
+    String(r.thrown?.toolArgsReady),
+  );
+}
+
+section("首帧就静默（开关开着也一样：这条闸不许在首帧阶段补收尾帧）");
+{
+  setIdleFinishToolArgs(true);
+  const r = await serve({ source: upstream([], { after: "stall" }), entry: "openai", dialect: "openai" });
+  check(
+    "首帧静默：照旧往外抛（头没发过，路由层还能换目标）",
+    r.thrown?.phase === "first-frame" && r.received.length === 0 && r.flushes === 0,
+    `${r.thrown?.phase}; ${r.received.length} 帧; ${r.flushes} 次 flush`,
+  );
+  check("首帧静默：那一次判定不是「参数收全」", r.thrown?.toolArgsReady === false, String(r.thrown?.toolArgsReady));
+}
+
+// 收工的开关状态回到默认（后面几段不该受这一节影响）。
+setIdleFinishToolArgs(false);
 
 /* ------------------------------------------------------------------ *
  * 6. peekStream：上游答复的第一帧

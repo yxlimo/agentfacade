@@ -162,6 +162,10 @@ export async function peekStream(
  *
  * 工具调用发了一半停住不是单独一档：对客户端来说它就是「静默」，与正文说到
  * 一半停住同一句话、同一种处理。
+ *
+ * 唯一的例外是收尾帧：参数已经收全的那种静默带上了 `toolArgsReady`，调用方
+ * 可以选择把它当成功交付（见 idleFinishToolArgsEnabled），因为缺的只是一帧
+ * 收尾，不是内容。
  */
 export type StreamPhase = "first-frame" | "mid-stream";
 
@@ -191,13 +195,22 @@ export class StreamIdleError extends Error {
   readonly idleMs: number;
   readonly label: string;
   readonly phase: StreamPhase;
+  /**
+   * 抛错那一刻工具参数已经收全了（能 JSON.parse）。
+   *
+   * 上游把参数逐字吐完就不再发任何帧、也不给 finish_reason 的那种收场：这一轮
+   * 其实是成功的，只缺一个收尾帧。判据在抛错那一刻取（那时 tracker 已经不再
+   * 接收帧），由 frames.ts 决定要不要据此补一帧 —— 这里只如实带出去。
+   */
+  readonly toolArgsReady: boolean;
 
-  constructor(idleMs: number, label: string, phase: StreamPhase) {
+  constructor(idleMs: number, label: string, phase: StreamPhase, toolArgsReady = false) {
     super(idleSentence(idleMs, label, phase));
     this.name = "TimeoutError";
     this.idleMs = idleMs;
     this.label = label;
     this.phase = phase;
+    this.toolArgsReady = toolArgsReady;
   }
 }
 
@@ -257,6 +270,14 @@ export function withStreamIdle(
   // 象，一个字节都不多留 —— 见 lib/core/upstream-debug.ts。
   const answer = watchUpstreamAnswer(label);
   const tracker = dialect ? new ToolCallTracker(dialect) : null;
+  /**
+   * 抛错那一刻的判定：工具参数收全了没有。
+   *
+   * 两者缺一都不算 —— 还有调用没收全就是半截参数（客户端跑不了），一个参数
+   * 字节都没有就是根本没有工具调用。只在抛错的时候取一次：这条流随即被取消，
+   * tracker 不会再有新的帧。
+   */
+  const toolArgsReadyAt = (): boolean => tracker !== null && !tracker.inFlight && tracker.argBytes > 0;
   let timer: NodeJS.Timeout | null = null;
   const clearTimer = () => {
     if (!timer) return;
@@ -286,7 +307,7 @@ export function withStreamIdle(
         void reader.cancel("the upstream went quiet").catch(() => {
           /* 上游自己已经结束了 */
         });
-        reject(new StreamIdleError(limit, label, phase));
+        reject(new StreamIdleError(limit, label, phase, toolArgsReadyAt()));
       };
       if (limit > 0 && waitMs <= 0) {
         // 死线已经过去了（心跳与零长度的块不会把它往后推）：立刻算超时，
@@ -417,6 +438,11 @@ export { STREAM_IDLE_DEFAULT_MS };
 markHotSetting("ROUTER_FIRST_FRAME_MS");
 markHotSetting("ROUTER_STREAM_IDLE_MS");
 markHotSetting("ROUTER_IDLE_ERROR_RETRYABLE");
+// Read again at the start of every answer, like the two limits and the
+// retry switch above: an operator turns it on for the upstream that stops
+// talking once the tool arguments are complete, and the next request sees it
+// either way
+markHotSetting("ROUTER_IDLE_FINISH_TOOL_ARGS");
 
 /**
  * Retryable idle errors are opt-in because they change bytes on the wire; with
@@ -424,6 +450,20 @@ markHotSetting("ROUTER_IDLE_ERROR_RETRYABLE");
  */
 function idleErrorRetryableEnabled(): boolean {
   return configFlag("ROUTER_IDLE_ERROR_RETRYABLE", false);
+}
+
+/**
+ * 静默到超时、但工具参数已经收全时，补一个收尾帧当作成功交付。
+ *
+ * 有些上游（opencode-go / deepseek-v4.1-flash 实测）把工具调用的参数逐字吐完
+ * 就不再发任何帧：没有 finish_reason，没有 `[DONE]`，连接挂着。参数是完整的
+ * JSON，这一轮其实成功了，只缺一个收尾帧。
+ *
+ * 默认关：开着就改变了失败形状（客户端从「收到错误」变成「拿到一条正常的工具
+ * 调用」），这种改动必须是操作者点的，不是默认换掉所有人看到的字节。
+ */
+export function idleFinishToolArgsEnabled(): boolean {
+  return configFlag("ROUTER_IDLE_FINISH_TOOL_ARGS", false);
 }
 
 /**

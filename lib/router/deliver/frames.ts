@@ -1,12 +1,13 @@
 import { log } from "../../core/log.ts";
 import type Koa from "koa";
 import type { Usage } from "../../dialect/cache.ts";
+import type { Json } from "../../core/json.ts";
 import type { AnswerFinish, AnswerSegments } from "./context.ts";
 import { readOpenAIChunks, readSseEvents, parseLooseJson, sseData, SSE_DONE } from "../../core/sse-stream.ts";
 import { writeFrame, stopUpstream } from "./context.ts";
 import { reportClientGone, reportFailure, clientMessageOf, failureLine, errorEvent } from "./failure.ts";
-import { openAIErrorFrame } from "./idle.ts";
-import { watchFinish } from "./classify.ts";
+import { openAIErrorFrame, idleFinishToolArgsEnabled, StreamIdleError } from "./idle.ts";
+import { watchFinish, countOpenAISegments } from "./classify.ts";
 import { repairMessageStart } from "./repair.ts";
 
 /**
@@ -112,10 +113,14 @@ export async function pipeOpenAIChunks(
 ): Promise<void> {
   const counts: AnswerSegments = { content: 0, thinking: 0, tool: 0 };
   let finishReason: string | undefined;
+  // 这条流里最后一帧的 id 与 created：补收尾帧的时候沿用它们。客户端按 id 把帧
+  // 归组，凭空造一个新 id 会让它把这一帧当成另一条答复。
+  let lastId: string | undefined;
+  let lastCreated: number | undefined;
   const accFinish = (finish: AnswerFinish) => {
-    counts.content += finish.content;
-    counts.thinking += finish.thinking;
-    counts.tool += finish.tool;
+    // 计数在循环里自己数（见下面那句 countOpenAISegments），不从这里拿：流中途
+    // 被打断时 watchFinish 走不到它那句 onFinish，而补收尾帧要用的是「已经送出
+    // 去多少」。两边数的是同一批帧，同一份判据（countOpenAISegments）。
     finishReason = finish.reason;
   };
   let upstream = body;
@@ -125,6 +130,9 @@ export async function pipeOpenAIChunks(
       try {
         for await (const chunk of watchFinish(readOpenAIChunks(upstream, abort?.signal), accFinish, onUsage)) {
           if (model && chunk && typeof chunk === "object") chunk.model = model;
+          countOpenAISegments(chunk, counts);
+          if (typeof chunk?.id === "string") lastId = chunk.id;
+          if (typeof chunk?.created === "number") lastCreated = chunk.created;
           const frame = sseData(chunk);
           if (!(await writeFrame(ctx, frame))) {
             // 客户端走了：上游也别接着算（还在计费），这一条也不该记成成功。
@@ -149,6 +157,22 @@ export async function pipeOpenAIChunks(
         await writeFrame(ctx, SSE_DONE);
         return;
       } catch (e) {
+        // 上游把工具参数逐字吐完之后就不再说话了（没有 finish_reason、没有
+        // `[DONE]`，连接挂着）：参数是完整的 JSON，这一轮其实已经做完了，缺的
+        // 只是一帧收尾 —— 补上它，别把一条做完的答复报成失败。默认关，关着的时候
+        // 这里一个字节都不多写（见 idleFinishToolArgsEnabled）。
+        if (e instanceof StreamIdleError && e.phase === "mid-stream" && e.toolArgsReady && idleFinishToolArgsEnabled()) {
+          log.warn(
+            `[DELIVER] ${model ?? "?"} 静默但工具参数已收全，补收尾帧（工具帧 ${counts.tool} 个，正文 ${counts.content} 段）`,
+          );
+          const sent = await writeFrame(ctx, sseData(idleFinishChunk(lastId, lastCreated, model)));
+          // 与正常收尾同一条路：先报「客户端还在不在」，再记账与收尾帧。
+          reportClientGone(ctx, onFailure);
+          if (!sent) return;
+          onFinish?.({ reason: "tool_calls", ...counts });
+          await writeFrame(ctx, SSE_DONE);
+          return;
+        }
         log.warn(`[DELIVER] 发给客户端的错误事件：${failureLine(e)}`);
         await writeFrame(ctx, openAIErrorFrame(e) ?? sseData({ error: { type: "api_error", message: clientMessageOf(e) } }));
         await writeFrame(ctx, SSE_DONE);
@@ -165,3 +189,19 @@ export async function pipeOpenAIChunks(
   }
 }
 
+/**
+ * 补的那个收尾帧。
+ *
+ * `id` 与 `created` 沿用这条流里最后一帧的值 —— 客户端按 `id` 把帧归到一条答复
+ * 上，凭空造一个新 id 会让它把这一帧当成另一条。上游一个都没给的时候就整条省
+ * 掉：造一个假的只会让下一次排查更难。
+ */
+function idleFinishChunk(id: string | undefined, created: number | undefined, model: string | undefined): Json {
+  const chunk: Json = {};
+  if (id !== undefined) chunk.id = id;
+  chunk.object = "chat.completion.chunk";
+  if (created !== undefined) chunk.created = created;
+  if (model !== undefined) chunk.model = model;
+  chunk.choices = [{ index: 0, delta: {}, finish_reason: "tool_calls" }];
+  return chunk;
+}
