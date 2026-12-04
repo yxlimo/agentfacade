@@ -44,6 +44,7 @@ function occurrences(haystack: string, needle: string): number {
 function clearEnv(): void {
   delete process.env.FACADE_DEBUG_UPSTREAM;
   delete process.env.FACADE_DEBUG_UPSTREAM_FILE;
+  delete process.env.FACADE_DEBUG_UPSTREAM_MAX_BYTES;
 }
 
 /* ------------------------------------------------------------------ *
@@ -117,6 +118,140 @@ process.env.FACADE_DEBUG_UPSTREAM_FILE = escapePath;
     capture.all.join(" | "),
   );
 }
+
+/* ------------------------------------------------------------------ *
+ * 上限：环境变量说了算，不设时仍是 8 MiB
+ * ------------------------------------------------------------------ */
+section("上限默认 8 MiB：不设环境变量时不滚存");
+
+clearEnv();
+process.env.FACADE_DEBUG_UPSTREAM = "1";
+process.env.FACADE_DEBUG_UPSTREAM_FILE = "default-cap.log";
+{
+  const pad = "d".repeat(200);
+  logUpstreamRequest("QODER", { marker: "default-1", pad });
+  logUpstreamRequest("QODER", { marker: "default-2", pad });
+
+  const text = readFile("default-cap.log");
+  check("默认上限下两条都在当前文件里", text.includes("default-1") && text.includes("default-2"), String(text.length));
+  check("默认上限下没有滚存出 .1", !fs.existsSync(path.join(tmp, "default-cap.log.1")), filesInDataDir().join(","));
+}
+delete process.env.FACADE_DEBUG_UPSTREAM_MAX_BYTES;
+
+/* ------------------------------------------------------------------ *
+ * 滚存：一次写超上限就把当前文件挪成 .1，只留一代
+ * ------------------------------------------------------------------ */
+section("写满就滚存：当前文件是最新窗口，.1 是上一代");
+
+clearEnv();
+process.env.FACADE_DEBUG_UPSTREAM = "1";
+process.env.FACADE_DEBUG_UPSTREAM_FILE = "roll.log";
+process.env.FACADE_DEBUG_UPSTREAM_MAX_BYTES = "200";
+{
+  const pad = "r".repeat(120);
+  logUpstreamRequest("QODER", { marker: "roll-1", pad });
+  check(
+    "第一条没超上限时不滚存",
+    !fs.existsSync(path.join(tmp, "roll.log.1")),
+    filesInDataDir().join(","),
+  );
+  check("第一条写进了当前文件", readFile("roll.log").includes("roll-1"));
+
+  logUpstreamRequest("QODER", { marker: "roll-2", pad });
+  const gen1 = readFile("roll.log.1");
+  const current = readFile("roll.log");
+  check("第二条触发滚存，.1 出现了", fs.existsSync(path.join(tmp, "roll.log.1")), filesInDataDir().join(","));
+  check(".1 里是第一条", gen1.includes("roll-1") && !gen1.includes("roll-2"), gen1.slice(0, 120));
+  check("当前文件里是第二条", current.includes("roll-2") && !current.includes("roll-1"), current.slice(0, 120));
+
+  logUpstreamRequest("QODER", { marker: "roll-3", pad });
+  const gen1Again = readFile("roll.log.1");
+  check("再滚一次，.1 被覆盖成第二条", gen1Again.includes("roll-2") && !gen1Again.includes("roll-1"), gen1Again.slice(0, 120));
+  check(
+    "只保留一代，没有 .2",
+    !fs.existsSync(path.join(tmp, "roll.log.2")),
+    filesInDataDir().join(","),
+  );
+  check("当前文件里是第三条", readFile("roll.log").includes("roll-3"));
+}
+
+/* ------------------------------------------------------------------ *
+ * 单条记录大于上限：整条写进去，不切、不死循环
+ * ------------------------------------------------------------------ */
+section("单条记录大于上限：整条写入，下一次写才滚存");
+
+clearEnv();
+process.env.FACADE_DEBUG_UPSTREAM = "1";
+process.env.FACADE_DEBUG_UPSTREAM_FILE = "big.log";
+process.env.FACADE_DEBUG_UPSTREAM_MAX_BYTES = "100";
+{
+  const huge = "B".repeat(2000);
+  logUpstreamRequest("QODER", { marker: "big-1", huge });
+  const text = readFile("big.log");
+  check("超大单条没有被丢掉", text.includes("big-1"));
+  check("超大单条整条写进同一个文件（结尾也在）", text.includes(huge + '"}'), text.slice(-40));
+  check("超大单条没有先滚存出一个空文件", !fs.existsSync(path.join(tmp, "big.log.1")), filesInDataDir().join(","));
+
+  logUpstreamRequest("QODER", { marker: "big-2" });
+  check("下一次写入把超大单条滚进 .1", readFile("big.log.1").includes("big-1"), filesInDataDir().join(","));
+  check("当前文件是新的那条", readFile("big.log").includes("big-2") && !readFile("big.log").includes("big-1"));
+}
+
+/* ------------------------------------------------------------------ *
+ * 非法上限：报一句，用默认值，记录照写
+ * ------------------------------------------------------------------ */
+section("非法上限：报一句 warn，退回默认值，记录照写");
+
+let badName = 0;
+for (const bad of ["0", "-1", "abc", "", "1.5", "8mb"]) {
+  badName++;
+  const name = `bad-cap-${badName}.log`;
+  clearEnv();
+  process.env.FACADE_DEBUG_UPSTREAM = "1";
+  process.env.FACADE_DEBUG_UPSTREAM_FILE = name;
+  process.env.FACADE_DEBUG_UPSTREAM_MAX_BYTES = bad;
+
+  const capture = captureLog();
+  logUpstreamRequest("QODER", { marker: `bad-${badName}` });
+  capture.restore();
+
+  check(
+    `非法值 ${JSON.stringify(bad)} 报一句 warn`,
+    capture.lines.warn.some((line) => line.includes("FACADE_DEBUG_UPSTREAM_MAX_BYTES")),
+    capture.all.join(" | "),
+  );
+  check(`非法值 ${JSON.stringify(bad)} 后记录仍然写进去了`, readFile(name).includes(`bad-${badName}`), name);
+  check(`非法值 ${JSON.stringify(bad)} 没有滚存`, !fs.existsSync(path.join(tmp, `${name}.1`)), filesInDataDir().join(","));
+}
+
+/* ------------------------------------------------------------------ *
+ * 关着的时候：滚存也不发生
+ * ------------------------------------------------------------------ */
+section("开关关着：上限再小也不滚存、不落文件");
+
+clearEnv();
+{
+  const before = filesInDataDir().join(",");
+  const rotatedBefore = filesInDataDir().filter((name) => name.endsWith(".1")).join(",");
+  process.env.FACADE_DEBUG_UPSTREAM_MAX_BYTES = "1";
+  const capture = captureLog();
+  logUpstreamRequest("QODER", { marker: "关着不记", pad: "z".repeat(500) });
+  const watcher = watchUpstreamAnswer("QODER");
+  watcher.push(Buffer.from("关着不记的正文"));
+  watcher.flush("关着");
+  capture.restore();
+
+  check("关着时数据目录一个文件都没多", filesInDataDir().join(",") === before, `${before} → ${filesInDataDir().join(",")}`);
+  check(
+    "关着时没有多出任何滚存文件",
+    filesInDataDir().filter((name) => name.endsWith(".1")).join(",") === rotatedBefore,
+    `${rotatedBefore} → ${filesInDataDir().join(",")}`,
+  );
+  check("关着时连 warn 都不打", capture.all.length === 0, capture.all.join(" | "));
+}
+delete process.env.FACADE_DEBUG_UPSTREAM_MAX_BYTES;
+// 后面的段落沿用「开着」的前提，把开关还回原状
+process.env.FACADE_DEBUG_UPSTREAM = "1";
 
 /* ------------------------------------------------------------------ *
  * 环形缓冲：头尾各留一段，总数准确

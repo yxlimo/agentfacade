@@ -11,15 +11,19 @@
 //
 //   FACADE_DEBUG_UPSTREAM=1              turn it on
 //   FACADE_DEBUG_UPSTREAM_FILE=<name>    write to <dataDir>/<name> instead of
-//                                        the console, then stop at 8 MiB
+//                                        the console, then roll over at a cap
+//   FACADE_DEBUG_UPSTREAM_MAX_BYTES=n    cap in bytes, default 8 MiB
 //
 // The file name must be a bare name: the content is the user's conversation, so
 // a stray path in an env var must never redirect it into the repo or $HOME.
 // Anything with a directory component is refused loudly and the text goes to
 // the console instead.
 //
-// The file stops growing at the cap rather than rotating: this is a one-shot
-// recording for a single incident, and truncating the front would drop the
+// A single upstream request body runs to hundreds of kilobytes, so a cap that
+// only stops appending loses the record that mattered — the timeout that came
+// after twenty requests. Instead the file rolls over: the current file always
+// holds the newest window, the previous one keeps one generation in <name>.1.
+// Truncating the front instead would split a record in half and drop the
 // system prompt, which is usually the interesting part.
 
 import fs from "node:fs";
@@ -27,9 +31,39 @@ import path from "node:path";
 import { log } from "./log.ts";
 import { dataDir } from "./paths.ts";
 
-/** Cap for the debug file: it holds the user's whole conversation. */
-const DEBUG_FILE_MAX_BYTES = 8 * 1024 * 1024;
+/** Default cap for the debug file: it holds the user's whole conversation. */
+const DEBUG_FILE_DEFAULT_MAX_BYTES = 8 * 1024 * 1024;
 
+/**
+ * Resolved cap, keyed by the raw env value it came from.
+ *
+ * The parsed value is cached so a bad value is warned about once per process
+ * rather than on every record, while still honouring a changed env var (tests
+ * and long-running replicas both flip it).
+ */
+let maxBytesCache: { raw: string | undefined; value: number } | null = null;
+
+/**
+ * Read FACADE_DEBUG_UPSTREAM_MAX_BYTES.
+ *
+ * Only a bare decimal byte count is accepted. Anything else falls back to the
+ * default with a warning instead of being coerced: NaN or 0 would mean the file
+ * accepts nothing, which looks exactly like debug capture being broken.
+ */
+function debugMaxBytes(prefix: string): number {
+  const raw = process.env.FACADE_DEBUG_UPSTREAM_MAX_BYTES;
+  if (maxBytesCache && maxBytesCache.raw === raw) return maxBytesCache.value;
+  let value = DEBUG_FILE_DEFAULT_MAX_BYTES;
+  if (raw !== undefined && !/^\d+$/.test(raw.trim())) {
+    log.warn(`${prefix}：（FACADE_DEBUG_UPSTREAM_MAX_BYTES 不是正整数，用默认 8 MiB：${JSON.stringify(raw)}）`);
+  } else if (raw !== undefined) {
+    const parsed = Number(raw.trim());
+    if (Number.isSafeInteger(parsed) && parsed > 0) value = parsed;
+    else log.warn(`${prefix}：（FACADE_DEBUG_UPSTREAM_MAX_BYTES 不是正整数，用默认 8 MiB：${JSON.stringify(raw)}）`);
+  }
+  maxBytesCache = { raw, value };
+  return value;
+}
 /** How much of the console line survives: an upstream HTML error page is huge. */
 const CONSOLE_MAX_CHARS = 4000;
 
@@ -165,9 +199,16 @@ function writeDebugText(prefix: string, record: string): void {
   const file = debugFileInDataDir(prefix);
   if (file) {
     try {
-      if (fs.existsSync(file) && fs.statSync(file).size >= DEBUG_FILE_MAX_BYTES) {
-        log.info(`${prefix}：（调试文件已到上限，不写了：${file}）`);
-        return;
+      const cap = debugMaxBytes(prefix);
+      const existing = fs.existsSync(file) ? fs.statSync(file).size : 0;
+      const incoming = Buffer.byteLength(record);
+      // Decide before writing, so one record never straddles two files. The
+      // `existing > 0` guard is what keeps an oversized record from rotating
+      // itself away: it goes into an empty file whole, and the write after it
+      // is the one that rolls the file over.
+      if (existing > 0 && existing + incoming > cap) {
+        // rename replaces the previous generation on POSIX, so only one .1 is kept
+        fs.renameSync(file, `${file}.1`);
       }
       fs.appendFileSync(file, record);
     } catch {
