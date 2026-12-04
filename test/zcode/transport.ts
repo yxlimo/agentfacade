@@ -276,18 +276,18 @@ console.log("平台说的权益决定公布哪些模型");
 }
 
 {
-  // 目录里的 5.4：照客户端 zcode-builtin.json 的 `.*glm-5.*` 兜底填，没有档位轴。
+  // 目录里的 5.4：context/output 填实测值（不是客户端兜底），没有档位轴。
   const entry = ZCODE_MODELS.find((m) => m.id === "GLM-5.4");
   check("目录里有 GLM-5.4", entry !== undefined, ZCODE_MODELS.map((m) => m.id).join(","));
-  check("context 是客户端兜底值", entry?.context === 200_000, String(entry?.context));
-  check("output 是客户端兜底值", entry?.output === 64_000, String(entry?.output));
+  check("context 是实测值 1000000", entry?.context === 1_000_000, String(entry?.context));
+  check("output 是实测值 131072", entry?.output === 131_072, String(entry?.output));
   check("没有档位轴", entry?.efforts.length === 0, JSON.stringify(entry?.efforts));
   check("能思考", entry?.reasoning === true, String(entry?.reasoning));
   const published = zcodeCatalogModels(ZCODE_MODELS).find((m) => m.id === "GLM-5.4");
   check("公布的 5.4 没有 effortOptions", published !== undefined && !("effortOptions" in published), JSON.stringify(published));
   check(
-    "公布的 5.4 带着 context/output",
-    published?.contextWindow === 200_000 && published?.maxOutputTokens === 64_000,
+    "公布的 5.4 带着实测 context/output",
+    published?.contextWindow === 1_000_000 && published?.maxOutputTokens === 131_072,
     JSON.stringify(published),
   );
   // 有档位的模型仍然公布档位（别把这一条一起改坏）。

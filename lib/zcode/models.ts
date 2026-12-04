@@ -11,9 +11,15 @@
 //   .*glm-5\.3-flash.* → 只改了输入格式（支持图片/视频/PDF）
 //
 // GLM-5.4 在那份 JSON 里没有专门规则，落到 `.*glm-5.*` 的兜底：context 200000、
-// output 64000。这几个数是客户端兜底值，不是实测值 —— 5.4 的额度 2026-12-04
-// 23:00 才生效，生效后要用探针校正两件事：`output_config.effort` 到底认不认
-// （不认的话它就跟 glm-5 一样只有开/关，`efforts` 保持空），以及真实的 output 上限。
+// output 64000。这里不照抄兜底值，填的是 2026-12-04 23:00 额度生效后真上游的实测值：
+//   output 131072 —— 发 max_tokens 384000 时上游回 400 code 1210
+//     `max_tokens参数非法：限制数值范围[1,131072]`，上界写在错误里；131072 与 128000
+//     都回 200，所以取 131072。
+//   context 1000000 —— 约 92 万 token 的输入（cache_read 851968 + input 64640）回 200，
+//     约 114 万 token 的输入回 stop_reason `model_context_window_exceeded`；真实分界在
+//     这两者之间，取整百万。
+//   efforts 保持空 —— 只发 thinking 回 200，多发 output_config.effort 回 400 code 3001
+//     请求参数错误，5.4 跟 glm-5 一样只有开/关，没有 low/high/max 这条轴。
 //
 // 客户端那份 static 目录里还挂着 GLM-5.2 与 GLM-5-Turbo，但平台按账号限定的
 // capabilities 里没有它们（那时候只有 `model:glm-5.3` 与 `model:glm-5.3-flash`），
@@ -67,8 +73,8 @@ export const ZCODE_MODELS: ZcodeModel[] = [
     // 这条轴。zcodeBody 看到空清单就不发 output_config（多发上游回 code 3001）。
     id: "GLM-5.4",
     displayName: "GLM-5.4",
-    context: 200_000,
-    output: 64_000,
+    context: 1_000_000,
+    output: 131_072,
     reasoning: true,
     toolCall: true,
     efforts: [],
