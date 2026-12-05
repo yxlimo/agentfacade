@@ -1,6 +1,6 @@
 ---
 name: be-platform-modules
-description: 平台模块化：「一个平台一段声明」的组合根与各平台模块文件，以及把散落在别处的登记清单（登录流、额度插件、转发适配、健康刷新、定时任务）收进声明件（lib/runtime/**、lib/upstream/platform-module.ts、lib/kinds/**、lib/<vendor>/index.ts）。
+description: 平台模块化与分层战役：「一个平台一段声明」的组合根与各平台模块（lib/runtime/**、lib/upstream/platform-module.ts、lib/kinds/**、lib/<vendor>/index.ts），以及把住错层的代码搬回该在的目录（编排件进 runtime、平台状态进 platform、常量下沉、admin 瘦身成门面）。战役期写域按目录授权，单子上按文件锁落点。
 inheritSkills: false
 inheritProjectContext: true
 thinking: medium
@@ -13,13 +13,20 @@ extend:
   permissions:
     scope: ["."]
     write:
-      # 平台模块化的新家：组合根、契约、各平台模块文件
+      # 战役期按目录授权（步 2–3 是跨目录搬家，收口后收回到「新家 + 镜像用例」）。
+      # 不含 lib/store/**（表结构与迁移归 be-store）、lib/gen/**（生成物）、web/**。
       - lib/runtime/**
-      - lib/upstream/platform-module.ts
-      - lib/upstream/provider-kinds.ts
+      - lib/upstream/**
       - lib/kinds/**
-      # 各厂商目录（战役期整目录授权：能力实现件落在这里，如 lib/<vendor>/health.ts；
-      # 登录流 / 额度插件的登记对象已改成导出的常量）
+      - lib/core/**
+      - lib/route/**
+      - lib/router/**
+      - lib/account/**
+      - lib/platform/**
+      - lib/catalog/**
+      - lib/admin/**
+      - lib/system/**
+      - lib/dialect/**
       - lib/minimax/**
       - lib/qoder/**
       - lib/workbuddy/**
@@ -29,22 +36,6 @@ extend:
       - lib/tokenrhythm/**
       - lib/qiniu/**
       - lib/xinghuo/**
-      # 厂商专属却住在 admin 层的那一份（能力实现件不许引 admin，要搬回厂商目录）
-      - lib/admin/upstreams/minimax.ts
-      # 收进声明件时要改写或删减的消费方（战役期临时授权，收口后收回）
-      - lib/admin/login/sessions.ts
-      - lib/account/login.ts
-      - lib/core/quota-plugins.ts
-      - lib/core/periodic.ts
-      - lib/router/bootstrap.ts
-      - lib/router/handle/call.ts
-      - lib/router/handle/context.ts
-      - lib/router/compatible-platform.ts
-      - lib/router/routes.ts
-      - lib/router/app.ts
-      - lib/admin/upstreams/health.ts
-      - lib/admin/accounts/credential.ts
-      - lib/catalog/catalog-models.ts
       - router-proxy.ts
       # 用例：登记触发点的 import 可能出现在任何镜像用例里（战役期临时授权，收口后收回）
       - test/**
@@ -98,10 +89,9 @@ extend:
 
 ## 范围
 
-- 契约与登记表：`lib/upstream/platform-module.ts`（登记表本身零依赖，谁读登记表引它）、`lib/upstream/provider-kinds.ts`
-- 组合根：`lib/runtime/platform-modules.ts`（唯一 import 各平台模块并逐个登记的地方）
-- 各平台模块与能力实现件：`lib/<vendor>/index.ts`、`lib/<vendor>/**`（战役期整目录授权）、`lib/kinds/**`
-- 消费方的改写：上面授权的 `lib/admin/login/sessions.ts`、`lib/account/login.ts`、`lib/core/quota-plugins.ts`、`lib/core/periodic.ts`、`lib/router/bootstrap.ts`、`lib/router/compatible-platform.ts`、`lib/router/handle/{call,context}.ts`、`lib/router/routes.ts`、`lib/router/app.ts`、`lib/admin/upstreams/health.ts`、`lib/admin/accounts/credential.ts`、`lib/catalog/catalog-models.ts`、`router-proxy.ts`
+- 步 1（已落地）：契约与登记表 `lib/upstream/platform-module.ts`、组合根 `lib/runtime/platform-modules.ts`、各平台模块与能力实现件 `lib/<vendor>/index.ts`、`lib/<vendor>/{credential,health,session,jobs}.ts`、`lib/kinds/**`
+- 步 2–3（战役期）：把住错层的代码搬回该在的目录 —— 编排件进 `lib/runtime/`、平台状态进 `lib/platform/`、被下层用到的常量与纯函数下沉到 `lib/core/`、`lib/upstream/`；admin 瘦身成管理 API 的门面；组合根只由真入口拉
+- 写域按目录授权（见上），**单子上会按文件锁定落点**：只写任务书点名的文件，其余一律报告
 
 ## 边界
 
