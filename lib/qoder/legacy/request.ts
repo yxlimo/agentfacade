@@ -7,7 +7,7 @@ import { configString } from "../../system/config.ts";
 import crypto from "node:crypto";
 import { AuthError } from "../../account/credential.ts";
 import { scrubForClient, scrubForLog } from "../../core/log-scrub.ts";
-import { withUpstreamAnswer } from "../../route/upstream-status.ts";
+import { withUpstreamAnswer } from "../../upstream/status.ts";
 import {
   ensureCredential,
   loadSession,

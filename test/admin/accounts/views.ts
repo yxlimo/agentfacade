@@ -38,7 +38,8 @@ function show(value: unknown): string {
 }
 
 const { addAccount, provider } = await import("../../../lib/platform/providers.ts");
-const { credentialsOf, listAccounts, listCredentials } = await import("../../../lib/admin/accounts.ts");
+const { credentialsOf } = await import("../../../lib/account/credentials.ts");
+const { listAccounts, listCredentials } = await import("../../../lib/admin/accounts/views.ts");
 const { setProviderKeys } = await import("../../../lib/admin/credentials.ts");
 const { allKinds, credentialsOfKind, selectableKinds } = await import("../../../lib/upstream/provider-kinds.ts");
 const { setSecret } = await import("../../../lib/store/index.ts");

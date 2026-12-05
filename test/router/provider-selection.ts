@@ -72,7 +72,7 @@ const {
   isNoBalanceFailure,
   selectProvider,
 } = await import("../../lib/router/provider-selection.ts");
-const { withBusinessCode, withCooldownUntil, withUpstreamStatus, upstreamStatusOf } = await import("../../lib/route/upstream-status.ts");
+const { withBusinessCode, withCooldownUntil, withUpstreamStatus, upstreamStatusOf } = await import("../../lib/upstream/status.ts");
 
 /** 一个候选：记下自己试过没有，然后成功或者失败。 */
 function candidate(

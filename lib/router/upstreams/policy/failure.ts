@@ -17,7 +17,7 @@ import {
   withCooldownUntil,
   withUpstreamBody,
   withUpstreamStatus,
-} from "../../../route/upstream-status.ts";
+} from "../../../upstream/status.ts";
 import { errorTextOf, rateWaitedOf, type RateWaited } from "../../account-cooldown.ts";
 import { ClientGoneError } from "../../deliver.ts";
 import { classifyUpstreamError, describeUpstreamError, networkDetailOf } from "../../provider-selection.ts";

@@ -1,7 +1,7 @@
 // lib/admin/service.ts — 管理接口的 33 个方法。
 //
 // 数据都从已有的地方取：配置在 lib/system/config.ts，公布的模型在 lib/catalog/aggregate.ts，
-// 权益在 lib/system/benefits.ts，凭据与余额在 lib/admin/accounts.ts 与
+// 权益在 lib/system/benefits.ts，凭据与余额在 lib/admin/accounts/ 与
 // lib/admin/upstreams.ts，用量在 lib/admin/usage.ts。这里只做一件事：把它们
 // 摆成契约里的形状。
 //

@@ -11,7 +11,7 @@ import { recordAggregateUsage } from "../../catalog/aggregate.ts";
 import type { AggregateEntry } from "../catalog.ts";
 import type { Route } from "../routes.ts";
 import type { PlatformAvailability } from "../availability.ts";
-import { checkBreaker } from "../../route/upstream-breaker.ts";
+import { checkBreaker } from "../upstream-breaker.ts";
 import { ClientGoneError, sendError } from "../deliver.ts";
 import { routeInGroup } from "../routes.ts";
 import { sessionRequiredHint, routingContext, upstreamContext } from "./context.ts";

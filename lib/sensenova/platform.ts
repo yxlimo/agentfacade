@@ -16,7 +16,7 @@
 //   upstream  上游挂了 → 重试可能有用
 
 import { SENSENOVA_IAM_BASE, SENSENOVA_PLATFORM_BASE } from "./config.ts";
-import { retryAfterMs } from "../route/upstream-status.ts";
+import { retryAfterMs } from "../upstream/status.ts";
 import { SenseNovaError, classify, clearSession, type SenseNovaSession } from "./auth.ts";
 
 /** 一次调用怎么发。 */

@@ -5,7 +5,7 @@
 
 import { create } from "@bufbuild/protobuf";
 import { AccountSchema, CredentialSchema, CredentialStatusSchema, LoginSessionSchema } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
-import { listAccounts, listCredentials, type AccountView } from "../accounts.ts";
+import { listAccounts, listCredentials, type AccountView } from "../accounts/views.ts";
 import { credentialStateText } from "../credentials.ts";
 import { type StoredLogin } from "../login.ts";
 import { upstreamQuota } from "../upstreams.ts";

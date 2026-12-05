@@ -7,7 +7,7 @@
 // 覆盖的是「上游说多久后可以重试」这一个值：
 //
 //   1. 取值（单元）：`retry-after` 头优先，其次从正文里按语义读 —— 这一段已经归到
-//      test/route/upstream-status.ts：它验的是 lib/route/upstream-status.ts 的
+//      test/upstream/status.ts：它验的是 lib/upstream/status.ts 的
 //      retryAfterMs，留在本目录就不成镜像了；本文件只留端到端与「等多久」的算法；
 //   2. 端到端：上游 429 + retry-after 1 秒 → 网关自己等，到点重试**同一个**
 //      账号。客户端拿到的是 200（不该看到 429/503），上游被打了两次，冷却表里
@@ -474,7 +474,7 @@ section("场景六（控制组 B）：retry-after 90 秒 —— 超过一分钟�
 section("算法：等多久（单元）");
 {
   const { rateLimitWaitMs } = await import("../../lib/router/upstreams/policy.ts");
-  const { withCooldownUntil, withUpstreamStatus } = await import("../../lib/route/upstream-status.ts");
+  const { withCooldownUntil, withUpstreamStatus } = await import("../../lib/upstream/status.ts");
   const { AuthError } = await import("../../lib/account/credential.ts");
 
   const limited = withUpstreamStatus(new AuthError("upstream HTTP 429", "上游返回 429", 502), 429);

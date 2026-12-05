@@ -18,7 +18,7 @@ export interface LegacyFrame {
      * 上游这一帧自己的正文，原样（没有就空）。
      *
      * 帧里的那个状态是上游对这条请求的答复状态，所以正文要跟着它一起留给
-     * 路由：重试用尽之后客户端读的是这份正文（见 lib/route/upstream-status.ts 的
+     * 路由：重试用尽之后客户端读的是这份正文（见 lib/upstream/status.ts 的
      * withUpstreamAnswer）。少了它，客户端只能看到网关编的那一句。
      */
     text?: string;

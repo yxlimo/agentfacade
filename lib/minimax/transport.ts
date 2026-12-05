@@ -15,7 +15,8 @@
 import type { Json } from "../core/json.ts";
 import { configString, configFlag, configNumber } from "../system/config.ts";
 import crypto from "node:crypto";
-import { AUTH_MODE, AuthError, readCredential } from "./auth.ts";
+import { AuthError } from "../account/credential.ts";
+import { AUTH_MODE, readCredential } from "./auth.ts";
 import { resolveHost } from "./hosts.ts";
 
 export const REGION = configString("MINIMAX_REGION", "cn");

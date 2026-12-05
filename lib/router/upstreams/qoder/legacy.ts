@@ -3,7 +3,7 @@
 import { log } from "../../../core/log.ts";
 import type { Json } from "../../../core/json.ts";
 import { AuthError } from "../../../account/credential.ts";
-import { withUpstreamAnswer } from "../../../route/upstream-status.ts";
+import { withUpstreamAnswer } from "../../../upstream/status.ts";
 import { scrubForClient, scrubForLog } from "../../../core/log-scrub.ts";
 import { configFlag, markHotSetting } from "../../../system/config.ts";
 import { QueuedError, parseLimitError } from "../../../qoder/queue.ts";
@@ -123,7 +123,7 @@ export function legacyError(error: { code?: string; message?: string; status?: n
   // 接不了」。没额度那一支已经自己说了（402 / usage_limit_error），不盖它。
   //
   // 状态与正文一起带：重试用尽之后客户端读的是上游这一帧自己的正文，而不是
-  // 网关根据状态回编的一句「上游返回 500。」（见 lib/route/upstream-status.ts 的
+  // 网关根据状态回编的一句「上游返回 500。」（见 lib/upstream/status.ts 的
   // withUpstreamAnswer）。这一帧没有正文时正文就是空：那说的是「上游没说
   // 什么」，不是网关自己编了一句。
   return error.status ? withUpstreamAnswer(refused, error.status, error.text ?? "") : refused;

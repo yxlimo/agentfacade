@@ -1,6 +1,6 @@
-// test/route/upstream-gateway-page.ts — an HTML gateway page is not an API answer.
+// test/upstream/gateway-page.ts — an HTML gateway page is not an API answer.
 //
-//   node --experimental-strip-types test/route/upstream-gateway-page.ts
+//   node --experimental-strip-types test/upstream/gateway-page.ts
 //
 // Offline: no upstream is contacted, no quota is spent.
 //
@@ -19,7 +19,7 @@ import { check, finish, section } from "../shared/harness.ts";
 
 process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "upstream-gateway-page-"));
 
-const { isGatewayPage } = await import("../../lib/route/upstream-gateway-page.ts");
+const { isGatewayPage } = await import("../../lib/upstream/gateway-page.ts");
 
 // Fabricated HTML from a gateway, with a fabricated contact address to check
 // that the client hint goes through the same scrub as every other upstream body.

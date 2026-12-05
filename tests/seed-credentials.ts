@@ -13,7 +13,7 @@
 // 是面板填的两格，用 admin 的 SetProviderKeys 写就得（按位置写，见
 // tests/panel-credentials.e2e.ts）。
 //
-// 铺完之后面板照常从库里读（`lib/admin/accounts.ts` 的 `credentialsOf`）：这一
+// 铺完之后面板照常从库里读（`lib/account/credentials.ts` 的 `credentialsOf`）：这一
 // 套验的是「面板把凭据栏画成什么」，不是「登录能不能成功」—— 后者有别的用例。
 //
 // 账号行由调用方（测试）用 admin RPC 建好，这里只写凭据：不建账号、不改开关。

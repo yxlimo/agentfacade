@@ -9,7 +9,7 @@
 // classification, the accounting and the panel are four different modules —
 // so it keeps its own path instead of being filed under one of them. The
 // detector alone is filed under its own module in
-// test/route/upstream-gateway-page.ts.
+// test/upstream/gateway-page.ts.
 //
 // What this pins down:
 //   2. ZCode transport: a 405 HTML page throws GatewayPageError with the
@@ -23,7 +23,7 @@
 //      platform as COOLING with reason `refused`.
 //
 // Placement: 跨模块的整流程（检测器、传输、分类、记账、面板四个模块），归到
-// test/e2e/gateway-page.ts。检测器单独的用例在 test/route/upstream-gateway-page.ts。
+// test/e2e/gateway-page.ts。检测器单独的用例在 test/upstream/gateway-page.ts。
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -82,9 +82,9 @@ const fake = await startFakeUpstream(
 // The transport reads its base URL when the module is loaded, so set it first.
 process.env.ZCODE_BASE_URL = fake.url;
 
-const { GatewayPageError } = await import("../../lib/route/upstream-gateway-page.ts");
+const { GatewayPageError } = await import("../../lib/upstream/gateway-page.ts");
 const { AuthError } = await import("../../lib/account/credential.ts");
-const { upstreamBodyOf, upstreamStatusOf } = await import("../../lib/route/upstream-status.ts");
+const { upstreamBodyOf, upstreamStatusOf } = await import("../../lib/upstream/status.ts");
 const { addAccount } = await import("../../lib/platform/providers.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 ensureSimulatedPlatform("zcode");
@@ -98,7 +98,7 @@ const { cooldownForFailure } = await import("../../lib/router/account-cooldown.t
 const { unavailableCooldownMs, listCooldowns } = await import("../../lib/route/cooldown.ts");
 const { runWithRetries } = await import("../../lib/router/upstreams/policy.ts");
 const { underPolicy } = await import("../../lib/router/upstreams/policy.ts");
-const { isBreakableKind } = await import("../../lib/route/upstream-breaker.ts");
+const { isBreakableKind } = await import("../../lib/router/upstream-breaker.ts");
 const { adminService } = await import("../../lib/admin/service.ts");
 const { UpstreamState } = await import("../../lib/gen/agentfacade/admin/v1/admin_pb.ts");
 

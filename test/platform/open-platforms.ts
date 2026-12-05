@@ -1017,7 +1017,7 @@ const fakeBase = `http://127.0.0.1:${(fakeUpstream.address() as { port: number }
 
 const { adminService } = await import("../../lib/admin/service.ts");
 const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
-const { deleteAccount } = await import("../../lib/admin/accounts.ts");
+const { deleteAccount } = await import("../../lib/admin/accounts/manage.ts");
 
 /** 面板那个按钮走的就是这一个方法（force 在里面写死）。 */
 async function refreshViaPanel(id: string): Promise<{ ok?: boolean; message?: string; models?: string[] }> {

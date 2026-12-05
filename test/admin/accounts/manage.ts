@@ -34,7 +34,7 @@ const { setCached, listCached, peekCached, closeStore, setSecret, getSecret, lis
 const { addAccount, provider } = await import("../../../lib/platform/providers.ts");
 const { ensureSimulatedPlatform } = await import("../../shared/simulated-platform.ts");
 // 删账号走 admin 层那条（providers 层只删行，不清会话）。
-const { deleteAccount } = await import("../../../lib/admin/accounts.ts");
+const { deleteAccount } = await import("../../../lib/admin/accounts/manage.ts");
 const { loginActivity } = await import("../../../lib/admin/login.ts");
 const { upstreamState } = await import("../../../lib/admin/upstreams.ts");
 const { UpstreamState } = await import("../../../lib/gen/agentfacade/admin/v1/admin_pb.ts");

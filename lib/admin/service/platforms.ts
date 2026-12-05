@@ -22,7 +22,7 @@ import {
 import { log } from "../../core/log.ts";
 import { adminError } from "../error-codes.ts";
 import { policyErrorText, policyFromEnum } from "../policy.ts";
-import { deleteAccount } from "../accounts.ts";
+import { deleteAccount } from "../accounts/manage.ts";
 import { listAggregateModels } from "../../catalog/aggregate.ts";
 import { forgetPlatformModelOverrides } from "../../catalog/model-overrides.ts";
 import { forgetUpstreamSessions } from "../../upstream/upstream-session.ts";

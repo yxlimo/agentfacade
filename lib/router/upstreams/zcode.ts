@@ -8,7 +8,7 @@ import { zcodeMaxOutput } from "../../zcode/models.ts";
 import { rewriteAnswerBody, rewriteAnswerStream } from "../../zcode/rewrite-answer.ts";
 import { deliverAnthropicStream, deliverJson, type Dialect } from "../deliver.ts";
 import { upstreamModel, type Route } from "../routes.ts";
-import { retryAfterMs } from "../../route/upstream-status.ts";
+import { retryAfterMs } from "../../upstream/status.ts";
 import { type UpstreamContext, settlement, upstreamStatusError, underPolicy } from "./policy.ts";
 
 /**

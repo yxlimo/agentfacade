@@ -21,7 +21,7 @@
 // Placement: 这是跨模块的整流程（起网关、客户端拿到的答复、冷却表里有没有这
 // 一行三件事互相咬合），归到 test/e2e/cooldown-single.ts。
 // The "upstream words reach the client" section moved to
-// test/route/upstream-status.ts — it checks lib/route/upstream-status.ts.
+// test/upstream/status.ts — it checks lib/upstream/status.ts.
 
 import "../shared/data-dir-setup.ts";
 import fs from "node:fs";

@@ -16,7 +16,7 @@
 
 import { AuthError } from "../account/credential.ts";
 import { scrubForClient } from "../core/log-scrub.ts";
-import { withUpstreamBody } from "./upstream-status.ts";
+import { withUpstreamBody } from "../upstream/status.ts";
 
 /** How much of the body is inspected for an HTML opening tag. */
 const HEAD_BYTES = 200;

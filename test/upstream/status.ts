@@ -1,6 +1,6 @@
-// test/route/upstream-status.ts — 传输层把上游自己的状态带在错误上。
+// test/upstream/status.ts — 传输层把上游自己的状态带在错误上。
 //
-//   node --experimental-strip-types test/route/upstream-status.ts
+//   node --experimental-strip-types test/upstream/status.ts
 //
 // 离线：假上游，不碰真平台，不花额度。
 //
@@ -99,7 +99,7 @@ setSecret(`session:provider:${workbuddyId}`, "session", {
 const { legacyChatCompletion } = await import("../../lib/qoder/legacy.ts");
 const { legacyWithRetry } = await import("../../lib/router/upstreams/qoder.ts");
 const { workbuddyChat } = await import("../../lib/workbuddy/transport.ts");
-const { upstreamBodyOf, upstreamStatusOf, upstreamTraceIdOf } = await import("../../lib/route/upstream-status.ts");
+const { upstreamBodyOf, upstreamStatusOf, upstreamTraceIdOf } = await import("../../lib/upstream/status.ts");
 const { classifyUpstreamError, describeUpstreamError } = await import(
   "../../lib/router/provider-selection.ts"
 );
@@ -313,7 +313,7 @@ console.log("");
 console.log("retry-after：头优先，其次正文里的语义");
 
 {
-  const { retryAfterMs } = await import("../../lib/route/upstream-status.ts");
+  const { retryAfterMs } = await import("../../lib/upstream/status.ts");
 
   /**
    * 线上真实那条：没有 retry-after 头，「多久以后」写在正文里。
@@ -406,7 +406,7 @@ console.log("两个 kind：上游的原话都到得了客户端（只修一家�
 
 {
   const { AuthError } = await import("../../lib/account/credential.ts");
-  const { upstreamBodyOf, withUpstreamStatus } = await import("../../lib/route/upstream-status.ts");
+  const { upstreamBodyOf, withUpstreamStatus } = await import("../../lib/upstream/status.ts");
   const { upstreamStatusError, runWithRetries } = await import("../../lib/router/upstreams/policy.ts");
   const { minimaxRejection } = await import("../../lib/router/upstreams/minimax.ts");
 

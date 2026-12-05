@@ -185,7 +185,7 @@ const RULES: Rule[] = [
   {
     id: "test-kinds",
     tasks: ["check:kinds"],
-    patterns: ["test/kinds/**", "test/runtime/**", "test/upstream/platform-module.ts"],
+    patterns: ["test/kinds/**", "test/runtime/**", "test/upstream/**"],
     why: "test/kinds 那一摊用例变了 → 跑 check:kinds",
   },
   {

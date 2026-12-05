@@ -17,7 +17,7 @@ const { addAccount, listProviders } = await import("../../../lib/platform/provid
 const { setSecret, store } = await import("../../../lib/store/index.ts");
 const { setPlatformPolicy } = await import("../../../lib/platform/platforms.ts");
 const { underPolicy, upstreamStatusError, runWithRetries } = await import("../../../lib/router/upstreams/policy.ts");
-const { withUpstreamAnswer, upstreamStatusOf } = await import("../../../lib/route/upstream-status.ts");
+const { withUpstreamAnswer, upstreamStatusOf } = await import("../../../lib/upstream/status.ts");
 const { scrubForClient, scrubForLog } = await import("../../../lib/core/log-scrub.ts");
 const { ensureSimulatedPlatform } = await import("../../shared/simulated-platform.ts");
 

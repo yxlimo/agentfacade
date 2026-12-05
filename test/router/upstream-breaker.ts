@@ -1,6 +1,6 @@
-// test/route/upstream-breaker.ts — 上游级（平台级）熔断：跳过、探测、翻倍。
+// test/router/upstream-breaker.ts — 上游级（平台级）熔断：跳过、探测、翻倍。
 //
-//   node --experimental-strip-types test/route/upstream-breaker.ts
+//   node --experimental-strip-types test/router/upstream-breaker.ts
 //
 // 离线：两个本机的假上游（Qoder 全球区与中国区），一个真请求都不发到外面，
 // 不花任何额度。
@@ -46,7 +46,7 @@ process.env.FACADE_DATA_DIR = UNIT_DIR;
 process.env.UPSTREAM_BREAKER_ENABLED = "true";
 
 const { checkBreaker, noteBreakerOutcome, breakerPanelState, resetBreaker } = await import(
-  "../../lib/route/upstream-breaker.ts"
+  "../../lib/router/upstream-breaker.ts"
 );
 const { reloadConfig } = await import("../../lib/system/config.ts");
 

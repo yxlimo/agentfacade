@@ -7,7 +7,7 @@
 
 import { log } from "../../../core/log.ts";
 import { configNumber, markHotSetting } from "../../../system/config.ts";
-import { cooldownUntilOf, withGatewayOwnStatus } from "../../../route/upstream-status.ts";
+import { cooldownUntilOf, withGatewayOwnStatus } from "../../../upstream/status.ts";
 import { withRateWaited } from "../../account-cooldown.ts";
 import { classifyUpstreamError, isSameUpstreamResend } from "../../provider-selection.ts";
 import {
@@ -207,7 +207,7 @@ export async function resendSameUpstream<T>(
  *
  * 504 is the gateway's own answer (the upstream never sent one), so it is marked as
  * such — the classifier must not read it as something the upstream said (see
- * lib/route/upstream-status.ts)
+ * lib/upstream/status.ts)
  */
 function asResendTimeout(error: unknown): Error {
   const err: Error & { status?: unknown } =

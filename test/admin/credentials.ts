@@ -152,7 +152,9 @@ check(
 
 section("「试一下」说的话");
 
-const { testCredential, credentialsOf, listAccounts } = await import("../../lib/admin/accounts.ts");
+const { testCredential } = await import("../../lib/admin/accounts/credential.ts");
+const { credentialsOf } = await import("../../lib/account/credentials.ts");
+const { listAccounts } = await import("../../lib/admin/accounts/views.ts");
 
 // 厂商那几行不再由代码补（平台行是用户在面板上自己建的）：这一节要用的行，
 // 测试自己造一行。
@@ -258,7 +260,7 @@ check(
 );
 
 // 注销一个账号：它自己那一份凭据全删，另一个账号的不动。
-const { logoutAccount } = await import("../../lib/admin/accounts.ts");
+const { logoutAccount } = await import("../../lib/admin/accounts/manage.ts");
 const { getSecret: readSecret } = await import("../../lib/store/index.ts");
 setProviderKeys(trTwoId, ["sk_tr_two"]);
 check("它自己的凭据先在", readSecret(`key:provider:${trTwoId}:key`) !== null);

@@ -16,7 +16,7 @@
 // and the account is not blamed for it (see lib/router/account-cooldown.ts).
 
 import { AuthError } from "../account/credential.ts";
-import { withGatewayOwnStatus } from "../route/upstream-status.ts";
+import { withGatewayOwnStatus } from "../upstream/status.ts";
 import type { Json } from "../core/json.ts";
 
 /**
@@ -86,7 +86,7 @@ export class QueuedError extends AuthError {
     // 这个 429 是网关替客户端说的，不是上游回过的话：排队那句话是在 200 的流
     // 里说的。不标清楚的话，重试用尽那条路会把它当成「上游说过 429」，把客户端
     // 那句「等到它给的时间再试，仍在排队」重建成「上游返回 429。」（见
-    // lib/route/upstream-status.ts 的 withGatewayOwnStatus）。
+    // lib/upstream/status.ts 的 withGatewayOwnStatus）。
     withGatewayOwnStatus(this);
   }
 }

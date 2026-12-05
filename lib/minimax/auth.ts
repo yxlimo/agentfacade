@@ -43,7 +43,6 @@ export function credentialStatus(providerId = "minimax"): Record<string, unknown
   return { mode: AUTH_MODE, ...status };
 }
 
-export { AuthError };
 export type { Credential };
 
 /** 这份会话是什么时候登录的。用于判「上游拒的是不是现在这一把令牌」。 */

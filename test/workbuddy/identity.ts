@@ -125,7 +125,7 @@ console.log("the two recorded channel checks");
 // 用「整个请求体」而不是手抄几个字段：抄错一个字符没有人会发现。
 {
   const { readFixture } = await import("../shared/fixture-name.ts");
-  const { businessCodeOfBody } = await import("../../lib/route/upstream-status.ts");
+  const { businessCodeOfBody } = await import("../../lib/upstream/status.ts");
   const { DEFAULT_SYSTEM, rewriteSystemContent } = await import("../../lib/workbuddy/identity.ts");
   const { aggregateStream } = await import("../../lib/workbuddy/transport.ts");
   const { cachedInputOfOpenAI } = await import("../../lib/dialect/cache.ts");

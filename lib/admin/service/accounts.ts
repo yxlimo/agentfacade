@@ -1,7 +1,7 @@
 // lib/admin/service/accounts.ts — 账号的增删改与列表的方法分片。
 //
 // 从 service.ts 原样搬来：addAccount、updateProvider、deleteAccount、
-// setAccountEnabled、listAccounts。校验在下层（lib/platform/providers.ts、lib/admin/accounts.ts），
+// setAccountEnabled、listAccounts。校验在下层（lib/platform/providers.ts、lib/admin/accounts/），
 // 这里只摆形状、记日志。
 
 import { create } from "@bufbuild/protobuf";
@@ -18,7 +18,8 @@ import {
 import { log } from "../../core/log.ts";
 import { adminError } from "../error-codes.ts";
 import { addAccount, updateProvider } from "../../platform/providers.ts";
-import { deleteAccount, listAccounts } from "../accounts.ts";
+import { deleteAccount } from "../accounts/manage.ts";
+import { listAccounts } from "../accounts/views.ts";
 import { credentialStateText } from "../credentials.ts";
 import { pendingRestart } from "../config.ts";
 import { setAccountEnabled, upstreamQuotas, type QuotaView, type UpstreamId } from "../upstreams.ts";

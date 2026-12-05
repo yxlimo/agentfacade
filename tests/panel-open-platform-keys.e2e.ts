@@ -92,7 +92,7 @@ async function credentialsOnServer(accountId: string): Promise<CredentialRow[]> 
   return (listed.credentials ?? []).filter((row) => row.accountId === accountId);
 }
 
-/** 值的指纹：与 lib/admin/accounts.ts 的 fingerprintOf 同一个算法。 */
+/** 值的指纹：与 lib/account/credentials.ts 的 fingerprintOf 同一个算法。 */
 function fingerprintOf(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex').slice(0, 12);
 }

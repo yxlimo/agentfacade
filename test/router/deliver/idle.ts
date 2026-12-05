@@ -53,7 +53,7 @@ import path from "node:path";
 import { check, finish, section, sleep } from "../../shared/harness.ts";
 import type Koa from "koa";
 import type { Json } from "../../../lib/core/json.ts";
-import type { UpstreamBusinessCode } from "../../../lib/route/upstream-status.ts";
+import type { UpstreamBusinessCode } from "../../../lib/upstream/status.ts";
 type IdleFailure = Error & { name: string; phase?: string; idleMs?: number; hint?: string; toolArgsReady?: boolean };
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "stream-idle-"));

@@ -15,7 +15,7 @@
 
 import { orderedAccounts, tokenRhythmStatuses, type TokenRhythmAccountStatus } from "./wallet.ts";
 import { TokenRhythmNoBalanceError } from "./transport.ts";
-import { upstreamStatusOf } from "../route/upstream-status.ts";
+import { upstreamStatusOf } from "../upstream/status.ts";
 
 /** 一个账户的余额，扫描看到的。 */
 export interface AccountBalance {

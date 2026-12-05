@@ -78,7 +78,7 @@ console.log("the channel check inside a 200");
   }
   check("它报错了", caught !== null, String(caught));
   check("报的是上游拒了", String(caught?.message ?? "").includes("rejected"), String(caught?.message));
-  const { businessCodeOf } = await import("../../lib/route/upstream-status.ts");
+  const { businessCodeOf } = await import("../../lib/upstream/status.ts");
   check("业务码是 11128", businessCodeOf(caught) === 11128, String(businessCodeOf(caught)));
   check("理由留给客户端看", String(caught?.hint ?? "").includes("unapproved channel"), String(caught?.hint));
 }

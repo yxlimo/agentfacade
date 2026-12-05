@@ -265,7 +265,7 @@ export function deleteProviderCredentials(id: string): number {
  * 删一个账号的行。
  *
  * 只删行：凭据不归这一层管（各家平台的凭据长什么样不一样，那边知道）。
- * 删账号要连凭据一起删的话，走 admin 层那个（lib/admin/accounts.ts）。
+ * 删账号要连凭据一起删的话，走 admin 层那个（lib/admin/accounts/manage.ts）。
  */
 export function deleteProviderRow(id: string): { ok: boolean; message: string } {
   const row = provider(id);

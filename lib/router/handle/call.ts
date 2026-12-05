@@ -13,7 +13,7 @@ import { platformModuleOfKind } from "../../upstream/platform-module.ts";
 import { resendSameUpstream } from "../upstreams/policy.ts";
 import { recordAggregateUsage } from "../../catalog/aggregate.ts";
 import { noteUpstreamFailure } from "../../core/upstream-failures.ts";
-import { noteBreakerOutcome, type BreakerVerdict } from "../../route/upstream-breaker.ts";
+import { noteBreakerOutcome, type BreakerVerdict } from "../upstream-breaker.ts";
 import { cooldownStamp } from "../account-cooldown.ts";
 import { ClientGoneError, markTerminalError, withRetryAfter } from "../deliver.ts";
 import { SelectionStop } from "../selection.ts";

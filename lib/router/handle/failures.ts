@@ -1,6 +1,6 @@
 // lib/router/handle/failures.ts — how a failed target is described
 
-import { upstreamStatusOf } from "../../route/upstream-status.ts";
+import { upstreamStatusOf } from "../../upstream/status.ts";
 import { classifyUpstreamError, describeUpstreamError } from "../provider-selection.ts";
 /**
  * 几个失败里挑一个给客户端看。

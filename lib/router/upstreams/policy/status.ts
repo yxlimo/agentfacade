@@ -14,7 +14,7 @@ import {
   withCooldownUntil,
   withUpstreamAnswer,
   upstreamTraceIdOf,
-} from "../../../route/upstream-status.ts";
+} from "../../../upstream/status.ts";
 import { clearCooldown, setCooldown } from "../../../route/cooldown.ts";
 import { cooldownForFailure, cooldownStamp } from "../../account-cooldown.ts";
 import { isNoBalanceFailure } from "../../provider-selection.ts";

@@ -20,7 +20,7 @@ process.env.FACADE_DATA_DIR = tmp;
 
 const { addAccount } = await import("../../lib/platform/providers.ts");
 const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
-const { credentialsOf } = await import("../../lib/admin/accounts.ts");
+const { credentialsOf } = await import("../../lib/account/credentials.ts");
 const { qiniuPortalCookie } = await import("../../lib/qiniu/account.ts");
 const { openPlatformKeyOf } = await import("../../lib/upstream/open-platform-credentials.ts");
 

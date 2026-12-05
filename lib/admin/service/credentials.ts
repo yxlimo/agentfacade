@@ -16,7 +16,9 @@ import {
 } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
 import { log } from "../../core/log.ts";
 import { adminError } from "../error-codes.ts";
-import { listCredentials, logoutAccount, refreshCredential, testCredential } from "../accounts.ts";
+import { listCredentials } from "../accounts/views.ts";
+import { logoutAccount } from "../accounts/manage.ts";
+import { refreshCredential, testCredential } from "../accounts/credential.ts";
 import { credentialStateText, setProviderKeys } from "../credentials.ts";
 
 export const credentialMethods: Partial<ServiceImpl<typeof AdminService>> = {

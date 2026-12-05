@@ -12,7 +12,7 @@ import { anthropicToOpenAI, openaiToAnthropic } from "../../dialect/request.ts";
 import type { Json } from "../../core/json.ts";
 import { ClientGoneError, deliverAnthropicStream, deliverJson, deliverOpenAIStream, type Dialect } from "../deliver.ts";
 import { upstreamModel, type Route } from "../routes.ts";
-import { retryAfterMs } from "../../route/upstream-status.ts";
+import { retryAfterMs } from "../../upstream/status.ts";
 import { runUnderClientGone } from "./client-gone.ts";
 import { type UpstreamContext, settlement, upstreamStatusError, underPolicy } from "./policy.ts";
 

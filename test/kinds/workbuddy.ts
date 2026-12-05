@@ -221,7 +221,7 @@ console.log("the panel's numbers");
 // 没有这一位时它会退化成「这个账号不支持测试凭据」，所以这一条钉的是那根接线，
 // 不只是模块对象上有没有这个键。
 fake.setMode("ok");
-const { testCredential } = await import("../../lib/admin/accounts.ts");
+const { testCredential } = await import("../../lib/admin/accounts/credential.ts");
 section("workbuddy：面板的「试一下」问的是这一家");
 const tested = await testCredential(`session:provider:${accountId}`);
 check("试一下：读到了签到状态（不是「不支持测试凭据」）", tested.ok && tested.message.includes("已签到"), JSON.stringify(tested));
