@@ -22,7 +22,7 @@ import {
   type ModelOverride,
 } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
 import { log } from "../../core/log.ts";
-import { adminError } from "../error-codes.ts";
+import { adminError, type AdminErrorCode } from "../error-codes.ts";
 import { catalogModels, deletePublishedModel, publishedModels, savePublishedModel } from "../models.ts";
 import { deleteModelOverride, listModelOverrides, upsertModelOverrides } from "../../catalog/model-overrides.ts";
 import { modelBillingMessage, modelOverrideMessage, modelOverrideRow } from "./model-view.ts";
@@ -47,7 +47,7 @@ export const modelMethods: Partial<ServiceImpl<typeof AdminService>> = {
       String(request.platformId ?? ""),
       sent.map((one) => modelOverrideRow(one as ModelOverride)),
     );
-    if (!result.ok) throw adminError(result.code, result.message);
+    if (!result.ok) throw adminError(result.code as AdminErrorCode, result.message);
     log.info(`[ADMIN] ${request.platformId} 的人工模型元数据：${result.message}`);
     return create(SetModelOverridesResponseSchema, {});
   },
@@ -57,7 +57,7 @@ export const modelMethods: Partial<ServiceImpl<typeof AdminService>> = {
       String(request.platformId ?? ""),
       String(request.modelId ?? ""),
     );
-    if (!result.ok) throw adminError(result.code, result.message);
+    if (!result.ok) throw adminError(result.code as AdminErrorCode, result.message);
     log.info(`[ADMIN] ${request.platformId} 的人工模型元数据：${result.message}`);
     return create(DeleteModelOverrideResponseSchema, {});
   },
@@ -134,7 +134,7 @@ export const modelMethods: Partial<ServiceImpl<typeof AdminService>> = {
     });
     if (!result.ok) {
       log.info(`[MODEL] 保存 ${result.id} 失败：${result.message}`);
-      throw adminError(result.code, result.message);
+      throw adminError(result.code as AdminErrorCode, result.message);
     }
     log.info(`[MODEL] 保存 ${result.id}：${result.message}`);
     return create(SavePublishedModelResponseSchema, { id: result.id });

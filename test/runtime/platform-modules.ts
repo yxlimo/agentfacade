@@ -372,7 +372,7 @@ for (const target of DECLARING_FIRST) {
  * 响应层不再认得管理接口
  * ------------------------------------------------------------------ */
 
-section("响应层六个目录都不引 admin：判定与厂商能力已经搬出管理接口那一层");
+section("响应层与更低的楼层都不引 admin：判定与厂商能力已经搬出管理接口那一层");
 
 // 平台状态判定原来住在 lib/admin，于是路由要反过来引管理接口 —— 谁选号都得先
 // 知道管理 API 长什么样。搬走之后这一条就靠这几行钉住：把任意一处判据换回 admin
@@ -390,6 +390,13 @@ const LOWER_LAYER_DIRS = [
   "lib/kinds",
   "lib/upstream",
   "lib/platform",
+  // 更低的楼层：它们欠管理接口一条边，比响应层欠着更不该。这一行是 2026-11
+  // 加上的 —— 在此之前 lib/catalog 引 admin 的错误码表，闸门看不见。
+  "lib/catalog",
+  "lib/account",
+  "lib/system",
+  "lib/store",
+  "lib/dialect",
 ];
 
 function tsFilesUnder(dir: string): string[] {
@@ -462,8 +469,13 @@ function importEdgesOf(file: string): AdminEdge[] {
   for (const statement of statements) {
     const specifier = /from\s+"([^"]+)"/.exec(statement)?.[1] ?? /^import\s+"([^"]+)"/.exec(statement.trimStart())?.[1];
     if (!specifier) continue;
-    // 生成物不算边：契约在 lib/gen/agentfacade/admin/v1/ 下，路径里那个 admin 是管理
-    // 协议的命名空间，不是管理接口那一层 —— 名字撞了就判红只会逼人把好代码写歪。
+    // 跨目录的边才算：同目录里 `./x.ts` 引一下自己的邻居，不是「欠了哪一层」。
+    // 判据也不能只看路径里有没有 `/admin/` —— 那样 `lib/core/x.ts` 引
+    // `../admin/y.ts` 反倒不算边，正好漏掉最该拦的那些。
+    const target = path.posix.dirname(path.posix.join(file, "..", specifier)).split("/")[1] ?? "";
+    const own = file.split("/")[1] ?? "";
+    if (!target || target === own) continue;
+    // 生成物不算边：契约在 lib/gen/agentfacade/admin/v1/ 下。
     if (isGenerated(specifier)) continue;
     if (!specifier.includes("/admin/")) continue;
     const kind = /^(?:import|export)\s+type\b/.test(statement.trimStart()) ? "type" : "value";

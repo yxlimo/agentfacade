@@ -27,7 +27,7 @@ import { store } from "../store/index.ts";
 // 读回来的那一格 JSON：形状未定，先收窄成对象再逐字段读
 import { jsonObjectOf } from "../dialect/json-value.ts";
 // 失败的机器码与排查用的事实。文案在面板那一侧，这一层只说哪一格不对。
-import type { AdminFailure, AdminResult } from "../admin/error-codes.ts";
+import type { Failure, Result } from "../core/result.ts";
 // 只为形状：编译后这一行就没有了。catalog-models 引了开放平台那一层，从注册表
 // 走过来的链上不能再长（见 registerKind 的注释）。
 import type { CatalogModel } from "./catalog-models.ts";
@@ -141,7 +141,7 @@ function overridesByPlatform(): Map<string, ModelOverrideRow[]> {
 export function upsertModelOverrides(
   platformId: string,
   overrides: readonly ModelOverrideRow[],
-): AdminResult {
+): Result {
   const id = String(platformId ?? "").trim();
   if (!id) return { ok: false, code: "PLATFORM_ID_MISSING", message: "platform id is empty" };
   // 走的可能是没经过契约解码的那条路：不是列表就说到这里，别让 TypeError 变成 500。
@@ -215,7 +215,7 @@ export function forgetPlatformModelOverrides(platformId: string): number {
  *
  * 不存在就说清楚：静默成功会让人以为删掉了，而目录里那条其实还按人工写的走。
  */
-export function deleteModelOverride(platformId: string, modelId: string): AdminResult {
+export function deleteModelOverride(platformId: string, modelId: string): Result {
   const id = String(platformId ?? "").trim();
   if (!id) return { ok: false, code: "PLATFORM_ID_MISSING", message: "platform id is empty" };
   const model = String(modelId ?? "").trim();
@@ -248,7 +248,7 @@ function checkRow(
   position: number,
   raw: Partial<ModelOverrideRow> | null | undefined,
   seen: Map<string, number>,
-): { row: ModelOverrideRow } | AdminFailure {
+): { row: ModelOverrideRow } | Failure {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
     return { ok: false, code: "MODEL_OVERRIDE_ENTRY_INVALID", message: `entry ${position} is not an object` };
   }
@@ -493,7 +493,7 @@ function cleanRow(row: ModelOverrideRow): ModelOverrideRow {
  * 负数与超过 int32 的数写进契约都会失真（int32 溢出、负数没有意义），所以在写入
  * 这一处挡掉，不让它落到库里变成一个「读回来不一样」的值。
  */
-function numberError(position: number, field: string, value: unknown): AdminFailure | null {
+function numberError(position: number, field: string, value: unknown): Failure | null {
   if (value === undefined) return null;
   if (typeof value !== "number" || !Number.isFinite(value) || !Number.isInteger(value)) {
     return {
@@ -517,7 +517,7 @@ function numberError(position: number, field: string, value: unknown): AdminFail
  *
  * 判据在 catalog-billing.ts（那是形状的家）：这一层只负责把哪一条、哪一格报出来。
  */
-function billingError(position: number, raw: Partial<ModelOverrideRow>): AdminFailure | null {
+function billingError(position: number, raw: Partial<ModelOverrideRow>): Failure | null {
   const problem = billingOverrideProblem({
     mode: raw.billingMode,
     currency: raw.billingCurrency,
@@ -537,7 +537,7 @@ function billingError(position: number, raw: Partial<ModelOverrideRow>): AdminFa
 /**
  * 倍率那一格：不能是负数（负的价钱没有意义），其余由契约那一格（double）兜着。
  */
-function creditsError(position: number, value: unknown): AdminFailure | null {
+function creditsError(position: number, value: unknown): Failure | null {
   if (value === undefined) return null;
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
     return {
