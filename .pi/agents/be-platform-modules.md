@@ -18,33 +18,25 @@ extend:
       - lib/upstream/platform-module.ts
       - lib/upstream/provider-kinds.ts
       - lib/kinds/**
-      - lib/minimax/index.ts
-      - lib/qoder/index.ts
-      - lib/workbuddy/index.ts
-      - lib/zcode/index.ts
-      - lib/sensenova/index.ts
-      - lib/intern-ai/index.ts
-      - lib/tokenrhythm/index.ts
-      - lib/qiniu/index.ts
-      - lib/xinghuo/index.ts
-      # 各厂商目录里持有 registerLoginFlow / registerQuotaPlugin 调用的那个文件：
-      # 登记对象要改成导出的常量，登记本身挪进组合根
-      - lib/minimax/oauth/login.ts
-      - lib/qoder/auth/login.ts
-      - lib/workbuddy/auth/login.ts
-      - lib/zcode/auth.ts
-      - lib/sensenova/auth/flow.ts
-      - lib/intern-ai/login-flow.ts
-      - lib/tokenrhythm/accounts.ts
-      - lib/qiniu/quota-plugin.ts
-      - lib/sensenova/quota-plugin.ts
-      - lib/intern-ai/quota-plugin.ts
-      - lib/tokenrhythm/quota-plugin.ts
+      # 各厂商目录（战役期整目录授权：能力实现件落在这里，如 lib/<vendor>/health.ts；
+      # 登录流 / 额度插件的登记对象已改成导出的常量）
+      - lib/minimax/**
+      - lib/qoder/**
+      - lib/workbuddy/**
+      - lib/zcode/**
+      - lib/sensenova/**
+      - lib/intern-ai/**
+      - lib/tokenrhythm/**
+      - lib/qiniu/**
+      - lib/xinghuo/**
+      # 厂商专属却住在 admin 层的那一份（能力实现件不许引 admin，要搬回厂商目录）
+      - lib/admin/upstreams/minimax.ts
       # 收进声明件时要改写或删减的消费方（战役期临时授权，收口后收回）
       - lib/admin/login/sessions.ts
       - lib/account/login.ts
       - lib/core/quota-plugins.ts
       - lib/core/periodic.ts
+      - lib/router/bootstrap.ts
       - lib/router/handle/call.ts
       - lib/router/handle/context.ts
       - lib/router/routes.ts
@@ -107,13 +99,13 @@ extend:
 
 - 契约与登记表：`lib/upstream/platform-module.ts`（登记表本身零依赖，谁读登记表引它）、`lib/upstream/provider-kinds.ts`
 - 组合根：`lib/runtime/platform-modules.ts`（唯一 import 各平台模块并逐个登记的地方）
-- 各平台模块：`lib/<vendor>/index.ts`、`lib/kinds/**`
-- 消费方的改写：上面授权的 `lib/admin/login/sessions.ts`、`lib/account/login.ts`、`lib/core/quota-plugins.ts`、`lib/core/periodic.ts`、`lib/router/handle/{call,context}.ts`、`lib/router/routes.ts`、`lib/router/app.ts`、`lib/admin/upstreams/health.ts`、`lib/admin/accounts/credential.ts`、`lib/catalog/catalog-models.ts`、`router-proxy.ts`
+- 各平台模块与能力实现件：`lib/<vendor>/index.ts`、`lib/<vendor>/**`（战役期整目录授权）、`lib/kinds/**`
+- 消费方的改写：上面授权的 `lib/admin/login/sessions.ts`、`lib/account/login.ts`、`lib/core/quota-plugins.ts`、`lib/core/periodic.ts`、`lib/router/bootstrap.ts`、`lib/router/handle/{call,context}.ts`、`lib/router/routes.ts`、`lib/router/app.ts`、`lib/admin/upstreams/health.ts`、`lib/admin/accounts/credential.ts`、`lib/catalog/catalog-models.ts`、`router-proxy.ts`
 
 ## 边界
 
-- 平台模块文件（`lib/<vendor>/index.ts`）**不许** import `lib/router/**`、`lib/route/**`、`lib/admin/**`、`lib/catalog/**`：需要这些层的能力（转发适配器、目录适配器）写在组合根里挂上去，不写进平台文件。
-- 不改各平台目录里 `index.ts` 之外的实现文件（归 `be-upstreams` / `be-admin-platforms` / `be-admin-system`）；要新导出一个函数，先在报告里说明，由主代理另派。
+- 平台模块文件（`lib/<vendor>/index.ts`）**不许** import `lib/router/**`、`lib/route/**`、`lib/admin/**`、`lib/catalog/**`：需要这些层的能力（转发适配器）由组合根在登记时挂上去，不写进平台文件；住在厂商目录里的能力实现件（健康刷新、凭据探测、定时任务）同样不许引 `lib/admin/**` —— 厂商专属却住在 admin 层的代码要搬回厂商目录，搬不动先报告。
+- 契约文件 `lib/upstream/platform-module.ts` 只许 `import type`，不许有值 import；能力位的类型用上层文件的 `import type` 引。
 - 不改 `mise.toml`、`test/smoke.sh`、`tools/**`：新用例的接线由主代理做。
 - 不改 `web/**`、不改契约与生成物。
 - 设置分组（`system/config.ts` 里的七份 `CONFIG_GROUPS` 展开）不在本战役范围：设置必须在组合之前就能解析，那一份保持显式的数据展开。
