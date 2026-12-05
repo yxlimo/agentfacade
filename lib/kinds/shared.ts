@@ -35,6 +35,7 @@ export {
   type CredentialSlot,
   type CredentialView,
   type HealthSnapshot,
+  type ProviderKind,
   type QuotaView,
   type SlotReading,
   type TokenPlanView,

@@ -13,7 +13,7 @@
 import type { QuotaView, CreditLotView } from "../upstream/provider-kinds.ts";
 import type { ProviderRow } from "../platform/providers.ts";
 import { quotaProbe } from "../core/quota-state.ts";
-import { registerQuotaPlugin, type QuotaProbe } from "../core/quota-plugin-registry.ts";
+import type { QuotaPlugin, QuotaProbe } from "../core/quota-plugin-registry.ts";
 import { SENSENOVA_PLATFORM_BASE } from "./config.ts";
 // 插件 id 住在一个没有依赖的地方（lib/sensenova/quota-plugin-id.ts）：本模块与
 // register 互相引用，id 若在本模块里，register 在求值期读它就会撞上「还在初始化」。
@@ -111,7 +111,7 @@ export function senseNovaRecoverAt(usage: SenseNovaPoolUsage | null): number | n
   return exhausted ?? soonest;
 }
 
-export const senseNovaPoolsPlugin = registerQuotaPlugin({
+export const senseNovaPoolsPlugin: QuotaPlugin = {
   id: SENSE_NOVA_POOLS_PLUGIN_ID,
   label: "SenseNova 资源池",
   // 行上的地址是这台（迁移写进去的规范推理地址）的平台，额度插件就是本插件。
@@ -143,7 +143,7 @@ export const senseNovaPoolsPlugin = registerQuotaPlugin({
       views: senseNovaPoolsViews(account, usage),
     });
   },
-});
+};
 
 /**
  * 抛出来的东西翻成状态。

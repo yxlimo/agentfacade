@@ -48,7 +48,7 @@ export interface CompatiblePlatform {
    * 这一类平台默认的推理地址（不给就是没有）。
    *
    * 跟其它能力格一起登记进注册表：额度请求靠它分辨「行上的地址还是默认那台」
-   * （lib/core/quota-plugins.ts 的 quotaEndpointBase）。行上的地址还等于它时，额度问
+   * （lib/core/quota-plugin-registry.ts 的 quotaEndpointBase）。行上的地址还等于它时，额度问
    * 插件自己那台（门户、控制台、钱包）；用户把行指到别处时，跟着行走。
    */
   defaultBaseUrl?: string;

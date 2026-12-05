@@ -45,7 +45,7 @@ const { setSecret } = await import("../../../lib/store/index.ts");
 const { createOpenPlatform } = await import("../../../lib/platform/open-platforms.ts");
 const { insertVendorPlatform } = await import("../../shared/vendor-platform.ts");
 const { ensureSimulatedPlatform } = await import("../../shared/simulated-platform.ts");
-const { registerQuotaPlugin, allQuotaPlugins, quotaPluginOf } = await import("../../../lib/core/quota-plugins.ts");
+const { registerQuotaPlugin, allQuotaPlugins, quotaPluginOf } = await import("../../../lib/core/quota-plugin-registry.ts");
 const { pluginFieldOf } = await import("../../../lib/core/quota-plugin-credentials.ts");
 const { CredentialState } = await import("../../../lib/gen/agentfacade/admin/v1/admin_pb.ts");
 

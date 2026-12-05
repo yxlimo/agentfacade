@@ -36,7 +36,9 @@ const { SIMULATED_CLIENTS, platformCategoryOfKind } = await import(
   "../../lib/upstream/platform-catalog.ts"
 );
 const { store, closeStore } = await import("../../lib/store/index.ts");
-const { quotaPluginForBaseUrl } = await import("../../lib/core/quota-plugins.ts");
+const { quotaPluginForBaseUrl } = await import("../../lib/core/quota-plugin-registry.ts");
+// 登记在组合根：只引叶子拿到的是函数，注册表要有人拉过组合根才有内容。
+await import("../../lib/runtime/platform-modules.ts");
 
 const { insertVendorPlatform } = await import("../shared/vendor-platform.ts");
 /**

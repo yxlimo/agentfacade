@@ -90,7 +90,10 @@ const RULES: Rule[] = [
     id: "kinds",
     tasks: ["check:kinds"],
     patterns: [
+      "lib/runtime/**",
+      "lib/upstream/platform-module.ts",
       "lib/kinds/**",
+      "lib/upstream/provider-kinds.ts",
       "lib/minimax/**",
       "lib/qoder/**",
       "lib/workbuddy/**",
@@ -177,7 +180,7 @@ const RULES: Rule[] = [
   {
     id: "test-kinds",
     tasks: ["check:kinds"],
-    patterns: ["test/kinds/**"],
+    patterns: ["test/kinds/**", "test/runtime/**", "test/upstream/platform-module.ts"],
     why: "test/kinds 那一摊用例变了 → 跑 check:kinds",
   },
   {

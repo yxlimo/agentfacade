@@ -27,7 +27,7 @@ const {
   quotaPluginForBaseUrl,
   quotaPluginOf,
   registerQuotaPlugin,
-} = await import("../../lib/core/quota-plugins.ts");
+} = await import("../../lib/core/quota-plugin-registry.ts");
 import type { QuotaPlugin } from "../../lib/core/quota-plugin-registry.ts";
 // 种类与插件都是导入时登记的：导入它，它们才都在。
 await import("../../lib/kinds/index.ts");

@@ -201,7 +201,7 @@ const token = fs.readFileSync(path.join(DATA_DIR, "admin-token"), "utf8").trim()
 /**
  * 厂商那几行不再由代码补（平台行是用户在面板上自己建的）：网关那个库里要有的
  * 行，测试自己写进去。地址与插件照各适配器自己的默认（lib/upstream/provider-kinds.ts
- * 里那一类的默认地址、lib/core/quota-plugins.ts 里登记的插件 id）。
+ * 里那一类的默认地址、lib/runtime/platform-modules.ts 里登记的插件 id）。
  */
 const VENDOR_PLATFORMS: [string, string, string][] = [
   ["qiniu", "qiniu", "https://api.qnaigc.com/v1"],

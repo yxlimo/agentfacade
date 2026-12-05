@@ -13,7 +13,7 @@ import { catalogModelsFromRow } from "../catalog/catalog-models.ts";
 import { declareNoLoginFlow } from "../account/login-flow.ts";
 import { openPlatformKeyOf } from "../upstream/open-platform-credentials.ts";
 import { openPlatformOf } from "../platform/open-platforms.ts";
-import { fromUpstreamStatus, registerKind } from "../upstream/provider-kinds.ts";
+import { fromUpstreamStatus, type ProviderKind } from "../upstream/provider-kinds.ts";
 import { openPlatformPlan } from "./shared.ts";
 import { declareNoQuotaPlugin } from "../core/quota-plugin-registry.ts";
 import { anthropicPlatformChat, ANTHROPIC_VERSION, toAnthropicPlatform } from "../router/upstreams/open-platform.ts";
@@ -45,7 +45,7 @@ function anthropicStatus(provider: ProviderRow): Record<string, unknown> {
   };
 }
 
-registerKind({
+export const anthropicKind: ProviderKind = {
   kind: ANTHROPIC_PLATFORM_KIND_NAME,
   label: "Anthropic 兼容",
   // 面板上填一把 key 就行：没有登录这一说。
@@ -89,7 +89,7 @@ registerKind({
           signal,
         ),
     }),
-});
+};
 
 // 只有一把 API Key：没有会话，也没有额度接口要登。
 declareNoLoginFlow(ANTHROPIC_PLATFORM_KIND_NAME, "Anthropic 兼容平台用 API Key，没有会话登录");

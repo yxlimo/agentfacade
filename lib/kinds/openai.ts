@@ -19,15 +19,13 @@ import { openPlatformKeyOf } from "../upstream/open-platform-credentials.ts";
 // 从那里取而不是从 lib/platform/platforms.ts 转出来：环上的模块不能在求值期读别人的
 // 常量，转出来等于把环用回来了，现在能跑只靠依赖求值顺序。
 import { openPlatformOf, OPEN_PLATFORM_KIND_NAME } from "../platform/open-platforms.ts";
-// 引用即登记：开放平台按地址认插件，认的是登记表（lib/core/quota-plugin-registry.ts
-// 的 map）。登记的副作用集中在 hub（lib/core/quota-plugins.ts）：以前靠各家插件文件
-// 反向 import 额度端点函数被顺带加载，那函数退场后没人拉它了 —— 不在这里引
-// 一把，登记表在只走 kind 链的进程里是空的，按地址解析认不出任何插件。
-import "../core/quota-plugins.ts";
-import { fromUpstreamStatus } from "../upstream/provider-kinds.ts";
+// 额度插件与 kind 的登记都在组合根（lib/runtime/platform-modules.ts）：这里不再
+// 顺手引那个 hub。哪天有人只走 kind 这一条链、绕过了组合根，面板上的额度会
+// 全变「不知道」—— 那正是组合根存在的理由，不是在这里再引一次。
+import { fromUpstreamStatus, type ProviderKind } from "../upstream/provider-kinds.ts";
 import { openPlatformPlan } from "./shared.ts";
 import { outOfCreditsOf, quotaPluginIdOf, quotaViewsOf, recoverAtOf } from "../core/quota-state.ts";
-import { registerCompatiblePlatform } from "../router/compatible-platform.ts";
+import { registerCompatiblePlatform, type CompatiblePlatform } from "../router/compatible-platform.ts";
 import { catalogModelsFromRow, type CatalogModel } from "../catalog/catalog-models.ts";
 import type { ProviderRow } from "../platform/providers.ts";
 
@@ -62,7 +60,7 @@ function openPlatformStatus(provider: ProviderRow): Record<string, unknown> {
   };
 }
 
-export const openaiKind = registerCompatiblePlatform({
+const openAiKindDeclaration: CompatiblePlatform = {
   kind: OPEN_PLATFORM_KIND_NAME,
   label: "开放平台（OpenAI 兼容）",
   // 面板上填一把 key 就行：没有登录这一说。
@@ -90,7 +88,18 @@ export const openaiKind = registerCompatiblePlatform({
   outOfCredits: (provider, snapshot) => outOfCreditsOf(provider, snapshot, quotaPluginIdOf(provider)),
   // 没人知道它什么时候回来：null，不猜。
   recoverAt: (provider, snapshot) => recoverAtOf(provider, snapshot, quotaPluginIdOf(provider)),
-});
+};
+
+/**
+ * 登记开放平台那一类 kind。
+ *
+ * 组合根在固定位置上调用它：两个方言类的 kind 排在四个模拟客户端之后，面板上
+ * 的种类顺序就是这个位置。工厂本身会顺手 registerKind（它的既有行为），所以
+ * 这个函数只许调用一次。
+ */
+export function registerOpenAiKind(): ProviderKind {
+  return registerCompatiblePlatform(openAiKindDeclaration);
+}
 
 // 只有一把 API Key：没有会话，也没有额度接口要登。
 declareNoLoginFlow(OPEN_PLATFORM_KIND_NAME, "开放平台用 API Key，没有会话登录");

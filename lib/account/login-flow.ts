@@ -131,18 +131,42 @@ export interface LoginFlow<T = unknown> {
 
 const flows = new Map<string, LoginFlow<any>>();
 
-/** 登记一个平台的登录链。平台在模块加载时自己登记。 */
+// 登记推迟到第一次查询，不在求值期做：图里有环，求值期登记会读到邻居还没
+// 初始化的常量（组合根登记时踩过 zcode / sensenova / tokenrhythm 三家）。
+const initializers: (() => void)[] = [];
+let initialized = false;
+
+/** 排一件「第一次查询之前要做的事」；已经查过就直接做。 */
+export function addLoginFlowInitializer(fn: () => void): void {
+  if (initialized) {
+    fn();
+    return;
+  }
+  initializers.push(fn);
+}
+
+function ensureLoginFlows(): void {
+  if (initialized) return;
+  initialized = true;
+  for (const fn of initializers) fn();
+}
+
+/** 登记一个平台的登录链。谁来登记由组合根决定（lib/runtime/platform-modules.ts）。 */
 export function registerLoginFlow<T>(kind: string, flow: LoginFlow<T>): void {
+  // 同 registerKind：手工登记先让组合根登记完，否则第一次查询时会悄悄盖掉它。
+  ensureLoginFlows();
   flows.set(kind, flow);
 }
 
 /** 这个平台怎么登录；没登记就是 null（调用方要报错，不许兜底）。 */
 export function loginFlowOf(kind: string): LoginFlow<any> | null {
+  ensureLoginFlows();
   return flows.get(kind) ?? null;
 }
 
 /** 登记过的平台，给启动时的穷尽校验用。 */
 export function loginKinds(): string[] {
+  ensureLoginFlows();
   return [...flows.keys()].sort();
 }
 
@@ -156,6 +180,7 @@ const noFlows = new Map<string, string>();
 
 /** 这个平台为什么没有登录链；有 flow 或从没声明过都是 null。 */
 export function noLoginFlowReason(kind: string): string | null {
+  ensureLoginFlows();
   return noFlows.get(kind) ?? null;
 }
 
@@ -170,6 +195,7 @@ export function declareNoLoginFlow(kind: string, reason: string): void {
  * 收到一句 400。
  */
 export function assertLoginFlows(): void {
+  ensureLoginFlows();
   const missing = allKinds()
     .map((k) => k.kind)
     .filter((kind) => !flows.has(kind) && !noFlows.has(kind));

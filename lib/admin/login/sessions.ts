@@ -3,25 +3,15 @@ import crypto from "node:crypto";
 import { deleteCached, listCached, peekCached, setCached, withLock } from "../../store/index.ts";
 import { AuthError, authLog } from "../../account/credential.ts";
 import { dataDir } from "../../core/paths.ts";
-// Side-effect import: this module registers minimax's login flow
-import "../../minimax/oauth.ts";
+// 登录链不在这里登记：lib/runtime/platform-modules.ts 按固定顺序引各平台模块。
+// 这下面只留类型 —— 从前那一串副作用 import 少写一行，就有一个平台点「登录」时
+// 收到一句 400，而且没有任何东西变红。
 import type { DeviceAuthorization as MinimaxDeviceAuthorization } from "../../minimax/oauth.ts";
-// Side-effect import: this module registers qoder's login flow
-import "../../qoder/auth.ts";
 import type { DeviceAuthorization as QoderDeviceAuthorization } from "../../qoder/auth.ts";
 import { accountsOfPlatform, provider, type ProviderRow } from "../../platform/providers.ts";
-// Side-effect import: this module registers zcode's login flow
-import "../../zcode/auth.ts";
 import type { ZcodeLogin } from "../../zcode/auth.ts";
 import { beginLoginFlow, driveLogin, type LoginContext, type LoginMethod, type LoginTicket } from "../../account/login-flow.ts";
 import { regionOf as workBuddyRegionOf } from "../../workbuddy/auth.ts";
-// Side-effect import: this module registers tokenrhythm's login flow
-import "../../tokenrhythm/accounts.ts";
-// Side-effect import: this module registers sensenova's login flow
-import "../../sensenova/auth.ts";
-
-// Side-effect import: this module registers intern-ai's login flow
-import "../../intern-ai/login-flow.ts";
 
 /** 一次登录的状态。 */
 export type LoginStatus = "pending" | "approved" | "failed" | "expired" | "cancelled";
@@ -111,7 +101,7 @@ interface Started {
 
 /** MiniMax：设备流，有大字码。
  *
- * 登录链本身登记在 lib/minimax/oauth.ts 的 registerLoginFlow 里，这里只要把
+ * 登录链本身在 lib/minimax/oauth/login.ts 里声明，由组合根登记，这里只要把
  * 账号行的 id 交给它。 */
 async function startMinimax(accountId: string): Promise<Started> {
   const ctx: LoginContext = {
@@ -136,7 +126,7 @@ async function startMinimax(accountId: string): Promise<Started> {
 
 /** Qoder：设备流，但没有大字码（挑战是本地算的）。
  *
- * 登录链本身登记在 lib/qoder/auth.ts 的 registerLoginFlow 里，这里只要把
+ * 登录链本身在 lib/qoder/auth/login.ts 里声明，由组合根登记，这里只要把
  * 账号行的 id 交给它。 */
 async function startQoder(accountId: string): Promise<Started> {
   const ctx: LoginContext = {
@@ -161,7 +151,7 @@ async function startQoder(accountId: string): Promise<Started> {
 
 /** ZCode：浏览器 OAuth，CLI 那一套（init 拿链接，poll 拿 JWT）。
  *
- * 登录链本身登记在 lib/zcode/auth.ts 的 registerLoginFlow 里，这里只要把
+ * 登录链本身在 lib/zcode/auth.ts 里声明，由组合根登记，这里只要把
  * 账号行的 id 交给它。 */
 async function startZcode(accountId: string, platform = "zcode"): Promise<Started> {
   const ctx: LoginContext = {
@@ -186,7 +176,7 @@ async function startZcode(accountId: string, platform = "zcode"): Promise<Starte
 
 /** WorkBuddy：浏览器流，state 在服务端。
  *
- * 登录链本身登记在 lib/workbuddy/auth.ts 的 registerLoginFlow 里，这里只要把
+ * 登录链本身在 lib/workbuddy/auth/login.ts 里声明，由组合根登记，这里只要把
  * 账号行的 id 交给它。 */
 async function startWorkBuddy(accountId: string): Promise<Started> {
   const ctx: LoginContext = {

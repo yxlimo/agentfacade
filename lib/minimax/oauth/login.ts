@@ -1,9 +1,9 @@
 // lib/minimax/oauth/login.ts — the browser login, and the login flow the panel
-// drives (registered for lib/account/login-flow.ts).
+// drives (the composition root registers it for the `minimax` kind).
 import { log } from "../../core/log.ts";
 import { authLog, tokenFingerprint } from "../../account/credential.ts";
 import { providerSecretId } from "../../platform/providers.ts";
-import { registerLoginFlow, type LoginContext, type LoginTicket, type PollResult } from "../../account/login-flow.ts";
+import type { LoginContext, LoginFlow, LoginTicket, PollResult } from "../../account/login-flow.ts";
 import { AUDIENCE, CLIENT_ID, DEVICE_POLL_INTERVAL_MS, DEVICE_POLL_TIMEOUT_MS, SCOPES, dataDir, sessionId } from "./endpoints.ts";
 import { pollDeviceToken, pollDeviceTokenOnce, startDeviceAuthorization, type DeviceAuthorization } from "./device.ts";
 import { saveSession, type Session } from "./session.ts";
@@ -37,16 +37,23 @@ export async function login(providerId = "minimax"): Promise<Session> {
  * ------------------------------------------------------------------ */
 
 /**
- * MiniMax Code's login flow (registered for lib/account/login-flow.ts).
+ * MiniMax Code's login flow, registered for the `minimax` kind by the composition root.
  *
  * The waiting belongs to the framework: this only hands out a link and
  * answers one question at a time.
  */
-registerLoginFlow<Session>("minimax", {
+export const minimaxLoginFlow: LoginFlow<Session> = {
   method: "device",
   label: "minimax",
-  timeoutMs: DEVICE_POLL_TIMEOUT_MS,
-  pollIntervalMs: DEVICE_POLL_INTERVAL_MS,
+  // 这两个数住在 endpoints.ts，而 endpoints.ts 反过来经 platform/providers 回到
+  // 图上：谁先被求值谁就会读到对方还没初始化的常量（实测在这里炸过）。读到第一次
+  // 用为止，值不变。
+  get timeoutMs() {
+    return DEVICE_POLL_TIMEOUT_MS;
+  },
+  get pollIntervalMs() {
+    return DEVICE_POLL_INTERVAL_MS;
+  },
   begin: async (_ctx: LoginContext): Promise<LoginTicket> => {
     const auth = await startDeviceAuthorization();
     return {
@@ -79,4 +86,4 @@ registerLoginFlow<Session>("minimax", {
     saveSession(session, ctx.accountId, { force: true });
     return providerSecretId(ctx.accountId);
   },
-});
+};

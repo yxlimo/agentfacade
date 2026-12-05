@@ -18,7 +18,7 @@ import { openPlatformOf, OPEN_PLATFORM_KIND_NAME } from "../platform/open-platfo
 import { quotaPluginForBaseUrl, type QuotaPlugin } from "./quota-plugin-registry.ts";
 import type { HealthSnapshot, QuotaView } from "../upstream/provider-kinds.ts";
 import type { ProviderRow } from "../platform/providers.ts";
-import type { QuotaProbe } from "./quota-plugins.ts";
+import type { QuotaProbe } from "./quota-plugin-registry.ts";
 
 /**
  * 这个账号的额度归哪个插件问。

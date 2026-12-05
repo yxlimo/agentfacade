@@ -3,7 +3,7 @@
 import { log } from "../../core/log.ts";
 import { authLog, tokenFingerprint } from "../../account/credential.ts";
 import { providerSecretId } from "../../platform/providers.ts";
-import { registerLoginFlow, type LoginContext, type LoginTicket, type PollResult } from "../../account/login-flow.ts";
+import type { LoginContext, LoginFlow, LoginTicket, PollResult } from "../../account/login-flow.ts";
 import { CLIENT_ID, POLL_INTERVAL_MS, POLL_TIMEOUT_MS } from "./endpoints.ts";
 import { buildDeviceAuthorization, pollDeviceToken, pollDeviceTokenOnce, type DeviceAuthorization } from "./device.ts";
 import { dataDir, regionOf, saveSession, sessionId, type QoderSession } from "./session.ts";
@@ -41,7 +41,7 @@ export async function login(providerId = "qoder"): Promise<QoderSession> {
  * 端点），所以「开始」这一段不用问上游；轮询时上游用 404 说「用户还没点」，
  * 那是等待，不是失败。
  */
-registerLoginFlow<QoderSession>("qoder", {
+export const qoderLoginFlow: LoginFlow<QoderSession> = {
   method: "device",
   label: "qoder",
   timeoutMs: POLL_TIMEOUT_MS,
@@ -74,4 +74,4 @@ registerLoginFlow<QoderSession>("qoder", {
     saveSession(session, ctx.accountId, { force: true });
     return providerSecretId(ctx.accountId);
   },
-});
+};

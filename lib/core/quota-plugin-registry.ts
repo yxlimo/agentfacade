@@ -1,13 +1,10 @@
-// lib/quota-plugin-registry.ts — 额度插件登记表的那张 map。
+// lib/core/quota-plugin-registry.ts — 额度插件登记表：那张 map、登记、查询、声明。
 //
-// 单独成叶是有原因的：插件模块在自己的求值期就登记（import 即登记），而
-// lib/quota-plugins.ts 作为集中登记点反过来 import 各家插件 —— 这是一张环。
-// 环里谁先求值不一定，`const PLUGINS = new Map()` 若住在这张环上，先到的登记
-// 就会撞上 TDZ（实测如此）。map 与登记函数没有任何依赖，放在环外最浅处，谁先
-// 谁后都拿得到。
-//
-// 这个文件不做别的：登记表只有一张 map 与三个函数。读「这个平台怎么问额度」
-// 的其余部分在 lib/quota-plugins.ts。
+// 单独成叶、零业务依赖：登记推迟到第一次查询（见下面的 initializers），组合根
+// （lib/runtime/platform-modules.ts）在求值期只排队初始化闭包。以前各家插件文件
+// 在自己的求值期就登记、集中登记点又反过来 import 它们 —— 那是一张环，环里
+// 谁先求值不一定，`const PLUGINS = new Map()` 住在环上时先到的登记撞过 TDZ。
+// 现在登记不在求值期发生，这个文件也不引任何领域目录，谁先谁后都拿得到它。
 
 import type { QuotaState } from "./quota-state.ts";
 import type { QuotaView } from "../upstream/provider-kinds.ts";
@@ -83,6 +80,24 @@ export function sameQuotaBase(a: string, b: string): boolean {
 
 const PLUGINS = new Map<string, QuotaPlugin>();
 
+const initializers: (() => void)[] = [];
+let initialized = false;
+
+/** 排一件「第一次查询之前要做的事」（登记推迟到第一次查询，见 provider-kinds）。 */
+export function addQuotaPluginInitializer(fn: () => void): void {
+  if (initialized) {
+    fn();
+    return;
+  }
+  initializers.push(fn);
+}
+
+function ensureQuotaPlugins(): void {
+  if (initialized) return;
+  initialized = true;
+  for (const fn of initializers) fn();
+}
+
 /**
  * 登记一个插件。
  *
@@ -90,11 +105,14 @@ const PLUGINS = new Map<string, QuotaPlugin>();
  * id，「用的是哪一个」就没答案了，面板上会把一个平台的数字挂在另一个平台名下。
  */
 export function registerQuotaPlugin(plugin: QuotaPlugin): QuotaPlugin {
+  // 同 registerKind：手工登记先让组合根登记完。initialized 先置位，所以初始化里
+  // 的登记走到这里不会递归；地址冲突检查仍走不触发初始化的 servingPlugin。
+  ensureQuotaPlugins();
   if (PLUGINS.has(plugin.id)) {
     throw new Error(`额度插件 ${plugin.id} 注册了两次`);
   }
   for (const base of plugin.baseUrls) {
-    const owner = quotaPluginForBaseUrl(base);
+    const owner = servingPlugin(base);
     if (owner && owner.id !== plugin.id) {
       // 两个插件抢一个地址，「用的是哪一个」就没答案了：登记期就吵出来，
       // 别等到面板把一个平台的数字挂在另一个平台名下。
@@ -107,11 +125,13 @@ export function registerQuotaPlugin(plugin: QuotaPlugin): QuotaPlugin {
 
 /** 这个 id 的插件；没登记就是 null。 */
 export function quotaPluginOf(id: string): QuotaPlugin | null {
+  ensureQuotaPlugins();
   return PLUGINS.get(id) ?? null;
 }
 
 /** 登记过的全部插件。 */
 export function allQuotaPlugins(): QuotaPlugin[] {
+  ensureQuotaPlugins();
   return [...PLUGINS.values()];
 }
 
@@ -123,6 +143,12 @@ export function allQuotaPlugins(): QuotaPlugin[] {
  * 引 store/router —— 引用即登记的环已经踩过一次。
  */
 export function quotaPluginForBaseUrl(baseUrl: string): QuotaPlugin | null {
+  ensureQuotaPlugins();
+  return servingPlugin(baseUrl);
+}
+
+/** 纯查找，不触发初始化：registerQuotaPlugin 的地址冲突检查走这一条。 */
+function servingPlugin(baseUrl: string): QuotaPlugin | null {
   const base = String(baseUrl ?? "").trim();
   if (!base) return null;
   for (const plugin of PLUGINS.values()) {

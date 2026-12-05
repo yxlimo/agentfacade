@@ -30,7 +30,7 @@ import { writeSession } from "../account/session.ts";
 import { dataDir as sharedDataDir } from "../core/paths.ts";
 import { deleteSecret, getSecret, setSecret } from "../store/index.ts";
 import { providerSecretId } from "../platform/providers.ts";
-import { registerLoginFlow, type LoginContext, type LoginTicket, type SubmitInput } from "../account/login-flow.ts";
+import type { LoginContext, LoginFlow, LoginTicket, SubmitInput } from "../account/login-flow.ts";
 // 存下来的那份会话的形状是旧版本留下的：读之前先收窄。
 import { jsonObjectOf } from "../dialect/json-value.ts";
 // 地址住在 lib/tokenrhythm/config.ts（叶子模块）：这一层与 kinds 那一层互相
@@ -339,7 +339,7 @@ export async function sessionFor(accountId: string): Promise<TokenRhythmSession>
  * 面板上就是账号密码：没有链接，没有轮询，一次提交就完事。会话在 commit 那
  * 一步落库 —— 那是唯一写它的地方。
  */
-registerLoginFlow<TokenRhythmSession>("tokenrhythm", {
+export const tokenRhythmLoginFlow: LoginFlow<TokenRhythmSession> = {
   method: "password",
   label: "账号密码",
   begin: async (_ctx: LoginContext): Promise<LoginTicket> => ({
@@ -370,4 +370,4 @@ registerLoginFlow<TokenRhythmSession>("tokenrhythm", {
     saveSession(session, { force: true });
     return providerSecretId(ctx.accountId);
   },
-});
+};

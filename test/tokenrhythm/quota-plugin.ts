@@ -36,7 +36,7 @@ const { saveTokenRhythmCredential, saveSession: saveTokenRhythmSession, loadSess
 const { resetTokenRhythmStatusCache } = await import("../../lib/tokenrhythm/wallet.ts");
 const { platformApi: twPlatformApi } = await import("../../lib/tokenrhythm/platform.ts");
 const { createOpenPlatform, openPlatformOf } = await import("../../lib/platform/open-platforms.ts");
-const { quotaPluginForBaseUrl } = await import("../../lib/core/quota-plugins.ts");
+const { quotaPluginForBaseUrl } = await import("../../lib/core/quota-plugin-registry.ts");
 const { insertVendorPlatform } = await import("../shared/vendor-platform.ts");
 
 /** 深比较：键的顺序不算差别。 */

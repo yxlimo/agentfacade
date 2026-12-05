@@ -8,7 +8,7 @@ import {
   currentHealthSnapshot,
   fromUpstreamStatus,
   refusedByCurrentSession,
-  registerKind,
+  type ProviderKind,
   sessionOnlyPlan,
   vendorProbeOf,
   type CreditLotView,
@@ -76,7 +76,7 @@ function qoderQuotas(provider: ProviderRow, snapshot: HealthSnapshot): QuotaView
   ];
 }
 
-registerKind({
+export const qoderKind: ProviderKind = {
   kind: "qoder",
   label: "Qoder",
   login: "device",
@@ -134,4 +134,4 @@ registerKind({
     const at = Date.parse(String(credits.resetsAt));
     return Number.isFinite(at) && at > Date.now() ? at : null;
   },
-});
+};

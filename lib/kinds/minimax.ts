@@ -9,7 +9,7 @@ import {
   fromUpstreamStatus,
   isIgnoredPlanWindow,
   refusedByCurrentSession,
-  registerKind,
+  type ProviderKind,
   tokenPlanView,
   vendorProbeOf,
   type HealthSnapshot,
@@ -132,7 +132,7 @@ function planRecovery(windows: MiniMaxQuotaWindow[], now = Date.now()): number |
   return exhausted ?? soonest;
 }
 
-registerKind({
+export const minimaxKind: ProviderKind = {
   kind: "minimax",
   label: "MiniMax Code",
   login: "device",
@@ -191,4 +191,4 @@ registerKind({
     const windows = (mine.tokenPlan?.windows ?? []) as MiniMaxQuotaWindow[];
     return planRecovery(windows);
   },
-});
+};

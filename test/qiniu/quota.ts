@@ -32,7 +32,7 @@ import type { QiniuQuota } from "../../lib/qiniu/quota.ts";
 await import("../../lib/kinds/index.ts");
 const { platformOfAny } = await import("../../lib/platform/platforms.ts");
 const { updateOpenPlatform, syncPlatformModels, openPlatformOf } = await import("../../lib/platform/open-platforms.ts");
-const { quotaPluginOf, quotaPluginForBaseUrl } = await import("../../lib/core/quota-plugins.ts");
+const { quotaPluginOf, quotaPluginForBaseUrl } = await import("../../lib/core/quota-plugin-registry.ts");
 // 参考值那一层（共性表）：上游一个参数也没报时，公布的就是它那一份。
 const { commonTraitsOf } = await import("../../lib/catalog/common-model-traits.ts");
 const { addAccount, provider: providerRow } = await import("../../lib/platform/providers.ts");
@@ -415,7 +415,7 @@ check(
   String(openPlatformOf("qiniu")?.baseUrl),
 );
 // 插件登记：迁移后的行（kind=openai + quota_plugin=qiniu）必须取得到插件实例。
-// 登记集中在 lib/core/quota-plugins.ts（引用即登记），没人登记的话额度全变「不知道」。
+// 登记集中在 lib/runtime/platform-modules.ts（平台模块由它登记），没人登记的话额度全变「不知道」。
 check("额度插件登记了", quotaPluginOf("qiniu") === qiniuQuotaPlugin, String(quotaPluginOf("qiniu")?.id));
 check(
   "行上的地址是七牛的规范推理地址 → 插件按它认出来",

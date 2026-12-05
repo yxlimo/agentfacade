@@ -5,7 +5,7 @@
 // 的状态（没填 cookie / 凭据被拒 / 被限流 / 问不到）。
 
 import { quotaProbe, type QuotaState } from "../core/quota-state.ts";
-import { registerQuotaPlugin } from "../core/quota-plugin-registry.ts";
+import type { QuotaPlugin } from "../core/quota-plugin-registry.ts";
 import type { CreditLotView, QuotaView } from "../upstream/provider-kinds.ts";
 import type { ProviderRow } from "../platform/providers.ts";
 import { qiniuPortalCookie, QINIU_ACCOUNT_FIELD } from "./account.ts";
@@ -76,7 +76,7 @@ export function qiniuQuotas(account: ProviderRow, payload: unknown): QuotaView[]
   ];
 }
 
-export const qiniuQuotaPlugin = registerQuotaPlugin({
+export const qiniuQuotaPlugin: QuotaPlugin = {
   id: QINIU_QUOTA_PLUGIN_ID,
   label: "七牛云资源包",
   // 行上的地址是这台（迁移写进去的规范推理地址）的平台，额度插件就是本插件。
@@ -109,7 +109,7 @@ export const qiniuQuotaPlugin = registerQuotaPlugin({
     // 资源包不会自己长回来：见底了只能再买一个，没有「什么时候回来」这个时刻。
     return quotaProbe("ok", summary, { views: qiniuQuotas(account, quota) });
   },
-});
+};
 
 /** 门户那边的原因，翻成状态。 */
 function stateOfReason(reason: "unauthorized" | "rate_limited" | "unknown"): QuotaState {

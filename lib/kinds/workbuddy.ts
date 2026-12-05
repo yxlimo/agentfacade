@@ -8,7 +8,7 @@ import {
   currentHealthSnapshot,
   fromUpstreamStatus,
   refusedByCurrentSession,
-  registerKind,
+  type ProviderKind,
   sessionOnlyPlan,
   vendorProbeOf,
   type HealthSnapshot,
@@ -92,7 +92,7 @@ function amount(value: number): string {
   return String(Number(n.toFixed(2)));
 }
 
-registerKind({
+export const workbuddyKind: ProviderKind = {
   kind: "workbuddy",
   label: "WorkBuddy",
   login: "browser",
@@ -128,4 +128,4 @@ registerKind({
     const resources = probe.value as WorkBuddyResources;
     return Number(resources.total ?? 0) <= 0;
   },
-});
+};

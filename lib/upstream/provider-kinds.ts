@@ -19,13 +19,16 @@ import type { CatalogModel } from "../catalog/catalog-models.ts";
 import type { Dialect } from "../router/deliver.ts";
 import type { Route } from "../router/routes.ts";
 // 只为快照里那一桶的类型：额度插件问回来的结论。
-import type { QuotaProbe } from "../core/quota-plugins.ts";
+import type { QuotaProbe } from "../core/quota-plugin-registry.ts";
 // 只为 `dispatch` 的参数类型：upstreams/tokenrhythm.ts 从这边取 kindOf，值上不互相引用。
 import type { UpstreamContext } from "../router/upstreams/index.ts";
 // 人工元数据那一层：注册表是它唯一的调用方（见 registerKind）。这一条引用只
 // 引 lib/store/index.ts 与叶子模块，不会再绕回这里 —— 否则注册表求值期的顺序就成了
 // 隐患。
 import { applyModelOverrides } from "../catalog/model-overrides.ts";
+// 顺序表在零依赖的契约文件里（platform-module.ts 只 `import type`），
+// 所以这一条不会把图牵回来。
+import { platformOrderIndex } from "./platform-module.ts";
 /** 面板上登录的方式。 */
 export type ProviderLoginMethod = "device" | "browser" | "password" | "code" | "api_key";
 
@@ -650,6 +653,26 @@ function credentialStateOf(status: string): CredentialState {
 
 const REGISTRY = new Map<string, ProviderKind>();
 
+// 登记推迟到第一次查询，不在模块求值期做：图里有环，求值期登记就会有人去读
+// 邻居还没初始化的常量（踩过：组合根读某家的 kind 时那家正在求值）。
+const initializers: (() => void)[] = [];
+let initialized = false;
+
+/** 排一件「第一次查询之前要做的事」；已经查过就直接做。 */
+export function addKindInitializer(fn: () => void): void {
+  if (initialized) {
+    fn();
+    return;
+  }
+  initializers.push(fn);
+}
+
+function ensureKinds(): void {
+  if (initialized) return;
+  // 先置位：初始化里再调 registerKind 不该重来一遍
+  initialized = true;
+  for (const fn of initializers) fn();
+}
 /**
  * 登记一个种类。
  *
@@ -659,6 +682,9 @@ const REGISTRY = new Map<string, ProviderKind>();
  * 直接从这一层登记；按家接，迟早漏掉一个（qoder / minimax / zcode 那次就漏了）。
  */
 export function registerKind(kind: ProviderKind): void {
+  // 手工登记（测试顶掉某个真种类）必须排在组合根的登记之后：不先完成初始化，
+  // 第一次查询才跑的初始化会把它悄悄盖掉（test/core/periodic.ts 栽过）。
+  ensureKinds();
   REGISTRY.set(kind.kind, {
     ...kind,
     models: (provider) => applyModelOverrides(provider.platform, kind.models(provider)),
@@ -667,6 +693,7 @@ export function registerKind(kind: ProviderKind): void {
 
 /** 一个种类。 */
 export function kindOf(kind: string): ProviderKind | null {
+  ensureKinds();
   return REGISTRY.get(kind) ?? null;
 }
 
@@ -683,9 +710,15 @@ export function policiesOfKind(kind: string): ProviderPolicy[] {
   return kindOf(kind)?.policies ?? ["single"];
 }
 
-/** 全部种类。 */
+/**
+ * 全部种类，按 lib/upstream/platform-module.ts 那份显式顺序。
+ *
+ * 顺序不按登记先后：登记什么时候发生取决于谁先查，而面板的选手顺序不能
+ * 取决于那个。
+ */
 export function allKinds(): ProviderKind[] {
-  return [...REGISTRY.values()];
+  ensureKinds();
+  return [...REGISTRY.values()].sort((a, b) => platformOrderIndex(a.kind) - platformOrderIndex(b.kind));
 }
 
 /**

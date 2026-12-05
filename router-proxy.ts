@@ -25,6 +25,9 @@
 //   Anthropic → Qoder  converted to Anthropic on the way in
 //   Anthropic → MiniMax passes through
 
+// Registration comes first: this registers every platform module (kinds, login
+// chains, quota plugins) before anything below reads the registries.
+import "./lib/runtime/platform-modules.ts";
 import { log } from "./lib/core/log.ts";
 import { configNumber, configString, logConfig } from "./lib/system/config.ts";
 import { deleteSecret, listSecrets } from "./lib/store/index.ts";
@@ -79,10 +82,9 @@ if (clearAt >= 0) {
 // 时候，留着写死的那份引导值，等第一次抓取换掉它。
 initWorkBuddyCatalog();
 
-// 这里才是「所有模块都加载完了」的那一刻。新接一个平台只写了 registerKind、
-// 忘了登记登录链（或声明「没有」），这里当场报出来，而不是等人在面板上点
-// 「登录」才收到一句 400。放在 kinds/index.ts 里不行：那个文件被 import
-// 的时机比各模块登记 flow 早。
+// 所有平台模块都加载完了的那一刻。新接一个平台只在
+// lib/runtime/platform-modules.ts 里写一个模块、忘了登录链（或声明「没有」），
+// 这里当场报出来，而不是等人在面板上点「登录」才收到一句 400。
 assertLoginFlows();
 
 const server = app.listen(PORT, HOST, () => {

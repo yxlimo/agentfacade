@@ -67,7 +67,9 @@ const { createOpenPlatform, openPlatformOf } = await import("../../lib/platform/
 const { addAccount } = await import("../../lib/platform/providers.ts");
 const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
 const { refreshOpenPlatformCatalog } = await import("../../lib/upstream/open-platform-catalog.ts");
-const { quotaPluginForBaseUrl } = await import("../../lib/core/quota-plugins.ts");
+const { quotaPluginForBaseUrl } = await import("../../lib/core/quota-plugin-registry.ts");
+// 登记在组合根：只引叶子拿到的是函数，注册表要有人拉过组合根才有内容。
+await import("../../lib/runtime/platform-modules.ts");
 const { insertVendorPlatform } = await import("../shared/vendor-platform.ts");
 
 /** 一个最小的账号行：这几家的 models() 只看 kind（只有开放平台那一类看平台行）。 */

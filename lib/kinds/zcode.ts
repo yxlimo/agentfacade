@@ -6,7 +6,7 @@
 import { zcodeCatalogModels } from "../catalog/catalog-models.ts";
 import {
   fromUpstreamStatus,
-  registerKind,
+  type ProviderKind,
   sessionOnlyPlan,
   vendorProbeOf,
   type HealthSnapshot,
@@ -315,7 +315,7 @@ function zcodeQuotas(provider: ProviderRow, snapshot: HealthSnapshot): QuotaView
   });
 }
 
-registerKind({
+export const zcodeKind: ProviderKind = {
   kind: "zcode",
   label: "ZCode",
   login: "browser",
@@ -385,4 +385,4 @@ registerKind({
     }
     return soonest;
   },
-});
+};

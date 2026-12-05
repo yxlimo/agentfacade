@@ -14,7 +14,7 @@
 import type { BalanceLotView, QuotaView } from "../upstream/provider-kinds.ts";
 import type { ProviderRow } from "../platform/providers.ts";
 import { quotaProbe } from "../core/quota-state.ts";
-import { registerQuotaPlugin, type QuotaProbe } from "../core/quota-plugin-registry.ts";
+import type { QuotaPlugin, QuotaProbe } from "../core/quota-plugin-registry.ts";
 import { tokenRhythmStatuses, type TokenRhythmAccountStatus } from "./wallet.ts";
 import { TOKENRHYTHM_INFER_BASE } from "./config.ts";
 // 插件 id 住在一个没有依赖的地方（lib/tokenrhythm/quota-plugin-id.ts）：本模块与
@@ -84,7 +84,7 @@ export function tokenRhythmRecoverAt(status: TokenRhythmAccountStatus | null): n
   return next > now ? next : null;
 }
 
-export const tokenRhythmWalletPlugin = registerQuotaPlugin({
+export const tokenRhythmWalletPlugin: QuotaPlugin = {
   id: TOKENRHYTHM_WALLET_PLUGIN_ID,
   label: "TokenRhythm 钱包",
   // 行上的地址是推理那台（随 env 走：测试与自建都改同一把变量）的平台，
@@ -117,7 +117,7 @@ export const tokenRhythmWalletPlugin = registerQuotaPlugin({
       views: tokenRhythmWalletViews(account, mine),
     });
   },
-});
+};
 
 /**
  * 没读到钱包时，翻成哪一种状态。

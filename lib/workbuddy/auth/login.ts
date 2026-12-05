@@ -1,7 +1,7 @@
 import { log } from "../../core/log.ts";
 import { AuthError, authLog, tokenFingerprint } from "../../account/credential.ts";
 import { providerSecretId } from "../../platform/providers.ts";
-import { beginLoginFlow, driveLogin, registerLoginFlow, type LoginContext } from "../../account/login-flow.ts";
+import { beginLoginFlow, driveLogin, type LoginContext, type LoginFlow } from "../../account/login-flow.ts";
 import { dataDir, jwtExp, jwtUid, normalizeEpoch, regionOf, saveSession, sessionId, type WorkBuddySession } from "./session.ts";
 import { authHeaders, requestJson } from "./http.ts";
 import { AUTH_STATE_PATH, AUTH_TOKEN_PATH, ENDPOINTS, LOGIN_ACCOUNT_PATH } from "./endpoints.ts";
@@ -142,7 +142,7 @@ function loginContext(providerId: string): LoginContext {
  * `pollLogin` 自己就在里头等到批准或者窗口过期，所以这一条只问一轮：返回
  * 的是终态，抛出来的错（被拒、超时）也原样往上走。
  */
-registerLoginFlow<WorkBuddySession>("workbuddy", {
+export const workbuddyLoginFlow: LoginFlow<WorkBuddySession> = {
   method: "browser",
   label: "workbuddy",
   pollIntervalMs: POLL_INTERVAL_MS,
@@ -166,7 +166,7 @@ registerLoginFlow<WorkBuddySession>("workbuddy", {
     saveSession(session, ctx.accountId, { force: true });
     return providerSecretId(ctx.accountId);
   },
-});
+};
 
 /**
  * 登录：建 state → 用户在浏览器里登录 → 轮询 → 存会话。

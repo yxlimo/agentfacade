@@ -15,7 +15,7 @@ import { log } from "../core/log.ts";
 import type { CreditLotView, QuotaView } from "../upstream/provider-kinds.ts";
 import type { ProviderRow } from "../platform/providers.ts";
 import { quotaProbe } from "../core/quota-state.ts";
-import { registerQuotaPlugin, type QuotaProbe } from "../core/quota-plugin-registry.ts";
+import type { QuotaPlugin, QuotaProbe } from "../core/quota-plugin-registry.ts";
 import { INTERN_AI_DISCOVERY_BASE } from "./config.ts";
 // 插件 id 住在一个没有依赖的地方（lib/intern-ai/quota-plugin-id.ts）：本模块与
 // register 互相引用，id 若在本模块里，register 在求值期读它就会撞上「还在初始化」。
@@ -171,7 +171,7 @@ export function internAiRecoverAt(credits: InternAiCredits): number | null {
   return soonest;
 }
 
-export const internAiCreditsPlugin = registerQuotaPlugin({
+export const internAiCreditsPlugin: QuotaPlugin = {
   id: INTERN_AI_CREDITS_PLUGIN_ID,
   label: "书生·端砚墨点",
   // 行上的地址是这台（迁移写进去的规范推理地址）的平台，额度插件就是本插件。
@@ -216,7 +216,7 @@ export const internAiCreditsPlugin = registerQuotaPlugin({
       views: internAiCreditsViews(account, credits),
     });
   },
-});
+};
 
 /**
  * 抛出来的东西翻成状态。

@@ -18,7 +18,7 @@ process.env.FACADE_DATA_DIR = DATA_DIR;
 fs.rmSync(DATA_DIR, { recursive: true, force: true });
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
 
-const { quotaPluginForBaseUrl } = await import("../../lib/core/quota-plugins.ts");
+const { quotaPluginForBaseUrl } = await import("../../lib/core/quota-plugin-registry.ts");
 // 种类与插件都是导入时登记的：导入它，它们才都在。
 await import("../../lib/kinds/index.ts");
 const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");

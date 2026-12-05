@@ -15,12 +15,7 @@
 //     通用层（lib/admin/login/exchange.ts）只按登记分派，不认平台名。
 
 import { providerSecretId } from "../account/credential-ids.ts";
-import {
-  registerLoginFlow,
-  type LoginOutcome,
-  type LoginTicket,
-  type SubmitInput,
-} from "../account/login-flow.ts";
+import type { LoginFlow, LoginOutcome, LoginTicket, SubmitInput } from "../account/login-flow.ts";
 import {
   exchangeCode as exchangeInternAiCode,
   importToken as importInternAiToken,
@@ -63,7 +58,7 @@ function internAiHasKey(accountId: string): boolean {
   return Boolean(internAiDiscoveryKey(storedAccount(accountId)?.discoveryKey));
 }
 
-registerLoginFlow<InternAiLogin>("intern-ai", {
+export const internAiLoginFlow: LoginFlow<InternAiLogin> = {
   method: "token",
   label: "书生·端砚",
   begin: async (): Promise<LoginTicket> => ({
@@ -117,4 +112,4 @@ registerLoginFlow<InternAiLogin>("intern-ai", {
       accountId: ctx.accountId,
     };
   },
-});
+};

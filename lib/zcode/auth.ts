@@ -22,12 +22,7 @@ import { deleteSecret } from "../store/index.ts";
 import { providerSecretId } from "../account/credential-ids.ts";
 import { deriveDeviceIdentity, deviceSalt } from "../upstream/device-identity.ts";
 import { dataDir } from "../core/paths.ts";
-import {
-  registerLoginFlow,
-  type LoginContext,
-  type LoginTicket,
-  type PollResult,
-} from "../account/login-flow.ts";
+import type { LoginContext, LoginFlow, LoginTicket, PollResult } from "../account/login-flow.ts";
 import type { Json } from "../core/json.ts";
 
 /** ZCode 自己的站点。 */
@@ -294,11 +289,11 @@ export function zcodeStatus(providerId = "zcode"): Record<string, unknown> {
  * ------------------------------------------------------------------ */
 
 /**
- * ZCode 的登录链（登记给 lib/account/login-flow.ts）。
+ * ZCode 的登录链（组合根登记给 `zcode` 这一 kind）。
  *
  * 轮询的节奏与窗口判定都交给框架：这一段只管「给一条链接」与「问一次」。
  */
-registerLoginFlow<ZcodeSession>("zcode", {
+export const zcodeLoginFlow: LoginFlow<ZcodeSession> = {
   method: "browser",
   label: "zcode",
   timeoutMs: ZCODE_POLL_TIMEOUT_MS,
@@ -324,4 +319,4 @@ registerLoginFlow<ZcodeSession>("zcode", {
   // 会话已经在 pollLogin 批准时存过了，这里不再存一次：存两次会把刚写好的
   // 会话当成「更旧的那份」再写一遍。
   commit: (ctx: LoginContext) => providerSecretId(ctx.accountId),
-});
+};

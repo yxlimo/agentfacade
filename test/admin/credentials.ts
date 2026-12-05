@@ -852,7 +852,7 @@ await (async () => {
   //
   // 这里用一个两段字段的额度插件（测试自己登记的，代码里没有这个插件）。
 
-  const { registerQuotaPlugin } = await import("../../lib/core/quota-plugins.ts");
+  const { registerQuotaPlugin } = await import("../../lib/core/quota-plugin-registry.ts");
   const { pluginFieldOf } = await import("../../lib/core/quota-plugin-credentials.ts");
 
   registerQuotaPlugin({
