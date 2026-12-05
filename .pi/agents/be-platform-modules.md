@@ -39,6 +39,7 @@ extend:
       - lib/router/bootstrap.ts
       - lib/router/handle/call.ts
       - lib/router/handle/context.ts
+      - lib/router/compatible-platform.ts
       - lib/router/routes.ts
       - lib/router/app.ts
       - lib/admin/upstreams/health.ts
@@ -100,7 +101,7 @@ extend:
 - 契约与登记表：`lib/upstream/platform-module.ts`（登记表本身零依赖，谁读登记表引它）、`lib/upstream/provider-kinds.ts`
 - 组合根：`lib/runtime/platform-modules.ts`（唯一 import 各平台模块并逐个登记的地方）
 - 各平台模块与能力实现件：`lib/<vendor>/index.ts`、`lib/<vendor>/**`（战役期整目录授权）、`lib/kinds/**`
-- 消费方的改写：上面授权的 `lib/admin/login/sessions.ts`、`lib/account/login.ts`、`lib/core/quota-plugins.ts`、`lib/core/periodic.ts`、`lib/router/bootstrap.ts`、`lib/router/handle/{call,context}.ts`、`lib/router/routes.ts`、`lib/router/app.ts`、`lib/admin/upstreams/health.ts`、`lib/admin/accounts/credential.ts`、`lib/catalog/catalog-models.ts`、`router-proxy.ts`
+- 消费方的改写：上面授权的 `lib/admin/login/sessions.ts`、`lib/account/login.ts`、`lib/core/quota-plugins.ts`、`lib/core/periodic.ts`、`lib/router/bootstrap.ts`、`lib/router/compatible-platform.ts`、`lib/router/handle/{call,context}.ts`、`lib/router/routes.ts`、`lib/router/app.ts`、`lib/admin/upstreams/health.ts`、`lib/admin/accounts/credential.ts`、`lib/catalog/catalog-models.ts`、`router-proxy.ts`
 
 ## 边界
 
