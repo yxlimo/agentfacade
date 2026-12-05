@@ -22,10 +22,11 @@ import { openPlatformOf, OPEN_PLATFORM_KIND_NAME } from "../platform/open-platfo
 // 额度插件与 kind 的登记都在组合根（lib/runtime/platform-modules.ts）：这里不再
 // 顺手引那个 hub。哪天有人只走 kind 这一条链、绕过了组合根，面板上的额度会
 // 全变「不知道」—— 那正是组合根存在的理由，不是在这里再引一次。
-import { fromUpstreamStatus, type ProviderKind } from "../upstream/provider-kinds.ts";
+import { fromUpstreamStatus } from "../upstream/provider-kinds.ts";
+import type { PlatformModule } from "../upstream/platform-module.ts";
 import { openPlatformPlan } from "./shared.ts";
 import { outOfCreditsOf, quotaPluginIdOf, quotaViewsOf, recoverAtOf } from "../core/quota-state.ts";
-import { registerCompatiblePlatform, type CompatiblePlatform } from "../router/compatible-platform.ts";
+import { compatiblePlatformKind, type CompatiblePlatform } from "./compatible-platform.ts";
 import { catalogModelsFromRow, type CatalogModel } from "../catalog/catalog-models.ts";
 import type { ProviderRow } from "../platform/providers.ts";
 
@@ -60,7 +61,14 @@ function openPlatformStatus(provider: ProviderRow): Record<string, unknown> {
   };
 }
 
-const openAiKindDeclaration: CompatiblePlatform = {
+/**
+ * 开放平台那一类的声明。
+ *
+ * 组合根拿它做两件事：造 kind（compatiblePlatformKind），以及造转发适配器
+ * （lib/router/compatible-platform.ts 的 openAiPlatformDeliver）。所以这一段只描述
+ * 平台是什么，不说怎么登记、也不说请求怎么发 —— 那两件都要碰别的层。
+ */
+export const openAiPlatformDeclaration: CompatiblePlatform = {
   kind: OPEN_PLATFORM_KIND_NAME,
   label: "开放平台（OpenAI 兼容）",
   // 面板上填一把 key 就行：没有登录这一说。
@@ -90,16 +98,21 @@ const openAiKindDeclaration: CompatiblePlatform = {
   recoverAt: (provider, snapshot) => recoverAtOf(provider, snapshot, quotaPluginIdOf(provider)),
 };
 
+const openAiKind = compatiblePlatformKind(openAiPlatformDeclaration);
+
 /**
- * 登记开放平台那一类 kind。
+ * 开放平台这一类，作为一个平台模块。
  *
- * 组合根在固定位置上调用它：两个方言类的 kind 排在四个模拟客户端之后，面板上
- * 的种类顺序就是这个位置。工厂本身会顺手 registerKind（它的既有行为），所以
- * 这个函数只许调用一次。
+ * 只有 kind：这一类没有登录链、没有额度插件，也没有会话要保活。请求怎么发出去
+ * 由组合根挂上的 deliver 说（两个开放平台方言各一个适配器），不写在这里 ——
+ * 写在这里就等于让模块文件引 router。
  */
-export function registerOpenAiKind(): ProviderKind {
-  return registerCompatiblePlatform(openAiKindDeclaration);
-}
+export const openAiModule: PlatformModule = {
+  id: OPEN_PLATFORM_KIND_NAME,
+  get kind() {
+    return openAiKind;
+  },
+};
 
 // 只有一把 API Key：没有会话，也没有额度接口要登。
 declareNoLoginFlow(OPEN_PLATFORM_KIND_NAME, "开放平台用 API Key，没有会话登录");

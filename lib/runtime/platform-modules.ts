@@ -36,8 +36,8 @@ import { xinghuoModule } from "../xinghuo/index.ts";
 import { sensenovaModule } from "../sensenova/index.ts";
 import { internAiModule } from "../intern-ai/index.ts";
 import { tokenRhythmModule } from "../tokenrhythm/index.ts";
-import { anthropicKind } from "../kinds/anthropic.ts";
-import { registerOpenAiKind } from "../kinds/openai.ts";
+import { anthropicModule, anthropicPlatformDeclaration } from "../kinds/anthropic.ts";
+import { openAiModule, openAiPlatformDeclaration } from "../kinds/openai.ts";
 
 // What the router plugs into a platform: the forwarding adapters (they need the
 // request context) and the work that follows a fresh session. The platform
@@ -46,6 +46,9 @@ import { toMinimax } from "../router/upstreams/minimax.ts";
 import { toQoder } from "../router/upstreams/qoder.ts";
 import { toWorkBuddy } from "../router/upstreams/workbuddy.ts";
 import { toZcode } from "../router/upstreams/zcode.ts";
+// 两个开放平台方言的转发也住在 router 那一层（lib/router/compatible-platform.ts）：
+// 声明在这里，怎么把请求发出去在那里，挂上来是这一行。
+import { anthropicPlatformDeliver, openAiPlatformDeliver } from "../router/compatible-platform.ts";
 /**
  * Queue one module and every capability it declares.
  *
@@ -143,10 +146,15 @@ register(() => xinghuoModule);
 register(() => sensenovaModule);
 register(() => internAiModule);
 register(() => tokenRhythmModule);
-// The two open-platform kinds close the list, and they are kinds only: a
-// platform row the user adds carries its own address, key and catalog, so the
-// code contributes no login chain and no platform module. openai's kind is built
-// by a factory that registers it on the way out (registerCompatiblePlatform), so
-// it is called here.
-addKindInitializer(() => registerOpenAiKind());
-addKindInitializer(() => registerKind(anthropicKind));
+// The two open platforms close the list. They are kinds only — a platform row the
+// user adds carries its own address, key and catalog — but they still go through
+// `register` like everyone else: one line per platform, and what the router plugs
+// in is the same slot as for the simulated clients. Two dialects, two adapters.
+register(
+  () => openAiModule,
+  attach({ deliver: () => openAiPlatformDeliver(openAiPlatformDeclaration) }),
+);
+register(
+  () => anthropicModule,
+  attach({ deliver: () => anthropicPlatformDeliver(anthropicPlatformDeclaration) }),
+);

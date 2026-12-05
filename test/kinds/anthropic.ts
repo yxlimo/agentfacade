@@ -187,6 +187,7 @@ const upstreamBase = `http://127.0.0.1:${upstreamPort}`;
 
 const { app } = await import("../../lib/router/app.ts");
 const { kindOf, policiesOfKind } = await import("../../lib/upstream/provider-kinds.ts");
+const { platformModuleOfKind } = await import("../../lib/upstream/platform-module.ts");
 const { createOpenPlatform, openPlatformOf } = await import("../../lib/platform/open-platforms.ts");
 const { addAccount } = await import("../../lib/platform/providers.ts");
 const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
@@ -270,10 +271,11 @@ check(
   PLATFORM_KIND_OPTIONS.some((option) => option.kind === "anthropic"),
   PLATFORM_KIND_OPTIONS.map((option) => option.kind).join(","),
 );
+const kindRecord = kind as unknown as Record<string, unknown> | null;
 check(
-  "它有 dispatch（路由认得出怎么发）",
-  typeof kind?.dispatch === "function",
-  typeof kind?.dispatch,
+  "它自己不带 dispatch：请求怎么发由组合根挂上的 deliver 说",
+  !("dispatch" in (kindRecord ?? {})) && typeof platformModuleOfKind("anthropic")?.deliver === "function",
+  `${"dispatch" in (kindRecord ?? {})} / ${typeof platformModuleOfKind("anthropic")?.deliver}`,
 );
 check(
   "目录这一层是空的（目录走平台那一行）",

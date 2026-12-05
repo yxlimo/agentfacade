@@ -73,12 +73,26 @@ equal(
  * Every declared capability really landed in its registry
  * ------------------------------------------------------------------ */
 
-section("模块名单：九家，顺序就是组合根里的顺序");
+// 九家是厂商（lib/<vendor>/index.ts）；两个开放平台没有厂商目录，模块住在
+// lib/kinds/（openai.ts、anthropic.ts），因为「哪一类上游」本身就是那一层的事。
+section("模块名单：九家厂商 + 两家开放平台，顺序就是组合根里的顺序");
 
 equal(
   "platformModules() 逐项相同",
   platformModules().map((module) => module.id),
-  ["minimax", "qoder", "workbuddy", "zcode", "qiniu", "xinghuo", "sensenova", "intern-ai", "tokenrhythm"],
+  [
+    "minimax",
+    "qoder",
+    "workbuddy",
+    "zcode",
+    "openai",
+    "anthropic",
+    "qiniu",
+    "xinghuo",
+    "sensenova",
+    "intern-ai",
+    "tokenrhythm",
+  ],
 );
 
 const notRegistered: string[] = [];
@@ -185,9 +199,9 @@ equal("十二个能力实现件都不引 router/route/admin/catalog", capability
 section("能力位：从模块身上读，不另起清单");
 
 equal(
-  "会转发的是四家模拟客户端",
+  "会转发的是六家：四家模拟客户端 + 两家开放平台",
   platformModulesWith("deliver").map((module) => module.id),
-  ["minimax", "qoder", "workbuddy", "zcode"],
+  ["minimax", "qoder", "workbuddy", "zcode", "openai", "anthropic"],
 );
 equal(
   "会写健康快照的也是这四家",
@@ -211,15 +225,36 @@ equal(
 );
 
 // 转发适配器住在路由那一层（它要请求上下文），由组合根在登记时挂上去。这里钉
-// 的就是那一下：模块上的 deliver 必须**是**路由导出的那个适配器 —— 少挂一家，
-// 那个平台的请求就掉进「这个上游还没接」，而用例在这里红。
+// 的就是那一下：四家模拟客户端的 deliver 必须**是**路由导出的那个适配器 ——
+// 少挂一家，那个平台的请求就掉进「这个上游还没接」，而用例在这里红。
 const { toMinimax, toQoder, toWorkBuddy, toZcode } = await import("../../lib/router/upstreams/index.ts");
 const { platformModuleOfKind } = await import("../../lib/upstream/platform-module.ts");
 const ADAPTERS: Record<string, unknown> = { minimax: toMinimax, qoder: toQoder, workbuddy: toWorkBuddy, zcode: toZcode };
 const unattached = Object.entries(ADAPTERS)
   .filter(([kind, adapter]) => platformModuleOfKind(kind)?.deliver !== adapter)
   .map(([kind]) => kind);
-equal("组合根把四家转发适配器都挂上了", unattached, []);
+equal("组合根把四家模拟客户端的转发适配器都挂上了", unattached, []);
+
+// 两家开放平台比不了引用：它们是工厂现造的闭包（lib/router/compatible-platform.ts
+// 一个方言一个）。所以比形状：都挂上了、两家挂在不同的函数上（不是同一个挂两次），
+// 并且真的就是 deliver 那个签名（六个参数：uctx, body, route, dialect, stream, ctx）。
+const openAiDeliver = platformModuleOfKind("openai")?.deliver;
+const anthropicDeliver = platformModuleOfKind("anthropic")?.deliver;
+equal(
+  "两家开放平台也挂上了 deliver",
+  [typeof openAiDeliver, typeof anthropicDeliver],
+  ["function", "function"],
+);
+equal(
+  "两家挂的是两个适配器（不是一个函数挂了两家）",
+  openAiDeliver === anthropicDeliver,
+  false,
+);
+equal(
+  "两家的 deliver 都是那六个参数",
+  [openAiDeliver?.length, anthropicDeliver?.length],
+  [6, 6],
+);
 
 // 其余三个能力位的实现件住在厂商目录里，模块上的那一格必须**是**那件实现：
 // 拿掉一格，面板与启动那边立刻退回「没有这个方法」/「没人去问」，而这里红。

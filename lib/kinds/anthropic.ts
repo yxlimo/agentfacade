@@ -4,19 +4,20 @@
 // Messages、答 Anthropic 的 Messages，鉴权按 Anthropic 的约定（x-api-key 加
 // anthropic-version），不是 Bearer。地址、key 与目录仍然是平台那一行的事。
 //
-// 为什么不用 registerCompatiblePlatform：那个工厂的 dispatch 写死了 OpenAI 方言
-// （请求原样发、答案原样回）。这里的 dispatch 是 toAnthropicPlatform
-// （lib/router/upstreams/open-platform.ts），方言转换在转发层里。
+// 两边都不写转发（dispatch）：一个种类的差别是「报文长什么样」，请求怎么发出去
+// 由组合根挂上的 deliver 说 —— 那件事要引 router，平台模块文件不引。
 
 import { tokenFingerprint } from "../account/credential.ts";
 import { catalogModelsFromRow } from "../catalog/catalog-models.ts";
 import { declareNoLoginFlow } from "../account/login-flow.ts";
 import { openPlatformKeyOf } from "../upstream/open-platform-credentials.ts";
 import { openPlatformOf } from "../platform/open-platforms.ts";
-import { fromUpstreamStatus, type ProviderKind } from "../upstream/provider-kinds.ts";
+import { fromUpstreamStatus } from "../upstream/provider-kinds.ts";
+import type { PlatformModule } from "../upstream/platform-module.ts";
 import { openPlatformPlan } from "./shared.ts";
 import { declareNoQuotaPlugin } from "../core/quota-plugin-registry.ts";
-import { anthropicPlatformChat, ANTHROPIC_VERSION, toAnthropicPlatform } from "../router/upstreams/open-platform.ts";
+import { ANTHROPIC_VERSION } from "../router/upstreams/open-platform.ts";
+import { compatiblePlatformKind, type CompatiblePlatform } from "./compatible-platform.ts";
 import type { ProviderRow } from "../platform/providers.ts";
 
 /**
@@ -45,21 +46,26 @@ function anthropicStatus(provider: ProviderRow): Record<string, unknown> {
   };
 }
 
-export const anthropicKind: ProviderKind = {
+/**
+ * Anthropic 兼容那一类的声明。
+ *
+ * 组合根拿它造 kind（compatiblePlatformKind）与转发适配器
+ * （lib/router/compatible-platform.ts 的 anthropicPlatformDeliver）。
+ */
+export const anthropicPlatformDeclaration: CompatiblePlatform = {
   kind: ANTHROPIC_PLATFORM_KIND_NAME,
   label: "Anthropic 兼容",
+  // 面板上的名字与报错里的称呼一直不是同一个：改掉会让日志里那句话变样。
+  what: "Anthropic 兼容平台",
   // 面板上填一把 key 就行：没有登录这一说。
   login: "api_key",
   // 两个方言的平台都是直接转发：agent 写的请求过去，会话头也跟着过去。
-  openPlatform: true,
-  policies: ["single", "fallback"],
-  // 地址是表里那一行的。拿不到时返回空串，不抛：抛出去会让「平台列表」这类
-  // 只读路径也炸（与 openai 那一类同一个取法）。
-  baseUrl: (provider) => openPlatformOf(provider.platform)?.baseUrl ?? "",
-  // 那一把 key 既是推理凭据，也是这个账号唯一的凭据。
   inferWith: "api_key",
   // 凭据形状与 openai 那个种类的一模一样：两类的差别在报文方言，不在凭据。
   credentials: openPlatformPlan(),
+  // 地址是表里那一行的。拿不到时返回空串，不抛：抛出去会让「平台列表」这类
+  // 只读路径也炸（与 openai 那一类同一个取法）。
+  baseUrl: (provider) => openPlatformOf(provider.platform)?.baseUrl ?? "",
   // The key is per account: the policy picks the account, the account has the key.
   keyOf: (provider, accountId) => openPlatformKeyOf(accountId ?? provider.id)?.apiKey ?? "",
   // 问目录跟推理一个口径：这一类上游不认 Bearer，只认 x-api-key 加版本头。
@@ -72,23 +78,21 @@ export const anthropicKind: ProviderKind = {
   // 没有额度接口：问不到就是「不知道」，不是 0。
   quotas: () => [],
   outOfCredits: () => false,
-  dispatch: (ctx, body, route, dialect, stream, out) =>
-    toAnthropicPlatform(ctx, body, route, dialect, stream, out, {
-      log: ANTHROPIC_PLATFORM_KIND_NAME,
-      what: "Anthropic 兼容平台",
-      chat: (anthropicBody, headers, accountId, signal) =>
-        anthropicPlatformChat(
-          {
-            id: ANTHROPIC_PLATFORM_KIND_NAME,
-            label: "Anthropic 兼容平台",
-            base: openPlatformOf(route.platform)?.baseUrl ?? "",
-            key: openPlatformKeyOf(accountId)?.apiKey ?? "",
-          },
-          anthropicBody,
-          headers,
-          signal,
-        ),
-    }),
+};
+
+const anthropicKind = compatiblePlatformKind(anthropicPlatformDeclaration);
+
+/**
+ * Anthropic 兼容这一类，作为一个平台模块。
+ *
+ * 只有 kind：没有登录链、没有额度插件、没有会话要保活。转发由组合根挂上
+ * （anthropicPlatformDeliver），所以这里不引 router 的转发层。
+ */
+export const anthropicModule: PlatformModule = {
+  id: ANTHROPIC_PLATFORM_KIND_NAME,
+  get kind() {
+    return anthropicKind;
+  },
 };
 
 // 只有一把 API Key：没有会话，也没有额度接口要登。

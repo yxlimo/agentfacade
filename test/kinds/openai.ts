@@ -23,6 +23,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
 // 种类与插件都是导入时登记的：导入它，它们才都在。
 await import("../../lib/kinds/index.ts");
 const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
+const { platformModuleOfKind } = await import("../../lib/upstream/platform-module.ts");
 const { qiniuQuotaPlugin } = await import("../../lib/qiniu/quota-plugin.ts");
 const { QINIU_ACCOUNT_FIELD } = await import("../../lib/qiniu/account.ts");
 const { QINIU_INFER_BASE } = await import("../../lib/qiniu/config.ts");
@@ -230,6 +231,12 @@ function snapshotWithPlugins(plugins: Record<string, Record<string, unknown>>): 
 }
 
 const openKind = kindOf("openai");
+const openKindRecord = openKind as unknown as Record<string, unknown> | null;
+check(
+  "它自己不带 dispatch：请求怎么发由组合根挂上的 deliver 说",
+  !("dispatch" in (openKindRecord ?? {})) && typeof platformModuleOfKind("openai")?.deliver === "function",
+  `${"dispatch" in (openKindRecord ?? {})} / ${typeof platformModuleOfKind("openai")?.deliver}`,
+);
 const withData = snapshotWithPlugins({ qiniu: { "quota-demo": OK_PROBE } });
 const openViews = openKind?.quotas(openAccount("quota-demo"), withData) ?? [];
 check("选了插件、快照里有数据 → 有额度视图", openViews.length === 1, String(openViews.length));

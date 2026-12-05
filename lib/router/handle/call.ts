@@ -137,24 +137,20 @@ async function dispatchUpstream(
   ctx: Koa.Context,
   kind: ProviderKind | null,
 ): Promise<void> {
-  // 平台自己说怎么把请求交给它的上游（见 lib/<vendor>/index.ts 的 deliver，
-  // 由组合根挂上去）。没有适配器的 kind 只能靠它自己登记的 dispatch（见
-  // lib/router/compatible-platform.ts）。没有 dispatch 就是这个上游还没接 ——
-  // 不能猜：猜错了就是把请求按别的方言、别的鉴权发到别的 host 去。
+  // 平台自己说怎么把请求交给它的上游：那个函数住在 router 层（lib/router/upstreams/、
+  // lib/router/compatible-platform.ts），由组合根挂到模块的 deliver 上
+  // （lib/runtime/platform-modules.ts）。这是**唯一**一条转发查询 —— 没有第二处
+  // switch、也没有种类自带的 dispatch。没有 deliver 就是这个上游还没接，不能猜：
+  // 猜错了就是把请求按别的方言、别的鉴权发到别的 host 去。
   const deliver = kind ? platformModuleOfKind(kind.kind)?.deliver : undefined;
-  if (deliver) {
-    await deliver(uctx, body, route, dialect, stream, ctx);
-    return;
+  if (!deliver) {
+    throw new AuthError(
+      `upstream kind "${kind?.kind ?? "unknown"}" has no deliver adapter`,
+      `这个上游还没接：${kind?.kind ?? "未知"}。`,
+      500,
+    );
   }
-  if (kind?.dispatch) {
-    await kind.dispatch(uctx, body, route, dialect, stream, ctx);
-    return;
-  }
-  throw new AuthError(
-    `upstream kind "${kind?.kind ?? "unknown"}" has no dispatch`,
-    `这个上游还没接：${kind?.kind ?? "未知"}。`,
-    500,
-  );
+  await deliver(uctx, body, route, dialect, stream, ctx);
 }
 /**
  * 熔断命中：这个目标跳过（这一次上游往返不花），并留下该留的记录。

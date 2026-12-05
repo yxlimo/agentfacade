@@ -9,19 +9,15 @@
 // one of that kind it is; the registry says how to talk to that kind.
 //
 // What is NOT here: the call to the upstream. That lives with the transport it
-// belongs to (lib/router/upstreams/) — one dispatch, not one per question.
+// What is NOT here: the call to the upstream. That is the platform module's
+// `deliver` slot (lib/upstream/platform-module.ts), plugged in by the composition
+// root — so a kind says what it is, and one place says how a request gets there.
 
-import type Koa from "koa";
 import { CredentialState } from "../gen/agentfacade/admin/v1/admin_pb.ts";
-import type { Json } from "../core/json.ts";
 import type { ProviderPolicy, ProviderRow } from "../platform/providers.ts";
 import type { CatalogModel } from "../catalog/catalog-models.ts";
-import type { Dialect } from "../router/deliver.ts";
-import type { Route } from "../router/routes.ts";
 // 只为快照里那一桶的类型：额度插件问回来的结论。
 import type { QuotaProbe } from "../core/quota-plugin-registry.ts";
-// 只为 `dispatch` 的参数类型：upstreams/tokenrhythm.ts 从这边取 kindOf，值上不互相引用。
-import type { UpstreamContext } from "../router/upstreams/index.ts";
 // 人工元数据那一层：注册表是它唯一的调用方（见 registerKind）。这一条引用只
 // 引 lib/store/index.ts 与叶子模块，不会再绕回这里 —— 否则注册表求值期的顺序就成了
 // 隐患。
@@ -593,21 +589,6 @@ export interface ProviderKind {
    * 是一次性的，两处同时换，平台会当成重放，把整个会话撤掉。
    */
   refresh?(provider: ProviderRow): Promise<void>;
-  /**
-   * 这一类上游怎么转发。没有它就说明这个种类还没接。
-   *
-   * 请求怎么发出去、答案怎么写回客户端，是转发那一条路的事
-   * （lib/router/upstreams/）。写在种类里，接一个种类就是登记一次，
-   * 而不是在 `router-proxy.ts` 的 switch 里再加一个 case。
-   */
-  dispatch?(
-    ctx: UpstreamContext,
-    body: Json,
-    route: Route,
-    dialect: Dialect,
-    stream: boolean,
-    out: Koa.Context,
-  ): Promise<void>;
 }
 
 /** 把上游报的状态翻成面板要的那一套。 */
@@ -678,8 +659,8 @@ function ensureKinds(): void {
  *
  * 目录多加一层：人写的元数据是发布目录的最后一道覆盖（lib/catalog/model-overrides.ts）。
  * 包在这里而不是各家 models() 里，是因为登记只有一个入口，目录出口却有好几个
- * —— 五家从 lib/kinds/shared.ts 转登记，anthropic 与 registerCompatiblePlatform
- * 直接从这一层登记；按家接，迟早漏掉一个（qoder / minimax / zcode 那次就漏了）。
+ * —— 每一个种类都由组合根（lib/runtime/platform-modules.ts）经这一层登记，没有
+ * 第二个入口；按家接，迟早漏掉一个（qoder / minimax / zcode 那次就漏了）。
  */
 export function registerKind(kind: ProviderKind): void {
   // 手工登记（测试顶掉某个真种类）必须排在组合根的登记之后：不先完成初始化，
