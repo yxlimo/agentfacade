@@ -13,10 +13,30 @@
 // 没有见底的窗口，就退回「还没到的最早那个到期点」：那时候额度还在，窗口
 // 什么时候换跟恢复时间没关系，只是没有更好的说法。
 
-import { isIgnoredPlanWindow } from "../route/cooldown.ts";
 import { peekHealthSnapshot } from "./health-cache.ts";
 import type { HealthSnapshot } from "../upstream/provider-kinds.ts";
 import { jsonObjectOf, type JsonObject, type JsonValue } from "../dialect/json-value.ts";
+
+/**
+ * 哪些窗口不算数：`video` 是视频权益，不参与路由，也不上屏。
+ *
+ * 平台按窗口报额度（`general` 管文本、`video` 管视频）。一个账号的文本额度用完
+ * 时，视频窗口往往还是满的 —— 把它算进「这个账号还有额度」里，账号就会显示成可用，
+ * 而文本请求必然被拒。
+ *
+ * 这一格住在这一层，不住 lib/route/cooldown.ts：问「哪些窗口不算」的有两种口径 ——
+ * 冷却（route）与平台的目录/快照（kinds）。kinds 在 route 之下，为了一个判据往
+ * 上引会把整条依赖倒过来。
+ */
+export const IGNORED_PLAN_WINDOWS = new Set(["video"]);
+
+/** 这个窗口是不是被无视的那类（视频等）。快照里叫 model，视图里叫 label。 */
+export function isIgnoredPlanWindow(window: unknown): boolean {
+  const w = window as { model?: unknown; label?: unknown } | null;
+  const name = String(w?.model ?? w?.label ?? "").trim().toLowerCase();
+  return IGNORED_PLAN_WINDOWS.has(name);
+}
+
 /**
  * 账号当前的套餐窗口什么时候结束。
  *

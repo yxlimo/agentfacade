@@ -8,7 +8,7 @@
 // 由组合根挂上的 deliver 说 —— 那件事要引 router，平台模块文件不引。
 
 import { tokenFingerprint } from "../account/credential.ts";
-import { catalogModelsFromRow } from "../catalog/catalog-models.ts";
+import { catalogModelsFromRow } from "../upstream/catalog-models.ts";
 import { declareNoLoginFlow } from "../account/login-flow.ts";
 import { openPlatformKeyOf } from "../upstream/open-platform-credentials.ts";
 import { openPlatformOf } from "../platform/open-platforms.ts";
@@ -16,7 +16,6 @@ import { fromUpstreamStatus } from "../upstream/provider-kinds.ts";
 import type { PlatformModule } from "../upstream/platform-module.ts";
 import { openPlatformPlan } from "./shared.ts";
 import { declareNoQuotaPlugin } from "../core/quota-plugin-registry.ts";
-import { ANTHROPIC_VERSION } from "../router/upstreams/open-platform.ts";
 import { compatiblePlatformKind, type CompatiblePlatform } from "./compatible-platform.ts";
 import type { ProviderRow } from "../platform/providers.ts";
 
@@ -28,6 +27,14 @@ import type { ProviderRow } from "../platform/providers.ts";
  * lib/upstream/platform-catalog.ts 的 PLATFORM_KIND_OPTIONS 说，两处各说各的事。
  */
 export const ANTHROPIC_PLATFORM_KIND_NAME = "anthropic";
+
+/**
+ * 上游要的那个协议版本头（`anthropic-version`）。换成别的日期，行为会跟着变。
+ *
+ * 它钉的是「这一类平台说什么方言」，与请求怎么发出去无关，所以住在这里；路由那一
+ * 层反过来引它（router → kinds 是允许的方向）。
+ */
+export const ANTHROPIC_VERSION = "2023-06-01";
 
 /**
  * 面板上看到的凭据状态。
@@ -50,7 +57,7 @@ function anthropicStatus(provider: ProviderRow): Record<string, unknown> {
  * Anthropic 兼容那一类的声明。
  *
  * 组合根拿它造 kind（compatiblePlatformKind）与转发适配器
- * （lib/router/compatible-platform.ts 的 anthropicPlatformDeliver）。
+ * （lib/router/upstreams/open-platform.ts 的 anthropicPlatformDeliver）。
  */
 export const anthropicPlatformDeclaration: CompatiblePlatform = {
   kind: ANTHROPIC_PLATFORM_KIND_NAME,

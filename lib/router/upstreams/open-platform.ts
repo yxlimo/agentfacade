@@ -18,6 +18,13 @@ import { type UpstreamContext, settlement, upstreamStatusError, underPolicy } fr
 
 import { logUpstreamRequest, upstreamDebugEnabled } from "../../core/upstream-debug.ts";
 import { openPlatformOf } from "../../platform/open-platforms.ts";
+// The dialect's version header is declared with the kind: which dialect this class
+// of platform speaks is the kind's business, not the forwarder's.
+import { ANTHROPIC_VERSION } from "../../kinds/anthropic.ts";
+import type { CompatiblePlatform } from "../../kinds/compatible-platform.ts";
+import type { PlatformDeliver } from "../../upstream/platform-module.ts";
+import { provider as providerRow, type ProviderRow } from "../../platform/providers.ts";
+import { openAiPlatformChat } from "../openai-platform.ts";
 /**
  * 归因头：这条上游请求是哪个账号发出的。
  *
@@ -204,9 +211,6 @@ export async function toOpenAiPlatform(
  * 保守的数。宁可截短也不送一个把上游额度一次吃光的数。
  */
 const ANTHROPIC_PLATFORM_DEFAULT_MAX_TOKENS = 8192;
-
-/** 上游要的那个协议版本头。换成别的日期，行为会跟着变。 */
-export const ANTHROPIC_VERSION = "2023-06-01";
 
 /**
  * 流式答复中间的心跳间隔（毫秒）。
@@ -427,5 +431,88 @@ export async function toAnthropicPlatform(
       throw e;
     }
   });
+}
+
+/* ------------------------------------------------------------------ *
+ * 开放平台的转发适配器
+ * ------------------------------------------------------------------ */
+
+// 声明（地址、key 从哪来、额度怎么问）住在 lib/kinds/compatible-platform.ts，这里
+// 只说请求怎么发出去：声明 + 路由的请求上下文 → 一个 deliver。一个方言一个，因为
+// 两边的转发函数不同（OpenAI 原样透传，Anthropic 要转报文）。
+//
+// 与同一个文件里的两个方言实现住一起，是因为它们共用下面那个 rowOf：适配器只是把
+// 声明接进路由的请求上下文，真正的请求仍由 anthropicPlatformChat / openAiPlatformChat
+// 发出去。组合根（lib/runtime/platform-modules.ts）把这两个造出来的函数挂到各家模块
+// 的 deliver 上 —— 与四家模拟客户端同一个写法。
+
+/** 开放平台（OpenAI 方言）的转发：请求原样过去，答案原样回来。 */
+export function openAiPlatformDeliver(platform: CompatiblePlatform): PlatformDeliver {
+  return (ctx, body, route, dialect, stream, out) =>
+    toOpenAiPlatform(ctx, body, route, dialect, stream, out, {
+      log: platform.kind,
+      what: platform.what ?? platform.label,
+      chat: (openaiBody, headers, accountId, signal) => {
+        const row = rowOf(accountId, platform.kind, route.platform);
+        return openAiPlatformChat(
+          {
+            id: platform.kind,
+            label: platform.what ?? platform.label,
+            base: platform.baseUrl(row),
+            key: platform.keyOf(row, accountId),
+          },
+          openaiBody,
+          headers,
+          signal,
+        );
+      },
+    });
+}
+
+/** 开放平台（Anthropic 方言）的转发：报文在这里转，冷却与降级走同一套策略。 */
+export function anthropicPlatformDeliver(platform: CompatiblePlatform): PlatformDeliver {
+  return (ctx, body, route, dialect, stream, out) =>
+    toAnthropicPlatform(ctx, body, route, dialect, stream, out, {
+      log: platform.kind,
+      what: platform.what ?? platform.label,
+      chat: (anthropicBody, headers, accountId, signal) => {
+        const row = rowOf(accountId, platform.kind, route.platform);
+        return anthropicPlatformChat(
+          {
+            id: platform.kind,
+            label: platform.what ?? platform.label,
+            base: platform.baseUrl(row),
+            key: platform.keyOf(row, accountId),
+          },
+          anthropicBody,
+          headers,
+          signal,
+        );
+      },
+    });
+}
+
+/**
+ * 策略选中了哪个账号，就是那一行。
+ *
+ * 行可能已经不在了（请求在路上时账号被删），那就只拿 id 拼一个：地址与 key
+ * 都是从账号上取的，取不到 key 会报「账号上没有推理用的 API key」，比在这里
+ * 抛一个空指针清楚。
+ */
+function rowOf(accountId: string, kind: string, platform: string): ProviderRow {
+  const known = providerRow(accountId);
+  if (known) return known;
+  return {
+    id: accountId,
+    platform,
+    kind,
+    region: "",
+    alias: "",
+    enabled: true,
+    weight: 0,
+    policy: "single",
+    createdAt: 0,
+    updatedAt: 0,
+  };
 }
 

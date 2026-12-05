@@ -414,8 +414,8 @@ export function withStreamIdle(
  *
  * 这是设置 ROUTER_FIRST_FRAME_MS 的默认值，读在 idleGates 里。
  *
- * 默认值住在 lib/router/stream-limits.ts（那里还有上限，面板与下层超时都读
- * 同一份）；这里重新导出，是为了让原来从这里导入的人不用改。
+ * 默认值住在 lib/router/stream-limits.ts，上限在 lib/core/stream-limits.ts（面板与
+ * 下层超时都读同一份）；这里重新导出，是为了让原来从这里导入的人不用改。
  */
 export { STREAM_FIRST_FRAME_DEFAULT_MS };
 

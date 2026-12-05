@@ -138,7 +138,7 @@ async function dispatchUpstream(
   kind: ProviderKind | null,
 ): Promise<void> {
   // 平台自己说怎么把请求交给它的上游：那个函数住在 router 层（lib/router/upstreams/、
-  // lib/router/compatible-platform.ts），由组合根挂到模块的 deliver 上
+  // lib/router/upstreams/open-platform.ts），由组合根挂到模块的 deliver 上
   // （lib/runtime/platform-modules.ts）。这是**唯一**一条转发查询 —— 没有第二处
   // switch、也没有种类自带的 dispatch。没有 deliver 就是这个上游还没接，不能猜：
   // 猜错了就是把请求按别的方言、别的鉴权发到别的 host 去。

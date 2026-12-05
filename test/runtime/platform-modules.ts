@@ -136,7 +136,10 @@ section("平台模块文件不碰上层：登记是组合根的事");
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.join(HERE, "../..");
 const VENDORS = ["minimax", "qoder", "workbuddy", "zcode", "qiniu", "xinghuo", "sensenova", "intern-ai", "tokenrhythm"];
-const FORBIDDEN = ["lib/router/", "lib/route/", "lib/admin/", "lib/catalog/"];
+// 判据按相对 specifier 写（`../router/…`），不按仓库路径 `lib/router/…`：写后者等于
+// 永远匹配不上，那几条断言就成了什么都不看的空转（2026-11 实测：把 anthropic 的
+// ANTHROPIC_VERSION 改回从 router 引，断言照样绿）。
+const FORBIDDEN = ["/router/", "/route/", "/admin/", "/catalog/"];
 
 const forbiddenHits: string[] = [];
 const registrationHits: string[] = [];
@@ -157,6 +160,30 @@ for (const vendor of VENDORS) {
 }
 equal("九个模块文件都不引 router/route/admin/catalog", forbiddenHits, []);
 equal("九个模块文件都不做登记（只是声明）", registrationHits, []);
+
+/* ------------------------------------------------------------------ *
+ * kind 文件也在 router 之下
+ * ------------------------------------------------------------------ */
+
+// 模块文件只是声明，真正的 kind 建在 lib/kinds/ 里。那三个文件是模块文件直接依赖
+// 的东西，方向必须一样：kinds 在 router/route/admin 之下，为了一个常量（协议版本
+// 头、被无视的套餐窗口）往上引，整条依赖就倒过来了。`import type` 不算 —— 类型在
+// 求值期不存在，不会把那一层拉起来。
+const KIND_FILES = ["lib/kinds/openai.ts", "lib/kinds/anthropic.ts", "lib/kinds/shared.ts"];
+const KIND_FORBIDDEN = ["/router/", "/route/", "/admin/"];
+
+const kindHits: string[] = [];
+for (const file of KIND_FILES) {
+  const text = fs.readFileSync(path.join(REPO, file), "utf8");
+  for (const line of text.split("\n")) {
+    // 值引与值转出都算边：转出同样会在求值期把那一层拉起来。
+    if (!line.startsWith("import ") && !line.startsWith("export ")) continue;
+    if (line.startsWith("import type ")) continue;
+    const specifier = line.slice(line.indexOf('"') + 1, line.lastIndexOf('"'));
+    if (KIND_FORBIDDEN.some((prefix) => specifier.includes(prefix))) kindHits.push(`${file}: ${line}`);
+  }
+}
+equal("三个 kind 文件都不值引 router/route/admin", kindHits, []);
 
 
 /* ------------------------------------------------------------------ *
@@ -235,7 +262,7 @@ const unattached = Object.entries(ADAPTERS)
   .map(([kind]) => kind);
 equal("组合根把四家模拟客户端的转发适配器都挂上了", unattached, []);
 
-// 两家开放平台比不了引用：它们是工厂现造的闭包（lib/router/compatible-platform.ts
+// 两家开放平台比不了引用：它们是工厂现造的闭包（lib/router/upstreams/open-platform.ts
 // 一个方言一个）。所以比形状：都挂上了、两家挂在不同的函数上（不是同一个挂两次），
 // 并且真的就是 deliver 那个签名（六个参数：uctx, body, route, dialect, stream, ctx）。
 const openAiDeliver = platformModuleOfKind("openai")?.deliver;

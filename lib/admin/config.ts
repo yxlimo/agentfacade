@@ -28,10 +28,11 @@ import { ConfigKind, ConfigUnit } from "../gen/agentfacade/admin/v1/admin_pb.ts"
 import {
   STREAM_FIRST_FRAME_DEFAULT_MS,
   STREAM_IDLE_DEFAULT_MS,
-  STREAM_LIMIT_MAX_MS,
   clampStreamLimit,
   streamLimitWasCapped,
 } from "../router/stream-limits.ts";
+// 上限住在 lib/core（router 只是再导出）：面板的 max 与下层超时读的是同一个常量。
+import { STREAM_LIMIT_MAX_MS } from "../core/stream-limits.ts";
 import { listConfig } from "../store/index.ts";
 import { pruneUsage } from "../store/usage.ts";
 

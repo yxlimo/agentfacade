@@ -1,30 +1,14 @@
-// lib/router/stream-limits.ts — the ceiling on the two stream gates.
+// lib/router/stream-limits.ts — the two stream gates and their defaults.
 //
-// One number, three readers:
-//
-//   lib/router/deliver.ts        the two gates themselves (idleGates)
-//   lib/admin/config.ts          what the panel shows and what it may write
-//   lib/core/fetch-dispatcher.ts      the lower layer that must stay looser
-//
-// Why a ceiling at all: the gate that ends a quiet upstream is ours, but the
-// layer below it (undici's bodyTimeout) also ends one. If the lower layer is
-// the stricter of the two, it fires first and the client sees Node's
-// `terminated` instead of our sentence — our setting becomes decoration and
-// our error text never reaches anybody. So the lower layer must always be
-// looser, and the ceiling is what keeps that true: an operator can turn the
-// gate up to STREAM_LIMIT_MAX_MS, never past it, and the fetch layer is
-// derived from the same number.
-//
-// This module is a leaf on purpose: it has no imports, so anything may read
-// it (including the admin layer, which must not drag the router in).
+// The gate that ends a quiet upstream is ours; the ceiling it may be turned up
+// to, and the reason the layer below has to stay looser, live one layer down
+// (lib/core/stream-limits.ts) because three layers read that number: the gates
+// here, the panel's write path (lib/admin/config.ts), and the fetch layer
+// (lib/core/fetch-dispatcher.ts). Re-exported here so a reader of the gates
+// does not have to know where the number went.
+import { STREAM_LIMIT_MAX_MS } from "../core/stream-limits.ts";
 
-/**
- * The largest value either gate may take (milliseconds).
- *
- * It is deliberately below the fetch layer's body timeout (which is derived
- * from this number): see lib/fetch-dispatcher.ts.
- */
-export const STREAM_LIMIT_MAX_MS = 600_000;
+export { STREAM_LIMIT_MAX_MS };
 
 /**
  * How long to wait for the upstream's first frame (milliseconds) — the

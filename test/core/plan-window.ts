@@ -42,7 +42,7 @@ const plan = {
 };
 
 const { putHealthSnapshot } = await import("../../lib/core/health-cache.ts");
-const { planWindowEndsAt } = await import("../../lib/core/plan-window.ts");
+const { planWindowEndsAt, isIgnoredPlanWindow } = await import("../../lib/core/plan-window.ts");
 
 section("冷却不取视频窗口的结束时间");
 
@@ -60,6 +60,23 @@ const withoutGeneral = {
 } as any;
 putHealthSnapshot(withoutGeneral);
 check("只剩视频窗口就没有恢复时间", planWindowEndsAt("minimax", now) === null, String(planWindowEndsAt("minimax", now)));
+
+// 「哪些窗口不算」这条判据本身。它与上面的恢复时间是同一件事的两面：上面问
+// 「视频窗口的结束时间算不算数」，这里问「这个窗口算不算数」。判据原本住在
+// lib/route/cooldown.ts，为了不把 kinds 拖回 route 层，搬进了这一层；搬完之后
+// 上面那一段与这一段都必须绿。
+section("哪些窗口不算：视频不算，文本算");
+
+check("model 是 video：不算", isIgnoredPlanWindow({ model: "video" }) === true, "video");
+check("视图里叫 label：一样不算（同一个窗口的两种叫法）", isIgnoredPlanWindow({ label: "video" }) === true, "label");
+check(
+  "大小写与空白不影响判断",
+  isIgnoredPlanWindow({ model: "  VIDEO " }) === true,
+  JSON.stringify({ model: "  VIDEO " }),
+);
+check("model 是 general：算（那是文本额度）", isIgnoredPlanWindow({ model: "general" }) === false, "general");
+check("没有名字的窗口不算被无视", isIgnoredPlanWindow({}) === false, "{}");
+check("不是对象（快照里手写的值）：不算被无视", isIgnoredPlanWindow(null) === false, "null");
 
 // Close the database before removing its directory: on Windows an open
 // file cannot be deleted (EPERM), so the handle has to go first.

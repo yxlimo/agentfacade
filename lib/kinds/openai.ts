@@ -27,7 +27,8 @@ import type { PlatformModule } from "../upstream/platform-module.ts";
 import { openPlatformPlan } from "./shared.ts";
 import { outOfCreditsOf, quotaPluginIdOf, quotaViewsOf, recoverAtOf } from "../core/quota-state.ts";
 import { compatiblePlatformKind, type CompatiblePlatform } from "./compatible-platform.ts";
-import { catalogModelsFromRow, type CatalogModel } from "../catalog/catalog-models.ts";
+import type { CatalogModel } from "../catalog/catalog-models.ts";
+import { catalogModelsFromRow } from "../upstream/catalog-models.ts";
 import type { ProviderRow } from "../platform/providers.ts";
 
 /**
@@ -65,7 +66,7 @@ function openPlatformStatus(provider: ProviderRow): Record<string, unknown> {
  * 开放平台那一类的声明。
  *
  * 组合根拿它做两件事：造 kind（compatiblePlatformKind），以及造转发适配器
- * （lib/router/compatible-platform.ts 的 openAiPlatformDeliver）。所以这一段只描述
+ * （lib/router/upstreams/open-platform.ts 的 openAiPlatformDeliver）。所以这一段只描述
  * 平台是什么，不说怎么登记、也不说请求怎么发 —— 那两件都要碰别的层。
  */
 export const openAiPlatformDeclaration: CompatiblePlatform = {

@@ -46,9 +46,10 @@ import { toMinimax } from "../router/upstreams/minimax.ts";
 import { toQoder } from "../router/upstreams/qoder.ts";
 import { toWorkBuddy } from "../router/upstreams/workbuddy.ts";
 import { toZcode } from "../router/upstreams/zcode.ts";
-// 两个开放平台方言的转发也住在 router 那一层（lib/router/compatible-platform.ts）：
-// 声明在这里，怎么把请求发出去在那里，挂上来是这一行。
-import { anthropicPlatformDeliver, openAiPlatformDeliver } from "../router/compatible-platform.ts";
+// 两个开放平台方言的转发住在 router 那一层（lib/router/upstreams/open-platform.ts，
+// 与两个方言自己的请求实现同一个文件）：声明在这里，怎么把请求发出去在那里，挂上来
+// 是这一行。
+import { anthropicPlatformDeliver, openAiPlatformDeliver } from "../router/upstreams/open-platform.ts";
 /**
  * Queue one module and every capability it declares.
  *

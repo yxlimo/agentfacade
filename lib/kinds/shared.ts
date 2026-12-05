@@ -7,7 +7,7 @@
 
 import type { CredentialField, CredentialForm, CredentialOwner, CredentialPlan, CredentialSlot } from "../upstream/provider-kinds.ts";
 import type { HealthSnapshot, TokenPlanView, VendorProbe } from "../upstream/provider-kinds.ts";
-import { isIgnoredPlanWindow } from "../route/cooldown.ts";
+import { isIgnoredPlanWindow } from "../core/plan-window.ts";
 import { providerSecretId } from "../account/credential-ids.ts";
 import { deadSession } from "../account/session.ts";
 import { listSecrets } from "../store/index.ts";
@@ -41,7 +41,6 @@ export {
   type TokenPlanView,
   type VendorProbe,
 } from "../upstream/provider-kinds.ts";
-export { isIgnoredPlanWindow } from "../route/cooldown.ts";
 export type { ProviderRow } from "../platform/providers.ts";
 
 /** 进程里当前那份快照（不落库，重启即无）。 */

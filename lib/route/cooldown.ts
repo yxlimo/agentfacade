@@ -151,18 +151,3 @@ export function listCooldowns(now = Date.now()): CooldownRow[] {
   }));
 }
 
-/**
- * 网关只服务文本模型：`video` 那个窗口是视频权益，不参与路由，也不上屏。
- *
- * 平台按窗口报额度（`general` 管文本、`video` 管视频）。一个账号的文本额度
- * 用完时，视频窗口往往还是满的 —— 把它算进「这个账号还有额度」里，账号就会
- * 显示成可用，而文本请求必然被拒。
- */
-export const IGNORED_PLAN_WINDOWS = new Set(["video"]);
-
-/** 这个窗口是不是被无视的那类（视频等）。快照里叫 model，视图里叫 label。 */
-export function isIgnoredPlanWindow(window: unknown): boolean {
-  const w = window as { model?: unknown; label?: unknown } | null;
-  const name = String(w?.model ?? w?.label ?? "").trim().toLowerCase();
-  return IGNORED_PLAN_WINDOWS.has(name);
-}
