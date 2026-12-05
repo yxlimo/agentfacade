@@ -25,7 +25,7 @@ import { configString } from "../system/config.ts";
 import { readCredential } from "./auth.ts";
 import type { Json } from "../core/json.ts";
 import { regionKey, resolveHost } from "./hosts.ts";
-import type { BenefitOutcome } from "../system/benefits.ts";
+import type { BenefitOutcome } from "../upstream/provider-kinds.ts";
 
 /**
  * The public gateway per region — the defaults, not the whole story.

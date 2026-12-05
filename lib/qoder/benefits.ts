@@ -11,7 +11,7 @@ import {
   type QoderRegion,
   type QoderSession,
 } from "./auth.ts";
-import type { BenefitOutcome } from "../system/benefits.ts";
+import type { BenefitOutcome } from "../upstream/provider-kinds.ts";
 import type { Json } from "../core/json.ts";
 
 interface CampaignRow {

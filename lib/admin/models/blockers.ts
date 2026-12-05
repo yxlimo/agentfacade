@@ -6,7 +6,7 @@ import { isPlatform } from "../../platform/platforms.ts";
 import type { AggregateModel, AggregateTarget } from "../../catalog/aggregate.ts";
 import { upstreamStateOf, type UpstreamId } from "../upstreams.ts";
 import { platformCooling } from "../upstream-state.ts";
-import type { PlatformAvailability } from "../platform-state.ts";
+import type { PlatformAvailability } from "../../platform/platform-state.ts";
 import type { HealthSnapshot } from "../../upstream/provider-kinds.ts";
 import { TargetBlocker, UnpublishedReason, UpstreamState } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
 

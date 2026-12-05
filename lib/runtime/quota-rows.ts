@@ -1,11 +1,11 @@
-// lib/admin/upstreams/quota-rows.ts — 快照里额度的形状：合并、取一格、删一格。
+// lib/runtime/quota-rows.ts — 快照里额度的形状：合并、取一格、删一格。
 //
 // 这一份不碰上游，也不跑刷新：它只把已经有的事实（快照、几份额度）摆成面板
 // 要的行，或者在账号没了之后把它那一段抹掉。
 
-import { peekHealthSnapshot } from "../../core/health-cache.ts";
-import type { BalanceView, CreditView, HealthSnapshot, QuotaView } from "../../upstream/provider-kinds.ts";
-import type { Json } from "../../core/json.ts";
+import { peekHealthSnapshot } from "../core/health-cache.ts";
+import type { BalanceView, CreditView, HealthSnapshot, QuotaView } from "../upstream/provider-kinds.ts";
+import type { Json } from "../core/json.ts";
 /**
  * 一个上游的额度，合并成一条。
  *

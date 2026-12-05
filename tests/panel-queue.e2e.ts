@@ -9,7 +9,7 @@
 // 这一条要验的是**设计**，不只是「变黄了」：
 //
 //   · 一次排队不算：第一次请求之后平台**仍然**是「就绪」（偶发一次排队是正常
-//     的，见 lib/admin/platform-state.ts 的 QUEUE_MIN_ATTEMPTS）；
+//     的，见 lib/platform/platform-state.ts 的 QUEUE_MIN_ATTEMPTS）；
 //   · 两次之后才是「排队中」，状态说明里说的是「排队」，不是「冷却」「限流」
 //     —— 排队不冷却账号、不改选号，说成冷却会把人引到无关的地方去；
 //   · 上游收到的确实是我们铺的那个模型（老协议正文里解出来的 key）。
@@ -46,7 +46,7 @@ async function rowText(screen: Screen): Promise<string> {
 /**
  * 重新进一次「平台」页，读那一行。
  *
- * 状态是服务端算的（判定在 lib/admin/platform-state.ts），面板只是把它画出来：
+ * 状态是服务端算的（判定在 lib/platform/platform-state.ts），面板只是把它画出来：
  * 这里的两次请求不是面板发的，所以再读之前要让面板重新取一次。整页重新加载是
  * 面板上最干脆的一次「重新取」——不是客户端路由跳转（那样还有 10 秒的
  * staleTime，看到的可能还是上一次的答案）。

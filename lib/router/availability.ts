@@ -1,9 +1,10 @@
 // lib/router/availability.ts — 转发层要的那一份「平台能不能接请求」。
 //
-// 判定住在 admin 层（lib/admin/platform-state.ts）：路由、目录、面板与健康检查
+// 判定住在平台层（lib/platform/platform-state.ts）：路由、目录、面板与健康检查
 // 问的是同一件事，必须是同一个答案，所以只有一份判定。
 //
-// 这里只做转发：导入路径照旧，路由那边的调用点不用改。
+// 这里只做转发：导入路径照旧，路由那边的调用点不用改。它不再是 admin 的再导出
+// —— 路由不该知道管理接口长什么样（分层 2b2a）。
 //
 // 一轮判定里那几张表各读一遍：provider 表、冷却表、已发布模型表（目录要用
 // declaredModels）。算几个平台都是同一批表，所以 platformAvailabilities 一次
@@ -18,4 +19,4 @@ export {
   platformAvailabilities,
   type PlatformAvailability,
   type PlatformState,
-} from "../admin/platform-state.ts";
+} from "../platform/platform-state.ts";

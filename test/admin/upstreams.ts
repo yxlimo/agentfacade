@@ -7,7 +7,7 @@
 // 造一个平台：账号开着，但只有门户 cookie，没有推理用的 API key（七牛云的两
 // 段凭据）。这时面板这一层与判定必须说同一个词：
 //
-//   判定（lib/admin/platform-state.ts） → no_credential
+//   判定（lib/platform/platform-state.ts） → no_credential
 //   面板的状态（lib/admin/upstreams.ts）  → UPSTREAM_STATE_NO_CREDENTIAL
 //   面板的凭据                            → CREDENTIAL_STATE_MISSING
 //   面板的平台行（lib/admin/service.ts）  → UPSTREAM_STATE_NO_CREDENTIAL（state 枚举）

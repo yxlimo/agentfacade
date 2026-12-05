@@ -57,7 +57,7 @@ const { addAccount, provider } = await import("../../lib/platform/providers.ts")
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
 const { platformCooling } = await import("../../lib/admin/upstream-state.ts");
-const { platformAvailability } = await import("../../lib/admin/platform-state.ts");
+const { platformAvailability } = await import("../../lib/platform/platform-state.ts");
 const { putHealthSnapshot, clearHealthSnapshot } = await import("../../lib/core/health-cache.ts");
 
 import { check, section, finish } from "../shared/harness.ts";

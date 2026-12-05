@@ -44,7 +44,7 @@ export {
   refreshOneForTest,
 } from "../runtime/health.ts";
 
-export { forgetAccountSnapshot, mergeQuotas, snapshotEntry } from "./upstreams/quota-rows.ts";
+export { forgetAccountSnapshot, mergeQuotas, snapshotEntry } from "../runtime/quota-rows.ts";
 
 // The panel's own view of these shapes comes from here.
 export type { BalanceView, CreditView, CredentialView, HealthSnapshot, QuotaView, TokenPlanView } from "../upstream/provider-kinds.ts";

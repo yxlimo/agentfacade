@@ -368,4 +368,34 @@ for (const target of DECLARING_FIRST) {
   );
 }
 
+/* ------------------------------------------------------------------ *
+ * 响应层不再认得管理接口
+ * ------------------------------------------------------------------ */
+
+section("路由、投递与 core 不引 admin：判定已经搬到 lib/platform");
+
+// 平台状态判定原来住在 lib/admin，于是路由要反过来引管理接口 —— 谁选号都得先
+// 知道管理 API 长什么样。搬走之后这一条就靠这几行钉住：把 engine 里任意一处
+// 判据换回 admin 的函数（比如 outOfCredits），这里立刻红。
+//
+// 判据按相对 specifier 写（`../admin/…`），不按仓库路径 `lib/admin/…`：后者永远
+// 匹配不上，断言就成了空转（2026-11 实测过一回，见上面 FORBIDDEN 的注释）。
+const LOWER_LAYER_FILES = [
+  "lib/router/upstreams/policy/engine.ts",
+  "lib/router/availability.ts",
+  "lib/core/quota-state.ts",
+];
+
+const adminImportHits: string[] = [];
+for (const file of LOWER_LAYER_FILES) {
+  const text = fs.readFileSync(path.join(REPO, file), "utf8");
+  for (const line of text.split("\n")) {
+    // import 与 export … from 都算边：值转出同样会在求值期把那一层拉起来。
+    if (!line.startsWith("import ") && !line.startsWith("export ")) continue;
+    const specifier = line.slice(line.indexOf('"') + 1, line.lastIndexOf('"'));
+    if (specifier.includes("/admin/")) adminImportHits.push(`${file}: ${line}`);
+  }
+}
+equal("三处响应层文件都不引 admin", adminImportHits, []);
+
 finish();

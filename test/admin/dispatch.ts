@@ -27,7 +27,7 @@ import {
   CheckinState,
 } from "../../lib/gen/agentfacade/admin/v1/admin_pb.ts";
 import type { UsageEvent } from "../../lib/gen/agentfacade/admin/v1/admin_pb.ts";
-import type { BenefitOutcome } from "../../lib/system/benefits.ts";
+import type { BenefitOutcome } from "../../lib/upstream/provider-kinds.ts";
 import { check, finish } from "../shared/harness.ts";
 
 type Account = { id: string };
@@ -845,7 +845,7 @@ console.log("权益：签到那一行写什么");
 // check-in result to show (its accounts are not signed in).
 {
   const { adminService } = await import("../../lib/admin/service.ts");
-  const { benefits } = await import("../../lib/admin/benefits.ts");
+  const { benefits } = await import("../../lib/runtime/benefits.ts");
   const { addAccount } = await import("../../lib/platform/providers.ts");
   const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
   ensureSimulatedPlatform("qoder-cn");

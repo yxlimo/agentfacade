@@ -1,9 +1,9 @@
-// lib/admin/platform-state/judgment.ts — 判一个平台：账号、凭据、额度、冷却、排队。
+// lib/platform/platform-state/judgment.ts — 判一个平台：账号、凭据、额度、冷却、排队。
 //
 // 判定要用的表与快照由 availability.ts 读好传进来；这里只管判，判完把结果连同
 // 「哪个账号在冷却、哪个账号见底」一起交回去。
 //
-// 状态词与判定顺序的理由写在 lib/admin/platform-state.ts 的文件头 —— judge 里说的
+// 状态词与判定顺序的理由写在 lib/platform/platform-state.ts 的文件头 —— judge 里说的
 // 「本文件开头」指的就是那一份（排队那一档只改显示，理由也在那）。
 
 import { authLog } from "../../account/credential.ts";
@@ -15,8 +15,8 @@ import type { ProviderRow } from "../../platform/providers.ts";
 import type { Platform } from "../../platform/platforms.ts";
 import { deadSession } from "../../account/session.ts";
 import { CredentialState } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
-import { hasUsableCredential } from "../credentials.ts";
-import { inferenceCredentialsOf, type CredentialRow } from "../accounts.ts";
+import { hasUsableCredential } from "../../admin/credentials.ts";
+import { inferenceCredentialsOf, type CredentialRow } from "../../admin/accounts.ts";
 import type { PlatformAvailability } from "./availability.ts";
 import { accountRecoveryAtMs, type PlatformState } from "./state.ts";
 

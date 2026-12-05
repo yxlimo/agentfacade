@@ -498,7 +498,7 @@ await (async () => {
   const { createOpenPlatform } = await import("../../lib/platform/open-platforms.ts");
   const { addAccount } = await import("../../lib/platform/providers.ts");
   const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
-  const { platformAvailability } = await import("../../lib/admin/platform-state.ts");
+  const { platformAvailability } = await import("../../lib/platform/platform-state.ts");
 
   section("开放平台的状态");
 

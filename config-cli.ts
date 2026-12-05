@@ -22,10 +22,9 @@ import { closeStore, listSecrets } from "./lib/store/index.ts";
 // the service knows about. Without them the list would be empty, because a
 // setting only exists once somebody has asked for it.
 await import("./lib/admin/upstreams.ts");
-await import("./lib/admin/benefits.ts");
+await import("./lib/runtime/benefits.ts");
 await import("./lib/admin/http.ts");
 await import("./lib/core/api-keys.ts");
-await import("./lib/system/benefits.ts");
 
 /**
  * The settings the entry point asks for.

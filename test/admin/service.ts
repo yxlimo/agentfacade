@@ -763,7 +763,7 @@ check("权益状态答得上来", benefitStatus.status === 200 && Array.isArray(
 // 第三方开放平台（kind 是 openai / anthropic 那一族，这里建了 qiniu 的账号）
 // 没登记签到，它们的账号不进权益答复 —— 签到页上不占位置。qoder 是登记了
 // 签到的，得还在。
-const { platformHasBenefits } = await import("../../lib/admin/benefits.ts");
+const { platformHasBenefits } = await import("../../lib/runtime/benefits.ts");
 const benefitRows = list(benefitStatus.body?.benefits);
 check(
   "权益答复里没有不签到的平台",

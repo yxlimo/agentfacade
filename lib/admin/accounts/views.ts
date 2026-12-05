@@ -214,7 +214,7 @@ function accountDetail(
  *
  * 逐个账号兜异常：凭据读不出来（secrets 表坏了）是网关自己的故障，不是「这个
  * 账号没有凭据」。一个账号读不出来不能让整页挂掉 —— 面板上那一个账号标成
- * 「读不出来」，别的账号照常列出来。判据与 lib/admin/platform-state.ts 一致
+ * 「读不出来」，别的账号照常列出来。判据与 lib/platform/platform-state.ts 一致
  * （那里把这种账号算 credential_unknown），错的事要落进 auth.log：凭据的毛病
  * 要留痕。
  */

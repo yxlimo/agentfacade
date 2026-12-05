@@ -12,7 +12,7 @@
 // 状态集只在这里定义：拼错一个字母就静默变成「不知道」，而「不知道」与「没钱」
 // 是两件事，混起来就是替上游说话。
 
-import { accountRecoveryAtMs } from "../admin/platform-state.ts";
+import { accountRecoveryAtMs } from "../platform/platform-state.ts";
 import { listCooldowns } from "../route/cooldown.ts";
 import { openPlatformOf, OPEN_PLATFORM_KIND_NAME } from "../platform/open-platforms.ts";
 import { quotaPluginForBaseUrl, type QuotaPlugin } from "./quota-plugin-registry.ts";

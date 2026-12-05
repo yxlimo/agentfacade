@@ -1,6 +1,6 @@
 // lib/admin/service/benefits.ts — 每日权益的方法分片。
 //
-// 从 service.ts 原样搬来。权益本体在 lib/system/benefits.ts，这里只把最近一轮的
+// 从 service.ts 原样搬来。权益本体在 lib/runtime/benefits.ts，这里只把最近一轮的
 // 结果摆成契约里的形状。
 
 import { create } from "@bufbuild/protobuf";
@@ -13,13 +13,13 @@ import {
   AdminService,
 } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
 import { listProviders } from "../../platform/providers.ts";
-import { benefits, platformHasBenefits } from "../benefits.ts";
+import { benefits, platformHasBenefits } from "../../runtime/benefits.ts";
 
 export const benefitMethods: Partial<ServiceImpl<typeof AdminService>> = {
   async getBenefitStatus() {
     const state = benefits.lastRun;
     // 只有「签得到」的账号才进答复：平台那一种类没登记签到的（第三方开放
-    // 平台那一族），在签到页上不占位置。判据在 lib/admin/benefits.ts 的
+    // 平台那一族），在签到页上不占位置。判据在 lib/runtime/benefits.ts 的
     // platformHasBenefits —— 前端不自己判种类。
     const accounts = listProviders().filter((row) => platformHasBenefits(row.platform));
     const benefitsOut = accounts.map((row) => {

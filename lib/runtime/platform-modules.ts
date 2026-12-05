@@ -110,13 +110,21 @@ function attach(extra: {
 /**
  * The check-in sweep that follows a fresh session.
  *
- * Loaded at call time, not here: admin/benefits.ts is on a cycle that runs back
- * through the kind gate into this file (a test that imports benefits.ts first
- * used to die on `Cannot access 'BenefitsRunner' before initialization`). A
- * static import here would put this file in front of that module's evaluation.
+ * Loaded at call time, not here, for two reasons that survive the move of the
+ * benefits runner into lib/runtime.
+ *
+ * The cycle is still there: runtime/benefits.ts imports the kind gate
+ * (lib/kinds/index.ts) so that the kinds are known, and the gate imports this
+ * file. A static import would hang this file's evaluation off that cycle and
+ * put the runner in front of everyone who only wants the registry.
+ *
+ * And the runner reads its settings while it is evaluated (BENEFITS_INTERVAL_MS
+ * → configNumber → getConfig → store()). Evaluating it eagerly here would open
+ * the database for every importer of the composition root — including the tests
+ * that only want the registry and never set a data directory.
  */
 async function runBenefits(): Promise<void> {
-  const { benefits } = await import("../admin/benefits.ts");
+  const { benefits } = await import("./benefits.ts");
   await benefits.runOnce();
 }
 

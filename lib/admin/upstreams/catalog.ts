@@ -43,7 +43,7 @@ export function setWorkbuddyCatalog(models: WorkBuddyModel[], providerId = "work
  * 的「没启用」，而不是把它丢给一个不会回答的上游。
  *
  * 与 /v1/models 的差别是故意留着的：那边公布的是「现在接得了的」，用的是
- * 判定（lib/admin/platform-state.ts）—— 面板与路由必须是同一个答案；这边
+ * 判定（lib/platform/platform-state.ts）—— 面板与路由必须是同一个答案；这边
  * 列的是全量：目标要在登录之前就能配上，先看见模型才谈得上配。
  */
 export function catalogGroups(): CatalogGroup[] {

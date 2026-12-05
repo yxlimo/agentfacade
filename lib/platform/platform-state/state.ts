@@ -1,10 +1,10 @@
-// lib/admin/platform-state/state.ts — 判定的三块地基：状态词、已声明的模型、恢复时刻。
+// lib/platform/platform-state/state.ts — 判定的三块地基：状态词、已声明的模型、恢复时刻。
 //
 // 判定本身在同目录的两个文件里：availability.ts 一次算齐几个平台（或只算一个），
 // judgment.ts 判一个平台（凭据、额度、冷却、排队）。这里放的是它们都要用的三样
 // 东西，各自独立，谁也不依赖谁的判定。
 //
-// 状态词与判定顺序的理由写在 lib/admin/platform-state.ts 的文件头。
+// 状态词与判定顺序的理由写在 lib/platform/platform-state.ts 的文件头。
 
 import { listAggregateModels } from "../../catalog/aggregate.ts";
 import { exhaustedPlanWindowEndsAt } from "../../core/plan-window.ts";

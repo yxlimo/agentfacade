@@ -10,7 +10,7 @@
 
 import { loadSession as loadWorkBuddySession, type WorkBuddySession } from "./auth.ts";
 import { clientToken, dataOf, GROWTH, workbuddyApi } from "./api.ts";
-import type { BenefitOutcome } from "../system/benefits.ts";
+import type { BenefitOutcome } from "../upstream/provider-kinds.ts";
 import type { Json } from "../core/json.ts";
 
 /** The numeric code the API answers with, when it answers with one. */

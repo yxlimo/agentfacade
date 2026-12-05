@@ -17,7 +17,7 @@ import { kindOf } from "../upstream/provider-kinds.ts";
 import { detectAgent } from "../route/agent.ts";
 // The panel: the Connect routes, the token, the static files.
 import { CONNECT_PREFIX, connectMiddleware, hasWebDist, staticMiddleware, webDistDir } from "../admin/http.ts";
-import { BENEFITS_INTERVAL_MS, benefitUpstreams, benefits } from "../admin/benefits.ts";
+import { BENEFITS_INTERVAL_MS, benefitUpstreams, benefits } from "../runtime/benefits.ts";
 import { outOfCredits, snapshotEntry } from "../admin/upstreams.ts";
 import { HEALTH_CACHE_MS, healthRefreshing, healthSnapshot } from "../runtime/health.ts";
 import { markTerminalError, sendError } from "./deliver.ts";
@@ -110,8 +110,8 @@ router.get("/health", async (ctx) => {
       // 有开着的、凭据可用的账号才算开着。
       enabled: (availability?.serving.length ?? 0) > 0,
       // 现在是什么状态、为什么：只看 enabled 看不出是「没账号」「账号都关着」
-      // 还是「没凭据」—— 三件要改的地方不一样（判定住在 admin 层，
-      // lib/admin/platform-state.ts，这里只是把它的话带出来）。
+      // 还是「没凭据」—— 三件要改的地方不一样（判定住在平台层，
+      // lib/platform/platform-state.ts，这里只是把它的话带出来）。
       state: availability?.state ?? "no_account",
       reason: availability?.reason ?? "",
       policy: platformPolicy(template.id),

@@ -1,7 +1,7 @@
-// lib/admin/platform-state/availability.ts — 一个平台现在能不能接请求：一次算齐几个
+// lib/platform/platform-state/availability.ts — 一个平台现在能不能接请求：一次算齐几个
 // 平台，或者只算一个。
 //
-// 判定的顺序与那些状态词的理由写在 lib/admin/platform-state.ts 的文件头；判定的
+// 判定的顺序与那些状态词的理由写在 lib/platform/platform-state.ts 的文件头；判定的
 // 过程（凭据、额度、冷却、排队）在同目录的 judgment.ts。
 
 import { listCooldowns } from "../../route/cooldown.ts";

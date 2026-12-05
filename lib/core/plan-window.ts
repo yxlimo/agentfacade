@@ -2,7 +2,7 @@
 //
 // 它住在顶层，不在 lib/router/ 里：问这个问题的有两处 —— 路由算冷却
 // （lib/router/account-cooldown.ts）与 admin 层算平台状态
-// （lib/admin/platform-state.ts）。admin 层不引路由层，所以这一份放在两边的
+// （lib/platform/platform-state.ts）。谁也不引谁，所以这一份放在两边的
 // 下面；两边问的是同一件事，必须是同一个答案。
 //
 // 健康快照里的 tokenPlan.windows：每个窗口有 5 小时与 7 天两个到期时间。

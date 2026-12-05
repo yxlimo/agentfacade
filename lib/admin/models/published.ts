@@ -15,7 +15,7 @@ import {
   type AggregateTarget,
 } from "../../catalog/aggregate.ts";
 import { catalogGroups, healthSnapshot, type UpstreamId } from "../upstreams.ts";
-import { platformAvailabilities, type PlatformAvailability } from "../platform-state.ts";
+import { platformAvailabilities, type PlatformAvailability } from "../../platform/platform-state.ts";
 import { aggregateCatalog, type AggregateEntry } from "../../router/catalog.ts";
 import { TargetBlocker, UnpublishedReason } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
 // 失败的机器码与排查用的事实。文案在面板那一侧。
@@ -127,7 +127,7 @@ export function publishedModels(): PublishedModelView[] {
   // 平台那一层算一次就够：同一个平台的几个目标问的是同一件事，账号与额度
   // 不该在循环里反复读。
   const snapshot = healthSnapshot().data;
-  // 判定只算一遍：面板与路由用的是同一个答案（lib/admin/platform-state.ts）。
+  // 判定只算一遍：面板与路由用的是同一个答案（lib/platform/platform-state.ts）。
   const availabilities = platformAvailabilities(allPlatforms());
   const availabilityOf = (group: UpstreamId): PlatformAvailability | null =>
     availabilities.get(group) ?? null;

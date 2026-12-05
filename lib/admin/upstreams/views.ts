@@ -2,14 +2,14 @@
 //
 // 面板与 /health 问的是同一批东西：哪个上游开着、它现在公布多少模型、
 // 凭据是什么状态、账号上还剩多少、现在能不能接。这里只读、只翻形状，
-// 答案本身从平台判定（lib/admin/platform-state.ts）与 kind 注册表来。
+// 答案本身从平台判定（lib/platform/platform-state.ts）与 kind 注册表来。
 
 import { log } from "../../core/log.ts";
 import { CredentialState, ProviderPolicy as ContractPolicy, UpstreamState } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
 import { isPlatform, platformOfAny } from "../../platform/platforms.ts";
 import { accountsOfPlatform, policyOf, provider, setProviderEnabled } from "../../platform/providers.ts";
 import { kindOf } from "../../upstream/provider-kinds.ts";
-import { platformAvailability, type PlatformAvailability } from "../platform-state.ts";
+import { platformAvailability, type PlatformAvailability } from "../../platform/platform-state.ts";
 import { loginActivity } from "../login.ts";
 import { hasUsableCredential } from "../credentials.ts";
 import { coolingOf, platformCooling, type CoolingInfo, type PlatformCooling } from "../upstream-state.ts";
@@ -18,7 +18,7 @@ import { peekHealthSnapshot } from "../../core/health-cache.ts";
 import type { ProviderRow } from "../../platform/providers.ts";
 import type { CredentialView, HealthSnapshot, QuotaView, ZcodeClaimSnapshot } from "../../upstream/provider-kinds.ts";
 import { freshPlatformSnapshot } from "../../runtime/health.ts";
-import { mergeQuotas } from "./quota-rows.ts";
+import { mergeQuotas } from "../../runtime/quota-rows.ts";
 // The kinds register themselves; importing the file is what makes them known.
 import "../../kinds/index.ts";
 /** 上游的 id。现在有两种：平台 id（面板上的那一行），与账号行的 id。 */
@@ -366,7 +366,7 @@ function accountState(row: ProviderRow, cooling?: Map<string, CoolingInfo>): Ups
 /**
  * 这个上游现在能不能接请求。
  *
- * 判定住在 lib/admin/platform-state.ts —— 路由、目录、/health 与面板问的是
+ * 判定住在 lib/platform/platform-state.ts —— 路由、目录、/health 与面板问的是
  * 同一件事，必须是同一个答案。这里只把它的话翻成契约里的枚举。
  *
  * 翻的时候有一层细的：判定说「没有可用凭据」，面板还要能分出正在登录、

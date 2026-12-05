@@ -1,7 +1,7 @@
 // lib/admin/service/platform-view.ts — 平台在面板上的整张卡片。
 //
 // 从 service.ts 上半原样搬来。平台有两处数据源（代码里的模板与表里的开放平台），
-// 判定一次算齐：面板与路由看的必须是同一个答案（lib/admin/platform-state.ts）。
+// 判定一次算齐：面板与路由看的必须是同一个答案（lib/platform/platform-state.ts）。
 
 import { create } from "@bufbuild/protobuf";
 import {
@@ -27,7 +27,7 @@ import {
   type Platform,
 } from "../../platform/platforms.ts";
 import { listAccounts, type AccountView } from "../accounts.ts";
-import { platformAvailabilities, type PlatformAvailability } from "../platform-state.ts";
+import { platformAvailabilities, type PlatformAvailability } from "../../platform/platform-state.ts";
 import {
   claimableAccounts,
   claimableLabel,
@@ -55,7 +55,7 @@ import { modelOverrideMessage } from "./model-view.ts";
  *
  * 平台的样子（名字、kind）由调用方给：它一次问齐了所有平台的样子，免得每个
  * 平台再查一遍库。判定也是一次算齐的：面板与路由看的必须是同一个答案
- * （lib/admin/platform-state.ts）。
+ * （lib/platform/platform-state.ts）。
  *
  * `fromRow` 是「表里有没有属于它的那一行」：有行的平台面板才能改与删。它与
  * `isOpenPlatform` 不是同一件事 —— 模拟客户端那一族有行，但地址与目录归代码，

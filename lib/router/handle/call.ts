@@ -73,7 +73,7 @@ async function callUpstream(
       dispatchUpstream(uctx, body, route, dialect, stream, ctx, kind),
     );
     recordRequestUsage(body, route, agent, session, uctx, ctx.status || 200, started, "", kind?.label ?? route.platform);
-    // 这次到底怎么结束的，留一条给判定（lib/admin/platform-state.ts）：上游排队
+    // 这次到底怎么结束的，留一条给判定（lib/platform/platform-state.ts）：上游排队
     // 不冷却账号，别的证据一个都不动，只有「最近几次请求的结果」能看出一个平台
     // 压根发不出去。成功也记，否则「每次都在排队」没有可比的基线。
     noteUpstreamFailure(route.platform, "ok");

@@ -26,12 +26,11 @@ import { platformPolicy } from "../platform/platforms.ts";
 // 余额到期优先的次序：余额从额度快照读，钉住的状态按平台存在那一层。
 import { pinNextAccount, pinnedAccountOf } from "../router/balance-order.ts";
 import { kindOf } from "../upstream/provider-kinds.ts";
-import { benefits } from "../admin/benefits.ts";
+import { BENEFITS_INTERVAL_MS, benefits } from "./benefits.ts";
 // The health loop lives next door in runtime: the timer only reads its cache
 // window and asks it for a refresh, which is why this file no longer reaches
 // into admin for it
 import { HEALTH_CACHE_MS, refreshHealthSnapshot } from "./health.ts";
-import { BENEFITS_INTERVAL_MS } from "../admin/benefits.ts";
 import { platformModulesWith, type PlatformPeriodicJob } from "../upstream/platform-module.ts";
 import { configFlag } from "../system/config.ts";
 import { sweepExpiredCooldowns } from "../route/cooldown.ts";

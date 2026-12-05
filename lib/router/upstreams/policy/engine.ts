@@ -90,7 +90,7 @@ export interface UpstreamContext {
    * 这个平台这一轮算好的可用性。
    *
    * 派发用它，别再算一遍：算一次要读账号表、冷却表，还要逐个账号看凭据。
-   * 判定的答案住在 admin 层（lib/admin/platform-state.ts），这里只是把它带下来。
+   * 判定的答案住在平台层（lib/platform/platform-state.ts），这里只是把它带下来。
    */
   availability?: PlatformAvailability;
 }
@@ -98,7 +98,7 @@ export interface UpstreamContext {
 /**
  * The platform's accounts that can serve a request, in weight order.
  *
- * 「能服务」是判定模块的答案（lib/admin/platform-state.ts）：开着**而且**有
+ * 「能服务」是判定模块的答案（lib/platform/platform-state.ts）：开着**而且**有
  * 能推理的凭据。派发不再自己判一遍 —— 自己判的那一遍只看得见开关，看不见
  * 凭据，于是会挑中一个没有推理 key 的账号，请求打上去才报「账号上没有推理
  * 用的 API key」。那时候答复已经要写给客户端了，收不回来。
@@ -145,8 +145,8 @@ export async function underPolicy<T>(
    */
   retry?: RetryBudget,
 ): Promise<T> {
-  // 判定：平台现在能不能接请求、有哪些账号能接。判定住在 admin 层
-  // （lib/admin/platform-state.ts），派发只取它的答案 —— 判定与派发必须是同一
+  // 判定：平台现在能不能接请求、有哪些账号能接。判定住在平台层
+  // （lib/platform/platform-state.ts），派发只取它的答案 —— 判定与派发必须是同一
   // 个答案，各判一遍就会各说各的。
   const judged = availability?.platform === platform ? availability : platformAvailability(platform);
   const serving = servingAccounts(judged);

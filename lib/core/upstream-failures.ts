@@ -20,7 +20,7 @@
 // and one queued answer is an accident, not a state.
 //
 // It is a leaf (no imports), because both sides need it and they must not meet: the
-// router writes it, the judgment in lib/admin/platform-state.ts reads it, and the
+// router writes it, the judgment in lib/platform/platform-state.ts reads it, and the
 // admin layer does not import the routing layer (see that file's header). A leaf both
 // can import is the only shape that keeps them apart.
 //

@@ -420,7 +420,7 @@ section("恢复时刻：一处算，面板与路由读同一个数");
 // 这一格以前两条路各算一份：面板只读插件给的值（插件不给就是 0），路由拿固
 // 定时长兜底 —— 同一份快照两处报不一样的时刻。现在只有 accountRecoveryAtMs
 // 一处算，两边都读它。
-const { accountRecoveryAtMs } = await import("../../lib/admin/platform-state.ts");
+const { accountRecoveryAtMs } = await import("../../lib/platform/platform-state.ts");
 const { clearCooldown, listCooldowns } = await import("../../lib/route/cooldown.ts");
 
 const AT_ID = "quota-state-recover-at";

@@ -23,7 +23,7 @@ const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
 const { createOpenPlatform, syncPlatformModels } = await import("../../lib/platform/open-platforms.ts");
 const { addAccount } = await import("../../lib/platform/providers.ts");
 const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
-const { platformAvailability } = await import("../../lib/admin/platform-state.ts");
+const { platformAvailability } = await import("../../lib/platform/platform-state.ts");
 
 /* ------------------------------------------------------------------ *
  * 一个平台行：一个账号、一把 key、一份写在行上的目录
