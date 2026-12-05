@@ -25,7 +25,7 @@
  * Usage: node test/e2e/pi-silence-retry.mjs [tag]
  *
  * Usage: node test/e2e/pi-silence-retry.mjs
- * Needs: git checkout of pi at /home/shay/otherprojects/pi (tag v1.8.0). Nothing else.
+ * Needs: git checkout of pi at ~/otherprojects/pi (tag v1.8.0). Nothing else.
  */
 import { execSync } from "node:child_process";
 import fs from "node:fs";
@@ -33,7 +33,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 
-const PI_REPO = process.env.PI_REPO ?? "/home/shay/otherprojects/pi";
+const PI_REPO = process.env.PI_REPO ?? path.join(os.homedir(), "otherprojects", "pi");
 const TAG = process.argv[2] ?? process.env.PI_TAG ?? "v1.8.0";
 // coding-agent SETTINGS_DEFAULTS.retry.maxRetries = 3 (settings-defaults.ts:20)
 const MAX_RETRIES = 3;
