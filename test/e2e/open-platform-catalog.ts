@@ -89,7 +89,7 @@ const { createOpenPlatform, openPlatformOf, syncPlatformModels } = await import(
 );
 const { addAccount } = await import("../../lib/platform/providers.ts");
 const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
-const { platformAvailability } = await import("../../lib/admin/platform-state.ts");
+const { platformAvailability } = await import("../../lib/platform/platform-state.ts");
 const { saveAggregateModel, reloadAggregate } = await import("../../lib/catalog/aggregate.ts");
 
 const server = app.listen(0, "127.0.0.1");

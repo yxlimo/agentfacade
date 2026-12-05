@@ -1,7 +1,7 @@
 // lib/router/handle/context.ts — what the adapters and the routes need to know
 
 import { configFlag, configNumber } from "../../system/config.ts";
-import { workbuddyCatalog } from "../../admin/upstreams.ts";
+import { workbuddyCatalog } from "../../workbuddy/catalog.ts";
 import { maxTotals, usageTotals } from "../../store/usage.ts";
 import { kindOf } from "../../upstream/provider-kinds.ts";
 import { sessionHeaderNames } from "../../route/session-id.ts";
@@ -13,8 +13,8 @@ import type { RoutingContext } from "../routes.ts";
 const LEGACY_RETRY_MS = configNumber("QODER_LEGACY_RETRY_MS", 10000);
 const LOG_ROUTE = configFlag("QODER_LOG_ROUTE", false);
 /**
- * One upstream's catalogue, with the real model ids, is in
- * lib/admin/upstreams.ts — the health endpoint and the panel want the same one.
+ * One upstream's catalogue, with the real model ids, is in lib/workbuddy/catalog.ts —
+ * the health endpoint and the router must read the same one.
  */
 
 /** What the adapters need to know about the router they run in. */

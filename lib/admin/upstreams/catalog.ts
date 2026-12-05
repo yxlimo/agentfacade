@@ -1,13 +1,11 @@
 // lib/admin/upstreams/catalog.ts — 模型目录。
 //
-// 目录本身是平台的 kind 说的；这里只把它按平台分组交出去，并转发
-// WorkBuddy 那份按区域存的目录（住在 lib/workbuddy/models.ts）。
+// 目录本身是平台的 kind 说的；这里只把它按平台分组交出去。WorkBuddy 那份按区域
+// 存的目录在 lib/workbuddy/catalog.ts —— 路由也要读它，不该为了目录引管理这一层。
 
 import { listProviders } from "../../platform/providers.ts";
 import { platformOfAny } from "../../platform/platforms.ts";
 import { kindOf } from "../../upstream/provider-kinds.ts";
-import { regionOf } from "../../workbuddy/auth.ts";
-import { setWorkbuddyModelList, workbuddyModelList, type WorkBuddyModel } from "../../workbuddy/models.ts";
 import type { CatalogGroup } from "../../router/catalog.ts";
 // The kinds register themselves; importing the file is what makes them known.
 import "../../kinds/index.ts";
@@ -15,22 +13,6 @@ import "../../kinds/index.ts";
  * 模型目录
  * ------------------------------------------------------------------ */
 
-/**
- * WorkBuddy 的模型目录。
- *
- * 上游自己发布的目录才是准的（它不发客户端版本就换模型），快照只是兜底。
- * 目录住在 lib/workbuddy/models.ts —— 刷新它的东西也住在那里，注册表与路由
- * 读的是同一份，不会出现「面板看见的」与「路由得到的」两份目录。
- */
-/** WorkBuddy 现在的模型目录（按区域：cn 和 global 各一份）。 */
-export function workbuddyCatalog(providerId = "workbuddy-cn"): WorkBuddyModel[] {
-  return workbuddyModelList(regionOf(providerId));
-}
-
-/** 换掉某个区域的 WorkBuddy 模型目录（上游刷新之后）。 */
-export function setWorkbuddyCatalog(models: WorkBuddyModel[], providerId = "workbuddy-cn"): void {
-  setWorkbuddyModelList(models, regionOf(providerId));
-}
 
 /**
  * 每个平台的模型目录 —— 面板这一层要的是**全量**。

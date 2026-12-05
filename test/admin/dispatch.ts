@@ -254,7 +254,7 @@ const { simulatedPlatformInput } = await import("../shared/simulated-platform.ts
 // HTTP 那一层在加载的时候登记「热的设置」（ADMIN_CORS_ORIGINS 是其中之一）：不加载
 // 它，进程内看到的「待重启」就跟线上不一样（改一个热设置会被当成要重启）。
 // 网关加载它，这里也加载它 —— 这一轮验的是线上的那一面。
-await import("../../lib/admin/http.ts");
+await import("../../lib/runtime/console.ts");
 
 /** 一次调用的结果。失败是服务方法抛出来的 Connect 错误（带机器码）。 */
 interface CallOk {

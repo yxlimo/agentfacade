@@ -32,7 +32,10 @@ export {
   upstreamStateOf,
 } from "./upstreams/views.ts";
 
-export { catalogGroups, setWorkbuddyCatalog, workbuddyCatalog } from "./upstreams/catalog.ts";
+export { catalogGroups } from "./upstreams/catalog.ts";
+
+// WorkBuddy 的模型目录住在厂商目录里：路由要读它，不能为了目录去引管理这一层。
+export { setWorkbuddyCatalog, workbuddyCatalog } from "../workbuddy/catalog.ts";
 
 
 export {

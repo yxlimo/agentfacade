@@ -35,7 +35,7 @@ import { requireApiKey } from "./lib/core/api-keys.ts";
 import { PLATFORMS, platformPolicy } from "./lib/platform/platforms.ts";
 import { accountsOfPlatform } from "./lib/platform/providers.ts";
 import { adminToken } from "./lib/admin/token.ts";
-import { CONNECT_PREFIX, hasWebDist } from "./lib/admin/http.ts";
+import { CONNECT_PREFIX, hasWebDist } from "./lib/runtime/console.ts";
 import { initWorkBuddyCatalog } from "./lib/workbuddy/catalog-store.ts";
 import { pruneUsage } from "./lib/store/usage.ts";
 import { app } from "./lib/router/app.ts";

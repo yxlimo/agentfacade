@@ -30,7 +30,7 @@ const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "model-target-duplicate-"
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
 const { savePublishedModel, publishedModels } = await import("../../../lib/admin/models.ts");
-const { traceUnexpected } = await import("../../../lib/admin/http.ts");
+const { traceUnexpected } = await import("../../../lib/runtime/console.ts");
 const { ADMIN_ERROR_HEADER } = await import("../../../lib/admin/error-codes.ts");
 const { Code, ConnectError } = await import("@connectrpc/connect");
 

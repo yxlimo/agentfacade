@@ -1,4 +1,7 @@
-// lib/admin/platform-header-injection.ts — 开放平台转发头的注入点。
+// lib/system/header-injection.ts — 开放平台转发头的注入点。
+//
+// 为什么在 system：调用方是路由（lib/router/handle/call.ts）。请求头怎么拼是网关
+// 自己的事，不是管理接口的事 —— 路由为了把头拼对去引 lib/admin/ 就是错的。
 //
 // 客户端头按 deny-list 透传之后（clientForwardHeaders），把平台自己配的头模板盖上
 // 去。只有开放平台会走到这里：模拟端（qoder/workbuddy/minimax/zcode）的请求是照
@@ -17,7 +20,7 @@ import {
   renderHeaderTemplates,
   usesSession,
   type HeaderTemplate,
-} from "./platform-headers.ts";
+} from "../admin/platform-headers.ts";
 
 /** 注入结果：成功带回可以发给上游的头；失败带回给客户端的中文正文。 */
 export type HeaderInjection =

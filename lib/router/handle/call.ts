@@ -7,7 +7,7 @@ import { platformOfAny } from "../../platform/platforms.ts";
 import { kindOf, type ProviderKind } from "../../upstream/provider-kinds.ts";
 import { classifyUpstreamError } from "../provider-selection.ts";
 import { detectAgent, detectSession } from "../../route/agent.ts";
-import { resolveForwardedHeaders } from "../../admin/platform-header-injection.ts";
+import { resolveForwardedHeaders } from "../../system/header-injection.ts";
 import type { UpstreamContext } from "../upstreams/index.ts";
 import { platformModuleOfKind } from "../../upstream/platform-module.ts";
 import { resendSameUpstream } from "../upstreams/policy.ts";

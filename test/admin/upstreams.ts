@@ -509,6 +509,48 @@ const mergedUnnamed = mergeQuotas([
 check("没有名字就是空串", mergedUnnamed?.accountName === "", JSON.stringify(mergedUnnamed?.accountName));
 
 /* ------------------------------------------------------------------ *
+ * 用尽了没有：判据住在 lib/runtime/quota-rows.ts
+ * ------------------------------------------------------------------ *
+ *
+ * 判据原先在 lib/admin/upstreams/views.ts：路由与 /health 要凭它决定还发不发请求，
+ * 却得先绕进管理接口那一层。搬到 runtime 之后，这一组钉住搬过去的函数，并且钉住
+ * 「/health 那一格真的调了它」—— 判据对了却没人调，等于没搬。
+ *
+ * 问的是**账号 id**：/health 里每个账号的 outOfCredits 那一格、以及面板账号行上的
+ * 状态，都是这么问的；没有别处按平台 id 问它。
+ */
+const { outOfCredits: accountOutOfCredits } = await import("../../lib/runtime/quota-rows.ts");
+
+section("额度用尽：判据跟着搬到 runtime，调用点还在");
+
+const EMPTY_PROBE = { state: "no_quota", views: [], recoverAt: null, message: "资源包全部用尽" };
+const UNASKED_PROBE = { state: "missing", views: [], recoverAt: null, message: "" };
+
+putHealthSnapshot({ plugins: { qiniu: { [accountId]: EMPTY_PROBE } } } as any);
+check(
+  "门户说资源包全空了 → 这个账号算用尽",
+  accountOutOfCredits(accountId) === true,
+  String(accountOutOfCredits(accountId)),
+);
+
+// 控制组：问不到额度是「不知道」，不是「没有」—— 不然每个没配 cookie 的账号都会
+// 被系统当成破产，路由再也不往里发请求。
+putHealthSnapshot({ plugins: { qiniu: { [accountId]: UNASKED_PROBE } } } as any);
+check(
+  "问不到额度 → 不算用尽",
+  accountOutOfCredits(accountId) === false,
+  String(accountOutOfCredits(accountId)),
+);
+
+// 判据在 runtime，调用点在路由：两边都得在，才算真的搬过去了。
+const healthRouteSource = fs.readFileSync(new URL("../../lib/router/app.ts", import.meta.url), "utf8");
+check(
+  "/health 那一格真的调了它（判据对了但没人调就是白搬）",
+  /outOfCredits:\s*safe\(\(\)\s*=>\s*outOfCredits\(row\.id\)\)/.test(healthRouteSource),
+  "",
+);
+
+/* ------------------------------------------------------------------ *
  * 收尾
  * ------------------------------------------------------------------ */
 

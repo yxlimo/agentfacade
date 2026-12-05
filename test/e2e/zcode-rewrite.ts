@@ -306,7 +306,7 @@ const { addAccount } = await import("../../lib/platform/providers.ts");
 const { saveSession } = await import("../../lib/zcode/auth.ts");
 const { rewriteAnswerStream } = await import("../../lib/zcode/rewrite-answer.ts");
 const { saveAggregateModel, reloadAggregate } = await import("../../lib/catalog/aggregate.ts");
-const { platformAvailability } = await import("../../lib/admin/platform-state.ts");
+const { platformAvailability } = await import("../../lib/platform/platform-state.ts");
 
 const server = app.listen(0, "127.0.0.1");
 await new Promise<void>((resolve) => server.once("listening", () => resolve()));

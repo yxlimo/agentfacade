@@ -18,27 +18,16 @@ import { peekHealthSnapshot } from "../../core/health-cache.ts";
 import type { ProviderRow } from "../../platform/providers.ts";
 import type { CredentialView, HealthSnapshot, QuotaView, ZcodeClaimSnapshot } from "../../upstream/provider-kinds.ts";
 import { freshPlatformSnapshot } from "../../runtime/health.ts";
-import { mergeQuotas } from "../../runtime/quota-rows.ts";
+// 判据与「这个 id 名下有哪些账号」住在 lib/runtime/quota-rows.ts：路由要凭同一份
+// 决定还发不发请求，不该绕回管理接口那一层。这里只按名字转出去。
+import { accountsFor, mergeQuotas, outOfCredits } from "../../runtime/quota-rows.ts";
+export { accountsFor, outOfCredits };
 // The kinds register themselves; importing the file is what makes them known.
 import "../../kinds/index.ts";
 /** 上游的 id。现在有两种：平台 id（面板上的那一行），与账号行的 id。 */
 /** A provider's id. The kind is not part of it: the table has the kind. */
 export type UpstreamId = string;
 
-/**
- * 这个 id 名下的账号行。
- *
- * 面板问的是**平台**（一行一个服务），适配器手里是**账号**（一行一份
- * 登录）。两种 id 都收：认得出来的平台就取它名下的账号，否则就当账号 id。
- *
- * 先认平台：账号 id 是从平台 id 起的（`minimax`、`minimax-2`），所以一个平台
- * 的第一个账号与平台同名 —— 先认平台才看得见同名的其他账号。
- */
-function accountsFor(id: string): ProviderRow[] {
-  if (isPlatform(id)) return accountsOfPlatform(id);
-  const row = provider(id);
-  return row ? [row] : [];
-}
 
 /**
  * 这个平台名下有几个账号有可领的活动额度。
@@ -316,32 +305,6 @@ function upstreamQuotasCached(id: string): QuotaView[] {
  * 上游现在能不能接
  * ------------------------------------------------------------------ */
 
-/**
- * 这个上游的额度用尽了吗？
- *
- * 判据（都用 /health 的缓存，不去打上游）：
- *
- *   minimax      账户余额 ≤ 0。钱、券、赠金都算在 available 里。
- *   qoder        套餐额度用尽。**加购的那一池不算数** —— 上游在套餐用尽时
- *                会把活动藏起来（之前踩过这个坑），所以套餐这一池才是要紧
- *                的；两池都空当然也是用尽。
- *   workbuddy    今天的签到积分没了。
- *   tokenrhythm  钱包里没钱了。
- *   sensenova    每个能服务模型的积分池都空了。
- *   intern-ai    墨点余额没了，或者 5 小时 / 7 天的窗口用满了。
- *
- * 读不到数据就说「不知道」：null 不算用尽。
- */
-export function outOfCredits(id: string): boolean {
-  const rows = accountsFor(id).filter((row) => row.enabled);
-  const snapshot = peekHealthSnapshot<HealthSnapshot>()?.data ?? null;
-  if (!snapshot || !rows.length) return false;
-  // 一个平台名下有几个账号：只要有一个还有钱，这个平台就还没用完。
-  return rows.every((row) => {
-    const kind = kindOf(row.kind);
-    return kind ? kind.outOfCredits(row, snapshot) : false;
-  });
-}
 
 /** 一个账号自己的状态（不看别的账号）。 */
 function accountState(row: ProviderRow, cooling?: Map<string, CoolingInfo>): UpstreamState {

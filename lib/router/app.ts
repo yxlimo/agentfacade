@@ -16,9 +16,9 @@ import { listProviders } from "../platform/providers.ts";
 import { kindOf } from "../upstream/provider-kinds.ts";
 import { detectAgent } from "../route/agent.ts";
 // The panel: the Connect routes, the token, the static files.
-import { CONNECT_PREFIX, connectMiddleware, hasWebDist, staticMiddleware, webDistDir } from "../admin/http.ts";
+import { CONNECT_PREFIX, connectMiddleware, hasWebDist, staticMiddleware, webDistDir } from "../runtime/console.ts";
 import { BENEFITS_INTERVAL_MS, benefitUpstreams, benefits } from "../runtime/benefits.ts";
-import { outOfCredits, snapshotEntry } from "../admin/upstreams.ts";
+import { outOfCredits, snapshotEntry } from "../runtime/quota-rows.ts";
 import { HEALTH_CACHE_MS, healthRefreshing, healthSnapshot } from "../runtime/health.ts";
 import { markTerminalError, sendError } from "./deliver.ts";
 import { handle } from "./handle.ts";

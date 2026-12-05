@@ -372,30 +372,124 @@ for (const target of DECLARING_FIRST) {
  * 响应层不再认得管理接口
  * ------------------------------------------------------------------ */
 
-section("路由、投递与 core 不引 admin：判定已经搬到 lib/platform");
+section("响应层六个目录都不引 admin：判定与厂商能力已经搬出管理接口那一层");
 
 // 平台状态判定原来住在 lib/admin，于是路由要反过来引管理接口 —— 谁选号都得先
-// 知道管理 API 长什么样。搬走之后这一条就靠这几行钉住：把 engine 里任意一处
-// 判据换回 admin 的函数（比如 outOfCredits），这里立刻红。
+// 知道管理 API 长什么样。搬走之后这一条就靠这几行钉住：把任意一处判据换回 admin
+// 的函数（比如 outOfCredits），这里立刻红。
 //
 // 判据按相对 specifier 写（`../admin/…`），不按仓库路径 `lib/admin/…`：后者永远
 // 匹配不上，断言就成了空转（2026-11 实测过一回，见上面 FORBIDDEN 的注释）。
-const LOWER_LAYER_FILES = [
-  "lib/router/upstreams/policy/engine.ts",
-  "lib/router/availability.ts",
-  "lib/core/quota-state.ts",
+//
+// 按目录扫而不是按文件列：搬家之后文件会挪，列出来的那几行只护住当时写下的三个
+// 文件，新加一个响应层文件就漏了。
+const LOWER_LAYER_DIRS = [
+  "lib/router",
+  "lib/core",
+  "lib/route",
+  "lib/kinds",
+  "lib/upstream",
+  "lib/platform",
 ];
 
-const adminImportHits: string[] = [];
-for (const file of LOWER_LAYER_FILES) {
+function tsFilesUnder(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(path.join(REPO, dir), { withFileTypes: true })) {
+    const rel = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) out.push(...tsFilesUnder(rel));
+    else if (entry.name.endsWith(".ts")) out.push(rel);
+  }
+  return out;
+}
+
+const scannedFiles = LOWER_LAYER_DIRS.flatMap(tsFilesUnder);
+// 扫到的文件数先钉一下：目录改名或者这一节被挪走时，「零命中」会变成假绿。
+check("响应层的文件扫到了", scannedFiles.length > 50, String(scannedFiles.length));
+
+// 生成物不算边：契约在 lib/gen/agentfacade/admin/v1/ 下，路径里那个 admin 是管理
+// 协议的命名空间，不是管理接口那一层 —— 名字撞了就判红只会逼人把好代码写歪。
+function isGenerated(specifier: string): boolean {
+  return specifier.includes("/gen/");
+}
+
+/** 一条边：文件 + 相对 specifier；kind 分开标，值依赖才是求值期真正拉起来的那条。 */
+type AdminEdge = { file: string; specifier: string; kind: "type" | "value" };
+
+/**
+ * 响应层已经付清的账之外，还剩的 platform → admin 边。
+ *
+ * 这几条是既有耦合，收它们在「admin 瘦身」那一单里（lib/admin/accounts/views.ts 的
+ * 读取件整段下沉）；这里只登记，不假装已经搬完。账本只会缩：搬掉一条必须同时删掉
+ * 这一行，否则下面「账本里每一条都还在」会红。
+ *
+ * 先盯 `.kind === "value"` 的两条：类型边不产生求值期依赖，值边才真把管理接口那一
+ * 层拉进路由的进程图里。
+ */
+const KNOWN_ADMIN_EDGES: AdminEdge[] = [
+  { file: "lib/platform/open-platforms.ts", specifier: "../admin/error-codes.ts", kind: "type" },
+  { file: "lib/platform/open-platforms.ts", specifier: "../admin/platform-headers.ts", kind: "value" },
+  { file: "lib/platform/platform-state/judgment.ts", specifier: "../../admin/accounts.ts", kind: "value" },
+  { file: "lib/platform/platform-state/judgment.ts", specifier: "../../admin/credentials.ts", kind: "value" },
+  { file: "lib/platform/platform-templates.ts", specifier: "../admin/platform-headers.ts", kind: "type" },
+  { file: "lib/platform/providers.ts", specifier: "../admin/error-codes.ts", kind: "type" },
+];
+
+const edgeKey = (edge: AdminEdge): string => `${edge.file}: ${edge.specifier} (${edge.kind})`;
+
+/**
+ * 一个文件里的 import/export 边。
+ *
+ * 按语句拼而不是按行看：多行的 import 把 specifier 留在 `} from "…"` 那一行，按行
+ * 判会漏掉整条边（2026-11 实测：open-platforms 的 platform-headers 就是这么漏的）。
+ */
+function importEdgesOf(file: string): AdminEdge[] {
   const text = fs.readFileSync(path.join(REPO, file), "utf8");
+  const statements: string[] = [];
+  let buffer = "";
   for (const line of text.split("\n")) {
-    // import 与 export … from 都算边：值转出同样会在求值期把那一层拉起来。
-    if (!line.startsWith("import ") && !line.startsWith("export ")) continue;
-    const specifier = line.slice(line.indexOf('"') + 1, line.lastIndexOf('"'));
-    if (specifier.includes("/admin/")) adminImportHits.push(`${file}: ${line}`);
+    if (buffer === "") {
+      const trimmed = line.trimStart();
+      // 注释里写着旧路径是说明，不是边：它既不在求值期拉起那一层，也不影响打包。
+      if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")) continue;
+      if (!trimmed.startsWith("import ") && !trimmed.startsWith("export ")) continue;
+    }
+    buffer += `${line}\n`;
+    // 一条语句到分号为止；specifier 是路径，里面不会有分号。
+    if (buffer.includes(";")) {
+      statements.push(buffer);
+      buffer = "";
+    }
+  }
+  const edges: AdminEdge[] = [];
+  for (const statement of statements) {
+    const specifier = /from\s+"([^"]+)"/.exec(statement)?.[1] ?? /^import\s+"([^"]+)"/.exec(statement.trimStart())?.[1];
+    if (!specifier) continue;
+    // 生成物不算边：契约在 lib/gen/agentfacade/admin/v1/ 下，路径里那个 admin 是管理
+    // 协议的命名空间，不是管理接口那一层 —— 名字撞了就判红只会逼人把好代码写歪。
+    if (isGenerated(specifier)) continue;
+    if (!specifier.includes("/admin/")) continue;
+    const kind = /^(?:import|export)\s+type\b/.test(statement.trimStart()) ? "type" : "value";
+    edges.push({ file, specifier, kind });
+  }
+  return edges;
+}
+
+const actualEdges = scannedFiles.flatMap(importEdgesOf).map(edgeKey).sort();
+const knownEdges = KNOWN_ADMIN_EDGES.map(edgeKey).sort();
+
+equal("响应层六个目录里没有账本之外的新耦合", actualEdges.filter((key) => !knownEdges.includes(key)), []);
+equal("账本里每一条都还在（搬完一条就该删账本行）", knownEdges.filter((key) => !actualEdges.includes(key)), []);
+// 六条是今天数出来的实数（按语句扫，含多行 import）。上限同时钉住账本不许长。
+check("账本只会缩，不会长", KNOWN_ADMIN_EDGES.length <= 6, String(KNOWN_ADMIN_EDGES.length));
+
+// 账本只许住在这一个文件里：别处再写一份同名常量，等于给闸门开个后门。
+const ledgerCopies: string[] = [];
+for (const dir of ["lib", "test"]) {
+  for (const file of tsFilesUnder(dir)) {
+    if (file === "test/runtime/platform-modules.ts") continue;
+    if (fs.readFileSync(path.join(REPO, file), "utf8").includes("KNOWN_ADMIN_EDGES")) ledgerCopies.push(file);
   }
 }
-equal("三处响应层文件都不引 admin", adminImportHits, []);
+equal("账本只有一份", ledgerCopies, []);
 
 finish();
