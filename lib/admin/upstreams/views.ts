@@ -17,7 +17,7 @@ import { policyEnum } from "../policy.ts";
 import { peekHealthSnapshot } from "../../core/health-cache.ts";
 import type { ProviderRow } from "../../platform/providers.ts";
 import type { CredentialView, HealthSnapshot, QuotaView, ZcodeClaimSnapshot } from "../../upstream/provider-kinds.ts";
-import { freshPlatformSnapshot } from "./health.ts";
+import { freshPlatformSnapshot } from "../../runtime/health.ts";
 import { mergeQuotas } from "./quota-rows.ts";
 // The kinds register themselves; importing the file is what makes them known.
 import "../../kinds/index.ts";

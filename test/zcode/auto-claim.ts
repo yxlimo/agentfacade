@@ -671,7 +671,7 @@ check(
 
 // 定时器那一步：领取是它自己的一步（claim），不是签到（benefits）。
 reset("offer");
-const { runPeriodicOnce } = await import("../../lib/core/periodic.ts");
+const { runPeriodicOnce } = await import("../../lib/runtime/periodic.ts");
 await runPeriodicOnce();
 check(
   "定时器跑一轮就领了（claim 步进接上了）",

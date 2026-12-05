@@ -81,7 +81,7 @@ export class BenefitsRunner {
   /**
    * Take the benefits now.
    *
-   * There is no timer of its own: the periodic runner (lib/core/periodic.ts) calls
+   * There is no timer of its own: the periodic runner (lib/runtime/periodic.ts) calls
    * this, so a login state has one timer over it, not two.
    */
 }

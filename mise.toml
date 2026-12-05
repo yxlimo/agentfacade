@@ -245,7 +245,7 @@ run = "node --experimental-strip-types test/sensenova/quota.ts"
 
 [tasks."test:periodic"]
 description = "Check the periodic work: the sessions are refreshed and the balances scanned on a timer"
-run = "node --experimental-strip-types test/core/periodic.ts"
+run = "node --experimental-strip-types test/runtime/periodic.ts"
 
 [tasks."test:balance-account"]
 description = "Check the balance account: the scan, the order, the pinned one"
@@ -451,6 +451,10 @@ run = "node --experimental-strip-types test/upstream/platform-module.ts"
 [tasks."test:runtime:platform-modules"]
 description = "Check the composition root: every platform's kind, login chain and quota plugin registered in order, with no evaluation-order TDZ"
 run = "node --experimental-strip-types test/runtime/platform-modules.ts"
+
+[tasks."test:runtime:health"]
+description = "Check that the health snapshot's runtime lives in lib/runtime and the admin façade hands out the same functions (no fork)"
+run = "node --experimental-strip-types test/runtime/health.ts"
 
 [tasks."test:smoke"]
 description = "The offline upstream matrix: every built-in simulated client and open platform answers through the gateway against the mock upstream (13s; the only case that reaches each platform's forwarding adapter via a real request)"
@@ -890,7 +894,7 @@ depends = ["test:admin", "test:admin:claimable", "test:admin:state", "test:admin
 
 [tasks."check:routing"]
 description = "Account selection, fallback, cooldown, health, usage and the timer jobs (lib/router, lib/cooldown, lib/session, lib/periodic)"
-depends = ["test:router:session-balance", "test:selection", "test:policy", "test:policy:e2e", "test:route", "test:models:dialect", "test:aggregate", "test:aggregate:error", "test:aggregate:usage", "test:cooldown", "test:cooldown:single", "test:unreachable", "test:upstream:status", "test:upstream:cooldown", "test:upstream:breaker", "test:snapshot", "test:health:cooldown", "test:balance-account", "test:token-plan", "test:rate:wait", "test:account:session", "test:minimax:oauth:refresh", "test:session-map", "test:agent", "test:usage", "test:periodic", "test:gateway-page", "test:zcode:retry", "test:router:catalog", "test:system:config", "test:catalog:model-overrides", "test:platform:platforms", "test:platform:providers", "test:route:gateway-page", "test:minimax:auth", "test:minimax:oauth", "test:minimax:transport", "test:router:handle-usage", "test:route:session-id"]
+depends = ["test:router:session-balance", "test:selection", "test:policy", "test:policy:e2e", "test:route", "test:models:dialect", "test:aggregate", "test:aggregate:error", "test:aggregate:usage", "test:cooldown", "test:cooldown:single", "test:unreachable", "test:upstream:status", "test:upstream:cooldown", "test:upstream:breaker", "test:snapshot", "test:health:cooldown", "test:balance-account", "test:token-plan", "test:rate:wait", "test:account:session", "test:minimax:oauth:refresh", "test:session-map", "test:agent", "test:usage", "test:periodic", "test:runtime:health", "test:gateway-page", "test:zcode:retry", "test:router:catalog", "test:system:config", "test:catalog:model-overrides", "test:platform:platforms", "test:platform:providers", "test:route:gateway-page", "test:minimax:auth", "test:minimax:oauth", "test:minimax:transport", "test:router:handle-usage", "test:route:session-id"]
 
 [tasks."check:deliver"]
 description = "Response delivery: streaming frames, backpressure, dialects, client-gone and log scrubbing (lib/router, lib/dialect, lib/log-scrub)"

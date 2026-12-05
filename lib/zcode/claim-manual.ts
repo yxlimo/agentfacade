@@ -507,7 +507,7 @@ export async function recordManualClaim(
 /**
  * 刷新这个账号的额度并写进现役快照。
  *
- * 面板读额度读的是快照里那一格（lib/admin/upstreams.ts 写的），所以这里
+ * 面板读额度读的是快照里那一格（lib/runtime/health.ts 写的），所以这里
  * 直接改现役快照的那一格 —— 不造一份半份快照（读它的人会崩）。
  *
  * maxAge=0 = 强制重问一次：额度接口有五分钟的缓存（credits.ts），领完

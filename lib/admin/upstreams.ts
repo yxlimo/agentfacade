@@ -7,8 +7,9 @@
 // 开关在数据库的 provider.enabled 上，每次现读：面板改了，下一个请求就是新的
 // —— 不用重启，也不用重新读配置。
 //
-// 实现分成四份住在 lib/admin/upstreams/ 下：读视图与开关（views）、模型目录
-// （catalog）、MiniMax 的余额与积分（minimax）、快照与刷新循环（health）。
+// 实现分成几份：读视图与开关（views）、模型目录（catalog）、MiniMax 的余额与
+// 积分（minimax）住在 lib/admin/upstreams/ 下；快照与刷新循环（health）是运行时
+// 编排，住在 lib/runtime/health.ts，这里只按名字转出去。
 // 这里只把名字原样交出去 —— 调用点不需要知道话是哪一份说的。
 
 export type { UpstreamId, UpstreamSwitch } from "./upstreams/views.ts";
@@ -41,7 +42,7 @@ export {
   healthSnapshot,
   refreshHealthSnapshot,
   refreshOneForTest,
-} from "./upstreams/health.ts";
+} from "../runtime/health.ts";
 
 export { forgetAccountSnapshot, mergeQuotas, snapshotEntry } from "./upstreams/quota-rows.ts";
 

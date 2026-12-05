@@ -105,7 +105,7 @@ export const qoderKind: ProviderKind = {
   models: (provider) => qoderCatalogModels(qoderModelsForRegion(qoderRegionOf(provider.id))),
   quotas: (provider, snapshot) => qoderQuotas(provider, snapshot),
   benefits: (provider) => runQoderBenefits(provider.id),
-  // 客户端自己按时间表换令牌，网关也这样（见 lib/core/periodic.ts）。
+  // 客户端自己按时间表换令牌，网关也这样（见 lib/runtime/periodic.ts）。
   refresh: async (provider) => {
     await refreshQoderSession(provider.id);
   },

@@ -581,7 +581,7 @@ export interface ProviderKind {
    * 定时刷新这个上游的会话。
    *
    * 官方客户端自己按时间表换令牌，不等人来点。网关也这样：种类说得出自己
-   * 怎么刷，定时器（lib/core/periodic.ts）只管按时叫它。
+   * 怎么刷，定时器（lib/runtime/periodic.ts）只管按时叫它。
    *
    * 没有这一项的种类不刷：它的凭据不是会话（key、账号密码），不轮换。
    *
@@ -664,7 +664,7 @@ function ensureKinds(): void {
  */
 export function registerKind(kind: ProviderKind): void {
   // 手工登记（测试顶掉某个真种类）必须排在组合根的登记之后：不先完成初始化，
-  // 第一次查询才跑的初始化会把它悄悄盖掉（test/core/periodic.ts 栽过）。
+  // 第一次查询才跑的初始化会把它悄悄盖掉（test/runtime/periodic.ts 栽过）。
   ensureKinds();
   REGISTRY.set(kind.kind, {
     ...kind,

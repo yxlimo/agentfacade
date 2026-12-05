@@ -2,7 +2,7 @@
 //
 // 这一步与每日签到是**两件事**：签到发积分，领取给的是活动计划的额度。两者
 // 混在一起，面板上的签到页就会把领取说成签到。所以它有自己的步进
-// （lib/core/periodic.ts 的 `claim`），自己的开关，自己的结论。
+// （lib/runtime/periodic.ts 的 `claim`），自己的开关，自己的结论。
 //
 // 一轮做三件事：
 //
@@ -168,7 +168,7 @@ export function mergePendingClaims(snapshot: HealthSnapshot): void {
  * 人会以为没领（这一轮与下一次刷新之间最多差五分钟）。
  *
  * 「已经领过哪些投放」也在这份结论里（claimedKeys）：它跟着快照走，
- * 刷新时带过去（lib/admin/upstreams.ts 把这一格原样抄进新快照），所以不会
+ * 刷新时带过去（lib/runtime/health.ts 把这一格原样抄进新快照），所以不会
  * 因为一次刷新就忘掉 —— 忘了就会重复领同一个投放。
  *
  * 额度那一格还没有的时候，造出来的那一份带着 `quota: null` —— 那是「没问过

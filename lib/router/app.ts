@@ -18,13 +18,8 @@ import { detectAgent } from "../route/agent.ts";
 // The panel: the Connect routes, the token, the static files.
 import { CONNECT_PREFIX, connectMiddleware, hasWebDist, staticMiddleware, webDistDir } from "../admin/http.ts";
 import { BENEFITS_INTERVAL_MS, benefitUpstreams, benefits } from "../admin/benefits.ts";
-import {
-  HEALTH_CACHE_MS,
-  outOfCredits,
-  healthRefreshing,
-  healthSnapshot,
-  snapshotEntry,
-} from "../admin/upstreams.ts";
+import { outOfCredits, snapshotEntry } from "../admin/upstreams.ts";
+import { HEALTH_CACHE_MS, healthRefreshing, healthSnapshot } from "../runtime/health.ts";
 import { markTerminalError, sendError } from "./deliver.ts";
 import { handle } from "./handle.ts";
 import { listCooldowns, type CooldownRow } from "../route/cooldown.ts";
@@ -84,7 +79,7 @@ const requireKey: Koa.Middleware = async (ctx, next) => {
 const parseBody = bodyParser({ enableTypes: ["json"], jsonLimit: "64mb" });
 
 /**
- * The parts of /health that ask the upstreams live in lib/admin/upstreams.ts,
+ * The parts of /health that ask the upstreams live in lib/runtime/health.ts,
  * because the management panel needs the same answers.
  *
  * The shape follows the account model: a platform is a template in the code,

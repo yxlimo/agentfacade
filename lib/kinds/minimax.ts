@@ -159,7 +159,7 @@ export const minimaxKind: ProviderKind = {
   models: () => minimaxCatalogModels(MINIMAX_MODELS),
   quotas: (provider, snapshot) => minimaxQuotas(provider, snapshot),
   benefits: (provider) => runMiniMaxBenefits(provider.id),
-  // 客户端自己按时间表换令牌，网关也这样（见 lib/core/periodic.ts）。
+  // 客户端自己按时间表换令牌，网关也这样（见 lib/runtime/periodic.ts）。
   refresh: async (provider) => {
     await refreshMiniMaxSession(provider.id);
   },

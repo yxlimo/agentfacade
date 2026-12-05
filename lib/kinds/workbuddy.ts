@@ -117,7 +117,7 @@ export const workbuddyKind: ProviderKind = {
   models: (provider) => workbuddyCatalogModels(workbuddyPublishList(regionFrom(provider.region))),
   quotas: (provider, snapshot) => workbuddyQuotas(provider, snapshot),
   benefits: (provider) => runWorkBuddyBenefits(provider.id),
-  // 客户端自己按时间表换令牌，网关也这样（见 lib/core/periodic.ts）。
+  // 客户端自己按时间表换令牌，网关也这样（见 lib/runtime/periodic.ts）。
   refresh: async (provider) => {
     await refreshWorkBuddySession(provider.id);
   },

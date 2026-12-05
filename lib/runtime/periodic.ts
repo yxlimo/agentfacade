@@ -1,4 +1,4 @@
-// lib/periodic.ts — 一条定时器，一件件事依次做。
+// lib/runtime/periodic.ts — 一条定时器，一件件事依次做。
 //
 // 一个登录态只有这一个定时器管它。每一次触发，依次：
 //
@@ -15,15 +15,22 @@
 // 各步的节奏不一样：换令牌每次都看（判断只是读一次库）；签到一小时一次
 // （平台那边按周期翻）；领取半小时一次（活动名额按天放）；扫余额跟钱包的缓存
 // 一样，五分钟；读状态跟健康快照的缓存一样。
+//
+// Lives in lib/runtime/ because it assembles the layers instead of being one: it
+// calls into account sessions, platform state, admin jobs and the health loop, so
+// core (a leaf) cannot own it
 
-import { log } from "./log.ts";
+import { log } from "../core/log.ts";
 import { listProviders } from "../platform/providers.ts";
 import { platformPolicy } from "../platform/platforms.ts";
 // 余额到期优先的次序：余额从额度快照读，钉住的状态按平台存在那一层。
 import { pinNextAccount, pinnedAccountOf } from "../router/balance-order.ts";
 import { kindOf } from "../upstream/provider-kinds.ts";
 import { benefits } from "../admin/benefits.ts";
-import { HEALTH_CACHE_MS, refreshHealthSnapshot } from "../admin/upstreams.ts";
+// The health loop lives next door in runtime: the timer only reads its cache
+// window and asks it for a refresh, which is why this file no longer reaches
+// into admin for it
+import { HEALTH_CACHE_MS, refreshHealthSnapshot } from "./health.ts";
 import { BENEFITS_INTERVAL_MS } from "../admin/benefits.ts";
 import { platformModulesWith, type PlatformPeriodicJob } from "../upstream/platform-module.ts";
 import { configFlag } from "../system/config.ts";

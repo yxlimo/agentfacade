@@ -1,7 +1,7 @@
 // lib/minimax/credential.ts — what the panel's credential buttons ask MiniMax.
 //
 // A MiniMax session is refreshed by the timer, never by hand: there is one
-// refresher (lib/core/periodic.ts) and a manual call here would race it.
+// refresher (lib/runtime/periodic.ts) and a manual call here would race it.
 
 import { readCredential } from "./auth.ts";
 import type { PlatformCredentialCheck } from "../upstream/platform-module.ts";

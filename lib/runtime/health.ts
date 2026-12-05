@@ -1,19 +1,23 @@
-// lib/admin/upstreams/health.ts — /health 的快照与它的刷新循环。
+// lib/runtime/health.ts — /health 的快照与它的刷新循环。
 //
 // 问上游是慢的那一半（十几个请求、五个平台），所以答案放在数据库里，后台
 // 按时刷新，端点回答最后已知的状态。别家（lib/router/、面板）读的是同一份。
+//
+// Lives in lib/runtime/ because refreshing is orchestration, not a view: the loop
+// decides when to ask the upstreams and merges what each platform answers, while
+// admin only reads the resulting snapshot and turns it into panel rows.
 
-import { log } from "../../core/log.ts";
-import { configNumber } from "../../system/config.ts";
-import { OPEN_PLATFORM_KIND_NAME } from "../../platform/open-platforms.ts";
-import { quotaPluginOf, type QuotaProbe } from "../../core/quota-plugin-registry.ts";
-import { applyProbeEffect, quotaPluginIdOf, quotaProbe } from "../../core/quota-state.ts";
-import { clearHealthSnapshot, peekHealthSnapshot, putHealthSnapshot } from "../../core/health-cache.ts";
-import { isPlatform } from "../../platform/platforms.ts";
-import { accountsOfPlatform, listProviders, provider } from "../../platform/providers.ts";
-import type { ProviderRow } from "../../platform/providers.ts";
-import type { HealthSnapshot } from "../../upstream/provider-kinds.ts";
-import { platformModuleOfKind, platformModules } from "../../upstream/platform-module.ts";
+import { log } from "../core/log.ts";
+import { configNumber } from "../system/config.ts";
+import { OPEN_PLATFORM_KIND_NAME } from "../platform/open-platforms.ts";
+import { quotaPluginOf, type QuotaProbe } from "../core/quota-plugin-registry.ts";
+import { applyProbeEffect, quotaPluginIdOf, quotaProbe } from "../core/quota-state.ts";
+import { clearHealthSnapshot, peekHealthSnapshot, putHealthSnapshot } from "../core/health-cache.ts";
+import { isPlatform } from "../platform/platforms.ts";
+import { accountsOfPlatform, listProviders, provider } from "../platform/providers.ts";
+import type { ProviderRow } from "../platform/providers.ts";
+import type { HealthSnapshot } from "../upstream/provider-kinds.ts";
+import { platformModuleOfKind, platformModules } from "../upstream/platform-module.ts";
 
 /* ------------------------------------------------------------------ *
  * /health 的快照

@@ -80,8 +80,8 @@ configFlag("ROUTER_IDLE_ERROR_RETRYABLE", false);
 // 热标记不写在这里：读它的模块在 lib/router/deliver/**，每条答复读一次，由那边标记。
 configFlag("ROUTER_IDLE_FINISH_TOOL_ARGS", false);
 
-// 剩下这几个是「读一次就定在常量里」的（lib/core/periodic.ts 的定时器、
-// lib/admin/upstreams.ts 的快照过期时间、lib/admin/benefits.ts 的间隔、
+// 剩下这几个是「读一次就定在常量里」的（lib/runtime/periodic.ts 的定时器、
+// lib/runtime/health.ts 的快照过期时间、lib/admin/benefits.ts 的间隔、
 // lib/router/handle.ts 的排队重试）：面板改得动，但要重启才生效。同样在这里显式
 // 问一次，理由与上面那三条一样。
 configFlag("PERIODIC_ENABLED", true);

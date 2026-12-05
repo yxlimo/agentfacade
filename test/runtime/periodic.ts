@@ -1,6 +1,6 @@
-// test/core/periodic.ts — 会话是按客户端的节奏自己刷新的。
+// test/runtime/periodic.ts — 会话是按客户端的节奏自己刷新的。
 //
-//   node --experimental-strip-types test/core/periodic.ts
+//   node --experimental-strip-types test/runtime/periodic.ts
 //
 // 官方客户端不等请求来了才换令牌：它自己按时间表换。所以网关也这样——
 // 一个定时器，令牌快到点就换掉，请求来的时候拿到的令牌一定是还能用的。
@@ -33,7 +33,7 @@ if (process.env.FACADE_TEST_PERIODIC_CASE === "off") {
   const { addAccount: addOffAccount } = await import("../../lib/platform/providers.ts");
   const { registerKind: registerOffKind } = await import("../../lib/upstream/provider-kinds.ts");
   const { runPeriodicOnce: runOffOnce, startPeriodic: startOffPeriodic } = await import(
-    "../../lib/core/periodic.ts"
+    "../../lib/runtime/periodic.ts"
   );
   const { registerQuotaPlugin: registerOffQuotaPlugin } = await import(
     "../../lib/core/quota-plugin-registry.ts"
@@ -121,7 +121,7 @@ if (process.env.FACADE_TEST_PERIODIC_CASE === "off") {
 
 const { addAccount } = await import("../../lib/platform/providers.ts");
 const { registerKind } = await import("../../lib/upstream/provider-kinds.ts");
-const { runPeriodicOnce } = await import("../../lib/core/periodic.ts");
+const { runPeriodicOnce } = await import("../../lib/runtime/periodic.ts");
 
 let refreshed: string[] = [];
 let failWith: Error | null = null;
