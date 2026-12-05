@@ -57,9 +57,10 @@
 //
 // 对外的名字还是下面这几个，调用点不用改。
 //
-// 凭据那一段（`inferenceCredentialsOf`、`hasUsableCredential`）还住在 admin 层，
-// 所以这里仍有一条 platform → admin 的值依赖：那是 admin 瘦身的输入，不是这里
-// 该顺手搬的（搬它要把 lib/admin/accounts/views.ts 的读取件整段下沉）。
+// 凭据那一段（`inferenceCredentialsOf`、`hasUsableCredential`）住在
+// lib/account/credentials.ts：那是账号的事实，不是管理接口的（读取件原来在
+// lib/admin/accounts/views.ts，2026-05 的分层战役里整段下沉，这里不再有那条
+// platform → admin 的值依赖）。
 
 export type { PlatformAvailability } from "./platform-state/availability.ts";
 export { platformAvailabilities, platformAvailability } from "./platform-state/availability.ts";

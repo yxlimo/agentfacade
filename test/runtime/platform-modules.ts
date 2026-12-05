@@ -416,23 +416,21 @@ function isGenerated(specifier: string): boolean {
 type AdminEdge = { file: string; specifier: string; kind: "type" | "value" };
 
 /**
- * 响应层已经付清的账之外，还剩的 platform → admin 边。
+ * 响应层不再欠管理接口任何一条边 —— 账本已清空。
  *
- * 这几条是既有耦合，收它们在「admin 瘦身」那一单里（lib/admin/accounts/views.ts 的
- * 读取件整段下沉）；这里只登记，不假装已经搬完。账本只会缩：搬掉一条必须同时删掉
- * 这一行，否则下面「账本里每一条都还在」会红。
+ * 原来这里登记了六条 platform → admin 的边（两条值边、四条类型边）。每一条都是
+ * 「定义放错了楼层」：错误信封与机器码词表（lib/core/result.ts）、头模板
+ * （lib/system/header-templates.ts）、凭据读取件（lib/account/credentials.ts）
+ * 被平台层与响应层要，却住在管理接口那一层。
  *
- * 先盯 `.kind === "value"` 的两条：类型边不产生求值期依赖，值边才真把管理接口那一
- * 层拉进路由的进程图里。
+ * 账本不删（留这个常量与下面两条断言）：新长出来的边会立刻撞上「没有账本之外的
+ * 新耦合」，而 `equal(…, [])` 把「账本又被塞了东西」也钉住。想加一行之前先问：
+ * 是不是又一回把定义放错了楼层。
+ *
+ * 生成物不算边：契约在 lib/gen/agentfacade/admin/v1/ 下，路径里那个 admin 是管理
+ * 协议的命名空间，不是管理接口那一层。
  */
-const KNOWN_ADMIN_EDGES: AdminEdge[] = [
-  { file: "lib/platform/open-platforms.ts", specifier: "../admin/error-codes.ts", kind: "type" },
-  { file: "lib/platform/open-platforms.ts", specifier: "../admin/platform-headers.ts", kind: "value" },
-  { file: "lib/platform/platform-state/judgment.ts", specifier: "../../admin/accounts.ts", kind: "value" },
-  { file: "lib/platform/platform-state/judgment.ts", specifier: "../../admin/credentials.ts", kind: "value" },
-  { file: "lib/platform/platform-templates.ts", specifier: "../admin/platform-headers.ts", kind: "type" },
-  { file: "lib/platform/providers.ts", specifier: "../admin/error-codes.ts", kind: "type" },
-];
+const KNOWN_ADMIN_EDGES: AdminEdge[] = [];
 
 const edgeKey = (edge: AdminEdge): string => `${edge.file}: ${edge.specifier} (${edge.kind})`;
 
@@ -479,8 +477,9 @@ const knownEdges = KNOWN_ADMIN_EDGES.map(edgeKey).sort();
 
 equal("响应层六个目录里没有账本之外的新耦合", actualEdges.filter((key) => !knownEdges.includes(key)), []);
 equal("账本里每一条都还在（搬完一条就该删账本行）", knownEdges.filter((key) => !actualEdges.includes(key)), []);
-// 六条是今天数出来的实数（按语句扫，含多行 import）。上限同时钉住账本不许长。
-check("账本只会缩，不会长", KNOWN_ADMIN_EDGES.length <= 6, String(KNOWN_ADMIN_EDGES.length));
+// 账本为空：六条都断完了。这一条同时钉住「没人又把边塞回来」—— 上面第一条断言
+// 只在账本有内容时才放行新边，账本空着就没有豁免。
+equal("账本为空：平台层不再欠管理接口任何一条边", knownEdges, []);
 
 // 账本只许住在这一个文件里：别处再写一份同名常量，等于给闸门开个后门。
 const ledgerCopies: string[] = [];

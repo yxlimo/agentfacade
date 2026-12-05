@@ -19,17 +19,43 @@ import {
   simulatedClientPresetsOfKind,
 } from "../upstream/platform-catalog.ts";
 // 失败的机器码与排查用的事实。文案在面板那一侧，这里只说「哪一格不对」。
-import type { AdminFailure, AdminResult } from "../admin/error-codes.ts";
+//
+// 信封住在 lib/core（平台写入件不许认识管理接口那一层）；码到 Connect 状态码的
+// 映射是 admin 自己的事。下面这张码表是本文件能报的那些：admin 那边的表是它的
+// 超集，所以把结果递给 adminError 仍然对得上 —— 这里写岔一个就不编译。
+import type { Failure, Result } from "../core/result.ts";
+
+/** 平台本身被拒的那几个码。 */
+type PlatformFailureCode =
+  | "PLATFORM_ID_MISSING"
+  | "PLATFORM_ID_INVALID"
+  | "PLATFORM_ID_RESERVED"
+  | "PLATFORM_ID_TAKEN_BY_ACCOUNT"
+  | "PLATFORM_ID_NOT_PRESET"
+  | "PLATFORM_ALREADY_EXISTS"
+  | "PLATFORM_LABEL_MISSING"
+  | "PLATFORM_BASE_URL_MISSING"
+  | "PLATFORM_BASE_URL_INVALID"
+  | "PLATFORM_KIND_UNKNOWN"
+  | "PLATFORM_KIND_NOT_CREATABLE"
+  | "PLATFORM_KIND_FIXED"
+  | "PLATFORM_NOT_FOUND"
+  | "PLATFORM_WRITE_FAILED";
+
+/** 这个文件会报的全部码：上面那些，加上头模板校验带回的那几个。 */
+type PlatformErrorCode = PlatformFailureCode | HeaderTemplateErrorCode;
 // 计费的形状：与 contextWindow 一样是上游报的，只是它多一层结构（币种、单位、
 // 分时段倍率），所以形状在 lib/catalog/catalog-billing.ts 一处定，这里只引用。
 import type { ModelBilling } from "../catalog/catalog-billing.ts";
 // 头模板：OpenPlatformRow 的一格。校验与序列化都归那一层，这里只收与存。
+// 那一层住在 lib/system：响应路径（lib/system/header-injection.ts）也读它。
 import {
   parseStoredHeaders,
   serializeHeaders,
   validateHeaderTemplates,
   type HeaderTemplate,
-} from "../admin/platform-headers.ts";
+  type HeaderTemplateErrorCode,
+} from "../system/header-templates.ts";
 
 // JSON 解析结果的收窄口：解析出来的东西先是 unknown，字段一个一个认。
 import { jsonObjectOf } from "../dialect/json-value.ts";
@@ -135,7 +161,7 @@ export interface OpenPlatformRow {
   /**
    * 转发时要给上游注入的头模板（面板配的）。
    *
-   * 只有开放平台的请求路径读它（lib/admin/platform-header-injection.ts）：
+   * 只有开放平台的请求路径读它（lib/system/header-injection.ts）：
    * 模拟客户端的请求按客户端指纹重建，不读这一格。
    */
   headers: HeaderTemplate[];
@@ -224,7 +250,7 @@ export function createOpenPlatform(input: {
   kind?: string;
   /** 转发时要注入的头模板。坏值整条拒绝（写库之前校验）。 */
   headers?: unknown;
-}): AdminResult {
+}): Result<PlatformErrorCode> {
   const id = String(input.id ?? "").trim();
   const problem = checkId(id);
   if (problem) return problem;
@@ -348,7 +374,7 @@ export function updateOpenPlatform(
      */
     headers?: unknown;
   },
-): AdminResult {
+): Result<PlatformErrorCode> {
   const row = openPlatformOf(id);
   if (!row) return { ok: false, code: "PLATFORM_NOT_FOUND", message: `no platform ${id}` };
   // 类型建完就定下：换类型不是改一个字段，它名下的凭据、地址、目录都得跟着
@@ -473,7 +499,7 @@ function sameTraits(a: Record<string, ModelTraits>, b: Record<string, ModelTrait
  * 那一行，而用户看到的平台其实没被删。BEGIN IMMEDIATE 之后的读与删在同一个连接、
  * 同一个写事务里，中间插不进别人。
  */
-export function deleteOpenPlatform(id: string): AdminResult {
+export function deleteOpenPlatform(id: string): Result<PlatformErrorCode> {
   const db = store();
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -506,7 +532,7 @@ export function deleteOpenPlatform(id: string): AdminResult {
  * ------------------------------------------------------------------ */
 
 /** 这个 id 能不能用。不能的话给一个码。 */
-function checkId(id: string): AdminFailure | null {
+function checkId(id: string): Failure<PlatformFailureCode> | null {
   if (!id) return { ok: false, code: "PLATFORM_ID_MISSING", message: "platform id is empty" };
   if (!ID_PATTERN.test(id)) {
     return { ok: false, code: "PLATFORM_ID_INVALID", message: `platform id ${id} is not [a-z0-9][a-z0-9-]{0,30}` };
@@ -542,7 +568,7 @@ function isAccountId(id: string): boolean {
  * 按 kind 分派，认不出就无路可走），而面板上看得见它 —— 所以拦在写库之前。
  * 能建的那几个列进细节，排查时一眼看得见能选什么。
  */
-function checkKind(kind: string): AdminFailure | null {
+function checkKind(kind: string): Failure<PlatformFailureCode> | null {
   if (platformKindOptionOf(kind)) return null;
   const known = PLATFORM_KIND_OPTIONS.map((option) => option.kind);
   return {
@@ -553,7 +579,7 @@ function checkKind(kind: string): AdminFailure | null {
 }
 
 /** 地址能不能用。 */
-function checkBaseUrl(value: string): AdminFailure | null {
+function checkBaseUrl(value: string): Failure<PlatformFailureCode> | null {
   if (!value) return { ok: false, code: "PLATFORM_BASE_URL_MISSING", message: "base url is empty" };
   let url: URL;
   try {

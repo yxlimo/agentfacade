@@ -16,11 +16,11 @@
 //
 // 反证（真做，见交付记录）：① 去掉替换 → c 红；② 400 改成跳过该头 → d 红；
 // ③ 注入对模拟端也生效 → e 红。三次还原后全绿。
-//
-// Placement: what the assertions check is lib/admin/platform-headers.ts (the
-// header template rules), so the mirror path is test/admin/platform-headers.ts.
-// The deny-list part is already filed under lib/route/agent.ts in
-// test/route/agent.ts.
+// 位置：断言测的是头模板那套规则（lib/system/header-templates.ts），那份规则为
+// 响应层与平台层共用，住在 lib/system。用例文件留在 test/admin/ 是因为门禁任务
+// （mise.toml 的 test:platform-header-template）按这个路径跑它 —— 按镜像规则挪到
+// test/system/ 要同时改门禁，留给主代理。
+// deny-list 那一部分归 lib/route/agent.ts，用例在 test/route/agent.ts。
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -32,7 +32,7 @@ import {
   renderHeaderTemplates,
   validateHeaderTemplates,
   type HeaderTemplate,
-} from "../../lib/admin/platform-headers.ts";
+} from "../../lib/system/header-templates.ts";
 import { startFakeQoder } from "../shared/fake-qoder-upstream.ts";
 import { check, section, finish, startGateway, type Gateway } from "../shared/harness.ts";
 

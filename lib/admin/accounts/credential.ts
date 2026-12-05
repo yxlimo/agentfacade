@@ -15,7 +15,7 @@ import { fetchOpenPlatformModels } from "../../upstream/open-platform-catalog.ts
 import { quotaPluginOfAccount } from "../../core/quota-state.ts";
 import { clearDeadSession } from "../../account/session.ts";
 import { openPlatformOfAccount, parseCredentialId } from "../credentials.ts";
-import { credentialsOf } from "./views.ts";
+import { credentialsOf } from "../../account/credentials.ts";
 
 /**
  * 一条凭据 id 指向的东西。

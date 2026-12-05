@@ -12,9 +12,16 @@
 // buddy-error 这个头，面板按「内部错误」兜底。
 
 import { Code, ConnectError } from "@connectrpc/connect";
+// The envelope itself is shared with the layers below this one; only the mapping
+// from a code to a Connect status is admin-specific.
+import type { Failure, Result, Success } from "../core/result.ts";
+import { ERROR_CODE_HEADER } from "../core/result.ts";
 
-/** 机器码所在的响应头。拼写固定小写，各处都用这个常量，不手写字符串。 */
-export const ADMIN_ERROR_HEADER = "buddy-error";
+// The wire name of the machine code lives with the envelope in
+// lib/core/result.ts — that constant is not an admin-API detail. This re-export
+// keeps the call sites (console, dispatch, the panel tests) on the name they
+// already use.
+export const ADMIN_ERROR_HEADER = ERROR_CODE_HEADER;
 
 /* ------------------------------------------------------------------ *
  * 平台
@@ -174,21 +181,13 @@ export const ADMIN_ERRORS = {
 export type AdminErrorCode = keyof typeof ADMIN_ERRORS;
 
 /** 一次失败：机器码 + 排查用的事实。 */
-export interface AdminFailure {
-  ok: false;
-  code: AdminErrorCode;
-  /** 排查用的事实（英文，带 id / 字段名 / 上游原文）。不是面板文案。 */
-  message: string;
-}
+export type AdminFailure = Failure<AdminErrorCode>;
 
 /** 一次成功：一句写进日志的回执。 */
-export interface AdminSuccess {
-  ok: true;
-  message: string;
-}
+export type AdminSuccess = Success;
 
 /** 一次写入的结论。 */
-export type AdminResult = AdminSuccess | AdminFailure;
+export type AdminResult = Result<AdminErrorCode>;
 
 /**
  * 造一条要抛的错误：状态码照表，机器码进响应头。

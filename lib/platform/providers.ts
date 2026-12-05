@@ -21,7 +21,8 @@ import { store } from "../store/index.ts";
 import { kindOf, type ProviderKind } from "../upstream/provider-kinds.ts";
 import { allPlatforms, platformOfAny, platformPolicy } from "./platforms.ts";
 // 失败的机器码与排查用的事实。文案在面板那一侧，这一层只说哪个平台不存在。
-import type { AdminResult } from "../admin/error-codes.ts";
+// 信封住在 lib/core（平台写入件不许认识管理接口那一层）；本文件只会有下面这一个码。
+import type { Result } from "../core/result.ts";
 
 /** 一个账号。 */
 export interface ProviderRow {
@@ -183,7 +184,7 @@ export function updateProvider(
 export function addAccount(input: {
   platform: string;
   alias?: string;
-}): AdminResult & { id?: string } {
+}): Result<"ACCOUNT_PLATFORM_NOT_FOUND"> & { id?: string } {
   const platform = String(input.platform ?? "").trim();
   // 平台有两个数据源：代码里的模板与表里的开放平台。可选的那些从两处合起来
   // 拿 —— 只认模板的话，用户自己加的平台在面板上就没法选。

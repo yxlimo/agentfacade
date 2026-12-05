@@ -15,8 +15,11 @@ import type { ProviderRow } from "../../platform/providers.ts";
 import type { Platform } from "../../platform/platforms.ts";
 import { deadSession } from "../../account/session.ts";
 import { CredentialState } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
-import { hasUsableCredential } from "../../admin/credentials.ts";
-import { inferenceCredentialsOf, type CredentialRow } from "../../admin/accounts.ts";
+import {
+  hasUsableCredential,
+  inferenceCredentialsOf,
+  type CredentialRow,
+} from "../../account/credentials.ts";
 import type { PlatformAvailability } from "./availability.ts";
 import { accountRecoveryAtMs, type PlatformState } from "./state.ts";
 

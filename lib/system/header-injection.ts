@@ -20,7 +20,7 @@ import {
   renderHeaderTemplates,
   usesSession,
   type HeaderTemplate,
-} from "../admin/platform-headers.ts";
+} from "./header-templates.ts";
 
 /** 注入结果：成功带回可以发给上游的头；失败带回给客户端的中文正文。 */
 export type HeaderInjection =

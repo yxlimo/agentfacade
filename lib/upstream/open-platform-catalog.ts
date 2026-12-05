@@ -34,7 +34,7 @@ import { kindOf } from "./provider-kinds.ts";
 import { accountsOfPlatform } from "../platform/providers.ts";
 // 引用即登记：问目录要拿各家的推理 key，而登记发生在各平台模块的求值期。环上
 // 的模块不能在这里读别人的常量 —— 这里读的都是函数，调用时才取值（与
-// lib/admin/accounts.ts 那条 import 同一个理由）。
+// lib/account/credentials.ts 那条 import 同一个理由）。
 import "../kinds/index.ts";
 
 /** 拉目录最多等多久（毫秒）：上游慢的时候不占着后台。 */

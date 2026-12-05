@@ -13,7 +13,7 @@
 // lib/upstream/platform-catalog.ts（isSimulatedClientKind）。
 
 // 注入头模板的类型：只有表里的开放平台有这一格，模板名单那边是 undefined
-import type { HeaderTemplate } from "../admin/platform-headers.ts";
+import type { HeaderTemplate } from "../system/header-templates.ts";
 /** 一个平台：代码里的模板，或者表里的开放平台。 */
 export interface Platform {
   /** 路径里那一段。改它等于打断调用方。 */

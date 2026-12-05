@@ -1,14 +1,14 @@
-// lib/admin/platform-headers.ts — 开放平台转发时注入的头模板：存储形状、写入校验、纯渲染。
+// lib/system/header-templates.ts — the header templates an open platform injects
+// into forwarded requests: storage shape, write-time validation, pure rendering.
 //
-// 这一层不碰请求、不碰会话提取，只有数据规则：存进库之前拦住坏值，转发之前把模板
-// 渲染成一行头。会话标识从哪来是 lib/route/session-id.ts 的事，注入路径在
-// lib/admin/platform-header-injection.ts 把两者接起来。
-//
+// Why system and not admin: this is the model behind the words "header template"
+// in the settings — the response path reads it too (lib/system/header-injection.ts),
+// and the response path must not import the admin API. What stays in lib/admin is
+// the error-code table that gives a rejected template a Connect status.
+
 // 机器码归 error-codes 一处登记：面板按码查文案，这里只报码。
-import {
-  PLATFORM_HEADERS_INVALID,
-  type AdminErrorCode,
-} from "./error-codes.ts";
+import type { Failure } from "../core/result.ts";
+
 // 只有 {session-id} 是占位符。其它 {anything} 都不认，原样发到上游 —— 上游自己
 // 认得的花括号（模板变量、JSON 片段）不是我们的会话标识，替它展开就改了语义。
 
@@ -29,10 +29,27 @@ export interface HeaderTemplate {
   value: string;
 }
 
+/**
+ * 这几种平台拒绝模板的码。
+ *
+ * 为什么在这里再写一遍而不是引 lib/admin/error-codes.ts：这一层被响应层
+ * （lib/system/header-injection.ts）与 `lib/platform/open-platforms.ts` 读，两边都不
+ * 许引管理接口那一层。码表在 admin 那边是这些名字的超集，调用方把结果递进去时
+ * 仍然对得上 —— 两边写岔一个，`adminError(result.code)` 就不编译。
+ */
+export type HeaderTemplateErrorCode =
+  | "PLATFORM_HEADERS_INVALID"
+  | "PLATFORM_HEADERS_TOO_MANY"
+  | "PLATFORM_HEADERS_NAME_EMPTY"
+  | "PLATFORM_HEADERS_NAME_INVALID"
+  | "PLATFORM_HEADERS_VALUE_EMPTY"
+  | "PLATFORM_HEADERS_VALUE_INVALID"
+  | "PLATFORM_HEADERS_VALUE_TOO_LONG";
+
 /** 校验结果。失败时 code 是机器码，message 说清是哪一条、为什么不行。 */
 export type HeaderTemplateCheck =
   | { ok: true; templates: HeaderTemplate[] }
-  | { ok: false; code: AdminErrorCode; message: string };
+  | Failure<HeaderTemplateErrorCode>;
 
 /**
  * RFC 7230 token：!#$%&'*+-.^_`|~ 加数字字母。不含空格、冒号、CR/LF 与中文。
@@ -51,7 +68,7 @@ const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 export function validateHeaderTemplates(raw: unknown): HeaderTemplateCheck {
   if (raw === undefined || raw === null) return { ok: true, templates: [] };
   if (!Array.isArray(raw)) {
-    return { ok: false, code: PLATFORM_HEADERS_INVALID, message: "头模板必须是一个列表" };
+    return { ok: false, code: "PLATFORM_HEADERS_INVALID", message: "头模板必须是一个列表" };
   }
   if (raw.length > MAX_HEADER_TEMPLATES) {
     return {

@@ -44,7 +44,7 @@ export type InferenceCredential = "session" | "api_key";
  * 凭据的形态。
  *
  * 「能不能拿去推理」不写在每一段上：注册表的 `inferWith` 说这一类用哪一段，
- * 形态说出这一段是哪一种，两者一致才是推理凭据（见 lib/admin/accounts.ts 的
+ * 形态说出这一段是哪一种，两者一致才是推理凭据（见 lib/account/credentials.ts 的
  * canInfer）。写两处就会有两处走样的机会。
  */
 export type CredentialForm = "session" | "api_key" | "cookie";
@@ -91,7 +91,7 @@ export interface SlotReading {
  * 账号名下的一个凭据位置：面板上就是一行。
  *
  * 一个位置只描述「面板上哪一行、值从哪儿读」：状态怎么算、能不能推理、给谁
- * 看，都在读出来的那一层统一判（lib/admin/accounts.ts）。各家自己判一遍，就
+ * 看，都在读出来的那一层统一判（lib/account/credentials.ts）。各家自己判一遍，就
  * 会有几份不一样的判断。
  */
 export interface CredentialSlot {
@@ -528,7 +528,7 @@ export interface ProviderKind {
   /**
    * 发推理请求时用的那把**明文** key。空串表示没有。
    *
-   * 与 `inferenceCredentialOf`（lib/admin/accounts.ts）不是一回事：那个给的是
+   * 与 `inferenceCredentialOf`（lib/account/credentials.ts）不是一回事：那个给的是
    * 面板要看的一条凭据（掩码、指纹、状态），拿不去发请求。这里只回答「发请求
    * 时带什么」，也就是转发层与「问上游要模型目录」要的那一份。
    *
