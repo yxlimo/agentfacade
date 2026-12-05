@@ -7,6 +7,9 @@
 import type { PlatformLoginFlow, PlatformModule } from "../upstream/platform-module.ts";
 import { minimaxKind } from "../kinds/minimax.ts";
 import { minimaxLoginFlow } from "./oauth/login.ts";
+import { minimaxHealth } from "./health.ts";
+import { minimaxCredential } from "./credential.ts";
+import { minimaxSession } from "./session.ts";
 
 // 两个值都住在别的模块里，读到第一次用为止。求值期读它们就是在「谁先被拖起来」
 // 那件事上赌运气：图里有环，撞上就是 ReferenceError（见惰性登记那一份注释）。
@@ -20,5 +23,17 @@ export const minimaxModule: PlatformModule = {
   get loginFlow() {
     loginFlow ??= { kind: "minimax", flow: minimaxLoginFlow };
     return loginFlow;
+  },
+  // 快照里 MiniMax 那一桶写成什么样，是这一家自己的事（./health.ts）。
+  get refreshHealth() {
+    return minimaxHealth;
+  },
+  // 面板上「试一下」「刷新一下」问的是什么，也是这一家自己的事。
+  get credential() {
+    return minimaxCredential;
+  },
+  // 启动时没有会话就自己登录（./session.ts）；登录之后该做什么，组合根补上。
+  get ensureSession() {
+    return minimaxSession;
   },
 };

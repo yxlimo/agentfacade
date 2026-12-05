@@ -33,12 +33,6 @@ export {
 
 export { catalogGroups, setWorkbuddyCatalog, workbuddyCatalog } from "./upstreams/catalog.ts";
 
-export {
-  miniMaxBalance,
-  miniMaxCodeTokenPlan,
-  miniMaxCreditFallback,
-  miniMaxCreditLedger,
-} from "./upstreams/minimax.ts";
 
 export {
   HEALTH_CACHE_MS,

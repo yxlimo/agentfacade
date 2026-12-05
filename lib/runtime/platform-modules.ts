@@ -38,6 +38,14 @@ import { internAiModule } from "../intern-ai/index.ts";
 import { tokenRhythmModule } from "../tokenrhythm/index.ts";
 import { anthropicKind } from "../kinds/anthropic.ts";
 import { registerOpenAiKind } from "../kinds/openai.ts";
+
+// What the router plugs into a platform: the forwarding adapters (they need the
+// request context) and the work that follows a fresh session. The platform
+// modules do not import these — see the note on `attach` below.
+import { toMinimax } from "../router/upstreams/minimax.ts";
+import { toQoder } from "../router/upstreams/qoder.ts";
+import { toWorkBuddy } from "../router/upstreams/workbuddy.ts";
+import { toZcode } from "../router/upstreams/zcode.ts";
 /**
  * Queue one module and every capability it declares.
  *
@@ -48,33 +56,93 @@ import { registerOpenAiKind } from "../kinds/openai.ts";
  * The module is passed as a thunk and read inside the initializers, never here:
  * reading `minimaxModule` at this point is exactly the half-built-module read
  * this file exists to avoid.
+ *
+ * `attach` is for the capabilities that live above the platform (the forwarding
+ * adapters need the router's request context, the post-login catalogue needs the
+ * router's cache): the platform declares what it owns, this file plugs in the
+ * rest, and the module files stay free of router imports.
  */
-function register(load: () => PlatformModule): void {
-  addPlatformModuleInitializer(() => registerPlatformModule(load()));
+type Attach = (module: PlatformModule) => PlatformModule;
+
+function register(load: () => PlatformModule, attach?: Attach): void {
+  const module = (): PlatformModule => (attach ? attach(load()) : load());
+  addPlatformModuleInitializer(() => registerPlatformModule(module()));
   addKindInitializer(() => {
-    const kind = load().kind;
+    const kind = module().kind;
     if (kind) registerKind(kind);
   });
   addLoginFlowInitializer(() => {
-    const loginFlow = load().loginFlow;
+    const loginFlow = module().loginFlow;
     if (loginFlow) registerLoginFlow(loginFlow.kind, loginFlow.flow);
   });
   addQuotaPluginInitializer(() => {
-    const quotaPlugin = load().quotaPlugin;
+    const quotaPlugin = module().quotaPlugin;
     if (quotaPlugin) registerQuotaPlugin(quotaPlugin);
   });
 }
 
-register(() => minimaxModule);
-register(() => qoderModule);
-register(() => workbuddyModule);
-register(() => zcodeModule);
+/**
+ * What this file plugs into a platform module: the pieces that live above it.
+ *
+ * Both are read when they are used, not here. This file is on the module graph's
+ * cycle path, and reaching into a router module while it is half-built is the
+ * same ReferenceError the lazy registration above exists to avoid.
+ */
+function attach(extra: {
+  deliver?: () => PlatformModule["deliver"];
+  afterLogin?: () => Promise<void> | void;
+}): Attach {
+  return (module) => ({
+    ...module,
+    get deliver() {
+      return extra.deliver?.();
+    },
+    ...(module.ensureSession
+      ? { ensureSession: { ...module.ensureSession, afterLogin: extra.afterLogin } }
+      : {}),
+  });
+}
+
+/**
+ * The check-in sweep that follows a fresh session.
+ *
+ * Loaded at call time, not here: admin/benefits.ts is on a cycle that runs back
+ * through the kind gate into this file (a test that imports benefits.ts first
+ * used to die on `Cannot access 'BenefitsRunner' before initialization`). A
+ * static import here would put this file in front of that module's evaluation.
+ */
+async function runBenefits(): Promise<void> {
+  const { benefits } = await import("../admin/benefits.ts");
+  await benefits.runOnce();
+}
+
+/** The WorkBuddy catalogue, which needs the token the login just made. */
+async function refreshWorkBuddyCatalogue(): Promise<void> {
+  const { refreshWorkBuddyCatalog } = await import("../router/catalog-routes.ts");
+  await refreshWorkBuddyCatalog(true);
+}
+
+// One line per platform, in the order the panel shows them. The second argument
+// is what the router plugs in: the forwarding adapter of each simulated client,
+// and the work that follows a fresh session.
+register(() => minimaxModule, attach({ deliver: () => toMinimax }));
+register(() => qoderModule, attach({ deliver: () => toQoder, afterLogin: runBenefits }));
+register(
+  () => workbuddyModule,
+  attach({
+    deliver: () => toWorkBuddy,
+    afterLogin: async () => {
+      await refreshWorkBuddyCatalogue();
+      await runBenefits();
+    },
+  }),
+);
+register(() => zcodeModule, attach({ deliver: () => toZcode }));
 register(() => qiniuModule);
 register(() => xinghuoModule);
 register(() => sensenovaModule);
 register(() => internAiModule);
 register(() => tokenRhythmModule);
-
 // The two open-platform kinds close the list, and they are kinds only: a
 // platform row the user adds carries its own address, key and catalog, so the
 // code contributes no login chain and no platform module. openai's kind is built

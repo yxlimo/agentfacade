@@ -6,6 +6,9 @@
 import type { PlatformLoginFlow, PlatformModule } from "../upstream/platform-module.ts";
 import { qoderKind } from "../kinds/qoder.ts";
 import { qoderLoginFlow } from "./auth/login.ts";
+import { qoderHealth } from "./health.ts";
+import { qoderCredential } from "./credential.ts";
+import { qoderSession } from "./session.ts";
 
 // 两个值都住在别的模块里，读到第一次用为止：求值期读它们会被环撞成
 // ReferenceError（见 lib/upstream/platform-module.ts 的惰性登记）。
@@ -19,5 +22,17 @@ export const qoderModule: PlatformModule = {
   get loginFlow() {
     loginFlow ??= { kind: "qoder", flow: qoderLoginFlow };
     return loginFlow;
+  },
+  // 快照里 Qoder 那一桶写成什么样，是这一家自己的事（./health.ts）。
+  get refreshHealth() {
+    return qoderHealth;
+  },
+  // 面板上「试一下」「刷新一下」问的是什么，也是这一家自己的事。
+  get credential() {
+    return qoderCredential;
+  },
+  // 启动时没有会话就自己登录（./session.ts）；登录之后该做什么，组合根补上。
+  get ensureSession() {
+    return qoderSession;
   },
 };

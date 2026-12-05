@@ -87,10 +87,15 @@ const RULES: Rule[] = [
     why: "响应的投递、方言与脱敏变了 → 跑 check:deliver",
   },
   {
+    id: "runtime-root",
+    tasks: ["check:kinds", "test:smoke"],
+    patterns: ["lib/runtime/**"],
+    why: "组合根变了 → 跑 check:kinds 与 smoke（smoke 是唯一经网关给模拟端账号发请求、走到各家转发适配器的用例）",
+  },
+  {
     id: "kinds",
     tasks: ["check:kinds"],
     patterns: [
-      "lib/runtime/**",
       "lib/upstream/platform-module.ts",
       "lib/kinds/**",
       "lib/upstream/provider-kinds.ts",

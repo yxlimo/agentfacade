@@ -11,14 +11,9 @@ import { applyProbeEffect, quotaPluginIdOf, quotaProbe } from "../../core/quota-
 import { clearHealthSnapshot, peekHealthSnapshot, putHealthSnapshot } from "../../core/health-cache.ts";
 import { isPlatform } from "../../platform/platforms.ts";
 import { accountsOfPlatform, listProviders, provider } from "../../platform/providers.ts";
-import { mergePendingClaims, zcodeClaimSnapshot } from "../../zcode/auto-claim.ts";
-import { zcodeQuota } from "../../zcode/credits.ts";
-import { checkAccountHealth, fetchQoderCredits } from "../../qoder/credits.ts";
-import { fetchWorkBuddyCredits } from "../../workbuddy/credits.ts";
-import { fetchWorkBuddyResources, type WorkBuddySnapshotEntry } from "../../workbuddy/resources.ts";
 import type { ProviderRow } from "../../platform/providers.ts";
 import type { HealthSnapshot } from "../../upstream/provider-kinds.ts";
-import { miniMaxBalance, miniMaxCodeTokenPlan, miniMaxCreditFallback, miniMaxCreditLedger } from "./minimax.ts";
+import { platformModuleOfKind, platformModules } from "../../upstream/platform-module.ts";
 
 /* ------------------------------------------------------------------ *
  * /health 的快照
@@ -195,10 +190,9 @@ export async function refreshHealthSnapshot(): Promise<void> {
     applyPartial(snapshot, partial, rows);
   }
 
-  // 领取的结论：快照还没有的那段窗口里它先放在内存里（lib/zcode/auto-claim.ts
-  // 的 pending），写快照的这一刻并进来 —— 它是**写上游**的结果，丢了就没人
-  // 知道今天领没领。
-  mergePendingClaims(snapshot);
+  // 问完之后各平台自己收尾：有的结论不是问来的（ZCode 的领取记在内存里），
+  // 它自己知道该往哪儿并进去（见 lib/<vendor>/health.ts 的 settle）。
+  settleHealth(snapshot);
   putHealthSnapshot(snapshot);
   healthRefreshedAt = Date.now();
 }
@@ -251,66 +245,22 @@ async function refreshOne(snapshot: HealthSnapshot, row: ProviderRow): Promise<v
     await refreshPluginQuota(snapshot, row);
     return;
   }
-  switch (row.kind) {
-    case "qoder": {
-      let account: unknown;
-      try {
-        account = await checkAccountHealth(row.id);
-      } catch (e) {
-        account = { region: row.region, usable: false, reason: (e as Error)?.message };
-      }
-      const probe = await fetchQoderCredits(row.id);
-      snapshot.qoder[row.id] = {
-        account,
-        credits: probe.state === "ok" ? probe.value : null,
-        quota: probe,
-      };
-      return;
-    }
-    case "minimax": {
-      // 明细与判定值同源：一次扫描只发一次 credit/details
-      const ledger = await miniMaxCreditLedger(row.id);
-      const balance = await miniMaxBalance(row.id);
-      const tokenPlan = await miniMaxCodeTokenPlan(row.id);
-      snapshot.minimax[row.id] = {
-        balance: balance.state === "ok" ? balance.value : null,
-        tokenPlan: tokenPlan.state === "ok" ? tokenPlan.value : null,
-        // 结论另存一格：老的 balance / tokenPlan 只留成功时的值，读不出时
-        // 面板要能分清「401」「5xx」「没登录」，不是一张空白。
-        balanceProbe: balance,
-        tokenPlanProbe: tokenPlan,
-        credits: ledger.lots,
-        points: { amount: ledger.points, at: Date.now() },
-        creditFallbackEnabled: await miniMaxCreditFallback(row.id),
-      };
-      return;
-    }
-    case "zcode": {
-      // 存的是结论（VendorProbe），不是原样答复：面板要能分清「上游拒了这把
-      // 令牌」「这一轮问不到」「额度用完了」—— 它们长得一样，后果完全不同。
-      // 登录时刻不在这里：凭据那一头读的是实时会话（判据在
-      // lib/kinds/zcode.ts 的 zcodeRefused），重登之后那个红要立刻消失，
-      // 等快照刷新太慢。
-      snapshot.zcode[row.id] = {
-        quota: await zcodeQuota(300_000, row.id),
-        // 领取的结论：成功与失败都存。面板从这一格读出「今天领了没有、为什么
-        // 没领成」。它从领取那一步的记处取（进程内存里），不是这里问来的 ——
-        // 这里再问一遍就是第二次领取。
-        claim: zcodeClaimSnapshot(row.id),
-      };
-      return;
-    }
-    case "workbuddy": {
-      // 签到状态与积分账本是两件事：一个是连签，一个是平台自己的余额。
-      const credits = await fetchWorkBuddyCredits(row.id);
-      const resources = await fetchWorkBuddyResources(row.id);
-      snapshot.workbuddy[row.id] = {
-        credits: credits.state === "ok" ? credits.value : null,
-        resources,
-      } as WorkBuddySnapshotEntry;
-      return;
-    }
-  }
+  // 问哪一家、写成什么样子是那一家自己的事（lib/<vendor>/health.ts）。这里只
+  // 决定什么时候问：kind 认出来的模块说它没有这一格，就是没人去问。
+  const health = platformModuleOfKind(row.kind)?.refreshHealth;
+  if (!health) return;
+  await health.refresh(row, snapshot);
+}
+
+/**
+ * Let each platform fold in what it learned outside the snapshot.
+ *
+ * The conclusion of a write (ZCode's claim) is recorded where it happened, in
+ * memory, and the snapshot is written long after: if it were dropped here, nobody
+ * would know whether today's allowance was taken.
+ */
+function settleHealth(snapshot: HealthSnapshot): void {
+  for (const module of platformModules()) module.refreshHealth?.settle?.(snapshot);
 }
 
 /**
@@ -444,7 +394,7 @@ export async function freshPlatformSnapshot(id: string, force = false): Promise<
         // 合并进现有快照：别的平台的桶不动。
         const merged = copySnapshot(peekHealthSnapshot<HealthSnapshot>()?.data ?? emptySnapshot());
         applyPartial(merged, partial, rows);
-        mergePendingClaims(merged);
+        settleHealth(merged);
         putHealthSnapshot(merged);
       } catch (e) {
         log.warn(`[HEALTH] ${platform} 的额度没问到：${(e as Error)?.message}`);

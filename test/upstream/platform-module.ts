@@ -45,13 +45,22 @@ check(
 );
 
 // 允许引的三处：它们只是类型的出处，值上仍是一条都不引。
+// 允许引的地方：每一处都只是类型的出处。转发要路由的请求上下文，健康槽要账号
+// 行，登录要那个结论类型 —— 它们的值都由组合根在登记时挂上去，这里一个都不读。
 const ALLOWED = [
   '"./provider-kinds.ts"',
   '"../account/login-flow.ts"',
   '"../core/quota-plugin-registry.ts"',
+  '"../account/login.ts"',
+  '"../core/json.ts"',
+  '"../platform/providers.ts"',
+  '"../router/upstreams/index.ts"',
+  '"../router/routes.ts"',
+  '"../router/handle/shared.ts"',
+  '"koa"',
 ];
 check(
-  "登记表的 import 只来自那三处",
+  "登记表的 import 只来自能力位那几个类型的出处",
   importLines.every((line) => ALLOWED.some((allowed) => line.includes(allowed))),
   importLines.join(" | "),
 );
@@ -59,10 +68,8 @@ check(
   "登记表不引组合根（引了就成了环）",
   !importLines.some((line) => line.includes("runtime/platform-modules")),
 );
-check(
-  "登记表不引领域目录",
-  !importLines.some((line) => /from "\.\.\/(admin|platform|router|route|catalog|store|system)\//.test(line)),
-);
+// 类型引到上层目录是可以的（`import type` 在求值期被擦掉），值不行 —— 上面那条
+// 「每一条 import 都是 import type」就是这条边界的判据，所以这里不再按目录判。
 
 // 这一条是「叶子」的实证：本文件到此刻只引过登记表，所以表里应当是空的。
 // 任何一条副作用 import 混进来（比如某个平台模块自己登记），这里立刻红。

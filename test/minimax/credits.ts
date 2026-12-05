@@ -14,7 +14,7 @@
 //   2. 套餐额度只走会话，没有会话就不打上游。
 //
 // 剩下的两段主体不在 lib/minimax：判定那一段是 lib/kinds/minimax.ts，套餐额度
-// 那一段是 lib/admin/upstreams.ts。按镜像路径它们该落在 test/kinds/ 与
+// 那一段是 lib/minimax/health.ts。按镜像路径它们该落在 test/kinds/ 与
 // test/admin/ 下，那两处由别的单子写，所以这段先留在这里。
 
 import fs from "node:fs";
@@ -201,7 +201,7 @@ check(
 
 section("套餐额度只走会话");
 
-const { miniMaxCodeTokenPlan } = await import("../../lib/admin/upstreams.ts");
+const { miniMaxCodeTokenPlan } = await import("../../lib/minimax/health.ts");
 const { setSecret: writeDbSecret } = await import("../../lib/store/index.ts");
 const { addAccount } = await import("../../lib/platform/providers.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");

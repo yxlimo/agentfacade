@@ -18,6 +18,17 @@
 import type { ProviderKind } from "./provider-kinds.ts";
 import type { LoginFlow } from "../account/login-flow.ts";
 import type { QuotaPlugin } from "../core/quota-plugin-registry.ts";
+import type { LoginOutcome } from "../account/login.ts";
+// The capability slots below are typed by the layers that call them: the contract
+// states the shape and imports nothing it runs. `import type` is erased, so this
+// file stays a leaf at run time even though the names come from the router.
+import type Koa from "koa";
+import type { Json } from "../core/json.ts";
+import type { HealthSnapshot } from "./provider-kinds.ts";
+import type { ProviderRow } from "../platform/providers.ts";
+import type { UpstreamContext } from "../router/upstreams/index.ts";
+import type { Route } from "../router/routes.ts";
+import type { Dialect } from "../router/handle/shared.ts";
 
 /**
  * One login chain together with the kind it answers for.
@@ -32,13 +43,75 @@ export interface PlatformLoginFlow {
 }
 
 /**
+ * Hand one request to this platform's upstream.
+ *
+ * The adapters themselves live in lib/router/upstreams/ (they need the router's
+ * request context), so the module does not import them: the composition root
+ * attaches this slot when it registers the platform.
+ */
+export type PlatformDeliver = (
+  uctx: UpstreamContext,
+  body: Json,
+  route: Route,
+  dialect: Dialect,
+  stream: boolean,
+  ctx: Koa.Context,
+) => Promise<void>;
+
+/**
+ * How this platform answers the health snapshot.
+ *
+ * The snapshot is handed over whole rather than a bucket: every platform writes
+ * its own row in its own bucket, and the shape of that row is a vendor fact, so
+ * the vendor owns it. The caller only decides *when* it is asked.
+ *
+ * `settle` is for what one round cannot learn by asking — a claim recorded when
+ * it was taken, for instance — merged after every account has answered.
+ */
+export interface PlatformHealth {
+  refresh(row: ProviderRow, snapshot: HealthSnapshot): Promise<void>;
+  settle?(snapshot: HealthSnapshot): void;
+}
+
+/** What the panel's "test this credential" asks a platform. */
+export interface PlatformCredentialCheck {
+  test(account: ProviderRow): Promise<{ ok: boolean; message: string }>;
+  refresh(account: ProviderRow, credentialId: string): Promise<{ ok: boolean; message: string; generation: number }>;
+}
+
+/**
+ * The startup login, in the platform's own words.
+ *
+ * `describe` exists because what is worth printing differs per platform (a
+ * generation counter, minutes left, nothing at all); `afterLogin` because the
+ * work that only makes sense with a fresh session — a catalogue that needs the
+ * token, a check-in — belongs to the platform that owns both.
+ */
+export interface PlatformSessionLogin {
+  ensure(providerId: string): Promise<LoginOutcome>;
+  describe(providerId: string): string | Promise<string>;
+  afterLogin?(): Promise<void> | void;
+}
+
+/**
+ * One thing on the periodic timer.
+ *
+ * The timer knows nothing about what a job does; a platform with nothing
+ * periodic contributes no jobs, and a platform that has one adds it here instead
+ * of the timer growing a branch for it.
+ */
+export interface PlatformPeriodicJob {
+  /** Names the job in the log and in the "already ran this round" bookkeeping. */
+  readonly id: string;
+  readonly intervalMs: number;
+  run(): Promise<void>;
+}
+
+/**
  * What one platform brings.
  *
  * Everything but `id` is optional: a platform declares only what it has, and a
- * platform with nothing registered yet (xinghuo) still gets a module. Further
- * capabilities (deliver, probeCredential, refresh, refreshQuota, catalog,
- * periodicJobs) land here as more optional fields, so a platform can grow
- * without this registry changing shape.
+ * platform with nothing registered yet (xinghuo) still gets a module.
  */
 export interface PlatformModule {
   /** The vendor id this module speaks for: minimax, qoder, sensenova, … */
@@ -46,11 +119,23 @@ export interface PlatformModule {
   readonly kind?: ProviderKind;
   readonly loginFlow?: PlatformLoginFlow;
   readonly quotaPlugin?: QuotaPlugin;
+  readonly deliver?: PlatformDeliver;
+  readonly refreshHealth?: PlatformHealth;
+  readonly credential?: PlatformCredentialCheck;
+  readonly ensureSession?: PlatformSessionLogin;
+  readonly periodicJobs?: readonly PlatformPeriodicJob[];
 }
 
 /** The capability slots a module can be asked for, today. */
-export type PlatformCapability = "kind" | "loginFlow" | "quotaPlugin";
-
+export type PlatformCapability =
+  | "kind"
+  | "loginFlow"
+  | "quotaPlugin"
+  | "deliver"
+  | "refreshHealth"
+  | "credential"
+  | "ensureSession"
+  | "periodicJobs";
 /**
  * The order the registries hand back, which is the order the panel shows.
  *
@@ -120,6 +205,18 @@ export function platformModuleOf(id: string): PlatformModule | null {
   return BY_ID.get(id) ?? null;
 }
 
+/**
+ * The module that answers for one kind string.
+ *
+ * The provider row says which kind its platform is, and the kind is what the
+ * router and the panel hold at hand; the module is looked up from it rather than
+ * the callers keeping a table of their own. A kind no module declares (the
+ * open-platform kinds) answers null.
+ */
+export function platformModuleOfKind(kind: string): PlatformModule | null {
+  ensureModules();
+  return MODULES.find((module) => module.kind?.kind === kind) ?? null;
+}
 /** Every registered module, in PLATFORM_ORDER. */
 export function platformModules(): PlatformModule[] {
   ensureModules();

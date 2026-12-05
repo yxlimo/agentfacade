@@ -25,7 +25,7 @@ import { kindOf } from "../upstream/provider-kinds.ts";
 import { benefits } from "../admin/benefits.ts";
 import { HEALTH_CACHE_MS, refreshHealthSnapshot } from "../admin/upstreams.ts";
 import { BENEFITS_INTERVAL_MS } from "../admin/benefits.ts";
-import { runZcodeAutoClaim, ZCODE_CLAIM_INTERVAL_MS } from "../zcode/auto-claim.ts";
+import { platformModulesWith, type PlatformPeriodicJob } from "../upstream/platform-module.ts";
 import { configFlag } from "../system/config.ts";
 import { sweepExpiredCooldowns } from "../route/cooldown.ts";
 
@@ -38,8 +38,8 @@ const lastStep = new Map<string, number>();
 /** 这一步多久做一次。 */
 const STEP_INTERVAL_MS: Record<string, number> = {
   benefits: BENEFITS_INTERVAL_MS,
-  // 领取是它自己的一步，不塞进 benefits：签到页不该说成签到。
-  claim: ZCODE_CLAIM_INTERVAL_MS,
+  // 领取是它自己的一步，不塞进 benefits：签到页不该说成签到。它的节奏跟着
+  // 那一步走（各自平台在模块上说自己多久一次），所以这里没有它。
   scan: 5 * 60_000,
   snapshot: HEALTH_CACHE_MS,
   cooldown: 5 * 60_000,
@@ -57,8 +57,8 @@ function noteFailure(id: string, message: string, hint?: string): void {
 }
 
 /** 这一步该做了吗。 */
-function due(step: string): boolean {
-  const interval = STEP_INTERVAL_MS[step];
+function due(step: string, intervalMs?: number): boolean {
+  const interval = intervalMs ?? STEP_INTERVAL_MS[step];
   if (!interval) return true;
   const last = lastStep.get(step) ?? 0;
   return Date.now() - last >= interval;
@@ -67,6 +67,16 @@ function due(step: string): boolean {
 /** 记下这一步做过。 */
 function done(step: string): void {
   lastStep.set(step, Date.now());
+}
+
+/**
+ * Every job the platforms put on this timer.
+ *
+ * A platform with nothing periodic contributes nothing; one that has something
+ * adds it to its module instead of this file growing a branch for it.
+ */
+function platformJobs(): readonly PlatformPeriodicJob[] {
+  return platformModulesWith("periodicJobs").flatMap((module) => module.periodicJobs ?? []);
 }
 
 /**
@@ -183,15 +193,17 @@ async function runOnce(): Promise<void> {
     }
   }
 
-  // 3. 领活动免费额度（ZCode 独有的一步，与签到分开）。
+  // 3. 各平台自己的定时活（今天只有 ZCode 的活动额度领取，与签到分开）。
   //
-  // 开关关着时 runZcodeAutoClaim 一个请求都不发。
-  if (due("claim")) {
+  // 哪一步做多久一次、做的时候发不发请求，都是那一家在模块上说的
+  // （periodicJobs）；这里只管节奏和「失败不挡住后面的」。
+  for (const job of platformJobs()) {
+    if (!due(job.id, job.intervalMs)) continue;
     try {
-      await runZcodeAutoClaim();
-      done("claim");
+      await job.run();
+      done(job.id);
     } catch (e) {
-      noteFailure("claim", (e as Error)?.message ?? String(e));
+      noteFailure(job.id, (e as Error)?.message ?? String(e));
     }
   }
 

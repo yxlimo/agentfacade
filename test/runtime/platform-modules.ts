@@ -25,7 +25,7 @@ const { loginKinds, loginFlowOf } = await import("../../lib/account/login-flow.t
 const { allQuotaPlugins, quotaPluginForBaseUrl, quotaPluginOf } = await import(
   "../../lib/core/quota-plugin-registry.ts"
 );
-const { platformModules } = await import("../../lib/upstream/platform-module.ts");
+const { platformModules, platformModulesWith } = await import("../../lib/upstream/platform-module.ts");
 const { QINIU_QUOTA_PLUGIN_ID } = await import("../../lib/qiniu/quota-plugin-id.ts");
 const { SENSE_NOVA_POOLS_PLUGIN_ID } = await import("../../lib/sensenova/quota-plugin-id.ts");
 const { INTERN_AI_CREDITS_PLUGIN_ID } = await import("../../lib/intern-ai/quota-plugin-id.ts");
@@ -144,8 +144,121 @@ for (const vendor of VENDORS) {
 equal("九个模块文件都不引 router/route/admin/catalog", forbiddenHits, []);
 equal("九个模块文件都不做登记（只是声明）", registrationHits, []);
 
+
+/* ------------------------------------------------------------------ *
+ * 能力位的实现件也住在厂商目录里
+ * ------------------------------------------------------------------ */
+
+section("能力实现件同样不碰上层");
+
+// 健康刷新、凭据探测、启动登录、定时活都从 admin/router 那一层搬回来了。它们
+// 只该看得到平台自己的东西：搬回来却还引着 admin，等于把那条依赖藏进目录里。
+const CAPABILITY_FILES = [
+  "lib/minimax/health.ts",
+  "lib/minimax/credential.ts",
+  "lib/minimax/session.ts",
+  "lib/qoder/health.ts",
+  "lib/qoder/credential.ts",
+  "lib/qoder/session.ts",
+  "lib/workbuddy/health.ts",
+  "lib/workbuddy/credential.ts",
+  "lib/workbuddy/session.ts",
+  "lib/zcode/health.ts",
+  "lib/zcode/credential.ts",
+  "lib/zcode/jobs.ts",
+];
+
+const capabilityHits: string[] = [];
+for (const file of CAPABILITY_FILES) {
+  const text = fs.readFileSync(path.join(REPO, file), "utf8");
+  for (const line of text.split("\n").filter((row) => row.startsWith("import "))) {
+    const specifier = line.slice(line.indexOf('"') + 1, line.lastIndexOf('"'));
+    if (FORBIDDEN.some((prefix) => specifier.includes(prefix))) capabilityHits.push(`${file}: ${line}`);
+  }
+}
+equal("十二个能力实现件都不引 router/route/admin/catalog", capabilityHits, []);
+
+/* ------------------------------------------------------------------ *
+ * 能力位：谁有哪一样，从模块自己身上读
+ * ------------------------------------------------------------------ */
+
+section("能力位：从模块身上读，不另起清单");
+
+equal(
+  "会转发的是四家模拟客户端",
+  platformModulesWith("deliver").map((module) => module.id),
+  ["minimax", "qoder", "workbuddy", "zcode"],
+);
+equal(
+  "会写健康快照的也是这四家",
+  platformModulesWith("refreshHealth").map((module) => module.id),
+  ["minimax", "qoder", "workbuddy", "zcode"],
+);
+equal(
+  "面板上试凭据的四家",
+  platformModulesWith("credential").map((module) => module.id),
+  ["minimax", "qoder", "workbuddy", "zcode"],
+);
+equal(
+  "启动时自己登录的三家",
+  platformModulesWith("ensureSession").map((module) => module.id),
+  ["minimax", "qoder", "workbuddy"],
+);
+equal(
+  "定时器上有活的只有 ZCode",
+  platformModulesWith("periodicJobs").map((module) => module.id),
+  ["zcode"],
+);
+
+// 转发适配器住在路由那一层（它要请求上下文），由组合根在登记时挂上去。这里钉
+// 的就是那一下：模块上的 deliver 必须**是**路由导出的那个适配器 —— 少挂一家，
+// 那个平台的请求就掉进「这个上游还没接」，而用例在这里红。
+const { toMinimax, toQoder, toWorkBuddy, toZcode } = await import("../../lib/router/upstreams/index.ts");
+const { platformModuleOfKind } = await import("../../lib/upstream/platform-module.ts");
+const ADAPTERS: Record<string, unknown> = { minimax: toMinimax, qoder: toQoder, workbuddy: toWorkBuddy, zcode: toZcode };
+const unattached = Object.entries(ADAPTERS)
+  .filter(([kind, adapter]) => platformModuleOfKind(kind)?.deliver !== adapter)
+  .map(([kind]) => kind);
+equal("组合根把四家转发适配器都挂上了", unattached, []);
+
+// 其余三个能力位的实现件住在厂商目录里，模块上的那一格必须**是**那件实现：
+// 拿掉一格，面板与启动那边立刻退回「没有这个方法」/「没人去问」，而这里红。
+const VENDOR_HANDLERS: [string, string, () => unknown][] = [
+  ["minimax", "refreshHealth", async () => (await import("../../lib/minimax/health.ts")).minimaxHealth],
+  ["minimax", "credential", async () => (await import("../../lib/minimax/credential.ts")).minimaxCredential],
+  ["minimax", "ensureSession", async () => (await import("../../lib/minimax/session.ts")).minimaxSession],
+  ["qoder", "refreshHealth", async () => (await import("../../lib/qoder/health.ts")).qoderHealth],
+  ["qoder", "credential", async () => (await import("../../lib/qoder/credential.ts")).qoderCredential],
+  ["qoder", "ensureSession", async () => (await import("../../lib/qoder/session.ts")).qoderSession],
+  ["workbuddy", "refreshHealth", async () => (await import("../../lib/workbuddy/health.ts")).workbuddyHealth],
+  ["workbuddy", "credential", async () => (await import("../../lib/workbuddy/credential.ts")).workbuddyCredential],
+  ["workbuddy", "ensureSession", async () => (await import("../../lib/workbuddy/session.ts")).workbuddySession],
+  ["zcode", "refreshHealth", async () => (await import("../../lib/zcode/health.ts")).zcodeHealth],
+  ["zcode", "credential", async () => (await import("../../lib/zcode/credential.ts")).zcodeCredential],
+];
+// 组合根会在会话那一格上加 `afterLogin`（那一步要 admin 那一层），所以比的是
+// 平台自己声明的那几个函数，而不是整个对象。
+function sameHandlers(wired: unknown, source: Record<string, unknown>): boolean {
+  if (!wired || typeof wired !== "object") return false;
+  return Object.entries(source).every(
+    ([key, value]) => typeof value !== "function" || (wired as Record<string, unknown>)[key] === value,
+  );
+}
+const unwired: string[] = [];
+for (const [kind, slot, handler] of VENDOR_HANDLERS) {
+  const module = platformModuleOfKind(kind) as Record<string, unknown> | null;
+  if (!sameHandlers(module?.[slot], (await handler()) as Record<string, unknown>)) unwired.push(`${kind}: ${slot}`);
+}
+equal("三家会话平台与四家健康/凭据能力都挂在模块上", unwired, []);
 const contract = fs.readFileSync(path.join(REPO, "lib/upstream/platform-module.ts"), "utf8");
-check("登记表不引那几层", !/from "\.\.\/(router|route|admin|catalog)\//.test(contract));
+// 能力位的类型是调用它的那几层给的（转发要路由的请求上下文，健康槽要账号行），
+// 所以登记表会 import type 它们。**值**一个都不许引：它在求值期是叶子，谁引它
+// 都不该把应用图拖起来 —— 这是「读登记表」与「触发登记」分开的前提。
+const contractValueImports = contract
+  .split("\n")
+  .filter((line) => /^import\b/.test(line))
+  .filter((line) => !line.startsWith("import type "));
+equal("登记表只引类型，一个值 import 都没有", contractValueImports, []);
 
 /* ------------------------------------------------------------------ *
  * 谁先被求值都不炸：登记推迟到第一次查询

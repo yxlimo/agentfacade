@@ -1,14 +1,15 @@
-// lib/admin/upstreams/minimax.ts — MiniMax 账号上的余额、积分与套餐额度。
+// lib/minimax/health.ts — MiniMax 账号上的余额、积分与套餐额度。
 //
 // 路由器握着会话，所以只有路由器能问平台；这里只把凭据读出来交给
 // lib/minimax/ 的那几个抓取函数，读不到就是「不知道」（vendorMissing）。
 
-import { configString } from "../../system/config.ts";
-import { regionKey } from "../../minimax/hosts.ts";
-import { readCredential } from "../../minimax/auth.ts";
-import { fetchMiniMaxBalance, fetchMiniMaxTokenPlanWithSession } from "../../minimax/credits.ts";
-import { fetchMiniMaxCreditFallback, fetchMiniMaxCreditsAndPoints, type CreditLot } from "../../minimax/points.ts";
-import { vendorMissing, type VendorProbe } from "../../upstream/provider-kinds.ts";
+import { configString } from "../system/config.ts";
+import { regionKey } from "./hosts.ts";
+import { readCredential } from "./auth.ts";
+import { fetchMiniMaxBalance, fetchMiniMaxTokenPlanWithSession } from "./credits.ts";
+import { fetchMiniMaxCreditFallback, fetchMiniMaxCreditsAndPoints, type CreditLot } from "./points.ts";
+import { vendorMissing, type VendorProbe } from "../upstream/provider-kinds.ts";
+import type { PlatformHealth } from "../upstream/platform-module.ts";
 /**
  * MiniMax 的区域，读进来就归一成 hosts.ts 的那两个键。
  *
@@ -85,3 +86,23 @@ export async function miniMaxCreditFallback(
   }
 }
 
+/** MiniMax 的那一桶：一个账号一行，余额、套餐额度、判定值、积分明细。 */
+export const minimaxHealth: PlatformHealth = {
+  async refresh(row, snapshot) {
+    // 明细与判定值同源：一次扫描只发一次 credit/details
+    const ledger = await miniMaxCreditLedger(row.id);
+    const balance = await miniMaxBalance(row.id);
+    const tokenPlan = await miniMaxCodeTokenPlan(row.id);
+    snapshot.minimax[row.id] = {
+      balance: balance.state === "ok" ? balance.value : null,
+      tokenPlan: tokenPlan.state === "ok" ? tokenPlan.value : null,
+      // 结论另存一格：老的 balance / tokenPlan 只留成功时的值，读不出时
+      // 面板要能分清「401」「5xx」「没登录」，不是一张空白。
+      balanceProbe: balance,
+      tokenPlanProbe: tokenPlan,
+      credits: ledger.lots,
+      points: { amount: ledger.points, at: Date.now() },
+      creditFallbackEnabled: await miniMaxCreditFallback(row.id),
+    };
+  },
+};

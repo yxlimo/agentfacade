@@ -11,39 +11,16 @@
 // credential read, no login, no models advertised.
 //
 // Re-logging in means removing the session file; the next start picks it up.
+//
+// The flow itself belongs to the platform: each one declares its own startup
+// login on its module (lib/<vendor>/session.ts), so this file only says who still
+// needs one.
 
-import { hasSession as hasMinimaxSession, login as minimaxLogin } from "../minimax/oauth.ts";
-import { hasSession as hasQoderSession, login as qoderLogin } from "../qoder/auth.ts";
-import { hasSession as hasWorkBuddySession, login as workBuddyLogin } from "../workbuddy/auth.ts";
 import { listProviders } from "../platform/providers.ts";
 
 /** What happened: a session was already there, or one was made. */
 export type LoginOutcome = "present" | "logged-in";
 
-export async function ensureMinimaxSession(providerId = "minimax"): Promise<LoginOutcome> {
-  if (hasMinimaxSession(providerId)) return "present";
-  await minimaxLogin(providerId);
-  return "logged-in";
-}
-
-/**
- * The same for one Qoder provider.
- *
- * The regions are separate accounts with separate sessions, so each provider
- * is decided on its own.
- */
-export async function ensureQoderSession(providerId = "qoder"): Promise<LoginOutcome> {
-  if (hasQoderSession(providerId)) return "present";
-  await qoderLogin(providerId);
-  return "logged-in";
-}
-
-/** The same for WorkBuddy. */
-export async function ensureWorkBuddySession(providerId = "workbuddy-cn"): Promise<LoginOutcome> {
-  if (hasWorkBuddySession(providerId)) return "present";
-  await workBuddyLogin(providerId);
-  return "logged-in";
-}
 
 /**
  * Every provider that is on and has no credential yet.

@@ -8,7 +8,8 @@ import { kindOf, type ProviderKind } from "../../upstream/provider-kinds.ts";
 import { classifyUpstreamError } from "../provider-selection.ts";
 import { detectAgent, detectSession } from "../../route/agent.ts";
 import { resolveForwardedHeaders } from "../../admin/platform-header-injection.ts";
-import { toMinimax, toZcode, toQoder, toWorkBuddy, type UpstreamContext } from "../upstreams/index.ts";
+import type { UpstreamContext } from "../upstreams/index.ts";
+import { platformModuleOfKind } from "../../upstream/platform-module.ts";
 import { resendSameUpstream } from "../upstreams/policy.ts";
 import { recordAggregateUsage } from "../../catalog/aggregate.ts";
 import { noteUpstreamFailure } from "../../core/upstream-failures.ts";
@@ -136,35 +137,24 @@ async function dispatchUpstream(
   ctx: Koa.Context,
   kind: ProviderKind | null,
 ): Promise<void> {
-  switch (kind?.kind) {
-    case "qoder":
-      await toQoder(uctx, body, route, dialect, stream, ctx);
-      break;
-    case "workbuddy":
-      await toWorkBuddy(uctx, body, route, dialect, stream, ctx);
-      break;
-    // MiniMax Code 有自己的 case：它没有登记 dispatch（登记的是它的种类
-    // 模板，不是转发）。漏了它，default 会把它当成「还没接的上游」。
-    case "minimax":
-      await toMinimax(uctx, body, route, dialect, stream, ctx);
-      break;
-    case "zcode":
-      await toZcode(uctx, body, route, dialect, stream, ctx);
-      break;
-    default:
-      // 没有 case 的 kind 只能靠它自己登记的 dispatch（见
-      // lib/router/compatible-platform.ts）。没有 dispatch 就是这个上游还没
-      // 接 —— 不能猜：猜错了就是把请求按别的方言、别的鉴权发到别的 host 去。
-      if (kind?.dispatch) {
-        await kind.dispatch(uctx, body, route, dialect, stream, ctx);
-        break;
-      }
-      throw new AuthError(
-        `upstream kind "${kind?.kind ?? "unknown"}" has no dispatch`,
-        `这个上游还没接：${kind?.kind ?? "未知"}。`,
-        500,
-      );
+  // 平台自己说怎么把请求交给它的上游（见 lib/<vendor>/index.ts 的 deliver，
+  // 由组合根挂上去）。没有适配器的 kind 只能靠它自己登记的 dispatch（见
+  // lib/router/compatible-platform.ts）。没有 dispatch 就是这个上游还没接 ——
+  // 不能猜：猜错了就是把请求按别的方言、别的鉴权发到别的 host 去。
+  const deliver = kind ? platformModuleOfKind(kind.kind)?.deliver : undefined;
+  if (deliver) {
+    await deliver(uctx, body, route, dialect, stream, ctx);
+    return;
   }
+  if (kind?.dispatch) {
+    await kind.dispatch(uctx, body, route, dialect, stream, ctx);
+    return;
+  }
+  throw new AuthError(
+    `upstream kind "${kind?.kind ?? "unknown"}" has no dispatch`,
+    `这个上游还没接：${kind?.kind ?? "未知"}。`,
+    500,
+  );
 }
 /**
  * 熔断命中：这个目标跳过（这一次上游往返不花），并留下该留的记录。

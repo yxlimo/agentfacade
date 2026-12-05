@@ -3,18 +3,13 @@
 // 两家能问的东西不一样：会话型的问账号状态，key 型的问上游的模型清单，额度那一段交给
 // 平台的额度插件。这里只按种类分派，不自己判能不能接 —— 那是选路的事。
 
-import { checkAccountHealth } from "../../qoder/credits.ts";
-import { loadSession as loadQoderSession } from "../../qoder/auth.ts";
-import { loadSession as loadWorkBuddySession } from "../../workbuddy/auth.ts";
-import { fetchWorkBuddyCredits } from "../../workbuddy/credits.ts";
-import { zcodeStatus } from "../../zcode/auth.ts";
 import { provider, type ProviderRow } from "../../platform/providers.ts";
 import { kindOf } from "../../upstream/provider-kinds.ts";
-// The kinds register themselves; importing the file is what makes them known.
-// 这一条 import 绕成 accounts → kinds → … → platform-state → accounts 的环，
-// 所以环上的模块不能在求值期读别人的常量（这里读的都是函数，调用时才取值）。
-import "../../kinds/index.ts";
-import { readCredential } from "../../minimax/auth.ts";
+// 这一条绕成 accounts → kinds → … → platform-state → accounts 的环，所以环上的
+// 模块不能在求值期读别人的常量（这里读的都是函数，调用时才取值）。种类的登记
+// 已经由 lib/platform/platforms.ts 引的 kinds 门面触发，这里不再自己引一遍：
+// 这个文件要问的是「这个 kind 的模块怎么说」，不是「把 kind 都登记上」。
+import { platformModuleOfKind } from "../../upstream/platform-module.ts";
 import { openPlatformOf } from "../../platform/open-platforms.ts";
 import { fetchOpenPlatformModels } from "../../upstream/open-platform-catalog.ts";
 import { quotaPluginOfAccount } from "../../core/quota-state.ts";
@@ -77,45 +72,13 @@ function targetOf(id: string): { ok: true; value: CredentialTarget } | { ok: fal
  */
 async function testTarget(target: CredentialTarget): Promise<{ ok: boolean; message: string }> {
   const p = target.account;
-  switch (p.kind) {
-    case "minimax": {
-      const cred = await readCredential(p.id);
-      return {
-        ok: true,
-        message: `可用，第 ${cred.generation} 代，剩余 ${Math.round(cred.remainingMs / 60000)} 分钟`,
-      };
-    }
-    case "qoder": {
-      const health = await checkAccountHealth(p.id);
-      return health.usable
-        ? { ok: true, message: `账号可用（${health.whitelistStatus ?? "PASS"}）` }
-        : { ok: false, message: health.reason || health.hint || "账号不可用" };
-    }
-    case "workbuddy": {
-      const credits = await fetchWorkBuddyCredits(p.id);
-      if (credits.state !== "ok") {
-        return { ok: false, message: credits.state === "unauthorized" ? credits.message : "无法读取签到状态" };
-      }
-      return { ok: true, message: `可用，今日已签到：${credits.value.checkedIn ? "是" : "否"}` };
-    }
-    case "zcode": {
-      // ZCode 的令牌没有刷新通道，过期了只能重登，所以这里只能看它还在不在。
-      const status = zcodeStatus(p.id);
-      const state = String(status.status ?? "");
-      if (state === "authenticated") return { ok: true, message: "可用" };
-      if (state === "expired") return { ok: false, message: "令牌已过期，需要重新登录" };
-      return { ok: false, message: "未登录 ZCode" };
-    }
-    // 一把推理 key 加额度那几段的平台（七牛云、讯飞星火）与通用开放平台
-    // （openai / anthropic）走同一个测试：它们的凭据形状是一样的。
-    case "qiniu":
-    case "xinghuo":
-      return testKeyOrQuotaCredential(p, target.id);
-    default: {
-      if (openPlatformOfAccount(p.id)) return testKeyOrQuotaCredential(p, target.id);
-      return { ok: false, message: `这个账号不支持测试凭据：${p.id}` };
-    }
-  }
+  // 怎么试是那一家自己的事（lib/<vendor>/credential.ts）。没有说了的，就是
+  // 「一把推理 key 加额度那几段」那种形状：七牛云、讯飞星火与通用开放平台
+  // （openai / anthropic）的凭据长得一样，走同一个测试。
+  const handlers = platformModuleOfKind(p.kind)?.credential;
+  if (handlers) return handlers.test(p);
+  if (openPlatformOfAccount(p.id)) return testKeyOrQuotaCredential(p, target.id);
+  return { ok: false, message: `这个账号不支持测试凭据：${p.id}` };
 }
 
 /**
@@ -189,31 +152,9 @@ async function refreshTarget(
   const p = target.account;
   // 操作者主动点了「刷新一下」：就算平台刚才拒过，也再试一次。
   clearDeadSession(`session:provider:${p.id}`);
-  switch (p.kind) {
-    case "minimax": {
-      // 会话由服务定时刷新（客户端就是这么干的），手动刷新没有意义；
-      // 失效了的会话只能重新授权。
-      const cred = await readCredential(p.id);
-      if (cred.status !== "authenticated") {
-        return { ok: false, message: "这份会话已失效，需要重新登录（在面板上登录一次）", generation: cred.generation };
-      }
-      return { ok: true, message: `会话由服务定时刷新（第 ${cred.generation} 代，剩余 ${Math.round(cred.remainingMs / 60000)} 分钟）`, generation: cred.generation };
-    }
-    case "qoder": {
-      // 只读现在这一份：换令牌是定时器的事，这里换了就跟定时器撞上了。
-      const session = loadQoderSession(p.id);
-      if (!session) return { ok: false, message: "未登录，请在面板上登录一次", generation: 0 };
-      return { ok: true, message: `会话由服务定时刷新（第 ${session.generation} 代）`, generation: session.generation };
-    }
-    case "workbuddy": {
-      const session = loadWorkBuddySession(p.id);
-      if (!session) return { ok: false, message: "未登录，请在面板上登录一次", generation: 0 };
-      return { ok: true, message: `会话由服务定时刷新（第 ${session.generation} 代）`, generation: session.generation };
-    }
-    case "zcode":
-      // ZCode 的令牌是 JWT，没有刷新通道：过期了只能重登。
-      return { ok: false, message: "ZCode 的令牌没有刷新通道，过期后需要重新登录", generation: 0 };
-    default:
-      return { ok: false, message: `这条凭据不支持刷新：${id}`, generation: 0 };
-  }
+  // 刷新也是那一家自己的事（lib/<vendor>/credential.ts）：会话型的只能读现在
+  // 这一份（换令牌是定时器的事），没有刷新通道的直说过期要重登。
+  const handlers = platformModuleOfKind(p.kind)?.credential;
+  if (handlers) return handlers.refresh(p, id);
+  return { ok: false, message: `这条凭据不支持刷新：${id}`, generation: 0 };
 }

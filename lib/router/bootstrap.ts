@@ -9,16 +9,9 @@
 import { log } from "../core/log.ts";
 import { configNumber } from "../system/config.ts";
 import { AuthError } from "../account/credential.ts";
-import { readCredential } from "../minimax/auth.ts";
 import { startPeriodic } from "../core/periodic.ts";
-import { qoderStatus } from "../qoder/auth.ts";
-import { workbuddyStatus } from "../workbuddy/auth.ts";
-import {
-  ensureMinimaxSession,
-  ensureQoderSession,
-  ensureWorkBuddySession,
-  providersNeedingLogin,
-} from "../account/login.ts";
+import { providersNeedingLogin } from "../account/login.ts";
+import { platformModulesWith } from "../upstream/platform-module.ts";
 import { listOpenPlatforms } from "../platform/open-platforms.ts";
 import {
   openPlatformCatalogRefreshable,
@@ -26,32 +19,46 @@ import {
   openPlatformHasKey,
   refreshOpenPlatformCatalog,
 } from "../upstream/open-platform-catalog.ts";
-import { benefits } from "../admin/benefits.ts";
 import { pruneUsage } from "../store/usage.ts";
 import { refreshWorkBuddyCatalog } from "./catalog-routes.ts";
 
+/**
+ * Start the login of every platform that declares one.
+ *
+ * An account with no session logs in here, in the background: the URL goes to the
+ * log and the operator approves it, while the service keeps serving. An account
+ * that is off is never looked at. What a login means, and what to print once it is
+ * in place, is the platform's own (`describe`); what follows a fresh session
+ * (a catalogue that needs the token, a check-in) the composition root plugs in.
+ */
+function ensureSessions(): void {
+  for (const module of platformModulesWith("ensureSession")) {
+    const session = module.ensureSession;
+    if (!session) continue;
+    for (const provider of providersNeedingLogin(module.kind?.kind ?? module.id)) {
+      void session
+        .ensure(provider)
+        .then(async (outcome) => {
+          const detail = await session.describe(provider);
+          const state = outcome === "logged-in" ? "logged in" : "session ok";
+          log.info(`  [AUTH] ${provider}: ${state}${detail ? `, ${detail}` : ""}`);
+          await session.afterLogin?.();
+        })
+        .catch((e) => {
+          const err = e as AuthError;
+          log.warn(`  [AUTH] ${provider}: ${err.message}`);
+          if (err.hint) log.warn(`         ${err.hint}`);
+        });
+    }
+  }
+}
+
 /** The background work of a start: the logins, the catalogues, the timers. */
 export function startUpstreams(): void {
-  // The server owns the credentials. An enabled region with no session runs the
-  // device flow here, in the background: the URL goes to the log and the operator
-  // approves it. A region that is off is never looked at.
-  for (const provider of providersNeedingLogin("minimax")) {
-    void ensureMinimaxSession(provider)
-      .then(async (outcome) => {
-        const c = await readCredential(provider);
-        const state = `generation ${c.generation}, expires in ${Math.round(c.remainingMs / 60000)} min`;
-        log.info(
-          outcome === "logged-in"
-            ? `  [AUTH] ${provider}: logged in: ${state}`
-            : `  [AUTH] ${provider}: token ok: ${state}`,
-        );
-      })
-      .catch((e) => {
-        const err = e as AuthError;
-        log.warn(`  [AUTH] minimax: ${err.message}`);
-        log.warn(`         ${err.hint}`);
-      });
-  }
+  // The server owns the credentials: an enabled account with no session runs its
+  // platform's login here, in the background. Which platforms those are, and what
+  // a login means, is declared on the modules — see ensureSessions below.
+  ensureSessions();
 
   // One timer for everything periodic: the tokens are refreshed, the
   // check-ins are taken and the state is read, one after another (see
@@ -63,20 +70,6 @@ export function startUpstreams(): void {
   // same session looks like a replay, and the platform revokes the session).
   startPeriodic();
 
-  for (const provider of providersNeedingLogin("qoder")) {
-    void ensureQoderSession(provider)
-      .then((outcome) => {
-        const s = qoderStatus(provider);
-        log.info(
-          outcome === "logged-in"
-            ? `  [AUTH] ${provider}: logged in`
-            : `  [AUTH] ${provider}: session ok, expires in ${Math.round(Number(s.remainingSec ?? 0) / 60)} min`,
-        );
-        // A fresh session is worth a run right away.
-        void benefits.runOnce();
-      })
-      .catch((e) => log.warn(`  [AUTH] ${provider} login failed: ${(e as Error).message}`));
-  }
 
   // WorkBuddy 的目录：库里那份先顶着，后台按 TTL 再抓一次（全新库里没有，
   // 抓到的第一份就写进库，写死的那张引导表也就退场了）。
@@ -104,22 +97,6 @@ export function startUpstreams(): void {
       .catch((e) => log.warn(`  [OPEN-PLATFORM] ${row.id} 的模型目录没拉到：${(e as Error).message}`));
   }
 
-  for (const provider of providersNeedingLogin("workbuddy")) {
-    void ensureWorkBuddySession(provider)
-      .then(async (outcome) => {
-        const s = workbuddyStatus(provider);
-        log.info(
-          outcome === "logged-in"
-            ? `  [AUTH] ${provider}: logged in`
-            : `  [AUTH] ${provider}: session ok, expires in ${Math.round(Number(s.remainingSec ?? 0) / 60)} min`,
-        );
-        // The catalogue needs a token, so it comes after the login.
-        await refreshWorkBuddyCatalog(true);
-        // A fresh session is worth a run right away.
-        void benefits.runOnce();
-      })
-      .catch((e) => log.warn(`  [AUTH] ${provider} login failed: ${(e as Error).message}`));
-  }
 
   // The daily benefits of the China accounts — the check-in, the growth centre
   // and the campaigns — run on the periodic timer (lib/core/periodic.ts).

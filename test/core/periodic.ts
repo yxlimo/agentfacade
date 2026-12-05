@@ -198,6 +198,38 @@ check(
 );
 
 console.log("");
+console.log("平台自己的定时活");
+
+// 定时器上的活来自模块（periodicJobs），不是定时器里写死的一步：把某一步从
+// 模块上拿掉，它就不在定时器上了。ZCode 的活动额度领取是目前唯一的一件。
+const { registerPlatformModule, platformModulesWith } = await import("../../lib/upstream/platform-module.ts");
+const jobsOnTimer = (): string[] =>
+  platformModulesWith("periodicJobs").flatMap((module) => (module.periodicJobs ?? []).map((job) => `${module.id}:${job.id}`));
+check(
+  "定时器上有 ZCode 的领取",
+  jobsOnTimer().includes("zcode:claim"),
+  JSON.stringify(jobsOnTimer()),
+);
+
+// 登记一家假的平台：它的活该被执行 —— 定时器只认模块，不认平台的名字。
+let stubJobRuns = 0;
+registerPlatformModule({
+  id: "periodic-stub",
+  periodicJobs: [
+    {
+      id: "stub-job",
+      intervalMs: 0,
+      run: async () => {
+        stubJobRuns++;
+      },
+    },
+  ],
+});
+await runPeriodicOnce();
+check("平台登记在模块上的活被做到了", stubJobRuns === 1, String(stubJobRuns));
+
+
+console.log("");
 console.log("刷不出来的时候别刷屏");
 
 failWith = new Error("refresh rejected (invalid_grant)");

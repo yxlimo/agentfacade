@@ -448,6 +448,10 @@ run = "node --experimental-strip-types test/upstream/platform-module.ts"
 description = "Check the composition root: every platform's kind, login chain and quota plugin registered in order, with no evaluation-order TDZ"
 run = "node --experimental-strip-types test/runtime/platform-modules.ts"
 
+[tasks."test:smoke"]
+description = "The offline upstream matrix: every built-in simulated client and open platform answers through the gateway against the mock upstream (13s; the only case that reaches each platform's forwarding adapter via a real request)"
+run = "bash test/smoke.sh"
+
 [tasks."test:admin:benefits"]
 description = "Check which accounts the benefits sweep picks"
 run = "node --experimental-strip-types test/admin/benefits.ts"
