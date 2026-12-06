@@ -14,18 +14,9 @@ export interface AnswerFinish extends AnswerSegments {
   reason: string;
 }
 
-/**
- * 客户端走了（连接断了，或者它不读了，被看门狗断开）。
- *
- * 这不是上游的错：账号没有问题，答复只是没人要。所以它不带上游状态，也不带
- * 业务码 —— 分类器会把它算成「不可降级」，账号不会被记冷却。
- */
-export class ClientGoneError extends Error {
-  constructor() {
-    super("the client went away before the answer was finished");
-    this.name = "ClientGoneError";
-  }
-}
+// 这个类住在 lib/core（厂商 transport 也抛它，那一层不该认响应层）；这里转出，
+// 响应层内部的导入位置不变。
+export { ClientGoneError } from "../../core/client-gone-error.ts";
 
 /**
  * 跑一次，超过 `ms` 就算它不会回来了。

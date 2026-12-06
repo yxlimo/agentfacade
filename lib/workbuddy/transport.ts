@@ -28,7 +28,7 @@ import { DEFAULT_SYSTEM, rewriteSystemContent } from "./identity.ts";
 import { logCredentialRejection, logUpstreamBody, logUpstreamPayload } from "./upstream-log.ts";
 import { businessCodeOfBody } from "../upstream/status.ts";
 import { businessCodeOfPayload, isBusinessErrorEnvelope } from "../upstream/status.ts";
-import { ClientGoneError } from "../router/deliver.ts";
+import { ClientGoneError } from "../core/client-gone-error.ts";
 import { scrubForClient } from "../core/log-scrub.ts";
 import {
   chatBase,

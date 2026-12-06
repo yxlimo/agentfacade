@@ -217,6 +217,7 @@
 | 形状 | 现在的家 |
 | --- | --- |
 | 错误信封与机器码词表 | `lib/core/result.ts` |
+| 客户端走了（`ClientGoneError`）与凭据不可用（`AuthError`） | `lib/core/client-gone-error.ts`、`lib/core/auth-error.ts` |
 | 头模板 | `lib/system/header-templates.ts` |
 | 凭据读取件 | `lib/account/credentials.ts` |
 | 平台状态判定（含"额度算不算用尽"） | `lib/platform/platform-state.ts` + `lib/core/quota-state.ts` |
