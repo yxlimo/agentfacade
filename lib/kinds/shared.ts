@@ -13,7 +13,7 @@ import { deadSession } from "../account/session.ts";
 import { listSecrets } from "../store/index.ts";
 import { openPlatformOf } from "../platform/open-platforms.ts";
 import { quotaPluginOfAccount } from "../core/quota-state.ts";
-import { pluginFieldOf, writePluginField } from "../core/quota-plugin-credentials.ts";
+import { pluginFieldOf, writePluginField } from "../upstream/plugin-credentials.ts";
 import { openPlatformKeyOf, writeOpenPlatformKey } from "../upstream/open-platform-credentials.ts";
 import { peekHealthSnapshot } from "../core/health-cache.ts";
 

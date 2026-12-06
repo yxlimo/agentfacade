@@ -1,4 +1,9 @@
-// lib/quota-plugin-credentials.ts — 额度插件要的那几段凭据。
+// lib/upstream/plugin-credentials.ts — 额度插件要的那几段凭据。
+//
+// Why here and not core: 这是 secrets 表里的一段读写，和 lib/upstream/open-platform-credentials.ts
+// 是同一类东西（账号名下的一段凭据，按 lib/core/credential-ids.ts 的 id 落行）。
+// core 是所有人的下面，它不该认识库；两段凭据的读写本来就都住这一层，
+// 放在一起「两段凭据、两个位置」那句话才对得上。
 //
 // 插件的字段（QuotaField.name）就是这段凭据在库里的 id 后缀：一段字段一行，
 // 行的 id 是 providerSecretId(账号 id, 字段名)。行里只放一个值，形状是

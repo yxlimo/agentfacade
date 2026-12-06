@@ -24,7 +24,7 @@ import { closeStore, listSecrets } from "./lib/store/index.ts";
 await import("./lib/admin/upstreams.ts");
 await import("./lib/runtime/benefits.ts");
 await import("./lib/admin/http.ts");
-await import("./lib/core/api-keys.ts");
+await import("./lib/system/api-keys.ts");
 
 /**
  * The settings the entry point asks for.

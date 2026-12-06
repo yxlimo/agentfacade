@@ -42,7 +42,7 @@ const { ClientGoneError } = await import("../../../lib/router/deliver/context.ts
 const { StreamIdleError } = await import("../../../lib/router/deliver/idle.ts");
 const { classifyUpstreamError, FAILURE_KINDS, CALLER_RESEND_BY_KIND } = await import("../../../lib/router/provider-selection.ts");
 const { handle } = await import("../../../lib/router/handle.ts");
-const { loadKeys } = await import("../../../lib/core/api-keys.ts");
+const { loadKeys } = await import("../../../lib/system/api-keys.ts");
 const { app } = await import("../../../lib/router/app.ts");
 const { closeStore } = await import("../../../lib/store/index.ts");
 

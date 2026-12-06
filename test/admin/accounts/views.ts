@@ -47,7 +47,7 @@ const { createOpenPlatform } = await import("../../../lib/platform/open-platform
 const { insertVendorPlatform } = await import("../../shared/vendor-platform.ts");
 const { ensureSimulatedPlatform } = await import("../../shared/simulated-platform.ts");
 const { registerQuotaPlugin, allQuotaPlugins, quotaPluginOf } = await import("../../../lib/core/quota-plugin-registry.ts");
-const { pluginFieldOf } = await import("../../../lib/core/quota-plugin-credentials.ts");
+const { pluginFieldOf } = await import("../../../lib/upstream/plugin-credentials.ts");
 const { CredentialState } = await import("../../../lib/gen/agentfacade/admin/v1/admin_pb.ts");
 
 /** 面板上的那一行，取出来比对的三样：label、形态、算不算推理凭据。 */

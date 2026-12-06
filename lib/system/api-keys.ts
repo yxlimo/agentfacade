@@ -1,6 +1,11 @@
-// lib/api-keys.ts — the shared front-door API-key check for every proxy here.
+// lib/system/api-keys.ts — the shared front-door API-key check for every proxy here.
 //
-// The keys live in the database (the secrets table, under `keys:clients`).
+// Why in system and not core: the keys are a stored secret (the secrets table,
+// under `keys:clients`) and the switch that turns the door on is a setting. Both
+// of those live above core — core is the floor everything else stands on, so it
+// may not reach up into the store or into the settings snapshot. This file needed
+// both, and that is what made core ⇄ store a two-way edge.
+//
 // api-keys.json is only the fallback: it is read once, when the database has
 // no keys yet, so a fresh install without the file just gets a new pair.
 //
@@ -8,13 +13,13 @@
 // tier is gated by the client's own login, not by a client-supplied key.
 // `REQUIRE_API_KEY=true` turns the front door on for every proxy in the repo.
 
-import { log } from "./log.ts";
+import { log } from "../core/log.ts";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { configFlag, markHotSetting } from "../system/config.ts";
-import { readEnvValue } from "./env.ts";
+import { configFlag, markHotSetting } from "./config.ts";
+import { readEnvValue } from "../core/env.ts";
 import { getSecret, setSecret } from "../store/index.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));

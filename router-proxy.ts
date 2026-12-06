@@ -31,7 +31,7 @@ import "./lib/runtime/platform-modules.ts";
 import { log } from "./lib/core/log.ts";
 import { configNumber, configString, logConfig } from "./lib/system/config.ts";
 import { deleteSecret, listSecrets } from "./lib/store/index.ts";
-import { requireApiKey } from "./lib/core/api-keys.ts";
+import { requireApiKey } from "./lib/system/api-keys.ts";
 import { PLATFORMS, platformPolicy } from "./lib/platform/platforms.ts";
 import { accountsOfPlatform } from "./lib/platform/providers.ts";
 import { adminToken } from "./lib/admin/token.ts";

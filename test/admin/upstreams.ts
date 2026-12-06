@@ -56,7 +56,7 @@ process.env.FACADE_DATA_DIR = DATA_DIR;
 
 const { addAccount, setProviderEnabled } = await import("../../lib/platform/providers.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
-const { writePluginField } = await import("../../lib/core/quota-plugin-credentials.ts");
+const { writePluginField } = await import("../../lib/upstream/plugin-credentials.ts");
 const { QINIU_ACCOUNT_FIELD } = await import("../../lib/qiniu/account.ts");
 // 迁移后推理 key 的写入口就是面板那条路（kind=openai 的凭据声明）。
 const { setProviderKeys } = await import("../../lib/admin/credentials.ts");

@@ -32,7 +32,7 @@ import type { QuotaPlugin } from "../../lib/core/quota-plugin-registry.ts";
 // 种类与插件都是导入时登记的：导入它，它们才都在。
 await import("../../lib/kinds/index.ts");
 const { qiniuQuotaPlugin } = await import("../../lib/qiniu/quota-plugin.ts");
-const { pluginFieldOf, writePluginField } = await import("../../lib/core/quota-plugin-credentials.ts");
+const { pluginFieldOf, writePluginField } = await import("../../lib/upstream/plugin-credentials.ts");
 const { createOpenPlatform } = await import("../../lib/platform/open-platforms.ts");
 const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
 const { credentialsOf } = await import("../../lib/account/credentials.ts");

@@ -10,7 +10,7 @@ import type { Json } from "../core/json.ts";
 import Koa from "koa";
 import Router from "@koa/router";
 import bodyParser from "koa-bodyparser";
-import { authenticate, loadKeys, requireApiKey } from "../core/api-keys.ts";
+import { authenticate, loadKeys, requireApiKey } from "../system/api-keys.ts";
 import { allPlatforms, platformPolicies, platformPolicy } from "../platform/platforms.ts";
 import { listProviders } from "../platform/providers.ts";
 import { kindOf } from "../upstream/provider-kinds.ts";

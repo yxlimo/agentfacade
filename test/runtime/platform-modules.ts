@@ -503,4 +503,104 @@ for (const dir of ["lib", "test"]) {
 }
 equal("账本只有一份", ledgerCopies, []);
 
+/* ------------------------------------------------------------------ *
+ * core 是所有人的下面：它不往上看
+ * ------------------------------------------------------------------ */
+
+section("core 不往上看：它不认识库，也不认识设置快照");
+
+// core 在依赖图的最底下（store 自己反过来引 core/paths.ts），所以它一旦值引
+// store，那条边就是双向的 —— 两个人的下面不可能同时又站在一个人的上面。曾经
+// api-keys（写 secrets 表）与额度插件的凭据（读写 secrets 表）就是这两条边：
+// 它们不是纯函数，只是被放错了楼层。搬走之后靠这几条钉住：把任意一处读写搬回
+// core，或者把 shim 留在原地，这里立刻红。
+//
+// 判据按目录算而不是按写下来的 specifier：搬家之后文件会挪，写死路径的断言
+// 只护住当时那几行。
+const coreFiles = tsFilesUnder("lib/core");
+check("core 的文件扫到了", coreFiles.length > 15, String(coreFiles.length));
+
+/** 跨目录的边。按语句拼，多行 import 的 specifier 才看得见（见上面 importEdgesOf）。 */
+function crossDirEdges(files: string[]): { file: string; target: string; specifier: string; kind: "type" | "value" }[] {
+  const out: { file: string; target: string; specifier: string; kind: "type" | "value" }[] = [];
+  for (const file of files) {
+    const text = fs.readFileSync(path.join(REPO, file), "utf8");
+    const statements: string[] = [];
+    let buffer = "";
+    for (const line of text.split("\n")) {
+      if (buffer === "") {
+        const trimmed = line.trimStart();
+        if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")) continue;
+        if (!trimmed.startsWith("import ") && !trimmed.startsWith("export ")) continue;
+      }
+      buffer += `${line}\n`;
+      if (buffer.includes(";")) {
+        statements.push(buffer);
+        buffer = "";
+      }
+    }
+    for (const statement of statements) {
+      const specifier = /from\s+"([^"]+)"/.exec(statement)?.[1] ?? /^import\s+"([^"]+)"/.exec(statement.trimStart())?.[1];
+      if (!specifier) continue;
+      const target = path.posix.dirname(path.posix.join(file, "..", specifier)).split("/")[1] ?? "";
+      const own = file.split("/")[1] ?? "";
+      if (!target || target === own) continue;
+      const kind = /^(?:import|export)\s+type\b/.test(statement.trimStart()) ? "type" : "value";
+      out.push({ file, target, specifier, kind });
+    }
+  }
+  return out;
+}
+
+const upwardValueEdges = crossDirEdges(coreFiles).filter(
+  (edge) => edge.kind === "value" && (edge.target === "store" || edge.target === "system"),
+);
+equal(
+  "core 没有一条值边指向 store 或 system",
+  upwardValueEdges.map((edge) => `${edge.file}: ${edge.specifier}`),
+  [],
+);
+
+// 搬家必须是真搬：新地方在、老地方不在。留一份 shim 等于两层都认识库，闸门
+// 扫的是边，扫不出「原地再导出一遍」那种假装。
+const moved = [
+  ["lib/system/api-keys.ts", "lib/core/api-keys.ts"],
+  ["lib/upstream/plugin-credentials.ts", "lib/core/quota-plugin-credentials.ts"],
+];
+const notMoved = moved.filter(([there, here]) => !fs.existsSync(path.join(REPO, there)) || fs.existsSync(path.join(REPO, here)));
+equal("两处读写都真搬走了（新地方在、core 里没有）", notMoved.map(([there]) => there), []);
+
+/* ------------------------------------------------------------------ *
+ * 搬走的那份凭据读写与插件声明、与账号那一段是同一个地址
+ * ------------------------------------------------------------------ */
+
+section("额度插件那一段凭据：地址只有一个算法");
+
+// 三处必须说的是同一个地址：插件声明的字段名（面板与插件读它）、账号那一段
+// 的 id（七牛用它读 cookie）、凭据读写件落的行。任何一处改一个字，读的人就
+// 读不到写的人写的那一行 —— 这不是类型错误，是运行时静默无声。
+const { providerSecretId } = await import("../../lib/core/credential-ids.ts");
+const { qiniuQuotaPlugin } = await import("../../lib/qiniu/quota-plugin.ts");
+const { QINIU_ACCOUNT_FIELD, qiniuAccountId, qiniuPortalCookie } = await import("../../lib/qiniu/account.ts");
+const { pluginFieldOf, writePluginField } = await import("../../lib/upstream/plugin-credentials.ts");
+const { listSecrets, deleteSecret } = await import("../../lib/store/index.ts");
+
+const pluginField = qiniuQuotaPlugin.fields[0];
+equal("插件声明的字段名就是账号凭据那一段的后缀", pluginField?.name, QINIU_ACCOUNT_FIELD);
+const PROBE_ACCOUNT = "1";
+equal(
+  "账号那一段的 id 就是凭据 id 那唯一的算法拼出来的",
+  qiniuAccountId(PROBE_ACCOUNT),
+  providerSecretId(PROBE_ACCOUNT, QINIU_ACCOUNT_FIELD),
+);
+writePluginField(PROBE_ACCOUNT, pluginField.name, "portal-cookie-TESTONLY");
+equal(
+  "写进去的那一行就是那个地址（不多一行、不改名）",
+  listSecrets(qiniuAccountId(PROBE_ACCOUNT)).map((row) => row.id),
+  [qiniuAccountId(PROBE_ACCOUNT)],
+);
+equal("账号那一段读得回写进去的值", qiniuPortalCookie(PROBE_ACCOUNT), "portal-cookie-TESTONLY");
+equal("通用那一段读法与账号那一段是同一行", pluginFieldOf(PROBE_ACCOUNT, QINIU_ACCOUNT_FIELD), "portal-cookie-TESTONLY");
+deleteSecret(qiniuAccountId(PROBE_ACCOUNT));
+
 finish();

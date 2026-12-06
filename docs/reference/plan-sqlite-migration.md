@@ -19,7 +19,7 @@ NAS 上的数据卷 `/vol1/<vol>/services/buddy-proxy/data/`：
 | `qoder-session.cn.json` | Qoder 中国区会话 | `lib/qoder/auth.ts` |
 | `workbuddy-session.cn.json` | WorkBuddy 中国区会话 | `lib/workbuddy/auth.ts` |
 | `tokenrhythm-session.{1,2,3}.json` | 三个中转站账号的 cookie 会话 | `lib/tokenrhythm/accounts.ts` |
-| `api-keys.json` | 给客户端用的 API key | `lib/core/api-keys.ts` |
+| `api-keys.json` | 给客户端用的 API key | `lib/system/api-keys.ts` |
 | `identity.salt` | 设备指纹的 salt | `lib/upstream/device-identity.ts` |
 | `auth.log` | 凭据事件日志 | `lib/account/credential.ts` |
 | `*.lock` | 刷新时的单写者锁 | `lib/account/session.ts` |
@@ -111,7 +111,7 @@ WAL 模式，`busy_timeout = 5s`。
 | `lib/store/index.ts` | 新增：SQLite 的封装、secrets/locks/cache 三个表 |
 | `lib/account/session.ts` | 读写会话改成走库；锁改成库里的锁；保留旧文件的读法作为迁移期的兜底 |
 | `lib/qoder/auth.ts`、`lib/workbuddy/auth.ts`、`lib/minimax/oauth.ts`、`lib/tokenrhythm/accounts.ts` | `sessionPath()` → `sessionId()` |
-| `lib/core/api-keys.ts` | `api-keys.json` → 库 |
+| `lib/system/api-keys.ts` | `api-keys.json` → 库 |
 | `lib/upstream/device-identity.ts` | `identity.salt` → 库 |
 | `lib/tokenrhythm/accounts.ts` | 账号密码从 `.env` 改成库里（`.env` 只是导入源） |
 | `router-proxy.ts` | `/health` 走缓存 |
