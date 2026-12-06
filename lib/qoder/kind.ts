@@ -1,4 +1,4 @@
-// lib/kinds/qoder.ts — Qoder.
+// lib/qoder/kind.ts — Qoder.
 //
 // One row per region: global and cn are two platforms of the same kind, each
 // with its own path and its own session.
@@ -14,14 +14,14 @@ import {
   type HealthSnapshot,
   type ProviderRow,
   type QuotaView,
-} from "./shared.ts";
+} from "../kinds/shared.ts";
 import { platformRow } from "../upstream/provider-kinds.ts";
 import { CredentialState } from "../gen/agentfacade/admin/v1/admin_pb.ts";
-import { loadSession as loadQoderSession, qoderStatus, regionOf as qoderRegionOf } from "../qoder/auth.ts";
-import { refreshSession as refreshQoderSession } from "../qoder/auth.ts";
-import { qoderCatalogModels, qoderModelsForRegion } from "../qoder/models.ts";
-import { ENDPOINTS as QODER_ENDPOINTS, LEGACY_PATH as QODER_LEGACY_PATH } from "../qoder/auth.ts";
-import { runQoderBenefits } from "../qoder/benefits.ts";
+import { loadSession as loadQoderSession, qoderStatus, regionOf as qoderRegionOf } from "./auth.ts";
+import { refreshSession as refreshQoderSession } from "./auth.ts";
+import { qoderCatalogModels, qoderModelsForRegion } from "./models.ts";
+import { ENDPOINTS as QODER_ENDPOINTS, LEGACY_PATH as QODER_LEGACY_PATH } from "./auth.ts";
+import { runQoderBenefits } from "./benefits.ts";
 
 /** 这一账号问额度的那一次结论。 */
 function qoderProbe(providerId: string, snapshot: HealthSnapshot | null | undefined) {

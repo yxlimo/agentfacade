@@ -274,7 +274,7 @@ check(
 // 默认值了。所以再起一个进程，只问它默认值是什么。
 {
   const authUrl = new URL("../../lib/qoder/auth.ts", import.meta.url).href;
-  const kindUrl = new URL("../../lib/kinds/qoder.ts", import.meta.url).href;
+  const kindUrl = new URL("../../lib/qoder/kind.ts", import.meta.url).href;
   const kindsUrl = new URL("../../lib/upstream/provider-kinds.ts", import.meta.url).href;
   const script =
     `const { ENDPOINTS } = await import(${JSON.stringify(authUrl)});` +

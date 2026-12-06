@@ -12,7 +12,7 @@ import { platformRows } from "../upstream/provider-kinds.ts";
 
 export const zcodeHealth: PlatformHealth = {
   async refresh(row, snapshot) {
-    // 登录时刻不在这里：凭据那一头读的是实时会话（判据在 lib/kinds/zcode.ts 的
+    // 登录时刻不在这里：凭据那一头读的是实时会话（判据在 lib/zcode/kind.ts 的
     // zcodeRefused），重登之后那个红要立刻消失，等快照刷新太慢。
     platformRows(snapshot, "zcode")[row.id] = {
       quota: await zcodeQuota(300_000, row.id),

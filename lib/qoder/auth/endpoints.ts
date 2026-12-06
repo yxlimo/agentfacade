@@ -23,7 +23,7 @@ export interface QoderEndpoints {
  * The path the CLI's protocol is served on, in both regions.
  *
  * Named once because the base URL is derived from the full endpoint
- * (lib/kinds/qoder.ts shows the panel that base), and the two must not drift.
+ * (lib/qoder/kind.ts shows the panel that base), and the two must not drift.
  */
 export const LEGACY_PATH = "/algo/api/v2/service/pro/sse/agent_chat_generation";
 

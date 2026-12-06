@@ -1,4 +1,4 @@
-// lib/kinds/workbuddy.ts — WorkBuddy.
+// lib/workbuddy/kind.ts — WorkBuddy.
 //
 // The models are addressed by prefix only: several of them carry the same name
 // as a Qoder model, so the prefix is what tells them apart.
@@ -13,15 +13,15 @@ import {
   type HealthSnapshot,
   type ProviderRow,
   type QuotaView,
-} from "./shared.ts";
+} from "../kinds/shared.ts";
 import { platformRow } from "../upstream/provider-kinds.ts";
 import { CredentialState } from "../gen/agentfacade/admin/v1/admin_pb.ts";
-import { loadSession as loadWorkBuddySession, regionFrom, workbuddyStatus } from "../workbuddy/auth.ts";
-import { refreshSession as refreshWorkBuddySession } from "../workbuddy/auth.ts";
-import { runWorkBuddyBenefits } from "../workbuddy/benefits.ts";
-import { workbuddyCatalogModels, workbuddyPublishList } from "../workbuddy/models.ts";
-import { ENDPOINTS as WORKBUDDY_ENDPOINTS } from "../workbuddy/auth.ts";
-import type { WorkBuddyResources, WorkBuddySnapshotEntry } from "../workbuddy/resources.ts";
+import { loadSession as loadWorkBuddySession, regionFrom, workbuddyStatus } from "./auth.ts";
+import { refreshSession as refreshWorkBuddySession } from "./auth.ts";
+import { runWorkBuddyBenefits } from "./benefits.ts";
+import { workbuddyCatalogModels, workbuddyPublishList } from "./models.ts";
+import { ENDPOINTS as WORKBUDDY_ENDPOINTS } from "./auth.ts";
+import type { WorkBuddyResources, WorkBuddySnapshotEntry } from "./resources.ts";
 
 /**
  * 面板上的积分明细。

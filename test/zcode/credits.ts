@@ -164,7 +164,7 @@ process.env.ZCODE_BASE_URL = `http://127.0.0.1:${fakePort}`;
 // 超时那一段要能测：20 秒的等待不适合放进测试里。
 process.env.ZCODE_QUOTA_TIMEOUT_MS = "400";
 
-await import("../../lib/kinds/zcode.ts");
+await import("../../lib/zcode/kind.ts");
 const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
 const { fetchZcodeQuota } = await import("../../lib/zcode/credits.ts");
 const { putHealthSnapshot } = await import("../../lib/core/health-cache.ts");
@@ -188,7 +188,7 @@ const ACCOUNT = {
 
 const kind = kindOf("zcode");
 if (!kind) {
-  console.log("  FAIL 注册表里没有 zcode —— lib/kinds/zcode.ts 没有登记");
+  console.log("  FAIL 注册表里没有 zcode —— lib/zcode/kind.ts 没有登记");
   process.exit(1);
 }
 
@@ -226,7 +226,7 @@ writeSession(LOGIN_AT);
 /**
  * 快照里这个账号那一份。
  *
- * 快照里**没有**登录时刻：判据读的是实时会话（lib/kinds/zcode.ts 的
+ * 快照里**没有**登录时刻：判据读的是实时会话（lib/zcode/kind.ts 的
  * zcodeRefused），快照只带结论。这里也不写 loginAtMs，免得测试看起来像是在
  * 测快照里的那个字段（它根本不被读）。
  */

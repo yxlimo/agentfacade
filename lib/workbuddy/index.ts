@@ -4,7 +4,7 @@
 // composition root's job, not this file's.
 
 import type { PlatformLoginFlow, PlatformModule } from "../upstream/platform-module.ts";
-import { workbuddyKind } from "../kinds/workbuddy.ts";
+import { workbuddyKind } from "./kind.ts";
 import { workbuddyLoginFlow } from "./auth/login.ts";
 import { workbuddyHealth } from "./health.ts";
 import { workbuddyCredential } from "./credential.ts";

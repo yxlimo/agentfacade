@@ -12,7 +12,7 @@
 //
 // plans[] 是账号领到的**计划**（活动免费额度之类）：一个计划带若干 entitlements，
 // 每个 entitlement 有自己的 effective_at —— 领到不等于立刻能用，要等它生效。
-// buckets 与 plans 各自独立：balances 空不等于 plans 空（见 lib/kinds/zcode.ts）。
+// buckets 与 plans 各自独立：balances 空不等于 plans 空（见 lib/zcode/kind.ts）。
 //
 // 依据：docs/zcode/FINDINGS.md §9。
 

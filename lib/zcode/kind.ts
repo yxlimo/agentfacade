@@ -1,4 +1,4 @@
-// lib/kinds/zcode.ts — ZCode.
+// lib/zcode/kind.ts — ZCode.
 //
 // The plan is a bucket of tokens, and the endpoint speaks the Anthropic dialect
 // (lib/zcode/transport.ts).
@@ -12,14 +12,14 @@ import {
   type ProviderRow,
   type QuotaView,
   type VendorProbe,
-} from "./shared.ts";
-import { loadSession, zcodeStatus } from "../zcode/auth.ts";
+} from "../kinds/shared.ts";
+import { loadSession, zcodeStatus } from "./auth.ts";
 import { platformRow, type ZcodeClaimSnapshot } from "../upstream/provider-kinds.ts";
-import { zcodeCatalogModels, zcodeModelsInUse } from "../zcode/models.ts";
-import { zcodeMessagesUrl } from "../zcode/transport.ts";
+import { zcodeCatalogModels, zcodeModelsInUse } from "./models.ts";
+import { zcodeMessagesUrl } from "./transport.ts";
 import { peekHealthSnapshot } from "../core/health-cache.ts";
 import { CredentialState } from "../gen/agentfacade/admin/v1/admin_pb.ts";
-import type { ZcodeBucket, ZcodePlan, ZcodeQuota } from "../zcode/credits.ts";
+import type { ZcodeBucket, ZcodePlan, ZcodeQuota } from "./credits.ts";
 
 /**
  * 快照里这个账号那一次的结论。null = 没问过（快照里没有这一份）。

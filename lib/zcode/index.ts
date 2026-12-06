@@ -3,7 +3,7 @@
 // Registering is the composition root's job, not this file's.
 
 import type { PlatformLoginFlow, PlatformModule } from "../upstream/platform-module.ts";
-import { zcodeKind } from "../kinds/zcode.ts";
+import { zcodeKind } from "./kind.ts";
 import { zcodeLoginFlow } from "./auth.ts";
 import { zcodeHealth } from "./health.ts";
 import { zcodeCredential } from "./credential.ts";

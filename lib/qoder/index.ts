@@ -4,7 +4,7 @@
 // they share both. Registering is the composition root's job, not this file's.
 
 import type { PlatformLoginFlow, PlatformModule } from "../upstream/platform-module.ts";
-import { qoderKind } from "../kinds/qoder.ts";
+import { qoderKind } from "./kind.ts";
 import { qoderLoginFlow } from "./auth/login.ts";
 import { qoderHealth } from "./health.ts";
 import { qoderCredential } from "./credential.ts";

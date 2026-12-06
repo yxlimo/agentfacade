@@ -170,9 +170,9 @@ equal("九个模块文件都不做登记（只是声明）", registrationHits, [
 // 套餐窗口）往上引，整条依赖就倒过来了。
 //
 //   lib/kinds/          没有厂商目录的两个开放平台，加上各 kind 共用的那一份
-//   lib/<vendor>/kind.ts 跟着平台搬回自家目录的 kind（MiniMax 先搬的，其余三家
-//                       照同一个模板）：它与模块文件在同一个目录里，是模块
-//                       直接依赖的东西，判据一个字都不能松
+//   lib/<vendor>/kind.ts 跟着平台搬回自家目录的 kind（四家模拟客户端都搬完了）：
+//                       它与模块文件在同一个目录里，是模块直接依赖的东西，判据
+//                       一个字都不能松
 //
 // 扫描面按目录列而不是按文件列：搬走一家就少看一眼，这条闸门就等于白开了。
 //
@@ -191,11 +191,19 @@ const KIND_FILES = [
     .map((entry) => `lib/${entry.name}/kind.ts`)
     .filter((file) => fs.existsSync(path.join(REPO, file))),
 ];
+// 四家模拟客户端的 kind 已全部搬回自家目录；这一份被下面钉着，少一家就说明
+// 扫描面跟丢了（新加一家模拟客户端时也要加到这里）。
+const MOVED_KINDS = [
+  "lib/minimax/kind.ts",
+  "lib/qoder/kind.ts",
+  "lib/workbuddy/kind.ts",
+  "lib/zcode/kind.ts",
+];
 // 扫描面先钉一下：目录改名、或者厂商 kind 又挪了地方而这一行没跟着走时，
 // 下面的「零命中」会变成假绿（它什么都不看也全绿）。
 check(
-  "kind 文件扫到了：lib/kinds 的那几份 + 搬回厂商目录的 lib/minimax/kind.ts",
-  KIND_FILES.includes("lib/minimax/kind.ts") && KIND_FILES.includes("lib/kinds/shared.ts"),
+  "kind 文件扫到了：lib/kinds 的那几份 + 搬回厂商目录的四家 kind.ts",
+  MOVED_KINDS.every((file) => KIND_FILES.includes(file)) && KIND_FILES.includes("lib/kinds/shared.ts"),
   KIND_FILES.join(", "),
 );
 const KIND_FORBIDDEN = ["/router/", "/route/", "/admin/", "/catalog/"];
@@ -386,7 +394,7 @@ section("先 import 声明文件、再 import 组合根：不炸（三家用例�
 // ReferenceError。惰性登记之后，登记发生在第一次查询，那时整张图早就求值完了。
 // 顺序只有在独立进程里才复现得出来，所以每条都开一个子进程。
 const DECLARING_FIRST = [
-  "../../lib/kinds/zcode.ts",
+  "../../lib/zcode/kind.ts",
   "../../lib/minimax/kind.ts",
   "../../lib/sensenova/auth/flow.ts",
   "../../lib/tokenrhythm/accounts.ts",

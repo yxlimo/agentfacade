@@ -313,7 +313,7 @@ process.env.ZCODE_QUOTA_TIMEOUT_MS = "400";
 process.env.ZCODE_CLAIM_TIMEOUT_MS = "400";
 process.env.ZCODE_MARKETING_TIMEOUT_MS = "400";
 
-await import("../../lib/kinds/zcode.ts");
+await import("../../lib/zcode/kind.ts");
 const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
 
 const { fetchTouch, parseTouchDeliveries } = await import("../../lib/zcode/marketing.ts");
@@ -411,7 +411,7 @@ setSecret(providerSecretId(NO_DEVICE_ID), "session", {
 
 const kind = kindOf("zcode");
 if (!kind) {
-  console.log("  FAIL 注册表里没有 zcode —— lib/kinds/zcode.ts 没有登记");
+  console.log("  FAIL 注册表里没有 zcode —— lib/zcode/kind.ts 没有登记");
   process.exit(1);
 }
 
