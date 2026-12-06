@@ -28,13 +28,7 @@
 import { log } from "../core/log.ts";
 import { parseBool, readEnvValue } from "../core/env.ts";
 import { deleteConfig, getConfig, listConfig, setConfig } from "../store/index.ts";
-import { INTERN_AI_CONFIG_GROUPS } from "../intern-ai/config-group.ts";
-import { MINIMAX_CONFIG_GROUPS } from "../minimax/config-group.ts";
-import { QODER_CONFIG_GROUPS } from "../qoder/config-group.ts";
-import { SENSENOVA_CONFIG_GROUPS } from "../sensenova/config-group.ts";
-import { TOKENRHYTHM_CONFIG_GROUPS } from "../tokenrhythm/config-group.ts";
-import { WORKBUDDY_CONFIG_GROUPS } from "../workbuddy/config-group.ts";
-import { ZCODE_CONFIG_GROUPS } from "../zcode/config-group.ts";
+import { registeredPlatformModules } from "../upstream/platform-module.ts";
 /** Where the value of a setting came from. */
 export type ConfigSource = "database" | "environment" | "default";
 
@@ -54,8 +48,16 @@ export interface Setting {
   group: string;
 }
 
-/** Every setting the service has asked for, in the order it asked. */
-const settings = new Map<string, Setting>();
+/**
+ * Every setting the service has asked for, in the order it asked.
+ *
+ * The panel group is not stored here: it is a question about the key, and the
+ * platforms that answer it register after many of these settings are first
+ * read. Keeping the answer from that moment would file a platform's settings
+ * under `general` just because its module was evaluated later.
+ */
+type StoredSetting = Omit<Setting, "group">;
+const settings = new Map<string, StoredSetting>();
 
 /** The answers, cached: a setting is read once. */
 const answers = new Map<string, { raw: string; source: ConfigSource }>();
@@ -105,18 +107,27 @@ export interface ConfigGroupRule {
   group: string;
 }
 
-const configGroups: readonly ConfigGroupRule[] = [
-  ...MINIMAX_CONFIG_GROUPS,
-  ...QODER_CONFIG_GROUPS,
-  ...WORKBUDDY_CONFIG_GROUPS,
-  ...TOKENRHYTHM_CONFIG_GROUPS,
-  ...SENSENOVA_CONFIG_GROUPS,
-  ...INTERN_AI_CONFIG_GROUPS,
-  ...ZCODE_CONFIG_GROUPS,
-];
+/**
+ * The grouping rules, gathered from the platforms that registered.
+ *
+ * Gathered on the question, not while this file evaluates: the rules live in
+ * the platform modules and the composition root registers those lazily, so a
+ * table built here would be built before the platforms exist.
+ *
+ * Gathered from the modules that are registered, without registering anyone.
+ * This question is asked while other modules evaluate (a transport reading its
+ * port), and registering from here would drag every platform — transports,
+ * sessions, credential probes — into a process that only asked for a setting,
+ * and those read settings while they load, which opens the database before the
+ * caller has said where it is. Late is harmless: a setting's group is resolved
+ * again when the snapshot is read, and by then the platforms are registered.
+ */
+function configGroupRules(): readonly ConfigGroupRule[] {
+  return registeredPlatformModules().flatMap((module) => module.configGroups ?? []);
+}
 
 export function groupOf(key: string): string {
-  for (const rule of configGroups) {
+  for (const rule of configGroupRules()) {
     const byPrefix = rule.prefix !== undefined && key.startsWith(rule.prefix);
     const byKey = rule.key !== undefined && key === rule.key;
     if (byPrefix || byKey) {
@@ -161,7 +172,7 @@ function resolve(key: string, fallback: string | number | boolean): { raw: strin
 /** Remember the setting, so the snapshot and the panel know about it. */
 function remember(key: string, type: ConfigType, fallback: string | number | boolean): void {
   if (settings.has(key)) return;
-  settings.set(key, { key, type, fallback, value: fallback, source: "default", group: groupOf(key) });
+  settings.set(key, { key, type, fallback, value: fallback, source: "default" });
 }
 
 /** A setting as a string. */
@@ -200,7 +211,7 @@ export function configNumber(key: string, fallback: number): number {
  * ------------------------------------------------------------------ */
 
 /** 一个原始的值，按设置的类型变成它该有的样子。 */
-function valueOf(setting: Setting, raw: string): string | number | boolean {
+function valueOf(setting: StoredSetting, raw: string): string | number | boolean {
   if (setting.type === "boolean") return parseBool(raw) ?? setting.fallback;
   if (setting.type === "number") {
     const n = Number(raw);
@@ -296,9 +307,9 @@ export function reloadConfig(): number {
  * Looking at it
  * ------------------------------------------------------------------ */
 
-/** Every setting the service asked for, with its value and its source. */
+/** Every setting the service asked for, with its value, its source and its panel. */
 export function configSnapshot(): Setting[] {
-  return [...settings.values()].map((s) => ({ ...s }));
+  return [...settings.values()].map((s) => ({ ...s, group: groupOf(s.key) }));
 }
 
 /**

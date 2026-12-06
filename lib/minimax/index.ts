@@ -10,6 +10,7 @@ import { minimaxLoginFlow } from "./oauth/login.ts";
 import { minimaxHealth } from "./health.ts";
 import { minimaxCredential } from "./credential.ts";
 import { minimaxSession } from "./session.ts";
+import { MINIMAX_CONFIG_GROUPS } from "./config-group.ts";
 
 // 两个值都住在别的模块里，读到第一次用为止。求值期读它们就是在「谁先被拖起来」
 // 那件事上赌运气：图里有环，撞上就是 ReferenceError（见惰性登记那一份注释）。
@@ -17,6 +18,10 @@ let loginFlow: PlatformLoginFlow | undefined;
 
 export const minimaxModule: PlatformModule = {
   id: "minimax",
+  // 面板上这一家的设置落在哪一段，是这一家自己的事（./config-group.ts）。
+  get configGroups() {
+    return MINIMAX_CONFIG_GROUPS;
+  },
   get kind() {
     return minimaxKind;
   },

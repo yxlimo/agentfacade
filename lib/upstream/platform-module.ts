@@ -19,6 +19,10 @@ import type { ProviderKind } from "./provider-kinds.ts";
 import type { LoginFlow } from "../account/login-flow.ts";
 import type { QuotaPlugin } from "../core/quota-plugin-registry.ts";
 import type { LoginOutcome } from "../account/login.ts";
+// The panel grouping a platform owns. The rule shape is the settings layer's
+// (lib/system/config.ts), not this file's: this file only says a platform may
+// carry some, so that the settings layer can ask instead of listing vendors.
+import type { ConfigGroupRule } from "../system/config.ts";
 // The capability slots below are typed by the layers that call them: the contract
 // states the shape and imports nothing it runs. `import type` is erased, so this
 // file stays a leaf at run time even though the names come from the router.
@@ -123,6 +127,16 @@ export interface PlatformModule {
   readonly refreshHealth?: PlatformHealth;
   readonly credential?: PlatformCredentialCheck;
   readonly ensureSession?: PlatformSessionLogin;
+  /**
+   * Which panel section this platform's settings belong to.
+   *
+   * The settings layer asks the registry instead of carrying a list of vendor
+   * prefixes: a platform that adds or renames a section declares it here and
+   * touches no shared file. The rules are tried in PLATFORM_ORDER, then in
+   * registration order for the ids it does not list, so a shorter prefix must
+   * be listed after the longer one that starts with it.
+   */
+  readonly configGroups?: readonly ConfigGroupRule[];
   readonly periodicJobs?: readonly PlatformPeriodicJob[];
 }
 
@@ -135,7 +149,8 @@ export type PlatformCapability =
   | "refreshHealth"
   | "credential"
   | "ensureSession"
-  | "periodicJobs";
+  | "periodicJobs"
+  | "configGroups";
 /**
  * The order the registries hand back, which is the order the panel shows.
  *
@@ -220,7 +235,27 @@ export function platformModuleOfKind(kind: string): PlatformModule | null {
 /** Every registered module, in PLATFORM_ORDER. */
 export function platformModules(): PlatformModule[] {
   ensureModules();
+  return sortedModules();
+}
+
+function sortedModules(): PlatformModule[] {
   return [...MODULES].sort((a, b) => platformOrderIndex(a.id) - platformOrderIndex(b.id));
+}
+
+/**
+ * The modules that have registered so far, in PLATFORM_ORDER, without
+ * registering anyone.
+ *
+ * For the questions asked while other modules evaluate — the settings layer
+ * asking which panel a key belongs to. Registering from there would pull every
+ * platform module into a process that only wanted a setting, and those modules
+ * read their settings (and so the database) while they load: a caller that has
+ * not pointed the data directory anywhere yet would open the real one first.
+ * Being late is harmless for this question, because it is asked again whenever
+ * the answer is used.
+ */
+export function registeredPlatformModules(): PlatformModule[] {
+  return sortedModules();
 }
 
 /**

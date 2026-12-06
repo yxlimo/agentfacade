@@ -9,6 +9,7 @@ import { workbuddyLoginFlow } from "./auth/login.ts";
 import { workbuddyHealth } from "./health.ts";
 import { workbuddyCredential } from "./credential.ts";
 import { workbuddySession } from "./session.ts";
+import { WORKBUDDY_CONFIG_GROUPS } from "./config-group.ts";
 
 // 两个值都住在别的模块里，读到第一次用为止：求值期读它们会被环撞成
 // ReferenceError（见 lib/upstream/platform-module.ts 的惰性登记）。
@@ -16,6 +17,10 @@ let loginFlow: PlatformLoginFlow | undefined;
 
 export const workbuddyModule: PlatformModule = {
   id: "workbuddy",
+  // 面板上这一家的设置落在哪一段，是这一家自己的事（./config-group.ts）。
+  get configGroups() {
+    return WORKBUDDY_CONFIG_GROUPS;
+  },
   get kind() {
     return workbuddyKind;
   },

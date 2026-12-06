@@ -51,6 +51,7 @@ const ALLOWED = [
   '"./provider-kinds.ts"',
   '"../account/login-flow.ts"',
   '"../core/quota-plugin-registry.ts"',
+  '"../system/config.ts"',
   '"../account/login.ts"',
   '"../core/json.ts"',
   '"../platform/providers.ts"',

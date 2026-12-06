@@ -29,15 +29,9 @@ const {
   groupOf,
 } = await import("../../lib/system/config.ts");
 
-// The rules each platform declares are pure constants, so they are read after
-// the data directory is isolated
-const { MINIMAX_CONFIG_GROUPS } = await import("../../lib/minimax/config-group.ts");
-const { QODER_CONFIG_GROUPS } = await import("../../lib/qoder/config-group.ts");
-const { WORKBUDDY_CONFIG_GROUPS } = await import("../../lib/workbuddy/config-group.ts");
-const { TOKENRHYTHM_CONFIG_GROUPS } = await import("../../lib/tokenrhythm/config-group.ts");
-const { SENSENOVA_CONFIG_GROUPS } = await import("../../lib/sensenova/config-group.ts");
-const { INTERN_AI_CONFIG_GROUPS } = await import("../../lib/intern-ai/config-group.ts");
-const { ZCODE_CONFIG_GROUPS } = await import("../../lib/zcode/config-group.ts");
+// The rules live in the platform modules, and the registry answers for them:
+// this file imports the registry to ask, not seven constants to assemble.
+const { platformModuleOf, platformModules, registerPlatformModule } = await import("../../lib/upstream/platform-module.ts");
 
 // The environment is used when the database says nothing.
 equal("flag from the environment", configFlag("CHECK_FLAG", false), true);
@@ -113,41 +107,71 @@ equal(
 );
 
 /* ------------------------------------------------------------------ *
- * The panel grouping: the declarations the shared layer assembles
+ * The panel grouping: the declarations each platform carries
  * ------------------------------------------------------------------ */
 
-const DECLARATIONS = [
-  ["minimax", MINIMAX_CONFIG_GROUPS, [{ prefix: "MINIMAX_", group: "minimax" }]],
-  ["qoder", QODER_CONFIG_GROUPS, [{ prefix: "QODER_", group: "qoder" }]],
-  ["workbuddy", WORKBUDDY_CONFIG_GROUPS, [{ prefix: "WORKBUDDY_", group: "workbuddy" }]],
+// Nothing has registered a platform yet: the settings layer imported above
+// knows no vendor, so nothing here assembles a table of prefixes. The grouping
+// is a question about the registry, and at this point the answer is "general".
+// (The old arrangement answered "minimax" here, from a table in this layer.)
+equal("before any platform registers, a vendor key has no vendor panel", groupOf("MINIMAX_CLIENT_ID"), "general");
+
+// Importing the gate queues the registration; the registry is what runs it
+// (lib/kinds/index.ts → the composition root). Asking a setting about its panel
+// does not: that would pull every platform into any process that reads one
+// setting, and those read settings — and the database — while they load.
+await import("../../lib/kinds/index.ts");
+equal("the settings layer alone does not register anything", groupOf("MINIMAX_CLIENT_ID"), "general");
+// Read a vendor's setting before its platform is known to the registry: this is
+// what every transport does while it loads.
+configString("MINIMAX_CLIENT_ID", "");
+platformModules();
+equal("once the registry has been asked, the same key lands in its platform", groupOf("MINIMAX_CLIENT_ID"), "minimax");
+equal(
+  "a setting read before its platform registered still lands in its panel",
+  configSnapshot().find((s) => s.key === "MINIMAX_CLIENT_ID")?.group,
+  "minimax",
+);
+
+// A platform that arrives afterwards is still seen: the rules are gathered
+// when the question is asked, not into a table built while this layer loaded.
+registerPlatformModule({
+  id: "fake-platform",
+  configGroups: [{ prefix: "FAKE_PLATFORM_", group: "fake" }],
+});
+equal("a platform only has to declare its own rules", groupOf("FAKE_PLATFORM_TOKEN"), "fake");
+
+// Each platform says which panel its settings belong to in its own module. The
+// rules are spelled out here so that a declaration that changes turns up as a
+// red line rather than as a silently different panel.
+const DECLARATIONS: readonly (readonly [string, readonly { prefix?: string; key?: string; group: string }[]])[] = [
+  ["minimax", [{ prefix: "MINIMAX_", group: "minimax" }]],
+  ["qoder", [{ prefix: "QODER_", group: "qoder" }]],
+  ["workbuddy", [{ prefix: "WORKBUDDY_", group: "workbuddy" }]],
   [
     "tokenrhythm",
-    TOKENRHYTHM_CONFIG_GROUPS,
     [
       { prefix: "TOKENRHYTHM_", group: "tokenrhythm" },
       { prefix: "TOKEN_RHYTHM_", group: "tokenrhythm" },
       { key: "TOKENRHYTHM", group: "tokenrhythm" },
     ],
   ],
-  ["sensenova", SENSENOVA_CONFIG_GROUPS, [{ prefix: "SENSENOVA_", group: "sensenova" }]],
-  ["intern-ai", INTERN_AI_CONFIG_GROUPS, [{ prefix: "INTERN_AI_", group: "intern-ai" }]],
-  ["zcode", ZCODE_CONFIG_GROUPS, [{ prefix: "ZCODE_", group: "zcode" }]],
-] as const;
+  ["sensenova", [{ prefix: "SENSENOVA_", group: "sensenova" }]],
+  ["intern-ai", [{ prefix: "INTERN_AI_", group: "intern-ai" }]],
+  ["zcode", [{ prefix: "ZCODE_", group: "zcode" }]],
+];
 
 section("declarations");
-for (const [name, rules, expected] of DECLARATIONS) {
-  check(
-    `${name} declares the expected rules`,
-    JSON.stringify(rules) === JSON.stringify(expected),
-    JSON.stringify(rules),
-  );
+for (const [name, expected] of DECLARATIONS) {
+  const rules = platformModuleOf(name)?.configGroups;
+  check(`${name} declares the expected rules`, JSON.stringify(rules) === JSON.stringify(expected), JSON.stringify(rules));
 }
 
 section("no collisions");
-const declaredRules = DECLARATIONS.flatMap(([, declared]) => [...declared]);
+const declaredRules = DECLARATIONS.flatMap(([name]) => [...(platformModuleOf(name)?.configGroups ?? [])]);
 const prefixes = declaredRules.flatMap((rule) => ("prefix" in rule ? [rule.prefix] : []));
 const keys = declaredRules.flatMap((rule) => ("key" in rule ? [rule.key] : []));
-const groups = DECLARATIONS.map(([, , expected]) => expected[0].group);
+const groups = DECLARATIONS.map(([, rules]) => rules[0].group);
 check("each prefix is owned once", new Set(prefixes).size === prefixes.length, JSON.stringify(prefixes));
 check("each exact key is owned once", new Set(keys).size === keys.length, JSON.stringify(keys));
 check("each group is owned once", new Set(groups).size === groups.length, JSON.stringify(groups));
