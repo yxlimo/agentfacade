@@ -23,7 +23,7 @@ import {
   type OpenPlatformRow,
 } from "../platform/open-platforms.ts";
 // 归因头跟推理那条路用同一个名字：两个地方各写一遍，改一处就会走样。
-import { REQUEST_ID_HEADER } from "../router/upstreams/open-platform.ts";
+import { REQUEST_ID_HEADER } from "./request-id.ts";
 // 平台属于哪一族：方言族（目录从上游拉）与模拟客户端（目录由代码给出）。
 // 判据只在一个地方定义（lib/platform-catalog.ts）。
 import { platformCategoryOfKind } from "./platform-catalog.ts";

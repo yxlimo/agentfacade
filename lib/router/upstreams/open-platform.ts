@@ -33,7 +33,10 @@ import { openAiPlatformChat } from "../openai-platform.ts";
  *
  * 两个头都不是凭据：request id 每次尝试新生成，账号 id 是内部的数字 id。
  */
-export const REQUEST_ID_HEADER = "x-request-id";
+// 归因头的头名住在 lib/upstream/request-id.ts：拉目录（lib/upstream/）也要带
+// 同一个头，它不能反过来引响应层。这里转出去，外部导入的位置不变。
+import { REQUEST_ID_HEADER } from "../../upstream/request-id.ts";
+export { REQUEST_ID_HEADER };
 export const ACCOUNT_ID_HEADER = "x-account-id";
 
 /**
