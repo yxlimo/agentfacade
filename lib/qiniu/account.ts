@@ -12,7 +12,7 @@
 // 那条路写的就是它），门户 cookie 那一段是额度插件声明的字段名。这个文件只
 // 负责把门户 cookie 那一段读出来 —— 推理 key 那把不归七牛管。
 
-import { providerSecretId } from "../account/credential-ids.ts";
+import { providerSecretId } from "../core/credential-ids.ts";
 import { pluginFieldOf } from "../core/quota-plugin-credentials.ts";
 
 /**

@@ -211,7 +211,7 @@ const { addAccount } = await import("../../lib/platform/providers.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 ensureSimulatedPlatform("zcode");
 ensureSimulatedPlatform("qoder");
-const { providerSecretId } = await import("../../lib/account/credential-ids.ts");
+const { providerSecretId } = await import("../../lib/core/credential-ids.ts");
 const { setSecret } = await import("../../lib/store/index.ts");
 const { claimZcodePlanManually, fetchCaptchaConfig } = await import(
   "../../lib/zcode/claim-manual.ts"

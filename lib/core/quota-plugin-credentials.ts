@@ -10,7 +10,7 @@
 //
 // 推理用的 key 不在这里：它有自己的位置（:key），插件的字段不碰它。
 
-import { providerSecretId } from "../account/credential-ids.ts";
+import { providerSecretId } from "../core/credential-ids.ts";
 import { deleteSecret, getSecret, setSecret } from "../store/index.ts";
 
 /**

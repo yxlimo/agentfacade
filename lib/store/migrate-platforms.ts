@@ -9,7 +9,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { readEnvValue } from "../core/env.ts";
 // 预置的模拟客户端目录（叶子模块）：播种按它把表里的行播出来。
 // 凭据 id 的唯一算法（叶子模块）：厂商 kind 退场要按账号定位推理 key 原来存哪。
-import { providerSecretId } from "../account/credential-ids.ts";
+import { providerSecretId } from "../core/credential-ids.ts";
 import { jsonObjectOf } from "../dialect/json-value.ts";
 // legacySetting 读的设置在 settings 模块里：环境先、库里其次、默认最后。
 import { getConfig } from "./settings.ts";

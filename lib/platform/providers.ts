@@ -284,10 +284,10 @@ export function setProviderEnabled(id: string, enabled: boolean): { ok: boolean;
   return updateProvider(id, { enabled });
 }
 
-// 凭据的 id 算法在叶子模块里（lib/account/credential-ids.ts）：zcode/auth.ts 要用它，
+// 凭据的 id 算法在叶子模块里（lib/core/credential-ids.ts）：zcode/auth.ts 要用它，
 // 从这里引会把各平台都拖进来（那边有模块循环），单独 import 它就会崩。
 // 这里继续转出去，调用方不用改。
-export { providerSecretId } from "../account/credential-ids.ts";
+export { providerSecretId } from "../core/credential-ids.ts";
 
 /** 它的 kind 在注册表里的那一条。 */
 export function providerKindOf(id: string): ProviderKind | null {

@@ -169,7 +169,7 @@ const { kindOf } = await import("../../lib/upstream/provider-kinds.ts");
 const { fetchZcodeQuota } = await import("../../lib/zcode/credits.ts");
 const { putHealthSnapshot } = await import("../../lib/core/health-cache.ts");
 const { setSecret } = await import("../../lib/store/index.ts");
-const { providerSecretId } = await import("../../lib/account/credential-ids.ts");
+const { providerSecretId } = await import("../../lib/core/credential-ids.ts");
 const { CredentialState } = await import("../../lib/gen/agentfacade/admin/v1/admin_pb.ts");
 const { zcodeStatus } = await import("../../lib/zcode/auth.ts");
 

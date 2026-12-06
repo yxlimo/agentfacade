@@ -688,7 +688,7 @@ await (async () => {
     "../../lib/tokenrhythm/accounts.ts"
   );
   const { setSecret } = await import("../../lib/store/index.ts");
-  const { providerSecretId } = await import("../../lib/account/credential-ids.ts");
+  const { providerSecretId } = await import("../../lib/core/credential-ids.ts");
 
   // 厂商那几行不再由代码补（平台行是用户在面板上自己建的）：这一节要用的行，
   // 测试自己造一行。

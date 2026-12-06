@@ -19,7 +19,7 @@ import { configNumber, configString } from "../system/config.ts";
 import { AuthError } from "../core/auth-error.ts";
 import { readSession, writeSession } from "../account/session.ts";
 import { deleteSecret } from "../store/index.ts";
-import { providerSecretId } from "../account/credential-ids.ts";
+import { providerSecretId } from "../core/credential-ids.ts";
 import { deriveDeviceIdentity, deviceSalt } from "../upstream/device-identity.ts";
 import { dataDir } from "../core/paths.ts";
 import { readEnvValue } from "../core/env.ts";

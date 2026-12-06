@@ -3,10 +3,10 @@
 // 只有一段：推理用的 API key（Bearer）。星火没有额度接口，所以也没有第二段
 // —— 面板上「额度未知」不是没钱，是没人问得到。
 //
-// 凭据存在 secrets 表里，id 是 lib/account/credential-ids.ts 里那唯一的算法：
+// 凭据存在 secrets 表里，id 是 lib/core/credential-ids.ts 里那唯一的算法：
 // key:provider:<账号>:account。
 
-import { providerSecretId } from "../account/credential-ids.ts";
+import { providerSecretId } from "../core/credential-ids.ts";
 import { tokenFingerprint } from "../account/credential.ts";
 import { deleteSecret, getSecret, setSecret } from "../store/index.ts";
 

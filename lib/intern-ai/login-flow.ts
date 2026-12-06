@@ -14,7 +14,7 @@
 //     ImportLoginToken）。授权码换码与回填 token 两条路都登记在这条 flow 上，
 //     通用层（lib/admin/login/exchange.ts）只按登记分派，不认平台名。
 
-import { providerSecretId } from "../account/credential-ids.ts";
+import { providerSecretId } from "../core/credential-ids.ts";
 import type { LoginFlow, LoginOutcome, LoginTicket, SubmitInput } from "../account/login-flow.ts";
 import {
   exchangeCode as exchangeInternAiCode,

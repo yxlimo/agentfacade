@@ -102,7 +102,7 @@ async function pageText(browser: Browser): Promise<string> {
 /**
  * 把凭据 id 从一段文字里抠掉。
  *
- * id 的形态由 `lib/account/credential-ids.ts` 定：`session:provider:<账号>`、
+ * id 的形态由 `lib/core/credential-ids.ts` 定：`session:provider:<账号>`、
  * `key:provider:<账号>:<后缀>`、`account:<账号>[#<后缀>]`。它们是 id，不是类
  * 型 —— 整页断言只查抠掉 id 之后的那部分。
  */

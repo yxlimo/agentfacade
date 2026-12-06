@@ -8,7 +8,7 @@
 import type { CredentialField, CredentialForm, CredentialOwner, CredentialPlan, CredentialSlot } from "../upstream/provider-kinds.ts";
 import type { HealthSnapshot, TokenPlanView, VendorProbe } from "../upstream/provider-kinds.ts";
 import { isIgnoredPlanWindow } from "../platform/plan-window.ts";
-import { providerSecretId } from "../account/credential-ids.ts";
+import { providerSecretId } from "../core/credential-ids.ts";
 import { deadSession } from "../account/session.ts";
 import { listSecrets } from "../store/index.ts";
 import { openPlatformOf } from "../platform/open-platforms.ts";
