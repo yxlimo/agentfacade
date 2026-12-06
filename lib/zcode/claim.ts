@@ -30,7 +30,7 @@
 import { log } from "../core/log.ts";
 import { configNumber } from "../system/config.ts";
 import { scrubForLog } from "../core/log-scrub.ts";
-import { ZCODE_BASE, loadSession } from "./auth.ts";
+import { zcodeBase, loadSession } from "./auth.ts";
 import { ZCODE_CLAIM_APP_VERSION, zcodePlatformApiHeaders } from "./transport.ts";
 import type { Json } from "../core/json.ts";
 
@@ -289,7 +289,7 @@ export async function claimPlan(
   if (!session) return { state: "missing", at: Date.now() };
   let r: Response;
   try {
-    r = await fetch(`${ZCODE_BASE}/api/v1/zcode-plan/billing/claim`, {
+    r = await fetch(`${zcodeBase()}/api/v1/zcode-plan/billing/claim`, {
       method: "POST",
       headers: {
         ...zcodePlatformApiHeaders(session, {

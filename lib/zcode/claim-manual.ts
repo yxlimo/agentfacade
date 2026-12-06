@@ -30,7 +30,7 @@ import { log } from "../core/log.ts";
 import { configNumber } from "../system/config.ts";
 import { scrubForLog } from "../core/log-scrub.ts";
 import { provider } from "../platform/providers.ts";
-import { ZCODE_BASE, loadSession } from "./auth.ts";
+import { zcodeBase, loadSession } from "./auth.ts";
 import { claimPlan, type ZcodeClaimResult } from "./claim.ts";
 import { recordClaimSnapshot } from "./auto-claim.ts";
 import { zcodeQuota } from "./credits.ts";
@@ -93,7 +93,7 @@ export async function fetchCaptchaConfig(
   const session = loadSession(providerId);
   if (!session) return { state: "missing", at: Date.now() };
   const url =
-    `${ZCODE_BASE}${CLIENT_CONFIGS_PATH}` +
+    `${zcodeBase()}${CLIENT_CONFIGS_PATH}` +
     `?app_version=${encodeURIComponent(ZCODE_CLAIM_APP_VERSION)}` +
     `&platform=${encodeURIComponent(ZCODE_CLIENT_PLATFORM)}`;
   let response: Response;

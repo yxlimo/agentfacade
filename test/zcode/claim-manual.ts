@@ -31,6 +31,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawn } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { startFakeUpstream, type CapturedRequest } from "../shared/fake-upstream.ts";
 import { captureLog } from "../shared/log-capture.ts";
 import { check, section, finish } from "../shared/harness.ts";
@@ -522,6 +524,94 @@ if (otherAccount.ok && otherAccount.id) {
     "不是 zcode 的账号 → 明确说没有可领",
     otherStatus.ok === false && otherStatus.message !== "",
     JSON.stringify(otherStatus),
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * 十、基址换了，投放请求跟着换（求值期常量会把地址钉死）
+ * ------------------------------------------------------------------ */
+
+section("十、改了 ZCODE_BASE_URL：投放请求跟到新址");
+
+// 基址是派生量：只要它在模块求值期被读一次、被拼一次，改环境变量就没用了 ——
+// 所以这两条钉的是「模块已经求值过之后改基址，请求仍然打到新址」。
+// 子进程里把基址先设成一个连不上的地址，求值完再把基址换成假上游：
+// 修法不生效时请求会打到那个死地址（失败、假上游一次都收不到），
+// 生效时请求打到假上游。这样反证不依赖外网，也不会碰真上游。
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const CHILD_SCRIPT = path.join(DATA_DIR, "base-url-child.ts");
+const urlOf = (relative: string) => pathToFileURL(path.join(REPO_ROOT, relative)).href;
+
+fs.writeFileSync(
+  CHILD_SCRIPT,
+  [
+    "// 由 test/zcode/claim-manual.ts 现写：先让模块求值，再换基址，然后发一次投放请求",
+    "const [fakeUrl, mode, providersPath, authPath, marketingPath] = process.argv.slice(2);",
+    'if (mode === "early") await import(providersPath);',
+    "const auth = await import(authPath);",
+    "process.env.ZCODE_BASE_URL = fakeUrl;",
+    "auth.saveSession({",
+    '  token: "jwt-child",',
+    '  provider: "zai",',
+    '  deviceId: "11111111-2222-3333-4444-555555555555",',
+    "});",
+    "const { fetchTouch } = await import(marketingPath);",
+    "const result = await fetchTouch();",
+    "console.log(JSON.stringify({ state: result.state }));",
+  ].join("\n"),
+);
+
+/**
+ * 跑一次子进程：`plain` 只把会话那一层求值掉，`early` 走真实那条链
+ * （lib/platform/providers.ts → kinds → 组合根 → zcode/auth.ts）。
+ */
+async function runChild(mode: "plain" | "early"): Promise<{ state: string; touchHits: number }> {
+  touchHits = 0;
+  const childData = fs.mkdtempSync(path.join(os.tmpdir(), `zcode-base-${mode}-`));
+  // 异步起子进程：假上游就在这个进程里，阻塞事件循环的话它accept不到、请求只会超时
+  const run = spawn(
+    process.execPath,
+    [
+      "--experimental-strip-types",
+      CHILD_SCRIPT,
+      fake.url,
+      mode,
+      urlOf("lib/platform/providers.ts"),
+      urlOf("lib/zcode/auth.ts"),
+      urlOf("lib/zcode/marketing.ts"),
+    ],
+    {
+      cwd: REPO_ROOT,
+      env: { ...process.env, FACADE_DATA_DIR: childData, ZCODE_BASE_URL: "http://127.0.0.1:1" },
+    },
+  );
+  let stdout = "";
+  run.stdout.on("data", (chunk: Buffer) => {
+    stdout += chunk.toString();
+  });
+  await new Promise<void>((resolve) => run.on("close", () => resolve()));
+  fs.rmSync(childData, { recursive: true, force: true });
+  const last = stdout.trim().split("\n").pop() ?? "{}";
+  let state = "";
+  try {
+    state = String((JSON.parse(last) as { state?: unknown }).state ?? "");
+  } catch {
+    state = "";
+  }
+  return { state, touchHits };
+}
+
+{
+  const plain = await runChild("plain");
+  check("会话那一层求值之后再改基址 → 投放请求打到新址", plain.state === "ok" && plain.touchHits === 1, JSON.stringify(plain));
+}
+
+{
+  const early = await runChild("early");
+  check(
+    "整条 import 链提前求值（providers → kinds → auth）之后再改基址 → 投放请求仍然打到新址",
+    early.state === "ok" && early.touchHits === 1,
+    JSON.stringify(early),
   );
 }
 

@@ -60,7 +60,7 @@ const fake = await startFakeUpstream(() => ({
 process.env.ZCODE_BASE_URL = fake.url;
 
 // 动态导入：静态 import 先于模块体跑，那时数据目录与上游地址还没定下来。
-const { zcodeHeaders, zcodePlatformHeaders, zcodeBody, ZCODE_MESSAGES_URL, zcodeChat } = await import(
+const { zcodeHeaders, zcodePlatformHeaders, zcodeBody, zcodeMessagesUrl, zcodeChat } = await import(
   "../../lib/zcode/transport.ts"
 );
 const { setZcodeCapabilities, zcodeModelsInUse, zcodeEffortFor, ZCODE_MODELS } = await import(
@@ -252,7 +252,7 @@ console.log("");
 console.log("路径");
 
 {
-  check("路径是官方那一套", ZCODE_MESSAGES_URL.endsWith("/api/v1/zcode-plan/anthropic/v1/messages"), ZCODE_MESSAGES_URL);
+  check("路径是官方那一套", zcodeMessagesUrl().endsWith("/api/v1/zcode-plan/anthropic/v1/messages"), zcodeMessagesUrl());
 }
 
 console.log("");

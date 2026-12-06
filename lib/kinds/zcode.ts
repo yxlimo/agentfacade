@@ -17,7 +17,7 @@ import {
 import { loadSession, zcodeStatus } from "../zcode/auth.ts";
 import type { ZcodeClaimSnapshot } from "../upstream/provider-kinds.ts";
 import { zcodeModelsInUse } from "../zcode/models.ts";
-import { ZCODE_MESSAGES_URL } from "../zcode/transport.ts";
+import { zcodeMessagesUrl } from "../zcode/transport.ts";
 import { peekHealthSnapshot } from "../core/health-cache.ts";
 import { CredentialState } from "../gen/agentfacade/admin/v1/admin_pb.ts";
 import type { ZcodeBucket, ZcodePlan, ZcodeQuota } from "../zcode/credits.ts";
@@ -320,7 +320,7 @@ export const zcodeKind: ProviderKind = {
   label: "ZCode",
   login: "browser",
   policies: ["single", "fallback"],
-  baseUrl: () => ZCODE_MESSAGES_URL.replace(/\/anthropic\/v1\/messages$/, ""),
+  baseUrl: () => zcodeMessagesUrl().replace(/\/anthropic\/v1\/messages$/, ""),
   // 推理用的就是凭据文件里那份 JWT：会话本身就是推理凭据。
   inferWith: "session",
   // 凭据只有登录会话（JWT 没有刷新通道，过期了只能重登）。

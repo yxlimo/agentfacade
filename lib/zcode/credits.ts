@@ -24,7 +24,7 @@ import {
   type VendorProbe,
 } from "../upstream/provider-kinds.ts";
 import { configNumber } from "../system/config.ts";
-import { ZCODE_BASE, ZCODE_VERSION, loadSession } from "./auth.ts";
+import { zcodeBase, ZCODE_VERSION, loadSession } from "./auth.ts";
 import { setZcodeCapabilities } from "./models.ts";
 import { zcodePlatformHeaders } from "./transport.ts";
 import type { Json } from "../core/json.ts";
@@ -171,7 +171,7 @@ export async function fetchZcodeQuota(providerId = "zcode"): Promise<ZcodeQuotaP
   let r: Response;
   try {
     r = await fetch(
-      `${ZCODE_BASE}/api/v1/zcode-plan/billing/balance?app_version=${encodeURIComponent(ZCODE_VERSION)}`,
+      `${zcodeBase()}/api/v1/zcode-plan/billing/balance?app_version=${encodeURIComponent(ZCODE_VERSION)}`,
       {
         headers: {
           ...zcodePlatformHeaders(session),

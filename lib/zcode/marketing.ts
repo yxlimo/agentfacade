@@ -21,7 +21,7 @@
 // 坏投放（缺 plan_id 之类）按客户端的做法丢弃并计数，不崩。
 
 import { configNumber } from "../system/config.ts";
-import { ZCODE_BASE, loadSession, type ZcodeSession } from "./auth.ts";
+import { zcodeBase, loadSession, type ZcodeSession } from "./auth.ts";
 import { ZCODE_CLAIM_APP_VERSION } from "./claim.ts";
 import { ZCODE_CLIENT_LANGUAGE, zcodePlatformHeaders } from "./transport.ts";
 import type { Json } from "../core/json.ts";
@@ -30,7 +30,10 @@ import type { Json } from "../core/json.ts";
 export const ZCODE_MARKETING_TOUCH_PATH = "/api/v1/marketing/touch";
 
 /** 投放接口的完整 URL。 */
-export const ZCODE_MARKETING_TOUCH_URL = `${ZCODE_BASE}${ZCODE_MARKETING_TOUCH_PATH}`;
+export function zcodeMarketingTouchUrl(): string {
+  // 每次现拼：基址是派生量，求值期拼出来就等于把加载顺序钉成站点地址
+  return `${zcodeBase()}${ZCODE_MARKETING_TOUCH_PATH}`;
+}
 
 /** 问一轮就收手（毫秒）。 */
 const TOUCH_TIMEOUT_MS = configNumber("ZCODE_MARKETING_TIMEOUT_MS", 20_000);
@@ -208,7 +211,7 @@ export async function fetchTouch(providerId = "zcode"): Promise<ZcodeTouchResult
   }
   let response: Response;
   try {
-    response = await fetch(`${ZCODE_MARKETING_TOUCH_URL}?seq=${nextTouchSeq()}`, {
+    response = await fetch(`${zcodeMarketingTouchUrl()}?seq=${nextTouchSeq()}`, {
       headers: {
         ...zcodeMarketingHeaders(session),
         accept: "application/json",

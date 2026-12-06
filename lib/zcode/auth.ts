@@ -22,11 +22,22 @@ import { deleteSecret } from "../store/index.ts";
 import { providerSecretId } from "../account/credential-ids.ts";
 import { deriveDeviceIdentity, deviceSalt } from "../upstream/device-identity.ts";
 import { dataDir } from "../core/paths.ts";
+import { readEnvValue } from "../core/env.ts";
 import type { LoginContext, LoginFlow, LoginTicket, PollResult } from "../account/login-flow.ts";
 import type { Json } from "../core/json.ts";
 
-/** ZCode 自己的站点。 */
-export const ZCODE_BASE = configString("ZCODE_BASE_URL", "https://zcode.z.ai").replace(/\/+$/, "");
+/**
+ * ZCode 自己的站点。
+ *
+ * 读在调用时，不在求值期：这个地址派生自设置，而设置第一次读到之后就被缓存了
+ * （lib/system/config.ts 的 answers），所以求值期那次读等于「谁先把这个模块拖
+ * 进来，地址就先钉死在那儿」。组合根会把本模块拖进每一个进程（lib/kinds/index.ts
+ * → lib/runtime/platform-modules.ts → lib/zcode/index.ts），加载顺序不该决定打向
+ * 哪个站点。
+ */
+export function zcodeBase(): string {
+  return configString("ZCODE_BASE_URL", "https://zcode.z.ai").replace(/\/+$/, "");
+}
 
 /** 用哪家：智谱的 Z.ai（zai）还是 BigModel（bigmodel）。 */
 export const ZCODE_PROVIDER = configString("ZCODE_PROVIDER", "zai");
@@ -91,7 +102,7 @@ export interface ZcodeLogin {
  */
 export async function beginLogin(platform = ZCODE_PROVIDER): Promise<ZcodeLogin> {
   const pollToken = crypto.randomBytes(32).toString("hex");
-  const r = await fetch(`${ZCODE_BASE}/api/v1/oauth/cli/init`, {
+  const r = await fetch(`${zcodeBase()}/api/v1/oauth/cli/init`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -161,7 +172,7 @@ export async function pollLogin(
   login: ZcodeLogin,
   providerId = "zcode",
 ): Promise<{ state: PollState; session?: ZcodeSession; message?: string }> {
-  const r = await fetch(`${ZCODE_BASE}/api/v1/oauth/cli/poll/${encodeURIComponent(login.flowId)}`, {
+  const r = await fetch(`${zcodeBase()}/api/v1/oauth/cli/poll/${encodeURIComponent(login.flowId)}`, {
     headers: {
       accept: "application/json",
       authorization: `Bearer ${login.pollToken}`,

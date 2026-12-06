@@ -25,7 +25,7 @@ import { scrubForLog } from "../lib/core/log-scrub.ts";
 // 假上游只有两条固定入口之一：手动看探针会发什么，用 --dry-run / --fake，
 // 不许自己在 /tmp 写服务器文件用 & 起后台进程。
 import { startFakeUpstream } from "./fake-upstream.ts";
-import { loadSession, ZCODE_BASE, ZCODE_VERSION } from "../lib/zcode/auth.ts";
+import { loadSession, zcodeBase, ZCODE_VERSION } from "../lib/zcode/auth.ts";
 import { ZCODE_CLAIM_APP_VERSION } from "../lib/zcode/claim.ts";
 import { zcodeMarketingHeaders } from "../lib/zcode/marketing.ts";
 import { ZCODE_CLIENT_PLATFORM, zcodePlatformHeaders } from "../lib/zcode/transport.ts";
@@ -93,7 +93,7 @@ export const HEADER_FACTORIES: Record<string, HeaderFactory> = {
  * 登记的是「怎么求这个地址」，账号由 --account 传进来。
  */
 export const BASES: Record<string, (account?: string) => string> = {
-  ZCODE_BASE: () => ZCODE_BASE,
+  ZCODE_BASE: () => zcodeBase(),
   /**
    * 开放平台的地址：平台那一行的 base_url。
    *

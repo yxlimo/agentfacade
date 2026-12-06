@@ -17,12 +17,15 @@ import { AuthError } from "../account/credential.ts";
 import { scrubForClient, scrubForLog } from "../core/log-scrub.ts";
 import { withUpstreamStatus } from "../upstream/status.ts";
 import { GatewayPageError, isGatewayPage } from "../upstream/gateway-page.ts";
-import { ZCODE_BASE, ZCODE_VERSION, loadSession, type ZcodeSession } from "./auth.ts";
+import { zcodeBase, ZCODE_VERSION, loadSession, type ZcodeSession } from "./auth.ts";
 import { matchZcodeModel, zcodeEffortFor } from "./models.ts";
 import { toolNamesOf, zcodeSystem } from "./system.ts";
 
 /** 模型端点。 */
-export const ZCODE_MESSAGES_URL = `${ZCODE_BASE}/api/v1/zcode-plan/anthropic/v1/messages`;
+export function zcodeMessagesUrl(): string {
+  // 每次现拼：基址是派生量，求值期拼出来就等于把加载顺序钉成站点地址
+  return `${zcodeBase()}/api/v1/zcode-plan/anthropic/v1/messages`;
+}
 
 /**
  * 账单域（领取、投放、客户端配置）报的那一版。
@@ -116,7 +119,7 @@ export function zcodeHeaders(
     "anthropic-version": "2023-06-01",
     "anthropic-beta": "mid-conversation-system-2026-04-07",
     "content-type": "application/json",
-    "HTTP-Referer": ZCODE_BASE,
+    "HTTP-Referer": zcodeBase(),
     "user-agent": USER_AGENT,
     "X-ZCode-App-Version": ZCODE_VERSION,
     "X-Title": CLIENT.title,
@@ -181,7 +184,7 @@ export function zcodePlatformApiHeaders(
     // 鉴权只有这一个头：官方客户端的 claim 请求只有 Bearer（没有 x-api-key）。
     authorization: `Bearer ${session.token}`,
     "content-type": "application/json",
-    "HTTP-Referer": ZCODE_BASE,
+    "HTTP-Referer": zcodeBase(),
     // 客户端报的版本是账单域那一版（模型请求那一版是另一个指纹）。
     "user-agent": `ZCode/${ZCODE_CLAIM_APP_VERSION}`,
     "X-ZCode-App-Version": ZCODE_CLAIM_APP_VERSION,
@@ -293,7 +296,7 @@ export async function zcodeChat(
   // The model id that goes upstream: a log line without it cannot say which
   // model was refused.
   const model = String(body.model ?? "");
-  const response = await fetch(ZCODE_MESSAGES_URL, {
+  const response = await fetch(zcodeMessagesUrl(), {
     method: "POST",
     headers,
     body: JSON.stringify(
@@ -396,7 +399,7 @@ function logUpstreamAnswer(args: {
   const requestId = args.requestId ? ` request_id=${args.requestId}` : "";
   const note = args.note ? `（${args.note}）` : "";
   log.warn(
-    `[ZCODE] 上游 ${args.status}${note} model=${args.model || "(没有模型)"}${requestId} ${ZCODE_MESSAGES_URL}：${body || "(空正文)"}`,
+    `[ZCODE] 上游 ${args.status}${note} model=${args.model || "(没有模型)"}${requestId} ${zcodeMessagesUrl()}：${body || "(空正文)"}`,
   );
 }
 
