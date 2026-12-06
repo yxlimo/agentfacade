@@ -16,7 +16,7 @@ import { coolingOf, platformCooling, type CoolingInfo, type PlatformCooling } fr
 import { policyEnum } from "../policy.ts";
 import { peekHealthSnapshot } from "../../core/health-cache.ts";
 import type { ProviderRow } from "../../platform/providers.ts";
-import type { CredentialView, HealthSnapshot, QuotaView, ZcodeClaimSnapshot } from "../../upstream/provider-kinds.ts";
+import { platformRow, type CredentialView, type HealthSnapshot, type QuotaView, type ZcodeClaimSnapshot } from "../../upstream/provider-kinds.ts";
 import { freshPlatformSnapshot } from "../../runtime/health.ts";
 // 判据与「这个 id 名下有哪些账号」住在 lib/runtime/quota-rows.ts：路由要凭同一份
 // 决定还发不发请求，不该绕回管理接口那一层。这里只按名字转出去。
@@ -65,7 +65,7 @@ function claimableClaims(rows: ProviderRow[]): ZcodeClaimSnapshot[] {
   const out: ZcodeClaimSnapshot[] = [];
   for (const row of rows) {
     if (row.kind !== "zcode") continue;
-    const claim = live.zcode?.[row.id]?.claim;
+    const claim = platformRow(live, "zcode", row.id).claim as ZcodeClaimSnapshot | undefined;
     if (!claim || claim.offers === undefined || claim.offers <= 0) continue;
     if (claim.state === "claimed" || claim.state === "already") continue;
     out.push(claim);

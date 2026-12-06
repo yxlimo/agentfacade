@@ -20,7 +20,7 @@ import {
   makeDataDir,
   type Mode,
 } from "../shared/vendor-conclusion.ts";
-import type { HealthSnapshot, VendorProbe } from "../../lib/upstream/provider-kinds.ts";
+import { platformRow, type HealthSnapshot, type VendorProbe } from "../../lib/upstream/provider-kinds.ts";
 
 const spec = VENDOR_SPECS.workbuddy;
 const DATA_DIR = makeDataDir("vendor-conclusion-workbuddy-");
@@ -57,10 +57,9 @@ async function snapshotOf(mode: Mode): Promise<HealthSnapshot> {
 }
 
 function probeOf(snapshot: HealthSnapshot): VendorProbe<unknown> | undefined {
-  const entry = (snapshot as unknown as Record<string, Record<string, unknown> | undefined>)[spec.bucket]?.[
-    accountId
-  ] as Record<string, VendorProbe<unknown>> | undefined;
-  return entry?.[spec.probeField];
+  // 快照容器按平台分表；那一行是厂商自己的 JSON，结论在它的某个字段上。
+  const row = platformRow(snapshot, spec.bucket, accountId) as Record<string, VendorProbe<unknown> | undefined>;
+  return row[spec.probeField];
 }
 
 section("workbuddy：401 / 500 / 正常");

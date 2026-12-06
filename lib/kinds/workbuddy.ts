@@ -15,6 +15,7 @@ import {
   type ProviderRow,
   type QuotaView,
 } from "./shared.ts";
+import { platformRow } from "../upstream/provider-kinds.ts";
 import { CredentialState } from "../gen/agentfacade/admin/v1/admin_pb.ts";
 import { loadSession as loadWorkBuddySession, regionFrom, workbuddyStatus } from "../workbuddy/auth.ts";
 import { refreshSession as refreshWorkBuddySession } from "../workbuddy/auth.ts";
@@ -30,7 +31,7 @@ import type { WorkBuddyResources, WorkBuddySnapshotEntry } from "../workbuddy/re
  * 读不到账本就说读不到 —— 不拿签到积分编一条批次出来。
  */
 function workbuddyProbe(providerId: string, snapshot: HealthSnapshot | null | undefined) {
-  return vendorProbeOf((snapshot?.workbuddy?.[providerId] as WorkBuddySnapshotEntry | undefined)?.resources);
+  return vendorProbeOf((platformRow(snapshot, "workbuddy", providerId) as WorkBuddySnapshotEntry).resources);
 }
 
 function workbuddyRefused(providerId: string, snapshot?: HealthSnapshot | null): boolean {

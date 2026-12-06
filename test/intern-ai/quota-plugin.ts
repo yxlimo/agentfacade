@@ -138,10 +138,7 @@ function snapshotWith(bal: InternAiBalance | null, packs: InternAiCreditPack[] =
   // 只有插件桶：这一层读的就是它，其余桶空着也不影响。
   // 只有插件桶：这一层读的就是它，其余桶空着也不影响。
   return {
-    qoder: {},
-    minimax: {},
-    zcode: {},
-    workbuddy: {},
+    platforms: {},
     plugins: { [PLUGIN_ID]: { [PROVIDER.id]: probe } },
   };
 }

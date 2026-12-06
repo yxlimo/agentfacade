@@ -31,7 +31,7 @@ import { configFlag, configNumber, markHotSetting } from "../system/config.ts";
 import { parseBool, readEnvValue } from "../core/env.ts";
 import { listProviders, provider, type ProviderRow } from "../platform/providers.ts";
 import { peekHealthSnapshot } from "../core/health-cache.ts";
-import type { HealthSnapshot, ZcodeClaimSnapshot } from "../upstream/provider-kinds.ts";
+import { platformRow, platformRows, type HealthSnapshot, type ZcodeClaimSnapshot } from "../upstream/provider-kinds.ts";
 import { claimPlan, describeClaimedPlan, logClaimAttempt } from "./claim.ts";
 import { fetchTouch, offerKey, type ZcodeMarketingOffer } from "./marketing.ts";
 
@@ -81,7 +81,7 @@ function autoClaimEnabled(): boolean {
  */
 export function zcodeClaimSnapshot(providerId: string): ZcodeClaimSnapshot | undefined {
   const live = peekHealthSnapshot<HealthSnapshot>()?.data ?? null;
-  const claim = live?.zcode?.[providerId]?.claim;
+  const claim = platformRow(live, "zcode", providerId).claim as ZcodeClaimSnapshot | undefined;
   if (claim) {
     // 已经在快照里了：pending 那份是旧的，删掉。
     pendingClaims.delete(providerId);
@@ -151,12 +151,13 @@ export function mergePendingClaims(snapshot: HealthSnapshot): void {
       pendingClaims.delete(providerId);
       continue;
     }
-    const existing = snapshot.zcode?.[providerId]?.claim;
-    snapshot.zcode = { ...(snapshot.zcode ?? {}) };
-    snapshot.zcode[providerId] = {
-      ...(snapshot.zcode[providerId] ?? { quota: null }),
-      claim: existing ?? pending.claim,
+    const rows = platformRows(snapshot, "zcode");
+    // 没有这一行时造一份带 quota: null 的：那一格是「额度没问过」，不是「额度是 0」
+    const row = (rows[providerId] ?? { quota: null }) as {
+      quota: unknown;
+      claim?: ZcodeClaimSnapshot;
     };
+    rows[providerId] = { ...row, claim: row.claim ?? pending.claim };
     pendingClaims.delete(providerId);
   }
 }
@@ -181,7 +182,8 @@ export function mergePendingClaims(snapshot: HealthSnapshot): void {
 function record(providerId: string, snapshot: ZcodeClaimSnapshot): void {
   const live = peekHealthSnapshot<HealthSnapshot>()?.data ?? null;
   const previous =
-    live?.zcode?.[providerId]?.claim ?? pendingClaims.get(providerId)?.claim;
+    (platformRow(live, "zcode", providerId).claim as ZcodeClaimSnapshot | undefined) ??
+    pendingClaims.get(providerId)?.claim;
   // 合并「已经领过哪些投放」：新的结论（none / failed）不该把这份记忆抹掉。
   const claimed = Array.from(
     new Set([...(previous?.claimedKeys ?? []), ...(snapshot.claimedKeys ?? [])]),
@@ -193,9 +195,12 @@ function record(providerId: string, snapshot: ZcodeClaimSnapshot): void {
     pendingClaims.set(providerId, { snapshot: null, claim: merged });
     return;
   }
-  const entry = live.zcode?.[providerId];
-  live.zcode = { ...(live.zcode ?? {}) };
-  live.zcode[providerId] = { ...(entry ?? { quota: null }), claim: merged };
+  const rows = platformRows(live, "zcode");
+  const entry = (rows[providerId] ?? { quota: null }) as {
+    quota: unknown;
+    claim?: ZcodeClaimSnapshot;
+  };
+  rows[providerId] = { ...entry, claim: merged };
 }
 
 /**

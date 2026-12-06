@@ -16,7 +16,7 @@ import { clearHealthSnapshot, peekHealthSnapshot, putHealthSnapshot } from "../c
 import { isPlatform } from "../platform/platforms.ts";
 import { accountsOfPlatform, listProviders, provider } from "../platform/providers.ts";
 import type { ProviderRow } from "../platform/providers.ts";
-import type { HealthSnapshot } from "../upstream/provider-kinds.ts";
+import { platformRows, type HealthSnapshot } from "../upstream/provider-kinds.ts";
 import { platformModuleOfKind, platformModules } from "../upstream/platform-module.ts";
 
 /* ------------------------------------------------------------------ *
@@ -57,40 +57,27 @@ const platformRefreshes = new Map<string, Promise<HealthSnapshot>>();
 const platformRefreshedAt = new Map<string, number>();
 
 /**
- * 空快照：每个桶都是空的。
+ * An empty snapshot: no platform has answered yet.
  *
- * 全量刷新从空快照开始填；单独刷一个平台时，它当「这个平台这一轮的结果」。
+ * A full refresh starts from this; refreshing one platform hands this back as
+ * "this platform's answer for this round", so only the rows that platform
+ * produced survive.
  */
 function emptySnapshot(): HealthSnapshot {
-  return {
-    qoder: {},
-    minimax: {},
-    zcode: {},
-    workbuddy: {},
-    plugins: {},
-  };
-}
-
-/** 快照里的一张表。桶不存在就是没有这一家。 */
-function bucketTable(snapshot: HealthSnapshot, bucket: string): Record<string, unknown> | undefined {
-  // SAFETY: 快照的每个具名桶都是「账号 id → 那一份」的表；没有这一桶时取到 undefined。
-  const tables = snapshot as unknown as Record<string, Record<string, unknown>>;
-  return tables[bucket];
+  return { platforms: {}, plugins: {} };
 }
 
 /**
- * 抄一份快照。
+ * Copy a snapshot so a merge cannot reach back into the caller's tables.
  *
- * 桶是新的表，桶里的东西还是原来那些 —— 合并一个平台的数字时不改别人。
+ * Both levels are copied: the merge writes account rows into a platform's table,
+ * and a shared table would leak that write out of the copy.
  */
 function copySnapshot(snapshot: HealthSnapshot): HealthSnapshot {
   return {
-    qoder: { ...snapshot.qoder },
-    minimax: { ...snapshot.minimax },
-    zcode: { ...snapshot.zcode },
-    workbuddy: { ...snapshot.workbuddy },
-    // 抄两层：里层那张表在合并一个平台的数字时会被写，共用一张表会把那次写漏到
-    // 副本外面去。
+    platforms: Object.fromEntries(
+      Object.entries(snapshot.platforms ?? {}).map(([kind, table]) => [kind, { ...table }]),
+    ),
     plugins: Object.fromEntries(
       Object.entries(snapshot.plugins ?? {}).map(([id, table]) => [id, { ...table }]),
     ),
@@ -123,11 +110,18 @@ function applyPartial(snapshot: HealthSnapshot, partial: HealthSnapshot, rows: P
       applyPluginPartial(snapshot, partial, row);
       continue;
     }
-    const target = bucketTable(snapshot, row.kind);
-    if (!target) continue;
-    const value = bucketTable(partial, row.kind)?.[row.id];
-    if (value === undefined) delete target[row.id];
-    else target[row.id] = value;
+    // 这一轮没问到的那一行要删掉：留着就是上一轮的数字冒充现在。
+    const value = partial.platforms?.[row.kind]?.[row.id];
+    if (value === undefined) {
+      const table = snapshot.platforms?.[row.kind];
+      if (!table) continue;
+      delete table[row.id];
+      // 与插件桶同一条：一张表变空就不写了，「问过，谁也没有」与「没问过」在面板
+      // 上是同一件事。
+      if (!Object.keys(table).length) delete snapshot.platforms?.[row.kind];
+      continue;
+    }
+    platformRows(snapshot, row.kind)[row.id] = value;
   }
 }
 

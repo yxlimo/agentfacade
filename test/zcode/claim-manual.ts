@@ -218,7 +218,7 @@ const { claimZcodePlanManually, fetchCaptchaConfig } = await import(
 );
 const { getZcodeClaimStatus } = await import("../../lib/admin/zcode-claim.ts");
 const { peekHealthSnapshot, putHealthSnapshot } = await import("../../lib/core/health-cache.ts");
-import type { HealthSnapshot } from "../../lib/upstream/provider-kinds.ts";
+import { platformRow, type HealthSnapshot, type ZcodeClaimSnapshot } from "../../lib/upstream/provider-kinds.ts";
 
 /** 每一节之前把计数与模式归零。 */
 function reset(
@@ -318,8 +318,9 @@ check(
 );
 check(
   "快照更新了（面板从那儿读）",
-  peekHealthSnapshot<HealthSnapshot>()?.data?.zcode?.[ACCOUNT_ID]?.claim?.state === "claimed",
-  JSON.stringify(peekHealthSnapshot<HealthSnapshot>()?.data?.zcode?.[ACCOUNT_ID]?.claim),
+  (platformRow(peekHealthSnapshot<HealthSnapshot>()?.data, "zcode", ACCOUNT_ID).claim as ZcodeClaimSnapshot | undefined)
+    ?.state === "claimed",
+  JSON.stringify(platformRow(peekHealthSnapshot<HealthSnapshot>()?.data, "zcode", ACCOUNT_ID).claim),
 );
 
 /* ------------------------------------------------------------------ *

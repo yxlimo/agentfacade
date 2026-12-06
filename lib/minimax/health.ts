@@ -8,7 +8,7 @@ import { regionKey } from "./hosts.ts";
 import { readCredential } from "./auth.ts";
 import { fetchMiniMaxBalance, fetchMiniMaxTokenPlanWithSession } from "./credits.ts";
 import { fetchMiniMaxCreditFallback, fetchMiniMaxCreditsAndPoints, type CreditLot } from "./points.ts";
-import { vendorMissing, type VendorProbe } from "../upstream/provider-kinds.ts";
+import { platformRows, vendorMissing, type VendorProbe } from "../upstream/provider-kinds.ts";
 import type { PlatformHealth } from "../upstream/platform-module.ts";
 /**
  * MiniMax 的区域，读进来就归一成 hosts.ts 的那两个键。
@@ -93,7 +93,7 @@ export const minimaxHealth: PlatformHealth = {
     const ledger = await miniMaxCreditLedger(row.id);
     const balance = await miniMaxBalance(row.id);
     const tokenPlan = await miniMaxCodeTokenPlan(row.id);
-    snapshot.minimax[row.id] = {
+    platformRows(snapshot, "minimax")[row.id] = {
       balance: balance.state === "ok" ? balance.value : null,
       tokenPlan: tokenPlan.state === "ok" ? tokenPlan.value : null,
       // 结论另存一格：老的 balance / tokenPlan 只留成功时的值，读不出时

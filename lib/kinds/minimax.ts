@@ -26,10 +26,11 @@ import { MINIMAX_MODELS } from "../minimax/models.ts";
 import { isLotExpired, type CreditLot } from "../minimax/points.ts";
 import type { MiniMaxQuotaWindow } from "../minimax/credits.ts";
 import { MINIMAX_UPSTREAM } from "../minimax/transport.ts";
+import { platformRow } from "../upstream/provider-kinds.ts";
 
 /** 这一账号那两次探测的结论（余额、套餐）。 */
 function minimaxProbes(providerId: string, snapshot: HealthSnapshot | null | undefined) {
-  const entry = snapshot?.minimax?.[providerId];
+  const entry = platformRow(snapshot, "minimax", providerId);
   return {
     balance: vendorProbeOf(entry?.balanceProbe),
     plan: vendorProbeOf(entry?.tokenPlanProbe),
@@ -46,11 +47,11 @@ function minimaxQuotas(provider: ProviderRow, snapshot: HealthSnapshot): QuotaVi
   const probes = minimaxProbes(provider.id, snapshot);
   // 不知道就不摆卡：全 0 的卡说的是「用完了」，而这里我们对额度一无所知。
   if (probes.plan && probes.plan.state !== "ok") return [];
-  const balance = snapshot.minimax?.[provider.id]?.balance as any;
+  const balance = platformRow(snapshot, "minimax", provider.id).balance as any;
   const plan = minimaxTokenPlan(provider, snapshot);
   // 过期的不算：路由的判定（pointsFromLedger）跳过它们，面板也得跳过 ——
   // 不然同一个账号「面板有积分、路由判没钱」，两边说的不是一回事。
-  const lots = ((snapshot.minimax?.[provider.id]?.credits ?? []) as CreditLot[]).filter(
+  const lots = ((platformRow(snapshot, "minimax", provider.id).credits ?? []) as CreditLot[]).filter(
     (lot) => !isLotExpired(Number(lot?.expireAtMs ?? 0)),
   );
   if (!balance && !plan && !lots.length) return [];
@@ -83,7 +84,7 @@ function minimaxQuotas(provider: ProviderRow, snapshot: HealthSnapshot): QuotaVi
 
 /** The plan of one provider, out of the snapshot. */
 function minimaxTokenPlan(provider: ProviderRow, snapshot: HealthSnapshot): TokenPlanView | undefined {
-  const mine = (snapshot.minimax?.[provider.id] ?? {}) as any;
+  const mine = platformRow(snapshot, "minimax", provider.id);
   return tokenPlanView(mine.tokenPlan);
 }
 
@@ -165,7 +166,7 @@ export const minimaxKind: ProviderKind = {
   },
   outOfCredits: (provider, snapshot) => {
     // 账户余额不是那道闸：这个网关用的是 coding plan，余额是 0 也能跑。看 plan 的窗口。
-    const mine = (snapshot.minimax?.[provider.id] ?? {}) as any;
+    const mine = platformRow(snapshot, "minimax", provider.id);
     // 快照里存的是平台原样的窗口，视频窗口（video）也在里面 —— 排掉。
     const windows = ((mine.tokenPlan?.windows ?? []) as MiniMaxQuotaWindow[]).filter((w) => !isIgnoredPlanWindow(w));
     if (!windows.length) return false;
@@ -187,7 +188,7 @@ export const minimaxKind: ProviderKind = {
     return !(typeof points === "number" && points > 0 && fallback === true);
   },
   recoverAt: (provider, snapshot) => {
-    const mine = (snapshot.minimax?.[provider.id] ?? {}) as any;
+    const mine = platformRow(snapshot, "minimax", provider.id);
     const windows = (mine.tokenPlan?.windows ?? []) as MiniMaxQuotaWindow[];
     return planRecovery(windows);
   },

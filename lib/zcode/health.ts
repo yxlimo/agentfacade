@@ -8,12 +8,13 @@
 import { mergePendingClaims, zcodeClaimSnapshot } from "./auto-claim.ts";
 import { zcodeQuota } from "./credits.ts";
 import type { PlatformHealth } from "../upstream/platform-module.ts";
+import { platformRows } from "../upstream/provider-kinds.ts";
 
 export const zcodeHealth: PlatformHealth = {
   async refresh(row, snapshot) {
     // 登录时刻不在这里：凭据那一头读的是实时会话（判据在 lib/kinds/zcode.ts 的
     // zcodeRefused），重登之后那个红要立刻消失，等快照刷新太慢。
-    snapshot.zcode[row.id] = {
+    platformRows(snapshot, "zcode")[row.id] = {
       quota: await zcodeQuota(300_000, row.id),
       // 领取的结论：成功与失败都存。面板从这一格读出「今天领了没有、为什么
       // 没领成」。它从领取那一步的记处取（进程内存里），不是这里问来的 ——

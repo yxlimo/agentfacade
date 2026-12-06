@@ -122,20 +122,19 @@ function snapshotWith(
   fallback: boolean | null | undefined,
 ): HealthSnapshot {
   return {
-    minimax: {
+    platforms: {
       minimax: {
-        balance: 0,
-        tokenPlan: plan,
-        credits: [],
-        points: points === undefined ? undefined : { amount: points, at: Date.now() },
-        creditFallbackEnabled: fallback === undefined ? undefined : { enabled: fallback, at: Date.now() },
+        minimax: {
+          balance: 0,
+          tokenPlan: plan,
+          credits: [],
+          points: points === undefined ? undefined : { amount: points, at: Date.now() },
+          creditFallbackEnabled: fallback === undefined ? undefined : { enabled: fallback, at: Date.now() },
+        },
       },
     },
-    qoder: {},
-    zcode: {},
-    workbuddy: {},
     plugins: {},
-    // 只填 MiniMax 那一个桶：别的桶这一节不读，省得把它们一个个编出来。
+    // 只填 MiniMax 那一张表：别的平台这一节不读，省得把它们一个个编出来。
   };
 }
 

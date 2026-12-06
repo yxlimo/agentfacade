@@ -16,6 +16,7 @@ import {
   type ProviderRow,
   type QuotaView,
 } from "./shared.ts";
+import { platformRow } from "../upstream/provider-kinds.ts";
 import { CredentialState } from "../gen/agentfacade/admin/v1/admin_pb.ts";
 import { loadSession as loadQoderSession, qoderStatus, regionOf as qoderRegionOf } from "../qoder/auth.ts";
 import { refreshSession as refreshQoderSession } from "../qoder/auth.ts";
@@ -25,7 +26,7 @@ import { runQoderBenefits } from "../qoder/benefits.ts";
 
 /** 这一账号问额度的那一次结论。 */
 function qoderProbe(providerId: string, snapshot: HealthSnapshot | null | undefined) {
-  return vendorProbeOf(snapshot?.qoder?.[providerId]?.quota);
+  return vendorProbeOf(platformRow(snapshot, "qoder", providerId).quota);
 }
 
 /** 上游拒的是不是现在这一把令牌。 */
@@ -38,7 +39,7 @@ function qoderQuotas(provider: ProviderRow, snapshot: HealthSnapshot): QuotaView
   const probe = qoderProbe(provider.id, snapshot);
   // 没问过、被拒、没问到：不许摆一张 0 卡把「不知道」写成「用完了」。
   if (probe && probe.state !== "ok") return [];
-  const credits = snapshot.qoder?.[provider.id]?.credits as any;
+  const credits = platformRow(snapshot, "qoder", provider.id).credits as any;
   if (!credits) return [];
   const resetsAt = credits.resetsAt ? Date.parse(String(credits.resetsAt)) : 0;
   const planRemaining = Number(credits.plan?.remaining ?? 0);
@@ -114,7 +115,7 @@ export const qoderKind: ProviderKind = {
     // is not the end: the credits bought on top are a separate pool, and the
     // platform still serves the account while they are there — it says so
     // with quotaExceeded: false.
-    const mine = (snapshot.qoder?.[provider.id] ?? {}) as any;
+    const mine = platformRow(snapshot, "qoder", provider.id);
     const quota = mine.credits as any;
     if (!quota) return false;
     if (quota.quotaExceeded === true) return true;
@@ -128,7 +129,7 @@ export const qoderKind: ProviderKind = {
   },
   recoverAt: (provider, snapshot) => {
     // 套餐额度的重置时间：平台自己报的那个。
-    const mine = (snapshot.qoder?.[provider.id] ?? {}) as any;
+    const mine = platformRow(snapshot, "qoder", provider.id);
     const credits = mine.credits as any;
     if (!credits?.resetsAt) return null;
     const at = Date.parse(String(credits.resetsAt));

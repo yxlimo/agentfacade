@@ -63,28 +63,27 @@ export function mergeQuotas(quotas: QuotaView[]): QuotaView | null {
 export function forgetAccountSnapshot(accountId: string): void {
   const snapshot = peekHealthSnapshot<HealthSnapshot>()?.data;
   if (!snapshot) return;
-  // 快照的每个桶都是「账号 id → 那一份」。删的是桶里那张表本身，快照对象没换
-  // —— 不需要再写回去。
-  for (const [name, bucket] of Object.entries(snapshot)) {
-    if (!bucket || typeof bucket !== "object") continue;
-    // 插件那一桶是两层：插件 id → 账号 id → 那一份。账号在里层，只删一层就
-    // 删不到：那一份额度会留在快照里，直到下一轮全量刷新才没。
-    if (name === "plugins") {
-      for (const table of Object.values(bucket as Record<string, unknown>)) {
-        if (!table || typeof table !== "object") continue;
-        delete (table as Record<string, unknown>)[accountId];
-      }
-      continue;
-    }
-    delete (bucket as Record<string, unknown>)[accountId];
+  // 两张表都按账号 id 删。删的是表本身，快照对象没换 —— 不需要再写回去。
+  for (const table of Object.values(snapshot.platforms ?? {})) {
+    if (!table || typeof table !== "object") continue;
+    delete table[accountId];
+  }
+  // 插件那一张是两层：插件 id → 账号 id → 那一份。账号在里层，只删一层就删不
+  // 到：那一份额度会留在快照里，直到下一轮全量刷新才没。
+  for (const table of Object.values(snapshot.plugins ?? {})) {
+    if (!table || typeof table !== "object") continue;
+    delete table[accountId];
   }
 }
+
 /**
  * 快照里一个 Provider 的那一份。
  *
- * 快照是**按上游 id** 存的（provider.minimax、provider.qoder-cn……），
- * 所以按 kind 去取会取到 undefined —— 面板上的余额、套餐额度、租户就全是
- * null，而数据其实就在旁边。
+ * 快照的平台表是**按上游 id** 存的（provider.minimax、provider.qoder-cn……），
+ * 不是按 kind：两个同类的上游各有各的数字。所以按 kind 去取会取到 undefined ——
+ * 面板上的余额、套餐额度、租户就全是 null，而数据其实就在旁边。
+ *
+ * 没有这一份就是 null：null 是「这一轮没问到这个账号」，面板据此什么都不摆。
  */
 export function snapshotEntry(
   snapshot: HealthSnapshot | null,
@@ -92,11 +91,7 @@ export function snapshotEntry(
   providerId: string,
 ): Json | null {
   if (!snapshot) return null;
-  // SAFETY: 快照的每个具名桶都是「上游 id → 那一份」的表：kind 是运行时的字符串，静态上没有别的办法，只能当一张开放的表看。
-  const buckets = snapshot as unknown as Record<string, Record<string, Json> | undefined>;
-  const bucket = buckets[kind];
-  if (!bucket) return null;
-  return bucket[providerId] ?? null;
+  return (snapshot.platforms?.[kind]?.[providerId] as Json | undefined) ?? null;
 }
 
 /**

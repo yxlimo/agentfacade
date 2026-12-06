@@ -234,12 +234,12 @@ const snapshotOf = (quota: unknown): HealthSnapshot =>
   fullSnapshot({ [ACCOUNT.id]: { quota } });
 
 /**
- * 一份**完整**的快照（每个桶都在）。
+ * A snapshot carrying the ZCode platform table.
  *
- * 造快照要造完整的：少几个桶的那份形状不对，读它的人会崩。
+ * The claim step reads and rewrites a row of it, so the table has to be there.
  */
-function fullSnapshot(zcode: HealthSnapshot["zcode"] = {}): HealthSnapshot {
-  return { qoder: {}, minimax: {}, zcode, workbuddy: {}, plugins: {} };
+function fullSnapshot(zcode: Record<string, unknown> = {}): HealthSnapshot {
+  return { platforms: { zcode }, plugins: {} };
 }
 
 const okProbe = (

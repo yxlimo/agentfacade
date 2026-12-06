@@ -9,9 +9,11 @@ import type { HealthSnapshot } from "../../../lib/upstream/provider-kinds.ts";
  * 「按 Provider id 取」这一件事，所以造一份最小的。
  */
 const snapshot = {
-  minimax: { minimax: { balance: { availableCny: 42 }, tokenPlan: { windows: [1, 2] } } },
-  tokenrhythm: { tokenrhythm: { tenants: [{ index: 1, credential: { status: "authenticated" } }] } },
-  qoder: { "qoder-cn": { account: { uid: "x" }, credits: { total: 100 } } },
+  platforms: {
+    minimax: { minimax: { balance: { availableCny: 42 }, tokenPlan: { windows: [1, 2] } } },
+    tokenrhythm: { tokenrhythm: { tenants: [{ index: 1, credential: { status: "authenticated" } }] } },
+    qoder: { "qoder-cn": { account: { uid: "x" }, credits: { total: 100 } } },
+  },
 } as unknown as HealthSnapshot;
 
 

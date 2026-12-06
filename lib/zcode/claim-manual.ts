@@ -42,7 +42,7 @@ import {
   zcodePlatformApiHeaders,
 } from "./transport.ts";
 import { peekHealthSnapshot } from "../core/health-cache.ts";
-import type { HealthSnapshot } from "../upstream/provider-kinds.ts";
+import { platformRow, platformRows, type HealthSnapshot, type ZcodeClaimSnapshot } from "../upstream/provider-kinds.ts";
 
 /** 问一轮就收手（毫秒）。 */
 const MANUAL_CLAIM_TIMEOUT_MS = configNumber("ZCODE_MANUAL_CLAIM_TIMEOUT_MS", 20_000);
@@ -246,7 +246,7 @@ export function claimedOkKeys(providerId: string): string[] {
 function alreadyClaimed(providerId: string, campaignId: string, planId: string): boolean {
   if (claimedOkOf(providerId).has(`${campaignId}|${planId}`)) return true;
   const live = peekHealthSnapshot<HealthSnapshot>()?.data;
-  const claim = live?.zcode?.[providerId]?.claim;
+  const claim = platformRow(live, "zcode", providerId).claim as ZcodeClaimSnapshot | undefined;
   return (
     claim?.state === "claimed" &&
     claim.planId === planId &&
@@ -515,11 +515,9 @@ export async function recordManualClaim(
  */
 async function refreshQuotaInSnapshot(providerId: string): Promise<void> {
   const live = peekHealthSnapshot<HealthSnapshot>()?.data;
-  if (!live?.zcode) return;
+  if (!live) return;
   const probe = await zcodeQuota(0, providerId);
-  live.zcode = { ...live.zcode };
-  live.zcode[providerId] = {
-    ...(live.zcode[providerId] ?? { quota: null }),
-    quota: probe,
-  };
+  const rows = platformRows(live, "zcode");
+  const entry = (rows[providerId] ?? { quota: null }) as { quota: unknown };
+  rows[providerId] = { ...entry, quota: probe };
 }

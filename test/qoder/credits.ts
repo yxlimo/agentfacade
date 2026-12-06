@@ -111,12 +111,11 @@ async function fetchWith(expiresAt: number | undefined, remaining = 0): Promise<
 /** 把问到的额度装成健康快照，供 kind 与 admin 判定读。 */
 function snapshotOf(credits: QoderCredits): HealthSnapshot {
   return {
-    qoder: {
-      [accountId]: { account: {}, credits, quota: { state: "ok", value: credits, at: Date.now() } },
+    platforms: {
+      qoder: {
+        [accountId]: { account: {}, credits, quota: { state: "ok", value: credits, at: Date.now() } },
+      },
     },
-    minimax: {},
-    zcode: {},
-    workbuddy: {},
     plugins: {},
   };
 }

@@ -32,7 +32,8 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import type { HealthSnapshot } from "../../lib/upstream/provider-kinds.ts";
+import { platformRow, type HealthSnapshot, type ZcodeClaimSnapshot } from "../../lib/upstream/provider-kinds.ts";
+import { snapshotEntry } from "../../lib/runtime/quota-rows.ts";
 import type { ProviderRow } from "../../lib/platform/providers.ts";
 import { captureLog } from "../shared/log-capture.ts";
 import { check, section, finish } from "../shared/harness.ts";
@@ -348,13 +349,14 @@ function reset(touch: TouchMode = "offer", claim: ClaimMode = "ok"): void {
 }
 
 /**
- * 一份**完整**的快照（每个桶都在）。
+ * A ZCode snapshot that carries the platform table the claim step writes into.
  *
- * 造快照要造完整的：少几个桶的那份形状不对，读它的人（面板、路由）会崩 ——
- * 那正是这一族要钉住的东西。
+ * The claim step reads and rewrites one row of it, so the table has to be there:
+ * a claim concluded during a round the health loop has not answered yet goes
+ * through the pending list instead (see lib/zcode/auto-claim.ts).
  */
-function fullSnapshot(zcode: HealthSnapshot["zcode"] = {}): HealthSnapshot {
-  return { qoder: {}, minimax: {}, zcode, workbuddy: {}, plugins: {} };
+function fullSnapshot(zcode: Record<string, unknown> = {}): HealthSnapshot {
+  return { platforms: { zcode }, plugins: {} };
 }
 
 /**
@@ -698,7 +700,8 @@ putHealthSnapshot(
   }),
 );
 await claimOnce(ACCOUNT_ID);
-const liveClaim = peekHealthSnapshot<HealthSnapshot>()?.data?.zcode?.[ACCOUNT_ID]?.claim;
+const liveClaim = platformRow(peekHealthSnapshot<HealthSnapshot>()?.data, "zcode", ACCOUNT_ID)
+  .claim as ZcodeClaimSnapshot | undefined;
 check(
   "领取的结论当场写进了现役的快照",
   liveClaim?.state === "claimed" && liveClaim?.planName === "ALPHA PLAN",
@@ -1033,14 +1036,14 @@ check(
 );
 check("没有快照时领取 → 没有留下半份快照", peekHealthSnapshot() === null, JSON.stringify(peekHealthSnapshot()?.data));
 
-// 别的桶的读法：面板与路由都这么读（snapshot.qoder[id]）。半份快照少的就是
-// 这些桶 —— 读它的人会崩（Cannot read properties of undefined）。
+// 别的平台那一行的读法：面板与路由都这么读（platformRow / snapshotEntry）。半份
+// 快照少的就是这些行 —— 读它的人会崩（Cannot read properties of undefined）。
 const qoderRead = (): unknown => {
   const live = peekHealthSnapshot<HealthSnapshot>()?.data;
   if (!live) {
-    return null; // 没有快照：没有桶可读
+    return null; // 没有快照：没有行可读
   }
-  return live.qoder[ACCOUNT_ID] ?? null;
+  return snapshotEntry(live, "qoder", ACCOUNT_ID);
 };
 let qoderThrew = "";
 let qoderValue: unknown = null;
@@ -1049,8 +1052,8 @@ try {
 } catch (e) {
   qoderThrew = (e as Error)?.message ?? String(e);
 }
-check("读 snapshot.qoder 不会崩", qoderThrew === "", qoderThrew);
-check("读 snapshot.qoder 读得到（没有快照就是没有）", qoderValue === null, String(qoderValue));
+check("读别的平台那一行不会崩", qoderThrew === "", qoderThrew);
+check("读别的平台那一行读得到（没有快照就是没有）", qoderValue === null, String(qoderValue));
 
 // 下一份快照写出来的时候，窗口里的结论被并进去（面板读的是快照那份）。
 const nextSnapshot = fullSnapshot();
@@ -1058,8 +1061,8 @@ mergePendingClaims(nextSnapshot);
 putHealthSnapshot(nextSnapshot);
 check(
   "下一份快照带走了领取的结论",
-  nextSnapshot.zcode[ACCOUNT_ID]?.claim?.state === "claimed",
-  JSON.stringify(nextSnapshot.zcode[ACCOUNT_ID]?.claim),
+  (platformRow(nextSnapshot, "zcode", ACCOUNT_ID).claim as ZcodeClaimSnapshot | undefined)?.state === "claimed",
+  JSON.stringify(platformRow(nextSnapshot, "zcode", ACCOUNT_ID).claim),
 );
 check(
   "并进快照之后结论还读得到",
@@ -1209,9 +1212,10 @@ mergePendingClaims(mergedSnapshot);
 check(
   "pending 并进快照时带上 offers 与活动名",
   pendingOffers?.offers === 2 &&
-    mergedSnapshot.zcode[ACCOUNT_ID]?.claim?.offers === 2 &&
-    mergedSnapshot.zcode[ACCOUNT_ID]?.claim?.offerName === "ALPHA PLAN",
-  JSON.stringify(mergedSnapshot.zcode[ACCOUNT_ID]?.claim),
+    (platformRow(mergedSnapshot, "zcode", ACCOUNT_ID).claim as ZcodeClaimSnapshot | undefined)?.offers === 2 &&
+    (platformRow(mergedSnapshot, "zcode", ACCOUNT_ID).claim as ZcodeClaimSnapshot | undefined)?.offerName ===
+      "ALPHA PLAN",
+  JSON.stringify(platformRow(mergedSnapshot, "zcode", ACCOUNT_ID).claim),
 );
 
 const { closeStore } = await import("../../lib/store/index.ts");

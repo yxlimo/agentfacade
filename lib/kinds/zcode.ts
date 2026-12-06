@@ -15,7 +15,7 @@ import {
   type VendorProbe,
 } from "./shared.ts";
 import { loadSession, zcodeStatus } from "../zcode/auth.ts";
-import type { ZcodeClaimSnapshot } from "../upstream/provider-kinds.ts";
+import { platformRow, type ZcodeClaimSnapshot } from "../upstream/provider-kinds.ts";
 import { zcodeModelsInUse } from "../zcode/models.ts";
 import { zcodeMessagesUrl } from "../zcode/transport.ts";
 import { peekHealthSnapshot } from "../core/health-cache.ts";
@@ -34,7 +34,7 @@ function zcodeProbeOf(
   providerId: string,
   snapshot: HealthSnapshot | null | undefined,
 ): VendorProbe<ZcodeQuota> | null {
-  const entry = snapshot?.zcode?.[providerId];
+  const entry = platformRow(snapshot, "zcode", providerId);
   return vendorProbeOf<ZcodeQuota>(entry?.quota);
 }
 
@@ -136,7 +136,7 @@ function zcodeClaimOf(
   providerId: string,
   snapshot: HealthSnapshot | null | undefined,
 ): ZcodeClaimSnapshot | null {
-  const entry = snapshot?.zcode?.[providerId];
+  const entry = platformRow(snapshot, "zcode", providerId);
   const claim = entry?.claim;
   if (!claim || typeof claim !== "object") return null;
   return claim as ZcodeClaimSnapshot;

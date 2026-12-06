@@ -14,7 +14,7 @@
 // 什么时候换跟恢复时间没关系，只是没有更好的说法。
 
 import { peekHealthSnapshot } from "./health-cache.ts";
-import type { HealthSnapshot } from "../upstream/provider-kinds.ts";
+import { platformRow, type HealthSnapshot } from "../upstream/provider-kinds.ts";
 import { jsonObjectOf, type JsonObject, type JsonValue } from "../dialect/json-value.ts";
 
 /**
@@ -94,7 +94,8 @@ export function exhaustedPlanWindowEndsAt(accountId: string, now = Date.now()): 
 /** 这个账号的套餐窗口（快照里的那几格）。 */
 function windowsOf(accountId: string): JsonObject[] {
   const snapshot = peekHealthSnapshot<HealthSnapshot>();
-  const mine = snapshot?.data?.minimax?.[accountId];
+  // plan 窗口只有 minimax 有；新旧快照形状都由 platformRow 认。
+  const mine = platformRow(snapshot?.data, "minimax", accountId);
   const windows = jsonObjectOf(mine?.tokenPlan)?.windows;
   if (!Array.isArray(windows)) return [];
   return windows.map((window) => jsonObjectOf(window)).filter((window): window is JsonObject => window !== null);

@@ -178,19 +178,15 @@ function cooldownOf(
   return { untilMs: row.untilMs, reason: row.reason };
 }
 
-/** 快照里一个账号的那一段：只有模拟客户端的会话有自己的桶。 */
-const SNAPSHOT_BUCKET: Record<string, string> = {
-  minimax: "minimax",
-  zcode: "zcode",
-  qoder: "qoder",
-  workbuddy: "workbuddy",
-};
-
-/** 一个账号的健康快照，没有就是 null。 */
+/**
+ * One account's health snapshot row, or null when this round did not get one.
+ *
+ * No table of platform names: the snapshot is keyed by kind, so a kind nothing
+ * wrote this round has no row and this answers null — which is what the panel
+ * shows. A kind that gains rows starts showing them without an edit here.
+ */
 function snapshotOf(data: unknown, kind: string, accountId: string): Json | null {
-  const bucket = SNAPSHOT_BUCKET[kind];
-  if (!bucket) return null;
-  return snapshotEntry(data as Parameters<typeof snapshotEntry>[0], bucket, accountId);
+  return snapshotEntry(data as Parameters<typeof snapshotEntry>[0], kind, accountId);
 }
 
 /**

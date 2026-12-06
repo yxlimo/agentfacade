@@ -5,6 +5,7 @@
 
 import { checkAccountHealth, fetchQoderCredits } from "./credits.ts";
 import type { PlatformHealth } from "../upstream/platform-module.ts";
+import { platformRows } from "../upstream/provider-kinds.ts";
 
 export const qoderHealth: PlatformHealth = {
   async refresh(row, snapshot) {
@@ -15,7 +16,7 @@ export const qoderHealth: PlatformHealth = {
       account = { region: row.region, usable: false, reason: (e as Error)?.message };
     }
     const probe = await fetchQoderCredits(row.id);
-    snapshot.qoder[row.id] = {
+    platformRows(snapshot, "qoder")[row.id] = {
       account,
       credits: probe.state === "ok" ? probe.value : null,
       quota: probe,

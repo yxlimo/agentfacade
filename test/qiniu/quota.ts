@@ -100,10 +100,7 @@ const PROVIDER = {
  */
 function snapshotWith(quota: QuotaProbe | null): HealthSnapshot {
   return {
-    qoder: {},
-    minimax: {},
-    zcode: {},
-    workbuddy: {},
+    platforms: {},
     // 这一格允许是 null：那是「快照里没有这一份」的写法（见下面的空快照用例）。
     plugins: { [qiniuQuotaPlugin.id]: { [PROVIDER.id]: quota } } as unknown as HealthSnapshot["plugins"],
   };
@@ -388,8 +385,8 @@ check(
 );
 
 // ⑤ 没有任何额度数据：不知道不等于见底。
-// 空快照是完整的形状（每个桶都空着），不是只带 plugins 一格的碎片。
-const emptySnapshot: HealthSnapshot = { qoder: {}, minimax: {}, zcode: {}, workbuddy: {}, plugins: {} };
+// 空快照是完整的形状（没有平台写过、也没有插件问过），不是只带 plugins 一格的碎片。
+const emptySnapshot: HealthSnapshot = { platforms: {}, plugins: {} };
 check("空快照 → 不算用尽", kind?.outOfCredits(accountRow, emptySnapshot) === false);
 check("空快照 → 没有额度视图", (kind?.quotas(accountRow, emptySnapshot) ?? []).length === 0);
 

@@ -16,6 +16,8 @@
 import { CredentialState } from "../gen/agentfacade/admin/v1/admin_pb.ts";
 import type { ProviderPolicy, ProviderRow } from "../platform/providers.ts";
 import type { CatalogModel } from "../catalog/catalog-models.ts";
+// Only for the shape of a snapshot row: a vendor's row is JSON the vendor owns.
+import type { Json } from "../core/json.ts";
 // 只为快照里那一桶的类型：额度插件问回来的结论。
 import type { QuotaProbe } from "../core/quota-plugin-registry.ts";
 // 人工元数据那一层：注册表是它唯一的调用方（见 registerKind）。这一条引用只
@@ -428,49 +430,77 @@ export interface ZcodeClaimSnapshot {
 }
 
 /**
- * /health 里的快照：各家报上来的原始数字。
+ * The health snapshot: what each upstream reported, keyed by account.
  *
- * 按上游分开：两个同类的上游各有各的数字。
+ * One table per platform, keyed by the account id the row belongs to — two
+ * upstreams of the same kind keep their own numbers. The machine below names no
+ * vendor: a platform that keeps rows says so by having a `refreshHealth` in its
+ * module (lib/upstream/platform-module.ts), and the table appears when it
+ * writes one.
+ *
+ * The rows stay opaque on purpose. Four platforms keep four unrelated rows:
+ *
+ *   qoder      a raw account blob and a credit blob next to the credit verdict
+ *   minimax    two independent verdicts (balance, token plan) plus five raw cells
+ *   zcode      a quota verdict next to a typed claim (ZcodeClaimSnapshot)
+ *   workbuddy  a check-in blob next to a resource verdict
+ *
+ * A single `verdict + extra` row cannot hold them: MiniMax has two verdicts,
+ * ZCode's claim is not a verdict at all, and flattening either into `extra`
+ * would rename what the panel reads. Worse, a generic row would have to answer
+ * "what does an account nobody asked about look like" with the same empty shape
+ * that "asked, nothing there" produces — and telling those two apart is the
+ * whole reason the verdicts carry a state (see VendorProbe).
  */
 export interface HealthSnapshot {
-  qoder: Record<string, { account: unknown; credits: unknown; quota?: VendorProbe<unknown> }>;
-  minimax: Record<
-    string,
-    {
-      balance: unknown;
-      tokenPlan: unknown;
-      /** 两次额度探测的结论（四种，见 VendorProbe）。 */
-      balanceProbe?: VendorProbe<unknown>;
-      tokenPlanProbe?: VendorProbe<unknown>;
-      credits: unknown;
-      /** 积分，以及「plan 见底后自动扣积分」的开关：plan 窗口见底时看这两个。 */
-      points?: { amount: number | null; at: number };
-      creditFallbackEnabled?: { enabled: boolean | null; at: number };
-    }
-  >;
+  /** kind → account id → that account's row. A kind nobody wrote this round is absent. */
   /**
-   * ZCode 的 Start Plan 额度。
-   *
-   * 存的是结论（VendorProbe）而不是原样答复：面板要能回答「为什么这里没有
-   * 数字」，而「凭据被拒」「问不到」「额度用完」长得完全不一样。
-   *
-   * 登录时刻不在这里：判「上游拒的是不是现在这一把令牌」要读的是**实时会话**
-   * （lib/kinds/zcode.ts 的 zcodeRefused），重登之后那个红要立刻消失，不能等
-   * 快照刷新。
+   * 按平台名分表。键可以缺：没写过那一家的快照里就没有那一格 —— 面板读的是
+   * 「这家没报过」，写入方自己按需建表（platformRows）。
    */
-  zcode: Record<string, { quota: unknown; claim?: ZcodeClaimSnapshot }>;
-  workbuddy: Record<string, { credits: unknown; resources?: VendorProbe<unknown> }>;
+  platforms?: Record<string, Record<string, unknown>>;
   /**
    * 额度插件问回来的结论：插件 id → 账号 id → 那一次的结论。
    *
-   * 上面那几个桶是自带抓取逻辑的平台留下的（它们还没搬成插件）。额度归插件的
-   * 那些平台没有具名桶 —— 包括开放平台（数据，插件由平台那一行指名）与三家插件
-   * 随 kind 一起登记的平台（SenseNova、TokenRhythm、书生·端砚）。
+   * 额度归插件的那些平台不写上面的表 —— 包括开放平台（数据，插件由平台那一行
+   * 指名）与三家插件随 kind 一起登记的平台（SenseNova、TokenRhythm、书生·端砚）。
    *
    * 存结论而不存原样答复：状态怎么处理是平台的事（lib/core/quota-state.ts），插件只
    * 管翻译，快照里存的就只能是翻译完的东西。
    */
   plugins: Record<string, Record<string, QuotaProbe>>;
+}
+
+/**
+ * The writable table of one platform's account rows, created on first write.
+ *
+ * The row shape is the vendor's (see HealthSnapshot); this only says which
+ * table. Writers take this, readers take platformRow(): a table that exists with
+ * no rows and a table that was never written mean the same thing to the panel,
+ * so only the writer decides when one appears.
+ */
+export function platformRows(snapshot: HealthSnapshot, kind: string): Record<string, unknown> {
+  const platforms = (snapshot.platforms ??= {});
+  return (platforms[kind] ??= {});
+}
+
+/**
+ * One account's row from the snapshot; an empty row when this round did not get
+ * one.
+ *
+ * Read through the JSON shape rather than the container's `unknown`: each vendor
+ * reads its own cells and checks them itself, and a cast at every read site is
+ * the same thing written once per caller.
+ */
+export function platformRow(snapshot: HealthSnapshot | null | undefined, kind: string, accountId: string): Json {
+  if (typeof snapshot !== "object" || snapshot === null) return {} as Json;
+  const platforms = (snapshot as HealthSnapshot).platforms;
+  const row = platforms?.[kind]?.[accountId];
+  if (row !== undefined) return row as Json;
+  // 老快照的顶层直接放着 minimax 那一桶（容器改成按平台分表之前的样子）。
+  // 形状的接受面不能跟着容器一起变窄：读不到新位置时退回老位置。
+  const legacy = (snapshot as unknown as Record<string, Record<string, unknown> | undefined>)[kind]?.[accountId];
+  return (legacy ?? {}) as Json;
 }
 
 /* ------------------------------------------------------------------ *
