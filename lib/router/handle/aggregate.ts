@@ -5,7 +5,7 @@ import type { Json } from "../../core/json.ts";
 import Koa from "koa";
 import { AuthError } from "../../core/auth-error.ts";
 import { select, SelectionStop, byWeight, sessionTargetOrder } from "../selection.ts";
-import { extractSessionKey, sessionKeyFingerprint } from "../../route/session-id.ts";
+import { extractSessionKey, sessionKeyFingerprint } from "../../system/session-id.ts";
 import { isSameUpstreamResend } from "../provider-selection.ts";
 import { recordAggregateUsage } from "../../catalog/aggregate.ts";
 import type { AggregateEntry } from "../catalog.ts";

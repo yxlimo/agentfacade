@@ -37,7 +37,7 @@ const { quotaPluginOf, quotaPluginForBaseUrl } = await import("../../lib/core/qu
 const { commonTraitsOf } = await import("../../lib/catalog/common-model-traits.ts");
 const { addAccount, provider: providerRow } = await import("../../lib/platform/providers.ts");
 const { refreshHealthSnapshot } = await import("../../lib/admin/upstreams.ts");
-const { quotaConclusionOf } = await import("../../lib/core/quota-state.ts");
+const { quotaConclusionOf } = await import("../../lib/platform/quota-state.ts");
 const { peekHealthSnapshot } = await import("../../lib/core/health-cache.ts");
 
 
@@ -215,7 +215,7 @@ check(
   kind?.outOfCredits(PROVIDER, snapshotWith(null)) === false,
 );
 // 见底不是「还剩 0」：数字全 0 的占位行在说「额度是 0」。用尽这件事由结论的
-// 状态与一句话说（lib/core/quota-state.ts 的 quotaConclusionOf，面板上那三格）。
+// 状态与一句话说（lib/platform/quota-state.ts 的 quotaConclusionOf，面板上那三格）。
 const emptyViews = kind?.quotas(PROVIDER, snapshotWith(EMPTY_PROBE)) ?? [];
 check("见底没有额度视图", emptyViews.length === 0, JSON.stringify(emptyViews));
 check(

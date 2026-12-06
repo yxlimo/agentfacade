@@ -1,19 +1,19 @@
 // lib/admin/accounts/views.ts — 面板上的账号视图：一家一行的账号，加上它名下的凭据数。
 //
 // 账号就是 provider 表的一行（lib/platform/providers.ts）。「凭据读出来是什么样」是账号
-// 的事实，不是面板的：那一份在 lib/account/credentials.ts（平台状态判定与选路也要问它，
+// 的事实，不是面板的：那一份在 lib/platform/credentials.ts（平台状态判定与选路也要问它，
 // 而它们不许引管理接口这一层）。这里只剩面板要的那一层：一行一句话（detail）、开关、
 // 权重、凭据条数。
 //
 // 敏感的值只写不读：列表里给的是掩码与指纹。
 
-import { authLog } from "../../account/credential.ts";
+import { authLog } from "../../core/auth-log.ts";
 import { listProviders, type ProviderRow } from "../../platform/providers.ts";
 import { dataDir } from "../../core/paths.ts";
 import { kindOf } from "../../upstream/provider-kinds.ts";
 import { CredentialState } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
 import { credentialStateText } from "../credentials.ts";
-import { credentialsOf, hasUsableCredential, type CredentialRow } from "../../account/credentials.ts";
+import { credentialsOf, hasUsableCredential, type CredentialRow } from "../../platform/credentials.ts";
 
 /** 一个账号：provider 表的一行，也就是一份登录身份。 */
 export interface AccountView {

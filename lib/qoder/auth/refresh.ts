@@ -6,9 +6,9 @@
 
 import { AuthError } from "../../core/auth-error.ts";
 import type { Credential } from "../../account/credential.ts";
+import { deadSession } from "../../core/dead-sessions.ts";
 import {
   clearHint,
-  deadSession,
   ensureCredential as ensureCredentialShared,
   refreshSessionFlow,
   toCredential as credentialFromSession,

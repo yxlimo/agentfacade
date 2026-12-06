@@ -181,10 +181,10 @@ export function credentialStateText(state: CredentialState): string {
 /**
  * 这个状态算「有能用的凭据」吗。
  *
- * 判据住在 lib/account/credentials.ts：平台状态判定与选路也要它，而它们不许引管理接口
+ * 判据住在 lib/platform/credentials.ts：平台状态判定与选路也要它，而它们不许引管理接口
  * 这一层。这里保持旧名字的再导出，调用点不动（面板、用例、账号视图都从这条门进来）。
  */
-export { hasUsableCredential } from "../account/credentials.ts";
+export { hasUsableCredential } from "../platform/credentials.ts";
 
 /* ------------------------------------------------------------------ *
  * 凭据的 id

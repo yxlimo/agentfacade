@@ -7,7 +7,7 @@
 // key:provider:<账号>:account。
 
 import { providerSecretId } from "../core/credential-ids.ts";
-import { tokenFingerprint } from "../account/credential.ts";
+import { tokenFingerprint } from "../core/token-fingerprint.ts";
 import { deleteSecret, getSecret, setSecret } from "../store/index.ts";
 
 /** 数据库里那份账号凭据的样子。 */

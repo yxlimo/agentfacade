@@ -6,20 +6,20 @@
 // 状态词与判定顺序的理由写在 lib/platform/platform-state.ts 的文件头 —— judge 里说的
 // 「本文件开头」指的就是那一份（排队那一档只改显示，理由也在那）。
 
-import { authLog } from "../../account/credential.ts";
+import { authLog } from "../../core/auth-log.ts";
 import type { CatalogModel } from "../../catalog/catalog-models.ts";
 import { recentUpstreamFailures } from "../../core/upstream-failures.ts";
 import { dataDir } from "../../core/paths.ts";
 import { kindOf, type HealthSnapshot } from "../../upstream/provider-kinds.ts";
 import type { ProviderRow } from "../../platform/providers.ts";
 import type { Platform } from "../../platform/platforms.ts";
-import { deadSession } from "../../account/session.ts";
+import { deadSession } from "../../core/dead-sessions.ts";
 import { CredentialState } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
 import {
   hasUsableCredential,
   inferenceCredentialsOf,
   type CredentialRow,
-} from "../../account/credentials.ts";
+} from "../credentials.ts";
 import type { PlatformAvailability } from "./availability.ts";
 import { accountRecoveryAtMs, type PlatformState } from "./state.ts";
 

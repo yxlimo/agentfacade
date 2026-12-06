@@ -1,10 +1,11 @@
-// lib/session-id.ts — which session a request belongs to.
+// lib/system/session-id.ts — which session a request belongs to.
 //
 // A leaf module on purpose: it is used from two directions — the router keeps
 // every `balance` session on one upstream target, and the forwarding layer
-// (lib/agent.ts's open-platform path) uses it to fill the session header an
-// upstream demands. Neither of those may be imported here, or the forwarding
-// layer drags the router in. Only lib/system/config.ts and node:crypto.
+// (lib/system/header-injection.ts) uses it to fill the session header an
+// upstream demands. It lives in `system` because the only thing it needs from
+// the rest of the gateway is a setting (SESSION_HEADER); keeping it under
+// `route` made `system` import `route` for the sake of a pure lookup.
 //
 // The clients spell the session differently — Claude Code, pi, OpenAI SDKs
 // each have their own header — so the lookup is a fixed chain: headers first,
@@ -16,8 +17,8 @@
 // short hash, never the id itself.
 
 import { createHash } from "node:crypto";
-import { configString } from "../system/config.ts";
 import type { Json } from "../core/json.ts";
+import { configString } from "./config.ts";
 
 /** A session id found in a request, and where it was found. */
 export interface SessionKey {

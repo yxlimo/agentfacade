@@ -42,10 +42,10 @@ const UNIT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "availability-unit-"));
 process.env.FACADE_DATA_DIR = UNIT_DIR;
 
 const { addAccount, listProviders, setProviderEnabled, updateProvider } = await import("../../lib/platform/providers.ts");
-const { quotaConclusionOf, quotaPluginIdOf } = await import("../../lib/core/quota-state.ts");
+const { quotaConclusionOf, quotaPluginIdOf } = await import("../../lib/platform/quota-state.ts");
 const { cooldownStamp } = await import("../../lib/router/account-cooldown.ts");
 const { platformAvailability } = await import("../../lib/router/availability.ts");
-const { inferenceCredentialOf } = await import("../../lib/account/credentials.ts");
+const { inferenceCredentialOf } = await import("../../lib/platform/credentials.ts");
 const { hasUsableCredential } = await import("../../lib/admin/credentials.ts");
 const { writeOpenPlatformKey } = await import("../../lib/upstream/open-platform-credentials.ts");
 const { writePluginField } = await import("../../lib/upstream/plugin-credentials.ts");

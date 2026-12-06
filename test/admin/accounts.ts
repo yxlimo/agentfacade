@@ -1,5 +1,5 @@
 // test/admin/accounts.ts — 账号这一层的凭据：凭据表、推理凭据、删账号。
-// 实体在 lib/account/credentials.ts（凭据表与推理凭据）与 lib/admin/accounts/manage.ts（删账号）。
+// 实体在 lib/platform/credentials.ts（凭据表与推理凭据）与 lib/admin/accounts/manage.ts（删账号）。
 //
 //   node --experimental-strip-types test/admin/accounts.ts
 //
@@ -23,7 +23,7 @@ const { createOpenPlatform } = await import("../../lib/platform/open-platforms.t
 const { addAccount, provider } = await import("../../lib/platform/providers.ts");
 const { setProviderKeys } = await import("../../lib/admin/credentials.ts");
 const { deleteAccount } = await import("../../lib/admin/accounts/manage.ts");
-const { canInfer, credentialsOf, inferenceCredentialOf } = await import("../../lib/account/credentials.ts");
+const { canInfer, credentialsOf, inferenceCredentialOf } = await import("../../lib/platform/credentials.ts");
 const { openPlatformKeyId, openPlatformKeyOf } = await import(
   "../../lib/upstream/open-platform-credentials.ts"
 );

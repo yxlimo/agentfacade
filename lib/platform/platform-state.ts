@@ -58,7 +58,7 @@
 // 对外的名字还是下面这几个，调用点不用改。
 //
 // 凭据那一段（`inferenceCredentialsOf`、`hasUsableCredential`）住在
-// lib/account/credentials.ts：那是账号的事实，不是管理接口的（读取件原来在
+// lib/platform/credentials.ts：那是账号的事实，不是管理接口的（读取件原来在
 // lib/admin/accounts/views.ts，2026-05 的分层战役里整段下沉，这里不再有那条
 // platform → admin 的值依赖）。
 

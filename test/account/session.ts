@@ -26,8 +26,11 @@ process.env.FACADE_DATA_DIR = DATA_DIR;
 
 import { check, finish } from "../shared/harness.ts";
 
-const { refreshSessionFlow, deadSession, clearDeadSession, markSessionDead, writeSession, readSession } = await import(
+const { refreshSessionFlow, writeSession, readSession } = await import(
   "../../lib/account/session.ts"
+);
+const { deadSession, clearDeadSession, markSessionDead } = await import(
+  "../../lib/core/dead-sessions.ts"
 );
 
 interface Fake {

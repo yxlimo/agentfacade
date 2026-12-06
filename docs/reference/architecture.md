@@ -32,23 +32,23 @@
 
 | 目录 | 一句话职责 | 值引（今天） | 禁引（判据） |
 | --- | --- | --- | --- |
-| `lib/core` | 谁都要用的纯函数与共用判定：错误信封与机器码、日志脱敏、额度三分、额度插件契约、公共 HTTP | `account` `dialect` `platform` `route` `store` `system` `upstream` | `admin`（扫）、`router`（扫） |
+| `lib/core` | 谁都要用的纯函数与共用判定：错误信封与机器码、日志脱敏、额度插件契约、公共 HTTP、凭据 id 算法 | `account` `dialect` `platform` `upstream` | `admin`（扫）、`router`（扫）、`store`（扫）、`system`（扫） |
 | `lib/dialect` | 两种对外方言：请求/响应/流的转换与 JSON 值 | `account` `core` | `admin`（扫） |
-| `lib/store` | SQLite：表结构、迁移、用量与清洗 | `core` `dialect`（迁移里还读 `account` 的凭据 id） | `admin`（扫） |
-| `lib/system` | 设置解析、头模板、头注入 | `core` `store` `route` + 七个厂商目录的设置分组 | `admin`（扫） |
-| `lib/platform` | 平台行与平台状态：多租户、区域、启用、恢复时间、模板 | `store` `upstream` | `admin`（扫） |
-| `lib/account` | 账号与凭据：读取、轮换、会话、登录流登记 | `core` `dialect` `gen` `platform` `store` `system` `upstream` | `admin`（扫） |
-| `lib/upstream` | 上游这一层：种类登记表、平台模块登记表、健康快照形状、开放平台目录 | `core` `platform` `store` `catalog` | `account`/`router` 只能类型引；`admin`（扫） |
-| `lib/route` | 一次请求的纯净部分：识别 agent、会话 id 映射、冷却计时 | `store` `system` | `admin`（扫） |
+| `lib/store` | SQLite：表结构、迁移、用量与清洗 | `core` `dialect` | `admin`（扫） |
+| `lib/system` | 设置解析、头模板、头注入、头透传、会话 id、客户端 key、API key 前门 | `core` `store` `upstream` | `admin`（扫）、`route`（扫） |
+| `lib/platform` | 平台行与平台状态：多租户、区域、启用、恢复时间、模板、额度三分、计划窗口 | `catalog` `core` `dialect` `route` `store` `system` `upstream` | `admin`（扫） |
+| `lib/account` | 账号与凭据：读取、轮换、会话、登录流登记、死会话 | `core` `dialect` `platform` `store` `system` `upstream` | `admin`（扫） |
+| `lib/upstream` | 上游这一层：种类登记表、平台模块登记表、健康快照形状、开放平台目录、插件凭据 | `catalog` `core` `dialect` `platform` `store` | `account`/`router` 只能类型引；`admin`（扫） |
+| `lib/route` | 一次请求的纯净部分：识别 agent、冷却计时 | `store` `system` | `admin`（扫） |
 | `lib/router` | 响应层：选号、降级、转发、投递、HTTP 装配 | 除 `admin` 外几乎全部（含 `runtime` `workbuddy` `zcode`） | `admin`（扫） |
-| `lib/catalog` | 模型目录：聚合、覆盖、可见性、计费口径 | `core` `platform` `store` `upstream` `qoder` `workbuddy` | `admin`（扫） |
+| `lib/catalog` | 模型目录：聚合、覆盖、可见性、计费口径 | `dialect` `store` | `admin`（扫）、`upstream`（扫） |
 | `lib/runtime` | 组合根与跨平台跑腿：平台登记、健康轮询、周期定时、额度行、权益、控制台 | 全部（含 `admin`） | 无（这一层允许引 admin） |
-| `lib/kinds` | 每种上游是什么：模型清单、地址、请求怎么重建 | `core` `gen` `platform` `store` `upstream` + `minimax` `qoder` `workbuddy` `zcode` | `admin`（扫）；`openai.ts`/`anthropic.ts`/`shared.ts` 三文件还不许值引 `router` `route` |
+| `lib/kinds` | 两种没有厂商目录的开放平台（`openai`、`anthropic`）与跨平台共享的判定 | `account` `core` `platform` `store` `upstream` | `admin`（扫）；不许值引任何厂商目录（四家的 kind 已各归各家） |
 | `lib/admin` | 管理 API 的门面与面板视图装配 | `core` `gen` `platform` `router` `runtime` `store` `system` `upstream` `zcode` + `kinds` | 无；但定义（错误码、头模板、凭据读取）应放低层，别在这里新增可被下层复用的定义 |
 | `lib/gen` | 生成物（`mise run proto` 产出） | — | 手改一律不算 |
-| `lib/minimax` `lib/qoder` `lib/workbuddy` `lib/zcode` | 模拟客户端：凭据、健康、启动登录、定时活、请求重建、模型 | `core` `store` `system` `upstream` + `kinds` | 模块文件与能力实现件：`router` `route` `admin` `catalog`（扫） |
-| `lib/sensenova` `lib/intern-ai` `lib/tokenrhythm` | 开放平台：登录链、额度插件、模型、设置 | `core` `dialect` `platform` `store` `system` `upstream` | 同上（这三个目录的 `index.ts` 也扫） |
-| `lib/qiniu` `lib/xinghuo` | 只有额度插件 / 什么都没有，靠平台行 | `core` / `store` `account` | 同上（扫） |
+| `lib/minimax` `lib/qoder` `lib/workbuddy` `lib/zcode` | 模拟客户端：kind、凭据、健康、启动登录、定时活、请求重建、模型 | `account` `core` `platform` `store` `system` `upstream` + `kinds` | 模块文件与能力实现件：`router` `route` `admin` `catalog`（扫） |
+| `lib/sensenova` `lib/intern-ai` `lib/tokenrhythm` | 开放平台：登录链、额度插件、模型、设置 | `account` `catalog` `core` `dialect` `platform` `router` `store` `system` `upstream` | 同上（这三个目录的 `index.ts` 也扫） |
+| `lib/qiniu` `lib/xinghuo` | 只有额度插件 / 什么都没有，靠平台行 | `core` `platform` `upstream` / `core` `store` | 同上（扫） |
 
 `lib/<vendor>/` 里的 **transport 类文件**（`qoder/transport.ts`、`workbuddy/transport.ts`、`sensenova/transport.ts`、`intern-ai/transport.ts`）今天值引 `lib/router`：它们在重建客户端请求。这一条不在用例里（见第 5 节）。
 
@@ -208,7 +208,7 @@
 2. **跨平台跑的同一件事**（健康轮询、定时器、登录后动作、额度行快照）→ `lib/runtime/`
 3. **平台行/账号行的状态与选择**（启用、权重、冷却、恢复时间、多租户）→ `lib/platform/`（账号凭据在 `lib/account/`）
 4. **一次请求的编排**（选号、降级、转发、投递、帧与背压）→ `lib/router/`；请求里纯净的部分（识别 agent、会话 id、冷却计时）→ `lib/route/`
-5. **纯数据与纯函数，谁都可能要**（错误信封、机器码词表、JSON 值、日志脱敏、额度三分）→ `lib/core/`。注意：`core` 今天**不是**最底层（它值引了五个上层目录），所以"下沉到 core"不等于"放在依赖最底部"，它只保证"不欠 admin、不欠 router"
+5. **纯数据与纯函数，谁都可能要**（错误信封、机器码词表、JSON 值、日志脱敏、凭据 id）→ `lib/core/`。注意：`core` 今天**不是**最底层（它值引 `account`/`dialect`/`platform`/`upstream` 四个目录），所以"下沉到 core"不等于"放在依赖最底部"，它只保证"不欠 admin、不欠 router、不欠 store、不欠 system"
 6. **面板与管理 API 的形状**（视图装配、协议编解码、鉴权）→ `lib/admin/`，只做门面；能被下层复用的**定义**不许新增在这里
 7. **设置项** → `lib/<vendor>/config-group.ts` + `lib/system/config.ts` 展开一行（战役例外，见第 3 节第 5 步）
 
@@ -223,5 +223,15 @@
 | 健康快照的读写 | `lib/runtime/health.ts`、`lib/runtime/quota-rows.ts`；每家的行形状在 `lib/<vendor>/health.ts` |
 | 权益跑腿 | `lib/runtime/benefits.ts` |
 | 定时活 | `lib/runtime/periodic.ts`（谁有什么活由 `periodicJobs` 能力位说） |
+| 凭据 id 算法 | `lib/core/credential-ids.ts`（纯字符串；store 拼 id 也要用它） |
+| 客户端的 API key 前门 | `lib/system/api-keys.ts` |
+| 额度插件字段的读写 | `lib/upstream/plugin-credentials.ts` |
+| 头的透传（deny-list） | `lib/system/forward-headers.ts` |
+| 会话 id 的读取与映射 | `lib/system/session-id.ts` |
+| 额度三分与探测结论的处理 | `lib/platform/quota-state.ts` |
+| 四家模拟客户端的 kind | `lib/<vendor>/kind.ts`（kind 读的全是这家的东西，所以对象体属于厂商目录，`lib/kinds/` 只留没有厂商目录的两种开放平台与跨平台共享件） |
+| 设置分组声明 | `lib/<vendor>/config-group.ts`，由 `PlatformModule.configGroups` 带上；`lib/system/config.ts` 只在查询时收集 |
+| 请求 id / 账号 id 的头名 | `lib/upstream/request-id.ts` |
+| 六家的目录翻译（代码表 → 目录形状） | `lib/<vendor>/models.ts`；`lib/catalog/` 只留目录的形状与纯读法 |
 
 ---

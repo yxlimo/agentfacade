@@ -489,7 +489,7 @@ type AdminEdge = { file: string; specifier: string; kind: "type" | "value" };
  *
  * 原来这里登记了六条 platform → admin 的边（两条值边、四条类型边）。每一条都是
  * 「定义放错了楼层」：错误信封与机器码词表（lib/core/result.ts）、头模板
- * （lib/system/header-templates.ts）、凭据读取件（lib/account/credentials.ts）
+ * （lib/system/header-templates.ts）、凭据读取件（lib/platform/credentials.ts）
  * 被平台层与响应层要，却住在管理接口那一层。
  *
  * 账本不删（留这个常量与下面两条断言）：新长出来的边会立刻撞上「没有账本之外的

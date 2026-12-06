@@ -153,7 +153,7 @@ check(
 section("「试一下」说的话");
 
 const { testCredential } = await import("../../lib/admin/accounts/credential.ts");
-const { credentialsOf } = await import("../../lib/account/credentials.ts");
+const { credentialsOf } = await import("../../lib/platform/credentials.ts");
 const { listAccounts } = await import("../../lib/admin/accounts/views.ts");
 
 // 厂商那几行不再由代码补（平台行是用户在面板上自己建的）：这一节要用的行，

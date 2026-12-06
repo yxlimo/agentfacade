@@ -1,6 +1,7 @@
 import { log } from "../../core/log.ts";
 import { AuthError } from "../../core/auth-error.ts";
-import { authLog, tokenFingerprint } from "../../account/credential.ts";
+import { authLog } from "../../core/auth-log.ts";
+import { tokenFingerprint } from "../../core/token-fingerprint.ts";
 import { providerSecretId } from "../../platform/providers.ts";
 import { beginLoginFlow, driveLogin, type LoginContext, type LoginFlow } from "../../account/login-flow.ts";
 import { dataDir, jwtExp, jwtUid, normalizeEpoch, regionOf, saveSession, sessionId, type WorkBuddySession } from "./session.ts";

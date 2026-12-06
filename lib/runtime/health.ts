@@ -11,7 +11,7 @@ import { log } from "../core/log.ts";
 import { configNumber } from "../system/config.ts";
 import { OPEN_PLATFORM_KIND_NAME } from "../platform/open-platforms.ts";
 import { quotaPluginOf, type QuotaProbe } from "../core/quota-plugin-registry.ts";
-import { applyProbeEffect, quotaPluginIdOf, quotaProbe } from "../core/quota-state.ts";
+import { applyProbeEffect, quotaPluginIdOf, quotaProbe } from "../platform/quota-state.ts";
 import { clearHealthSnapshot, peekHealthSnapshot, putHealthSnapshot } from "../core/health-cache.ts";
 import { isPlatform } from "../platform/platforms.ts";
 import { accountsOfPlatform, listProviders, provider } from "../platform/providers.ts";
@@ -200,7 +200,7 @@ export async function refreshHealthSnapshot(): Promise<void> {
  *
  * 每一种结论都写 —— 面板要能回答「为什么这里没有数字」：「没填凭据」「凭据
  * 被拒」「问不到」是三件不同的事，只写问到的那几种会把它们全变回「不知道」。
- * 结论带来的副作用（写冷却、交给凭据线）由 lib/core/quota-state.ts 统一做。
+ * 结论带来的副作用（写冷却、交给凭据线）由 lib/platform/quota-state.ts 统一做。
  *
  * 对不上插件（地址认不出）、或者认出的插件没登记：不写。那不是「问过了」，
  * 是没人去问。

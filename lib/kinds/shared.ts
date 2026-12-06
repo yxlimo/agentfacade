@@ -9,10 +9,10 @@ import type { CredentialField, CredentialForm, CredentialOwner, CredentialPlan, 
 import type { HealthSnapshot, TokenPlanView, VendorProbe } from "../upstream/provider-kinds.ts";
 import { isIgnoredPlanWindow } from "../platform/plan-window.ts";
 import { providerSecretId } from "../core/credential-ids.ts";
-import { deadSession } from "../account/session.ts";
+import { deadSession } from "../core/dead-sessions.ts";
 import { listSecrets } from "../store/index.ts";
 import { openPlatformOf } from "../platform/open-platforms.ts";
-import { quotaPluginOfAccount } from "../core/quota-state.ts";
+import { quotaPluginOfAccount } from "../platform/quota-state.ts";
 import { pluginFieldOf, writePluginField } from "../upstream/plugin-credentials.ts";
 import { openPlatformKeyOf, writeOpenPlatformKey } from "../upstream/open-platform-credentials.ts";
 import { peekHealthSnapshot } from "../core/health-cache.ts";

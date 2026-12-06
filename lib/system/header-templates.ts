@@ -171,7 +171,7 @@ export function serializeHeaders(templates: readonly HeaderTemplate[]): string {
 /**
  * 取不到会话时的 400 正文：说清是哪个平台、哪个头、试过哪些来源、怎么配。
  *
- * 来源只列类别，不编具体头名 —— 内置头清单与 body 字段归 lib/route/session-id.ts 定，
+ * 来源只列类别，不编具体头名 —— 内置头清单与 body 字段归 lib/system/session-id.ts 定，
  * 在这里抄一份就会随那一边改而失真。全局设置的名字 SESSION_HEADER 是派单钉死的。
  */
 export function missingSessionMessage(label: string, headerName: string): string {

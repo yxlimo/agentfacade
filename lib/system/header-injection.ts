@@ -7,14 +7,14 @@
 // 去。只有开放平台会走到这里：模拟端（qoder/workbuddy/minimax/zcode）的请求是照
 // 客户端指纹重建的，它们不读 forwardedHeaders，也不读这里的任何东西。
 //
-// 会话标识只从 lib/route/session-id.ts 的 extractSessionKey 取（它走 SESSION_HEADER 设置），
+// 会话标识只从 lib/system/session-id.ts 的 extractSessionKey 取（它走 SESSION_HEADER 设置），
 // 这里不写第二套提取逻辑。取不到时整个请求在上游往返之前被打回，绝不带着一个没
 // 展开的 {session-id} 去问上游。
 
-import { clientForwardHeaders, type HeaderBag } from "../route/agent.ts";
 import type { Json } from "../core/json.ts";
 import { log } from "../core/log.ts";
-import { extractSessionKey } from "../route/session-id.ts";
+import { clientForwardHeaders, type HeaderBag } from "./forward-headers.ts";
+import { extractSessionKey } from "./session-id.ts";
 import {
   missingSessionMessage,
   renderHeaderTemplates,

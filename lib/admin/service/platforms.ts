@@ -36,7 +36,7 @@ import {
 import { refreshOpenPlatformCatalog } from "../../upstream/open-platform-catalog.ts";
 import { isSimulatedClientKind } from "../../upstream/platform-catalog.ts";
 import { allQuotaPlugins } from "../../core/quota-plugin-registry.ts";
-import { quotaPluginOfAccount } from "../../core/quota-state.ts";
+import { quotaPluginOfAccount } from "../../platform/quota-state.ts";
 import { forgetPlatformPolicy, setPlatformPolicy as writePlatformPolicy } from "../../platform/platforms.ts";
 import { accountsOfPlatform } from "../../platform/providers.ts";
 import { openPlatformMessage, platformMessages } from "./platform-view.ts";

@@ -12,7 +12,10 @@
 // database.
 
 import { AuthError } from "../core/auth-error.ts";
-import { authLog, tokenFingerprint, type Credential } from "./credential.ts";
+import { authLog } from "../core/auth-log.ts";
+import { clearDeadSession, deadSession, markSessionDead } from "../core/dead-sessions.ts";
+import { tokenFingerprint } from "../core/token-fingerprint.ts";
+import type { Credential } from "./credential.ts";
 import { configNumber } from "../system/config.ts";
 import { jsonObjectOf } from "../dialect/json-value.ts";
 import { dataDir } from "../core/paths.ts";
@@ -63,7 +66,7 @@ export function clearHint(id: string): string {
  * the generation decides).
  */
 export function writeSession(id: string, session: unknown, options: { force?: boolean } = {}): boolean {
-  deadSessions.delete(id);
+  clearDeadSession(id);
   const stored = getSecret(id);
   if (!options.force && stored && !newer(stampOf(session), stampOf(stored))) return false;
   setSecret(id, "session", session);
@@ -90,18 +93,6 @@ function newer(a: [number, number], b: [number, number]): boolean {
   return a[1] >= b[1];
 }
 
-/**
- * Sessions the platform refused to refresh.
- *
- * A refused refresh token is dead for good: every later attempt gets the same
- * answer, and every attempt costs a round trip to the platform. So the refusal
- * is remembered and answered straight away, until a new session arrives — and
- * writing a session clears the note.
- */
-const deadSessions = new Map<string, { until: number; reason: string }>();
-
-/** How long a refusal is remembered. */
-const DEAD_SESSION_MS = 30 * 60 * 1000;
 
 /**
  * 问平台换一次令牌，最多花多久。
@@ -111,26 +102,6 @@ const DEAD_SESSION_MS = 30 * 60 * 1000;
  */
 const REFRESH_TIMEOUT_MS = configNumber("SESSION_REFRESH_TIMEOUT_MS", 30_000);
 
-/** Remember that this session cannot be refreshed. */
-export function markSessionDead(id: string, reason: string, ms = DEAD_SESSION_MS): void {
-  deadSessions.set(id, { until: Date.now() + ms, reason });
-}
-
-/** The refusal of this session, while it is still remembered. */
-export function deadSession(id: string): string | null {
-  const entry = deadSessions.get(id);
-  if (!entry) return null;
-  if (Date.now() >= entry.until) {
-    deadSessions.delete(id);
-    return null;
-  }
-  return entry.reason;
-}
-
-/** Forget the refusal: the operator asked for another try. */
-export function clearDeadSession(id: string): void {
-  deadSessions.delete(id);
-}
 
 /**
  * 换令牌这件事的骨架。

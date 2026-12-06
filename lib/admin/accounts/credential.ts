@@ -12,10 +12,10 @@ import { kindOf } from "../../upstream/provider-kinds.ts";
 import { platformModuleOfKind } from "../../upstream/platform-module.ts";
 import { openPlatformOf } from "../../platform/open-platforms.ts";
 import { fetchOpenPlatformModels } from "../../upstream/open-platform-catalog.ts";
-import { quotaPluginOfAccount } from "../../core/quota-state.ts";
-import { clearDeadSession } from "../../account/session.ts";
+import { quotaPluginOfAccount } from "../../platform/quota-state.ts";
+import { clearDeadSession } from "../../core/dead-sessions.ts";
 import { openPlatformOfAccount, parseCredentialId } from "../credentials.ts";
-import { credentialsOf } from "../../account/credentials.ts";
+import { credentialsOf } from "../../platform/credentials.ts";
 
 /**
  * 一条凭据 id 指向的东西。

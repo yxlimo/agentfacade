@@ -12,7 +12,7 @@
 
 import type { QuotaView, CreditLotView } from "../upstream/provider-kinds.ts";
 import type { ProviderRow } from "../platform/providers.ts";
-import { quotaProbe } from "../core/quota-state.ts";
+import { quotaProbe } from "../platform/quota-state.ts";
 import type { QuotaPlugin, QuotaProbe } from "../core/quota-plugin-registry.ts";
 import { SENSENOVA_PLATFORM_BASE } from "./config.ts";
 // 插件 id 住在一个没有依赖的地方（lib/sensenova/quota-plugin-id.ts）：本模块与

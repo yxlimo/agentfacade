@@ -47,7 +47,7 @@ export interface UpstreamContext {
    * request the way the desktop client builds it — only the fields they need,
    * everything else in the client's headers is ignored. The open platforms get
    * the request as it is, so the client's headers go along, minus the ones the
-   * gateway owns (see clientForwardHeaders in lib/route/agent.ts).
+   * gateway owns (see clientForwardHeaders in lib/system/forward-headers.ts).
    */
   forwardedHeaders: Record<string, string>;
   /**

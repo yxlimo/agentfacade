@@ -3,13 +3,13 @@
 //   node --experimental-strip-types test/core/quota-state.ts
 //
 // 离线：临时数据目录，不碰网络，不碰真凭据。这里只测通用那一层
-// （lib/core/quota-state.ts）—— 每家插件的翻译由各自的测试管。
+// （lib/platform/quota-state.ts）—— 每家插件的翻译由各自的测试管。
 //
 // 七种状态各自要回答五件事：面板上有没有数字、结论三格（状态 / 恢复时刻 /
 // 一句话）、算不算见底、什么时候恢复、有没有副作用。副作用只查冷却那一行（库里
 // 真的写了什么）与日志：额度这一层不写路由冷却，一行也不该有。
 //
-// 反证（改坏 lib/core/quota-state.ts 之后这个文件必须红）：
+// 反证（改坏 lib/platform/quota-state.ts 之后这个文件必须红）：
 //   1. outOfCreditsOf 改成「有插件就算见底」→ ok 与 missing/unknown 两节红
 //   2. rate_limited 的分支里加回 setCooldown → rate_limited 一节的「没有冷却行」红
 //   3. quotaViewsOf 给 no_quota / blocked 塞回一条占位额度 → no_quota 与
@@ -28,7 +28,7 @@ const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "quota-state-"));
 process.env.FACADE_DATA_DIR = DATA_DIR;
 
 const { applyProbeEffect, outOfCreditsOf, probeOf, quotaConclusionOf, quotaProbe, quotaViewsOf, recoverAtOf } =
-  await import("../../lib/core/quota-state.ts");
+  await import("../../lib/platform/quota-state.ts");
 const { cooldownUntil, setCooldown } = await import("../../lib/route/cooldown.ts");
 // 插件按行上的地址认（这里造的是七牛云的规范地址）：恢复时刻要和路由那边一样
 // 从同一处取（kind.recoverAt 就是按它找插件的），认不出插件两边都读不到时刻。

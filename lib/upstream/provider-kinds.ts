@@ -465,7 +465,7 @@ export interface HealthSnapshot {
    * 额度归插件的那些平台不写上面的表 —— 包括开放平台（数据，插件由平台那一行
    * 指名）与三家插件随 kind 一起登记的平台（SenseNova、TokenRhythm、书生·端砚）。
    *
-   * 存结论而不存原样答复：状态怎么处理是平台的事（lib/core/quota-state.ts），插件只
+   * 存结论而不存原样答复：状态怎么处理是平台的事（lib/platform/quota-state.ts），插件只
    * 管翻译，快照里存的就只能是翻译完的东西。
    */
   plugins: Record<string, Record<string, QuotaProbe>>;

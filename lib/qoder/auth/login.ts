@@ -1,7 +1,8 @@
 // lib/qoder/auth/login.ts — the login: the device flow and the chain that drives it.
 
 import { log } from "../../core/log.ts";
-import { authLog, tokenFingerprint } from "../../account/credential.ts";
+import { authLog } from "../../core/auth-log.ts";
+import { tokenFingerprint } from "../../core/token-fingerprint.ts";
 import { providerSecretId } from "../../platform/providers.ts";
 import type { LoginContext, LoginFlow, LoginTicket, PollResult } from "../../account/login-flow.ts";
 import { CLIENT_ID, POLL_INTERVAL_MS, POLL_TIMEOUT_MS } from "./endpoints.ts";

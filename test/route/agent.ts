@@ -18,7 +18,8 @@
 // pi 自己没有父会话的概念：它的子代理跑在服务端，头上分不出来 —— 靠扩展
 // 补上。
 
-import { detectAgent, detectSession, clientForwardHeaders } from "../../lib/route/agent.ts";
+import { detectAgent, detectSession } from "../../lib/route/agent.ts";
+import { clientForwardHeaders } from "../../lib/system/forward-headers.ts";
 import { check, finish } from "../shared/harness.ts";
 import fs from "node:fs";
 import os from "node:os";

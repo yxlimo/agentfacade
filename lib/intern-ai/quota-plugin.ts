@@ -14,7 +14,7 @@
 import { log } from "../core/log.ts";
 import type { CreditLotView, QuotaView } from "../upstream/provider-kinds.ts";
 import type { ProviderRow } from "../platform/providers.ts";
-import { quotaProbe } from "../core/quota-state.ts";
+import { quotaProbe } from "../platform/quota-state.ts";
 import type { QuotaPlugin, QuotaProbe } from "../core/quota-plugin-registry.ts";
 import { INTERN_AI_DISCOVERY_BASE } from "./config.ts";
 // 插件 id 住在一个没有依赖的地方（lib/intern-ai/quota-plugin-id.ts）：本模块与

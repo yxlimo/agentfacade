@@ -13,7 +13,7 @@
 // 「现在该用哪个账号」的答案，不是每次请求现算的次序。
 
 import { peekHealthSnapshot } from "../core/health-cache.ts";
-import { quotaPluginIdOf } from "../core/quota-state.ts";
+import { quotaPluginIdOf } from "../platform/quota-state.ts";
 import type { HealthSnapshot, QuotaView } from "../upstream/provider-kinds.ts";
 
 /** 一个账号的余额，按「赠金什么时候到期」关心。 */
@@ -46,7 +46,7 @@ const pinned = new Map<string, string>();
 /**
  * 快照里这个平台每个账号的额度视图。
  *
- * 插件按平台行的地址认（lib/core/quota-state.ts 的 quotaPluginIdOf）：对不上插件就
+ * 插件按平台行的地址认（lib/platform/quota-state.ts 的 quotaPluginIdOf）：对不上插件就
  * 没有余额可读，那是「不知道」，不是「没钱」。
  */
 function readFromSnapshot(platform: string): Record<string, QuotaView[]> {

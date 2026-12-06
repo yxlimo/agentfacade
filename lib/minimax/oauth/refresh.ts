@@ -2,7 +2,8 @@
 // refresh that keeps it alive.
 import { AuthError } from "../../core/auth-error.ts";
 import type { Credential } from "../../account/credential.ts";
-import { clearHint, ensureCredential as ensureCredentialShared, deadSession, refreshSessionFlow, toCredential as credentialFromSession, type CredentialCache } from "../../account/session.ts";
+import { deadSession } from "../../core/dead-sessions.ts";
+import { clearHint, ensureCredential as ensureCredentialShared, refreshSessionFlow, toCredential as credentialFromSession, type CredentialCache } from "../../account/session.ts";
 import { deleteSecret } from "../../store/index.ts";
 import { AUDIENCE, CACHE_MS, CLIENT_ID, ORIGIN, REFRESH_BUFFER_MS, SCOPES, sessionId } from "./endpoints.ts";
 import { parseGrant, postForm, sessionFromGrant } from "./shared.ts";

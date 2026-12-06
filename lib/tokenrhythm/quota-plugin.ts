@@ -13,7 +13,7 @@
 
 import type { BalanceLotView, QuotaView } from "../upstream/provider-kinds.ts";
 import type { ProviderRow } from "../platform/providers.ts";
-import { quotaProbe } from "../core/quota-state.ts";
+import { quotaProbe } from "../platform/quota-state.ts";
 import type { QuotaPlugin, QuotaProbe } from "../core/quota-plugin-registry.ts";
 import { tokenRhythmStatuses, type TokenRhythmAccountStatus } from "./wallet.ts";
 import { TOKENRHYTHM_INFER_BASE } from "./config.ts";

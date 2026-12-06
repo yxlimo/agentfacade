@@ -38,7 +38,7 @@ function show(value: unknown): string {
 }
 
 const { addAccount, provider } = await import("../../../lib/platform/providers.ts");
-const { credentialsOf } = await import("../../../lib/account/credentials.ts");
+const { credentialsOf } = await import("../../../lib/platform/credentials.ts");
 const { listAccounts, listCredentials } = await import("../../../lib/admin/accounts/views.ts");
 const { setProviderKeys } = await import("../../../lib/admin/credentials.ts");
 const { allKinds, credentialsOfKind, selectableKinds } = await import("../../../lib/upstream/provider-kinds.ts");
@@ -263,7 +263,7 @@ registerQuotaPlugin({
  * 只有 openai 那一族认额度插件：anthropic 声明过自己没有额度接口
  * （lib/kinds/anthropic.ts 的 declareNoQuotaPlugin），给它认插件就是多出两格永远
  * 没人问的凭据 —— 而面板画的格数与服务端要的段数得是同一个数（凭据计划按平台
- * 行的 kind 走，lib/core/quota-state.ts 的 quotaPluginOfAccount）。
+ * 行的 kind 走，lib/platform/quota-state.ts 的 quotaPluginOfAccount）。
  */
 const OPEN_PLATFORMS = ["openai", "anthropic"] as const;
 
@@ -502,7 +502,7 @@ section("会话的状态");
  * 没有它们的话，把 sessionSlot 里的 refused/expiresAt 改成「永不过期、永不作废」
  * 也能全绿 —— 那正是等价性证据里最大的洞。
  */
-const { markSessionDead, clearDeadSession } = await import("../../../lib/account/session.ts");
+const { markSessionDead, clearDeadSession } = await import("../../../lib/core/dead-sessions.ts");
 
 // ① 记录在，但 expiresAtMs 已过 → EXPIRED（不是「还能用」，也不是「没配」）。
 {

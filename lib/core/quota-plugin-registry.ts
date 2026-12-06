@@ -6,7 +6,7 @@
 // 谁先求值不一定，`const PLUGINS = new Map()` 住在环上时先到的登记撞过 TDZ。
 // 现在登记不在求值期发生，这个文件也不引任何领域目录，谁先谁后都拿得到它。
 
-import type { QuotaState } from "./quota-state.ts";
+import type { QuotaState } from "../platform/quota-state.ts";
 import type { QuotaView } from "../upstream/provider-kinds.ts";
 import type { ProviderRow } from "../platform/providers.ts";
 

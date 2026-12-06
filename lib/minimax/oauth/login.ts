@@ -1,7 +1,8 @@
 // lib/minimax/oauth/login.ts — the browser login, and the login flow the panel
 // drives (the composition root registers it for the `minimax` kind).
 import { log } from "../../core/log.ts";
-import { authLog, tokenFingerprint } from "../../account/credential.ts";
+import { authLog } from "../../core/auth-log.ts";
+import { tokenFingerprint } from "../../core/token-fingerprint.ts";
 import { providerSecretId } from "../../platform/providers.ts";
 import type { LoginContext, LoginFlow, LoginTicket, PollResult } from "../../account/login-flow.ts";
 import { AUDIENCE, CLIENT_ID, DEVICE_POLL_INTERVAL_MS, DEVICE_POLL_TIMEOUT_MS, SCOPES, dataDir, sessionId } from "./endpoints.ts";

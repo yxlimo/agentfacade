@@ -1,4 +1,7 @@
-// test/route/session-id.ts — 会话标识提取（lib/route/session-id.ts）的自测（全部离线）。
+// test/route/session-id.ts — 会话标识提取（lib/system/session-id.ts）的自测（全部离线）。
+//
+// 用例文件留在 test/route/ 是因为门禁任务（mise.toml 的 test:route:session-id）按这个
+// 路径跑它 —— 按镜像规则该在 test/system/，挪过去要同时改门禁，留给主代理。
 //
 //   node --experimental-strip-types test/route/session-id.ts
 //
@@ -9,7 +12,7 @@
 
 import "../shared/data-dir-setup.ts";
 import { configOverride, reloadConfig } from "../../lib/system/config.ts";
-import { extractSessionKey, sessionHeaderNames, SESSION_HEADERS } from "../../lib/route/session-id.ts";
+import { extractSessionKey, sessionHeaderNames, SESSION_HEADERS } from "../../lib/system/session-id.ts";
 import type { Json } from "../../lib/core/json.ts";
 import { check, section, finish } from "../shared/harness.ts";
 

@@ -4,7 +4,7 @@ import { configFlag, configNumber } from "../../system/config.ts";
 import { workbuddyCatalog } from "../../workbuddy/catalog.ts";
 import { maxTotals, usageTotals } from "../../store/usage.ts";
 import { kindOf } from "../../upstream/provider-kinds.ts";
-import { sessionHeaderNames } from "../../route/session-id.ts";
+import { sessionHeaderNames } from "../../system/session-id.ts";
 import type { UpstreamContext } from "../upstreams/index.ts";
 import type { PlatformAvailability, PlatformState } from "../availability.ts";
 import type { RoutingContext } from "../routes.ts";

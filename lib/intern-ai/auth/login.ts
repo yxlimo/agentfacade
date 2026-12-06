@@ -6,7 +6,7 @@ import {
   internAiCredentials,
   internAiDiscoveryKey,
 } from "../config.ts";
-import { tokenFingerprint } from "../../account/credential.ts";
+import { tokenFingerprint } from "../../core/token-fingerprint.ts";
 import { setSecret } from "../../store/index.ts";
 import { InternAiError, classify } from "./errors.ts";
 import { USER_AGENT, TIMEOUT_MS, readJson } from "./http.ts";

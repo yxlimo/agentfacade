@@ -1,25 +1,28 @@
-// lib/account/credentials.ts — 一个账号名下的凭据，读出来是什么样。
+// lib/platform/credentials.ts — 一个账号名下的凭据，读出来是什么样。
 //
 // Why here: platform-state judgment (lib/platform/platform-state/judgment.ts) has
 // to ask "does this account have a usable inference credential", and so does the
-// router. Those two must not import the admin API to find out — the readers used
-// to live in lib/admin/accounts/views.ts, which is why the response layer had an
-// edge into the panel layer. The readers are account facts, not panel facts; the
-// panel view (AccountView / listAccounts / listCredentials) stays in lib/admin.
+// router. The readers used to live in lib/admin/accounts/views.ts (which is why
+// the response layer had an edge into the panel layer), then in lib/account/,
+// which made the platform layer import the account layer — the account layer is
+// the one that reads provider rows, so the edge ran upward. The reader only ever
+// needs a provider row and a kind's slot declarations, both of which live here
+// and in lib/upstream: it is a platform fact, not account behaviour. The panel
+// view (AccountView / listAccounts / listCredentials) stays in lib/admin.
 //
 // 凭据挂在账号下面：secrets 表里的 id 已经说明了它是谁的（session:provider:<账号>、
 // key:provider:<账号>:<后缀>）。这里把那些 id 读成面板与判定都能用的形状：这个账号
 // 手上有几条凭据，每条的状态如何。敏感的值只写不读：给出的是掩码与指纹。
 
 import crypto from "node:crypto";
-import { tokenFingerprint } from "./credential.ts";
-import { provider, type ProviderRow } from "../platform/providers.ts";
+import { tokenFingerprint } from "../core/token-fingerprint.ts";
 import { credentialsOfKind, kindOf, type CredentialSlot, type SlotReading } from "../upstream/provider-kinds.ts";
 // The kinds register themselves; importing the file is what makes them known.
 // 这一条 import 绕成 credentials → kinds → … → platform-state → credentials 的环，
 // 所以环上的模块不能在求值期读别人的常量（这里读的都是函数，调用时才取值）。
 import "../kinds/index.ts";
 import { CredentialState } from "../gen/agentfacade/admin/v1/admin_pb.ts";
+import { provider, type ProviderRow } from "./providers.ts";
 
 /** 一条凭据。 */
 export interface CredentialRow {

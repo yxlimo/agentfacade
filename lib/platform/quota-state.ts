@@ -15,10 +15,10 @@
 import { accountRecoveryAtMs } from "../platform/platform-state.ts";
 import { listCooldowns } from "../route/cooldown.ts";
 import { openPlatformOf, OPEN_PLATFORM_KIND_NAME } from "../platform/open-platforms.ts";
-import { quotaPluginForBaseUrl, type QuotaPlugin } from "./quota-plugin-registry.ts";
+import { quotaPluginForBaseUrl, type QuotaPlugin } from "../core/quota-plugin-registry.ts";
 import type { HealthSnapshot, QuotaView } from "../upstream/provider-kinds.ts";
-import type { ProviderRow } from "../platform/providers.ts";
-import type { QuotaProbe } from "./quota-plugin-registry.ts";
+import type { ProviderRow } from "./providers.ts";
+import type { QuotaProbe } from "../core/quota-plugin-registry.ts";
 
 /**
  * 这个账号的额度归哪个插件问。

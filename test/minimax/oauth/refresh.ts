@@ -77,7 +77,8 @@ await new Promise<void>((resolve) => fake.listen(0, "127.0.0.1", resolve));
 const port = (fake.address() as { port: number }).port;
 process.env.MINIMAX_OAUTH_ORIGIN = `http://127.0.0.1:${port}`;
 
-const { writeSession, clearDeadSession } = await import("../../../lib/account/session.ts");
+const { writeSession } = await import("../../../lib/account/session.ts");
+const { clearDeadSession } = await import("../../../lib/core/dead-sessions.ts");
 const { providerSecretId } = await import("../../../lib/platform/providers.ts");
 const { ensureCredential, refreshSession } = await import("../../../lib/minimax/oauth.ts");
 
