@@ -1,7 +1,14 @@
-// lib/kinds/minimax.ts — the MiniMax Code kind.
+// lib/minimax/kind.ts — the MiniMax Code kind.
 //
 // MiniMax Code is the closed client's gateway: a device login, an Anthropic
 // endpoint, one session per account.
+//
+// It sits next to the platform module (./index.ts) rather than in lib/kinds/:
+// everything it answers is a MiniMax fact — which credential opens the door,
+// which models this client sees, when the plan runs out — so the file belongs
+// in the vendor's directory and the module that declares the platform is the
+// only thing that reads it. lib/kinds/ keeps the parts every kind shares
+// (./shared.ts) and the two open platforms, which have no vendor directory.
 
 import { isIgnoredPlanWindow } from "../platform/plan-window.ts";
 import {
@@ -16,15 +23,15 @@ import {
   type QuotaView,
   type TokenPlanView,
   sessionOnlyPlan,
-} from "./shared.ts";
-import { credentialStatus as minimaxCredentialStatus, loginAtMs as minimaxLoginAtMs } from "../minimax/auth.ts";
+} from "../kinds/shared.ts";
+import { credentialStatus as minimaxCredentialStatus, loginAtMs as minimaxLoginAtMs } from "./auth.ts";
 import { CredentialState } from "../gen/agentfacade/admin/v1/admin_pb.ts";
-import { refreshSession as refreshMiniMaxSession } from "../minimax/oauth.ts";
-import { runMiniMaxBenefits } from "../minimax/checkin.ts";
-import { MINIMAX_MODELS, minimaxCatalogModels } from "../minimax/models.ts";
-import { isLotExpired, type CreditLot } from "../minimax/points.ts";
-import type { MiniMaxQuotaWindow } from "../minimax/credits.ts";
-import { MINIMAX_UPSTREAM } from "../minimax/transport.ts";
+import { refreshSession as refreshMiniMaxSession } from "./oauth.ts";
+import { runMiniMaxBenefits } from "./checkin.ts";
+import { MINIMAX_MODELS, minimaxCatalogModels } from "./models.ts";
+import { isLotExpired, type CreditLot } from "./points.ts";
+import type { MiniMaxQuotaWindow } from "./credits.ts";
+import { MINIMAX_UPSTREAM } from "./transport.ts";
 import { platformRow } from "../upstream/provider-kinds.ts";
 
 /** 这一账号那两次探测的结论（余额、套餐）。 */

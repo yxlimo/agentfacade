@@ -165,18 +165,39 @@ equal("九个模块文件都不做登记（只是声明）", registrationHits, [
  * kind 文件也在 router 之下
  * ------------------------------------------------------------------ */
 
-// 模块文件只是声明，真正的 kind 建在 lib/kinds/ 里。这些文件是模块文件直接依赖
-// 的东西，方向必须一样：kinds 在 router/route/admin 之下，为了一个常量（协议版本
-// 头、被无视的套餐窗口）往上引，整条依赖就倒过来了。
+// 模块文件只是声明，真正的 kind 是模块身上那一格。kind 的实现有两处，都在
+// router/route/admin 之下，方向必须一样：为了一个常量（协议版本头、被无视的
+// 套餐窗口）往上引，整条依赖就倒过来了。
+//
+//   lib/kinds/          没有厂商目录的两个开放平台，加上各 kind 共用的那一份
+//   lib/<vendor>/kind.ts 跟着平台搬回自家目录的 kind（MiniMax 先搬的，其余三家
+//                       照同一个模板）：它与模块文件在同一个目录里，是模块
+//                       直接依赖的东西，判据一个字都不能松
+//
+// 扫描面按目录列而不是按文件列：搬走一家就少看一眼，这条闸门就等于白开了。
 //
 // catalog 尤其不能值引：它是「一个模型长什么样」，各家 kind 拿它拼自己的目录
 // （见各家 models.ts 的 *CatalogModels）。值边一反就是 kinds 与 catalog 的环，
 // 代价还是最实的那种 —— 为了一个纯函数把整条平台链拉起来。
 // `import type` 不算：类型在求值期不存在，不会把那一层拉起来。
-const KIND_FILES = fs
-  .readdirSync(path.join(REPO, "lib/kinds"))
-  .filter((name) => name.endsWith(".ts"))
-  .map((name) => `lib/kinds/${name}`);
+const KIND_FILES = [
+  ...fs
+    .readdirSync(path.join(REPO, "lib/kinds"))
+    .filter((name) => name.endsWith(".ts"))
+    .map((name) => `lib/kinds/${name}`),
+  ...fs
+    .readdirSync(path.join(REPO, "lib"), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => `lib/${entry.name}/kind.ts`)
+    .filter((file) => fs.existsSync(path.join(REPO, file))),
+];
+// 扫描面先钉一下：目录改名、或者厂商 kind 又挪了地方而这一行没跟着走时，
+// 下面的「零命中」会变成假绿（它什么都不看也全绿）。
+check(
+  "kind 文件扫到了：lib/kinds 的那几份 + 搬回厂商目录的 lib/minimax/kind.ts",
+  KIND_FILES.includes("lib/minimax/kind.ts") && KIND_FILES.includes("lib/kinds/shared.ts"),
+  KIND_FILES.join(", "),
+);
 const KIND_FORBIDDEN = ["/router/", "/route/", "/admin/", "/catalog/"];
 
 const kindHits: string[] = [];
@@ -366,7 +387,7 @@ section("先 import 声明文件、再 import 组合根：不炸（三家用例�
 // 顺序只有在独立进程里才复现得出来，所以每条都开一个子进程。
 const DECLARING_FIRST = [
   "../../lib/kinds/zcode.ts",
-  "../../lib/kinds/minimax.ts",
+  "../../lib/minimax/kind.ts",
   "../../lib/sensenova/auth/flow.ts",
   "../../lib/tokenrhythm/accounts.ts",
   // 这一条必须从 checkin 起：从 oauth/login.ts 起会把 endpoints.ts 先求值完，

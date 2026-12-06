@@ -13,7 +13,7 @@
 //   1. 六种判定：积分与开关的四种组合、读不到退回旧行为、plan 有额度、视频窗口；
 //   2. 套餐额度只走会话，没有会话就不打上游。
 //
-// 剩下的两段主体不在 lib/minimax：判定那一段是 lib/kinds/minimax.ts，套餐额度
+// 剩下的两段主体不在 lib/minimax：判定那一段是 lib/minimax/kind.ts，套餐额度
 // 那一段是 lib/minimax/health.ts。按镜像路径它们该落在 test/kinds/ 与
 // test/admin/ 下，那两处由别的单子写，所以这段先留在这里。
 

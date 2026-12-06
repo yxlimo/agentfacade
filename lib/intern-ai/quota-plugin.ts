@@ -142,7 +142,7 @@ export function internAiOutOfCredits(balance: InternAiBalance): boolean {
  * 什么时候回来。
  *
  * 见底的窗口自己说了恢复时刻：两个窗口都见底取较晚的 —— 少一个都不行（与
- * lib/kinds/minimax.ts 的 planRecovery 同一套取舍）。窗口没说就退回「最早到期的
+ * lib/minimax/kind.ts 的 planRecovery 同一套取舍）。窗口没说就退回「最早到期的
  * 那一批墨点」。与 lib/intern-ai/register.ts 的那一份逐字相同。
  */
 export function internAiRecoverAt(credits: InternAiCredits): number | null {

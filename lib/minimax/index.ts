@@ -5,7 +5,7 @@
 // Importing this file registers nothing.
 
 import type { PlatformLoginFlow, PlatformModule } from "../upstream/platform-module.ts";
-import { minimaxKind } from "../kinds/minimax.ts";
+import { minimaxKind } from "./kind.ts";
 import { minimaxLoginFlow } from "./oauth/login.ts";
 import { minimaxHealth } from "./health.ts";
 import { minimaxCredential } from "./credential.ts";
