@@ -18,6 +18,7 @@ import type { InternAiSession } from "./auth.ts";
 // 计费的形状与读法只在 lib/catalog/catalog-billing.ts（描述符表 + 读取器）：这个平台把
 // 每 token 的美元价格塞在按模态分的数组里，拆法归那张表。
 import { billingFor, type ModelBilling } from "../catalog/catalog-billing.ts";
+import type { CatalogModel } from "../catalog/catalog-models.ts";
 // 上游的答复是什么形状由上游定：读字段前先收窄。
 import { jsonObjectOf } from "../dialect/json-value.ts";
 
@@ -228,4 +229,21 @@ export function mergeCatalogModels(
       ...(model.billing ? { billing: model.billing } : {}),
     };
   });
+}
+
+/**
+ * 合成好的清单摆成目录的形状。
+ *
+ * 上下文长度是平台报的；输出上限平台没报，所以这里也没有 —— 客户端问多少
+ * 就发多少。
+ */
+export function internAiCatalogModels(models: InternAiCatalogModel[]): CatalogModel[] {
+  return models.map((m) => ({
+    id: m.id,
+    displayName: m.name || m.id,
+    reasoning: m.reasoning,
+    toolCall: m.toolCall,
+    ...(m.contextLength > 0 ? { contextWindow: m.contextLength } : {}),
+    ...(m.billing ? { billing: m.billing } : {}),
+  }));
 }

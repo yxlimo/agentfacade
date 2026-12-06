@@ -4,14 +4,13 @@
 //
 // 离线：一个临时数据目录，不起服务，不发请求，不碰真凭据。
 //
-// 这个函数（catalogModelsFromRow）原来住在 lib/catalog/catalog-models.ts，可它只读
-// 平台那一行、不写行 —— 读行的形状是 upstream 那一层的事，kinds 只该看到 upstream。
-// 所以它搬进了 lib/upstream/catalog-models.ts，catalog 那一份改成再导出。
+// 这个函数（catalogModelsFromRow）只读平台那一行、不写行 —— 读行的形状是 upstream
+// 那一层的事，所以它只住在这里。lib/catalog/catalog-models.ts 只剩「一个模型长什么
+// 样」那个形状，连转口都不做：转口会让 kinds 与 catalog 互相值引，回头就是一个环。
 //
-// 这一条钉的是搬家之后**新家**的规矩（旧路径的集成断言还在
-// test/platform/open-platforms.ts，两边都要绿）：
+// 这一条钉的是**只有一个家**：
 //
-//   1. 两处是同一个函数：再导出不是抄一份
+//   1. catalog 那一份不再有这个函数 —— 谁搬回去、或者再加一层再导出，这里就红
 //   2. 行读不到：用调用方给的代码目录，不拿别的东西顶
 //   3. 行在、目录是空的：空数组 —— 不退回代码目录（那会让删掉的平台自己回来）
 //   4. 行里有什么、按什么顺序：行说了算
@@ -25,13 +24,12 @@ const { createOpenPlatform, syncPlatformModels } = await import("../../lib/platf
 const { catalogModelsFromRow, minimalCatalogModel } = await import("../../lib/upstream/catalog-models.ts");
 const fromCatalog = await import("../../lib/catalog/catalog-models.ts");
 
-section("两处是同一个函数");
+section("只有一个家");
 
 check(
-  "catalog 那一份是再导出，不是抄一份",
-  fromCatalog.catalogModelsFromRow === catalogModelsFromRow &&
-    fromCatalog.minimalCatalogModel === minimalCatalogModel,
-  "import 到的不是同一个引用",
+  "catalog 那一份不再有这个函数（目录那一层只声明形状）",
+  !("catalogModelsFromRow" in fromCatalog) && !("minimalCatalogModel" in fromCatalog),
+  "lib/catalog/catalog-models.ts 又把读行的函数转口了一遍",
 );
 
 section("行读不到 / 行是空的");

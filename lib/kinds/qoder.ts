@@ -3,7 +3,6 @@
 // One row per region: global and cn are two platforms of the same kind, each
 // with its own path and its own session.
 
-import { qoderCatalogModels } from "../catalog/catalog-models.ts";
 import {
   currentHealthSnapshot,
   fromUpstreamStatus,
@@ -20,7 +19,7 @@ import { platformRow } from "../upstream/provider-kinds.ts";
 import { CredentialState } from "../gen/agentfacade/admin/v1/admin_pb.ts";
 import { loadSession as loadQoderSession, qoderStatus, regionOf as qoderRegionOf } from "../qoder/auth.ts";
 import { refreshSession as refreshQoderSession } from "../qoder/auth.ts";
-import { qoderModelsForRegion } from "../qoder/models.ts";
+import { qoderCatalogModels, qoderModelsForRegion } from "../qoder/models.ts";
 import { ENDPOINTS as QODER_ENDPOINTS, LEGACY_PATH as QODER_LEGACY_PATH } from "../qoder/auth.ts";
 import { runQoderBenefits } from "../qoder/benefits.ts";
 

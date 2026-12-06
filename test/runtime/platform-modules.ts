@@ -165,12 +165,19 @@ equal("九个模块文件都不做登记（只是声明）", registrationHits, [
  * kind 文件也在 router 之下
  * ------------------------------------------------------------------ */
 
-// 模块文件只是声明，真正的 kind 建在 lib/kinds/ 里。那三个文件是模块文件直接依赖
+// 模块文件只是声明，真正的 kind 建在 lib/kinds/ 里。这些文件是模块文件直接依赖
 // 的东西，方向必须一样：kinds 在 router/route/admin 之下，为了一个常量（协议版本
-// 头、被无视的套餐窗口）往上引，整条依赖就倒过来了。`import type` 不算 —— 类型在
-// 求值期不存在，不会把那一层拉起来。
-const KIND_FILES = ["lib/kinds/openai.ts", "lib/kinds/anthropic.ts", "lib/kinds/shared.ts"];
-const KIND_FORBIDDEN = ["/router/", "/route/", "/admin/"];
+// 头、被无视的套餐窗口）往上引，整条依赖就倒过来了。
+//
+// catalog 尤其不能值引：它是「一个模型长什么样」，各家 kind 拿它拼自己的目录
+// （见各家 models.ts 的 *CatalogModels）。值边一反就是 kinds 与 catalog 的环，
+// 代价还是最实的那种 —— 为了一个纯函数把整条平台链拉起来。
+// `import type` 不算：类型在求值期不存在，不会把那一层拉起来。
+const KIND_FILES = fs
+  .readdirSync(path.join(REPO, "lib/kinds"))
+  .filter((name) => name.endsWith(".ts"))
+  .map((name) => `lib/kinds/${name}`);
+const KIND_FORBIDDEN = ["/router/", "/route/", "/admin/", "/catalog/"];
 
 const kindHits: string[] = [];
 for (const file of KIND_FILES) {
@@ -180,10 +187,36 @@ for (const file of KIND_FILES) {
     if (!line.startsWith("import ") && !line.startsWith("export ")) continue;
     if (line.startsWith("import type ")) continue;
     const specifier = line.slice(line.indexOf('"') + 1, line.lastIndexOf('"'));
+    // 生成的契约（lib/gen/…/admin/v1/admin_pb.ts）里也带着 "admin" 这个词，但它
+    // 不是 lib/admin 那一层：跳过 /gen/，否则这条判据只认住了路径碎片。
+    if (specifier.includes("/gen/")) continue;
     if (KIND_FORBIDDEN.some((prefix) => specifier.includes(prefix))) kindHits.push(`${file}: ${line}`);
   }
 }
-equal("三个 kind 文件都不值引 router/route/admin", kindHits, []);
+equal("kind 文件都不值引 router/route/admin/catalog（目录那一层只以类型被看见）", kindHits, []);
+
+/* ------------------------------------------------------------------ *
+ * 目录那一层只站在脚下
+ * ------------------------------------------------------------------ */
+
+// lib/catalog 是「一个模型长什么样」和它的几条纯读法。它不该认识注册表、路由、
+// 面板与平台行：一旦它往上长一条值边，kinds（要那个形状）与 catalog 就是一个环
+// —— 环的代价是求值顺序，而注册表正是最怕求值顺序的那一层。
+const CATALOG_FORBIDDEN = ["/upstream/", "/router/", "/route/", "/admin/", "/platform/"];
+
+const catalogHits: string[] = [];
+for (const name of fs.readdirSync(path.join(REPO, "lib/catalog")).filter((row) => row.endsWith(".ts"))) {
+  const file = `lib/catalog/${name}`;
+  const body = fs.readFileSync(path.join(REPO, file), "utf8");
+  for (const line of body.split("\n")) {
+    // 值引与值转出都算边：转出同样会在求值期把那一层拉起来。
+    if (!line.startsWith("import ") && !line.startsWith("export ")) continue;
+    if (line.startsWith("import type ")) continue;
+    const specifier = line.slice(line.indexOf('"') + 1, line.lastIndexOf('"'));
+    if (CATALOG_FORBIDDEN.some((prefix) => specifier.includes(prefix))) catalogHits.push(`${file}: ${line}`);
+  }
+}
+equal("目录那一层一条值边都不往上看（注册表 / 路由 / 面板 / 平台行）", catalogHits, []);
 
 
 /* ------------------------------------------------------------------ *

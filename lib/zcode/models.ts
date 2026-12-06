@@ -37,6 +37,8 @@
 //
 // 依据：docs/zcode/FINDINGS.md §8、§9。
 
+import type { CatalogModel } from "../catalog/catalog-models.ts";
+
 export interface ZcodeModel {
   id: string;
   displayName: string;
@@ -164,4 +166,17 @@ export function zcodeEffortFor(id: string, wanted: string): string {
     }
   }
   return best;
+}
+
+/** ZCode 的模型目录（内置的静态表）。 */
+export function zcodeCatalogModels(models: ZcodeModel[]): CatalogModel[] {
+  return models.map((m) => ({
+    id: m.id,
+    displayName: m.displayName,
+    reasoning: m.reasoning,
+    toolCall: m.toolCall,
+    contextWindow: m.context,
+    maxOutputTokens: m.output,
+    ...(m.efforts.length ? { effortOptions: [...m.efforts] } : {}),
+  }));
 }

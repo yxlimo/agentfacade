@@ -3,7 +3,6 @@
 // The plan is a bucket of tokens, and the endpoint speaks the Anthropic dialect
 // (lib/zcode/transport.ts).
 
-import { zcodeCatalogModels } from "../catalog/catalog-models.ts";
 import {
   fromUpstreamStatus,
   type ProviderKind,
@@ -16,7 +15,7 @@ import {
 } from "./shared.ts";
 import { loadSession, zcodeStatus } from "../zcode/auth.ts";
 import { platformRow, type ZcodeClaimSnapshot } from "../upstream/provider-kinds.ts";
-import { zcodeModelsInUse } from "../zcode/models.ts";
+import { zcodeCatalogModels, zcodeModelsInUse } from "../zcode/models.ts";
 import { zcodeMessagesUrl } from "../zcode/transport.ts";
 import { peekHealthSnapshot } from "../core/health-cache.ts";
 import { CredentialState } from "../gen/agentfacade/admin/v1/admin_pb.ts";

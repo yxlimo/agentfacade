@@ -790,7 +790,7 @@ section("模型参数：按路径表取");
 // 各家上游同一件事用不同的名字报。这里不按平台验形状：同一张路径表喂不同的
 // JSON，取到了就是取到了；换一份表也换一个结果（证明取的是表，不是另写的判断）。
 const { parseModelList, traitsFromEntry, TRAIT_PATHS } = await import("../../lib/upstream/open-platform-catalog.ts");
-const { catalogModelsFromRow } = await import("../../lib/catalog/catalog-models.ts");
+const { catalogModelsFromRow } = await import("../../lib/upstream/catalog-models.ts");
 
 /** 一条清单条目自己的参数（名字都叫 m，只比参数）。 */
 function traitsOf(entry: object): Record<string, unknown> {

@@ -1,18 +1,16 @@
-// lib/catalog-models.ts — the model list, one shape whatever the client wants.
+// lib/catalog/catalog-models.ts — the model list, one shape whatever the client wants.
 //
-// The models of every upstream, rendered into the shape the list uses. It
-// lives on its own so the provider registry (lib/kinds.ts) and the router can
-// both use it without importing each other.
+// 这一层只有形状：一个模型在目录里长什么样。造它的地方不在这里 —— 平台那一行拼
+// 出来的那一份在 lib/upstream/catalog-models.ts，各家代码表拼出来的那一份在各自
+// 的 lib/<vendor>/models.ts（qoderCatalogModels 那类），把几份合起来发布的是
+// lib/router 一侧。
+//
+// 所以这里是叶子：只声明形状，不引平台、不引注册表、不引路由。它被谁都读得到，
+// 正是「目录的那一格」不该绑在某一家身上的缘故。
 
-import { QODER_EFFORTS, qoderCredits, qoderLabel, type QoderModel } from "../qoder/models.ts";
-import { workbuddyLabel, type WorkBuddyModel } from "../workbuddy/models.ts";
 // 计费的形状只在那一处定义（见 lib/catalog-billing.ts）：这一层只带着它走，
 // 不重新拆一遍币种与单位。
 import type { ModelBilling } from "./catalog-billing.ts";
-import type { MiniMaxModel } from "../minimax/models.ts";
-import type { ZcodeModel } from "../zcode/models.ts";
-import type { SenseNovaModel } from "../sensenova/models.ts";
-import type { InternAiCatalogModel } from "../intern-ai/models.ts";
 
 /** A model, the same whatever the shape the client wants it in. */
 export interface CatalogModel {
@@ -59,108 +57,3 @@ export interface CatalogModel {
   billing?: ModelBilling;
 }
 
-export function qoderCatalogModels(models: QoderModel[]): CatalogModel[] {
-  return models.map((m) => ({
-    id: m.id,
-    displayName: qoderLabel(m),
-    reasoning: m.reasoning,
-    toolCall: true,
-    contextWindow: m.context,
-    maxOutputTokens: m.maxOutput,
-    // A tier accepts a thinking level; a pinned model either thinks or does not,
-    // and the list says which.
-    ...(m.kind === "tier" ? { effortOptions: [...QODER_EFFORTS] } : {}),
-    ...(m.backend ? { backend: m.backend } : {}),
-    credits: qoderCredits(m.multiplier),
-  }));
-}
-
-export function workbuddyCatalogModels(models: WorkBuddyModel[]): CatalogModel[] {
-  return models.map((m) => ({
-    id: m.id,
-    displayName: workbuddyLabel(m),
-    reasoning: m.reasoning,
-    toolCall: m.tools,
-    contextWindow: m.context,
-    maxOutputTokens: m.maxOutput,
-    ...(m.efforts.length ? { effortOptions: [...m.efforts] } : {}),
-    // A null multiplier means the client config states none, which is not the
-    // same as free: the list says nothing about the price.
-    ...(m.credits === null ? {} : { credits: m.credits }),
-  }));
-}
-
-export function minimaxCatalogModels(models: MiniMaxModel[]): CatalogModel[] {
-  return models.map((m) => ({
-    id: m.id,
-    displayName: m.display_name,
-    reasoning: m.reasoning,
-    toolCall: m.tool_call,
-    contextWindow: m.context,
-    maxOutputTokens: m.output,
-    effortOptions: m.effortOptions,
-  }));
-}
-
-/** ZCode 的模型目录（内置的静态表）。 */
-export function zcodeCatalogModels(models: ZcodeModel[]): CatalogModel[] {
-  return models.map((m) => ({
-    id: m.id,
-    displayName: m.displayName,
-    reasoning: m.reasoning,
-    toolCall: m.toolCall,
-    contextWindow: m.context,
-    maxOutputTokens: m.output,
-    ...(m.efforts.length ? { effortOptions: [...m.efforts] } : {}),
-  }));
-}
-
-/**
- * SenseNova 的模型目录。
- *
- * 能力是平台自己报的（supported_features 里有 tools、reasoning），上下文长度
- * 与输出上限也是（context_length、max_output_length）。平台没报的那一项这里
- * 就没有 —— 不拿别的数来填。
- */
-export function senseNovaCatalogModels(models: SenseNovaModel[]): CatalogModel[] {
-  return models.map((m) => ({
-    id: m.id,
-    displayName: m.name || m.id,
-    reasoning: m.features.includes("reasoning"),
-    toolCall: m.features.includes("tools"),
-    ...(m.contextLength > 0 ? { contextWindow: m.contextLength } : {}),
-    ...(m.maxOutputLength > 0 ? { maxOutputTokens: m.maxOutputLength } : {}),
-    ...(m.billing ? { billing: m.billing } : {}),
-  }));
-}
-
-/**
- * 书生·端砚的模型目录。
- *
- * 上下文长度是平台报的；输出上限平台没报，所以这里也没有 —— 客户端问多少
- * 就发多少。
- */
-export function internAiCatalogModels(models: InternAiCatalogModel[]): CatalogModel[] {
-  return models.map((m) => ({
-    id: m.id,
-    displayName: m.name || m.id,
-    reasoning: m.reasoning,
-    toolCall: m.toolCall,
-    ...(m.contextLength > 0 ? { contextWindow: m.contextLength } : {}),
-    ...(m.billing ? { billing: m.billing } : {}),
-  }));
-}
-
-/* ------------------------------------------------------------------ *
- * 平台的目录：行说有哪些，表说它们是什么
- * ------------------------------------------------------------------ */
-
-// 平台的目录（读平台那一行拼出来的那一份）住在 lib/upstream/catalog-models.ts：
-// 它读的是行，而 kinds 只该看到 upstream。再导出，既有的调用方不用改。
-export { catalogModelsFromRow, minimalCatalogModel } from "../upstream/catalog-models.ts";
-
-/* ------------------------------------------------------------------ *
- * The aggregate catalog
- * ------------------------------------------------------------------ */
-
-/** One target of an aggregate model. */

@@ -18,6 +18,8 @@
 // with max_tokens 512001 still returns 200), so these are advisory values for
 // client-side budgeting.
 
+import type { CatalogModel } from "../catalog/catalog-models.ts";
+
 export interface MiniMaxModel {
   id: string;
   display_name: string;
@@ -52,4 +54,17 @@ export const MINIMAX_MODELS: MiniMaxModel[] = [
     effortOptions: ["default", "low", "medium", "high", "xhigh", "max"],
   },
 ];
+
+/** 这张静态表摆成目录的形状。 */
+export function minimaxCatalogModels(models: MiniMaxModel[]): CatalogModel[] {
+  return models.map((m) => ({
+    id: m.id,
+    displayName: m.display_name,
+    reasoning: m.reasoning,
+    toolCall: m.tool_call,
+    contextWindow: m.context,
+    maxOutputTokens: m.output,
+    effortOptions: m.effortOptions,
+  }));
+}
 

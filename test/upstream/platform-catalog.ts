@@ -327,7 +327,7 @@ check(
 );
 
 // 二、模拟客户端那一族：目录仍来自代码，不因这次改动变空。
-const { workbuddyCatalogModels } = await import("../../lib/catalog/catalog-models.ts");
+const { workbuddyCatalogModels } = await import("../../lib/workbuddy/models.ts");
 const { workbuddyPublishList } = await import("../../lib/workbuddy/models.ts");
 const workbuddyRow = { ...bareRow("workbuddy-cn"), kind: "workbuddy", region: "cn" };
 const workbuddyIds = kindOf("workbuddy")!.models(workbuddyRow).map((m) => m.id);

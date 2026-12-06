@@ -3,7 +3,6 @@
 // The models are addressed by prefix only: several of them carry the same name
 // as a Qoder model, so the prefix is what tells them apart.
 
-import { workbuddyCatalogModels } from "../catalog/catalog-models.ts";
 import {
   currentHealthSnapshot,
   fromUpstreamStatus,
@@ -20,7 +19,7 @@ import { CredentialState } from "../gen/agentfacade/admin/v1/admin_pb.ts";
 import { loadSession as loadWorkBuddySession, regionFrom, workbuddyStatus } from "../workbuddy/auth.ts";
 import { refreshSession as refreshWorkBuddySession } from "../workbuddy/auth.ts";
 import { runWorkBuddyBenefits } from "../workbuddy/benefits.ts";
-import { workbuddyPublishList } from "../workbuddy/models.ts";
+import { workbuddyCatalogModels, workbuddyPublishList } from "../workbuddy/models.ts";
 import { ENDPOINTS as WORKBUDDY_ENDPOINTS } from "../workbuddy/auth.ts";
 import type { WorkBuddyResources, WorkBuddySnapshotEntry } from "../workbuddy/resources.ts";
 

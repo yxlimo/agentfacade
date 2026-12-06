@@ -3,7 +3,6 @@
 // MiniMax Code is the closed client's gateway: a device login, an Anthropic
 // endpoint, one session per account.
 
-import { minimaxCatalogModels } from "../catalog/catalog-models.ts";
 import { isIgnoredPlanWindow } from "../platform/plan-window.ts";
 import {
   currentHealthSnapshot,
@@ -22,7 +21,7 @@ import { credentialStatus as minimaxCredentialStatus, loginAtMs as minimaxLoginA
 import { CredentialState } from "../gen/agentfacade/admin/v1/admin_pb.ts";
 import { refreshSession as refreshMiniMaxSession } from "../minimax/oauth.ts";
 import { runMiniMaxBenefits } from "../minimax/checkin.ts";
-import { MINIMAX_MODELS } from "../minimax/models.ts";
+import { MINIMAX_MODELS, minimaxCatalogModels } from "../minimax/models.ts";
 import { isLotExpired, type CreditLot } from "../minimax/points.ts";
 import type { MiniMaxQuotaWindow } from "../minimax/credits.ts";
 import { MINIMAX_UPSTREAM } from "../minimax/transport.ts";

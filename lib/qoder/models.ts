@@ -31,6 +31,7 @@
 // `billable`/`credits` fields in the usage are the authority, not the name.
 
 import { configString } from "../system/config.ts";
+import type { CatalogModel } from "../catalog/catalog-models.ts";
 
 export interface QoderModel {
   /** Id clients use. The router prefixes it with `qoder/`. */
@@ -259,4 +260,26 @@ export function resolveModelRoute(
     return { model: known, key: known.tierFor?.(effort ?? "") ?? known.key };
   }
   return { model: known, key: known.key };
+}
+
+/**
+ * 这个平台的目录：客户端菜单里那一份。
+ *
+ * 平台的行说了算模型是哪些（见 lib/upstream/catalog-models.ts），这里只把自家那张
+ * 表的字段摆成目录的形状 —— 与 workbuddyLabel 同一个位置的角色。
+ */
+export function qoderCatalogModels(models: QoderModel[]): CatalogModel[] {
+  return models.map((m) => ({
+    id: m.id,
+    displayName: qoderLabel(m),
+    reasoning: m.reasoning,
+    toolCall: true,
+    contextWindow: m.context,
+    maxOutputTokens: m.maxOutput,
+    // A tier accepts a thinking level; a pinned model either thinks or does not,
+    // and the list says which.
+    ...(m.kind === "tier" ? { effortOptions: [...QODER_EFFORTS] } : {}),
+    ...(m.backend ? { backend: m.backend } : {}),
+    credits: qoderCredits(m.multiplier),
+  }));
 }

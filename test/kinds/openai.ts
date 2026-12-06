@@ -444,7 +444,7 @@ check(
 //
 // 造一行同名的平台（目录里写着别的），它们的 models() 也不许读它。
 putRowModels("qoder", ["row-should-be-ignored"]);
-const { qoderCatalogModels } = await import("../../lib/catalog/catalog-models.ts");
+const { qoderCatalogModels } = await import("../../lib/qoder/models.ts");
 const { qoderModelsForRegion } = await import("../../lib/qoder/models.ts");
 const { regionOf: qoderRegionOf } = await import("../../lib/qoder/auth.ts");
 const qoderRow = { ...bareRow("qoder"), id: "qoder" };

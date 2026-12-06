@@ -33,6 +33,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Json } from "../core/json.ts";
+import type { CatalogModel } from "../catalog/catalog-models.ts";
 export interface WorkBuddyModel {
   id: string;
   display_name: string;
@@ -468,4 +469,20 @@ export function workbuddyPublishList(region: string = "cn"): WorkBuddyModel[] {
   // keeps every field it corrected.
   const fetchedById = new Map(fetched.map((model) => [model.id, model]));
   return workBuddyFallbackModels().map((model) => fetchedById.get(model.id) ?? model);
+}
+
+/** 这张表摆成目录的形状：谁有哪些字段由表说了算。 */
+export function workbuddyCatalogModels(models: WorkBuddyModel[]): CatalogModel[] {
+  return models.map((m) => ({
+    id: m.id,
+    displayName: workbuddyLabel(m),
+    reasoning: m.reasoning,
+    toolCall: m.tools,
+    contextWindow: m.context,
+    maxOutputTokens: m.maxOutput,
+    ...(m.efforts.length ? { effortOptions: [...m.efforts] } : {}),
+    // A null multiplier means the client config states none, which is not the
+    // same as free: the list says nothing about the price.
+    ...(m.credits === null ? {} : { credits: m.credits }),
+  }));
 }

@@ -28,7 +28,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { check, section, finish } from "../shared/harness.ts";
-import { senseNovaCatalogModels, internAiCatalogModels } from "../../lib/catalog/catalog-models.ts";
+import { senseNovaCatalogModels } from "../../lib/sensenova/models.ts";
+import { internAiCatalogModels } from "../../lib/intern-ai/models.ts";
 
 section("SenseNova 的目录");
 

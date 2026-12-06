@@ -66,7 +66,7 @@ const { zcodeHeaders, zcodePlatformHeaders, zcodeBody, zcodeMessagesUrl, zcodeCh
 const { setZcodeCapabilities, zcodeModelsInUse, zcodeEffortFor, ZCODE_MODELS } = await import(
   "../../lib/zcode/models.ts"
 );
-const { zcodeCatalogModels } = await import("../../lib/catalog/catalog-models.ts");
+const { zcodeCatalogModels } = await import("../../lib/zcode/models.ts");
 const { captureLog } = await import("../shared/log-capture.ts");
 const { upstreamStatusOf } = await import("../../lib/upstream/status.ts");
 const { addAccount } = await import("../../lib/platform/providers.ts");

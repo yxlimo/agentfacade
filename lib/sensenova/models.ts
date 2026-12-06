@@ -16,6 +16,7 @@ import { SENSENOVA_INFER_BASE } from "./config.ts";
 // 计费的形状与读法只在 lib/catalog/catalog-billing.ts（描述符表 + 读取器）：这里把上游回
 // 的那一条交给它，不自己拆币种与单位。
 import { billingFor, type ModelBilling } from "../catalog/catalog-billing.ts";
+import type { CatalogModel } from "../catalog/catalog-models.ts";
 // 上游的答复是什么形状由上游定：读字段前先收窄，别让形状不明的东西到处传。
 import { jsonObjectOf } from "../dialect/json-value.ts";
 
@@ -96,4 +97,23 @@ export async function listModels(apiKey: string): Promise<SenseNovaModel[]> {
   const listed = Array.isArray(body) ? body : record?.data;
   const rows = Array.isArray(listed) ? listed : [];
   return rows.map(parseModelRow);
+}
+
+/**
+ * 上一步那份清单摆成目录的形状。
+ *
+ * 能力是平台自己报的（supported_features 里有 tools、reasoning），上下文长度
+ * 与输出上限也是（context_length、max_output_length）。平台没报的那一项这里
+ * 就没有 —— 不拿别的数来填。
+ */
+export function senseNovaCatalogModels(models: SenseNovaModel[]): CatalogModel[] {
+  return models.map((m) => ({
+    id: m.id,
+    displayName: m.name || m.id,
+    reasoning: m.features.includes("reasoning"),
+    toolCall: m.features.includes("tools"),
+    ...(m.contextLength > 0 ? { contextWindow: m.contextLength } : {}),
+    ...(m.maxOutputLength > 0 ? { maxOutputTokens: m.maxOutputLength } : {}),
+    ...(m.billing ? { billing: m.billing } : {}),
+  }));
 }

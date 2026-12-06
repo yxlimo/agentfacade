@@ -165,13 +165,12 @@ for (const [key, value] of BASELINE) {
 
 // 逐字段、逐顺序与各家自己的输出一致 —— 注册表包了那一层，但对空的人工条目它
 // 必须什么都不做。三家自己拼目录的（qoder / minimax / zcode）各查一次。
-const { qoderCatalogModels, minimaxCatalogModels, zcodeCatalogModels, workbuddyCatalogModels, catalogModelsFromRow } =
-  await import("../../../lib/catalog/catalog-models.ts");
-const { qoderModelsForRegion } = await import("../../../lib/qoder/models.ts");
+const { catalogModelsFromRow } = await import("../../../lib/upstream/catalog-models.ts");
+const { qoderCatalogModels, qoderModelsForRegion } = await import("../../../lib/qoder/models.ts");
 const { regionOf: qoderRegionOf } = await import("../../../lib/qoder/auth.ts");
-const { MINIMAX_MODELS } = await import("../../../lib/minimax/models.ts");
-const { zcodeModelsInUse } = await import("../../../lib/zcode/models.ts");
-const { workbuddyPublishList } = await import("../../../lib/workbuddy/models.ts");
+const { MINIMAX_MODELS, minimaxCatalogModels } = await import("../../../lib/minimax/models.ts");
+const { zcodeCatalogModels, zcodeModelsInUse } = await import("../../../lib/zcode/models.ts");
+const { workbuddyCatalogModels, workbuddyPublishList } = await import("../../../lib/workbuddy/models.ts");
 
 const identity: [string, string, string][] = [
   ["qoder", JSON.stringify(published("qoder", "qoder", "cn")), JSON.stringify(qoderCatalogModels(qoderModelsForRegion(qoderRegionOf("qoder"))))],
