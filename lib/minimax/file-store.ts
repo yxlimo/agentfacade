@@ -27,7 +27,8 @@ import { readEnvValue } from "../core/env.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { AuthError, DEFAULT_CLIENT_ID, DEFAULT_REGION } from "../account/credential.ts";
+import { AuthError } from "../core/auth-error.ts";
+import { DEFAULT_CLIENT_ID, DEFAULT_REGION } from "../account/credential.ts";
 import type { Credential } from "../account/credential.ts";
 import { WARN_MS } from "./warn-ms.ts";
 

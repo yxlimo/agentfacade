@@ -5,7 +5,7 @@
 // account, and what the failure is shaped into.
 
 import { log } from "../../../core/log.ts";
-import { AuthError } from "../../../account/credential.ts";
+import { AuthError } from "../../../core/auth-error.ts";
 import { clearCooldown, setCooldown } from "../../../route/cooldown.ts";
 import { cooldownForFailure, cooldownStamp } from "../../account-cooldown.ts";
 import { type ProviderRow } from "../../../platform/providers.ts";

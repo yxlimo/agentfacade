@@ -7,7 +7,7 @@ import { log } from "../../../core/log.ts";
 import type { Json } from "../../../core/json.ts";
 import crypto from "node:crypto";
 import type Koa from "koa";
-import { AuthError } from "../../../account/credential.ts";
+import { AuthError } from "../../../core/auth-error.ts";
 import { businessCodeOfPayload, isBusinessErrorEnvelope, withBusinessCode } from "../../../upstream/status.ts";
 import { scrubForClient } from "../../../core/log-scrub.ts";
 import { anthropicToOpenAI, effortOf } from "../../../dialect/request.ts";

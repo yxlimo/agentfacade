@@ -1,4 +1,5 @@
-import { AuthError, type Credential } from "../../account/credential.ts";
+import { AuthError } from "../../core/auth-error.ts";
+import type { Credential } from "../../account/credential.ts";
 import { clearHint, hasTokens, readSession, toCredential as credentialFromSession, writeSession } from "../../account/session.ts";
 import { provider, providerSecretId } from "../../platform/providers.ts";
 import { getSecret } from "../../store/index.ts";

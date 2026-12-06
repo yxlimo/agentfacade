@@ -1,6 +1,6 @@
 // lib/minimax/oauth/refresh.ts — the credential the transport spends, and the
 // refresh that keeps it alive.
-import { AuthError } from "../../account/credential.ts";
+import { AuthError } from "../../core/auth-error.ts";
 import type { Credential } from "../../account/credential.ts";
 import { clearHint, ensureCredential as ensureCredentialShared, deadSession, refreshSessionFlow, toCredential as credentialFromSession, type CredentialCache } from "../../account/session.ts";
 import { deleteSecret } from "../../store/index.ts";

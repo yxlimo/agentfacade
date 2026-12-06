@@ -63,7 +63,7 @@ function hintOf(error: unknown): string {
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "policy-check-"));
 process.env.FACADE_DATA_DIR = tmp;
 
-const { AuthError } = await import("../../lib/account/credential.ts");
+const { AuthError } = await import("../../lib/core/auth-error.ts");
 const {
   byOrder,
   classifyUpstreamError,

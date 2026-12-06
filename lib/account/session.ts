@@ -11,7 +11,8 @@
 // migration is under way, and the first read moves the session into the
 // database.
 
-import { AuthError, authLog, tokenFingerprint, type Credential } from "./credential.ts";
+import { AuthError } from "../core/auth-error.ts";
+import { authLog, tokenFingerprint, type Credential } from "./credential.ts";
 import { configNumber } from "../system/config.ts";
 import { jsonObjectOf } from "../dialect/json-value.ts";
 import { dataDir } from "../core/paths.ts";

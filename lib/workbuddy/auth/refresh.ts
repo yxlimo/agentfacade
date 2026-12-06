@@ -1,4 +1,5 @@
-import { AuthError, type Credential } from "../../account/credential.ts";
+import { AuthError } from "../../core/auth-error.ts";
+import type { Credential } from "../../account/credential.ts";
 import { clearHint, deadSession, ensureCredential as ensureCredentialShared, refreshSessionFlow, type CredentialCache } from "../../account/session.ts";
 import { ENDPOINTS, REFRESH_PATH } from "./endpoints.ts";
 import { authHeaders, hostOf, requestJson } from "./http.ts";

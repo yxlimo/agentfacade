@@ -10,7 +10,7 @@
 //   5. HRW（balance）：同一会话粘在同一个目标、份额按权重、降级确定性。
 
 import { select, SelectionStop, sessionTargetOrder } from "../../lib/router/selection.ts";
-import { AuthError } from "../../lib/account/credential.ts";
+import { AuthError } from "../../lib/core/auth-error.ts";
 import { check, section, finish } from "../shared/harness.ts";
 import fs from "node:fs";
 import os from "node:os";

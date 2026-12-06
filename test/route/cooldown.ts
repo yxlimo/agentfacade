@@ -699,7 +699,7 @@ console.log("算法：冷却的四条规矩");
   const { cooldownForFailure, planWindowEndsAt } = await import("../../lib/router/account-cooldown.ts");
   const { putHealthSnapshot } = await import("../../lib/core/health-cache.ts");
   const { withUpstreamStatus, withCooldownUntil } = await import("../../lib/upstream/status.ts");
-  const { AuthError } = await import("../../lib/account/credential.ts");
+  const { AuthError } = await import("../../lib/core/auth-error.ts");
 
   // 1. 短冷却不能盖掉长冷却。
   const long = Date.now() + 2 * 3600_000;
@@ -842,7 +842,7 @@ console.log("算法：限流是分钟级的 —— 冷却一分钟，不是一�
 {
   const { cooldownForFailure } = await import("../../lib/router/account-cooldown.ts");
   const { withUpstreamStatus, withCooldownUntil, withBusinessCode } = await import("../../lib/upstream/status.ts");
-  const { AuthError } = await import("../../lib/account/credential.ts");
+  const { AuthError } = await import("../../lib/core/auth-error.ts");
   const now = Date.now();
 
   // 限流：429 + rate_limit_tpm_exceeded，正文里没有时间。

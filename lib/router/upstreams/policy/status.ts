@@ -6,7 +6,7 @@
 // to agree with each other.
 
 import { log } from "../../../core/log.ts";
-import { AuthError } from "../../../account/credential.ts";
+import { AuthError } from "../../../core/auth-error.ts";
 import { scrubForClient, scrubForLog } from "../../../core/log-scrub.ts";
 import {
   businessCodeOfBody,

@@ -4,7 +4,8 @@
 // with), so refreshing is unambiguous. The refresh token rotates on every
 // call, so the file must survive restarts.
 
-import { AuthError, type Credential } from "../../account/credential.ts";
+import { AuthError } from "../../core/auth-error.ts";
+import type { Credential } from "../../account/credential.ts";
 import {
   clearHint,
   deadSession,

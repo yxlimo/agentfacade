@@ -12,7 +12,7 @@ import { check, section, counts, finish } from "../../shared/harness.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "upstreams-policy-check-"));
 process.env.FACADE_DATA_DIR = tmp;
 
-const { AuthError } = await import("../../../lib/account/credential.ts");
+const { AuthError } = await import("../../../lib/core/auth-error.ts");
 const { addAccount, listProviders } = await import("../../../lib/platform/providers.ts");
 const { setSecret, store } = await import("../../../lib/store/index.ts");
 const { setPlatformPolicy } = await import("../../../lib/platform/platforms.ts");

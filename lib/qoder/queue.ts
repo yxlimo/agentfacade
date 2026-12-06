@@ -15,7 +15,7 @@
 // failure that another target can serve (see lib/router/provider-selection.ts),
 // and the account is not blamed for it (see lib/router/account-cooldown.ts).
 
-import { AuthError } from "../account/credential.ts";
+import { AuthError } from "../core/auth-error.ts";
 import { withGatewayOwnStatus } from "../upstream/status.ts";
 import type { Json } from "../core/json.ts";
 

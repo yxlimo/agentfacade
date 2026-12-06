@@ -64,7 +64,7 @@ const fake = await startFakeUpstream(
 // The transport reads its base URL when the module is loaded, so set it first.
 process.env.ZCODE_BASE_URL = fake.url;
 
-const { AuthError } = await import("../../lib/account/credential.ts");
+const { AuthError } = await import("../../lib/core/auth-error.ts");
 const { upstreamStatusOf } = await import("../../lib/upstream/status.ts");
 const { addAccount } = await import("../../lib/platform/providers.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");

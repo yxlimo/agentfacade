@@ -8,7 +8,7 @@
 
 import { log } from "../core/log.ts";
 import { configNumber } from "../system/config.ts";
-import { AuthError } from "../account/credential.ts";
+import { AuthError } from "../core/auth-error.ts";
 import { startPeriodic } from "../runtime/periodic.ts";
 import { providersNeedingLogin } from "../account/login.ts";
 import { platformModulesWith } from "../upstream/platform-module.ts";

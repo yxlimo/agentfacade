@@ -83,7 +83,7 @@ const fake = await startFakeUpstream(
 process.env.ZCODE_BASE_URL = fake.url;
 
 const { GatewayPageError } = await import("../../lib/upstream/gateway-page.ts");
-const { AuthError } = await import("../../lib/account/credential.ts");
+const { AuthError } = await import("../../lib/core/auth-error.ts");
 const { upstreamBodyOf, upstreamStatusOf } = await import("../../lib/upstream/status.ts");
 const { addAccount } = await import("../../lib/platform/providers.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");

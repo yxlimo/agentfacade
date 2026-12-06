@@ -14,7 +14,7 @@
 // upstream-truth helpers are imported here, so both transports and routing can
 // use it without pulling in either side's dependencies.
 
-import { AuthError } from "../account/credential.ts";
+import { AuthError } from "../core/auth-error.ts";
 import { scrubForClient } from "../core/log-scrub.ts";
 import { withUpstreamBody } from "../upstream/status.ts";
 

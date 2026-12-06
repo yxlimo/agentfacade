@@ -405,7 +405,7 @@ console.log("");
 console.log("两个 kind：上游的原话都到得了客户端（只修一家会露出来）");
 
 {
-  const { AuthError } = await import("../../lib/account/credential.ts");
+  const { AuthError } = await import("../../lib/core/auth-error.ts");
   const { upstreamBodyOf, withUpstreamStatus } = await import("../../lib/upstream/status.ts");
   const { upstreamStatusError, runWithRetries } = await import("../../lib/router/upstreams/policy.ts");
   const { minimaxRejection } = await import("../../lib/router/upstreams/minimax.ts");

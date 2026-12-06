@@ -16,7 +16,7 @@
 
 import crypto from "node:crypto";
 import { configNumber, configString } from "../system/config.ts";
-import { AuthError } from "../account/credential.ts";
+import { AuthError } from "../core/auth-error.ts";
 import { readSession, writeSession } from "../account/session.ts";
 import { deleteSecret } from "../store/index.ts";
 import { providerSecretId } from "../account/credential-ids.ts";

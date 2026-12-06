@@ -20,7 +20,7 @@
 //     现在替它们记会让一次登录留下两条记录）
 
 import { log } from "../core/log.ts";
-import { AuthError } from "./credential.ts";
+import { AuthError } from "../core/auth-error.ts";
 import { allKinds } from "../upstream/provider-kinds.ts";
 
 /** 面板按它决定画什么。 */

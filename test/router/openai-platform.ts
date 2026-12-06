@@ -130,7 +130,7 @@ server.close();
  * The two errors the caller gets before a request can be answered
  * ------------------------------------------------------------------ */
 
-const { AuthError } = await import("../../lib/account/credential.ts");
+const { AuthError } = await import("../../lib/core/auth-error.ts");
 
 /** 把服务绑在一个空端口上，返回内核给的号：不预占再放掉，免掉那半秒空窗。 */
 async function listenOn(target: Server, host = "127.0.0.1"): Promise<number> {

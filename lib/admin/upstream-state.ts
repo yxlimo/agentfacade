@@ -19,9 +19,9 @@
 // 有一个账号现在就能接，这个上游就能接 —— 恢复时间就是现在（0）。
 
 import { listCooldowns } from "../route/cooldown.ts";
-// admin 层不引路由层：套餐窗口那一问住在 lib/core/plan-window.ts，两边问的是同一件
+// admin 层不引路由层：套餐窗口那一问住在 lib/platform/plan-window.ts，两边问的是同一件
 // 事，答案也必须是同一个。
-import { exhaustedPlanWindowEndsAt } from "../core/plan-window.ts";
+import { exhaustedPlanWindowEndsAt } from "../platform/plan-window.ts";
 import { kindOf } from "../upstream/provider-kinds.ts";
 import type { ProviderRow } from "../platform/providers.ts";
 import type { HealthSnapshot } from "../upstream/provider-kinds.ts";

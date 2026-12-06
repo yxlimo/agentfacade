@@ -3,7 +3,7 @@
 import Koa from "koa";
 import { log } from "../../core/log.ts";
 import type { Json } from "../../core/json.ts";
-import { AuthError } from "../../account/credential.ts";
+import { AuthError } from "../../core/auth-error.ts";
 import { platformOfAny } from "../../platform/platforms.ts";
 import { kindOf } from "../../upstream/provider-kinds.ts";
 import { detectAgent, detectSession, type SessionInfo } from "../../route/agent.ts";

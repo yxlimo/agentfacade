@@ -7,7 +7,7 @@
 // 状态词与判定顺序的理由写在 lib/platform/platform-state.ts 的文件头。
 
 import { listAggregateModels } from "../../catalog/aggregate.ts";
-import { exhaustedPlanWindowEndsAt } from "../../core/plan-window.ts";
+import { exhaustedPlanWindowEndsAt } from "../plan-window.ts";
 import { kindOf, type HealthSnapshot } from "../../upstream/provider-kinds.ts";
 import type { ProviderRow } from "../../platform/providers.ts";
 

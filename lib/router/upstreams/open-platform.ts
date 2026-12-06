@@ -7,7 +7,7 @@
 import { log } from "../../core/log.ts";
 import type Koa from "koa";
 import { randomUUID } from "node:crypto";
-import { AuthError } from "../../account/credential.ts";
+import { AuthError } from "../../core/auth-error.ts";
 import { anthropicToOpenAI, openaiToAnthropic } from "../../dialect/request.ts";
 import type { Json } from "../../core/json.ts";
 import { ClientGoneError, deliverAnthropicStream, deliverJson, deliverOpenAIStream, type Dialect } from "../deliver.ts";

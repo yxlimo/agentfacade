@@ -475,7 +475,7 @@ section("算法：等多久（单元）");
 {
   const { rateLimitWaitMs } = await import("../../lib/router/upstreams/policy.ts");
   const { withCooldownUntil, withUpstreamStatus } = await import("../../lib/upstream/status.ts");
-  const { AuthError } = await import("../../lib/account/credential.ts");
+  const { AuthError } = await import("../../lib/core/auth-error.ts");
 
   const limited = withUpstreamStatus(new AuthError("upstream HTTP 429", "上游返回 429", 502), 429);
   check(

@@ -1,9 +1,12 @@
-// lib/plan-window.ts — 账号当前的套餐窗口什么时候结束。
+// lib/platform/plan-window.ts — 账号当前的套餐窗口什么时候结束。
 //
-// 它住在顶层，不在 lib/router/ 里：问这个问题的有两处 —— 路由算冷却
+// 它住在平台这一层：问这个问题的有两处 —— 路由算冷却
 // （lib/router/account-cooldown.ts）与 admin 层算平台状态
 // （lib/platform/platform-state.ts）。谁也不引谁，所以这一份放在两边的
 // 下面；两边问的是同一件事，必须是同一个答案。
+//
+// 它是健康快照的读数（快照的形状在 lib/upstream/provider-kinds.ts），
+// 不读设置也不转发请求，所以不属于 core 那一层纯函数：core 不认快照的形状。
 //
 // 健康快照里的 tokenPlan.windows：每个窗口有 5 小时与 7 天两个到期时间。
 //
@@ -13,7 +16,7 @@
 // 没有见底的窗口，就退回「还没到的最早那个到期点」：那时候额度还在，窗口
 // 什么时候换跟恢复时间没关系，只是没有更好的说法。
 
-import { peekHealthSnapshot } from "./health-cache.ts";
+import { peekHealthSnapshot } from "../core/health-cache.ts";
 import { platformRow, type HealthSnapshot } from "../upstream/provider-kinds.ts";
 import { jsonObjectOf, type JsonObject, type JsonValue } from "../dialect/json-value.ts";
 

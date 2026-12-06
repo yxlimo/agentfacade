@@ -4,7 +4,7 @@
 // endpoint, one session per account.
 
 import { minimaxCatalogModels } from "../catalog/catalog-models.ts";
-import { isIgnoredPlanWindow } from "../core/plan-window.ts";
+import { isIgnoredPlanWindow } from "../platform/plan-window.ts";
 import {
   currentHealthSnapshot,
   fromUpstreamStatus,

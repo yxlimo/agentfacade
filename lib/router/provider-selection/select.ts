@@ -12,7 +12,7 @@
 // former justifies spending the credit of another account
 
 import { select } from "../selection.ts";
-import { AuthError } from "../../account/credential.ts";
+import { AuthError } from "../../core/auth-error.ts";
 import type { ProviderPolicy } from "../../platform/providers.ts";
 import type { ProviderCandidate } from "./candidates.ts";
 

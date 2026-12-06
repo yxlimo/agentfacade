@@ -69,19 +69,5 @@ export interface Credential {
   /** True when the source had no authoritative record and fell back to a guess. */
   fallback?: boolean;
 }
-
-/** Thrown when a credential cannot be used. `status` is the HTTP code. */
-export class AuthError extends Error {
-  status: number;
-  hint: string;
-  /** The error type the agent sees, when it is not the usual one for the status. */
-  type?: string;
-
-  constructor(message: string, hint: string, status = 503, type?: string) {
-    super(message);
-    this.name = "AuthError";
-    this.status = status;
-    this.hint = hint;
-    this.type = type;
-  }
-}
+// AuthError 搬到 lib/core/auth-error.ts：抛出它的地方分布在方言层、健康探测与
+// 响应层，谁的下面都不是，所以它不能住在这层

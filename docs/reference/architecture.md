@@ -32,7 +32,7 @@
 
 | 目录 | 一句话职责 | 值引（今天） | 禁引（判据） |
 | --- | --- | --- | --- |
-| `lib/core` | 谁都要用的纯函数与共用判定：错误信封与机器码、日志脱敏、额度三分、额度插件契约、公共 HTTP | `dialect` `platform` `route` `store` `system` `upstream` | `admin`（扫）、`router`（扫） |
+| `lib/core` | 谁都要用的纯函数与共用判定：错误信封与机器码、日志脱敏、额度三分、额度插件契约、公共 HTTP | `account` `dialect` `platform` `route` `store` `system` `upstream` | `admin`（扫）、`router`（扫） |
 | `lib/dialect` | 两种对外方言：请求/响应/流的转换与 JSON 值 | `account` `core` | `admin`（扫） |
 | `lib/store` | SQLite：表结构、迁移、用量与清洗 | `core` `dialect`（迁移里还读 `account` 的凭据 id） | `admin`（扫） |
 | `lib/system` | 设置解析、头模板、头注入 | `core` `store` `route` + 七个厂商目录的设置分组 | `admin`（扫） |

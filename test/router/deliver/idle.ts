@@ -75,7 +75,7 @@ const {
   StreamIdleError,
   withStreamIdle,
 } = await import("../../../lib/router/deliver.ts");
-const { AuthError } = await import("../../../lib/account/credential.ts");
+const { AuthError } = await import("../../../lib/core/auth-error.ts");
 /** 开关拨完了要让下一条请求看到（见 setIdleFinishToolArgs）。 */
 const { reloadConfig } = await import("../../../lib/system/config.ts");
 /** 上游没把话说完就断了：客户端看到的那一句。 */

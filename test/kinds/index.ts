@@ -8,7 +8,7 @@
 // 账号的文本额度用完时视频窗口往往还是满的。视频窗口要是被算进「这个账号还有
 // 额度」，账号就会显示成可用，而文本请求必然被拒。所以视图里只剩 general。
 //
-// 冷却那一条（「窗口什么时候结束」不取视频窗口的时间）测的是 lib/core/plan-window.ts，
+// 冷却那一条（「窗口什么时候结束」不取视频窗口的时间）测的是 lib/platform/plan-window.ts，
 // 在 test/core/plan-window.ts。
 
 import fs from "node:fs";

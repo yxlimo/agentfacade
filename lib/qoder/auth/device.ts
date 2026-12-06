@@ -5,7 +5,7 @@
 // user has not approved yet" — it is a wait, not an error.
 
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { AuthError } from "../../account/credential.ts";
+import { AuthError } from "../../core/auth-error.ts";
 import { deriveDeviceIdentity, deviceSalt, type DeviceIdentity } from "../../upstream/device-identity.ts";
 import { CLIENT_ID, ENDPOINTS, POLL_INTERVAL_MS, POLL_TIMEOUT_MS, REGION, USER_AGENT } from "./endpoints.ts";
 import { dataDir, loadSession, regionOf, type QoderSession } from "./session.ts";

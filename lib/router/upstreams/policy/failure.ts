@@ -6,7 +6,7 @@
 // loop, the settlement and the strategy all ask questions about the same error,
 // and every one of them has to get the same answer.
 
-import { AuthError } from "../../../account/credential.ts";
+import { AuthError } from "../../../core/auth-error.ts";
 import { scrubForClient } from "../../../core/log-scrub.ts";
 import {
   businessCodeOf,

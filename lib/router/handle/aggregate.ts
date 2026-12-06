@@ -3,7 +3,7 @@
 import { log } from "../../core/log.ts";
 import type { Json } from "../../core/json.ts";
 import Koa from "koa";
-import { AuthError } from "../../account/credential.ts";
+import { AuthError } from "../../core/auth-error.ts";
 import { select, SelectionStop, byWeight, sessionTargetOrder } from "../selection.ts";
 import { extractSessionKey, sessionKeyFingerprint } from "../../route/session-id.ts";
 import { isSameUpstreamResend } from "../provider-selection.ts";

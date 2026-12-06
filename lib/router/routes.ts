@@ -10,7 +10,7 @@
 // platforms, each with its own path. Which account of the platform pays for
 // the request is the platform policy's business (lib/router/upstreams/).
 
-import { AuthError } from "../account/credential.ts";
+import { AuthError } from "../core/auth-error.ts";
 import { matchZcodeModel } from "../zcode/models.ts";
 import type { PlatformAvailability, PlatformState } from "./availability.ts";
 import { cooldownStamp } from "./account-cooldown.ts";

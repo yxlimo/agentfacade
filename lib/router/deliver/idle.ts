@@ -1,6 +1,6 @@
 import { log } from "../../core/log.ts";
 import { jsonAt } from "../../dialect/json-value.ts";
-import { AuthError } from "../../account/credential.ts";
+import { AuthError } from "../../core/auth-error.ts";
 import { configFlag, configNumber, markHotSetting } from "../../system/config.ts";
 import { STREAM_FIRST_FRAME_DEFAULT_MS, STREAM_IDLE_DEFAULT_MS, clampStreamLimit, streamLimitWasCapped } from "../stream-limits.ts";
 import { businessCodeOfPayload, withBusinessCode } from "../../upstream/status.ts";

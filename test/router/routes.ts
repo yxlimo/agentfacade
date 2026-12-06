@@ -16,7 +16,7 @@ import { check, section, finish } from "../shared/harness.ts";
 
 import type { PlatformAvailability } from "../../lib/router/availability.ts";
 import type { RoutingContext } from "../../lib/router/routes.ts";
-import type { AuthError } from "../../lib/account/credential.ts";
+import type { AuthError } from "../../lib/core/auth-error.ts";
 
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "routes-credential-fault-"));
 // 数据目录要在导入库模块之前定下来：store 是进程里的单例。

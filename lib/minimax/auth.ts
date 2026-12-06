@@ -13,7 +13,7 @@
 // oauth source is the sole writer of its own file, so refreshing is unambiguous.
 
 import { configString } from "../system/config.ts";
-import { AuthError } from "../account/credential.ts";
+import { AuthError } from "../core/auth-error.ts";
 import type { Credential } from "../account/credential.ts";
 import * as fileStore from "./file-store.ts";
 import * as oauth from "./oauth.ts";

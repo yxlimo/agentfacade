@@ -42,7 +42,7 @@ const plan = {
 };
 
 const { putHealthSnapshot } = await import("../../lib/core/health-cache.ts");
-const { planWindowEndsAt, isIgnoredPlanWindow } = await import("../../lib/core/plan-window.ts");
+const { planWindowEndsAt, isIgnoredPlanWindow } = await import("../../lib/platform/plan-window.ts");
 
 section("冷却不取视频窗口的结束时间");
 

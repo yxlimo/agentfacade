@@ -22,7 +22,7 @@
 
 import type { Json } from "../core/json.ts";
 import { createHash } from "node:crypto";
-import { AuthError } from "../account/credential.ts";
+import { AuthError } from "../core/auth-error.ts";
 import { withCooldownUntil, withUpstreamAnswer, withBusinessCode, retryAfterMs } from "../upstream/status.ts";
 import { DEFAULT_SYSTEM, rewriteSystemContent } from "./identity.ts";
 import { logCredentialRejection, logUpstreamBody, logUpstreamPayload } from "./upstream-log.ts";

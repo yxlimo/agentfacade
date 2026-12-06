@@ -2,7 +2,7 @@
 
 import { log } from "../../../core/log.ts";
 import type { Json } from "../../../core/json.ts";
-import { AuthError } from "../../../account/credential.ts";
+import { AuthError } from "../../../core/auth-error.ts";
 import { withUpstreamAnswer } from "../../../upstream/status.ts";
 import { scrubForClient, scrubForLog } from "../../../core/log-scrub.ts";
 import { configFlag, markHotSetting } from "../../../system/config.ts";

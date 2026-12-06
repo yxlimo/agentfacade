@@ -2,7 +2,7 @@
 
 import type { Json } from "../../core/json.ts";
 import Koa from "koa";
-import { AuthError } from "../../account/credential.ts";
+import { AuthError } from "../../core/auth-error.ts";
 import { platformOfAny } from "../../platform/platforms.ts";
 import { kindOf, type ProviderKind } from "../../upstream/provider-kinds.ts";
 import { classifyUpstreamError } from "../provider-selection.ts";

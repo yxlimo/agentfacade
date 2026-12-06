@@ -3,7 +3,7 @@
 // MiniMax Code speaks the Anthropic dialect natively.
 
 import type Koa from "koa";
-import { AuthError } from "../../account/credential.ts";
+import { AuthError } from "../../core/auth-error.ts";
 import { openaiToAnthropic } from "../../dialect/request.ts";
 import { MINIMAX_MODELS } from "../../minimax/models.ts";
 import { jsonAt, jsonObjectOf, type JsonObject } from "../../dialect/json-value.ts";

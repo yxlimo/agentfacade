@@ -33,7 +33,7 @@ process.env.ROUTER_FIRST_FRAME_MS = "150";
 process.env.ROUTER_STREAM_IDLE_MS = "150";
 process.env.REQUIRE_API_KEY = "true";
 
-const { AuthError } = await import("../../../lib/account/credential.ts");
+const { AuthError } = await import("../../../lib/core/auth-error.ts");
 const { createOpenPlatform, syncPlatformModels } = await import("../../../lib/platform/open-platforms.ts");
 const { addAccount } = await import("../../../lib/platform/providers.ts");
 const { writeOpenPlatformKey } = await import("../../../lib/upstream/open-platform-credentials.ts");

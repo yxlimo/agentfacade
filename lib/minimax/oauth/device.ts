@@ -1,7 +1,7 @@
 // lib/minimax/oauth/device.ts — RFC 8628 device flow, same shape as the real
 // client. Works from plain HTTP.
 import { createHash, randomBytes } from "node:crypto";
-import { AuthError } from "../../account/credential.ts";
+import { AuthError } from "../../core/auth-error.ts";
 import { AUDIENCE, CLIENT_ID, DEVICE_GRANT, ORIGIN, SCOPES } from "./endpoints.ts";
 import { parseGrant, postForm, sessionFromGrant } from "./shared.ts";
 import type { Session } from "./session.ts";
