@@ -10,7 +10,9 @@ import { authLog } from "../../core/auth-log.ts";
 import type { CatalogModel } from "../../catalog/catalog-models.ts";
 import { recentUpstreamFailures } from "../../core/upstream-failures.ts";
 import { dataDir } from "../../core/paths.ts";
-import { kindOf, type HealthSnapshot } from "../../upstream/provider-kinds.ts";
+// 名字 → 能力的那张表与快照的形状都在 lib/core：平台层读它们，适配器层也读它们。
+import { kindOf } from "../../core/kind-registry.ts";
+import type { HealthSnapshot } from "../../core/health-snapshot.ts";
 import type { ProviderRow } from "../../platform/providers.ts";
 import type { Platform } from "../../platform/platforms.ts";
 import { deadSession } from "../../core/dead-sessions.ts";

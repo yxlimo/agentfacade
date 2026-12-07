@@ -18,7 +18,9 @@
 // 哪个登录的身份。
 
 import { store } from "../store/index.ts";
-import { kindOf, type ProviderKind } from "../upstream/provider-kinds.ts";
+// 名字 → 能力的那张表在 lib/core：平台层读它，适配器层也读它。
+import { kindOf } from "../core/kind-registry.ts";
+import type { ProviderKind } from "../upstream/provider-kinds.ts";
 import { allPlatforms, platformOfAny, platformPolicy } from "./platforms.ts";
 // 失败的机器码与排查用的事实。文案在面板那一侧，这一层只说哪个平台不存在。
 // 信封住在 lib/core（平台写入件不许认识管理接口那一层）；本文件只会有下面这一个码。

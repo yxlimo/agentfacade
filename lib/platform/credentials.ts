@@ -16,7 +16,10 @@
 
 import crypto from "node:crypto";
 import { tokenFingerprint } from "../core/token-fingerprint.ts";
-import { credentialsOfKind, kindOf, type CredentialSlot, type SlotReading } from "../upstream/provider-kinds.ts";
+// 名字 → 能力的那张表在 lib/core：平台层读它，适配器层也读它，所以它不属于任何一边。
+import { credentialsOfKind, kindOf } from "../core/kind-registry.ts";
+// 声明的形状（CredentialPlan 里那几段）是契约本身，仍从契约文件取。
+import type { CredentialSlot, SlotReading } from "../upstream/provider-kinds.ts";
 // The kinds register themselves; importing the file is what makes them known.
 // 这一条 import 绕成 credentials → kinds → … → platform-state → credentials 的环，
 // 所以环上的模块不能在求值期读别人的常量（这里读的都是函数，调用时才取值）。

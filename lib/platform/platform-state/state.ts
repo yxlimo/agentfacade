@@ -8,7 +8,8 @@
 
 import { listAggregateModels } from "../../catalog/aggregate.ts";
 import { exhaustedPlanWindowEndsAt } from "../plan-window.ts";
-import { kindOf, type HealthSnapshot } from "../../upstream/provider-kinds.ts";
+import { kindOf } from "../../core/kind-registry.ts";
+import type { HealthSnapshot } from "../../core/health-snapshot.ts";
 import type { ProviderRow } from "../../platform/providers.ts";
 
 /** 这个平台现在的状态。 */

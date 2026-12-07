@@ -1,4 +1,11 @@
-// lib/provider-kinds.ts — the registry: what each kind of upstream knows how to do.
+// lib/upstream/provider-kinds.ts — 这一层是什么：一个种类（kind）认得的事。
+//
+// 这里放三样东西：
+//   1. 契约：ProviderKind 与它用到的那些类型（凭据的形状、额度的样子、签到、刷新）。
+//   2. 登记：registerKind 是**唯一**入口，它顺手把目录覆盖（lib/catalog/model-overrides.ts）
+//      包上去 —— 所以登记必须留在这一层，不能跟表一起下沉（见下条）。
+//   3. 快照的形状与查表 API 的转口（真正住在 lib/core）。表与快照两边都在读，
+//      住在任何一边的目录里都会让另一边向上引。
 //
 // The behaviour of a kind used to live in seven switch statements, one per
 // question ("what is its address", "what models does it have", "how much is
@@ -8,25 +15,38 @@
 // A kind is one entry here instead. The row says which kind it is and which
 // one of that kind it is; the registry says how to talk to that kind.
 //
-// What is NOT here: the call to the upstream. That lives with the transport it
 // What is NOT here: the call to the upstream. That is the platform module's
 // `deliver` slot (lib/upstream/platform-module.ts), plugged in by the composition
 // root — so a kind says what it is, and one place says how a request gets there.
-
 import { CredentialState } from "../gen/agentfacade/admin/v1/admin_pb.ts";
 import type { ProviderPolicy, ProviderRow } from "../platform/providers.ts";
 import type { CatalogModel } from "../catalog/catalog-models.ts";
-// Only for the shape of a snapshot row: a vendor's row is JSON the vendor owns.
-import type { Json } from "../core/json.ts";
-// 只为快照里那一桶的类型：额度插件问回来的结论。
-import type { QuotaProbe } from "../core/quota-plugin-registry.ts";
 // 人工元数据那一层：注册表是它唯一的调用方（见 registerKind）。这一条引用只
 // 引 lib/store/index.ts 与叶子模块，不会再绕回这里 —— 否则注册表求值期的顺序就成了
 // 隐患。
 import { applyModelOverrides } from "../catalog/model-overrides.ts";
-// 顺序表在零依赖的契约文件里（platform-module.ts 只 `import type`），
-// 所以这一条不会把图牵回来。
-import { platformOrderIndex } from "./platform-module.ts";
+// 快照的形状与读法在 lib/core：平台层与适配器层都读它，那它不属于任何一边。
+import type { HealthSnapshot } from "../core/health-snapshot.ts";
+// 表本身也下沉到 lib/core（同一个理由）。这两个名字是给登记用的：登记留在这里，
+// 因为它要包一层 lib/catalog 的覆盖。
+import { REGISTRY, ensureKinds } from "../core/kind-registry.ts";
+// 下面这两条再导出是给已经在用的调用方（不改它们的 import 路径），不是新代码的第二条路：
+//   platformRow / platformRows / HealthSnapshot —— 各家 health 与 kind（lib/zcode、
+//     lib/qoder、lib/minimax、lib/workbuddy）、lib/runtime/health.ts、
+//     lib/admin/upstreams/views.ts 与 test/** 从这里取。新代码请引 lib/core/health-snapshot.ts。
+//   kindOf / credentialsOfKind / policiesOfKind / allKinds / selectableKinds /
+//     addKindInitializer —— lib/router、lib/admin、lib/kinds、lib/runtime 与 test/**
+//     从这里取。新代码请引 lib/core/kind-registry.ts。
+export { platformRow, platformRows } from "../core/health-snapshot.ts";
+export type { HealthSnapshot } from "../core/health-snapshot.ts";
+export {
+  addKindInitializer,
+  allKinds,
+  credentialsOfKind,
+  kindOf,
+  policiesOfKind,
+  selectableKinds,
+} from "../core/kind-registry.ts";
 /** 面板上登录的方式。 */
 export type ProviderLoginMethod = "device" | "browser" | "password" | "code" | "api_key";
 
@@ -428,83 +448,8 @@ export interface ZcodeClaimSnapshot {
    */
   claimedKeys?: string[];
 }
-
-/**
- * The health snapshot: what each upstream reported, keyed by account.
- *
- * One table per platform, keyed by the account id the row belongs to — two
- * upstreams of the same kind keep their own numbers. The machine below names no
- * vendor: a platform that keeps rows says so by having a `refreshHealth` in its
- * module (lib/upstream/platform-module.ts), and the table appears when it
- * writes one.
- *
- * The rows stay opaque on purpose. Four platforms keep four unrelated rows:
- *
- *   qoder      a raw account blob and a credit blob next to the credit verdict
- *   minimax    two independent verdicts (balance, token plan) plus five raw cells
- *   zcode      a quota verdict next to a typed claim (ZcodeClaimSnapshot)
- *   workbuddy  a check-in blob next to a resource verdict
- *
- * A single `verdict + extra` row cannot hold them: MiniMax has two verdicts,
- * ZCode's claim is not a verdict at all, and flattening either into `extra`
- * would rename what the panel reads. Worse, a generic row would have to answer
- * "what does an account nobody asked about look like" with the same empty shape
- * that "asked, nothing there" produces — and telling those two apart is the
- * whole reason the verdicts carry a state (see VendorProbe).
- */
-export interface HealthSnapshot {
-  /** kind → account id → that account's row. A kind nobody wrote this round is absent. */
-  /**
-   * 按平台名分表。键可以缺：没写过那一家的快照里就没有那一格 —— 面板读的是
-   * 「这家没报过」，写入方自己按需建表（platformRows）。
-   */
-  platforms?: Record<string, Record<string, unknown>>;
-  /**
-   * 额度插件问回来的结论：插件 id → 账号 id → 那一次的结论。
-   *
-   * 额度归插件的那些平台不写上面的表 —— 包括开放平台（数据，插件由平台那一行
-   * 指名）与三家插件随 kind 一起登记的平台（SenseNova、TokenRhythm、书生·端砚）。
-   *
-   * 存结论而不存原样答复：状态怎么处理是平台的事（lib/platform/quota-state.ts），插件只
-   * 管翻译，快照里存的就只能是翻译完的东西。
-   */
-  plugins: Record<string, Record<string, QuotaProbe>>;
-}
-
-/**
- * The writable table of one platform's account rows, created on first write.
- *
- * The row shape is the vendor's (see HealthSnapshot); this only says which
- * table. Writers take this, readers take platformRow(): a table that exists with
- * no rows and a table that was never written mean the same thing to the panel,
- * so only the writer decides when one appears.
- */
-export function platformRows(snapshot: HealthSnapshot, kind: string): Record<string, unknown> {
-  const platforms = (snapshot.platforms ??= {});
-  return (platforms[kind] ??= {});
-}
-
-/**
- * One account's row from the snapshot; an empty row when this round did not get
- * one.
- *
- * Read through the JSON shape rather than the container's `unknown`: each vendor
- * reads its own cells and checks them itself, and a cast at every read site is
- * the same thing written once per caller.
- */
-export function platformRow(snapshot: HealthSnapshot | null | undefined, kind: string, accountId: string): Json {
-  if (typeof snapshot !== "object" || snapshot === null) return {} as Json;
-  const platforms = (snapshot as HealthSnapshot).platforms;
-  const row = platforms?.[kind]?.[accountId];
-  if (row !== undefined) return row as Json;
-  // 老快照的顶层直接放着 minimax 那一桶（容器改成按平台分表之前的样子）。
-  // 形状的接受面不能跟着容器一起变窄：读不到新位置时退回老位置。
-  const legacy = (snapshot as unknown as Record<string, Record<string, unknown> | undefined>)[kind]?.[accountId];
-  return (legacy ?? {}) as Json;
-}
-
 /* ------------------------------------------------------------------ *
- * The registry
+ * The contract
  * ------------------------------------------------------------------ */
 
 /** 一个种类知道的事。 */
@@ -662,28 +607,6 @@ function credentialStateOf(status: string): CredentialState {
   }
 }
 
-const REGISTRY = new Map<string, ProviderKind>();
-
-// 登记推迟到第一次查询，不在模块求值期做：图里有环，求值期登记就会有人去读
-// 邻居还没初始化的常量（踩过：组合根读某家的 kind 时那家正在求值）。
-const initializers: (() => void)[] = [];
-let initialized = false;
-
-/** 排一件「第一次查询之前要做的事」；已经查过就直接做。 */
-export function addKindInitializer(fn: () => void): void {
-  if (initialized) {
-    fn();
-    return;
-  }
-  initializers.push(fn);
-}
-
-function ensureKinds(): void {
-  if (initialized) return;
-  // 先置位：初始化里再调 registerKind 不该重来一遍
-  initialized = true;
-  for (const fn of initializers) fn();
-}
 /**
  * 登记一个种类。
  *
@@ -702,79 +625,3 @@ export function registerKind(kind: ProviderKind): void {
   });
 }
 
-/** 一个种类。 */
-export function kindOf(kind: string): ProviderKind | null {
-  ensureKinds();
-  return REGISTRY.get(kind) ?? null;
-}
-
-/**
- * 这一类上游支持的策略。
- *
- * 没登记的种类只给「单一」：别的策略要有多个账号才有用，而多账号是各家
- * 自己的形态（开放平台一把 key 一个租户，中转站一个账号一个钱包）。
- *
- * 兜底只在这里一份：注册表里漏填 policies 的种类从这里过一遍，别处不再
- * 自己写一遍默认策略。
- */
-export function policiesOfKind(kind: string): ProviderPolicy[] {
-  return kindOf(kind)?.policies ?? ["single"];
-}
-
-/**
- * 全部种类，按 lib/upstream/platform-module.ts 那份显式顺序。
- *
- * 顺序不按登记先后：登记什么时候发生取决于谁先查，而面板的选手顺序不能
- * 取决于那个。
- */
-export function allKinds(): ProviderKind[] {
-  ensureKinds();
-  return [...REGISTRY.values()].sort((a, b) => platformOrderIndex(a.kind) - platformOrderIndex(b.kind));
-}
-
-/**
- * 这一类上游的凭据声明。
- *
- * 没登记的种类给一份空的：一条凭据也列不出来，一把 key 也写不进去。那是「不
- * 知道」，不是「没有凭据」—— 种类没登记，猜不得。
- */
-export function credentialsOfKind(kind: string): CredentialPlan {
-  return kindOf(kind)?.credentials ?? EMPTY_CREDENTIALS;
-}
-
-/** 没登记凭据形状的那些种类走这一份：什么都不列、什么都不写。 */
-const EMPTY_CREDENTIALS: CredentialPlan = {
-  title: "",
-  slots: () => [],
-  fields: () => [],
-  write: () => 0,
-};
-
-/**
- * 面板上能选的类型。
- *
- * The panel asks; it does not keep a list of its own.
- */
-export function selectableKinds(): {
-  kind: string;
-  label: string;
-  login: ProviderLoginMethod;
-  needsRegion: boolean;
-  regions: string[];
-  policies: ProviderPolicy[];
-  credentialTitle: string;
-  credentialFields: CredentialField[];
-}[] {
-  return allKinds().map((k) => ({
-    kind: k.kind,
-    label: k.label,
-    login: k.login,
-    needsRegion: k.needsRegion ?? false,
-    regions: k.regions ?? [],
-    policies: policiesOfKind(k.kind),
-    credentialTitle: k.credentials.title,
-    // 平台的额度插件那几段不在这一份里：它们挂在平台那一行上（插件由平台指
-    // 名），面板自己把它接在后面。这里只有这个种类自己定死的那几格。
-    credentialFields: k.credentials.fields({ id: k.kind, platform: k.kind, kind: k.kind }),
-  }));
-}
