@@ -1,14 +1,22 @@
-// lib/core/health-snapshot.ts — 一份健康快照：上游报的东西，按平台、按账号存。
+// lib/platform/health-snapshot.ts — 一份健康快照：上游报的东西，按平台、按账号存。
 //
-// 为什么在这一层：快照是**平台**的状态，写的一方（各家的 health 刷新）与读的一方
-// （面板、可用性判定、领取）在不同的目录里，两边都要读它 —— 那它就不属于任何一边。
-// 曾经它住在 lib/upstream/provider-kinds.ts（注册表旁边），于是平台层为了读一个
-// 纯函数要引适配器那一层。
+// 为什么在 platform：主语是**一个平台行的健康状态**。写它的是各家的健康刷新
+// （lib/<vendor>/health.ts 经 lib/runtime/health.ts），读它的是平台状态判定、
+// 恢复时间与面板 —— 都是「平台这一行现在能用吗」这一个问题。搬到 core 的理由
+// 曾经是「两边都要读」，那只说了引用者多，没说这件事属于谁：一个平台行的状态
+// 属于平台层。
+//
+// 谁在读我（跨目录的值引）：
+//   · lib/upstream/provider-kinds.ts —— ProviderKind 的 quotas/outOfCredits 拿快照
+//     当入参。适配器层读平台状态是设计使然：一个种类回答的正是「这个平台行的
+//     额度还剩多少」，它要读的就是这一行的状态。
+//   · 各家 health 件（lib/<vendor>/health.ts）按自己那一格写行，写之前要读回自己
+//     上次写的那一段（platformRow）。厂商目录住在平台层之上，读平台状态不欠谁。
 //
 // 这里只有形状与一条读法：没有业务，也没有任何上层的引用。
 
-import type { Json } from "./json.ts";
-import type { QuotaProbe } from "./quota-plugin-registry.ts";
+import type { Json } from "../core/json.ts";
+import type { QuotaProbe } from "../core/quota-plugin-registry.ts";
 /**
  * The health snapshot: what each upstream reported, keyed by account.
  *

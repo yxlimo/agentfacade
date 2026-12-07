@@ -15,9 +15,9 @@
 // 手上有几条凭据，每条的状态如何。敏感的值只写不读：给出的是掩码与指纹。
 
 import crypto from "node:crypto";
-import { tokenFingerprint } from "../core/token-fingerprint.ts";
-// 名字 → 能力的那张表在 lib/core：平台层读它，适配器层也读它，所以它不属于任何一边。
-import { credentialsOfKind, kindOf } from "../core/kind-registry.ts";
+import { tokenFingerprint } from "../account/token-fingerprint.ts";
+// 名字 → 能力的那张表在 lib/upstream/kind-registry.ts：那张表是上游种类的契约。
+import { credentialsOfKind, kindOf } from "../upstream/kind-registry.ts";
 // 声明的形状（CredentialPlan 里那几段）是契约本身，仍从契约文件取。
 import type { CredentialSlot, SlotReading } from "../upstream/provider-kinds.ts";
 // The kinds register themselves; importing the file is what makes them known.

@@ -12,9 +12,9 @@
 // database.
 
 import { AuthError } from "../core/auth-error.ts";
-import { authLog } from "../core/auth-log.ts";
-import { clearDeadSession, deadSession, markSessionDead } from "../core/dead-sessions.ts";
-import { tokenFingerprint } from "../core/token-fingerprint.ts";
+import { authLog } from "./auth-log.ts";
+import { clearDeadSession, deadSession, markSessionDead } from "./dead-sessions.ts";
+import { tokenFingerprint } from "./token-fingerprint.ts";
 import type { Credential } from "./credential.ts";
 import { configNumber } from "../system/config.ts";
 import { jsonObjectOf } from "../dialect/json-value.ts";

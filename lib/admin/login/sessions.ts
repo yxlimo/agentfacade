@@ -2,7 +2,7 @@ import { log } from "../../core/log.ts";
 import crypto from "node:crypto";
 import { deleteCached, listCached, peekCached, setCached, withLock } from "../../store/index.ts";
 import { AuthError } from "../../core/auth-error.ts";
-import { authLog } from "../../core/auth-log.ts";
+import { authLog } from "../../account/auth-log.ts";
 import { dataDir } from "../../core/paths.ts";
 // 登录链不在这里登记：lib/runtime/platform-modules.ts 按固定顺序引各平台模块。
 // 这下面只留类型 —— 从前那一串副作用 import 少写一行，就有一个平台点「登录」时

@@ -7,7 +7,7 @@
 // 两边都不写转发（dispatch）：一个种类的差别是「报文长什么样」，请求怎么发出去
 // 由组合根挂上的 deliver 说 —— 那件事要引 router，平台模块文件不引。
 
-import { tokenFingerprint } from "../core/token-fingerprint.ts";
+import { tokenFingerprint } from "../account/token-fingerprint.ts";
 import { catalogModelsFromRow } from "../upstream/catalog-models.ts";
 import { declareNoLoginFlow } from "../account/login-flow.ts";
 import { openPlatformKeyOf } from "../upstream/open-platform-credentials.ts";

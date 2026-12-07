@@ -1,8 +1,18 @@
-// lib/core/kind-registry.ts — 种类登记表：名字 → 这一家的能力。
+// lib/upstream/kind-registry.ts — 种类登记表：名字 → 这一家的能力。
 //
-// 为什么在这一层：表是一张纯查表（查一次名字，拿回一个 ProviderKind）。平台层要按
-// 平台行的 kind 取能力，适配器层要用同一张表，那它就不能住在任何一边的目录里：
-// 放在 lib/upstream 会让平台层向上引，放在 lib/platform 会让适配器层向上引。
+// 为什么在 upstream：主语是**上游种类的契约**。这一张表与 registerKind、ProviderKind
+// 是同一件事的两半 —— 表是「有哪几种」，registerKind 是「怎么进来」，契约是「进来
+// 的是什么」。搬到 core 的理由曾经是「平台层与适配器层都要读」，那只说了读的人多，
+// 没说这张表属于谁；而 core 里既没有种类、也没有登记，只有别人写进来的行。
+//
+// 顺带一说：搬到 core 换来的「少一条 platform → upstream 的值边」并不在分层之外 ——
+// lib/platform 本来就把 upstream 列在自己的引用清单里，读一张种类表正是它该往下看的。
+//
+// 谁在读我（跨目录的值引）：
+//   · lib/platform/{credentials,providers}.ts、lib/platform/platform-state/{state,judgment}.ts
+//     —— 按平台行的 kind 取能力，是「这个平台能干什么」这个问题的读侧
+//   · lib/upstream/provider-kinds.ts —— 登记时写表，并把这些查询再转出去给
+//     lib/router、lib/admin、lib/kinds、lib/runtime 与 test/**
 //
 // 登记（registerKind）不在这里：登记还要再包一层目录覆盖（lib/catalog/model-overrides.ts），
 // 那一条引用会从 lib/store 牵回来，所以登记留在契约旁边（lib/upstream/provider-kinds.ts）。
@@ -13,7 +23,7 @@ import type {
   CredentialPlan,
   ProviderKind,
   ProviderLoginMethod,
-} from "../upstream/provider-kinds.ts";
+} from "./provider-kinds.ts";
 import type { ProviderPolicy } from "../platform/providers.ts";
 /**
  * The table itself. Exported because the only writer is registerKind

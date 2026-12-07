@@ -30,7 +30,7 @@ const { refreshSessionFlow, writeSession, readSession } = await import(
   "../../lib/account/session.ts"
 );
 const { deadSession, clearDeadSession, markSessionDead } = await import(
-  "../../lib/core/dead-sessions.ts"
+  "../../lib/account/dead-sessions.ts"
 );
 
 interface Fake {

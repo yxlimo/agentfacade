@@ -25,29 +25,31 @@ import type { CatalogModel } from "../catalog/catalog-models.ts";
 // 引 lib/store/index.ts 与叶子模块，不会再绕回这里 —— 否则注册表求值期的顺序就成了
 // 隐患。
 import { applyModelOverrides } from "../catalog/model-overrides.ts";
-// 快照的形状与读法在 lib/core：平台层与适配器层都读它，那它不属于任何一边。
-import type { HealthSnapshot } from "../core/health-snapshot.ts";
-// 表本身也下沉到 lib/core（同一个理由）。这两个名字是给登记用的：登记留在这里，
-// 因为它要包一层 lib/catalog 的覆盖。
-import { REGISTRY, ensureKinds } from "../core/kind-registry.ts";
+// 快照的形状与读法住在 lib/platform：主语是一个平台行的健康状态。适配器读它
+// 是设计使然 —— ProviderKind 的 quotas/outOfCredits 回答的正是「这一行还剩多少」。
+import type { HealthSnapshot } from "../platform/health-snapshot.ts";
+// 表与 ensureKinds 也在这一层（./kind-registry.ts）：注册表是上游种类的契约，
+// 登记留在本文件只因为它要包一层 lib/catalog 的覆盖。
+import { REGISTRY, ensureKinds } from "./kind-registry.ts";
 // 下面这两条再导出是给已经在用的调用方（不改它们的 import 路径），不是新代码的第二条路：
 //   platformRow / platformRows / HealthSnapshot —— 各家 health 与 kind（lib/zcode、
 //     lib/qoder、lib/minimax、lib/workbuddy）、lib/runtime/health.ts、
-//     lib/admin/upstreams/views.ts 与 test/** 从这里取。新代码请引 lib/core/health-snapshot.ts。
+//     lib/admin/upstreams/views.ts 与 test/** 从这里取。新代码请引
+//     lib/platform/health-snapshot.ts。
 //   kindOf / credentialsOfKind / policiesOfKind / allKinds / addKindInitializer ——
 //     lib/router、lib/admin、lib/kinds、lib/runtime 与 test/** 从这里取。
-//     新代码请引 lib/core/kind-registry.ts。
-//   「面板上能选哪几种」不在这里（也不在 lib/core）：那是 panel 的事，
+//     新代码请引 lib/upstream/kind-registry.ts。
+//   「面板上能选哪几种」不在这里：那是 panel 的事，
 //     见 lib/admin/service/platform-kinds.ts。
-export { platformRow, platformRows } from "../core/health-snapshot.ts";
-export type { HealthSnapshot } from "../core/health-snapshot.ts";
+export { platformRow, platformRows } from "../platform/health-snapshot.ts";
+export type { HealthSnapshot } from "../platform/health-snapshot.ts";
 export {
   addKindInitializer,
   allKinds,
   credentialsOfKind,
   kindOf,
   policiesOfKind,
-} from "../core/kind-registry.ts";
+} from "./kind-registry.ts";
 /** 面板上登录的方式。 */
 export type ProviderLoginMethod = "device" | "browser" | "password" | "code" | "api_key";
 

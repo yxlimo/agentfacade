@@ -17,8 +17,8 @@
 // 什么时候换跟恢复时间没关系，只是没有更好的说法。
 
 import { peekHealthSnapshot } from "../core/health-cache.ts";
-// 快照的形状与读法在 lib/core：平台层与适配器层都读它。
-import { platformRow, type HealthSnapshot } from "../core/health-snapshot.ts";
+// 快照的形状与读法就在这一层（lib/platform/health-snapshot.ts）。
+import { platformRow, type HealthSnapshot } from "./health-snapshot.ts";
 import { jsonObjectOf, type JsonObject, type JsonValue } from "../dialect/json-value.ts";
 
 /**

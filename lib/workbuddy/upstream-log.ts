@@ -16,7 +16,7 @@ import { log } from "../core/log.ts";
 import fs from "node:fs";
 import path from "node:path";
 import type { Json } from "../core/json.ts";
-import { authLog } from "../core/auth-log.ts";
+import { authLog } from "../account/auth-log.ts";
 import { scrubForLog } from "../core/log-scrub.ts";
 import { dataDir } from "../core/paths.ts";
 

@@ -14,9 +14,26 @@ export interface AnswerFinish extends AnswerSegments {
   reason: string;
 }
 
-// 这个类住在 lib/core（厂商 transport 也抛它，那一层不该认响应层）；这里转出，
-// 响应层内部的导入位置不变。
-export { ClientGoneError } from "../../core/client-gone-error.ts";
+/**
+ * 客户端在答复发完之前走了：连接断了，或者它不读了。
+ *
+ * 为什么定义在响应层：这件事的主语是**一次响应**（这一条答复没人收了），不是上游
+ * 的错，也不是账号的错。所以它不带上游状态、不带业务码，分类器把它算成「不可降级」，
+ * 账号不会被记冷却（见 lib/router/upstreams/client-gone.ts）。
+ *
+ * 谁在读我（跨目录的值引）：
+ *   · lib/workbuddy/transport.ts —— 那家的 transport 拿到的是调用方给的信号：信号断了
+ *     就是「调用方不要了」，它必须能说出这件事，而不能让下游把它当成上游断了。
+ *     一个厂商 transport 读响应层是设计使然：它要说的这件事只有响应层说得清；
+ *     反方向的 router → workbuddy 是转发适配器（lib/router/upstreams/workbuddy.ts），
+ *     那一对环从来就有，代价是求值顺序 —— 这个文件在求值期不读任何别的东西。
+ */
+export class ClientGoneError extends Error {
+  constructor() {
+    super("the client went away before the answer was finished");
+    this.name = "ClientGoneError";
+  }
+}
 
 /**
  * 跑一次，超过 `ms` 就算它不会回来了。

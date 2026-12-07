@@ -12,7 +12,7 @@
 // 回答「怎么问」与「怎么读」。对不上插件、快照里没有这个账号的那一份 —— 两种
 // 都是「不知道」，而「不知道」跟 0 不是一回事。
 
-import { tokenFingerprint } from "../core/token-fingerprint.ts";
+import { tokenFingerprint } from "../account/token-fingerprint.ts";
 import { declareNoLoginFlow } from "../account/login-flow.ts";
 import { openPlatformKeyOf } from "../upstream/open-platform-credentials.ts";
 // 开放平台的 kind 名字住在 lib/platform/open-platforms.ts（那一层不引 lib/platform/platforms.ts）。

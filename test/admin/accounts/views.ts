@@ -574,7 +574,7 @@ section("会话的状态");
  * 没有它们的话，把 sessionSlot 里的 refused/expiresAt 改成「永不过期、永不作废」
  * 也能全绿 —— 那正是等价性证据里最大的洞。
  */
-const { markSessionDead, clearDeadSession } = await import("../../../lib/core/dead-sessions.ts");
+const { markSessionDead, clearDeadSession } = await import("../../../lib/account/dead-sessions.ts");
 
 // ① 记录在，但 expiresAtMs 已过 → EXPIRED（不是「还能用」，也不是「没配」）。
 {

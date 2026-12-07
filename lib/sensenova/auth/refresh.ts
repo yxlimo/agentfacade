@@ -1,7 +1,7 @@
 // lib/sensenova/auth/refresh.ts — 用 refresh_token 换一份新会话，外加面板上用的凭据状态。
 
 import { SENSENOVA_CLIENT_ID, SENSENOVA_PLATFORM_BASE, senseNovaApiKey } from "../config.ts";
-import { tokenFingerprint } from "../../core/token-fingerprint.ts";
+import { tokenFingerprint } from "../../account/token-fingerprint.ts";
 import { classify } from "./errors.ts";
 import { TIMEOUT_MS, readJson } from "./http.ts";
 import { loadSession, saveSession, sessionId, storedAccount, type OAuthTokenAnswer, type SenseNovaSession } from "./session.ts";

@@ -28,7 +28,9 @@ import { DEFAULT_SYSTEM, rewriteSystemContent } from "./identity.ts";
 import { logCredentialRejection, logUpstreamBody, logUpstreamPayload } from "./upstream-log.ts";
 import { businessCodeOfBody } from "../upstream/status.ts";
 import { businessCodeOfPayload, isBusinessErrorEnvelope } from "../upstream/status.ts";
-import { ClientGoneError } from "../core/client-gone-error.ts";
+// 「客户端走了」这件事由响应层定义（lib/router/deliver/context.ts）：transport 拿到
+// 的信号断了，说的就是那件事。读它是设计使然，理由写在那份文件头上。
+import { ClientGoneError } from "../router/deliver/context.ts";
 import { scrubForClient } from "../core/log-scrub.ts";
 import {
   chatBase,

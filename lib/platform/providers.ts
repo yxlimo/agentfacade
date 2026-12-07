@@ -18,8 +18,8 @@
 // 哪个登录的身份。
 
 import { store } from "../store/index.ts";
-// 名字 → 能力的那张表在 lib/core：平台层读它，适配器层也读它。
-import { kindOf } from "../core/kind-registry.ts";
+// 名字 → 能力的那张表在 lib/upstream/kind-registry.ts（上游种类的契约）。
+import { kindOf } from "../upstream/kind-registry.ts";
 import type { ProviderKind } from "../upstream/provider-kinds.ts";
 import { allPlatforms, platformOfAny, platformPolicy } from "./platforms.ts";
 // 失败的机器码与排查用的事实。文案在面板那一侧，这一层只说哪个平台不存在。

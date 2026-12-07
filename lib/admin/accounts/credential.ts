@@ -13,7 +13,7 @@ import { platformModuleOfKind } from "../../upstream/platform-module.ts";
 import { openPlatformOf } from "../../platform/open-platforms.ts";
 import { fetchOpenPlatformModels } from "../../upstream/open-platform-catalog.ts";
 import { quotaPluginOfAccount } from "../../platform/quota-state.ts";
-import { clearDeadSession } from "../../core/dead-sessions.ts";
+import { clearDeadSession } from "../../account/dead-sessions.ts";
 import { openPlatformOfAccount, parseCredentialId } from "../credentials.ts";
 import { credentialsOf } from "../../platform/credentials.ts";
 

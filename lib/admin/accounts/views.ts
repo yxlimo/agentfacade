@@ -7,7 +7,7 @@
 //
 // 敏感的值只写不读：列表里给的是掩码与指纹。
 
-import { authLog } from "../../core/auth-log.ts";
+import { authLog } from "../../account/auth-log.ts";
 import { listProviders, type ProviderRow } from "../../platform/providers.ts";
 import { dataDir } from "../../core/paths.ts";
 import { kindOf } from "../../upstream/provider-kinds.ts";
