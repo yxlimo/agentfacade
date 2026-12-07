@@ -8,7 +8,6 @@
 // 那一条引用会从 lib/store 牵回来，所以登记留在契约旁边（lib/upstream/provider-kinds.ts）。
 // 这里只给它开两个口子 —— 表本身与 ensureKinds：登记的入口仍然只有一个。
 
-import { platformOrderIndex } from "../upstream/platform-module.ts";
 import type {
   CredentialField,
   CredentialPlan,
@@ -66,14 +65,15 @@ export function policiesOfKind(kind: string): ProviderPolicy[] {
 }
 
 /**
- * 全部种类，按 lib/upstream/platform-module.ts 那份显式顺序。
+ * 全部种类，无序。
  *
- * 顺序不按登记先后：登记什么时候发生取决于谁先查，而面板的选手顺序不能
- * 取决于那个。
+ * 这个答案有两个读者，对顺序的要求相反：登录链的自检只问「有没有漏」，一条都不
+ * 在乎；面板按 PLATFORM_ORDER 摆（那是 admin 的事，见 lib/admin/service/platform-kinds.ts）。
+ * 在这里排一次，就把面板的顺序变成了共用层的事实，还要为它去引 upstream 的模块登记表。
  */
 export function allKinds(): ProviderKind[] {
   ensureKinds();
-  return [...REGISTRY.values()].sort((a, b) => platformOrderIndex(a.kind) - platformOrderIndex(b.kind));
+  return [...REGISTRY.values()];
 }
 
 /**

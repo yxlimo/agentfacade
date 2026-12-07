@@ -41,7 +41,10 @@ const { addAccount, provider } = await import("../../../lib/platform/providers.t
 const { credentialsOf } = await import("../../../lib/platform/credentials.ts");
 const { listAccounts, listCredentials } = await import("../../../lib/admin/accounts/views.ts");
 const { setProviderKeys } = await import("../../../lib/admin/credentials.ts");
-const { allKinds, credentialsOfKind, selectableKinds } = await import("../../../lib/upstream/provider-kinds.ts");
+const { allKinds, credentialsOfKind } = await import("../../../lib/upstream/provider-kinds.ts");
+// 面板上能选哪几种是 admin 那一层的事（lib/admin/service/platform-kinds.ts）：
+// 这里问的是面板真拿到的答复，不是共用层里另一个函数。
+const { adminService } = await import("../../../lib/admin/service.ts");
 const { setSecret } = await import("../../../lib/store/index.ts");
 const { createOpenPlatform } = await import("../../../lib/platform/open-platforms.ts");
 const { insertVendorPlatform } = await import("../../shared/vendor-platform.ts");
@@ -344,9 +347,56 @@ for (const kind of OPEN_PLATFORMS) {
   platformOfAccount[`open:${kind}`] = platformId;
 }
 
-/* ------------------------------------------------------------------ *
- * 五、种类自己定死的那一格：没有平台上下文也要给
- * ------------------------------------------------------------------ */
+section("种类自己定死的那一格（selectableKinds）");
+
+const selectable = (await adminService.listProviderKinds!({} as never, {} as never)).kinds ?? [];
+
+/**
+ * 对照：**反过来登记**之后，答复是否还是 PLATFORM_ORDER。
+ *
+ * 顺序断言要有东西证明它不是在重复登记顺序。这里新起一个进程（登记表只有一份，
+ * 同一个进程里登记不回去），在它里面按 PLATFORM_ORDER 的倒序登记、再问面板：
+ *
+ *   - 仍按 PLATFORM_ORDER 排 → 排序是面板这一份做的；
+ *   - 跟着登记顺序走 → 排序丢了，这条红。
+ */
+{
+  const { execFileSync } = await import("node:child_process");
+  // 子进程从仓库根起跑：路径照 lib/ 与 test/ 写，与在哪个目录读这份用例无关。
+  const script = `
+    const { registerKind, allKinds } = await import("./lib/upstream/provider-kinds.ts");
+    const { PLATFORM_ORDER } = await import("./lib/upstream/platform-module.ts");
+    // 每个被登记的种类必须有凭据声明：面板那一份答复会读它。
+    const templates = new Map(allKinds().map((k) => [k.kind, k]));
+    for (const kind of [...PLATFORM_ORDER].reverse()) {
+      const template = templates.get(kind);
+      if (template) registerKind(template);
+    }
+    const { adminService } = await import("./lib/admin/service.ts");
+    const answer = await adminService.listProviderKinds({}, {});
+    const ordered = answer.kinds.map((k) => k.kind).filter((k) => PLATFORM_ORDER.includes(k));
+    const expected = PLATFORM_ORDER.filter((k) => ordered.includes(k));
+    if (JSON.stringify(ordered) !== JSON.stringify(expected)) {
+      console.error("答复 " + JSON.stringify(ordered) + "，PLATFORM_ORDER " + JSON.stringify(expected));
+      process.exit(1);
+    }
+  `;
+  let ok = true;
+  let detail = "";
+  try {
+    execFileSync(process.execPath, ["--experimental-strip-types", "--input-type=module", "-e", script], {
+      cwd: new URL("../../../", import.meta.url).pathname,
+      stdio: "pipe",
+    });
+  } catch (error) {
+    ok = false;
+    const e = error as { stderr?: Buffer; message?: string };
+    detail = (e.stderr?.toString() ?? e.message ?? "").trim().split("\n").slice(0, 2).join(" / ");
+  }
+  check("倒序登记之后，答复仍按 PLATFORM_ORDER 排", ok, detail || "子进程失败");
+}
+
+
 
 section("种类自己定死的那一格（selectableKinds）");
 
@@ -357,7 +407,29 @@ section("种类自己定死的那一格（selectableKinds）");
  * 无条件在里面。开放平台那两家的推理 Key 曾经因为「查不到平台行」整份返回空数组，
  * 于是面板一格也画不出来、保存被段数校验挡下 —— 一个字也写不进去。
  */
-const selectable = selectableKinds();
+
+
+
+section("面板上这一份的顺序（PLATFORM_ORDER）");
+
+/**
+ * 顺序是面板的事实，所以钉在面板这一份答复上。
+ *
+ * 以前它在 lib/core/kind-registry.ts 里排：共用层为了这个顺序去引 upstream 的模块
+ * 登记表。搬到这里之后，排序要是丢了（allKinds() 不再排），这条会红 —— 面板的下拉
+ * 会按「谁先登记」摆，那取决于启动时谁先查，不是任何人决定的。
+ */
+{
+  const { PLATFORM_ORDER } = await import("../../../lib/upstream/platform-module.ts");
+  const listed = selectable.map((k) => k.kind ?? "").filter((kind) => PLATFORM_ORDER.includes(kind));
+  const expected = PLATFORM_ORDER.filter((kind) => listed.includes(kind));
+  check(
+    "答复是在列的那些，且按 PLATFORM_ORDER 排",
+    show(listed) === show(expected),
+    `答复 ${show(listed)}，PLATFORM_ORDER ${show(expected)}`,
+  );
+}
+
 for (const kind of OPEN_PLATFORMS) {
   const row = selectable.find((k) => k.kind === kind);
   check(
@@ -564,7 +636,9 @@ section("面板夹具与后端声明对账");
  * 假数据上。这里逐字段比：夹具里有的每一类，后端都得给出一模一样的六样。
  */
 const { PROVIDER_KIND_ROWS } = await import("../../../web/src/test/provider-kinds-data.ts");
-const declaredKinds = new Map(selectableKinds().map((row) => [row.kind, row]));
+const { policyFromEnum } = await import("../../../lib/admin/policy.ts");
+const policyName = (value: number): string => policyFromEnum(value) ?? String(value);
+const declaredKinds = new Map(selectable.map((row) => [row.kind, row]));
 // 厂商 kind 退场后，后端不再声明那五类；面板那份夹具归面板那条线维护
 // （web/** 不在这张单子的授权范围里），它删掉之前这里只验后端还声明的那些。
 const RETIRED_KINDS = new Set(["qiniu", "xinghuo", "sensenova", "intern-ai", "tokenrhythm"]);
@@ -582,15 +656,18 @@ for (const fixture of PROVIDER_KIND_ROWS) {
       `夹具 ${show(fixture[key])}，后端 ${show(backend[key])}`,
     );
   }
+  // 面板拿到的答复里，策略是协议枚举的数值、凭据格子是协议消息（带默认值的那几格）。
+  // 夹具写的是面板读到的那一份，所以这里比的是答复形状，不是服务端的中间值。
   check(
     `夹具 ${fixture.kind}：policies 与后端一致`,
-    show(fixture.policies) === show(backend.policies),
-    `夹具 ${show(fixture.policies)}，后端 ${show(backend.policies)}`,
+    show(fixture.policies.map((p: string) => p.toLowerCase())) === show((backend.policies ?? []).map(policyName)),
+    `夹具 ${show(fixture.policies)}，后端 ${show((backend.policies ?? []).map(policyName))}`,
   );
   check(
     `夹具 ${fixture.kind}：凭据格子与后端一致（一格不多一格不少）`,
-    show(fixture.credentialFields) === show(backend.credentialFields),
-    `夹具 ${show(fixture.credentialFields)}，后端 ${show(backend.credentialFields)}`,
+    show((fixture.credentialFields ?? []).map((f: { label?: string }) => f.label)) ===
+      show((backend.credentialFields ?? []).map((f) => f.label)),
+    `夹具 ${show(fixture.credentialFields)}，后端 ${show(backend.credentialFields ?? [])}`,
   );
 }
 

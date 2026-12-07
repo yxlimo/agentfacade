@@ -14,8 +14,48 @@ import {
   ProviderKindSchema,
 } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
 import { platformKindChoices } from "../../upstream/platform-catalog.ts";
-import { kindOf, selectableKinds } from "../../upstream/provider-kinds.ts";
+import {
+  allKinds,
+  kindOf,
+  policiesOfKind,
+  type CredentialField,
+  type ProviderLoginMethod,
+} from "../../upstream/provider-kinds.ts";
+import { platformOrderIndex } from "../../upstream/platform-module.ts";
 import { policyEnum } from "../policy.ts";
+
+/**
+ * 面板上能选的类型，按 PLATFORM_ORDER 摆。
+ *
+ * 这一份住在 admin 而不是共用层：它答的是「面板上怎么排、那一栏写什么」，两个
+ * 问题都是面板的问题。以前它在 lib/core/kind-registry.ts，于是共用层为了排这一份
+ * 反过来引了 upstream 的模块登记表 —— 顺序是 admin 的事实，不该是 core 的。
+ */
+function selectableKinds(): {
+  kind: string;
+  label: string;
+  login: ProviderLoginMethod;
+  needsRegion: boolean;
+  regions: string[];
+  policies: ReturnType<typeof policyEnum>[];
+  credentialTitle: string;
+  credentialFields: CredentialField[];
+}[] {
+  return allKinds()
+    .sort((a, b) => platformOrderIndex(a.kind) - platformOrderIndex(b.kind))
+    .map((k) => ({
+      kind: k.kind,
+      label: k.label,
+      login: k.login,
+      needsRegion: k.needsRegion ?? false,
+      regions: k.regions ?? [],
+      policies: policiesOfKind(k.kind).map(policyEnum),
+      credentialTitle: k.credentials.title,
+      // 平台的额度插件那几段不在这一份里：它们挂在平台那一行上（插件由平台指
+      // 名），面板自己把它接在后面。这里只有这个种类自己定死的那几格。
+      credentialFields: k.credentials.fields({ id: k.kind, platform: k.kind, kind: k.kind }),
+    }));
+}
 
 export const platformKindMethods: Partial<ServiceImpl<typeof AdminService>> = {
   async listProviderKinds() {
@@ -29,7 +69,7 @@ export const platformKindMethods: Partial<ServiceImpl<typeof AdminService>> = {
           regions: k.regions,
           // 这一类上游支持哪几个策略：面板的选项从这里来。
           // 兜底在 platformPolicies 里（没登记的种类只给「单一」）。
-          policies: k.policies.map(policyEnum),
+          policies: k.policies,
           // 填凭据那几格也由种类说：面板不自己留一张按 kind 查的表
           // （那样一份知识就有两处会走样）。
           credentialTitle: k.credentialTitle,

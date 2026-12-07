@@ -34,9 +34,11 @@ import { REGISTRY, ensureKinds } from "../core/kind-registry.ts";
 //   platformRow / platformRows / HealthSnapshot —— 各家 health 与 kind（lib/zcode、
 //     lib/qoder、lib/minimax、lib/workbuddy）、lib/runtime/health.ts、
 //     lib/admin/upstreams/views.ts 与 test/** 从这里取。新代码请引 lib/core/health-snapshot.ts。
-//   kindOf / credentialsOfKind / policiesOfKind / allKinds / selectableKinds /
-//     addKindInitializer —— lib/router、lib/admin、lib/kinds、lib/runtime 与 test/**
-//     从这里取。新代码请引 lib/core/kind-registry.ts。
+//   kindOf / credentialsOfKind / policiesOfKind / allKinds / addKindInitializer ——
+//     lib/router、lib/admin、lib/kinds、lib/runtime 与 test/** 从这里取。
+//     新代码请引 lib/core/kind-registry.ts。
+//   「面板上能选哪几种」不在这里（也不在 lib/core）：那是 panel 的事，
+//     见 lib/admin/service/platform-kinds.ts。
 export { platformRow, platformRows } from "../core/health-snapshot.ts";
 export type { HealthSnapshot } from "../core/health-snapshot.ts";
 export {
@@ -45,7 +47,6 @@ export {
   credentialsOfKind,
   kindOf,
   policiesOfKind,
-  selectableKinds,
 } from "../core/kind-registry.ts";
 /** 面板上登录的方式。 */
 export type ProviderLoginMethod = "device" | "browser" | "password" | "code" | "api_key";
