@@ -32,13 +32,13 @@
 
 | 目录 | 一句话职责 | 值引（今天） | 禁引（判据） |
 | --- | --- | --- | --- |
-| `lib/core` | 谁都要用的纯函数与共用判定：错误信封与机器码、日志脱敏、额度插件契约、公共 HTTP、凭据 id 算法 | `account` `dialect` `platform` `upstream` | `admin`（扫）、`router`（扫）、`store`（扫）、`system`（扫） |
+| `lib/core` | 谁都要用的纯函数与共用判定：错误信封与机器码、日志脱敏、额度插件契约、公共 HTTP、凭据 id 算法 | `account` `dialect` `platform` `upstream` | `admin`（扫）、`router`（扫）、`store`（扫）、`system`（扫）；**主题边界**：凡是「某个业务主语的状态/顺序/契约」都不进这里 —— 见 §4 的判据 |
 | `lib/dialect` | 两种对外方言：请求/响应/流的转换与 JSON 值 | `account` `core` | `admin`（扫） |
 | `lib/store` | SQLite：表结构、迁移、用量与清洗 | `core` `dialect` | `admin`（扫） |
 | `lib/system` | 设置解析、头模板、头注入、头透传、会话 id、客户端 key、API key 前门 | `core` `store` `upstream` | `admin`（扫）、`route`（扫） |
-| `lib/platform` | 平台行与平台状态：多租户、区域、启用、恢复时间、模板、额度三分、计划窗口 | `catalog` `core` `dialect` `route` `store` `system` `upstream` | `admin`（扫） |
-| `lib/account` | 账号与凭据：读取、轮换、会话、登录流登记、死会话 | `core` `dialect` `platform` `store` `system` `upstream` | `admin`（扫） |
-| `lib/upstream` | 上游这一层：种类登记表、平台模块登记表、健康快照形状、开放平台目录、插件凭据 | `catalog` `core` `dialect` `platform` `store` | `account`/`router` 只能类型引；`admin`（扫） |
+| `lib/platform` | 平台行与平台状态：多租户、区域、启用、恢复时间、模板、额度三分、计划窗口、健康快照形状、钉住的账号 | `account` `catalog` `core` `dialect` `route` `store` `system` `upstream` | `admin`（扫）；读 `account` 只许读「账号事实」（凭据/会话状态），不写 |
+| `lib/account` | 账号与凭据：读取、轮换、会话、登录流登记、死会话表、auth.log、token 掩码 | `core` `dialect` `platform` `store` `system` `upstream` | `admin`（扫） |
+| `lib/upstream` | 上游这一层：种类登记表（含 `kindOf`/`registerKind`）、平台模块登记表、开放平台目录、插件凭据 | `catalog` `core` `dialect` `platform` `store` | `account`/`router` 只能类型引；`admin`（扫） |
 | `lib/route` | 一次请求的纯净部分：识别 agent、冷却计时 | `store` `system` | `admin`（扫） |
 | `lib/router` | 响应层：选号、降级、转发、投递、HTTP 装配 | 除 `admin` 外几乎全部（含 `runtime` `workbuddy` `zcode`） | `admin`（扫） |
 | `lib/catalog` | 模型目录：聚合、覆盖、可见性、计费口径 | `dialect` `store` | `admin`（扫）、`upstream`（扫） |
@@ -212,16 +212,32 @@
 6. **面板与管理 API 的形状**（视图装配、协议编解码、鉴权）→ `lib/admin/`，只做门面；能被下层复用的**定义**不许新增在这里
 7. **设置项** → `lib/<vendor>/config-group.ts` + `lib/system/config.ts` 展开一行（战役例外，见第 3 节第 5 步）
 
+### 4.1 判据：这个概念的主语是谁
+
+「两边都要用」**不是**落点判据 —— 它只说引用者多，没说这件事属于谁。先问主语：
+
+| 主语 | 家 | 在这一轮被搬错过的东西 |
+| --- | --- | --- |
+| 一次请求/一次响应 | `lib/router`、`lib/route` | 「客户端走了」（搬到过 `core`） |
+| 一个平台行的状态 | `lib/platform` | 健康快照、钉住的账号、面板顺序（`PLATFORM_ORDER` 是 admin 的） |
+| 一个账号的凭据 | `lib/account` | 死会话表、`auth.log`、token 掩码 |
+| 上游种类的契约 | `lib/upstream` | 种类登记表 |
+| 面板不摆什么/怎么摆 | `lib/admin` | `selectableKinds` |
+
+搬错之后依赖图会更好看（边更少），知识却仍在原处 —— 那是把错误藏进图里。**允许留双向依赖**：留的时候在被引那一侧的文件头写清「谁在读我、为什么读」。今天的双向对里，`admin ⇄ runtime` 与 `router ⇄ runtime` 是装配关系，`account ⇄ platform` 是「判定账号能不能用要读账号事实」，`platform ⇄ upstream` 是「平台行 ↔ 种类契约互相查」——三者都是设计使然。
+
 已经搬过、别搬回去的几个：
 
 | 形状 | 现在的家 |
 | --- | --- |
 | 错误信封与机器码词表 | `lib/core/result.ts` |
-| 客户端走了（`ClientGoneError`）与凭据不可用（`AuthError`） | `lib/core/client-gone-error.ts`、`lib/core/auth-error.ts` |
+| 凭据不可用（`AuthError`） | `lib/core/auth-error.ts` |
+| 客户端走了（`ClientGoneError`） | `lib/router/deliver/context.ts`（主语是一次响应；厂商 transport 反向引它，见 §4.1） |
 | 头模板 | `lib/system/header-templates.ts` |
 | 凭据读取件 | `lib/account/credentials.ts` |
-| 平台状态判定（含"额度算不算用尽"） | `lib/platform/platform-state.ts` + `lib/core/quota-state.ts` |
-| 健康快照的读写 | `lib/runtime/health.ts`、`lib/runtime/quota-rows.ts`；每家的行形状在 `lib/<vendor>/health.ts` |
+| 平台状态判定（含"额度算不算用尽"） | `lib/platform/platform-state.ts` + `lib/platform/quota-state.ts` |
+| 健康快照的形状与读法 | `lib/platform/health-snapshot.ts` |
+| 健康快照的刷新与额度行 | `lib/runtime/health.ts`、`lib/runtime/quota-rows.ts`；每家的行形状在 `lib/<vendor>/health.ts` |
 | 权益跑腿 | `lib/runtime/benefits.ts` |
 | 定时活 | `lib/runtime/periodic.ts`（谁有什么活由 `periodicJobs` 能力位说） |
 | 凭据 id 算法 | `lib/core/credential-ids.ts`（纯字符串；store 拼 id 也要用它） |
@@ -234,5 +250,9 @@
 | 设置分组声明 | `lib/<vendor>/config-group.ts`，由 `PlatformModule.configGroups` 带上；`lib/system/config.ts` 只在查询时收集 |
 | 请求 id / 账号 id 的头名 | `lib/upstream/request-id.ts` |
 | 六家的目录翻译（代码表 → 目录形状） | `lib/<vendor>/models.ts`；`lib/catalog/` 只留目录的形状与纯读法 |
+| 种类登记表（`kindOf` / `registerKind` / `ALL`） | `lib/upstream/kind-registry.ts` + 契约在 `lib/upstream/provider-kinds.ts` |
+| 死会话表、`auth.log`、token 掩码 | `lib/account/dead-sessions.ts`、`lib/account/auth-log.ts`、`lib/account/token-fingerprint.ts` |
+| 被钉住的账号与余额排序 | `lib/platform/pins.ts`、`lib/platform/balance-order.ts` |
+| 面板上能选哪几种、按什么顺序 | `lib/admin/service/platform-kinds.ts`（`PLATFORM_ORDER` 仍住在 `lib/upstream/platform-module.ts`，因为它是登记表的顺序） |
 
 ---
