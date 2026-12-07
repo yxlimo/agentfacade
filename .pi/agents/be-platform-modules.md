@@ -59,7 +59,6 @@ extend:
         - mise run
         - node
       deny:
-        - git commit
         - git push
         - git rebase
         - git merge
@@ -123,4 +122,4 @@ extend:
 
 ## 交付
 
-把改了哪些文件、每个用例钉住什么、反证红了什么、门禁数字、未决问题写进交付记录。
+`CONVENTIONS.md` 的「交付报告要写清四样」照着写；另外补上每个用例钉住什么、反证红了什么、门禁数字。

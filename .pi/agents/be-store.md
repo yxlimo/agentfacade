@@ -38,7 +38,6 @@ extend:
         - mise run
         - node
       deny:
-        - git commit
         - git push
         - git rebase
         - git merge

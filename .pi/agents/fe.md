@@ -43,7 +43,6 @@ extend:
         - node
         - pnpm
       deny:
-        - git commit
         - git push
         - git rebase
         - git merge
