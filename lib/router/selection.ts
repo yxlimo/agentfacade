@@ -147,7 +147,7 @@ export async function select<T>(options: SelectionOptions<T>): Promise<T> {
  * processes and restarts; nothing is stored anywhere.
  *
  * Targets with a weight of 0 or less take no share and are not in the order.
- * Unrelated to `lib/router/balance-order.ts`, which pins accounts by credit
+ * Unrelated to `lib/platform/pins.ts`, which pins accounts by credit
  * expiry for the `expiry_first` strategy — different mechanism, same word.
  */
 export function sessionTargetOrder<T>(

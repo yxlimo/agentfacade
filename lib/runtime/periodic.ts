@@ -23,8 +23,8 @@
 import { log } from "../core/log.ts";
 import { listProviders } from "../platform/providers.ts";
 import { platformPolicy } from "../platform/platforms.ts";
-// 余额到期优先的次序：余额从额度快照读，钉住的状态按平台存在那一层。
-import { pinNextAccount, pinnedAccountOf } from "../router/balance-order.ts";
+// 余额到期优先的次序：余额从额度快照读，钉住的状态按平台存在平台层。
+import { pinNextAccount, pinnedAccountOf } from "../platform/pins.ts";
 import { kindOf } from "../upstream/provider-kinds.ts";
 import { BENEFITS_INTERVAL_MS, benefits } from "./benefits.ts";
 // The health loop lives next door in runtime: the timer only reads its cache

@@ -12,7 +12,7 @@ import { type ProviderRow } from "../../../platform/providers.ts";
 import { platformPolicy } from "../../../platform/platforms.ts";
 import { platformAvailability, type PlatformAvailability } from "../../availability.ts";
 import { credentialFaultError, platformWithoutAccount } from "../../routes.ts";
-import { forgetPinnedAccount, pinNextAccount } from "../../balance-order.ts";
+import { forgetPinnedAccount, pinNextAccount } from "../../../platform/pins.ts";
 import {
   byOrder,
   isDegradableUpstreamError,
@@ -119,7 +119,7 @@ function servingAccounts(judged: PlatformAvailability): ProviderRow[] {
  * account would fail the same way.
  *
  * `expiry_first` reaches here like the other policies: the order comes from
- * the balances the quota plugin reported (lib/router/balance-order.ts), and
+ * the balances the quota plugin reported (lib/platform/balance-order.ts), and
  * only "this account has no money left" moves the request on to the next
  * account. No platform is special: any platform may pick this policy.
  *
@@ -274,7 +274,7 @@ export async function underPolicy<T>(
   );
   // expiry_first 的候选：次序由余额决定，所以「下一个」每次都得重新钉。
   //
-  // 钉住的单位是平台，状态在 balance-order 里；这里只负责「把手上的候选按 id
+  // 钉住的单位是平台，状态在 lib/platform/pins.ts 里；这里只负责「把手上的候选按 id
   // 递出去」。试过的账号不再给第二次机会 —— 否则重新钉的时候又会钉回同一个。
   const candidateById = new Map(candidates.map((candidate) => [candidate.id, candidate]));
   const attempted: string[] = [];

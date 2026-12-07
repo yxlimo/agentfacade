@@ -4,7 +4,7 @@
 // expiry_first is a single with a different order: the account whose balance
 // runs out first takes the request, and when the platform says it has no credit,
 // the next account by a fresh balance scan takes over. Any platform may pick it —
-// the order comes from the quota plugin numbers (lib/router/balance-order.ts),
+// the order comes from the quota plugin numbers (lib/platform/balance-order.ts),
 // not from any particular vendor
 //
 // expiry_first moves on only when the platform says "no money left": that is a

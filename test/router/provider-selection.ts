@@ -34,7 +34,7 @@ import type { ProviderRow } from "../../lib/platform/providers.ts";
 import { captureLog } from "../shared/log-capture.ts";
 import { check, finish, section } from "../shared/harness.ts";
 import type { QuotaView } from "../../lib/upstream/provider-kinds.ts";
-import type { BalanceReader } from "../../lib/router/balance-order.ts";
+import type { BalanceReader } from "../../lib/platform/balance-order.ts";
 
 /**
  * 抓到的错误：错误本身，加上网关挂上去的那两样。
@@ -224,11 +224,14 @@ section("次序");
 section("账号的次序（expiry_first，通用路径）");
 
 // 厂商 kind 退场后，expiry_first 不再是 TokenRhythm 专属：次序由余额决定，
-// 余额是额度插件报上来的那份快照（lib/router/balance-order.ts）。这条用例
+// 余额是额度插件报上来的那份快照（lib/platform/balance-order.ts），钉住哪个
+// 账号是平台状态（lib/platform/pins.ts）。这条用例
 // 用假的快照读器喂余额与到期时间，不依赖任何厂商 kind —— 证明通用化真的
 // 接上了。
-const { orderByBalance, balanceOrderOf, pinNextAccount, pinnedAccountOf, forgetPinnedAccount } =
-  await import("../../lib/router/balance-order.ts");
+const { orderByBalance } = await import("../../lib/platform/balance-order.ts");
+const { balanceOrderOf, pinNextAccount, pinnedAccountOf, forgetPinnedAccount } = await import(
+  "../../lib/platform/pins.ts"
+);
 
 /** 一个账号的余额视图（插件 ok 时 views 里那一份的形状）。 */
 function wallet(

@@ -1,4 +1,4 @@
-// lib/router/balance-order.ts — 按余额到期挑选账号：钉住一个，缺钱时重钉。
+// lib/platform/balance-order.ts — 按余额到期挑账号的次序（纯计算，不带状态）。
 //
 // `expiry_first` 说的是「赠金最先到期的那个账号先上」：赠金会过期，不花掉就是
 // 白白浪费。这一条与哪一家平台无关 —— 任何平台只要选了这个策略，次序就由余额
@@ -9,11 +9,11 @@
 // 限流，而快照里已经有插件刚问回来的那份数。插件答「不知道」时这里也答不知道
 // ——「不知道」不等于「没钱」，那时退回账号的先后顺序，不凭空排除谁。
 //
-// 钉住的单位是平台：一副账号里哪个先用是平台的事。钉住的状态在进程里，它是
-// 「现在该用哪个账号」的答案，不是每次请求现算的次序。
+// 这里只算「按余额怎么排」；钉住哪个账号是平台状态，在 lib/platform/pins.ts。
+// 两份分开是因为次序可以纯算（测试喂一个假读器就行），而钉住要落到进程里。
 
 import { peekHealthSnapshot } from "../core/health-cache.ts";
-import { quotaPluginIdOf } from "../platform/quota-state.ts";
+import { quotaPluginIdOf } from "./quota-state.ts";
 import type { HealthSnapshot, QuotaView } from "../upstream/provider-kinds.ts";
 
 /** 一个账号的余额，按「赠金什么时候到期」关心。 */
@@ -40,16 +40,15 @@ export interface AccountBalance {
  */
 export type BalanceReader = (platform: string) => Record<string, QuotaView[]>;
 
-/** 每个平台钉住的是哪个账号。 */
-const pinned = new Map<string, string>();
-
 /**
  * 快照里这个平台每个账号的额度视图。
  *
  * 插件按平台行的地址认（lib/platform/quota-state.ts 的 quotaPluginIdOf）：对不上插件就
  * 没有余额可读，那是「不知道」，不是「没钱」。
+ *
+ * 导出是给 lib/platform/pins.ts 当默认读器用：默认值只留这一份。
  */
-function readFromSnapshot(platform: string): Record<string, QuotaView[]> {
+export function readFromSnapshot(platform: string): Record<string, QuotaView[]> {
   const pluginId = quotaPluginIdOf({ platform });
   if (!pluginId) return {};
   const snapshot = peekHealthSnapshot<HealthSnapshot>()?.data;
@@ -123,44 +122,4 @@ export function orderByBalance(
     return a.index - b.index;
   });
   return scored.map((one) => one.accountId);
-}
-
-/** 按余额排出这个平台这些账号的次序。 */
-export function balanceOrderOf(
-  platform: string,
-  accountIds: readonly string[],
-  reader: BalanceReader = readFromSnapshot,
-): string[] {
-  return orderByBalance(accountIds, reader(platform), pinnedAccountOf(platform));
-}
-
-/** 现在钉住的是哪个账号。 */
-export function pinnedAccountOf(platform: string): string | null {
-  return pinned.get(platform) ?? null;
-}
-
-/**
- * 重新钉一个：在这些账号里挑「赠金最先到期」的那个。
- *
- * 定时器与「余额不足」的钩子都调它。名单为空、或者一个账号都挑不出来就钉不上
- * （返回 null），那时调用方按没有下一个处理。
- */
-export function pinNextAccount(
-  platform: string,
-  accountIds: readonly string[],
-  reader: BalanceReader = readFromSnapshot,
-): string | null {
-  const ordered = orderByBalance(accountIds, reader(platform), null);
-  const next = ordered[0] ?? null;
-  if (next === null) {
-    pinned.delete(platform);
-    return null;
-  }
-  pinned.set(platform, next);
-  return next;
-}
-
-/** 忘掉钉住的账号（平台删了、或者没有能用的账号时）。 */
-export function forgetPinnedAccount(platform: string): void {
-  pinned.delete(platform);
 }

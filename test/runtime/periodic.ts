@@ -188,7 +188,7 @@ check(
 // （repinBalancedPlatforms，按平台那一行的策略）。给中转站标上这个策略，
 // 看定时器真的把它的账号钉住了。
 const { setPlatformPolicy } = await import("../../lib/platform/platforms.ts");
-const { pinnedAccountOf } = await import("../../lib/router/balance-order.ts");
+const { pinnedAccountOf } = await import("../../lib/platform/pins.ts");
 setPlatformPolicy("tokenrhythm", "expiry_first");
 await runPeriodicOnce();
 check(

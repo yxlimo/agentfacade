@@ -111,7 +111,7 @@ export function isPlatform(id: string): boolean {
  *
  * 三个策略任何平台都能选：它们说的都是「这个平台下的几个账号怎么选」，与
  * 哪一家平台无关。余额到期优先尤其如此 —— 次序由额度插件报上来的余额决定
- * （lib/router/balance-order.ts），那一层的判据里没有 kind。
+ * （lib/platform/balance-order.ts），那一层的判据里没有 kind。
  *
  * 白名单只在这里一份：别处不再各写一遍「哪几个策略」。
  */
