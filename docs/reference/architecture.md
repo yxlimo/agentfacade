@@ -12,10 +12,9 @@
 
 | # | 规矩 | 判据在 | 会让你红的命令 |
 | --- | --- | --- | --- |
-| 1 | 通用层不点厂商名，能力只从声明里读 | `test/runtime/platform-modules.ts` 的「能力位：从模块身上读，不另起清单」 | `mise run test:runtime:platform-modules` |
+| 1 | 通用层不点厂商名，能力只从登记表读 | `test/runtime/platform-modules.ts` 的「能力位：从登记表里读，不另起清单」 | `mise run test:runtime:platform-modules` |
 | 2 | 响应层与更低的楼层不引 `lib/admin` | `test/runtime/platform-modules.ts` 的「响应层与更低的楼层都不引 admin」 | `mise run test:runtime:platform-modules` |
-| 3 | 平台模块登记表只许 `import type` | `test/upstream/platform-module.ts` 的「登记表是叶子：求值期不引任何东西」 | `mise run test:upstream:platform-module` |
-
+| 3 | 插件契约只许 `import type` | `test/upstream/platform-plugin.ts` 的「登记表是叶子：求值期不引任何东西」 | `mise run test:upstream:platform-plugin` |
 三条都实测过：按「反例」改一处，命令立刻红，还原后回到全绿（见第 2 节每条的「反证」）。改 `lib/kinds/**` 与 `lib/<vendor>/**` 时，这两个任务都被 `mise run check:kinds` 收着。
 
 ---
@@ -38,7 +37,7 @@
 | `lib/system` | 设置解析、头模板、头注入、头透传、会话 id、客户端 key、API key 前门 | `core` `store` `upstream` | `admin`（扫）、`route`（扫） |
 | `lib/platform` | 平台行与平台状态：多租户、区域、启用、恢复时间、模板、额度三分、计划窗口、健康快照形状、钉住的账号 | `account` `catalog` `core` `dialect` `route` `store` `system` `upstream` | `admin`（扫）；读 `account` 只许读「账号事实」（凭据/会话状态），不写 |
 | `lib/account` | 账号与凭据：读取、轮换、会话、登录流登记、死会话表、auth.log、token 掩码 | `core` `dialect` `platform` `store` `system` `upstream` | `admin`（扫） |
-| `lib/upstream` | 上游这一层：种类登记表（含 `kindOf`/`registerKind`）、平台模块登记表、开放平台目录、插件凭据 | `catalog` `core` `dialect` `platform` `store` | `account`/`router` 只能类型引；`admin`（扫） |
+| `lib/upstream` | 上游这一层：种类登记表（含 `kindOf`/`registerKind`）、插件契约与扩展点登记表、开放平台目录、插件凭据 | `catalog` `core` `dialect` `platform` `store` | `account`/`router` 只能类型引；`admin`（扫） |
 | `lib/route` | 一次请求的纯净部分：识别 agent、冷却计时 | `store` `system` | `admin`（扫） |
 | `lib/router` | 响应层：选号、降级、转发、投递、HTTP 装配 | 除 `admin` 外几乎全部（含 `runtime` `workbuddy` `zcode`） | `admin`（扫） |
 | `lib/catalog` | 模型目录：聚合、覆盖、可见性、计费口径 | `dialect` `store` | `admin`（扫）、`upstream`（扫） |
@@ -72,30 +71,27 @@
 
 三层纪律，从上往下：
 
-- **`lib/runtime` 是唯一知道「有哪些平台」的地方。** 它把声明读出来，按能力位接给运行时；除了它的 `register(...)` 那十几行，全仓库不该有第二张平台清单。
-- **`lib/upstream/platform-module.ts` 是登记表，也是叶子。** 想读「某个平台有什么能力」就引它；想「让登记发生」就引组合根（或 `lib/kinds/index.ts` 这个门面）。它自己在求值期不引任何值。
-- **`lib/<vendor>/` 是声明，不是接线。** 模块文件只导出对象；需要上层的能力（转发适配器要请求上下文、登录后要刷目录）由组合根挂。
-
+- **`lib/runtime` 是唯一知道「有哪些平台」的地方。** 它把每家平台的插件按序 apply；除了它的 `register(...)` 那十几行，全仓库不该有第二张平台清单。
+- **`lib/upstream/platform-plugin.ts` 是插件契约，也是叶子。** 想读「有哪些平台」就引它；想「让登记发生」就引组合根（或 `lib/kinds/index.ts` 这个门面）。它自己在求值期不引任何值。
+- **`lib/<vendor>/` 是声明加登记，不是接线。** 插件对象导出数据与 `apply(ctx)`；行为在 `apply` 里往扩展点表登记。需要上层的能力（转发要路由的请求上下文、登录后要刷目录）由组合根补两处，见 §2.5。
 ---
 
 ## 2. 三条硬规矩
 
 ### 规矩一：通用层不点厂商名
+**要求**：谁想问「哪几家会转发 / 谁能登录 / 谁有额度插件」，只能问登记表，不能自己写表或 `switch (kind)`。原先散在四处的清单与两处 `switch` 已经删掉：平台名单的入口是插件的几个查询（`platformPluginOf`、`platformPluginOfKind`、`platformPlugins`，都在 `lib/upstream/platform-plugin.ts`），能力的入口是扩展点表的读法（`forwardOf`、`healthOf`、`credentialOf`、`startupEntries`、`periodicJobs`、`catalogRefreshOf`，都在 `lib/upstream/plugin-registries.ts`）。
 
-**要求**：谁想问「哪几家会转发 / 谁能登录 / 谁有额度插件」，只能问声明，不能自己写表或 `switch (kind)`。原先散在四处的清单与两处 `switch` 已经删掉，唯一入口是登记表的四个查询：`platformModuleOf`、`platformModuleOfKind`、`platformModules`、`platformModulesWith`。
+**判据**：`test/runtime/platform-modules.ts` 的「能力位：从登记表里读，不另起清单」一节，逐能力位钉住今天的名单：
 
-**判据**：`test/runtime/platform-modules.ts` 的「能力位：从模块身上读，不另起清单」一节，逐能力位钉住今天的名单：
-
-- 会转发的六家（四家模拟客户端 + 两家开放平台）
+- 会转发的是六家（四家模拟客户端 + 两家开放平台）
 - 会写健康快照的四家、面板上试凭据的四家、启动自己登录的三家、定时器上有活的只有 ZCode
-- 四家模拟客户端的 `deliver` 必须**是**路由导出的那个适配器（比引用，不是比有没有）
-- 两家开放平台的 `deliver` 比形状：都挂上、不是同一个函数挂两次、都是六个参数
+- 四家模拟客户端的 `deliver` 必须**是**厂商目录里那件实现（比引用，不是比有没有）：适配器住在 `lib/<vendor>/deliver.ts`，由每家自己的 `apply` 经 `ctx.forward` 登记
+- 两家开放平台的 `deliver` 比形状：都挂上、不是同一个函数挂两次、都是单对象签名
 - 健康/凭据/会话三格必须**是**厂商目录里那件实现（比引用）
 
-**反证**：把组合根里 `zcode` 那一行的 `attach({ deliver: … })` 去掉，`mise run test:runtime:platform-modules` 红两条——「会转发的是六家」的名单少一个，「组合根把四家模拟客户端的转发适配器都挂上了」报 `["zcode"]`。还原后 44 项全绿。换句话说：**少接一家 → 请求掉进「这个上游还没接」，而用例在名单上先红。**
+**反证**：把 `lib/zcode/index.ts` 里 `apply` 的 `ctx.forward(toZcode)` 那行删掉，`mise run test:runtime:platform-modules` 红两条——「会转发的是六家」的名单少了 zcode，「四家模拟客户端的转发适配器都在转发表里」报 `["zcode"]`。还原后 60 项全绿。换句话说：**少登记一家 → 请求掉进「这个 kind 没有登记转发」，而用例在名单上先红。**
 
-**为什么按这一层钉**：比名单更弱的断言（"deliver 至少存在"）会在"两家挂同一个适配器"时放行；比名单更严的断言（比闭包相等）在两开放平台那里比不了。
-
+**为什么按这一层钉**：比名单更弱的断言（"deliver 至少存在"）会在"两家挂同一个适配器"时放行；比名单更严的断言（比闭包相等）在两开放平台那里比不了——它们是工厂现造的闭包，所以只比形状。
 ### 规矩二：响应层与更低的楼层不引 `lib/admin`
 
 **要求**：管理 API 是被调用方，不是被依赖方。错误信封与机器码词表在 `lib/core/result.ts`，头模板在 `lib/system/header-templates.ts`，凭据读取件在 `lib/account/credentials.ts`，平台状态判定在 `lib/platform/`——这些是**定义**，它们曾经住在 `lib/admin/` 里，于是路由"为了选号"要认管理接口长什么样。
@@ -114,22 +110,38 @@
 **边界**：`lib/runtime` 不在 11 个目录里，它引 `lib/admin` 是允许的——它是接线层。反过来 `lib/admin/http.ts` 转出 `lib/runtime/console.ts`，两者互相引是设计（`admin` 是门面）。
 
 ### 规矩三：平台模块登记表只许 `import type`
-
-**要求**：`lib/upstream/platform-module.ts` 记录"一个平台能有什么能力"，能力位的**类型**来自调用它们的那几层（转发要路由的请求上下文、健康槽要账号行、登录要结论类型）。类型在求值期被擦掉，所以这个文件在求值期是叶子：谁引它都不会把应用图拖起来。这就是"读登记表"与"触发登记"能分开的前提。
+**要求**：`lib/upstream/platform-plugin.ts` 是插件契约，扩展点登记表 `lib/upstream/plugin-registries.ts` 从它取类型。契约里能力位的**类型**来自调用它们的那几层（转发要路由的请求上下文、健康槽要账号行、登录要结论类型）。类型在求值期被擦掉，所以契约在求值期是叶子：谁引它都不会把应用图拖起来。这就是"读登记表"与"触发登记"能分开的前提。
 
 **判据**：两个用例各扫一遍同一个文件——
 
-- `test/upstream/platform-module.ts`「登记表是叶子」：有 import（否则判据空转）、**每一条都以 `import type ` 开头**、出处只来自能力位那几个类型（外加 `koa`）、不引组合根；再加一条实证：只引登记表时 `platformModules()` 是空的（任何副作用 import 混进来立刻红）
-- `test/runtime/platform-modules.ts`「登记表只引类型，一个值 import 都没有」
-
-**反证**：把 `import type { ProviderKind } from "./provider-kinds.ts"` 改成值引（同一个出处），`mise run test:upstream:platform-module` 红「登记表的每一条 import 都是 import type」；`mise run test:runtime:platform-modules` 同时红「登记表只引类型」。还原后两边全绿。
+- `test/upstream/platform-plugin.ts`「登记表是叶子」：有 import（否则判据空转）、**每一条都以 `import type ` 开头**、出处只来自能力位那几个类型（外加 `koa`）、不引组合根；再加一条实证：只引契约时 `platformPlugins()` 是空的（任何副作用 import 混进来立刻红）
+- `test/runtime/platform-modules.ts`「契约只引类型，一个值 import 都没有」
+**反证**：把契约里一条 `import type X from "…"` 改成 `import { type X } from "…"`（出处不变），`mise run test:upstream:platform-plugin` 红「登记表的每一条 import 都是 import type」；`mise run test:runtime:platform-modules` 同时红「契约只引类型」。还原后两边全绿。
 
 **连带的守则**（都有用例，只是不单列为规矩）：
 
-- 平台模块文件不做登记副作用：不许自己 `registerKind` / `registerLoginFlow` / `registerQuotaPlugin` / `registerPlatformModule`，也不许引组合根（用例「九个模块文件都不做登记（只是声明）」）
+- 平台插件文件不做登记副作用：不许自己 `registerKind` / `registerLoginFlow` / `registerQuotaPlugin` / `registerPlatformPlugin`，也不许引组合根（用例「九个插件文件都不做登记（只是声明）」）
 - 登记推迟到第一次查询：模块图里有环，求值期登记会读到半成品。用例用**独立子进程**钉住五种"先求值某个声明文件、再引组合根"的顺序（`test/runtime/platform-modules.ts` 的「先 import 声明文件、再 import 组合根」一节）；顺序只在独立进程里复现，所以每条都开子进程
 
----
+
+### 2.5 插件这一层：规格与行为
+
+一个平台的「是什么」和「做什么」分开：
+
+- **规格**（`PlatformPlugin`，`lib/upstream/platform-plugin.ts`）：数据，只有 `id` / `kind?` / `configGroups?`。星火那样什么都不带的平台，也要有这份声明——没有它，面板上那一行就不存在。
+- **行为**（`apply(ctx)`）：往 `lib/upstream/plugin-registries.ts` 的**扩展点表**登记。十个扩展点里，`kind` 与 `configGroups` 是插件身上的数据，其余八张是表：forward / login / quota / health / credential / startup(会话登录) / job / catalogRefresh。
+
+**为什么行为不放进规格对象**：apply 抛错时，填进表里的每一项都能被撤回（账本逆向回放），插件身上那份字段撤不掉。状态必须跟着表走，`kind` 那一格就特意查 `kindOf()` 才算「登记过」。
+
+**账本**：一次 `apply` 登记的每一项都记进这一家的账本；apply 中途抛错，`disposePlugin` 按逆序撤回、记下 `why`、**别家照常登记**——一家坏了不拖垮启动。
+
+**缺件不是错误**：没给 `forward` 的平台照样列在面板上，只是接不了请求；没给 health 的平台只是没人写它的快照。所以状态单独挂在 `Upstream.plugin`（`PluginStatus`：`registered[]` / `missing[]` / `state` / `why`），与 `UpstreamState`（账号层的可用性）分开；`registered`/`missing` 每次从表里现算，撤回一条立刻反映，没有第二份名单。
+
+**面板只对两件事出声**（`web/src/features/upstreams/plugin-badge.tsx`）：`state: "failed"`（红，显示 `why` 原话）与缺 `forward`（黄）——其余缺项不显示。因为登记表里没有任何插件十项全齐，按缺项点数会让每行常年挂黄标，真警告跟着被稀释；额度插件有没有由 `quota_plugin_id` 那一格单独说。
+
+**判据**：`mise run test:upstream:plugin-registries`（表与账本：登记进表、同钥匙抛错、apply 抛错整家撤回、disposePlugin 撤干净）、`mise run test:admin:claimable`（平台行的 plugin 与 `pluginStatus(id)` 逐字段一致、缺件名字都是真扩展点）。
+
+**反证**：把 `test/upstream/plugin-registries.ts`「apply 抛错：撤回这一家」那家的 `throw new Error("boom")` 摘掉，`mise run test:upstream:plugin-registries` 红四条（state 不是 failed、转发表没撤、kind 没撤、onDispose 没跑）。还原后 26 项全绿。
 
 ## 3. 新增一个平台要做什么
 
@@ -156,8 +168,12 @@
 这些文件都不许引 `router` / `route` / `admin` / `catalog`（用例扫 12 个已知文件；新加的照同样规矩写）。
 
 ### 第 2 步：声明件 `lib/<vendor>/index.ts`
+导出插件对象：规格（`id` / `kind?` / `configGroups?`，用 getter——模块之间成环，求值期读邻居导出会撞成 `ReferenceError`，`lib/upstream/platform-plugin.ts` 顶部记了两次 TDZ 的事故）加一个 `apply(ctx)`，行为在 `apply` 里登记：
 
-只导出对象，一个能力位一个 `get`。**必须用 getter**：模块之间成环，求值期读邻居导出会撞成 `ReferenceError`（`lib/upstream/platform-module.ts` 顶部记了两次 TDZ 的事故）。模板：`lib/sensenova/index.ts`（登录链 + 额度）、`lib/zcode/index.ts`（kind + 登录 + 健康 + 凭据 + 定时）、`lib/xinghuo/index.ts`（空壳）。
+- 模拟客户端四家的转发适配器必须住在**自己目录**的 `lib/<vendor>/deliver.ts`（qoder 是 `lib/qoder/deliver/`），在 `apply` 里 `ctx.forward(toXxx)` 自己登记——不许放回 `lib/router/upstreams/`，那边已经有「没有厂商 deliver 文件」的闸门
+- 其余按需：`ctx.login` / `ctx.health` / `ctx.credential` / `ctx.startup` / `ctx.job` / `ctx.quota`（额度插件单独一份 id，见第 1 步的 quotaPlugin）
+
+模板：`lib/sensenova/index.ts`（登录链 + 额度）、`lib/zcode/index.ts`（kind + 登录 + 健康 + 凭据 + 转发 + 定时，能力最全的一家）、`lib/xinghuo/index.ts`（只有 `id` 的空壳）。
 
 ### 第 3 步：kind（只有自带 kind 的平台做）
 
@@ -175,23 +191,23 @@
 
 ### 第 6 步：登记到组合根（必须）
 
-`lib/runtime/platform-modules.ts` 加一行 `register(() => xxxModule)`，一行一个平台、顺序可读。需要上层能力时用 `attach`：
+`lib/runtime/platform-modules.ts` 加一行 `register(() => xxxPlugin)`，一行一个平台、顺序可读。组合根只补两样上层能力（都走同一个 ctx 与同一本账本，撤回与状态一视同仁）：
 
-- 转发适配器（`deliver`）：写 `lib/router/upstreams/<vendor>.ts`（模板 `lib/router/upstreams/zcode.ts`），在组合根 `attach({ deliver: () => toXxx })`
-- 登录后要跑的事（`afterLogin`）：组合根里给（模板：WorkBuddy 先刷目录再跑权益）
+- `dialectForward`（只有两家开放平台）：openai / anthropic 是核心的两个方言，没有厂商目录，转发实现住在方言那层（`lib/router/upstreams/open-platform.ts`），由组合根挂上——这是终态，不是欠账
+- `afterLogin`：会话之后要跑的事（权益、WorkBuddy 的目录刷新）读 router 的缓存，厂商文件不许引 router，所以由组合根代跑
 
-**平台文件不引 router，router 适配器不回引平台文件**——交点在组合根这一行。
-
+**厂商插件不许用 `dialectForward`**：自己的适配器必须在自己目录、经 `ctx.forward` 登记——留在响应层的适配器正是这次收口清掉的东西。除此之外平台文件不引 router，router 也不回引平台文件，交点只在组合根这一行。
 ### 第 7 步：面板顺序
 
-要固定位置就加进 `lib/upstream/platform-module.ts` 的 `PLATFORM_ORDER`；不加就排在已列出的六家之后，按登记先后（排序是稳定的）。这份顺序是数据不是副作用：登记顺序不再决定展示顺序。
+
+要固定位置就加进 `lib/upstream/platform-plugin.ts` 的 `PLATFORM_ORDER`；不加就排在已列出的六家之后，按登记先后（排序是稳定的）。这份顺序是数据不是副作用：登记顺序不再决定展示顺序。
 
 ### 第 8 步：用例（不做这一步，能力位等于没接线）
 
 | 加在哪 | 钉什么 | 模板 / 现状 |
 | --- | --- | --- |
 | `test/runtime/platform-modules.ts` | 模块名单数组、各能力位的名单数组、`kind`/`loginFlow`/`quotaPlugin` 都真的落进了对应登记表 | 文件里每一节都是现成的一行 |
-| `test/upstream/platform-module.ts` | 若你的能力位引入了新的类型出处，加进 `ALLOWED` | 同上 |
+| `test/upstream/platform-plugin.ts` | 若你的能力位引入了新的类型出处，加进 `ALLOWED` | 同上 |
 | `test/<vendor>/*.ts` | 这家自己的行为（探测解析、登录、额度） | `test/sensenova/quota-plugin.ts`、`test/kinds/qoder.ts`（探针形状） |
 | `mise.toml` | 新用例写成 `test:<vendor>:<x>` 任务，并挂进 `check:kinds` | 不挂就是孤儿：`mise run test:wiring` 会红 |
 | `tools/verify-changes.ts` | 新增目录时，路径→门禁的映射 | 用 `mise run verify --plan` 自己看一眼 |
@@ -247,12 +263,12 @@
 | 会话 id 的读取与映射 | `lib/system/session-id.ts` |
 | 额度三分与探测结论的处理 | `lib/platform/quota-state.ts` |
 | 四家模拟客户端的 kind | `lib/<vendor>/kind.ts`（kind 读的全是这家的东西，所以对象体属于厂商目录，`lib/kinds/` 只留没有厂商目录的两种开放平台与跨平台共享件） |
-| 设置分组声明 | `lib/<vendor>/config-group.ts`，由 `PlatformModule.configGroups` 带上；`lib/system/config.ts` 只在查询时收集 |
+| 设置分组声明 | `lib/<vendor>/config-group.ts`，由 `PlatformPlugin.configGroups` 带上；`lib/system/config.ts` 只在查询时收集 |
 | 请求 id / 账号 id 的头名 | `lib/upstream/request-id.ts` |
 | 六家的目录翻译（代码表 → 目录形状） | `lib/<vendor>/models.ts`；`lib/catalog/` 只留目录的形状与纯读法 |
 | 种类登记表（`kindOf` / `registerKind` / `ALL`） | `lib/upstream/kind-registry.ts` + 契约在 `lib/upstream/provider-kinds.ts` |
 | 死会话表、`auth.log`、token 掩码 | `lib/account/dead-sessions.ts`、`lib/account/auth-log.ts`、`lib/account/token-fingerprint.ts` |
 | 被钉住的账号与余额排序 | `lib/platform/pins.ts`、`lib/platform/balance-order.ts` |
-| 面板上能选哪几种、按什么顺序 | `lib/admin/service/platform-kinds.ts`（`PLATFORM_ORDER` 仍住在 `lib/upstream/platform-module.ts`，因为它是登记表的顺序） |
+| 面板上能选哪几种、按什么顺序 | `lib/admin/service/platform-kinds.ts`（`PLATFORM_ORDER` 仍住在 `lib/upstream/platform-plugin.ts`，因为它是插件登记表的顺序） |
 
 ---
