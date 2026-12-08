@@ -47,7 +47,7 @@
 | `lib/admin` | 管理 API 的门面与面板视图装配 | `core` `gen` `platform` `router` `runtime` `store` `system` `upstream` `zcode` + `kinds` | 无；但定义（错误码、头模板、凭据读取）应放低层，别在这里新增可被下层复用的定义 |
 | `lib/gen` | 生成物（`mise run proto` 产出） | — | 手改一律不算 |
 | `lib/minimax` `lib/qoder` `lib/workbuddy` `lib/zcode` | 模拟客户端：kind、凭据、健康、启动登录、定时活、请求重建、模型 | `account` `core` `platform` `store` `system` `upstream` + `kinds` | 模块文件与能力实现件：`router` `route` `admin` `catalog`（扫） |
-| `lib/sensenova` `lib/intern-ai` `lib/tokenrhythm` | 开放平台：登录链、额度插件、模型、设置 | `account` `catalog` `core` `dialect` `platform` `router` `store` `system` `upstream` | 同上（这三个目录的 `index.ts` 也扫） |
+| `lib/sensenova` `lib/intern-ai` `lib/tokenrhythm` | 开放平台：登录链、额度插件、模型、设置 | `account` `catalog` `core` `dialect` `platform` `store` `system` `upstream` | 同上（这三个目录的 `index.ts` 也扫） |
 | `lib/qiniu` `lib/xinghuo` | 只有额度插件 / 什么都没有，靠平台行 | `core` `platform` `upstream` / `core` `store` | 同上（扫） |
 
 `lib/<vendor>/` 里的 **transport 类文件**（`qoder/transport.ts`、`workbuddy/transport.ts`、`sensenova/transport.ts`、`intern-ai/transport.ts`）今天值引 `lib/router`：它们在重建客户端请求。这一条不在用例里（见第 5 节）。

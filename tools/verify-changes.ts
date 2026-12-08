@@ -63,6 +63,7 @@ const RULES: Rule[] = [
       "lib/platforms/**",
       "lib/model-catalog*",
       "lib/model-catalog/**",
+      "lib/catalog/**",
     ],
     why: "面板后端、账号与模型目录变了 → 跑 check:admin",
   },

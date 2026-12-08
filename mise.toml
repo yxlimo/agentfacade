@@ -677,7 +677,11 @@ run = "node --experimental-strip-types test/catalog/model-overrides.ts"
 
 [tasks."test:catalog:persist"]
 description = "Check the model catalogue that lives in the database: it survives a restart, and a stale one still counts"
-run = "node --experimental-strip-types test/router/catalog-cache.ts"
+run = "node --experimental-strip-types test/catalog/catalog-cache.ts"
+
+[tasks."test:runtime:vendor-boundary"]
+description = "Check that no vendor directory reaches into the response layer (lib/router/**)"
+run = "node --experimental-strip-types test/runtime/vendor-boundary.ts"
 
 [tasks."test:model-catalog"]
 description = "Check the known model catalogue that ships with the repo: the shape, the lookup, and that no credential leaked into it"
@@ -908,7 +912,7 @@ depends = ["test:deliver:frames", "test:deliver:backpressure", "test:stream:idle
 
 [tasks."check:kinds"]
 description = "The upstream kinds: simulated clients and open platforms (lib/kinds, lib/qoder, lib/workbuddy, lib/minimax, lib/zcode, lib/tokenrhythm, lib/intern-ai, lib/qiniu, lib/xinghuo, lib/sensenova)"
-depends = ["test:minimax:fallback", "test:minimax:credits", "test:minimax:points", "test:minimax:checkin", "test:qoder:benefits", "test:qoder:legacy", "test:qoder:models", "test:qoder:credits:sentinel", "test:workbuddy:benefits", "test:workbuddy:catalog", "test:workbuddy:catalog:tool", "test:zcode", "test:zcode:headers", "test:zcode:system", "test:zcode:quota", "test:kinds:minimax", "test:kinds:qoder", "test:kinds:workbuddy", "test:intern-ai:models", "test:catalog:models", "test:zcode:claim", "test:zcode:claim:manual", "test:zcode:rewrite", "test:zcode:rewrite:e2e", "test:tokenrhythm", "test:sensenova:intern", "test:intern-ai", "test:intern-ai:quota", "test:qiniu", "test:qiniu:keys", "test:xinghuo", "test:anthropic-platform", "test:catalog:model-overrides", "test:qiniu:quota-plugin", "test:kinds:openai", "test:platform:platforms", "test:platform:providers", "test:minimax:auth", "test:minimax:oauth", "test:minimax:transport", "test:sensenova:auth", "test:sensenova:models", "test:sensenova:platform", "test:sensenova:quota", "test:workbuddy:models", "test:workbuddy:transport", "test:workbuddy:identity", "test:workbuddy:auth", "test:workbuddy:resources", "test:runtime:benefits", "test:upstream:catalog", "test:sensenova:quota-plugin", "test:tokenrhythm:quota-plugin", "test:upstream:provider-kinds", "test:upstream:platform-plugin", "test:upstream:plugin-registries", "test:runtime:platform-modules", "test:upstream:catalog-models"]
+depends = ["test:minimax:fallback", "test:minimax:credits", "test:minimax:points", "test:minimax:checkin", "test:qoder:benefits", "test:qoder:legacy", "test:qoder:models", "test:qoder:credits:sentinel", "test:workbuddy:benefits", "test:workbuddy:catalog", "test:workbuddy:catalog:tool", "test:zcode", "test:zcode:headers", "test:zcode:system", "test:zcode:quota", "test:kinds:minimax", "test:kinds:qoder", "test:kinds:workbuddy", "test:intern-ai:models", "test:catalog:models", "test:zcode:claim", "test:zcode:claim:manual", "test:zcode:rewrite", "test:zcode:rewrite:e2e", "test:tokenrhythm", "test:sensenova:intern", "test:intern-ai", "test:intern-ai:quota", "test:qiniu", "test:qiniu:keys", "test:xinghuo", "test:anthropic-platform", "test:catalog:model-overrides", "test:qiniu:quota-plugin", "test:kinds:openai", "test:platform:platforms", "test:platform:providers", "test:minimax:auth", "test:minimax:oauth", "test:minimax:transport", "test:sensenova:auth", "test:sensenova:models", "test:sensenova:platform", "test:sensenova:quota", "test:workbuddy:models", "test:workbuddy:transport", "test:workbuddy:identity", "test:workbuddy:auth", "test:workbuddy:resources", "test:runtime:benefits", "test:upstream:catalog", "test:sensenova:quota-plugin", "test:tokenrhythm:quota-plugin", "test:upstream:provider-kinds", "test:upstream:platform-plugin", "test:upstream:plugin-registries", "test:runtime:platform-modules", "test:runtime:vendor-boundary", "test:upstream:catalog-models"]
 
 [tasks."check:misc"]
 description = "Catalogue parity, cleanup rules, the helper scripts, the privacy scanner and the offline matrix (test/, helper/, check-privacy.ts)"
