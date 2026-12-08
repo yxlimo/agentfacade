@@ -325,18 +325,59 @@ equal(
   ["claim"],
 );
 
-// 转发适配器住在路由那一层（它要请求上下文），由组合根在登记时放进转发表。这里钉
-// 转发适配器：minimax / workbuddy / zcode 三家还住在路由那一层（它们要请求上下文），
-// 由组合根在登记时放进转发表；qoder 的适配器搬回了厂商目录（lib/qoder/deliver/），
-// 由它自己的 apply() 登记。这里钉的是「转发表里那一格必须**是**那个适配器」——
-// 少登记一家，那个平台的请求就掉进「没有登记转发」，而用例在这里红。
-const { toMinimax, toWorkBuddy, toZcode } = await import("../../lib/router/upstreams/index.ts");
+// 四家模拟客户端的转发适配器都住在各自的厂商目录（lib/<vendor>/deliver.ts），
+// 由每家自己的 apply() 登记。这里钉的是「转发表里那一格必须**是**那个适配器」
+// —— 少登记一家，那个平台的请求就掉进「没有登记转发」，而用例在这里红。
+const { toMinimax } = await import("../../lib/minimax/deliver.ts");
+const { toWorkBuddy } = await import("../../lib/workbuddy/deliver.ts");
+const { toZcode } = await import("../../lib/zcode/deliver.ts");
 const { toQoder } = await import("../../lib/qoder/deliver/index.ts");
 const ADAPTERS: Record<string, unknown> = { minimax: toMinimax, qoder: toQoder, workbuddy: toWorkBuddy, zcode: toZcode };
 const unattached = Object.entries(ADAPTERS)
   .filter(([kind, adapter]) => forwardOf(kind) !== adapter)
   .map(([kind]) => kind);
-equal("四家模拟客户端的转发适配器都在转发表里（qoder 自己登记，其余三家由组合根注入）", unattached, []);
+equal("四家模拟客户端的转发适配器都在转发表里（每家自己在 apply() 里登记）", unattached, []);
+
+
+// 厂商转发适配器的住址也是闸门：实现必须住在 lib/<vendor>/（qoder 是
+// lib/qoder/deliver/），lib/router/upstreams 里不许再有厂商的 deliver 文件。
+// 下次有人图省事把适配器挪回响应层，这里先红。判据按真实文件路径算，不按
+// 字符串里有没有 router 字样。
+const DELIVER_VENDORS: Record<string, string> = {
+  minimax: "lib/minimax/deliver.ts",
+  qoder: "lib/qoder/deliver/index.ts",
+  workbuddy: "lib/workbuddy/deliver.ts",
+  zcode: "lib/zcode/deliver.ts",
+};
+check(
+  "四家模拟客户端的转发实现都在厂商目录",
+  Object.values(DELIVER_VENDORS).every((p) => fs.existsSync(path.join(REPO, p))),
+  Object.entries(DELIVER_VENDORS).filter(([, p]) => !fs.existsSync(path.join(REPO, p))).map(([v]) => v).join(","),
+);
+const routerUpstreamDeliver = fs
+  .readdirSync(path.join(REPO, "lib/router/upstreams"))
+  .filter((name) => name.startsWith("deliver"));
+equal("lib/router/upstreams 里没有厂商的转发实现", routerUpstreamDeliver, []);
+// 转发实现也不许值引 lib/router：引了就是适配器搬回了响应层。判据按解析后的
+// 路径算（相对 specifier 写成 "../router/…" 与 "lib/router" 不是一回事，见上面
+// FORBIDDEN 那条注释）。
+const deliverRouterHits: string[] = [];
+const ROUTER_DIR = path.join(REPO, "lib/router");
+for (const [vendor, rel] of Object.entries(DELIVER_VENDORS)) {
+  const file = path.join(REPO, rel);
+  fs.readFileSync(file, "utf8")
+    .split("\n")
+    .forEach((line, index) => {
+      if (!line.startsWith("import ") && !line.startsWith("export ")) return;
+      for (const match of line.matchAll(/["'](\.[^"']*)["']/g)) {
+        const resolved = path.resolve(path.dirname(file), match[1]);
+        if (!path.relative(ROUTER_DIR, resolved).startsWith("..")) {
+          deliverRouterHits.push(`${vendor}:${index + 1}: ${match[1]}`);
+        }
+      }
+    });
+}
+equal("厂商转发文件不值引 lib/router（搬回响应层就红了）", deliverRouterHits, []);
 
 // 两家开放平台比不了引用：它们是工厂现造的闭包（lib/router/upstreams/open-platform.ts
 // 一个方言一个）。所以比形状：都登记上了、两家登记在不同的函数上（不是同一个登

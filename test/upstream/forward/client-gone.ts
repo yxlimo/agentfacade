@@ -289,7 +289,7 @@ async function startGateway(): Promise<Gateway> {
   check("WorkBuddy：账号 id 拿到了", workbuddyId !== "", workbuddyId);
 
   // MiniMax Code 的两个账号：降级策略下，客户端走了不换账号就要紧 —— 换了
-  // 就是再打一个白花钱的上游。凭据形状与 test/router/upstreams/minimax.ts 一致。
+  // 就是再打一个白花钱的上游。凭据形状与 test/minimax/deliver.ts 一致。
   for (const index of [1, 2]) {
     const made = await call(local, "AddAccount", { platform: "minimax", alias: `MiniMax ${index}` });
     const id = String(made.body?.id ?? "");
@@ -738,7 +738,7 @@ const { setPlatformPolicy } = await import("../../../lib/platform/platforms.ts")
 const { ensureSimulatedPlatform } = await import("../../shared/simulated-platform.ts");
 const { store } = await import("../../../lib/store/index.ts");
 const { anthropicPlatformChat } = await import("../../../lib/router/upstreams/open-platform.ts");
-const { toMinimax } = await import("../../../lib/router/upstreams/minimax.ts");
+const { toMinimax } = await import("../../../lib/minimax/deliver.ts");
 
 const openServer = app.listen(0, "127.0.0.1");
 await new Promise<void>((resolve) => openServer.once("listening", () => resolve()));

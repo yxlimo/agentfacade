@@ -134,7 +134,7 @@ run = "node --experimental-strip-types test/e2e/provider-policy.ts"
 
 [tasks."test:minimax:fallback"]
 description = "Check that a rejected MiniMax account is left for the next one"
-run = "node --experimental-strip-types test/router/upstreams/minimax.ts"
+run = "node --experimental-strip-types test/minimax/deliver.ts"
 
 [tasks."test:minimax:credits"]
 description = "Check the MiniMax availability: the plan windows, or the points plus the auto-spend switch"
@@ -513,7 +513,7 @@ run = "node --experimental-strip-types test/router/upstreams/open-platform.ts"
 
 [tasks."test:router:workbuddy"]
 description = "Check the WorkBuddy upstream hop for the answer limits it imposes"
-run = "node --experimental-strip-types test/router/upstreams/workbuddy.ts"
+run = "node --experimental-strip-types test/workbuddy/deliver.ts"
 
 [tasks."test:catalog-parity"]
 description = "Check that the panel's published models and the root route publish the same numbers"

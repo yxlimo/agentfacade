@@ -36,12 +36,11 @@ import { tokenRhythmPlugin } from "../tokenrhythm/index.ts";
 import { anthropicPlugin, anthropicPlatformDeclaration } from "../kinds/anthropic.ts";
 import { openAiPlugin, openAiPlatformDeclaration } from "../kinds/openai.ts";
 
-// What this file plugs in above a platform: the forwarding adapters (they need
-// the request context) and the work that follows a fresh session. The platform
-// plugins do not import these — see the note on `register` below.
-import { toMinimax } from "../router/upstreams/minimax.ts";
-import { toWorkBuddy } from "../router/upstreams/workbuddy.ts";
-import { toZcode } from "../router/upstreams/zcode.ts";
+// What this file plugs in above a platform: the work that follows a fresh
+// session (it reads the router's catalogue cache), and — for the two open
+// platforms only — the dialect's forwarding adapter. The four simulated clients
+// each carry their own adapter in lib/<vendor>/deliver.ts and register it
+// themselves through ctx.forward; see the note on PluginInject below.
 // 两个开放平台方言的转发住在 router 那一层（lib/router/upstreams/open-platform.ts，
 // 与两个方言自己的请求实现同一个文件）：声明在这里，怎么把请求发出去在那里，挂上来
 // 是这一行。
@@ -54,12 +53,20 @@ import { anthropicPlatformDeliver, openAiPlatformDeliver } from "../router/upstr
  * reading `minimaxPlugin` at this point is exactly the half-built-module read
  * this file exists to avoid.
  *
- * `inject` is for the two capabilities that live above the platform: the
- * forwarding adapters need the router's request context, the post-login
- * catalogue needs the router's cache — and the vendor files must not import
- * lib/router (their boundary test forbids it). Everything else the platform
- * registers from its own apply(); the injection goes through the same ctx and
- * the same withdrawable ledger, so status and disposal see no difference.
+ * `inject` is for what still lives above the platform. Only the two open
+ * platforms get a forwarding adapter here (`dialectForward`): openai and
+ * anthropic are the core's two dialects, not vendor plugins — they have no
+ * vendor directory, the request implementation lives with the dialect
+ * (lib/router/upstreams/open-platform.ts), and lib/kinds/*.ts is a bare
+ * declaration, so the composition root hangs the adapter on for them. That is
+ * the end state, not a debt. Vendor plugins must never use this slot: a vendor
+ * adapter that does not register itself through ctx.forward is an adapter left
+ * behind in the response layer, which is exactly what this refactor cleared.
+ * `afterLogin` stays because the post-login work (benefits, the WorkBuddy
+ * catalogue refresh) reads the router's cache and the vendor files must not
+ * import lib/router (their boundary test forbids it). Everything else the
+ * platform registers from its own apply(); the injection goes through the same
+ * ctx and the same withdrawable ledger, so status and disposal see no difference.
  */
 function register(load: () => PlatformPlugin, inject?: PluginInject): void {
   PLUGINS.push({ load, inject });
@@ -134,20 +141,18 @@ async function refreshWorkBuddyCatalogue(): Promise<void> {
 }
 
 // One line per platform, in the order the panel shows them. The second argument
-// is what this file plugs in: the forwarding adapter of each simulated client
-// that still lives above the platform (minimax, workbuddy, zcode; qoder moved
-// its adapter into lib/qoder/deliver and registers it itself), and the work
-// that follows a fresh session.
-register(() => minimaxPlugin, { forward: () => toMinimax });
+// is what this file plugs in: the work that follows a fresh session, and — for
+// the two open platforms only — the dialect's forwarding adapter (see
+// PluginInject above). The four simulated clients register their own adapters.
+register(() => minimaxPlugin);
 register(() => qoderPlugin, { afterLogin: runBenefits });
 register(() => workbuddyPlugin, {
-  forward: () => toWorkBuddy,
   afterLogin: async () => {
     await refreshWorkBuddyCatalogue();
     await runBenefits();
   },
 });
-register(() => zcodePlugin, { forward: () => toZcode });
+register(() => zcodePlugin);
 register(() => qiniuPlugin);
 register(() => xinghuoPlugin);
 register(() => sensenovaPlugin);
@@ -156,6 +161,7 @@ register(() => tokenRhythmPlugin);
 // The two open platforms close the list. They are kinds only — a platform row the
 // user adds carries its own address, key and catalog — but they still go through
 // `register` like everyone else: one line per platform, and what this file plugs
-// in is the same slot as for the simulated clients. Two dialects, two adapters.
-register(() => openAiPlugin, { forward: () => openAiPlatformDeliver(openAiPlatformDeclaration) });
-register(() => anthropicPlugin, { forward: () => anthropicPlatformDeliver(anthropicPlatformDeclaration) });
+// in is the dialect's forwarding adapter (see PluginInject above). Two dialects,
+// two adapters.
+register(() => openAiPlugin, { dialectForward: () => openAiPlatformDeliver(openAiPlatformDeclaration) });
+register(() => anthropicPlugin, { dialectForward: () => anthropicPlatformDeliver(anthropicPlatformDeclaration) });

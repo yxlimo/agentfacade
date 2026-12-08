@@ -1,20 +1,20 @@
-// lib/router/upstreams/minimax.ts — the MiniMax Code upstream.
+// lib/minimax/deliver.ts — the MiniMax Code upstream.
 //
 // MiniMax Code speaks the Anthropic dialect natively.
 
-import type { Json } from "../../core/json.ts";
-import type { ForwardRequest } from "../../upstream/platform-plugin.ts";
-import { AuthError } from "../../core/auth-error.ts";
-import { openaiToAnthropic } from "../../dialect/request.ts";
-import { MINIMAX_MODELS } from "../../minimax/models.ts";
-import { jsonAt, jsonObjectOf, type JsonObject } from "../../dialect/json-value.ts";
-import { gatewayErrorMessage, minimaxChat, PING_MS } from "../../minimax/transport.ts";
-import { ClientGoneError, deliverAnthropicStream, deliverJson } from "../../upstream/forward/index.ts";
-import { withBusinessCode, withCooldownUntil, withUpstreamAnswer, retryAfterMs } from "../../upstream/status.ts";
-import { scrubForClient } from "../../core/log-scrub.ts";
-import { upstreamModel } from "../../route/routes.ts";
-import { runUnderClientGone } from "../../upstream/forward/client-gone.ts";
-import { keepUpstreamTruth, settlement, underPolicy } from "../../upstream/forward/policy.ts";
+import type { Json } from "../core/json.ts";
+import type { ForwardRequest } from "../upstream/platform-plugin.ts";
+import { AuthError } from "../core/auth-error.ts";
+import { openaiToAnthropic } from "../dialect/request.ts";
+import { MINIMAX_MODELS } from "./models.ts";
+import { jsonAt, jsonObjectOf, type JsonObject } from "../dialect/json-value.ts";
+import { gatewayErrorMessage, minimaxChat, PING_MS } from "./transport.ts";
+import { ClientGoneError, deliverAnthropicStream, deliverJson } from "../upstream/forward/index.ts";
+import { withBusinessCode, withCooldownUntil, withUpstreamAnswer, retryAfterMs } from "../upstream/status.ts";
+import { scrubForClient } from "../core/log-scrub.ts";
+import { upstreamModel } from "../route/routes.ts";
+import { runUnderClientGone } from "../upstream/forward/client-gone.ts";
+import { keepUpstreamTruth, settlement, underPolicy } from "../upstream/forward/policy.ts";
 
 /** The output limit of a MiniMax model, as its own catalog says. */
 function minimaxMaxOutput(model: string): number {

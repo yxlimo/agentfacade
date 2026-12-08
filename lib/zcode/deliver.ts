@@ -1,15 +1,15 @@
-// lib/router/upstreams/zcode.ts — ZCode.
+// lib/zcode/deliver.ts — ZCode.
 
-import type { ForwardRequest } from "../../upstream/platform-plugin.ts";
-import { effortOf, openaiToAnthropic } from "../../dialect/request.ts";
-import { upstreamSessionId } from "../../upstream/upstream-session.ts";
-import { zcodeChat } from "../../zcode/transport.ts";
-import { zcodeMaxOutput } from "../../zcode/models.ts";
-import { rewriteAnswerBody, rewriteAnswerStream } from "../../zcode/rewrite-answer.ts";
-import { deliverAnthropicStream, deliverJson } from "../../upstream/forward/index.ts";
-import { upstreamModel } from "../../route/routes.ts";
-import { retryAfterMs } from "../../upstream/status.ts";
-import { settlement, upstreamStatusError, underPolicy } from "../../upstream/forward/policy.ts";
+import type { ForwardRequest } from "../upstream/platform-plugin.ts";
+import { effortOf, openaiToAnthropic } from "../dialect/request.ts";
+import { upstreamSessionId } from "../upstream/upstream-session.ts";
+import { zcodeChat } from "./transport.ts";
+import { zcodeMaxOutput } from "./models.ts";
+import { rewriteAnswerBody, rewriteAnswerStream } from "./rewrite-answer.ts";
+import { deliverAnthropicStream, deliverJson } from "../upstream/forward/index.ts";
+import { upstreamModel } from "../route/routes.ts";
+import { retryAfterMs } from "../upstream/status.ts";
+import { settlement, upstreamStatusError, underPolicy } from "../upstream/forward/policy.ts";
 
 /**
  * ZCode（智谱）。

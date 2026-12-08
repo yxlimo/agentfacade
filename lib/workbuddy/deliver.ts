@@ -1,16 +1,16 @@
-// lib/router/upstreams/workbuddy.ts — WorkBuddy, the China region.
+// lib/workbuddy/deliver.ts — WorkBuddy, the China region.
 
-import { log } from "../../core/log.ts";
-import type { Json } from "../../core/json.ts";
-import type { ForwardRequest } from "../../upstream/platform-plugin.ts";
-import { AuthError } from "../../core/auth-error.ts";
-import { anthropicToOpenAI } from "../../dialect/request.ts";
-import { workbuddyChat, aggregateStream, conversationIdFor } from "../../workbuddy/transport.ts";
-import type { WorkBuddyModel } from "../../workbuddy/models.ts";
-import { deliverJson, deliverOpenAIStream } from "../../upstream/forward/index.ts";
-import { upstreamModel } from "../../route/routes.ts";
-import { runUnderClientGone } from "../../upstream/forward/client-gone.ts";
-import { settlement, underPolicy } from "../../upstream/forward/policy.ts";
+import { log } from "../core/log.ts";
+import type { Json } from "../core/json.ts";
+import type { ForwardRequest } from "../upstream/platform-plugin.ts";
+import { AuthError } from "../core/auth-error.ts";
+import { anthropicToOpenAI } from "../dialect/request.ts";
+import { workbuddyChat, aggregateStream, conversationIdFor } from "./transport.ts";
+import type { WorkBuddyModel } from "./models.ts";
+import { deliverJson, deliverOpenAIStream } from "../upstream/forward/index.ts";
+import { upstreamModel } from "../route/routes.ts";
+import { runUnderClientGone } from "../upstream/forward/client-gone.ts";
+import { settlement, underPolicy } from "../upstream/forward/policy.ts";
 
 /**
  * WorkBuddy's China region.

@@ -200,18 +200,23 @@ function makeCtx(plugin: PlatformPlugin, afterLogin?: () => Promise<void> | void
 /**
  * What the composition root plugs in above a plugin.
  *
- * What is left for the composition root. Qoder's adapter moved into its own
- * vendor directory and registers itself, so `forward` now covers only the three
- * adapters that still need the router's request context (minimax, workbuddy,
- * zcode) and goes away once those move as well. `afterLogin` stays because the
- * work that follows a fresh session reads the router's catalogue cache.
+ * What is left for the composition root. All four simulated-client adapters now
+ * live in their own vendor directory (lib/<vendor>/deliver.ts) and register
+ * themselves through ctx.forward. `dialectForward` covers only the two open
+ * platforms (openai, anthropic): they are the core's two dialects, not vendor
+ * plugins — no vendor directory, the request implementation lives with the
+ * dialect (lib/router/upstreams/open-platform.ts) and lib/kinds/*.ts is a bare
+ * declaration. That is the end state, not a debt. A vendor plugin must never
+ * use this slot: an adapter that does not register itself through ctx.forward
+ * is an adapter left behind in the response layer. `afterLogin` stays because
+ * the work that follows a fresh session reads the router's catalogue cache.
  *
  * Neither can be registered from a plugin's own apply(): the vendor files must
  * not import lib/router (their boundary test forbids it). Going through the same
  * ctx and the same ledger keeps withdrawal and status seeing no difference.
  */
 export interface PluginInject {
-  forward?: () => PlatformDeliver;
+  dialectForward?: () => PlatformDeliver;
   afterLogin?: () => Promise<void> | void;
 }
 
@@ -229,7 +234,7 @@ export function applyPlugin(plugin: PlatformPlugin, inject?: PluginInject): void
   const key = keyOf(plugin);
   try {
     plugin.apply?.(makeCtx(plugin, inject?.afterLogin));
-    if (inject?.forward) FORWARDS.register(plugin.id, key, "forward", inject.forward());
+    if (inject?.dialectForward) FORWARDS.register(plugin.id, key, "forward", inject.dialectForward());
     if (plugin.kind) {
       registerKind(plugin.kind);
       const kind = plugin.kind;

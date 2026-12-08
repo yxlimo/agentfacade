@@ -11,6 +11,7 @@ import { minimaxHealth } from "./health.ts";
 import { minimaxCredential } from "./credential.ts";
 import { minimaxSession } from "./session.ts";
 import { MINIMAX_CONFIG_GROUPS } from "./config-group.ts";
+import { toMinimax } from "./deliver.ts";
 
 export const minimaxPlugin: PlatformPlugin = {
   id: "minimax",
@@ -29,6 +30,9 @@ export const minimaxPlugin: PlatformPlugin = {
     ctx.health(minimaxHealth);
     // 面板上「试一下」「刷新一下」问的是什么，也是这一家自己的事。
     ctx.credential(minimaxCredential);
+    // 转发适配器就在本目录下（./deliver.ts）：它只往下引（lib/upstream/forward 的
+    // 原语、lib/route 的路径决策），所以这一家自己登记，组合根不再替它挂。
+    ctx.forward(toMinimax);
     // 启动时没有会话就自己登录（./session.ts）；登录之后该做什么，组合根补上。
     ctx.startup(minimaxSession);
   },

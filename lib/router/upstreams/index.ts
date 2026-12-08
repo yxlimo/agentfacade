@@ -7,7 +7,7 @@
 // over.
 
 export * from "../../upstream/forward/policy.ts";
-export * from "./minimax.ts";
-export * from "./workbuddy.ts";
-export * from "./zcode.ts";
+// The four simulated-client adapters each moved into their own vendor directory
+// (lib/<vendor>/deliver.ts) and register themselves through ctx.forward; only
+// the two open-platform dialects stay here (see open-platform.ts).
 export * from "./open-platform.ts";

@@ -25,7 +25,7 @@ export interface AnswerFinish extends AnswerSegments {
  *   · lib/workbuddy/transport.ts —— 那家的 transport 拿到的是调用方给的信号：信号断了
  *     就是「调用方不要了」，它必须能说出这件事，而不能让下游把它当成上游断了。
  *     一个厂商 transport 读响应层是设计使然：它要说的这件事只有响应层说得清；
- *     反方向的 router → workbuddy 是转发适配器（lib/router/upstreams/workbuddy.ts），
+ *     反方向的 vendor → forward 是转发适配器（lib/<vendor>/deliver.ts，qoder 是 lib/qoder/deliver/），
  *     那一对环从来就有，代价是求值顺序 —— 这个文件在求值期不读任何别的东西。
  */
 export class ClientGoneError extends Error {

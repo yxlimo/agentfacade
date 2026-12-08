@@ -9,6 +9,7 @@ import { zcodeHealth } from "./health.ts";
 import { zcodeCredential } from "./credential.ts";
 import { zcodeClaimJob } from "./jobs.ts";
 import { ZCODE_CONFIG_GROUPS } from "./config-group.ts";
+import { toZcode } from "./deliver.ts";
 
 export const zcodePlugin: PlatformPlugin = {
   id: "zcode",
@@ -28,6 +29,9 @@ export const zcodePlugin: PlatformPlugin = {
     ctx.health(zcodeHealth);
     // 面板上「试一下」「刷新一下」问的是什么，也是这一家自己的事。
     ctx.credential(zcodeCredential);
+    // 转发适配器就在本目录下（./deliver.ts）：它只往下引（lib/upstream/forward 的
+    // 原语、lib/route 的路径决策），所以这一家自己登记，组合根不再替它挂。
+    ctx.forward(toZcode);
     // 定时器上属于 ZCode 的那几步（./jobs.ts）。
     ctx.job(zcodeClaimJob);
   },

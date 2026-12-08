@@ -1,6 +1,6 @@
-// test/router/upstreams/workbuddy.ts — WorkBuddy 适配器的输出预算。
+// test/workbuddy/deliver.ts — WorkBuddy 适配器的输出预算。
 //
-//   node --experimental-strip-types test/router/upstreams/workbuddy.ts
+//   node --experimental-strip-types test/workbuddy/deliver.ts
 //
 // 离线：不起上游，只看适配器在发请求之前把上限记到哪里。
 
@@ -8,14 +8,14 @@ import fs from "node:fs";
 import { EventEmitter } from "node:events";
 import os from "node:os";
 import path from "node:path";
-import { check, finish } from "../../shared/harness.ts";
+import { check, finish } from "../shared/harness.ts";
 
 // 网关的模块加载时就会开库，所以先给它一个自己的数据目录。
 process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "workbuddy-budget-"));
 
-const { toWorkBuddy } = await import("../../../lib/router/upstreams/workbuddy.ts");
+const { toWorkBuddy } = await import("../../lib/workbuddy/deliver.ts");
 
-import type { UpstreamContext } from "../../../lib/upstream/forward/policy.ts";
+import type { UpstreamContext } from "../../lib/upstream/forward/policy.ts";
 
 // emptyAnswerDetail 只读 lastFinish：UpstreamContext 的其余格在这里填占位。
 const uctxWith = (lastFinish?: UpstreamContext["lastFinish"]): UpstreamContext => ({

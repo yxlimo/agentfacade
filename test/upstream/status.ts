@@ -408,7 +408,7 @@ console.log("两个 kind：上游的原话都到得了客户端（只修一家�
   const { AuthError } = await import("../../lib/core/auth-error.ts");
   const { upstreamBodyOf, withUpstreamStatus } = await import("../../lib/upstream/status.ts");
   const { upstreamStatusError, runWithRetries } = await import("../../lib/upstream/forward/policy.ts");
-  const { minimaxRejection } = await import("../../lib/router/upstreams/minimax.ts");
+  const { minimaxRejection } = await import("../../lib/minimax/deliver.ts");
 
   /** 上游正文里那句话：断言客户端拿到的是上游自己的话。 */
   const UPSTREAM_MARK = "TOO MANY REQUESTS FROM UPSTREAM";

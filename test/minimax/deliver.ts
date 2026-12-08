@@ -1,6 +1,6 @@
-// test/router/upstreams/minimax.ts — MiniMax Code 的 429 会不会让网关换账号。
+// test/minimax/deliver.ts — MiniMax Code 的 429 会不会让网关换账号。
 //
-//   node --experimental-strip-types test/router/upstreams/minimax.ts
+//   node --experimental-strip-types test/minimax/deliver.ts
 //
 // 离线：假上游是本机的 http 服务，一个真请求都不发出去，不花任何额度。
 //
@@ -15,8 +15,8 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { check, finish, startGateway as startHarness, type Gateway as HarnessGateway } from "../../shared/harness.ts";
-import { simulatedPlatformInput } from "../../shared/simulated-platform.ts";
+import { check, finish, startGateway as startHarness, type Gateway as HarnessGateway } from "../shared/harness.ts";
+import { simulatedPlatformInput } from "../shared/simulated-platform.ts";
 import os from "node:os";
 
 process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "minimax-fallback-check-"));
