@@ -75,7 +75,6 @@ extend:
         - git switch
         - rm -rf
         - mise run deploy
-        - mise run proto
         - podman
         - docker
         - systemctl
@@ -126,7 +125,7 @@ extend:
 
 ## 通用约定
 
-- 不部署、不推 git、不跑 `mise run proto`。
+- 不部署、不推 git。**改契约要自己跑 `mise run proto`**（生成 `lib/gen` 与 `web/.gen` 两份，生成物不许手写）—— 本岗持有 `proto/**` 的写权，跑生成是职权内动作，不是部署。
 - 拿不准先问主代理，不自己发明语义。改对外签名要先回报。
 - 改完自己跑一遍验收命令，不通过不要交。
 
