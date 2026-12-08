@@ -15,7 +15,7 @@ import { log } from "../core/log.ts";
 import { senseNovaApiKey } from "./config.ts";
 import { storedAccount } from "./auth.ts";
 import { listModels, type SenseNovaModel } from "./models.ts";
-import { CatalogCache } from "../router/catalog-cache.ts";
+import { CatalogCache } from "../catalog/catalog-cache.ts";
 
 /** 清单最多放多久。模型清单变得不快，半小时问一次够了。 */
 const CATALOG_TTL_MS = 30 * 60 * 1000;

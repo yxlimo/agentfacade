@@ -37,7 +37,7 @@ const pinned = new Map<string, AccountBalance>();
 /**
  * 从哪儿读钱包。
  *
- * 默认是问平台。测试可以换掉它（跟 lib/router/benefits.ts 的做法一样：默认
+ * 默认是问平台。测试可以换掉它（跟 lib/runtime/benefits.ts 的做法一样：默认
  * 是真的，测试传一个假的进来）。
  */
 export type WalletReader = (platform: string) => Promise<TokenRhythmAccountStatus[]>;

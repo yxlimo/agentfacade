@@ -458,7 +458,7 @@ export function syncPlatformModels(
   if (platformCategoryOfKind(row.kind) !== "dialect") return;
   const next = normalizeModels(items);
   // 空的不写：把行清空会让人以为模型没了，而上游答一个空清单多半是没答好（与
-  // lib/router/catalog-cache.ts 拒收空清单同一件事）。
+  // lib/catalog/catalog-cache.ts 拒收空清单同一件事）。
   if (!next.length) return;
   // 参数跟着清单走：这次报了的用这次的，没报的按 id 留着行里原来那些。
   const keptTraits = mergeModelTraits(row.models.traits, next, traits ?? row.models.traits);

@@ -1,4 +1,4 @@
-// lib/router/catalog-cache.ts — the upstream's own model list, kept for a while.
+// lib/catalog/catalog-cache.ts — the upstream's own model list, kept for a while.
 //
 // The upstream's list is fetched, not written down here: it changes on the
 // platform's schedule, and the gateway only has to know it well enough to

@@ -1,11 +1,11 @@
-// test/router/catalog-cache.ts — the model catalogue that lives in the
+// test/catalog/catalog-cache.ts — the model catalogue that lives in the
 // database.
 //
-//   node --experimental-strip-types test/router/catalog-cache.ts
+//   node --experimental-strip-types test/catalog/catalog-cache.ts
 //
 // Offline: a temporary data directory, no upstream, no request, no tokens.
 //
-// The catalogue of an upstream (lib/router/catalog-cache.ts) is fetched, and
+// The catalogue of an upstream (lib/catalog/catalog-cache.ts) is fetched, and
 // an empty one makes the whole platform disappear from the model list — a
 // platform that is invisible cannot be routed to. So the last list the
 // upstream published is kept in the database. What is checked here:
@@ -26,7 +26,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "catalog-persist-"));
 // opens the file the first time it is asked for it.
 process.env.FACADE_DATA_DIR = tmp;
 
-const { CatalogCache } = await import("../../lib/router/catalog-cache.ts");
+const { CatalogCache } = await import("../../lib/catalog/catalog-cache.ts");
 const { store, listCached } = await import("../../lib/store/index.ts");
 
 const TTL = 30 * 60 * 1000;

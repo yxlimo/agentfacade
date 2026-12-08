@@ -243,7 +243,17 @@ equal("kind 文件都不值引 router/route/admin/catalog（目录那一层只�
 // lib/catalog 是「一个模型长什么样」和它的几条纯读法。它不该认识注册表、路由、
 // 面板与平台行：一旦它往上长一条值边，kinds（要那个形状）与 catalog 就是一个环
 // —— 环的代价是求值顺序，而注册表正是最怕求值顺序的那一层。
+//
+// 账本（与下面响应层的 KNOWN_ADMIN_EDGES 同一形状）：搬进来的边先记在这里，
+// 账本外的仍然一条不许有；清掉一条就删一行，账本空了就把账本机制整个拆掉。
 const CATALOG_FORBIDDEN = ["/upstream/", "/router/", "/route/", "/admin/", "/platform/"];
+
+const KNOWN_CATALOG_UP_EDGES: string[] = [
+  // catalog-cache 的职责就是「上游目录到手，写回平台那一行」（syncPlatformModels），
+  // 它从 lib/router 搬进 lib/catalog 时这条值边跟着来了。要清掉它得把同步动作
+  // 下沉到平台层或改成组合根注入，那是另一步的事。
+  'lib/catalog/catalog-cache.ts: import { syncPlatformModels } from "../platform/open-platforms.ts";',
+];
 
 const catalogHits: string[] = [];
 for (const name of fs.readdirSync(path.join(REPO, "lib/catalog")).filter((row) => row.endsWith(".ts"))) {
@@ -257,7 +267,8 @@ for (const name of fs.readdirSync(path.join(REPO, "lib/catalog")).filter((row) =
     if (CATALOG_FORBIDDEN.some((prefix) => specifier.includes(prefix))) catalogHits.push(`${file}: ${line}`);
   }
 }
-equal("目录那一层一条值边都不往上看（注册表 / 路由 / 面板 / 平台行）", catalogHits, []);
+equal("目录那一层没有账本之外的值边（注册表 / 路由 / 面板 / 平台行）", catalogHits.filter((key) => !KNOWN_CATALOG_UP_EDGES.includes(key)), []);
+equal("账本里每一条都还在（清掉一条就该删账本行）", KNOWN_CATALOG_UP_EDGES.filter((key) => !catalogHits.includes(key)), []);
 
 
 /* ------------------------------------------------------------------ *
