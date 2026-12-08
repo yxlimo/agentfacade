@@ -41,6 +41,8 @@ extend:
       - test/**
       - tests/**
       - test/.tmp
+      # 插件这一层的说明文档归本岗维护（分层图、能力位、新增平台的步骤）。
+      - docs/reference/**
     budgets:
       deny: 5
       writeDeny: 2
