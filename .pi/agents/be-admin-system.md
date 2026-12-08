@@ -23,6 +23,10 @@ extend:
       - lib/admin/service/benefits.ts
       - lib/admin/service/zcode.ts
       - lib/admin/service/quota-view.ts
+      - lib/admin/service/platform-view.ts
+      # 管理接口的契约：改字段就要改 proto，跑 `mise run proto` 生成两份（lib/gen 与 web/.gen，
+      # 生成物不许手写）。全仓只有这个岗持有 proto 的写权。
+      - proto/**
       - lib/admin/config.ts
       - lib/admin/log.ts
       - lib/admin/usage.ts
