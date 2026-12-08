@@ -54,6 +54,7 @@ extend:
         - git log
         - git show
         - git add
+        - git commit
         - git rev-parse
         - git branch
         - mise run
