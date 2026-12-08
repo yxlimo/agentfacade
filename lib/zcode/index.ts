@@ -2,6 +2,7 @@
 //
 // Applying is the composition root's job, not this file's.
 
+// 转发由本家的 ./deliver.ts 提供，经 apply 里的 ctx.forward 登记。
 import type { PlatformPlugin } from "../upstream/platform-plugin.ts";
 import { zcodeKind } from "./kind.ts";
 import { zcodeLoginFlow } from "./auth.ts";
