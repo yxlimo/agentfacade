@@ -447,19 +447,65 @@ console.log("客户端走了：上游停、账号不背锅、不换目标");
   // workbuddyChat 还挂在 cliFetch 上的窗口 —— 作者第三轮点名的那条。
   const gw = await startGateway();
   try {
+    // 第二个账号 + 降级策略：「不换账号」这件事只有存在第二个可换的账号时才看
+    // 得出来（只有一个账号时它永远不换，断言于是永远绿）。凭据形状与下面的
+    // workbuddy 账号一致，只换令牌。
+    const second = await call(gw, "AddAccount", { platform: "workbuddy-cn", alias: "WorkBuddy 2" });
+    const secondId = String(second.body?.id ?? "");
+    const secondSeed = new DatabaseSync(path.join(gw.dataDir, "agentfacade.db"));
+    secondSeed.exec("PRAGMA busy_timeout = 5000");
+    secondSeed
+      .prepare("INSERT INTO secrets (id, kind, data, updated_at) VALUES (?, ?, ?, ?)")
+      .run(
+        `session:provider:${secondId}`,
+        "session",
+        JSON.stringify({
+          accessToken: "test-access-token-2",
+          refreshToken: "test-refresh-token-2",
+          uid: "test-uid-2",
+          nickname: "test2",
+          domain: "www.workbuddy.cn",
+          region: "cn",
+          generation: 1,
+          expiresAtMs: Date.now() + 365 * 24 * 3600 * 1000,
+          refreshExpiresAtMs: Date.now() + 365 * 24 * 3600 * 1000,
+          loginAtMs: Date.now(),
+          refreshedAtMs: Date.now(),
+        }),
+        Date.now(),
+      );
+    secondSeed.close();
+    const secondPolicy = await call(gw, "SetPlatformPolicy", {
+      platform: "workbuddy-cn",
+      policy: "PROVIDER_POLICY_FALLBACK",
+    });
+    check(
+      "WorkBuddy：两个账号 + 降级策略（不然「不换账号」是空转的）",
+      secondId !== "" && secondPolicy.body?.ok === true,
+      JSON.stringify({ secondId, policy: secondPolicy.body }),
+    );
+
     await askAndLeave(gw.base, "/workbuddy-cn/v1/chat/completions", "hy3", workbuddyGot);
     await sleep(1_500);
 
     check("WorkBuddy：上游被掐断了（它还在算就是在计费）", workbuddyAborted, "上游还在算");
     check("WorkBuddy：上游只被打了一次（客户端走了就不该再打）", workbuddyHits === 1, String(workbuddyHits));
 
-    const db = new DatabaseSync(path.join(gw.dataDir, "agentfacade.db"));
-    const cooldowns = db
-      .prepare("SELECT provider_id FROM cooldown WHERE provider_id = ?")
-      .all(gw.workbuddyId) as unknown[];
-    check("WorkBuddy：账号没有记冷却（客户端走了不是账号的错）", cooldowns.length === 0, JSON.stringify(cooldowns));
-
-    db.close();
+    // 判据落在「不换账号」上，不落在冷却表上：只有一个账号时 cooldownForFailure
+    // 因为 hasAlternative 为假本来就不记超时，冷却表为空于是证明不了任何事 —— 把
+    // 归类去掉（abort 被当成上游超时）的世界里它同样是绿的。有第二个账号可换时，
+    // 那个世界会去试第二个，日志里就会出现 trying。
+    const gatewayLog = gw.log();
+    check(
+      "WorkBuddy：客户端走了，核心层认成「客户端走了」（不是上游的错）",
+      gatewayLog.includes(": the client went away, the answer was cut short"),
+      gatewayLog.slice(-400),
+    );
+    check(
+      "WorkBuddy：客户端走了不换账号（第二个账号一次都没被试）",
+      !gatewayLog.includes(`trying ${secondId}`) && !gatewayLog.includes(`trying ${gw.workbuddyId}`),
+      gatewayLog.slice(-400),
+    );
   } finally {
     gw.stop();
     await gw.stopAndWait();
@@ -943,6 +989,7 @@ console.log("");
 console.log("答复送完之后 close 也会响：那一响不是「客户端走了」");
 
 const { runUnderClientGone } = await import("../../../lib/router/upstreams/client-gone.ts");
+const { ClientGoneError } = await import("../../../lib/router/deliver.ts");
 
 /**
  * 一个够用的假响应：`close` 能自己触发，`writableFinished` 可设。
@@ -985,6 +1032,83 @@ function fakeResponse(writableFinished: boolean): { out: Koa.Context; close: () 
     return guard.gone();
   });
   check("答复没送完就 close 了：还是「客户端走了」", gone === true, String(gone));
+}
+
+/* ------------------------------------------------------------------ *
+ * 插件报的掐断 → 核心层认成「客户端走了」
+ * ------------------------------------------------------------------ */
+
+console.log("");
+console.log("上游插件报的掐断，核心层认成客户端走了");
+
+/**
+ * 客户端在挂监听器之前就走了：连接已经断了，那一响 close 谁也没听见。
+ *
+ * 上游插件（WorkBuddy 的 transport 就是它）现在只抛上游那句 abort 形状的原始
+ * 错误，自己不再认「客户端走了」—— 归类在这一层。这条接缝坏了的话，一次掐断
+ * 会落回「上游超时」：账号记一笔不该记的账，还会换一个上游再打一次。
+ */
+function clientAlreadyGone(): Koa.Context {
+  const res = new EventEmitter() as any;
+  res.destroyed = true;
+  res.headersSent = false;
+  res.writableEnded = false;
+  res.writableFinished = false;
+  res.setHeader = () => {};
+  res.write = () => true;
+  res.end = () => {};
+  return { res, req: {} } as unknown as Koa.Context;
+}
+
+{
+  // 插件报上来的就是上游那句 abort 形状的错（name 是 AbortError）。
+  const thrown = Object.assign(new Error("This operation was aborted"), { name: "AbortError" });
+  const error = await runUnderClientGone(clientAlreadyGone(), async () => {
+    throw thrown;
+  }).then(
+    () => null,
+    (e: unknown) => e,
+  );
+  check(
+    "插件报的掐断，核心层认成客户端走了",
+    error instanceof ClientGoneError,
+    String((error as Error | null)?.name ?? "没有报错"),
+  );
+}
+
+{
+  // 控制组：客户端走了，可插件报的是它自己的普通错误 —— 那还是上游的错，该记的
+  // 账要照记。全都认成「客户端走了」就等于真故障不记账。
+  const thrown = new Error("upstream said no");
+  const error = await runUnderClientGone(clientAlreadyGone(), async () => {
+    throw thrown;
+  }).then(
+    () => null,
+    (e: unknown) => e,
+  );
+  check(
+    "插件报的普通错误，核心层不当成客户端走了（真故障照记）",
+    error === thrown,
+    String((error as Error | null)?.message ?? "没有报错"),
+  );
+}
+
+{
+  // 不是我们造的那个错：上游自己抛的 AbortError（真的 DOMException）也一样认。
+  const controller = new AbortController();
+  controller.abort();
+  const upstreamOwn = controller.signal.reason;
+  const error = await runUnderClientGone(clientAlreadyGone(), async () => {
+    throw upstreamOwn;
+  }).then(
+    () => null,
+    (e: unknown) => e,
+  );
+  check(
+    "上游自己抛的 AbortError，核心层也认成客户端走了",
+    error instanceof ClientGoneError,
+    String((error as Error | null)?.name ?? "没有报错"),
+  );
 }
 
 upstream.close();
