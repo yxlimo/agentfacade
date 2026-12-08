@@ -12,6 +12,7 @@ import {
   LoadingState,
 } from '@/components/async-state'
 import { UpstreamStateBadge } from '@/features/upstreams/state-badge'
+import { PluginStatusBadge } from '@/features/upstreams/plugin-badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import {
@@ -446,6 +447,8 @@ export function UpstreamsPage() {
                           {/* 能不能接由后端说：有开着的账号就是开着的。 */}
                           <div className='grid min-w-24 max-lg:min-w-20 gap-0.5'>
                             <UpstreamStateBadge state={upstream.state} />
+                            {/* 插件状态是另一个独立结论（配置层齐不齐），不并入 state 徽章。 */}
+                            {upstream.plugin ? <PluginStatusBadge plugin={upstream.plugin} /> : null}
                             {/* 名下有没有账号可领由服务端数好；活动名是上游原话，原样显示。 */}
                             {upstream.claimableAccounts > 0 ? (
                               <Badge
