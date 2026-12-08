@@ -31,7 +31,7 @@ const {
 
 // The rules live in the platform modules, and the registry answers for them:
 // this file imports the registry to ask, not seven constants to assemble.
-const { platformModuleOf, platformModules, registerPlatformModule } = await import("../../lib/upstream/platform-module.ts");
+const { platformPluginOf, platformPlugins, registerPlatformPlugin } = await import("../../lib/upstream/platform-plugin.ts");
 
 // The environment is used when the database says nothing.
 equal("flag from the environment", configFlag("CHECK_FLAG", false), true);
@@ -125,7 +125,7 @@ equal("the settings layer alone does not register anything", groupOf("MINIMAX_CL
 // Read a vendor's setting before its platform is known to the registry: this is
 // what every transport does while it loads.
 configString("MINIMAX_CLIENT_ID", "");
-platformModules();
+platformPlugins();
 equal("once the registry has been asked, the same key lands in its platform", groupOf("MINIMAX_CLIENT_ID"), "minimax");
 equal(
   "a setting read before its platform registered still lands in its panel",
@@ -135,7 +135,7 @@ equal(
 
 // A platform that arrives afterwards is still seen: the rules are gathered
 // when the question is asked, not into a table built while this layer loaded.
-registerPlatformModule({
+registerPlatformPlugin({
   id: "fake-platform",
   configGroups: [{ prefix: "FAKE_PLATFORM_", group: "fake" }],
 });
@@ -163,12 +163,12 @@ const DECLARATIONS: readonly (readonly [string, readonly { prefix?: string; key?
 
 section("declarations");
 for (const [name, expected] of DECLARATIONS) {
-  const rules = platformModuleOf(name)?.configGroups;
+  const rules = platformPluginOf(name)?.configGroups;
   check(`${name} declares the expected rules`, JSON.stringify(rules) === JSON.stringify(expected), JSON.stringify(rules));
 }
 
 section("no collisions");
-const declaredRules = DECLARATIONS.flatMap(([name]) => [...(platformModuleOf(name)?.configGroups ?? [])]);
+const declaredRules = DECLARATIONS.flatMap(([name]) => [...(platformPluginOf(name)?.configGroups ?? [])]);
 const prefixes = declaredRules.flatMap((rule) => ("prefix" in rule ? [rule.prefix] : []));
 const keys = declaredRules.flatMap((rule) => ("key" in rule ? [rule.key] : []));
 const groups = DECLARATIONS.map(([, rules]) => rules[0].group);

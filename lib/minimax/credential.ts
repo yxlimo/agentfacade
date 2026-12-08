@@ -4,7 +4,7 @@
 // refresher (lib/runtime/periodic.ts) and a manual call here would race it.
 
 import { readCredential } from "./auth.ts";
-import type { PlatformCredentialCheck } from "../upstream/platform-module.ts";
+import type { PlatformCredentialCheck } from "../upstream/platform-plugin.ts";
 
 export const minimaxCredential: PlatformCredentialCheck = {
   async test(account) {

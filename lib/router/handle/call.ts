@@ -9,7 +9,7 @@ import { classifyUpstreamError } from "../provider-selection.ts";
 import { detectAgent, detectSession } from "../../route/agent.ts";
 import { resolveForwardedHeaders } from "../../system/header-injection.ts";
 import type { UpstreamContext } from "../upstreams/index.ts";
-import { platformModuleOfKind } from "../../upstream/platform-module.ts";
+import { forwardOf } from "../../upstream/plugin-registries.ts";
 import { resendSameUpstream } from "../upstreams/policy.ts";
 import { recordAggregateUsage } from "../../catalog/aggregate.ts";
 import { noteUpstreamFailure } from "../../core/upstream-failures.ts";
@@ -138,19 +138,22 @@ async function dispatchUpstream(
   kind: ProviderKind | null,
 ): Promise<void> {
   // 平台自己说怎么把请求交给它的上游：那个函数住在 router 层（lib/router/upstreams/、
-  // lib/router/upstreams/open-platform.ts），由组合根挂到模块的 deliver 上
-  // （lib/runtime/platform-modules.ts）。这是**唯一**一条转发查询 —— 没有第二处
-  // switch、也没有种类自带的 dispatch。没有 deliver 就是这个上游还没接，不能猜：
-  // 猜错了就是把请求按别的方言、别的鉴权发到别的 host 去。
-  const deliver = kind ? platformModuleOfKind(kind.kind)?.deliver : undefined;
+  // 平台自己说怎么把请求交给它的上游：那个函数住在 router 层（lib/router/upstreams/、
+  // lib/router/upstreams/open-platform.ts），由组合根登记进转发表
+  // （lib/upstream/plugin-registries.ts）。这是**唯一**一条转发查询 —— 没有第二处
+  // switch、也没有种类自带的 dispatch。没有登记转发就是上游还没接，不能猜：
+  // 猜错了就是把请求按别的方言、别的鉴权发到别的 host 去。选目标那一步已经把
+  // 没有转发的平台排除（routes.ts），走到这里还缺，就照实点名 —— 不是 500：
+  // 这是网关自己的配置缺口，客户端改不了它。
+  const deliver = kind ? forwardOf(kind.kind) : undefined;
   if (!deliver) {
     throw new AuthError(
-      `upstream kind "${kind?.kind ?? "unknown"}" has no deliver adapter`,
-      `这个上游还没接：${kind?.kind ?? "未知"}。`,
-      500,
+      `upstream "${route.platform}" has no forward registered`,
+      `上游 ${route.platform} 没有登记转发（网关的配置缺口，不是请求的问题）。`,
+      503,
     );
   }
-  await deliver(uctx, body, route, dialect, stream, ctx);
+  await deliver({ uctx, body, route, dialect, stream, ctx });
 }
 /**
  * 熔断命中：这个目标跳过（这一次上游往返不花），并留下该留的记录。

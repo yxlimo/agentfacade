@@ -28,6 +28,10 @@
 // 最后一节是反证：把「preview 有 data 才算可领」那个旧判据摆出来对照 —
 // 同一份假上游答复下旧判据会说「可领」，新判据必须说「没有可领」且不 POST。
 
+// 第一个 static import：数据目录先指到临时目录。这条 import 链（provider-kinds →
+// platform/providers → kinds/index → 组合根）在求值期就会读设置、打开库，env 必须
+// 在任何 lib import 之前指好 —— 否则落到默认目录（test/zcode/credits.ts 同一套做法）。
+import "../shared/data-dir-setup.ts";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";

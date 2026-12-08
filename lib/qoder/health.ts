@@ -4,7 +4,7 @@
 // credit probe), so the shape is written here rather than in the admin layer.
 
 import { checkAccountHealth, fetchQoderCredits } from "./credits.ts";
-import type { PlatformHealth } from "../upstream/platform-module.ts";
+import type { PlatformHealth } from "../upstream/platform-plugin.ts";
 import { platformRows } from "../upstream/provider-kinds.ts";
 
 export const qoderHealth: PlatformHealth = {

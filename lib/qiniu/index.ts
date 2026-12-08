@@ -1,17 +1,17 @@
-// lib/qiniu/index.ts — 七牛云, as one module.
+// lib/qiniu/index.ts — 七牛云, as one plugin.
 //
 // qiniu is a platform row the user adds (kind `openai`), not a kind of its own:
-// what the code knows about it is how to read its quota. Registering is the
+// what the code knows about it is how to read its quota. Applying is the
 // composition root's job, not this file's.
 
-import type { PlatformModule } from "../upstream/platform-module.ts";
+import type { PlatformPlugin } from "../upstream/platform-plugin.ts";
 import { qiniuQuotaPlugin } from "./quota-plugin.ts";
 
-// 插件住在别的模块里，读到第一次用为止：求值期读它会被环撞成
-// ReferenceError（见 lib/upstream/platform-module.ts 的惰性登记）。
-export const qiniuModule: PlatformModule = {
+export const qiniuPlugin: PlatformPlugin = {
   id: "qiniu",
-  get quotaPlugin() {
-    return qiniuQuotaPlugin;
+  apply(ctx) {
+    // 登记发生在第一次查询（组合根的初始化），不是模块求值期：图里有环，
+    // 求值期读邻居的常量会撞成 ReferenceError。apply 被调时整张图都求值完了。
+    ctx.quota(qiniuQuotaPlugin);
   },
 };

@@ -4,7 +4,7 @@
 // is another login, so "refresh" has nothing to do but say so.
 
 import { zcodeStatus } from "./auth.ts";
-import type { PlatformCredentialCheck } from "../upstream/platform-module.ts";
+import type { PlatformCredentialCheck } from "../upstream/platform-plugin.ts";
 
 export const zcodeCredential: PlatformCredentialCheck = {
   async test(account) {

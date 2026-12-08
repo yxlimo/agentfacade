@@ -2,7 +2,7 @@
 
 import { checkAccountHealth } from "./credits.ts";
 import { loadSession } from "./auth.ts";
-import type { PlatformCredentialCheck } from "../upstream/platform-module.ts";
+import type { PlatformCredentialCheck } from "../upstream/platform-plugin.ts";
 
 export const qoderCredential: PlatformCredentialCheck = {
   async test(account) {

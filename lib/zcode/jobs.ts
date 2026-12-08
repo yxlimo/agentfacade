@@ -6,7 +6,7 @@
 // inside runZcodeAutoClaim decides whether anything is sent at all.
 
 import { runZcodeAutoClaim, ZCODE_CLAIM_INTERVAL_MS } from "./auto-claim.ts";
-import type { PlatformPeriodicJob } from "../upstream/platform-module.ts";
+import type { PlatformPeriodicJob } from "../upstream/platform-plugin.ts";
 
 export const zcodeClaimJob: PlatformPeriodicJob = {
   // 领取半小时一次（活动名额按天放）。

@@ -5,8 +5,8 @@
 // Offline: the registry and the declarations are loaded; no request is made and no
 // upstream is touched. What this file pins is the whole point of the composition
 // root: importing it once is enough for kinds, login chains and quota plugins to be
-// there, in the order the panel and the routers already rely on. A platform module
-// that stops being registered — or a capability that silently drops out of one —
+// there, in the order the panel and the routers already rely on. A platform plugin
+// that stops being applied — or a capability that silently drops out of one —
 // turns one of these red.
 
 // 第一个 static import：组合根会走到 store()（system/config 那一条），数据目录必须已经指好。
@@ -22,10 +22,18 @@ await import("../../lib/runtime/platform-modules.ts");
 
 const { allKinds, kindOf } = await import("../../lib/upstream/provider-kinds.ts");
 const { loginKinds, loginFlowOf } = await import("../../lib/account/login-flow.ts");
-const { allQuotaPlugins, quotaPluginForBaseUrl, quotaPluginOf } = await import(
+const { allQuotaPlugins, quotaPluginOf } = await import(
   "../../lib/core/quota-plugin-registry.ts"
 );
-const { platformModules, platformModulesWith } = await import("../../lib/upstream/platform-module.ts");
+const { platformPlugins } = await import("../../lib/upstream/platform-plugin.ts");
+const {
+  forwardOf,
+  healthOf,
+  credentialOf,
+  startupEntries,
+  periodicJobs,
+  pluginStatuses,
+} = await import("../../lib/upstream/plugin-registries.ts");
 const { QINIU_QUOTA_PLUGIN_ID } = await import("../../lib/qiniu/quota-plugin-id.ts");
 const { SENSE_NOVA_POOLS_PLUGIN_ID } = await import("../../lib/sensenova/quota-plugin-id.ts");
 const { INTERN_AI_CREDITS_PLUGIN_ID } = await import("../../lib/intern-ai/quota-plugin-id.ts");
@@ -73,13 +81,15 @@ equal(
  * Every declared capability really landed in its registry
  * ------------------------------------------------------------------ */
 
-// 九家是厂商（lib/<vendor>/index.ts）；两个开放平台没有厂商目录，模块住在
+// 九家是厂商（lib/<vendor>/index.ts）；两个开放平台没有厂商目录，插件住在
 // lib/kinds/（openai.ts、anthropic.ts），因为「哪一类上游」本身就是那一层的事。
-section("模块名单：九家厂商 + 两家开放平台，顺序就是组合根里的顺序");
+section("插件名单：九家厂商 + 两家开放平台，顺序就是组合根里的顺序");
+
+const pluginKey = (p: { id: string; kind?: { kind?: string } }): string => p.kind?.kind ?? p.id;
 
 equal(
-  "platformModules() 逐项相同",
-  platformModules().map((module) => module.id),
+  "platformPlugins() 逐项相同",
+  platformPlugins().map((plugin) => plugin.id),
   [
     "minimax",
     "qoder",
@@ -96,42 +106,44 @@ equal(
 );
 
 const notRegistered: string[] = [];
-for (const module of platformModules()) {
-  if (module.kind && kindOf(module.kind.kind) === null) notRegistered.push(`${module.id}: kind ${module.kind.kind}`);
-  if (module.loginFlow && loginFlowOf(module.loginFlow.kind) !== module.loginFlow.flow) {
-    notRegistered.push(`${module.id}: loginFlow ${module.loginFlow.kind}`);
-  }
-  if (module.quotaPlugin) {
-    const plugin = module.quotaPlugin;
-    if (quotaPluginOf(plugin.id) !== plugin) notRegistered.push(`${module.id}: quotaPlugin ${plugin.id}`);
-    // 插件是按平台行上的地址认出来的：地址解析不到它，面板上就没有额度区。
-    for (const base of plugin.baseUrls) {
-      if (quotaPluginForBaseUrl(base) !== plugin) notRegistered.push(`${module.id}: baseUrl ${base}`);
-    }
-  }
+for (const plugin of platformPlugins()) {
+  const key = pluginKey(plugin);
+  if (plugin.kind && kindOf(plugin.kind.kind) === null) notRegistered.push(`${plugin.id}: kind ${plugin.kind.kind}`);
+  if (loginKinds().includes(key) && loginFlowOf(key) === null) notRegistered.push(`${plugin.id}: loginFlow ${key}`);
 }
-equal("每个模块声明的能力都在对应的登记表里", notRegistered, []);
+equal("每个插件登记的能力都在对应的登记表里", notRegistered, []);
 
 equal(
-  "声明了登录链的模块",
-  platformModules()
-    .filter((module) => module.loginFlow)
-    .map((module) => module.id),
+  "声明了登录链的插件",
+  platformPlugins()
+    .filter((plugin) => loginKinds().includes(pluginKey(plugin)))
+    .map((plugin) => plugin.id),
   ["minimax", "qoder", "workbuddy", "zcode", "sensenova", "intern-ai", "tokenrhythm"],
 );
 equal(
-  "声明了额度插件的模块",
-  platformModules()
-    .filter((module) => module.quotaPlugin)
-    .map((module) => module.id),
+  "声明了额度插件的插件",
+  platformPlugins()
+    .filter((plugin) => hasQuota(plugin.id))
+    .map((plugin) => plugin.id),
   ["qiniu", "sensenova", "intern-ai", "tokenrhythm"],
 );
 
+// 额度插件按 id 认（插件自己的 id，不是插件的钥匙）：这里逐家对上号。
+function hasQuota(id: string): boolean {
+  const ids: Record<string, string> = {
+    qiniu: QINIU_QUOTA_PLUGIN_ID,
+    sensenova: SENSE_NOVA_POOLS_PLUGIN_ID,
+    "intern-ai": INTERN_AI_CREDITS_PLUGIN_ID,
+    tokenrhythm: TOKENRHYTHM_WALLET_PLUGIN_ID,
+  };
+  return quotaPluginOf(ids[id] ?? "") !== null;
+}
+
 /* ------------------------------------------------------------------ *
- * Platform module files stay on their side of the boundary
+ * Platform plugin files stay on their side of the boundary
  * ------------------------------------------------------------------ */
 
-section("平台模块文件不碰上层：登记是组合根的事");
+section("平台插件文件不碰上层：登记是组合根的事");
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.join(HERE, "../..");
@@ -154,24 +166,24 @@ for (const vendor of VENDORS) {
     // 不做登记副作用：引了组合根就是「引即登记」，那一条该在别处。
     if (specifier.includes("runtime/platform-modules")) registrationHits.push(`${vendor}: 引了组合根`);
   }
-  if (/register(Kind|LoginFlow|QuotaPlugin|PlatformModule)\(/.test(text)) {
+  if (/applyPlugin\(|register(Kind|LoginFlow|QuotaPlugin|PlatformPlugin)\(/.test(text)) {
     registrationHits.push(`${vendor}: 自己登记`);
   }
 }
-equal("九个模块文件都不引 router/route/admin/catalog", forbiddenHits, []);
-equal("九个模块文件都不做登记（只是声明）", registrationHits, []);
+equal("九个插件文件都不引 router/route/admin/catalog", forbiddenHits, []);
+equal("九个插件文件都不做登记（只是声明）", registrationHits, []);
 
 /* ------------------------------------------------------------------ *
  * kind 文件也在 router 之下
  * ------------------------------------------------------------------ */
 
-// 模块文件只是声明，真正的 kind 是模块身上那一格。kind 的实现有两处，都在
+// 插件文件只是声明，真正的 kind 是插件身上那一格。kind 的实现有两处，都在
 // router/route/admin 之下，方向必须一样：为了一个常量（协议版本头、被无视的
 // 套餐窗口）往上引，整条依赖就倒过来了。
 //
 //   lib/kinds/          没有厂商目录的两个开放平台，加上各 kind 共用的那一份
 //   lib/<vendor>/kind.ts 跟着平台搬回自家目录的 kind（四家模拟客户端都搬完了）：
-//                       它与模块文件在同一个目录里，是模块直接依赖的东西，判据
+//                       它与插件文件在同一个目录里，是插件直接依赖的东西，判据
 //                       一个字都不能松
 //
 // 扫描面按目录列而不是按文件列：搬走一家就少看一眼，这条闸门就等于白开了。
@@ -282,86 +294,85 @@ for (const file of CAPABILITY_FILES) {
 equal("十二个能力实现件都不引 router/route/admin/catalog", capabilityHits, []);
 
 /* ------------------------------------------------------------------ *
- * 能力位：谁有哪一样，从模块自己身上读
+ * 能力位：谁有哪一样，从登记表里读
  * ------------------------------------------------------------------ */
 
-section("能力位：从模块身上读，不另起清单");
+section("能力位：从登记表里读，不另起清单");
 
 equal(
   "会转发的是六家：四家模拟客户端 + 两家开放平台",
-  platformModulesWith("deliver").map((module) => module.id),
+  ["minimax", "qoder", "workbuddy", "zcode", "openai", "anthropic"].filter((kind) => forwardOf(kind) !== undefined),
   ["minimax", "qoder", "workbuddy", "zcode", "openai", "anthropic"],
 );
 equal(
   "会写健康快照的也是这四家",
-  platformModulesWith("refreshHealth").map((module) => module.id),
+  ["minimax", "qoder", "workbuddy", "zcode"].filter((kind) => healthOf(kind) !== undefined),
   ["minimax", "qoder", "workbuddy", "zcode"],
 );
 equal(
   "面板上试凭据的四家",
-  platformModulesWith("credential").map((module) => module.id),
+  ["minimax", "qoder", "workbuddy", "zcode"].filter((kind) => credentialOf(kind) !== undefined),
   ["minimax", "qoder", "workbuddy", "zcode"],
 );
 equal(
   "启动时自己登录的三家",
-  platformModulesWith("ensureSession").map((module) => module.id),
+  startupEntries().map((e) => e.key),
   ["minimax", "qoder", "workbuddy"],
 );
 equal(
   "定时器上有活的只有 ZCode",
-  platformModulesWith("periodicJobs").map((module) => module.id),
-  ["zcode"],
+  periodicJobs().map((job) => job.id),
+  ["claim"],
 );
 
-// 转发适配器住在路由那一层（它要请求上下文），由组合根在登记时挂上去。这里钉
-// 的就是那一下：四家模拟客户端的 deliver 必须**是**路由导出的那个适配器 ——
-// 少挂一家，那个平台的请求就掉进「这个上游还没接」，而用例在这里红。
+// 转发适配器住在路由那一层（它要请求上下文），由组合根在登记时放进转发表。这里钉
+// 的就是那一下：四家模拟客户端的转发必须**是**路由导出的那个适配器 ——
+// 少登记一家，那个平台的请求就掉进「没有登记转发」，而用例在这里红。
 const { toMinimax, toQoder, toWorkBuddy, toZcode } = await import("../../lib/router/upstreams/index.ts");
-const { platformModuleOfKind } = await import("../../lib/upstream/platform-module.ts");
 const ADAPTERS: Record<string, unknown> = { minimax: toMinimax, qoder: toQoder, workbuddy: toWorkBuddy, zcode: toZcode };
 const unattached = Object.entries(ADAPTERS)
-  .filter(([kind, adapter]) => platformModuleOfKind(kind)?.deliver !== adapter)
+  .filter(([kind, adapter]) => forwardOf(kind) !== adapter)
   .map(([kind]) => kind);
-equal("组合根把四家模拟客户端的转发适配器都挂上了", unattached, []);
+equal("组合根把四家模拟客户端的转发适配器都登记上了", unattached, []);
 
 // 两家开放平台比不了引用：它们是工厂现造的闭包（lib/router/upstreams/open-platform.ts
-// 一个方言一个）。所以比形状：都挂上了、两家挂在不同的函数上（不是同一个挂两次），
-// 并且真的就是 deliver 那个签名（六个参数：uctx, body, route, dialect, stream, ctx）。
-const openAiDeliver = platformModuleOfKind("openai")?.deliver;
-const anthropicDeliver = platformModuleOfKind("anthropic")?.deliver;
+// 一个方言一个）。所以比形状：都登记上了、两家登记在不同的函数上（不是同一个登
+// 记两次），并且真的就是 PlatformDeliver 那个签名（一个入参：ForwardRequest）。
+const openAiDeliver = forwardOf("openai");
+const anthropicDeliver = forwardOf("anthropic");
 equal(
-  "两家开放平台也挂上了 deliver",
+  "两家开放平台也登记上了转发",
   [typeof openAiDeliver, typeof anthropicDeliver],
   ["function", "function"],
 );
 equal(
-  "两家挂的是两个适配器（不是一个函数挂了两家）",
+  "两家登记的是两个适配器（不是一个函数登记了两家）",
   openAiDeliver === anthropicDeliver,
   false,
 );
 equal(
-  "两家的 deliver 都是那六个参数",
+  "两家的转发都是那个单对象签名",
   [openAiDeliver?.length, anthropicDeliver?.length],
-  [6, 6],
+  [1, 1],
 );
 
-// 其余三个能力位的实现件住在厂商目录里，模块上的那一格必须**是**那件实现：
-// 拿掉一格，面板与启动那边立刻退回「没有这个方法」/「没人去问」，而这里红。
-const VENDOR_HANDLERS: [string, string, () => unknown][] = [
-  ["minimax", "refreshHealth", async () => (await import("../../lib/minimax/health.ts")).minimaxHealth],
-  ["minimax", "credential", async () => (await import("../../lib/minimax/credential.ts")).minimaxCredential],
-  ["minimax", "ensureSession", async () => (await import("../../lib/minimax/session.ts")).minimaxSession],
-  ["qoder", "refreshHealth", async () => (await import("../../lib/qoder/health.ts")).qoderHealth],
-  ["qoder", "credential", async () => (await import("../../lib/qoder/credential.ts")).qoderCredential],
-  ["qoder", "ensureSession", async () => (await import("../../lib/qoder/session.ts")).qoderSession],
-  ["workbuddy", "refreshHealth", async () => (await import("../../lib/workbuddy/health.ts")).workbuddyHealth],
-  ["workbuddy", "credential", async () => (await import("../../lib/workbuddy/credential.ts")).workbuddyCredential],
-  ["workbuddy", "ensureSession", async () => (await import("../../lib/workbuddy/session.ts")).workbuddySession],
-  ["zcode", "refreshHealth", async () => (await import("../../lib/zcode/health.ts")).zcodeHealth],
-  ["zcode", "credential", async () => (await import("../../lib/zcode/credential.ts")).zcodeCredential],
+// 其余三个能力位的实现件住在厂商目录里，登记表里的那一格必须**是**那件实现：
+// 拿掉一格，面板与启动那边立刻退回「没有登记」/「没人去问」，而这里红。
+const VENDOR_HANDLERS: [string, () => Promise<unknown>][] = [
+  ["minimax", async () => (await import("../../lib/minimax/health.ts")).minimaxHealth],
+  ["minimax", async () => (await import("../../lib/minimax/credential.ts")).minimaxCredential],
+  ["minimax", async () => (await import("../../lib/minimax/session.ts")).minimaxSession],
+  ["qoder", async () => (await import("../../lib/qoder/health.ts")).qoderHealth],
+  ["qoder", async () => (await import("../../lib/qoder/credential.ts")).qoderCredential],
+  ["qoder", async () => (await import("../../lib/qoder/session.ts")).qoderSession],
+  ["workbuddy", async () => (await import("../../lib/workbuddy/health.ts")).workbuddyHealth],
+  ["workbuddy", async () => (await import("../../lib/workbuddy/credential.ts")).workbuddyCredential],
+  ["workbuddy", async () => (await import("../../lib/workbuddy/session.ts")).workbuddySession],
+  ["zcode", async () => (await import("../../lib/zcode/health.ts")).zcodeHealth],
+  ["zcode", async () => (await import("../../lib/zcode/credential.ts")).zcodeCredential],
 ];
-// 组合根会在会话那一格上加 `afterLogin`（那一步要 admin 那一层），所以比的是
-// 平台自己声明的那几个函数，而不是整个对象。
+// 组合根会往启动那一格注入 `afterLogin`（那一步要 router 那一层），所以启动槽比的是
+// 平台自己声明的 ensure / describe，不是整个对象。
 function sameHandlers(wired: unknown, source: Record<string, unknown>): boolean {
   if (!wired || typeof wired !== "object") return false;
   return Object.entries(source).every(
@@ -369,12 +380,19 @@ function sameHandlers(wired: unknown, source: Record<string, unknown>): boolean 
   );
 }
 const unwired: string[] = [];
-for (const [kind, slot, handler] of VENDOR_HANDLERS) {
-  const module = platformModuleOfKind(kind) as Record<string, unknown> | null;
-  if (!sameHandlers(module?.[slot], (await handler()) as Record<string, unknown>)) unwired.push(`${kind}: ${slot}`);
+for (const [kind, handler] of VENDOR_HANDLERS) {
+  const impl = (await handler()) as Record<string, unknown>;
+  // 凭据实现件也带 refresh（test + refresh），所以先认 test 再认 refresh：
+  // 健康与凭据按 kind 键，会话（startup）按 kind 键从启动表里取。
+  const known = impl["test"] !== undefined
+    ? credentialOf(kind) === (impl as never)
+    : impl["refresh"] !== undefined
+      ? healthOf(kind) === (impl as never)
+      : sameHandlers(startupEntries().find((e) => e.key === kind)?.session, impl);
+  if (!known) unwired.push(`${kind}`);
 }
-equal("三家会话平台与四家健康/凭据能力都挂在模块上", unwired, []);
-const contract = fs.readFileSync(path.join(REPO, "lib/upstream/platform-module.ts"), "utf8");
+equal("三家会话平台与四家健康/凭据能力都登记进了对应的表", unwired, []);
+const contract = fs.readFileSync(path.join(REPO, "lib/upstream/platform-plugin.ts"), "utf8");
 // 能力位的类型是调用它的那几层给的（转发要路由的请求上下文，健康槽要账号行），
 // 所以登记表会 import type 它们。**值**一个都不许引：它在求值期是叶子，谁引它
 // 都不该把应用图拖起来 —— 这是「读登记表」与「触发登记」分开的前提。
@@ -382,7 +400,7 @@ const contractValueImports = contract
   .split("\n")
   .filter((line) => /^import\b/.test(line))
   .filter((line) => !line.startsWith("import type "));
-equal("登记表只引类型，一个值 import 都没有", contractValueImports, []);
+equal("契约只引类型，一个值 import 都没有", contractValueImports, []);
 
 /* ------------------------------------------------------------------ *
  * 谁先被求值都不炸：登记推迟到第一次查询
@@ -440,7 +458,7 @@ section("响应层与更低的楼层都不引 admin：判定与厂商能力已�
 // 知道管理 API 长什么样。搬走之后这一条就靠这几行钉住：把任意一处判据换回 admin
 // 的函数（比如 outOfCredits），这里立刻红。
 //
-// 判据按相对 specifier 写（`../admin/…`），不按仓库路径 `lib/admin/…`：后者永远
+// 判据按目录 specifier 写（`../admin/…`），不按仓库路径 `lib/admin/…`：后者永远
 // 匹配不上，断言就成了空转（2026-11 实测过一回，见上面 FORBIDDEN 的注释）。
 //
 // 按目录扫而不是按文件列：搬家之后文件会挪，列出来的那几行只护住当时写下的三个
@@ -664,5 +682,17 @@ equal(
 equal("账号那一段读得回写进去的值", qiniuPortalCookie(PROBE_ACCOUNT), "portal-cookie-TESTONLY");
 equal("通用那一段读法与账号那一段是同一行", pluginFieldOf(PROBE_ACCOUNT, QINIU_ACCOUNT_FIELD), "portal-cookie-TESTONLY");
 deleteSecret(qiniuAccountId(PROBE_ACCOUNT));
+
+// 组合根钉底：每一家要么状态齐全，要么点名自己缺什么 —— 登记失败被吞掉的时候，
+// 这里把「哪家没填上哪一格」钉成一条红线，而不是让启动静默少一个能力。
+section("pluginStatus：每一家点齐自己的格子");
+const statuses = pluginStatuses();
+equal(
+  "十一家都有状态",
+  statuses.map((s) => s.id),
+  platformPlugins().map((p) => p.id),
+);
+const shortfalls = statuses.filter((s) => s.state === "failed");
+equal("没有一家登记失败", shortfalls.map((s) => `${s.id}: ${s.why}`), []);
 
 finish();

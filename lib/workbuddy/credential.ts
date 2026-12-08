@@ -2,7 +2,7 @@
 
 import { loadSession } from "./auth.ts";
 import { fetchWorkBuddyCredits } from "./credits.ts";
-import type { PlatformCredentialCheck } from "../upstream/platform-module.ts";
+import type { PlatformCredentialCheck } from "../upstream/platform-plugin.ts";
 
 export const workbuddyCredential: PlatformCredentialCheck = {
   async test(account) {

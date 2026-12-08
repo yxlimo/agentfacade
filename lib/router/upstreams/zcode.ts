@@ -1,15 +1,15 @@
 // lib/router/upstreams/zcode.ts — ZCode.
 
-import type Koa from "koa";
+import type { ForwardRequest } from "../../upstream/platform-plugin.ts";
 import { effortOf, openaiToAnthropic } from "../../dialect/request.ts";
 import { upstreamSessionId } from "../../upstream/upstream-session.ts";
 import { zcodeChat } from "../../zcode/transport.ts";
 import { zcodeMaxOutput } from "../../zcode/models.ts";
 import { rewriteAnswerBody, rewriteAnswerStream } from "../../zcode/rewrite-answer.ts";
-import { deliverAnthropicStream, deliverJson, type Dialect } from "../deliver.ts";
-import { upstreamModel, type Route } from "../routes.ts";
+import { deliverAnthropicStream, deliverJson } from "../deliver.ts";
+import { upstreamModel } from "../routes.ts";
 import { retryAfterMs } from "../../upstream/status.ts";
-import { type UpstreamContext, settlement, upstreamStatusError, underPolicy } from "./policy.ts";
+import { settlement, upstreamStatusError, underPolicy } from "./policy.ts";
 
 /**
  * ZCode（智谱）。
@@ -17,14 +17,8 @@ import { type UpstreamContext, settlement, upstreamStatusError, underPolicy } fr
  * 上游说的是 Anthropic 方言，所以 Anthropic 的请求原样过去，OpenAI 的转成
  * Anthropic 再转回来 —— 跟别的上游一个做法。
  */
-export async function toZcode(
-  ctx: UpstreamContext,
-  body: Record<string, unknown>,
-  route: Route,
-  dialect: Dialect,
-  stream: boolean,
-  out: Koa.Context,
-): Promise<void> {
+export async function toZcode(req: ForwardRequest): Promise<void> {
+  const { uctx: ctx, body, route, dialect, stream, ctx: out } = req;
   const model = upstreamModel(route);
   const anthropicBody =
     dialect === "anthropic" ? { ...body } : openaiToAnthropic(body, zcodeMaxOutput(model));

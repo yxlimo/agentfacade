@@ -4,6 +4,7 @@ import { configFlag, configNumber } from "../../system/config.ts";
 import { workbuddyCatalog } from "../../workbuddy/catalog.ts";
 import { maxTotals, usageTotals } from "../../store/usage.ts";
 import { kindOf } from "../../upstream/provider-kinds.ts";
+import { forwardOf } from "../../upstream/plugin-registries.ts";
 import { sessionHeaderNames } from "../../system/session-id.ts";
 import type { UpstreamContext } from "../upstreams/index.ts";
 import type { PlatformAvailability, PlatformState } from "../availability.ts";
@@ -59,7 +60,7 @@ function upstreamContext(
 function routingContext(availabilities: Map<string, PlatformAvailability>): RoutingContext {
   const platforms = new Map<
     string,
-    { kind: string; enabled: boolean; accounts: number; ids: Set<string>; untilMs: number | null; state: PlatformState }
+    { kind: string; enabled: boolean; accounts: number; ids: Set<string>; untilMs: number | null; state: PlatformState; forward: boolean }
   >();
   for (const [id, availability] of availabilities) {
     // kind 没登记的平台进不了路由：没有 kind 就没有「怎么跟它说话」。
@@ -77,6 +78,9 @@ function routingContext(availabilities: Map<string, PlatformAvailability>): Rout
       ids: new Set(availability.ids),
       untilMs: availability.untilMs,
       state: availability.state,
+      // 没有登记转发的平台在这里被标出来（routes.ts 会拒绝它）：开了目录、
+      // 有账号，请求却发不出去 —— 这是网关侧的缺口，不是「没有可用账号」。
+      forward: forwardOf(availability.kind) !== undefined,
     });
   }
   return { platforms };

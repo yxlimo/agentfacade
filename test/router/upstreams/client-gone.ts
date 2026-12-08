@@ -959,14 +959,14 @@ console.log("MiniMax Code：客户端走了的时候，上游的那一笔账记�
 
   const { out, leave } = fakeClient();
   const got = freshMinimaxUpstream("reject401");
-  const answered = toMinimax(
-    { logRoute: false } as any,
-    { model: "MiniMax-M3.1-Flash", max_tokens: 32, stream: false, messages: [{ role: "user", content: "say ok" }] },
-    { platform: "minimax", model: "MiniMax-M3.1-Flash" },
-    "anthropic",
-    false,
-    out,
-  );
+  const answered = toMinimax({
+    uctx: { logRoute: false } as any,
+    body: { model: "MiniMax-M3.1-Flash", max_tokens: 32, stream: false, messages: [{ role: "user", content: "say ok" }] },
+    route: { platform: "minimax", model: "MiniMax-M3.1-Flash" },
+    dialect: "anthropic",
+    stream: false,
+    ctx: out,
+  });
   await got;
   // 上游收到请求了，它的 401 马上就到：客户端在这一刻走掉。
   leave();

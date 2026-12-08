@@ -164,6 +164,14 @@ export function loginFlowOf(kind: string): LoginFlow<any> | null {
   return flows.get(kind) ?? null;
 }
 
+
+/**
+ * 撤回一条登录链：插件撤回（disposePlugin）用。撤一条没有登记过的直接忽略。
+ */
+export function unregisterLoginFlow(kind: string): void {
+  ensureLoginFlows();
+  flows.delete(kind);
+}
 /** 登记过的平台，给启动时的穷尽校验用。 */
 export function loginKinds(): string[] {
   ensureLoginFlows();

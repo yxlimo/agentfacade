@@ -78,6 +78,7 @@ function routingContextOf(availability: PlatformAvailability): RoutingContext {
           ids: new Set(availability.ids),
           untilMs: availability.untilMs,
           state: availability.state,
+          forward: true,
         },
       ],
     ]),
@@ -132,6 +133,40 @@ check(
 check("凭据读不出来 → 文案说「读不出来」", platformAnswer.hint.includes("读不出来"), platformAnswer.hint);
 check("凭据读不出来 → 没有 Retry-After", retryAfterOf(platformAnswer) === undefined, String(retryAfterOf(platformAnswer)));
 
+
+/* ------------------------------------------------------------------ *
+ * 三、没登记转发的平台：答 503，点名平台与原因
+ * ------------------------------------------------------------------ */
+
+section("没有登记转发");
+
+// routingContextOf 把 forward 写死成 true；这里手工造一份 forward:false 的：
+// 平台开着、有账号、有模型目录，唯独没登记转发 —— 请求发不出去，是网关侧的缺口。
+const noForwardContext: RoutingContext = {
+  platforms: new Map([
+    [
+      "qoder",
+      {
+        kind: "qoder",
+        enabled: true,
+        accounts: 1,
+        ids: new Set(["glm-5.3"]),
+        untilMs: null,
+        state: "no_credential",
+        forward: false,
+      },
+    ],
+  ]),
+};
+const noForwardAnswer = caught(() => routeInGroup("qoder", "glm-5.3", noForwardContext));
+check("没登记转发 → 答 503", noForwardAnswer?.status === 503, String(noForwardAnswer?.status));
+check(
+  "没登记转发 → 点名平台与原因（不是笼统的「没有这个上游」）",
+  String(noForwardAnswer?.message ?? "").includes('upstream "qoder" has no forward registered'),
+  String(noForwardAnswer?.message),
+);
+check("没登记转发 → 文案说「没有登记转发」", String(noForwardAnswer?.hint ?? "").includes("没有登记转发"), String(noForwardAnswer?.hint));
+check("没登记转发 → 文案点名 qoder", String(noForwardAnswer?.hint ?? "").includes("qoder"), String(noForwardAnswer?.hint));
 /* ------------------------------------------------------------------ *
  * 收尾
  * ------------------------------------------------------------------ */

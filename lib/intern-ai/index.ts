@@ -1,29 +1,24 @@
-// lib/intern-ai/index.ts — 书生·端砚, as one module.
+// lib/intern-ai/index.ts — 书生·端砚, as one plugin.
 //
 // intern-ai is a platform row the user adds (kind `openai`); the code contributes
-// its login chain and its quota plugin. Registering is the composition root's
-// job, not this file's.
+// its login chain and its quota plugin. Applying is the composition root's job,
+// not this file's.
 
-import type { PlatformLoginFlow, PlatformModule } from "../upstream/platform-module.ts";
+import type { PlatformPlugin } from "../upstream/platform-plugin.ts";
 import { internAiLoginFlow } from "./login-flow.ts";
 import { internAiCreditsPlugin } from "./quota-plugin.ts";
 import { INTERN_AI_CONFIG_GROUPS } from "./config-group.ts";
 
-// 两个值都住在别的模块里，读到第一次用为止：求值期读它们会被环撞成
-// ReferenceError（见 lib/upstream/platform-module.ts 的惰性登记）。
-let loginFlow: PlatformLoginFlow | undefined;
-
-export const internAiModule: PlatformModule = {
+export const internAiPlugin: PlatformPlugin = {
   id: "intern-ai",
   // 面板上这一家的设置落在哪一段，是这一家自己的事（./config-group.ts）。
   get configGroups() {
     return INTERN_AI_CONFIG_GROUPS;
   },
-  get loginFlow() {
-    loginFlow ??= { kind: "intern-ai", flow: internAiLoginFlow };
-    return loginFlow;
-  },
-  get quotaPlugin() {
-    return internAiCreditsPlugin;
+  apply(ctx) {
+    // 登记发生在第一次查询（组合根的初始化），不是模块求值期：图里有环，
+    // 求值期读邻居的常量会撞成 ReferenceError。apply 被调时整张图都求值完了。
+    ctx.login({ kind: "intern-ai", flow: internAiLoginFlow });
+    ctx.quota(internAiCreditsPlugin);
   },
 };

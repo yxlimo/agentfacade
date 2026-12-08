@@ -135,6 +135,12 @@ export function allQuotaPlugins(): QuotaPlugin[] {
   return [...PLUGINS.values()];
 }
 
+
+/** 撤回一个插件：插件撤回（disposePlugin）用。撤一个没登记过的直接忽略。 */
+export function unregisterQuotaPlugin(id: string): void {
+  ensureQuotaPlugins();
+  PLUGINS.delete(id);
+}
 /**
  * 这个平台地址的额度插件；对不上任何一家就是 null —— 那是「没有额度接口」，
  * 不是「没配好」。调用方对 null 什么都不做：不显示额度、不报错、不提示。

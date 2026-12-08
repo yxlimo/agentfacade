@@ -628,3 +628,9 @@ export function registerKind(kind: ProviderKind): void {
   });
 }
 
+
+/** 撤回一个种类：插件撤回（disposePlugin）用。撤一个没登记过的直接忽略。 */
+export function unregisterKind(name: string): void {
+  ensureKinds();
+  REGISTRY.delete(name);
+}

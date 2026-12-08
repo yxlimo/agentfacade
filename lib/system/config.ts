@@ -28,7 +28,7 @@
 import { log } from "../core/log.ts";
 import { parseBool, readEnvValue } from "../core/env.ts";
 import { deleteConfig, getConfig, listConfig, setConfig } from "../store/index.ts";
-import { registeredPlatformModules } from "../upstream/platform-module.ts";
+import { registeredPlatformPlugins } from "../upstream/platform-plugin.ts";
 /** Where the value of a setting came from. */
 export type ConfigSource = "database" | "environment" | "default";
 
@@ -123,7 +123,7 @@ export interface ConfigGroupRule {
  * again when the snapshot is read, and by then the platforms are registered.
  */
 function configGroupRules(): readonly ConfigGroupRule[] {
-  return registeredPlatformModules().flatMap((module) => module.configGroups ?? []);
+  return registeredPlatformPlugins().flatMap((plugin) => plugin.configGroups ?? []);
 }
 
 export function groupOf(key: string): string {

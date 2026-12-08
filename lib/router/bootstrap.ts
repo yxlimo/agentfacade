@@ -11,7 +11,7 @@ import { configNumber } from "../system/config.ts";
 import { AuthError } from "../core/auth-error.ts";
 import { startPeriodic } from "../runtime/periodic.ts";
 import { providersNeedingLogin } from "../account/login.ts";
-import { platformModulesWith } from "../upstream/platform-module.ts";
+import { startupEntries } from "../upstream/plugin-registries.ts";
 import { listOpenPlatforms } from "../platform/open-platforms.ts";
 import {
   openPlatformCatalogRefreshable,
@@ -32,10 +32,8 @@ import { refreshWorkBuddyCatalog } from "./catalog-routes.ts";
  * (a catalogue that needs the token, a check-in) the composition root plugs in.
  */
 function ensureSessions(): void {
-  for (const module of platformModulesWith("ensureSession")) {
-    const session = module.ensureSession;
-    if (!session) continue;
-    for (const provider of providersNeedingLogin(module.kind?.kind ?? module.id)) {
+  for (const { key, session } of startupEntries()) {
+    for (const provider of providersNeedingLogin(key)) {
       void session
         .ensure(provider)
         .then(async (outcome) => {

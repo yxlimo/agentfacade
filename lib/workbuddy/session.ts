@@ -2,7 +2,7 @@
 
 import { hasSession, login } from "./auth.ts";
 import { workbuddyStatus } from "./auth.ts";
-import type { PlatformSessionLogin } from "../upstream/platform-module.ts";
+import type { PlatformSessionLogin } from "../upstream/platform-plugin.ts";
 
 export const workbuddySession: PlatformSessionLogin = {
   async ensure(providerId) {

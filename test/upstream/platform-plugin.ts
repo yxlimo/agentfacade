@@ -1,6 +1,6 @@
-// test/upstream/platform-module.ts — the platform-module registry, and that it is a leaf.
+// test/upstream/platform-plugin.ts — the platform-plugin registry, and that it is a leaf.
 //
-//   node --experimental-strip-types test/upstream/platform-module.ts
+//   node --experimental-strip-types test/upstream/platform-plugin.ts
 //
 // Offline: no database, no upstream. The registry only holds declarations, so this
 // file checks two things: that importing the registry registers nothing (it is a
@@ -14,19 +14,18 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { check, equal, section, finish } from "../shared/harness.ts";
-import type { LoginFlow } from "../../lib/account/login-flow.ts";
+
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.join(HERE, "../..");
-const CONTRACT = path.join(REPO, "lib/upstream/platform-module.ts");
+const CONTRACT = path.join(REPO, "lib/upstream/platform-plugin.ts");
 
 const {
-  platformModuleOf,
-  platformModules,
-  platformModulesWith,
-  registerPlatformModule,
-  addPlatformModuleInitializer,
-} = await import("../../lib/upstream/platform-module.ts");
+  platformPluginOf,
+  platformPlugins,
+  registerPlatformPlugin,
+  addPlatformPluginInitializer,
+} = await import("../../lib/upstream/platform-plugin.ts");
 
 /* ------------------------------------------------------------------ *
  * The registry is a leaf
@@ -44,11 +43,11 @@ check(
   importLines.filter((line) => !line.startsWith("import type ")).join(" | "),
 );
 
-// 允许引的三处：它们只是类型的出处，值上仍是一条都不引。
 // 允许引的地方：每一处都只是类型的出处。转发要路由的请求上下文，健康槽要账号
 // 行，登录要那个结论类型 —— 它们的值都由组合根在登记时挂上去，这里一个都不读。
 const ALLOWED = [
   '"./provider-kinds.ts"',
+  '"./plugin-registries.ts"',
   '"../account/login-flow.ts"',
   '"../core/quota-plugin-registry.ts"',
   '"../system/config.ts"',
@@ -73,8 +72,8 @@ check(
 // 「每一条 import 都是 import type」就是这条边界的判据，所以这里不再按目录判。
 
 // 这一条是「叶子」的实证：本文件到此刻只引过登记表，所以表里应当是空的。
-// 任何一条副作用 import 混进来（比如某个平台模块自己登记），这里立刻红。
-equal("导入登记表本身不登记任何平台", platformModules(), []);
+// 任何一条副作用 import 混进来（比如某个平台插件自己登记），这里立刻红。
+equal("导入登记表本身不登记任何平台", platformPlugins(), []);
 
 /* ------------------------------------------------------------------ *
  * Registering and answering
@@ -82,51 +81,27 @@ equal("导入登记表本身不登记任何平台", platformModules(), []);
 
 section("登记与查询");
 
-const testFlow: LoginFlow<unknown> = {
-  method: "device",
-  label: "test",
-  begin: async () => ({
-    method: "device",
-    authorizationUrl: "",
-    userCode: "",
-    expiresAtMs: 0,
-    message: "",
-    state: {},
-  }),
-  commit: () => "test-credential",
-};
 
-const alpha = registerPlatformModule({
+const alpha = registerPlatformPlugin({
   id: "test-alpha",
-  loginFlow: { kind: "test-alpha", flow: testFlow },
+  configGroups: [{ prefix: "TEST_ALPHA_", group: "test-alpha" }],
 });
-// 只有 id 的模块：xinghuo 的形状。没有任何能力也要能登记、能查回来。
-const beta = registerPlatformModule({ id: "test-beta" });
-const gamma = registerPlatformModule({
-  id: "test-gamma",
-  quotaPlugin: {
-    id: "test-gamma-quota",
-    baseUrls: ["https://gamma.invalid/v1"],
-    label: "test",
-    fields: [],
-    probe: async () => ({ state: "ok", views: [], recoverAt: null, message: "" }),
-  },
-});
+// 只有 id 的插件：xinghuo 的形状。没有任何能力也要能登记、能查回来。
+const beta = registerPlatformPlugin({ id: "test-beta" });
+const gamma = registerPlatformPlugin({ id: "test-gamma" });
 
-check("登记顺序就是 platformModules() 的顺序", platformModules().map((m) => m.id).join(",") === "test-alpha,test-beta,test-gamma");
-check("platformModuleOf 取回同一个对象", platformModuleOf("test-alpha") === alpha);
-check("不认识的 id 是 null（不兜底）", platformModuleOf("test-nothing") === null);
-check("只有 id 的模块也查得回来", platformModuleOf("test-beta") === beta);
-equal("platformModulesWith(loginFlow) 只列声明了登录链的", platformModulesWith("loginFlow").map((m) => m.id), ["test-alpha"]);
-equal("platformModulesWith(quotaPlugin) 只列声明了额度插件的", platformModulesWith("quotaPlugin").map((m) => m.id), ["test-gamma"]);
-equal("platformModulesWith(kind) 一条也没有", platformModulesWith("kind").map((m) => m.id), []);
-check("platformModules() 交出去的是副本", platformModules().pop() !== undefined && platformModules().length === 3);
+check("登记顺序就是 platformPlugins() 的顺序", platformPlugins().map((m) => m.id).join(",") === "test-alpha,test-beta,test-gamma");
+check("platformPluginOf 取回同一个对象", platformPluginOf("test-alpha") === alpha);
+check("不认识的 id 是 null（不兜底）", platformPluginOf("test-nothing") === null);
+check("只有 id 的插件也查得回来", platformPluginOf("test-beta") === beta);
+equal("configGroups 还在插件身上（它是数据，不是登记表）", platformPluginOf("test-alpha")?.configGroups?.length, 1);
+check("platformPlugins() 交出去的是副本", platformPlugins().pop() !== undefined && platformPlugins().length === 3);
 
 check(
   "同一个 id 登记两次直接抛",
-  throws(() => registerPlatformModule({ id: "test-alpha" })),
+  throws(() => registerPlatformPlugin({ id: "test-alpha" })),
 );
-check("抛了之后表没被写坏", platformModules().map((m) => m.id).join(",") === "test-alpha,test-beta,test-gamma");
+check("抛了之后表没被写坏", platformPlugins().map((m) => m.id).join(",") === "test-alpha,test-beta,test-gamma");
 
 /* ------------------------------------------------------------------ *
  * Registration is deferred to the first question
@@ -139,9 +114,9 @@ section("登记推迟到第一次查询");
 // 探针钉（先 import 声明文件、再 import 组合根、再查询）。这里钉的是另外三件
 // 能观测到的事：只跑一次、查过之后再排立刻跑、重登记仍然抛。
 let ran = 0;
-addPlatformModuleInitializer(() => {
+addPlatformPluginInitializer(() => {
   ran += 1;
-  registerPlatformModule({ id: "zcode" });
+  registerPlatformPlugin({ id: "zcode" });
 });
 check("已经查过之后排进去的，立刻就跑", ran === 1, String(ran));
 
@@ -149,13 +124,13 @@ check("已经查过之后排进去的，立刻就跑", ran === 1, String(ran));
 // minimax/qoder/workbuddy/zcode/openai/anthropic 的位置是面板的顺序。
 equal(
   "顺序按 PLATFORM_ORDER，不按登记先后",
-  platformModules().map((m) => m.id),
+  platformPlugins().map((m) => m.id),
   ["zcode", "test-alpha", "test-beta", "test-gamma"],
 );
-check("再查一次不会重跑", platformModules().length === 4 && ran === 1, `${platformModules().length} / ${ran}`);
+check("再查一次不会重跑", platformPlugins().length === 4 && ran === 1, `${platformPlugins().length} / ${ran}`);
 check(
   "重复登记仍然直接抛",
-  throws(() => addPlatformModuleInitializer(() => registerPlatformModule({ id: "zcode" }))),
+  throws(() => addPlatformPluginInitializer(() => registerPlatformPlugin({ id: "zcode" }))),
 );
 finish();
 

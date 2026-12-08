@@ -13,7 +13,7 @@ import { declareNoLoginFlow } from "../account/login-flow.ts";
 import { openPlatformKeyOf } from "../upstream/open-platform-credentials.ts";
 import { openPlatformOf } from "../platform/open-platforms.ts";
 import { fromUpstreamStatus } from "../upstream/provider-kinds.ts";
-import type { PlatformModule } from "../upstream/platform-module.ts";
+import type { PlatformPlugin } from "../upstream/platform-plugin.ts";
 import { openPlatformPlan } from "./shared.ts";
 import { declareNoQuotaPlugin } from "../core/quota-plugin-registry.ts";
 import { compatiblePlatformKind, type CompatiblePlatform } from "./compatible-platform.ts";
@@ -95,7 +95,7 @@ const anthropicKind = compatiblePlatformKind(anthropicPlatformDeclaration);
  * 只有 kind：没有登录链、没有额度插件、没有会话要保活。转发由组合根挂上
  * （anthropicPlatformDeliver），所以这里不引 router 的转发层。
  */
-export const anthropicModule: PlatformModule = {
+export const anthropicPlugin: PlatformPlugin = {
   id: ANTHROPIC_PLATFORM_KIND_NAME,
   get kind() {
     return anthropicKind;

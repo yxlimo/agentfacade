@@ -7,7 +7,7 @@
 
 import { mergePendingClaims, zcodeClaimSnapshot } from "./auto-claim.ts";
 import { zcodeQuota } from "./credits.ts";
-import type { PlatformHealth } from "../upstream/platform-module.ts";
+import type { PlatformHealth } from "../upstream/platform-plugin.ts";
 import { platformRows } from "../upstream/provider-kinds.ts";
 
 export const zcodeHealth: PlatformHealth = {

@@ -1,4 +1,4 @@
-// lib/upstream/platform-module.ts — what one platform can do, as a declaration.
+// lib/upstream/platform-plugin.ts — what one platform is, and how it registers.
 //
 // A platform's capabilities used to be registered from places that did not know
 // about each other: side-effect imports in lib/kinds/index.ts, another list in
@@ -6,9 +6,15 @@
 // platform meant editing several lists, and deleting one line from one of them
 // broke a platform silently — intern-ai's login chain went missing that way.
 //
-// Now each platform exports one PlatformModule and the composition root
-// (lib/runtime/platform-modules.ts) registers it, in one order that is readable
+// Now each platform exports one PlatformPlugin and the composition root
+// (lib/runtime/platform-modules.ts) applies it, in one order that is readable
 // top to bottom.
+//
+// The plugin is data plus one hook. What a platform *is* (its kind, which panel
+// section its settings belong to) sits on the object; what it *does* is
+// registered from apply() into the extension-point tables
+// (lib/upstream/plugin-registries.ts). Adding a capability means adding a table
+// there — the plugin shape does not grow with it.
 //
 // This file is a leaf: no domain imports, only `import type` from the registries
 // it names, so whoever imports it during evaluation cannot drag the app graph in.
@@ -16,6 +22,7 @@
 // importing the composition root.
 
 import type { ProviderKind } from "./provider-kinds.ts";
+import type { PluginCtx } from "./plugin-registries.ts";
 import type { LoginFlow } from "../account/login-flow.ts";
 import type { QuotaPlugin } from "../core/quota-plugin-registry.ts";
 import type { LoginOutcome } from "../account/login.ts";
@@ -47,20 +54,25 @@ export interface PlatformLoginFlow {
 }
 
 /**
- * Hand one request to this platform's upstream.
+ * One request handed to this platform's upstream.
+ *
+ * One object instead of six positional arguments: the adapter reads the fields
+ * it needs by name, so adding one does not shift every adapter's parameter list.
  *
  * The adapters themselves live in lib/router/upstreams/ (they need the router's
- * request context), so the module does not import them: the composition root
- * attaches this slot when it registers the platform.
+ * request context), so the plugin does not import them: the composition root
+ * registers this slot when it applies the plugin.
  */
-export type PlatformDeliver = (
-  uctx: UpstreamContext,
-  body: Json,
-  route: Route,
-  dialect: Dialect,
-  stream: boolean,
-  ctx: Koa.Context,
-) => Promise<void>;
+export interface ForwardRequest {
+  readonly uctx: UpstreamContext;
+  readonly body: Json;
+  readonly route: Route;
+  readonly dialect: Dialect;
+  readonly stream: boolean;
+  readonly ctx: Koa.Context;
+}
+
+export type PlatformDeliver = (req: ForwardRequest) => Promise<void>;
 
 /**
  * How this platform answers the health snapshot.
@@ -112,21 +124,17 @@ export interface PlatformPeriodicJob {
 }
 
 /**
- * What one platform brings.
+ * What one platform is.
  *
- * Everything but `id` is optional: a platform declares only what it has, and a
- * platform with nothing registered yet (xinghuo) still gets a module.
+ * Only `id` is required. Everything else is data the platform carries on itself,
+ * plus one optional hook: apply() registers the behaviors into the
+ * extension-point tables (lib/upstream/plugin-registries.ts). A platform with
+ * nothing at all (xinghuo) still gets a plugin.
  */
-export interface PlatformModule {
-  /** The vendor id this module speaks for: minimax, qoder, sensenova, … */
+export interface PlatformPlugin {
+  /** The vendor id this plugin speaks for: minimax, qoder, sensenova, … */
   readonly id: string;
   readonly kind?: ProviderKind;
-  readonly loginFlow?: PlatformLoginFlow;
-  readonly quotaPlugin?: QuotaPlugin;
-  readonly deliver?: PlatformDeliver;
-  readonly refreshHealth?: PlatformHealth;
-  readonly credential?: PlatformCredentialCheck;
-  readonly ensureSession?: PlatformSessionLogin;
   /**
    * Which panel section this platform's settings belong to.
    *
@@ -137,20 +145,37 @@ export interface PlatformModule {
    * be listed after the longer one that starts with it.
    */
   readonly configGroups?: readonly ConfigGroupRule[];
-  readonly periodicJobs?: readonly PlatformPeriodicJob[];
+  /**
+   * Register this platform's behaviors into the extension-point tables.
+   *
+   * Called by the composition root at registration time — never while modules
+   * evaluate, which is why reading a neighbour's constant here is safe (the
+   * graph's cycles only bite during evaluation). Registration is withdrawable:
+   * the context records every registration, and disposePlugin() undoes them.
+   */
+  apply?(ctx: PluginCtx): void;
 }
 
-/** The capability slots a module can be asked for, today. */
+/**
+ * The extension points a plugin can fill, named as the registries name them.
+ *
+ * Two of them are data on the plugin itself (kind, configGroups); the rest are
+ * the tables in lib/upstream/plugin-registries.ts. pluginStatus() computes
+ * registered/missing against this list, so "what does this platform still not
+ * bring" is an answer about the extension points, not about a second list.
+ */
 export type PlatformCapability =
   | "kind"
-  | "loginFlow"
-  | "quotaPlugin"
-  | "deliver"
-  | "refreshHealth"
+  | "configGroups"
+  | "login"
+  | "quota"
+  | "forward"
+  | "catalogRefresh"
+  | "health"
   | "credential"
-  | "ensureSession"
-  | "periodicJobs"
-  | "configGroups";
+  | "startup"
+  | "job";
+
 /**
  * The order the registries hand back, which is the order the panel shows.
  *
@@ -158,7 +183,7 @@ export type PlatformCapability =
  * registries initialize on their first query (the module graph has cycles, so
  * registering while modules evaluate reads a neighbour's constants before they
  * exist), and the two open-platform kinds arrive through factories rather than
- * through a platform module. Without this table the list would depend on which
+ * through a platform plugin. Without this table the list would depend on which
  * registry a caller happened to ask first.
  */
 export const PLATFORM_ORDER: readonly string[] = ["minimax", "qoder", "workbuddy", "zcode", "openai", "anthropic"];
@@ -169,8 +194,8 @@ export function platformOrderIndex(id: string): number {
   return index === -1 ? PLATFORM_ORDER.length : index;
 }
 
-const MODULES: PlatformModule[] = [];
-const BY_ID = new Map<string, PlatformModule>();
+const PLUGINS: PlatformPlugin[] = [];
+const BY_ID = new Map<string, PlatformPlugin>();
 
 // Registration is deferred to the first question, not done while modules
 // evaluate: the graph has cycles, so a registration that runs during evaluation
@@ -182,7 +207,7 @@ let initialized = false;
  * Queue one registration for the first query, or run it now if that already
  * happened.
  */
-export function addPlatformModuleInitializer(fn: () => void): void {
+export function addPlatformPluginInitializer(fn: () => void): void {
   if (initialized) {
     fn();
     return;
@@ -190,7 +215,8 @@ export function addPlatformModuleInitializer(fn: () => void): void {
   initializers.push(fn);
 }
 
-function ensureModules(): void {
+/** 导出给读者：问表的人也该触发登记（谁先问，谁把整份登记跑起来）。 */
+export function ensurePlugins(): void {
   if (initialized) return;
   // Set before running anything: an initializer that registers again must not
   // start a second pass over the list.
@@ -199,73 +225,61 @@ function ensureModules(): void {
 }
 
 /**
- * Register one platform module.
+ * Register one platform plugin.
  *
  * Registering the same id twice throws: that is a code mistake, not a runtime
- * condition. Two modules under one id leave "which one is the platform" without
+ * condition. Two plugins under one id leave "which one is the platform" without
  * an answer, and the second one would silently win.
  */
-export function registerPlatformModule(module: PlatformModule): PlatformModule {
+export function registerPlatformPlugin(plugin: PlatformPlugin): PlatformPlugin {
   // 同 registerKind：手工登记先让组合根登记完。
-  ensureModules();
-  if (BY_ID.has(module.id)) throw new Error(`平台模块 ${module.id} 登记了两次`);
-  BY_ID.set(module.id, module);
-  MODULES.push(module);
-  return module;
+  ensurePlugins();
+  if (BY_ID.has(plugin.id)) throw new Error(`平台插件 ${plugin.id} 登记了两次`);
+  BY_ID.set(plugin.id, plugin);
+  PLUGINS.push(plugin);
+  return plugin;
 }
 
-/** One platform module; null when nothing registered under that id. */
-export function platformModuleOf(id: string): PlatformModule | null {
-  ensureModules();
+/** One platform plugin; null when nothing registered under that id. */
+export function platformPluginOf(id: string): PlatformPlugin | null {
+  ensurePlugins();
   return BY_ID.get(id) ?? null;
 }
 
 /**
- * The module that answers for one kind string.
+ * The plugin that answers for one kind string.
  *
  * The provider row says which kind its platform is, and the kind is what the
- * router and the panel hold at hand; the module is looked up from it rather than
- * the callers keeping a table of their own. A kind no module declares (the
+ * router and the panel hold at hand; the plugin is looked up from it rather than
+ * the callers keeping a table of their own. A kind no plugin declares (the
  * open-platform kinds) answers null.
  */
-export function platformModuleOfKind(kind: string): PlatformModule | null {
-  ensureModules();
-  return MODULES.find((module) => module.kind?.kind === kind) ?? null;
+export function platformPluginOfKind(kind: string): PlatformPlugin | null {
+  ensurePlugins();
+  return PLUGINS.find((plugin) => plugin.kind?.kind === kind) ?? null;
 }
-/** Every registered module, in PLATFORM_ORDER. */
-export function platformModules(): PlatformModule[] {
-  ensureModules();
-  return sortedModules();
+/** Every registered plugin, in PLATFORM_ORDER. */
+export function platformPlugins(): PlatformPlugin[] {
+  ensurePlugins();
+  return sortedPlugins();
 }
 
-function sortedModules(): PlatformModule[] {
-  return [...MODULES].sort((a, b) => platformOrderIndex(a.id) - platformOrderIndex(b.id));
+function sortedPlugins(): PlatformPlugin[] {
+  return [...PLUGINS].sort((a, b) => platformOrderIndex(a.id) - platformOrderIndex(b.id));
 }
 
 /**
- * The modules that have registered so far, in PLATFORM_ORDER, without
+ * The plugins that have registered so far, in PLATFORM_ORDER, without
  * registering anyone.
  *
  * For the questions asked while other modules evaluate — the settings layer
  * asking which panel a key belongs to. Registering from there would pull every
- * platform module into a process that only wanted a setting, and those modules
+ * platform plugin into a process that only wanted a setting, and those modules
  * read their settings (and so the database) while they load: a caller that has
  * not pointed the data directory anywhere yet would open the real one first.
  * Being late is harmless for this question, because it is asked again whenever
  * the answer is used.
  */
-export function registeredPlatformModules(): PlatformModule[] {
-  return sortedModules();
-}
-
-/**
- * The modules that declare a capability.
- *
- * The filter reads the capability that was named rather than a separate list:
- * "who can log in" is answered by the declarations themselves, so a module is
- * added or removed in one place.
- */
-export function platformModulesWith(capability: PlatformCapability): PlatformModule[] {
-  ensureModules();
-  return platformModules().filter((module) => module[capability] !== undefined);
+export function registeredPlatformPlugins(): PlatformPlugin[] {
+  return sortedPlugins();
 }

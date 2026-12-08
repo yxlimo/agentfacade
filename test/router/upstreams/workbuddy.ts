@@ -40,14 +40,14 @@ const uctxWith = (lastFinish?: UpstreamContext["lastFinish"]): UpstreamContext =
   };
   const out = { res: new EventEmitter() } as any;
   try {
-    await toWorkBuddy(
-      ctx,
-      { model: "wb-model", messages: [{ role: "user", content: "hi" }] },
-      { platform: "workbuddy-cn", model: "wb-model" } as any,
-      "openai",
-      false,
-      out,
-    );
+    await toWorkBuddy({
+      uctx: ctx,
+      body: { model: "wb-model", messages: [{ role: "user", content: "hi" }] },
+      route: { platform: "workbuddy-cn", model: "wb-model" } as any,
+      dialect: "openai",
+      stream: false,
+      ctx: out,
+    });
   } catch {
     // offline ctx has no account; the limit is recorded before the upstream call
   }

@@ -5,7 +5,7 @@
 
 import { hasSession, login } from "./oauth.ts";
 import { readCredential } from "./auth.ts";
-import type { PlatformSessionLogin } from "../upstream/platform-module.ts";
+import type { PlatformSessionLogin } from "../upstream/platform-plugin.ts";
 
 export const minimaxSession: PlatformSessionLogin = {
   async ensure(providerId) {

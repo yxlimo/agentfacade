@@ -17,7 +17,7 @@ import { isPlatform } from "../platform/platforms.ts";
 import { accountsOfPlatform, listProviders, provider } from "../platform/providers.ts";
 import type { ProviderRow } from "../platform/providers.ts";
 import { platformRows, type HealthSnapshot } from "../upstream/provider-kinds.ts";
-import { platformModuleOfKind, platformModules } from "../upstream/platform-module.ts";
+import { healthOf, healthAll } from "../upstream/plugin-registries.ts";
 
 /* ------------------------------------------------------------------ *
  * /health 的快照
@@ -245,7 +245,7 @@ async function refreshOne(snapshot: HealthSnapshot, row: ProviderRow): Promise<v
   }
   // 问哪一家、写成什么样子是那一家自己的事（lib/<vendor>/health.ts）。这里只
   // 决定什么时候问：kind 认出来的模块说它没有这一格，就是没人去问。
-  const health = platformModuleOfKind(row.kind)?.refreshHealth;
+  const health = healthOf(row.kind);
   if (!health) return;
   await health.refresh(row, snapshot);
 }
@@ -258,7 +258,7 @@ async function refreshOne(snapshot: HealthSnapshot, row: ProviderRow): Promise<v
  * would know whether today's allowance was taken.
  */
 function settleHealth(snapshot: HealthSnapshot): void {
-  for (const module of platformModules()) module.refreshHealth?.settle?.(snapshot);
+  for (const health of healthAll()) health.settle?.(snapshot);
 }
 
 /**

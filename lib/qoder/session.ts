@@ -5,7 +5,7 @@
 
 import { hasSession, login } from "./auth.ts";
 import { qoderStatus } from "./auth.ts";
-import type { PlatformSessionLogin } from "../upstream/platform-module.ts";
+import type { PlatformSessionLogin } from "../upstream/platform-plugin.ts";
 
 export const qoderSession: PlatformSessionLogin = {
   async ensure(providerId) {

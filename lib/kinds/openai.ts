@@ -23,7 +23,7 @@ import { openPlatformOf, OPEN_PLATFORM_KIND_NAME } from "../platform/open-platfo
 // 顺手引那个 hub。哪天有人只走 kind 这一条链、绕过了组合根，面板上的额度会
 // 全变「不知道」—— 那正是组合根存在的理由，不是在这里再引一次。
 import { fromUpstreamStatus } from "../upstream/provider-kinds.ts";
-import type { PlatformModule } from "../upstream/platform-module.ts";
+import type { PlatformPlugin } from "../upstream/platform-plugin.ts";
 import { openPlatformPlan } from "./shared.ts";
 import { outOfCreditsOf, quotaPluginIdOf, quotaViewsOf, recoverAtOf } from "../platform/quota-state.ts";
 import { compatiblePlatformKind, type CompatiblePlatform } from "./compatible-platform.ts";
@@ -108,7 +108,7 @@ const openAiKind = compatiblePlatformKind(openAiPlatformDeclaration);
  * 由组合根挂上的 deliver 说（两个开放平台方言各一个适配器），不写在这里 ——
  * 写在这里就等于让模块文件引 router。
  */
-export const openAiModule: PlatformModule = {
+export const openAiPlugin: PlatformPlugin = {
   id: OPEN_PLATFORM_KIND_NAME,
   get kind() {
     return openAiKind;

@@ -21,7 +21,7 @@ import {
   type CredentialField,
   type ProviderLoginMethod,
 } from "../../upstream/provider-kinds.ts";
-import { platformOrderIndex } from "../../upstream/platform-module.ts";
+import { platformOrderIndex } from "../../upstream/platform-plugin.ts";
 import { policyEnum } from "../policy.ts";
 
 /**

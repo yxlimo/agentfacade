@@ -5,7 +5,7 @@
 
 import { fetchWorkBuddyCredits } from "./credits.ts";
 import { fetchWorkBuddyResources, type WorkBuddySnapshotEntry } from "./resources.ts";
-import type { PlatformHealth } from "../upstream/platform-module.ts";
+import type { PlatformHealth } from "../upstream/platform-plugin.ts";
 import { platformRows } from "../upstream/provider-kinds.ts";
 
 export const workbuddyHealth: PlatformHealth = {

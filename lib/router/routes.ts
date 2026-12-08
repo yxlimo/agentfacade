@@ -63,6 +63,8 @@ export interface RoutingContext {
       ids: Set<string>;
       untilMs: number | null;
       state: PlatformState;
+      /** False when the platform's kind has no forward registered: it is not selectable. */
+      forward: boolean;
     }
   >;
 }
@@ -94,6 +96,16 @@ export function routeInGroup(platform: string, model: string, ctx: RoutingContex
     );
   }
   if (!info.enabled) throw platformWithoutAccount(platform, info.state);
+  // 没有登记转发的平台不可选：它开着一个模型目录，请求却发不出去。错误点名
+  // 平台与原因，而不是一句笼统的「没有这个上游」—— 这是网关的配置缺口，不是
+  // 客户端能改的事。
+  if (!info.forward) {
+    throw new AuthError(
+      `upstream "${platform}" has no forward registered`,
+      `上游 ${platform} 没有登记转发（网关的配置缺口，不是请求的问题）。`,
+      503,
+    );
+  }
   const raw = String(model ?? "").trim();
   // 目录还没拿到（账号刚加、目录还没同步）：这不是「没有这个模型」，是「这个
   // 上游现在答不了」。400 会让客户端去改配置，503 才是它该做的事 —— 等一会儿

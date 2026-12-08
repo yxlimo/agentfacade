@@ -1,16 +1,16 @@
 // lib/router/upstreams/workbuddy.ts — WorkBuddy, the China region.
 
 import { log } from "../../core/log.ts";
-import type Koa from "koa";
+import type { Json } from "../../core/json.ts";
+import type { ForwardRequest } from "../../upstream/platform-plugin.ts";
 import { AuthError } from "../../core/auth-error.ts";
 import { anthropicToOpenAI } from "../../dialect/request.ts";
 import { workbuddyChat, aggregateStream, conversationIdFor } from "../../workbuddy/transport.ts";
 import type { WorkBuddyModel } from "../../workbuddy/models.ts";
-import { deliverJson, deliverOpenAIStream, type Dialect } from "../deliver.ts";
-import type { Json } from "../../core/json.ts";
-import { upstreamModel, type Route } from "../routes.ts";
+import { deliverJson, deliverOpenAIStream } from "../deliver.ts";
+import { upstreamModel } from "../routes.ts";
 import { runUnderClientGone } from "./client-gone.ts";
-import { type UpstreamContext, settlement, underPolicy } from "./policy.ts";
+import { settlement, underPolicy } from "./policy.ts";
 
 /**
  * WorkBuddy's China region.
@@ -22,14 +22,8 @@ import { type UpstreamContext, settlement, underPolicy } from "./policy.ts";
  * The upstream always answers with a stream, even for a client that asked for
  * none, so a non-streaming request is folded back into one object here.
  */
-export async function toWorkBuddy(
-  ctx: UpstreamContext,
-  body: Record<string, unknown>,
-  route: Route,
-  dialect: Dialect,
-  stream: boolean,
-  out: Koa.Context,
-): Promise<void> {
+export async function toWorkBuddy(req: ForwardRequest): Promise<void> {
+  const { uctx: ctx, body, route, dialect, stream, ctx: out } = req;
   const openaiBody = dialect === "openai" ? { ...body } : anthropicToOpenAI(body);
   const model = upstreamModel(route);
   openaiBody.model = model;

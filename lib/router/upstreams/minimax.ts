@@ -2,19 +2,19 @@
 //
 // MiniMax Code speaks the Anthropic dialect natively.
 
-import type Koa from "koa";
+import type { Json } from "../../core/json.ts";
+import type { ForwardRequest } from "../../upstream/platform-plugin.ts";
 import { AuthError } from "../../core/auth-error.ts";
 import { openaiToAnthropic } from "../../dialect/request.ts";
 import { MINIMAX_MODELS } from "../../minimax/models.ts";
 import { jsonAt, jsonObjectOf, type JsonObject } from "../../dialect/json-value.ts";
-import type { Json } from "../../core/json.ts";
 import { gatewayErrorMessage, minimaxChat, PING_MS } from "../../minimax/transport.ts";
-import { ClientGoneError, deliverAnthropicStream, deliverJson, type Dialect } from "../deliver.ts";
+import { ClientGoneError, deliverAnthropicStream, deliverJson } from "../deliver.ts";
 import { withBusinessCode, withCooldownUntil, withUpstreamAnswer, retryAfterMs } from "../../upstream/status.ts";
 import { scrubForClient } from "../../core/log-scrub.ts";
-import { upstreamModel, type Route } from "../routes.ts";
+import { upstreamModel } from "../routes.ts";
 import { runUnderClientGone } from "./client-gone.ts";
-import { type UpstreamContext, keepUpstreamTruth, settlement, underPolicy } from "./policy.ts";
+import { keepUpstreamTruth, settlement, underPolicy } from "./policy.ts";
 
 /** The output limit of a MiniMax model, as its own catalog says. */
 function minimaxMaxOutput(model: string): number {
@@ -25,14 +25,8 @@ function minimaxMaxOutput(model: string): number {
   return found.output;
 }
 
-export async function toMinimax(
-  ctx: UpstreamContext,
-  body: Record<string, unknown>,
-  route: Route,
-  dialect: Dialect,
-  stream: boolean,
-  out: Koa.Context,
-): Promise<void> {
+export async function toMinimax(req: ForwardRequest): Promise<void> {
+  const { uctx: ctx, body, route, dialect, stream, ctx: out } = req;
   // MiniMax speaks Anthropic natively. The Anthropic dialect insists on a
   // limit, so when the client did not name one the model's own is used.
   const anthropicBody =

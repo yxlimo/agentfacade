@@ -7,6 +7,7 @@ import { log } from "../../../core/log.ts";
 import type { Json } from "../../../core/json.ts";
 import crypto from "node:crypto";
 import type Koa from "koa";
+import type { ForwardRequest } from "../../../upstream/platform-plugin.ts";
 import { AuthError } from "../../../core/auth-error.ts";
 import { businessCodeOfPayload, isBusinessErrorEnvelope, withBusinessCode } from "../../../upstream/status.ts";
 import { scrubForClient } from "../../../core/log-scrub.ts";
@@ -20,7 +21,7 @@ import type { QoderRegion } from "../../../qoder/auth.ts";
 import { legacyChatCompletion } from "../../../qoder/legacy.ts";
 import { deliverJson, deliverOpenAIChunks, type Dialect } from "../../deliver.ts";
 import { platformOf } from "../../../platform/platforms.ts";
-import { upstreamModel, type Route } from "../../routes.ts";
+import { upstreamModel } from "../../routes.ts";
 import { type UpstreamContext, settlement, underPolicy } from "../policy.ts";
 import { runUnderClientGone } from "../client-gone.ts";
 import { legacyWithRetry } from "./legacy.ts";
@@ -42,14 +43,8 @@ export function extractEffort(body: Json): string | undefined {
   return effortOf(body);
 }
 
-export async function toQoder(
-  ctx: UpstreamContext,
-  body: Record<string, unknown>,
-  route: Route,
-  dialect: Dialect,
-  stream: boolean,
-  out: Koa.Context,
-): Promise<void> {
+export async function toQoder(req: ForwardRequest): Promise<void> {
+  const { uctx: ctx, body, route, dialect, stream, ctx: out } = req;
   // Qoder speaks OpenAI natively, so the request is either already OpenAI or is
   // converted once.
   const openaiBody = dialect === "openai" ? { ...body } : anthropicToOpenAI(body);

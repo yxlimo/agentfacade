@@ -9,7 +9,7 @@ import { kindOf } from "../../upstream/provider-kinds.ts";
 // 模块不能在求值期读别人的常量（这里读的都是函数，调用时才取值）。种类的登记
 // 已经由 lib/platform/platforms.ts 引的 kinds 门面触发，这里不再自己引一遍：
 // 这个文件要问的是「这个 kind 的模块怎么说」，不是「把 kind 都登记上」。
-import { platformModuleOfKind } from "../../upstream/platform-module.ts";
+import { credentialOf } from "../../upstream/plugin-registries.ts";
 import { openPlatformOf } from "../../platform/open-platforms.ts";
 import { fetchOpenPlatformModels } from "../../upstream/open-platform-catalog.ts";
 import { quotaPluginOfAccount } from "../../platform/quota-state.ts";
@@ -75,7 +75,7 @@ async function testTarget(target: CredentialTarget): Promise<{ ok: boolean; mess
   // 怎么试是那一家自己的事（lib/<vendor>/credential.ts）。没有说了的，就是
   // 「一把推理 key 加额度那几段」那种形状：七牛云、讯飞星火与通用开放平台
   // （openai / anthropic）的凭据长得一样，走同一个测试。
-  const handlers = platformModuleOfKind(p.kind)?.credential;
+  const handlers = credentialOf(p.kind);
   if (handlers) return handlers.test(p);
   if (openPlatformOfAccount(p.id)) return testKeyOrQuotaCredential(p, target.id);
   return { ok: false, message: `这个账号不支持测试凭据：${p.id}` };
@@ -154,7 +154,7 @@ async function refreshTarget(
   clearDeadSession(`session:provider:${p.id}`);
   // 刷新也是那一家自己的事（lib/<vendor>/credential.ts）：会话型的只能读现在
   // 这一份（换令牌是定时器的事），没有刷新通道的直说过期要重登。
-  const handlers = platformModuleOfKind(p.kind)?.credential;
+  const handlers = credentialOf(p.kind);
   if (handlers) return handlers.refresh(p, id);
   return { ok: false, message: `这条凭据不支持刷新：${id}`, generation: 0 };
 }

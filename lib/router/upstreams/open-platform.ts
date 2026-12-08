@@ -22,7 +22,7 @@ import { openPlatformOf } from "../../platform/open-platforms.ts";
 // of platform speaks is the kind's business, not the forwarder's.
 import { ANTHROPIC_VERSION } from "../../kinds/anthropic.ts";
 import type { CompatiblePlatform } from "../../kinds/compatible-platform.ts";
-import type { PlatformDeliver } from "../../upstream/platform-module.ts";
+import type { PlatformDeliver } from "../../upstream/platform-plugin.ts";
 import { provider as providerRow, type ProviderRow } from "../../platform/providers.ts";
 import { openAiPlatformChat } from "../openai-platform.ts";
 /**
@@ -451,7 +451,7 @@ export async function toAnthropicPlatform(
 
 /** 开放平台（OpenAI 方言）的转发：请求原样过去，答案原样回来。 */
 export function openAiPlatformDeliver(platform: CompatiblePlatform): PlatformDeliver {
-  return (ctx, body, route, dialect, stream, out) =>
+  return ({ uctx: ctx, body, route, dialect, stream, ctx: out }) =>
     toOpenAiPlatform(ctx, body, route, dialect, stream, out, {
       log: platform.kind,
       what: platform.what ?? platform.label,
@@ -474,7 +474,7 @@ export function openAiPlatformDeliver(platform: CompatiblePlatform): PlatformDel
 
 /** 开放平台（Anthropic 方言）的转发：报文在这里转，冷却与降级走同一套策略。 */
 export function anthropicPlatformDeliver(platform: CompatiblePlatform): PlatformDeliver {
-  return (ctx, body, route, dialect, stream, out) =>
+  return ({ uctx: ctx, body, route, dialect, stream, ctx: out }) =>
     toAnthropicPlatform(ctx, body, route, dialect, stream, out, {
       log: platform.kind,
       what: platform.what ?? platform.label,

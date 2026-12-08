@@ -1,11 +1,11 @@
 // lib/runtime/platform-modules.ts — the composition root: who registers, in what order.
 //
 // This is the one file that knows the whole list. A platform's capabilities are
-// declared once (lib/<vendor>/index.ts) and registered here, one line per
-// platform, so that "which platforms are there" is read top to bottom instead of
-// being spread over side-effect imports in three other directories.
+// declared once (lib/<vendor>/index.ts) and applied here, one line per platform,
+// so that "which platforms are there" is read top to bottom instead of being
+// spread over side-effect imports in three other directories.
 //
-// Nothing here runs while modules evaluate: every registration is queued as an
+// Nothing here runs while modules evaluate: every application is queued as an
 // initializer and runs once, at the first query of the registry it belongs to.
 //
 // Registering eagerly is what used to blow up. The module graph has cycles
@@ -14,34 +14,31 @@
 // file read its exports — a ReferenceError per vendor, in the order of whoever
 // imported first. Deferring to first use takes evaluation order out of it.
 //
-// The registries sort by PLATFORM_ORDER (lib/upstream/platform-module.ts), so
+// The registries sort by PLATFORM_ORDER (lib/upstream/platform-plugin.ts), so
 // what the panel shows does not depend on which registry a caller asks first
 // either.
 
-import { addKindInitializer, registerKind } from "../upstream/provider-kinds.ts";
-import { addLoginFlowInitializer, registerLoginFlow } from "../account/login-flow.ts";
-import { addQuotaPluginInitializer, registerQuotaPlugin } from "../core/quota-plugin-registry.ts";
-import {
-  addPlatformModuleInitializer,
-  registerPlatformModule,
-  type PlatformModule,
-} from "../upstream/platform-module.ts";
+import { addPlatformPluginInitializer, type PlatformPlugin } from "../upstream/platform-plugin.ts";
+import { addKindInitializer } from "../upstream/provider-kinds.ts";
+import { addLoginFlowInitializer } from "../account/login-flow.ts";
+import { addQuotaPluginInitializer } from "../core/quota-plugin-registry.ts";
+import { applyPlugin, type PluginInject } from "../upstream/plugin-registries.ts";
 
-import { minimaxModule } from "../minimax/index.ts";
-import { qoderModule } from "../qoder/index.ts";
-import { workbuddyModule } from "../workbuddy/index.ts";
-import { zcodeModule } from "../zcode/index.ts";
-import { qiniuModule } from "../qiniu/index.ts";
-import { xinghuoModule } from "../xinghuo/index.ts";
-import { sensenovaModule } from "../sensenova/index.ts";
-import { internAiModule } from "../intern-ai/index.ts";
-import { tokenRhythmModule } from "../tokenrhythm/index.ts";
-import { anthropicModule, anthropicPlatformDeclaration } from "../kinds/anthropic.ts";
-import { openAiModule, openAiPlatformDeclaration } from "../kinds/openai.ts";
+import { minimaxPlugin } from "../minimax/index.ts";
+import { qoderPlugin } from "../qoder/index.ts";
+import { workbuddyPlugin } from "../workbuddy/index.ts";
+import { zcodePlugin } from "../zcode/index.ts";
+import { qiniuPlugin } from "../qiniu/index.ts";
+import { xinghuoPlugin } from "../xinghuo/index.ts";
+import { sensenovaPlugin } from "../sensenova/index.ts";
+import { internAiPlugin } from "../intern-ai/index.ts";
+import { tokenRhythmPlugin } from "../tokenrhythm/index.ts";
+import { anthropicPlugin, anthropicPlatformDeclaration } from "../kinds/anthropic.ts";
+import { openAiPlugin, openAiPlatformDeclaration } from "../kinds/openai.ts";
 
-// What the router plugs into a platform: the forwarding adapters (they need the
-// request context) and the work that follows a fresh session. The platform
-// modules do not import these — see the note on `attach` below.
+// What this file plugs in above a platform: the forwarding adapters (they need
+// the request context) and the work that follows a fresh session. The platform
+// plugins do not import these — see the note on `register` below.
 import { toMinimax } from "../router/upstreams/minimax.ts";
 import { toQoder } from "../router/upstreams/qoder.ts";
 import { toWorkBuddy } from "../router/upstreams/workbuddy.ts";
@@ -50,62 +47,65 @@ import { toZcode } from "../router/upstreams/zcode.ts";
 // 与两个方言自己的请求实现同一个文件）：声明在这里，怎么把请求发出去在那里，挂上来
 // 是这一行。
 import { anthropicPlatformDeliver, openAiPlatformDeliver } from "../router/upstreams/open-platform.ts";
+
 /**
- * Queue one module and every capability it declares.
+ * Queue one plugin and every capability it declares.
  *
- * One helper instead of a call per capability: a capability added to the module
- * shape lands here once, and no platform can be registered for its kind while
- * its login chain is forgotten — that is how intern-ai's login went missing.
- *
- * The module is passed as a thunk and read inside the initializers, never here:
- * reading `minimaxModule` at this point is exactly the half-built-module read
+ * The plugin is passed as a thunk and read inside the initializer, never here:
+ * reading `minimaxPlugin` at this point is exactly the half-built-module read
  * this file exists to avoid.
  *
- * `attach` is for the capabilities that live above the platform (the forwarding
- * adapters need the router's request context, the post-login catalogue needs the
- * router's cache): the platform declares what it owns, this file plugs in the
- * rest, and the module files stay free of router imports.
+ * `inject` is for the two capabilities that live above the platform: the
+ * forwarding adapters need the router's request context, the post-login
+ * catalogue needs the router's cache — and the vendor files must not import
+ * lib/router (their boundary test forbids it). Everything else the platform
+ * registers from its own apply(); the injection goes through the same ctx and
+ * the same withdrawable ledger, so status and disposal see no difference.
  */
-type Attach = (module: PlatformModule) => PlatformModule;
-
-function register(load: () => PlatformModule, attach?: Attach): void {
-  const module = (): PlatformModule => (attach ? attach(load()) : load());
-  addPlatformModuleInitializer(() => registerPlatformModule(module()));
-  addKindInitializer(() => {
-    const kind = module().kind;
-    if (kind) registerKind(kind);
-  });
-  addLoginFlowInitializer(() => {
-    const loginFlow = module().loginFlow;
-    if (loginFlow) registerLoginFlow(loginFlow.kind, loginFlow.flow);
-  });
-  addQuotaPluginInitializer(() => {
-    const quotaPlugin = module().quotaPlugin;
-    if (quotaPlugin) registerQuotaPlugin(quotaPlugin);
-  });
+function register(load: () => PlatformPlugin, inject?: PluginInject): void {
+  PLUGINS.push({ load, inject });
 }
 
 /**
- * What this file plugs into a platform module: the pieces that live above it.
+ * The list as declared above, applied once, in that order.
  *
- * Both are read when they are used, not here. This file is on the module graph's
- * cycle path, and reaching into a router module while it is half-built is the
- * same ReferenceError the lazy registration above exists to avoid.
+ * One pass, not one queued entry per plugin: the four registries (kinds, login
+ * chains, quota plugins, plugins) each initialize on their first query, and a
+ * per-plugin entry in all four lists let a nested first query inside one
+ * platform's apply() start a second pass at a different position — the applied
+ * order then followed whichever registry was touched first, not this list
+ * (test/runtime/platform-modules.ts caught it: allKinds() came back
+ * workbuddy, zcode, openai, anthropic, qoder, minimax).
+ *
+ * So every registry's initializer is this one function. Whichever asks first
+ * runs the whole list from the top.
  */
-function attach(extra: {
-  deliver?: () => PlatformModule["deliver"];
-  afterLogin?: () => Promise<void> | void;
-}): Attach {
-  return (module) => ({
-    ...module,
-    get deliver() {
-      return extra.deliver?.();
-    },
-    ...(module.ensureSession
-      ? { ensureSession: { ...module.ensureSession, afterLogin: extra.afterLogin } }
-      : {}),
-  });
+const PLUGINS: { load: () => PlatformPlugin; inject?: PluginInject }[] = [];
+let applied = 0;
+let passing = false;
+function applyAll(): void {
+  // 一次只推进一家，跑完再让位。四张表（kinds、登录链、额度插件、平台插件）各
+  // 有一份「第一次查询」的初始化，而 applyPlugin 自己会去登记 kind 与插件行 ——
+  // 那是又一次查询，会顺着另一张表的初始化再调回这里。不挡住它，第一家的 kind
+  // 会排在所有人之后（实测：allKinds() 变成 workbuddy,…,minimax）。
+  if (passing) return;
+  passing = true;
+  try {
+    // 游标，不是布尔：列表中途被查询过也不把后面的钉死；嵌套的那次只是让位，
+    // 回来接着走。
+    while (applied < PLUGINS.length) {
+      const { load, inject } = PLUGINS[applied++];
+      applyPlugin(load(), inject);
+    }
+  } finally {
+    passing = false;
+  }
 }
+
+addPlatformPluginInitializer(applyAll);
+addKindInitializer(applyAll);
+addLoginFlowInitializer(applyAll);
+addQuotaPluginInitializer(applyAll);
 
 /**
  * The check-in sweep that follows a fresh session.
@@ -135,35 +135,26 @@ async function refreshWorkBuddyCatalogue(): Promise<void> {
 }
 
 // One line per platform, in the order the panel shows them. The second argument
-// is what the router plugs in: the forwarding adapter of each simulated client,
+// is what this file plugs in: the forwarding adapter of each simulated client,
 // and the work that follows a fresh session.
-register(() => minimaxModule, attach({ deliver: () => toMinimax }));
-register(() => qoderModule, attach({ deliver: () => toQoder, afterLogin: runBenefits }));
-register(
-  () => workbuddyModule,
-  attach({
-    deliver: () => toWorkBuddy,
-    afterLogin: async () => {
-      await refreshWorkBuddyCatalogue();
-      await runBenefits();
-    },
-  }),
-);
-register(() => zcodeModule, attach({ deliver: () => toZcode }));
-register(() => qiniuModule);
-register(() => xinghuoModule);
-register(() => sensenovaModule);
-register(() => internAiModule);
-register(() => tokenRhythmModule);
+register(() => minimaxPlugin, { forward: () => toMinimax });
+register(() => qoderPlugin, { forward: () => toQoder, afterLogin: runBenefits });
+register(() => workbuddyPlugin, {
+  forward: () => toWorkBuddy,
+  afterLogin: async () => {
+    await refreshWorkBuddyCatalogue();
+    await runBenefits();
+  },
+});
+register(() => zcodePlugin, { forward: () => toZcode });
+register(() => qiniuPlugin);
+register(() => xinghuoPlugin);
+register(() => sensenovaPlugin);
+register(() => internAiPlugin);
+register(() => tokenRhythmPlugin);
 // The two open platforms close the list. They are kinds only — a platform row the
 // user adds carries its own address, key and catalog — but they still go through
-// `register` like everyone else: one line per platform, and what the router plugs
+// `register` like everyone else: one line per platform, and what this file plugs
 // in is the same slot as for the simulated clients. Two dialects, two adapters.
-register(
-  () => openAiModule,
-  attach({ deliver: () => openAiPlatformDeliver(openAiPlatformDeclaration) }),
-);
-register(
-  () => anthropicModule,
-  attach({ deliver: () => anthropicPlatformDeliver(anthropicPlatformDeclaration) }),
-);
+register(() => openAiPlugin, { forward: () => openAiPlatformDeliver(openAiPlatformDeclaration) });
+register(() => anthropicPlugin, { forward: () => anthropicPlatformDeliver(anthropicPlatformDeclaration) });

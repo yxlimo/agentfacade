@@ -133,7 +133,7 @@ section("对照组：有额度就能路由");
 
 const healthy = routeInGroup("minimax", MODEL, {
   platforms: new Map([
-    ["minimax", { kind: "minimax", enabled: true, accounts: 1, ids: new Set([MODEL]), untilMs: null, state: "ready" }],
+    ["minimax", { kind: "minimax", enabled: true, accounts: 1, ids: new Set([MODEL]), untilMs: null, state: "ready", forward: true }],
   ]),
 });
 check("有额度时路由拿到了目标", healthy.model === `minimax/${MODEL}`, healthy.model);
@@ -205,7 +205,7 @@ section("目录为空：503，不是 400");
 try {
   routeInGroup("minimax", MODEL, {
     platforms: new Map([
-      ["minimax", { kind: "minimax", enabled: true, accounts: 1, ids: new Set<string>(), untilMs: null, state: "ready" }],
+      ["minimax", { kind: "minimax", enabled: true, accounts: 1, ids: new Set<string>(), untilMs: null, state: "ready", forward: true }],
     ]),
   });
   check("目录为空时被拒了", false, "routeInGroup 没有抛错");

@@ -257,6 +257,7 @@ function routingContextOf(availability: PlatformAvailability): RoutingContext {
           ids: new Set(availability.ids),
           untilMs: availability.untilMs,
           state: availability.state,
+          forward: true,
         },
       ],
     ]),

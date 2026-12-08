@@ -31,7 +31,8 @@ import { BENEFITS_INTERVAL_MS, benefits } from "./benefits.ts";
 // window and asks it for a refresh, which is why this file no longer reaches
 // into admin for it
 import { HEALTH_CACHE_MS, refreshHealthSnapshot } from "./health.ts";
-import { platformModulesWith, type PlatformPeriodicJob } from "../upstream/platform-module.ts";
+import { periodicJobs } from "../upstream/plugin-registries.ts";
+import type { PlatformPeriodicJob } from "../upstream/platform-plugin.ts";
 import { configFlag } from "../system/config.ts";
 import { sweepExpiredCooldowns } from "../route/cooldown.ts";
 
@@ -81,8 +82,14 @@ function done(step: string): void {
  * A platform with nothing periodic contributes nothing; one that has something
  * adds it to its module instead of this file growing a branch for it.
  */
+/**
+ * Every job the platforms put on this timer.
+ *
+ * A platform with nothing periodic contributes nothing; one that has something
+ * adds it to its plugin instead of this file growing a branch for it.
+ */
 function platformJobs(): readonly PlatformPeriodicJob[] {
-  return platformModulesWith("periodicJobs").flatMap((module) => module.periodicJobs ?? []);
+  return periodicJobs();
 }
 
 /**

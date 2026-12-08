@@ -365,7 +365,7 @@ const selectable = (await adminService.listProviderKinds!({} as never, {} as nev
   // 子进程从仓库根起跑：路径照 lib/ 与 test/ 写，与在哪个目录读这份用例无关。
   const script = `
     const { registerKind, allKinds } = await import("./lib/upstream/provider-kinds.ts");
-    const { PLATFORM_ORDER } = await import("./lib/upstream/platform-module.ts");
+    const { PLATFORM_ORDER } = await import("./lib/upstream/platform-plugin.ts");
     // 每个被登记的种类必须有凭据声明：面板那一份答复会读它。
     const templates = new Map(allKinds().map((k) => [k.kind, k]));
     for (const kind of [...PLATFORM_ORDER].reverse()) {
@@ -420,7 +420,7 @@ section("面板上这一份的顺序（PLATFORM_ORDER）");
  * 会按「谁先登记」摆，那取决于启动时谁先查，不是任何人决定的。
  */
 {
-  const { PLATFORM_ORDER } = await import("../../../lib/upstream/platform-module.ts");
+  const { PLATFORM_ORDER } = await import("../../../lib/upstream/platform-plugin.ts");
   const listed = selectable.map((k) => k.kind ?? "").filter((kind) => PLATFORM_ORDER.includes(kind));
   const expected = PLATFORM_ORDER.filter((kind) => listed.includes(kind));
   check(
