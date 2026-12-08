@@ -110,4 +110,65 @@ const noThinking = buildChatBody({ model: "plain", messages: [{ role: "user", co
 check("a model that does not think is asked for no summary", !("reasoning_summary" in noThinking));
 check("a model that does not think is asked for no verbosity", !("verbosity" in noThinking));
 
+console.log("");
+console.log("the client went away");
+
+// 插件只许报「这条流被掐断了」这个原始事实：认出「是客户端走了、不该记冷却」
+// 是核心层的事（lib/router/upstreams/client-gone.ts 的 clientGoneOf）。下面钉
+// 两件事：抛出来的是 abort 形状（核心层才认得出），而且不是核心层的那个错误
+// —— 插件自己造一个的话，核心层就再也分不清真假。
+{
+  const { aggregateStream } = await import("../../lib/workbuddy/transport.ts");
+  // 核心层那个错误：这里只用来证明「插件没有造它」，判据不从它取。
+  const { ClientGoneError } = await import("../../lib/router/deliver/context.ts");
+  const cut = new AbortController();
+  cut.abort();
+  const nothing = new Response(new ReadableStream<Uint8Array>({ start: (c) => c.close() }), {
+    status: 200,
+    headers: { "content-type": "text/event-stream" },
+  });
+  let gone: unknown = null;
+  try {
+    await aggregateStream(nothing, "hy3", cut.signal);
+  } catch (e) {
+    gone = e;
+  }
+  check("a stream read for a client that left reports the cut", gone !== null, String(gone));
+  check(
+    "the plugin reports it in the abort shape, not as its own verdict",
+    (gone as { name?: unknown } | null)?.name === "AbortError",
+    String((gone as Error | null)?.name),
+  );
+  check("the plugin does not build the core's client-gone error", !(gone instanceof ClientGoneError), String(gone));
+
+  // 流读到一半客户端走了：上游那一帧的错不该被当成上游的失败报出去 ——
+  // 报出去的还是「掐断了」，由核心层决定这意味着什么。
+  const middle = new AbortController();
+  const cutMidway = new Response(
+    new ReadableStream<Uint8Array>({
+      pull(c) {
+        // 这一读先以「上游的流出错」失败，信号在下一拍才掐断：catch 里
+        // signal.aborted 已经为真，走的就是「掐断了」那条路。两件事的顺序
+        // 不能反 —— 先掐断的话，读会以 done 收场，根本到不了那个 catch。
+        c.error(new Error("socket closed"));
+        queueMicrotask(() => middle.abort());
+      },
+    }),
+    { status: 200, headers: { "content-type": "text/event-stream" } },
+  );
+  let midway: unknown = null;
+  try {
+    await aggregateStream(cutMidway, "hy3", middle.signal);
+  } catch (e) {
+    midway = e;
+  }
+  check("a stream cut midway reports the cut", midway !== null, String(midway));
+  check(
+    "a cut midway is still the abort shape",
+    (midway as { name?: unknown } | null)?.name === "AbortError",
+    String((midway as Error | null)?.name),
+  );
+  check("a cut midway is not the core's client-gone error", !(midway instanceof ClientGoneError), String(midway));
+}
+
 finish();

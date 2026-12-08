@@ -28,9 +28,6 @@ import { DEFAULT_SYSTEM, rewriteSystemContent } from "./identity.ts";
 import { logCredentialRejection, logUpstreamBody, logUpstreamPayload } from "./upstream-log.ts";
 import { businessCodeOfBody } from "../upstream/status.ts";
 import { businessCodeOfPayload, isBusinessErrorEnvelope } from "../upstream/status.ts";
-// 「客户端走了」这件事由响应层定义（lib/router/deliver/context.ts）：transport 拿到
-// 的信号断了，说的就是那件事。读它是设计使然，理由写在那份文件头上。
-import { ClientGoneError } from "../router/deliver/context.ts";
 import { scrubForClient } from "../core/log-scrub.ts";
 import {
   chatBase,
@@ -44,6 +41,32 @@ import { clampEffort, curateCatalog, parseRemoteCatalog, workBuddyFallbackModels
 import { cliFetch } from "../core/http.ts";
 import { readOpenAIChunks, SSE_DONE } from "../core/sse-stream.ts";
 import { catalogTtlMs, readStoredCatalog, writeStoredCatalog } from "./catalog-store.ts";
+
+/** Whether a failure already has the shape a cut-off fetch or read throws. */
+function isAbortShape(error: unknown): boolean {
+  return (error as { name?: unknown } | null | undefined)?.name === "AbortError";
+}
+
+/**
+ * The request was cut off -- as the raw fact, nothing more.
+ *
+ * This module is a plugin: it may say "the stream was cut", but it does not get
+ * to decide what that means for routing. Classifying the cut as "the client
+ * left" (do not cool the account down, do not retry on another account) belongs
+ * to the core layer, which is the only place holding the client-gone watch --
+ * lib/router/upstreams/client-gone.ts, `clientGoneOf`. So the error keeps the
+ * AbortError shape that a cut-off fetch or stream read throws and carries no
+ * classification of its own: when the client did leave, `clientGoneOf` turns it
+ * into the core's own "client gone" error; when it did not, it stays an
+ * AbortError and is accounted for as a failure, which is the same outcome as
+ * before. Nothing in this module may name or construct that core error.
+ */
+function abortError(cause?: unknown): Error {
+  const error = new Error("the request was aborted");
+  error.name = "AbortError";
+  if (cause !== undefined) (error as { cause?: unknown }).cause = cause;
+  return error;
+}
 
 export const CHAT_PATH = "/v2/chat/completions";
 
@@ -235,8 +258,9 @@ export async function workbuddyChat(
           : AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (e) {
-      // 客户端走了：这不是上游的错，别再试、也别记成账号的错。
-      if (opts.signal?.aborted) throw new ClientGoneError();
+      // The client is gone: do not retry and do not account it to the account.
+      // Only the cut is reported here; the classification is the core's.
+      if (opts.signal?.aborted) throw isAbortShape(e) ? e : abortError(e);
       if (attempt < MAX_ATTEMPTS) {
         await backoff(attempt);
         continue;
@@ -431,13 +455,15 @@ export async function aggregateStream(response: Response, model: string, signal?
         }
       }
     } catch (e) {
-      // 客户端走了：流是我们自己掐掉的，不是上游的错（上游的错要记冷却）。
-      if (signal?.aborted) throw new ClientGoneError();
+      // The client is gone: the stream was cut on our side, not the upstream's
+      // fault (an upstream fault has to be accounted for). Report only the cut.
+      if (signal?.aborted) throw isAbortShape(e) ? e : abortError(e);
       throw e;
     }
-    // 客户端走了：流是空的或者被掐断的，不能当成一份完整的答复送出去 ——
-    // 客户端会收到一个空的 200，而它其实一个字都没拿到。
-    if (signal?.aborted) throw new ClientGoneError();
+    // The client is gone: the stream is empty or was cut, and that must not go
+    // out as a complete answer -- the client would get an empty 200 while it
+    // actually got nothing. Still only the cut is reported here.
+    if (signal?.aborted) throw abortError();
   }
 
   const message: Json = { role: "assistant", content: content.join("") };
