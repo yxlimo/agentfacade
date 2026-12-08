@@ -8,6 +8,7 @@ import {
   CredentialStatusSchema,
   HeaderTemplateSchema,
   OpenPlatformSchema,
+  PluginStatusSchema,
   QuotaPluginFieldSchema,
   UpstreamSchema,
 } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
@@ -43,10 +44,33 @@ import {
   upstreamState,
   upstreamStateOf,
 } from "../upstreams.ts";
+import { platformPluginOf } from "../../upstream/platform-plugin.ts";
+import { pluginStatus } from "../../upstream/plugin-registries.ts";
 import { policyEnum } from "../policy.ts";
 import { accountRowMessage } from "./account-view.ts";
 import { quotaAnswerOf, quotaRowOfPlatform } from "./quota-view.ts";
 import { modelOverrideMessage } from "./model-view.ts";
+/**
+ * 这个平台在插件那一层的状态；没有登记插件时 null。
+ *
+ * 判据是「登记表里有没有这一家」（platformPluginOf），不是读数里 registered 为
+ * 空：一个只声明了 id、什么都不登记的插件（xinghuo）也是登记过的，那与「插件
+ * 根本不存在」是两件事 —— 后者给面板一个「全都缺」的假状态，不如不填。
+ *
+ * 读数只有一处（pluginStatus），四个字段原样透出；这边不重算 missing，也不拿
+ * state 反推 registered —— 面板信的是这一份，两边各算一次迟早各说各话。
+ */
+function pluginViewOf(id: string) {
+  if (!platformPluginOf(id)) return null;
+  const status = pluginStatus(id);
+  return create(PluginStatusSchema, {
+    id: status.id,
+    registered: status.registered,
+    missing: status.missing,
+    state: status.state,
+    why: status.why,
+  });
+}
 /**
  * 一个平台在面板上的样子。
  *
@@ -89,6 +113,7 @@ function platformMessage(
   const quotaPlugin = quotaPluginOfAccount({ platform: id });
   const breaker = breakerPanelState(id);
   const enabled = availability ? availability.on > 0 : rows.some((row) => row.enabled);
+  const plugin = pluginViewOf(id);
   return create(UpstreamSchema, {
     id,
     // 平台的名字是模板里的那个（“Qoder（全球区）”）—— 账号的别名不能顶在这里：
@@ -188,6 +213,10 @@ function platformMessage(
       const account = accounts.get(row.id);
       return account ? [accountRowMessage(account)] : [];
     }),
+    // 插件那一层：登记了哪些扩展点、缺了哪些、有没有登记失败。它与 state 问的
+    // 不是一件事（state 答的是账号与额度这一层能不能接），所以分开摆。没有登记
+    // 插件的平台不填这一格 —— 空比「全都缺」的假状态诚实。
+    ...(plugin ? { plugin } : {}),
   });
 }
 /**

@@ -138,6 +138,27 @@ message Upstream {
   // 转发时注入的请求头（有序）。只有开放平台有；模板平台与没有这一行的
   // 平台是空列表。值里的 {session-id} 由网关填这次请求的会话标识。
   repeated HeaderTemplate headers = 43;
+  // 这个平台的插件状态。插件是平台这一层的声明：登记了哪些能力、缺了哪些、
+  // 登记有没有失败。插件根本没登记时这一格不填（空比一个「全都缺」的假状态
+  // 诚实）。
+  PluginStatus plugin = 44;
+}
+
+// 一个平台插件的状态。插件是平台这一层的声明：登记了哪些能力、缺了哪些、
+// 登记有没有失败。缺件不是错误（平台还列得出来，只是接不了这一类请求），
+// 所以与 UpstreamState 分开 —— 那个答的是「账号与额度层面能不能接」，
+// 混在一起会让「额度用完」和「没给转发」长得一样。
+message PluginStatus {
+  // 插件 id，与 Upstream.id 目前是同一条。
+  string id = 1;
+  // 已登记的扩展点（给人看的名字，按扩展点表的顺序）。
+  repeated string registered = 2;
+  // 缺哪些扩展点。空 = 一个都不缺。
+  repeated string missing = 3;
+  // active / failed。failed 只有 apply 抛错才会出现。
+  string state = 4;
+  // failed 时 apply 的原话；其余情况空。
+  string why = 5;
 }
 
 // provider 的生效策略：上游名下的多个账号（租户）里，先调谁、失败后换谁。
