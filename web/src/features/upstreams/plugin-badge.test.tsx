@@ -11,12 +11,11 @@ import { render } from '@testing-library/react'
 import '@/lib/i18n'
 
 /**
- * 插件状态徽章的三态。插件状态是配置层的独立结论，由后端 PluginStatus 说，
- * 面板照着画，不自己拼。
+ * 插件徽章只回答一个问题：这个平台还能不能接请求。因此只有两档会画徽章 ——
+ * failed（红色，why 原话）与缺 forward（黄色）。缺 quota / catalogRefresh / job
+ * 是「这个平台不提供那种能力」，不是故障，一率不渲染。
  */
-function plugin(
-  fields: Partial<PluginStatus> = {}
-): PluginStatus {
+function plugin(fields: Partial<PluginStatus> = {}): PluginStatus {
   return create(PluginStatusSchema, {
     id: 'p1',
     registered: [],
@@ -28,19 +27,9 @@ function plugin(
 }
 
 describe('插件状态徽章', () => {
-  it('就绪：灰标，写「插件就绪」', () => {
-    render(<PluginStatusBadge plugin={plugin()} />)
-
-    const badge = screen.getByText('插件就绪')
-    expect(badge.className).not.toContain('amber')
-    expect(badge.className).toContain('secondary')
-  })
-
   it('缺 forward（哪怕还缺别的）：黄标，说「接不了请求：没给转发」，明细放 tooltip', () => {
     render(
-      <PluginStatusBadge
-        plugin={plugin({ missing: ['kind', 'forward', 'models'] })}
-      />
+      <PluginStatusBadge plugin={plugin({ missing: ['kind', 'forward', 'models'] })} />
     )
 
     const badge = screen.getByText('接不了请求：没给转发')
@@ -48,13 +37,14 @@ describe('插件状态徽章', () => {
     expect(badge.getAttribute('title')).toBe('kind, forward, models')
   })
 
-  it('不缺 forward 只缺别的：黄标，写「缺少 N 项能力」', () => {
-    render(
-      <PluginStatusBadge plugin={plugin({ missing: ['models', 'claims'] })} />
+  it('只缺 quota / catalogRefresh / job：不渲染徽章', () => {
+    const { container } = render(
+      <PluginStatusBadge
+        plugin={plugin({ missing: ['quota', 'catalogRefresh', 'job'] })}
+      />
     )
 
-    const badge = screen.getByText('缺少 2 项能力')
-    expect(badge.className).toContain('amber')
+    expect(container.textContent).toBe('')
   })
 
   it('failed：红标，显示后端 why 原话', () => {
@@ -64,6 +54,29 @@ describe('插件状态徽章', () => {
       />
     )
 
+    const badge = screen.getByText('apply 被拒：缺函数')
+    expect(badge.className).toContain('destructive')
+  })
+
+  it('failed 且 why 为空：红标，用兜底文案', () => {
+    render(<PluginStatusBadge plugin={plugin({ state: 'failed', why: '' })} />)
+
+    const badge = screen.getByText('插件加载失败')
+    expect(badge.className).toContain('destructive')
+  })
+
+  it('failed 且缺 forward：先说 failed，不降级成缺转发的黄标', () => {
+    render(
+      <PluginStatusBadge
+        plugin={plugin({
+          state: 'failed',
+          why: 'apply 被拒：缺函数',
+          missing: ['forward', 'quota'],
+        })}
+      />
+    )
+
+    expect(screen.queryByText('接不了请求：没给转发')).toBeNull()
     const badge = screen.getByText('apply 被拒：缺函数')
     expect(badge.className).toContain('destructive')
   })
