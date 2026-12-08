@@ -88,7 +88,7 @@ run = "python3 -m unittest discover -s helper -p 'test_*.py'"
 
 [tasks."test:selection"]
 description = "Check the shared selection package (the order, the fallback, the stop)"
-run = "node --experimental-strip-types test/router/selection.ts"
+run = "node --experimental-strip-types test/route/selection.ts"
 
 [tasks."test:router:session-balance"]
 description = "Check the root route's balance strategy: the session key chain, HRW stickiness and shares, the 400 without a session (a fake upstream)"
@@ -105,7 +105,7 @@ run = "node --experimental-strip-types test/admin/service/platforms.ts"
 
 [tasks."test:policy"]
 description = "Check the upstream policies (the accounts, the order, the failure kinds)"
-run = "node --experimental-strip-types test/router/provider-selection.ts"
+run = "node --experimental-strip-types test/route/provider-selection.ts"
 
 [tasks."test:upstream:status"]
 description = "Check that the transports keep the upstream's own status (a fake upstream)"
@@ -271,24 +271,24 @@ run = "node --experimental-strip-types test/e2e/model-visibility.ts"
 
 [tasks."test:platform:availability"]
 description = "Check whether a platform can take requests (no account, off, no credential, ready, out of credits, cooling)"
-run = "node --experimental-strip-types test/router/availability.ts"
+run = "node --experimental-strip-types test/route/availability.ts"
 
 [tasks."test:credential:fault"]
 description = "Check what the route and the dispatch say when a credential is expired or cannot be read (no network)"
-run = "node --experimental-strip-types test/router/routes.ts"
+run = "node --experimental-strip-types test/route/routes.ts"
 
 [tasks."test:deliver:frames"]
 description = "Check the frames the client reads (a message_start without a message gets one)"
-run = "node --experimental-strip-types test/router/deliver/repair.ts"
+run = "node --experimental-strip-types test/upstream/forward/repair.ts"
 
 [tasks."test:deliver:backpressure"]
 description = "Check that a client reading slowly does not lose the tail of a long answer"
-run = "node --experimental-strip-types test/router/deliver/flow.ts"
+run = "node --experimental-strip-types test/upstream/forward/flow.ts"
 
 
 [tasks."test:stream:idle"]
 description = "Check that a quiet upstream ends the answer instead of hanging the request (the idle limit, the sentence the client sees)"
-run = "node --experimental-strip-types test/router/deliver/idle.ts"
+run = "node --experimental-strip-types test/upstream/forward/idle.ts"
 
 
 [tasks."test:silence:e2e"]
@@ -302,7 +302,7 @@ run = "node --experimental-strip-types test/router/handle.ts"
 
 [tasks."test:send-error:retry-header"]
 description = "Check that HTTP failures carry x-should-retry from the shared error classification"
-run = "node --experimental-strip-types test/router/deliver/failure.ts"
+run = "node --experimental-strip-types test/upstream/forward/failure.ts"
 [tasks."test:deliver:cut"]
 description = "Check that a stream cut mid-answer is settled as a failure on both dialects (the usage row says 504)"
 run = "node --experimental-strip-types test/e2e/anthropic-stream-cut.ts"
@@ -313,7 +313,7 @@ run = "node --experimental-strip-types test/router/openai-platform.ts"
 
 [tasks."test:stream:limits"]
 description = "Check the stream limit ceiling and that the fetch layer below it stays looser"
-run = "node --experimental-strip-types test/router/stream-limits.ts"
+run = "node --experimental-strip-types test/upstream/forward/stream-limits.ts"
 
 [tasks."test:empty-answer"]
 description = "Upstream answered 200 with no content: warn once"
@@ -333,7 +333,7 @@ run = "node --experimental-strip-types test/dialect/json-value.ts"
 
 [tasks."test:client:gone"]
 description = "Check that a client that left does not cool the account, switch targets, or keep the upstream running"
-run = "node --experimental-strip-types test/router/upstreams/client-gone.ts"
+run = "node --experimental-strip-types test/upstream/forward/client-gone.ts"
 
 [tasks."test:log:scrub"]
 description = "Check that log scrubbing keeps the readable parts and drops identifiers, tokens, and usage counts stay"
@@ -341,7 +341,7 @@ run = "node --experimental-strip-types test/core/log-scrub.ts"
 
 [tasks."test:scrub:client"]
 description = "Check that the upstream body handed to the client is scrubbed too (the same rules as the log)"
-run = "node --experimental-strip-types test/router/upstreams/policy.ts"
+run = "node --experimental-strip-types test/upstream/forward/policy.ts"
 
 [tasks."test:cooldown"]
 description = "Check the cooldown: a failed account is set aside, and how long (a fake upstream, no tokens spent)"
@@ -623,7 +623,7 @@ run = "node --experimental-strip-types test/qoder/benefits.ts"
 
 [tasks."test:qoder:legacy"]
 description = "Check the legacy protocol's queue answer: it is waited out once, then handed over (degradable, no cooldown), and logged"
-run = "node --experimental-strip-types test/router/upstreams/qoder/legacy.ts"
+run = "node --experimental-strip-types test/qoder/deliver/legacy.ts"
 
 [tasks."test:qoder:models"]
 description = "Check which key each Qoder model goes out as, over the one protocol both regions serve"

@@ -38,7 +38,7 @@ import type { Json } from "../core/json.ts";
 import type { HealthSnapshot } from "./provider-kinds.ts";
 import type { ProviderRow } from "../platform/providers.ts";
 import type { UpstreamContext } from "../router/upstreams/index.ts";
-import type { Route } from "../router/routes.ts";
+import type { Route } from "../route/routes.ts";
 import type { Dialect } from "../router/handle/shared.ts";
 
 /**
@@ -59,9 +59,11 @@ export interface PlatformLoginFlow {
  * One object instead of six positional arguments: the adapter reads the fields
  * it needs by name, so adding one does not shift every adapter's parameter list.
  *
- * The adapters themselves live in lib/router/upstreams/ (they need the router's
- * request context), so the plugin does not import them: the composition root
- * registers this slot when it applies the plugin.
+ *
+ * An adapter lives wherever it belongs: lib/router/upstreams/ for the ones that
+ * still need the router's request context, lib/<vendor>/deliver/ for the ones
+ * that only reach down. A plugin that owns its adapter fills this slot from its
+ * own apply(); the composition root fills it for the rest.
  */
 export interface ForwardRequest {
   readonly uctx: UpstreamContext;

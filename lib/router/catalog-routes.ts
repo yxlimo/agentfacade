@@ -31,11 +31,11 @@ import {
   type AggregateEntry,
   type CatalogDialect,
 } from "./catalog.ts";
-import { platformAvailabilities, platformAvailability, type PlatformAvailability } from "./availability.ts";
+import { platformAvailabilities, platformAvailability, type PlatformAvailability } from "../route/availability.ts";
 import { fetchWorkBuddyCatalog } from "../workbuddy/transport.ts";
 import { regionOf, type WorkBuddyRegion } from "../workbuddy/auth.ts";
 
-import { markTerminalError } from "./deliver.ts";
+import { markTerminalError } from "../upstream/forward/index.ts";
 // WorkBuddy's models are addressed by prefix only: several of them (glm-5.3,
 // kimi-k2.8-preview) carry the same name as a Qoder model, so a bare name
 // The catalogue itself lives in the database (lib/workbuddy/catalog-store.ts):

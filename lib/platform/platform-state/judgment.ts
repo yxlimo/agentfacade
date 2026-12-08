@@ -14,8 +14,8 @@ import { dataDir } from "../../core/paths.ts";
 // 前者是上游种类的契约，后者是平台行的状态 —— 判定要的都只是「这一行现在能不能用」。
 import { kindOf } from "../../upstream/kind-registry.ts";
 import type { HealthSnapshot } from "../health-snapshot.ts";
-import type { ProviderRow } from "../../platform/providers.ts";
-import type { Platform } from "../../platform/platforms.ts";
+import type { ProviderRow } from "../providers.ts";
+import type { Platform } from "../platforms.ts";
 import { deadSession } from "../../account/dead-sessions.ts";
 import { CredentialState } from "../../gen/agentfacade/admin/v1/admin_pb.ts";
 import {

@@ -13,7 +13,7 @@ import type { CatalogModel } from "../catalog/catalog-models.ts";
 import type { ModelBilling } from "../catalog/catalog-billing.ts";
 import { allPlatforms } from "../platform/platforms.ts";
 import { kindOf } from "../upstream/provider-kinds.ts";
-import { platformAvailabilities, type PlatformAvailability } from "./availability.ts";
+import { platformAvailabilities, type PlatformAvailability } from "../route/availability.ts";
 import {
   anthropicEntry,
   createdMemo,

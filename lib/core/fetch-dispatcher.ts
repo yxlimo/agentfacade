@@ -1,7 +1,7 @@
 // lib/core/fetch-dispatcher.ts — the layer below our own stream gates.
 //
 // Two gates end a quiet upstream and they must be ordered: ours
-// (lib/router/deliver.ts) and this layer's bodyTimeout. If the lower one is the
+// (lib/upstream/forward/index.ts) and this layer's bodyTimeout. If the lower one is the
 // stricter of the two, it fires first and the client gets Node's `terminated`
 // instead of our sentence — production had exactly that, idle 360s against
 // undici's 300s. The whole story, and the ceiling that keeps the order, live in
@@ -9,7 +9,7 @@
 //
 // So the lower one is derived from the upper one: FETCH_BODY_TIMEOUT_MS is
 // STREAM_LIMIT_MAX_MS times 1.5, and the invariant "bodyTimeout is strictly
-// greater than STREAM_LIMIT_MAX_MS" is asserted in test/router/stream-limits.ts.
+// greater than STREAM_LIMIT_MAX_MS" is asserted in test/upstream/forward/stream-limits.ts.
 //
 // The whole file has exactly one caller: installFetchDispatcher(), called once
 // at process start (router-proxy.ts).

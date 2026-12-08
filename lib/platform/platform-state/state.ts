@@ -10,7 +10,7 @@ import { listAggregateModels } from "../../catalog/aggregate.ts";
 import { exhaustedPlanWindowEndsAt } from "../plan-window.ts";
 import { kindOf } from "../../upstream/kind-registry.ts";
 import type { HealthSnapshot } from "../health-snapshot.ts";
-import type { ProviderRow } from "../../platform/providers.ts";
+import type { ProviderRow } from "../providers.ts";
 
 /** 这个平台现在的状态。 */
 export type PlatformState =

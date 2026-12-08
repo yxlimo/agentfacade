@@ -9,7 +9,7 @@ import { kindOf } from "../../upstream/provider-kinds.ts";
 import { detectAgent, detectSession, type SessionInfo } from "../../route/agent.ts";
 import { recordUsage } from "../../store/usage.ts";
 import type { AggregateEntry } from "../catalog.ts";
-import type { Route } from "../routes.ts";
+import type { Route } from "../../route/routes.ts";
 import type { UpstreamContext } from "../upstreams/index.ts";
 import { clientStatusOf } from "./failures.ts";
 import { isAllThinking, effectiveMaxTokens, budgetUsed, emptyAnswerDetail } from "./limits.ts";

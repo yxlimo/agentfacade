@@ -85,7 +85,7 @@ export interface UpstreamBody {
  * Keep the upstream's own body on an error.
  *
  * The client reads the upstream's answer when the retries run out (see
- * upstreamAnswerError in lib/router/upstreams/policy.ts), and by then the
+ * upstreamAnswerError in lib/upstream/forward/policy.ts), and by then the
  * upstream will not answer again — the body has to ride on the error.
  *
  * The text has to be the upstream's own: a body rebuilt from a parsed payload,
@@ -116,7 +116,7 @@ export function upstreamBodyOf(error: unknown): string | null {
  * added: a status on the error takes its body with it, both or neither. The
  * status tells the router which account failed; the body is what the client
  * reads once the retries run out (see upstreamAnswerError in
- * lib/router/upstreams/policy.ts). A status without a body leaves the client
+ * lib/upstream/forward/policy.ts). A status without a body leaves the client
  * with a sentence the gateway made up, and no way to see what the upstream
  * said — so a rejection that carries only the status is a bug, not a choice
  * between two equally good answers.

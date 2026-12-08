@@ -696,7 +696,7 @@ console.log("");
 console.log("算法：冷却的四条规矩");
 {
   const { setCooldown, cooldownUntil } = await import("../../lib/route/cooldown.ts");
-  const { cooldownForFailure, planWindowEndsAt } = await import("../../lib/router/account-cooldown.ts");
+  const { cooldownForFailure, planWindowEndsAt } = await import("../../lib/route/account-cooldown.ts");
   const { putHealthSnapshot } = await import("../../lib/core/health-cache.ts");
   const { withUpstreamStatus, withCooldownUntil } = await import("../../lib/upstream/status.ts");
   const { AuthError } = await import("../../lib/core/auth-error.ts");
@@ -840,7 +840,7 @@ console.log("算法：冷却的四条规矩");
 console.log("");
 console.log("算法：限流是分钟级的 —— 冷却一分钟，不是一下五分钟");
 {
-  const { cooldownForFailure } = await import("../../lib/router/account-cooldown.ts");
+  const { cooldownForFailure } = await import("../../lib/route/account-cooldown.ts");
   const { withUpstreamStatus, withCooldownUntil, withBusinessCode } = await import("../../lib/upstream/status.ts");
   const { AuthError } = await import("../../lib/core/auth-error.ts");
   const now = Date.now();

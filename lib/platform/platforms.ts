@@ -90,7 +90,7 @@ export function platformOfAny(id: string): Platform | null {
  *
  * 两处数据源合流之后（代码里的模板名单已经空了）它与 platformOfAny 是同一个
  * 答案。留着这个名字是因为调用方问的是「这个平台的区域/种类」：Qoder 中国区
- * 的区域就靠这一句答出来（lib/router/upstreams/qoder.ts）—— 答成 null 会让它
+ * 的区域就靠这一句答出来（lib/qoder/deliver/index.ts）—— 答成 null 会让它
  * 按全球区发请求。
  */
 export function platformOf(id: string): Platform | null {

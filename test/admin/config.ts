@@ -45,9 +45,9 @@ const {
   STREAM_IDLE_DEFAULT_MS,
   StreamIdleError,
   withStreamIdle,
-} = await import("../../lib/router/deliver.ts");
-const { ATTEMPT_BUDGET_DEFAULT_MS } = await import("../../lib/router/upstreams/policy.ts");
-const { STREAM_LIMIT_MAX_MS } = await import("../../lib/router/stream-limits.ts");
+} = await import("../../lib/upstream/forward/index.ts");
+const { ATTEMPT_BUDGET_DEFAULT_MS } = await import("../../lib/upstream/forward/policy.ts");
+const { STREAM_LIMIT_MAX_MS } = await import("../../lib/upstream/forward/stream-limits.ts");
 
 
 /** One item on the panel, by key. */

@@ -9,7 +9,7 @@
 //
 // 纯函数那几节按主体拆走了，别再搬回来：
 //   会话标识的提取与卫生判据 → test/route/session-id.ts
-//   HRW 粘性 / 比例 / 降级确定性 → test/router/selection.ts
+//   HRW 粘性 / 比例 / 降级确定性 → test/route/selection.ts
 //
 // 假上游只有 Qoder 那一个：400 发生在任何上游调用之前，上游只是让
 // 「single 照常路由」这一半有个能答话的地方。

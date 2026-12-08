@@ -3,8 +3,8 @@
 import Koa from "koa";
 import type { Json } from "../../core/json.ts";
 import { allPlatforms } from "../../platform/platforms.ts";
-import { sendError } from "../deliver.ts";
-import { platformAvailabilities } from "../availability.ts";
+import { sendError } from "../../upstream/forward/index.ts";
+import { platformAvailabilities } from "../../route/availability.ts";
 import { findAggregate, publishedModel } from "../catalog-routes.ts";
 import {
   routeInGroup,
@@ -13,7 +13,7 @@ import {
   emptyCatalogTargets,
   catalogueNotReady,
   type Route,
-} from "../routes.ts";
+} from "../../route/routes.ts";
 import { unknownModel } from "./limits.ts";
 import { handleAggregate } from "./aggregate.ts";
 import { routingContext, upstreamContext } from "./context.ts";

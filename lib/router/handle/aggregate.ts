@@ -4,16 +4,16 @@ import { log } from "../../core/log.ts";
 import type { Json } from "../../core/json.ts";
 import Koa from "koa";
 import { AuthError } from "../../core/auth-error.ts";
-import { select, SelectionStop, byWeight, sessionTargetOrder } from "../selection.ts";
+import { select, SelectionStop, byWeight, sessionTargetOrder } from "../../route/selection.ts";
 import { extractSessionKey, sessionKeyFingerprint } from "../../system/session-id.ts";
-import { isSameUpstreamResend } from "../provider-selection.ts";
+import { isSameUpstreamResend } from "../../route/provider-selection.ts";
 import { recordAggregateUsage } from "../../catalog/aggregate.ts";
 import type { AggregateEntry } from "../catalog.ts";
-import type { Route } from "../routes.ts";
-import type { PlatformAvailability } from "../availability.ts";
+import type { Route } from "../../route/routes.ts";
+import type { PlatformAvailability } from "../../route/availability.ts";
 import { checkBreaker } from "../upstream-breaker.ts";
-import { ClientGoneError, sendError } from "../deliver.ts";
-import { routeInGroup } from "../routes.ts";
+import { ClientGoneError, sendError } from "../../upstream/forward/index.ts";
+import { routeInGroup } from "../../route/routes.ts";
 import { sessionRequiredHint, routingContext, upstreamContext } from "./context.ts";
 import { callUpstream, skipTrippedTarget } from "./call.ts";
 import { recordUnroutedUsage } from "./usage.ts";
@@ -69,7 +69,7 @@ async function handleAggregate(
 
       // 熔断：这个平台现在该不该打。命中就跳过 —— 这一次上游往返不花。
       //
-      // 跳过的是**平台**，不是账号：账号级冷却（lib/router/account-cooldown.ts）
+      // 跳过的是**平台**，不是账号：账号级冷却（lib/route/account-cooldown.ts）
       // 管的是「这个账号接不了」，而排队、网络错那一类失败账号级不记（理由见
       // 那个文件顶上），所以这一层是唯一能省掉那次往返的地方。
       //

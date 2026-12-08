@@ -10,6 +10,7 @@ import { qoderHealth } from "./health.ts";
 import { qoderCredential } from "./credential.ts";
 import { qoderSession } from "./session.ts";
 import { QODER_CONFIG_GROUPS } from "./config-group.ts";
+import { toQoder } from "./deliver/index.ts";
 
 export const qoderPlugin: PlatformPlugin = {
   id: "qoder",
@@ -28,6 +29,9 @@ export const qoderPlugin: PlatformPlugin = {
     ctx.health(qoderHealth);
     // 面板上「试一下」「刷新一下」问的是什么，也是这一家自己的事。
     ctx.credential(qoderCredential);
+    // 转发适配器就在本目录下（./deliver/）：它只往下引（lib/upstream/forward 的
+    // 原语、lib/route 的路径决策），所以这一家自己登记，组合根不再替它挂。
+    ctx.forward(toQoder);
     // 启动时没有会话就自己登录（./session.ts）；登录之后该做什么（签到那一步，
     // runBenefits），组合根注入 —— 那一步要引 runtime，这个文件不引。
     ctx.startup(qoderSession);

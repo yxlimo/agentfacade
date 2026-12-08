@@ -858,7 +858,7 @@ check(
 check("5xx：账号没有冷却", cooldownOf(qoderAccount?.id ?? "qoder") === null, JSON.stringify(cooldownOf(qoderAccount?.id ?? "qoder")));
 
 // 2. 一直 5xx：还是那个 502，不换话术，也不写冷却。
-//    5xx 不是账号的错（见 lib/router/account-cooldown.ts）。
+//    5xx 不是账号的错（见 lib/route/account-cooldown.ts）。
 await publishScripted("e2e-retry-always", "xmodel");
 scripts.xmodel = new Array(50).fill(503);
 scriptCalls.length = 0;

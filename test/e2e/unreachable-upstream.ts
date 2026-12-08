@@ -95,7 +95,7 @@ process.env.FACADE_DATA_DIR = UNIT_DIR;
 section("分类：解析不出来是 unreachable，别的一律照旧");
 
 {
-  const { classifyUpstreamError, describeUpstreamError } = await import("../../lib/router/provider-selection.ts");
+  const { classifyUpstreamError, describeUpstreamError } = await import("../../lib/route/provider-selection.ts");
 
   /**
    * undici 抛的那个形状：`TypeError("fetch failed")`，真正的原因在 cause 里。
@@ -157,7 +157,7 @@ section("分类：解析不出来是 unreachable，别的一律照旧");
   );
 
   // 客户端看到的那句话要用 reason 那一层，不是外层那句 fetch failed。
-  const { networkDetailOf } = await import("../../lib/router/provider-selection.ts");
+  const { networkDetailOf } = await import("../../lib/route/provider-selection.ts");
   const detail = networkDetailOf(notFound);
   check(
     "带出去的是 cause 里那句话（不是外层那句 fetch failed）",
@@ -173,7 +173,7 @@ section("分类：解析不出来是 unreachable，别的一律照旧");
 section("记账：unreachable 记 5 分钟，没有别的账号可换也记");
 
 {
-  const { cooldownForFailure } = await import("../../lib/router/account-cooldown.ts");
+  const { cooldownForFailure } = await import("../../lib/route/account-cooldown.ts");
   const now = Date.now();
   const unreachable = new TypeError("fetch failed", {
     cause: Object.assign(new Error("getaddrinfo ENOTFOUND api2-v2.example-host"), { code: "ENOTFOUND" }),

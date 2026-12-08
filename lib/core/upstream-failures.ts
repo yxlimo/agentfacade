@@ -29,7 +29,7 @@
 
 /** One finished request: how it ended, and when. */
 export interface UpstreamAttempt {
-  /** The kind the classification gave the failure (lib/router/provider-selection.ts), or "ok". */
+  /** The kind the classification gave the failure (lib/route/provider-selection.ts), or "ok". */
   kind: string;
   /** Unix ms. */
   at: number;

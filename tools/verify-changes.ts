@@ -71,6 +71,7 @@ const RULES: Rule[] = [
     tasks: ["check:routing"],
     patterns: [
       "lib/router/**",
+      "lib/route/**",
       "lib/cooldown*",
       "lib/cooldown/**",
       "lib/session*",
@@ -83,8 +84,21 @@ const RULES: Rule[] = [
   {
     id: "deliver",
     tasks: ["check:deliver"],
-    patterns: ["lib/router/handle.ts", "lib/dialect*", "lib/dialect/**", "lib/log-scrub*", "lib/log-scrub/**"],
+    patterns: [
+      "lib/router/handle.ts",
+      "lib/dialect*",
+      "lib/dialect/**",
+      "lib/log-scrub*",
+      "lib/log-scrub/**",
+      "lib/upstream/forward/**",
+    ],
     why: "响应的投递、方言与脱敏变了 → 跑 check:deliver",
+  },
+  {
+    id: "forward-tests",
+    tasks: ["check:deliver", "check:routing"],
+    patterns: ["test/upstream/forward/**", "test/route/**"],
+    why: "转发原语与路由决策的用例（lib/upstream/forward、lib/route 的镜像）变了 → 跑 check:deliver 与 check:routing",
   },
   {
     id: "runtime-root",

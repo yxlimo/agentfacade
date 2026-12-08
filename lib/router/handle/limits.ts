@@ -2,7 +2,7 @@
 
 import type { Json } from "../../core/json.ts";
 import type { UpstreamContext } from "../upstreams/index.ts";
-import { markTerminalError } from "../deliver.ts";
+import { markTerminalError } from "../../upstream/forward/index.ts";
 import Koa from "koa";
 /**
  * 「没有这个模型」：根路由只服务面板里发布出来的模型。

@@ -6,9 +6,8 @@
 // turn the request into what the upstream wants, call it, and hand the answer
 // over.
 
-export * from "./policy.ts";
+export * from "../../upstream/forward/policy.ts";
 export * from "./minimax.ts";
 export * from "./workbuddy.ts";
-export * from "./qoder.ts";
 export * from "./zcode.ts";
 export * from "./open-platform.ts";

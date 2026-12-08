@@ -7,8 +7,8 @@ import { kindOf } from "../../upstream/provider-kinds.ts";
 import { forwardOf } from "../../upstream/plugin-registries.ts";
 import { sessionHeaderNames } from "../../system/session-id.ts";
 import type { UpstreamContext } from "../upstreams/index.ts";
-import type { PlatformAvailability, PlatformState } from "../availability.ts";
-import type { RoutingContext } from "../routes.ts";
+import type { PlatformAvailability, PlatformState } from "../../route/availability.ts";
+import type { RoutingContext } from "../../route/routes.ts";
 // 上游排队时等多久（毫秒）：上游自己说了秒数就用它的，没说就用这个。等几次不是
 // 设置 —— 排队只等一次，实测等完它给的秒数再打还是排队。
 const LEGACY_RETRY_MS = configNumber("QODER_LEGACY_RETRY_MS", 10000);

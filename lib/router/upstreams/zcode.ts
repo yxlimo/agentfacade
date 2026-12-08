@@ -6,10 +6,10 @@ import { upstreamSessionId } from "../../upstream/upstream-session.ts";
 import { zcodeChat } from "../../zcode/transport.ts";
 import { zcodeMaxOutput } from "../../zcode/models.ts";
 import { rewriteAnswerBody, rewriteAnswerStream } from "../../zcode/rewrite-answer.ts";
-import { deliverAnthropicStream, deliverJson } from "../deliver.ts";
-import { upstreamModel } from "../routes.ts";
+import { deliverAnthropicStream, deliverJson } from "../../upstream/forward/index.ts";
+import { upstreamModel } from "../../route/routes.ts";
 import { retryAfterMs } from "../../upstream/status.ts";
-import { settlement, upstreamStatusError, underPolicy } from "./policy.ts";
+import { settlement, upstreamStatusError, underPolicy } from "../../upstream/forward/policy.ts";
 
 /**
  * ZCode（智谱）。

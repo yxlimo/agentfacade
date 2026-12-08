@@ -85,7 +85,7 @@ function jsonOf(text: string): Json | null {
  * A pass-through except for `content_block_delta` frames carrying a
  * `text_delta`. Bytes are only held until the frame they belong to is complete,
  * so the first frame is delayed by the length of one frame and no more —
- * `lib/router/deliver.ts` reads the first frame before it commits the response
+ * `lib/upstream/forward/index.ts` reads the first frame before it commits the response
  * headers, and a wrapper that buffered for its own reasons would cost the
  * caller the chance to switch targets.
  */
@@ -221,7 +221,7 @@ export function rewriteAnswerStream(body: ReadableStream<Uint8Array>): ReadableS
       // tokens for an answer nobody is reading.
       //
       // Everyone above holds *this* stream, not the upstream's — `onClientGone`
-      // and `onClientGoneTee` in lib/router/deliver.ts cancel what they were
+      // and `onClientGoneTee` in lib/upstream/forward/index.ts cancel what they were
       // handed — so this is the only path from a client that left to the bytes on
       // the socket. Without it the connection stays open until the upstream
       // finishes an answer nobody will read.

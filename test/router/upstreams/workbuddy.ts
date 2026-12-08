@@ -15,7 +15,7 @@ process.env.FACADE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "workbuddy-b
 
 const { toWorkBuddy } = await import("../../../lib/router/upstreams/workbuddy.ts");
 
-import type { UpstreamContext } from "../../../lib/router/upstreams/policy.ts";
+import type { UpstreamContext } from "../../../lib/upstream/forward/policy.ts";
 
 // emptyAnswerDetail 只读 lastFinish：UpstreamContext 的其余格在这里填占位。
 const uctxWith = (lastFinish?: UpstreamContext["lastFinish"]): UpstreamContext => ({

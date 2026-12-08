@@ -200,12 +200,15 @@ function makeCtx(plugin: PlatformPlugin, afterLogin?: () => Promise<void> | void
 /**
  * What the composition root plugs in above a plugin.
  *
- * Both pieces live above the vendor directories: the forwarding adapters need
- * the router's request context and the post-login catalogue needs the router's
- * cache, and the vendor files must not import lib/router (their boundary test
- * forbids it). So unlike the capabilities a plugin registers from its own
- * apply(), these two stay composition-root-provided — applied through the same
- * ctx and the same ledger, so withdrawal and status see no difference.
+ * What is left for the composition root. Qoder's adapter moved into its own
+ * vendor directory and registers itself, so `forward` now covers only the three
+ * adapters that still need the router's request context (minimax, workbuddy,
+ * zcode) and goes away once those move as well. `afterLogin` stays because the
+ * work that follows a fresh session reads the router's catalogue cache.
+ *
+ * Neither can be registered from a plugin's own apply(): the vendor files must
+ * not import lib/router (their boundary test forbids it). Going through the same
+ * ctx and the same ledger keeps withdrawal and status seeing no difference.
  */
 export interface PluginInject {
   forward?: () => PlatformDeliver;

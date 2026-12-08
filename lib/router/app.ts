@@ -20,11 +20,11 @@ import { CONNECT_PREFIX, connectMiddleware, hasWebDist, staticMiddleware, webDis
 import { BENEFITS_INTERVAL_MS, benefitUpstreams, benefits } from "../runtime/benefits.ts";
 import { outOfCredits, snapshotEntry } from "../runtime/quota-rows.ts";
 import { HEALTH_CACHE_MS, healthRefreshing, healthSnapshot } from "../runtime/health.ts";
-import { markTerminalError, sendError } from "./deliver.ts";
+import { markTerminalError, sendError } from "../upstream/forward/index.ts";
 import { handle } from "./handle.ts";
 import { listCooldowns, type CooldownRow } from "../route/cooldown.ts";
 import { serveModels } from "./catalog-routes.ts";
-import { platformAvailabilities } from "./availability.ts";
+import { platformAvailabilities } from "../route/availability.ts";
 
 const keys = loadKeys();
 export const app = new Koa();

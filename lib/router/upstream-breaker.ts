@@ -1,6 +1,6 @@
 // lib/upstream-breaker.ts — 上游级（平台级）短熔断，带半开探测。
 //
-// 为什么要有它：冷却只有**账号级**（lib/router/account-cooldown.ts）。排队、超时、
+// 为什么要有它：冷却只有**账号级**（lib/route/account-cooldown.ts）。排队、超时、
 // 连接断掉这一类失败**不记账号冷却** —— 理由见那个文件顶上：它们说的不是
 // 「这个账号不能用了」，把它们算到账号头上会把同平台别的模型一起埋掉。于是
 // 每次请求都要先赔一次上游往返才降级：qoder 那种每次都排队的平台，一个请求
@@ -87,7 +87,7 @@ export function breakerSettings(): BreakerSettings {
  *               这个错，熔断它等于把好平台埋掉。
  *   model       这个账号用不了这个模型（分组限制、免费模型限流）：模型的事。
  *   rate-limit / credential / no-balance / quota
- *               **账号的事**，账号级冷却已经管着（lib/router/account-cooldown.ts）：
+ *               **账号的事**，账号级冷却已经管着（lib/route/account-cooldown.ts）：
  *               平台级熔断会把同平台的好账号一起埋掉，与既有规矩（排队、网络错
  *               不冷却账号）冲突。
  *   unknown     说不清是什么，不猜。
@@ -199,7 +199,7 @@ export function checkBreaker(platform: string, now = Date.now()): BreakerVerdict
 /**
  * 记一次结局。
  *
- * `kind` 是分类给的词（lib/router/provider-selection.ts）："ok" 是成功，其余是
+ * `kind` 是分类给的词（lib/route/provider-selection.ts）："ok" 是成功，其余是
  * 失败的 kind。
  *
  *   "ok"        成功 → 关闭（计数清零，开闸次数也清零：下一次开闸从头来）。

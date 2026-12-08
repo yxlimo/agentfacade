@@ -114,13 +114,13 @@ console.log("");
 console.log("the client went away");
 
 // 插件只许报「这条流被掐断了」这个原始事实：认出「是客户端走了、不该记冷却」
-// 是核心层的事（lib/router/upstreams/client-gone.ts 的 clientGoneOf）。下面钉
+// 是核心层的事（lib/upstream/forward/client-gone.ts 的 clientGoneOf）。下面钉
 // 两件事：抛出来的是 abort 形状（核心层才认得出），而且不是核心层的那个错误
 // —— 插件自己造一个的话，核心层就再也分不清真假。
 {
   const { aggregateStream } = await import("../../lib/workbuddy/transport.ts");
   // 核心层那个错误：这里只用来证明「插件没有造它」，判据不从它取。
-  const { ClientGoneError } = await import("../../lib/router/deliver/context.ts");
+  const { ClientGoneError } = await import("../../lib/upstream/forward/context.ts");
   const cut = new AbortController();
   cut.abort();
   const nothing = new Response(new ReadableStream<Uint8Array>({ start: (c) => c.close() }), {

@@ -4,7 +4,7 @@
 //
 // 离线：只 import 三个模块，不起服务、不连任何上游、不监听端口。
 //
-// 这个数（STREAM_LIMIT_MAX_MS）原来住在 lib/router/stream-limits.ts，可它有三个
+// 这个数（STREAM_LIMIT_MAX_MS）原来住在 lib/upstream/forward/stream-limits.ts，可它有三个
 // 读者：两道闸（router）、面板的写入路径（admin）、下层的 fetch 超时（core）。
 // 后两个为了一个常量引 router，方向是反的 —— 所以它搬进了 lib/core/stream-limits.ts。
 // 这一条盯住搬家之后三件事：
@@ -18,7 +18,7 @@ import "../shared/data-dir-setup.ts";
 
 import { check, section, finish } from "../shared/harness.ts";
 import { STREAM_LIMIT_MAX_MS as CORE_MAX_MS } from "../../lib/core/stream-limits.ts";
-import { STREAM_LIMIT_MAX_MS as ROUTER_MAX_MS, clampStreamLimit } from "../../lib/router/stream-limits.ts";
+import { STREAM_LIMIT_MAX_MS as ROUTER_MAX_MS, clampStreamLimit } from "../../lib/upstream/forward/stream-limits.ts";
 import { FETCH_BODY_TIMEOUT_MS } from "../../lib/core/fetch-dispatcher.ts";
 
 /** 今天在用的那个上限（毫秒）。改它是一次有意的决定，这条要跟着改。 */

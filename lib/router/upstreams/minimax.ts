@@ -9,12 +9,12 @@ import { openaiToAnthropic } from "../../dialect/request.ts";
 import { MINIMAX_MODELS } from "../../minimax/models.ts";
 import { jsonAt, jsonObjectOf, type JsonObject } from "../../dialect/json-value.ts";
 import { gatewayErrorMessage, minimaxChat, PING_MS } from "../../minimax/transport.ts";
-import { ClientGoneError, deliverAnthropicStream, deliverJson } from "../deliver.ts";
+import { ClientGoneError, deliverAnthropicStream, deliverJson } from "../../upstream/forward/index.ts";
 import { withBusinessCode, withCooldownUntil, withUpstreamAnswer, retryAfterMs } from "../../upstream/status.ts";
 import { scrubForClient } from "../../core/log-scrub.ts";
-import { upstreamModel } from "../routes.ts";
-import { runUnderClientGone } from "./client-gone.ts";
-import { keepUpstreamTruth, settlement, underPolicy } from "./policy.ts";
+import { upstreamModel } from "../../route/routes.ts";
+import { runUnderClientGone } from "../../upstream/forward/client-gone.ts";
+import { keepUpstreamTruth, settlement, underPolicy } from "../../upstream/forward/policy.ts";
 
 /** The output limit of a MiniMax model, as its own catalog says. */
 function minimaxMaxOutput(model: string): number {
@@ -111,7 +111,7 @@ export async function toMinimax(req: ForwardRequest): Promise<void> {
     }
 
     // 流式那条路：答复是边读边发的，客户端走了由答复那一层管（见
-    // lib/router/deliver.ts 的 replyState）。这里的看不盯了。
+    // lib/upstream/forward/index.ts 的 replyState）。这里的看不盯了。
     guard.done();
     try {
       await deliverAnthropicStream(

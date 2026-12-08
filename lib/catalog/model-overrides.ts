@@ -86,7 +86,7 @@ export interface ModelOverrideRow {
  * 整表读过的那一份：平台 id → 该平台的人工条目。
  *
  * 整表读一次，而不是一个平台查一次：每个平台的目录都在请求路径上要这一份
- * （lib/router/upstreams/policy.ts → platformAvailability → kind.models()），
+ * （lib/upstream/forward/policy.ts → platformAvailability → kind.models()），
  * 按平台查就是每次渲染一次 SELECT。
  *
  * 缓存不会脏：这个进程独占这个库，写入口只有下面 upsertModelOverrides 与

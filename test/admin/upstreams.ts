@@ -65,7 +65,7 @@ const { allKinds } = await import("../../lib/upstream/provider-kinds.ts");
 const { isPlatform } = await import("../../lib/platform/platforms.ts");
 const { canInfer, credentialsOf } = await import("../../lib/platform/credentials.ts");
 const { listAccounts } = await import("../../lib/admin/accounts/views.ts");
-const { platformAvailability } = await import("../../lib/router/availability.ts");
+const { platformAvailability } = await import("../../lib/route/availability.ts");
 const {
   healthRefreshing,
   healthSnapshot,

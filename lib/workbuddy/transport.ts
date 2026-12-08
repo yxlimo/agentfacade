@@ -54,7 +54,7 @@ function isAbortShape(error: unknown): boolean {
  * to decide what that means for routing. Classifying the cut as "the client
  * left" (do not cool the account down, do not retry on another account) belongs
  * to the core layer, which is the only place holding the client-gone watch --
- * lib/router/upstreams/client-gone.ts, `clientGoneOf`. So the error keeps the
+ * lib/upstream/forward/client-gone.ts, `clientGoneOf`. So the error keeps the
  * AbortError shape that a cut-off fetch or stream read throws and carries no
  * classification of its own: when the client did leave, `clientGoneOf` turns it
  * into the core's own "client gone" error; when it did not, it stays an

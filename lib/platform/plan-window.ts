@@ -1,7 +1,7 @@
 // lib/platform/plan-window.ts — 账号当前的套餐窗口什么时候结束。
 //
 // 它住在平台这一层：问这个问题的有两处 —— 路由算冷却
-// （lib/router/account-cooldown.ts）与 admin 层算平台状态
+// （lib/route/account-cooldown.ts）与 admin 层算平台状态
 // （lib/platform/platform-state.ts）。谁也不引谁，所以这一份放在两边的
 // 下面；两边问的是同一件事，必须是同一个答案。
 //

@@ -77,7 +77,7 @@ const { setSecret } = await import("../../lib/store/index.ts");
 const { putHealthSnapshot } = await import("../../lib/core/health-cache.ts");
 const { serveModels } = await import("../../lib/router/catalog-routes.ts");
 const { handle } = await import("../../lib/router/handle.ts");
-const { routeInGroup } = await import("../../lib/router/routes.ts");
+const { routeInGroup } = await import("../../lib/route/routes.ts");
 const { ensureSimulatedPlatform } = await import("../shared/simulated-platform.ts");
 
 const MODEL = "MiniMax-M3.1-Flash";

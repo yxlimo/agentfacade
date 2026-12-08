@@ -5,8 +5,8 @@
 // 归属说明（为什么它单独成文件）：它验的是一条跨模块的链路，主体不在
 // lib/zcode/transport.ts 里 —— 传输层只负责把上游的真实状态码留在错误上
 // （lib/zcode/transport.ts），「这个错误该不该重试」是路由层判的
-// （lib/router/provider-selection.ts 的 classifyUpstreamError 与
-// lib/router/upstreams/policy.ts 的 underPolicy）。ZCode 在这里只是被当成
+// （lib/route/provider-selection.ts 的 classifyUpstreamError 与
+// lib/upstream/forward/policy.ts 的 underPolicy）。ZCode 在这里只是被当成
 // 「会回 JSON 错误的上游」这个载体。按「一个模块一个文件」它进不了
 // test/zcode/transport.ts（那一份只管 lib/zcode/transport.ts），所以留在这里，
 // 文件头写明真正的归属。
@@ -72,9 +72,9 @@ ensureSimulatedPlatform("zcode");
 const { setSecret } = await import("../../lib/store/index.ts");
 const { sessionId } = await import("../../lib/zcode/auth.ts");
 const { zcodeChat } = await import("../../lib/zcode/transport.ts");
-const { classifyUpstreamError } = await import("../../lib/router/provider-selection.ts");
+const { classifyUpstreamError } = await import("../../lib/route/provider-selection.ts");
 const { GatewayPageError } = await import("../../lib/upstream/gateway-page.ts");
-const { underPolicy } = await import("../../lib/router/upstreams/policy.ts");
+const { underPolicy } = await import("../../lib/upstream/forward/policy.ts");
 
 const year = Date.now() + 365 * 24 * 3600 * 1000;
 const account = addAccount({ platform: "zcode", alias: "retry check" });

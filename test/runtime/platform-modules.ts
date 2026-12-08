@@ -326,14 +326,17 @@ equal(
 );
 
 // 转发适配器住在路由那一层（它要请求上下文），由组合根在登记时放进转发表。这里钉
-// 的就是那一下：四家模拟客户端的转发必须**是**路由导出的那个适配器 ——
+// 转发适配器：minimax / workbuddy / zcode 三家还住在路由那一层（它们要请求上下文），
+// 由组合根在登记时放进转发表；qoder 的适配器搬回了厂商目录（lib/qoder/deliver/），
+// 由它自己的 apply() 登记。这里钉的是「转发表里那一格必须**是**那个适配器」——
 // 少登记一家，那个平台的请求就掉进「没有登记转发」，而用例在这里红。
-const { toMinimax, toQoder, toWorkBuddy, toZcode } = await import("../../lib/router/upstreams/index.ts");
+const { toMinimax, toWorkBuddy, toZcode } = await import("../../lib/router/upstreams/index.ts");
+const { toQoder } = await import("../../lib/qoder/deliver/index.ts");
 const ADAPTERS: Record<string, unknown> = { minimax: toMinimax, qoder: toQoder, workbuddy: toWorkBuddy, zcode: toZcode };
 const unattached = Object.entries(ADAPTERS)
   .filter(([kind, adapter]) => forwardOf(kind) !== adapter)
   .map(([kind]) => kind);
-equal("组合根把四家模拟客户端的转发适配器都登记上了", unattached, []);
+equal("四家模拟客户端的转发适配器都在转发表里（qoder 自己登记，其余三家由组合根注入）", unattached, []);
 
 // 两家开放平台比不了引用：它们是工厂现造的闭包（lib/router/upstreams/open-platform.ts
 // 一个方言一个）。所以比形状：都登记上了、两家登记在不同的函数上（不是同一个登

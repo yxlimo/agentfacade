@@ -473,7 +473,7 @@ section("场景六（控制组 B）：retry-after 90 秒 —— 超过一分钟�
 
 section("算法：等多久（单元）");
 {
-  const { rateLimitWaitMs } = await import("../../lib/router/upstreams/policy.ts");
+  const { rateLimitWaitMs } = await import("../../lib/upstream/forward/policy.ts");
   const { withCooldownUntil, withUpstreamStatus } = await import("../../lib/upstream/status.ts");
   const { AuthError } = await import("../../lib/core/auth-error.ts");
 

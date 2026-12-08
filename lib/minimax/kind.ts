@@ -113,7 +113,7 @@ function percentLeft(value: unknown): number {
 /**
  * 套餐窗口什么时候恢复额度。
  *
- * 与 lib/router/account-cooldown.ts 的 planWindowEndsAt 同一套取舍：先看见底的
+ * 与 lib/route/account-cooldown.ts 的 planWindowEndsAt 同一套取舍：先看见底的
  * 窗口（那一格结束了账号才有额度），多个见底窗口取最晚的那个 —— 少一个都不行；
  * 没有见底的窗口就退回还没到的最早到期点。
  */

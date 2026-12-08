@@ -52,7 +52,7 @@ const PING_MS = configNumber("MINIMAX_PING_MS", 15000);
 // The layer below our own stream gates. It has to be looser than they are,
 // otherwise it ends a quiet upstream first and the client sees Node's
 // `terminated` instead of our sentence. The timeouts are derived from the
-// same ceiling the gates use (lib/router/stream-limits.ts).
+// same ceiling the gates use (lib/upstream/forward/stream-limits.ts).
 //
 // One call, here, before anything can make a request: the dispatcher is
 // global, and installing it twice would leave two agents fighting over the

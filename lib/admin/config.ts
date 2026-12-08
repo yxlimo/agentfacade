@@ -30,7 +30,7 @@ import {
   STREAM_IDLE_DEFAULT_MS,
   clampStreamLimit,
   streamLimitWasCapped,
-} from "../router/stream-limits.ts";
+} from "../upstream/forward/stream-limits.ts";
 // 上限住在 lib/core（router 只是再导出）：面板的 max 与下层超时读的是同一个常量。
 import { STREAM_LIMIT_MAX_MS } from "../core/stream-limits.ts";
 import { listConfig } from "../store/index.ts";
@@ -57,8 +57,8 @@ configString("ADMIN_CORS_ORIGINS", "");
 // 所以面板改完不用重启。这里显式问一次，是为了让一个还没发过任何请求的进程
 // （面板、config-cli）也知道这四个设置存在 —— 没问过的设置不在快照里。
 //
-// 默认值必须与路由里那份一致：lib/router/stream-limits.ts 的
-// STREAM_FIRST_FRAME_DEFAULT_MS 与 STREAM_IDLE_DEFAULT_MS、lib/router/upstreams/policy.ts 的
+// 默认值必须与路由里那份一致：lib/upstream/forward/stream-limits.ts 的
+// STREAM_FIRST_FRAME_DEFAULT_MS 与 STREAM_IDLE_DEFAULT_MS、lib/upstream/forward/policy.ts 的
 // ATTEMPT_BUDGET_DEFAULT_MS。第一个问的人定的默认值就是生效的那个，所以两边
 // 一旦飘了，改的是默认值本身；test/admin/admin-config.ts 盯着这一致性。
 configNumber("ROUTER_FIRST_FRAME_MS", STREAM_FIRST_FRAME_DEFAULT_MS);
@@ -78,7 +78,7 @@ configFlag("ROUTER_IDLE_ERROR_RETRYABLE", false);
 
 // 静默超时但工具参数已收全时，补一个收尾帧把这一轮当成功：默认关 —— 那会把
 // 「上游卡住了」判成「这一轮办完了」，改默认等于替所有人换掉失败形状。
-// 热标记不写在这里：读它的模块在 lib/router/deliver/**，每条答复读一次，由那边标记。
+// 热标记不写在这里：读它的模块在 lib/upstream/forward/**，每条答复读一次，由那边标记。
 configFlag("ROUTER_IDLE_FINISH_TOOL_ARGS", false);
 
 // 剩下这几个是「读一次就定在常量里」的（lib/runtime/periodic.ts 的定时器、
@@ -91,7 +91,7 @@ configFlag("BENEFITS_DISABLED", false);
 configNumber("BENEFITS_INTERVAL_MS", 3_600_000);
 configNumber("QODER_LEGACY_RETRY_MS", 10_000);
 // 排队时跳过那一次等待：默认关（维持线上现在的行为）。热设置 ——
-// lib/router/upstreams/qoder.ts 每次调用都读一次。
+// lib/qoder/deliver/index.ts 每次调用都读一次。
 configFlag("QODER_SKIP_QUEUE_WAIT", false);
 
 // balance 策略用的自定义会话头：默认空（不启用）。它是在每条请求开始时读的
@@ -221,7 +221,7 @@ function isStreamLimitKey(key: string): boolean {
  *
  * The three stream gates have only an upper bound: 0 is a legal value (the gate
  * off), so a lower bound would reject the one number that means "no limit".
- * Both this table and the clamp in router/stream-limits.ts read the same
+ * Both this table and the clamp in upstream/forward/stream-limits.ts read the same
  * constant, so the panel's max and the value actually in force cannot drift.
  */
 function boundsFor(key: string): { hasMin: boolean; minValue: bigint; hasMax: boolean; maxValue: bigint } {

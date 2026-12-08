@@ -55,7 +55,7 @@ const ALLOWED = [
   '"../core/json.ts"',
   '"../platform/providers.ts"',
   '"../router/upstreams/index.ts"',
-  '"../router/routes.ts"',
+  '"../route/routes.ts"',
   '"../router/handle/shared.ts"',
   '"koa"',
 ];
@@ -74,6 +74,52 @@ check(
 // 这一条是「叶子」的实证：本文件到此刻只引过登记表，所以表里应当是空的。
 // 任何一条副作用 import 混进来（比如某个平台插件自己登记），这里立刻红。
 equal("导入登记表本身不登记任何平台", platformPlugins(), []);
+
+/* ------------------------------------------------------------------ *
+ * 转发原语只往下引
+ * ------------------------------------------------------------------ */
+
+section("转发原语不引 router");
+
+// lib/upstream/forward 是「一次上游往来」的机械，厂商目录里的转发适配器要引它
+// （lib/qoder/deliver 就是这么做的）。它一旦引回 lib/router，适配器就搬不回厂
+// 商目录 —— 厂商文件不许引 router —— 环也回来了。判据按解析后的路径算，动态
+// import 里独占一行的说明符同样算在内。
+const FORWARD_DIR = path.join(REPO, "lib/upstream/forward");
+function sourcesOf(dir: string, out: string[] = []): string[] {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) sourcesOf(full, out);
+    else if (entry.name.endsWith(".ts")) out.push(full);
+  }
+  return out;
+}
+const forwardSources = sourcesOf(FORWARD_DIR);
+check(
+  "扫到了转发层的文件（否则这条判据什么都没看）",
+  forwardSources.length >= 10,
+  String(forwardSources.length),
+);
+
+const intoRouter: string[] = [];
+const ROUTER_DIR = path.join(REPO, "lib/router");
+for (const file of forwardSources) {
+  fs.readFileSync(file, "utf8")
+    .split("\n")
+    .forEach((line, index) => {
+      for (const match of line.matchAll(/["'](\.[^"']*)["']/g)) {
+        const spec = match[1];
+        const resolved = path.resolve(path.dirname(file), spec);
+        if (path.relative(ROUTER_DIR, resolved).startsWith("..")) continue;
+        intoRouter.push(`${path.relative(REPO, file)}:${index + 1}: ${spec}`);
+      }
+    });
+}
+equal(
+  "转发层的说明符里没有 lib/router（引了就回到响应层，适配器搬不回家，环也回来）",
+  intoRouter,
+  [],
+);
 
 /* ------------------------------------------------------------------ *
  * Registering and answering

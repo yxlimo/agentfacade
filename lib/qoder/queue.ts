@@ -7,13 +7,13 @@
 // unwrapped twice.
 //
 // Parsing it lives here, once, because two callers need the same reading: the
-// frame-level wait (lib/router/upstreams/qoder.ts) decides from the same numbers
+// frame-level wait (lib/qoder/deliver/index.ts) decides from the same numbers
 // how long to wait.
 //
 // What the router *does* with a queued answer is decided elsewhere: `QueuedError`
 // only says "the upstream parked this model". The classification treats it as a
-// failure that another target can serve (see lib/router/provider-selection.ts),
-// and the account is not blamed for it (see lib/router/account-cooldown.ts).
+// failure that another target can serve (see lib/route/provider-selection.ts),
+// and the account is not blamed for it (see lib/route/account-cooldown.ts).
 
 import { AuthError } from "../core/auth-error.ts";
 import { withGatewayOwnStatus } from "../upstream/status.ts";
@@ -79,7 +79,7 @@ export class QueuedError extends AuthError {
   constructor(message: string, hint: string, retryAfterSec = 60) {
     // 429 is the status that tells a client to come back later; the type says
     // what the rest of the gateway calls a 429 (see answerTypeOf in
-    // lib/router/upstreams/policy.ts).
+    // lib/upstream/forward/policy.ts).
     super(message, hint, 429, "rate_limit_error");
     this.name = "QueuedError";
     this.retryAfterSec = retryAfterSec;

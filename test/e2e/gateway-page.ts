@@ -92,12 +92,12 @@ const { setSecret } = await import("../../lib/store/index.ts");
 const { sessionId } = await import("../../lib/zcode/auth.ts");
 const { zcodeChat } = await import("../../lib/zcode/transport.ts");
 const { classifyUpstreamError, describeUpstreamError, isDegradableUpstreamError } = await import(
-  "../../lib/router/provider-selection.ts"
+  "../../lib/route/provider-selection.ts"
 );
-const { cooldownForFailure } = await import("../../lib/router/account-cooldown.ts");
+const { cooldownForFailure } = await import("../../lib/route/account-cooldown.ts");
 const { unavailableCooldownMs, listCooldowns } = await import("../../lib/route/cooldown.ts");
-const { runWithRetries } = await import("../../lib/router/upstreams/policy.ts");
-const { underPolicy } = await import("../../lib/router/upstreams/policy.ts");
+const { runWithRetries } = await import("../../lib/upstream/forward/policy.ts");
+const { underPolicy } = await import("../../lib/upstream/forward/policy.ts");
 const { isBreakableKind } = await import("../../lib/router/upstream-breaker.ts");
 const { adminService } = await import("../../lib/admin/service.ts");
 const { UpstreamState } = await import("../../lib/gen/agentfacade/admin/v1/admin_pb.ts");

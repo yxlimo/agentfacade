@@ -7,10 +7,10 @@ import { AuthError } from "../../core/auth-error.ts";
 import { anthropicToOpenAI } from "../../dialect/request.ts";
 import { workbuddyChat, aggregateStream, conversationIdFor } from "../../workbuddy/transport.ts";
 import type { WorkBuddyModel } from "../../workbuddy/models.ts";
-import { deliverJson, deliverOpenAIStream } from "../deliver.ts";
-import { upstreamModel } from "../routes.ts";
-import { runUnderClientGone } from "./client-gone.ts";
-import { settlement, underPolicy } from "./policy.ts";
+import { deliverJson, deliverOpenAIStream } from "../../upstream/forward/index.ts";
+import { upstreamModel } from "../../route/routes.ts";
+import { runUnderClientGone } from "../../upstream/forward/client-gone.ts";
+import { settlement, underPolicy } from "../../upstream/forward/policy.ts";
 
 /**
  * WorkBuddy's China region.
@@ -99,7 +99,7 @@ export async function toWorkBuddy(req: ForwardRequest): Promise<void> {
       return;
     }
     // 流式那条路：答复是边读边发的，客户端走了由答复那一层管（见
-    // lib/router/deliver.ts 的 replyState）。这里的看不盯了 —— 流式那条路的
+    // lib/upstream/forward/index.ts 的 replyState）。这里的看不盯了 —— 流式那条路的
     // 客户端走了，靠的是答复那一层自己的监听器与看门狗。
     guard.done();
 

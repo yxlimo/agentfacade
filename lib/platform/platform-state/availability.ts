@@ -7,8 +7,8 @@
 import { listCooldowns } from "../../route/cooldown.ts";
 import { peekHealthSnapshot } from "../../core/health-cache.ts";
 import type { CatalogModel } from "../../catalog/catalog-models.ts";
-import { listProviders, type ProviderRow } from "../../platform/providers.ts";
-import { platformOfAny, type Platform } from "../../platform/platforms.ts";
+import { listProviders, type ProviderRow } from "../providers.ts";
+import { platformOfAny, type Platform } from "../platforms.ts";
 import type { HealthSnapshot } from "../../upstream/provider-kinds.ts";
 import { judge } from "./judgment.ts";
 import { declaredModels, type PlatformState } from "./state.ts";

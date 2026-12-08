@@ -97,11 +97,11 @@ setSecret(`session:provider:${workbuddyId}`, "session", {
 });
 
 const { legacyChatCompletion } = await import("../../lib/qoder/legacy.ts");
-const { legacyWithRetry } = await import("../../lib/router/upstreams/qoder.ts");
+const { legacyWithRetry } = await import("../../lib/qoder/deliver/index.ts");
 const { workbuddyChat } = await import("../../lib/workbuddy/transport.ts");
 const { upstreamBodyOf, upstreamStatusOf, upstreamTraceIdOf } = await import("../../lib/upstream/status.ts");
 const { classifyUpstreamError, describeUpstreamError } = await import(
-  "../../lib/router/provider-selection.ts"
+  "../../lib/route/provider-selection.ts"
 );
 
 /** 传输层抛出来的错误：网关的状态在上面。 */
@@ -286,7 +286,7 @@ function terminatedBy(name: string, code: string, message: string): TypeError {
   check("headers timeout 没有上游状态", failure.status === null, String(failure.status));
 }
 
-const { accountFailure } = await import("../../lib/router/upstreams/policy/status.ts");
+const { accountFailure } = await import("../../lib/upstream/forward/policy/status.ts");
 
 {
   // The no-balance answer keeps a trace id from any upstream, not only one error class
@@ -407,7 +407,7 @@ console.log("两个 kind：上游的原话都到得了客户端（只修一家�
 {
   const { AuthError } = await import("../../lib/core/auth-error.ts");
   const { upstreamBodyOf, withUpstreamStatus } = await import("../../lib/upstream/status.ts");
-  const { upstreamStatusError, runWithRetries } = await import("../../lib/router/upstreams/policy.ts");
+  const { upstreamStatusError, runWithRetries } = await import("../../lib/upstream/forward/policy.ts");
   const { minimaxRejection } = await import("../../lib/router/upstreams/minimax.ts");
 
   /** 上游正文里那句话：断言客户端拿到的是上游自己的话。 */

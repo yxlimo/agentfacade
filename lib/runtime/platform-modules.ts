@@ -40,7 +40,6 @@ import { openAiPlugin, openAiPlatformDeclaration } from "../kinds/openai.ts";
 // the request context) and the work that follows a fresh session. The platform
 // plugins do not import these — see the note on `register` below.
 import { toMinimax } from "../router/upstreams/minimax.ts";
-import { toQoder } from "../router/upstreams/qoder.ts";
 import { toWorkBuddy } from "../router/upstreams/workbuddy.ts";
 import { toZcode } from "../router/upstreams/zcode.ts";
 // 两个开放平台方言的转发住在 router 那一层（lib/router/upstreams/open-platform.ts，
@@ -135,10 +134,12 @@ async function refreshWorkBuddyCatalogue(): Promise<void> {
 }
 
 // One line per platform, in the order the panel shows them. The second argument
-// is what this file plugs in: the forwarding adapter of each simulated client,
-// and the work that follows a fresh session.
+// is what this file plugs in: the forwarding adapter of each simulated client
+// that still lives above the platform (minimax, workbuddy, zcode; qoder moved
+// its adapter into lib/qoder/deliver and registers it itself), and the work
+// that follows a fresh session.
 register(() => minimaxPlugin, { forward: () => toMinimax });
-register(() => qoderPlugin, { forward: () => toQoder, afterLogin: runBenefits });
+register(() => qoderPlugin, { afterLogin: runBenefits });
 register(() => workbuddyPlugin, {
   forward: () => toWorkBuddy,
   afterLogin: async () => {

@@ -10,11 +10,11 @@ import { randomUUID } from "node:crypto";
 import { AuthError } from "../../core/auth-error.ts";
 import { anthropicToOpenAI, openaiToAnthropic } from "../../dialect/request.ts";
 import type { Json } from "../../core/json.ts";
-import { ClientGoneError, deliverAnthropicStream, deliverJson, deliverOpenAIStream, type Dialect } from "../deliver.ts";
-import { upstreamModel, type Route } from "../routes.ts";
+import { ClientGoneError, deliverAnthropicStream, deliverJson, deliverOpenAIStream, type Dialect } from "../../upstream/forward/index.ts";
+import { upstreamModel, type Route } from "../../route/routes.ts";
 import { retryAfterMs } from "../../upstream/status.ts";
-import { runUnderClientGone } from "./client-gone.ts";
-import { type UpstreamContext, settlement, upstreamStatusError, underPolicy } from "./policy.ts";
+import { runUnderClientGone } from "../../upstream/forward/client-gone.ts";
+import { type UpstreamContext, settlement, upstreamStatusError, underPolicy } from "../../upstream/forward/policy.ts";
 
 import { logUpstreamRequest, upstreamDebugEnabled } from "../../core/upstream-debug.ts";
 import { openPlatformOf } from "../../platform/open-platforms.ts";
@@ -150,7 +150,7 @@ export async function toOpenAiPlatform(
         //
         // 错误在这里造（而不是等 underPolicy 回来再造）：策略才知道这个失败等不
         // 等得起 —— TPM 类限流等得起就自己等，重试同一个账号（见
-        // lib/router/upstreams/policy.ts 的 runWithRateWait）。上游说的
+        // lib/upstream/forward/policy.ts 的 runWithRateWait）。上游说的
         // retry-after 也在这里读出来挂到错误上。
         const text = await res.text().catch(() => "");
         // 客户端已经走了：这一次上游答的什么都不要了，也不能拿它给账号记一笔
@@ -181,7 +181,7 @@ export async function toOpenAiPlatform(
       return;
     }
     // 流式那条路：答复是边读边发的，客户端走了由答复那一层管（见
-    // lib/router/deliver.ts 的 replyState）。这里的看不盯了。
+    // lib/upstream/forward/index.ts 的 replyState）。这里的看不盯了。
     guard.done();
 
     try {
@@ -413,7 +413,7 @@ export async function toAnthropicPlatform(
       return;
     }
     // 流式那条路：答复是边读边发的，客户端走了由答复那一层管（见
-    // lib/router/deliver.ts 的 replyState）。这里的看不盯了。
+    // lib/upstream/forward/index.ts 的 replyState）。这里的看不盯了。
     guard.done();
 
     try {
