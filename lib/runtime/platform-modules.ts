@@ -22,7 +22,7 @@ import { addPlatformPluginInitializer, type PlatformPlugin } from "../upstream/p
 import { addKindInitializer } from "../upstream/provider-kinds.ts";
 import { addLoginFlowInitializer } from "../account/login-flow.ts";
 import { addQuotaPluginInitializer } from "../core/quota-plugin-registry.ts";
-import { applyPlugin, type PluginInject } from "../upstream/plugin-registries.ts";
+import { applyPlugin, type PlatformExtras } from "../upstream/plugin-registries.ts";
 
 import { minimaxPlugin } from "../minimax/index.ts";
 import { qoderPlugin } from "../qoder/index.ts";
@@ -40,7 +40,7 @@ import { openAiPlugin, openAiPlatformDeclaration } from "../kinds/openai.ts";
 // session (it reads the router's catalogue cache), and — for the two open
 // platforms only — the dialect's forwarding adapter. The four simulated clients
 // each carry their own adapter in lib/<vendor>/deliver.ts and register it
-// themselves through ctx.forward; see the note on PluginInject below.
+// themselves through ctx.forward; see the note on PlatformExtras below.
 // 两个开放平台方言的转发住在 router 那一层（lib/router/upstreams/open-platform.ts，
 // 与两个方言自己的请求实现同一个文件）：声明在这里，怎么把请求发出去在那里，挂上来
 // 是这一行。
@@ -68,7 +68,7 @@ import { anthropicPlatformDeliver, openAiPlatformDeliver } from "../router/upstr
  * platform registers from its own apply(); the injection goes through the same
  * ctx and the same withdrawable ledger, so status and disposal see no difference.
  */
-function register(load: () => PlatformPlugin, inject?: PluginInject): void {
+function register(load: () => PlatformPlugin, inject?: PlatformExtras): void {
   PLUGINS.push({ load, inject });
 }
 
@@ -86,7 +86,7 @@ function register(load: () => PlatformPlugin, inject?: PluginInject): void {
  * So every registry's initializer is this one function. Whichever asks first
  * runs the whole list from the top.
  */
-const PLUGINS: { load: () => PlatformPlugin; inject?: PluginInject }[] = [];
+const PLUGINS: { load: () => PlatformPlugin; inject?: PlatformExtras }[] = [];
 let applied = 0;
 let passing = false;
 function applyAll(): void {
@@ -143,7 +143,7 @@ async function refreshWorkBuddyCatalogue(): Promise<void> {
 // One line per platform, in the order the panel shows them. The second argument
 // is what this file plugs in: the work that follows a fresh session, and — for
 // the two open platforms only — the dialect's forwarding adapter (see
-// PluginInject above). The four simulated clients register their own adapters.
+// PlatformExtras above). The four simulated clients register their own adapters.
 register(() => minimaxPlugin);
 register(() => qoderPlugin, { afterLogin: runBenefits });
 register(() => workbuddyPlugin, {
@@ -161,7 +161,7 @@ register(() => tokenRhythmPlugin);
 // The two open platforms close the list. They are kinds only — a platform row the
 // user adds carries its own address, key and catalog — but they still go through
 // `register` like everyone else: one line per platform, and what this file plugs
-// in is the dialect's forwarding adapter (see PluginInject above). Two dialects,
+// in is the dialect's forwarding adapter (see PlatformExtras above). Two dialects,
 // two adapters.
 register(() => openAiPlugin, { dialectForward: () => openAiPlatformDeliver(openAiPlatformDeclaration) });
 register(() => anthropicPlugin, { dialectForward: () => anthropicPlatformDeliver(anthropicPlatformDeclaration) });

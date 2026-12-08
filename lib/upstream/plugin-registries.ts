@@ -200,6 +200,8 @@ function makeCtx(plugin: PlatformPlugin, afterLogin?: () => Promise<void> | void
 /**
  * What the composition root plugs in above a plugin.
  *
+ * 名字的意思：这不是「给插件注入」的口子，而是「组合根替这两个位置补上的东西」——
+ * 补的都不是厂商插件，而是核心方言（dialectForward）与会话之后的活儿（afterLogin）。
  * What is left for the composition root. All four simulated-client adapters now
  * live in their own vendor directory (lib/<vendor>/deliver.ts) and register
  * themselves through ctx.forward. `dialectForward` covers only the two open
@@ -215,7 +217,7 @@ function makeCtx(plugin: PlatformPlugin, afterLogin?: () => Promise<void> | void
  * not import lib/router (their boundary test forbids it). Going through the same
  * ctx and the same ledger keeps withdrawal and status seeing no difference.
  */
-export interface PluginInject {
+export interface PlatformExtras {
   dialectForward?: () => PlatformDeliver;
   afterLogin?: () => Promise<void> | void;
 }
@@ -229,7 +231,7 @@ export interface PluginInject {
  * and the other plugins go on registering. A broken plugin must not take the
  * whole startup down with it.
  */
-export function applyPlugin(plugin: PlatformPlugin, inject?: PluginInject): void {
+export function applyPlugin(plugin: PlatformPlugin, inject?: PlatformExtras): void {
   registerPlatformPlugin(plugin);
   const key = keyOf(plugin);
   try {
