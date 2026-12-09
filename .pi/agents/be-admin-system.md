@@ -111,7 +111,7 @@ extend:
 
 - `mise run typecheck`
 - `mise run check:admin`（fail 必须为 0）
-- `mise run test:admin:config`、`mise run test:config`、`mise run test:usage`、`mise run test:zcode:claim`、`mise run test:zcode:quota`、`mise run test:admin:claimable`
+- `mise run test:admin:config`、`mise run test:e2e:config-restart`、`mise run test:admin:usage`、`mise run test:zcode:auto-claim`、`mise run test:zcode:credits`、`mise run test:admin:upstreams:views`
 
 ## 工作方式
 

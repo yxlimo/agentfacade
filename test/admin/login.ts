@@ -8,7 +8,7 @@
 // 记录**：没有 pending 的一行，面板就不会永远停在「正在登录」。
 //
 // 会话型平台（qoder / zcode / minimax / workbuddy）的设备流登录记录合得上，
-// 那条能力由各自的测试管（test:refresh-flow、test:zcode:session 等），这里不重复。
+// 那条能力由各自的测试管（test:account:session 等），这里不重复。
 
 import fs from "node:fs";
 import path from "node:path";

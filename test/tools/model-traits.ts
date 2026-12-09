@@ -1,6 +1,6 @@
 // test/tools/model-traits.ts — scripts/model-traits.ts：从上游实拉参数并进共性表。
 //
-//   mise run test:model-traits:tool
+//   mise run test:tools:model-traits
 //   node --experimental-strip-types test/tools/model-traits.ts
 //
 // 离线：一个假上游（本机 http），一个临时 FACADE_DATA_DIR（库里只有三个假平台），

@@ -101,7 +101,7 @@ extend:
 ## 验收
 
 - `mise run typecheck`
-- 与改动相关的那组：`mise run test:zcode`、`test:qoder:*`、`test:workbuddy*`、`test:minimax:*`、`test:platform:migration`、`test:catalog-parity`
+- 与改动相关的那组：`mise run test:zcode:auth`、`test:qoder:*`、`test:workbuddy*`、`test:minimax:*`、`test:store:migrate-platforms`、`test:e2e:catalog-parity`
 - 新用例要能通过「把实现改坏」变红，交付时说明红在哪
 
 ## 工作方式

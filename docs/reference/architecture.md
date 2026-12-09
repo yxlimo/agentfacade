@@ -139,7 +139,7 @@
 
 **面板只对两件事出声**（`web/src/features/upstreams/plugin-badge.tsx`）：`state: "failed"`（红，显示 `why` 原话）与缺 `forward`（黄）——其余缺项不显示。因为登记表里没有任何插件十项全齐，按缺项点数会让每行常年挂黄标，真警告跟着被稀释；额度插件有没有由 `quota_plugin_id` 那一格单独说。
 
-**判据**：`mise run test:upstream:plugin-registries`（表与账本：登记进表、同钥匙抛错、apply 抛错整家撤回、disposePlugin 撤干净）、`mise run test:admin:claimable`（平台行的 plugin 与 `pluginStatus(id)` 逐字段一致、缺件名字都是真扩展点）。
+**判据**：`mise run test:upstream:plugin-registries`（表与账本：登记进表、同钥匙抛错、apply 抛错整家撤回、disposePlugin 撤干净）、`mise run test:admin:upstreams:views`（平台行的 plugin 与 `pluginStatus(id)` 逐字段一致、缺件名字都是真扩展点）。
 
 **反证**：把 `test/upstream/plugin-registries.ts`「apply 抛错：撤回这一家」那家的 `throw new Error("boom")` 摘掉，`mise run test:upstream:plugin-registries` 红四条（state 不是 failed、转发表没撤、kind 没撤、onDispose 没跑）。还原后 26 项全绿。
 
@@ -209,7 +209,7 @@
 | `test/runtime/platform-modules.ts` | 模块名单数组、各能力位的名单数组、`kind`/`loginFlow`/`quotaPlugin` 都真的落进了对应登记表 | 文件里每一节都是现成的一行 |
 | `test/upstream/platform-plugin.ts` | 若你的能力位引入了新的类型出处，加进 `ALLOWED` | 同上 |
 | `test/<vendor>/*.ts` | 这家自己的行为（探测解析、登录、额度） | `test/sensenova/quota-plugin.ts`、`test/kinds/qoder.ts`（探针形状） |
-| `mise.toml` | 新用例写成 `test:<vendor>:<x>` 任务，并挂进 `check:kinds` | 不挂就是孤儿：`mise run test:wiring` 会红 |
+| `mise.toml` | 新用例写成 `test:<vendor>:<x>` 任务，并挂进 `check:kinds` | 不挂就是孤儿：`mise run test:tools:wiring` 会红 |
 | `tools/verify-changes.ts` | 新增目录时，路径→门禁的映射 | 用 `mise run verify --plan` 自己看一眼 |
 
 不用改：`web/**`（面板按 kind 走登录流与凭据表单）、`lib/admin/**`（凭据与健康按模块取，不认厂商名）。

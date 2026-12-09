@@ -87,13 +87,13 @@ extend:
 ## 验收
 
 - `mise run typecheck`
-- 与改动相关的那组：`mise run test:log`、`test:log:scrub`、`test:scrub:client`、`test:quota*`、`test:verify`、`test:privacy`
+- 与改动相关的那组：`mise run test:tools:log`、`test:core:log-scrub`、`test:upstream:forward:policy`、`test:quota*`、`test:tools:verify-changes`、`test:tools:privacy`
 - 新用例要能通过「把实现改坏」变红，交付时说明红在哪
 
 ## 工作方式
 
 1. 一个判据只写一处：同一个问题（可不可重试、要不要冷却）出现第二份实现就是缺陷，收口而不是并联。
-2. 日志里不许出现凭据片段；脱敏规则改动要跑 `test:log:scrub` 与 `test:scrub:client`。
+2. 日志里不许出现凭据片段；脱敏规则改动要跑 `test:core:log-scrub` 与 `test:upstream:forward:policy`。
 3. 注释写「为什么」，不写这行在干什么；代码注释英文；句子末尾不加标点。
 4. 测试一律离线：假上游或临时数据目录，不许打真上游。
 

@@ -92,7 +92,7 @@ extend:
 
 - `mise run typecheck`
 - `mise run check:admin`（fail 必须为 0）
-- `mise run test:admin:login`、`mise run test:admin:login-cleanup`、`mise run test:login:record`、`mise run test:credential:fault`、`mise run test:credential:plan`
+- `mise run test:admin:login:sessions`、`mise run test:admin:accounts:manage`、`mise run test:admin:login`、`mise run test:route:routes`、`mise run test:admin:accounts:views`
 
 ## 工作方式
 

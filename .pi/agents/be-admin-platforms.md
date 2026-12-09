@@ -103,7 +103,7 @@ extend:
 
 - `mise run typecheck`
 - `mise run check:admin`（fail 必须为 0）
-- `mise run test:admin`、`mise run test:open-platforms`、`mise run test:open-platform:admin`
+- `mise run test:admin:service`、`mise run test:platform:open-platforms`、`mise run test:admin:service:platforms`
 - 新用例要能通过「把实现改坏」变红，交付时说明红在哪
 
 ## 工作方式

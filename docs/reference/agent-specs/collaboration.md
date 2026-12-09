@@ -90,7 +90,7 @@ review 代理（fe-review / be-review）的产出里，**有真 bug，也有子�
 
 ### 10. 验收命令要在任务描述里给全
 
-子代理自己跑一遍本职责的验收命令，不通过不要交。命令要写死（`mise run test:admin`、`cd web && pnpm test`、`mise run web:typecheck`），别让它自己找。
+子代理自己跑一遍本职责的验收命令，不通过不要交。命令要写死（`mise run test:admin:service`、`cd web && pnpm test`、`mise run web:typecheck`），别让它自己找。
 
 ### 11. 离线是硬规矩，但主代理自己也要守
 

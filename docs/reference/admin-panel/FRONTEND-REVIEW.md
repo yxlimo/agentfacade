@@ -24,7 +24,7 @@ mise run web:test        → 通过（4 个文件 / 15 个用例，2.19s）
 - 令牌不对 → HTTP 401 + `{"code":"unauthenticated","message":"面板令牌不对。"}` → Connect-ES 会把它变成 `Code.Unauthenticated`。
 - `ListCredentials` 传空 `account_id` → 返回全部 14 条（空串 = 全部，服务端确实这么实现）。
 
-`mise run test:admin`（后端自测）**有 2 条失败**，与前端无关，见第九节。
+`mise run test:admin:service`（后端自测）**有 2 条失败**，与前端无关，见第九节。
 
 ---
 
@@ -419,7 +419,7 @@ setChecking(false)
 
 ## 九、与前端无关的问题（后端 agent 正在改的东西）
 
-1. **`mise run test:admin` 有 2 条失败**（其余 52 条通过）：
+1. **`mise run test:admin:service` 有 2 条失败**（其余 52 条通过）：
    ```
    FAIL 改完要重启才生效      （SetConfig 之后 pending_restart 应为 true）
    FAIL 改了上游要重启才生效  （SetUpstreamEnabled 之后 pending_restart 应为 true）

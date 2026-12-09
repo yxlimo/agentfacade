@@ -89,7 +89,7 @@ extend:
 ## 验收
 
 - `mise run typecheck`
-- `mise run check:deliver`、`mise run test:dialect:stream`、`mise run test:dialect:cache`、`mise run test:deliver:frames`、`mise run test:deliver:backpressure`、`mise run test:stream:idle`、`mise run test:stream:limits`、`mise run test:empty-answer`、`mise run test:client:gone`
+- `mise run check:deliver`、`mise run test:dialect:stream`、`mise run test:dialect:response`、`mise run test:upstream:forward:repair`、`mise run test:upstream:forward:flow`、`mise run test:upstream:forward:idle`、`mise run test:upstream:forward:stream-limits`、`mise run test:router:handle:limits`、`mise run test:upstream:forward:client-gone`
 
 ## 工作方式
 

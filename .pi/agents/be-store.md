@@ -80,7 +80,7 @@ extend:
 ## 验收
 
 - `mise run typecheck`
-- `mise run test:platform:migration`、`mise run test:cleanup`、`mise run test:cleanup:admin`、`mise run test:config`、`mise run test:admin:config`
+- `mise run test:store:migrate-platforms`、`mise run test:admin:credentials`、`mise run test:e2e:config-restart`、`mise run test:admin:config`
 - 新迁移必须有幂等用例：同一个库连跑两次 `store()`，第二次不报错、不丢数据
 
 ## 工作方式

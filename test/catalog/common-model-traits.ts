@@ -1,6 +1,6 @@
 // test/catalog/common-model-traits.ts — 共性表：数据本身，以及「按 id 找到它」。
 //
-//   mise run test:model-traits
+//   mise run test:catalog:common-model-traits
 //   node --experimental-strip-types test/catalog/common-model-traits.ts
 //
 // 离线：只读 lib/catalog/model-traits.json 与 lib/catalog/common-model-traits.ts，不发请求、不花额度。

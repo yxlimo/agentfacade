@@ -18,7 +18,7 @@
 // ③ 注入对模拟端也生效 → e 红。三次还原后全绿。
 // 位置：断言测的是头模板那套规则（lib/system/header-templates.ts），那份规则为
 // 响应层与平台层共用，住在 lib/system。用例文件留在 test/admin/ 是因为门禁任务
-// （mise.toml 的 test:platform-header-template）按这个路径跑它 —— 按镜像规则挪到
+// （mise.toml 的 test:admin:platform-headers）按这个路径跑它 —— 按镜像规则挪到
 // test/system/ 要同时改门禁，留给主代理。
 // deny-list 那一部分归 lib/system/forward-headers.ts，用例在 test/route/agent.ts。
 

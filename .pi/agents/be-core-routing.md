@@ -86,7 +86,7 @@ extend:
 
 - `mise run typecheck`
 - `mise run check:routing`（fail 必须为 0）
-- `mise run test:router:session-balance`、`mise run test:selection`、`mise run test:policy`、`mise run test:cooldown`、`mise run test:gateway-page`
+- `mise run test:e2e:session-balance`、`mise run test:route:selection`、`mise run test:route:provider-selection`、`mise run test:route:cooldown`、`mise run test:e2e:gateway-page`
 
 ## 工作方式
 

@@ -92,7 +92,7 @@ extend:
 
 - `mise run typecheck`
 - `mise run check:admin`（fail 必须为 0）
-- `mise run test:models:dialect`、`mise run test:catalog:billing`、`mise run test:catalog:persist`、`mise run test:model-catalog`、`mise run test:model-overrides`、`mise run test:model-traits`
+- `mise run test:router:catalog-routes`、`mise run test:catalog:catalog-billing`、`mise run test:catalog:catalog-cache`、`mise run test:catalog:model-catalog`、`mise run test:admin:service:models`、`mise run test:catalog:common-model-traits`
 
 ## 工作方式
 
