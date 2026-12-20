@@ -141,6 +141,10 @@ test('聊天流后端契约：工具调用经真入口打到 /mcp/<server>，工
     expect(frames.length).toBeGreaterThan(0);
     expect(frames[0]?.event).toBe('start');
     const events = frames.map((frame) => frame.event);
+    // 先钉住「这一轮真的走到模型上游」：没有上游请求的 SSE 只是网关自己空转。
+    const errorFrame = frames.find((frame) => frame.event === 'error');
+    expect(errorFrame, `聊天流报了错误，没走到工具/回答：${errorFrame?.data}`).toBeUndefined();
+    expect(model.hits.length, '模型上游应收到请求（第一轮）').toBeGreaterThanOrEqual(1);
     for (const expected of ['step', 'text_delta', 'reasoning_delta', 'tool_call', 'tool_result', 'finish']) {
       expect(events, `SSE 里应有 ${expected} 事件`).toContain(expected);
     }

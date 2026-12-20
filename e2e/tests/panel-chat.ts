@@ -226,7 +226,9 @@ export async function startFakeChatModel(script: ChatScript): Promise<FakeChatMo
         res.end(JSON.stringify({ error: { message: `e2e fake model script failed: ${String(error)}` } }));
         return;
       }
-      const streaming = parsed.stream !== false;
+      // 只有请求里真的要流（`stream: true`）才发 SSE；`stream` 缺席就是普通补全，
+      // 要答非流式 JSON（前门与压缩那一路会这样问）。
+      const streaming = parsed.stream === true;
       try {
         if (reply.kind === 'json') {
           res.writeHead(reply.status, { 'content-type': 'application/json; charset=utf-8' });
