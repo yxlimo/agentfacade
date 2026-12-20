@@ -100,6 +100,8 @@ func capabilityToProto(c pluginrt.Capability) (adminv1.PluginCapability, bool) {
 		return adminv1.PluginCapability_PLUGIN_CAPABILITY_BENEFITS, true
 	case pluginrt.CapMcpAuth:
 		return adminv1.PluginCapability_PLUGIN_CAPABILITY_MCP_AUTH, true
+	case pluginrt.CapMcpTransform:
+		return adminv1.PluginCapability_PLUGIN_CAPABILITY_MCP_TRANSFORM, true
 	}
 	return adminv1.PluginCapability_PLUGIN_CAPABILITY_UNSPECIFIED, false
 }

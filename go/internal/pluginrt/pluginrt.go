@@ -78,6 +78,9 @@ type Manifest struct {
 	// present exactly when the module exports mcpAuthHeaders. The host refuses
 	// that export without it so the panel always has a label to show.
 	McpAuth *McpAuthManifest `json:"mcpAuth,omitempty"`
+	// McpTransform is the mcpTransform plugin registration surface (design
+	// §4.3): present exactly when the module exports a transform hook.
+	McpTransform *McpTransformManifest `json:"mcpTransform,omitempty"`
 }
 
 // QuotaManifest is Manifest.Quota: how the host matches a platform row to
@@ -93,6 +96,13 @@ type QuotaManifest struct {
 // (design §5.3). Only the label/id pair crosses to the panel; the OAuth
 // details stay inside the plugin.
 type McpAuthManifest struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+// McpTransformManifest is Manifest.McpTransform: the MCP transform hook
+// registration surface (design §4.3). The panel reads id and label.
+type McpTransformManifest struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
 }
@@ -124,6 +134,8 @@ const (
 	// login flow and the per-request header/refresh hooks, and the MCP proxy
 	// selects it by this capability only.
 	CapMcpAuth Capability = "mcp_auth"
+	// CapMcpTransform marks a plugin exporting any mcpTransform* hook.
+	CapMcpTransform Capability = "mcp_transform"
 )
 
 // capabilitiesOf maps a module's static export names to capabilities.
@@ -149,6 +161,7 @@ func capabilitiesOf(exports []string) []Capability {
 	add(CapModels, "models")
 	add(CapBenefits, "benefits")
 	add(CapMcpAuth, "mcpAuthHeaders")
+	add(CapMcpTransform, "mcpTransformCatalog", "mcpTransformRequest", "mcpTransformResult", "mcpTransformStreamFrame")
 	return caps
 }
 
@@ -472,6 +485,28 @@ func (h *Host) McpAuthPluginIDs() []string {
 		}
 		for _, c := range h.CapabilitiesOf(id) {
 			if c == CapMcpAuth {
+				out = append(out, id)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// McpTransformPluginIDs lists the active plugins that export any mcpTransform
+// hook, in the registry's deterministic list order.
+func (h *Host) McpTransformPluginIDs() []string {
+	var out []string
+	for _, p := range h.List() {
+		id := strings.TrimSpace(p.Manifest.ID)
+		if id == "" {
+			continue
+		}
+		if st, ok := h.PluginStateOf(id); ok && st != StateActive {
+			continue
+		}
+		for _, c := range h.CapabilitiesOf(id) {
+			if c == CapMcpTransform {
 				out = append(out, id)
 				break
 			}
@@ -981,6 +1016,7 @@ func validateHookExports(pr *pooledRuntime, exports []string, m Manifest) error 
 		"forward", "forwardStream", "onStreamEnd", "quotaProbe", "health",
 		"models", "benefits", "refreshSession", "catalogRefresh", "claimManual",
 		"__bindHost", "__translateFrame", "conversationIdFor", "buildChatBody", "mcpAuthHeaders", "mcpAuthRefresh",
+		"mcpTransformCatalog", "mcpTransformRequest", "mcpTransformResult", "mcpTransformStreamFrame",
 	}
 	for _, name := range functionHooks {
 		if !names[name] {
@@ -1027,6 +1063,13 @@ func validateHookExports(pr *pooledRuntime, exports []string, m Manifest) error 
 		// the descriptor would be selectable with no label to show.
 		if m.McpAuth == nil || strings.TrimSpace(m.McpAuth.ID) == "" {
 			return fmt.Errorf("pluginrt: hook %q requires manifest.mcpAuth with an id", "mcpAuthHeaders")
+		}
+	}
+	if names["mcpTransformCatalog"] || names["mcpTransformRequest"] || names["mcpTransformResult"] || names["mcpTransformStreamFrame"] {
+		// Same registration rule as mcpAuth: an exported transform hook
+		// without a manifest descriptor would be invisible to the panel.
+		if m.McpTransform == nil || strings.TrimSpace(m.McpTransform.ID) == "" {
+			return fmt.Errorf("pluginrt: mcp transform hook requires manifest.mcpTransform with an id")
 		}
 	}
 	return nil

@@ -68,6 +68,10 @@ const (
 	codeUnsupportedProtocolVersion = sdk.CodeUnsupportedProtocolVersion
 	codeUpstreamUnavailable        = -32030
 	codeMissingCredential          = -32031
+
+	// Upstream HeaderMismatch code that triggers a snapshot refresh; the
+	// entry-side mismatch keeps sdk.CodeHeaderMismatch (-32020).
+	codeUpstreamHeaderMismatch = -32001
 )
 
 func isLegacyProtocolVersion(v string) bool {

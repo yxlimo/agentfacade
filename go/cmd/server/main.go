@@ -206,6 +206,7 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 	mcpProxy := mcp.NewProxy(mcpStore, log, nil)
 	if host != nil {
 		mcpProxy.Plugins = host
+		mcpProxy.Transforms = host
 	}
 	srv := &httpapi.Server{
 		Pipe:                     pipe,

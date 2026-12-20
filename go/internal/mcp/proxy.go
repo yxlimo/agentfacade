@@ -44,9 +44,15 @@ type Proxy struct {
 	// unauthenticated request.
 	Plugins AuthPlugins
 
-	sessions     *sessionStore
-	sessionsOnce sync.Once
-	flights      refreshFlights
+	// Transforms is the mcpTransform plugin face (design §4.3). Nil means no
+	// server ever transforms traffic.
+	Transforms TransformPlugins
+
+	sessions      *sessionStore
+	sessionsOnce  sync.Once
+	flights       refreshFlights
+	snapshots     *snapshotCache
+	snapshotsOnce sync.Once
 }
 
 // NewProxy builds the production handler. A nil client means the process
@@ -218,6 +224,13 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request, serverID strin
 		return
 	}
 
+	if requestEra == eraModern && req.method == "tools/call" {
+		if perr := p.validateParamHeaders(srv, cred, req, r.Header); perr != nil {
+			perr.write(w, req.id)
+			return
+		}
+	}
+
 	var session *sessionEntry
 	if requestEra == eraLegacySession {
 		entry, ok := p.sessionStore().Lookup(srv.ID, strings.TrimSpace(r.Header.Get(HeaderSessionID)))
@@ -361,7 +374,12 @@ func validateModern(r *http.Request, req rpcRequest) *proxyError {
 		expectedName = stringAt(params, "uri")
 	}
 	if expectedName != "" || req.method == "tools/call" || req.method == "prompts/get" || req.method == "resources/read" {
-		if headerName := strings.TrimSpace(r.Header.Get(HeaderName)); headerName == "" || headerName != expectedName {
+		headerName := strings.TrimSpace(r.Header.Get(HeaderName))
+		if headerName == "" || expectedName == "" {
+			return headerMismatch("Mcp-Name does not match the request body")
+		}
+		decodedName, ok := decodeParamHeader(headerName)
+		if !ok || decodedName != expectedName {
 			return headerMismatch("Mcp-Name does not match the request body")
 		}
 	}
@@ -549,90 +567,247 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, srv store.McpSer
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	build := func(c credential) (*http.Request, []string, error) {
-		outReq, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL, bytes.NewReader(req.rawBody))
+	transformID := p.transformPluginFor(srv)
+	eff := effectiveRequest{
+		id:     req.id,
+		hasID:  req.hasID,
+		method: req.method,
+		params: req.params,
+		body:   req.rawBody,
+		url:    srv.URL,
+	}
+	transformed := false
+	if transformID != "" && req.hasID {
+		if next, ok := p.transformRequest(ctx, transformID, srv, cred, req); ok {
+			eff = next
+			transformed = true
+		}
+	}
+
+	maxBytes := srv.MaxResponseBytes
+	if maxBytes <= 0 {
+		maxBytes = 10485760
+	}
+
+	build := func(c credential, snap *toolSnapshot, overrideParams bool) (*http.Request, []string, error) {
+		outReq, err := http.NewRequestWithContext(ctx, http.MethodPost, eff.url, bytes.NewReader(eff.body))
 		if err != nil {
 			return nil, nil, err
 		}
-		return outReq, p.applyUpstreamHeaders(outReq, r.Header, srv, c, requestEra, session), nil
+		return outReq, p.applyOutboundHeaders(outReq, r.Header, srv, c, requestEra, session, eff, transformed, snap, overrideParams), nil
 	}
 
-	outReq, injected, err := build(cred)
-	if err != nil {
-		writeRPCError(w, http.StatusBadGateway, req.id, codeUpstreamUnavailable, "upstream unavailable", nil)
-		return
-	}
-	p.logger().Info("mcp request",
-		"server", srv.ID,
-		"account", cred.accountID,
-		"method", req.method,
-		"injected_headers", injected,
-	)
-
-	resp, err := p.Client.Do(outReq)
-	if err != nil {
-		p.logger().Warn("mcp upstream request failed", "server", srv.ID, "account", cred.accountID, "method", req.method)
-		writeRPCError(w, http.StatusBadGateway, req.id, codeUpstreamUnavailable, "upstream unavailable", nil)
-		return
-	}
-	if cred.oauth && resp.StatusCode == http.StatusUnauthorized {
-		// oauth 401: refresh once per server+account (concurrent requests join
-		// the same refresh) and retry the original request exactly once. A
-		// failed refresh must not resend with the stale token.
-		challenge := resp.Header.Get("WWW-Authenticate")
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
-		resp.Body.Close()
-		headers, ok := p.refresh(ctx, cred.pluginID, srv, cred.accountID, challenge)
-		if !ok {
-			p.logger().Warn("mcp oauth refresh rejected",
-				"server", srv.ID, "account", cred.accountID, "plugin", cred.pluginID)
-			writeRPCError(w, http.StatusBadGateway, req.id, codeMissingCredential,
-				"mcp credential unavailable", map[string]any{"reason": "oauth_refresh_failed"})
-			return
-		}
-		cred.headers = headers
-		outReq, injected, err = build(cred)
+	oauthTried := false
+	headerTried := false
+	overrideParams := false
+	attempts := 0
+	for {
+		attempts++
+		snap, _ := p.snapshotFor(srv, cred)
+		outReq, injected, err := build(cred, snap, overrideParams)
 		if err != nil {
 			writeRPCError(w, http.StatusBadGateway, req.id, codeUpstreamUnavailable, "upstream unavailable", nil)
 			return
 		}
-		p.logger().Info("mcp request retried after oauth refresh",
+		p.logger().Info("mcp request",
 			"server", srv.ID,
 			"account", cred.accountID,
-			"method", req.method,
+			"method", eff.method,
 			"injected_headers", injected,
 		)
-		resp, err = p.Client.Do(outReq)
+
+		resp, err := p.Client.Do(outReq)
 		if err != nil {
-			p.logger().Warn("mcp upstream request failed", "server", srv.ID, "account", cred.accountID, "method", req.method)
+			p.logger().Warn("mcp upstream request failed", "server", srv.ID, "account", cred.accountID, "method", eff.method)
 			writeRPCError(w, http.StatusBadGateway, req.id, codeUpstreamUnavailable, "upstream unavailable", nil)
 			return
 		}
-		// A second 401 falls through as the upstream's own response: the
-		// gateway does not loop refreshes.
-	}
-	defer resp.Body.Close()
+		if cred.oauth && resp.StatusCode == http.StatusUnauthorized && !oauthTried && attempts < 3 {
+			// oauth 401: refresh once per server+account (concurrent requests
+			// join the same refresh) and retry the original request once. A
+			// failed refresh must not resend with the stale token.
+			oauthTried = true
+			challenge := resp.Header.Get("WWW-Authenticate")
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+			resp.Body.Close()
+			headers, ok := p.refresh(ctx, cred.pluginID, srv, cred.accountID, challenge)
+			if !ok {
+				p.logger().Warn("mcp oauth refresh rejected",
+					"server", srv.ID, "account", cred.accountID, "plugin", cred.pluginID)
+				writeRPCError(w, http.StatusBadGateway, req.id, codeMissingCredential,
+					"mcp credential unavailable", map[string]any{"reason": "oauth_refresh_failed"})
+				return
+			}
+			cred.headers = headers
+			p.logger().Info("mcp request retried after oauth refresh",
+				"server", srv.ID, "account", cred.accountID, "method", eff.method)
+			continue
+		}
 
-	if requestEra == eraLegacyInitialize {
-		p.forwardInitialize(w, req.id, srv, resp)
+		if requestEra == eraLegacyInitialize {
+			p.forwardInitialize(w, req.id, srv, resp)
+			resp.Body.Close()
+			return
+		}
+		contentType := resp.Header.Get("Content-Type")
+		if isEventStream(contentType) {
+			if transformID != "" {
+				p.forwardSSETransform(w, ctx, srv, cred, transformID, eff.method, resp, contentType)
+			} else {
+				p.forwardSSE(w, resp, contentType)
+			}
+			resp.Body.Close()
+			return
+		}
+		if !p.shouldBufferResponse(eff.method, contentType, requestEra, transformID) {
+			if contentType != "" {
+				w.Header().Set("Content-Type", contentType)
+			}
+			w.WriteHeader(resp.StatusCode)
+			_, copyErr := io.Copy(w, resp.Body)
+			resp.Body.Close()
+			if copyErr == nil {
+				p.logger().Info("mcp response", "server", srv.ID, "account", cred.accountID, "method", eff.method, "status", resp.StatusCode)
+			}
+			return
+		}
+		body, tooLarge, readErr := readLimited(resp.Body, maxBytes)
+		resp.Body.Close()
+		if tooLarge {
+			writeRPCError(w, http.StatusBadGateway, req.id, codeUpstreamUnavailable, "upstream response too large", nil)
+			return
+		}
+		if readErr != nil {
+			p.logger().Warn("mcp upstream read failed", "server", srv.ID, "account", cred.accountID, "method", eff.method)
+			writeRPCError(w, http.StatusBadGateway, req.id, codeUpstreamUnavailable, "upstream unavailable", nil)
+			return
+		}
+		if requestEra == eraModern && eff.method == "tools/call" && !headerTried && attempts < 3 && isHeaderMismatchBody(body) {
+			// Upstream rejected param headers: refresh tools/list once and
+			// retry the original request once with recomputed Mcp-Param-*.
+			headerTried = true
+			if _, ok := p.refreshToolsList(ctx, srv, cred, eff.url, maxBytes); !ok {
+				p.writeBufferedResponse(w, resp, body)
+				return
+			}
+			overrideParams = true
+			continue
+		}
+		if eff.method == "tools/list" && resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
+			p.updateSnapshotFromToolsListPage(srv, cred, requestCursorOf(eff.params), body)
+		}
+		outBody := body
+		if transformID != "" {
+			outBody = p.transformResponseBody(ctx, transformID, srv, cred.accountID, eff.method, resp.StatusCode, body)
+		}
+		p.writeBufferedResponse(w, resp, outBody)
+		p.logger().Info("mcp response", "server", srv.ID, "account", cred.accountID, "method", eff.method, "status", resp.StatusCode)
 		return
-	}
-	contentType := resp.Header.Get("Content-Type")
-	if isEventStream(contentType) {
-		p.forwardSSE(w, resp, contentType)
-		return
-	}
-	if contentType != "" {
-		w.Header().Set("Content-Type", contentType)
-	}
-	w.WriteHeader(resp.StatusCode)
-	_, copyErr := io.Copy(w, resp.Body)
-	if copyErr == nil {
-		p.logger().Info("mcp response", "server", srv.ID, "account", cred.accountID, "method", req.method, "status", resp.StatusCode)
 	}
 }
 
-func (p *Proxy) applyUpstreamHeaders(outReq *http.Request, client http.Header, srv store.McpServerRow, cred credential, requestEra era, session *sessionEntry) []string {
+func (p *Proxy) writeBufferedResponse(w http.ResponseWriter, resp *http.Response, body []byte) {
+	if contentType := resp.Header.Get("Content-Type"); contentType != "" {
+		w.Header().Set("Content-Type", contentType)
+	}
+	w.WriteHeader(resp.StatusCode)
+	_, _ = w.Write(body)
+}
+
+func isJSONResponseContentType(contentType string) bool {
+	if strings.TrimSpace(contentType) == "" {
+		return true
+	}
+	media, _, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		return false
+	}
+	media = strings.ToLower(media)
+	return media == "application/json" || strings.HasSuffix(media, "+json")
+}
+
+func (p *Proxy) shouldBufferResponse(method, contentType string, requestEra era, transformID string) bool {
+	if isEventStream(contentType) {
+		return false
+	}
+	if !isJSONResponseContentType(contentType) {
+		return false
+	}
+	if method == "tools/list" {
+		return true
+	}
+	if requestEra == eraModern && method == "tools/call" {
+		return true
+	}
+	return transformID != ""
+}
+
+// refreshToolsList issues one internal modern tools/list request with the
+// current account credential and refreshes the snapshot. Any non-200 or parse
+// failure reports false so the caller passes the upstream HeaderMismatch back.
+func (p *Proxy) refreshToolsList(ctx context.Context, srv store.McpServerRow, cred credential, upstreamURL string, maxBytes int64) (*toolSnapshot, bool) {
+	body := []byte(`{"jsonrpc":"2.0","id":"gateway-tools-list-refresh","method":"tools/list","params":{"_meta":{"` + MetaKeyProtocolVersion + `":"` + ModernProtocolVersion + `","` + MetaKeyClientCapabilities + `":{}}}}`)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, upstreamURL, bytes.NewReader(body))
+	if err != nil {
+		p.logger().Warn("mcp tools/list refresh failed", "server", srv.ID, "reason", "request_build")
+		return nil, false
+	}
+	req.Header.Set(HeaderProtocolVersion, ModernProtocolVersion)
+	req.Header.Set(HeaderMethod, "tools/list")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	p.injectAuthHeaders(req, srv, cred, eraModern, nil)
+	resp, err := p.Client.Do(req)
+	if err != nil {
+		p.logger().Warn("mcp tools/list refresh failed", "server", srv.ID, "reason", "upstream_error")
+		return nil, false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		p.logger().Warn("mcp tools/list refresh failed", "server", srv.ID, "reason", "non_200_status", "status_code", resp.StatusCode)
+		return nil, false
+	}
+	if isEventStream(resp.Header.Get("Content-Type")) {
+		p.logger().Warn("mcp tools/list refresh failed", "server", srv.ID, "reason", "event_stream")
+		return nil, false
+	}
+	payload, tooLarge, readErr := readLimited(resp.Body, maxBytes)
+	if readErr != nil || tooLarge {
+		p.logger().Warn("mcp tools/list refresh failed", "server", srv.ID, "reason", "body_read")
+		return nil, false
+	}
+	var envelope map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &envelope); err != nil || envelope == nil {
+		p.logger().Warn("mcp tools/list refresh failed", "server", srv.ID, "reason", "invalid_json")
+		return nil, false
+	}
+	if _, hasError := envelope["error"]; hasError {
+		p.logger().Warn("mcp tools/list refresh failed", "server", srv.ID, "reason", "rpc_error")
+		return nil, false
+	}
+	rawResult, ok := envelope["result"]
+	if !ok {
+		p.logger().Warn("mcp tools/list refresh failed", "server", srv.ID, "reason", "missing_result")
+		return nil, false
+	}
+	page, err := parseToolListResult(rawResult)
+	if err != nil {
+		p.logger().Warn("mcp tools/list refresh failed", "server", srv.ID, "reason", "invalid_result")
+		return nil, false
+	}
+	stored := p.storeSnapshot(srv, cred, "", page)
+	return stored, true
+}
+
+func (p *Proxy) injectAuthHeaders(outReq *http.Request, srv store.McpServerRow, cred credential, requestEra era, session *sessionEntry) []string {
+	return applyCredentialHeaders(outReq, srv, cred, requestEra, session)
+}
+
+// applyOutboundHeaders copies safe client headers, applies plugin-supplied
+// request transform headers, recomputes protocol headers when needed, and
+// injects the account credential last so nothing can override it.
+func (p *Proxy) applyOutboundHeaders(outReq *http.Request, client http.Header, srv store.McpServerRow, cred credential, requestEra era, session *sessionEntry, eff effectiveRequest, transformed bool, snap *toolSnapshot, overrideParams bool) []string {
+	skipProtocol := transformed || overrideParams
 	for name, values := range client {
 		lower := strings.ToLower(name)
 		// The client-held session id never crosses to the upstream: legacy
@@ -644,10 +819,75 @@ func (p *Proxy) applyUpstreamHeaders(outReq *http.Request, client http.Header, s
 		if !forwardableHeader(lower) {
 			continue
 		}
+		if skipProtocol && isProtocolHeaderName(lower) {
+			continue
+		}
 		for _, value := range values {
 			outReq.Header.Add(name, value)
 		}
 	}
+	if transformed {
+		for name, value := range eff.extraHeaders {
+			outReq.Header.Set(name, value)
+		}
+	}
+	if transformed || overrideParams {
+		deleteProtocolHeaders(outReq.Header)
+		if eff.method != "" {
+			outReq.Header.Set(HeaderMethod, eff.method)
+		}
+		if name := effectiveRequestName(eff); name != "" {
+			outReq.Header.Set(HeaderName, name)
+		}
+		params := effectiveParamsObject(eff.params)
+		toolName := stringAt(params, "name")
+		if eff.method == "tools/call" && snap != nil && toolName != "" {
+			for headerName, value := range paramHeaderValuesFromSnapshot(snap, toolName, params["arguments"]) {
+				outReq.Header.Set(headerName, value)
+			}
+		}
+	}
+	return applyCredentialHeaders(outReq, srv, cred, requestEra, session)
+}
+
+func isProtocolHeaderName(lower string) bool {
+	if lower == strings.ToLower(HeaderMethod) || lower == strings.ToLower(HeaderName) {
+		return true
+	}
+	return strings.HasPrefix(lower, strings.ToLower(paramHeaderPrefix))
+}
+
+func deleteProtocolHeaders(h http.Header) {
+	for name := range h {
+		if isProtocolHeaderName(strings.ToLower(name)) {
+			delete(h, name)
+		}
+	}
+}
+
+func effectiveParamsObject(params json.RawMessage) map[string]json.RawMessage {
+	obj, perr := paramsObject(params)
+	if perr != nil {
+		return nil
+	}
+	return obj
+}
+
+func effectiveRequestName(eff effectiveRequest) string {
+	params := effectiveParamsObject(eff.params)
+	if params == nil {
+		return ""
+	}
+	switch eff.method {
+	case "tools/call", "prompts/get":
+		return stringAt(params, "name")
+	case "resources/read":
+		return stringAt(params, "uri")
+	}
+	return ""
+}
+
+func applyCredentialHeaders(outReq *http.Request, srv store.McpServerRow, cred credential, requestEra era, session *sessionEntry) []string {
 	if cred.oauth {
 		// oauth mode sends exactly the plugin's headers: the platform template
 		// and the account API key belong to the other mode and must not leak
