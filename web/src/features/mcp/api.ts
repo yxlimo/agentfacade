@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import {
   AddMcpServerRequestSchema,
   DeleteMcpServerRequestSchema,
+  ListAccountsRequestSchema,
   ListMcpServersRequestSchema,
   UpdateMcpServerRequestSchema,
 } from '@/gen/agentfacade/admin/v1/admin_pb'
@@ -14,6 +15,21 @@ import { invalidateServerData } from '@/lib/server-data'
 import i18n from '@/lib/i18n'
 
 export const mcpKeys = queryKeys.mcpServers
+
+/**
+ * Accounts attached to one MCP platform. ListAccounts returns every account;
+ * the dialog filters by platform because the proxy only sees accounts whose
+ * platform id is the server id.
+ */
+export function useMcpAccounts(enabled: boolean) {
+  const client = useAdminClient()
+  return useQuery({
+    queryKey: queryKeys.accounts.all,
+    queryFn: () =>
+      client.listAccounts(create(ListAccountsRequestSchema)),
+    enabled,
+  })
+}
 
 /** Every registered MCP server row. */
 export function useMcpServers() {

@@ -87,6 +87,7 @@ import (
 	"agentfacade/internal/httpauth"
 	"agentfacade/internal/ir"
 	"agentfacade/internal/kinds"
+	"agentfacade/internal/mcp"
 	"agentfacade/internal/pipeline"
 	"agentfacade/internal/routing"
 	"agentfacade/internal/store"
@@ -220,6 +221,7 @@ type Server struct {
 	// recording active.
 	ResponseHistoryEnabledOf func(ctx context.Context) bool
 	AdminToken               string
+	MCP                      *mcp.Proxy
 	// PanelDist, when non-empty, is the built panel directory (web/dist)
 	// served under /admin/ — the TS staticMiddleware face. Empty → no
 	// panel routes at all: /admin/* falls to the 404 catch-all, exactly
@@ -356,6 +358,14 @@ func (s *Server) Handler() http.Handler {
 	r.Post("/anthropic/v1/messages", s.requireGatewayAPIKey(s.forward(dialect.DialectAnthropic)))
 	r.Post("/google/v1beta/models/{model}:generateContent", s.requireGatewayAPIKey(s.geminiForward(false)))
 	r.Post("/google/v1beta/models/{model}:streamGenerateContent", s.requireGatewayAPIKey(s.geminiForward(true)))
+	// Per-server MCP proxy (design §4.1): N registered upstreams produce N
+	// endpoints, each behind the same gateway API KEY gate. The proxy itself
+	// answers non-POST with 405 and unknown servers with 404.
+	if s.MCP != nil {
+		r.Handle("/mcp/{server}", s.requireGatewayAPIKey(func(w http.ResponseWriter, req *http.Request) {
+			s.MCP.ServeHTTP(w, req, chi.URLParam(req, "server"))
+		}))
+	}
 	// testharness ownership probe (judgement ②): our token → 404
 	// "unimplemented"; anything else → 401. Replaced by the real Connect
 	// admin service in a later order.

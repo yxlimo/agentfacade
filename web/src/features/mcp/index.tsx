@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { Pencil, Plus, Trash2, Users } from 'lucide-react'
 import { PageShell } from '@/components/layout/page-shell'
 import {
   EmptyState,
@@ -43,6 +43,7 @@ import {
   useUpdateMcpServer,
   type McpServerInput,
 } from './api'
+import { McpAccountsDialog } from './accounts-dialog'
 
 type DialogState =
   | { mode: 'add' }
@@ -61,6 +62,7 @@ export function McpPage() {
   const updateServer = useUpdateMcpServer()
   const deleteServer = useDeleteMcpServer()
   const [dialog, setDialog] = useState<DialogState>(null)
+  const [accountsFor, setAccountsFor] = useState<McpServer | null>(null)
 
   const openAdd = () => {
     addServer.reset()
@@ -153,6 +155,16 @@ export function McpPage() {
                     <TableCell>
                       <div className='flex items-center justify-end gap-1'>
                         <Button
+                          type='button'
+                          size='sm'
+                          variant='ghost'
+                          aria-label={`${t('mcp.accountsButton')} ${server.label || server.id}`}
+                          onClick={() => setAccountsFor(server)}
+                        >
+                          <Users />
+                          {t('mcp.accountsButton')}
+                        </Button>
+                        <Button
                           size='icon-sm'
                           variant='ghost'
                           aria-label={t('mcp.edit')}
@@ -190,6 +202,13 @@ export function McpPage() {
           if (!open) closeDialog()
         }}
         onSubmit={submit}
+      />
+      <McpAccountsDialog
+        server={accountsFor ?? undefined}
+        open={accountsFor !== null}
+        onOpenChange={(open) => {
+          if (!open) setAccountsFor(null)
+        }}
       />
     </PageShell>
   )

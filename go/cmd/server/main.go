@@ -61,6 +61,7 @@ import (
 	"agentfacade/internal/dialect"
 	"agentfacade/internal/httpapi"
 	"agentfacade/internal/logx"
+	"agentfacade/internal/mcp"
 	"agentfacade/internal/pipeline"
 	"agentfacade/internal/pluginrt"
 	"agentfacade/internal/routing"
@@ -192,6 +193,13 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 	// 启动轮询再刷新。失败只打 WARN（SeedCatalogAtStartup 内部记）。
 	svc.SeedCatalogAtStartup(context.Background())
 	adminPath, adminHandler := admin.NewServerForService(svc)
+	// MCP proxy reads platforms/accounts through the same store as the
+	// gateway. Build a typed nil when the store is disabled so the proxy
+	// answers upstream_unavailable instead of panicking.
+	var mcpStore mcp.Store
+	if st != nil {
+		mcpStore = st
+	}
 	srv := &httpapi.Server{
 		Pipe:                     pipe,
 		Upstream:                 up,
@@ -199,6 +207,7 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 		Models:                   modelsListerOf(svc),
 		AggregateModels:          aggregateListerOf(svc),
 		AdminToken:               token,
+		MCP:                      mcp.NewProxy(mcpStore, log, nil),
 		PanelDist:                panelDistDir(),
 		RoutingSelector:          routingSelectorOf(st, log),
 		Usage:                    usageRecorderOf(st),
