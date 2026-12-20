@@ -221,7 +221,11 @@ type Server struct {
 	// recording active.
 	ResponseHistoryEnabledOf func(ctx context.Context) bool
 	AdminToken               string
-	MCP                      *mcp.Proxy
+	// Chat, when set, serves POST /admin/chat/stream behind the admin bearer
+	// gate. It is mounted before the panel static routes so the endpoint
+	// never collides with the SPA fallback.
+	Chat http.Handler
+	MCP  *mcp.Proxy
 	// MCPOAuthCallback answers GET /mcp/oauth/callback. The admin service
 	// injects it (it owns the pending login cache and the plugin dispatch);
 	// httpapi never reads the login store itself and never echoes the query.
@@ -379,6 +383,9 @@ func (s *Server) Handler() http.Handler {
 	// "unimplemented"; anything else → 401. Replaced by the real Connect
 	// admin service in a later order.
 	r.Post("/agentfacade.admin.v1.AdminService/{method}", s.probe)
+	if s.Chat != nil {
+		r.Handle("/admin/chat/stream", s.requireAdmin(s.Chat))
+	}
 	// Panel static hosting (TS console.ts staticMiddleware): /admin →
 	// /admin/, files under PanelDist, SPA fallback to index.html; the
 	// /assets/ root spelling too (base="/" builds). No admin token on
@@ -1177,6 +1184,18 @@ func (s *Server) probe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusNotFound, map[string]string{
 		"code":    "unimplemented",
 		"message": "method not implemented",
+	})
+}
+
+// requireAdmin gates the admin chat stream with the same bearer token rule
+// as the Connect admin service. Empty AdminToken fails closed.
+func (s *Server) requireAdmin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.AdminToken == "" || !validBearer(r, s.AdminToken) {
+			writeErr(w, http.StatusUnauthorized, "unauthenticated", "invalid admin token")
+			return
+		}
+		next.ServeHTTP(w, r)
 	})
 }
 

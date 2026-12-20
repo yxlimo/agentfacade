@@ -1,0 +1,331 @@
+package admin
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+
+	"connectrpc.com/connect"
+
+	adminv1 "agentfacade/gen/agentfacade/admin/v1"
+	"agentfacade/internal/pipeline"
+	"agentfacade/internal/store"
+)
+
+// AgentHeaderView is the agent-chat projection of one MCP header template.
+// Sensitive header values are masked unless they only carry the {api-key}
+// reference placeholder: the chat model must never see literal credentials.
+type AgentHeaderView struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// AgentMCPServerView is the model-visible view of one MCP server.
+type AgentMCPServerView struct {
+	ID               string            `json:"id"`
+	Label            string            `json:"label"`
+	URL              string            `json:"url"`
+	AuthMode         string            `json:"authMode,omitempty"`
+	TimeoutMs        int64             `json:"timeoutMs,omitempty"`
+	MaxResponseBytes int64             `json:"maxResponseBytes,omitempty"`
+	Enabled          bool              `json:"enabled"`
+	Builtin          bool              `json:"builtin,omitempty"`
+	Headers          []AgentHeaderView `json:"headers,omitempty"`
+	HeaderNames      []string          `json:"headerNames,omitempty"`
+	PluginIDs        []string          `json:"pluginIds,omitempty"`
+	CreatedAt        int64             `json:"createdAt,omitempty"`
+	UpdatedAt        int64             `json:"updatedAt,omitempty"`
+}
+
+// AgentMCPServerSpec is the agent-chat write input for MCP servers.
+type AgentMCPServerSpec struct {
+	ID               string
+	NewID            string
+	Label            string
+	URL              string
+	AuthMode         string
+	TimeoutMs        int64
+	MaxResponseBytes int64
+	Enabled          *bool
+	Headers          []AgentHeaderView
+	PluginIDs        []string
+}
+
+func sensitiveHeaderName(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	switch lower {
+	case "authorization", "proxy-authorization", "x-api-key", "api-key", "cookie", "set-cookie":
+		return true
+	}
+	for _, word := range []string{"token", "secret", "key", "password", "credential"} {
+		if strings.Contains(lower, word) {
+			return true
+		}
+	}
+	return false
+}
+
+func maskHeaderValue(name, value string) string {
+	if sensitiveHeaderName(name) && !strings.Contains(value, "{api-key}") {
+		return "[redacted]"
+	}
+	return value
+}
+
+func validateAgentHeaders(headers []AgentHeaderView) error {
+	for _, h := range headers {
+		if sensitiveHeaderName(h.Name) && !strings.Contains(h.Value, "{api-key}") {
+			return adminErr(codePlatformHeadersValueInvalid, connect.CodeInvalidArgument,
+				"header "+h.Name+" must reference {api-key}; literal credentials are not accepted")
+		}
+	}
+	return nil
+}
+
+func agentViewFromProto(srv *adminv1.McpServer) AgentMCPServerView {
+	view := AgentMCPServerView{
+		ID:               srv.GetId(),
+		Label:            srv.GetLabel(),
+		URL:              srv.GetUrl(),
+		AuthMode:         srv.GetAuthMode(),
+		TimeoutMs:        srv.GetTimeoutMs(),
+		MaxResponseBytes: srv.GetMaxResponseBytes(),
+		Enabled:          srv.GetEnabled(),
+		Builtin:          srv.GetBuiltin(),
+		PluginIDs:        append([]string(nil), srv.GetPluginIds()...),
+		CreatedAt:        srv.GetCreatedAt(),
+		UpdatedAt:        srv.GetUpdatedAt(),
+	}
+	for _, h := range srv.GetHeaders() {
+		if h == nil || h.GetName() == "" {
+			continue
+		}
+		view.HeaderNames = append(view.HeaderNames, h.GetName())
+		view.Headers = append(view.Headers, AgentHeaderView{
+			Name:  h.GetName(),
+			Value: maskHeaderValue(h.GetName(), h.GetValue()),
+		})
+	}
+	return view
+}
+
+// AgentListMcpServers exposes the MCP management list to agent chat with
+// sensitive header values masked.
+func (s *service) AgentListMcpServers(ctx context.Context) ([]AgentMCPServerView, error) {
+	resp, err := s.ListMcpServers(ctx, connect.NewRequest(&adminv1.ListMcpServersRequest{}))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AgentMCPServerView, 0, len(resp.Msg.GetServers()))
+	for _, srv := range resp.Msg.GetServers() {
+		out = append(out, agentViewFromProto(srv))
+	}
+	return out, nil
+}
+
+func protoHeadersOf(headers []AgentHeaderView) []*adminv1.HeaderTemplate {
+	out := make([]*adminv1.HeaderTemplate, 0, len(headers))
+	for _, h := range headers {
+		out = append(out, &adminv1.HeaderTemplate{Name: h.Name, Value: h.Value})
+	}
+	return out
+}
+
+// AgentAddMcpServer reuses AddMcpServer validation and rejects literal
+// credential header values instead of persisting them from chat.
+func (s *service) AgentAddMcpServer(ctx context.Context, spec AgentMCPServerSpec) (AgentMCPServerView, error) {
+	if err := validateAgentHeaders(spec.Headers); err != nil {
+		return AgentMCPServerView{}, err
+	}
+	resp, err := s.AddMcpServer(ctx, connect.NewRequest(&adminv1.AddMcpServerRequest{
+		Id:               spec.ID,
+		Label:            spec.Label,
+		Url:              spec.URL,
+		AuthMode:         spec.AuthMode,
+		TimeoutMs:        spec.TimeoutMs,
+		MaxResponseBytes: spec.MaxResponseBytes,
+		Enabled:          spec.Enabled,
+		Headers:          protoHeadersOf(spec.Headers),
+		PluginIds:        spec.PluginIDs,
+	}))
+	if err != nil {
+		return AgentMCPServerView{}, err
+	}
+	return agentViewFromProto(resp.Msg.GetServer()), nil
+}
+
+// AgentUpdateMcpServer fills omitted fields from the stored row and forwards
+// to UpdateMcpServer so validation, auth-mode cleanup and rename rules stay
+// in one place.
+func (s *service) AgentUpdateMcpServer(ctx context.Context, id string, spec AgentMCPServerSpec) (AgentMCPServerView, error) {
+	st := s.mcpStoreOf()
+	if st == nil {
+		return AgentMCPServerView{}, connect.NewError(connect.CodeUnimplemented, errors.New("admin: mcp store not wired"))
+	}
+	if len(spec.Headers) > 0 || len(spec.PluginIDs) > 0 {
+		return AgentMCPServerView{}, adminErr(codePlatformHeadersValueInvalid, connect.CodeInvalidArgument,
+			"mcp_update_server cannot change headers or pluginIds")
+	}
+	existing, found, err := st.GetMcpServer(ctx, strings.TrimSpace(id))
+	if err != nil {
+		return AgentMCPServerView{}, connect.NewError(connect.CodeInternal, err)
+	}
+	if !found {
+		return AgentMCPServerView{}, adminErr(codeMcpServerNotFound, connect.CodeNotFound, "no mcp server "+id)
+	}
+	label := strings.TrimSpace(spec.Label)
+	if label == "" {
+		label = existing.Label
+	}
+	endpoint := strings.TrimSpace(spec.URL)
+	if endpoint == "" {
+		endpoint = existing.URL
+	}
+	authMode := strings.TrimSpace(spec.AuthMode)
+	if authMode == "" {
+		authMode = existing.AuthMode
+	}
+	timeoutReq := spec.TimeoutMs
+	if timeoutReq == 0 {
+		timeoutReq = existing.TimeoutMs
+	}
+	maxBytesReq := spec.MaxResponseBytes
+	if maxBytesReq == 0 {
+		maxBytesReq = existing.MaxResponseBytes
+	}
+	req := &adminv1.UpdateMcpServerRequest{
+		Id:               id,
+		Label:            label,
+		Url:              endpoint,
+		AuthMode:         authMode,
+		TimeoutMs:        timeoutReq,
+		MaxResponseBytes: maxBytesReq,
+		Enabled:          spec.Enabled,
+	}
+	if next := strings.TrimSpace(spec.NewID); next != "" && next != id {
+		req.NewId = &next
+	}
+	resp, err := s.UpdateMcpServer(ctx, connect.NewRequest(req))
+	if err != nil {
+		return AgentMCPServerView{}, err
+	}
+	return agentViewFromProto(resp.Msg.GetServer()), nil
+}
+
+// AgentDeleteMcpServer reuses the thorough account/credential cleanup path.
+func (s *service) AgentDeleteMcpServer(ctx context.Context, id string) error {
+	_, err := s.DeleteMcpServer(ctx, connect.NewRequest(&adminv1.DeleteMcpServerRequest{Id: id}))
+	return err
+}
+
+type agentModelResolver interface {
+	Resolve(ctx context.Context, published string) (pipeline.Resolved, error)
+}
+
+// AgentModelInfo reports whether the published model exists and whether it
+// supports tool calls. Unknown models are reported as exists=false so the chat
+// handler answers 404 before opening SSE.
+func (s *service) AgentModelInfo(ctx context.Context, model string) (bool, bool, error) {
+	if r, ok := s.deps.Catalog.(agentModelResolver); ok {
+		if _, err := r.Resolve(ctx, model); err != nil {
+			if errors.Is(err, pipeline.ErrUnknownModel) {
+				return false, false, nil
+			}
+			var me *pipeline.ModelError
+			if errors.As(err, &me) {
+				return false, false, nil
+			}
+			return false, false, err
+		}
+	}
+	for _, entry := range s.ListAggregateCatalog(ctx) {
+		if entry.ID == model {
+			return true, entry.ToolCall, nil
+		}
+	}
+	for _, m := range s.ListSeededModels(ctx) {
+		if m.ID == model {
+			if m.HasTraits {
+				if v, ok := m.Traits["toolCall"].(bool); ok {
+					return true, v, nil
+				}
+			}
+			return true, true, nil
+		}
+	}
+	return false, false, nil
+}
+
+// AgentScrubCredentialText is the exported scrubber shared with agent chat.
+func AgentScrubCredentialText(text string, values []string) string {
+	return scrubCredentialText(text, values)
+}
+
+// AgentSecretLister is the store face AgentCredentialValues reads.
+type AgentSecretLister interface {
+	ListSecrets(ctx context.Context, prefix string) ([]store.SecretRow, error)
+}
+
+func collectJSONStringValues(raw json.RawMessage, out *[]string) {
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return
+	}
+	var walk func(any)
+	walk = func(node any) {
+		switch x := node.(type) {
+		case string:
+			if len(x) >= 4 {
+				*out = append(*out, x)
+			}
+		case []any:
+			for _, item := range x {
+				walk(item)
+			}
+		case map[string]any:
+			for _, item := range x {
+				walk(item)
+			}
+		}
+	}
+	walk(v)
+}
+
+// AgentCredentialValues collects every stored secret string plus the gateway
+// API keys so chat SSE text, tool results, errors and logs can scrub them.
+func AgentCredentialValues(ctx context.Context, st AgentSecretLister, gatewayKeys []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(gatewayKeys)+8)
+	add := func(v string) {
+		if v == "" || seen[v] {
+			return
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	for _, k := range gatewayKeys {
+		add(k)
+	}
+	if st == nil {
+		return out
+	}
+	rows, err := st.ListSecrets(ctx, "")
+	if err != nil {
+		return out
+	}
+	for _, row := range rows {
+		collectJSONStringValues(json.RawMessage(row.Data), &out)
+	}
+	// collectJSONStringValues appended directly; dedupe while preserving order.
+	deduped := out[:0]
+	seen = map[string]bool{}
+	for _, v := range out {
+		if v == "" || seen[v] {
+			continue
+		}
+		seen[v] = true
+		deduped = append(deduped, v)
+	}
+	return deduped
+}

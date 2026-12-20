@@ -1,0 +1,353 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"agentfacade/internal/admin"
+	"agentfacade/internal/agentchat"
+	"agentfacade/internal/dialect"
+	"agentfacade/internal/ir"
+	"agentfacade/internal/pipeline"
+	"agentfacade/internal/pluginrt"
+	"agentfacade/internal/routing"
+	"agentfacade/internal/store"
+	"agentfacade/internal/webaccess"
+)
+
+type agentChatAdminService interface {
+	AgentModelInfo(ctx context.Context, model string) (bool, bool, error)
+	AgentListMcpServers(ctx context.Context) ([]admin.AgentMCPServerView, error)
+	AgentAddMcpServer(ctx context.Context, spec admin.AgentMCPServerSpec) (admin.AgentMCPServerView, error)
+	AgentUpdateMcpServer(ctx context.Context, id string, spec admin.AgentMCPServerSpec) (admin.AgentMCPServerView, error)
+	AgentDeleteMcpServer(ctx context.Context, id string) error
+}
+
+type agentChatAdminAdapter struct {
+	svc agentChatAdminService
+}
+
+func headerViewsFromAdmin(in []admin.AgentHeaderView) []agentchat.HeaderView {
+	out := make([]agentchat.HeaderView, 0, len(in))
+	for _, h := range in {
+		out = append(out, agentchat.HeaderView{Name: h.Name, Value: h.Value})
+	}
+	return out
+}
+
+func headerViewsToAdmin(in []agentchat.HeaderView) []admin.AgentHeaderView {
+	out := make([]admin.AgentHeaderView, 0, len(in))
+	for _, h := range in {
+		out = append(out, admin.AgentHeaderView{Name: h.Name, Value: h.Value})
+	}
+	return out
+}
+
+func agentMCPServerViewFromAdmin(v admin.AgentMCPServerView) agentchat.MCPServerView {
+	return agentchat.MCPServerView{
+		ID:               v.ID,
+		Label:            v.Label,
+		URL:              v.URL,
+		AuthMode:         v.AuthMode,
+		TimeoutMs:        v.TimeoutMs,
+		MaxResponseBytes: v.MaxResponseBytes,
+		Enabled:          v.Enabled,
+		Builtin:          v.Builtin,
+		Headers:          headerViewsFromAdmin(v.Headers),
+		HeaderNames:      append([]string(nil), v.HeaderNames...),
+		PluginIDs:        append([]string(nil), v.PluginIDs...),
+		CreatedAt:        v.CreatedAt,
+		UpdatedAt:        v.UpdatedAt,
+	}
+}
+
+func agentMCPServerSpecToAdmin(spec agentchat.MCPServerSpec) admin.AgentMCPServerSpec {
+	return admin.AgentMCPServerSpec{
+		ID:               spec.ID,
+		NewID:            spec.NewID,
+		Label:            spec.Label,
+		URL:              spec.URL,
+		AuthMode:         spec.AuthMode,
+		TimeoutMs:        spec.TimeoutMs,
+		MaxResponseBytes: spec.MaxResponseBytes,
+		Enabled:          spec.Enabled,
+		Headers:          headerViewsToAdmin(spec.Headers),
+		PluginIDs:        spec.PluginIDs,
+	}
+}
+
+func (a agentChatAdminAdapter) ModelInfo(ctx context.Context, model string) (agentchat.ModelInfo, error) {
+	exists, supportsTools, err := a.svc.AgentModelInfo(ctx, model)
+	if err != nil {
+		return agentchat.ModelInfo{}, err
+	}
+	return agentchat.ModelInfo{Exists: exists, SupportsTools: supportsTools}, nil
+}
+
+func (a agentChatAdminAdapter) ListMcpServers(ctx context.Context) ([]agentchat.MCPServerView, error) {
+	rows, err := a.svc.AgentListMcpServers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]agentchat.MCPServerView, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, agentMCPServerViewFromAdmin(row))
+	}
+	return out, nil
+}
+
+func (a agentChatAdminAdapter) AddMcpServer(ctx context.Context, spec agentchat.MCPServerSpec) (agentchat.MCPServerView, error) {
+	view, err := a.svc.AgentAddMcpServer(ctx, agentMCPServerSpecToAdmin(spec))
+	if err != nil {
+		return agentchat.MCPServerView{}, err
+	}
+	return agentMCPServerViewFromAdmin(view), nil
+}
+
+func (a agentChatAdminAdapter) UpdateMcpServer(ctx context.Context, id string, spec agentchat.MCPServerSpec) (agentchat.MCPServerView, error) {
+	view, err := a.svc.AgentUpdateMcpServer(ctx, id, agentMCPServerSpecToAdmin(spec))
+	if err != nil {
+		return agentchat.MCPServerView{}, err
+	}
+	return agentMCPServerViewFromAdmin(view), nil
+}
+
+func (a agentChatAdminAdapter) DeleteMcpServer(ctx context.Context, id string) error {
+	return a.svc.AgentDeleteMcpServer(ctx, id)
+}
+
+type agentChatWebAdapter struct {
+	svc *webaccess.Service
+}
+
+func (w agentChatWebAdapter) SearchAvailable(ctx context.Context) bool {
+	return w.svc != nil && w.svc.SearchAvailable(ctx)
+}
+
+func (w agentChatWebAdapter) FetchAvailable(ctx context.Context) bool {
+	return w.svc != nil && w.svc.FetchAvailable(ctx)
+}
+
+func contentText(parts []webaccess.Content) string {
+	if len(parts) == 0 {
+		return ""
+	}
+	texts := make([]string, 0, len(parts))
+	for _, c := range parts {
+		if c.Text != "" {
+			texts = append(texts, c.Text)
+		}
+	}
+	return strings.Join(texts, "\n")
+}
+
+func (w agentChatWebAdapter) Search(ctx context.Context, args json.RawMessage) (string, bool) {
+	if w.svc == nil {
+		return "web_search is not available: no search provider is configured", true
+	}
+	res := w.svc.SearchTool(ctx, args)
+	text := contentText(res.Content)
+	if text == "" && res.Error != "" {
+		text = res.Error
+	}
+	if text == "" && res.StructuredContent != nil {
+		if encoded, err := json.Marshal(res.StructuredContent); err == nil {
+			text = string(encoded)
+		}
+	}
+	isErr := res.IsError || (text == "" && res.Error != "")
+	return text, isErr
+}
+
+func (w agentChatWebAdapter) Fetch(ctx context.Context, args json.RawMessage) (string, bool) {
+	if w.svc == nil {
+		return "web_fetch is not available", true
+	}
+	res := w.svc.FetchTool(ctx, args)
+	text := contentText(res.Content)
+	if text == "" && res.Error != "" {
+		text = res.Error
+	}
+	if text == "" && res.StructuredContent != nil {
+		if encoded, err := json.Marshal(res.StructuredContent); err == nil {
+			text = string(encoded)
+		}
+	}
+	isErr := res.IsError || (text == "" && res.Error != "")
+	return text, isErr
+}
+
+// agentChatModelStreamer streams a chat-dialect request through the normal
+// routing/pipeline path. Failover is only allowed before the first event is
+// sent; once bytes reached the SSE writer a retry would duplicate output.
+type agentChatModelStreamer struct {
+	pipe     *pipeline.Pipe
+	catalog  *pipeline.Catalog
+	selector routing.Selector
+	upstream pipeline.Upstream
+}
+
+func (m *agentChatModelStreamer) StreamChat(
+	ctx context.Context,
+	model string,
+	body []byte,
+	headers map[string][]string,
+	sink func(ir.Event) error,
+) error {
+	if m.pipe == nil || m.catalog == nil {
+		return errors.New("chat model routing is not configured")
+	}
+	cands, err := m.catalog.Candidates(ctx, model)
+	if err != nil {
+		return err
+	}
+	sel := m.selector
+	if sel.Order == "" {
+		sel = pipeline.DefaultRoutingSelector()
+	}
+	var sent atomic.Bool
+	guarded := func(ev ir.Event) error {
+		sent.Store(true)
+		if sink == nil {
+			return nil
+		}
+		return sink(ev)
+	}
+	_, err = routing.Select(cands, sel, func(cd routing.Candidate) (struct{}, error) {
+		t, ok := cd.Payload.(pipeline.Target)
+		if !ok {
+			return struct{}{}, fmt.Errorf("routing candidate has no target payload")
+		}
+		fail := func(err error) error {
+			if err == nil {
+				return nil
+			}
+			if sent.Load() {
+				// Non-degradable tag after partial streaming.
+				return routing.Fail(routing.FailureClientGone, err)
+			}
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return err
+			}
+			return pipeline.TagFailure(err)
+		}
+		if t.UsePlugin(m.pipe.Host) {
+			fctx := pipeline.WithTarget(ctx, t)
+			_, _, ferr := m.pipe.ForwardStreamViaPlugin(fctx, dialect.DialectChat, body, t.PluginID, t.AccountRef, guarded)
+			return struct{}{}, fail(ferr)
+		}
+		up := t.Upstream(m.upstream)
+		up.Forwarded = headers
+		_, _, ferr := m.pipe.ForwardStream(ctx, dialect.DialectChat, body, up, guarded)
+		return struct{}{}, fail(ferr)
+	})
+	return err
+}
+
+func agentChatOutputDir() string {
+	return strings.TrimSpace(os.Getenv("FACADE_CHAT_OUTPUT_DIR"))
+}
+
+func agentChatToolTimeout() time.Duration {
+	if n := envInt("FACADE_CHAT_TOOL_TIMEOUT_MS", 0); n > 0 {
+		return time.Duration(n) * time.Millisecond
+	}
+	return 60 * time.Second
+}
+
+func agentChatExecutionMode() string {
+	return strings.TrimSpace(os.Getenv("FACADE_CHAT_TOOL_EXECUTION"))
+}
+
+func agentChatPluginDir(dataDir string) string {
+	dirs := pluginsDirs(dataDir)
+	if len(dirs) > 0 {
+		if abs, err := filepath.Abs(dirs[0]); err == nil {
+			return abs
+		}
+		return dirs[0]
+	}
+	return filepath.Join(dataDir, "plugins")
+}
+
+func newAgentChatService(
+	svc agentChatAdminService,
+	st *store.Store,
+	host *pluginrt.Host,
+	webTools *webaccess.Service,
+	catalog *pipeline.Catalog,
+	pipe *pipeline.Pipe,
+	selector routing.Selector,
+	frontUpstream pipeline.Upstream,
+	dataDir, adminToken string,
+	log *slog.Logger,
+) *agentchat.Service {
+	var storeFace agentchat.Store
+	var secretLister admin.AgentSecretLister
+	var gatewayKeys func(context.Context) []string
+	if st != nil {
+		storeFace = st
+		secretLister = st
+		gatewayKeys = func(ctx context.Context) []string {
+			return admin.GatewayAPIKeys(ctx, st)
+		}
+	}
+	requireKey := func(ctx context.Context) bool {
+		return requireAPIKeyOf(st)
+	}
+	service := &agentchat.Service{
+		Models: &agentChatModelStreamer{
+			pipe:     pipe,
+			catalog:  catalog,
+			selector: selector,
+			upstream: frontUpstream,
+		},
+		Store:         storeFace,
+		Admin:         agentChatAdminAdapter{svc: svc},
+		PluginDir:     agentChatPluginDir(dataDir),
+		WebAccess:     agentChatWebAdapter{svc: webTools},
+		OutputDir:     agentChatOutputDir(),
+		ToolTimeout:   agentChatToolTimeout(),
+		ExecutionMode: agentChatExecutionMode(),
+		Logger:        log,
+		ScrubCredential: func(text string, values []string) string {
+			return admin.AgentScrubCredentialText(text, values)
+		},
+		RequireAPIKey: requireKey,
+		GatewayAPIKeyOf: func(ctx context.Context) string {
+			if gatewayKeys == nil {
+				return ""
+			}
+			for _, k := range gatewayKeys(ctx) {
+				if strings.TrimSpace(k) != "" {
+					return k
+				}
+			}
+			return ""
+		},
+	}
+	if gatewayKeys != nil {
+		service.CredentialValues = func(ctx context.Context) []string {
+			return admin.AgentCredentialValues(ctx, secretLister, gatewayKeys(ctx))
+		}
+	}
+	if host != nil {
+		service.Plugins = agentchat.HostPluginOps{Host: host}
+	}
+	return service
+}
+
+// Ensure the adapter interfaces stay satisfied at compile time.
+var _ agentchat.Admin = agentChatAdminAdapter{}
+var _ agentchat.ModelStreamer = (*agentChatModelStreamer)(nil)
+var _ agentchat.WebAccess = agentChatWebAdapter{}
+var _ http.Handler = (*agentchat.Service)(nil)

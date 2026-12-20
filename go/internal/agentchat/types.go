@@ -1,0 +1,165 @@
+package agentchat
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"time"
+
+	"agentfacade/internal/ir"
+	"agentfacade/internal/store"
+)
+
+// ModelInfo is the preflight capability answer for one published model.
+// Exists=false maps to 404 before SSE opens; SupportsTools=false maps to 400.
+type ModelInfo struct {
+	Exists        bool
+	SupportsTools bool
+}
+
+// HeaderView is one MCP header template visible to the chat model.
+type HeaderView struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// MCPServerView is the model-visible MCP server listing.
+type MCPServerView struct {
+	ID               string       `json:"id"`
+	Label            string       `json:"label"`
+	URL              string       `json:"url"`
+	AuthMode         string       `json:"authMode,omitempty"`
+	TimeoutMs        int64        `json:"timeoutMs,omitempty"`
+	MaxResponseBytes int64        `json:"maxResponseBytes,omitempty"`
+	Enabled          bool         `json:"enabled"`
+	Builtin          bool         `json:"builtin,omitempty"`
+	Headers          []HeaderView `json:"headers,omitempty"`
+	HeaderNames      []string     `json:"headerNames,omitempty"`
+	PluginIDs        []string     `json:"pluginIds,omitempty"`
+	CreatedAt        int64        `json:"createdAt,omitempty"`
+	UpdatedAt        int64        `json:"updatedAt,omitempty"`
+}
+
+// MCPServerSpec is the write input of the MCP management tools.
+type MCPServerSpec struct {
+	ID               string
+	NewID            string
+	Label            string
+	URL              string
+	AuthMode         string
+	TimeoutMs        int64
+	MaxResponseBytes int64
+	Enabled          *bool
+	Headers          []HeaderView
+	PluginIDs        []string
+}
+
+// Admin is the chat service's dependency-injected admin face.
+type Admin interface {
+	ModelInfo(ctx context.Context, model string) (ModelInfo, error)
+	ListMcpServers(ctx context.Context) ([]MCPServerView, error)
+	AddMcpServer(ctx context.Context, spec MCPServerSpec) (MCPServerView, error)
+	UpdateMcpServer(ctx context.Context, id string, spec MCPServerSpec) (MCPServerView, error)
+	DeleteMcpServer(ctx context.Context, id string) error
+}
+
+// Store lists MCP servers bound to the gateway.
+type Store interface {
+	ListMcpServers(ctx context.Context) ([]store.McpServerRow, error)
+}
+
+// ModelStreamer forwards one chat-dialect request and emits normalized events.
+type ModelStreamer interface {
+	StreamChat(ctx context.Context, model string, body []byte, headers map[string][]string, sink func(ir.Event) error) error
+}
+
+// WebAccess is the native web_search/web_fetch face; availability gates
+// whether the tools are registered in the run snapshot at all.
+type WebAccess interface {
+	SearchAvailable(ctx context.Context) bool
+	FetchAvailable(ctx context.Context) bool
+	Search(ctx context.Context, args json.RawMessage) (text string, isError bool)
+	Fetch(ctx context.Context, args json.RawMessage) (text string, isError bool)
+}
+
+// PluginSnapshot is one plugin registry row visible to plugin_list.
+type PluginSnapshot struct {
+	ID     string `json:"id"`
+	Label  string `json:"label,omitempty"`
+	State  string `json:"state"`
+	Path   string `json:"path,omitempty"`
+	Error  string `json:"error,omitempty"`
+	API    string `json:"api,omitempty"`
+	Kind   string `json:"kind,omitempty"`
+	Login  string `json:"login,omitempty"`
+	Region string `json:"region,omitempty"`
+}
+
+// PluginOps is the plugin registry face behind plugin_list/plugin_reload.
+type PluginOps interface {
+	List(ctx context.Context) ([]PluginSnapshot, error)
+	Reload(ctx context.Context, id string) (PluginSnapshot, error)
+}
+
+// Service is the built-in agent chat backend: fixed tool snapshot, bounded
+// agent loop, SSE output.
+type Service struct {
+	Models        ModelStreamer
+	Store         Store
+	Admin         Admin
+	Plugins       PluginOps
+	PluginDir     string
+	WebAccess     WebAccess
+	OutputDir     string
+	ToolTimeout   time.Duration
+	ExecutionMode string
+	Logger        logger
+
+	ScrubCredential func(text string, values []string) string
+	CredentialValues func(ctx context.Context) []string
+	RequireAPIKey   func(ctx context.Context) bool
+	GatewayAPIKeyOf func(ctx context.Context) string
+	MCPBaseURL      func(r *http.Request) string
+	HTTPClient      *http.Client
+}
+
+// logger is the minimal slog face used here; *slog.Logger satisfies it.
+type logger interface {
+	Info(msg string, args ...any)
+	Warn(msg string, args ...any)
+	Error(msg string, args ...any)
+}
+
+// ChatMessage is one request turn; content parts are typed.
+type ChatMessage struct {
+	Role    string     `json:"role"`
+	Content []ChatPart `json:"content"`
+}
+
+// ChatPart covers text, reasoning, tool-call (with optional replayed result)
+// and tool-result parts.
+type ChatPart struct {
+	Type       string          `json:"type"`
+	Text       string          `json:"text,omitempty"`
+	ToolCallID string          `json:"toolCallId,omitempty"`
+	ToolName   string          `json:"toolName,omitempty"`
+	Args       json.RawMessage `json:"args,omitempty"`
+	Result     json.RawMessage `json:"result,omitempty"`
+	IsError    bool            `json:"isError,omitempty"`
+}
+
+// ChatRequest is the POST /admin/chat/stream JSON body.
+type ChatRequest struct {
+	Model         string        `json:"model"`
+	Messages      []ChatMessage `json:"messages"`
+	MaxSteps      int           `json:"maxSteps"`
+	ExecutionMode string        `json:"executionMode"`
+}
+
+const (
+	defaultMaxSteps = 8
+	maxStepsCap     = 32
+	defaultTimeout  = 60 * time.Second
+	legacyMCPSessionVersion = "2025-06-18"
+	modernMCPVersion        = "2026-07-28"
+)
