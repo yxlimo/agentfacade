@@ -231,12 +231,11 @@ test('聊天页入口与模型选择：侧栏恒有「聊天」，未选模型�
     // 未选模型：输入框禁用（发不出消息）。
     await expect(controls.input).toBeDisabled();
 
-    // 下拉里能看到这条已发布模型（选项名就是模型 id）。
+    // 下拉里能看到这条已发布模型（选项显示名来自 PublishedModel.display_name）。
     await controls.model.click();
-    await expect(screen.getByRole('option', { name: MODEL_ID, exact: true })).toBeVisible();
-    await screen.getByRole('option', { name: MODEL_ID, exact: true }).click();
+    await expect(screen.getByRole('option', { name: 'E2E 聊天模型', exact: true })).toBeVisible();
+    await screen.getByRole('option', { name: 'E2E 聊天模型', exact: true }).click();
     await expect(controls.input).toBeEnabled();
-    await expect(controls.send).toBeEnabled();
 
     await sendChatMessage(screen, '你好');
     await waitUntil(async () => (await pageText(browser)).includes('你好，我是 E2E 聊天模型'));

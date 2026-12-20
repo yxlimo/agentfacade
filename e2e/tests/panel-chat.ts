@@ -39,6 +39,8 @@ export const CHAT_MCP_KEY = 'sk-TESTONLY-CHAT-MCP-KEY'; // privacy:allow — 编
 
 /** 假上游那一侧的模型名（发布名的目标）。 */
 export const CHAT_UPSTREAM_MODEL = 'e2e-chat-upstream-model';
+/** 发布模型在下拉里的显示名（seedChatModel 与选模型辅助共用）。 */
+export const CHAT_MODEL_DISPLAY_NAME = 'E2E 聊天模型';
 
 /** MCP 服务器 id：假上游登记在它名下（`/mcp/<id>` 就是网关的真入口）。 */
 export const CHAT_MCP_SERVER = 'e2e-chat-mcp';
@@ -549,7 +551,7 @@ export async function seedChatModel(input: {
   await adminRpc('SavePublishedModel', {
     model: {
       id: input.modelId,
-      displayName: 'E2E 聊天模型',
+      displayName: CHAT_MODEL_DISPLAY_NAME,
       enabled: true,
       published: true,
       strategy: 'single',
@@ -616,7 +618,7 @@ export async function chooseChatModel(
     return;
   }
   await control.click();
-  await screen.getByRole('option', { name: modelId, exact: true }).click();
+  await screen.getByRole('option', { name: CHAT_MODEL_DISPLAY_NAME, exact: true }).click();
 }
 
 /** 在输入框里打字并点「发送」。 */

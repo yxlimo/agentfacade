@@ -332,19 +332,17 @@ function ToolCard(props: ToolCallMessagePartProps) {
           <Badge variant='outline'>{t('chat.toolRunning')}</Badge>
         ) : null}
       </div>
-      <details className='mt-1 text-xs'>
-        <summary className='cursor-pointer select-none text-muted-foreground'>
-          {t('chat.toolArgs')}
-        </summary>
+      <div className='mt-1 text-xs'>
+        <div className='select-none text-muted-foreground'>{t('chat.toolArgs')}</div>
         <pre className='mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono'>
           {JSON.stringify(props.args ?? {}, null, 2)}
         </pre>
-      </details>
+      </div>
       {props.result !== undefined ? (
-        <details className='mt-1 text-xs'>
-          <summary className='cursor-pointer select-none text-muted-foreground'>
+        <div className='mt-1 text-xs'>
+          <div className='select-none text-muted-foreground'>
             {t('chat.toolResult')}
-          </summary>
+          </div>
           <pre
             className='mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-words font-mono'
             data-error={props.isError ? 'true' : undefined}
@@ -353,7 +351,7 @@ function ToolCard(props: ToolCallMessagePartProps) {
               ? props.result
               : JSON.stringify(props.result, null, 2)}
           </pre>
-        </details>
+        </div>
       ) : null}
     </div>
   )

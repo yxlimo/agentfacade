@@ -89,4 +89,58 @@ describe('线程与线格式互转', () => {
     expect(parts).toHaveLength(1)
     expect(parts[0]).toMatchObject({ type: 'tool-call', result: 'pong' })
   })
+  it('空 assistant 消息与空 user 消息不出现在重发请求里', () => {
+    const emptyAssistant = fromThreadMessageLike(
+      { role: 'assistant', content: [] },
+      'a-empty',
+      { type: 'incomplete', reason: 'cancelled' }
+    )
+    const emptyUser = fromThreadMessageLike(
+      { role: 'user', content: [{ type: 'text', text: '' }] },
+      'u-empty',
+      { type: 'complete', reason: 'stop' }
+    )
+    const user = fromThreadMessageLike(
+      { role: 'user', content: [{ type: 'text', text: '继续' }] },
+      'u1',
+      { type: 'complete', reason: 'stop' }
+    )
+    expect(toWireMessages([emptyAssistant, emptyUser, user])).toEqual([
+      { role: 'user', content: [{ type: 'text', text: '继续' }] },
+    ])
+  })
+
+  it('没有结果的 tool-call 重发时合成失败结果', () => {
+    const assistant = fromThreadMessageLike(
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool-call',
+            toolCallId: 'c1',
+            toolName: 'echo',
+            args: { q: 'x' },
+            argsText: '{"q":"x"}',
+          },
+        ],
+      },
+      'a1',
+      { type: 'incomplete', reason: 'cancelled' }
+    )
+    expect(toWireMessages([assistant])).toEqual([
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool-call',
+            toolCallId: 'c1',
+            toolName: 'echo',
+            args: { q: 'x' },
+            result: '执行被取消或未返回结果',
+            isError: true,
+          },
+        ],
+      },
+    ])
+  })
 })

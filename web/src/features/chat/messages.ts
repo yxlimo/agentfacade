@@ -29,11 +29,15 @@ function textOfWirePart(part: ChatWirePart): string {
   return ''
 }
 
+/** 取消/断流后没有结果的 tool-call，重发时合成一条失败结果，避免上游 400。 */
+export const CANCELLED_TOOL_RESULT = '执行被取消或未返回结果'
+
 /** 把面板线程转成网关认识的历史。工具调用带着结果与失败标记一起重发。 */
 export function toWireMessages(
   messages: readonly ThreadMessage[]
 ): ChatWireMessage[] {
-  return messages.map((message) => {
+  const out: ChatWireMessage[] = []
+  for (const message of messages) {
     const content: ChatWirePart[] = []
     if (message.role === 'user' || message.role === 'system') {
       for (const part of message.content) {
@@ -41,30 +45,35 @@ export function toWireMessages(
           content.push({ type: 'text', text: part.text })
         }
       }
-      return { role: message.role, content }
+      if (content.length > 0) out.push({ role: message.role, content })
+      continue
     }
     for (const part of message.content) {
       if (part.type === 'text') {
-        content.push({ type: 'text', text: part.text })
+        if (part.text !== '') content.push({ type: 'text', text: part.text })
         continue
       }
       if (part.type === 'reasoning') {
-        content.push({ type: 'reasoning', text: part.text })
+        if (part.text !== '') {
+          content.push({ type: 'reasoning', text: part.text })
+        }
         continue
       }
       if (part.type === 'tool-call') {
+        const missing = part.result === undefined
         content.push({
           type: 'tool-call',
           toolCallId: part.toolCallId,
           toolName: part.toolName,
           args: part.args,
-          ...(part.result !== undefined ? { result: part.result } : {}),
-          ...(part.isError ? { isError: true } : {}),
+          result: missing ? CANCELLED_TOOL_RESULT : part.result,
+          ...(missing || part.isError ? { isError: true } : {}),
         })
       }
     }
-    return { role: 'assistant', content }
-  })
+    if (content.length > 0) out.push({ role: 'assistant', content })
+  }
+  return out
 }
 
 /**
