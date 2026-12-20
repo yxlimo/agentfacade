@@ -309,14 +309,14 @@ func handleIRStreamEvent(ev ir.Event, acc *stepAccumulator, sse *sseWriter, scru
 			return
 		}
 		acc.text.WriteString(text)
-		sse.write("text_delta", deltaPayload{Text: text})
+		sse.write("text_delta", deltaPayload{Delta: text})
 	case ir.KThink:
 		text := scrub(ev.Text)
 		if text == "" {
 			return
 		}
 		acc.thinking.WriteString(text)
-		sse.write("reasoning_delta", deltaPayload{Text: text})
+		sse.write("reasoning_delta", deltaPayload{Delta: text})
 	case ir.KToolStart:
 		id := strings.TrimSpace(ev.ID)
 		name := strings.TrimSpace(ev.Name)

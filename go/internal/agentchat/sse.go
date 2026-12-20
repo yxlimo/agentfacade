@@ -59,7 +59,7 @@ type startPayload struct {
 }
 
 type deltaPayload struct {
-	Text string `json:"text"`
+	Delta string `json:"delta"`
 }
 
 type toolCallPayload struct {

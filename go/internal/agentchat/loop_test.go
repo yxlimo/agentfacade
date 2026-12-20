@@ -489,7 +489,7 @@ func TestChatStreamCredentialsScrubbedFromSSEHistoryAndLogs(t *testing.T) {
 		t.Fatalf("logs leaked secret: %s", logs.String())
 	}
 	texts := eventsOf(res.events, "text_delta")
-	if len(texts) != 1 || !strings.Contains(texts[0].Data["text"].(string), "[redacted]") {
+	if len(texts) != 1 || !strings.Contains(texts[0].Data["delta"].(string), "[redacted]") {
 		t.Fatalf("text_delta not scrubbed: %v", texts)
 	}
 	calls := eventsOf(res.events, "tool_call")
