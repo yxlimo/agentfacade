@@ -135,7 +135,7 @@ func (s *Service) ServeCompact(w http.ResponseWriter, r *http.Request) {
 
 	out, cerr := s.compact(r.Context(), req, summaryModel, window, r.Header, scrub)
 	if cerr != nil {
-		s.runLogger().Warn("agentchat compact failed", "model", scrub(model), "type", cerr.typ, "message", cerr.message)
+		s.runLogger().Warn("agentchat compact failed", "model", scrub(model), "type", cerr.typ, "message", scrub(cerr.message))
 		writeJSONError(w, cerr.status, cerr.typ, scrub(cerr.message))
 		return
 	}
@@ -143,7 +143,7 @@ func (s *Service) ServeCompact(w http.ResponseWriter, r *http.Request) {
 		"summaryModel", scrub(summaryModel), "keptMessages", len(out.messages)-1,
 		"inputTokens", out.usage.input, "outputTokens", out.usage.output)
 	writeJSONResponse(w, http.StatusOK, CompactResponse{
-		Summary:  out.summary,
+		Summary:  scrub(out.summary),
 		Messages: out.messages,
 		Usage:    out.usage.payload(),
 	})
@@ -217,14 +217,23 @@ func (s *Service) compact(ctx context.Context, req CompactRequest, summaryModel 
 	historyMessages := history[:historyEnd]
 
 	if len(historyMessages) == 0 && len(turnMessages) == 0 {
-		if !hasPrevious {
-			return out, badRequest("no messages to compact: the conversation already fits the recent-window budget")
+		switch {
+		case len(history) == 0 && !hasPrevious:
+			return out, badRequest("no messages to compact: the conversation is empty")
+		case len(history) == 0:
+			// Only a former checkpoint is left: hand it back unchanged, there
+			// is nothing new to fold in
+			summary := appendFileOps(previous, nil, nil)
+			out.summary = summary
+			out.messages = append([]ChatMessage{summaryMessage(summary)}, history[cut.firstKept:]...)
+			return out, nil
 		}
-		// Nothing new to fold in: hand back the checkpoint that already exists
-		summary := appendFileOps(previous, nil, nil)
-		out.summary = summary
-		out.messages = append([]ChatMessage{summaryMessage(summary)}, history[cut.firstKept:]...)
-		return out, nil
+		// Manual compaction must also work on a short thread: the panel asked
+		// for it, so when the whole thread still fits the tail budget there is
+		// no prefix to fold only because nothing was cut. Summarize all of it
+		// and keep just the checkpoint
+		cut = compactCut{firstKept: len(history), turnStart: -1}
+		historyMessages = history
 	}
 
 	summary := previous
@@ -338,9 +347,15 @@ func (s *Service) summarizeOnce(ctx context.Context, model string, headers http.
 		Messages: []ir.Message{{Role: "user", Parts: []ir.Part{{Kind: ir.Text, Text: prompt}}}},
 		Stream:   true,
 	}
+	// Every failure text and the summary itself leave this function scrubbed:
+	// the summary is shown to the panel and replayed as history, and an
+	// upstream error may quote the credential it was called with
+	sfail := func(msg string, retry bool) *compactError {
+		return upstreamFailure(scrub(msg), retry)
+	}
 	encoded, _, encErr := dialect.NewEncoder(dialect.DialectChat).EncodeRequest(irReq)
 	if encErr != nil {
-		return "", &compactError{status: http.StatusInternalServerError, typ: "internal_error", message: "encode summary request: " + encErr.Error()}
+		return "", &compactError{status: http.StatusInternalServerError, typ: "internal_error", message: scrub("encode summary request: " + encErr.Error())}
 	}
 	run := &summaryRun{}
 	streamErr := s.Models.StreamChat(ctx, model, encoded, headers, run.sink)
@@ -354,10 +369,10 @@ func (s *Service) summarizeOnce(ctx context.Context, model string, headers http.
 		if errors.Is(streamErr, context.Canceled) || errors.Is(streamErr, context.DeadlineExceeded) {
 			return "", cancelledFailure("summary model call cancelled")
 		}
-		return "", upstreamFailure("summary model call failed: "+streamErr.Error(), true)
+		return "", sfail("summary model call failed: "+streamErr.Error(), true)
 	}
 	if run.stepErr != "" {
-		return "", upstreamFailure("summary model call failed: "+run.stepErr, true)
+		return "", sfail("summary model call failed: "+run.stepErr, true)
 	}
 	if run.sawToolCall {
 		return "", upstreamFailure("summary model answered with tool calls; a summary must be plain text", false)
@@ -367,8 +382,8 @@ func (s *Service) summarizeOnce(ctx context.Context, model string, headers http.
 	}
 	text := strings.TrimSpace(run.text.String())
 	if text == "" {
-		return "", upstreamFailure("summary model returned no text", false)
+		return "", sfail("summary model returned no text", false)
 	}
-	return text, nil
+	return scrub(text), nil
 }
 

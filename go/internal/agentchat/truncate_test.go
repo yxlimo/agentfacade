@@ -283,24 +283,78 @@ func TestReadOutputFileRejectsEscapePathsAndSymlinks(t *testing.T) {
 	if len(results) != 4 {
 		t.Fatalf("results = %v", results)
 	}
-	for i := 0; i < 3; i++ {
+	// Every one of these is refused: an outside file, a traversal, a symlink and
+	// a sibling file in the output dir that this run did not write. A path alone
+	// never authorises a read, the store's own write record does
+	for i := 0; i < 4; i++ {
 		text, _ := results[i].Data["result"].(string)
 		if results[i].Data["isError"] != true {
-			t.Fatalf("%s escape was not rejected: %v", results[i].Data["toolCallId"], results[i].Data)
+			t.Fatalf("%s was not rejected: %v", results[i].Data["toolCallId"], results[i].Data)
 		}
-		if strings.Contains(text, "SECRET-OUTSIDE") {
-			t.Fatalf("%s leaked outside content: %q", results[i].Data["toolCallId"], text)
+		if strings.Contains(text, "SECRET-OUTSIDE") || strings.Contains(text, "good-line-1") {
+			t.Fatalf("%s leaked file content: %q", results[i].Data["toolCallId"], text)
 		}
-	}
-	if results[3].Data["isError"] != false {
-		t.Fatalf("good path rejected: %v", results[3].Data)
-	}
-	goodText := results[3].Data["result"].(string)
-	if !strings.Contains(goodText, "good-line-1") || strings.Contains(goodText, "good-line-2") {
-		t.Fatalf("good path read = %q", goodText)
 	}
 }
+// TestOutputStoreDefaultDirIsPrivateAndTracked pins the default root: without
+// a configured OutputDir the store must not share the temp root with every
+// other process, and a read must be authorised by the store's own write record
+func TestOutputStoreDefaultDirIsPrivateAndTracked(t *testing.T) {
+	decoy := filepath.Join(os.TempDir(), "agentchat-decoy-"+randomHex(6)+".txt")
+	if err := os.WriteFile(decoy, []byte("DECOY\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(decoy) })
 
+	out, err := newOutputStore("")
+	if err != nil {
+		t.Fatalf("newOutputStore: %v", err)
+	}
+	t.Cleanup(out.close)
+	if out.dir == os.TempDir() {
+		t.Fatalf("default output dir is the shared temp root: %q", out.dir)
+	}
+	dirInfo, err := os.Stat(out.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := dirInfo.Mode().Perm(); perm != 0o700 {
+		t.Fatalf("output dir perm = %o, want 700", perm)
+	}
+	if _, err := out.resolveReadable(decoy); err == nil {
+		t.Fatalf("a file in the shared temp root was readable")
+	}
+	stray := filepath.Join(out.dir, "agentchat-output-stray.txt")
+	if err := os.WriteFile(stray, []byte("STRAY\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := out.resolveReadable(stray); err == nil {
+		t.Fatalf("an untracked file inside the output dir was readable")
+	}
+
+	written, err := out.writeFull("line-1\nline-2\n")
+	if err != nil {
+		t.Fatalf("writeFull: %v", err)
+	}
+	fileInfo, err := os.Stat(written)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := fileInfo.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("output file perm = %o, want 600", perm)
+	}
+	if resolved, err := out.resolveReadable(written); err != nil || filepath.Base(resolved) != filepath.Base(written) {
+		t.Fatalf("tracked file not readable: %q %v", resolved, err)
+	}
+	if _, err := out.resolveReadable(filepath.Base(written)); err != nil {
+		t.Fatalf("tracked file not readable by base name: %v", err)
+	}
+
+	out.close()
+	if _, err := os.Stat(out.dir); !os.IsNotExist(err) {
+		t.Fatalf("close left the private dir behind: %v", err)
+	}
+}
 func mustJSONQuote(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)

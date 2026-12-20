@@ -256,7 +256,7 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 	}
 	chatService := newAgentChatService(
 		svc, st, host, webTools, catalog, pipe, routingSelectorOf(st, log), up,
-		cfg.dataDir, token, log,
+		cfg.dataDir, cfg.port, log,
 	)
 	srv.Chat = chatService
 	srv.ChatCompact = chatService.CompactHandler()

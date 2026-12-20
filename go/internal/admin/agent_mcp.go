@@ -67,8 +67,28 @@ func sensitiveHeaderName(name string) bool {
 	return false
 }
 
+// sensitiveHeaderTemplates is the closed set of values a sensitive header may
+// carry. A placeholder check alone would accept "Bearer {api-key} sk-literal"
+// and then the masked list view would hand the literal key to the model
+var sensitiveHeaderTemplates = map[string]bool{
+	"":                    true,
+	"{api-key}":           true,
+	"bearer {api-key}":    true,
+	"basic {api-key}":     true,
+	"token {api-key}":     true,
+	"apikey {api-key}":    true,
+	"x-api-key {api-key}": true,
+}
+
+// sensitiveHeaderTemplateOK reports whether a sensitive header value is one of
+// the accepted reference templates; whitespace and case are normalised first
+func sensitiveHeaderTemplateOK(value string) bool {
+	normalized := strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(value))), " ")
+	return sensitiveHeaderTemplates[normalized]
+}
+
 func maskHeaderValue(name, value string) string {
-	if sensitiveHeaderName(name) && !strings.Contains(value, "{api-key}") {
+	if sensitiveHeaderName(name) && !sensitiveHeaderTemplateOK(value) {
 		return "[redacted]"
 	}
 	return value
@@ -76,9 +96,9 @@ func maskHeaderValue(name, value string) string {
 
 func validateAgentHeaders(headers []AgentHeaderView) error {
 	for _, h := range headers {
-		if sensitiveHeaderName(h.Name) && !strings.Contains(h.Value, "{api-key}") {
+		if sensitiveHeaderName(h.Name) && !sensitiveHeaderTemplateOK(h.Value) {
 			return adminErr(codePlatformHeadersValueInvalid, connect.CodeInvalidArgument,
-				"header "+h.Name+" must reference {api-key}; literal credentials are not accepted")
+				"header "+h.Name+" must be one of the reference templates such as {api-key} or Bearer {api-key}; literal credentials are not accepted")
 		}
 	}
 	return nil

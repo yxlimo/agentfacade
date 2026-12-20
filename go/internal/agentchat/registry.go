@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -203,34 +202,29 @@ const webFetchSchema = `{
 
 const emptyObjectSchema = `{"type":"object","properties":{},"additionalProperties":false}`
 
-func (s *Service) buildMCPClient(r *http.Request) (*mcpClient, error) {
-	baseURL := ""
-	if s.MCPBaseURL != nil {
-		baseURL = s.MCPBaseURL(r)
-	} else {
-		scheme := "http"
-		if r != nil && r.TLS != nil {
-			scheme = "https"
-		}
-		host := ""
-		if r != nil {
-			host = r.Host
-		}
-		if strings.TrimSpace(host) == "" {
-			return nil, fmt.Errorf("request host is missing for MCP callback")
-		}
-		baseURL = scheme + "://" + host
+// buildMCPClient builds the client that calls the gateway's own /mcp entry.
+// The base URL comes from the wiring only: a request-derived host would let
+// a caller point the gateway key carrying Authorization at any host it names.
+func (s *Service) buildMCPClient(r *http.Request, scrub func(string) string) (*mcpClient, error) {
+	if s.MCPBaseURL == nil {
+		return nil, fmt.Errorf("mcp callback base url is not configured")
+	}
+	baseURL := strings.TrimSpace(s.MCPBaseURL(r))
+	if baseURL == "" {
+		return nil, fmt.Errorf("mcp callback base url is empty")
 	}
 	apiKey := ""
 	if s.RequireAPIKey != nil && s.RequireAPIKey(r.Context()) && s.GatewayAPIKeyOf != nil {
 		apiKey = strings.TrimSpace(s.GatewayAPIKeyOf(r.Context()))
 	}
-	return newMCPClient(baseURL, apiKey, s.HTTPClient, s.Logger), nil
+	client := newMCPClient(baseURL, apiKey, s.HTTPClient, s.Logger)
+	client.scrub = scrub
+	return client, nil
 }
 
 // buildRegistry freezes the tool snapshot for one run: web availability and
 // MCP tool catalogs are captured now; later config changes do not alter it.
-func (s *Service) buildRegistry(ctx context.Context, r *http.Request, out *outputStore) (*Registry, *mcpClient, error) {
+func (s *Service) buildRegistry(ctx context.Context, r *http.Request, out *outputStore, scrub func(string) string) (*Registry, *mcpClient, error) {
 	reg := newRegistry()
 	reg.add(Tool{
 		Name:        "read_output_file",
@@ -273,7 +267,7 @@ func (s *Service) buildRegistry(ctx context.Context, r *http.Request, out *outpu
 	var client *mcpClient
 	if s.Store != nil {
 		var err error
-		client, err = s.buildMCPClient(r)
+		client, err = s.buildMCPClient(r, scrub)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -295,7 +289,7 @@ func (s *Service) buildRegistry(ctx context.Context, r *http.Request, out *outpu
 			cancel()
 			if listErr != nil {
 				if s.Logger != nil {
-					s.Logger.Warn("agentchat: mcp tools/list failed; skipping server", "server", srv.ID, "error", listErr.Error())
+					s.Logger.Warn("agentchat: mcp tools/list failed; skipping server", "server", srv.ID, "error", scrub(listErr.Error()))
 				}
 				continue
 			}
@@ -491,7 +485,7 @@ func (s *Service) registerMCPAdminTools(reg *Registry) {
 	headerSchema := `{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"value":{"type":"string"}},"required":["name","value"]}}`
 	reg.add(Tool{
 		Name:        "mcp_add_server",
-		Description: "Register a new MCP server. Sensitive headers must reference {api-key}, never literal credentials.",
+		Description: "Register a new MCP server. Sensitive headers must use a reference template such as {api-key} or Bearer {api-key}, never literal credentials.",
 		Schema: json.RawMessage(`{"type":"object","properties":{
 			"id":{"type":"string"},"label":{"type":"string"},"url":{"type":"string"},
 			"authMode":{"type":"string","enum":["api_key","oauth"]},
@@ -613,22 +607,9 @@ func (s *Service) execReadOutputFile(out *outputStore, raw json.RawMessage) (str
 	if strings.TrimSpace(in.Path) == "" {
 		return "read_output_file requires path", true
 	}
-	// The output dir is the only readable root. Relative names inside it are
-	// allowed; absolute paths are accepted only when they resolve anywhere
-	// inside the output dir.
-	rel := in.Path
-	if filepath.IsAbs(rel) {
-		rootReal, err := filepath.EvalSymlinks(out.dir)
-		if err != nil {
-			return "output directory unavailable", true
-		}
-		check, err := filepath.Rel(rootReal, rel)
-		if err != nil || check == ".." || strings.HasPrefix(check, ".."+string(filepath.Separator)) {
-			return "path escapes the output directory", true
-		}
-		rel = check
-	}
-	resolved, err := resolveExistingFile(out.dir, rel)
+	// Only files this run wrote are readable. The output dir may share its
+	// parent with other processes, so a path alone never authorises a read.
+	resolved, err := out.resolveReadable(in.Path)
 	if err != nil {
 		return err.Error(), true
 	}

@@ -505,17 +505,103 @@ func TestCompactCancelledAnswersClientClosed(t *testing.T) {
 	}
 }
 
-// TestCompactEmptyPrefixFails: a conversation already inside the tail budget has
-// nothing to summarize, so compaction answers 400 instead of inventing a summary
-func TestCompactEmptyPrefixFails(t *testing.T) {
-	svc := compactService(t, &fakeModel{fn: summaryTextSink("## Goal\nsummary", ir.Usage{})},
-		&fakeAdmin{windows: map[string]int{"m": 128000}})
-	res := postCompact(t, svc, CompactRequest{Model: "m", Messages: []ChatMessage{ckFiller("user", 100), ckFiller("assistant", 100)}})
-	if res.status != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400 (%s)", res.status, res.body)
+// TestCompactShortConversationSummarizesAll: manual compaction is a user
+// command, so a thread that still fits the recent-window budget is summarized
+// whole and the old turns are replaced by the checkpoint alone
+func TestCompactShortConversationSummarizesAll(t *testing.T) {
+	var prompt string
+	model := &fakeModel{fn: func(_ context.Context, _ int, body []byte, _ map[string][]string, sink func(ir.Event) error) error {
+		prompt = string(body)
+		return summaryTextSink("## Goal\nsummarize the short thread\n## Progress\n- one step", ir.Usage{Input: 10, Output: 5})(nil, 1, body, nil, sink)
+	}}
+	// A window far larger than the thread: nothing would be cut by the budget
+	svc := compactService(t, model, &fakeAdmin{windows: map[string]int{"m": 128000}})
+	msgs := []ChatMessage{
+		{Role: "user", Content: []ChatPart{{Type: "text", Text: "remember the answer is 41"}}},
+		{Role: "assistant", Content: []ChatPart{{Type: "text", Text: "the old answer is 42"}}},
 	}
-	if typ, msg := res.errorBody(t); typ != "invalid_request_error" || !strings.Contains(msg, "no messages to compact") {
-		t.Fatalf("error = %q/%q, want the no-messages answer", typ, msg)
+	res := postCompact(t, svc, CompactRequest{Model: "m", Messages: msgs})
+	if res.status != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (%s)", res.status, res.body)
+	}
+	if model.callCount() != 1 {
+		t.Fatalf("summary model calls = %d, want 1 for a manual compaction", model.callCount())
+	}
+	if !strings.Contains(prompt, "remember the answer is 41") || !strings.Contains(prompt, "the old answer is 42") {
+		t.Fatalf("summary prompt does not carry the whole short thread: %s", prompt)
+	}
+	out := res.decode(t)
+	if !strings.Contains(out.Summary, "summarize the short thread") {
+		t.Fatalf("summary = %q", out.Summary)
+	}
+	// The old turns are gone: the checkpoint is the only message left
+	if len(out.Messages) != 1 || out.Messages[0].Role != "user" ||
+		!strings.Contains(out.Messages[0].Content[0].Text, "summarize the short thread") {
+		t.Fatalf("messages after short compaction = %+v", out.Messages)
+	}
+	for _, m := range out.Messages {
+		for _, part := range m.Content {
+			if strings.Contains(part.Text, "the old answer is 42") {
+				t.Fatalf("old answer survived compaction: %+v", out.Messages)
+			}
+		}
+	}
+}
+
+// TestCompactShortTailUpdatesPreviousSummary: a checkpoint plus a short tail is
+// folded with the update prompt, so the earlier summary is carried forward
+func TestCompactShortTailUpdatesPreviousSummary(t *testing.T) {
+	var prompt string
+	model := &fakeModel{fn: func(_ context.Context, _ int, body []byte, _ map[string][]string, sink func(ir.Event) error) error {
+		prompt = string(body)
+		return summaryTextSink("## Goal\nold goal\n## Progress\n- new step", ir.Usage{})(nil, 1, body, nil, sink)
+	}}
+	svc := compactService(t, model, &fakeAdmin{windows: map[string]int{"m": 128000}})
+	previous := "## Goal\nold goal\n## Progress\n- first step\n## Next\n- finish"
+	msgs := []ChatMessage{
+		{Role: "user", Content: []ChatPart{{Type: "text", Text: previous}}},
+		{Role: "user", Content: []ChatPart{{Type: "text", Text: "now also do the second thing"}}},
+		{Role: "assistant", Content: []ChatPart{{Type: "text", Text: "second thing done"}}},
+	}
+	res := postCompact(t, svc, CompactRequest{Model: "m", Messages: msgs})
+	if res.status != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (%s)", res.status, res.body)
+	}
+	if model.callCount() != 1 {
+		t.Fatalf("summary model calls = %d, want 1", model.callCount())
+	}
+	// The prompt JSON-escapes newlines, so the check looks for the markers and
+	// the carried text rather than the raw block
+	if !strings.Contains(prompt, "previous-summary") || !strings.Contains(prompt, "first step") {
+		t.Fatalf("update prompt dropped the previous summary: %s", prompt)
+	}
+	if !strings.Contains(prompt, "now also do the second thing") {
+		t.Fatalf("update prompt dropped the new tail: %s", prompt)
+	}
+	out := res.decode(t)
+	if len(out.Messages) != 1 || !strings.Contains(out.Messages[0].Content[0].Text, "new step") {
+		t.Fatalf("messages after update = %+v", out.Messages)
+	}
+}
+
+// TestCompactOnlyPreviousSummaryIsReturned: with no new turns there is nothing
+// to fold in, so the stored checkpoint comes back unchanged and no model runs
+func TestCompactOnlyPreviousSummaryIsReturned(t *testing.T) {
+	model := &fakeModel{fn: summaryTextSink("## Goal\nshould not be called", ir.Usage{})}
+	svc := compactService(t, model, &fakeAdmin{windows: map[string]int{"m": 128000}})
+	previous := "## Goal\nkept\n## Progress\n- done\n## Next\n- none"
+	res := postCompact(t, svc, CompactRequest{Model: "m", Messages: []ChatMessage{
+		{Role: "user", Content: []ChatPart{{Type: "text", Text: previous}}},
+	}})
+	if res.status != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (%s)", res.status, res.body)
+	}
+	if model.callCount() != 0 {
+		t.Fatalf("summary model calls = %d, want none when only a checkpoint is left", model.callCount())
+	}
+	out := res.decode(t)
+	if out.Summary != previous || len(out.Messages) != 1 || out.Messages[0].Content[0].Text != previous {
+		t.Fatalf("checkpoint not returned unchanged: summary=%q messages=%+v", out.Summary, out.Messages)
 	}
 }
 

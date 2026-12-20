@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -293,6 +294,22 @@ func agentChatOutputDir() string {
 	return strings.TrimSpace(os.Getenv("FACADE_CHAT_OUTPUT_DIR"))
 }
 
+// agentChatMCPBaseURL pins the address the chat MCP client calls back into.
+// The base must never be derived from the request: a forged Host header would
+// otherwise point the callback - and the gateway API key it carries - at any
+// host the caller names. FACADE_CHAT_MCP_BASE_URL exists for a listener that is
+// not reachable over loopback; anything that is not an http(s) URL is ignored
+func agentChatMCPBaseURL(port int) func(*http.Request) string {
+	base := fmt.Sprintf("http://127.0.0.1:%d", port)
+	if override := strings.TrimSpace(os.Getenv("FACADE_CHAT_MCP_BASE_URL")); override != "" {
+		if parsed, err := url.Parse(override); err == nil && parsed.Host != "" &&
+			(parsed.Scheme == "http" || parsed.Scheme == "https") {
+			base = strings.TrimRight(override, "/")
+		}
+	}
+	return func(*http.Request) string { return base }
+}
+
 func agentChatToolTimeout() time.Duration {
 	if n := envInt("FACADE_CHAT_TOOL_TIMEOUT_MS", 0); n > 0 {
 		return time.Duration(n) * time.Millisecond
@@ -324,7 +341,8 @@ func newAgentChatService(
 	pipe *pipeline.Pipe,
 	selector routing.Selector,
 	frontUpstream pipeline.Upstream,
-	dataDir, adminToken string,
+	dataDir string,
+	port int,
 	log *slog.Logger,
 ) *agentchat.Service {
 	var storeFace agentchat.Store
@@ -370,6 +388,8 @@ func newAgentChatService(
 			}
 			return ""
 		},
+		// The MCP callback target is fixed here, never taken from the request
+		MCPBaseURL: agentChatMCPBaseURL(port),
 	}
 	if gatewayKeys != nil {
 		service.CredentialValues = func(ctx context.Context) []string {

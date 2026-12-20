@@ -2,6 +2,7 @@ package agentchat
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -22,7 +23,9 @@ func TestRegistryWebToolGatingAndBuiltinDedupe(t *testing.T) {
 	svc := &Service{
 		Models: model,
 		Admin:  &fakeAdmin{info: map[string]ModelInfo{"m": {Exists: true, SupportsTools: true}}},
-		Store:  &fakeStore{servers: []store.McpServerRow{builtin}},
+		// The builtin server is never contacted; the base only has to be fixed
+		Store:     &fakeStore{servers: []store.McpServerRow{builtin}},
+		MCPBaseURL: func(*http.Request) string { return "http://127.0.0.1:6450" },
 		WebAccess: &fakeWeb{
 			searchAvailable: false,
 			fetchAvailable:  true,

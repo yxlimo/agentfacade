@@ -124,6 +124,10 @@ func convertMessages(in []ChatMessage) (convertedRequest, error) {
 			return out, fmt.Errorf("messages[%d]: unsupported role %q", i, role)
 		}
 	}
+	// Upstreams reject the whole request when a tool call has no result or a
+	// result belongs to no call, which is exactly what a cancelled turn leaves
+	// behind, so the converted history is repaired before it is sent
+	out.messages = normalizeToolPairing(out.messages)
 	out.system = strings.Join(systemParts, "\n\n")
 	return out, nil
 }

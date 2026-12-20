@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"agentfacade/internal/ir"
+	"agentfacade/internal/pluginrt"
 )
 
 func toolCallArgs(t *testing.T, id, name string, args any) []ir.Event {
@@ -289,5 +290,56 @@ func TestPluginReloadFailureKeepsPriorState(t *testing.T) {
 	}
 	if results[1].Data["isError"] != false || !strings.Contains(results[1].Data["result"].(string), "active") {
 		t.Fatalf("plugin_list after failed reload = %v", results[1].Data)
+	}
+}
+
+// TestHostPluginOpsReloadRealPluginHost pins the adapter against the real
+// pluginrt semantics: the id is trimmed for both the reload and the lookup, and
+// a failed reload leaves the plugin failed instead of still active
+func TestHostPluginOpsReloadRealPluginHost(t *testing.T) {
+	root := t.TempDir()
+	pdir := filepath.Join(root, "demo")
+	if err := os.MkdirAll(pdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const src = `export const manifest = { id: "demo", api: "^1", kind: "demokind", label: "Demo" };`
+	if err := os.WriteFile(filepath.Join(pdir, "index.js"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	host := pluginrt.NewHost([]string{root}, pluginrt.HostOptions{})
+	ctx := context.Background()
+	if err := host.Scan(ctx); err != nil {
+		t.Fatalf("scan plugins: %v", err)
+	}
+	ops := HostPluginOps{Host: host}
+
+	snap, err := ops.Reload(ctx, "  demo  ")
+	if err != nil {
+		t.Fatalf("Reload with padded id: %v", err)
+	}
+	if snap.ID != "demo" || snap.State != "active" {
+		t.Fatalf("snapshot = %+v, want the demo plugin active", snap)
+	}
+
+	// A plugin that no longer compiles becomes failed: pluginrt keeps the entry
+	// in the registry, so the adapter must not claim the old one is still there
+	if err := os.WriteFile(filepath.Join(pdir, "index.js"), []byte("export const manifest = {"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ops.Reload(ctx, "demo"); err == nil {
+		t.Fatal("reload of a broken plugin succeeded")
+	}
+	var found bool
+	for _, p := range host.List() {
+		if p.Manifest.ID != "demo" {
+			continue
+		}
+		found = true
+		if p.State == pluginrt.StateActive {
+			t.Fatalf("failed reload left the plugin active: %+v", p)
+		}
+	}
+	if !found {
+		t.Fatalf("failed reload removed the plugin from the host: %+v", host.List())
 	}
 }

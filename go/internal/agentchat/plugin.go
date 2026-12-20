@@ -41,13 +41,16 @@ func (h HostPluginOps) List(_ context.Context) ([]PluginSnapshot, error) {
 	return out, nil
 }
 
-// Reload swaps the recompiled plugin in only on success; on failure the old
-// entry stays active and the error is returned as a tool failure.
+// Reload recompiles the plugin from disk. pluginrt replaces the registry entry
+// even when the reload fails, so the plugin is failed afterwards and not
+// "still active": the error goes back to the caller as the tool failure and
+// plugin_list reports the new state
 func (h HostPluginOps) Reload(ctx context.Context, id string) (PluginSnapshot, error) {
 	if h.Host == nil {
 		return PluginSnapshot{}, fmt.Errorf("plugin host is not configured")
 	}
-	if err := h.Host.Reload(ctx, strings.TrimSpace(id)); err != nil {
+	id = strings.TrimSpace(id)
+	if err := h.Host.Reload(ctx, id); err != nil {
 		return PluginSnapshot{}, err
 	}
 	for _, p := range h.Host.List() {

@@ -43,7 +43,7 @@ func (s *Service) registerPluginTools(reg *Registry) {
 		})
 		reg.add(Tool{
 			Name:        "plugin_reload",
-			Description: "Reload one plugin from disk. Failed reloads keep the previously loaded plugin active.",
+			Description: "Reload one plugin from disk. A failed reload marks the plugin failed; plugin_list shows the resulting state.",
 			Schema:      json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`),
 			Kind:        "plugin",
 			execute: func(ctx context.Context, args json.RawMessage) (string, bool) {

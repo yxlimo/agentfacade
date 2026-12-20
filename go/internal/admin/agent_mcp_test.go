@@ -40,6 +40,20 @@ func TestAgentMCPServerAdminToolsValidationAndMasking(t *testing.T) {
 	if _, found, gerr := st.GetMcpServer(ctx, "literal"); gerr != nil || found {
 		t.Fatalf("rejected server was persisted: found=%v err=%v", found, gerr)
 	}
+	// A literal credential smuggled next to the placeholder must be refused too:
+	// the masked list view only knows to redact the exact reference templates
+	for _, smuggled := range []string{
+		"Bearer {api-key} sk-literal-secret", // privacy:allow — 编造的样例
+		"{api-key} sk-literal-secret",        // privacy:allow — 编造的样例
+		"Bearer sk-literal-secret {api-key}", // privacy:allow — 编造的样例
+	} {
+		if _, err := svc.AgentAddMcpServer(ctx, AgentMCPServerSpec{
+			ID: "smuggled", Label: "Smuggled", URL: "https://smuggled.example/mcp", AuthMode: "api_key",
+			Headers: []AgentHeaderView{{Name: "Authorization", Value: smuggled}},
+		}); err == nil {
+			t.Fatalf("AgentAddMcpServer accepted smuggled literal %q", smuggled)
+		}
+	}
 
 	// Placeholder references are allowed and round-trip unmasked.
 	view, err := svc.AgentAddMcpServer(ctx, AgentMCPServerSpec{
@@ -63,6 +77,10 @@ func TestAgentMCPServerAdminToolsValidationAndMasking(t *testing.T) {
 		Headers: []*adminv1.HeaderTemplate{
 			{Name: "Authorization", Value: "Bearer sk-raw-secret"},
 			{Name: "X-Api-Key", Value: "sk-key-secret"},
+			// A stored row can still carry a literal next to the placeholder
+			// (written before this rule existed); it must be masked like any
+			// other literal credential
+			{Name: "X-Signature-Key", Value: "Bearer {api-key} sk-smuggled-secret"}, // privacy:allow — 编造的样例
 			{Name: "X-Custom", Value: "visible"},
 		},
 	})); err != nil {
@@ -81,28 +99,31 @@ func TestAgentMCPServerAdminToolsValidationAndMasking(t *testing.T) {
 	if raw == nil {
 		t.Fatalf("raw server missing from list: %+v", list)
 	}
-	var authValue, apiKeyValue, customValue string
+	var authValue, apiKeyValue, smuggledValue, customValue string
 	for _, h := range raw.Headers {
 		switch h.Name {
 		case "Authorization":
 			authValue = h.Value
 		case "X-Api-Key":
 			apiKeyValue = h.Value
+		case "X-Signature-Key":
+			smuggledValue = h.Value
 		case "X-Custom":
 			customValue = h.Value
 		}
 	}
-	if authValue != "[redacted]" || apiKeyValue != "[redacted]" {
-		t.Fatalf("sensitive headers not masked: auth=%q apiKey=%q", authValue, apiKeyValue)
+	if authValue != "[redacted]" || apiKeyValue != "[redacted]" || smuggledValue != "[redacted]" {
+		t.Fatalf("sensitive headers not masked: auth=%q apiKey=%q smuggled=%q", authValue, apiKeyValue, smuggledValue)
 	}
 	if customValue != "visible" {
 		t.Fatalf("non-sensitive header masked: %q", customValue)
 	}
 	encoded, _ := json.Marshal(list)
-	if strings.Contains(string(encoded), "sk-raw-secret") || strings.Contains(string(encoded), "sk-key-secret") {
+	if strings.Contains(string(encoded), "sk-raw-secret") || strings.Contains(string(encoded), "sk-key-secret") ||
+		strings.Contains(string(encoded), "sk-smuggled-secret") {
 		t.Fatalf("literal credential leaked through AgentListMcpServers: %s", encoded)
 	}
-	if len(raw.HeaderNames) != 3 {
+	if len(raw.HeaderNames) != 4 {
 		t.Fatalf("HeaderNames = %v", raw.HeaderNames)
 	}
 

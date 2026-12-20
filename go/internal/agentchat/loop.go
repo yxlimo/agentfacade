@@ -136,7 +136,10 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "internal_error", "cannot prepare output directory")
 		return
 	}
-	reg, mcp, err := s.buildRegistry(r.Context(), r, out)
+	// The store owns its directory when no OutputDir is configured; without
+	// this the run would leave truncated outputs behind for good
+	defer out.close()
+	reg, mcp, err := s.buildRegistry(r.Context(), r, out, scrub)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "internal_error", scrub("cannot build tool registry: "+err.Error()))
 		return
@@ -154,7 +157,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 	history := converted.messages
-	system := converted.system
+	system := joinSystemPrompts(converted.system, chatSystemPrompt(reg))
 	var usage runUsage
 	finishReason := "stop"
 
@@ -183,11 +186,21 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			finishReason = ""
 			break
 		}
-		acc := &stepAccumulator{}
+		acc := newStepAccumulator(values, scrub)
 		streamErr := s.Models.StreamChat(ctx, model, encoded, r.Header, func(ev ir.Event) error {
 			handleIRStreamEvent(ev, acc, sse, scrub)
 			return nil
 		})
+		// The scrubber holds back a tail that could still complete a
+		// credential; release it once the stream ended so both the panel and
+		// the history see the whole answer
+		textTail, thinkTail := acc.flushStreams()
+		if textTail != "" {
+			sse.write("text_delta", deltaPayload{Delta: textTail})
+		}
+		if thinkTail != "" {
+			sse.write("reasoning_delta", deltaPayload{Delta: thinkTail})
+		}
 		if ctx.Err() != nil {
 			finish("cancelled")
 			return
@@ -250,10 +263,13 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 
 		assistantParts := make([]ir.Part, 0, len(plans)+2)
-		if text := acc.text.String(); text != "" {
+		// Scrubbed once more as a whole: the stream scrubber already redacts
+		// each delta, and this catches anything that only became contiguous
+		// when the pieces were joined
+		if text := scrub(acc.text.String()); text != "" {
 			assistantParts = append(assistantParts, ir.Part{Kind: ir.Text, Text: text})
 		}
-		if thinking := acc.thinking.String(); thinking != "" {
+		if thinking := scrub(acc.thinking.String()); thinking != "" {
 			assistantParts = append(assistantParts, ir.Part{Kind: ir.Thinking, Text: thinking})
 		}
 		for i, p := range plans {
@@ -288,11 +304,37 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 type stepAccumulator struct {
 	text       strings.Builder
 	thinking   strings.Builder
+	textScrub  *streamScrubber
+	thinkScrub *streamScrubber
 	calls      []*toolCallAccum
 	stop       string
 	stepErr    string
 	usage      ir.Usage
 	hasUsage   bool
+}
+
+// newStepAccumulator gives each streamed text kind its own scrubber: a secret
+// split across two deltas of the same kind must not survive, and text and
+// reasoning arrive on separate channels
+func newStepAccumulator(values []string, scrub func(string) string) *stepAccumulator {
+	return &stepAccumulator{
+		textScrub:  newStreamScrubber(values, scrub),
+		thinkScrub: newStreamScrubber(values, scrub),
+	}
+}
+
+// flushStreams releases the held tail of both streams; call it once the model
+// stream of this step finished
+func (acc *stepAccumulator) flushStreams() (string, string) {
+	text := acc.textScrub.flush()
+	thinking := acc.thinkScrub.flush()
+	if text != "" {
+		acc.text.WriteString(text)
+	}
+	if thinking != "" {
+		acc.thinking.WriteString(thinking)
+	}
+	return text, thinking
 }
 
 type toolCallAccum struct {
@@ -304,14 +346,14 @@ type toolCallAccum struct {
 func handleIRStreamEvent(ev ir.Event, acc *stepAccumulator, sse *sseWriter, scrub func(string) string) {
 	switch ev.Kind {
 	case ir.KText:
-		text := scrub(ev.Text)
+		text := acc.textScrub.push(ev.Text)
 		if text == "" {
 			return
 		}
 		acc.text.WriteString(text)
 		sse.write("text_delta", deltaPayload{Delta: text})
 	case ir.KThink:
-		text := scrub(ev.Text)
+		text := acc.thinkScrub.push(ev.Text)
 		if text == "" {
 			return
 		}
@@ -486,6 +528,7 @@ func (s *Service) executeToolPlan(parent context.Context, reg *Registry, plan to
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
+	started := time.Now()
 	var text string
 	var isError bool
 	func() {
@@ -507,8 +550,33 @@ func (s *Service) executeToolPlan(parent context.Context, reg *Registry, plan to
 	limited := applyResultLimits(out, tool.LimitKind, text, scrub)
 	res.Text = limited
 	res.IsError = isError
-	s.runLogger().Info("agentchat tool call", "tool", plan.Name, "isError", isError, "durationMs", 0)
+	// The timing and the origin names are what makes a slow or failing tool
+	// diagnosable from the log alone; the error summary is scrubbed because a
+	// tool error may quote the credential it was called with
+	logArgs := []any{"tool", plan.Name, "kind", tool.Kind, "isError", isError,
+		"durationMs", time.Since(started).Milliseconds()}
+	if tool.ServerID != "" {
+		logArgs = append(logArgs, "server", tool.ServerID, "remoteTool", tool.RemoteName)
+	}
+	if isError {
+		logArgs = append(logArgs, "errorSummary", summarizeLogText(text, scrub))
+	}
+	s.runLogger().Info("agentchat tool call", logArgs...)
 	return res
+}
+
+// summarizeLogText bounds one log field: tool errors can be long upstream
+// dumps, and they may quote the credential the tool was called with
+func summarizeLogText(text string, scrub func(string) string) string {
+	trimmed := strings.TrimSpace(text)
+	if scrub != nil {
+		trimmed = scrub(trimmed)
+	}
+	const maxLogText = 200
+	if len(trimmed) > maxLogText {
+		return headValidUTF8(trimmed, maxLogText) + "..."
+	}
+	return trimmed
 }
 
 // scrubJSONArgs walks JSON strings and redacts credentials before args leave

@@ -3,6 +3,7 @@ package agentchat
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,24 +18,76 @@ const (
 	mcpKeepBytes    = 8 * 1024
 )
 
-// outputStore writes complete tool outputs to unique 0600 files under one dir.
+// outputStore writes complete tool outputs to unique 0600 files under one dir
+// and remembers which names it wrote. The registry of written names is what
+// makes read_output_file safe: the output dir is a scratch area the gateway
+// shares with every other process on the host, so only files this run created
+// may be read back.
 type outputStore struct {
-	dir string
-	mu  sync.Mutex
+	dir   string
+	owned bool
+	mu    sync.Mutex
+	files map[string]bool
 }
 
 func newOutputStore(dir string) (*outputStore, error) {
-	if strings.TrimSpace(dir) == "" {
-		dir = os.TempDir()
+	trimmed := strings.TrimSpace(dir)
+	if trimmed == "" {
+		// Without a configured dir the fallback must still be private: a
+		// shared root such as /tmp would expose other processes' files and
+		// leave this run's outputs behind.
+		private, err := os.MkdirTemp("", "agentchat-output-")
+		if err != nil {
+			return nil, err
+		}
+		return &outputStore{dir: private, owned: true, files: map[string]bool{}}, nil
 	}
-	abs, err := filepath.Abs(dir)
+	abs, err := filepath.Abs(trimmed)
 	if err != nil {
 		return nil, err
 	}
 	if err := os.MkdirAll(abs, 0o700); err != nil {
 		return nil, err
 	}
-	return &outputStore{dir: abs}, nil
+	return &outputStore{dir: abs, files: map[string]bool{}}, nil
+}
+
+// tracked maps a model-supplied path onto the base name of a file this store
+// wrote. Absolute paths and relative paths alike are reduced to their base
+// name: the store never honours a location, only its own write record.
+func (o *outputStore) tracked(path string) (string, bool) {
+	name := filepath.Base(path)
+	if name == "" || name == "." || name == string(filepath.Separator) || strings.ContainsRune(name, 0) {
+		return "", false
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if !o.files[name] {
+		return "", false
+	}
+	return name, true
+}
+
+// resolveReadable resolves a tracked name inside the store dir with the same
+// symlink confinement used for plugin files; a swapped-in symlink still fails.
+func (o *outputStore) resolveReadable(path string) (string, error) {
+	name, ok := o.tracked(strings.TrimSpace(path))
+	if !ok {
+		return "", fmt.Errorf("path is not a tool output file saved by this run")
+	}
+	return resolveExistingFile(o.dir, name)
+}
+
+// close removes the private directory this store created for itself. A caller
+// configured OutputDir is left alone: the operator owns that location.
+func (o *outputStore) close() {
+	if o == nil || !o.owned {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	_ = os.RemoveAll(o.dir)
+	o.files = map[string]bool{}
 }
 
 func randomHex(nBytes int) string {
@@ -70,6 +123,10 @@ func (o *outputStore) writeFull(content string) (string, error) {
 			return "", cerr
 		}
 		_ = os.Chmod(path, 0o600)
+		if o.files == nil {
+			o.files = map[string]bool{}
+		}
+		o.files[name] = true
 		return path, nil
 	}
 	if lastErr == nil {

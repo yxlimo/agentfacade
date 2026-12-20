@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -252,6 +253,9 @@ type mcpClient struct {
 	apiKey     string
 	httpClient *http.Client
 	logger     logger
+	// scrub keeps upstream error bodies and JSON-RPC messages free of the
+	// credentials this client was built with
+	scrub      func(string) string
 	mu         sync.Mutex
 	sessions   map[string]*mcpServerSession
 	nextID     atomic.Int64
@@ -364,6 +368,68 @@ func withModernMeta(params json.RawMessage) (json.RawMessage, error) {
 	return json.Marshal(obj)
 }
 
+// JSON-RPC error codes that mean "this method or this request shape is not
+// spoken here", which is what a protocol-era mismatch looks like
+const (
+	mcpCodeInvalidRequest = -32600
+	mcpCodeMethodNotFound = -32601
+)
+
+// mcpRPCError keeps the protocol facts of a failed call apart from its text.
+// The legacy fallback decision needs the status and the JSON-RPC code: matching
+// substrings of a message would let any business error trigger a retry
+type mcpRPCError struct {
+	serverID string
+	method   string
+	status   int
+	code     int
+	codeRaw  any
+	message  string
+}
+
+func (e *mcpRPCError) Error() string {
+	if e.status != 0 {
+		return "mcp " + e.serverID + " " + e.method + ": http " + strconv.Itoa(e.status) + ": " + e.message
+	}
+	codeText := strconv.Itoa(e.code)
+	if e.codeRaw != nil {
+		codeText = fmt.Sprint(e.codeRaw)
+	}
+	return "mcp error " + codeText + ": " + e.message
+}
+
+// newMCPError builds a JSON-RPC level failure and parses the numeric code when
+// the upstream sent one as a number
+func newMCPError(serverID, method string, status int, codeRaw any, message string, scrub func(string) string) *mcpRPCError {
+	err := &mcpRPCError{serverID: serverID, method: method, status: status, codeRaw: codeRaw, message: message}
+	if n, ok := codeRaw.(float64); ok {
+		err.code = int(n)
+		err.codeRaw = nil
+	}
+	err.message = boundedScrub(message, scrub)
+	return err
+}
+
+// noteSnippet renders an upstream error body for an error message: bounded,
+// UTF-8 safe and scrubbed, because error bodies quote request credentials
+func (c *mcpClient) noteSnippet(payload []byte) string {
+	return boundedScrub(string(payload), c.scrub)
+}
+
+// boundedScrub keeps an error fragment short, whole in UTF-8 terms and free of
+// credential text
+func boundedScrub(text string, scrub func(string) string) string {
+	const maxErrorText = 300
+	trimmed := strings.TrimSpace(text)
+	if scrub != nil {
+		trimmed = scrub(trimmed)
+	}
+	if len(trimmed) > maxErrorText {
+		trimmed = headValidUTF8(trimmed, maxErrorText) + "..."
+	}
+	return trimmed
+}
+
 // doRPC performs one JSON-RPC POST and decodes either JSON or SSE response.
 func (c *mcpClient) doRPC(ctx context.Context, srv store.McpServerRow, session *mcpServerSession, method string, params json.RawMessage, name string, extraHeaders map[string]string) (json.RawMessage, error) {
 	id := c.nextRequestID()
@@ -406,11 +472,14 @@ func (c *mcpClient) doRPC(ctx context.Context, srv store.McpServerRow, session *
 		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		snippet := strings.TrimSpace(string(payload))
-		if len(snippet) > 300 {
-			snippet = snippet[:300]
+		// An upstream error body may quote the credential it was called with,
+		// and a fixed-width cut would split a multi-byte character
+		return nil, &mcpRPCError{
+			serverID: srv.ID,
+			method:   method,
+			status:   resp.StatusCode,
+			message:  c.noteSnippet(payload),
 		}
-		return nil, fmt.Errorf("mcp %s %s: http %d: %s", srv.ID, method, resp.StatusCode, snippet)
 	}
 	media, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	var envelope struct {
@@ -451,7 +520,7 @@ func (c *mcpClient) doRPC(ctx context.Context, srv store.McpServerRow, session *
 		return nil, err
 	}
 	if envelope.Error != nil {
-		return nil, fmt.Errorf("mcp error %v: %s", envelope.Error.Code, envelope.Error.Message)
+		return nil, newMCPError(srv.ID, method, 0, envelope.Error.Code, envelope.Error.Message, c.scrub)
 	}
 	if envelope.Result == nil {
 		return nil, fmt.Errorf("mcp %s %s: response has no result", srv.ID, method)
@@ -508,7 +577,12 @@ func (c *mcpClient) initializeLegacy(ctx context.Context, srv store.McpServerRow
 		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("mcp %s initialize: http %d", srv.ID, resp.StatusCode)
+		return nil, &mcpRPCError{
+			serverID: srv.ID,
+			method:   "initialize",
+			status:   resp.StatusCode,
+			message:  c.noteSnippet(payload),
+		}
 	}
 	var envelope struct {
 		Result json.RawMessage `json:"result"`
@@ -521,7 +595,7 @@ func (c *mcpClient) initializeLegacy(ctx context.Context, srv store.McpServerRow
 		return nil, fmt.Errorf("mcp %s initialize: invalid response: %w", srv.ID, err)
 	}
 	if envelope.Error != nil {
-		return nil, fmt.Errorf("mcp %s initialize error %v: %s", srv.ID, envelope.Error.Code, envelope.Error.Message)
+		return nil, newMCPError(srv.ID, "initialize", 0, envelope.Error.Code, envelope.Error.Message, c.scrub)
 	}
 	if envelope.Result == nil {
 		return nil, fmt.Errorf("mcp %s initialize: no result", srv.ID)
@@ -533,48 +607,76 @@ func (c *mcpClient) initializeLegacy(ctx context.Context, srv store.McpServerRow
 	return &mcpServerSession{modern: false, sessionID: sessionID}, nil
 }
 
-// mcpModernUnsupported reports whether a modern-era failure looks like an
-// entry/server that only speaks legacy initialize+session. Business and
-// upstream errors must not trigger a silent legacy retry.
-func mcpModernUnsupported(err error) bool {
-	if err == nil {
+// mcpProtocolUnsupported reports whether a failure during the very first
+// handshake means "this server speaks another protocol era". Only structural
+// signals count: a business error that merely mentions a status or the word
+// unsupported must never trigger a second attempt
+func mcpProtocolUnsupported(err error) bool {
+	var rpc *mcpRPCError
+	if !errors.As(err, &rpc) {
 		return false
 	}
-	msg := strings.ToLower(err.Error())
-	for _, needle := range []string{"http 400", "http 404", "http 405", "http 406", "http 415", "http 422", "unsupported", "not acceptable", "method not allowed"} {
-		if strings.Contains(msg, needle) {
+	if rpc.status != 0 {
+		switch rpc.status {
+		case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotAcceptable, http.StatusUnsupportedMediaType:
 			return true
 		}
+	}
+	switch rpc.code {
+	case mcpCodeMethodNotFound, mcpCodeInvalidRequest:
+		return true
 	}
 	return false
 }
 
-// request sends one method using the cached era for the server, falling back
-// to legacy initialize+session when modern is rejected by a legacy upstream.
+// request sends one method exactly once: the era of the server is settled with
+// a read-only probe first, so a legacy fallback never replays the caller's
+// method. tools/call is not idempotent, and replaying it after an upstream
+// refusal would run the tool twice
 func (c *mcpClient) request(ctx context.Context, srv store.McpServerRow, method string, params json.RawMessage, name string, extraHeaders map[string]string) (json.RawMessage, error) {
+	sess, probe, err := c.ensureSession(ctx, srv, method, params)
+	if err != nil {
+		return nil, err
+	}
+	if probe != nil {
+		// The handshake probe answered with the caller's own tools/list page
+		return probe, nil
+	}
+	return c.doRPC(ctx, srv, sess, method, params, name, extraHeaders)
+}
+
+// ensureSession resolves the protocol era of a server once and caches it. The
+// probe is tools/list, a read-only method, which is also the caller's own
+// method during registry build, so that first page is reused instead of paid
+// for twice
+func (c *mcpClient) ensureSession(ctx context.Context, srv store.McpServerRow, method string, params json.RawMessage) (*mcpServerSession, json.RawMessage, error) {
 	if sess := c.sessionOf(srv.ID); sess != nil {
-		return c.doRPC(ctx, srv, sess, method, params, name, extraHeaders)
+		return sess, nil, nil
 	}
 	modern := &mcpServerSession{modern: true}
-	result, modernErr := c.doRPC(ctx, srv, modern, method, params, name, extraHeaders)
-	if modernErr == nil {
-		c.setSession(srv.ID, modern)
-		return result, nil
+	probeParams := json.RawMessage(`{}`)
+	if method == "tools/list" {
+		probeParams = params
 	}
-	if !mcpModernUnsupported(modernErr) {
-		return nil, modernErr
+	probeResult, probeErr := c.doRPC(ctx, srv, modern, "tools/list", probeParams, "", nil)
+	if probeErr == nil {
+		c.setSession(srv.ID, modern)
+		if method == "tools/list" {
+			return modern, probeResult, nil
+		}
+		return modern, nil, nil
+	}
+	if !mcpProtocolUnsupported(probeErr) {
+		return nil, nil, probeErr
 	}
 	legacy, legacyInitErr := c.initializeLegacy(ctx, srv)
 	if legacyInitErr != nil {
-		return nil, fmt.Errorf("%v; legacy initialize: %v", modernErr, legacyInitErr)
-	}
-	result, legacyErr := c.doRPC(ctx, srv, legacy, method, params, name, extraHeaders)
-	if legacyErr != nil {
-		return nil, legacyErr
+		return nil, nil, fmt.Errorf("%v; legacy initialize: %v", probeErr, legacyInitErr)
 	}
 	c.setSession(srv.ID, legacy)
-	return result, nil
+	return legacy, nil, nil
 }
+
 
 func (c *mcpClient) listTools(ctx context.Context, srv store.McpServerRow) ([]mcpToolDef, error) {
 	var all []mcpToolDef

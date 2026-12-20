@@ -210,11 +210,15 @@ func startMCPHarness(t *testing.T, upstreamTools []map[string]any, modelFn func(
 
 	model := &fakeModel{fn: modelFn}
 	storeFake := &fakeStore{servers: []store.McpServerRow{row}}
+	// The MCP callback target is fixed, never taken from the request; the
+	// harness points it at the gateway it is about to start
+	var gatewayBase string
 	svc := &Service{
 		Models:         model,
 		Admin:          &fakeAdmin{info: map[string]ModelInfo{"m": {Exists: true, SupportsTools: true}}},
 		Store:          storeFake,
 		OutputDir:      t.TempDir(),
+		MCPBaseURL:     func(*http.Request) string { return gatewayBase },
 		RequireAPIKey:  func(context.Context) bool { return true },
 		GatewayAPIKeyOf: func(context.Context) string {
 			return "gw-key"
@@ -234,6 +238,7 @@ func startMCPHarness(t *testing.T, upstreamTools []map[string]any, modelFn func(
 		proxy.ServeHTTP(w, r, serverID)
 	})
 	gw := httptest.NewServer(mux)
+	gatewayBase = gw.URL
 	t.Cleanup(gw.Close)
 	return &mcpHarness{
 		svc:          svc,
@@ -526,7 +531,8 @@ func TestMCPLegacyInitializeFallback(t *testing.T) {
 		mu.Unlock()
 		// Reject modern era like a legacy-only proxy entry.
 		if r.Header.Get("Mcp-Protocol-Version") == modernMCPVersion {
-			http.Error(w, `{"error":"unsupported protocol version"}`, http.StatusBadRequest)
+			// A legacy-only entry does not know the modern era at all
+			http.Error(w, `{"error":"not found"}`, http.StatusNotFound)
 			return
 		}
 		up.ServeHTTP(w, r)
@@ -537,6 +543,10 @@ func TestMCPLegacyInitializeFallback(t *testing.T) {
 		Admin: &fakeAdmin{info: map[string]ModelInfo{"m": {Exists: true, SupportsTools: true}}},
 		Store: &fakeStore{servers: []store.McpServerRow{row}},
 	}
+	// The callback target is fixed by the wiring; the harness passes the gateway
+	// it starts below
+	var gatewayBase string
+	svc.MCPBaseURL = func(*http.Request) string { return gatewayBase }
 	model := &fakeModel{}
 	model.fn = func(_ context.Context, call int, body []byte, _ map[string][]string, sink func(ir.Event) error) error {
 		if call == 1 {
@@ -556,6 +566,7 @@ func TestMCPLegacyInitializeFallback(t *testing.T) {
 	mux.HandleFunc("/admin/chat/stream", svc.ServeHTTP)
 	mux.HandleFunc("/mcp/", entry.ServeHTTP)
 	gw := httptest.NewServer(mux)
+	gatewayBase = gw.URL
 	t.Cleanup(gw.Close)
 
 	res := postChatTo(t, gw.URL, svc, map[string]any{
@@ -621,6 +632,8 @@ func TestMCPBuiltinWebToolsServerDeduped(t *testing.T) {
 		WebAccess:      &fakeWeb{searchAvailable: true, fetchAvailable: true},
 		RequireAPIKey:  func(context.Context) bool { return true },
 		GatewayAPIKeyOf: func(context.Context) string { return "gw" },
+		// The builtin server is skipped, so this base is never contacted
+		MCPBaseURL: func(*http.Request) string { return "http://127.0.0.1:6450" },
 	}
 	svc.Models = &fakeModel{fn: func(_ context.Context, _ int, _ []byte, _ map[string][]string, sink func(ir.Event) error) error {
 		return textDeltaSink(sink, "ok")
