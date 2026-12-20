@@ -650,6 +650,7 @@ func (c *snapshotCache) put(key string, snap *toolSnapshot) {
 	}
 	c.putPair(key, snap, snap)
 }
+
 func (c *snapshotCache) len() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
