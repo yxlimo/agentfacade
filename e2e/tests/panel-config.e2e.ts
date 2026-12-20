@@ -28,8 +28,9 @@ interface RpcItem {
   key: string;
   label: string;
   group: string;
+  /** 归插件的项（如内置 web-tools）不在主配置页画，留给插件设置弹框。 */
+  pluginId?: string;
 }
-
 /**
  * 从接口给的清单推出「界面应该长什么样」：按分组合并，组名用中文。
  *
@@ -71,8 +72,11 @@ test('配置页：界面上的项与 ListConfig 给的清单一致，分组 tab 
   const listed = await adminRpc<{
     items?: RpcItem[];
   }>('ListConfig');
-  const items = listed.items ?? [];
-  expect(items.length).toBeGreaterThan(0);
+  // 主配置页只画平台固定项：归插件（pluginId 非空）的配置项不在这里渲染，
+  // 由插件自己的设置弹框承载（见 quota-plugins/plugin-settings.tsx）。
+  const allItems = listed.items ?? [];
+  expect(allItems.length).toBeGreaterThan(0);
+  const items = allItems.filter((item) => !item.pluginId);
   const groups = expectedGroups(items);
 
   await app.open();
