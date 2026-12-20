@@ -13,4 +13,8 @@ allowBuilds:
 # 没有这个 peer，全局 store 下 vitest 解析不到，增广失效 —— 表现为一堆
 # 「Property 'toBeInTheDocument' does not exist」，而 skipLibCheck 会把这个真因
 # （TS2307）吞掉，只剩误导性的 TS2339。
+minimumReleaseAgeExclude:
+  - '@assistant-ui/react@0.15.44'
+  - assistant-stream@0.3.63
+
 virtualStoreType: global
