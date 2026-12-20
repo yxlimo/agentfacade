@@ -499,7 +499,7 @@ test('MCP 完整透传：resources/prompts/discover/tools 原样，特殊 URI �
   const RESOURCE_URI = 'e2e://repo/acme/docs/100%25%20%E4%B8%AD%E6%96%87?rev=a%2Fb&x=%7Bz%7D';
   const PROMPT_NAME = 'prompt/review.v2';
   const PROMPT_ARGS = { code: 'function f() { return 1; }\n', language: '中文 TypeScript' };
-  const LONG_NAME = `repo.${'长名称'.repeat(12)}.v9`;
+  const LONG_NAME = `repo.${'长名称'.repeat(24)}.v9`;
 
   const RESOURCES_LIST_RESULT = {
     resources: [
@@ -1756,6 +1756,17 @@ test('快照隔离：A/B 两账号各自 schema 互不污染，setAccountKey 后
     await adminRpc('SetAccountEnabled', { accountId: accountA, enabled: false });
     await adminRpc('SetAccountEnabled', { accountId: accountB, enabled: true });
     await setAccountKey(accountB, KEY_ACCOUNT_B_NEW);
+
+    // 轮换后按新 key 拉一次 tools/list：旧 key 的 Zone 快照不得被复用，新快照是 District schema。
+    const listNew = await gatewayRequest({
+      path: `/mcp/${id}`,
+      headers: modernHeaders('tools/list'),
+      body: modernBody('tools/list', 8050),
+    });
+    expect(listNew.status).toBe(200);
+    expect(lastHitByMethod(fake, 'tools/list').headers.authorization).toBe(
+      `Bearer ${KEY_ACCOUNT_B_NEW}`,
+    );
 
     const callsBeforeStale = hitsByMethod(fake, 'tools/call').length;
     const stale = await gatewayRequest({
