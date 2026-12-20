@@ -113,10 +113,7 @@ export function McpPage() {
     >
       <Card>
         <CardContent className='px-0'>
-          {rows.length === 0 ? (
-            <EmptyState title={t('mcp.empty')} />
-          ) : (
-            <Table>
+          <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>{t('mcp.headerServer')}</TableHead>
@@ -127,6 +124,13 @@ export function McpPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
+                {rows.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={5}>
+                      <EmptyState title={t('mcp.empty')} />
+                    </TableCell>
+                  </TableRow>
+                ) : null}
                 {rows.map((server) => (
                   <TableRow key={server.id}>
                     <TableCell className='whitespace-normal'>
@@ -175,7 +179,6 @@ export function McpPage() {
                 ))}
               </TableBody>
             </Table>
-          )}
         </CardContent>
       </Card>
 
