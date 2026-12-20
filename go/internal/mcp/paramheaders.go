@@ -7,6 +7,7 @@ package mcp
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -19,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"agentfacade/internal/store"
@@ -43,8 +45,6 @@ const (
 	paramInteger
 	paramBoolean
 )
-
-
 
 type paramMapping struct {
 	headerName string
@@ -452,14 +452,39 @@ func headerValuesFold(h http.Header, name string) []string {
 	return out
 }
 
-// validateParamHeaders enforces SEP-2243 param header consistency on the
-// modern tools/call entry. No snapshot or no valid mapping for the tool means
-// no param-header check (standard headers were already validated).
-func (p *Proxy) validateParamHeaders(srv store.McpServerRow, cred credential, req rpcRequest, header http.Header) *proxyError {
-	snap, ok := p.snapshotFor(srv, cred)
-	if !ok || snap == nil {
-		return nil
+func hasAnyParamHeader(header http.Header) bool {
+	prefix := strings.ToLower(paramHeaderPrefix)
+	for name := range header {
+		if strings.HasPrefix(strings.ToLower(name), prefix) {
+			return true
+		}
 	}
+	return false
+}
+
+// refreshEntrySnapshot fetches one tools/list page with the same credential so
+// entry validation can check a client that called before any catalog was
+// cached. It never writes the response to the client.
+func (p *Proxy) refreshEntrySnapshot(ctx context.Context, srv store.McpServerRow, cred credential) bool {
+	timeout := time.Duration(srv.TimeoutMs) * time.Millisecond
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	maxBytes := srv.MaxResponseBytes
+	if maxBytes <= 0 {
+		maxBytes = 10485760
+	}
+	_, _, ok := p.refreshToolsList(ctx, srv, cred, srv.URL, maxBytes)
+	return ok
+}
+
+// validateParamHeaders enforces SEP-2243 param header consistency on the
+// modern tools/call entry. A missing snapshot or unknown tool together with
+// any Mcp-Param-* header triggers one internal tools/list refresh so a client
+// cannot bypass validation by calling before the catalog is cached.
+func (p *Proxy) validateParamHeaders(ctx context.Context, srv store.McpServerRow, cred credential, req rpcRequest, header http.Header) *proxyError {
 	params, perr := paramsObject(req.params)
 	if perr != nil {
 		return nil
@@ -468,41 +493,76 @@ func (p *Proxy) validateParamHeaders(srv store.McpServerRow, cred credential, re
 	if toolName == "" {
 		return nil
 	}
-	if reason, invalid := snap.invalidTools[toolName]; invalid {
-		p.logger().Warn("mcp tool schema invalid", "server", srv.ID, "tool", toolName, "reason", reason)
-		return nil
-	}
-	expectations, mapped := paramExpectations(snap, toolName, params["arguments"])
-	if !mapped {
-		return nil
-	}
-	allowed := make(map[string]bool, len(expectations))
-	for _, exp := range expectations {
-		allowed[strings.ToLower(exp.headerName)] = true
-	}
-	for name := range header {
-		lower := strings.ToLower(name)
-		if strings.HasPrefix(lower, strings.ToLower(paramHeaderPrefix)) && !allowed[lower] {
-			return headerMismatch("Mcp-Param headers do not match the request body")
-		}
-	}
-	for _, exp := range expectations {
-		values := headerValuesFold(header, exp.headerName)
-		if !exp.present {
-			if len(values) > 0 {
+	hasParamHeader := hasAnyParamHeader(header)
+	_, snap, ok := p.snapshotsFor(srv, cred)
+	refreshed := false
+	for {
+		if !ok || snap == nil {
+			if !hasParamHeader {
+				return nil
+			}
+			if refreshed {
 				return headerMismatch("Mcp-Param headers do not match the request body")
 			}
+			if !p.refreshEntrySnapshot(ctx, srv, cred) {
+				p.logger().Warn("mcp param header snapshot refresh failed", "server", srv.ID)
+				return upstreamUnavailable()
+			}
+			_, snap, ok = p.snapshotsFor(srv, cred)
+			refreshed = true
 			continue
 		}
-		if !exp.valid || len(values) != 1 {
-			return headerMismatch("Mcp-Param headers do not match the request body")
+		if reason, invalid := snap.invalidTools[toolName]; invalid {
+			p.logger().Warn("mcp tool schema invalid", "server", srv.ID, "tool", toolName, "reason", reason)
+			if hasParamHeader {
+				return headerMismatch("Mcp-Param headers do not match the request body")
+			}
+			return nil
 		}
-		decoded, ok := decodeParamHeader(values[0])
-		if !ok || decoded != exp.value {
-			return headerMismatch("Mcp-Param headers do not match the request body")
+		expectations, mapped := paramExpectations(snap, toolName, params["arguments"])
+		if !mapped {
+			if !hasParamHeader {
+				return nil
+			}
+			if refreshed {
+				return headerMismatch("Mcp-Param headers do not match the request body")
+			}
+			if !p.refreshEntrySnapshot(ctx, srv, cred) {
+				p.logger().Warn("mcp param header snapshot refresh failed", "server", srv.ID)
+				return upstreamUnavailable()
+			}
+			_, snap, ok = p.snapshotsFor(srv, cred)
+			refreshed = true
+			continue
 		}
+		allowed := make(map[string]bool, len(expectations))
+		for _, exp := range expectations {
+			allowed[strings.ToLower(exp.headerName)] = true
+		}
+		for name := range header {
+			lower := strings.ToLower(name)
+			if strings.HasPrefix(lower, strings.ToLower(paramHeaderPrefix)) && !allowed[lower] {
+				return headerMismatch("Mcp-Param headers do not match the request body")
+			}
+		}
+		for _, exp := range expectations {
+			values := headerValuesFold(header, exp.headerName)
+			if !exp.present {
+				if len(values) > 0 {
+					return headerMismatch("Mcp-Param headers do not match the request body")
+				}
+				continue
+			}
+			if !exp.valid || len(values) != 1 {
+				return headerMismatch("Mcp-Param headers do not match the request body")
+			}
+			decoded, decodedOK := decodeParamHeader(values[0])
+			if !decodedOK || decoded != exp.value {
+				return headerMismatch("Mcp-Param headers do not match the request body")
+			}
+		}
+		return nil
 	}
-	return nil
 }
 
 // snapshotCache is the LRU map of tools/list snapshots keyed by server,
@@ -515,8 +575,9 @@ type snapshotCache struct {
 }
 
 type snapshotCacheEntry struct {
-	snap   *toolSnapshot
-	lastAt uint64
+	raw      *toolSnapshot
+	external *toolSnapshot
+	lastAt   uint64
 }
 
 func newSnapshotCache(capacity int) *snapshotCache {
@@ -526,46 +587,69 @@ func newSnapshotCache(capacity int) *snapshotCache {
 	return &snapshotCache{capacity: capacity, entries: map[string]*snapshotCacheEntry{}}
 }
 
-func (c *snapshotCache) get(key string) (*toolSnapshot, bool) {
+func (c *snapshotCache) getPair(key string) (raw, external *toolSnapshot, ok bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	entry, ok := c.entries[key]
 	if !ok {
-		return nil, false
+		return nil, nil, false
 	}
 	c.tick++
 	entry.lastAt = c.tick
-	return entry.snap, true
+	return entry.raw, entry.external, true
 }
 
-func (c *snapshotCache) put(key string, snap *toolSnapshot) {
-	if snap == nil {
+func (c *snapshotCache) get(key string) (*toolSnapshot, bool) {
+	raw, external, ok := c.getPair(key)
+	if !ok {
+		return nil, false
+	}
+	if external != nil {
+		return external, true
+	}
+	return raw, true
+}
+
+func (c *snapshotCache) putPair(key string, raw, external *toolSnapshot) {
+	if external == nil {
+		external = raw
+	}
+	if raw == nil {
+		raw = external
+	}
+	if raw == nil {
 		return
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.tick++
-	if entry, ok := c.entries[key]; ok {
-		entry.snap = snap
-		entry.lastAt = c.tick
+	entry := &snapshotCacheEntry{raw: raw, external: external, lastAt: c.tick}
+	if _, exists := c.entries[key]; exists {
+		c.entries[key] = entry
 		return
 	}
 	if len(c.entries) >= c.capacity {
 		oldestKey := ""
 		var oldestTick uint64
-		for k, entry := range c.entries {
-			if oldestKey == "" || entry.lastAt < oldestTick {
+		for k, existing := range c.entries {
+			if oldestKey == "" || existing.lastAt < oldestTick {
 				oldestKey = k
-				oldestTick = entry.lastAt
+				oldestTick = existing.lastAt
 			}
 		}
 		if oldestKey != "" {
 			delete(c.entries, oldestKey)
 		}
 	}
-	c.entries[key] = &snapshotCacheEntry{snap: snap, lastAt: c.tick}
+	c.entries[key] = entry
 }
 
+func (c *snapshotCache) put(key string, snap *toolSnapshot) {
+	if snap == nil {
+		return
+	}
+	c.putPair(key, snap, snap)
+}
 func (c *snapshotCache) len() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -573,10 +657,15 @@ func (c *snapshotCache) len() int {
 }
 
 // snapshotConfigDigest folds the server configuration into the credential
-// fingerprint so a URL/header/auth-mode change invalidates cached snapshots.
+// fingerprint so a URL/header/auth-mode/plugin-binding change invalidates
+// cached snapshots.
 func snapshotConfigDigest(srv store.McpServerRow) string {
 	h := sha256.New()
-	for _, part := range []string{srv.ID, srv.URL, srv.Headers, srv.AuthMode} {
+	parts := []string{srv.ID, srv.URL, srv.Headers, srv.AuthMode}
+	pluginIDs := append([]string(nil), srv.PluginIDs...)
+	sort.Strings(pluginIDs)
+	parts = append(parts, pluginIDs...)
+	for _, part := range parts {
 		_, _ = io.WriteString(h, part)
 		_, _ = h.Write([]byte{0})
 	}
@@ -623,22 +712,49 @@ func (p *Proxy) snapshotCache() *snapshotCache {
 	return p.snapshots
 }
 
+func (p *Proxy) snapshotsFor(srv store.McpServerRow, cred credential) (*toolSnapshot, *toolSnapshot, bool) {
+	raw, external, ok := p.snapshotCache().getPair(snapshotCacheKey(srv, cred))
+	if !ok {
+		return nil, nil, false
+	}
+	if raw == nil {
+		raw = external
+	}
+	if external == nil {
+		external = raw
+	}
+	return raw, external, true
+}
+
 func (p *Proxy) snapshotFor(srv store.McpServerRow, cred credential) (*toolSnapshot, bool) {
-	return p.snapshotCache().get(snapshotCacheKey(srv, cred))
+	_, external, ok := p.snapshotsFor(srv, cred)
+	return external, ok
+}
+
+func (p *Proxy) storeSnapshotPair(srv store.McpServerRow, cred credential, requestCursor string, rawPage, externalPage *toolSnapshot) (*toolSnapshot, *toolSnapshot) {
+	key := snapshotCacheKey(srv, cred)
+	cache := p.snapshotCache()
+	if externalPage == nil {
+		externalPage = rawPage
+	}
+	raw, external := rawPage, externalPage
+	if requestCursor != "" {
+		if existingRaw, existingExternal, ok := cache.getPair(key); ok {
+			raw = mergeToolSnapshots(existingRaw, rawPage)
+			external = mergeToolSnapshots(existingExternal, externalPage)
+		}
+	}
+	cache.putPair(key, raw, external)
+	p.logInvalidTools(srv.ID, rawPage)
+	if externalPage != rawPage {
+		p.logInvalidTools(srv.ID, externalPage)
+	}
+	return raw, external
 }
 
 func (p *Proxy) storeSnapshot(srv store.McpServerRow, cred credential, requestCursor string, page *toolSnapshot) *toolSnapshot {
-	key := snapshotCacheKey(srv, cred)
-	cache := p.snapshotCache()
-	result := page
-	if requestCursor != "" {
-		if existing, ok := cache.get(key); ok {
-			result = mergeToolSnapshots(existing, page)
-		}
-	}
-	cache.put(key, result)
-	p.logInvalidTools(srv.ID, page)
-	return result
+	_, external := p.storeSnapshotPair(srv, cred, requestCursor, page, page)
+	return external
 }
 
 func (p *Proxy) logInvalidTools(serverID string, page *toolSnapshot) {
@@ -655,10 +771,10 @@ func (p *Proxy) logInvalidTools(serverID string, page *toolSnapshot) {
 	}
 }
 
-// updateSnapshotFromToolsListPage parses one upstream tools/list response
-// body and stores/merges its snapshot. Parse failure is logged and ignored so
-// the response itself stays untouched.
-func (p *Proxy) updateSnapshotFromToolsListPage(srv store.McpServerRow, cred credential, requestCursor string, body []byte) {
+// updateToolsListSnapshot parses one upstream tools/list response body, stores
+// the raw snapshot and, when the catalog hook produced an external result, the
+// external snapshot used for entry validation.
+func (p *Proxy) updateToolsListSnapshot(srv store.McpServerRow, cred credential, requestCursor string, body []byte, externalResult json.RawMessage, externalOK bool) {
 	var envelope map[string]json.RawMessage
 	if err := json.Unmarshal(body, &envelope); err != nil || envelope == nil {
 		p.logger().Warn("mcp tools/list snapshot parse failed", "server", srv.ID, "reason", "invalid_json")
@@ -671,12 +787,21 @@ func (p *Proxy) updateSnapshotFromToolsListPage(srv store.McpServerRow, cred cre
 	if !ok {
 		return
 	}
-	page, err := parseToolListResult(rawResult)
+	rawPage, err := parseToolListResult(rawResult)
 	if err != nil {
 		p.logger().Warn("mcp tools/list snapshot parse failed", "server", srv.ID, "reason", "invalid_result")
 		return
 	}
-	p.storeSnapshot(srv, cred, requestCursor, page)
+	externalPage := rawPage
+	if externalOK && len(bytes.TrimSpace(externalResult)) > 0 {
+		parsed, err := parseToolListResult(externalResult)
+		if err != nil {
+			p.logger().Warn("mcp tools/list snapshot parse failed", "server", srv.ID, "reason", "invalid_external_result")
+		} else {
+			externalPage = parsed
+		}
+	}
+	p.storeSnapshotPair(srv, cred, requestCursor, rawPage, externalPage)
 }
 
 // requestCursorOf extracts params.cursor from a request body's params.
@@ -715,4 +840,3 @@ func isHeaderMismatchBody(body []byte) bool {
 	}
 	return errObj.Code == codeHeaderMismatch || errObj.Code == codeUpstreamHeaderMismatch
 }
-

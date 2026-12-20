@@ -27,12 +27,12 @@ type TransformPlugins interface {
 }
 
 type effectiveRequest struct {
-	id      json.RawMessage
-	hasID   bool
-	method  string
-	params  json.RawMessage
-	body    []byte
-	url     string
+	id           json.RawMessage
+	hasID        bool
+	method       string
+	params       json.RawMessage
+	body         []byte
+	url          string
 	extraHeaders map[string]string
 }
 
@@ -286,10 +286,60 @@ func isCatalogMethod(method string) bool {
 	return false
 }
 
+// transformCatalogResult runs mcpTransformCatalog on one result object. A
+// failed hook or invalid reply reports false so callers keep the raw result.
+func (p *Proxy) transformCatalogResult(ctx context.Context, pluginID string, srv store.McpServerRow, accountID, method string, rawResult json.RawMessage) (json.RawMessage, bool) {
+	if !isJSONObject(rawResult) {
+		return nil, false
+	}
+	reply, ok := p.callTransformHook(ctx, pluginID, srv, accountID, "mcpTransformCatalog", method, rawResult)
+	if !ok {
+		return nil, false
+	}
+	trimmed := bytes.TrimSpace(reply)
+	if !isJSONObject(trimmed) {
+		p.logger().Warn("mcp transform hook returned invalid reply",
+			"server", srv.ID, "plugin", pluginID, "account", accountID, "hook", "mcpTransformCatalog", "reason", "not_object")
+		return nil, false
+	}
+	return append(json.RawMessage(nil), trimmed...), true
+}
+
+// transformCatalogBody applies mcpTransformCatalog to one buffered JSON body
+// and returns the rewritten body plus the transformed result so callers can
+// parse the external tools/list snapshot without invoking the hook twice.
+func (p *Proxy) transformCatalogBody(ctx context.Context, pluginID string, srv store.McpServerRow, accountID, method string, body []byte) ([]byte, json.RawMessage, bool) {
+	var envelope map[string]json.RawMessage
+	if err := json.Unmarshal(body, &envelope); err != nil || envelope == nil {
+		return body, nil, false
+	}
+	rawResult, hasResult := envelope["result"]
+	if !hasResult || len(bytes.TrimSpace(rawResult)) == 0 || isJSONNull(rawResult) {
+		return body, nil, false
+	}
+	transformedResult, ok := p.transformCatalogResult(ctx, pluginID, srv, accountID, method, rawResult)
+	if !ok {
+		return body, nil, false
+	}
+	envelope["result"] = transformedResult
+	encoded, err := marshalJSONNoEscape(envelope)
+	if err != nil {
+		return body, nil, false
+	}
+	return encoded, transformedResult, true
+}
+
 // transformResponseBody applies the catalog or result hook to one buffered
 // JSON response body. Errors or invalid plugin replies return the original
 // body bytes unchanged.
 func (p *Proxy) transformResponseBody(ctx context.Context, pluginID string, srv store.McpServerRow, accountID, method string, status int, body []byte) []byte {
+	if isCatalogMethod(method) {
+		out, _, ok := p.transformCatalogBody(ctx, pluginID, srv, accountID, method, body)
+		if !ok {
+			return body
+		}
+		return out
+	}
 	var envelope map[string]json.RawMessage
 	if err := json.Unmarshal(body, &envelope); err != nil || envelope == nil {
 		return body
@@ -297,27 +347,6 @@ func (p *Proxy) transformResponseBody(ctx context.Context, pluginID string, srv 
 	rawResult, hasResult := envelope["result"]
 	if !hasResult || len(bytes.TrimSpace(rawResult)) == 0 || isJSONNull(rawResult) {
 		return body
-	}
-	if isCatalogMethod(method) {
-		if !isJSONObject(rawResult) {
-			return body
-		}
-		reply, ok := p.callTransformHook(ctx, pluginID, srv, accountID, "mcpTransformCatalog", method, rawResult)
-		if !ok {
-			return body
-		}
-		trimmed := bytes.TrimSpace(reply)
-		if !isJSONObject(trimmed) {
-			p.logger().Warn("mcp transform hook returned invalid reply",
-				"server", srv.ID, "plugin", pluginID, "account", accountID, "hook", "mcpTransformCatalog", "reason", "not_object")
-			return body
-		}
-		envelope["result"] = append(json.RawMessage(nil), trimmed...)
-		encoded, err := marshalJSONNoEscape(envelope)
-		if err != nil {
-			return body
-		}
-		return encoded
 	}
 	if status < http.StatusOK || status >= http.StatusMultipleChoices {
 		return body
@@ -487,7 +516,6 @@ func (p *Proxy) forwardSSETransform(w http.ResponseWriter, ctx context.Context, 
 		}
 	}
 }
-
 
 // readLimited reads at most maxBytes from r; tooLarge is true when the body
 // exceeds the limit.

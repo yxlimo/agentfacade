@@ -15,8 +15,8 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
-	"strings"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -118,6 +118,10 @@ func unsupportedProtocol(version string) *proxyError {
 
 func headerMismatch(message string) *proxyError {
 	return &proxyError{status: http.StatusBadRequest, code: codeHeaderMismatch, message: message}
+}
+
+func upstreamUnavailable() *proxyError {
+	return &proxyError{status: http.StatusBadGateway, code: codeUpstreamUnavailable, message: "upstream unavailable"}
 }
 
 func invalidSession() *proxyError {
@@ -225,7 +229,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request, serverID strin
 	}
 
 	if requestEra == eraModern && req.method == "tools/call" {
-		if perr := p.validateParamHeaders(srv, cred, req, r.Header); perr != nil {
+		if perr := p.validateParamHeaders(r.Context(), srv, cred, req, r.Header); perr != nil {
 			perr.write(w, req.id)
 			return
 		}
@@ -379,7 +383,7 @@ func validateModern(r *http.Request, req rpcRequest) *proxyError {
 			return headerMismatch("Mcp-Name does not match the request body")
 		}
 		decodedName, ok := decodeParamHeader(headerName)
-		if !ok || decodedName != expectedName {
+		if !ok || decodedName != expectedName || (needsSentinel(expectedName) && !isSentinelShape(headerName)) {
 			return headerMismatch("Mcp-Name does not match the request body")
 		}
 	}
@@ -603,8 +607,8 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, srv store.McpSer
 	attempts := 0
 	for {
 		attempts++
-		snap, _ := p.snapshotFor(srv, cred)
-		outReq, injected, err := build(cred, snap, overrideParams)
+		rawSnap, _, _ := p.snapshotsFor(srv, cred)
+		outReq, injected, err := build(cred, rawSnap, overrideParams)
 		if err != nil {
 			writeRPCError(w, http.StatusBadGateway, req.id, codeUpstreamUnavailable, "upstream unavailable", nil)
 			return
@@ -686,19 +690,25 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, srv store.McpSer
 			// Upstream rejected param headers: refresh tools/list once and
 			// retry the original request once with recomputed Mcp-Param-*.
 			headerTried = true
-			if _, ok := p.refreshToolsList(ctx, srv, cred, eff.url, maxBytes); !ok {
+			if _, _, ok := p.refreshToolsList(ctx, srv, cred, eff.url, maxBytes); !ok {
 				p.writeBufferedResponse(w, resp, body)
 				return
 			}
 			overrideParams = true
 			continue
 		}
-		if eff.method == "tools/list" && resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
-			p.updateSnapshotFromToolsListPage(srv, cred, requestCursorOf(eff.params), body)
-		}
 		outBody := body
+		var catalogResult json.RawMessage
+		catalogOK := false
 		if transformID != "" {
-			outBody = p.transformResponseBody(ctx, transformID, srv, cred.accountID, eff.method, resp.StatusCode, body)
+			if isCatalogMethod(eff.method) {
+				outBody, catalogResult, catalogOK = p.transformCatalogBody(ctx, transformID, srv, cred.accountID, eff.method, body)
+			} else {
+				outBody = p.transformResponseBody(ctx, transformID, srv, cred.accountID, eff.method, resp.StatusCode, body)
+			}
+		}
+		if eff.method == "tools/list" && resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
+			p.updateToolsListSnapshot(srv, cred, requestCursorOf(eff.params), body, catalogResult, catalogOK)
 		}
 		p.writeBufferedResponse(w, resp, outBody)
 		p.logger().Info("mcp response", "server", srv.ID, "account", cred.accountID, "method", eff.method, "status", resp.StatusCode)
@@ -742,61 +752,106 @@ func (p *Proxy) shouldBufferResponse(method, contentType string, requestEra era,
 	return transformID != ""
 }
 
+const refreshToolsListID = "gateway-tools-list-refresh"
+
 // refreshToolsList issues one internal modern tools/list request with the
-// current account credential and refreshes the snapshot. Any non-200 or parse
-// failure reports false so the caller passes the upstream HeaderMismatch back.
-func (p *Proxy) refreshToolsList(ctx context.Context, srv store.McpServerRow, cred credential, upstreamURL string, maxBytes int64) (*toolSnapshot, bool) {
-	body := []byte(`{"jsonrpc":"2.0","id":"gateway-tools-list-refresh","method":"tools/list","params":{"_meta":{"` + MetaKeyProtocolVersion + `":"` + ModernProtocolVersion + `","` + MetaKeyClientCapabilities + `":{}}}}`)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, upstreamURL, bytes.NewReader(body))
+// current account credential and refreshes both raw and external snapshots.
+// With a transform plugin bound the request goes through mcpTransformRequest
+// so plugin-supplied url and headers also apply to the refresh.
+func (p *Proxy) refreshToolsList(ctx context.Context, srv store.McpServerRow, cred credential, upstreamURL string, maxBytes int64) (*toolSnapshot, *toolSnapshot, bool) {
+	params := json.RawMessage(`{"_meta":{"` + MetaKeyProtocolVersion + `":"` + ModernProtocolVersion + `","` + MetaKeyClientCapabilities + `":{}}}`)
+	body := []byte(`{"jsonrpc":"2.0","id":"` + refreshToolsListID + `","method":"tools/list","params":` + string(params) + `}`)
+	req := rpcRequest{
+		id:      json.RawMessage(`"` + refreshToolsListID + `"`),
+		hasID:   true,
+		method:  "tools/list",
+		params:  params,
+		rawBody: body,
+	}
+	eff := effectiveRequest{id: req.id, hasID: true, method: req.method, params: req.params, body: body, url: srv.URL}
+	transformed := false
+	pluginID := p.transformPluginFor(srv)
+	if pluginID != "" {
+		if next, ok := p.transformRequest(ctx, pluginID, srv, cred, req); ok {
+			eff = next
+			transformed = true
+		}
+	}
+	targetURL := upstreamURL
+	if transformed {
+		targetURL = eff.url
+	}
+	outReq, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(eff.body))
 	if err != nil {
 		p.logger().Warn("mcp tools/list refresh failed", "server", srv.ID, "reason", "request_build")
-		return nil, false
+		return nil, nil, false
 	}
-	req.Header.Set(HeaderProtocolVersion, ModernProtocolVersion)
-	req.Header.Set(HeaderMethod, "tools/list")
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json, text/event-stream")
-	p.injectAuthHeaders(req, srv, cred, eraModern, nil)
-	resp, err := p.Client.Do(req)
+	outReq.Header.Set(HeaderProtocolVersion, ModernProtocolVersion)
+	outReq.Header.Set("Content-Type", "application/json")
+	outReq.Header.Set("Accept", "application/json, text/event-stream")
+	if transformed {
+		for name, value := range eff.extraHeaders {
+			outReq.Header.Set(name, value)
+		}
+	}
+	deleteProtocolHeaders(outReq.Header)
+	if eff.method != "" {
+		outReq.Header.Set(HeaderMethod, eff.method)
+	}
+	if name := effectiveRequestName(eff); name != "" {
+		outReq.Header.Set(HeaderName, encodeParamHeaderString(name))
+	}
+	p.injectAuthHeaders(outReq, srv, cred, eraModern, nil)
+	resp, err := p.Client.Do(outReq)
 	if err != nil {
 		p.logger().Warn("mcp tools/list refresh failed", "server", srv.ID, "reason", "upstream_error")
-		return nil, false
+		return nil, nil, false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		p.logger().Warn("mcp tools/list refresh failed", "server", srv.ID, "reason", "non_200_status", "status_code", resp.StatusCode)
-		return nil, false
+		return nil, nil, false
 	}
 	if isEventStream(resp.Header.Get("Content-Type")) {
 		p.logger().Warn("mcp tools/list refresh failed", "server", srv.ID, "reason", "event_stream")
-		return nil, false
+		return nil, nil, false
 	}
 	payload, tooLarge, readErr := readLimited(resp.Body, maxBytes)
 	if readErr != nil || tooLarge {
 		p.logger().Warn("mcp tools/list refresh failed", "server", srv.ID, "reason", "body_read")
-		return nil, false
+		return nil, nil, false
 	}
 	var envelope map[string]json.RawMessage
 	if err := json.Unmarshal(payload, &envelope); err != nil || envelope == nil {
 		p.logger().Warn("mcp tools/list refresh failed", "server", srv.ID, "reason", "invalid_json")
-		return nil, false
+		return nil, nil, false
 	}
 	if _, hasError := envelope["error"]; hasError {
 		p.logger().Warn("mcp tools/list refresh failed", "server", srv.ID, "reason", "rpc_error")
-		return nil, false
+		return nil, nil, false
 	}
 	rawResult, ok := envelope["result"]
 	if !ok {
 		p.logger().Warn("mcp tools/list refresh failed", "server", srv.ID, "reason", "missing_result")
-		return nil, false
+		return nil, nil, false
 	}
-	page, err := parseToolListResult(rawResult)
+	rawPage, err := parseToolListResult(rawResult)
 	if err != nil {
 		p.logger().Warn("mcp tools/list refresh failed", "server", srv.ID, "reason", "invalid_result")
-		return nil, false
+		return nil, nil, false
 	}
-	stored := p.storeSnapshot(srv, cred, "", page)
-	return stored, true
+	externalPage := rawPage
+	if pluginID != "" && isCatalogMethod(eff.method) {
+		if externalResult, ok := p.transformCatalogResult(ctx, pluginID, srv, cred.accountID, eff.method, rawResult); ok {
+			if parsed, err := parseToolListResult(externalResult); err == nil {
+				externalPage = parsed
+			} else {
+				p.logger().Warn("mcp tools/list refresh failed", "server", srv.ID, "reason", "invalid_external_result")
+			}
+		}
+	}
+	rawStored, externalStored := p.storeSnapshotPair(srv, cred, "", rawPage, externalPage)
+	return rawStored, externalStored, true
 }
 
 func (p *Proxy) injectAuthHeaders(outReq *http.Request, srv store.McpServerRow, cred credential, requestEra era, session *sessionEntry) []string {
@@ -837,7 +892,7 @@ func (p *Proxy) applyOutboundHeaders(outReq *http.Request, client http.Header, s
 			outReq.Header.Set(HeaderMethod, eff.method)
 		}
 		if name := effectiveRequestName(eff); name != "" {
-			outReq.Header.Set(HeaderName, name)
+			outReq.Header.Set(HeaderName, encodeParamHeaderString(name))
 		}
 		params := effectiveParamsObject(eff.params)
 		toolName := stringAt(params, "name")

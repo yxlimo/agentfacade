@@ -214,7 +214,7 @@ func TestEntryParamHeaderValidationRejectsMismatch(t *testing.T) {
 	}
 }
 
-func TestInvalidToolSchemaIsReportedButTrafficIsNotBlocked(t *testing.T) {
+func TestInvalidToolSchemaBlocksParamHeadersButPassesPlainCall(t *testing.T) {
 	st := newTestStore(t)
 	schema := `{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"bad","inputSchema":{"type":"object","properties":{"n":{"type":"number","x-mcp-header":"N"}}}}]}}`
 	upstream, hits := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
@@ -229,14 +229,24 @@ func TestInvalidToolSchemaIsReportedButTrafficIsNotBlocked(t *testing.T) {
 	if rr.Code != http.StatusOK || rr.Body.String() != schema {
 		t.Fatalf("invalid tool altered catalog response: %d %s", rr.Code, rr.Body.String())
 	}
+	afterList := hits.count()
 	headers := modernHeaders(ModernProtocolVersion, "tools/call", "bad")
 	headers["Mcp-Param-N"] = "whatever"
 	rr = serveProxy(p, "gh", postRequest(modernCallBody("bad", `{"n":1}`), headers))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("call with invalid schema was blocked: %d %s", rr.Code, rr.Body.String())
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("call with invalid schema and param header = %d %s, want 400", rr.Code, rr.Body.String())
 	}
-	if got := hits.last(t).header.Get("Mcp-Param-N"); got != "whatever" {
-		t.Fatalf("invalid tool param header was not forwarded raw: %q", got)
+	if env := decodeRPCError(t, rr); env.Error.Code != codeHeaderMismatch {
+		t.Fatalf("error code = %d, want HeaderMismatch", env.Error.Code)
+	}
+	if hits.count() != afterList {
+		t.Fatal("invalid tool call with param header reached upstream")
+	}
+
+	plainHeaders := modernHeaders(ModernProtocolVersion, "tools/call", "bad")
+	rr = serveProxy(p, "gh", postRequest(modernCallBody("bad", `{"n":1}`), plainHeaders))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("plain call to invalid schema tool was blocked: %d %s", rr.Code, rr.Body.String())
 	}
 	logText := logs.String()
 	if !strings.Contains(logText, "mcp tool schema invalid") ||
