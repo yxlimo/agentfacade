@@ -32,7 +32,10 @@ type synthPluginSpec struct {
 	Policies       []string
 	AllowedHosts   []string
 	Quota          *pluginrt.QuotaManifest
-	Body           string
+	// McpAuth declares the mcp_auth registration (design §5.3); nil leaves the
+	// manifest without it, which hook validation then rejects.
+	McpAuth map[string]any
+	Body    string
 }
 
 func (s synthPluginSpec) source() string {
@@ -63,6 +66,9 @@ func (s synthPluginSpec) source() string {
 	}
 	if s.Quota != nil {
 		m["quota"] = s.Quota
+	}
+	if s.McpAuth != nil {
+		m["mcpAuth"] = s.McpAuth
 	}
 	raw, err := json.Marshal(m)
 	if err != nil {

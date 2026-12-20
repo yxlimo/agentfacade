@@ -476,7 +476,10 @@ func TestMissingCredentialAndUnsupportedAuthMode(t *testing.T) {
 	upstream, hits := newUpstream(t, nil)
 	seedServer(t, st, "github", upstream.URL, "api_key", "[]", true)
 	seedAccount(t, st, "acc-empty", "github", "empty", 1, true, "")
+	// oauth 服务器在没有 mcp_auth 插件时不是「不支持的模式」，而是凭据不可用：
+	// 报告 missing_auth_plugin，让人知道缺的是插件而不是配置写错。
 	seedServer(t, st, "oauth", upstream.URL, "oauth", "[]", true)
+	seedAccount(t, st, "acc-oauth", "oauth", "oauth", 1, true, "")
 	p, _ := newProxyFor(t, st, upstream.URL)
 
 	rr := serveProxy(p, "github", postRequest(modernBody("tools/list", ""), modernHeaders("2026-07-28", "tools/list", "")))
@@ -502,7 +505,7 @@ func TestMissingCredentialAndUnsupportedAuthMode(t *testing.T) {
 	if env.Error.Code != codeMissingCredential {
 		t.Fatalf("oauth code = %d, want %d", env.Error.Code, codeMissingCredential)
 	}
-	if reason, _ := env.Error.Data["reason"].(string); reason != "unsupported_auth_mode" {
+	if reason, _ := env.Error.Data["reason"].(string); reason != "missing_auth_plugin" {
 		t.Fatalf("oauth reason = %q", reason)
 	}
 	if hits.count() != 0 {

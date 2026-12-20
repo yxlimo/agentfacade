@@ -9,6 +9,7 @@ package admin
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"agentfacade/internal/store"
@@ -34,12 +35,13 @@ type mcpAuthModeStore interface {
 
 // clearMcpAuthModeArtifacts removes the OAuth session, OAuth client
 // registrations and (when switching to oauth) the API key secrets of every
-// account under platformID. It is a no-op for stores that do not expose the
-// delete face.
+// account under platformID. A store without the delete face is refused rather
+// than skipped: switching the mode while the old token stays put is the exact
+// residue this cleanup exists to prevent.
 func (s *service) clearMcpAuthModeArtifacts(ctx context.Context, st mcpStore, platformID, nextMode string) error {
 	cleanser, ok := st.(mcpAuthModeStore)
 	if !ok {
-		return nil
+		return errors.New("admin: mcp credential store cannot delete rows")
 	}
 	providers, err := st.ListProviders(ctx)
 	if err != nil {

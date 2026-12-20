@@ -60,7 +60,12 @@ export function __bindHost(host) {
 }
 
 function currentHost() {
-  return boundHost;
+  if (boundHost) return boundHost;
+  // 宿主的两种接线都认：有的把 host 当首参传，有的把它暴露成运行时全局。
+  // 全局这条是既有插件形状（forward/loginFlow 都直接调用 host.now()）。
+  const globalHost = typeof globalThis === "object" && globalThis ? globalThis.host : null;
+  if (globalHost && globalHost.http && typeof globalHost.http.fetch === "function") return globalHost;
+  return null;
 }
 
 function nowOf(host) {
