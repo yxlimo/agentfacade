@@ -4,6 +4,7 @@ import { type LinkProps } from '@tanstack/react-router'
 type NavTitleKey =
   | 'shell.navOverview'
   | 'shell.navGateway'
+  | 'shell.navChat'
   | 'shell.navPlatforms'
   | 'shell.navMcp'
   | 'shell.navPlugins'

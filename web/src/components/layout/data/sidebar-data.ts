@@ -4,6 +4,7 @@ import {
   Server,
   LayoutDashboard,
   Layers,
+  MessageSquare,
   PlugZap,
   Settings2,
   TriangleAlert,
@@ -26,6 +27,11 @@ export const sidebarData: SidebarData = {
     {
       title: 'shell.navGateway',
       items: [
+        {
+          title: 'shell.navChat',
+          url: '/chat',
+          icon: MessageSquare,
+        },
         {
           title: 'shell.navPlatforms',
           url: '/upstreams',
