@@ -66,7 +66,7 @@ export function PluginSettingsButton({
         <Cog />
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
+        <DialogContent className='max-h-[85vh] overflow-y-auto'>
           <DialogHeader>
             <DialogTitle>
               {t('quotaPlugins.settingsTitle', { label: plugin.label })}
@@ -107,7 +107,7 @@ export function PluginSettingsButton({
           ) : error ? (
             <ErrorState error={error} onRetry={onRetry} />
           ) : items.length > 0 ? (
-            <div className='overflow-x-auto rounded-md border'>
+            <div className='max-h-[65vh] overflow-auto rounded-md border'>
               <ConfigItemsTable items={items} pendingRestart={pendingRestart} />
             </div>
           ) : null}
