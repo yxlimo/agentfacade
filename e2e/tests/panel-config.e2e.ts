@@ -467,26 +467,13 @@ test('配置页插件项：启用带 BENEFITS 的插件后仍不出现「插件�
   screen,
   browser,
 }) => {
-  interface PluginRow {
-    id?: string;
-    state?: string;
-    builtin?: boolean;
-  }
-  const listPlugins = async (): Promise<PluginRow[]> => {
-    const listed = await adminRpc<{ plugins?: PluginRow[] }>('ListPlugins');
-    return listed.plugins ?? [];
-  };
   const setPluginState = async (id: string, state: string): Promise<void> => {
     await adminRpc('SetPluginState', { pluginId: id, state });
   };
 
-  // 起手干净：关掉可能被上一条用例留在启用态的 qoder，再断言没有非内置插件启用
-  //（内置 web-tools 恒为 ACTIVE，不算这里要检查的开关）。
+  // 关掉可能被上一条用例留在启用态的 qoder（插件开关是全局状态，内置
+  // web-tools 恒为 ACTIVE；本用例只验证固定组不混入插件项，不依赖全局无启用插件）。
   await setPluginState('qoder', 'PLUGIN_STATE_OFF').catch(() => {});
-  const before = await listPlugins();
-  expect(
-    before.some((plugin) => plugin.builtin !== true && plugin.state === 'PLUGIN_STATE_ACTIVE'),
-  ).toBe(false);
 
   await app.open();
   await login(screen);
