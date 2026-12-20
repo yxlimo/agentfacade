@@ -32,12 +32,17 @@ export { BASE, dataDir };
 const SERVICE = '/agentfacade.admin.v1.AdminService';
 
 /** 发一个 admin RPC，保留状态码与响应头（机器码在头上），留给幂等建行判断。 */
-async function adminFetch(method: string, body: Record<string, unknown>): Promise<Response> {
+async function adminFetch(
+  method: string,
+  body: Record<string, unknown>,
+  extraHeaders: Record<string, string> = {},
+): Promise<Response> {
   return await fetch(`${BASE}${SERVICE}/${method}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
       authorization: `Bearer ${adminToken()}`,
+      ...extraHeaders,
     },
     body: JSON.stringify(body),
   });
@@ -47,8 +52,9 @@ async function adminFetch(method: string, body: Record<string, unknown>): Promis
 export async function adminRpc<T = Record<string, unknown>>(
   method: string,
   body: Record<string, unknown> = {},
+  extraHeaders: Record<string, string> = {},
 ): Promise<T> {
-  const res = await adminFetch(method, body);
+  const res = await adminFetch(method, body, extraHeaders);
   const text = await res.text();
   if (!res.ok) {
     throw new Error(`${method} 失败：HTTP ${res.status} ${text.slice(0, 200)}`);

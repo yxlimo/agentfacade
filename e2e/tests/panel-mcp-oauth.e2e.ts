@@ -808,10 +808,12 @@ async function setAuthMode(input: {
 }
 
 async function beginLogin(serverId: string, accountId: string): Promise<LoginSessionWire> {
-  const answer = await adminRpc<{ ok?: boolean; message?: string; session?: LoginSessionWire }>('BeginLogin', {
-    upstreamId: serverId,
-    accountId,
-  });
+  // 面板在浏览器里调 BeginLogin 会带 Origin，插件据此推回调地址；直接打 RPC 也照此带上。
+  const answer = await adminRpc<{ ok?: boolean; message?: string; session?: LoginSessionWire }>(
+    'BeginLogin',
+    { upstreamId: serverId, accountId },
+    { Origin: BASE },
+  );
   if (!answer.ok) throw new Error(`BeginLogin 没有开始登录：${answer.message ?? ''}`);
   const session = answer.session;
   if (!session?.loginId) throw new Error('BeginLogin 没给 loginId');
@@ -821,6 +823,11 @@ async function beginLogin(serverId: string, accountId: string): Promise<LoginSes
 async function loginSession(loginId: string): Promise<LoginSessionWire | undefined> {
   const answer = await adminRpc<{ ok?: boolean; session?: LoginSessionWire }>('GetLoginStatus', { loginId });
   return answer.session;
+}
+
+/** 清单里包含未写入的凭据槽（status=missing）；只数真正落下来的凭据。 */
+async function presentCredentials(accountId: string) {
+  return (await credentialsOnServer(accountId)).filter((row) => row.status !== 'missing');
 }
 
 async function pollUntilApproved(loginId: string, where: string): Promise<void> {
@@ -927,7 +934,7 @@ test('OAuth 登录流（面板）：账号行「未登录」→ 点「登录」�
       authMode: 'oauth',
     });
     // 还没登录：服务端一条凭据都没有。
-    expect(await credentialsOnServer(accountId)).toHaveLength(0);
+    expect(await presentCredentials(accountId)).toHaveLength(0);
 
     await app.open();
     await openMcpPage(screen, browser);
@@ -974,7 +981,7 @@ test('OAuth 登录流（面板）：账号行「未登录」→ 点「登录」�
 
     // 服务端：这个账号上有了一条 session 凭据（清单里只有掩码，没有明文）。
     const credentials = await credentialsOnServer(accountId);
-    expect(credentials.some((row) => row.kind === 'session')).toBe(true);
+    expect(credentials.some((row) => row.kind === 'session' && row.status !== 'missing')).toBe(true);
     expect(JSON.stringify(credentials)).not.toContain('sk-TESTONLY');
 
     // 真入口：请求带上插件给的 Authorization，令牌就是授权服务器签发的那一把。
@@ -1132,14 +1139,14 @@ test('PKCE 与回调安全：S256 challenge/verifier 对得上，错 state 与�
 
     // 错 state 的回调：400，不给任何账号写下会话，也不去令牌端点。
     const spareAccount = await addAccount(id, 'E2E 错 state 账号');
-    expect(await credentialsOnServer(spareAccount)).toHaveLength(0);
+    expect(await presentCredentials(spareAccount)).toHaveLength(0);
     const tokenCallsBefore = fake.tokenRequests.length;
     const forged = await fetch(`${CALLBACK_URL}?state=e2e-not-a-state&code=e2e-auth-code-forged`, {
       redirect: 'manual',
     });
     expect(forged.status, '错 state 的回调应 400').toBe(400);
     expect(await forged.text()).not.toContain('e2e-auth-code-forged');
-    expect(await credentialsOnServer(spareAccount)).toHaveLength(0);
+    expect(await presentCredentials(spareAccount)).toHaveLength(0);
     expect(fake.tokenRequests.length, '错 state 的回调不该去令牌端点').toBe(tokenCallsBefore);
 
     // 服务端日志（网关 stdout + 数据目录 auth.log）里没有任何 code / token / verifier。
@@ -1341,7 +1348,7 @@ test('登出与删除账号：会话立即不可用、旧 token 不复活，重�
 
     // 登出：凭据清空，请求 502，上游一条认证请求都不再收到。
     await adminRpc('LogoutAccount', { accountId });
-    expect(await credentialsOnServer(accountId)).toHaveLength(0);
+    expect(await presentCredentials(accountId)).toHaveLength(0);
     const credentialsBeforeLogout = fake.mcpCredentialHits().length;
     const afterLogout = await listRequest(id, 52);
     expectAuthFailure(afterLogout, '登出后');
@@ -1358,7 +1365,7 @@ test('登出与删除账号：会话立即不可用、旧 token 不复活，重�
     // 删除账号：账号行与凭据都没了，请求 502 且上游一条认证请求都不再收到。
     await adminRpc('DeleteAccount', { id: accountId });
     expect(await listAccountsOn(id)).toHaveLength(0);
-    expect(await credentialsOnServer(accountId)).toHaveLength(0);
+    expect(await presentCredentials(accountId)).toHaveLength(0);
     const credentialsBeforeDelete = fake.mcpCredentialHits().length;
     const afterDelete = await listRequest(id, 54);
     expectAuthFailure(afterDelete, '删除账号后');
