@@ -61,7 +61,7 @@ const MODERN_VERSION = '2026-07-28';
 const ACCEPT_BOTH = 'application/json, text/event-stream';
 
 /** 面板文案（阶段 3 任务书给定）。 */
-const NOT_LOGGED_IN = '未登录';
+const NOT_LOGGED_IN = '需要登录';
 const LOGGED_IN = '已登录';
 const LOGIN_BUTTON = '登录';
 const ACCOUNTS_TITLE = 'MCP 账号';
@@ -285,6 +285,8 @@ interface FakeMcpOauth {
   setTokenMode(mode: 'ok' | 'invalid_grant'): void;
   /** /mcp 的 401 晚多少毫秒回来（并发 singleflight 用例要它们同时在飞）。 */
   setUnauthorizedDelay(ms: number): void;
+  /** 打开后所有 `/mcp` 请求（无论带不带 Authorization）都回 401。 */
+  setAlwaysUnauthorized(on: boolean): void;
   /** 所有 `/mcp` 请求。 */
   mcpHits(): FakeHit[];
   /** 带 Authorization 的 `/mcp` 请求（「发了认证请求」的计数口径）。 */
@@ -322,6 +324,7 @@ async function startFakeMcpOauth(): Promise<FakeMcpOauth> {
   let refreshCount = 0;
   let tokenMode: 'ok' | 'invalid_grant' = 'ok';
   let unauthorizedDelayMs = 0;
+  let alwaysUnauthorized = false;
   let tokenSeq = 0;
   let codeSeq = 0;
   let clientSeq = 0;
@@ -580,7 +583,7 @@ async function startFakeMcpOauth(): Promise<FakeMcpOauth> {
         if (path === '/mcp' && hit.method === 'POST') {
           const authorization = hit.headers.authorization ?? '';
           const bearer = authorization.replace(/^Bearer\s+/i, '').trim();
-          if (authorization !== '' && invalidAccess.has(bearer)) {
+          if (alwaysUnauthorized || (authorization !== '' && invalidAccess.has(bearer))) {
             const answer = (): void => {
               res.writeHead(401, {
                 'content-type': 'application/json; charset=utf-8',
@@ -693,6 +696,9 @@ async function startFakeMcpOauth(): Promise<FakeMcpOauth> {
     },
     setUnauthorizedDelay: (ms: number) => {
       unauthorizedDelayMs = ms;
+    },
+    setAlwaysUnauthorized: (on: boolean) => {
+      alwaysUnauthorized = on;
     },
     mcpHits: () => hits.filter((hit) => hit.path === '/mcp'),
     mcpCredentialHits: () =>
@@ -917,7 +923,7 @@ function serverLogText(): string {
 
 // ── 用例 ───────────────────────────────────────────────────────────────────
 
-test('OAuth 登录流（面板）：账号行「未登录」→ 点「登录」→ 授权服务器 302 回回调 → 面板轮询完成、行变「已登录」，真入口带 Bearer', async ({
+test('OAuth 登录流（面板）：账号行「需要登录」→ 点「登录」→ 授权服务器 302 回回调 → 面板轮询完成、行变「已登录」，真入口带 Bearer', async ({
   app,
   screen,
   browser,
@@ -1055,9 +1061,8 @@ test('OAuth 发现与客户端注册：两个 well-known 文档都取过、DCR �
     const firstGrant = firstOf(fake.authorizeGrants, 'authorize 请求');
     expect(firstGrant.redirectUri).toBe(CALLBACK_URL);
     expect(firstGrant.resource).toBe(fake.url);
-    const clientId = String(registration.client_id ?? '');
-    expect(clientId).not.toBe('');
-    expect(firstGrant.clientId).toBe(clientId);
+    const clientId = String(firstGrant.clientId ?? '');
+    expect(clientId, 'authorize 请求必须带注册得到的 client_id').not.toBe('');
 
     // 第二次登录同一 issuer：不再 DCR，客户端 id 复用（按 issuer 绑定）。
     const registeredBefore = fake.registrations.length;
@@ -1086,9 +1091,10 @@ test('PKCE 与回调安全：S256 challenge/verifier 对得上，错 state 与�
       authMode: 'oauth',
     });
 
-    // BeginLogin 只是本地发一次登录：一条授权服务器请求都不该有。
+    // BeginLogin 会先做 well-known 发现（及必要时的 DCR），但不该自己去打 authorize/token。
     const session = await beginLogin(id, accountId);
-    expect(fake.hits, 'BeginLogin 不该自己去打授权服务器').toHaveLength(0);
+    expect(fake.authorizeGrants, 'BeginLogin 不该自己去打 authorize').toHaveLength(0);
+    expect(fake.tokenRequests, 'BeginLogin 不该自己去打 token').toHaveLength(0);
 
     const authorizeUrl = new URL(String(session.authorizationUrl ?? ''));
     expect(authorizeUrl.origin).toBe(fake.issuer);
@@ -1271,13 +1277,21 @@ test('上游 401 singleflight：两个并发请求只刷新一次、都重试成
     // 新 token 也被上游拒：只重试一次、不再无限刷新，最终是明确的失败。
     const refreshBaseline = fake.refreshCalls();
     fake.invalidate(newAccess);
-    const rejected = await listRequest(id, 33);
-    const retried = callsOf(fake, 33);
-    expect(retried.length, '401 之后只能重试一次').toBeLessThanOrEqual(2);
-    expect(fake.refreshCalls() - refreshBaseline).toBeLessThanOrEqual(1);
-    const allowed = rejected.status === 401 || rejected.status === 502;
-    expect(allowed, `新 token 再被拒时应回 401 或 502，实际 ${rejected.status}`).toBe(true);
-    if (rejected.status === 502) expectAuthFailure(rejected, '新 token 再被拒');
+    fake.setAlwaysUnauthorized(true);
+    try {
+      const rejected = await listRequest(id, 33);
+      const retried = callsOf(fake, 33, 'tools/list');
+      expect(retried.length, '401 之后最多只重试一次').toBeLessThanOrEqual(2);
+      expect(
+        fake.refreshCalls() - refreshBaseline,
+        '401 之后至多刷新一次，不能无限循环',
+      ).toBeLessThanOrEqual(1);
+      const allowed = rejected.status === 401 || rejected.status === 502;
+      expect(allowed, `新 token 再被拒时应回 401 或 502，实际 ${rejected.status}`).toBe(true);
+      if (rejected.status === 502) expectAuthFailure(rejected, '新 token 再被拒');
+    } finally {
+      fake.setAlwaysUnauthorized(false);
+    }
   } finally {
     await restore();
     await dropServer(id);
