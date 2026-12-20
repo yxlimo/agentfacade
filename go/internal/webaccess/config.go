@@ -1,0 +1,225 @@
+package webaccess
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"log/slog"
+)
+
+// Configuration keys, all WEB_TOOLS_* except the explicit web_fetch switch.
+const (
+	KeySearchProviders   = "WEB_TOOLS_SEARCH_PROVIDERS"
+	KeyFetchProviders    = "WEB_TOOLS_FETCH_PROVIDERS"
+	KeySearchTimeoutMS   = "WEB_TOOLS_SEARCH_TIMEOUT_MS"
+	KeyFetchTimeoutMS    = "WEB_TOOLS_FETCH_TIMEOUT_MS"
+	KeyMaxResults        = "WEB_TOOLS_MAX_RESULTS"
+	KeyFetchMaxBytes     = "WEB_TOOLS_FETCH_MAX_BYTES"
+	KeySearxngURL        = "WEB_TOOLS_SEARXNG_URL"
+	KeyOllamaURL         = "WEB_TOOLS_OLLAMA_URL"
+	KeyAllowPrivateHosts = "WEB_TOOLS_ALLOW_PRIVATE_HOSTS"
+	KeyFetchEnabled      = "MCP_WEB_FETCH_ENABLED"
+)
+
+const (
+	defaultSearchTimeoutMS = 30_000
+	defaultFetchTimeoutMS  = 30_000
+	defaultMaxResults      = 5
+	maxResultsCeiling      = 20
+	defaultFetchMaxBytes   = 5 * 1024 * 1024
+	defaultInlineContent   = 30_000
+)
+
+func providerAPIKeyConfig(id string) string {
+	return "WEB_TOOLS_" + strings.ToUpper(id) + "_API_KEY"
+}
+
+func providerBaseURLConfig(id string) string {
+	return "WEB_TOOLS_" + strings.ToUpper(id) + "_BASE_URL"
+}
+
+// Service owns search provider dispatch and web_fetch execution.
+type Service struct {
+	opts        Options
+	logger      *slog.Logger
+	client      *http.Client
+	fetchClient *http.Client
+	now         func() time.Time
+}
+
+// NewService builds a Service. Nil dependencies fall back to process defaults.
+func NewService(opts Options) *Service {
+	logger := opts.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
+	client := opts.HTTPClient
+	if client == nil {
+		client = &http.Client{}
+	}
+	s := &Service{
+		opts:   opts,
+		logger: logger,
+		client: client,
+		now:    now,
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	if opts.DialContext != nil {
+		dial := opts.DialContext
+		transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return dial(ctx, network, addr)
+		}
+	}
+	s.fetchClient = &http.Client{
+		Transport: transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	return s
+}
+
+// configLookup resolves env > DB > default. Empty values count as unset so an
+// explicitly empty env var does not mask a DB setting.
+func (s *Service) configLookup(ctx context.Context, key string) (string, bool) {
+	if s == nil {
+		return "", false
+	}
+	if v, ok := os.LookupEnv(key); ok && strings.TrimSpace(v) != "" {
+		return strings.TrimSpace(v), true
+	}
+	if s.opts.Config != nil {
+		v, ok, err := s.opts.Config.GetConfigValue(ctx, key)
+		if err != nil {
+			s.logger.Warn("web tools config read failed", "key", key)
+			return "", false
+		}
+		if ok && strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v), true
+		}
+	}
+	return "", false
+}
+
+func (s *Service) configString(ctx context.Context, key, def string) string {
+	if v, ok := s.configLookup(ctx, key); ok {
+		return v
+	}
+	return def
+}
+
+func (s *Service) configInt(ctx context.Context, key string, def int) int {
+	v, ok := s.configLookup(ctx, key)
+	if !ok {
+		return def
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n <= 0 {
+		return def
+	}
+	return n
+}
+
+func (s *Service) configBool(ctx context.Context, key string, def bool) bool {
+	v, ok := s.configLookup(ctx, key)
+	if !ok {
+		return def
+	}
+	switch strings.ToLower(v) {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return def
+	}
+}
+
+func (s *Service) searchTimeout(ctx context.Context) time.Duration {
+	return time.Duration(s.configInt(ctx, KeySearchTimeoutMS, defaultSearchTimeoutMS)) * time.Millisecond
+}
+
+func (s *Service) fetchTimeout(ctx context.Context) time.Duration {
+	return time.Duration(s.configInt(ctx, KeyFetchTimeoutMS, defaultFetchTimeoutMS)) * time.Millisecond
+}
+
+func (s *Service) fetchMaxBytes(ctx context.Context) int64 {
+	return int64(s.configInt(ctx, KeyFetchMaxBytes, defaultFetchMaxBytes))
+}
+
+func (s *Service) allowPrivateHosts(ctx context.Context) bool {
+	return s.configBool(ctx, KeyAllowPrivateHosts, false)
+}
+
+func (s *Service) maxResults(ctx context.Context, requested int) int {
+	if requested <= 0 {
+		requested = s.configInt(ctx, KeyMaxResults, defaultMaxResults)
+	}
+	if requested < 1 {
+		requested = 1
+	}
+	if requested > maxResultsCeiling {
+		requested = maxResultsCeiling
+	}
+	return requested
+}
+
+// parseProviderList parses a comma-separated configured provider list.
+func parseProviderList(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	out := make([]string, 0)
+	seen := map[string]bool{}
+	for _, part := range strings.Split(raw, ",") {
+		name := strings.ToLower(strings.TrimSpace(part))
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		out = append(out, name)
+	}
+	return out
+}
+
+func (s *Service) enabledSearchProviders(ctx context.Context) []string {
+	raw, _ := s.configLookup(ctx, KeySearchProviders)
+	return parseProviderList(raw)
+}
+
+func (s *Service) enabledFetchProviders(ctx context.Context) []string {
+	raw, _ := s.configLookup(ctx, KeyFetchProviders)
+	return parseProviderList(raw)
+}
+
+func (s *Service) providerKey(ctx context.Context, id string) string {
+	v, _ := s.configLookup(ctx, providerAPIKeyConfig(id))
+	return v
+}
+
+func (s *Service) providerBaseURL(ctx context.Context, id, def string) string {
+	switch id {
+	case "searxng":
+		if v, ok := s.configLookup(ctx, KeySearxngURL); ok {
+			return v
+		}
+	case "ollama":
+		if v, ok := s.configLookup(ctx, KeyOllamaURL); ok {
+			return v
+		}
+	}
+	if v, ok := s.configLookup(ctx, providerBaseURLConfig(id)); ok {
+		return v
+	}
+	return def
+}
