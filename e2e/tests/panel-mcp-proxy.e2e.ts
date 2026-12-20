@@ -598,14 +598,16 @@ test('MCP 账号面板：UI 新增账号并保存密钥后代理能调用，删�
     await openMcpPage(screen, browser);
     const row = rowOf(screen, 'E2E MCP 账号站');
     await expect(row).toBeVisible();
-    await row.getByRole('button', { name: '账号', exact: true }).click();
+    await row.getByRole('button', { name: /^账号/ }).click();
 
     const dialog = screen.getByRole('dialog', { name: 'MCP 账号' });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByText('暂无账号')).toBeVisible();
+    await expect(dialog.getByText('还没有账号')).toBeVisible();
 
     const beforeIds = (await listAccountsOn(id)).map((account) => String(account.id ?? ''));
     await markPage(browser);
+    await dialog.getByLabel('账号别名').fill('E2E 账号');
+    await dialog.getByLabel('API Key').fill(MCP_KEY);
     await dialog.getByRole('button', { name: '新增账号', exact: true }).click();
     await waitUntil(async () =>
       (await listAccountsOn(id)).some((account) => !beforeIds.includes(String(account.id ?? ''))),
@@ -614,18 +616,12 @@ test('MCP 账号面板：UI 新增账号并保存密钥后代理能调用，删�
     expect(account?.id).toBeTruthy();
     const accountId = String(account?.id ?? '');
     const alias = String(account?.alias ?? '');
+    expect(alias).toBe('E2E 账号');
 
     // 列表即时出现这一行（没整页刷新），行上显示 alias/id。
     await expectSamePage(browser);
-    await expect(dialog.getByText('暂无账号')).toHaveCount(0);
-    await expect(dialog).toContainText(accountId);
-    if (alias) await expect(dialog.getByText(alias, { exact: false })).toBeVisible();
-
-    // 账号行有「API Key」密码输入框与「保存密钥」；保存后 SetProviderKeys 写的是这串合成 key。
-    const keyInput = dialog.getByLabel('API Key').last();
-    await expect(keyInput).toBeVisible();
-    await keyInput.fill(MCP_KEY);
-    await dialog.getByRole('button', { name: '保存密钥', exact: true }).last().click();
+    await expect(dialog.getByText('还没有账号')).toHaveCount(0);
+    await expect(dialog.getByText(alias, { exact: false })).toBeVisible();
 
     const expectedFingerprint = fingerprintOf(MCP_KEY);
     await waitUntil(async () => {
@@ -637,7 +633,15 @@ test('MCP 账号面板：UI 新增账号并保存密钥后代理能调用，删�
     // 面板只该显示掩码：完整 key 不出现在凭据清单里。
     expect(JSON.stringify(creds)).not.toContain(MCP_KEY);
 
-    // 「保存密钥」之后这个账号就能用：真入口发一次现代 tools/list，上游收到的是账号密钥。
+    // 轮换密钥走现有 SetProviderKeys：弹窗保存同一把合成 key，关闭后用于代理。
+    await dialog.getByRole('button', { name: `设置 ${alias} 的 Key` }).click();
+    const keyDialog = screen.getByRole('dialog', { name: 'MCP 账号凭据' });
+    await expect(keyDialog).toBeVisible();
+    await keyDialog.getByLabel('API Key').fill(MCP_KEY);
+    await keyDialog.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(keyDialog).toBeHidden();
+
+    // 账号可用：真入口发一次现代 tools/list，上游收到的是账号密钥。
     const reply = await gatewayRequest({
       path: `/mcp/${id}`,
       headers: modernHeaders('tools/list'),
@@ -648,10 +652,12 @@ test('MCP 账号面板：UI 新增账号并保存密钥后代理能调用，删�
     const listHit = lastHitByMethod(fake, 'tools/list');
     expect(listHit.headers.authorization).toBe(`Bearer ${MCP_KEY}`);
 
-    // 「删除账号」按钮删账号：服务端账号行没了，弹窗回到空态。
-    await dialog.getByRole('button', { name: '删除账号', exact: true }).last().click();
+    // 删除账号：确认弹窗后服务端账号行没了，弹窗回到空态。
+    await dialog.getByRole('button', { name: `删除 ${alias}` }).click();
+    const confirm = screen.getByRole('alertdialog');
+    await confirm.getByRole('button', { name: '删除', exact: true }).click();
     await waitUntil(async () => !(await listAccountsOn(id)).some((item) => item.id === accountId));
-    await expect(dialog.getByText('暂无账号')).toBeVisible();
+    await expect(dialog.getByText('还没有账号')).toBeVisible();
   } finally {
     await dropServer(id);
     await fake.close();
