@@ -44,7 +44,7 @@ async function fakeAuthServer(options = {}) {
       return {
         status: 401,
         headers: {
-          "www-authenticate": `Bearer resource_metadata="${server.url}/prm"`,
+          "www-authenticate": `Bearer resource_metadata="${server.url}/prm"`, // privacy:allow — 编造的样例
           "content-type": "application/json",
         },
         body: { error: "unauthorized" },

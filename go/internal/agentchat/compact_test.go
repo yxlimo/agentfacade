@@ -608,7 +608,7 @@ func TestCompactOnlyPreviousSummaryIsReturned(t *testing.T) {
 // TestCompactErrorTextIsScrubbed: an upstream failure quoting a credential must
 // not echo it back to the panel
 func TestCompactErrorTextIsScrubbed(t *testing.T) {
-	secret := "sk-live-compact-secret"
+	secret := "sk-TESTONLY-compact-secret" // privacy:allow — 编造的样例
 	msgs := []ChatMessage{ckFiller("user", 4000), ckFiller("assistant", 4000), ckFiller("user", 2000), ckFiller("assistant", 2000)}
 	model := &fakeModel{fn: func(context.Context, int, []byte, map[string][]string, func(ir.Event) error) error {
 		return errors.New("upstream rejected key " + secret)

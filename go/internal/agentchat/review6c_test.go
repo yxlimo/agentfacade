@@ -104,10 +104,10 @@ func TestBuildMCPClientRequiresConfiguredBase(t *testing.T) {
 // own leaks a credential that arrives in two pieces; the streamed text must be
 // scrubbed as a whole and still arrive complete
 func TestChatStreamScrubsCredentialSplitAcrossDeltas(t *testing.T) {
-	const secret = "sk-split-secret-abcdef"
+	const secret = "sk-TESTONLY-split-secret-abcdef" // privacy:allow — 编造的样例
 	model := &fakeModel{}
 	model.fn = func(_ context.Context, _ int, _ []byte, _ map[string][]string, sink func(ir.Event) error) error {
-		pieces := []string{"before sk-split-", "secret-abcdef after", " tail sk-split-"}
+		pieces := []string{"before sk-TESTONLY-split-", "secret-abcdef after", " tail sk-TESTONLY-split-"}
 		for _, piece := range pieces {
 			if err := sink(ir.Event{Kind: ir.KText, Text: piece}); err != nil {
 				return err
@@ -139,7 +139,7 @@ func TestChatStreamScrubsCredentialSplitAcrossDeltas(t *testing.T) {
 		joined.WriteString(ev.Data["delta"].(string))
 	}
 	// The held tail is flushed at the end of the stream, so nothing is lost
-	if got := joined.String(); got != "before [redacted] after tail sk-split-" {
+	if got := joined.String(); got != "before [redacted] after tail sk-TESTONLY-split-" {
 		t.Fatalf("streamed text = %q", got)
 	}
 }
@@ -268,7 +268,7 @@ func TestMCPToolsCallIsNotReplayedOnFallback(t *testing.T) {
 // business failure (not a protocol rejection) must not be retried in the legacy
 // era, and its text must be scrubbed of the credential
 func TestMCPBusinessErrorDoesNotTriggerLegacyFallback(t *testing.T) {
-	const upstreamSecret = "sk-upstream-secret-value"
+	const upstreamSecret = "sk-TESTONLY-upstream-secret-value" // privacy:allow — 编造的样例
 	up := &fakeMCPUpstream{toolsList: []map[string]any{echoToolSchema()}}
 	upSrv := httptest.NewServer(up)
 	t.Cleanup(upSrv.Close)
@@ -586,7 +586,7 @@ func TestNormalizeToolPairingRules(t *testing.T) {
 // and shown to the panel, and the failure log is written to disk; neither may
 // carry the credential the summary model was called with
 func TestCompactSummaryAndFailureLogsAreScrubbed(t *testing.T) {
-	const secret = "sk-compact-summary-secret"
+	const secret = "sk-TESTONLY-compact-summary-secret" // privacy:allow — 编造的样例
 	t.Run("summary text is scrubbed", func(t *testing.T) {
 		model := &fakeModel{fn: summaryTextSink("## Goal\nleaked "+secret+"\n## Progress\n- x", ir.Usage{})}
 		svc := compactService(t, model, &fakeAdmin{windows: map[string]int{"m": 128000}})
