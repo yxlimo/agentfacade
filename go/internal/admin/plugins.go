@@ -132,6 +132,7 @@ func (s *service) pluginToProto(ctx context.Context, row store.PluginRow, platfo
 		State: pluginStateToProto(row.State),
 		// 签到开关按 config 表的持久值现算（缺省 true，重启仍生效）。
 		CheckinEnabled: pluginCheckinEnabledOf(ctx, s.deps.Providers, row.ID),
+		Builtin:        IsBuiltinPluginRow(row),
 	}
 	label := row.ID
 	if s.deps.Plugins != nil {
@@ -287,6 +288,13 @@ func (s *service) SetPluginState(
 		}), nil
 	}
 	target := req.Msg.GetState()
+	if target == adminv1.PluginState_PLUGIN_STATE_OFF && IsBuiltinPluginRow(row) {
+		return connect.NewResponse(&adminv1.SetPluginStateResponse{
+			Ok:      false,
+			Message: fmt.Sprintf("plugin %s is built in and cannot be disabled", row.ID),
+			Plugin:  s.pluginToProto(ctx, row, nil),
+		}), nil
+	}
 	switch target {
 	case adminv1.PluginState_PLUGIN_STATE_ACTIVE:
 		// Seed first (cheap, idempotent), then compile+flip, then write.

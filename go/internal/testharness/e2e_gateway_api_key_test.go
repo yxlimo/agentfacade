@@ -134,12 +134,18 @@ func TestE2EGatewayAPIKeyFlow(t *testing.T) {
 		}
 	}
 
-	// GET /v1/models 与 /health 在开启时不要求 key。
-	for _, path := range []string{"/v1/models", "/health"} {
-		st, _, b := doJSON(t, http.MethodGet, gw.Base+path, nil, nil)
-		if st != 200 {
-			t.Fatalf("GET %s with gate on = %d %s, want 200", path, st, b)
-		}
+	// /health 不要求 key；根 /v1/models 与转发入口同样要求 key。
+	st, _, b := doJSON(t, http.MethodGet, gw.Base+"/health", nil, nil)
+	if st != 200 {
+		t.Fatalf("GET /health with gate on = %d %s, want 200", st, b)
+	}
+	st, _, b = doJSON(t, http.MethodGet, gw.Base+"/v1/models", nil, nil)
+	if st != http.StatusUnauthorized {
+		t.Fatalf("GET /v1/models with gate on no key = %d %s, want 401", st, b)
+	}
+	st, _, b = doJSON(t, http.MethodGet, gw.Base+"/v1/models", nil, map[string]string{"Authorization": "Bearer " + key})
+	if st != 200 {
+		t.Fatalf("GET /v1/models with gate on valid key = %d %s, want 200", st, b)
 	}
 
 	// 4) 改 key：旧 key 401，新 key 200。

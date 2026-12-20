@@ -211,16 +211,37 @@ func TestGatewayAPIKeyGateCoversForwardEntries(t *testing.T) {
 		t.Fatalf("gated entries reached upstream: hits=%d, want 0", up.hits.Load())
 	}
 
-	// GET models/health stay open with the gate on.
-	for _, path := range []string{"/v1/models", "/health"} {
-		resp, err := http.Get(gw.URL + path)
-		if err != nil {
-			t.Fatalf("GET %s: %v", path, err)
-		}
-		_ = resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("GET %s with gate on = %d, want 200", path, resp.StatusCode)
-		}
+	// /health stays open, while root /v1/models shares the gateway key gate
+	// (and its 401 error shape) with forward entries and /mcp/{server}.
+	resp, err := http.Get(gw.URL + "/health")
+	if err != nil {
+		t.Fatalf("GET /health: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /health with gate on = %d, want 200", resp.StatusCode)
+	}
+	resp, err = http.Get(gw.URL + "/v1/models")
+	if err != nil {
+		t.Fatalf("GET /v1/models no key: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(string(body), `"invalid api key"`) {
+		t.Fatalf("GET /v1/models with gate on = %d %s, want 401 invalid api key", resp.StatusCode, body)
+	}
+	req, err := http.NewRequest(http.MethodGet, gw.URL+"/v1/models", nil)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("Authorization", "Bearer key-current")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET /v1/models with key: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /v1/models with key = %d, want 200", resp.StatusCode)
 	}
 }
 

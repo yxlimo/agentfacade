@@ -93,6 +93,9 @@ func (s *Store) Migrate(ctx context.Context) error {
 	if err := s.ensureColumn(ctx, "platform", "target_kind TEXT NOT NULL DEFAULT 'model'"); err != nil {
 		return fmt.Errorf("store: migrate platform target_kind column: %w", err)
 	}
+	if err := s.ensureColumn(ctx, "mcp_server", "builtin INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return fmt.Errorf("store: migrate mcp_server builtin column: %w", err)
+	}
 	return nil
 }
 

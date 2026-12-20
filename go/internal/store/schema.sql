@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS mcp_server (
   timeout_ms         INTEGER NOT NULL DEFAULT 30000 CHECK (timeout_ms > 0),
   max_response_bytes INTEGER NOT NULL DEFAULT 10485760 CHECK (max_response_bytes > 0),
   enabled            INTEGER NOT NULL DEFAULT 1,
+  builtin            INTEGER NOT NULL DEFAULT 0,
   created_at         INTEGER NOT NULL,
   updated_at         INTEGER NOT NULL,
   FOREIGN KEY (platform_id) REFERENCES platform(id) ON DELETE CASCADE

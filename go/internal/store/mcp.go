@@ -20,6 +20,7 @@ type McpServerRow struct {
 	TimeoutMs        int64
 	MaxResponseBytes int64
 	Enabled          bool
+	Builtin          bool
 	Headers          string
 	PluginIDs        []string
 	CreatedAt        time.Time
@@ -28,20 +29,21 @@ type McpServerRow struct {
 
 const mcpServerSelect = `
 	SELECT p.id, p.label, p.base_url, m.auth_mode, m.timeout_ms, m.max_response_bytes,
-	       m.enabled, p.headers, p.plugin_ids, p.created_at, p.updated_at
+	       m.enabled, m.builtin, p.headers, p.plugin_ids, p.created_at, p.updated_at
 	FROM mcp_server m JOIN platform p ON p.id = m.platform_id
 	WHERE p.target_kind = 'mcp'`
 
 func scanMcpServerRow(sc interface{ Scan(...any) error }) (McpServerRow, error) {
 	var r McpServerRow
-	var enabled int64
+	var enabled, builtin int64
 	var pluginIDsRaw string
 	var createdAt, updatedAt int64
 	if err := sc.Scan(&r.ID, &r.Label, &r.URL, &r.AuthMode, &r.TimeoutMs, &r.MaxResponseBytes,
-		&enabled, &r.Headers, &pluginIDsRaw, &createdAt, &updatedAt); err != nil {
+		&enabled, &builtin, &r.Headers, &pluginIDsRaw, &createdAt, &updatedAt); err != nil {
 		return McpServerRow{}, err
 	}
 	r.Enabled = enabled != 0
+	r.Builtin = builtin != 0
 	r.PluginIDs = parsePluginIDs(pluginIDsRaw)
 	r.CreatedAt = time.UnixMilli(createdAt).UTC()
 	r.UpdatedAt = time.UnixMilli(updatedAt).UTC()
@@ -136,9 +138,9 @@ func (s *Store) InsertMcpServer(ctx context.Context, r McpServerRow) error {
 		return fmt.Errorf("store: insert mcp platform %q: %w", r.ID, err)
 	}
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO mcp_server (platform_id, auth_mode, timeout_ms, max_response_bytes, enabled, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		r.ID, r.AuthMode, r.TimeoutMs, r.MaxResponseBytes, boolInt(r.Enabled),
+		INSERT INTO mcp_server (platform_id, auth_mode, timeout_ms, max_response_bytes, enabled, builtin, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.ID, r.AuthMode, r.TimeoutMs, r.MaxResponseBytes, boolInt(r.Enabled), boolInt(r.Builtin),
 		r.CreatedAt.UnixMilli(), r.UpdatedAt.UnixMilli()); err != nil {
 		return fmt.Errorf("store: insert mcp server %q: %w", r.ID, err)
 	}
@@ -165,9 +167,9 @@ func (s *Store) UpdateMcpServer(ctx context.Context, r McpServerRow) error {
 	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx, `
-		UPDATE mcp_server SET auth_mode = ?, timeout_ms = ?, max_response_bytes = ?, enabled = ?, updated_at = ?
+		UPDATE mcp_server SET auth_mode = ?, timeout_ms = ?, max_response_bytes = ?, enabled = ?, builtin = ?, updated_at = ?
 		WHERE platform_id = ?`,
-		r.AuthMode, r.TimeoutMs, r.MaxResponseBytes, boolInt(r.Enabled), r.UpdatedAt.UnixMilli(), r.ID)
+		r.AuthMode, r.TimeoutMs, r.MaxResponseBytes, boolInt(r.Enabled), boolInt(r.Builtin), r.UpdatedAt.UnixMilli(), r.ID)
 	if err != nil {
 		return fmt.Errorf("store: update mcp server %q: %w", r.ID, err)
 	}
@@ -194,6 +196,130 @@ func (s *Store) UpdateMcpServer(ctx context.Context, r McpServerRow) error {
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: update mcp server %q commit: %w", r.ID, err)
+	}
+	return nil
+}
+
+// RenameMcpServer changes one MCP target's id and carries every structured
+// reference along in one transaction. r carries the new id and editable
+// fields; the platform row keeps its models/kind/plugin ownership only via
+// r.PluginIDs, so callers pass the full row. usage_event stays history.
+func (s *Store) RenameMcpServer(ctx context.Context, oldID string, r McpServerRow) error {
+	r, err := mcpRowDefaults(r)
+	if err != nil {
+		return err
+	}
+	pluginIDs, err := marshalPluginIDs(r.PluginIDs)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: rename mcp server %q -> %q: %w", oldID, r.ID, err)
+	}
+	defer tx.Rollback()
+	// platform.id is referenced by mcp_server without ON UPDATE CASCADE;
+	// deferring lets the parent and child rows move together inside the tx.
+	if _, err := tx.ExecContext(ctx, "PRAGMA defer_foreign_keys = ON"); err != nil {
+		return fmt.Errorf("store: rename mcp server %q -> %q: %w", oldID, r.ID, err)
+	}
+	res, err := tx.ExecContext(ctx, `
+		UPDATE platform SET id = ?, label = ?, base_url = ?, headers = ?, plugin_ids = ?, updated_at = ?
+		WHERE id = ? AND target_kind = 'mcp'`,
+		r.ID, r.Label, r.URL, r.Headers, pluginIDs, r.UpdatedAt.UnixMilli(), oldID)
+	if err != nil {
+		return fmt.Errorf("store: rename mcp platform %q -> %q: %w", oldID, r.ID, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("store: rename mcp platform %q -> %q: %w", oldID, r.ID, err)
+	}
+	if n == 0 {
+		return sql.ErrNoRows
+	}
+	res, err = tx.ExecContext(ctx, `
+		UPDATE mcp_server SET platform_id = ?, auth_mode = ?, timeout_ms = ?, max_response_bytes = ?, enabled = ?, builtin = ?, updated_at = ?
+		WHERE platform_id = ?`,
+		r.ID, r.AuthMode, r.TimeoutMs, r.MaxResponseBytes, boolInt(r.Enabled), boolInt(r.Builtin), r.UpdatedAt.UnixMilli(), oldID)
+	if err != nil {
+		return fmt.Errorf("store: rename mcp server row %q -> %q: %w", oldID, r.ID, err)
+	}
+	n, err = res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("store: rename mcp server row %q -> %q: %w", oldID, r.ID, err)
+	}
+	if n == 0 {
+		return sql.ErrNoRows
+	}
+	for _, q := range []string{
+		"UPDATE provider SET platform = ? WHERE platform = ?",
+		"UPDATE platform_policy SET platform = ? WHERE platform = ?",
+		"UPDATE platform_model_override SET platform_id = ? WHERE platform_id = ?",
+		"UPDATE session_map SET upstream = ? WHERE upstream = ?",
+		"UPDATE platform_pin SET platform = ? WHERE platform = ?",
+		"UPDATE response_session SET platform_id = ? WHERE platform_id = ?",
+		"UPDATE aggregate_target SET group_name = ? WHERE group_name = ?",
+		"UPDATE aggregate_usage SET group_name = ? WHERE group_name = ?",
+	} {
+		if _, err := tx.ExecContext(ctx, q, r.ID, oldID); err != nil {
+			return fmt.Errorf("store: rename mcp server %q -> %q: %w", oldID, r.ID, err)
+		}
+	}
+	type cacheRename struct {
+		oldID   string
+		newID   string
+		newData string
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT id, data FROM cache")
+	if err != nil {
+		return fmt.Errorf("store: rename mcp server %q -> %q cache: %w", oldID, r.ID, err)
+	}
+	var renames []cacheRename
+	for rows.Next() {
+		var row cacheCleanupRow
+		if err := rows.Scan(&row.id, &row.data); err != nil {
+			rows.Close()
+			return fmt.Errorf("store: rename mcp server %q -> %q cache: %w", oldID, r.ID, err)
+		}
+		newID := row.id
+		newData := row.data
+		switch row.id {
+		case "catalog:" + oldID:
+			newID = "catalog:" + r.ID
+		case oldID:
+			newID = r.ID
+		}
+		if strings.HasPrefix(row.id, "login:") {
+			var entry map[string]json.RawMessage
+			if json.Unmarshal([]byte(row.data), &entry) == nil {
+				var upstream string
+				if raw, ok := entry["upstreamId"]; ok && json.Unmarshal(raw, &upstream) == nil && upstream == oldID {
+					encoded, merr := json.Marshal(r.ID)
+					if merr == nil {
+						entry["upstreamId"] = encoded
+						if data, merr := json.Marshal(entry); merr == nil {
+							newData = string(data)
+						}
+					}
+				}
+			}
+		}
+		if newID != row.id || newData != row.data {
+			renames = append(renames, cacheRename{oldID: row.id, newID: newID, newData: newData})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("store: rename mcp server %q -> %q cache: %w", oldID, r.ID, err)
+	}
+	rows.Close()
+	for _, rn := range renames {
+		if _, err := tx.ExecContext(ctx, "UPDATE cache SET id = ?, data = ? WHERE id = ?", rn.newID, rn.newData, rn.oldID); err != nil {
+			return fmt.Errorf("store: rename mcp server %q -> %q cache: %w", oldID, r.ID, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: rename mcp server %q -> %q commit: %w", oldID, r.ID, err)
 	}
 	return nil
 }

@@ -107,6 +107,31 @@ var userSettings = []settingDef{
 	{Key: "UPSTREAM_BREAKER_ENABLED", Type: "boolean", Fallback: "false", Label: "上游级熔断", Description: "开着时某个上游连续失败几次就暂时不往它发请求，到点放一个探测进去"},
 	{Key: "SESSION_HEADER", Type: "string", Fallback: "", Label: "自定义会话头", Description: "balance 策略的自定义会话头名（可逗号分隔多个，按顺序试）。它是追加在内置头之后，不会覆盖内置头。空表示不用", Hot: true},
 	{Key: "RESPONSES_HISTORY_CACHE_ENABLED", Type: "boolean", Fallback: "false", Label: "Responses 续接缓存", Description: "开启后缓存 Responses 对话历史：跨方言续接会展开完整历史，跨账号或平台时从原上游拉回历史再展开；关闭时只透传 Responses 到 Responses 的 previous_response_id 并记录会话归属", Hot: true, Beta: true},
+	{Key: "WEB_TOOLS_SEARCH_PROVIDERS", Type: "string", Fallback: "", Label: "Web 搜索源", Description: "启用哪些搜索源，逗号分隔。空表示不启用任何搜索源", Hot: true},
+	{Key: "WEB_TOOLS_FETCH_PROVIDERS", Type: "string", Fallback: "", Label: "Web 抓取源", Description: "启用哪些抓取源，逗号分隔。空表示默认使用内置 http 抓取", Hot: true},
+	{Key: "WEB_TOOLS_SEARCH_TIMEOUT_MS", Type: "number", Fallback: "30000", Label: "Web 搜索超时", Description: "单次搜索请求的超时时间（毫秒）", Hot: true},
+	{Key: "WEB_TOOLS_FETCH_TIMEOUT_MS", Type: "number", Fallback: "30000", Label: "Web 抓取超时", Description: "单次抓取请求的超时时间（毫秒）", Hot: true},
+	{Key: "WEB_TOOLS_MAX_RESULTS", Type: "number", Fallback: "5", Label: "Web 搜索最大结果数", Description: "每次搜索默认返回的结果条数", Hot: true},
+	{Key: "WEB_TOOLS_FETCH_MAX_BYTES", Type: "number", Fallback: "5242880", Label: "Web 抓取最大字节数", Description: "单次抓取响应允许的最大字节数", Hot: true},
+	{Key: "WEB_TOOLS_SEARXNG_URL", Type: "string", Fallback: "", Label: "SearXNG 地址", Description: "自建 SearXNG 的基础地址", Hot: true},
+	{Key: "WEB_TOOLS_OLLAMA_URL", Type: "string", Fallback: "", Label: "Ollama 地址", Description: "自建 Ollama 的基础地址", Hot: true},
+	{Key: "MCP_WEB_FETCH_ENABLED", Type: "boolean", Fallback: "false", Label: "启用 MCP Web 抓取", Description: "开启后 /mcp/web 暴露 web_fetch 工具", Hot: true},
+	{Key: "WEB_TOOLS_ALLOW_PRIVATE_HOSTS", Type: "boolean", Fallback: "false", Label: "Web 工具允许私网搜索源", Description: "允许自建搜索/抓取 provider 使用私网地址（不影响 web_fetch 的 SSRF 拦截）", Hot: true},
+	{Key: "WEB_TOOLS_TAVILY_API_KEY", Type: "string", Fallback: "", Label: "Tavily API KEY", Description: "Tavily 搜索服务的 API KEY（只写不读）", Hot: true},
+	{Key: "WEB_TOOLS_DUCKDUCKGO_API_KEY", Type: "string", Fallback: "", Label: "DuckDuckGo API KEY", Description: "DuckDuckGo 搜索服务的 API KEY（只写不读）", Hot: true},
+	{Key: "WEB_TOOLS_BRAVE_API_KEY", Type: "string", Fallback: "", Label: "Brave Search API KEY", Description: "Brave Search 服务的 API KEY（只写不读）", Hot: true},
+	{Key: "WEB_TOOLS_EXA_API_KEY", Type: "string", Fallback: "", Label: "Exa API KEY", Description: "Exa 搜索服务的 API KEY（只写不读）", Hot: true},
+	{Key: "WEB_TOOLS_OPENAI_API_KEY", Type: "string", Fallback: "", Label: "Web Search OpenAI API KEY", Description: "OpenAI 搜索服务的 API KEY（只写不读）", Hot: true},
+	{Key: "WEB_TOOLS_GEMINI_API_KEY", Type: "string", Fallback: "", Label: "Web Search Gemini API KEY", Description: "Gemini 搜索服务的 API KEY（只写不读）", Hot: true},
+	{Key: "WEB_TOOLS_PARALLEL_API_KEY", Type: "string", Fallback: "", Label: "Web Search Parallel API KEY", Description: "Parallel 搜索与抓取服务的 API KEY（只写不读）", Hot: true},
+	{Key: "WEB_TOOLS_TINYFISH_API_KEY", Type: "string", Fallback: "", Label: "Web Search TinyFish API KEY", Description: "TinyFish 搜索与抓取服务的 API KEY（只写不读）", Hot: true},
+	{Key: "WEB_TOOLS_SEARCHINFINITY_API_KEY", Type: "string", Fallback: "", Label: "SearchInfinity API KEY", Description: "SearchInfinity 搜索服务的 API KEY（只写不读）", Hot: true},
+	{Key: "WEB_TOOLS_QUERIT_API_KEY", Type: "string", Fallback: "", Label: "Querit API KEY", Description: "Querit 搜索与抓取服务的 API KEY（只写不读）", Hot: true},
+	{Key: "WEB_TOOLS_FIRECRAWL_API_KEY", Type: "string", Fallback: "", Label: "Firecrawl API KEY", Description: "Firecrawl 搜索与抓取服务的 API KEY（只写不读）", Hot: true},
+	{Key: "WEB_TOOLS_JINA_API_KEY", Type: "string", Fallback: "", Label: "Jina API KEY", Description: "Jina 搜索与抓取服务的 API KEY（只写不读）", Hot: true},
+	{Key: "WEB_TOOLS_KAGI_API_KEY", Type: "string", Fallback: "", Label: "Kagi API KEY", Description: "Kagi 搜索与抓取服务的 API KEY（只写不读）", Hot: true},
+	{Key: "WEB_TOOLS_PERPLEXITY_API_KEY", Type: "string", Fallback: "", Label: "Perplexity API KEY", Description: "Perplexity 搜索服务的 API KEY（只写不读）", Hot: true},
+	{Key: "WEB_TOOLS_BOCHA_API_KEY", Type: "string", Fallback: "", Label: "Bocha API KEY", Description: "Bocha 搜索服务的 API KEY（只写不读）", Hot: true},
 }
 
 var userSettingByKey = func() map[string]settingDef {
@@ -122,6 +147,7 @@ var millisecondUnits = map[string]bool{
 	"ROUTER_FIRST_FRAME_MS": true, "ROUTER_STREAM_IDLE_MS": true,
 	"ROUTER_RETRY_BUDGET_MS": true, "HEALTH_CACHE_MS": true,
 	"BENEFITS_INTERVAL_MS": true, "QODER_LEGACY_RETRY_MS": true,
+	"WEB_TOOLS_SEARCH_TIMEOUT_MS": true, "WEB_TOOLS_FETCH_TIMEOUT_MS": true,
 }
 
 func isStreamLimitKey(key string) bool {
@@ -165,6 +191,9 @@ type pluginConfigRule struct {
 }
 
 func configPluginIDsOf(key string) ([]string, bool) {
+	if key == "MCP_WEB_FETCH_ENABLED" || strings.HasPrefix(key, "WEB_TOOLS_") {
+		return []string{WebToolsPluginID}, false
+	}
 	if strings.HasPrefix(key, "BENEFITS_") {
 		return nil, true
 	}
@@ -377,9 +406,14 @@ func (s *service) ListConfig(
 		}
 		group := groupOfKey(def.Key)
 		if ownerID != "" {
-			// 归插件的项 group 留空：固定组只有 general/gateway，
-			// 插件项进「插件」TAB 按 plugin_id 分组，不回 benefits/qoder。
-			group = ""
+			if ownerID == WebToolsPluginID {
+				// web-tools 是内置插件，其配置仍归网关固定组（阶段 5A 契约）
+				group = "gateway"
+			} else {
+				// 归插件的项 group 留空：固定组只有 general/gateway，
+				// 插件项进「插件」TAB 按 plugin_id 分组，不回 benefits/qoder。
+				group = ""
+			}
 		}
 		item := &adminv1.ConfigItem{
 			Key: def.Key, Label: def.Label, Value: shown, Source: source,

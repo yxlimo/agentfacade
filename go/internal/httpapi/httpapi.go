@@ -340,7 +340,7 @@ func (s *Server) Handler() http.Handler {
 	r := chi.NewRouter()
 	r.Use(requestLogger(s.logger()))
 	r.Get("/health", s.handleHealth)
-	r.Get("/v1/models", s.modelsRoot)
+	r.Get("/v1/models", s.requireGatewayAPIKey(s.modelsRoot))
 	r.Post("/v1/chat/completions", s.requireGatewayAPIKey(s.forward(dialect.DialectChat)))
 	r.Post("/v1/responses", s.requireGatewayAPIKey(s.forward(dialect.DialectResponses)))
 	// Family-prefixed bases (opencode inference API shape,

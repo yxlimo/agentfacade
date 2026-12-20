@@ -22,6 +22,7 @@ import (
 
 	"agentfacade/internal/headers"
 	"agentfacade/internal/store"
+	"agentfacade/internal/webaccess"
 )
 
 // Store is the read face the proxy needs. *store.Store satisfies it; tests
@@ -47,6 +48,10 @@ type Proxy struct {
 	// Transforms is the mcpTransform plugin face (design §4.3). Nil means no
 	// server ever transforms traffic.
 	Transforms TransformPlugins
+
+	// Tools is the shared webaccess service backing the built-in web-tools
+	// server; nil hides both tools from tools/list.
+	Tools *webaccess.Service
 
 	sessions      *sessionStore
 	sessionsOnce  sync.Once
@@ -220,6 +225,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request, serverID strin
 			perr.write(w, req.id)
 			return
 		}
+	}
+	if isBuiltinMcpServer(srv) {
+		p.serveBuiltin(w, r, srv, req, requestEra)
+		return
 	}
 
 	cred, perr := p.selectCredential(r.Context(), srv)

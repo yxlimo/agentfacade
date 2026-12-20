@@ -199,7 +199,13 @@ func (s *Service) enabledSearchProviders(ctx context.Context) []string {
 
 func (s *Service) enabledFetchProviders(ctx context.Context) []string {
 	raw, _ := s.configLookup(ctx, KeyFetchProviders)
-	return parseProviderList(raw)
+	out := parseProviderList(raw)
+	if len(out) == 0 {
+		// The built-in HTTP fetcher is the zero-config default once fetch is
+		// switched on; an explicit provider list still wins.
+		return []string{"http"}
+	}
+	return out
 }
 
 func (s *Service) providerKey(ctx context.Context, id string) string {

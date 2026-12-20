@@ -154,15 +154,10 @@ func TestFetchSwitchModesAndValidation(t *testing.T) {
 		t.Fatalf("FetchTool disabled error = %q", resTool.Error)
 	}
 
-	noProviders := newTestService(t, MapConfig{KeyFetchEnabled: "true"}, Options{})
-	if noProviders.FetchAvailable(ctx) {
-		t.Fatalf("fetch without providers should be unavailable")
+	defaultProviders := newTestService(t, MapConfig{KeyFetchEnabled: "true"}, Options{})
+	if !defaultProviders.FetchAvailable(ctx) {
+		t.Fatalf("fetch should default to the built-in http provider when enabled")
 	}
-	resNoProv := noProviders.Fetch(ctx, FetchParams{URL: "http://public.test/text"})
-	if !resNoProv.IsError || !strings.Contains(resNoProv.Error, KeyFetchProviders) {
-		t.Fatalf("expected missing provider error, got %q", resNoProv.Error)
-	}
-
 	unsupported := newTestService(t, MapConfig{KeyFetchEnabled: "true", KeyFetchProviders: "crawl4ai"}, Options{})
 	if unsupported.FetchAvailable(ctx) {
 		t.Fatalf("unimplemented provider must not report available")

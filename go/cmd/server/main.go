@@ -66,6 +66,7 @@ import (
 	"agentfacade/internal/pluginrt"
 	"agentfacade/internal/routing"
 	"agentfacade/internal/store"
+	"agentfacade/internal/webaccess"
 )
 
 const (
@@ -120,6 +121,11 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 			st = nil
 		}
 	}
+	if st != nil {
+		if serr := admin.SeedBuiltinWebTools(context.Background(), st); serr != nil {
+			log.Warn("builtin web-tools seed failed", "error", serr.Error())
+		}
+	}
 	fallback := pipeline.Target{BaseURL: cfg.upstreamBase, Dialect: cfg.upstreamDialect, Path: cfg.upstreamPath, APIKey: cfg.upstreamAPIKey, Weight: 1}
 	catalog := &pipeline.Catalog{Fallback: &fallback}
 	if st != nil {
@@ -129,6 +135,11 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 		catalog.Pins = st
 	}
 
+	var webConfig webaccess.Config
+	if st != nil {
+		webConfig = st
+	}
+	webTools := webaccess.NewService(webaccess.Options{Config: webConfig, Logger: log})
 	// Plugin host startup assembly （设计 §2.3，顺序固定）:
 	//   ① 扫本地 plugins/ 登记 plugin 表（新行 source=dir:<目录名>、state=off、
 	//      manifest=清单原文；已有行只更新 source/manifest，不覆盖用户开关）
@@ -156,7 +167,7 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 		hostOpts.PluginStates = tableStates
 	}
 	host = pluginrt.NewHost(pluginsDirs(cfg.dataDir), hostOpts)
-	pipe := &pipeline.Pipe{Upstream: up, Host: host}
+	pipe := &pipeline.Pipe{Upstream: up, Host: host, Search: pipeline.NewWebAccessSearcher(webTools)}
 	extraPluginPaths := pluginSourcePaths(context.Background(), cfg.dataDir, st, log)
 	if serr := host.ScanWithPaths(context.Background(), extraPluginPaths); serr != nil {
 		log.Warn("plugin scan failed; static forwarding only", "error", serr.Error())
@@ -204,6 +215,7 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 	// capability (design §5.3) and the public callback leg is answered by the
 	// admin service, which owns the pending login cache.
 	mcpProxy := mcp.NewProxy(mcpStore, log, nil)
+	mcpProxy.Tools = webTools
 	if host != nil {
 		mcpProxy.Plugins = host
 		mcpProxy.Transforms = host

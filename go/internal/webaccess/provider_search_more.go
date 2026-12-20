@@ -644,7 +644,11 @@ func searchSearxng(ctx context.Context, s *Service, query string, opts providerS
 	if opts.RecencyFilter != "" {
 		params["time_range"] = opts.RecencyFilter
 	}
-	endpoint := joinURLPath(base, "/search") + "?" + encodeQuery(params)
+	endpoint := base
+	if !strings.HasSuffix(strings.TrimRight(endpoint, "/"), "/search") {
+		endpoint = joinURLPath(base, "/search")
+	}
+	endpoint += "?" + encodeQuery(params)
 	raw, err := providerGetJSON(ctx, s, endpoint, "SearXNG", nil)
 	if err != nil {
 		return providerSearchResponse{}, err
