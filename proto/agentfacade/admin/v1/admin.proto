@@ -875,6 +875,8 @@ message AddMcpServerResponse {
 }
 
 // UpdateMcpServer replaces the editable fields; the id is immutable.
+// UpdateMcpServer replaces the editable fields; the id is immutable for
+// user-added servers while built-in servers may be renamed via new_id.
 // Missing id returns NotFound + MCP_SERVER_NOT_FOUND.
 message UpdateMcpServerRequest {
   string id = 1;
@@ -885,6 +887,8 @@ message UpdateMcpServerRequest {
   int64 max_response_bytes = 6;
   // absent leaves the current enabled flag untouched
   optional bool enabled = 7;
+  // rename target for built-in servers; absent leaves the id untouched
+  optional string new_id = 8;
 }
 
 message UpdateMcpServerResponse {
@@ -970,6 +974,8 @@ message Plugin {
   // 这个插件的签到开关（只在带 BENEFITS 能力的插件上有意义）。
   // 服务端按 PLUGIN_CHECKIN:<pluginID> 配置行现算，缺省为 true。
   bool checkin_enabled = 7;
+  // 内置插件（随网关发行，不可停用或删除）。
+  bool builtin = 8;
 }
 
 // 一个用到某个插件的平台行。

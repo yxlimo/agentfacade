@@ -5582,6 +5582,8 @@ func (x *AddMcpServerResponse) GetServer() *McpServer {
 }
 
 // UpdateMcpServer replaces the editable fields; the id is immutable.
+// UpdateMcpServer replaces the editable fields; the id is immutable for
+// user-added servers while built-in servers may be renamed via new_id.
 // Missing id returns NotFound + MCP_SERVER_NOT_FOUND.
 type UpdateMcpServerRequest struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
@@ -5592,7 +5594,9 @@ type UpdateMcpServerRequest struct {
 	TimeoutMs        int64                  `protobuf:"varint,5,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"`
 	MaxResponseBytes int64                  `protobuf:"varint,6,opt,name=max_response_bytes,json=maxResponseBytes,proto3" json:"max_response_bytes,omitempty"`
 	// absent leaves the current enabled flag untouched
-	Enabled       *bool `protobuf:"varint,7,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
+	Enabled *bool `protobuf:"varint,7,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
+	// rename target for built-in servers; absent leaves the id untouched
+	NewId         *string `protobuf:"bytes,8,opt,name=new_id,json=newId,proto3,oneof" json:"new_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5674,6 +5678,13 @@ func (x *UpdateMcpServerRequest) GetEnabled() bool {
 		return *x.Enabled
 	}
 	return false
+}
+
+func (x *UpdateMcpServerRequest) GetNewId() string {
+	if x != nil && x.NewId != nil {
+		return *x.NewId
+	}
+	return ""
 }
 
 type UpdateMcpServerResponse struct {
@@ -5988,8 +5999,10 @@ type Plugin struct {
 	// 这个插件的签到开关（只在带 BENEFITS 能力的插件上有意义）。
 	// 服务端按 PLUGIN_CHECKIN:<pluginID> 配置行现算，缺省为 true。
 	CheckinEnabled bool `protobuf:"varint,7,opt,name=checkin_enabled,json=checkinEnabled,proto3" json:"checkin_enabled,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// 内置插件（随网关发行，不可停用或删除）。
+	Builtin       bool `protobuf:"varint,8,opt,name=builtin,proto3" json:"builtin,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Plugin) Reset() {
@@ -6067,6 +6080,13 @@ func (x *Plugin) GetFields() []*QuotaPluginField {
 func (x *Plugin) GetCheckinEnabled() bool {
 	if x != nil {
 		return x.CheckinEnabled
+	}
+	return false
+}
+
+func (x *Plugin) GetBuiltin() bool {
+	if x != nil {
+		return x.Builtin
 	}
 	return false
 }
@@ -11197,7 +11217,7 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\n" +
 	"\b_enabled\"O\n" +
 	"\x14AddMcpServerResponse\x127\n" +
-	"\x06server\x18\x01 \x01(\v2\x1f.agentfacade.admin.v1.McpServerR\x06server\"\xe5\x01\n" +
+	"\x06server\x18\x01 \x01(\v2\x1f.agentfacade.admin.v1.McpServerR\x06server\"\x8c\x02\n" +
 	"\x16UpdateMcpServerRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x10\n" +
@@ -11206,9 +11226,11 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\n" +
 	"timeout_ms\x18\x05 \x01(\x03R\ttimeoutMs\x12,\n" +
 	"\x12max_response_bytes\x18\x06 \x01(\x03R\x10maxResponseBytes\x12\x1d\n" +
-	"\aenabled\x18\a \x01(\bH\x00R\aenabled\x88\x01\x01B\n" +
+	"\aenabled\x18\a \x01(\bH\x00R\aenabled\x88\x01\x01\x12\x1a\n" +
+	"\x06new_id\x18\b \x01(\tH\x01R\x05newId\x88\x01\x01B\n" +
 	"\n" +
-	"\b_enabled\"R\n" +
+	"\b_enabledB\t\n" +
+	"\a_new_id\"R\n" +
 	"\x17UpdateMcpServerResponse\x127\n" +
 	"\x06server\x18\x01 \x01(\v2\x1f.agentfacade.admin.v1.McpServerR\x06server\"(\n" +
 	"\x16DeleteMcpServerRequest\x12\x0e\n" +
@@ -11224,7 +11246,7 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\x10QuotaPluginField\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x16\n" +
-	"\x06secret\x18\x03 \x01(\bR\x06secret\"\xe0\x02\n" +
+	"\x06secret\x18\x03 \x01(\bR\x06secret\"\xfa\x02\n" +
 	"\x06Plugin\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x127\n" +
@@ -11232,7 +11254,8 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\fcapabilities\x18\x04 \x03(\x0e2&.agentfacade.admin.v1.PluginCapabilityR\fcapabilities\x12B\n" +
 	"\tplatforms\x18\x05 \x03(\v2$.agentfacade.admin.v1.PluginPlatformR\tplatforms\x12>\n" +
 	"\x06fields\x18\x06 \x03(\v2&.agentfacade.admin.v1.QuotaPluginFieldR\x06fields\x12'\n" +
-	"\x0fcheckin_enabled\x18\a \x01(\bR\x0echeckinEnabled\"b\n" +
+	"\x0fcheckin_enabled\x18\a \x01(\bR\x0echeckinEnabled\x12\x18\n" +
+	"\abuiltin\x18\b \x01(\bR\abuiltin\"b\n" +
 	"\x0ePluginPlatform\x12\x1f\n" +
 	"\vplatform_id\x18\x01 \x01(\tR\n" +
 	"platformId\x12\x14\n" +
