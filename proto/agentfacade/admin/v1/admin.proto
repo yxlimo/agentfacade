@@ -826,6 +826,79 @@ message DeletePlatformResponse {
   reserved "ok", "message";
 }
 
+// One MCP upstream target (design §5.1)
+message McpServer {
+  string id = 1;
+  string label = 2;
+  string url = 3;
+  // api_key or oauth
+  string auth_mode = 4;
+  int64 timeout_ms = 5;
+  int64 max_response_bytes = 6;
+  bool enabled = 7;
+  repeated HeaderTemplate headers = 8;
+  bool builtin = 9;
+  repeated string plugin_ids = 10;
+  int64 created_at = 11;
+  int64 updated_at = 12;
+  // Gateway-local path clients call: /mcp/{id}
+  string endpoint = 13;
+}
+
+message ListMcpServersRequest {}
+
+message ListMcpServersResponse {
+  repeated McpServer servers = 1;
+}
+
+
+// AddMcpServer failures use InvalidArgument + MCP_SERVER_ID_INVALID and
+// AlreadyExists + MCP_SERVER_ALREADY_EXISTS
+message AddMcpServerRequest {
+  string id = 1;
+  string label = 2;
+  string url = 3;
+  // empty defaults to api_key
+  string auth_mode = 4;
+  // 0 uses the product default
+  int64 timeout_ms = 5;
+  // 0 uses the product default
+  int64 max_response_bytes = 6;
+  // absent uses true
+  optional bool enabled = 7;
+  repeated HeaderTemplate headers = 8;
+  repeated string plugin_ids = 9;
+}
+
+message AddMcpServerResponse {
+  McpServer server = 1;
+}
+
+// UpdateMcpServer replaces the editable fields; the id is immutable.
+// Missing id returns NotFound + MCP_SERVER_NOT_FOUND.
+message UpdateMcpServerRequest {
+  string id = 1;
+  string label = 2;
+  string url = 3;
+  string auth_mode = 4;
+  int64 timeout_ms = 5;
+  int64 max_response_bytes = 6;
+  // absent leaves the current enabled flag untouched
+  optional bool enabled = 7;
+}
+
+message UpdateMcpServerResponse {
+  McpServer server = 1;
+}
+
+// DeleteMcpServer removes every trace but usage history.
+// Missing id returns NotFound + MCP_SERVER_NOT_FOUND.
+message DeleteMcpServerRequest {
+  string id = 1;
+}
+
+message DeleteMcpServerResponse {}
+
 // 现在去问一次上游的模型目录。拉不到不是错误：ok=false 且保留原来那份。
 message RefreshPlatformModelsRequest {
   string platform_id = 1;
@@ -1699,6 +1772,10 @@ service AdminService {
   rpc AddPlatform(AddPlatformRequest) returns (AddPlatformResponse);
   rpc UpdatePlatform(UpdatePlatformRequest) returns (UpdatePlatformResponse);
   rpc DeletePlatform(DeletePlatformRequest) returns (DeletePlatformResponse);
+  rpc ListMcpServers(ListMcpServersRequest) returns (ListMcpServersResponse);
+  rpc AddMcpServer(AddMcpServerRequest) returns (AddMcpServerResponse);
+  rpc UpdateMcpServer(UpdateMcpServerRequest) returns (UpdateMcpServerResponse);
+  rpc DeleteMcpServer(DeleteMcpServerRequest) returns (DeleteMcpServerResponse);
   rpc RefreshPlatformModels(RefreshPlatformModelsRequest) returns (RefreshPlatformModelsResponse);
   rpc ListPlugins(ListPluginsRequest) returns (ListPluginsResponse);
   rpc SetPluginState(SetPluginStateRequest) returns (SetPluginStateResponse);

@@ -90,6 +90,9 @@ func (s *Store) Migrate(ctx context.Context) error {
 	if err := s.ensureColumn(ctx, "platform", "models_url TEXT NOT NULL DEFAULT ''"); err != nil {
 		return fmt.Errorf("store: migrate platform models_url column: %w", err)
 	}
+	if err := s.ensureColumn(ctx, "platform", "target_kind TEXT NOT NULL DEFAULT 'model'"); err != nil {
+		return fmt.Errorf("store: migrate platform target_kind column: %w", err)
+	}
 	return nil
 }
 
@@ -543,12 +546,13 @@ func (s *Store) DeleteCooldown(ctx context.Context, providerID string) error {
 // row via openPlatformOf(); kind/base_url ride along for the same join
 // ListProviders already does.
 type PlatformRowLite struct {
-	ID        string
-	Label     string
-	Kind      string
-	BaseURL   string
-	PluginIDs []string
-	ModelsURL string
+	ID         string
+	Label      string
+	Kind       string
+	BaseURL    string
+	PluginIDs  []string
+	ModelsURL  string
+	TargetKind string
 }
 
 // GetPlatform returns one open-platform row by id (TS openPlatformOf);
@@ -558,8 +562,8 @@ func (s *Store) GetPlatform(ctx context.Context, id string) (PlatformRowLite, bo
 	var r PlatformRowLite
 	var pluginIDsRaw string
 	err := s.db.QueryRowContext(ctx,
-		"SELECT id, label, kind, base_url, plugin_ids, models_url FROM platform WHERE id = ?", id).Scan(
-		&r.ID, &r.Label, &r.Kind, &r.BaseURL, &pluginIDsRaw, &r.ModelsURL)
+		"SELECT id, label, kind, base_url, plugin_ids, models_url, target_kind FROM platform WHERE id = ?", id).Scan(
+		&r.ID, &r.Label, &r.Kind, &r.BaseURL, &pluginIDsRaw, &r.ModelsURL, &r.TargetKind)
 	if err == sql.ErrNoRows {
 		return PlatformRowLite{}, false, nil
 	}
@@ -741,17 +745,20 @@ type PlatformRow struct {
 	PluginIDs []string
 	// ModelsURL 是模型接口的完整 URL（整段替换）：空 = 走默认 base_url + /models。
 	ModelsURL string
+	// TargetKind distinguishes upstream target shapes sharing this table;
+	// model routing only lists target_kind='model' rows.
+	TargetKind string
 }
 
 // platformCols is the shared SELECT column list (TS listOpenPlatforms).
-const platformCols = `id, label, base_url, models, traits_from_common, kind, region, headers, created_at, updated_at, plugin_ids, models_url`
+const platformCols = `id, label, base_url, models, traits_from_common, kind, region, headers, created_at, updated_at, plugin_ids, models_url, target_kind`
 
 func scanPlatformRow(sc interface{ Scan(...any) error }) (PlatformRow, error) {
 	var r PlatformRow
 	var traits int64
 	var createdAt, updatedAt int64
 	var pluginIDsRaw string
-	if err := sc.Scan(&r.ID, &r.Label, &r.BaseURL, &r.Models, &traits, &r.Kind, &r.Region, &r.Headers, &createdAt, &updatedAt, &pluginIDsRaw, &r.ModelsURL); err != nil {
+	if err := sc.Scan(&r.ID, &r.Label, &r.BaseURL, &r.Models, &traits, &r.Kind, &r.Region, &r.Headers, &createdAt, &updatedAt, &pluginIDsRaw, &r.ModelsURL, &r.TargetKind); err != nil {
 		return PlatformRow{}, err
 	}
 	r.TraitsFromCommon = traits != 0
@@ -764,7 +771,7 @@ func scanPlatformRow(sc interface{ Scan(...any) error }) (PlatformRow, error) {
 // ListPlatforms returns every open-platform row ordered by id
 // (TS listOpenPlatforms).
 func (s *Store) ListPlatforms(ctx context.Context) ([]PlatformRow, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+platformCols+" FROM platform ORDER BY id")
+	rows, err := s.db.QueryContext(ctx, "SELECT "+platformCols+" FROM platform WHERE target_kind = 'model' ORDER BY id")
 	if err != nil {
 		return nil, fmt.Errorf("store: list platforms: %w", err)
 	}
@@ -808,11 +815,15 @@ func (s *Store) InsertPlatform(ctx context.Context, r PlatformRow) error {
 	if r.TraitsFromCommon {
 		traits = 1
 	}
+	targetKind := r.TargetKind
+	if targetKind == "" {
+		targetKind = "model"
+	}
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO platform (id, label, base_url, models, traits_from_common, kind, region, headers, created_at, updated_at, plugin_ids, models_url)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		INSERT INTO platform (id, label, base_url, models, traits_from_common, kind, region, headers, created_at, updated_at, plugin_ids, models_url, target_kind)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.ID, r.Label, r.BaseURL, r.Models, traits, r.Kind, r.Region, r.Headers,
-		r.CreatedAt.UnixMilli(), r.UpdatedAt.UnixMilli(), pluginIDs, r.ModelsURL)
+		r.CreatedAt.UnixMilli(), r.UpdatedAt.UnixMilli(), pluginIDs, r.ModelsURL, targetKind)
 	if err != nil {
 		return fmt.Errorf("store: insert platform %q: %w", r.ID, err)
 	}

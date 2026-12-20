@@ -37,6 +37,8 @@ export type ServerData =
   | 'modelOverrides'
   /** 全部插件的登记态（开关、能力）：插件页与平台行可见性都读这一份。 */
   | 'plugins'
+  /** MCP 服务器清单。 */
+  | 'mcpServers'
 /**
  * 账号那一行牵着的查询。
  *
@@ -93,6 +95,8 @@ const readers: Record<ServerData, readonly (readonly unknown[])[]> = {
   config: [queryKeys.config.all, queryKeys.system.status],
   // 插件开关变了：插件页那份要重取，平台页那份也跟着变（行藏不藏由 state 定）。
   plugins: [queryKeys.quotaPlugins.all, queryKeys.upstreams.all],
+  // MCP 服务器清单只读这一份。
+  mcpServers: [queryKeys.mcpServers.all],
 }
 
 /**

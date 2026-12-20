@@ -110,6 +110,18 @@ const (
 	// AdminServiceDeletePlatformProcedure is the fully-qualified name of the AdminService's
 	// DeletePlatform RPC.
 	AdminServiceDeletePlatformProcedure = "/agentfacade.admin.v1.AdminService/DeletePlatform"
+	// AdminServiceListMcpServersProcedure is the fully-qualified name of the AdminService's
+	// ListMcpServers RPC.
+	AdminServiceListMcpServersProcedure = "/agentfacade.admin.v1.AdminService/ListMcpServers"
+	// AdminServiceAddMcpServerProcedure is the fully-qualified name of the AdminService's AddMcpServer
+	// RPC.
+	AdminServiceAddMcpServerProcedure = "/agentfacade.admin.v1.AdminService/AddMcpServer"
+	// AdminServiceUpdateMcpServerProcedure is the fully-qualified name of the AdminService's
+	// UpdateMcpServer RPC.
+	AdminServiceUpdateMcpServerProcedure = "/agentfacade.admin.v1.AdminService/UpdateMcpServer"
+	// AdminServiceDeleteMcpServerProcedure is the fully-qualified name of the AdminService's
+	// DeleteMcpServer RPC.
+	AdminServiceDeleteMcpServerProcedure = "/agentfacade.admin.v1.AdminService/DeleteMcpServer"
 	// AdminServiceRefreshPlatformModelsProcedure is the fully-qualified name of the AdminService's
 	// RefreshPlatformModels RPC.
 	AdminServiceRefreshPlatformModelsProcedure = "/agentfacade.admin.v1.AdminService/RefreshPlatformModels"
@@ -220,6 +232,10 @@ type AdminServiceClient interface {
 	AddPlatform(context.Context, *connect.Request[v1.AddPlatformRequest]) (*connect.Response[v1.AddPlatformResponse], error)
 	UpdatePlatform(context.Context, *connect.Request[v1.UpdatePlatformRequest]) (*connect.Response[v1.UpdatePlatformResponse], error)
 	DeletePlatform(context.Context, *connect.Request[v1.DeletePlatformRequest]) (*connect.Response[v1.DeletePlatformResponse], error)
+	ListMcpServers(context.Context, *connect.Request[v1.ListMcpServersRequest]) (*connect.Response[v1.ListMcpServersResponse], error)
+	AddMcpServer(context.Context, *connect.Request[v1.AddMcpServerRequest]) (*connect.Response[v1.AddMcpServerResponse], error)
+	UpdateMcpServer(context.Context, *connect.Request[v1.UpdateMcpServerRequest]) (*connect.Response[v1.UpdateMcpServerResponse], error)
+	DeleteMcpServer(context.Context, *connect.Request[v1.DeleteMcpServerRequest]) (*connect.Response[v1.DeleteMcpServerResponse], error)
 	RefreshPlatformModels(context.Context, *connect.Request[v1.RefreshPlatformModelsRequest]) (*connect.Response[v1.RefreshPlatformModelsResponse], error)
 	ListPlugins(context.Context, *connect.Request[v1.ListPluginsRequest]) (*connect.Response[v1.ListPluginsResponse], error)
 	SetPluginState(context.Context, *connect.Request[v1.SetPluginStateRequest]) (*connect.Response[v1.SetPluginStateResponse], error)
@@ -408,6 +424,30 @@ func NewAdminServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+AdminServiceDeletePlatformProcedure,
 			connect.WithSchema(adminServiceMethods.ByName("DeletePlatform")),
+			connect.WithClientOptions(opts...),
+		),
+		listMcpServers: connect.NewClient[v1.ListMcpServersRequest, v1.ListMcpServersResponse](
+			httpClient,
+			baseURL+AdminServiceListMcpServersProcedure,
+			connect.WithSchema(adminServiceMethods.ByName("ListMcpServers")),
+			connect.WithClientOptions(opts...),
+		),
+		addMcpServer: connect.NewClient[v1.AddMcpServerRequest, v1.AddMcpServerResponse](
+			httpClient,
+			baseURL+AdminServiceAddMcpServerProcedure,
+			connect.WithSchema(adminServiceMethods.ByName("AddMcpServer")),
+			connect.WithClientOptions(opts...),
+		),
+		updateMcpServer: connect.NewClient[v1.UpdateMcpServerRequest, v1.UpdateMcpServerResponse](
+			httpClient,
+			baseURL+AdminServiceUpdateMcpServerProcedure,
+			connect.WithSchema(adminServiceMethods.ByName("UpdateMcpServer")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteMcpServer: connect.NewClient[v1.DeleteMcpServerRequest, v1.DeleteMcpServerResponse](
+			httpClient,
+			baseURL+AdminServiceDeleteMcpServerProcedure,
+			connect.WithSchema(adminServiceMethods.ByName("DeleteMcpServer")),
 			connect.WithClientOptions(opts...),
 		),
 		refreshPlatformModels: connect.NewClient[v1.RefreshPlatformModelsRequest, v1.RefreshPlatformModelsResponse](
@@ -601,6 +641,10 @@ type adminServiceClient struct {
 	addPlatform             *connect.Client[v1.AddPlatformRequest, v1.AddPlatformResponse]
 	updatePlatform          *connect.Client[v1.UpdatePlatformRequest, v1.UpdatePlatformResponse]
 	deletePlatform          *connect.Client[v1.DeletePlatformRequest, v1.DeletePlatformResponse]
+	listMcpServers          *connect.Client[v1.ListMcpServersRequest, v1.ListMcpServersResponse]
+	addMcpServer            *connect.Client[v1.AddMcpServerRequest, v1.AddMcpServerResponse]
+	updateMcpServer         *connect.Client[v1.UpdateMcpServerRequest, v1.UpdateMcpServerResponse]
+	deleteMcpServer         *connect.Client[v1.DeleteMcpServerRequest, v1.DeleteMcpServerResponse]
 	refreshPlatformModels   *connect.Client[v1.RefreshPlatformModelsRequest, v1.RefreshPlatformModelsResponse]
 	listPlugins             *connect.Client[v1.ListPluginsRequest, v1.ListPluginsResponse]
 	setPluginState          *connect.Client[v1.SetPluginStateRequest, v1.SetPluginStateResponse]
@@ -748,6 +792,26 @@ func (c *adminServiceClient) UpdatePlatform(ctx context.Context, req *connect.Re
 // DeletePlatform calls agentfacade.admin.v1.AdminService.DeletePlatform.
 func (c *adminServiceClient) DeletePlatform(ctx context.Context, req *connect.Request[v1.DeletePlatformRequest]) (*connect.Response[v1.DeletePlatformResponse], error) {
 	return c.deletePlatform.CallUnary(ctx, req)
+}
+
+// ListMcpServers calls agentfacade.admin.v1.AdminService.ListMcpServers.
+func (c *adminServiceClient) ListMcpServers(ctx context.Context, req *connect.Request[v1.ListMcpServersRequest]) (*connect.Response[v1.ListMcpServersResponse], error) {
+	return c.listMcpServers.CallUnary(ctx, req)
+}
+
+// AddMcpServer calls agentfacade.admin.v1.AdminService.AddMcpServer.
+func (c *adminServiceClient) AddMcpServer(ctx context.Context, req *connect.Request[v1.AddMcpServerRequest]) (*connect.Response[v1.AddMcpServerResponse], error) {
+	return c.addMcpServer.CallUnary(ctx, req)
+}
+
+// UpdateMcpServer calls agentfacade.admin.v1.AdminService.UpdateMcpServer.
+func (c *adminServiceClient) UpdateMcpServer(ctx context.Context, req *connect.Request[v1.UpdateMcpServerRequest]) (*connect.Response[v1.UpdateMcpServerResponse], error) {
+	return c.updateMcpServer.CallUnary(ctx, req)
+}
+
+// DeleteMcpServer calls agentfacade.admin.v1.AdminService.DeleteMcpServer.
+func (c *adminServiceClient) DeleteMcpServer(ctx context.Context, req *connect.Request[v1.DeleteMcpServerRequest]) (*connect.Response[v1.DeleteMcpServerResponse], error) {
+	return c.deleteMcpServer.CallUnary(ctx, req)
 }
 
 // RefreshPlatformModels calls agentfacade.admin.v1.AdminService.RefreshPlatformModels.
@@ -916,6 +980,10 @@ type AdminServiceHandler interface {
 	AddPlatform(context.Context, *connect.Request[v1.AddPlatformRequest]) (*connect.Response[v1.AddPlatformResponse], error)
 	UpdatePlatform(context.Context, *connect.Request[v1.UpdatePlatformRequest]) (*connect.Response[v1.UpdatePlatformResponse], error)
 	DeletePlatform(context.Context, *connect.Request[v1.DeletePlatformRequest]) (*connect.Response[v1.DeletePlatformResponse], error)
+	ListMcpServers(context.Context, *connect.Request[v1.ListMcpServersRequest]) (*connect.Response[v1.ListMcpServersResponse], error)
+	AddMcpServer(context.Context, *connect.Request[v1.AddMcpServerRequest]) (*connect.Response[v1.AddMcpServerResponse], error)
+	UpdateMcpServer(context.Context, *connect.Request[v1.UpdateMcpServerRequest]) (*connect.Response[v1.UpdateMcpServerResponse], error)
+	DeleteMcpServer(context.Context, *connect.Request[v1.DeleteMcpServerRequest]) (*connect.Response[v1.DeleteMcpServerResponse], error)
 	RefreshPlatformModels(context.Context, *connect.Request[v1.RefreshPlatformModelsRequest]) (*connect.Response[v1.RefreshPlatformModelsResponse], error)
 	ListPlugins(context.Context, *connect.Request[v1.ListPluginsRequest]) (*connect.Response[v1.ListPluginsResponse], error)
 	SetPluginState(context.Context, *connect.Request[v1.SetPluginStateRequest]) (*connect.Response[v1.SetPluginStateResponse], error)
@@ -1100,6 +1168,30 @@ func NewAdminServiceHandler(svc AdminServiceHandler, opts ...connect.HandlerOpti
 		AdminServiceDeletePlatformProcedure,
 		svc.DeletePlatform,
 		connect.WithSchema(adminServiceMethods.ByName("DeletePlatform")),
+		connect.WithHandlerOptions(opts...),
+	)
+	adminServiceListMcpServersHandler := connect.NewUnaryHandler(
+		AdminServiceListMcpServersProcedure,
+		svc.ListMcpServers,
+		connect.WithSchema(adminServiceMethods.ByName("ListMcpServers")),
+		connect.WithHandlerOptions(opts...),
+	)
+	adminServiceAddMcpServerHandler := connect.NewUnaryHandler(
+		AdminServiceAddMcpServerProcedure,
+		svc.AddMcpServer,
+		connect.WithSchema(adminServiceMethods.ByName("AddMcpServer")),
+		connect.WithHandlerOptions(opts...),
+	)
+	adminServiceUpdateMcpServerHandler := connect.NewUnaryHandler(
+		AdminServiceUpdateMcpServerProcedure,
+		svc.UpdateMcpServer,
+		connect.WithSchema(adminServiceMethods.ByName("UpdateMcpServer")),
+		connect.WithHandlerOptions(opts...),
+	)
+	adminServiceDeleteMcpServerHandler := connect.NewUnaryHandler(
+		AdminServiceDeleteMcpServerProcedure,
+		svc.DeleteMcpServer,
+		connect.WithSchema(adminServiceMethods.ByName("DeleteMcpServer")),
 		connect.WithHandlerOptions(opts...),
 	)
 	adminServiceRefreshPlatformModelsHandler := connect.NewUnaryHandler(
@@ -1314,6 +1406,14 @@ func NewAdminServiceHandler(svc AdminServiceHandler, opts ...connect.HandlerOpti
 			adminServiceUpdatePlatformHandler.ServeHTTP(w, r)
 		case AdminServiceDeletePlatformProcedure:
 			adminServiceDeletePlatformHandler.ServeHTTP(w, r)
+		case AdminServiceListMcpServersProcedure:
+			adminServiceListMcpServersHandler.ServeHTTP(w, r)
+		case AdminServiceAddMcpServerProcedure:
+			adminServiceAddMcpServerHandler.ServeHTTP(w, r)
+		case AdminServiceUpdateMcpServerProcedure:
+			adminServiceUpdateMcpServerHandler.ServeHTTP(w, r)
+		case AdminServiceDeleteMcpServerProcedure:
+			adminServiceDeleteMcpServerHandler.ServeHTTP(w, r)
 		case AdminServiceRefreshPlatformModelsProcedure:
 			adminServiceRefreshPlatformModelsHandler.ServeHTTP(w, r)
 		case AdminServiceListPluginsProcedure:
@@ -1471,6 +1571,22 @@ func (UnimplementedAdminServiceHandler) UpdatePlatform(context.Context, *connect
 
 func (UnimplementedAdminServiceHandler) DeletePlatform(context.Context, *connect.Request[v1.DeletePlatformRequest]) (*connect.Response[v1.DeletePlatformResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentfacade.admin.v1.AdminService.DeletePlatform is not implemented"))
+}
+
+func (UnimplementedAdminServiceHandler) ListMcpServers(context.Context, *connect.Request[v1.ListMcpServersRequest]) (*connect.Response[v1.ListMcpServersResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentfacade.admin.v1.AdminService.ListMcpServers is not implemented"))
+}
+
+func (UnimplementedAdminServiceHandler) AddMcpServer(context.Context, *connect.Request[v1.AddMcpServerRequest]) (*connect.Response[v1.AddMcpServerResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentfacade.admin.v1.AdminService.AddMcpServer is not implemented"))
+}
+
+func (UnimplementedAdminServiceHandler) UpdateMcpServer(context.Context, *connect.Request[v1.UpdateMcpServerRequest]) (*connect.Response[v1.UpdateMcpServerResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentfacade.admin.v1.AdminService.UpdateMcpServer is not implemented"))
+}
+
+func (UnimplementedAdminServiceHandler) DeleteMcpServer(context.Context, *connect.Request[v1.DeleteMcpServerRequest]) (*connect.Response[v1.DeleteMcpServerResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentfacade.admin.v1.AdminService.DeleteMcpServer is not implemented"))
 }
 
 func (UnimplementedAdminServiceHandler) RefreshPlatformModels(context.Context, *connect.Request[v1.RefreshPlatformModelsRequest]) (*connect.Response[v1.RefreshPlatformModelsResponse], error) {

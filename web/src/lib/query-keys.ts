@@ -101,4 +101,8 @@ export const queryKeys = {
   providerKinds: {
     all: ['provider-kinds'] as const,
   },
+  /** MCP 服务器清单：MCP 管理页与增删改后的重取。 */
+  mcpServers: {
+    all: ['mcp-servers'] as const,
+  },
 } as const

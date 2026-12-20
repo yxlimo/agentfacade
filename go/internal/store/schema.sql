@@ -66,8 +66,25 @@ CREATE TABLE IF NOT EXISTS platform (
   headers            TEXT NOT NULL DEFAULT '[]',
   plugin_ids         TEXT NOT NULL DEFAULT '[]',
   models_url         TEXT NOT NULL DEFAULT '',
+  -- target_kind separates upstream target shapes sharing this table (design
+  -- §5.1): model rows keep the dialect/plugin semantics in kind; mcp rows
+  -- carry target_kind='mcp' and join the mcp_server side table.
+  target_kind        TEXT NOT NULL DEFAULT 'model',
   created_at         INTEGER NOT NULL,
   updated_at         INTEGER NOT NULL
+);
+-- MCP upstream target side table (design §5.1): one row per target with
+-- target_kind='mcp'. Public fields (id/label/url/headers/plugin_ids/enabled)
+-- live on the platform row; MCP-only protocol settings live here.
+CREATE TABLE IF NOT EXISTS mcp_server (
+  platform_id        TEXT PRIMARY KEY,
+  auth_mode          TEXT NOT NULL DEFAULT 'api_key' CHECK (auth_mode IN ('api_key', 'oauth')),
+  timeout_ms         INTEGER NOT NULL DEFAULT 30000 CHECK (timeout_ms > 0),
+  max_response_bytes INTEGER NOT NULL DEFAULT 10485760 CHECK (max_response_bytes > 0),
+  enabled            INTEGER NOT NULL DEFAULT 1,
+  created_at         INTEGER NOT NULL,
+  updated_at         INTEGER NOT NULL,
+  FOREIGN KEY (platform_id) REFERENCES platform(id) ON DELETE CASCADE
 );
 -- 来源：schema.ts:122-129（人给模型的元数据，主键即读序）
 CREATE TABLE IF NOT EXISTS platform_model_override (

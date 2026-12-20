@@ -1,6 +1,7 @@
 import {
   Boxes,
   CircleDollarSign,
+  Server,
   LayoutDashboard,
   Layers,
   PlugZap,
@@ -29,6 +30,11 @@ export const sidebarData: SidebarData = {
           title: 'shell.navPlatforms',
           url: '/upstreams',
           icon: Boxes,
+        },
+        {
+          title: 'shell.navMcp',
+          url: '/mcp',
+          icon: Server,
         },
         {
           title: 'shell.navPlugins',

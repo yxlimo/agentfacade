@@ -531,7 +531,7 @@ func inferWithOf(kind string) string {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
 	case "minimax", "qoder", "workbuddy", "zcode":
 		return "session"
-	case "sensenova", "intern-ai", "tokenrhythm", "qiniu", "xinghuo", "openai", "anthropic", "responses":
+	case "sensenova", "intern-ai", "tokenrhythm", "qiniu", "xinghuo", "openai", "anthropic", "responses", "mcp":
 		return "api_key"
 	default:
 		return ""

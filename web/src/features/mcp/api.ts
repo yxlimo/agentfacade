@@ -1,0 +1,106 @@
+import { create, type MessageInitShape } from '@bufbuild/protobuf'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import {
+  AddMcpServerRequestSchema,
+  DeleteMcpServerRequestSchema,
+  ListMcpServersRequestSchema,
+  UpdateMcpServerRequestSchema,
+} from '@/gen/agentfacade/admin/v1/admin_pb'
+import { useAdminClient } from '@/features/auth/client-provider'
+import { describeErrorText } from '@/lib/errors'
+import { queryKeys } from '@/lib/query-keys'
+import { invalidateServerData } from '@/lib/server-data'
+import i18n from '@/lib/i18n'
+
+export const mcpKeys = queryKeys.mcpServers
+
+/** Every registered MCP server row. */
+export function useMcpServers() {
+  const client = useAdminClient()
+  return useQuery({
+    queryKey: queryKeys.mcpServers.all,
+    queryFn: () =>
+      client.listMcpServers(create(ListMcpServersRequestSchema)),
+  })
+}
+
+export type McpServerInput = {
+  id: string
+  label: string
+  url: string
+  authMode: string
+}
+
+/** Create one MCP server and refresh the list on the server's answer. */
+export function useAddMcpServer() {
+  const client = useAdminClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: McpServerInput) => {
+      const init: MessageInitShape<typeof AddMcpServerRequestSchema> = {
+        id: input.id,
+        label: input.label,
+        url: input.url,
+        authMode: input.authMode,
+      }
+      return await client.addMcpServer(
+        create(AddMcpServerRequestSchema, init)
+      )
+    },
+    onSuccess: () => {
+      toast.success(i18n.t('mcp.saved'))
+    },
+    onSettled: () => {
+      // The table reads ListMcpServers, so that query is the one to refetch.
+      invalidateServerData(queryClient, 'mcpServers')
+    },
+  })
+}
+
+/** Replace the editable fields of one MCP server. */
+export function useUpdateMcpServer() {
+  const client = useAdminClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: McpServerInput) => {
+      const init: MessageInitShape<typeof UpdateMcpServerRequestSchema> = {
+        id: input.id,
+        label: input.label,
+        url: input.url,
+        authMode: input.authMode,
+      }
+      return await client.updateMcpServer(
+        create(UpdateMcpServerRequestSchema, init)
+      )
+    },
+    onSuccess: () => {
+      toast.success(i18n.t('mcp.saved'))
+    },
+    onSettled: () => {
+      invalidateServerData(queryClient, 'mcpServers')
+    },
+  })
+}
+
+/** Delete one MCP server; credentials under it are removed server-side. */
+export function useDeleteMcpServer() {
+  const client = useAdminClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { id: string }) => {
+      return await client.deleteMcpServer(
+        create(DeleteMcpServerRequestSchema, { id: input.id })
+      )
+    },
+    onError: (error) => {
+      toast.error(describeErrorText(error, i18n.t))
+    },
+    onSuccess: () => {
+      toast.success(i18n.t('mcp.deleted'))
+    },
+    onSettled: () => {
+      invalidateServerData(queryClient, 'mcpServers')
+    },
+  })
+}

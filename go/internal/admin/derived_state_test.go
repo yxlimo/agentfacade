@@ -123,6 +123,8 @@ func TestQuotaRefreshPerAccountPanicKeepsOthersCommit(t *testing.T) {
 		t.Fatalf("r1 bad cache = %+v, want r1-bad", probe)
 	}
 
+	// Snapshot timestamps have millisecond resolution; avoid same-ms flake.
+	time.Sleep(2 * time.Millisecond)
 	resetSnapFullGate(svc)
 	fake.setRespond(func(id string) (string, error) {
 		if id == "bad" {

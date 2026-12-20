@@ -167,6 +167,9 @@ func TestHealthSnapshotFullRoundAtomicAndMissing(t *testing.T) {
 	if at1 == 0 || refreshing {
 		t.Fatalf("after round1 meta = %d/%v, want nonzero/false", at1, refreshing)
 	}
+	// Snapshot timestamps have millisecond resolution; let the clock tick so
+	// the next round cannot land in the same millisecond on fast hosts.
+	time.Sleep(2 * time.Millisecond)
 
 	// Round 2 held in flight: readers must still see the complete round 1
 	// snapshot AND its old at, while meta reports refreshing=true.
@@ -232,6 +235,7 @@ func TestHealthSnapshotFullRoundAtomicAndMissing(t *testing.T) {
 	}
 	at3, _ := svc.HealthSnapshotMeta(ctx)
 
+	time.Sleep(2 * time.Millisecond)
 	// Round 4: a1's probe panics. Only a1 is skipped (no snapshot row, stale
 	// cache cleared); a2 still commits and the round clock advances.
 	resetSnapFullGate(svc)
