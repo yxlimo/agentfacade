@@ -285,10 +285,12 @@ func TestMCPBusinessErrorDoesNotTriggerLegacyFallback(t *testing.T) {
 		_ = json.Unmarshal(body, &rpc)
 		methods = append(methods, rpc.Method)
 		// Modern tools/list fails with a JSON-RPC error that is not a protocol
-		// rejection: it is an upstream business error quoting a credential
+		// rejection: it is an upstream business error quoting a credential. The
+		// wording carries "unsupported" on purpose, because the old substring
+		// heuristic treated any such message as a protocol-era rejection
 		if rpc.Method == "tools/list" && r.Header.Get("Mcp-Protocol-Version") == modernMCPVersion {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"upstream rejected key ` + upstreamSecret + `"}}`))
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"upstream rejected key ` + upstreamSecret + `: unsupported plan"}}`))
 			return
 		}
 		up.ServeHTTP(w, r)
@@ -364,7 +366,8 @@ func TestChatSystemPromptFollowsRegisteredTools(t *testing.T) {
 		Admin:     &fakeAdmin{info: map[string]ModelInfo{"m": {Exists: true, SupportsTools: true}}},
 		OutputDir: t.TempDir(),
 	})
-	if !strings.Contains(plain, "read_output_file") {
+	// The guidance text itself must be there, not just the tool name in the list
+	if !strings.Contains(plain, "page through it with read_output_file") {
 		t.Fatalf("system prompt missing read_output_file guidance: %s", plain)
 	}
 	if strings.Contains(plain, "mcp__<server>") {

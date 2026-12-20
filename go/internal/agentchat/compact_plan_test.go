@@ -246,6 +246,21 @@ func TestCollectFileOpsAndAppendFormat(t *testing.T) {
 			t.Fatalf("summary file ops missing %q:\n%s", want, out)
 		}
 	}
+	// The plugin file tools touch real files under the plugins directory, so
+	// their paths belong in the file blocks like the builtin read/write tools
+	pluginMsgs := []ChatMessage{
+		{Role: "assistant", Content: []ChatPart{
+			ckToolCall("p1", "plugin_read_file", `{"pluginId":"demo","path":"index.js"}`),
+			ckToolCall("p2", "plugin_write_file", `{"path":"demo/hooks.js","content":"x"}`),
+		}},
+	}
+	pluginRead, pluginModified := collectFileOps(pluginMsgs)
+	if len(pluginRead) != 1 || !strings.HasSuffix(pluginRead[0], "index.js") {
+		t.Fatalf("plugin read files = %v, want the plugin source path", pluginRead)
+	}
+	if len(pluginModified) != 1 || !strings.HasSuffix(pluginModified[0], "hooks.js") {
+		t.Fatalf("plugin modified files = %v, want the plugin source path", pluginModified)
+	}
 	if got := appendFileOps("## Goal\ndone", nil, nil); got != "## Goal\ndone" {
 		t.Fatalf("appendFileOps with no files changed the summary: %q", got)
 	}
