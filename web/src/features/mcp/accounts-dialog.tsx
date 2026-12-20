@@ -82,12 +82,15 @@ export function McpAccountsDialog({
   )
   // OAuth 账号的三态：有可用会话 = 已登录；有会话但不可用 = 已过期；
   // 没会话 = 需要登录。凭据列表还没到时退回账号状态，免得一开弹窗全闪成
-  // 未登录。
+  // 未登录。服务端会给从未登录的账号写一条 status=missing 的 session 占位行，
+  // 那是没有会话而不是过期。
   const signInStateOf = (account: Account): 'loggedIn' | 'expired' | 'loginRequired' => {
     const session = (allCredentials.data?.credentials ?? []).find(
       (credential) => credential.accountId === account.id && credential.kind === 'session'
     )
-    if (session) return session.status === 'usable' ? 'loggedIn' : 'expired'
+    if (session && session.status !== 'missing') {
+      return session.status === 'usable' ? 'loggedIn' : 'expired'
+    }
     if (!allCredentials.data) return account.status === 'usable' ? 'loggedIn' : 'loginRequired'
     return 'loginRequired'
   }

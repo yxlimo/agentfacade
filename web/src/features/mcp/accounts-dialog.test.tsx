@@ -231,6 +231,7 @@ describe('MCP accounts dialog', () => {
             accountOf({ id: 'acc-ok', platform: 'oauth-srv', alias: '已登账号' }),
             accountOf({ id: 'acc-expired', platform: 'oauth-srv', alias: '过期账号' }),
             accountOf({ id: 'acc-none', platform: 'oauth-srv', alias: '未登账号' }),
+            accountOf({ id: 'acc-missing', platform: 'oauth-srv', alias: '缺槽账号' }),
           ],
         }),
       ListCredentials: () =>
@@ -250,6 +251,13 @@ describe('MCP accounts dialog', () => {
               kind: 'session',
               status: 'expired',
             }),
+            create(CredentialSchema, {
+              id: 'cred-3',
+              accountId: 'acc-missing',
+              upstreamId: 'oauth-srv',
+              kind: 'session',
+              status: 'missing',
+            }),
           ],
         }),
       AddAccount: addAccount,
@@ -268,10 +276,12 @@ describe('MCP accounts dialog', () => {
     expect(within(screen.getByTestId('mcp-account-state-acc-ok')).getByText('已登录')).toBeInTheDocument()
     expect(within(screen.getByTestId('mcp-account-state-acc-expired')).getByText('已过期')).toBeInTheDocument()
     expect(within(screen.getByTestId('mcp-account-state-acc-none')).getByText('需要登录')).toBeInTheDocument()
-    // 已登录的账号不给登录按钮，其余两个各有一个
+    expect(within(screen.getByTestId('mcp-account-state-acc-missing')).getByText('需要登录')).toBeInTheDocument()
+    // 已登录的账号不给登录按钮，其余三个各有一个
     expect(screen.queryByRole('button', { name: '登录 已登账号' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '登录 过期账号' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '登录 未登账号' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '登录 缺槽账号' })).toBeInTheDocument()
     // OAuth 模式没有 Key 入口
     expect(screen.queryByRole('button', { name: /设置 .* 的 Key/ })).not.toBeInTheDocument()
     expect(screen.queryByLabelText('API Key')).not.toBeInTheDocument()
