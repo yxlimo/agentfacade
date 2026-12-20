@@ -525,7 +525,11 @@ func (s *Service) runProvidersConcurrently(ctx context.Context, query string, op
 		label := searchProviderLabel(sl.id)
 		answer := sl.resp.Answer
 		if strings.TrimSpace(answer) == "" {
-			answer = "(No answer text returned.)"
+			if len(sl.resp.Results) > 0 {
+				answer = formatSearchResultsAnswer(sl.resp.Results)
+			} else {
+				answer = "(No answer text returned.)"
+			}
 		}
 		answerSections = append(answerSections, "## "+label+"\n\n"+answer)
 		for _, hit := range applyDomainFilter(sl.resp.Results, opts.DomainFilter) {

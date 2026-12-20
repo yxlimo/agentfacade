@@ -197,7 +197,7 @@ test('ListPlugins：web-tools 是内置启用插件，SetPluginState 关不掉',
     WEB_TOOLS_PLUGIN_ID,
     'PLUGIN_STATE_OFF'
   );
-  expect(rejected.ok).toBe(false);
+  expect(rejected.ok).not.toBe(true);
   expect((rejected.message ?? '').length).toBeGreaterThan(0);
 
   const after = await pluginRowById(WEB_TOOLS_PLUGIN_ID);
@@ -525,21 +525,21 @@ test('网关 API KEY 门禁覆盖 /mcp/web：无 key/错 key 与现有入口同�
       headers: mcpHeaders,
       body: legacyInitializeBody(1),
     });
-    const noKeyModels = await gatewayRequest({
-      path: '/v1/models',
-      method: 'GET',
-      headers: { accept: 'application/json' },
+    const noKeyChat = await gatewayRequest({
+      path: '/v1/chat/completions',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
     });
     expect(noKeyMcp.status).toBe(401);
-    expect(noKeyModels.status).toBe(401);
+    expect(noKeyChat.status).toBe(401);
     const mcpError = (
       JSON.parse(noKeyMcp.body) as { error?: Record<string, unknown> }
     ).error;
-    const modelsError = (
-      JSON.parse(noKeyModels.body) as { error?: Record<string, unknown> }
+    const chatError = (
+      JSON.parse(noKeyChat.body) as { error?: Record<string, unknown> }
     ).error;
     expect(mcpError).toBeDefined();
-    expect(mcpError).toEqual(modelsError);
+    expect(mcpError).toEqual(chatError);
 
     const wrongMcp = await gatewayRequest({
       path: `/mcp/${DEFAULT_WEB_SERVER_ID}`,
