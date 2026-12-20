@@ -211,13 +211,29 @@ func (m *agentChatModelStreamer) StreamChat(
 	if m.pipe == nil || m.catalog == nil {
 		return errors.New("chat model routing is not configured")
 	}
-	cands, err := m.catalog.Candidates(ctx, model)
+	resolved, err := m.catalog.Resolve(ctx, model)
 	if err != nil {
 		return err
 	}
 	sel := m.selector
 	if sel.Order == "" {
 		sel = pipeline.DefaultRoutingSelector()
+	}
+	switch resolved.Strategy {
+	case "single":
+		sel = routing.Selector{Order: routing.OrderSingle, Affinity: routing.AffinityOff}
+	case "fallback":
+		sel = pipeline.DefaultRoutingSelector()
+	case "balance":
+		key, ok := m.catalog.SessionKeyOf(ctx, headers, body)
+		if !ok {
+			return errors.New("model " + model + " requires a session id")
+		}
+		sel = routing.Selector{Order: routing.OrderBalance, Affinity: routing.AffinitySessionKey(key), Degrade: routing.RootDegradeAll}
+	default:
+		if resolved.Strategy != "" {
+			return errors.New("unknown selection strategy: " + resolved.Strategy)
+		}
 	}
 	var sent atomic.Bool
 	guarded := func(ev ir.Event) error {
@@ -227,33 +243,48 @@ func (m *agentChatModelStreamer) StreamChat(
 		}
 		return sink(ev)
 	}
-	_, err = routing.Select(cands, sel, func(cd routing.Candidate) (struct{}, error) {
+	attempt := func(at pipeline.Target) error {
+		sinkFor := func(ev ir.Event) error {
+			return guarded(pipeline.LabelEvent(ev, at.Label))
+		}
+		runCtx := pipeline.WithTarget(ctx, at)
+		if at.UsePlugin(m.pipe.Host) {
+			_, _, ferr := m.pipe.ForwardStreamViaPlugin(runCtx, dialect.DialectChat, body, at.PluginID, at.AccountRef, sinkFor)
+			return ferr
+		}
+		up := at.Upstream(m.upstream)
+		up.Forwarded = headers
+		_, _, ferr := m.pipe.ForwardStream(runCtx, dialect.DialectChat, body, up, sinkFor)
+		return ferr
+	}
+	classify := func(err error) error {
+		if err == nil {
+			return nil
+		}
+		if sent.Load() {
+			// Non-degradable tag after partial streaming.
+			return routing.Fail(routing.FailureClientGone, err)
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		return pipeline.TagFailure(err)
+	}
+	_, err = routing.Select(resolved.Candidates, sel, func(cd routing.Candidate) (struct{}, error) {
 		t, ok := cd.Payload.(pipeline.Target)
 		if !ok {
 			return struct{}{}, fmt.Errorf("routing candidate has no target payload")
 		}
-		fail := func(err error) error {
-			if err == nil {
-				return nil
-			}
-			if sent.Load() {
-				// Non-degradable tag after partial streaming.
-				return routing.Fail(routing.FailureClientGone, err)
-			}
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				return err
-			}
-			return pipeline.TagFailure(err)
+		if t.Unavailable != nil {
+			return struct{}{}, classify(t.Unavailable)
 		}
-		if t.UsePlugin(m.pipe.Host) {
-			fctx := pipeline.WithTarget(ctx, t)
-			_, _, ferr := m.pipe.ForwardStreamViaPlugin(fctx, dialect.DialectChat, body, t.PluginID, t.AccountRef, guarded)
-			return struct{}{}, fail(ferr)
+		var aerr error
+		if len(t.Accounts) == 0 {
+			aerr = attempt(t)
+		} else {
+			aerr = pipeline.SelectPlatformAccounts(ctx, m.catalog, t, attempt)
 		}
-		up := t.Upstream(m.upstream)
-		up.Forwarded = headers
-		_, _, ferr := m.pipe.ForwardStream(ctx, dialect.DialectChat, body, up, guarded)
-		return struct{}{}, fail(ferr)
+		return struct{}{}, classify(aerr)
 	})
 	return err
 }

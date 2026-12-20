@@ -121,6 +121,39 @@ func AccountCandidates(targets []Target) []routing.Candidate {
 	return out
 }
 
+// SelectPlatformAccounts applies the platform-level account policy
+// (single / fallback / expiry_first) to one aggregate target's account
+// candidates (TS provider-selection + platform policy). Root strategy only
+// orders targets; the account choice always lives here.
+func SelectPlatformAccounts(ctx context.Context, c *Catalog, t Target, attempt func(Target) error) error {
+	policy, err := c.PlatformPolicyOf(ctx, t.Group)
+	if err != nil {
+		return err
+	}
+	var sel routing.Selector
+	switch policy {
+	case "single":
+		sel = routing.Selector{Order: routing.OrderSingle, Affinity: routing.AffinityOff}
+	case "fallback":
+		sel = routing.Selector{Order: routing.OrderFallback, Degrade: routing.PlatformAccountOnly, Affinity: routing.AffinityOff}
+	case "expiry_first":
+		sel = routing.Selector{Order: routing.OrderExpiry, Degrade: routing.PlatformNoBalanceOnly, Affinity: routing.AffinityOff, KeyProvider: c.ExpiryKeyOf, Pinned: c.ExpiryPinnedOf}
+	default:
+		return &ModelError{Status: 500, Type: "api_error", Message: "unknown platform policy: " + policy}
+	}
+	_, aerr := routing.Select(AccountCandidates(t.Accounts), sel, func(ac routing.Candidate) (struct{}, error) {
+		at, _ := ac.Payload.(Target)
+		if at.Label == "" {
+			at.Label = t.Label
+		}
+		if err := attempt(at); err != nil {
+			return struct{}{}, TagFailure(err)
+		}
+		return struct{}{}, nil
+	})
+	return aerr
+}
+
 // LabelEvent rewrites the client-visible model to the published alias
 // (TS route.label = published name); upstream already received
 // route.model = Target.UpstreamModel (upstream_model).
