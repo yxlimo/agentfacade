@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sort"
 	"sync"
 	"time"
 
@@ -38,8 +39,14 @@ type Proxy struct {
 	Logger *slog.Logger
 	Client *http.Client
 
+	// Plugins is the MCP auth plugin face (design §5.3). Nil means oauth
+	// servers answer missing_auth_plugin instead of sending an
+	// unauthenticated request.
+	Plugins AuthPlugins
+
 	sessions     *sessionStore
 	sessionsOnce sync.Once
+	flights      refreshFlights
 }
 
 // NewProxy builds the production handler. A nil client means the process
@@ -418,14 +425,30 @@ func acceptsMCPStream(values []string) bool {
 type credential struct {
 	accountID string
 	key       string
+	// oauth marks the plugin-authenticated branch: only cred.headers cross to
+	// the upstream, and the platform header templates stay unused (design
+	// §5.3: the two auth modes never mix).
+	oauth   bool
+	headers map[string]string
+	// pluginID is the auth plugin a refresh goes back to.
+	pluginID string
 }
 
 func (p *Proxy) selectCredential(ctx context.Context, srv store.McpServerRow) (credential, *proxyError) {
 	switch strings.TrimSpace(srv.AuthMode) {
+	case "oauth":
+		pluginID, perr := p.authPluginFor(srv)
+		if perr != nil {
+			return credential{}, perr
+		}
+		cred, perr := p.selectOAuthCredential(ctx, srv, pluginID)
+		if perr != nil {
+			return credential{}, perr
+		}
+		cred.pluginID = pluginID
+		return cred, nil
 	case "", "api_key":
 	default:
-		// oauth lands in a later phase; the proxy refuses rather than sends an
-		// unauthenticated upstream request.
 		return credential{}, &proxyError{
 			status:  http.StatusBadGateway,
 			code:    codeMissingCredential,
@@ -526,12 +549,19 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, srv store.McpSer
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	outReq, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL, bytes.NewReader(req.rawBody))
+	build := func(c credential) (*http.Request, []string, error) {
+		outReq, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL, bytes.NewReader(req.rawBody))
+		if err != nil {
+			return nil, nil, err
+		}
+		return outReq, p.applyUpstreamHeaders(outReq, r.Header, srv, c, requestEra, session), nil
+	}
+
+	outReq, injected, err := build(cred)
 	if err != nil {
 		writeRPCError(w, http.StatusBadGateway, req.id, codeUpstreamUnavailable, "upstream unavailable", nil)
 		return
 	}
-	injected := p.applyUpstreamHeaders(outReq, r.Header, srv, cred, requestEra, session)
 	p.logger().Info("mcp request",
 		"server", srv.ID,
 		"account", cred.accountID,
@@ -544,6 +574,42 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, srv store.McpSer
 		p.logger().Warn("mcp upstream request failed", "server", srv.ID, "account", cred.accountID, "method", req.method)
 		writeRPCError(w, http.StatusBadGateway, req.id, codeUpstreamUnavailable, "upstream unavailable", nil)
 		return
+	}
+	if cred.oauth && resp.StatusCode == http.StatusUnauthorized {
+		// oauth 401: refresh once per server+account (concurrent requests join
+		// the same refresh) and retry the original request exactly once. A
+		// failed refresh must not resend with the stale token.
+		challenge := resp.Header.Get("WWW-Authenticate")
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+		resp.Body.Close()
+		headers, ok := p.refresh(ctx, cred.pluginID, srv, cred.accountID, challenge)
+		if !ok {
+			p.logger().Warn("mcp oauth refresh rejected",
+				"server", srv.ID, "account", cred.accountID, "plugin", cred.pluginID)
+			writeRPCError(w, http.StatusBadGateway, req.id, codeMissingCredential,
+				"mcp credential unavailable", map[string]any{"reason": "oauth_refresh_failed"})
+			return
+		}
+		cred.headers = headers
+		outReq, injected, err = build(cred)
+		if err != nil {
+			writeRPCError(w, http.StatusBadGateway, req.id, codeUpstreamUnavailable, "upstream unavailable", nil)
+			return
+		}
+		p.logger().Info("mcp request retried after oauth refresh",
+			"server", srv.ID,
+			"account", cred.accountID,
+			"method", req.method,
+			"injected_headers", injected,
+		)
+		resp, err = p.Client.Do(outReq)
+		if err != nil {
+			p.logger().Warn("mcp upstream request failed", "server", srv.ID, "account", cred.accountID, "method", req.method)
+			writeRPCError(w, http.StatusBadGateway, req.id, codeUpstreamUnavailable, "upstream unavailable", nil)
+			return
+		}
+		// A second 401 falls through as the upstream's own response: the
+		// gateway does not loop refreshes.
 	}
 	defer resp.Body.Close()
 
@@ -581,6 +647,21 @@ func (p *Proxy) applyUpstreamHeaders(outReq *http.Request, client http.Header, s
 		for _, value := range values {
 			outReq.Header.Add(name, value)
 		}
+	}
+	if cred.oauth {
+		// oauth mode sends exactly the plugin's headers: the platform template
+		// and the account API key belong to the other mode and must not leak
+		// into an OAuth request (design §5.3 last paragraph).
+		injected := make([]string, 0, len(cred.headers))
+		for name, value := range cred.headers {
+			outReq.Header.Set(name, value)
+			injected = append(injected, name)
+		}
+		sort.Strings(injected)
+		if requestEra == eraLegacySession && session != nil && session.upstreamSessionID != "" {
+			outReq.Header.Set(HeaderSessionID, session.upstreamSessionID)
+		}
+		return injected
 	}
 	templates := serverHeaderTemplates(srv.Headers)
 	injected := make([]string, 0, len(templates))

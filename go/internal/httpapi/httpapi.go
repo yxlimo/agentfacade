@@ -222,6 +222,11 @@ type Server struct {
 	ResponseHistoryEnabledOf func(ctx context.Context) bool
 	AdminToken               string
 	MCP                      *mcp.Proxy
+	// MCPOAuthCallback answers GET /mcp/oauth/callback. The admin service
+	// injects it (it owns the pending login cache and the plugin dispatch);
+	// httpapi never reads the login store itself and never echoes the query.
+	// Nil means the route answers 503.
+	MCPOAuthCallback func(ctx context.Context, cb mcp.OAuthCallback) (int, string)
 	// PanelDist, when non-empty, is the built panel directory (web/dist)
 	// served under /admin/ — the TS staticMiddleware face. Empty → no
 	// panel routes at all: /admin/* falls to the 404 catch-all, exactly
@@ -366,6 +371,10 @@ func (s *Server) Handler() http.Handler {
 			s.MCP.ServeHTTP(w, req, chi.URLParam(req, "server"))
 		}))
 	}
+	// Generic MCP OAuth callback (design §5.3 step 5). It is public on
+	// purpose: the browser arrives here from the authorization server with no
+	// gateway key. The two-segment path cannot collide with /mcp/{server}.
+	r.Get("/mcp/oauth/callback", s.mcpOAuthCallback)
 	// testharness ownership probe (judgement ②): our token → 404
 	// "unimplemented"; anything else → 401. Replaced by the real Connect
 	// admin service in a later order.
@@ -403,6 +412,33 @@ func (s *Server) Handler() http.Handler {
 	}
 	r.NotFound(s.notFound)
 	return r
+}
+
+// mcpOAuthCallback is the public browser return leg of an MCP OAuth login.
+// It copies the five meaningful query values into a struct and hands them to
+// the injected handler; the raw query never reaches a log, and the reply is a
+// fixed sentence so no authorization code or error text can be reflected.
+func (s *Server) mcpOAuthCallback(w http.ResponseWriter, r *http.Request) {
+	if s.MCPOAuthCallback == nil {
+		http.Error(w, "授权回调暂时不可用。", http.StatusServiceUnavailable)
+		return
+	}
+	query := r.URL.Query()
+	status, body := s.MCPOAuthCallback(r.Context(), mcp.OAuthCallback{
+		State:            query.Get("state"),
+		Code:             query.Get("code"),
+		Error:            query.Get("error"),
+		ErrorDescription: query.Get("error_description"),
+		Iss:              query.Get("iss"),
+	})
+	if status <= 0 {
+		status = http.StatusBadRequest
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = io.WriteString(w, body)
 }
 
 // requestLogger logs one line per request (method, path, status, ms) —

@@ -948,6 +948,8 @@ enum PluginCapability {
   PLUGIN_CAPABILITY_MODELS = 5;
   // 导出 benefits。
   PLUGIN_CAPABILITY_BENEFITS = 6;
+  // 导出 mcpAuthHeaders（MCP 上游认证插件，清单另带 mcpAuth 描述）。
+  PLUGIN_CAPABILITY_MCP_AUTH = 7;
 }
 
 // 一个已登记插件（off 也清单可见、能力可读）。

@@ -522,7 +522,14 @@ func (s *service) BeginLogin(
 		}), nil
 	}
 	loginID := newLoginID()
-	loginCtx := loginContextOf(row.ID, row.Platform, s.kindWordOfRow(row), "", loginID, nil)
+	loginCtx := loginContextOf(loginContextFields{
+		accountID: row.ID,
+		platform:  row.Platform,
+		kind:      s.kindWordOfRow(row),
+		loginID:   loginID,
+		serverURL: row.BaseURL,
+		origin:    strings.TrimSpace(req.Header().Get("Origin")),
+	})
 	var raw json.RawMessage
 	var callErr error
 	if multi := s.loginMultiCaller(); multi != nil {
@@ -639,16 +646,42 @@ func (s *service) loginMultiCaller() loginHookMultiCaller {
 // region), it carries the login session's loginId and the begin-returned
 // state map as ctx.ticket so plugins can isolate concurrent logins and
 // validate exchangeCode against the same ticket.
-func loginContextOf(accountID, platform, kind, region, loginID string, ticket map[string]any) map[string]any {
+// loginContextFields is the loginFlow ctx before it becomes a plugin-visible
+// map. A struct rather than positional strings because the MCP OAuth branch
+// adds two fields (serverUrl/origin) that every other caller must leave empty.
+type loginContextFields struct {
+	accountID string
+	platform  string
+	kind      string
+	region    string
+	loginID   string
+	ticket    map[string]any
+	// serverURL is the MCP upstream base URL (design §5.3). The mcp-oauth
+	// plugin discovers its protected-resource/authorization-server metadata
+	// from it; non-MCP logins never set it.
+	serverURL string
+	// origin is the panel origin that started the login. The plugin derives
+	// the public callback URL (origin + /mcp/oauth/callback) from it instead
+	// of guessing from the gateway's own address.
+	origin string
+}
+
+func loginContextOf(f loginContextFields) map[string]any {
 	ctx := map[string]any{
-		"accountId": accountID, "id": accountID,
-		"platform": platform, "kind": kind, "region": region,
+		"accountId": f.accountID, "id": f.accountID,
+		"platform": f.platform, "kind": f.kind, "region": f.region,
 	}
-	if loginID != "" {
-		ctx["loginId"] = loginID
+	if f.loginID != "" {
+		ctx["loginId"] = f.loginID
 	}
-	if len(ticket) > 0 {
-		ctx["ticket"] = ticket
+	if len(f.ticket) > 0 {
+		ctx["ticket"] = f.ticket
+	}
+	if f.serverURL != "" {
+		ctx["serverUrl"] = f.serverURL
+	}
+	if f.origin != "" {
+		ctx["origin"] = f.origin
 	}
 	return ctx
 }
@@ -758,7 +791,10 @@ func (s *service) pollLoginOnce(ctx context.Context, st loginStore, sess *stored
 		"state":            state,
 	}
 	raw, err := multi.CallMulti(ctx, pluginID, sess.AccountID, "loginFlow.poll",
-		nil, loginContextOf(sess.AccountID, sess.UpstreamID, pluginID, "", sess.LoginID, loginTicketOf(sess)), ticket)
+		nil, loginContextOf(loginContextFields{
+			accountID: sess.AccountID, platform: sess.UpstreamID, kind: pluginID,
+			loginID: sess.LoginID, ticket: loginTicketOf(sess),
+		}), ticket)
 	if err != nil {
 		// TS pollLoop catch: an upstream poll error marks the login failed
 		// with the error's panel sentence.
@@ -798,7 +834,10 @@ func (s *service) commitLogin(ctx context.Context, st loginStore, multi loginHoo
 		return s.finishLogin(ctx, st, sess, "failed", "登录未成功。", "")
 	}
 	raw, err := multi.CallMulti(ctx, pluginID, sess.AccountID, "loginFlow.commit",
-		nil, loginContextOf(sess.AccountID, sess.UpstreamID, pluginID, "", sess.LoginID, loginTicketOf(sess)), session)
+		nil, loginContextOf(loginContextFields{
+			accountID: sess.AccountID, platform: sess.UpstreamID, kind: pluginID,
+			loginID: sess.LoginID, ticket: loginTicketOf(sess),
+		}), session)
 	if err != nil {
 		return s.finishLogin(ctx, st, sess, "failed", loginErrorTextOf(err), "")
 	}
@@ -917,7 +956,10 @@ func (s *service) LoginWithPassword(
 	if !hasLogin || multi == nil || !hasManifest || manifest.Login != "password" {
 		return fail(fmt.Sprintf("这个账号不支持账号密码登录：%s", name))
 	}
-	loginCtx := loginContextOf(row.ID, row.Platform, s.kindWordOfRow(row), "", "", nil)
+	loginCtx := loginContextOf(loginContextFields{
+		accountID: row.ID, platform: row.Platform, kind: s.kindWordOfRow(row),
+		serverURL: row.BaseURL,
+	})
 	extra := map[string]string{"remember": fmt.Sprintf("%t", req.Msg.GetRemember())}
 	if v := strings.TrimSpace(req.Msg.GetCaptchaVerifyParam()); v != "" {
 		extra["captchaVerifyParam"] = v
@@ -1054,7 +1096,10 @@ func (s *service) ExchangeLoginCode(
 		ticket = loginTicketOf(sess)
 	}
 	raw, err := multi.CallMulti(ctx, pluginID, acctID, "loginFlow.exchangeCode",
-		nil, loginContextOf(acctID, upstreamID, ctxKind, "", ctxLoginID, ticket), code)
+		nil, loginContextOf(loginContextFields{
+			accountID: acctID, platform: upstreamID, kind: ctxKind,
+			loginID: ctxLoginID, ticket: ticket,
+		}), code)
 	if err != nil {
 		if loginHookMissing(err) {
 			return noCap(), nil
@@ -1109,7 +1154,9 @@ func (s *service) ImportLoginToken(
 		ctxKind = s.kindWordOfRow(row)
 	}
 	raw, err := multi.CallMulti(ctx, pluginID, acctID, "loginFlow.importToken",
-		nil, loginContextOf(acctID, upstreamID, ctxKind, "", "", nil), token)
+		nil, loginContextOf(loginContextFields{
+			accountID: acctID, platform: upstreamID, kind: ctxKind,
+		}), token)
 	if err != nil {
 		if loginHookMissing(err) {
 			return noCap(), nil

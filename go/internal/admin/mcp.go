@@ -329,6 +329,15 @@ func (s *service) UpdateMcpServer(
 		row.Enabled = *req.Msg.Enabled
 	}
 	row.UpdatedAt = time.Now().UTC()
+	if mcpAuthModeSwitched(existing.AuthMode, authMode) {
+		// Clear before the write: if the old credentials cannot be removed the
+		// switch is refused, so the persisted mode never disagrees with what
+		// the accounts still hold.
+		if err := s.clearMcpAuthModeArtifacts(ctx, st, id, authMode); err != nil {
+			return nil, adminErr(codeMcpServerWriteFailed, connect.CodeInternal,
+				fmt.Sprintf("clear mcp credentials for %s failed: %v", id, err))
+		}
+	}
 	if err := st.UpdateMcpServer(ctx, row); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, adminErr(codeMcpServerNotFound, connect.CodeNotFound,

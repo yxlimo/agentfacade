@@ -200,6 +200,13 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 	if st != nil {
 		mcpStore = st
 	}
+	// The MCP proxy authenticates oauth servers through the mcp_auth plugin
+	// capability (design §5.3) and the public callback leg is answered by the
+	// admin service, which owns the pending login cache.
+	mcpProxy := mcp.NewProxy(mcpStore, log, nil)
+	if host != nil {
+		mcpProxy.Plugins = host
+	}
 	srv := &httpapi.Server{
 		Pipe:                     pipe,
 		Upstream:                 up,
@@ -207,7 +214,8 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 		Models:                   modelsListerOf(svc),
 		AggregateModels:          aggregateListerOf(svc),
 		AdminToken:               token,
-		MCP:                      mcp.NewProxy(mcpStore, log, nil),
+		MCP:                      mcpProxy,
+		MCPOAuthCallback:         svc.HandleMCPOAuthCallback,
 		PanelDist:                panelDistDir(),
 		RoutingSelector:          routingSelectorOf(st, log),
 		Usage:                    usageRecorderOf(st),

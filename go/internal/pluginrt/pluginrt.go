@@ -74,6 +74,10 @@ type Manifest struct {
 	// Quota is the quota-plugin registration surface (plan §3): present
 	// only on open-platform quota plugins. Additive to the §5.1 shape.
 	Quota *QuotaManifest `json:"quota,omitempty"`
+	// McpAuth is the MCP-auth plugin registration surface (design §5.3):
+	// present exactly when the module exports mcpAuthHeaders. The host refuses
+	// that export without it so the panel always has a label to show.
+	McpAuth *McpAuthManifest `json:"mcpAuth,omitempty"`
 }
 
 // QuotaManifest is Manifest.Quota: how the host matches a platform row to
@@ -83,6 +87,14 @@ type QuotaManifest struct {
 	BaseURLs []string          `json:"baseUrls"`
 	Label    string            `json:"label"`
 	Fields   []json.RawMessage `json:"fields,omitempty"`
+}
+
+// McpAuthManifest is Manifest.McpAuth: the MCP upstream auth registration
+// (design §5.3). Only the label/id pair crosses to the panel; the OAuth
+// details stay inside the plugin.
+type McpAuthManifest struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
 }
 
 // State is a plugin's load state.
@@ -107,6 +119,11 @@ const (
 	CapLogin      Capability = "login"      // exports loginFlow
 	CapModels     Capability = "models"     // exports models
 	CapBenefits   Capability = "benefits"   // exports benefits
+	// CapMcpAuth marks an MCP upstream auth plugin (exports mcpAuthHeaders).
+	// It is deliberately separate from CapLogin: a plugin may ship the OAuth
+	// login flow and the per-request header/refresh hooks, and the MCP proxy
+	// selects it by this capability only.
+	CapMcpAuth Capability = "mcp_auth"
 )
 
 // capabilitiesOf maps a module's static export names to capabilities.
@@ -131,6 +148,7 @@ func capabilitiesOf(exports []string) []Capability {
 	add(CapLogin, "loginFlow")
 	add(CapModels, "models")
 	add(CapBenefits, "benefits")
+	add(CapMcpAuth, "mcpAuthHeaders")
 	return caps
 }
 
@@ -436,6 +454,30 @@ func (h *Host) CapabilitiesOf(id string) []Capability {
 		return nil
 	}
 	return append([]Capability(nil), e.caps...)
+}
+
+// McpAuthPluginIDs lists the active plugins that export mcpAuthHeaders, in
+// the registry's deterministic list order (design §5.3). The MCP proxy asks
+// this instead of reading manifests itself, so plugin selection stays one
+// normalization point.
+func (h *Host) McpAuthPluginIDs() []string {
+	var out []string
+	for _, p := range h.List() {
+		id := strings.TrimSpace(p.Manifest.ID)
+		if id == "" {
+			continue
+		}
+		if st, ok := h.PluginStateOf(id); ok && st != StateActive {
+			continue
+		}
+		for _, c := range h.CapabilitiesOf(id) {
+			if c == CapMcpAuth {
+				out = append(out, id)
+				break
+			}
+		}
+	}
+	return out
 }
 
 // ApplyTableStates folds the plugin table's state column into the
@@ -938,7 +980,7 @@ func validateHookExports(pr *pooledRuntime, exports []string, m Manifest) error 
 	functionHooks := []string{
 		"forward", "forwardStream", "onStreamEnd", "quotaProbe", "health",
 		"models", "benefits", "refreshSession", "catalogRefresh", "claimManual",
-		"__bindHost", "__translateFrame", "conversationIdFor", "buildChatBody",
+		"__bindHost", "__translateFrame", "conversationIdFor", "buildChatBody", "mcpAuthHeaders", "mcpAuthRefresh",
 	}
 	for _, name := range functionHooks {
 		if !names[name] {
@@ -977,6 +1019,14 @@ func validateHookExports(pr *pooledRuntime, exports []string, m Manifest) error 
 	if names["loginFlow"] {
 		if err := validateLoginFlow(pr, m); err != nil {
 			return err
+		}
+	}
+	if names["mcpAuthHeaders"] {
+		// The export alone is not a registration: the panel and the MCP proxy
+		// both read manifest.mcpAuth, so a plugin exporting the hook without
+		// the descriptor would be selectable with no label to show.
+		if m.McpAuth == nil || strings.TrimSpace(m.McpAuth.ID) == "" {
+			return fmt.Errorf("pluginrt: hook %q requires manifest.mcpAuth with an id", "mcpAuthHeaders")
 		}
 	}
 	return nil
