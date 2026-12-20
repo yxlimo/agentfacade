@@ -63,7 +63,7 @@ const ACCEPT_BOTH = 'application/json, text/event-stream';
 /** 面板文案（阶段 3 任务书给定）。 */
 const NOT_LOGGED_IN = '需要登录';
 const LOGGED_IN = '已登录';
-const LOGIN_BUTTON = '登录';
+const LOGIN_BUTTON = '登录 E2E OAuth 账号一';
 const ACCOUNTS_TITLE = 'MCP 账号';
 
 /** 账号别名（每个用例里就一个账号，用它找行）。 */
@@ -978,13 +978,16 @@ test('OAuth 登录流（面板）：账号行「需要登录」→ 点「登录�
     expect(fake.authorizeGrants).toHaveLength(1);
 
     // 面板轮询完成：登录弹窗自己关掉，账号行变「已登录」——而且页面没有刷新过。
+    // 登录弹窗轮询完成后自己关掉；面板在点「登录」前先关了账号弹窗（避免两层弹窗叠着），
+    // 重新打开账号弹窗看新状态——页面没有刷新过。
     await expect(loginDialog).toBeHidden({ timeout: 30_000 });
-    const loggedIn = await accountEntry(dialog, ACCOUNT_ALIAS);
-    await expect(loggedIn.getByText(LOGGED_IN)).toBeVisible();
-    await expect(dialog.getByText(NOT_LOGGED_IN)).toHaveCount(0);
     await expectSamePage(browser);
-    await expect(dialog).toBeVisible();
-
+    await serverRow.getByRole('button', { name: /^账号/ }).click();
+    const reopenedDialog = screen.getByRole('dialog', { name: ACCOUNTS_TITLE });
+    await expect(reopenedDialog).toBeVisible();
+    const loggedIn = await accountEntry(reopenedDialog, ACCOUNT_ALIAS);
+    await expect(loggedIn.getByText(LOGGED_IN)).toBeVisible();
+    await expect(reopenedDialog.getByText(NOT_LOGGED_IN)).toHaveCount(0);
     // 服务端：这个账号上有了一条 session 凭据（清单里只有掩码，没有明文）。
     const credentials = await credentialsOnServer(accountId);
     expect(credentials.some((row) => row.kind === 'session' && row.status !== 'missing')).toBe(true);
