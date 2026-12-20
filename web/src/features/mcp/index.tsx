@@ -353,6 +353,7 @@ function McpServerDialog({
             <Label htmlFor='mcp-server-id'>{t('mcp.idLabel')}</Label>
             <Input
               id='mcp-server-id'
+              value={draft.id}
               readOnly={editing && !server?.builtin}
               placeholder={t('mcp.idPlaceholder')}
               onChange={(event) => patch({ id: event.target.value })}
