@@ -70,6 +70,7 @@ type accountStore interface {
 	DeleteProviderCredentials(ctx context.Context, id string) (int, error)
 	DeleteCooldown(ctx context.Context, providerID string) error
 	DeleteCache(ctx context.Context, id string) (int, error)
+	ListCacheByPrefix(ctx context.Context, prefix string) ([]store.CacheRow, error)
 	GetSecret(ctx context.Context, id string) (store.SecretRow, bool, error)
 	ListSecrets(ctx context.Context, prefix string) ([]store.SecretRow, error)
 	UpsertSecret(ctx context.Context, id, kind, data string) error
@@ -337,9 +338,10 @@ func (s *service) SetAccountEnabled(
 
 // forgetAccountRecords deletes everything an account carried except its
 // provider row (TS forgetAccountRecords, manage.ts:50-72): every secret
-// under the session:/key:/account: prefixes, the login cache rows carrying
-// the account id, the cooldown row, the account's derived quota cache row
-// (quota:<id>), and the account's rows in the in-memory health snapshot
+// under the session:/key:/account: prefixes, the account-scoped plugin cache
+// rows (cache id prefix "<id>:"), the login cache rows carrying the account
+// id, the cooldown row, the account's derived quota cache row (quota:<id>),
+// and the account's rows in the in-memory health snapshot
 // (both the platform kind bucket and every plugin bucket — logout/delete is
 // a thorough delete, so derived state must not linger or bleed into a later
 // login). usage_event / request logs stay. Returns the number of secret
@@ -355,6 +357,24 @@ func (s *service) forgetAccountRecords(ctx context.Context, st accountStore, id 
 	removed, err := st.DeleteProviderCredentials(ctx, id)
 	if err != nil {
 		return removed, err
+	}
+	// pluginStore.Set mirrors secret-shaped plugin keys (`session:provider:*`,
+	// `key:provider:*`) into an account-scoped cache row `<id>:<key>`, and Get
+	// falls back to that cache when the secret row is gone. Leaving the cache
+	// behind would resurrect a logged-out plugin session (the OAuth plugin
+	// would keep reading its stale access_token), so every row under this
+	// account's `id:` namespace goes. The trailing ':' keeps an account id that
+	// is a prefix of another (`acct-1` vs `acct-10`) from touching it, and
+	// platform-scoped cache rows (`catalog:*`, `quota:*`, `login:*`) never
+	// share that prefix.
+	cacheRows, err := st.ListCacheByPrefix(ctx, id+":")
+	if err != nil {
+		return removed, err
+	}
+	for _, row := range cacheRows {
+		if _, err := st.DeleteCache(ctx, row.ID); err != nil {
+			return removed, err
+		}
 	}
 	// Credentials are gone, so the in-memory snapshot rows are already stale;
 	// drop them now even if a later delete fails so a half-deleted account
