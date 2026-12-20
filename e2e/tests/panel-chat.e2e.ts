@@ -515,7 +515,7 @@ test('/compact 失败：摘要模型报错时保留原 thread 并显示错误，
   const summary = 'E2E 摘要：重试后的压缩结果';
   const model = await startFakeChatModel((turn) => {
     if (turn.index === 0) return { kind: 'text', text: '保留回答-原样' };
-    if (turn.index === 1) return { kind: 'json', status: 500, payload: { error: { message: 'e2e summary model exploded' } } };
+    if (turn.index === 1 || turn.index === 2) return { kind: 'json', status: 500, payload: { error: { message: 'e2e summary model exploded' } } };
     return { kind: 'text', text: summary };
   });
   try {
