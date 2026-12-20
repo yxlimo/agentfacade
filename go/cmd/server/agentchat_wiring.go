@@ -26,6 +26,7 @@ import (
 
 type agentChatAdminService interface {
 	AgentModelInfo(ctx context.Context, model string) (bool, bool, error)
+	AgentModelContextWindow(ctx context.Context, model string) (int, error)
 	AgentListMcpServers(ctx context.Context) ([]admin.AgentMCPServerView, error)
 	AgentAddMcpServer(ctx context.Context, spec admin.AgentMCPServerSpec) (admin.AgentMCPServerView, error)
 	AgentUpdateMcpServer(ctx context.Context, id string, spec admin.AgentMCPServerSpec) (admin.AgentMCPServerView, error)
@@ -91,6 +92,10 @@ func (a agentChatAdminAdapter) ModelInfo(ctx context.Context, model string) (age
 		return agentchat.ModelInfo{}, err
 	}
 	return agentchat.ModelInfo{Exists: exists, SupportsTools: supportsTools}, nil
+}
+
+func (a agentChatAdminAdapter) ContextWindow(ctx context.Context, model string) (int, error) {
+	return a.svc.AgentModelContextWindow(ctx, model)
 }
 
 func (a agentChatAdminAdapter) ListMcpServers(ctx context.Context) ([]agentchat.MCPServerView, error) {

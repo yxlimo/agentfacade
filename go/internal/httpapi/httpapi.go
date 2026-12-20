@@ -225,6 +225,9 @@ type Server struct {
 	// gate. It is mounted before the panel static routes so the endpoint
 	// never collides with the SPA fallback.
 	Chat http.Handler
+	// ChatCompact, when set, serves POST /admin/chat/compact behind the same
+	// admin bearer gate as Chat. It answers one JSON document rather than SSE.
+	ChatCompact http.Handler
 	MCP  *mcp.Proxy
 	// MCPOAuthCallback answers GET /mcp/oauth/callback. The admin service
 	// injects it (it owns the pending login cache and the plugin dispatch);
@@ -385,6 +388,9 @@ func (s *Server) Handler() http.Handler {
 	r.Post("/agentfacade.admin.v1.AdminService/{method}", s.probe)
 	if s.Chat != nil {
 		r.Handle("/admin/chat/stream", s.requireAdmin(s.Chat))
+	}
+	if s.ChatCompact != nil {
+		r.Handle("/admin/chat/compact", s.requireAdmin(s.ChatCompact))
 	}
 	// Panel static hosting (TS console.ts staticMiddleware): /admin →
 	// /admin/, files under PanelDist, SPA fallback to index.html; the

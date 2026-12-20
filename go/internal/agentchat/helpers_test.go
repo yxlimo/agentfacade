@@ -29,6 +29,9 @@ type fakeAdmin struct {
 	}
 	deleted []string
 	err     error
+	// windows overrides the reported context window per model; absent means
+	// "no window trait" so the compactor falls back to its default
+	windows map[string]int
 }
 
 func (f *fakeAdmin) ModelInfo(_ context.Context, model string) (ModelInfo, error) {
@@ -50,6 +53,15 @@ func (f *fakeAdmin) ModelInfo(_ context.Context, model string) (ModelInfo, error
 		return ModelInfo{Exists: true, SupportsTools: false}, nil
 	}
 	return ModelInfo{Exists: true, SupportsTools: true}, nil
+}
+
+func (f *fakeAdmin) ContextWindow(_ context.Context, model string) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return 0, f.err
+	}
+	return f.windows[model], nil
 }
 
 func (f *fakeAdmin) ListMcpServers(_ context.Context) ([]MCPServerView, error) {

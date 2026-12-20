@@ -57,6 +57,9 @@ type MCPServerSpec struct {
 // Admin is the chat service's dependency-injected admin face.
 type Admin interface {
 	ModelInfo(ctx context.Context, model string) (ModelInfo, error)
+	// ContextWindow reports the published model's context window in tokens;
+	// 0 means "no window trait", which the compactor turns into its default
+	ContextWindow(ctx context.Context, model string) (int, error)
 	ListMcpServers(ctx context.Context) ([]MCPServerView, error)
 	AddMcpServer(ctx context.Context, spec MCPServerSpec) (MCPServerView, error)
 	UpdateMcpServer(ctx context.Context, id string, spec MCPServerSpec) (MCPServerView, error)

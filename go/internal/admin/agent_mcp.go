@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -255,6 +256,69 @@ func (s *service) AgentModelInfo(ctx context.Context, model string) (bool, bool,
 		}
 	}
 	return false, false, nil
+}
+
+// AgentModelContextWindow reports the published model's context window in
+// tokens (0 = no window trait). The chat compactor sizes its recent-tail budget
+// from this, so a small-window model still leaves room for its own reply.
+func (s *service) AgentModelContextWindow(ctx context.Context, model string) (int, error) {
+	for _, entry := range s.ListAggregateCatalog(ctx) {
+		if entry.ID == model {
+			if entry.ContextWindow > 0 {
+				return int(entry.ContextWindow), nil
+			}
+			break
+		}
+	}
+	for _, m := range s.ListSeededModels(ctx) {
+		if m.ID != model {
+			continue
+		}
+		if m.HasTraits {
+			if v, ok := traitNumber(m.Traits, "contextWindow"); ok {
+				return int(v), nil
+			}
+		}
+		break
+	}
+	return 0, nil
+}
+
+// traitNumber reads a numeric trait that may have been stored as a JSON number
+// (float64) or as a string by an earlier writer
+func traitNumber(traits modelTraits, key string) (int64, bool) {
+	v, ok := traits[key]
+	if !ok {
+		return 0, false
+	}
+	switch n := v.(type) {
+	case float64:
+		if n <= 0 {
+			return 0, false
+		}
+		return int64(n), true
+	case int64:
+		if n <= 0 {
+			return 0, false
+		}
+		return n, true
+	case int:
+		if n <= 0 {
+			return 0, false
+		}
+		return int64(n), true
+	case json.Number:
+		if parsed, err := n.Int64(); err == nil && parsed > 0 {
+			return parsed, true
+		}
+		return 0, false
+	case string:
+		if parsed, err := strconv.ParseInt(strings.TrimSpace(n), 10, 64); err == nil && parsed > 0 {
+			return parsed, true
+		}
+		return 0, false
+	}
+	return 0, false
 }
 
 // AgentScrubCredentialText is the exported scrubber shared with agent chat.

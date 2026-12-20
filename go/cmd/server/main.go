@@ -254,10 +254,12 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 		// resolve per request in httpapi; the static Upstream above
 		// stays as the no-catalog/no-candidate fallback.
 	}
-	srv.Chat = newAgentChatService(
+	chatService := newAgentChatService(
 		svc, st, host, webTools, catalog, pipe, routingSelectorOf(st, log), up,
 		cfg.dataDir, token, log,
 	)
+	srv.Chat = chatService
+	srv.ChatCompact = chatService.CompactHandler()
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, adminPath) && !strings.HasSuffix(r.URL.Path, "/__harness_probe__") {
 			adminHandler.ServeHTTP(w, r)
