@@ -163,10 +163,7 @@ export function ChatPage() {
         title={t('chat.title')}
         actions={
           <div className='flex items-center gap-2'>
-            <Select
-              value={modelId || undefined}
-              onValueChange={(value) => setModelId(value)}
-            >
+            <Select onValueChange={(value) => setModelId(value)}>
               <SelectTrigger aria-label={t('chat.modelLabel')} className='w-64'>
                 <SelectValue placeholder={t('chat.modelPlaceholder')} />
               </SelectTrigger>

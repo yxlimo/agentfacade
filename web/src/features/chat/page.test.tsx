@@ -226,7 +226,9 @@ describe('聊天页', () => {
 
   it('流式生成时停止会中止请求并保留消息', async () => {
     const user = userEvent.setup({ delay: null })
+    let signal: AbortSignal | null | undefined
     fetchMock((_call, init) => {
+      signal = init.signal
       const stream = new ReadableStream<Uint8Array>({
         start(controller) {
           controller.enqueue(
@@ -252,6 +254,8 @@ describe('聊天页', () => {
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: '停止' })).not.toBeInTheDocument()
     )
+    // 停止要真的把请求的中止信号拉起来，而不只是把按钮换掉。
+    expect(signal?.aborted).toBe(true)
     expect(screen.getByText('等')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
