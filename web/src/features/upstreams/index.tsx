@@ -59,10 +59,7 @@ import {
 } from '@/features/open-platforms/api'
 import { platformKindsFrom } from '@/features/open-platforms/platform-kinds'
 import { DeletePlatformButton } from '@/features/open-platforms/platform-delete'
-import {
-  OpenPlatformFacts,
-  type RefreshOutcome,
-} from '@/features/open-platforms/platform-facts'
+import { OpenPlatformFacts } from '@/features/open-platforms/platform-facts'
 import {
   PlatformDialog,
   type AddPlatformSubmit,
@@ -84,7 +81,6 @@ import {
   useCreateAccountWithKeys,
   useSetProviderKeys,
 } from '@/features/accounts/api'
-import { describeErrorText } from '@/lib/errors'
 import {
   movePlatformOrder,
   useOrderedPlatforms,
@@ -142,8 +138,6 @@ export function UpstreamsPage() {
   const [addingPlatform, setAddingPlatform] = useState(false)
   /** 正在改的平台。 */
   const [editingPlatform, setEditingPlatform] = useState<Upstream | null>(null)
-  /** 上一次刷新模型目录的结果：按平台记着，照服务端的话显示。 */
-  const [refreshOutcomes, setRefreshOutcomes] = useState<Record<string, RefreshOutcome>>({})
   /** 排序模式：只在这个模式下能拖行，退出后行回到原来的用法。 */
   const [sorting, setSorting] = useState(false)
 
@@ -285,35 +279,9 @@ export function UpstreamsPage() {
     setAdding(upstream)
   }
 
-  /** 拉一次这个开放平台的模型目录：成功按条数说，失败把原因留在行下面。 */
+  /** 拉一次这个开放平台的模型目录：成功不另说一句，失败由 API 层弹框报错。 */
   const refreshCatalog = (upstream: Upstream) => {
-    refreshModels.mutate(
-      { platformId: upstream.id },
-      {
-        onSuccess: (result) => {
-          setRefreshOutcomes((prev) => ({
-            ...prev,
-            [upstream.id]: {
-              ok: true,
-              message: t('upstreams.refreshedModels', {
-                count: result.models.length,
-              }),
-              models: [...result.models],
-            },
-          }))
-        },
-        onError: (error) => {
-          setRefreshOutcomes((prev) => ({
-            ...prev,
-            [upstream.id]: {
-              ok: false,
-              message: describeErrorText(error, t),
-              models: [],
-            },
-          }))
-        },
-      }
-    )
+    refreshModels.mutate({ platformId: upstream.id })
   }
   return (
     <PageShell
@@ -461,20 +429,6 @@ export function UpstreamsPage() {
                                 </Button>
                               ) : null}
                             </div>
-                            {isOpenPlatform && refreshOutcomes[upstream.id] ? (
-                              <span
-                                className={
-                                  refreshOutcomes[upstream.id].ok
-                                    ? 'text-xs text-muted-foreground'
-                                    : 'text-xs text-destructive'
-                                }
-                              >
-                                {t('openPlatforms.refreshPrefix', {
-                                  message:
-                                    refreshOutcomes[upstream.id].message,
-                                })}
-                              </span>
-                            ) : null}
                           </div>
                         </TableCell>
                         {/* 状态这一列也是能伸缩的：结论那句允许换行，但也有

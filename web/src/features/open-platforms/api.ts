@@ -306,12 +306,8 @@ export function useDeletePlatform() {
 /**
  * 手动拉一次上游的模型目录。
  *
- * 拉不到不是错误：ok=false 时原来那份目录留着。面板上那句「已刷新，N 个模型」
- * 由面板自己按拉回来的条数说，不摆服务端那句 message —— 这一族答复里的文案
- * 归面板。
- *
- * ok=false 在这里翻成一次异常：成功与失败只有一条路，页面拿到 reject 就用
- * `describeError` 说原因（那句话显示在平台那一行下面）。
+ * 拉不到不是错误：ok=false 时原来那份目录留着。失败在这里弹 toast 报原因
+ * （用服务端给的 message）；成功不另出提示，目录与更新时间本身就是回执。
  *
  * 拉完目录与拉取时刻都在服务端那边（ListUpstreams 的 Upstream 上那三格），
  * 面板不自己留一份：留一份就会跟服务端那份对不上（拉失败的时候尤其明显）。
@@ -328,6 +324,9 @@ export function useRefreshPlatformModels() {
       )
       assertOk(result, i18n.t('openPlatforms.refreshModelsFailed'))
       return result
+    },
+    onError: (error) => {
+      toast.error(describeErrorText(error, i18n.t))
     },
     onSettled: () => {
       // 目录与上次拉取时刻在平台那一行上；ok=false 时服务端也记了这次问过。

@@ -825,7 +825,7 @@ describe('面板上的开放平台', () => {
     ).toEqual(['baseUrl', 'headers', 'id', 'label', 'modelsUrl'])
   })
 
-  it('刷新模型目录：发的是 RefreshPlatformModels，成功那句由面板按条数说', async () => {
+  it('刷新模型目录：发的是 RefreshPlatformModels，成功不额外提示', async () => {
     const user = userEvent.setup({ delay: null })
     const sent: string[] = []
     const client = clientWith([openPlatform()], {
@@ -850,11 +850,14 @@ describe('面板上的开放平台', () => {
     await waitFor(() => {
       expect(sent).toEqual(['my-gateway'])
     })
-    // 成功那句是面板自己说的（条数来自答复里的 models），不摆服务端的 message。
-    expect(await screen.findByText(/已刷新，3 个模型/)).toBeInTheDocument()
+    // 成功不另说一句：目录与更新时间本身就是回执。
+    expect(toastSuccess).not.toHaveBeenCalled()
+    expect(toastError).not.toHaveBeenCalled()
+    expect(screen.queryByText(/刷新：/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/已刷新/)).not.toBeInTheDocument()
   })
 
-  it('刷新失败：显示服务端给的原因', async () => {
+  it('刷新失败：弹框显示服务端给的原因', async () => {
     const user = userEvent.setup({ delay: null })
     const client = clientWith([openPlatform()], {
       RefreshPlatformModels: () =>
@@ -873,9 +876,13 @@ describe('面板上的开放平台', () => {
       })
     )
 
+    await waitFor(() => expect(toastError).toHaveBeenCalled())
+    expect(String(toastError.mock.calls[0][0])).toContain(
+      '拉不到模型目录：还没有能用的 API key'
+    )
     expect(
-      await screen.findByText(/拉不到模型目录：还没有能用的 API key/)
-    ).toBeInTheDocument()
+      screen.queryByText(/拉不到模型目录：还没有能用的 API key/)
+    ).not.toBeInTheDocument()
   })
 
   it('删平台：先确认，确认后发 DeletePlatform', async () => {

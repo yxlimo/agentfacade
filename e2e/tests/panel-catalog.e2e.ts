@@ -94,13 +94,12 @@ test('刷新模型目录：按一下真的去上游拉，条数与具体 id 都�
     // 按一下「刷新模型目录」。
     await row.getByRole('button', { name: '刷新模型目录' }).click();
 
-    // 面板自己按拉回来的条数说这一句（答复里的 models）。
-    await expect(row).toContainText(`刷新：已刷新，${ids.length} 个模型`);
+    // 成功不另说一句：目录与更新时间本身就是回执，刚拉完显示「刚才」。
+    await expect(row).not.toContainText('刷新：');
+    await expect(row).not.toContainText('已刷新');
     // 平台那一行的目录也跟着变成同一个数（这颗数据来自服务端，面板不自己留）。
     await expect(row).toContainText(`${ids.length} 个模型`);
-    // 更新时间不再是占位横线：这一次真的拉到了。
-    await expect(row).not.toContainText('更新时间：—');
-
+    await expect(row).toContainText('更新时间：刚才');
     // 假上游收到的就是一次 /v1/models，带的是账号上那把 key。
     const calls = upstream.hits.filter((hit) => hit.path === '/v1/models');
     expect(calls).toHaveLength(1);
@@ -125,7 +124,8 @@ test('刷新模型目录：按一下真的去上游拉，条数与具体 id 都�
 
     // 再按一下：还是打上游（force），不是缓存。
     await row.getByRole('button', { name: '刷新模型目录' }).click();
-    await expect(row).toContainText(`刷新：已刷新，${ids.length} 个模型`);
+    await expect(row).not.toContainText('刷新：');
+    await expect(row).toContainText('更新时间：刚才');
     await expect
       .poll(() => upstream.hits.filter((hit) => hit.path === '/v1/models').length)
       .toBe(2);

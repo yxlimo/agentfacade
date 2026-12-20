@@ -58,7 +58,7 @@ function TableFooter({ className, ...props }: React.ComponentProps<"tfoot">) {
  * 悬浮色用 color-mix 混成不透明的一档，半透明会在滚动时透出背后的列。
  */
 const TABLE_ROW_SURFACE =
-  "bg-card hover:bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))] data-[state=selected]:bg-muted"
+  "bg-card hover:bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))] data-[state=selected]:bg-muted data-[state=selected]:[&_button:hover]:bg-foreground/10"
 
 /** 展开明细行：与选中行同一族表面，浅一档，同样不透明。 */
 const TABLE_EXPANDED_ROW_SURFACE =

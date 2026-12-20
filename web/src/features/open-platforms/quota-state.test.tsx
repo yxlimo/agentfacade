@@ -1,5 +1,5 @@
 import { create, type MessageInitShape } from '@bufbuild/protobuf'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import {
   BalanceSummarySchema,
@@ -78,5 +78,24 @@ describe('开放平台名字下面不显示额度', () => {
     const text = document.body.textContent ?? ''
     expect(text).not.toMatch(/额度|未知/)
     expect(text).not.toContain('OpenCode Go 额度插件')
+  })
+
+  it('刚拉取过的更新时间显示「刚才」，不是钟点', () => {
+    const now = Date.UTC(2026, 11, 20, 12, 0, 0)
+    const spy = vi.spyOn(Date, 'now').mockReturnValue(now)
+    try {
+      const upstream = create(UpstreamSchema, {
+        id: 'fresh',
+        label: 'Fresh',
+        models: ['a'],
+        modelsFetchedAtMs: BigInt(now - 5_000),
+      })
+      render(<OpenPlatformFacts upstream={upstream} />)
+
+      expect(screen.getByText('刚才')).toBeInTheDocument()
+      expect(screen.getByText(/更新时间：/)).toHaveTextContent('更新时间：刚才')
+    } finally {
+      spy.mockRestore()
+    }
   })
 })

@@ -452,12 +452,13 @@ test('刷新模型目录后 facts 行更新：模型数与更新时间都来自�
 
     // 点「刷新模型目录」（UI 操作，不是直调 RPC）。
     await row.getByRole('button', { name: '刷新模型目录' }).click();
-    // 成功那句由面板按拉回来的条数说（upstreams.refreshedModels）。
-    await expect(row).toContainText('刷新：已刷新，2 个模型');
+    // 成功不另说一句：目录与更新时间本身就是回执，刚拉完显示「刚才」。
+    await expect(row).not.toContainText('刷新：');
+    await expect(row).not.toContainText('已刷新');
     // facts 行：目录与时刻都更新（i18n openPlatforms.modelsCount / modelsUpdatedAt）。
     await expect(row.getByText('2 个模型', { exact: true })).toBeVisible();
+    await expect(row).toContainText('更新时间：刚才');
     await expect(row).not.toContainText('更新时间：—');
-    // 假上游真的收到了一次 GET /v1/models：刷新不是面板自己编的数。
     const calls = upstream.hits.filter((hit) => hit.path === '/v1/models');
     expect(calls).toHaveLength(1);
   } finally {
@@ -519,10 +520,11 @@ test('启用插件后平台认领：kind=responses 的平台在额度页与插�
 });
 
 /**
- * 报障钉子（报错不可见）：刷新失败时，平台行下面要看得见错误行——含状态码
- * 与请求 URL（服务端给的话，面板原样显示在行内，不弹 toast 说一遍）。
+/**
+ * 报障钉子（失败可见）：刷新失败时弹出错误提示——含状态码、请求 URL
+ * （服务端给的话），平台行内不再另挂一行。
  */
-test('刷新失败：错误行可见，含状态码 401 与请求 URL', async ({ app, screen, browser }) => {
+test('刷新失败：弹框报错，含状态码 401 与请求 URL', async ({ app, screen, browser }) => {
   const upstream = await startEphemeralUpstream(catalogAnswer({ status: 401 }));
   const platform = 'e2e-refresh-error';
   try {
@@ -541,12 +543,13 @@ test('刷新失败：错误行可见，含状态码 401 与请求 URL', async ({
     await expect(row).toBeVisible();
 
     await row.getByRole('button', { name: '刷新模型目录' }).click();
-    // 错误行可见：服务端给的那句（无法获取模型目录（URL）：… HTTP 401）原样显示在行内。
-    await expect(row.getByText(/刷新：无法获取模型目录/)).toBeVisible();
-    await expect(row.getByText(/401/)).toBeVisible();
-    await expect(row).toContainText('401');
-    // 请求 URL 也在错误行里：排查时对着日志认的就是这一条。
-    await expect(row).toContainText(upstream.base);
+    // 错误提示可见：服务端给的那句（无法获取模型目录（URL）：… HTTP 401）原样弹出。
+    await expect(screen.getByText(/无法获取模型目录/)).toBeVisible();
+    await expect(screen.getByText(/401/)).toBeVisible();
+    const alertText = await browser.evaluate<string>('document.body.innerText');
+    expect(alertText).toContain(upstream.base);
+    await expect(row).not.toContainText('刷新：');
+    await expect(row).not.toContainText('401');
   } finally {
     await upstream.close();
     await dropPlatform(platform).catch(() => {});

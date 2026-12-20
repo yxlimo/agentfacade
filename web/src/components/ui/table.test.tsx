@@ -67,6 +67,9 @@ describe('表格表面与 sticky 操作列', () => {
     const selectedRow = screen.getByTestId('selected-row')
     expect(selectedRow).toHaveAttribute('data-state', 'selected')
     expect(selectedRow.className).toContain('data-[state=selected]:bg-muted')
+    expect(selectedRow.className).toContain(
+      'data-[state=selected]:[&_button:hover]:bg-foreground/10'
+    )
   })
 
   it('sticky 表头与单元格继承行底色：不透明遮住下层、三种状态与整行同色、不硬编码背景', () => {
