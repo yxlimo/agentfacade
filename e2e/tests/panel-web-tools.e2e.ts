@@ -13,16 +13,19 @@
 //     loopback / 云元数据地址；WEB_TOOLS_ALLOW_PRIVATE_HOSTS 只放行搜索/抓取 provider；
 //   * 内置服务器可改名（UpdateMcpServer.new_id），改名后旧 /mcp/{id} 404、新入口立即生效；
 //   * 网关 API KEY 门禁覆盖 /mcp/web，与现有入口同形 401，正确 KEY 放行；
+//   * 阶段 5B 面板：内置 MCP 行有「内置」徽章、删除禁用、编辑弹框只锁地址/认证方式
+//     （服务器 id 可改名）；web-tools 插件行有「内置」徽章、开关禁用，齿轮弹框里的
+//     ConfigItemsTable 能改 Web 搜索源 / SearXNG 地址 / 启用 MCP Web 抓取 等配置；
 //   * 面板插件列表可见且关不掉，主配置页不渲染 web-tools 配置项（插件设置里承载）。
 //
 // 上游一律是测试进程内 node:http 假服务器（假 SearXNG / 假抓取目标），不访问外网；
 // 凭据全用编造的合成样例（sk-TESTONLY…，标 privacy:allow）；每个用例自己收尾。
 
 import { expect } from 'e2e';
-import type { Screen } from 'e2e';
+import type { Locator, Screen } from 'e2e';
 import type { Browser } from '@e2e-dev/web';
 import { test } from '@e2e-dev/web';
-import { adminRpc, openAdminPage } from './panel.ts';
+import { adminRpc, expectSamePage, markPage, openAdminPage } from './panel.ts';
 import {
   ADMIN_ERROR_HEADER,
   DEFAULT_WEB_SERVER_ID,
@@ -118,6 +121,107 @@ function legacyInitializeBody(id: number): string {
   });
 }
 
+
+/** MCP 页上某条接入地址对应的一行（按接入地址单元格精确匹配，避免 URL 列串行）。 */
+function mcpRowByEndpoint(screen: Screen, endpoint: string): Locator {
+  return screen
+    .getByRole('row')
+    .filter({ has: screen.getByRole('cell', { name: endpoint, exact: true }) });
+}
+
+/** 插件设置弹框里某个配置项的那一行（按可见标题精确匹配）。 */
+function configItemRow(dialog: Locator, screen: Screen, title: string): Locator {
+  return dialog
+    .getByRole('row')
+    .filter({ has: screen.getByText(title, { exact: true }) });
+}
+
+/** 通过配置表格（ConfigItemsTable）的「改 → 弹框填值 → 保存」改一个文本/数字项。 */
+async function saveTextConfigViaUi(
+  screen: Screen,
+  settingsDialog: Locator,
+  title: string,
+  value: string
+): Promise<void> {
+  const row = configItemRow(settingsDialog, screen, title);
+  await expect(row).toBeVisible();
+  await row.getByRole('button', { name: '改' }).click();
+  const editDialog = screen.getByRole('dialog', { name: title });
+  await expect(editDialog).toBeVisible();
+  const field = editDialog.getByLabel('新值');
+  await expect(field).toBeVisible();
+  await field.fill(value);
+  await editDialog.getByRole('button', { name: '保存' }).click();
+  await expect(editDialog).toBeHidden();
+}
+
+/** 通过配置表格的「改 → 布尔下拉选开启/关闭 → 保存」改一个布尔项。 */
+async function saveBooleanConfigViaUi(
+  screen: Screen,
+  settingsDialog: Locator,
+  title: string,
+  option: '开启' | '关闭'
+): Promise<void> {
+  const row = configItemRow(settingsDialog, screen, title);
+  await expect(row).toBeVisible();
+  await row.getByRole('button', { name: '改' }).click();
+  const editDialog = screen.getByRole('dialog', { name: title });
+  await expect(editDialog).toBeVisible();
+  const trigger = editDialog.getByLabel('新值');
+  await expect(trigger).toBeVisible();
+  await trigger.click();
+  await screen.getByRole('option', { name: option, exact: true }).click();
+  await editDialog.getByRole('button', { name: '保存' }).click();
+  await expect(editDialog).toBeHidden();
+}
+
+/** 通过配置表格的「清回默认」把一个已改成数据库覆盖的项恢复成默认值。 */
+async function resetConfigItemViaUi(
+  screen: Screen,
+  settingsDialog: Locator,
+  title: string
+): Promise<void> {
+  const row = configItemRow(settingsDialog, screen, title);
+  await expect(row).toBeVisible();
+  await row.getByRole('button', { name: '清回默认' }).click();
+  await expect(row).toContainText('默认值');
+}
+
+/** 用例前置：把内置 MCP 服务器归位到默认 id，清掉可能残留的 e2e 改名占位行。 */
+async function normalizeBuiltinMcpServer(): Promise<void> {
+  const builtin = requireBuiltinServer(await listMcpServerRows());
+  if (builtin.id && builtin.id !== DEFAULT_WEB_SERVER_ID) {
+    await adminRpc('UpdateMcpServer', {
+      id: builtin.id,
+      newId: DEFAULT_WEB_SERVER_ID,
+      label: builtin.label ?? 'Web 工具',
+      url: builtin.url ?? '',
+      authMode: builtin.authMode ?? 'api_key',
+    });
+  }
+  const remaining = await listMcpServerRows();
+  if (remaining.some((row) => row.id === RENAMED_SERVER_ID && row.builtin !== true)) {
+    await adminRpc('DeleteMcpServer', { id: RENAMED_SERVER_ID }).catch(() => {});
+  }
+}
+
+/** 收尾尽力而为：用例中途失败也把内置服务器改回 web。 */
+async function restoreBuiltinMcpServerId(): Promise<void> {
+  try {
+    const builtin = requireBuiltinServer(await listMcpServerRows());
+    if (builtin.id && builtin.id !== DEFAULT_WEB_SERVER_ID) {
+      await adminRpc('UpdateMcpServer', {
+        id: builtin.id,
+        newId: DEFAULT_WEB_SERVER_ID,
+        label: builtin.label ?? 'Web 工具',
+        url: builtin.url ?? '',
+        authMode: builtin.authMode ?? 'api_key',
+      }).catch(() => {});
+    }
+  } catch {
+    // 收尾尽力而为，不掩盖用例本身的失败。
+  }
+}
 // ── 配置面与插件面 ────────────────────────────────────────────────────────────
 
 test('ListConfig：web-tools 配置项登记齐全、默认值/分组正确；密钥只写不读', async () => {
@@ -665,4 +769,228 @@ test('面板 MCP 页：内置 Web 工具服务器行可见并显示 /mcp/web 接
   const row = screen.getByRole('row').filter({ hasText: '/mcp/web' });
   await expect(row).toBeVisible();
   await expect(row).toContainText('/mcp/web');
+});
+
+// ── 阶段 5B：内置旗标与插件设置弹框的真实浏览器行为 ───────────────────────────
+
+test('面板 MCP 页内置服务器：内置徽章、删除禁用；编辑弹框只锁地址/认证方式，改名后入口即时切换并可再改回', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  await clearWebToolsConfigQuietly();
+  await ensurePublicGateway();
+  await setConfigValue(KEY_WEB_FETCH_ENABLED, 'true');
+  await normalizeBuiltinMcpServer();
+  try {
+    const before = requireBuiltinServer(await listMcpServerRows());
+    const originalLabel = before.label ?? 'Web 工具';
+
+    await app.open();
+    await openMcpPage(screen, browser);
+
+    const row = mcpRowByEndpoint(screen, `/mcp/${DEFAULT_WEB_SERVER_ID}`);
+    await expect(row).toBeVisible();
+    await expect(row.getByText('内置', { exact: true })).toBeVisible();
+    const deleteButton = row.getByRole('button', { name: '删除' });
+    await expect(deleteButton).toBeVisible();
+    await expect(deleteButton).toBeDisabled();
+    await expect(deleteButton).toHaveAttribute('title', '内置服务器不可删除');
+
+    await row.getByRole('button', { name: '编辑' }).click();
+    const dialog = screen.getByRole('dialog', { name: '编辑 MCP 服务器' });
+    await expect(dialog).toBeVisible();
+
+    const idField = dialog.getByLabel('服务器 id');
+    await expect(idField).toBeVisible();
+    await expect(idField).toBeEnabled();
+    // 地址与认证方式对内置服务器禁用；服务器 id 与名字可编辑。
+    await expect(dialog.getByLabel('地址')).toBeDisabled();
+    await expect(dialog.getByRole('combobox', { name: '认证方式' })).toBeDisabled();
+    const labelField = dialog.getByLabel('名字');
+    await expect(labelField).toBeEnabled();
+    // 名字真的能改：填一个临时值再填回原名（保存的是原名）。
+    await labelField.fill('E2E 临时名字');
+    await expect(labelField).toHaveValue('E2E 临时名字');
+    await labelField.fill(originalLabel);
+
+    await idField.fill(RENAMED_SERVER_ID);
+    await expect(idField).toHaveValue(RENAMED_SERVER_ID);
+    await markPage(browser);
+    await dialog.getByRole('button', { name: '保存' }).click();
+    await expect(dialog).toBeHidden();
+    await expectSamePage(browser);
+
+    const renamedRow = mcpRowByEndpoint(screen, `/mcp/${RENAMED_SERVER_ID}`);
+    await expect(renamedRow).toBeVisible();
+    await expect(renamedRow).toContainText(`/mcp/${RENAMED_SERVER_ID}`);
+    await expect(
+      mcpRowByEndpoint(screen, `/mcp/${DEFAULT_WEB_SERVER_ID}`)
+    ).toHaveCount(0);
+
+    // 服务端行与接入地址一起改：旧入口 404，新入口 initialize + tools/list 立即可用。
+    const renamed = requireBuiltinServer(await listMcpServerRows());
+    expect(renamed.id).toBe(RENAMED_SERVER_ID);
+    expect(renamed.builtin).toBe(true);
+    expect(renamed.endpoint ?? '').toBe(`/mcp/${RENAMED_SERVER_ID}`);
+
+    const oldReply = await gatewayRequest({
+      path: `/mcp/${DEFAULT_WEB_SERVER_ID}`,
+      headers: { 'content-type': 'application/json', accept: MCP_ACCEPT },
+      body: legacyInitializeBody(1),
+    });
+    expect(oldReply.status).toBe(404);
+
+    const renamedInit = await openLegacyMcpSession(RENAMED_SERVER_ID);
+    expect(await listToolNames(renamedInit.session)).toContain('web_fetch');
+
+    // 再通过 UI 把 id 改回 web：列表、服务端与网关入口都恢复。
+    await renamedRow.getByRole('button', { name: '编辑' }).click();
+    const restoreDialog = screen.getByRole('dialog', { name: '编辑 MCP 服务器' });
+    await expect(restoreDialog).toBeVisible();
+    const restoreIdField = restoreDialog.getByLabel('服务器 id');
+    await expect(restoreIdField).toBeEnabled();
+    await restoreIdField.fill(DEFAULT_WEB_SERVER_ID);
+    await restoreDialog.getByRole('button', { name: '保存' }).click();
+    await expect(restoreDialog).toBeHidden();
+
+    await expect(
+      mcpRowByEndpoint(screen, `/mcp/${DEFAULT_WEB_SERVER_ID}`)
+    ).toBeVisible();
+    await expect(
+      mcpRowByEndpoint(screen, `/mcp/${RENAMED_SERVER_ID}`)
+    ).toHaveCount(0);
+
+    const restored = requireBuiltinServer(await listMcpServerRows());
+    expect(restored.id).toBe(DEFAULT_WEB_SERVER_ID);
+    expect(restored.builtin).toBe(true);
+    expect(restored.endpoint ?? '').toBe(`/mcp/${DEFAULT_WEB_SERVER_ID}`);
+
+    const restoredInit = await openLegacyMcpSession(DEFAULT_WEB_SERVER_ID);
+    expect(await listToolNames(restoredInit.session)).toContain('web_fetch');
+
+    const renamedGone = await gatewayRequest({
+      path: `/mcp/${RENAMED_SERVER_ID}`,
+      headers: { 'content-type': 'application/json', accept: MCP_ACCEPT },
+      body: legacyInitializeBody(2),
+    });
+    expect(renamedGone.status).toBe(404);
+  } finally {
+    await clearWebToolsConfigQuietly();
+    await restoreBuiltinMcpServerId();
+  }
+});
+
+test('面板插件设置：web-tools 行显示内置徽章且开关禁用；弹框里改搜索配置即时生效，清回默认后工具退回目录', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  // 快照本用例会碰到的全部 web-tools 配置项：清回默认前先记住原值，收尾还原。
+  const previous = await Promise.all(
+    WEB_TOOLS_CONFIG_KEYS.map(
+      async (key) => [key, await configItemByKey(key)] as const
+    )
+  );
+  await clearWebToolsConfigQuietly();
+  await ensurePublicGateway();
+  const fake = await startFakeSearxng([SEARCH_RESULT_A, SEARCH_RESULT_B]);
+  try {
+    const plugins = await listPluginRows();
+    const webTools = plugins.find((plugin) => plugin.id === WEB_TOOLS_PLUGIN_ID);
+    expect(webTools).toBeDefined();
+    const label = webTools?.label || WEB_TOOLS_PLUGIN_ID;
+
+    await app.open();
+    await openAdminPage(screen, browser, {
+      link: '插件列表',
+      heading: '插件列表',
+      url: '/admin/quota-plugins',
+    });
+
+    const row = screen.getByRole('listitem', { name: `插件 ${label}` });
+    await expect(row).toBeVisible();
+    await expect(row.getByText('内置', { exact: true })).toBeVisible();
+    const toggle = row.getByRole('switch', { name: `${label} 的开关` });
+    await expect(toggle).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await expect(toggle).toBeDisabled();
+
+    await row.getByRole('button', { name: `${label} 的插件设置` }).click();
+    const dialog = screen.getByRole('dialog', { name: `${label} 的插件设置` });
+    await expect(dialog).toBeVisible();
+    for (const title of [
+      'Web 搜索源',
+      'SearXNG 地址',
+      '启用 MCP Web 抓取',
+      'Web 工具允许私网搜索源',
+    ]) {
+      await expect(configItemRow(dialog, screen, title)).toBeVisible();
+    }
+    // 本轮只启用搜索：抓取开关仍是默认的关闭。
+    await expect(
+      configItemRow(dialog, screen, '启用 MCP Web 抓取')
+    ).toContainText('关闭');
+
+    // 通过 UI 填搜索源与假 SearXNG 地址，并打开私网搜索源开关。
+    await saveTextConfigViaUi(screen, dialog, 'Web 搜索源', 'searxng');
+    await saveTextConfigViaUi(screen, dialog, 'SearXNG 地址', fake.url);
+    await saveBooleanConfigViaUi(
+      screen,
+      dialog,
+      'Web 工具允许私网搜索源',
+      '开启'
+    );
+
+    await expect(configItemRow(dialog, screen, 'Web 搜索源')).toContainText(
+      'searxng'
+    );
+    await expect(configItemRow(dialog, screen, 'SearXNG 地址')).toContainText(
+      fake.url
+    );
+    await expect(
+      configItemRow(dialog, screen, 'Web 工具允许私网搜索源')
+    ).toContainText('开启');
+
+    // UI 保存真的写进了服务端配置。
+    expect((await configItemByKey(KEY_SEARCH_PROVIDERS))?.value).toBe(
+      'searxng'
+    );
+    expect((await configItemByKey(KEY_SEARXNG_URL))?.value).toBe(fake.url);
+    expect((await configItemByKey(KEY_ALLOW_PRIVATE_HOSTS))?.value).toBe('true');
+
+    // 配置即时生效：/mcp/web 的工具目录里出现 web_search。
+    const enabledInit = await openLegacyMcpSession(DEFAULT_WEB_SERVER_ID);
+    expect(await listToolNames(enabledInit.session)).toContain('web_search');
+
+    // 再通过 UI 清回默认：搜索源清掉后工具目录立即不再暴露 web_search。
+    await resetConfigItemViaUi(screen, dialog, 'Web 搜索源');
+    await expect(configItemRow(dialog, screen, 'Web 搜索源')).not.toContainText(
+      'searxng'
+    );
+    const clearedProviders = await configItemByKey(KEY_SEARCH_PROVIDERS);
+    expect(clearedProviders?.value ?? '').toBe('');
+    expect(clearedProviders?.source).toBe('default');
+
+    const disabledInit = await openLegacyMcpSession(DEFAULT_WEB_SERVER_ID);
+    expect(await listToolNames(disabledInit.session)).not.toContain(
+      'web_search'
+    );
+
+    // 其余两项也通过 UI 清回默认，服务端不再留数据库覆盖。
+    await resetConfigItemViaUi(screen, dialog, 'SearXNG 地址');
+    await resetConfigItemViaUi(screen, dialog, 'Web 工具允许私网搜索源');
+    const clearedUrl = await configItemByKey(KEY_SEARXNG_URL);
+    expect(clearedUrl?.value ?? '').toBe('');
+    expect(clearedUrl?.source).toBe('default');
+    const clearedPrivate = await configItemByKey(KEY_ALLOW_PRIVATE_HOSTS);
+    expect(clearedPrivate?.value).toBe('false');
+    expect(clearedPrivate?.source).toBe('default');
+  } finally {
+    await clearWebToolsConfigQuietly();
+    for (const [key, item] of previous) {
+      await restoreConfigItem(key, item);
+    }
+    await fake.close();
+  }
 });
