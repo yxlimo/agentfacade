@@ -172,11 +172,17 @@ func findCutPoint(msgs []ChatMessage, keepRecentTokens int) compactCut {
 			break
 		}
 	}
-	// A tool result is only meaningful next to the assistant that issued the
-	// call, so a boundary landing on tool output walks back to that assistant
-	// and keeps the pair together
-	for firstKept > 0 && msgs[firstKept].Role == "tool" {
-		firstKept--
+	// A tool result only means something next to the assistant that issued the
+	// call. A boundary landing on tool output walks back to that assistant and
+	// then out to the turn it belongs to, so the pair is never split apart
+	if strings.TrimSpace(msgs[firstKept].Role) == "tool" {
+		for firstKept > 0 && strings.TrimSpace(msgs[firstKept].Role) == "tool" {
+			firstKept--
+		}
+		if start := turnStartBefore(msgs, firstKept); start >= 0 {
+			return compactCut{firstKept: start, turnStart: -1}
+		}
+		return compactCut{firstKept: firstKept, turnStart: -1}
 	}
 	cut := compactCut{firstKept: firstKept, turnStart: -1}
 	if firstKept >= len(msgs) {
