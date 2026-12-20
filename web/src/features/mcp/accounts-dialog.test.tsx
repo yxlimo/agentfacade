@@ -6,10 +6,17 @@ import {
   AddAccountRequestSchema,
   AddAccountResponseSchema,
   AccountSchema,
+  BeginLoginRequestSchema,
+  BeginLoginResponseSchema,
+  CredentialSchema,
+  GetLoginStatusResponseSchema,
   DeleteAccountRequestSchema,
   DeleteAccountResponseSchema,
   ListAccountsResponseSchema,
+  ListCredentialsResponseSchema,
   ListMcpServersResponseSchema,
+  ListUpstreamsResponseSchema,
+  LoginSessionSchema,
   McpServerSchema,
   SetProviderKeysRequestSchema,
   SetProviderKeysResponseSchema,
@@ -170,5 +177,125 @@ describe('MCP accounts dialog', () => {
 
     expect(await screen.findByText('GitHub 账号')).toBeInTheDocument()
     expect(screen.queryByText('别的平台')).not.toBeInTheDocument()
+  })
+
+  it('shows oauth sign-in states and starts a login on the login button', async () => {
+    const user = userEvent.setup()
+    const beginLogin = vi.fn(
+      async (input: MessageInitShape<typeof BeginLoginRequestSchema>) =>
+        create(BeginLoginResponseSchema, {
+          ok: true,
+          session: create(LoginSessionSchema, {
+            loginId: 'login-1',
+            upstreamId: input.upstreamId,
+            accountId: input.accountId,
+            status: 'pending',
+            method: 'browser',
+            authorizationUrl: 'https://auth.example.com/authorize',
+          }),
+        })
+    )
+    const addAccount = vi.fn(
+      async (_input: MessageInitShape<typeof AddAccountRequestSchema>) =>
+        create(AddAccountResponseSchema, { id: 'acc-new' })
+    )
+    const setKeys = vi.fn()
+    const getLoginStatus = vi.fn(async () =>
+      create(GetLoginStatusResponseSchema, {
+        ok: true,
+        session: create(LoginSessionSchema, {
+          loginId: 'login-1',
+          upstreamId: 'oauth-srv',
+          accountId: 'acc-expired',
+          status: 'pending',
+          method: 'browser',
+          authorizationUrl: 'https://auth.example.com/authorize',
+        }),
+      })
+    )
+    const client = mockAdminClient({
+      ListMcpServers: () =>
+        create(ListMcpServersResponseSchema, {
+          servers: [
+            create(McpServerSchema, {
+              id: 'oauth-srv',
+              label: 'OAuth MCP',
+              url: 'https://mcp.example.com/mcp',
+              authMode: 'oauth',
+            }),
+          ],
+        }),
+      ListAccounts: () =>
+        create(ListAccountsResponseSchema, {
+          accounts: [
+            accountOf({ id: 'acc-ok', platform: 'oauth-srv', alias: '已登账号' }),
+            accountOf({ id: 'acc-expired', platform: 'oauth-srv', alias: '过期账号' }),
+            accountOf({ id: 'acc-none', platform: 'oauth-srv', alias: '未登账号' }),
+          ],
+        }),
+      ListCredentials: () =>
+        create(ListCredentialsResponseSchema, {
+          credentials: [
+            create(CredentialSchema, {
+              id: 'cred-1',
+              accountId: 'acc-ok',
+              upstreamId: 'oauth-srv',
+              kind: 'session',
+              status: 'usable',
+            }),
+            create(CredentialSchema, {
+              id: 'cred-2',
+              accountId: 'acc-expired',
+              upstreamId: 'oauth-srv',
+              kind: 'session',
+              status: 'expired',
+            }),
+          ],
+        }),
+      AddAccount: addAccount,
+      SetProviderKeys: setKeys,
+      BeginLogin: beginLogin,
+      GetLoginStatus: getLoginStatus,
+      ListUpstreams: () => create(ListUpstreamsResponseSchema, {}),
+    })
+
+    renderWithClient({ client, children: <McpPage /> })
+
+    const row = (await screen.findByText('OAuth MCP')).closest('tr') as HTMLElement
+    await user.click(within(row).getByRole('button', { name: '账号 OAuth MCP' }))
+
+    expect(await screen.findByText('已登账号')).toBeInTheDocument()
+    expect(within(screen.getByTestId('mcp-account-state-acc-ok')).getByText('已登录')).toBeInTheDocument()
+    expect(within(screen.getByTestId('mcp-account-state-acc-expired')).getByText('已过期')).toBeInTheDocument()
+    expect(within(screen.getByTestId('mcp-account-state-acc-none')).getByText('需要登录')).toBeInTheDocument()
+    // 已登录的账号不给登录按钮，其余两个各有一个
+    expect(screen.queryByRole('button', { name: '登录 已登账号' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '登录 过期账号' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '登录 未登账号' })).toBeInTheDocument()
+    // OAuth 模式没有 Key 入口
+    expect(screen.queryByRole('button', { name: /设置 .* 的 Key/ })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('API Key')).not.toBeInTheDocument()
+
+    // 新增账号只建行，不写 Key
+    await user.type(screen.getByLabelText('账号别名'), '新账号')
+    await user.click(screen.getByRole('button', { name: '新增账号' }))
+    await waitFor(() =>
+      expect(addAccount).toHaveBeenCalledWith(
+        expect.objectContaining({ platform: 'oauth-srv', alias: '新账号' })
+      )
+    )
+    expect(setKeys).not.toHaveBeenCalled()
+
+    // 点登录：以这个服务器 + 账号开一次登录，登录弹窗出现
+    await user.click(screen.getByRole('button', { name: '登录 过期账号' }))
+    await waitFor(() =>
+      expect(beginLogin).toHaveBeenCalledWith(
+        expect.objectContaining({ upstreamId: 'oauth-srv', accountId: 'acc-expired' })
+      )
+    )
+    expect(await screen.findByRole('link')).toHaveAttribute(
+      'href',
+      'https://auth.example.com/authorize'
+    )
   })
 })

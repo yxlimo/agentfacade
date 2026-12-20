@@ -35,6 +35,8 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { describeErrorText } from '@/lib/errors'
+import { LoginDialog } from '@/features/login/login-dialog'
+import { useAccountLogin } from '@/features/login/use-account-login'
 import type { McpServer } from '@/gen/agentfacade/admin/v1/admin_pb'
 import {
   useAddMcpServer,
@@ -63,6 +65,17 @@ export function McpPage() {
   const deleteServer = useDeleteMcpServer()
   const [dialog, setDialog] = useState<DialogState>(null)
   const [accountsFor, setAccountsFor] = useState<McpServer | null>(null)
+  // OAuth 登录是浏览器授权：弹窗挂在页面这一层，不嵌在账号弹窗里。
+  const login = useAccountLogin()
+  const loginTarget = login.target
+  const startOAuthLogin = (server: McpServer, account: { id: string; alias: string }) => {
+    setAccountsFor(null)
+    login.start({
+      upstreamId: server.id,
+      id: account.id,
+      label: account.alias || account.id,
+    })
+  }
 
   const openAdd = () => {
     addServer.reset()
@@ -209,6 +222,31 @@ export function McpPage() {
         onOpenChange={(open) => {
           if (!open) setAccountsFor(null)
         }}
+        onLogin={(account) => {
+          if (!accountsFor) return
+          startOAuthLogin(accountsFor, account)
+        }}
+      />
+      <LoginDialog
+        open={loginTarget !== null || login.loginId !== ''}
+        loginId={login.loginId}
+        upstreamId={loginTarget?.upstreamId}
+        accountId={loginTarget?.accountId}
+        accountLabel={loginTarget?.label}
+        onOpenChange={(open) => {
+          if (open) return
+          login.close()
+        }}
+        onRestart={
+          loginTarget
+            ? () =>
+                login.start({
+                  upstreamId: loginTarget.upstreamId,
+                  id: loginTarget.accountId,
+                  label: loginTarget.label,
+                })
+            : undefined
+        }
       />
     </PageShell>
   )
