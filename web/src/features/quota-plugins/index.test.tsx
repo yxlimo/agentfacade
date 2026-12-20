@@ -47,6 +47,7 @@ function plugin(options: {
   platformId?: string
   capabilities?: PluginCapability[]
   checkinEnabled?: boolean
+  builtin?: boolean
 }): Plugin {
   return create(PluginSchema, {
     id: options.id,
@@ -64,6 +65,7 @@ function plugin(options: {
       : [],
     fields: [],
     checkinEnabled: options.checkinEnabled ?? false,
+    builtin: options.builtin ?? false,
   })
 }
 
@@ -501,5 +503,52 @@ describe('插件列表页', () => {
           Node.DOCUMENT_POSITION_FOLLOWING
       )
     ).toBe(true)
+  })
+
+  it('内置插件行显示内置徽章，开关禁用不可点，设置入口仍可用', async () => {
+    const user = userEvent.setup({ delay: null })
+    const sent: { pluginId?: string; state?: PluginState }[] = []
+    const { client } = clientOf({
+      plugins: [
+        plugin({ id: 'web-tools', label: 'Web 工具', builtin: true }),
+        plugin({ id: 'qiniu', label: '七牛云资源包' }),
+      ],
+      items: [
+        configItem('WEB_TOOLS_SEARXNG_URL', '搜索源地址', 'web-tools', {
+          value: 'http://searx.example',
+        }),
+      ],
+      onSetPluginState: (input) => sent.push(input),
+    })
+
+    renderWithClient({ client, children: <QuotaPluginsPage /> })
+
+    const builtinRow = await screen.findByRole('listitem', {
+      name: '插件 Web 工具',
+    })
+    expect(within(builtinRow).getByText('内置')).toBeInTheDocument()
+    const builtinSwitch = within(builtinRow).getByRole('switch', {
+      name: 'Web 工具 的开关',
+    })
+    expect(builtinSwitch).toBeDisabled()
+    expect(builtinSwitch).toHaveAttribute('title', '内置插件不可关闭')
+    await user.click(builtinSwitch)
+    expect(sent).toEqual([])
+
+    const normalRow = screen.getByRole('listitem', {
+      name: '插件 七牛云资源包',
+    })
+    expect(within(normalRow).queryByText('内置')).toBeNull()
+    expect(
+      within(normalRow).getByRole('switch', { name: '七牛云资源包 的开关' })
+    ).toBeEnabled()
+
+    await user.click(
+      within(builtinRow).getByRole('button', { name: 'Web 工具 的插件设置' })
+    )
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Web 工具 的插件设置',
+    })
+    expect(within(dialog).getByText('搜索源地址')).toBeInTheDocument()
   })
 })

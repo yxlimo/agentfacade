@@ -9,6 +9,7 @@ import {
 } from '@/components/async-state'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
 import {
   Dialog,
   DialogContent,
@@ -110,7 +111,17 @@ export function McpPage() {
   }
   const submit = (input: McpServerInput) => {
     if (dialog?.mode === 'edit') {
-      updateServer.mutate(input, { onSuccess: closeDialog })
+      const server = dialog.server
+      const next: McpServerInput = server.builtin
+        ? {
+            id: server.id,
+            label: input.label,
+            url: server.url,
+            authMode: server.authMode,
+            ...(input.id !== server.id ? { newId: input.id } : {}),
+          }
+        : input
+      updateServer.mutate(next, { onSuccess: closeDialog })
       return
     }
     addServer.mutate(input, { onSuccess: closeDialog })
@@ -150,8 +161,11 @@ export function McpPage() {
                   <TableRow key={server.id}>
                     <TableCell className='whitespace-normal'>
                       <div className='grid gap-0.5'>
-                        <span className='font-medium'>
+                        <span className='flex items-center gap-1.5 font-medium'>
                           {server.label || server.id}
+                          {server.builtin ? (
+                            <Badge variant='outline'>{t('mcp.builtinBadge')}</Badge>
+                          ) : null}
                         </span>
                         <span className='font-mono text-xs break-all text-muted-foreground'>
                           {server.id}
@@ -190,8 +204,12 @@ export function McpPage() {
                           size='icon-sm'
                           variant='ghost'
                           aria-label={t('mcp.delete')}
-                          title={t('mcp.delete')}
-                          disabled={deleteServer.isPending}
+                          title={
+                            server.builtin
+                              ? t('mcp.builtinUndeletable')
+                              : t('mcp.delete')
+                          }
+                          disabled={deleteServer.isPending || server.builtin}
                           onClick={() =>
                             deleteServer.mutate({ id: server.id })
                           }
@@ -314,7 +332,9 @@ function McpServerDialog({
             {editing ? t('mcp.editTitle') : t('mcp.addTitle')}
           </DialogTitle>
           <DialogDescription>
-            {editing ? t('mcp.editHint') : t('mcp.addHint')}
+            {editing
+              ? t(server?.builtin ? 'mcp.builtinEditHint' : 'mcp.editHint')
+              : t('mcp.addHint')}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -333,11 +353,21 @@ function McpServerDialog({
             <Label htmlFor='mcp-server-id'>{t('mcp.idLabel')}</Label>
             <Input
               id='mcp-server-id'
-              value={draft.id}
-              readOnly={editing}
+              readOnly={editing && !server?.builtin}
               placeholder={t('mcp.idPlaceholder')}
               onChange={(event) => patch({ id: event.target.value })}
+              aria-describedby={
+                editing && server?.builtin ? 'mcp-server-id-hint' : undefined
+              }
             />
+            {editing && server?.builtin ? (
+              <p
+                id='mcp-server-id-hint'
+                className='text-xs text-muted-foreground'
+              >
+                {t('mcp.renameHint')}
+              </p>
+            ) : null}
           </div>
           <div className='grid gap-2'>
             <Label htmlFor='mcp-server-label'>{t('mcp.labelLabel')}</Label>
@@ -352,6 +382,7 @@ function McpServerDialog({
             <Label htmlFor='mcp-server-url'>{t('mcp.urlLabel')}</Label>
             <Input
               id='mcp-server-url'
+              disabled={Boolean(editing && server?.builtin)}
               value={draft.url}
               placeholder={t('mcp.urlPlaceholder')}
               onChange={(event) => patch({ url: event.target.value })}
@@ -360,6 +391,7 @@ function McpServerDialog({
           <div className='grid gap-2'>
             <Label htmlFor='mcp-server-auth'>{t('mcp.authModeLabel')}</Label>
             <Select
+              disabled={Boolean(editing && server?.builtin)}
               value={draft.authMode}
               onValueChange={(value) => patch({ authMode: value })}
             >

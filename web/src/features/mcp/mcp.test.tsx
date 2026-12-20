@@ -35,6 +35,7 @@ function serverOf(
     url?: string
     authMode?: string
     endpoint?: string
+    builtin?: boolean
   } = {}
 ): McpServer {
   return create(McpServerSchema, {
@@ -140,6 +141,7 @@ describe('McpPage', () => {
         })
       )
     )
+    expect(update.mock.calls[0]?.[0]?.newId).toBeUndefined()
     expect(await screen.findByText('Linear Renamed')).toBeInTheDocument()
 
     const githubRow = screen.getByText('GitHub').closest('tr')!
@@ -154,4 +156,134 @@ describe('McpPage', () => {
     expect(toastSuccess).toHaveBeenCalled()
   })
 })
+
+  it('内置服务器显示徽章、删除按钮禁用，编辑时可改 id 并发送 newId', async () => {
+    const user = userEvent.setup()
+    let rows: McpServer[] = [
+      serverOf({
+        id: 'web',
+        label: 'Web 工具',
+        url: 'http://builtin.local/mcp/web',
+        authMode: 'api_key',
+        endpoint: '/mcp/web',
+        builtin: true,
+      }),
+    ]
+    const update = vi.fn(
+      async (input: MessageInitShape<typeof UpdateMcpServerRequestSchema>) => {
+        const nextId = input.newId || input.id
+        rows = rows.map((row) =>
+          row.id === input.id
+            ? serverOf({
+                id: nextId,
+                label: input.label,
+                url: row.url,
+                authMode: row.authMode,
+                endpoint: `/mcp/${nextId}`,
+                builtin: row.builtin,
+              })
+            : row
+        )
+        return create(UpdateMcpServerResponseSchema, { server: rows[0] })
+      }
+    )
+    const client = mockAdminClient({
+      ListMcpServers: () =>
+        create(ListMcpServersResponseSchema, { servers: rows }),
+      UpdateMcpServer: update,
+    })
+
+    renderWithClient({ client, children: <McpPage /> })
+
+    const row = (await screen.findByText('Web 工具')).closest('tr')!
+    expect(within(row).getByText('内置')).toBeInTheDocument()
+    const deleteButton = within(row).getByRole('button', { name: '删除' })
+    expect(deleteButton).toBeDisabled()
+    expect(deleteButton).toHaveAttribute('title', '内置服务器不可删除')
+
+    await user.click(within(row).getByRole('button', { name: '编辑' }))
+    const dialog = screen.getByRole('dialog', { name: '编辑 MCP 服务器' })
+    expect(
+      within(dialog).getByText(
+        '内置服务器可改服务器 id（旧接入地址立即失效），名字保存后即时生效'
+      )
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).getByText('改 id 后旧接入地址立即失效，新地址即时生效')
+    ).toBeInTheDocument()
+    const idInput = screen.getByLabelText('服务器 id')
+    expect(idInput).not.toHaveAttribute('readonly')
+    expect(screen.getByLabelText('地址')).toBeDisabled()
+    expect(screen.getByLabelText('认证方式')).toBeDisabled()
+
+    await user.clear(idInput)
+    await user.type(idInput, 'web-renamed')
+    const nameInput = screen.getByLabelText('名字')
+    await user.clear(nameInput)
+    await user.type(nameInput, 'Web 工具改名')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'web',
+          label: 'Web 工具改名',
+          url: 'http://builtin.local/mcp/web',
+          authMode: 'api_key',
+          newId: 'web-renamed',
+        })
+      )
+    )
+    await waitFor(() =>
+      expect(screen.queryByText('Web 工具')).not.toBeInTheDocument()
+    )
+    expect(await screen.findByText('Web 工具改名')).toBeInTheDocument()
+    expect(screen.getByText('/mcp/web-renamed')).toBeInTheDocument()
+    expect(screen.queryByText('/mcp/web')).not.toBeInTheDocument()
+  })
+
+  it('内置服务器未改 id 时提交不带 newId', async () => {
+    const user = userEvent.setup()
+    const update = vi.fn(
+      async (input: MessageInitShape<typeof UpdateMcpServerRequestSchema>) =>
+        create(UpdateMcpServerResponseSchema, {
+          server: serverOf({
+            id: input.id,
+            label: input.label,
+            url: input.url,
+            authMode: input.authMode,
+            endpoint: `/mcp/${input.id}`,
+            builtin: true,
+          }),
+        })
+    )
+    const client = mockAdminClient({
+      ListMcpServers: () =>
+        create(ListMcpServersResponseSchema, {
+          servers: [
+            serverOf({
+              id: 'web',
+              label: 'Web 工具',
+              url: 'http://builtin.local/mcp/web',
+              authMode: 'api_key',
+              endpoint: '/mcp/web',
+              builtin: true,
+            }),
+          ],
+        }),
+      UpdateMcpServer: update,
+    })
+
+    renderWithClient({ client, children: <McpPage /> })
+
+    const row = (await screen.findByText('Web 工具')).closest('tr')!
+    await user.click(within(row).getByRole('button', { name: '编辑' }))
+    const nameInput = screen.getByLabelText('名字')
+    await user.clear(nameInput)
+    await user.type(nameInput, '改名')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(update).toHaveBeenCalled())
+    expect(update.mock.calls[0]?.[0]?.newId).toBeUndefined()
+  })
 

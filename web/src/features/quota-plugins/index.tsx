@@ -8,6 +8,7 @@ import {
   LoadingState,
 } from '@/components/async-state'
 import { Card, CardContent } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
 import { Switch } from '@/components/ui/switch'
 import { useConfig } from '@/features/config/api'
 import { pluginIdOf } from '@/features/config/config-items'
@@ -117,16 +118,21 @@ export function QuotaPluginsPage() {
         <Switch
           checked={plugin.state === PluginState.ACTIVE}
           disabled={
-            setPluginState.isPending &&
-            setPluginState.variables?.pluginId === plugin.id
+            plugin.builtin ||
+            (setPluginState.isPending &&
+              setPluginState.variables?.pluginId === plugin.id)
           }
-          onCheckedChange={(checked) =>
+          onCheckedChange={(checked) => {
+            if (plugin.builtin) return
             setPluginState.mutate({
               pluginId: plugin.id,
               state: checked ? PluginState.ACTIVE : PluginState.OFF,
             })
-          }
+          }}
           aria-label={t('quotaPlugins.switchAria', { label: plugin.label })}
+          title={
+            plugin.builtin ? t('quotaPlugins.builtinSwitchTitle') : undefined
+          }
         />
       </div>
     )
@@ -143,6 +149,9 @@ export function QuotaPluginsPage() {
     return (
       <>
         <span className='font-medium'>{plugin.label}</span>
+        {plugin.builtin ? (
+          <Badge variant='outline'>{t('quotaPlugins.builtinBadge')}</Badge>
+        ) : null}
         {effective ? (
           <span className='text-xs text-emerald-600 dark:text-emerald-400'>
             {t('quotaPlugins.effective')}

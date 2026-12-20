@@ -46,6 +46,7 @@ export type McpServerInput = {
   label: string
   url: string
   authMode: string
+  newId?: string
 }
 
 /** Create one MCP server and refresh the list on the server's answer. */
@@ -85,10 +86,14 @@ export function useUpdateMcpServer() {
         label: input.label,
         url: input.url,
         authMode: input.authMode,
+        ...(input.newId ? { newId: input.newId } : {}),
       }
       return await client.updateMcpServer(
         create(UpdateMcpServerRequestSchema, init)
       )
+    },
+    onError: (error) => {
+      toast.error(describeErrorText(error, i18n.t))
     },
     onSuccess: () => {
       toast.success(i18n.t('mcp.saved'))
