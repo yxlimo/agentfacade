@@ -90,7 +90,7 @@ function logWarn(host, message, fields) {
 
 function randomToken(host, bytes) {
   // host.crypto.randomBytes 返回无填充 base64url，正好当登录用的 state；
- // 正好当 PKCE verifier 与 state 用；缺它时退回 uuid 拼接。
+  // 缺它时退回 uuid 拼接。
   if (host.crypto && typeof host.crypto.randomBytes === "function") {
     const value = host.crypto.randomBytes(bytes);
     if (typeof value === "string" && value.length >= 16) return value;
