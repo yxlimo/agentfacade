@@ -2,11 +2,16 @@
 // single global is `host`:
 //
 //	host.http.fetch(url, opts) -> Promise<{status, headers, body}>
+//	host.oauth.pkce() / discoverProtectedResource(opts) / ... -> Promise<...>
 //	host.store.get(key) / host.store.set(key, value)     -> Promise<json|null>
 //	host.config.get(key)                                 -> json|null
 //	host.log.info/warn/error/debug(msg, ...fields)
 //	host.now() -> epoch ms; host.uuid() -> string
 //	host.sleep(ms) -> Promise<void> (bounded by the current hook call deadline)
+//
+// host.oauth is the OAuth surface (see oauthapi.go): the protocol work is done by
+// the OAuth SDKs in internal/oauth, and every request obeys the same allowlist
+// and SSRF rules as host.http.fetch.
 //
 // http.fetch and store are promise-returning; the IO runs on the JS
 // goroutine and the promise is settled before the host function returns
@@ -85,6 +90,9 @@ func (h *Host) hostObject(c *callHolder) map[string]any {
 				return c.fetch(r, args)
 			}),
 		},
+		// OAuth flows call the SDKs' own HTTP; the client behind them applies
+		// the same allowlist/SSRF rules as host.http.fetch (see oauthaccess.go).
+		"oauth": c.oauthObject(),
 		"store": map[string]any{
 			"get": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
 				return c.storeGet(r, args)
@@ -376,7 +384,7 @@ func (c *callHolder) doFetch(ctx context.Context, m Manifest, rawURL string, opt
 		if err != nil {
 			return moejs.Null(), fmt.Errorf("host.http.fetch: bad url: %w", err)
 		}
-		if err := c.host.checkFetchURL(m, u); err != nil {
+		if err := c.host.checkURL("host.http.fetch", m, u); err != nil {
 			return moejs.Null(), err
 		}
 		var body io.Reader
@@ -456,17 +464,18 @@ func (c *callHolder) fetchErr(err error) error {
 	return fmt.Errorf("host.http.fetch: %w", err)
 }
 
-// checkFetchURL enforces the SSRF discipline: https (http only for
-// allowlisted localhost when internal is on), host in AllowedHosts
-// (empty = deny all), literal IPs and resolved addresses private/
-// loopback/link-local denied unless AllowInternal.
-func (h *Host) checkFetchURL(m Manifest, u *url.URL) error {
+// checkURL enforces the SSRF discipline shared by host.http.fetch and
+// host.oauth: https (http only for allowlisted localhost when internal is on),
+// host in AllowedHosts (empty = deny all), literal IPs and resolved addresses
+// private/loopback/link-local denied unless AllowInternal. op prefixes the
+// message so a plugin can tell which host primitive refused the URL.
+func (h *Host) checkURL(op string, m Manifest, u *url.URL) error {
 	if u.Scheme != "https" && u.Scheme != "http" {
-		return fmt.Errorf("host.http.fetch: scheme %q refused", u.Scheme)
+		return fmt.Errorf("%s: scheme %q refused", op, u.Scheme)
 	}
 	host := u.Hostname()
 	if host == "" {
-		return errors.New("host.http.fetch: missing host")
+		return fmt.Errorf("%s: missing host", op)
 	}
 	ip := net.ParseIP(host)
 	// AllowInternal (dev/smoke) admits loopback/private targets even when
@@ -475,17 +484,17 @@ func (h *Host) checkFetchURL(m Manifest, u *url.URL) error {
 	// hosts still require the manifest allowlist.
 	local := isLoopbackName(host) || (ip != nil && isNonPublicIP(ip))
 	if !hostAllowed(m.AllowedHosts, host) && !(h.opts.AllowInternal && local) {
-		return fmt.Errorf("host.http.fetch: host %q not in manifest allowedHosts", host)
+		return fmt.Errorf("%s: host %q not in manifest allowedHosts", op, host)
 	}
 	if ip != nil {
 		if !h.opts.AllowInternal && isNonPublicIP(ip) {
-			return fmt.Errorf("host.http.fetch: %s is a non-public address", host)
+			return fmt.Errorf("%s: %s is a non-public address", op, host)
 		}
 		return nil
 	}
 	if !h.opts.AllowInternal {
 		if isLoopbackName(host) {
-			return fmt.Errorf("host.http.fetch: %s is loopback", host)
+			return fmt.Errorf("%s: %s is loopback", op, host)
 		}
 		// Resolve and check every answer; a DNS answer that points
 		// inward is refused even though the name is allowlisted.
@@ -495,13 +504,13 @@ func (h *Host) checkFetchURL(m Manifest, u *url.URL) error {
 		if err == nil && len(addrs) > 0 {
 			for _, a := range addrs {
 				if isNonPublicIP(a.IP) {
-					return fmt.Errorf("host.http.fetch: %s resolves to non-public address %s", host, a.IP)
+					return fmt.Errorf("%s: %s resolves to non-public address %s", op, host, a.IP)
 				}
 			}
 		}
 	}
 	if u.Scheme == "http" && !h.opts.AllowInternal {
-		return errors.New("host.http.fetch: plain http refused (https required)")
+		return fmt.Errorf("%s: plain http refused (https required)", op)
 	}
 	return nil
 }

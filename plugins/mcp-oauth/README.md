@@ -25,14 +25,16 @@
    `client_id_metadata_document_supported` 且配置 `MCP_OAUTH_CLIENT_METADATA_URL`）
    > 动态客户端注册。注册结果按账号与 `issuer` 绑定存在 store 的
    `oauth:client:<issuer>` 键下，授权服务器变化时不会复用旧客户端。
-4. PKCE 一律 S256（`host.crypto.randomBytes(32)` 作 verifier、
-   `host.crypto.sha256` 作 challenge）。授权请求与令牌请求都带 RFC 8707 的
-   `resource`（目标 MCP 服务器的规范 URI）。
+4. PKCE 一律 S256，verifier 与 challenge 由 `host.oauth.pkce()` 生成（宿主用
+   x/oauth2 生成器，插件不自己哈希）。授权 URL 由 `host.oauth.authorizationUrl`
+   拼装，其中带 RFC 8707 的 `resource`（目标 MCP 服务器的规范 URI）。
+   令牌交换与刷新走 `host.oauth.exchangeCode` / `host.oauth.refresh`，同样携带
+   RFC 8707 的 `resource`，refresh_token 轮换由宿主保留。
 5. 回调按 RFC 9207 校验 `iss`（错误响应同样校验）；`state` 不符直接失败。
    错误描述不进入返回文案。
 6. 会话只存 `session:provider:<accountId>`：`accessToken`、`refreshToken`、
-   `expiresAtMs` 等。过期前 30 秒就当 `expired`。刷新成功才返回新头；刷新失败
-   清掉会话并返回 `expired`，绝不再用旧 `access_token`。
+   宿主的 `expiresAtMs` 等。过期前 30 秒就当 `expired`。刷新成功才返回新头；刷新
+   失败清掉会话并返回 `expired`，绝不再用旧 `access_token`。
 
 ## 配置键
 
@@ -47,7 +49,8 @@
 
 `allowedHosts: ["*"]`：授权服务器由目标 MCP 服务器的元数据决定，没有固定域名
 可列。SSRF 仍由宿主兜底：只允许 https（本地实验经 `AllowInternal` 例外），私网
-与 loopback 解析一律拒绝。
+与 loopback 解析一律拒绝。所有 OAuth 请求都由 `host.oauth` 发出，走的正是
+同一条 allowlist/SSRF 检查链，插件里没有自己的 HTTP 客户端。
 
 ## 测试
 

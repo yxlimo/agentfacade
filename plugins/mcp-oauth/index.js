@@ -2,13 +2,14 @@
 //
 // 宿主只认三个导出：loginFlow（browser 三步 begin/poll/commit）、
 // mcpAuthHeaders（每个上游请求前取认证头）、mcpAuthRefresh（收到 401 时刷新
-// 一次）。OAuth 细节全在这里：受保护资源元数据、授权服务器元数据、客户端注册
-// 优先级（预注册 > CIMD > DCR）、PKCE S256、RFC 8707 resource、RFC 9207 iss
-// 校验、refresh_token 轮换。核心不解析任何厂商参数。
+// 一次）。OAuth 协议本身由宿主 host.oauth 提供（受保护资源元数据、授权服务器
+// 元数据、DCR、PKCE S256、换令牌与刷新都由 OAuth SDK 实现并在宿主沙箱内发请求）；
+// 插件负责这次登录的编排：客户端注册优先级（预注册 > CIMD > 缓存 > DCR）、
+// RFC 8707 resource、RFC 9207 iss 校验、handoff 轮询、refresh_token 轮换与
+// 会话落盘。核心不解析任何厂商参数。
 //
 // 凭据只在账号作用域 store 里：会话写 session:provider:<accountId>，客户端注册
 // 写 oauth:client:<issuer>。日志与错误文案不含令牌或授权码。
-
 export const manifest = {
   id: "mcp-oauth",
   api: "^1",
@@ -50,6 +51,11 @@ function requireHost(hostArg) {
   if (!host || !host.http || typeof host.http.fetch !== "function") {
     fail("config", "宿主未提供 host.http.fetch，无法完成 OAuth 登录", 500);
   }
+  // OAuth 协议细节（PKCE、DCR、令牌请求）走宿主 SDK 适配层：插件不再自己拼
+  // 请求，也就不会绕过宿主的 allowlist/SSRF 沙箱。
+  if (!host.oauth || typeof host.oauth.pkce !== "function") {
+    fail("config", "宿主未提供 host.oauth，无法完成 OAuth 登录", 500);
+  }
   return host;
 }
 
@@ -83,7 +89,7 @@ function logWarn(host, message, fields) {
 }
 
 function randomToken(host, bytes) {
-  // host.crypto.randomBytes 返回无填充 base64url（RFC 7636 允许的字符集），
+  // host.crypto.randomBytes 返回无填充 base64url，正好当登录用的 state；
  // 正好当 PKCE verifier 与 state 用；缺它时退回 uuid 拼接。
   if (host.crypto && typeof host.crypto.randomBytes === "function") {
     const value = host.crypto.randomBytes(bytes);
@@ -93,23 +99,7 @@ function randomToken(host, bytes) {
   return `${uuid}${host.uuid ? String(host.uuid()) : ""}`.replace(/-/g, "");
 }
 
-function pkceChallenge(host, verifier) {
-  if (host.crypto && typeof host.crypto.sha256 === "function") {
-    return host.crypto.sha256(verifier);
-  }
-  fail("config", "宿主未提供 host.crypto.sha256，无法生成 PKCE challenge", 500);
-}
 
-function headerOf(headers, name) {
-  if (!headers || typeof headers !== "object") return "";
-  const wanted = String(name).toLowerCase();
-  for (const [key, value] of Object.entries(headers)) {
-    if (String(key).toLowerCase() === wanted) {
-      return typeof value === "string" ? value : String(value ?? "");
-    }
-  }
-  return "";
-}
 
 function responseHeaderMap(headers) {
   const map = {};
@@ -157,14 +147,6 @@ function canonicalUri(host, raw) {
   return `${u.origin}${path}`;
 }
 
-function wellKnownCandidates(host, serverUrl) {
-  const u = parseUrl(host, serverUrl);
-  const path = u.pathname === "/" ? "" : u.pathname.replace(/\/+$/, "");
-  return [
-    `${u.origin}/.well-known/oauth-protected-resource${path}`,
-    `${u.origin}/.well-known/oauth-protected-resource`,
-  ];
-}
 
 function formEncode(fields) {
   const params = new URLSearchParams();
@@ -175,73 +157,29 @@ function formEncode(fields) {
   return params.toString();
 }
 
-// resourceMetadataFromChallenge 解析 401 的 WWW-Authenticate 里的
-// resource_metadata="..."（RFC 9728）；解析失败返回空串。
-function resourceMetadataFromChallenge(value) {
-  const text = String(value ?? "");
-  const match = text.match(/resource_metadata\s*=\s*"([^"]+)"/i);
-  return match ? match[1] : "";
-}
-
-async function probeResourceMetadataUrl(host, serverUrl) {
-  try {
-    const res = await fetchText(host, serverUrl, {
-      method: "GET",
-      headers: { Accept: "application/json, text/event-stream" },
-    });
-    if (res.status !== 401) return "";
-    return resourceMetadataFromChallenge(headerOf(res.headers, "www-authenticate"));
-  } catch {
-    return "";
-  }
-}
-
-// discoverProtectedResource 取受保护资源元数据：先看 401 质询给的 URL，再按
-// RFC 9728 的路径插入式 well-known，最后退到根 well-known。
+// discoverProtectedResource 取受保护资源元数据（RFC 9728）。候选顺序（401 质询
+// 优先、再路径插入式 well-known、最后根 well-known）与资源一致性校验都在宿主的
+// OAuth SDK 适配层里，插件只把失败统一成"读不到元数据"。
 async function discoverProtectedResource(host, serverUrl) {
-  const tried = new Set();
-  const urls = [];
-  const fromChallenge = await probeResourceMetadataUrl(host, serverUrl);
-  if (fromChallenge) urls.push(fromChallenge);
-  urls.push(...wellKnownCandidates(host, serverUrl));
-  for (const url of urls) {
-    if (tried.has(url)) continue;
-    tried.add(url);
-    const res = await fetchJson(host, url, {
-      method: "GET",
-      headers: { Accept: "application/json" },
-    });
-    if (res.status < 200 || res.status >= 300 || !res.json) continue;
-    const servers = Array.isArray(res.json.authorization_servers) ? res.json.authorization_servers : [];
-    if (servers.length === 0) continue;
-    return { metadata: res.json, url };
+  try {
+    return await host.oauth.discoverProtectedResource({ serverUrl });
+  } catch {
+    logWarn(host, "protected resource discovery failed", { serverUrl });
+    fail("metadata", METADATA_TIMEOUT_MESSAGE);
   }
-  fail("metadata", METADATA_TIMEOUT_MESSAGE);
   return null;
 }
 
-// discoverAuthorizationServer 取授权服务器元数据并校验 issuer 与声明一致
-// （RFC 8414 / OIDC Discovery）。
+// discoverAuthorizationServer 取授权服务器元数据（RFC 8414 / OIDC Discovery）；
+// issuer 与发现地址的一致性由宿主校验，不一致即拒绝采用。
 async function discoverAuthorizationServer(host, issuer) {
   const trimmed = String(issuer ?? "").replace(/\/+$/, "");
   if (!trimmed) fail("metadata", METADATA_TIMEOUT_MESSAGE);
-  const candidates = [
-    `${trimmed}/.well-known/oauth-authorization-server`,
-    `${trimmed}/.well-known/openid-configuration`,
-  ];
-  for (const url of candidates) {
-    const res = await fetchJson(host, url, { method: "GET", headers: { Accept: "application/json" } });
-    if (res.status < 200 || res.status >= 300 || !res.json) continue;
-    const declared = String(res.json.issuer ?? "").replace(/\/+$/, "");
-    if (declared && declared !== trimmed) {
-      // 元数据自称的 issuer 与发现地址不一致：不能采用，否则会拿别人的令牌
-      // 端点换令牌。
-      logWarn(host, "authorization server metadata issuer mismatch", { url });
-      continue;
-    }
-    return res.json;
+  try {
+    return await host.oauth.discoverAuthorizationServer({ issuer: trimmed });
+  } catch {
+    fail("metadata", METADATA_TIMEOUT_MESSAGE);
   }
-  fail("metadata", METADATA_TIMEOUT_MESSAGE);
   return null;
 }
 
@@ -270,28 +208,31 @@ async function clientRegistrationOf(host, ctx, issuer, meta, redirectUri) {
     fail("client_registration", "授权服务器没有可用的客户端注册方式，请在设置里配置 MCP_OAUTH_CLIENT_ID。");
   }
   const wantsSecret = typeof configuredSecret === "string" && configuredSecret.trim() !== "";
-  const res = await fetchJson(host, endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({
-      redirect_uris: [redirectUri],
-      grant_types: ["authorization_code", "refresh_token"],
-      response_types: ["code"],
-      token_endpoint_auth_method: wantsSecret ? "client_secret_post" : "none",
-      client_name: "AgentFacade MCP OAuth",
-    }),
-  });
-  if (res.status < 200 || res.status >= 300 || !res.json || typeof res.json.client_id !== "string") {
+  let registration;
+  try {
+    // DCR 的请求体形状、响应字段解码都在宿主 SDK 适配层里（RFC 7591）。
+    registration = await host.oauth.registerClient({
+      registrationUrl: endpoint,
+      redirectUri,
+      clientName: "AgentFacade MCP OAuth",
+      authMethod: wantsSecret ? "client_secret_post" : "none",
+      grantTypes: ["authorization_code", "refresh_token"],
+      responseTypes: ["code"],
+    });
+  } catch {
     fail("client_registration", "动态客户端注册失败。");
   }
-  const registration = {
-    clientId: res.json.client_id,
-    clientSecret: typeof res.json.client_secret === "string" && res.json.client_secret !== "" ? res.json.client_secret : undefined,
-    authMethod: typeof res.json.token_endpoint_auth_method === "string" ? res.json.token_endpoint_auth_method : "",
+  if (typeof registration.clientId !== "string" || registration.clientId === "") {
+    fail("client_registration", "动态客户端注册失败。");
+  }
+  const record = {
+    clientId: registration.clientId,
+    clientSecret: typeof registration.clientSecret === "string" && registration.clientSecret !== "" ? registration.clientSecret : undefined,
+    authMethod: typeof registration.authMethod === "string" ? registration.authMethod : "",
     issuer,
   };
-  await saveClientRegistration(host, ctx.accountId, issuer, registration);
-  return { ...registration, source: "dcr" };
+  await saveClientRegistration(host, ctx.accountId, issuer, record);
+  return { ...record, source: "dcr" };
 }
 
 function clientRegistrationKey(issuer) {
@@ -442,30 +383,30 @@ async function beginFlow(host, ctx) {
   }
   const registration = await clientRegistrationOf(host, ctx, issuer, meta, redirectUri);
 
-  const verifier = randomToken(host, 32);
-  const challenge = pkceChallenge(host, verifier);
+  // PKCE 的 verifier 与 S256 challenge 由宿主的 x/oauth2 生成器算，插件不自己
+  // 哈希；verifier 只留在这次登录的票据里，commit 之前不进 store。
+  const pkce = await host.oauth.pkce();
   const state = randomToken(host, 16);
   const resource = canonicalUri(host, serverUrl);
   const scope = scopeFrom(host, ctx, protectedResource.metadata);
-
-  const url = new URL(authorizationEndpoint);
-  url.searchParams.set("response_type", "code");
-  url.searchParams.set("client_id", registration.clientId);
-  url.searchParams.set("redirect_uri", redirectUri);
-  url.searchParams.set("state", state);
-  url.searchParams.set("code_challenge", challenge);
-  url.searchParams.set("code_challenge_method", "S256");
-  url.searchParams.set("resource", resource);
-  if (scope !== "") url.searchParams.set("scope", scope);
-
+  // 授权 URL 由宿主按 RFC 6749 §4.1.1 + PKCE + RFC 8707 拼好，插件只给参数。
+  const authorizationUrl = await host.oauth.authorizationUrl({
+    authorizationEndpoint,
+    clientId: registration.clientId,
+    redirectUri,
+    state,
+    codeChallenge: pkce.challenge,
+    resource,
+    scope,
+  });
   return {
     method: "browser",
-    authorizationUrl: url.toString(),
+    authorizationUrl,
     expiresAtMs: nowOf(host) + LOGIN_WINDOW_MS,
     message: "在浏览器完成授权后自动继续。",
     state: {
       state,
-      verifier,
+      verifier: pkce.verifier,
       redirectUri,
       serverUrl,
       resource,
@@ -476,7 +417,7 @@ async function beginFlow(host, ctx) {
       clientSecret: registration.clientSecret,
       clientAuthMethod: registration.authMethod ?? "",
       scope,
-      codeChallenge: challenge,
+      codeChallenge: pkce.challenge,
       issRequired: meta.authorization_response_iss_parameter_supported === true,
       authorizationHandoffEndpoint: handoffEndpoint,
     },
@@ -484,42 +425,41 @@ async function beginFlow(host, ctx) {
 }
 
 
-// tokenRequest 发起一次令牌请求。两种 grant 共用：错误只报状态码，不回显响应
-// 正文（正文里是令牌或授权码）。
-async function tokenRequest(host, ticket, fields) {
-  const body = formEncode({
-    client_id: ticket.clientId,
-    ...fields,
-    client_secret: ticket.clientSecret,
+// exchangeWithHost 用宿主 SDK 适配层换令牌：form 编码、client 认证方式、PKCE
+// verifier 与 RFC 8707 resource 都由宿主按协议填，插件只给这次登录的凭证。
+async function exchangeWithHost(host, ticket, code) {
+  return host.oauth.exchangeCode({
+    tokenUrl: ticket.tokenEndpoint,
+    code,
+    redirectUri: ticket.redirectUri,
+    codeVerifier: ticket.verifier,
+    clientId: ticket.clientId,
+    clientSecret: ticket.clientSecret,
+    authMethod: ticket.clientAuthMethod,
+    resource: ticket.resource,
   });
-  const res = await fetchJson(host, ticket.tokenEndpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-      Accept: "application/json",
-    },
-    body,
-  });
-  return res;
 }
 
-function sessionFromTokenPayload(host, ticket, payload) {
-  const accessToken = typeof payload.access_token === "string" ? payload.access_token : "";
+// sessionFromToken 把宿主的令牌结果摊成账号会话：令牌字段是宿主的（camelCase、
+// 到期时刻按宿主时钟算），issuer/端点/客户端身份是这次登录票据里记下的。
+function sessionFromToken(ticket, token) {
+  const accessToken = typeof token?.accessToken === "string" ? token.accessToken : "";
   if (accessToken === "") return null;
-  const declaredIssuer = typeof payload.issuer === "string" ? payload.issuer.replace(/\/+$/, "") : "";
+  const declaredIssuer = typeof token.issuer === "string" ? token.issuer.replace(/\/+$/, "") : "";
   if (declaredIssuer !== "" && declaredIssuer !== String(ticket.issuer).replace(/\/+$/, "")) return null;
-  const expiresIn = Number(payload.expires_in);
+  const expiresAtMs = Number(token.expiresAtMs);
   return {
     accessToken,
-    refreshToken: typeof payload.refresh_token === "string" ? payload.refresh_token : undefined,
-    tokenType: typeof payload.token_type === "string" && payload.token_type !== "" ? payload.token_type : "Bearer",
-    expiresAtMs: Number.isFinite(expiresIn) && expiresIn > 0 ? nowOf(host) + expiresIn * 1000 : 0,
+    refreshToken: typeof token.refreshToken === "string" && token.refreshToken !== "" ? token.refreshToken : undefined,
+    tokenType: typeof token.tokenType === "string" && token.tokenType !== "" ? token.tokenType : "Bearer",
+    expiresAtMs: Number.isFinite(expiresAtMs) && expiresAtMs > 0 ? expiresAtMs : 0,
     issuer: ticket.issuer,
     clientId: ticket.clientId,
     clientSecret: ticket.clientSecret,
+    clientAuthMethod: ticket.clientAuthMethod ?? "",
     tokenEndpoint: ticket.tokenEndpoint,
     resource: ticket.resource,
-    scope: typeof payload.scope === "string" ? payload.scope : ticket.scope,
+    scope: typeof token.scope === "string" && token.scope !== "" ? token.scope : ticket.scope,
   };
 }
 
@@ -567,17 +507,14 @@ async function pollFlow(host, ctx, ticket) {
     return { state: "failed", message: ERROR_GENERIC_MESSAGE };
   }
 
-  const res = await tokenRequest(host, state, {
-    grant_type: "authorization_code",
-    code,
-    redirect_uri: state.redirectUri,
-    code_verifier: state.verifier,
-    resource: state.resource,
-  });
-  if (res.status < 200 || res.status >= 300 || !res.json) {
+  let token;
+  try {
+    token = await exchangeWithHost(host, state, code);
+  } catch {
+    // 令牌响应正文里是令牌，错误只报状态类别，不回显正文。
     return { state: "failed", message: TOKEN_FAILED_MESSAGE };
   }
-  const session = sessionFromTokenPayload(host, state, res.json);
+  const session = sessionFromToken(state, token);
   if (!session) return { state: "failed", message: TOKEN_FAILED_MESSAGE };
   return { state: "approved", session };
 }
@@ -591,17 +528,13 @@ async function exchangeCodeFlow(host, ctx, code) {
   if (!state.tokenEndpoint || !state.clientId || !state.redirectUri || !state.verifier) {
     fail("config", "登录票据缺少换令牌所需的信息。", 400);
   }
-  const res = await tokenRequest(host, state, {
-    grant_type: "authorization_code",
-    code: String(code ?? ""),
-    redirect_uri: state.redirectUri,
-    code_verifier: state.verifier,
-    resource: state.resource,
-  });
-  if (res.status < 200 || res.status >= 300 || !res.json) {
+  let token;
+  try {
+    token = await exchangeWithHost(host, state, String(code ?? ""));
+  } catch {
     fail("token", TOKEN_FAILED_MESSAGE);
   }
-  const session = sessionFromTokenPayload(host, state, res.json);
+  const session = sessionFromToken(state, token);
   if (!session) fail("token", TOKEN_FAILED_MESSAGE);
   return { ok: true, session };
 }
@@ -676,17 +609,22 @@ export async function mcpAuthRefresh(hostArg, ctx, challenge) {
     await clearSession(host, accountId);
     return { state: "expired", headers: {} };
   }
-  const res = await tokenRequest(host, session, {
-    grant_type: "refresh_token",
-    refresh_token: refreshToken,
-    resource: session.resource,
-  });
-  if (res.status < 200 || res.status >= 300 || !res.json) {
+  let token;
+  try {
+    token = await host.oauth.refresh({
+      tokenUrl: session.tokenEndpoint,
+      refreshToken,
+      clientId: session.clientId,
+      clientSecret: session.clientSecret,
+      authMethod: session.clientAuthMethod,
+      resource: session.resource,
+    });
+  } catch {
     // 刷新失败：清掉失效会话，绝不再用旧 access_token 发上游。
     await clearSession(host, accountId);
     return { state: "expired", headers: {} };
   }
-  const refreshed = sessionFromTokenPayload(host, session, res.json);
+  const refreshed = sessionFromToken(session, token);
   if (!refreshed) {
     await clearSession(host, accountId);
     return { state: "expired", headers: {} };
