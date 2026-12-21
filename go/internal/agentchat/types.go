@@ -54,6 +54,36 @@ type MCPServerSpec struct {
 	PluginIDs        []string
 }
 
+// MCPAccountView is the model-visible MCP account row: login state only.
+type MCPAccountView struct {
+	ID               string `json:"id"`
+	Platform         string `json:"platform"`
+	Alias            string `json:"alias,omitempty"`
+	Enabled          bool   `json:"enabled"`
+	CredentialKind   string `json:"credentialKind,omitempty"`
+	CredentialStatus string `json:"credentialStatus,omitempty"`
+	ExpiresAtMs      int64  `json:"expiresAtMs,omitempty"`
+	Detail           string `json:"detail,omitempty"`
+}
+
+// LoginView is the model-visible login window. It carries the authorization
+// URL for the user but never codes, PKCE values or tokens.
+type LoginView struct {
+	OK                    bool   `json:"ok"`
+	Message               string `json:"message,omitempty"`
+	LoginID               string `json:"loginId,omitempty"`
+	UpstreamID            string `json:"upstreamId,omitempty"`
+	AccountID             string `json:"accountId,omitempty"`
+	Status                string `json:"status,omitempty"`
+	Method                string `json:"method,omitempty"`
+	AuthorizationURL      string `json:"authorizationUrl,omitempty"`
+	UserCode              string `json:"userCode,omitempty"`
+	ExpiresAtMs           int64  `json:"expiresAtMs,omitempty"`
+	CredentialKind        string `json:"credentialKind,omitempty"`
+	CredentialStatus      string `json:"credentialStatus,omitempty"`
+	CredentialExpiresAtMs int64  `json:"credentialExpiresAtMs,omitempty"`
+}
+
 // Admin is the chat service's dependency-injected admin face.
 type Admin interface {
 	ModelInfo(ctx context.Context, model string) (ModelInfo, error)
@@ -64,6 +94,11 @@ type Admin interface {
 	AddMcpServer(ctx context.Context, spec MCPServerSpec) (MCPServerView, error)
 	UpdateMcpServer(ctx context.Context, id string, spec MCPServerSpec) (MCPServerView, error)
 	DeleteMcpServer(ctx context.Context, id string) error
+	ListMcpAccounts(ctx context.Context, serverID string) ([]MCPAccountView, error)
+	AddMcpAccount(ctx context.Context, serverID, alias string) (MCPAccountView, error)
+	BeginLogin(ctx context.Context, upstreamID, accountID, origin string) (LoginView, error)
+	GetLoginStatus(ctx context.Context, loginID string) (LoginView, error)
+	CancelLogin(ctx context.Context, loginID string) (bool, string, error)
 }
 
 // Store lists MCP servers bound to the gateway.
@@ -118,12 +153,12 @@ type Service struct {
 	ExecutionMode string
 	Logger        logger
 
-	ScrubCredential func(text string, values []string) string
+	ScrubCredential  func(text string, values []string) string
 	CredentialValues func(ctx context.Context) []string
-	RequireAPIKey   func(ctx context.Context) bool
-	GatewayAPIKeyOf func(ctx context.Context) string
-	MCPBaseURL      func(r *http.Request) string
-	HTTPClient      *http.Client
+	RequireAPIKey    func(ctx context.Context) bool
+	GatewayAPIKeyOf  func(ctx context.Context) string
+	MCPBaseURL       func(r *http.Request) string
+	HTTPClient       *http.Client
 }
 
 // logger is the minimal slog face used here; *slog.Logger satisfies it.
@@ -160,9 +195,9 @@ type ChatRequest struct {
 }
 
 const (
-	defaultMaxSteps = 8
-	maxStepsCap     = 32
-	defaultTimeout  = 60 * time.Second
+	defaultMaxSteps         = 8
+	maxStepsCap             = 32
+	defaultTimeout          = 60 * time.Second
 	legacyMCPSessionVersion = "2025-06-18"
 	modernMCPVersion        = "2026-07-28"
 )

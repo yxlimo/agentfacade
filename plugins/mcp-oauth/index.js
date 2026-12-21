@@ -337,6 +337,81 @@ function scopeFrom(host, ctx, resourceMetadata) {
   return "";
 }
 
+const LOOPBACK_REDIRECT_URI = "http://localhost/mcp/oauth/callback";
+
+function isLoopbackHostname(hostname) {
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]" || hostname === "::1";
+}
+
+// usableOriginRedirect only trusts an origin the authorization server can
+// safely redirect back to: https, or http on a loopback host. A panel served
+// on a LAN IP over http cannot be a registered OAuth redirect URI.
+function usableOriginRedirect(origin) {
+  if (origin === "") return "";
+  try {
+    const u = new URL(origin);
+    if (u.protocol === "https:") return `${origin.replace(/\/+$/, "")}/mcp/oauth/callback`;
+    if (u.protocol === "http:" && isLoopbackHostname(u.hostname)) {
+      return `${origin.replace(/\/+$/, "")}/mcp/oauth/callback`;
+    }
+  } catch {
+    return "";
+  }
+  return "";
+}
+
+function callbackFromHandoffURI(state, raw) {
+  if (typeof raw !== "string" || raw.trim() === "") return null;
+  let u;
+  try {
+    u = new URL(raw, state.redirectUri || "http://localhost");
+  } catch {
+    return null;
+  }
+  const callback = {};
+  for (const key of ["state", "code", "error", "error_description", "iss"]) {
+    const value = u.searchParams.get(key);
+    if (value !== null && value !== "") callback[key] = value;
+  }
+  return callback;
+}
+
+// handoffPoll asks an authorization server's authorization_handoff_endpoint
+// for the completion of a login that was approved in a browser that cannot
+// reach this gateway (RFC-style server-agent flow). It returns null while the
+// flow is still pending, the callback fields once complete, or an object with
+// __error when the server rejected the request outright.
+async function handoffPoll(host, state) {
+  const endpoint = String(state.authorizationHandoffEndpoint ?? "").trim();
+  if (endpoint === "" || !state.state || !state.codeChallenge) return null;
+  let res;
+  try {
+    res = await fetchJson(host, endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Accept: "application/json",
+      },
+      body: formEncode({ state: state.state, code_challenge: state.codeChallenge }),
+    });
+  } catch {
+    return null;
+  }
+  if (res.status === 400) {
+    return { __error: "授权服务拒绝了登录请求，请重新发起登录。" };
+  }
+  if (res.status !== 200 || !res.json) return null;
+  if (String(res.json.status ?? "") !== "complete") return null;
+  const callback = callbackFromHandoffURI(state, res.json.callback_uri);
+  if (!callback) return { __error: ERROR_GENERIC_MESSAGE };
+  return callback;
+}
+
+function callbackIssuerOK(recordedIssuer, callbackIssuer, required) {
+  if (callbackIssuer === "") return required !== true;
+  return callbackIssuer === recordedIssuer;
+}
+
 async function beginFlow(host, ctx) {
   const serverUrl = String(ctx?.serverUrl ?? "").trim();
   if (serverUrl === "") {
@@ -344,10 +419,8 @@ async function beginFlow(host, ctx) {
   }
   const origin = String(ctx?.origin ?? "").trim();
   const configuredRedirect = host.config?.get ? host.config.get("MCP_OAUTH_REDIRECT_URI") : null;
-  const redirectUri = origin !== "" ? `${origin.replace(/\/+$/, "")}/mcp/oauth/callback` : String(configuredRedirect ?? "").trim();
-  if (redirectUri === "") {
-    fail("config", "没有可用的回调地址：请从面板发起登录，或配置 MCP_OAUTH_REDIRECT_URI。", 400);
-  }
+  const originRedirect = usableOriginRedirect(origin);
+  const configured = String(configuredRedirect ?? "").trim();
 
   const protectedResource = await discoverProtectedResource(host, serverUrl);
   const servers = protectedResource.metadata.authorization_servers;
@@ -359,6 +432,11 @@ async function beginFlow(host, ctx) {
   const meta = await discoverAuthorizationServer(host, issuer);
   const authorizationEndpoint = String(meta.authorization_endpoint ?? "");
   const tokenEndpoint = String(meta.token_endpoint ?? "");
+  const handoffEndpoint = String(meta.authorization_handoff_endpoint ?? "").trim();
+  const redirectUri = originRedirect || configured || (handoffEndpoint !== "" ? LOOPBACK_REDIRECT_URI : "");
+  if (redirectUri === "") {
+    fail("config", "没有可用的回调地址：请从面板发起登录，或配置 MCP_OAUTH_REDIRECT_URI。", 400);
+  }
   if (authorizationEndpoint === "" || tokenEndpoint === "") {
     fail("metadata", "授权服务器元数据缺少授权或令牌端点。");
   }
@@ -398,6 +476,9 @@ async function beginFlow(host, ctx) {
       clientSecret: registration.clientSecret,
       clientAuthMethod: registration.authMethod ?? "",
       scope,
+      codeChallenge: challenge,
+      issRequired: meta.authorization_response_iss_parameter_supported === true,
+      authorizationHandoffEndpoint: handoffEndpoint,
     },
   };
 }
@@ -455,15 +536,23 @@ function ticketStateOf(ticket) {
 
 async function pollFlow(host, ctx, ticket) {
   const state = ticketStateOf(ticket);
-  const callback = state.callback;
-  if (!callback || typeof callback !== "object") return { state: "pending" };
+  let callback = state.callback;
+  if (!callback || typeof callback !== "object") {
+    const handoff = await handoffPoll(host, state);
+    if (handoff && typeof handoff.__error === "string") {
+      return { state: "failed", message: handoff.__error };
+    }
+    if (!handoff) return { state: "pending" };
+    callback = handoff;
+  }
   const recordedIssuer = String(state.issuer ?? "").replace(/\/+$/, "");
   const callbackIssuer = String(callback.iss ?? "").replace(/\/+$/, "");
+  const issOK = callbackIssuerOK(recordedIssuer, callbackIssuer, state.issRequired === true);
 
   if (typeof callback.error === "string" && callback.error !== "") {
-    // RFC 9207 要求错误响应也校验 iss。不等或缺失时不能采用 error_description。
-    // 只用通用文案，避免把别人的错误描述当成这次登录的结果展示出来。
-    if (callbackIssuer === "" || callbackIssuer !== recordedIssuer) {
+    // RFC 9207 要求错误响应也校验 iss；元数据声明不支持时，缺失 iss 可以接受，
+    // 但一旦带了 iss 就必须与记录的 issuer 一致，且不采用 error_description。
+    if (!issOK) {
       return { state: "failed", message: ERROR_GENERIC_MESSAGE };
     }
     if (callback.error === "access_denied") {
@@ -473,7 +562,7 @@ async function pollFlow(host, ctx, ticket) {
   }
   const code = typeof callback.code === "string" ? callback.code : "";
   if (code === "") return { state: "failed", message: ERROR_GENERIC_MESSAGE };
-  if (String(callback.state ?? "") !== String(state.state ?? "") || callbackIssuer === "" || callbackIssuer !== recordedIssuer) {
+  if (String(callback.state ?? "") !== String(state.state ?? "") || !issOK) {
     // state 或 iss 不符：这张授权码不属于这次登录。
     return { state: "failed", message: ERROR_GENERIC_MESSAGE };
   }

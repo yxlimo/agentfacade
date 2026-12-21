@@ -32,6 +32,11 @@ type agentChatAdminService interface {
 	AgentAddMcpServer(ctx context.Context, spec admin.AgentMCPServerSpec) (admin.AgentMCPServerView, error)
 	AgentUpdateMcpServer(ctx context.Context, id string, spec admin.AgentMCPServerSpec) (admin.AgentMCPServerView, error)
 	AgentDeleteMcpServer(ctx context.Context, id string) error
+	AgentListMcpAccounts(ctx context.Context, serverID string) ([]admin.AgentMCPAccountView, error)
+	AgentAddMcpAccount(ctx context.Context, serverID, alias string) (admin.AgentMCPAccountView, error)
+	AgentBeginLogin(ctx context.Context, upstreamID, accountID, origin string) (admin.AgentLoginView, error)
+	AgentGetLoginStatus(ctx context.Context, loginID string) (admin.AgentLoginView, error)
+	AgentCancelLogin(ctx context.Context, loginID string) (bool, string, error)
 }
 
 type agentChatAdminAdapter struct {
@@ -129,6 +134,64 @@ func (a agentChatAdminAdapter) UpdateMcpServer(ctx context.Context, id string, s
 
 func (a agentChatAdminAdapter) DeleteMcpServer(ctx context.Context, id string) error {
 	return a.svc.AgentDeleteMcpServer(ctx, id)
+}
+
+func agentMCPAccountViewFromAdmin(v admin.AgentMCPAccountView) agentchat.MCPAccountView {
+	return agentchat.MCPAccountView{
+		ID: v.ID, Platform: v.Platform, Alias: v.Alias, Enabled: v.Enabled,
+		CredentialKind: v.CredentialKind, CredentialStatus: v.CredentialStatus,
+		ExpiresAtMs: v.ExpiresAtMs, Detail: v.Detail,
+	}
+}
+
+func agentLoginViewFromAdmin(v admin.AgentLoginView) agentchat.LoginView {
+	return agentchat.LoginView{
+		OK: v.OK, Message: v.Message, LoginID: v.LoginID, UpstreamID: v.UpstreamID,
+		AccountID: v.AccountID, Status: v.Status, Method: v.Method,
+		AuthorizationURL: v.AuthorizationURL, UserCode: v.UserCode, ExpiresAtMs: v.ExpiresAtMs,
+		CredentialKind: v.CredentialKind, CredentialStatus: v.CredentialStatus,
+		CredentialExpiresAtMs: v.CredentialExpiresAtMs,
+	}
+}
+
+func (a agentChatAdminAdapter) ListMcpAccounts(ctx context.Context, serverID string) ([]agentchat.MCPAccountView, error) {
+	rows, err := a.svc.AgentListMcpAccounts(ctx, serverID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]agentchat.MCPAccountView, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, agentMCPAccountViewFromAdmin(row))
+	}
+	return out, nil
+}
+
+func (a agentChatAdminAdapter) AddMcpAccount(ctx context.Context, serverID, alias string) (agentchat.MCPAccountView, error) {
+	view, err := a.svc.AgentAddMcpAccount(ctx, serverID, alias)
+	if err != nil {
+		return agentchat.MCPAccountView{}, err
+	}
+	return agentMCPAccountViewFromAdmin(view), nil
+}
+
+func (a agentChatAdminAdapter) BeginLogin(ctx context.Context, upstreamID, accountID, origin string) (agentchat.LoginView, error) {
+	view, err := a.svc.AgentBeginLogin(ctx, upstreamID, accountID, origin)
+	if err != nil {
+		return agentchat.LoginView{}, err
+	}
+	return agentLoginViewFromAdmin(view), nil
+}
+
+func (a agentChatAdminAdapter) GetLoginStatus(ctx context.Context, loginID string) (agentchat.LoginView, error) {
+	view, err := a.svc.AgentGetLoginStatus(ctx, loginID)
+	if err != nil {
+		return agentchat.LoginView{}, err
+	}
+	return agentLoginViewFromAdmin(view), nil
+}
+
+func (a agentChatAdminAdapter) CancelLogin(ctx context.Context, loginID string) (bool, string, error) {
+	return a.svc.AgentCancelLogin(ctx, loginID)
 }
 
 type agentChatWebAdapter struct {

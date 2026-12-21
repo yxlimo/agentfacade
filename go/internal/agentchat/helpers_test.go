@@ -31,7 +31,13 @@ type fakeAdmin struct {
 	err     error
 	// windows overrides the reported context window per model; absent means
 	// "no window trait" so the compactor falls back to its default
-	windows map[string]int
+	windows         map[string]int
+	accounts        map[string][]MCPAccountView
+	logins          map[string]LoginView
+	loginView       LoginView
+	loginCalls      int
+	beginOrigin     string
+	cancelledLogins []string
 }
 
 func (f *fakeAdmin) ModelInfo(_ context.Context, model string) (ModelInfo, error) {
@@ -101,6 +107,70 @@ func (f *fakeAdmin) DeleteMcpServer(_ context.Context, id string) error {
 	defer f.mu.Unlock()
 	f.deleted = append(f.deleted, id)
 	return f.err
+}
+
+func (f *fakeAdmin) ListMcpAccounts(_ context.Context, serverID string) ([]MCPAccountView, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
+	return append([]MCPAccountView(nil), f.accounts[serverID]...), nil
+}
+
+func (f *fakeAdmin) AddMcpAccount(_ context.Context, serverID, alias string) (MCPAccountView, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return MCPAccountView{}, f.err
+	}
+	view := MCPAccountView{ID: "acct-new", Platform: serverID, Alias: alias, Enabled: true, CredentialStatus: "missing"}
+	if f.accounts == nil {
+		f.accounts = map[string][]MCPAccountView{}
+	}
+	f.accounts[serverID] = append(f.accounts[serverID], view)
+	return view, nil
+}
+
+func (f *fakeAdmin) BeginLogin(_ context.Context, upstreamID, accountID, origin string) (LoginView, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return LoginView{}, f.err
+	}
+	f.loginCalls++
+	f.beginOrigin = origin
+	view := f.loginView
+	if view.LoginID == "" {
+		view = LoginView{OK: true, LoginID: "login-1", UpstreamID: upstreamID, AccountID: accountID, Status: "pending", AuthorizationURL: "https://auth.example/authorize?state=s"}
+	}
+	if f.logins == nil {
+		f.logins = map[string]LoginView{}
+	}
+	f.logins[view.LoginID] = view
+	return view, nil
+}
+
+func (f *fakeAdmin) GetLoginStatus(_ context.Context, loginID string) (LoginView, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return LoginView{}, f.err
+	}
+	if view, ok := f.logins[loginID]; ok {
+		return view, nil
+	}
+	return LoginView{OK: true, LoginID: loginID, Status: "pending"}, nil
+}
+
+func (f *fakeAdmin) CancelLogin(_ context.Context, loginID string) (bool, string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return false, "", f.err
+	}
+	f.cancelledLogins = append(f.cancelledLogins, loginID)
+	return true, "cancelled", nil
 }
 
 type fakeStore struct {

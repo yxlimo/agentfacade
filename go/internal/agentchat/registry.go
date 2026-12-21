@@ -326,6 +326,7 @@ func (s *Service) buildRegistry(ctx context.Context, r *http.Request, out *outpu
 
 	if s.Admin != nil {
 		s.registerMCPAdminTools(reg)
+		s.registerMCPAccountTools(reg, r.Header.Get("Origin"))
 	}
 	s.registerPluginTools(reg)
 	return reg, client, nil
@@ -336,7 +337,7 @@ func (s *Service) registerMCPResourceTools(reg *Registry, client *mcpClient) {
 	reg.add(Tool{
 		Name:        "list_mcp_resources",
 		Description: "List resources exposed by MCP servers",
-		Schema: json.RawMessage(`{"type":"object","properties":{"server":` + serverSchema + `}}`),
+		Schema:      json.RawMessage(`{"type":"object","properties":{"server":` + serverSchema + `}}`),
 		Kind:        "resource",
 		execute: func(tctx context.Context, args json.RawMessage) (string, bool) {
 			return s.execMCPResourcesList(tctx, client, "resources/list", "resources", args)
@@ -345,7 +346,7 @@ func (s *Service) registerMCPResourceTools(reg *Registry, client *mcpClient) {
 	reg.add(Tool{
 		Name:        "list_mcp_resource_templates",
 		Description: "List resource templates exposed by MCP servers",
-		Schema: json.RawMessage(`{"type":"object","properties":{"server":` + serverSchema + `}}`),
+		Schema:      json.RawMessage(`{"type":"object","properties":{"server":` + serverSchema + `}}`),
 		Kind:        "resource",
 		execute: func(tctx context.Context, args json.RawMessage) (string, bool) {
 			return s.execMCPResourcesList(tctx, client, "resources/templates/list", "resourceTemplates", args)
@@ -354,7 +355,7 @@ func (s *Service) registerMCPResourceTools(reg *Registry, client *mcpClient) {
 	reg.add(Tool{
 		Name:        "read_mcp_resource",
 		Description: "Read one MCP resource by server id and URI",
-		Schema: json.RawMessage(`{"type":"object","properties":{"server":{"type":"string"},"uri":{"type":"string"}},"required":["server","uri"]}`),
+		Schema:      json.RawMessage(`{"type":"object","properties":{"server":{"type":"string"},"uri":{"type":"string"}},"required":["server","uri"]}`),
 		Kind:        "resource",
 		execute: func(tctx context.Context, args json.RawMessage) (string, bool) {
 			return s.execMCPResourceRead(tctx, client, args)
@@ -641,12 +642,12 @@ func (s *Service) execReadOutputFile(out *outputStore, raw json.RawMessage) (str
 	}
 	slice := lines[start:end]
 	payload := map[string]any{
-		"path":      resolved,
-		"offset":    in.Offset,
-		"limit":     in.Limit,
+		"path":       resolved,
+		"offset":     in.Offset,
+		"limit":      in.Limit,
 		"totalLines": total,
-		"truncated": end < total,
-		"content":   strings.Join(slice, "\n"),
+		"truncated":  end < total,
+		"content":    strings.Join(slice, "\n"),
 	}
 	encoded, _ := json.Marshal(payload)
 	return string(encoded), false

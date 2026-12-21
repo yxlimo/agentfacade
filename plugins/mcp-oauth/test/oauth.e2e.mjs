@@ -35,6 +35,9 @@ async function fakeAuthServer(options = {}) {
     exchangeCodes: new Set(),
     refreshCalls: 0,
     failRefresh: false,
+    handoffRequests: [],
+    handoffCallbackUri: "",
+    handoffStatusCode: 0,
   };
   const server = await startFakeUpstream(async (entry) => {
     const url = new URL(entry.url, "http://placeholder");
@@ -69,6 +72,8 @@ async function fakeAuthServer(options = {}) {
           token_endpoint: `${server.url}${ISSUER}/token`,
           registration_endpoint: `${server.url}${ISSUER}/register`,
           client_id_metadata_document_supported: options.cimd === true,
+          authorization_response_iss_parameter_supported: options.issParameterSupported === true,
+          ...(options.handoff === true ? { authorization_handoff_endpoint: `${server.url}${ISSUER}/handoff` } : {}),
         },
       };
     }
@@ -110,6 +115,14 @@ async function fakeAuthServer(options = {}) {
         },
       };
     }
+    if (path === `${ISSUER}/handoff`) {
+      const form = new URLSearchParams(entry.body);
+      state.handoffRequests.push({ form: Object.fromEntries(form), headers: entry.headers });
+      if (state.handoffStatusCode) return { status: state.handoffStatusCode, body: { error: "invalid_request" } };
+      if (!state.handoffCallbackUri) return { status: 202, body: { status: "pending" } };
+      return { status: 200, body: { status: "complete", callback_uri: state.handoffCallbackUri } };
+    }
+    return { status: 404, body: { error: "not_found" } };
     return { status: 404, body: { error: "not_found" } };
   });
   return { server, state };
@@ -120,7 +133,7 @@ function beginContext(server, overrides = {}) {
     accountId: ACCOUNT,
     serverId: "demo",
     serverUrl: `${server.url}/mcp`,
-    origin: "http://panel.local",
+    origin: "https://panel.example",
     ...overrides,
   };
 }
@@ -137,7 +150,7 @@ test("begin：元数据发现、PKCE S256、RFC 8707 resource、DCR 按 issuer �
       const query = parseQuery(ticket.authorizationUrl);
       assert.equal(query.get("response_type"), "code");
       assert.equal(query.get("client_id"), "dcr-client-1");
-      assert.equal(query.get("redirect_uri"), "http://panel.local/mcp/oauth/callback");
+      assert.equal(query.get("redirect_uri"), "https://panel.example/mcp/oauth/callback");
       assert.equal(query.get("code_challenge_method"), "S256");
       assert.equal(query.get("resource"), `${server.url}/mcp`);
       assert.equal(query.get("state"), ticket.state.state);
@@ -254,6 +267,97 @@ test("begin：没有 origin 时用配置的回调地址；都没有就明确报�
   }
 });
 
+test("begin/poll：无浏览器来源但有 authorization_handoff_endpoint 时用 loopback 回调并轮询取结果", async () => {
+  const { server, state } = await fakeAuthServer({ handoff: true });
+  try {
+    state.exchangeCodes.add("code-handoff");
+    await withPlugin({ store: { [ACCOUNT]: {} }, nowMs: 1_700_000_000_000 }, async (session) => {
+      // A non-loopback http origin cannot be an OAuth redirect URI; with a handoff
+      // endpoint the flow falls back to a loopback callback instead.
+      const ticket = await session.callMulti(
+        "loginFlow.begin",
+        [null, beginContext(server, { origin: "http://panel.example:6450" })],
+        { accountId: ACCOUNT },
+      );
+      const query = parseQuery(ticket.authorizationUrl);
+      assert.equal(query.get("redirect_uri"), "http://localhost/mcp/oauth/callback");
+      assert.equal(query.get("code_challenge"), ticket.state.codeChallenge);
+      const flat = { ...ticket.state };
+
+      const pending = await session.callMulti("loginFlow.poll", [null, {}, flat], { accountId: ACCOUNT });
+      assert.equal(pending.state, "pending");
+      assert.equal(state.handoffRequests.length, 1);
+      assert.equal(state.handoffRequests[0].form.state, flat.state);
+      assert.equal(state.handoffRequests[0].form.code_challenge, flat.codeChallenge);
+      assert.equal(state.handoffRequests[0].headers["content-type"], "application/x-www-form-urlencoded");
+
+      state.handoffCallbackUri =
+        `http://localhost/mcp/oauth/callback?code=code-handoff&state=${encodeURIComponent(flat.state)}`;
+      const approved = await session.callMulti("loginFlow.poll", [null, {}, flat], { accountId: ACCOUNT });
+      assert.equal(approved.state, "approved");
+      assert.equal(approved.session.accessToken, CODE_TOKEN);
+      const tokenForm = state.tokenRequests.at(-1).form;
+      assert.equal(tokenForm.code, "code-handoff");
+      assert.equal(tokenForm.redirect_uri, "http://localhost/mcp/oauth/callback");
+    });
+
+    await withPlugin({ store: { [ACCOUNT]: {} }, config: {} }, async (session) => {
+      const ticket = await session.callMulti(
+        "loginFlow.begin",
+        [null, beginContext(server, { origin: "" })],
+        { accountId: ACCOUNT },
+      );
+      const flat = { ...ticket.state };
+      state.handoffStatusCode = 400;
+      const failed = await session.callMulti("loginFlow.poll", [null, {}, flat], { accountId: ACCOUNT });
+      assert.equal(failed.state, "failed");
+    });
+  } finally {
+    await server.close();
+  }
+});
+
+test("poll：元数据未声明支持 iss 参数时缺省 iss 可用，声明支持时缺失 iss 必须拒绝", async () => {
+  const loose = await fakeAuthServer();
+  try {
+    loose.state.exchangeCodes.add("code-no-iss");
+    await withPlugin({ store: { [ACCOUNT]: {} } }, async (session) => {
+      const ticket = await session.callMulti("loginFlow.begin", [null, beginContext(loose.server)], {
+        accountId: ACCOUNT,
+      });
+      const flat = { ...ticket.state };
+      const approved = await session.callMulti(
+        "loginFlow.poll",
+        [null, {}, { ...flat, callback: { state: flat.state, code: "code-no-iss" } }],
+        { accountId: ACCOUNT },
+      );
+      assert.equal(approved.state, "approved");
+    });
+  } finally {
+    await loose.server.close();
+  }
+
+  const strict = await fakeAuthServer({ issParameterSupported: true });
+  try {
+    strict.state.exchangeCodes.add("code-missing-iss");
+    await withPlugin({ store: { [ACCOUNT]: {} } }, async (session) => {
+      const ticket = await session.callMulti("loginFlow.begin", [null, beginContext(strict.server)], {
+        accountId: ACCOUNT,
+      });
+      const flat = { ...ticket.state };
+      const rejected = await session.callMulti(
+        "loginFlow.poll",
+        [null, {}, { ...flat, callback: { state: flat.state, code: "code-missing-iss" } }],
+        { accountId: ACCOUNT },
+      );
+      assert.equal(rejected.state, "failed");
+      assert.equal(strict.state.tokenRequests.length, 0);
+    });
+  } finally {
+    await strict.server.close();
+  }
+});
+
 test("poll：无回调保持 pending，回调 code 换令牌并落会话", async () => {
   const { server, state } = await fakeAuthServer();
   try {
@@ -282,7 +386,7 @@ test("poll：无回调保持 pending，回调 code 换令牌并落会话", async
       assert.equal(tokenForm.grant_type, "authorization_code");
       assert.equal(tokenForm.code, "code-1");
       assert.equal(tokenForm.code_verifier, flat.verifier);
-      assert.equal(tokenForm.redirect_uri, "http://panel.local/mcp/oauth/callback");
+      assert.equal(tokenForm.redirect_uri, "https://panel.example/mcp/oauth/callback");
       assert.equal(tokenForm.resource, `${server.url}/mcp`);
 
       // commit 把会话写进账号作用域的 session:provider 槽。
