@@ -211,6 +211,19 @@ test("begin：预注册 client_id 优先于 DCR", async () => {
         assert.equal(parseQuery(ticket.authorizationUrl).get("client_id"), "pre-client");
         assert.equal(ticket.state.clientSecret, "sk-TESTONLY-secret"); // privacy:allow
         assert.equal(state.registrationRequests, 0);
+
+        // confidential 预注册客户端：换令牌时必须真的把密钥送到令牌端点，否则
+        // 只是「界面上看起来登录过」而线上会 401。
+        state.exchangeCodes.add("code-pre");
+        const approved = await session.callMulti(
+          "loginFlow.poll",
+          [null, {}, { ...ticket.state, callback: { state: ticket.state.state, code: "code-pre", iss: ticket.state.issuer } }],
+          { accountId: ACCOUNT },
+        );
+        assert.equal(approved.state, "approved");
+        const form = state.tokenRequests.at(-1).form;
+        assert.equal(form.client_id, "pre-client");
+        assert.equal(form.client_secret, "sk-TESTONLY-secret"); // privacy:allow
       },
     );
   } finally {
