@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"unicode"
 
@@ -68,7 +69,16 @@ func tokenError(op string, err error) error {
 		}
 		return &StatusError{Op: op, Status: status, Code: re.ErrorCode}
 	}
-	return fmt.Errorf("oauth: %s failed: %w", op, scrub(err))
+	// Transport failures (sandbox refusal, dial errors, context cancellation)
+	// are wrapped in *url.Error and carry no response body; keep the scrubbed
+	// cause so callers can tell a refused target from an OAuth error.
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return fmt.Errorf("oauth: %s failed: %w", op, scrub(ue.Err))
+	}
+	// Decode failures can embed raw response fragments; keep only the
+	// operation category.
+	return &StatusError{Op: op}
 }
 
 // registrationError maps oauthex.RegisterClient's failure. The SDK returns the
@@ -78,7 +88,13 @@ func registrationError(err error) error {
 	if errors.As(err, &re) {
 		return &StatusError{Op: "client registration", Code: re.ErrorCode}
 	}
-	return fmt.Errorf("oauth: client registration failed: %w", scrub(err))
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return fmt.Errorf("oauth: client registration failed: %w", scrub(ue.Err))
+	}
+	// oauthex embeds the raw response body in decode/status errors, which can
+	// contain a client_secret. Never forward those strings.
+	return &StatusError{Op: "client registration"}
 }
 
 // safeToken keeps only a short protocol token (error codes are ASCII identifiers

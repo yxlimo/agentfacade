@@ -56,13 +56,17 @@ func (s *Service) ExchangeCode(ctx context.Context, req ExchangeRequest) (Token,
 	if req.CodeVerifier == "" {
 		return Token{}, fmt.Errorf("%w: code verifier required", ErrConfig)
 	}
+	style, err := authStyle(req.AuthMethod)
+	if err != nil {
+		return Token{}, err
+	}
 	cfg := &oauth2.Config{
 		ClientID:     req.ClientID,
 		ClientSecret: req.ClientSecret,
 		RedirectURL:  req.RedirectURI,
 		Endpoint: oauth2.Endpoint{
 			TokenURL:  endpoint.String(),
-			AuthStyle: authStyle(req.AuthMethod),
+			AuthStyle: style,
 		},
 	}
 	opts := []oauth2.AuthCodeOption{oauth2.VerifierOption(req.CodeVerifier)}
@@ -105,12 +109,16 @@ func (s *Service) Refresh(ctx context.Context, req RefreshRequest) (Token, error
 	if req.RefreshToken == "" {
 		return Token{}, fmt.Errorf("%w: refresh token required", ErrConfig)
 	}
+	style, err := authStyle(req.AuthMethod)
+	if err != nil {
+		return Token{}, err
+	}
 	cfg := &oauth2.Config{
 		ClientID:     req.ClientID,
 		ClientSecret: req.ClientSecret,
 		Endpoint: oauth2.Endpoint{
 			TokenURL:  endpoint.String(),
-			AuthStyle: authStyle(req.AuthMethod),
+			AuthStyle: style,
 		},
 	}
 	ctx = withClient(ctx, s.refreshClient(endpoint.String(), req.Resource))
@@ -160,11 +168,16 @@ func (t *resourceTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	if t.resource == "" || req.Method != http.MethodPost || !sameEndpoint(req.URL, t.tokenURL) {
 		return t.base.RoundTrip(req)
 	}
-	form, err := io.ReadAll(io.LimitReader(req.Body, 1<<20))
+	const maxRefreshForm = 1 << 20
+	form, err := io.ReadAll(io.LimitReader(req.Body, maxRefreshForm+1))
 	if err != nil {
+		req.Body.Close()
 		return nil, err
 	}
 	req.Body.Close()
+	if len(form) > maxRefreshForm {
+		return nil, fmt.Errorf("oauth: refresh request form too large (>%d bytes)", maxRefreshForm)
+	}
 	values, err := url.ParseQuery(string(form))
 	if err != nil {
 		return nil, err
@@ -263,12 +276,16 @@ func (s *Service) DeviceAccessToken(ctx context.Context, req DeviceAccessTokenRe
 	if req.DeviceCode == "" {
 		return Token{}, fmt.Errorf("%w: device code required", ErrConfig)
 	}
+	style, err := authStyle(req.AuthMethod)
+	if err != nil {
+		return Token{}, err
+	}
 	cfg := &oauth2.Config{
 		ClientID:     req.ClientID,
 		ClientSecret: req.ClientSecret,
 		Endpoint: oauth2.Endpoint{
 			TokenURL:  endpoint.String(),
-			AuthStyle: authStyle(req.AuthMethod),
+			AuthStyle: style,
 		},
 	}
 	tok, err := cfg.DeviceAccessToken(s.xctx(ctx), &oauth2.DeviceAuthResponse{DeviceCode: req.DeviceCode})
@@ -310,9 +327,4 @@ func extraString(tok *oauth2.Token, key string) string {
 		return ""
 	}
 	return v
-}
-func defaultClient() *http.Client {
-	// No timeout here: the plugin call deadline already bounds every request,
-	// and a second, shorter timeout would surface as a transport error instead.
-	return &http.Client{}
 }

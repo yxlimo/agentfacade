@@ -38,6 +38,7 @@ async function fakeAuthServer(options = {}) {
     handoffRequests: [],
     handoffCallbackUri: "",
     handoffStatusCode: 0,
+    tokenIssuer: "",
   };
   const server = await startFakeUpstream(async (entry) => {
     const url = new URL(entry.url, "http://placeholder");
@@ -52,6 +53,9 @@ async function fakeAuthServer(options = {}) {
         },
         body: { error: "unauthorized" },
       };
+    }
+    if (path === "/.well-known/oauth-protected-resource/mcp" && options.emptyPathCandidate) {
+      return { status: 200, body: { resource: `${server.url}/mcp` } };
     }
     if (path === "/prm" || path === "/.well-known/oauth-protected-resource/mcp" || path === "/.well-known/oauth-protected-resource") {
       return {
@@ -96,7 +100,7 @@ async function fakeAuthServer(options = {}) {
             refresh_token: "sk-TESTONLY-refresh-2", // privacy:allow
             token_type: "Bearer",
             expires_in: 3600,
-            issuer: `${server.url}${ISSUER}`,
+            issuer: state.tokenIssuer || `${server.url}${ISSUER}`,
           },
         };
       }
@@ -111,7 +115,7 @@ async function fakeAuthServer(options = {}) {
           token_type: "Bearer",
           expires_in: 3600,
           scope: "mcp.read",
-          issuer: `${server.url}${ISSUER}`,
+          issuer: state.tokenIssuer || `${server.url}${ISSUER}`,
         },
       };
     }
@@ -189,6 +193,41 @@ test("begin：401 质询缺失时回退 well-known 路径插入式发现", async
       const paths = server.requests.map((entry) => String(entry.url).split("?")[0]);
       assert.ok(paths.includes("/.well-known/oauth-protected-resource/mcp"));
       assert.ok(!paths.includes("/prm"));
+    });
+  } finally {
+    await server.close();
+  }
+});
+
+test("begin：路径插入式 PRM 缺 authorization_servers 时回退根文档", async () => {
+  const { server } = await fakeAuthServer({ challenge: false, emptyPathCandidate: true });
+  try {
+    await withPlugin({ store: { [ACCOUNT]: {} }, nowMs: 1_700_000_000_000 }, async (session) => {
+      const ticket = await session.callMulti("loginFlow.begin", [null, beginContext(server)], { accountId: ACCOUNT });
+      assert.equal(parseQuery(ticket.authorizationUrl).get("code_challenge_method"), "S256");
+      const paths = server.requests.map((entry) => String(entry.url).split("?")[0]);
+      assert.ok(paths.includes("/.well-known/oauth-protected-resource/mcp"));
+      assert.ok(paths.includes("/.well-known/oauth-protected-resource"));
+    });
+  } finally {
+    await server.close();
+  }
+});
+
+test("poll：令牌响应声明的 issuer 与票据不一致时拒绝落会话", async () => {
+  const { server, state } = await fakeAuthServer();
+  try {
+    await withPlugin({ store: { [ACCOUNT]: {} }, nowMs: 1_700_000_000_000 }, async (session) => {
+      const ticket = await session.callMulti("loginFlow.begin", [null, beginContext(server)], { accountId: ACCOUNT });
+      state.exchangeCodes.add("code-foreign-issuer");
+      state.tokenIssuer = `${server.url}/other`;
+      const failed = await session.callMulti(
+        "loginFlow.poll",
+        [null, {}, { ...ticket.state, callback: { state: ticket.state.state, code: "code-foreign-issuer", iss: ticket.state.issuer } }],
+        { accountId: ACCOUNT },
+      );
+      assert.equal(failed.state, "failed");
+      assert.equal(failed.session, undefined);
     });
   } finally {
     await server.close();

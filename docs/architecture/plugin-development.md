@@ -45,6 +45,9 @@
 
 ```text
 host.http.fetch(url, opts) -> Promise<{status, headers, body}>
+host.oauth.pkce() / discoverProtectedResource(opts) / discoverAuthorizationServer(opts)
+  / registerClient(opts) / authorizationUrl(opts) / exchangeCode(opts) / refresh(opts)
+  / deviceAuthorize(opts) / deviceAccessToken(opts) -> Promise<...>
 host.store.get(key) / host.store.set(key, value) -> Promise<json|null|value>
 host.config.get(key) -> json|null
 host.log.debug/info/warn/error(msg, ...fields)
@@ -64,7 +67,12 @@ host.crypto.randomBytes(n) -> base64url（n 字节）
 - `host.store` 的账号作用域由宿主按调用绑定，JS 只传 `key`，不能访问别的账号。
 - 生产环境的 `host.http.fetch` 只允许 https 且受 manifest `allowedHosts` 约束，支持
   `redirect: "manual"`；测试运行器打开 `AllowInternal` 以访问本地 `127.0.0.1` 假上游。
-
+- `host.oauth` 是 OAuth 协议的宿主原语，内部用 `modelcontextprotocol/go-sdk`
+  的 `oauthex`/`auth` 与 `golang.org/x/oauth2`，与 `host.http.fetch` 共用同一套
+  manifest `allowedHosts`、私网/loopback 拒绝、重定向与响应体上限。带请求体的
+  令牌/注册请求不会跟随跨源重定向。`discoverAuthorizationServer` 除标准字段外
+  还会保留非标准扩展 `authorization_handoff_endpoint`（仅当扩展与 issuer、捕获到的
+  元数据文档同源时），供无法直连回调的部署轮询完成登录。
 ## 4. 登录钩子 `loginFlow`
 
 按 `manifest.login` 使用对应钩子：

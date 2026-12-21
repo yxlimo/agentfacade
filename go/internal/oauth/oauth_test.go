@@ -168,7 +168,7 @@ func TestExchangeCodeAuthStylesAndTokenMapping(t *testing.T) {
 
 func TestRefreshInjectsResourceAndRotates(t *testing.T) {
 	ts := newTokenServer(t, 200, fmt.Sprintf(
-				`{"access_token":%q,"refresh_token":"sk-TESTONLY-refresh-2","token_type":"Bearer","expires_in":600}`, // privacy:allow — synthetic, not a credential
+		`{"access_token":%q,"refresh_token":"sk-TESTONLY-refresh-2","token_type":"Bearer","expires_in":600}`, // privacy:allow — synthetic, not a credential
 		accessVal))
 	s := testService(ts.Client())
 	tok, err := s.Refresh(context.Background(), RefreshRequest{
@@ -332,8 +332,8 @@ func TestRegisterClientErrorCodeOnly(t *testing.T) {
 // resourceServer serves a protected resource plus its RFC 9728 metadata.
 type resourceServer struct {
 	*httptest.Server
-	requests []string
-	resDoc   func(resourceURL string) map[string]any
+	requests  []string
+	resDoc    func(resourceURL string) map[string]any
 	challenge bool
 }
 
@@ -447,6 +447,37 @@ func TestDiscoverProtectedResourceUnavailable(t *testing.T) {
 	}
 }
 
+func TestDiscoverProtectedResourceSkipsCandidateWithoutAuthorizationServers(t *testing.T) {
+	var serverURL string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/.well-known/oauth-protected-resource/mcp":
+			// RFC 9728 makes authorization_servers optional; this candidate
+			// cannot drive a login, so discovery must try the root document.
+			fmt.Fprintf(w, `{"resource":%q}`, serverURL+"/mcp")
+		case "/.well-known/oauth-protected-resource":
+			fmt.Fprintf(w, `{"resource":%q,"authorization_servers":[%q]}`, serverURL+"/mcp", serverURL+"/auth")
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer ts.Close()
+	serverURL = ts.URL
+	s := testService(ts.Client())
+	got, err := s.DiscoverProtectedResource(context.Background(), ts.URL+"/mcp")
+	if err != nil {
+		t.Fatalf("discover: %v", err)
+	}
+	if got.URL != ts.URL+"/.well-known/oauth-protected-resource" {
+		t.Fatalf("metadata url = %q, want the root document after skipping the empty candidate", got.URL)
+	}
+	servers, _ := got.Metadata["authorization_servers"].([]any)
+	if len(servers) != 1 || servers[0] != ts.URL+"/auth" {
+		t.Fatalf("authorization_servers = %v", got.Metadata["authorization_servers"])
+	}
+}
+
 // newAuthServer serves authorization server metadata at paths. The document is
 // built from the live host, so its issuer names the server actually dialed: a
 // fixed placeholder URL would describe a different authorization server.
@@ -468,11 +499,11 @@ func newAuthServer(t *testing.T, paths []string, doc func(host string) map[strin
 
 func authDoc(issuer string) map[string]any {
 	return map[string]any{
-		"issuer":                 issuer,
-		"authorization_endpoint": issuer + "/authorize",
-		"token_endpoint":         issuer + "/token",
-		"jwks_uri":               issuer + "/jwks",
-		"response_types_supported": []string{"code"},
+		"issuer":                           issuer,
+		"authorization_endpoint":           issuer + "/authorize",
+		"token_endpoint":                   issuer + "/token",
+		"jwks_uri":                         issuer + "/jwks",
+		"response_types_supported":         []string{"code"},
 		"code_challenge_methods_supported": []string{"S256"},
 	}
 }
@@ -530,11 +561,12 @@ func TestDiscoverAuthorizationServerUnavailable(t *testing.T) {
 	}
 }
 
-// captureTransport records the last 2xx well-known body, the way pluginrt feeds
-// RawMetadata.
+// captureTransport records the last 2xx well-known body and URL, the way
+// pluginrt feeds RawMetadata.
 type captureTransport struct {
 	base http.RoundTripper
 	raw  []byte
+	url  string
 }
 
 func (c *captureTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -553,6 +585,7 @@ func (c *captureTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 			return nil, rerr
 		}
 		c.raw = body
+		c.url = req.URL.String()
 		resp.Body = io.NopCloser(strings.NewReader(string(body)))
 	}
 	return resp, nil
@@ -568,7 +601,7 @@ func TestDiscoverAuthorizationServerKeepsHandoffExtension(t *testing.T) {
 	s := New(Options{
 		Client:      &http.Client{Transport: cap},
 		Now:         func() time.Time { return time.UnixMilli(nowMs) },
-		RawMetadata: func() []byte { return cap.raw },
+		RawMetadata: func() ([]byte, string) { return cap.raw, cap.url },
 	})
 	got, err := s.DiscoverAuthorizationServer(context.Background(), ts.URL+"/auth")
 	if err != nil {
@@ -591,13 +624,76 @@ func TestDiscoverAuthorizationServerDropsUnusableHandoff(t *testing.T) {
 		return doc
 	})
 	cap := &captureTransport{}
-	s := New(Options{Client: &http.Client{Transport: cap}, RawMetadata: func() []byte { return cap.raw }})
+	s := New(Options{Client: &http.Client{Transport: cap}, RawMetadata: func() ([]byte, string) { return cap.raw, cap.url }})
 	got, err := s.DiscoverAuthorizationServer(context.Background(), ts.URL+"/auth")
 	if err != nil {
 		t.Fatalf("discover: %v", err)
 	}
 	if _, ok := got["authorization_handoff_endpoint"]; ok {
 		t.Fatalf("non-http handoff endpoint must be dropped, got %v", got["authorization_handoff_endpoint"])
+	}
+}
+
+func TestDiscoverAuthorizationServerDropsCrossOriginHandoff(t *testing.T) {
+	ts := newAuthServer(t, []string{"/auth/.well-known/oauth-authorization-server"}, func(host string) map[string]any {
+		doc := authDoc("http://" + host + "/auth")
+		doc["authorization_handoff_endpoint"] = "https://other.example/auth/handoff"
+		return doc
+	})
+	cap := &captureTransport{}
+	s := New(Options{
+		Client:      &http.Client{Transport: cap},
+		RawMetadata: func() ([]byte, string) { return cap.raw, cap.url },
+	})
+	got, err := s.DiscoverAuthorizationServer(context.Background(), ts.URL+"/auth")
+	if err != nil {
+		t.Fatalf("discover: %v", err)
+	}
+	if _, ok := got["authorization_handoff_endpoint"]; ok {
+		t.Fatalf("cross-origin handoff endpoint must be dropped, got %v", got["authorization_handoff_endpoint"])
+	}
+}
+
+func TestExchangeCodeRejectsUnknownAuthMethod(t *testing.T) {
+	s := testService(&http.Client{})
+	_, err := s.ExchangeCode(context.Background(), ExchangeRequest{
+		TokenURL:     "https://auth.example/token",
+		Code:         "code-1",
+		RedirectURI:  "https://panel.example/cb",
+		CodeVerifier: "verifier-value",
+		ClientID:     "client-1",
+		AuthMethod:   "private_key_jwt",
+	})
+	if !errors.Is(err, ErrConfig) {
+		t.Fatalf("err = %v, want ErrConfig for an unsupported auth method", err)
+	}
+}
+
+func TestNewRequiresClient(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("New without a client must panic instead of using http.DefaultClient")
+		}
+	}()
+	New(Options{})
+}
+
+func TestRegisterClientAccepts201(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		io.WriteString(w, `{"client_id":"dcr-201","token_endpoint_auth_method":"none"}`)
+	}))
+	defer ts.Close()
+	reg, err := testService(ts.Client()).RegisterClient(context.Background(), RegistrationRequest{
+		RegistrationURL: ts.URL + "/register",
+		RedirectURI:     "https://panel.example/cb",
+	})
+	if err != nil {
+		t.Fatalf("register 201: %v", err)
+	}
+	if reg.ClientID != "dcr-201" {
+		t.Fatalf("client id = %q", reg.ClientID)
 	}
 }
 

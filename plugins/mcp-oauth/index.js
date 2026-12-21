@@ -4,7 +4,7 @@
 // mcpAuthHeaders（每个上游请求前取认证头）、mcpAuthRefresh（收到 401 时刷新
 // 一次）。OAuth 协议本身由宿主 host.oauth 提供（受保护资源元数据、授权服务器
 // 元数据、DCR、PKCE S256、换令牌与刷新都由 OAuth SDK 实现并在宿主沙箱内发请求）；
-// 插件负责这次登录的编排：客户端注册优先级（预注册 > CIMD > 缓存 > DCR）、
+// 插件负责这次登录的编排：客户端注册优先级（预注册 > 缓存 > CIMD > DCR）、
 // RFC 8707 resource、RFC 9207 iss 校验、handoff 轮询、refresh_token 轮换与
 // 会话落盘。核心不解析任何厂商参数。
 //
@@ -51,6 +51,11 @@ function requireHost(hostArg) {
   if (!host || !host.http || typeof host.http.fetch !== "function") {
     fail("config", "宿主未提供 host.http.fetch，无法完成 OAuth 登录", 500);
   }
+  return host;
+}
+
+function requireOAuthHost(hostArg) {
+  const host = requireHost(hostArg);
   // OAuth 协议细节（PKCE、DCR、令牌请求）走宿主 SDK 适配层：插件不再自己拼
   // 请求，也就不会绕过宿主的 allowlist/SSRF 沙箱。
   if (!host.oauth || typeof host.oauth.pkce !== "function") {
@@ -157,15 +162,34 @@ function formEncode(fields) {
   return params.toString();
 }
 
+// oauthFailure logs the scrubbed host error and maps the two security
+// verdicts to their own messages; everything else is an unavailable metadata
+// document.
+function oauthFailure(host, op, err) {
+  const message = String(err?.message ?? err ?? "");
+  logWarn(host, op, { error: message });
+  if (message.includes("protected resource metadata is for another resource")) {
+    return "受保护资源声明的地址与目标 MCP 服务器不一致。";
+  }
+  if (
+    message.includes("not in manifest allowedHosts") ||
+    message.includes("non-public address") ||
+    message.includes("is loopback") ||
+    message.includes("scheme")
+  ) {
+    return "该 OAuth 地址被宿主沙箱拒绝。";
+  }
+  return METADATA_TIMEOUT_MESSAGE;
+}
+
 // discoverProtectedResource 取受保护资源元数据（RFC 9728）。候选顺序（401 质询
 // 优先、再路径插入式 well-known、最后根 well-known）与资源一致性校验都在宿主的
-// OAuth SDK 适配层里，插件只把失败统一成"读不到元数据"。
+// OAuth SDK 适配层里，插件只把失败映射成稳定文案。
 async function discoverProtectedResource(host, serverUrl) {
   try {
     return await host.oauth.discoverProtectedResource({ serverUrl });
-  } catch {
-    logWarn(host, "protected resource discovery failed", { serverUrl });
-    fail("metadata", METADATA_TIMEOUT_MESSAGE);
+  } catch (err) {
+    fail("metadata", oauthFailure(host, "protected resource discovery failed", err));
   }
   return null;
 }
@@ -177,8 +201,8 @@ async function discoverAuthorizationServer(host, issuer) {
   if (!trimmed) fail("metadata", METADATA_TIMEOUT_MESSAGE);
   try {
     return await host.oauth.discoverAuthorizationServer({ issuer: trimmed });
-  } catch {
-    fail("metadata", METADATA_TIMEOUT_MESSAGE);
+  } catch (err) {
+    fail("metadata", oauthFailure(host, "authorization server discovery failed", err));
   }
   return null;
 }
@@ -364,9 +388,13 @@ async function beginFlow(host, ctx) {
   const configured = String(configuredRedirect ?? "").trim();
 
   const protectedResource = await discoverProtectedResource(host, serverUrl);
-  const servers = protectedResource.metadata.authorization_servers;
+  const servers = protectedResource?.metadata?.authorization_servers;
+  if (!Array.isArray(servers) || servers.length === 0) {
+    fail("metadata", METADATA_TIMEOUT_MESSAGE);
+  }
   const issuer = String(servers[0] ?? "").replace(/\/+$/, "");
   if (issuer === "") fail("metadata", METADATA_TIMEOUT_MESSAGE);
+  // 二道防线：宿主已按 RFC 9728 拒绝 resource 不一致的文档。
   if (!resourceMatches(host, protectedResource.metadata.resource, serverUrl)) {
     fail("metadata", "受保护资源声明的地址与目标 MCP 服务器不一致。");
   }
@@ -543,11 +571,11 @@ export const loginFlow = {
   method: "browser",
   label: "mcp-oauth",
   async begin(hostArg, ctx) {
-    const host = requireHost(hostArg);
+    const host = requireOAuthHost(hostArg);
     return beginFlow(host, ctx);
   },
   async poll(hostArg, ctx, ticket) {
-    const host = requireHost(hostArg);
+    const host = requireOAuthHost(hostArg);
     return pollFlow(host, ctx, ticket);
   },
   async commit(hostArg, ctx, session) {
@@ -562,7 +590,7 @@ export const loginFlow = {
     return key;
   },
   async exchangeCode(hostArg, ctx, code) {
-    const host = requireHost(hostArg);
+    const host = requireOAuthHost(hostArg);
     return exchangeCodeFlow(host, ctx, code);
   },
 };
@@ -600,7 +628,7 @@ async function clearSession(host, accountId) {
 }
 
 export async function mcpAuthRefresh(hostArg, ctx, challenge) {
-  const host = requireHost(hostArg);
+  const host = requireOAuthHost(hostArg);
   const accountId = String(ctx?.accountId ?? "");
   const session = await loadSession(host, accountId);
   if (!session) return { state: "missing", headers: {} };

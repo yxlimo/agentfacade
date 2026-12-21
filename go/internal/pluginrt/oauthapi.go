@@ -31,24 +31,35 @@ func (c *callHolder) oauthService() (*oauth.Service, *metadataCapture) {
 // like host.http.fetch: the work runs on the plugin goroutine inside the call
 // deadline and the promise settles before the host function returns.
 func (c *callHolder) oauthObject() map[string]any {
-	return map[string]any{
-		"pkce":                        c.oauthMethod(c.oauthPKCE),
-		"discoverProtectedResource":   c.oauthMethod(c.oauthDiscoverProtectedResource),
-		"discoverAuthorizationServer": c.oauthMethod(c.oauthDiscoverAuthorizationServer),
-		"registerClient":              c.oauthMethod(c.oauthRegisterClient),
-		"authorizationUrl":            c.oauthMethod(c.oauthAuthorizationURL),
-		"exchangeCode":                c.oauthMethod(c.oauthExchangeCode),
-		"refresh":                     c.oauthMethod(c.oauthRefresh),
-		"deviceAuthorize":             c.oauthMethod(c.oauthDeviceAuthorize),
-		"deviceAccessToken":           c.oauthMethod(c.oauthDeviceAccessToken),
+	methods := map[string]func(*moejs.Realm, []moejs.Value) (moejs.Value, error){
+		"pkce":                        c.oauthPKCE,
+		"discoverProtectedResource":   c.oauthDiscoverProtectedResource,
+		"discoverAuthorizationServer": c.oauthDiscoverAuthorizationServer,
+		"registerClient":              c.oauthRegisterClient,
+		"authorizationUrl":            c.oauthAuthorizationURL,
+		"exchangeCode":                c.oauthExchangeCode,
+		"refresh":                     c.oauthRefresh,
+		"deviceAuthorize":             c.oauthDeviceAuthorize,
+		"deviceAccessToken":           c.oauthDeviceAccessToken,
 	}
+	out := make(map[string]any, len(methods))
+	for name, fn := range methods {
+		out[name] = c.oauthMethod(name, fn)
+	}
+	return out
 }
 
-// oauthMethod adapts one Go handler to a promise-returning native function.
-func (c *callHolder) oauthMethod(fn func(*moejs.Realm, []moejs.Value) (moejs.Value, error)) moejs.NativeFunc {
+// oauthMethod adapts one Go handler to a promise-returning native function and
+// records failures without credentials (the oauth package scrubs errors).
+func (c *callHolder) oauthMethod(name string, fn func(*moejs.Realm, []moejs.Value) (moejs.Value, error)) moejs.NativeFunc {
 	return moejs.NativeFunc(func(r *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
 		return c.promise(r, func() (moejs.Value, error) {
-			return fn(r, args)
+			v, err := fn(r, args)
+			if err != nil {
+				c.host.logger.WarnContext(c.callCtx(), "pluginrt: host.oauth call failed",
+					"plugin", c.pluginID(), "op", name, "error", err.Error())
+			}
+			return v, err
 		})
 	})
 }
@@ -108,10 +119,7 @@ func (c *callHolder) oauthDiscoverAuthorizationServer(_ *moejs.Realm, args []moe
 	if err := c.oauthArgs(args, "discoverAuthorizationServer", &p); err != nil {
 		return moejs.Null(), err
 	}
-	svc, capture := c.oauthService()
-	// Drop any document captured earlier in this call (the protected resource
-	// discovery) so the extension reader only sees this discovery's document.
-	capture.reset()
+	svc, _ := c.oauthService()
 	meta, err := svc.DiscoverAuthorizationServer(c.callCtx(), p.Issuer)
 	if err != nil {
 		return moejs.Null(), err

@@ -21,15 +21,16 @@
    `issuer/.well-known/openid-configuration`；返回的 `issuer` 与发现地址不一致
    时不采用。
 3. 客户端注册优先级：`MCP_OAUTH_CLIENT_ID`（+ 可选
-   `MCP_OAUTH_CLIENT_SECRET`）预注册 > CIMD（元数据声明
-   `client_id_metadata_document_supported` 且配置 `MCP_OAUTH_CLIENT_METADATA_URL`）
-   > 动态客户端注册。注册结果按账号与 `issuer` 绑定存在 store 的
-   `oauth:client:<issuer>` 键下，授权服务器变化时不会复用旧客户端。
+3. 客户端注册优先级：`MCP_OAUTH_CLIENT_ID`（+ 可选
+   `MCP_OAUTH_CLIENT_SECRET`）预注册 > 按 `oauth:client:<issuer>` 复用的缓存
+   > CIMD（元数据声明 `client_id_metadata_document_supported` 且配置
+   `MCP_OAUTH_CLIENT_METADATA_URL`）> 动态客户端注册。注册结果按账号与
+   `issuer` 绑定存在 store，授权服务器变化时不会复用旧客户端。
 4. PKCE 一律 S256，verifier 与 challenge 由 `host.oauth.pkce()` 生成（宿主用
    x/oauth2 生成器，插件不自己哈希）。授权 URL 由 `host.oauth.authorizationUrl`
    拼装，其中带 RFC 8707 的 `resource`（目标 MCP 服务器的规范 URI）。
    令牌交换与刷新走 `host.oauth.exchangeCode` / `host.oauth.refresh`，同样携带
-   RFC 8707 的 `resource`，refresh_token 轮换由宿主保留。
+   RFC 8707 的 `resource`；refresh_token 轮换由插件在刷新结果里保留/替换。
 5. 回调按 RFC 9207 校验 `iss`（错误响应同样校验）；`state` 不符直接失败。
    错误描述不进入返回文案。
 6. 会话只存 `session:provider:<accountId>`：`accessToken`、`refreshToken`、

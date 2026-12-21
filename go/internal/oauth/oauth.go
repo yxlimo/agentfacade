@@ -29,40 +29,40 @@ import (
 
 // Options configures a Service.
 type Options struct {
-	// Client performs every HTTP request. nil falls back to http.DefaultClient,
-	// which production never does: pluginrt passes the guarded client.
+	// Client performs every HTTP request and is required. Production passes
+	// pluginrt's allowlist/SSRF guarded client; nil is refused rather than
+	// silently falling back to an unguarded http.DefaultClient.
 	Client *http.Client
 	// Now is the host clock used for expiresAtMs. nil means time.Now.
 	Now func() time.Time
-	// RawMetadata returns the body of the last 2xx discovery document the
-	// client fetched. oauthex.AuthServerMeta does not model non-standard
-	// extension fields (authorization_handoff_endpoint), so the adapter reads
-	// that field back from the raw document instead of dropping it. nil means
-	// "no capture available" and the field is simply absent.
-	RawMetadata func() []byte
+	// RawMetadata returns the body and source URL of the last 2xx discovery
+	// document the client fetched. oauthex.AuthServerMeta does not model
+	// non-standard extension fields (authorization_handoff_endpoint), so the
+	// adapter reads that field back from the raw document instead of dropping
+	// it. The source URL binds the extension to the document SDK validated.
+	RawMetadata func() (body []byte, sourceURL string)
 }
 
 // Service is the Go side of host.oauth.
 type Service struct {
 	client *http.Client
 	now    func() time.Time
-	raw    func() []byte
+	raw    func() ([]byte, string)
 }
 
-// New builds a Service. The zero-value-friendly defaults keep a directly
-// constructed Service usable in tests.
+// New builds a Service. A nil HTTP client panics instead of silently falling
+// back to http.DefaultClient: the OAuth SDKs must always run inside the plugin
+// sandbox.
 func New(opts Options) *Service {
-	c := opts.Client
-	if c == nil {
-		c = defaultClient()
+	if opts.Client == nil {
+		panic("oauth: Options.Client is required")
 	}
 	now := opts.Now
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{client: c, now: now, raw: opts.RawMetadata}
+	return &Service{client: opts.Client, now: now, raw: opts.RawMetadata}
 }
-
 
 // --- PKCE ---
 
@@ -116,6 +116,10 @@ func (s *Service) DiscoverProtectedResource(ctx context.Context, serverURL strin
 	for _, candidate := range candidates {
 		md, gerr := oauthex.GetProtectedResourceMetadata(ctx, candidate, target.String(), s.client)
 		if gerr == nil && md != nil {
+			if len(md.AuthorizationServers) == 0 {
+				lastErr = fmt.Errorf("oauth: protected resource metadata at %s lists no authorization servers", candidate)
+				continue
+			}
 			out, merr := asMap(md)
 			if merr != nil {
 				return ResourceDiscovery{}, fmt.Errorf("oauth: protected resource metadata: %w", merr)
@@ -257,8 +261,20 @@ func (s *Service) recoverHandoffEndpoint(metadata map[string]any) {
 	if s.raw == nil {
 		return
 	}
-	body := s.raw()
+	body, sourceURL := s.raw()
 	if len(body) == 0 {
+		return
+	}
+	issuerRaw, ok := metadata["issuer"].(string)
+	if !ok || issuerRaw == "" {
+		return
+	}
+	issuerURL, err := parseAbsoluteURL(issuerRaw)
+	if err != nil {
+		return
+	}
+	source, err := parseAbsoluteURL(sourceURL)
+	if err != nil || !sameOrigin(source, issuerURL) {
 		return
 	}
 	var doc map[string]any
@@ -269,11 +285,15 @@ func (s *Service) recoverHandoffEndpoint(metadata map[string]any) {
 	if !ok || raw == "" {
 		return
 	}
-	if u, err := parseAbsoluteURL(raw); err != nil {
+	u, err := parseAbsoluteURL(raw)
+	if err != nil {
 		// An unusable handoff URL is dropped rather than surfaced: the plugin
 		// would otherwise POST a login state to whatever the document claimed.
 		return
-	} else if u.Scheme != "https" && u.Scheme != "http" {
+	}
+	if !sameOrigin(u, issuerURL) {
+		// The extension is not part of the SDK-validated metadata; pin it to
+		// the accepted issuer's origin so a different document cannot inject it.
 		return
 	}
 	metadata["authorization_handoff_endpoint"] = raw
@@ -368,15 +388,18 @@ func applyExtraMetadata(meta *oauthex.ClientRegistrationMetadata, extra map[stri
 // --- client authentication style ---
 
 // authStyle maps an RFC 7591 token_endpoint_auth_method onto the x/oauth2
-// client-authentication style. A confidential client that names no method keeps
-// the historical client_secret_post form; public clients ("none") and the empty
-// value also post the identifiers in the body, which is where x/oauth2 puts
-// client_id for AuthStyleInParams.
-func authStyle(authMethod string) oauth2.AuthStyle {
-	if strings.TrimRight(strings.TrimSpace(authMethod), " ") == "client_secret_basic" {
-		return oauth2.AuthStyleInHeader
+// client-authentication style. An empty method keeps the historical
+// client_secret_post form; unknown methods are rejected instead of silently
+// downgrading client_secret to the request body.
+func authStyle(authMethod string) (oauth2.AuthStyle, error) {
+	switch strings.ToLower(strings.TrimSpace(authMethod)) {
+	case "", "client_secret_post", "none":
+		return oauth2.AuthStyleInParams, nil
+	case "client_secret_basic":
+		return oauth2.AuthStyleInHeader, nil
+	default:
+		return oauth2.AuthStyleAutoDetect, fmt.Errorf("%w: unsupported token_endpoint_auth_method %q", ErrConfig, authMethod)
 	}
-	return oauth2.AuthStyleInParams
 }
 
 // --- authorization URL ---
@@ -472,6 +495,11 @@ func parseAbsoluteURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
+// sameOrigin reports whether two URLs share scheme and host (including port).
+func sameOrigin(a, b *url.URL) bool {
+	return strings.EqualFold(a.Scheme, b.Scheme) && strings.EqualFold(a.Host, b.Host)
+}
+
 // canonicalURI normalizes a resource URI the way RFC 8707 identifiers are
 // compared here: default port and trailing slashes dropped, everything else
 // byte-equal. It mirrors the plugin's resource identity comparison.
@@ -501,4 +529,3 @@ func asMap(v any) (map[string]any, error) {
 	}
 	return out, nil
 }
-
