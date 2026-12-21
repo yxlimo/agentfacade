@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -265,6 +267,27 @@ type agentChatModelStreamer struct {
 	upstream pipeline.Upstream
 }
 
+// ensureChatSessionHeader gives panel chat requests a stable synthetic session
+// id when the caller did not send one. Platform header templates such as
+// x-opencode-session: {session-id} require a session id, and the same id must
+// stay on later tool-loop steps so session affinity does not jump.
+func ensureChatSessionHeader(catalog *pipeline.Catalog, ctx context.Context, headers map[string][]string, body []byte) {
+	if catalog == nil || headers == nil {
+		return
+	}
+	if _, ok := catalog.SessionKeyOf(ctx, headers, body); ok {
+		return
+	}
+	var buf [16]byte
+	var id string
+	if _, err := rand.Read(buf[:]); err == nil {
+		id = "chat-" + hex.EncodeToString(buf[:])
+	} else {
+		id = fmt.Sprintf("chat-%d", time.Now().UnixNano())
+	}
+	headers["agentfacade-session-id"] = []string{id}
+}
+
 func (m *agentChatModelStreamer) StreamChat(
 	ctx context.Context,
 	model string,
@@ -275,6 +298,7 @@ func (m *agentChatModelStreamer) StreamChat(
 	if m.pipe == nil || m.catalog == nil {
 		return errors.New("chat model routing is not configured")
 	}
+	ensureChatSessionHeader(m.catalog, ctx, headers, body)
 	resolved, err := m.catalog.Resolve(ctx, model)
 	if err != nil {
 		return err
