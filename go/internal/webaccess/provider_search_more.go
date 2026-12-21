@@ -24,77 +24,55 @@ const (
 )
 
 func init() {
-	registerSearchProvider(&searchProvider{
-		ID:        "searchinfinity",
-		Label:     "SearchInfinity",
-		Available: keyRequiredAvailable("searchinfinity"),
-		Search:    searchInfinity,
+	registerProvider(Provider{
+		Descriptor: builtinSearchDescriptor("searchinfinity"),
+		Available:  keyRequiredAvailability("searchinfinity"),
+		Search:     legacySearch(searchInfinity),
 	})
-	registerSearchProvider(&searchProvider{
-		ID:        "querit",
-		Label:     "Querit",
-		Available: keyRequiredAvailable("querit"),
-		Search:    searchQuerit,
+	registerProvider(Provider{
+		Descriptor: builtinSearchDescriptor("querit"),
+		Available:  keyRequiredAvailability("querit"),
+		Search:     legacySearch(searchQuerit),
 	})
-	registerSearchProvider(&searchProvider{
-		ID:        "firecrawl",
-		Label:     "Firecrawl",
-		Available: keyRequiredAvailable("firecrawl"),
-		Search:    searchFirecrawl,
+	registerProvider(Provider{
+		Descriptor: builtinSearchDescriptor("firecrawl"),
+		Available:  keyRequiredAvailability("firecrawl"),
+		Search:     legacySearch(searchFirecrawl),
 	})
-	registerSearchProvider(&searchProvider{
-		ID:        "jina",
-		Label:     "Jina",
-		Available: keyRequiredAvailable("jina"),
-		Search:    searchJina,
+	registerProvider(Provider{
+		Descriptor: builtinSearchDescriptor("jina"),
+		Available:  keyRequiredAvailability("jina"),
+		Search:     legacySearch(searchJina),
 	})
-	registerSearchProvider(&searchProvider{
-		ID:        "kagi",
-		Label:     "Kagi",
-		Available: keyRequiredAvailable("kagi"),
-		Search:    searchKagi,
+	registerProvider(Provider{
+		Descriptor: builtinSearchDescriptor("kagi"),
+		Available:  keyRequiredAvailability("kagi"),
+		Search:     legacySearch(searchKagi),
 	})
-	registerSearchProvider(&searchProvider{
-		ID:    "ollama",
-		Label: "Ollama",
-		Available: func(ctx context.Context, s *Service) bool {
-			base := strings.TrimSpace(s.providerBaseURL(ctx, "ollama", ollamaBaseDefault))
-			if base == "" {
-				return false
-			}
-			return s.providerBaseHostAllowed(ctx, base)
-		},
-		Search: searchOllama,
+	registerProvider(Provider{
+		Descriptor: builtinSearchDescriptor("ollama"),
+		Available:  selfHostedAvailability("ollama"),
+		Search:     legacySearch(searchOllama),
 	})
-	registerSearchProvider(&searchProvider{
-		ID:        "perplexity",
-		Label:     "Perplexity",
-		Available: keyRequiredAvailable("perplexity"),
-		Search:    searchPerplexity,
+	registerProvider(Provider{
+		Descriptor: builtinSearchDescriptor("perplexity"),
+		Available:  keyRequiredAvailability("perplexity"),
+		Search:     legacySearch(searchPerplexity),
 	})
-	registerSearchProvider(&searchProvider{
-		ID:        "bocha",
-		Label:     "Bocha",
-		Available: keyRequiredAvailable("bocha"),
-		Search:    searchBocha,
+	registerProvider(Provider{
+		Descriptor: builtinSearchDescriptor("bocha"),
+		Available:  keyRequiredAvailability("bocha"),
+		Search:     legacySearch(searchBocha),
 	})
-	registerSearchProvider(&searchProvider{
-		ID:        "duckduckgo",
-		Label:     "DuckDuckGo",
-		Available: func(context.Context, *Service) bool { return true },
-		Search:    searchDuckDuckGo,
+	registerProvider(Provider{
+		Descriptor: builtinSearchDescriptor("duckduckgo"),
+		Available:  alwaysAvailable(),
+		Search:     legacySearch(searchDuckDuckGo),
 	})
-	registerSearchProvider(&searchProvider{
-		ID:    "searxng",
-		Label: "SearXNG",
-		Available: func(ctx context.Context, s *Service) bool {
-			base := strings.TrimSpace(s.providerBaseURL(ctx, "searxng", searxngBaseDefault))
-			if base == "" {
-				return false
-			}
-			return s.providerBaseHostAllowed(ctx, base)
-		},
-		Search: searchSearxng,
+	registerProvider(Provider{
+		Descriptor: builtinSearchDescriptor("searxng"),
+		Available:  selfHostedAvailability("searxng"),
+		Search:     legacySearch(searchSearxng),
 	})
 }
 

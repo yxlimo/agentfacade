@@ -182,8 +182,7 @@ const webSearchSchema = `{
     "domainFilter":{"type":"array","items":{"type":"string"},"description":"Domain allow or deny list"},
     "category":{"type":"string","description":"Search category"},
     "objective":{"type":"string","description":"Search objective"},
-    "model":{"type":"string","description":"Provider model hint"},
-    "provider":{"description":"Provider name, comma list, auto, all or array","anyOf":[{"type":"string"},{"type":"array","items":{"type":"string"}}]}
+    "model":{"type":"string","description":"Provider model hint"}
   }
 }`
 
@@ -195,8 +194,7 @@ const webFetchSchema = `{
     "numResults":{"type":"integer","description":"Maximum number of results"},
     "includeContent":{"type":"boolean","description":"Include page content"},
     "objective":{"type":"string","description":"Fetch objective"},
-    "model":{"type":"string","description":"Provider model hint"},
-    "provider":{"description":"Provider name, comma list, auto, all or array","anyOf":[{"type":"string"},{"type":"array","items":{"type":"string"}}]}
+    "model":{"type":"string","description":"Provider model hint"}
   }
 }`
 

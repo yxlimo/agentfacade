@@ -19,47 +19,40 @@ const (
 )
 
 func init() {
-	registerSearchProvider(&searchProvider{
-		ID:        "tavily",
-		Label:     "Tavily",
-		Available: keyRequiredAvailable("tavily"),
-		Search:    searchTavily,
+	registerProvider(Provider{
+		Descriptor: builtinSearchDescriptor("tavily"),
+		Available:  keyRequiredAvailability("tavily"),
+		Search:     legacySearch(searchTavily),
 	})
-	registerSearchProvider(&searchProvider{
-		ID:        "exa",
-		Label:     "Exa",
-		Available: keyRequiredAvailable("exa"),
-		Search:    searchExa,
+	registerProvider(Provider{
+		Descriptor: builtinSearchDescriptor("exa"),
+		Available:  keyRequiredAvailability("exa"),
+		Search:     legacySearch(searchExa),
 	})
-	registerSearchProvider(&searchProvider{
-		ID:        "brave",
-		Label:     "Brave",
-		Available: keyRequiredAvailable("brave"),
-		Search:    searchBrave,
+	registerProvider(Provider{
+		Descriptor: builtinSearchDescriptor("brave"),
+		Available:  keyRequiredAvailability("brave"),
+		Search:     legacySearch(searchBrave),
 	})
-	registerSearchProvider(&searchProvider{
-		ID:        "gemini",
-		Label:     "Gemini",
-		Available: keyRequiredAvailable("gemini"),
-		Search:    searchGemini,
+	registerProvider(Provider{
+		Descriptor: builtinSearchDescriptor("gemini"),
+		Available:  keyRequiredAvailability("gemini"),
+		Search:     legacySearch(searchGemini),
 	})
-	registerSearchProvider(&searchProvider{
-		ID:        "openai",
-		Label:     "OpenAI",
-		Available: keyRequiredAvailable("openai"),
-		Search:    searchOpenAI,
+	registerProvider(Provider{
+		Descriptor: builtinSearchDescriptor("openai"),
+		Available:  keyRequiredAvailability("openai"),
+		Search:     legacySearch(searchOpenAI),
 	})
-	registerSearchProvider(&searchProvider{
-		ID:        "parallel",
-		Label:     "Parallel",
-		Available: keyRequiredAvailable("parallel"),
-		Search:    searchParallel,
+	registerProvider(Provider{
+		Descriptor: builtinSearchDescriptor("parallel"),
+		Available:  keyRequiredAvailability("parallel"),
+		Search:     legacySearch(searchParallel),
 	})
-	registerSearchProvider(&searchProvider{
-		ID:        "tinyfish",
-		Label:     "TinyFish",
-		Available: keyRequiredAvailable("tinyfish"),
-		Search:    searchTinyFish,
+	registerProvider(Provider{
+		Descriptor: builtinSearchDescriptor("tinyfish"),
+		Available:  keyRequiredAvailability("tinyfish"),
+		Search:     legacySearch(searchTinyFish),
 	})
 }
 

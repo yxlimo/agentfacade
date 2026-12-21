@@ -99,7 +99,6 @@ func TestToolSearcherSearchFetchAndExec(t *testing.T) {
 
 	failing := newTestService(t, MapConfig{KeySearchProviders: "tavily"}, Options{})
 	failingAdapter := failing.Searcher()
-	failingAdapter.Provider = "tavily"
 	if _, err := failingAdapter.Search(ctx, "q", 0); err == nil || !strings.Contains(err.Error(), "API key not found") {
 		t.Fatalf("expected search error from adapter, got %v", err)
 	}

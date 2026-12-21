@@ -1,9 +1,7 @@
 package webaccess
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -19,57 +17,21 @@ func (s *Service) providerHTTPClient() *http.Client {
 	return http.DefaultClient
 }
 
-func doProviderRequest(ctx context.Context, s *Service, method, endpoint, label string, headers map[string]string, body any) ([]byte, int, error) {
-	var reader io.Reader
-	if body != nil {
-		encoded, err := json.Marshal(body)
-		if err != nil {
-			return nil, 0, fmt.Errorf("%s request encoding failed: %v", label, err)
-		}
-		reader = bytes.NewReader(encoded)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, endpoint, reader)
-	if err != nil {
-		return nil, 0, fmt.Errorf("%s request failed: %v", label, err)
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	req.Header.Set("Accept", "application/json")
-	for k, v := range headers {
-		if v != "" {
-			req.Header.Set(k, v)
-		}
-	}
-	resp, err := s.providerHTTPClient().Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, 0, classifyRequestError(ctx, err)
-		}
-		return nil, 0, fmt.Errorf("%s request failed: %v", label, err)
-	}
-	defer resp.Body.Close()
-	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, providerResponseLimit))
-	if readErr != nil {
-		if ctx.Err() != nil {
-			return nil, resp.StatusCode, classifyRequestError(ctx, readErr)
-		}
-		return nil, resp.StatusCode, fmt.Errorf("%s response read failed: %v", label, readErr)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		msg := strings.TrimSpace(string(raw))
-		if len(msg) > 300 {
-			msg = msg[:300]
-		}
-		if msg == "" {
-			return raw, resp.StatusCode, fmt.Errorf("%s API error %d", label, resp.StatusCode)
-		}
-		return raw, resp.StatusCode, fmt.Errorf("%s API error %d: %s", label, resp.StatusCode, msg)
-	}
-	return raw, resp.StatusCode, nil
+// doProviderRequest is the legacy wrapper the built-in search functions call;
+// the shared executor owns the limits, the failure classification and the
+// redacted logging. The credential still comes from the caller until the
+// migration onto restSpec descriptors lands.
+func doProviderRequest(ctx context.Context, s *Service, method, endpoint, label string, headers map[string]string, body map[string]any) ([]byte, int, error) {
+	return s.sendOutbound(ctx, outboundRequest{
+		Label:  label,
+		Method: method,
+		URL:    endpoint,
+		Header: headers,
+		Body:   body,
+	}, 0)
 }
 
-func providerPostJSON(ctx context.Context, s *Service, endpoint, label string, headers map[string]string, payload any) ([]byte, error) {
+func providerPostJSON(ctx context.Context, s *Service, endpoint, label string, headers map[string]string, payload map[string]any) ([]byte, error) {
 	raw, _, err := doProviderRequest(ctx, s, http.MethodPost, endpoint, label, headers, payload)
 	return raw, err
 }

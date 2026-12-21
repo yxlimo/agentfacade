@@ -13,7 +13,6 @@ import (
 // hosted web_search interception path and /mcp/{web} share one implementation.
 type ToolSearcher struct {
 	Service    *Service
-	Provider   any
 	NumResults int
 }
 
@@ -27,7 +26,7 @@ func (t *ToolSearcher) Search(ctx context.Context, query string, limit int) ([]t
 	if t == nil || t.Service == nil {
 		return nil, errors.New("webaccess: ToolSearcher has no Service")
 	}
-	params := SearchParams{Query: query, Provider: t.Provider}
+	params := SearchParams{Query: query}
 	switch {
 	case limit > 0:
 		params.NumResults = limit

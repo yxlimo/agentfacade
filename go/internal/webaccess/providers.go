@@ -1,9 +1,14 @@
 package webaccess
 
+// providers.go is the provider registry plus the declared descriptions of the
+// built-in search providers. The registry only knows Provider values: what a
+// provider is made of (Go code, a data description, a plugin export) is not
+// part of any lookup or dispatch decision.
+
 import (
 	"context"
 	"errors"
-	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -21,9 +26,10 @@ var DefaultFetchProviders = [...]string{
 	"kagi", "ollama", "parallel", "brightdata", "gemini",
 }
 
-// unsupportedSearchProviders are providers pi supports that this build trims
-// (browser cookies, ADC, Pi model registry, MCP clients). An explicit request
-// for one must fail loudly instead of falling back to "auto".
+// unsupportedSearchProviders are providers pi supports that this build does not
+// register (browser cookies, ADC, Pi model registry, MCP clients, SERP proxies).
+// The table records what is known but missing, so later stages can migrate
+// entries deliberately instead of rediscovering them.
 var unsupportedSearchProviders = map[string]bool{
 	"kimi": true, "parallel-mcp": true, "degoog": true, "anysearch": true,
 	"xai": true, "mistral": true, "you": true, "valyu": true, "baizhi": true,
@@ -36,91 +42,356 @@ var unsupportedSearchProviders = map[string]bool{
 	"specstream": true, "brightdata": true,
 }
 
-type providerSearchOptions struct {
-	NumResults     int
-	IncludeContent bool
-	RecencyFilter  string
-	DomainFilter   []string
-	Category       string
-	Objective      string
-	Model          string
-}
+var providerRegistry = map[string]*Provider{}
 
-type inlineContent struct {
-	URL     string
-	Title   string
-	Content string
-}
-
-type providerSearchResponse struct {
-	Answer        string
-	Results       []SearchHit
-	InlineContent []inlineContent
-}
-
-type searchProvider struct {
-	ID        string
-	Label     string
-	Available func(ctx context.Context, s *Service) bool
-	Search    func(ctx context.Context, s *Service, query string, opts providerSearchOptions) (providerSearchResponse, error)
-}
-
-var searchProviderRegistry = map[string]*searchProvider{}
-
-func registerSearchProvider(p *searchProvider) {
-	searchProviderRegistry[p.ID] = p
-}
-
-func isSupportedSearchProvider(id string) bool {
-	_, ok := searchProviderRegistry[id]
-	return ok
-}
-
-func searchProviderLabel(id string) string {
-	if p, ok := searchProviderRegistry[id]; ok && p.Label != "" {
-		return p.Label
+// registerProvider adds one provider to the registry. A duplicate id replaces
+// the entry; ids are unique by construction in this build and plugin providers
+// arrive with their own conflict handling in a later stage.
+func registerProvider(p Provider) {
+	id := p.Descriptor.ID
+	if id == "" {
+		return
 	}
-	return id
+	providerRegistry[id] = &p
 }
 
-func (p *searchProvider) available(ctx context.Context, s *Service) bool {
-	if p.Available == nil {
-		return true
+func providerByID(id string) (*Provider, bool) {
+	p, ok := providerRegistry[id]
+	return p, ok
+}
+
+// SearchProviderDescriptors returns every implemented search provider in the
+// default pool order, followed by providers registered outside the pool in
+// stable id order. Configuration panels project this list; nothing here says
+// whether a provider is enabled.
+func SearchProviderDescriptors() []ProviderDescriptor {
+	out := make([]ProviderDescriptor, 0, len(providerRegistry))
+	seen := map[string]bool{}
+	for _, id := range DefaultSearchProviders[:] {
+		if p, ok := providerRegistry[id]; ok {
+			out = append(out, p.Descriptor)
+			seen[id] = true
+		}
 	}
-	return p.Available(ctx, s)
+	extra := make([]string, 0)
+	for id := range providerRegistry {
+		if !seen[id] {
+			extra = append(extra, id)
+		}
+	}
+	sort.Strings(extra)
+	for _, id := range extra {
+		out = append(out, providerRegistry[id].Descriptor)
+	}
+	return out
 }
 
-// SearchAvailable reports whether at least one configured search provider is
+// callFor builds the per-call handle for one provider: config access, the
+// declared auth rules and the search timeout all come from the Service.
+func (s *Service) callFor(ctx context.Context, p *Provider) ProviderCall {
+	return ProviderCall{
+		svc:       s,
+		id:        p.Descriptor.ID,
+		auth:      p.Descriptor.Auth,
+		labelText: p.Descriptor.Label,
+		timeout:   s.searchTimeout(ctx),
+	}
+}
+
+// SearchAvailable reports whether at least one enabled search provider is
 // usable right now.
 func (s *Service) SearchAvailable(ctx context.Context) bool {
 	if s == nil {
 		return false
 	}
 	for _, id := range s.enabledSearchProviders(ctx) {
-		p, ok := searchProviderRegistry[id]
+		p, ok := providerByID(id)
 		if !ok {
 			continue
 		}
-		if p.available(ctx, s) {
+		if p.available(ctx, s.callFor(ctx, p)).Available {
 			return true
 		}
 	}
 	return false
 }
 
-// keyRequiredAvailable is the common availability check for providers that
-// must be configured with an API key.
-func keyRequiredAvailable(id string) func(ctx context.Context, s *Service) bool {
-	return func(ctx context.Context, s *Service) bool {
-		return s.providerKey(ctx, id) != ""
+// builtinSearchSeed declares one built-in provider: its label, what it can
+// honour from a request, where it lives and how its credential is injected.
+// Everything else about the provider stays in its search function until the
+// migration onto restSpec descriptors completes.
+type builtinSearchSeed struct {
+	label        string
+	capabilities Capabilities
+	baseURL      string
+	baseURLKey   string
+	apiKey       bool
+	authIn       AuthIn
+	authName     string
+	authPrefix   string
+}
+
+var builtinSearchSeeds = map[string]builtinSearchSeed{
+	"searxng": {
+		label:        "SearXNG",
+		capabilities: Capabilities{CapabilityRecency, CapabilityDomain, CapabilityCategory},
+		baseURLKey:   KeySearxngURL,
+	},
+	"openai": {
+		label:        "OpenAI",
+		capabilities: Capabilities{CapabilityAnswer, CapabilityDomain, CapabilityModel},
+		baseURL:      openaiResponses,
+		apiKey:       true,
+		authIn:       AuthHeader,
+		authName:     "Authorization",
+		authPrefix:   "Bearer ",
+	},
+	"exa": {
+		label:        "Exa",
+		capabilities: Capabilities{CapabilityInlineContent, CapabilityRecency, CapabilityDomain, CapabilityCategory},
+		baseURL:      exaEndpoint,
+		apiKey:       true,
+		authIn:       AuthHeader,
+		authName:     "x-api-key",
+	},
+	"brave": {
+		label:        "Brave",
+		capabilities: Capabilities{CapabilityRecency, CapabilityDomain},
+		baseURL:      braveEndpoint,
+		apiKey:       true,
+		authIn:       AuthHeader,
+		authName:     "X-Subscription-Token",
+	},
+	"parallel": {
+		label:        "Parallel",
+		capabilities: Capabilities{CapabilityObjective},
+		baseURL:      parallelEndpoint,
+		apiKey:       true,
+		authIn:       AuthHeader,
+		authName:     "x-api-key",
+	},
+	"tinyfish": {
+		label:        "TinyFish",
+		capabilities: Capabilities{CapabilityInlineContent},
+		baseURL:      tinyfishEndpoint,
+		apiKey:       true,
+		authIn:       AuthHeader,
+		authName:     "X-API-Key",
+	},
+	"searchinfinity": {
+		label:        "SearchInfinity",
+		capabilities: Capabilities{CapabilityInlineContent},
+		baseURL:      searchInfinityEndpoint,
+		apiKey:       true,
+		authIn:       AuthHeader,
+		authName:     "Authorization",
+		authPrefix:   "Bearer ",
+	},
+	"querit": {
+		label:        "Querit",
+		capabilities: Capabilities{CapabilityInlineContent},
+		baseURL:      queritEndpoint,
+		apiKey:       true,
+		authIn:       AuthHeader,
+		authName:     "Authorization",
+		authPrefix:   "Bearer ",
+	},
+	"tavily": {
+		label:        "Tavily",
+		capabilities: Capabilities{CapabilityAnswer, CapabilityInlineContent, CapabilityRecency, CapabilityDomain, CapabilityCategory},
+		baseURL:      tavilyEndpoint,
+		apiKey:       true,
+		authIn:       AuthBody,
+		authName:     "api_key",
+	},
+	"firecrawl": {
+		label:        "Firecrawl",
+		capabilities: Capabilities{CapabilityInlineContent},
+		baseURL:      firecrawlBase,
+		apiKey:       true,
+		authIn:       AuthHeader,
+		authName:     "Authorization",
+		authPrefix:   "Bearer ",
+	},
+	"jina": {
+		label:        "Jina",
+		capabilities: Capabilities{CapabilityInlineContent},
+		baseURL:      jinaSearchEndpoint,
+		apiKey:       true,
+		authIn:       AuthHeader,
+		authName:     "Authorization",
+		authPrefix:   "Bearer ",
+	},
+	"kagi": {
+		label:        "Kagi",
+		capabilities: Capabilities{CapabilityRecency},
+		baseURL:      kagiSearchEndpoint,
+		apiKey:       true,
+		authIn:       AuthHeader,
+		authName:     "Authorization",
+		authPrefix:   "Bot ",
+	},
+	"ollama": {
+		label:        "Ollama",
+		capabilities: Capabilities{CapabilityInlineContent},
+		baseURL:      ollamaBaseDefault,
+		baseURLKey:   KeyOllamaURL,
+	},
+	"perplexity": {
+		label:        "Perplexity",
+		capabilities: Capabilities{CapabilityAnswer, CapabilityDomain, CapabilityModel},
+		baseURL:      perplexityEndpoint,
+		apiKey:       true,
+		authIn:       AuthHeader,
+		authName:     "Authorization",
+		authPrefix:   "Bearer ",
+	},
+	"gemini": {
+		label:        "Gemini",
+		capabilities: Capabilities{CapabilityAnswer, CapabilityDomain, CapabilityModel},
+		baseURL:      geminiEndpoint,
+		apiKey:       true,
+		authIn:       AuthHeader,
+		authName:     "x-goog-api-key",
+	},
+	"bocha": {
+		label:        "Bocha",
+		capabilities: Capabilities{CapabilityInlineContent},
+		baseURL:      bochaEndpoint,
+		apiKey:       true,
+		authIn:       AuthHeader,
+		authName:     "Authorization",
+		authPrefix:   "Bearer ",
+	},
+	"duckduckgo": {
+		label:        "DuckDuckGo",
+		capabilities: Capabilities{CapabilityDomain},
+		baseURL:      ddgEndpoint,
+	},
+}
+
+// builtinSearchDescriptor builds the declared description for one built-in
+// provider. Every implemented provider must have one: a provider without a
+// descriptor cannot be projected onto the configuration panel or injected.
+func builtinSearchDescriptor(id string) ProviderDescriptor {
+	seed, ok := builtinSearchSeeds[id]
+	if !ok {
+		return ProviderDescriptor{ID: id, Label: id}
+	}
+	descriptor := ProviderDescriptor{
+		ID:           id,
+		Label:        seed.label,
+		Capabilities: append(Capabilities(nil), seed.capabilities...),
+	}
+	baseKey := seed.baseURLKey
+	if baseKey == "" {
+		baseKey = providerBaseURLConfig(id)
+	}
+	if seed.baseURL != "" || seed.baseURLKey != "" {
+		descriptor.Config = append(descriptor.Config, ConfigField{
+			Key:         baseKey,
+			Label:       seed.label + " 服务地址",
+			Type:        ConfigFieldString,
+			Fallback:    seed.baseURL,
+			Description: seed.label + " 服务的基础地址",
+		})
+	}
+	if seed.apiKey {
+		key := providerAPIKeyConfig(id)
+		descriptor.Config = append(descriptor.Config, ConfigField{
+			Key:         key,
+			Label:       seed.label + " API KEY",
+			Type:        ConfigFieldString,
+			Secret:      true,
+			Description: seed.label + " 服务的 API KEY（只写不读）",
+		})
+		descriptor.Auth = append(descriptor.Auth, AuthRule{
+			Field:  key,
+			In:     seed.authIn,
+			Name:   seed.authName,
+			Prefix: seed.authPrefix,
+		})
+	}
+	return descriptor
+}
+
+// providerLabelOf resolves the display label for one provider id.
+func providerLabelOf(id string) string {
+	if seed, ok := builtinSearchSeeds[id]; ok && seed.label != "" {
+		return seed.label
+	}
+	if p, ok := providerByID(id); ok && p.Descriptor.Label != "" {
+		return p.Descriptor.Label
+	}
+	return id
+}
+
+// legacySearch adapts a built-in provider function onto the unified SearchFunc
+// surface. The functions still hold their own credential until the migration
+// onto restSpec descriptors lands, so this is the only place the old shape
+// survives.
+func legacySearch(fn func(ctx context.Context, s *Service, query string, req SearchRequest) (SearchResponse, error)) SearchFunc {
+	return func(ctx context.Context, call ProviderCall, req SearchRequest) (SearchResponse, error) {
+		return fn(ctx, call.svc, req.Query, req)
 	}
 }
 
-// requireKey returns the provider credential or a clear missing-key error.
+// keyRequiredAvailability reports a provider as usable once its credential is
+// configured. The reason names the config key and never the value.
+func keyRequiredAvailability(id string) AvailabilityCheck {
+	label := providerLabelOf(id)
+	key := providerAPIKeyConfig(id)
+	return func(ctx context.Context, call ProviderCall) Availability {
+		if call.hasSecret(ctx, key) {
+			return Availability{Available: true}
+		}
+		return Availability{Reason: label + " API key not found: set " + key}
+	}
+}
+
+// keyRequiredAvailable is the Service-based availability check the web_fetch
+// provider registry still uses; web_search moved to descriptor availability,
+// which can name the reason a provider cannot run.
+func keyRequiredAvailable(id string) func(ctx context.Context, s *Service) bool {
+	return func(ctx context.Context, s *Service) bool {
+		if s == nil {
+			return false
+		}
+		return strings.TrimSpace(s.providerKey(ctx, id)) != ""
+	}
+}
+
+// selfHostedAvailability reports a provider as usable once its base URL is
+// configured and allowed. Loopback and private endpoints need the explicit
+// opt-in, so the reason points at that switch.
+func selfHostedAvailability(id string) AvailabilityCheck {
+	label := providerLabelOf(id)
+	baseKey := builtinSearchSeeds[id].baseURLKey
+	return func(ctx context.Context, call ProviderCall) Availability {
+		base := strings.TrimSpace(call.BaseURL(ctx, builtinSearchSeeds[id].baseURL))
+		if base == "" {
+			return Availability{Reason: label + " base URL is not configured: set " + baseKey}
+		}
+		if !call.baseHostAllowed(ctx, base) {
+			return Availability{Reason: label + " base URL " + base + " targets a private address; set " + KeyAllowPrivateHosts + "=true to allow self-hosted endpoints"}
+		}
+		return Availability{Available: true}
+	}
+}
+
+// alwaysAvailable marks a provider that needs no configuration at all.
+func alwaysAvailable() AvailabilityCheck {
+	return func(context.Context, ProviderCall) Availability {
+		return Availability{Available: true}
+	}
+}
+
+// requireKey returns the provider credential or a clear missing-key error for
+// the legacy search functions that build their own request.
 func (s *Service) requireKey(ctx context.Context, id, label string) (string, error) {
 	key := s.providerKey(ctx, id)
 	if key == "" {
-		return "", fmt.Errorf("%s API key not found: set %s", label, providerAPIKeyConfig(id))
+		return "", newProviderError(ProviderErrorConfig, label+" API key not found: set "+providerAPIKeyConfig(id))
 	}
 	return key, nil
 }
@@ -128,13 +399,15 @@ func (s *Service) requireKey(ctx context.Context, id, label string) (string, err
 func (s *Service) requireSelfHostedBase(ctx context.Context, id, label, def string) (string, error) {
 	base := strings.TrimSpace(s.providerBaseURL(ctx, id, def))
 	if base == "" {
-		return "", fmt.Errorf("%s base URL is not configured: set %s", label, providerBaseURLConfig(id))
+		return "", newProviderError(ProviderErrorConfig, label+" base URL is not configured: set "+providerBaseURLConfig(id))
 	}
 	if !s.providerBaseHostAllowed(ctx, base) {
-		return "", fmt.Errorf("%s base URL %q targets a private address; set %s=true to allow self-hosted endpoints", label, base, KeyAllowPrivateHosts)
+		return "", newProviderError(ProviderErrorConfig, label+" base URL "+base+" targets a private address; set "+KeyAllowPrivateHosts+"=true to allow self-hosted endpoints")
 	}
 	return base, nil
 }
+
+var errAborted = errors.New("Aborted")
 
 func normalizeRecency(value string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
@@ -187,5 +460,3 @@ func normalizeDisplayHits(hits []SearchHit, numResults int) []SearchHit {
 	}
 	return out
 }
-
-var errAborted = errors.New("Aborted")

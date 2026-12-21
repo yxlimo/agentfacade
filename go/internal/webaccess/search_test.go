@@ -48,10 +48,26 @@ func newTestService(t *testing.T, cfg MapConfig, opts Options) *Service {
 	return NewService(opts)
 }
 
+// registerTestSearchProvider adds one synthetic provider for the duration of a
+// test. The search function keeps the legacy shape; the helper adapts it onto
+// the registry so the tests exercise the same dispatch a built-in provider does.
 func registerTestSearchProvider(t *testing.T, id, label string, available func(context.Context, *Service) bool, search func(context.Context, *Service, string, providerSearchOptions) (providerSearchResponse, error)) {
 	t.Helper()
-	registerSearchProvider(&searchProvider{ID: id, Label: label, Available: available, Search: search})
-	t.Cleanup(func() { delete(searchProviderRegistry, id) })
+	var check AvailabilityCheck
+	if available != nil {
+		check = func(ctx context.Context, call ProviderCall) Availability {
+			if available(ctx, call.svc) {
+				return Availability{Available: true}
+			}
+			return Availability{Reason: label + " is not available"}
+		}
+	}
+	registerProvider(Provider{
+		Descriptor: ProviderDescriptor{ID: id, Label: label},
+		Available:  check,
+		Search:     legacySearch(search),
+	})
+	t.Cleanup(func() { delete(providerRegistry, id) })
 }
 
 func TestSearchTavilyAndStringifiedArgs(t *testing.T) {
@@ -94,7 +110,7 @@ func TestSearchTavilyAndStringifiedArgs(t *testing.T) {
 		KeyMaxResults:               "4",
 	}, Options{})
 
-	res := svc.Search(context.Background(), SearchParams{Query: "alpha", Provider: "tavily"})
+	res := svc.Search(context.Background(), SearchParams{Query: "alpha"})
 	if res.IsError {
 		t.Fatalf("Search returned error: %s (%s)", res.Error, contentText(res))
 	}
@@ -102,7 +118,7 @@ func TestSearchTavilyAndStringifiedArgs(t *testing.T) {
 		t.Fatalf("unexpected structured content: %+v", res.StructuredContent)
 	}
 	q := res.StructuredContent.Queries[0]
-	if q.Query != "alpha" || q.Provider != "tavily" || len(q.Providers) != 1 || q.Providers[0] != "tavily" {
+	if q.Query != "alpha" || len(q.Providers) != 1 || q.Providers[0] != "tavily" {
 		t.Fatalf("unexpected query metadata: %+v", q)
 	}
 	if q.Answer != "answer for alpha" {
@@ -129,7 +145,7 @@ func TestSearchTavilyAndStringifiedArgs(t *testing.T) {
 	}
 
 	payloads = nil
-	rawArgs := []byte(`{"queries":"[\"alpha\",\"beta\"]","domainFilter":"[\"example.com\",\"-bad.example.com\"]","numResults":3,"provider":"tavily"}`)
+	rawArgs := []byte(`{"queries":"[\"alpha\",\"beta\"]","domainFilter":"[\"example.com\",\"-bad.example.com\"]","numResults":3}`)
 	res2 := svc.SearchTool(context.Background(), rawArgs)
 	if res2.IsError {
 		t.Fatalf("SearchTool error: %s", res2.Error)
@@ -244,49 +260,48 @@ func TestSearchParamsClampAndRecency(t *testing.T) {
 	}
 }
 
-func TestSearchProviderPoolValidationAndAvailability(t *testing.T) {
+// The concurrent provider set comes from WEB_TOOLS_SEARCH_PROVIDERS only.
+// Nothing in the request can add, drop or reorder a provider, and an
+// unusable provider is skipped with its reason kept for the error that fires
+// when no provider at all can run.
+func TestSearchProviderPoolAndAvailability(t *testing.T) {
 	ctx := context.Background()
 	svc := newTestService(t, MapConfig{}, Options{})
 	if svc.SearchAvailable(ctx) {
 		t.Fatalf("empty provider config should not be available")
 	}
-	for _, p := range []any{"", "all", "auto"} {
-		res := svc.Search(ctx, SearchParams{Query: "q", Provider: p})
+	for _, params := range []SearchParams{{Query: "q"}, {Queries: []string{"q"}}} {
+		res := svc.Search(ctx, params)
 		if !res.IsError || !strings.Contains(res.Error, "No configured search provider available") {
-			t.Fatalf("provider %v: expected no-configured error, got error=%q", p, res.Error)
+			t.Fatalf("expected no-configured error, got error=%q", res.Error)
+		}
+		if !strings.Contains(res.Error, KeySearchProviders) {
+			t.Fatalf("no-configured error should name %s: %q", KeySearchProviders, res.Error)
 		}
 	}
 
-	svc2 := newTestService(t, MapConfig{KeySearchProviders: "tavily,kimi"}, Options{})
-	cases := []struct {
-		name     string
-		provider any
-		want     string
-	}{
-		{"trimmed", "kimi", "not supported"},
-		{"trimmed list", []any{"tavily", "kimi"}, "not supported"},
-		{"unknown", "doesnotexist", "Unknown search provider"},
-		{"disabled", "brave", "not enabled"},
-		{"bad type", 42, "must be a string or array of strings"},
-		{"combo auto", []any{"auto", "tavily"}, `"auto" and "all" cannot be combined`},
-		{"empty list", []any{}, "must not be empty"},
-	}
-	for _, tc := range cases {
-		res := svc2.Search(ctx, SearchParams{Query: "q", Provider: tc.provider})
-		if !res.IsError || !strings.Contains(res.Error, tc.want) {
-			t.Fatalf("%s: expected error containing %q, got isError=%v error=%q", tc.name, tc.want, res.IsError, res.Error)
-		}
-	}
-	if svc2.SearchAvailable(ctx) {
+	svcNoKey := newTestService(t, MapConfig{KeySearchProviders: "tavily,kimi"}, Options{})
+	if svcNoKey.SearchAvailable(ctx) {
 		t.Fatalf("tavily without key should not be available")
 	}
+	resNoKey := svcNoKey.Search(ctx, SearchParams{Query: "q"})
+	if !resNoKey.IsError || !strings.Contains(resNoKey.Error, "No enabled search provider is usable") || !strings.Contains(resNoKey.Error, "WEB_TOOLS_TAVILY_API_KEY") {
+		t.Fatalf("expected unusable-provider error naming the key, got error=%q", resNoKey.Error)
+	}
+	if strings.Contains(resNoKey.Error, "kimi") {
+		t.Fatalf("an unimplemented provider must not surface in the error: %q", resNoKey.Error)
+	}
 
-	svc3 := newTestService(t, MapConfig{
+	svcKey := newTestService(t, MapConfig{
 		KeySearchProviders:         "tavily,brave",
 		"WEB_TOOLS_TAVILY_API_KEY": "key",
 	}, Options{})
-	if !svc3.SearchAvailable(ctx) {
+	if !svcKey.SearchAvailable(ctx) {
 		t.Fatalf("tavily with key should be available")
+	}
+	svcAlways := newTestService(t, MapConfig{KeySearchProviders: "duckduckgo"}, Options{})
+	if !svcAlways.SearchAvailable(ctx) {
+		t.Fatalf("duckduckgo needs no credential and must be available")
 	}
 
 	svcPrivate := newTestService(t, MapConfig{
@@ -296,9 +311,9 @@ func TestSearchProviderPoolValidationAndAvailability(t *testing.T) {
 	if svcPrivate.SearchAvailable(ctx) {
 		t.Fatalf("searxng loopback must be blocked by default")
 	}
-	res := svcPrivate.Search(ctx, SearchParams{Query: "q", Provider: "searxng"})
-	if !res.IsError || !strings.Contains(res.Error, KeyAllowPrivateHosts) {
-		t.Fatalf("expected allow-private hint, got isError=%v error=%q", res.IsError, res.Error)
+	resPrivate := svcPrivate.Search(ctx, SearchParams{Query: "q"})
+	if !resPrivate.IsError || !strings.Contains(resPrivate.Error, KeyAllowPrivateHosts) {
+		t.Fatalf("expected allow-private hint, got isError=%v error=%q", resPrivate.IsError, resPrivate.Error)
 	}
 	svcPrivateAllowed := newTestService(t, MapConfig{
 		KeySearchProviders:   "searxng",
@@ -310,7 +325,9 @@ func TestSearchProviderPoolValidationAndAvailability(t *testing.T) {
 	}
 }
 
-func TestSearchAutoSemantics(t *testing.T) {
+// A failing or empty provider no longer hides the others: every enabled
+// provider runs concurrently and the aggregate keeps the successes.
+func TestSearchAggregateFailureSemantics(t *testing.T) {
 	ctx := context.Background()
 	registerTestSearchProvider(t, "testauto-unavail", "Unavailable", func(context.Context, *Service) bool { return false }, func(context.Context, *Service, string, providerSearchOptions) (providerSearchResponse, error) {
 		return providerSearchResponse{}, errors.New("should not be called")
@@ -331,42 +348,53 @@ func TestSearchAutoSemantics(t *testing.T) {
 	svc := newTestService(t, MapConfig{
 		KeySearchProviders: "testauto-unavail,testauto-fail,testauto-empty,testauto-ok",
 	}, Options{})
-	res := svc.Search(ctx, SearchParams{Query: "q", Provider: "auto"})
+	res := svc.Search(ctx, SearchParams{Query: "q"})
 	if res.IsError {
-		t.Fatalf("auto should succeed on later provider: %s", res.Error)
+		t.Fatalf("one failing provider must not fail the query: %s", res.Error)
 	}
 	q := res.StructuredContent.Queries[0]
-	if q.Provider != "testauto-ok" || len(q.Providers) != 1 || q.Providers[0] != "testauto-ok" {
-		t.Fatalf("auto picked wrong provider: %+v", q)
+	if len(q.Providers) != 2 || q.Providers[0] != "testauto-empty" || q.Providers[1] != "testauto-ok" {
+		t.Fatalf("providers = %v", q.Providers)
 	}
-	if q.Answer != "ok answer" || len(q.Results) != 1 {
-		t.Fatalf("unexpected auto result: %+v", q)
+	if len(q.Results) != 1 || q.Results[0].URL != "https://example.com/ok" {
+		t.Fatalf("unexpected results: %+v", q.Results)
 	}
-	if strings.Contains(q.Answer, "should not be called") || strings.Contains(q.Answer, "provider exploded") {
-		t.Fatalf("auto success should not include skipped/earlier error text: %q", q.Answer)
+	for _, want := range []string{"ok answer", "## Provider errors", "Failer:** provider exploded"} {
+		if !strings.Contains(q.Answer, want) {
+			t.Fatalf("aggregate answer missing %q: %q", want, q.Answer)
+		}
+	}
+	if strings.Contains(q.Answer, "should not be called") {
+		t.Fatalf("an unavailable provider must never run: %q", q.Answer)
 	}
 
 	svcFail := newTestService(t, MapConfig{KeySearchProviders: "testauto-unavail,testauto-fail"}, Options{})
-	resFail := svcFail.Search(ctx, SearchParams{Query: "q", Provider: "auto"})
-	if !resFail.IsError || !strings.Contains(resFail.Error, "Auto provider search failed") || !strings.Contains(resFail.Error, "Failer: provider exploded") {
-		t.Fatalf("expected aggregated auto error, got isError=%v error=%q", resFail.IsError, resFail.Error)
+	resFail := svcFail.Search(ctx, SearchParams{Query: "q"})
+	if !resFail.IsError || !strings.Contains(resFail.Error, "All search providers failed") || !strings.Contains(resFail.Error, "provider exploded") {
+		t.Fatalf("expected all-failed error, got isError=%v error=%q", resFail.IsError, resFail.Error)
 	}
 	if strings.Contains(resFail.Error, "Unavailable") {
-		t.Fatalf("unavailable provider must be skipped silently: %q", resFail.Error)
+		t.Fatalf("an unavailable provider must be skipped silently: %q", resFail.Error)
+	}
+	if resFail.StructuredContent == nil || len(resFail.StructuredContent.Queries) != 1 || resFail.StructuredContent.Queries[0].Error == nil {
+		t.Fatalf("all-failed search must keep the structured query error")
 	}
 
 	svcEmpty := newTestService(t, MapConfig{KeySearchProviders: "testauto-unavail,testauto-empty"}, Options{})
-	resEmpty := svcEmpty.Search(ctx, SearchParams{Query: "q", Provider: "auto"})
+	resEmpty := svcEmpty.Search(ctx, SearchParams{Query: "q"})
 	if resEmpty.IsError {
-		t.Fatalf("empty but successful auto provider should not be an error: %s", resEmpty.Error)
+		t.Fatalf("an empty but successful provider must not be an error: %s", resEmpty.Error)
 	}
-	eq := resEmpty.StructuredContent.Queries[0]
-	if eq.Provider != "testauto-empty" || eq.Error != nil || len(eq.Results) != 0 {
-		t.Fatalf("unexpected empty auto result: %+v", eq)
+	emptyQuery := resEmpty.StructuredContent.Queries[0]
+	if len(emptyQuery.Providers) != 1 || emptyQuery.Providers[0] != "testauto-empty" || emptyQuery.Error != nil || len(emptyQuery.Results) != 0 {
+		t.Fatalf("unexpected empty result: %+v", emptyQuery)
 	}
 }
 
-func TestSearchAllAndListAggregation(t *testing.T) {
+// Every enabled provider runs for the query; results merge in provider order,
+// duplicate URLs collapse, the domain filter applies to the merged list, and
+// one provider's failure lands in its own section instead of failing the query.
+func TestSearchAggregationMergeDedupAndDomains(t *testing.T) {
 	ctx := context.Background()
 	registerTestSearchProvider(t, "testagg-a", "Alpha", nil, func(context.Context, *Service, string, providerSearchOptions) (providerSearchResponse, error) {
 		return providerSearchResponse{
@@ -395,16 +423,12 @@ func TestSearchAllAndListAggregation(t *testing.T) {
 	svc := newTestService(t, MapConfig{KeySearchProviders: "testagg-a,testagg-b,testagg-c"}, Options{})
 	res := svc.Search(ctx, SearchParams{
 		Query:        "q",
-		Provider:     []any{"testagg-a", "testagg-b", "testagg-c"},
 		DomainFilter: []string{"a.test", "c.test"},
 	})
 	if res.IsError {
 		t.Fatalf("partial failure must not be a tool error: %s", res.Error)
 	}
 	q := res.StructuredContent.Queries[0]
-	if q.Provider != "all" {
-		t.Fatalf("provider = %q", q.Provider)
-	}
 	if len(q.Providers) != 2 || q.Providers[0] != "testagg-a" || q.Providers[1] != "testagg-c" {
 		t.Fatalf("providers = %v", q.Providers)
 	}
@@ -425,36 +449,41 @@ func TestSearchAllAndListAggregation(t *testing.T) {
 		}
 	}
 
-	resAll := svc.Search(ctx, SearchParams{Query: "q", Provider: "all"})
-	allQ := resAll.StructuredContent.Queries[0]
-	if allQ.Provider != "all" || len(allQ.Providers) != 2 || allQ.Providers[0] != "testagg-a" || allQ.Providers[1] != "testagg-c" {
-		t.Fatalf("all provider should include failing available provider: %+v", allQ)
+	// The merged list is truncated to the requested count.
+	resShort := svc.Search(ctx, SearchParams{Query: "q", NumResults: 2, DomainFilter: []string{"a.test", "c.test"}})
+	if resShort.IsError {
+		t.Fatalf("unexpected error: %s", resShort.Error)
+	}
+	if got := resShort.StructuredContent.Queries[0].Results; len(got) != 2 || got[1].URL != "https://a.test/2" {
+		t.Fatalf("numResults must truncate the merged list: %+v", got)
 	}
 
-	resFail := svc.Search(ctx, SearchParams{Query: "q", Provider: []any{"testagg-b"}})
-	if !resFail.IsError || !strings.Contains(resFail.Error, "Selected-provider search failed") || !strings.Contains(resFail.Error, "beta failed") {
-		t.Fatalf("all-failed list should error, got isError=%v error=%q", resFail.IsError, resFail.Error)
+	// Inline content only reaches the text when the caller asked for it.
+	resContent := svc.Search(ctx, SearchParams{Query: "q", IncludeContent: true})
+	if resContent.IsError {
+		t.Fatalf("unexpected error: %s", resContent.Error)
 	}
-	if resFail.StructuredContent == nil || len(resFail.StructuredContent.Queries) != 1 {
-		t.Fatalf("all-failed search must keep query structured errors")
+	if !strings.Contains(contentText(resContent), "## Inline content") || !strings.Contains(contentText(resContent), "c content") {
+		t.Fatalf("inline content missing from text: %q", contentText(resContent))
 	}
-	if resFail.StructuredContent.Queries[0].Error == nil || !strings.Contains(*resFail.StructuredContent.Queries[0].Error, "beta failed") {
-		t.Fatalf("structured query error missing: %+v", resFail.StructuredContent.Queries[0])
+
+	// A single contributing provider reads as a plain answer with no labels.
+	svcOne := newTestService(t, MapConfig{KeySearchProviders: "testagg-a"}, Options{})
+	resOne := svcOne.Search(ctx, SearchParams{Query: "q"})
+	if resOne.IsError {
+		t.Fatalf("unexpected error: %s", resOne.Error)
+	}
+	if got := resOne.StructuredContent.Queries[0].Answer; got != "answer A" {
+		t.Fatalf("single provider answer = %q, want the plain answer", got)
 	}
 
 	registerTestSearchProvider(t, "testagg-off", "Off", func(context.Context, *Service) bool { return false }, func(context.Context, *Service, string, providerSearchOptions) (providerSearchResponse, error) {
 		return providerSearchResponse{}, errors.New("not available")
 	})
 	svcNone := newTestService(t, MapConfig{KeySearchProviders: "testagg-off"}, Options{})
-	resNone := svcNone.Search(ctx, SearchParams{Query: "q", Provider: "all"})
-	if !resNone.IsError || !strings.Contains(resNone.Error, `No configured search provider available for provider "all"`) {
-		t.Fatalf("all with no available providers should error, got isError=%v error=%q", resNone.IsError, resNone.Error)
-	}
-
-	svcComma := newTestService(t, MapConfig{KeySearchProviders: "testagg-a,testagg-c"}, Options{})
-	resComma := svcComma.Search(ctx, SearchParams{Query: "q", Provider: "testagg-a,testagg-c"})
-	if resComma.IsError || resComma.StructuredContent.Queries[0].Provider != "all" || len(resComma.StructuredContent.Queries[0].Providers) != 2 {
-		t.Fatalf("comma provider list should aggregate: %+v", resComma.StructuredContent)
+	resNone := svcNone.Search(ctx, SearchParams{Query: "q"})
+	if !resNone.IsError || !strings.Contains(resNone.Error, "No enabled search provider is usable") {
+		t.Fatalf("all unavailable should error, got isError=%v error=%q", resNone.IsError, resNone.Error)
 	}
 }
 
@@ -609,7 +638,7 @@ func TestSearchCredentialsNotLeaked(t *testing.T) {
 		t.Fatalf("credential leaked into result or logs")
 	}
 	missingSvc := newTestService(t, MapConfig{KeySearchProviders: "brave"}, Options{})
-	resMissing := missingSvc.Search(context.Background(), SearchParams{Query: "q", Provider: "brave"})
+	resMissing := missingSvc.Search(context.Background(), SearchParams{Query: "q"})
 	if !resMissing.IsError || !strings.Contains(resMissing.Error, "WEB_TOOLS_BRAVE_API_KEY") {
 		t.Fatalf("missing key error should name config key, got %q", resMissing.Error)
 	}

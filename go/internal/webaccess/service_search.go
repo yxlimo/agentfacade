@@ -1,40 +1,28 @@
 package webaccess
 
+// service_search.go owns web_search dispatch. Which providers run, in what
+// order and whether they run concurrently is configuration
+// (WEB_TOOLS_SEARCH_PROVIDERS), never a call argument: the model sees one
+// aggregated tool and a normalized result list.
+
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
 	"time"
-
-	"crypto/rand"
-	"encoding/hex"
 )
 
 const searchQueryConcurrency = 3
 
-type selectionKind int
-
-const (
-	selAll selectionKind = iota
-	selAuto
-	selSingle
-	selList
-)
-
-type providerSelection struct {
-	kind   selectionKind
-	single string
-	names  []string
-}
-
 type searchedAggregate struct {
-	Provider      string
 	Providers     []string
 	Answer        string
 	Results       []SearchHit
-	InlineContent []inlineContent
+	InlineContent []InlineContent
 }
 
 type providerFailure struct {
@@ -43,18 +31,19 @@ type providerFailure struct {
 }
 
 // Search executes web_search across one or more queries. Query concurrency is
-// capped at 3; inside a query providers run concurrently and a failing source
-// is recorded in its own error field without dragging down the rest.
+// capped at 3; inside a query every enabled provider runs concurrently and a
+// failing source is recorded in its own error field without dragging down the
+// others.
 func (s *Service) Search(ctx context.Context, p SearchParams) SearchResult {
 	queries := normalizeQueryList(p)
 	if len(queries) == 0 {
 		return searchErrorResult(noQueryMessage(p))
 	}
-	selection, err := s.resolveSelection(ctx, p.Provider)
-	if err != nil {
-		return searchErrorResult(err.Error())
+	providers, selectionErr := s.aggregateProviders(ctx)
+	if selectionErr != nil {
+		return searchErrorResult(selectionErr.Error())
 	}
-	opts := providerSearchOptions{
+	req := SearchRequest{
 		NumResults:     s.maxResults(ctx, p.NumResults),
 		IncludeContent: p.IncludeContent,
 		RecencyFilter:  normalizeRecency(p.RecencyFilter),
@@ -79,38 +68,37 @@ func (s *Service) Search(ctx context.Context, p SearchParams) SearchResult {
 			case sem <- struct{}{}:
 				defer func() { <-sem }()
 			case <-ctx.Done():
-				outcomes[i] = queryOutcome{result: failedQueryResult(query, selection, errAborted.Error())}
+				outcomes[i] = queryOutcome{result: failedQueryResult(query, providers, errAborted.Error())}
 				return
 			}
 			if ctx.Err() != nil {
-				outcomes[i] = queryOutcome{result: failedQueryResult(query, selection, errAborted.Error())}
+				outcomes[i] = queryOutcome{result: failedQueryResult(query, providers, errAborted.Error())}
 				return
 			}
-			agg, runErr := s.runSelection(ctx, query, opts, selection)
+			agg, runErr := s.runAggregate(ctx, query, req, providers)
 			if runErr != nil {
-				outcomes[i] = queryOutcome{result: failedQueryResult(query, selection, runErr.Error())}
+				outcomes[i] = queryOutcome{result: failedQueryResult(query, providers, runErr.Error())}
 				return
 			}
-			if opts.IncludeContent {
-				s.enrichInlineContent(ctx, &agg, opts)
+			if req.IncludeContent {
+				s.enrichInlineContent(ctx, &agg, req)
 			}
 			hits := agg.Results
 			if hits == nil {
 				hits = []SearchHit{}
 			}
-			providers := agg.Providers
-			if providers == nil {
-				providers = []string{}
+			providerIDs := agg.Providers
+			if providerIDs == nil {
+				providerIDs = []string{}
 			}
 			entry := SearchQueryStructured{
 				Query:     query,
 				Answer:    agg.Answer,
 				Error:     nil,
-				Provider:  agg.Provider,
-				Providers: providers,
+				Providers: providerIDs,
 				Results:   hits,
 			}
-			outcomes[i] = queryOutcome{result: entry, answerText: buildQueryAnswerText(query, agg, opts)}
+			outcomes[i] = queryOutcome{result: entry, answerText: buildQueryAnswerText(query, agg, req)}
 		}(i, query)
 	}
 	wg.Wait()
@@ -161,27 +149,17 @@ func searchErrorResult(msg string) SearchResult {
 	}
 }
 
-func failedQueryResult(query string, selection providerSelection, msg string) SearchQueryStructured {
-	return SearchQueryStructured{
-		Query:    query,
-		Answer:   "",
-		Error:    &msg,
-		Provider: failedProviderLabel(selection),
-		Results:  []SearchHit{},
+func failedQueryResult(query string, providers []*Provider, msg string) SearchQueryStructured {
+	ids := make([]string, 0, len(providers))
+	for _, p := range providers {
+		ids = append(ids, p.Descriptor.ID)
 	}
-}
-
-func failedProviderLabel(sel providerSelection) string {
-	switch sel.kind {
-	case selSingle:
-		if sel.single != "" {
-			return sel.single
-		}
-		return "all"
-	case selAuto:
-		return ""
-	default:
-		return "all"
+	return SearchQueryStructured{
+		Query:     query,
+		Answer:    "",
+		Error:     &msg,
+		Providers: ids,
+		Results:   []SearchHit{},
 	}
 }
 
@@ -227,302 +205,98 @@ func noQueryMessage(p SearchParams) string {
 	return problem + `. Send queries as an array of non-empty strings, e.g. {"queries":["first angle","second angle"]}.`
 }
 
-// resolveSelection parses provider into all/auto/single/list and validates
-// names against the implemented pool and the enabled provider list.
-func (s *Service) resolveSelection(ctx context.Context, raw any) (providerSelection, error) {
+// aggregateProviders resolves the concurrent provider set from configuration.
+// The enabled list decides the order and the membership; an unimplemented id is
+// skipped, an unusable one is skipped with its reason kept for the error that
+// fires when nothing at all can run.
+func (s *Service) aggregateProviders(ctx context.Context) ([]*Provider, error) {
 	enabled := s.enabledSearchProviders(ctx)
-	implementedEnabled := make([]string, 0, len(enabled))
+	implemented := make([]*Provider, 0, len(enabled))
 	for _, id := range enabled {
-		if isSupportedSearchProvider(id) {
-			implementedEnabled = append(implementedEnabled, id)
+		if p, ok := providerByID(id); ok {
+			implemented = append(implemented, p)
 		}
 	}
-	parsed, err := parseProviderArg(raw)
-	if err != nil {
-		return providerSelection{}, err
+	if len(implemented) == 0 {
+		return nil, fmt.Errorf("No configured search provider available. Set %s to one or more of: %s", KeySearchProviders, strings.Join(DefaultSearchProviders[:], ", "))
 	}
-	switch parsed.kind {
-	case selAll, selAuto:
-		if len(implementedEnabled) == 0 {
-			return providerSelection{}, fmt.Errorf("No configured search provider available. Set %s to one or more of: %s", KeySearchProviders, strings.Join(DefaultSearchProviders[:], ", "))
-		}
-		return providerSelection{kind: parsed.kind, names: implementedEnabled}, nil
-	case selSingle:
-		if err := s.validateExplicitProvider(parsed.single, enabled); err != nil {
-			return providerSelection{}, err
-		}
-		return providerSelection{kind: selSingle, single: parsed.single, names: []string{parsed.single}}, nil
-	case selList:
-		for _, name := range parsed.names {
-			if err := s.validateExplicitProvider(name, enabled); err != nil {
-				return providerSelection{}, err
-			}
-		}
-		return providerSelection{kind: selList, names: parsed.names}, nil
-	}
-	return providerSelection{}, fmt.Errorf("No configured search provider available")
-}
-
-func (s *Service) validateExplicitProvider(name string, enabled []string) error {
-	if !isSupportedSearchProvider(name) {
-		if unsupportedSearchProviders[name] {
-			return fmt.Errorf("search provider %q is not supported in this build (trimmed from the Go port)", name)
-		}
-		return fmt.Errorf("Unknown search provider %q. Use auto, all, or one or more of: %s", name, strings.Join(DefaultSearchProviders[:], ", "))
-	}
-	for _, e := range enabled {
-		if e == name {
-			return nil
-		}
-	}
-	return fmt.Errorf("search provider %q is not enabled; add it to %s", name, KeySearchProviders)
-}
-
-type parsedProviderArg struct {
-	kind   selectionKind
-	single string
-	names  []string
-}
-
-func parseProviderArg(raw any) (parsedProviderArg, error) {
-	if raw == nil {
-		return parsedProviderArg{kind: selAll}, nil
-	}
-	switch v := raw.(type) {
-	case string:
-		return parseProviderString(v)
-	case []string:
-		return providerNameList(v)
-	case []any:
-		names := make([]string, 0, len(v))
-		for _, item := range v {
-			str, ok := item.(string)
-			if !ok {
-				return parsedProviderArg{}, fmt.Errorf("provider must be a string or array of strings")
-			}
-			names = append(names, str)
-		}
-		return providerNameList(names)
-	default:
-		return parsedProviderArg{}, fmt.Errorf("provider must be a string or array of strings")
-	}
-}
-
-func parseProviderString(raw string) (parsedProviderArg, error) {
-	trimmed := strings.TrimSpace(strings.ToLower(raw))
-	if trimmed == "" {
-		return parsedProviderArg{kind: selAll}, nil
-	}
-	if trimmed == "auto" {
-		return parsedProviderArg{kind: selAuto}, nil
-	}
-	if trimmed == "all" {
-		return parsedProviderArg{kind: selAll}, nil
-	}
-	if strings.HasPrefix(trimmed, "[") {
-		var names []string
-		if err := json.Unmarshal([]byte(trimmed), &names); err != nil {
-			return parsedProviderArg{}, fmt.Errorf("provider must be a provider name or comma-separated names; the given value is not valid JSON")
-		}
-		return providerNameList(names)
-	}
-	if strings.Contains(trimmed, ",") {
-		parts := strings.Split(trimmed, ",")
-		names := make([]string, 0, len(parts))
-		for _, part := range parts {
-			if name := strings.TrimSpace(part); name != "" {
-				names = append(names, name)
-			}
-		}
-		return providerNameList(names)
-	}
-	return parsedProviderArg{kind: selSingle, single: trimmed, names: []string{trimmed}}, nil
-}
-
-func providerNameList(names []string) (parsedProviderArg, error) {
-	clean := make([]string, 0, len(names))
-	for _, raw := range names {
-		name := strings.ToLower(strings.TrimSpace(raw))
-		if name == "" {
+	usable := make([]*Provider, 0, len(implemented))
+	reasons := make([]string, 0, len(implemented))
+	for _, p := range implemented {
+		availability := p.available(ctx, s.callFor(ctx, p))
+		if availability.Available {
+			usable = append(usable, p)
 			continue
 		}
-		if name == "auto" || name == "all" {
-			return parsedProviderArg{}, fmt.Errorf(`"auto" and "all" cannot be combined with provider names`)
+		reason := availability.Reason
+		if reason == "" {
+			reason = providerLabelOf(p.Descriptor.ID) + ": not available"
 		}
-		clean = append(clean, name)
+		reasons = append(reasons, reason)
 	}
-	if len(clean) == 0 {
-		return parsedProviderArg{}, fmt.Errorf("provider list must not be empty")
+	if len(usable) == 0 {
+		return nil, fmt.Errorf("No enabled search provider is usable:\n  - %s", strings.Join(reasons, "\n  - "))
 	}
-	return parsedProviderArg{kind: selList, names: clean}, nil
-}
-
-func (s *Service) runSelection(ctx context.Context, query string, opts providerSearchOptions, sel providerSelection) (searchedAggregate, error) {
-	switch sel.kind {
-	case selSingle:
-		return s.runSingleProvider(ctx, query, opts, sel.names[0])
-	case selAuto:
-		return s.runAutoProviders(ctx, query, opts, sel.names)
-	case selList:
-		return s.runProvidersConcurrently(ctx, query, opts, sel.names, false)
-	default:
-		return s.runProvidersConcurrently(ctx, query, opts, sel.names, true)
-	}
+	return usable, nil
 }
 
 func (s *Service) providerContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(ctx, s.searchTimeout(ctx))
 }
 
-func (s *Service) runSingleProvider(ctx context.Context, query string, opts providerSearchOptions, id string) (searchedAggregate, error) {
-	p, ok := searchProviderRegistry[id]
-	if !ok {
-		return searchedAggregate{}, fmt.Errorf("Unknown search provider %q", id)
-	}
-	pctx, cancel := s.providerContext(ctx)
-	defer cancel()
-	resp, err := p.Search(pctx, s, query, opts)
-	if err != nil {
-		if ctx.Err() != nil {
-			return searchedAggregate{}, errAborted
-		}
-		return searchedAggregate{}, err
-	}
-	hits := applyDomainFilter(resp.Results, opts.DomainFilter)
-	if hits == nil {
-		hits = []SearchHit{}
-	}
-	return searchedAggregate{
-		Provider:      id,
-		Providers:     []string{id},
-		Answer:        resp.Answer,
-		Results:       hits,
-		InlineContent: resp.InlineContent,
-	}, nil
-}
-
-func (s *Service) runAutoProviders(ctx context.Context, query string, opts providerSearchOptions, names []string) (searchedAggregate, error) {
-	failures := make([]providerFailure, 0)
-	var firstEmpty *searchedAggregate
-	for _, id := range names {
-		if ctx.Err() != nil {
-			return searchedAggregate{}, errAborted
-		}
-		p, ok := searchProviderRegistry[id]
-		if !ok || !p.available(ctx, s) {
-			continue
-		}
-		pctx, cancel := s.providerContext(ctx)
-		resp, err := p.Search(pctx, s, query, opts)
-		cancel()
-		if err != nil {
-			if ctx.Err() != nil {
-				return searchedAggregate{}, errAborted
-			}
-			failures = append(failures, providerFailure{Provider: id, Err: err.Error()})
-			continue
-		}
-		hits := applyDomainFilter(resp.Results, opts.DomainFilter)
-		if hits == nil {
-			hits = []SearchHit{}
-		}
-		agg := searchedAggregate{
-			Provider:      id,
-			Providers:     []string{id},
-			Answer:        resp.Answer,
-			Results:       hits,
-			InlineContent: resp.InlineContent,
-		}
-		if len(hits) > 0 || strings.TrimSpace(resp.Answer) != "" {
-			return agg, nil
-		}
-		if firstEmpty == nil {
-			copyAgg := agg
-			firstEmpty = &copyAgg
-		}
-	}
-	if firstEmpty != nil {
-		return *firstEmpty, nil
-	}
-	if len(failures) > 0 {
-		return searchedAggregate{}, fmt.Errorf("Auto provider search failed:\n  - %s", formatProviderFailures(failures))
-	}
-	return searchedAggregate{}, fmt.Errorf("No search provider available. Set %s and configure at least one provider credential", KeySearchProviders)
-}
-
-func (s *Service) runProvidersConcurrently(ctx context.Context, query string, opts providerSearchOptions, names []string, filterAvailable bool) (searchedAggregate, error) {
+// runAggregate calls every provider in the concurrent set for one query, merges
+// their results by URL, applies the domain filter and truncates to the requested
+// count. One failing provider never removes another provider's results.
+func (s *Service) runAggregate(ctx context.Context, query string, req SearchRequest, providers []*Provider) (searchedAggregate, error) {
+	req.Query = query
 	type slot struct {
-		id   string
-		resp providerSearchResponse
-		err  error
-		ran  bool
-	}
-	providers := names
-	if filterAvailable {
-		providers = make([]string, 0, len(names))
-		for _, id := range names {
-			p, ok := searchProviderRegistry[id]
-			if !ok {
-				continue
-			}
-			if p.available(ctx, s) {
-				providers = append(providers, id)
-			}
-		}
-	}
-	if len(providers) == 0 {
-		if filterAvailable {
-			return searchedAggregate{}, fmt.Errorf("No configured search provider available for provider \"all\"")
-		}
-		return searchedAggregate{}, fmt.Errorf("Selected-provider search failed: no providers selected")
+		provider *Provider
+		resp     SearchResponse
+		err      error
 	}
 	slots := make([]slot, len(providers))
 	var wg sync.WaitGroup
-	for i, id := range providers {
-		p, ok := searchProviderRegistry[id]
-		if !ok {
-			slots[i] = slot{id: id, err: fmt.Errorf("Unknown search provider %q", id)}
-			continue
-		}
+	for i, p := range providers {
 		wg.Add(1)
-		go func(i int, id string, p *searchProvider) {
+		go func(i int, p *Provider) {
 			defer wg.Done()
+			call := s.callFor(ctx, p)
 			pctx, cancel := s.providerContext(ctx)
 			defer cancel()
-			resp, err := p.Search(pctx, s, query, opts)
-			slots[i] = slot{id: id, resp: resp, err: err, ran: true}
-		}(i, id, p)
+			resp, err := p.Search(pctx, call, req)
+			slots[i] = slot{provider: p, resp: resp, err: err}
+		}(i, p)
 	}
 	wg.Wait()
 	if ctx.Err() != nil {
 		return searchedAggregate{}, errAborted
 	}
+
 	successes := make([]slot, 0, len(slots))
 	failures := make([]providerFailure, 0)
 	for _, sl := range slots {
 		if sl.err != nil {
-			failures = append(failures, providerFailure{Provider: sl.id, Err: sl.err.Error()})
+			failures = append(failures, providerFailure{Provider: sl.provider.Descriptor.ID, Err: sl.err.Error()})
 			continue
 		}
 		successes = append(successes, sl)
 	}
 	if len(successes) == 0 {
-		label := "All-provider"
-		if !filterAvailable {
-			label = "Selected-provider"
-		}
-		return searchedAggregate{}, fmt.Errorf("%s search failed:\n  - %s", label, formatProviderFailures(failures))
+		return searchedAggregate{}, fmt.Errorf("All search providers failed:\n  - %s", formatProviderFailures(failures))
 	}
 
-	var merged []SearchHit
+	merged := make([]SearchHit, 0)
 	seenURLs := map[string]bool{}
-	inline := make([]inlineContent, 0)
+	inline := make([]InlineContent, 0)
 	seenInline := map[string]bool{}
 	providerIDs := make([]string, 0, len(successes))
 	answerSections := make([]string, 0, len(successes)+1)
+	// A single contributing provider reads as the plain answer; several are
+	// labelled so a caller can tell which source said what.
+	labelSections := len(successes) > 1 || len(failures) > 0
 	for _, sl := range successes {
-		providerIDs = append(providerIDs, sl.id)
-		label := searchProviderLabel(sl.id)
+		providerIDs = append(providerIDs, sl.provider.Descriptor.ID)
+		label := providerLabelOf(sl.provider.Descriptor.ID)
 		answer := sl.resp.Answer
 		if strings.TrimSpace(answer) == "" {
 			if len(sl.resp.Results) > 0 {
@@ -531,8 +305,12 @@ func (s *Service) runProvidersConcurrently(ctx context.Context, query string, op
 				answer = "(No answer text returned.)"
 			}
 		}
-		answerSections = append(answerSections, "## "+label+"\n\n"+answer)
-		for _, hit := range applyDomainFilter(sl.resp.Results, opts.DomainFilter) {
+		if labelSections {
+			answerSections = append(answerSections, "## "+label+"\n\n"+answer)
+		} else {
+			answerSections = append(answerSections, answer)
+		}
+		for _, hit := range applyDomainFilter(sl.resp.Results, req.DomainFilter) {
 			if hit.URL == "" || seenURLs[hit.URL] {
 				continue
 			}
@@ -550,33 +328,37 @@ func (s *Service) runProvidersConcurrently(ctx context.Context, query string, op
 	if len(failures) > 0 {
 		lines := make([]string, 0, len(failures))
 		for _, f := range failures {
-			lines = append(lines, "- **"+searchProviderLabel(f.Provider)+":** "+f.Err)
+			lines = append(lines, "- **"+providerLabelOf(f.Provider)+":** "+f.Err)
 		}
 		answerSections = append(answerSections, "## Provider errors\n\n"+strings.Join(lines, "\n"))
 	}
-	if merged == nil {
-		merged = []SearchHit{}
-	}
 	return searchedAggregate{
-		Provider:      "all",
 		Providers:     providerIDs,
 		Answer:        strings.Join(answerSections, "\n\n"),
-		Results:       merged,
+		Results:       truncateHits(merged, req.NumResults),
 		InlineContent: inline,
 	}, nil
+}
+
+// truncateHits caps the merged result list at the requested count.
+func truncateHits(hits []SearchHit, limit int) []SearchHit {
+	if limit <= 0 || len(hits) <= limit {
+		return hits
+	}
+	return hits[:limit]
 }
 
 func formatProviderFailures(failures []providerFailure) string {
 	lines := make([]string, 0, len(failures))
 	for _, f := range failures {
-		lines = append(lines, searchProviderLabel(f.Provider)+": "+f.Err)
+		lines = append(lines, providerLabelOf(f.Provider)+": "+f.Err)
 	}
 	return strings.Join(lines, "\n  - ")
 }
 
-func buildQueryAnswerText(query string, agg searchedAggregate, opts providerSearchOptions) string {
+func buildQueryAnswerText(query string, agg searchedAggregate, req SearchRequest) string {
 	body := agg.Answer
-	if len(agg.InlineContent) > 0 && opts.IncludeContent {
+	if len(agg.InlineContent) > 0 && req.IncludeContent {
 		sections := make([]string, 0, len(agg.InlineContent))
 		for _, ic := range agg.InlineContent {
 			content := truncateChars(ic.Content, defaultInlineContent)

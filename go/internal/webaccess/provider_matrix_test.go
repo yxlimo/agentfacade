@@ -324,7 +324,6 @@ func TestSearchProviderRequestParseMatrix(t *testing.T) {
 			svc := newTestService(t, tc.cfg(srv.URL), Options{})
 			params := SearchParams{
 				Query:         "matrix query",
-				Provider:      tc.id,
 				DomainFilter:  []string{"allowed.test"},
 				RecencyFilter: "week",
 				Objective:     "objective x",
@@ -343,8 +342,8 @@ func TestSearchProviderRequestParseMatrix(t *testing.T) {
 			if q.Error != nil {
 				t.Fatalf("%s query error: %s", tc.id, *q.Error)
 			}
-			if q.Provider != tc.id {
-				t.Fatalf("%s provider field = %q", tc.id, q.Provider)
+			if len(q.Providers) != 1 || q.Providers[0] != tc.id {
+				t.Fatalf("%s provider field = %v", tc.id, q.Providers)
 			}
 			if len(q.Results) == 0 || q.Results[0].URL != tc.wantURL {
 				t.Fatalf("%s results = %+v, want first url %s", tc.id, q.Results, tc.wantURL)
@@ -387,7 +386,7 @@ func TestSearchProviderErrorMappingMatrix(t *testing.T) {
 				cfg = matrixConfig(id, srv.URL, nil)
 			}
 			svc := newTestService(t, cfg, Options{})
-			res := svc.Search(context.Background(), SearchParams{Query: "q", Provider: id})
+			res := svc.Search(context.Background(), SearchParams{Query: "q"})
 			if !res.IsError || !strings.Contains(res.Error, "API error 500") {
 				t.Fatalf("%s expected API error 500 mapping, got isError=%v error=%q", id, res.IsError, res.Error)
 			}

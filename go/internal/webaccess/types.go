@@ -46,14 +46,10 @@ type SearchParams struct {
 	RecencyFilter  string   `json:"recencyFilter,omitempty"`
 	DomainFilter   []string `json:"domainFilter,omitempty"`
 	Category       string   `json:"category,omitempty"`
-	// Provider accepts a string ("auto", "all", comma-separated names, JSON
-	// string array) or a string array. Direct Go callers may set either shape.
-	Provider any `json:"provider,omitempty"`
 }
 
-// UnmarshalJSON repairs the shapes models commonly send: provider may be a
-// JSON-stringified array or a comma list, and stringified queries/domainFilter
-// arrays are parsed by the shared tool-argument repair.
+// UnmarshalJSON repairs the shapes models commonly send: stringified
+// queries/domainFilter arrays are parsed by the shared tool-argument repair.
 func (p *SearchParams) UnmarshalJSON(data []byte) error {
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
@@ -72,16 +68,6 @@ func (p *SearchParams) UnmarshalJSON(data []byte) error {
 	}
 	type alias SearchParams
 	var out alias
-	if raw, ok := fixed["provider"]; ok {
-		decoded, perr := decodeProviderRaw(raw)
-		if perr != nil {
-			return perr
-		}
-		if decoded != nil {
-			out.Provider = decoded
-		}
-		delete(fixed, "provider")
-	}
 	rest, err := json.Marshal(fixed)
 	if err != nil {
 		return err
@@ -91,28 +77,6 @@ func (p *SearchParams) UnmarshalJSON(data []byte) error {
 	}
 	*p = SearchParams(out)
 	return nil
-}
-
-func decodeProviderRaw(raw json.RawMessage) (any, error) {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return nil, nil
-	}
-	if trimmed[0] == '"' {
-		var s string
-		if err := json.Unmarshal(trimmed, &s); err != nil {
-			return nil, fmt.Errorf("provider must be a string or array of strings")
-		}
-		return s, nil
-	}
-	if trimmed[0] == '[' {
-		var arr []string
-		if err := json.Unmarshal(trimmed, &arr); err != nil {
-			return nil, fmt.Errorf("provider must be a string or array of strings")
-		}
-		return arr, nil
-	}
-	return nil, fmt.Errorf("provider must be a string or array of strings")
 }
 
 // FetchParams is the web_fetch tool input contract. Only readable and raw
@@ -166,7 +130,6 @@ type SearchQueryStructured struct {
 	Query     string      `json:"query"`
 	Answer    string      `json:"answer"`
 	Error     *string     `json:"error"`
-	Provider  string      `json:"provider,omitempty"`
 	Providers []string    `json:"providers,omitempty"`
 	Results   []SearchHit `json:"results"`
 }

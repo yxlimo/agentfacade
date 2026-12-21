@@ -145,13 +145,6 @@ func webSearchToolDef() map[string]any {
 				"category":       map[string]any{"type": "string", "description": "Search category"},
 				"objective":      map[string]any{"type": "string", "description": "Search objective"},
 				"model":          map[string]any{"type": "string", "description": "Provider model hint"},
-				"provider": map[string]any{
-					"anyOf": []any{
-						map[string]any{"type": "string"},
-						map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-					},
-					"description": "Provider name, comma list, auto, all or array",
-				},
 			},
 		},
 	}
@@ -172,4 +165,3 @@ func webFetchToolDef() map[string]any {
 		},
 	}
 }
-

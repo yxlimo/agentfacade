@@ -61,8 +61,8 @@ func legacySessionForTest(t *testing.T, p *Proxy, serverID string) (map[string]s
 		t.Fatalf("initialize error = %v", payload["error"])
 	}
 	headers := map[string]string{
-		"Content-Type":      "application/json",
-		"Accept":            "application/json, text/event-stream",
+		"Content-Type":         "application/json",
+		"Accept":               "application/json, text/event-stream",
 		"Mcp-Protocol-Version": "2024-11-05",
 	}
 	if sid := rr.Header().Get(HeaderSessionID); sid != "" {
@@ -106,6 +106,36 @@ func toolNamesOfResult(t *testing.T, payload map[string]any) []string {
 		names = append(names, name)
 	}
 	return names
+}
+
+func TestBuiltinWebSearchSchemaHasNoProvider(t *testing.T) {
+	clearWebToolsEnvForTest(t)
+	cfg := webaccess.MapConfig{
+		webaccess.KeySearchProviders:   "searxng",
+		webaccess.KeySearxngURL:        "http://127.0.0.1:8888",
+		webaccess.KeyAllowPrivateHosts: "true",
+	}
+	p, _ := newBuiltinTestProxy(t, cfg, nil)
+	code, payload, raw := legacyCallForTest(t, p, "web", 2, "tools/list", map[string]any{})
+	if code != http.StatusOK || payload["error"] != nil {
+		t.Fatalf("tools/list status=%d payload=%v", code, payload)
+	}
+	result, _ := payload["result"].(map[string]any)
+	tools, _ := result["tools"].([]any)
+	if len(tools) != 1 {
+		t.Fatalf("tools = %v", tools)
+	}
+	tool, _ := tools[0].(map[string]any)
+	schema, _ := tool["inputSchema"].(map[string]any)
+	props, _ := schema["properties"].(map[string]any)
+	if _, ok := props["provider"]; ok {
+		t.Fatalf("web_search schema still exposes provider: %s", raw)
+	}
+	for _, key := range []string{"query", "queries", "numResults", "includeContent", "recencyFilter", "domainFilter", "category", "objective", "model"} {
+		if _, ok := props[key]; !ok {
+			t.Fatalf("web_search schema missing %q: %s", key, raw)
+		}
+	}
 }
 
 func TestBuiltinMcpToolsListGatedByLiveConfig(t *testing.T) {
