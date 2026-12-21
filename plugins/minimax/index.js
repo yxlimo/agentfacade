@@ -291,18 +291,6 @@ function base64UrlDecodePure(text) {
   }
   return bytesToUtf8(bytes);
 }
-function base64UrlEncodeBytes(bytes) {
-  let out = "";
-  for (let i = 0; i < bytes.length; i += 3) {
-    const a = bytes[i];
-    const b = i + 1 < bytes.length ? bytes[i + 1] : 0;
-    const c = i + 2 < bytes.length ? bytes[i + 2] : 0;
-    out += B64[a >> 2] + B64[((a & 3) << 4) | (b >> 4)];
-    if (i + 1 < bytes.length) out += B64[((b & 15) << 2) | (c >> 6)];
-    if (i + 2 < bytes.length) out += B64[c & 63];
-  }
-  return out.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
 function formBody(pairs) {
   return pairs.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join("&");
 }
@@ -1405,70 +1393,54 @@ async function sessionFromGrant(host, grant, previous) {
     ...(grant.accountId ? { accountId: grant.accountId } : {}),
   };
 }
-async function sha256Base64Url(host, text) {
-  const fn = host?.crypto?.sha256;
-  if (typeof fn !== "function") {
-    throw new MinimaxError("宿主未提供 crypto.sha256 原语，无法生成 PKCE 挑战（见偏离条4）", "config", 500);
-  }
-  const v = fn.call(host.crypto, text);
-  const digest = v && typeof v.then === "function" ? await v : v;
-  // 原语回 digest 的三种常见形状都认：base64url 字符串、hex 字符串、字节数组。
-  if (typeof digest === "string") {
-    if (/^[0-9a-fA-F]{64}$/.test(digest)) {
-      const bytes = [];
-      for (let i = 0; i < digest.length; i += 2) bytes.push(parseInt(digest.slice(i, i + 2), 16));
-      return base64UrlEncodeBytes(bytes);
-    }
-    return digest.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  }
-  if (Array.isArray(digest) || digest instanceof Uint8Array) return base64UrlEncodeBytes([...digest]);
-  throw new MinimaxError("host.crypto.sha256 返回了不认得的形状", "config", 500);
-}
-async function codeVerifierOf(host) {
-  const rb = host?.crypto?.randomBytes;
-  if (typeof rb === "function") {
-    const v = rb.call(host.crypto, 32);
-    const bytes = v && typeof v.then === "function" ? await v : v;
-    if (Array.isArray(bytes) || bytes instanceof Uint8Array) return base64UrlEncodeBytes([...bytes]);
-    if (typeof bytes === "string") return bytes;
-  }
-  if (typeof host?.uuid === "function") {
-    // 宿主 uuid 是 crypto/rand 出的（go pluginrt newUUID 同源），64 字符 verifier 合 RFC 7636 字符集。
-    return String(host.uuid()).replace(/-/g, "") + String(host.uuid()).replace(/-/g, "");
-  }
-  throw new MinimaxError("宿主未提供随机源（host.uuid），无法生成 PKCE verifier", "config", 500);
-}
 // device.ts startDeviceAuthorization：RFC 8628 + PKCE S256。
+// PKCE 与 device code 请求由宿主标准 OAuth 核心（x/oauth2）执行；插件只保留
+// Minimax 的 audience 扩展参数与响应字段映射。
 async function startDeviceAuthorization(host) {
   const region = await regionOf(host);
   const origin = await oauthOriginOf(host, region);
-  const codeVerifier = await codeVerifierOf(host);
-  const codeChallenge = await sha256Base64Url(host, codeVerifier);
-  const r = await postForm(host, `${origin}/oauth2/device/code`, {
-    client_id: await clientIdOf(host),
-    scope: (await scopesOf(host)).join(" "),
-    audience: await audienceOf(host),
-    code_challenge: codeChallenge,
-    code_challenge_method: "S256",
-  });
-  if (!r.ok) throw new MinimaxError(`device code failed (${r.error ?? `HTTP ${r.status}`})`, "拿不到 device code。", 502);
-  const body = r.body;
-  const userCode = typeof body.user_code === "string" ? body.user_code : "";
-  const deviceCode = typeof body.device_code === "string" ? body.device_code : userCode;
-  const verificationUri =
-    (typeof body.verification_uri === "string" ? body.verification_uri : "") ||
-    (typeof body.verification_url === "string" ? body.verification_url : "");
-  const expiresInSec = typeof body.expires_in === "number" ? body.expires_in : 300;
-  const intervalSec = typeof body.interval === "number" ? body.interval : 5;
+  let pair;
+  try {
+    pair = await host?.oauth?.pkce?.();
+  } catch (err) {
+    throw new MinimaxError(String(err?.message ?? err), "config", 500);
+  }
+  if (!pair?.verifier || !pair?.challenge) {
+    throw new MinimaxError("宿主未提供 host.oauth.pkce，无法生成 PKCE", "config", 500);
+  }
+  let resp;
+  try {
+    resp = await host.oauth.deviceAuthorize({
+      deviceAuthorizationEndpoint: `${origin}/oauth2/device/code`,
+      clientId: await clientIdOf(host),
+      scope: (await scopesOf(host)).join(" "),
+      extraParams: {
+        audience: await audienceOf(host),
+        code_challenge: pair.challenge,
+        code_challenge_method: pair.method || "S256",
+      },
+    });
+  } catch (err) {
+    const message = String(err?.message ?? err);
+    const code = /: ([A-Za-z0-9_.-]+)$/.exec(message)?.[1] ?? message;
+    throw new MinimaxError(`device code failed (${code})`, "拿不到 device code。", 502);
+  }
+  const userCode = typeof resp.userCode === "string" ? resp.userCode : "";
+  const deviceCode = typeof resp.deviceCode === "string" ? resp.deviceCode : userCode;
+  const verificationUri = typeof resp.verificationUri === "string" ? resp.verificationUri : "";
+  const expiresInSec = typeof resp.expiresIn === "number" && resp.expiresIn > 0 ? resp.expiresIn : 300;
+  const intervalSec = typeof resp.interval === "number" && resp.interval > 0 ? resp.interval : 5;
   if (!deviceCode || !userCode || !verificationUri) {
     throw new MinimaxError("invalid device authorization response", "device code 响应格式不对。", 502);
   }
   return {
     deviceCode,
-    codeVerifier,
+    codeVerifier: pair.verifier,
     userCode,
     verificationUri,
-    ...(typeof body.verification_uri_complete === "string" ? { verificationUriComplete: body.verification_uri_complete } : {}),
+    ...(typeof resp.verificationUriComplete === "string" && resp.verificationUriComplete
+      ? { verificationUriComplete: resp.verificationUriComplete }
+      : {}),
     expiresInSec,
     intervalSec,
     ...(deviceCode === userCode ? { pollingParameter: "user_code" } : {}),

@@ -3,10 +3,13 @@ package oauth
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,6 +27,10 @@ type Token struct {
 	ExpiresAtMs  int64  `json:"expiresAtMs"`
 	Scope        string `json:"scope,omitempty"`
 	Issuer       string `json:"issuer,omitempty"`
+	// Extra carries provider extension fields (e.g. org_id, device status)
+	// that the normalized fields above do not model. It never holds the
+	// standard token fields.
+	Extra map[string]any `json:"extra,omitempty"`
 }
 
 // ExchangeRequest is one host.oauth.exchangeCode call: the authorization code
@@ -40,6 +47,7 @@ type ExchangeRequest struct {
 	Resource     string            `json:"resource"`
 	Scope        string            `json:"scope"`
 	ExtraParams  map[string]string `json:"extraParams"`
+	Headers      map[string]string `json:"headers"`
 }
 
 // ExchangeCode redeems an authorization code through oauth2.Config.Exchange, so
@@ -79,7 +87,7 @@ func (s *Service) ExchangeCode(ctx context.Context, req ExchangeRequest) (Token,
 	for key, value := range req.ExtraParams {
 		opts = append(opts, oauth2.SetAuthURLParam(key, value))
 	}
-	tok, err := cfg.Exchange(s.xctx(ctx), req.Code, opts...)
+	tok, err := cfg.Exchange(s.withHeaders(ctx, req.Headers), req.Code, opts...)
 	if err != nil {
 		return Token{}, tokenError("token exchange", err)
 	}
@@ -88,12 +96,13 @@ func (s *Service) ExchangeCode(ctx context.Context, req ExchangeRequest) (Token,
 
 // RefreshRequest is one host.oauth.refresh call.
 type RefreshRequest struct {
-	TokenURL     string `json:"tokenUrl"`
-	RefreshToken string `json:"refreshToken"`
-	ClientID     string `json:"clientId"`
-	ClientSecret string `json:"clientSecret"`
-	AuthMethod   string `json:"authMethod"`
-	Resource     string `json:"resource"`
+	TokenURL     string            `json:"tokenUrl"`
+	RefreshToken string            `json:"refreshToken"`
+	ClientID     string            `json:"clientId"`
+	ClientSecret string            `json:"clientSecret"`
+	AuthMethod   string            `json:"authMethod"`
+	Resource     string            `json:"resource"`
+	Headers      map[string]string `json:"headers"`
 }
 
 // Refresh runs a standard RFC 6749 §6 refresh through x/oauth2's TokenSource.
@@ -121,7 +130,7 @@ func (s *Service) Refresh(ctx context.Context, req RefreshRequest) (Token, error
 			AuthStyle: style,
 		},
 	}
-	ctx = withClient(ctx, s.refreshClient(endpoint.String(), req.Resource))
+	ctx = withClient(ctx, s.refreshClient(endpoint.String(), req.Resource, req.Headers))
 	tok, err := cfg.TokenSource(ctx, &oauth2.Token{RefreshToken: req.RefreshToken}).Token()
 	if err != nil {
 		return Token{}, tokenError("token refresh", err)
@@ -131,17 +140,63 @@ func (s *Service) Refresh(ctx context.Context, req RefreshRequest) (Token, error
 
 // refreshClient returns the service client with the resource-injecting round
 // tripper on top, and keeps the client's redirect policy underneath.
-func (s *Service) refreshClient(tokenURL, resource string) *http.Client {
+func (s *Service) refreshClient(tokenURL, resource string, headers map[string]string) *http.Client {
 	base := s.client
 	out := *base
 	transport := base.Transport
 	if transport == nil {
 		transport = http.DefaultTransport
 	}
-	out.Transport = &resourceTransport{base: transport, tokenURL: tokenURL, resource: resource}
+	transport = &resourceTransport{base: transport, tokenURL: tokenURL, resource: resource}
+	if len(headers) > 0 {
+		transport = &headerTransport{base: transport, headers: headers}
+	}
+	out.Transport = transport
 	return &out
 }
 
+// headerTransport applies plugin-supplied headers (User-Agent, Accept, vendor
+// headers) to SDK-built OAuth requests. The SDKs otherwise use Go's defaults,
+// which some vendor token endpoints reject.
+type headerTransport struct {
+	base    http.RoundTripper
+	headers map[string]string
+}
+
+func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	applyHeaders(req, t.headers)
+	base := t.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	return base.RoundTrip(req)
+}
+
+func applyHeaders(req *http.Request, headers map[string]string) {
+	for key, value := range headers {
+		if strings.TrimSpace(key) == "" || strings.ContainsAny(key, "\r\n") || strings.ContainsAny(value, "\r\n") {
+			continue
+		}
+		req.Header.Set(key, value)
+	}
+}
+
+// withHeaders binds a copy of the service client with extra headers to the
+// context x/oauth2 reads its HTTP client from.
+func (s *Service) withHeaders(ctx context.Context, headers map[string]string) context.Context {
+	if len(headers) == 0 {
+		return s.xctx(ctx)
+	}
+	base := s.client.Transport
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	out := *s.client
+	out.Transport = &headerTransport{base: base, headers: headers}
+	return withClient(ctx, &out)
+}
+
+// withClient binds an HTTP client to the context x/oauth2 reads it from.
 // withClient binds an HTTP client to the context x/oauth2 reads it from.
 func withClient(ctx context.Context, c *http.Client) context.Context {
 	return context.WithValue(ctx, oauth2.HTTPClient, c)
@@ -210,9 +265,11 @@ func sameEndpoint(a *url.URL, raw string) bool {
 
 // DeviceAuthorizeRequest is one host.oauth.deviceAuthorize call.
 type DeviceAuthorizeRequest struct {
-	DeviceAuthorizationEndpoint string `json:"deviceAuthorizationEndpoint"`
-	ClientID                    string `json:"clientId"`
-	Scope                       string `json:"scope"`
+	DeviceAuthorizationEndpoint string            `json:"deviceAuthorizationEndpoint"`
+	ClientID                    string            `json:"clientId"`
+	Scope                       string            `json:"scope"`
+	ExtraParams                 map[string]string `json:"extraParams"`
+	Headers                     map[string]string `json:"headers"`
 }
 
 // DeviceAuthorization is the code pair a device shows to the user.
@@ -240,7 +297,10 @@ func (s *Service) DeviceAuthorize(ctx context.Context, req DeviceAuthorizeReques
 	if req.Scope != "" {
 		opts = append(opts, oauth2.SetAuthURLParam("scope", req.Scope))
 	}
-	resp, err := cfg.DeviceAuth(s.xctx(ctx), opts...)
+	for key, value := range req.ExtraParams {
+		opts = append(opts, oauth2.SetAuthURLParam(key, value))
+	}
+	resp, err := cfg.DeviceAuth(s.withHeaders(ctx, req.Headers), opts...)
 	if err != nil {
 		return DeviceAuthorization{}, tokenError("device authorization", err)
 	}
@@ -249,7 +309,7 @@ func (s *Service) DeviceAuthorize(ctx context.Context, req DeviceAuthorizeReques
 		UserCode:                resp.UserCode,
 		VerificationURI:         resp.VerificationURI,
 		VerificationURIComplete: resp.VerificationURIComplete,
-		ExpiresIn:               int64(time.Until(resp.Expiry).Seconds()),
+		ExpiresIn:               int64(math.Round(time.Until(resp.Expiry).Seconds())),
 		Interval:                resp.Interval,
 	}
 	if out.ExpiresIn > 0 {
@@ -260,14 +320,20 @@ func (s *Service) DeviceAuthorize(ctx context.Context, req DeviceAuthorizeReques
 
 // DeviceAccessTokenRequest is one host.oauth.deviceAccessToken call.
 type DeviceAccessTokenRequest struct {
-	TokenURL     string `json:"tokenUrl"`
-	DeviceCode   string `json:"deviceCode"`
-	ClientID     string `json:"clientId"`
-	ClientSecret string `json:"clientSecret"`
-	AuthMethod   string `json:"authMethod"`
+	TokenURL     string            `json:"tokenUrl"`
+	DeviceCode   string            `json:"deviceCode"`
+	ClientID     string            `json:"clientId"`
+	ClientSecret string            `json:"clientSecret"`
+	AuthMethod   string            `json:"authMethod"`
+	ExtraParams  map[string]string `json:"extraParams"`
+	Headers      map[string]string `json:"headers"`
 }
 
-// DeviceAccessToken polls the token endpoint once with oauth2's device grant.
+// DeviceAccessToken polls the token endpoint once with the RFC 8628 device
+// grant. x/oauth2's DeviceAccessToken loops internally and cannot return
+// authorization_pending to a caller-driven poll, so the single request uses
+// the same form/client-auth rules as the SDK and normalizes the response the
+// same way tokenFrom does.
 func (s *Service) DeviceAccessToken(ctx context.Context, req DeviceAccessTokenRequest) (Token, error) {
 	endpoint, err := parseAbsoluteURL(req.TokenURL)
 	if err != nil {
@@ -280,19 +346,123 @@ func (s *Service) DeviceAccessToken(ctx context.Context, req DeviceAccessTokenRe
 	if err != nil {
 		return Token{}, err
 	}
-	cfg := &oauth2.Config{
-		ClientID:     req.ClientID,
-		ClientSecret: req.ClientSecret,
-		Endpoint: oauth2.Endpoint{
-			TokenURL:  endpoint.String(),
-			AuthStyle: style,
-		},
+	form := url.Values{}
+	form.Set("grant_type", "urn:ietf:params:oauth:grant-type:device_code")
+	form.Set("device_code", req.DeviceCode)
+	if req.ClientID != "" {
+		form.Set("client_id", req.ClientID)
 	}
-	tok, err := cfg.DeviceAccessToken(s.xctx(ctx), &oauth2.DeviceAuthResponse{DeviceCode: req.DeviceCode})
+	if style == oauth2.AuthStyleInParams && req.ClientSecret != "" {
+		form.Set("client_secret", req.ClientSecret)
+	}
+	for key, value := range req.ExtraParams {
+		form.Set(key, value)
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), strings.NewReader(form.Encode()))
+	if err != nil {
+		return Token{}, fmt.Errorf("%w: device token request", ErrConfig)
+	}
+	httpReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	httpReq.Header.Set("Accept", "application/json")
+	if style == oauth2.AuthStyleInHeader {
+		httpReq.SetBasicAuth(url.QueryEscape(req.ClientID), url.QueryEscape(req.ClientSecret))
+	}
+	applyHeaders(httpReq, req.Headers)
+	resp, err := s.client.Do(httpReq)
 	if err != nil {
 		return Token{}, tokenError("device token", err)
 	}
-	return s.tokenFrom(tok), nil
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return Token{}, fmt.Errorf("oauth: device token failed: %w", scrub(err))
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return Token{}, &StatusError{
+			Op:     "device token",
+			Status: resp.StatusCode,
+			Code:   errorCodeFromBody(body),
+		}
+	}
+	return s.tokenFromJSON(body)
+}
+
+// errorCodeFromBody extracts only the OAuth error code; the body itself is
+// never forwarded because token failures can echo sensitive parameters.
+func errorCodeFromBody(body []byte) string {
+	var obj map[string]any
+	if json.Unmarshal(body, &obj) == nil {
+		if code, ok := obj["error"].(string); ok {
+			return code
+		}
+	}
+	if vals, err := url.ParseQuery(string(body)); err == nil {
+		return vals.Get("error")
+	}
+	return ""
+}
+
+// tokenFromJSON normalizes a JSON token response from the single device poll
+// and keeps provider extension fields (org_id, non-standard status) in Extra.
+func (s *Service) tokenFromJSON(body []byte) (Token, error) {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	var raw map[string]any
+	if err := dec.Decode(&raw); err != nil {
+		return Token{}, &StatusError{Op: "device token"}
+	}
+	if code, ok := raw["error"].(string); ok && code != "" {
+		return Token{}, &StatusError{Op: "device token", Code: code}
+	}
+	out := Token{}
+	extra := map[string]any{}
+	for key, value := range raw {
+		switch key {
+		case "access_token":
+			out.AccessToken, _ = value.(string)
+		case "refresh_token":
+			out.RefreshToken, _ = value.(string)
+		case "token_type":
+			out.TokenType, _ = value.(string)
+		case "expires_in":
+			out.ExpiresIn = jsonInt64(value)
+		case "scope":
+			out.Scope, _ = value.(string)
+		case "issuer":
+			out.Issuer, _ = value.(string)
+		default:
+			extra[key] = value
+		}
+	}
+	if len(extra) > 0 {
+		out.Extra = extra
+	}
+	if out.TokenType == "" && out.AccessToken != "" {
+		out.TokenType = "Bearer"
+	}
+	if out.ExpiresIn > 0 {
+		out.ExpiresAtMs = s.now().UnixMilli() + out.ExpiresIn*1000
+	}
+	return out, nil
+}
+
+func jsonInt64(value any) int64 {
+	switch v := value.(type) {
+	case json.Number:
+		if i, err := v.Int64(); err == nil {
+			return i
+		}
+		if f, err := v.Float64(); err == nil {
+			return int64(f)
+		}
+	case float64:
+		return int64(v)
+	case string:
+		if i, err := strconv.ParseInt(v, 10, 64); err == nil {
+			return i
+		}
+	}
+	return 0
 }
 
 // --- token normalization ---

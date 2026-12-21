@@ -791,6 +791,81 @@ func TestDeviceAuthorizeAndToken(t *testing.T) {
 	}
 }
 
+func TestDeviceAuthorizeAndPollExtrasHeadersAndSinglePoll(t *testing.T) {
+	var deviceForm, tokenForm url.Values
+	var deviceUA, tokenUA string
+	polls := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/device") {
+			deviceForm, _ = url.ParseQuery(string(raw))
+			deviceUA = r.Header.Get("User-Agent")
+			io.WriteString(w, `{"device_code":"dc-1","user_code":"uc-1","verification_uri":"https://auth.example/device","expires_in":600,"interval":5}`)
+			return
+		}
+		polls++
+		tokenForm, _ = url.ParseQuery(string(raw))
+		tokenUA = r.Header.Get("User-Agent")
+		if polls == 1 {
+			w.WriteHeader(400)
+			io.WriteString(w, `{"error":"authorization_pending"}`)
+			return
+		}
+		io.WriteString(w, `{"access_token":"a","refresh_token":"r","token_type":"Bearer","expires_in":300,"org_id":"org-1","status":"approved"}`)
+	}))
+	defer ts.Close()
+	s := testService(ts.Client())
+	auth, err := s.DeviceAuthorize(context.Background(), DeviceAuthorizeRequest{
+		DeviceAuthorizationEndpoint: ts.URL + "/device",
+		ClientID:                    "client-1",
+		Scope:                       "s1",
+		ExtraParams:                 map[string]string{"audience": "aud-1", "code_challenge": "ch-1", "code_challenge_method": "S256"},
+		Headers:                     map[string]string{"User-Agent": "vendor-cli"},
+	})
+	if err != nil {
+		t.Fatalf("device authorize: %v", err)
+	}
+	if auth.ExpiresIn != 600 || auth.ExpiresAtMs != nowMs+600*1000 {
+		t.Fatalf("expiry = %d/%d, want exact 600s on host clock", auth.ExpiresIn, auth.ExpiresAtMs)
+	}
+	if deviceUA != "vendor-cli" || deviceForm.Get("audience") != "aud-1" || deviceForm.Get("code_challenge") != "ch-1" || deviceForm.Get("code_challenge_method") != "S256" {
+		t.Fatalf("device request = ua %q form %v", deviceUA, deviceForm)
+	}
+	started := time.Now()
+	_, err = s.DeviceAccessToken(context.Background(), DeviceAccessTokenRequest{
+		TokenURL:    ts.URL + "/token",
+		DeviceCode:  "dc-1",
+		ClientID:    "client-1",
+		ExtraParams: map[string]string{"code_verifier": "verifier-1"},
+		Headers:     map[string]string{"User-Agent": "vendor-cli"},
+	})
+	var se *StatusError
+	if !errors.As(err, &se) || se.Status != 400 || se.Code != "authorization_pending" {
+		t.Fatalf("first poll err = %v, want 400 authorization_pending", err)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("single poll waited %v; it must not loop or sleep", elapsed)
+	}
+	if tokenUA != "vendor-cli" || tokenForm.Get("code_verifier") != "verifier-1" || tokenForm.Get("device_code") != "dc-1" {
+		t.Fatalf("token request = ua %q form %v", tokenUA, tokenForm)
+	}
+	tok, err := s.DeviceAccessToken(context.Background(), DeviceAccessTokenRequest{
+		TokenURL:   ts.URL + "/token",
+		DeviceCode: "dc-1",
+		ClientID:   "client-1",
+	})
+	if err != nil {
+		t.Fatalf("second poll: %v", err)
+	}
+	if tok.AccessToken != "a" || tok.RefreshToken != "r" || tok.ExpiresAtMs != nowMs+300*1000 {
+		t.Fatalf("token = %+v", tok)
+	}
+	if tok.Extra["org_id"] != "org-1" || tok.Extra["status"] != "approved" {
+		t.Fatalf("extra = %v, want provider extension fields", tok.Extra)
+	}
+}
+
 func sameStrings(got, want []string) bool {
 	if len(got) != len(want) {
 		return false

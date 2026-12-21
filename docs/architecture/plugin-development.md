@@ -71,8 +71,13 @@ host.crypto.randomBytes(n) -> base64url（n 字节）
   的 `oauthex`/`auth` 与 `golang.org/x/oauth2`，与 `host.http.fetch` 共用同一套
   manifest `allowedHosts`、私网/loopback 拒绝、重定向与响应体上限。带请求体的
   令牌/注册请求不会跟随跨源重定向。`discoverAuthorizationServer` 除标准字段外
-  还会保留非标准扩展 `authorization_handoff_endpoint`（仅当扩展与 issuer、捕获到的
   元数据文档同源时），供无法直连回调的部署轮询完成登录。
+- `host.oauth.deviceAccessToken(opts)` 只发一次轮询请求并原样返回 `authorization_pending` /
+  `slow_down` / `access_denied` / `expired_token` 等错误码，不内部循环或 sleep；轮询节奏由
+  插件的 `poll` 与宿主调度掌握。
+- 令牌/授权请求可传 `extraParams`（表单或查询扩展参数）与 `headers`（如厂商要求的
+  `User-Agent`）；归一化后的 token 带 `extra` 字段承载 `org_id` 等非标准响应字段，
+  标准字段仍是 `accessToken` / `refreshToken` / `expiresIn` / `expiresAtMs` 等。
 ## 4. 登录钩子 `loginFlow`
 
 按 `manifest.login` 使用对应钩子：

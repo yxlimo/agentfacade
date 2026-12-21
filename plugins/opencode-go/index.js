@@ -87,10 +87,6 @@ const GO_STATUS_URL_KEY = "OPENCODE_GO_STATUS_URL";
 const CLIENT_ID = "opencode-cli";
 // 设计 3.6：UA 官方用 "opencode/cli" 版本无关形（console 接 VERSIONLESS UA），插件照发。
 const USER_AGENT = "opencode/cli";
-// RFC 8628 标准 grant_type（设计 3.6 轮询字段明文）。
-const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
-// 设计 3.6：refresh_token grant_type（同一 token 端点的刷新形态）。
-const REFRESH_GRANT = "refresh_token";
 
 // 设计 3.2 窗口定版（OAuth 面自带三档，与首页显示同源同值）：
 // go/status 的 access.meters.{fiveHour,week,month} → tokenPlan.windows 三格原样回，
@@ -192,9 +188,6 @@ function retryAfterMsOf(host, headers, bodyText) {
   return ms !== null && ms <= 60_000 ? ms : null;
 }
 
-function formBody(pairs) {
-  return pairs.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join("&");
-}
 
 function describeThrow(error) {
   if (error instanceof Error) {
@@ -294,18 +287,21 @@ async function saveSession(host, session, accountId) {
 }
 
 // shared.ts sessionFromGrant 的本插件形：同一套字段 + orgId（设计 3.6）。
-// token 响应字段名照 3.6 实测：{access_token, refresh_token, expires_in, org_id?}。
-function sessionFromGrant(host, body, previous) {
+// 入参是宿主标准 OAuth 核心归一化后的 token（extra 携带 org_id 等扩展字段）。
+function sessionFromToken(host, token, previous) {
   const now = nowOf(host);
-  const accessToken = typeof body?.access_token === "string" ? body.access_token : "";
+  const accessToken = typeof token?.accessToken === "string" ? token.accessToken : "";
   const refreshToken =
-    typeof body?.refresh_token === "string" ? body.refresh_token : previous?.refreshToken ?? "";
-  const expiresInSec = typeof body?.expires_in === "number" ? body.expires_in : 0;
+    typeof token?.refreshToken === "string" && token.refreshToken
+      ? token.refreshToken
+      : previous?.refreshToken ?? "";
+  const expiresInSec = typeof token?.expiresIn === "number" ? token.expiresIn : 0;
   // 设计 3.6：org_id 随 token 响应回来（supports_org_scope 时）；刷新响应通常不带，
   // 沿用旧会话的 orgId（缺了就缺了，探测回 unknown 写明，不猜）。
+  const rawOrgId = token?.extra?.org_id;
   const orgId =
-    typeof body?.org_id === "string" && body.org_id
-      ? body.org_id
+    typeof rawOrgId === "string" && rawOrgId
+      ? rawOrgId
       : typeof previous?.orgId === "string"
         ? previous.orgId
         : "";
@@ -326,22 +322,6 @@ function sessionFromGrant(host, body, previous) {
   };
 }
 
-// POST 表单到 token/device 端点（minimax postForm 先例：表单编码、JSON 回、
-// error 字段即失败）。body 的两面都认（bodyText 优先）。
-async function postForm(host, url, values) {
-  const r = await host.http.fetch(url, {
-    method: "POST",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/x-www-form-urlencoded",
-      "User-Agent": USER_AGENT,
-    },
-    body: formBody(Object.entries(values)),
-  });
-  const body = parseJson(respText(r)) ?? {};
-  const error = typeof body?.error === "string" ? body.error : undefined;
-  return { ok: respOk(r) && !error, status: respStatus(r), body: isPlainObject(body) ? body : {}, error };
-}
 
 // ---------------------------------------------------------------------------
 // OAuth Device Grant（设计 3.6 实测形状；loginFlow 三步照 minimax 先例）
@@ -358,23 +338,31 @@ function absoluteVerificationUri(raw, baseUrl) {
 // 3.6：begin POST /console/auth/device/code
 // {client_id:"opencode-cli", supports_org_scope:true} →
 // {device_code, user_code, verification_uri_complete, expires_in, interval}。
+// 请求本身与错误分类走宿主标准 OAuth 核心，插件只保留字段映射与 UA 头。
 async function startDeviceAuthorization(host) {
   const deviceCodeUrl = await deviceCodeUrlOf(host);
-  const r = await postForm(host, deviceCodeUrl, {
-    client_id: CLIENT_ID,
-    supports_org_scope: "true",
-  });
-  if (!r.ok) throw new Error(`device code failed (${r.error ?? `HTTP ${r.status}`})`);
-  const body = r.body;
-  const userCode = typeof body.user_code === "string" ? body.user_code : "";
-  const deviceCode = typeof body.device_code === "string" ? body.device_code : "";
+  let resp;
+  try {
+    resp = await host.oauth.deviceAuthorize({
+      deviceAuthorizationEndpoint: deviceCodeUrl,
+      clientId: CLIENT_ID,
+      extraParams: { supports_org_scope: "true" },
+      headers: { Accept: "application/json", "User-Agent": USER_AGENT },
+    });
+  } catch (err) {
+    const message = String(err?.message ?? err);
+    const code = /: ([A-Za-z0-9_.-]+)$/.exec(message)?.[1] ?? message;
+    throw new Error(`device code failed (${code})`);
+  }
+  const userCode = typeof resp.userCode === "string" ? resp.userCode : "";
+  const deviceCode = typeof resp.deviceCode === "string" ? resp.deviceCode : "";
   const verificationUri = absoluteVerificationUri(
-    (typeof body.verification_uri === "string" ? body.verification_uri : "") ||
-      (typeof body.verification_uri_complete === "string" ? body.verification_uri_complete : ""),
+    (typeof resp.verificationUri === "string" ? resp.verificationUri : "") ||
+      (typeof resp.verificationUriComplete === "string" ? resp.verificationUriComplete : ""),
     deviceCodeUrl,
   );
-  const expiresInSec = typeof body.expires_in === "number" ? body.expires_in : DEFAULT_EXPIRES_IN_SEC;
-  const intervalSec = typeof body.interval === "number" ? body.interval : DEFAULT_POLL_INTERVAL_MS / 1000;
+  const expiresInSec = typeof resp.expiresIn === "number" && resp.expiresIn > 0 ? resp.expiresIn : DEFAULT_EXPIRES_IN_SEC;
+  const intervalSec = typeof resp.interval === "number" && resp.interval > 0 ? resp.interval : DEFAULT_POLL_INTERVAL_MS / 1000;
   if (!deviceCode || !userCode || !verificationUri) {
     throw new Error("device code 响应格式不对（缺 device_code/user_code/verification_uri）。");
   }
@@ -382,8 +370,8 @@ async function startDeviceAuthorization(host) {
     deviceCode,
     userCode,
     verificationUri,
-    ...(typeof body.verification_uri_complete === "string"
-      ? { verificationUriComplete: absoluteVerificationUri(body.verification_uri_complete, deviceCodeUrl) }
+    ...(typeof resp.verificationUriComplete === "string" && resp.verificationUriComplete
+      ? { verificationUriComplete: absoluteVerificationUri(resp.verificationUriComplete, deviceCodeUrl) }
       : {}),
     expiresInSec,
     intervalSec,
@@ -393,24 +381,29 @@ async function startDeviceAuthorization(host) {
 // 3.6：poll POST /console/auth/device/token
 // {grant_type:"urn:ietf:params:oauth:grant-type:device_code", device_code,
 //  client_id:"opencode-cli"} → {access_token, refresh_token, expires_in, org_id?}；
-// pending 时 {error}。只答这一问，等待节奏归调用方（框架按 pollIntervalMs 再问，
-// minimax 先例同形：单次 poll 不长等）。
+// pending 时 {error}。只答这一问，等待节奏归调用方（宿主核心单次请求，不 sleep）。
 // error 按 RFC 8628 码映射（slow_down/expired_token/access_denied；
 // authorization_pending 是 RFC 8628 的 pending 码，与 3.6 的 pending{error} 同义）。
 async function pollDeviceTokenOnce(host, auth) {
-  const r = await postForm(host, await deviceTokenUrlOf(host), {
-    grant_type: DEVICE_GRANT,
-    device_code: auth.deviceCode,
-    client_id: CLIENT_ID,
-  });
-  if (r.ok) {
-    return { state: "approved", session: sessionFromGrant(host, r.body, null) };
+  let token;
+  try {
+    token = await host.oauth.deviceAccessToken({
+      tokenUrl: await deviceTokenUrlOf(host),
+      deviceCode: auth.deviceCode,
+      clientId: CLIENT_ID,
+      headers: { Accept: "application/json", "User-Agent": USER_AGENT },
+    });
+  } catch (err) {
+    const message = String(err?.message ?? err);
+    const status = Number(/\(status (\d+)\)/.exec(message)?.[1] ?? 0);
+    const code = /: ([A-Za-z0-9_.-]+)$/.exec(message)?.[1] ?? "";
+    if (code === "authorization_pending") return { state: "pending" };
+    if (code === "slow_down") return { state: "slow_down" };
+    if (code === "access_denied") return { state: "denied", message: "授权被拒绝或在浏览器里取消了。" };
+    if (code === "expired_token") return { state: "expired", message: "device code 已超时，请重新发起登录。" };
+    throw new Error(`轮询被服务端拒绝（${code || `HTTP ${status}`}）。`);
   }
-  if (r.error === "authorization_pending") return { state: "pending" };
-  if (r.error === "slow_down") return { state: "slow_down" };
-  if (r.error === "access_denied") return { state: "denied", message: "授权被拒绝或在浏览器里取消了。" };
-  if (r.error === "expired_token") return { state: "expired", message: "device code 已超时，请重新发起登录。" };
-  throw new Error(`轮询被服务端拒绝（${r.error ?? `HTTP ${r.status}`}）。`);
+  return { state: "approved", session: sessionFromToken(host, token, null) };
 }
 
 // login.ts minimaxLoginFlow 的平移（begin/poll/commit 三步；commit 是唯一落库点）。
@@ -470,13 +463,18 @@ export const loginFlow = {
 const REFRESH_WINDOW_MS = 0; // 只在真过期时刷（expiresAtMs <= now），不提前刷（同 minimax ensure 先例的口径）。
 
 async function refreshSession(host, session, accountId) {
-  const r = await postForm(host, await deviceTokenUrlOf(host), {
-    grant_type: REFRESH_GRANT,
-    refresh_token: session.refreshToken,
-    client_id: CLIENT_ID,
-  });
-  if (!r.ok) return null;
-  const next = sessionFromGrant(host, r.body, session);
+  let token;
+  try {
+    token = await host.oauth.refresh({
+      tokenUrl: await deviceTokenUrlOf(host),
+      refreshToken: session.refreshToken,
+      clientId: CLIENT_ID,
+      headers: { Accept: "application/json", "User-Agent": USER_AGENT },
+    });
+  } catch {
+    return null;
+  }
+  const next = sessionFromToken(host, token, session);
   await saveSession(host, next, accountId);
   return next;
 }

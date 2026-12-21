@@ -664,15 +664,40 @@ function codeFrom(location) {
   }
 }
 
-// PKCE 一对值。host 无 crypto 原语时抛错由上层处理；桩与真宿主都须提供。
+// PKCE 由宿主标准 OAuth 核心生成（x/oauth2 的 S256），插件不再自己随机/哈希。
 async function pkcePair(host) {
-  const hasCrypto = typeof host?.crypto?.randomBytes === "function" && typeof host?.crypto?.sha256 === "function";
-  if (!hasCrypto) {
-    throw new SenseNovaError("config", "宿主未提供 crypto 原语，无法生成 PKCE", 500);
+  const pair = await host?.oauth?.pkce?.();
+  if (!pair?.verifier || !pair?.challenge) {
+    throw new SenseNovaError("config", "宿主未提供 host.oauth.pkce，无法生成 PKCE", 500);
   }
-  const codeVerifier = host.crypto.randomBytes(50).toString("base64url");
-  const codeChallenge = host.crypto.sha256(codeVerifier).toString("base64url");
-  return { codeVerifier, codeChallenge };
+  return { codeVerifier: pair.verifier, codeChallenge: pair.challenge };
+}
+
+function oauthFailure(err) {
+  const message = String(err?.message ?? err);
+  const status = Number(/\(status (\d+)\)/.exec(message)?.[1] ?? 0);
+  const code = /: ([A-Za-z0-9_.-]+)$/.exec(message)?.[1] ?? "";
+  return { message, status, code };
+}
+
+function classifyOAuth(err, what) {
+  const { message, status, code } = oauthFailure(err);
+  if (status > 0) return classify(status, code ? { error: code } : {}, what);
+  return new SenseNovaError("upstream", `${what}：${message}`, 502);
+}
+
+async function authorizationUrlFor(host, platformBase, codeChallenge, state) {
+  return host.oauth.authorizationUrl({
+    authorizationEndpoint: `${platformBase}/oauth2/auth`,
+    clientId: CLIENT_ID,
+    redirectUri: platformBase,
+    state,
+    codeChallenge,
+    codeChallengeMethod: "S256",
+    responseType: "code",
+    scope: "openid offline offline_access",
+    extraParams: { lang: "zh-CN" },
+  });
 }
 
 // 发一个请求，把跳转发成「不自动跟」（TS auth/http.ts hop）。
@@ -698,9 +723,6 @@ function readJsonFrom(r) {
   }
 }
 
-function formBody(pairs) {
-  return pairs.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join("&");
-}
 
 // 跟着登录的尾巴走到授权码出现为止（TS auth/login.ts followToCode）。
 async function followToCode(host, start, jar) {
@@ -720,58 +742,44 @@ async function followToCode(host, start, jar) {
   return "";
 }
 
-// 授权码换 token（TS auth/login.ts exchangeCode）。
+// 授权码换 token（TS auth/login.ts exchangeCode）；PKCE 校验/表单编码走宿主核心。
 async function exchangeCode(host, code, codeVerifier, state) {
   const platformBase = await platformBaseOf(host);
-  const r = await host.http.fetch(`${platformBase}/oauth2/token`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/x-www-form-urlencoded",
-      Accept: "application/json",
-    },
-    body: formBody([
-      ["grant_type", "authorization_code"],
-      ["client_id", CLIENT_ID],
-      ["code", code],
-      ["redirect_uri", platformBase],
-      ["code_verifier", codeVerifier],
-      ["state", state],
-    ]),
-  });
-  const body = readJsonFrom(r);
-  const status = Number(r.status ?? 0);
-  if (status < 200 || status >= 300 || !body?.access_token) {
-    throw classify(status, body, "换 token 失败");
+  try {
+    return await host.oauth.exchangeCode({
+      tokenUrl: `${platformBase}/oauth2/token`,
+      code,
+      redirectUri: platformBase,
+      codeVerifier,
+      clientId: CLIENT_ID,
+      extraParams: { state },
+      headers: { Accept: "application/json" },
+    });
+  } catch (err) {
+    throw classifyOAuth(err, "换 token 失败");
   }
-  return body;
 }
 
 // 用 refresh_token 换一份新会话并落库（TS auth/refresh.ts refreshSession）。
 async function refreshSession(host, session, accountId) {
   const platformBase = await platformBaseOf(host);
-  const r = await host.http.fetch(`${platformBase}/oauth2/token`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/x-www-form-urlencoded",
-      Accept: "application/json",
-    },
-    body: formBody([
-      ["grant_type", "refresh_token"],
-      ["client_id", CLIENT_ID],
-      ["refresh_token", session.refreshToken],
-    ]),
-  });
-  const body = readJsonFrom(r);
-  const status = Number(r.status ?? 0);
-  if (status < 200 || status >= 300 || !body?.access_token) {
-    throw classify(status, body, "刷新会话失败");
+  let token;
+  try {
+    token = await host.oauth.refresh({
+      tokenUrl: `${platformBase}/oauth2/token`,
+      refreshToken: session.refreshToken,
+      clientId: CLIENT_ID,
+      headers: { Accept: "application/json" },
+    });
+  } catch (err) {
+    throw classifyOAuth(err, "刷新会话失败");
   }
   const now = host.now();
   const next = {
     ...session,
-    accessToken: body.access_token,
-    refreshToken: body.refresh_token || session.refreshToken,
-    expiresAtMs: now + Math.max(60, Number(body.expires_in ?? 3600)) * 1000,
+    accessToken: token.accessToken,
+    refreshToken: token.refreshToken || session.refreshToken,
+    expiresAtMs: now + Math.max(60, Number(token.expiresIn || 3600)) * 1000,
     obtainedAtMs: now,
   };
   await saveSession(host, { ...next, accountId });
@@ -797,11 +805,7 @@ async function loginSession(host, user, password, accountId, remember = true) {
   const cookies = newCookieJar();
 
   // 第 1 步：进 OAuth2 的门，门里给一个 login_challenge。
-  const authUrl =
-    `${platformBase}/oauth2/auth?response_type=code&client_id=${encodeURIComponent(CLIENT_ID)}` +
-    `&code_challenge=${encodeURIComponent(codeChallenge)}&code_challenge_method=S256` +
-    `&redirect_uri=${encodeURIComponent(platformBase)}` +
-    `&scope=openid%20offline%20offline_access&state=${state}&lang=zh-CN`;
+  const authUrl = await authorizationUrlFor(host, platformBase, codeChallenge, state);
   const r1 = await hop(host, authUrl);
   jarRemember(cookies, r1, authUrl);
   const firstLocation = headerGet(r1.headers, "location");
@@ -843,9 +847,9 @@ async function loginSession(host, user, password, accountId, remember = true) {
   const now = host.now();
   const session = {
     cookie: jarAll(cookies),
-    accessToken: tokens.access_token,
-    refreshToken: tokens.refresh_token,
-    expiresAtMs: now + Math.max(60, Number(tokens.expires_in ?? 3600)) * 1000,
+    accessToken: tokens.accessToken,
+    refreshToken: tokens.refreshToken,
+    expiresAtMs: now + Math.max(60, Number(tokens.expiresIn || 3600)) * 1000,
     obtainedAtMs: now,
     username: creds.user,
   };
@@ -948,11 +952,7 @@ async function sessionFromCookie(host, token, accountId) {
   jar.set(hostOf(platformBase), sub);
   const { codeVerifier, codeChallenge } = await pkcePair(host);
   const state = host.uuid().replaceAll("-", "").slice(0, 16);
-  const authUrl =
-    `${platformBase}/oauth2/auth?response_type=code&client_id=${encodeURIComponent(CLIENT_ID)}` +
-    `&code_challenge=${encodeURIComponent(codeChallenge)}&code_challenge_method=S256` +
-    `&redirect_uri=${encodeURIComponent(platformBase)}` +
-    `&scope=openid%20offline%20offline_access&state=${state}&lang=zh-CN`;
+  const authUrl = await authorizationUrlFor(host, platformBase, codeChallenge, state);
   const r1 = await hop(host, authUrl, { headers: { Cookie: jarForUrl(jar, authUrl) } });
   jarRemember(jar, r1, authUrl);
   const firstLocation = headerGet(r1.headers, "location");
@@ -973,9 +973,9 @@ async function sessionFromCookie(host, token, accountId) {
   const now = host.now();
   return {
     cookie: jarAll(jar) || pairs.join("; "),
-    accessToken: tokens.access_token,
-    refreshToken: tokens.refresh_token,
-    expiresAtMs: now + Math.max(60, Number(tokens.expires_in ?? 3600)) * 1000,
+    accessToken: tokens.accessToken,
+    refreshToken: tokens.refreshToken,
+    expiresAtMs: now + Math.max(60, Number(tokens.expiresIn || 3600)) * 1000,
     obtainedAtMs: now,
     username: "",
   };
