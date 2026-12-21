@@ -3,8 +3,8 @@ package webaccess
 import (
 	"context"
 	"fmt"
-	"io"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -22,13 +22,48 @@ func (s *Service) providerHTTPClient() *http.Client {
 // redacted logging. The credential still comes from the caller until the
 // migration onto restSpec descriptors lands.
 func doProviderRequest(ctx context.Context, s *Service, method, endpoint, label string, headers map[string]string, body map[string]any) ([]byte, int, error) {
-	return s.sendOutbound(ctx, outboundRequest{
+	outbound := outboundRequest{
 		Label:  label,
 		Method: method,
 		URL:    endpoint,
 		Header: headers,
 		Body:   body,
-	}, 0)
+	}
+	outbound.redact = append(outbound.redact, providerRedactValues(ctx, s, endpoint, body)...)
+	return s.sendOutbound(ctx, outbound, 0)
+}
+
+// providerRedactValues collects every configured search credential plus the
+// user query shapes legacy providers embed, so an echoed upstream body can
+// never carry either back to a caller or a log.
+func providerRedactValues(ctx context.Context, s *Service, endpoint string, body map[string]any) []string {
+	if s == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	values := make([]string, 0, len(DefaultSearchProviders)+3)
+	add := func(value string) {
+		value = strings.TrimSpace(value)
+		if value == "" || seen[value] {
+			return
+		}
+		seen[value] = true
+		values = append(values, value)
+	}
+	for _, id := range DefaultSearchProviders {
+		add(s.providerKey(ctx, id))
+	}
+	for _, key := range []string{"query", "q", "search_query"} {
+		if value, ok := body[key].(string); ok {
+			add(value)
+		}
+	}
+	if parsed, err := url.Parse(endpoint); err == nil {
+		for _, key := range []string{"q", "query"} {
+			add(parsed.Query().Get(key))
+		}
+	}
+	return values
 }
 
 func providerPostJSON(ctx context.Context, s *Service, endpoint, label string, headers map[string]string, payload map[string]any) ([]byte, error) {
@@ -129,20 +164,16 @@ func newProviderGetRequest(ctx context.Context, endpoint, label string, headers 
 }
 
 func doRawProviderRequest(ctx context.Context, s *Service, req *http.Request, label string) ([]byte, int, error) {
-	resp, err := s.providerHTTPClient().Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, 0, classifyRequestError(ctx, err)
-		}
-		return nil, 0, fmt.Errorf("%s request failed: %v", label, err)
+	headers := make(map[string]string, len(req.Header))
+	for key := range req.Header {
+		headers[key] = req.Header.Get(key)
 	}
-	defer resp.Body.Close()
-	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, providerResponseLimit))
-	if readErr != nil {
-		if ctx.Err() != nil {
-			return nil, resp.StatusCode, classifyRequestError(ctx, readErr)
-		}
-		return nil, resp.StatusCode, fmt.Errorf("%s response read failed: %v", label, readErr)
+	outbound := outboundRequest{
+		Label:  label,
+		Method: req.Method,
+		URL:    req.URL.String(),
+		Header: headers,
 	}
-	return raw, resp.StatusCode, nil
+	outbound.redact = append(outbound.redact, providerRedactValues(ctx, s, req.URL.String(), nil)...)
+	return s.sendOutbound(ctx, outbound, 0)
 }

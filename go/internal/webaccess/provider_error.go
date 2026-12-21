@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -113,7 +114,12 @@ func classifyTransportError(ctx context.Context, err error) *ProviderError {
 	if errors.As(err, &netErr) && netErr.Timeout() {
 		return newProviderError(ProviderErrorTimeout, "request timed out")
 	}
-	return &ProviderError{Kind: ProviderErrorNetwork, Message: err.Error()}
+	cause := err
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) && urlErr.Err != nil {
+		cause = urlErr.Err
+	}
+	return &ProviderError{Kind: ProviderErrorNetwork, Message: cause.Error()}
 }
 
 // redactSecrets replaces every known credential value in text with a fixed

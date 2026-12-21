@@ -101,6 +101,9 @@ func (spec restSpec) search(ctx context.Context, call ProviderCall, req SearchRe
 		URL:    spec.endpoint(ctx, call, req),
 		Header: map[string]string{},
 	}
+	if strings.TrimSpace(req.Query) != "" {
+		outbound.redact = append(outbound.redact, req.Query)
+	}
 	for k, v := range spec.Header {
 		outbound.Header[k] = v
 	}

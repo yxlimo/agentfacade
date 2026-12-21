@@ -466,3 +466,60 @@ func TestSearchProvidersRunConcurrently(t *testing.T) {
 		t.Fatalf("merged results = %+v", q.Results)
 	}
 }
+
+// A transport failure must not echo the request URL, which can carry both the
+// user query and an AuthQuery credential.
+func TestTransportErrorDropsRequestURL(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	url := srv.URL + "/search?q=query-token&key=auth-token"
+	srv.Close()
+
+	svc := newTestService(t, MapConfig{}, Options{})
+	_, _, err := svc.sendOutbound(context.Background(), outboundRequest{
+		Label:  "Spec",
+		Method: http.MethodGet,
+		URL:    url,
+		redact: []string{"query-token", "auth-token"},
+	}, 0)
+	var classified *ProviderError
+	if !errors.As(err, &classified) || classified.Kind != ProviderErrorNetwork {
+		t.Fatalf("expected a network error, got %v", err)
+	}
+	for _, forbidden := range []string{"query-token", "auth-token", "/search"} {
+		if strings.Contains(classified.Message, forbidden) {
+			t.Fatalf("transport error kept %q: %q", forbidden, classified.Message)
+		}
+	}
+}
+
+// Legacy provider functions still build their own requests, but the shared
+// executor must scrub both their credential and their query from an echoed
+// upstream error before Search exposes it.
+func TestLegacyProviderErrorRedactsSecretAndQuery(t *testing.T) {
+	const (
+		secret = "sk-TESTONLY-legacy-secret" // privacy:allow — synthetic test fixture
+		query  = "legacy echoed query"
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":"echoed ` + secret + ` and ` + query + `"}`))
+	}))
+	defer srv.Close()
+
+	svc := newTestService(t, MapConfig{
+		KeySearchProviders:          "tavily",
+		"WEB_TOOLS_TAVILY_API_KEY":  secret,
+		"WEB_TOOLS_TAVILY_BASE_URL": srv.URL,
+	}, Options{})
+	res := svc.Search(context.Background(), SearchParams{Query: query})
+	if !res.IsError {
+		t.Fatalf("expected the upstream 500 to fail the query")
+	}
+	for _, forbidden := range []string{secret, query} {
+		if strings.Contains(res.Error, forbidden) {
+			t.Fatalf("legacy provider error kept %q: %q", forbidden, res.Error)
+		}
+	}
+}
