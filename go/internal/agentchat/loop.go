@@ -80,6 +80,18 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "invalid_request_error", "model is required")
 		return
 	}
+	sessionID := strings.TrimSpace(req.SessionID)
+	if sessionID == "" {
+		sessionID = newChatSessionID()
+	}
+	if !validChatSessionID(sessionID) {
+		writeJSONError(w, http.StatusBadRequest, "invalid_request_error", "invalid sessionId")
+		return
+	}
+	if r.Header == nil {
+		r.Header = make(http.Header)
+	}
+	r.Header.Set("agentfacade-session-id", sessionID)
 	converted, err := convertMessages(req.Messages)
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
@@ -148,12 +160,15 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	runID := newRunID()
 	sse := newSSE(w)
+	recorder := newChatSessionRecorder(req.Messages)
+	sse.onEvent = recorder.record
+	defer func() { s.saveChatSession(sessionID, model, recorder.snapshot()) }()
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
-	s.runLogger().Info("agentchat run start", "runId", runID, "model", model, "tools", len(reg.tools), "maxSteps", maxSteps)
-	sse.write("start", startPayload{RunID: runID, Model: scrub(model)})
+	s.runLogger().Info("agentchat run start", "runId", runID, "sessionId", sessionID, "model", model, "tools", len(reg.tools), "maxSteps", maxSteps)
+	sse.write("start", startPayload{SessionID: sessionID, RunID: runID, Model: scrub(model)})
 
 	ctx := r.Context()
 	history := converted.messages

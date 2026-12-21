@@ -23,6 +23,7 @@ const statusClientClosed = 499
 // CompactRequest is the POST /admin/chat/compact JSON body. SummaryModel is
 // optional and defaults to Model, exactly like pi's compaction model override.
 type CompactRequest struct {
+	SessionID    string        `json:"sessionId,omitempty"`
 	Model        string        `json:"model"`
 	SummaryModel string        `json:"summaryModel"`
 	Messages     []ChatMessage `json:"messages"`
@@ -31,9 +32,10 @@ type CompactRequest struct {
 // CompactResponse is the full replacement thread plus the summary text the
 // panel shows in place of the discarded history
 type CompactResponse struct {
-	Summary  string        `json:"summary"`
-	Messages []ChatMessage `json:"messages"`
-	Usage    usagePayload  `json:"usage"`
+	SessionID string        `json:"sessionId,omitempty"`
+	Summary   string        `json:"summary"`
+	Messages  []ChatMessage `json:"messages"`
+	Usage     usagePayload  `json:"usage"`
 }
 
 func writeJSONResponse(w http.ResponseWriter, status int, payload any) {
@@ -75,6 +77,18 @@ func (s *Service) ServeCompact(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "invalid_request_error", "model is required")
 		return
 	}
+	sessionID := strings.TrimSpace(req.SessionID)
+	if sessionID == "" {
+		sessionID = newChatSessionID()
+	}
+	if !validChatSessionID(sessionID) {
+		writeJSONError(w, http.StatusBadRequest, "invalid_request_error", "invalid sessionId")
+		return
+	}
+	if r.Header == nil {
+		r.Header = make(http.Header)
+	}
+	r.Header.Set("agentfacade-session-id", sessionID)
 	if len(req.Messages) == 0 {
 		writeJSONError(w, http.StatusBadRequest, "invalid_request_error", "messages must be a non-empty array")
 		return
@@ -142,10 +156,12 @@ func (s *Service) ServeCompact(w http.ResponseWriter, r *http.Request) {
 	s.runLogger().Info("agentchat compact finish", "model", scrub(model),
 		"summaryModel", scrub(summaryModel), "keptMessages", len(out.messages)-1,
 		"inputTokens", out.usage.input, "outputTokens", out.usage.output)
+	s.saveChatSession(sessionID, model, out.messages)
 	writeJSONResponse(w, http.StatusOK, CompactResponse{
-		Summary:  scrub(out.summary),
-		Messages: out.messages,
-		Usage:    out.usage.payload(),
+		SessionID: sessionID,
+		Summary:   scrub(out.summary),
+		Messages:  out.messages,
+		Usage:     out.usage.payload(),
 	})
 }
 
@@ -386,4 +402,3 @@ func (s *Service) summarizeOnce(ctx context.Context, model string, headers http.
 	}
 	return scrub(text), nil
 }
-

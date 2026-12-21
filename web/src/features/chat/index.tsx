@@ -33,6 +33,14 @@ import {
 const COMPACT_COMMAND = '/compact'
 /** 粗估字符数到这个量再提示压缩；真正的判断在服务端。 */
 const COMPACT_HINT_CHARS = 12000
+/** 面板自生成的聊天会话 id：既作为落盘文件名，也作为网关会话头。 */
+function newChatSessionId(): string {
+  const cryptoApi = globalThis.crypto
+  if (cryptoApi && typeof cryptoApi.randomUUID === 'function') {
+    return 'chat-' + cryptoApi.randomUUID().replace(/-/g, '')
+  }
+  return 'chat-' + Date.now().toString(36) + Math.random().toString(36).slice(2)
+}
 
 type Failure = { kind: 'stream' | 'compact'; message: string }
 
@@ -54,6 +62,8 @@ export function ChatPage() {
   const [modelId, setModelId] = useState('')
   const modelRef = useRef('')
   modelRef.current = modelId
+  const sessionIdRef = useRef('')
+  if (!sessionIdRef.current) sessionIdRef.current = newChatSessionId()
 
   const [text, setText] = useState('')
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -64,6 +74,7 @@ export function ChatPage() {
     () =>
       createChatModelAdapter({
         model: () => modelRef.current,
+        sessionId: () => sessionIdRef.current,
         onError: (message) => setFailure({ kind: 'stream', message }),
       }),
     []
@@ -104,6 +115,7 @@ export function ChatPage() {
     try {
       const response = await postChatCompact({
         model: modelId,
+        sessionId: sessionIdRef.current,
         messages: toWireMessages(state.messages),
       })
       thread.reset(wireMessagesToThread(response.messages))

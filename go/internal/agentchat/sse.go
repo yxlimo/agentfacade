@@ -19,6 +19,7 @@ type sseWriter struct {
 	flusher http.Flusher
 	mu      sync.Mutex
 	closed  bool
+	onEvent func(event string, payload any)
 }
 
 func newSSE(w http.ResponseWriter) *sseWriter {
@@ -31,6 +32,9 @@ func (s *sseWriter) write(event string, payload any) {
 	defer s.mu.Unlock()
 	if s.closed {
 		return
+	}
+	if s.onEvent != nil {
+		s.onEvent(event, payload)
 	}
 	data, err := json.Marshal(payload)
 	if err != nil {
@@ -53,9 +57,10 @@ func (s *sseWriter) write(event string, payload any) {
 }
 
 type startPayload struct {
-	RunID string `json:"runId"`
-	Model string `json:"model"`
-	Text  string `json:"text,omitempty"`
+	SessionID string `json:"sessionId,omitempty"`
+	RunID     string `json:"runId"`
+	Model     string `json:"model"`
+	Text      string `json:"text,omitempty"`
 }
 
 type deltaPayload struct {
@@ -99,11 +104,11 @@ type errorPayload struct {
 
 // runUsage merges event usage without double-counting partial reports.
 type runUsage struct {
-	input        int
-	output       int
-	reasoning    int
-	cacheRead    int
-	cacheWrite   int
+	input      int
+	output     int
+	reasoning  int
+	cacheRead  int
+	cacheWrite int
 }
 
 func (u *runUsage) mergeStep(step ir.Usage) {

@@ -38,6 +38,7 @@ export type ChatWireMessage = {
 }
 
 export type ChatStreamRequest = {
+  sessionId?: string
   model: string
   messages: ChatWireMessage[]
   maxSteps?: number
@@ -53,7 +54,7 @@ export type ChatFinish = { reason: string; usage?: ChatUsage }
 
 /** SSE 帧里的 data 部分，按 event 名分派。 */
 export type ChatStreamEvent =
-  | { event: 'start'; data: { runId: string; model: string } }
+  | { event: 'start'; data: { sessionId?: string; runId: string; model: string } }
   | { event: 'text_delta'; data: { delta: string } }
   | { event: 'reasoning_delta'; data: { delta: string } }
   | { event: 'tool_call'; data: { toolCallId: string; toolName: string; args?: unknown } }
@@ -72,12 +73,14 @@ export type ChatStreamEvent =
   | { event: 'error'; data: { type: string; message: string } }
 
 export type ChatCompactRequest = {
+  sessionId?: string
   model: string
   summaryModel?: string
   messages: ChatWireMessage[]
 }
 
 export type ChatCompactResponse = {
+  sessionId?: string
   summary: string
   messages: ChatWireMessage[]
   usage?: ChatUsage

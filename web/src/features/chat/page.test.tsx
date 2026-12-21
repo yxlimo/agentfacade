@@ -62,6 +62,7 @@ type FetchInit = RequestInit & { body?: string }
 interface ChatCall {
   url: string
   body: {
+    sessionId?: string
     model: string
     messages: { role: string; content: unknown[] }[]
     maxSteps?: number
@@ -121,6 +122,7 @@ describe('聊天页', () => {
 
     await waitFor(() => expect(calls).toHaveLength(1))
     expect(calls[0].url).toBe('/admin/chat/stream')
+    expect(calls[0].body.sessionId).toMatch(/^chat-/)
     expect(calls[0].body).toMatchObject({
       model: 'qwen',
       maxSteps: 8,
@@ -188,6 +190,7 @@ describe('聊天页', () => {
     await waitFor(() => expect(calls).toHaveLength(2))
     expect(calls[1].url).toBe('/admin/chat/compact')
     expect(captured.body).toMatchObject({ model: 'qwen' })
+    expect(captured.body?.sessionId).toBe(calls[0].body.sessionId)
     expect(captured.body?.messages[0]).toMatchObject({
       role: 'user',
       content: [{ type: 'text', text: '早' }],

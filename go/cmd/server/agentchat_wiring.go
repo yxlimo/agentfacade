@@ -457,6 +457,7 @@ func newAgentChatService(
 		PluginDir:     agentChatPluginDir(dataDir),
 		WebAccess:     agentChatWebAdapter{svc: webTools},
 		OutputDir:     agentChatOutputDir(),
+		ChatDir:       filepath.Join(dataDir, "chats"),
 		ToolTimeout:   agentChatToolTimeout(),
 		ExecutionMode: agentChatExecutionMode(),
 		Logger:        log,

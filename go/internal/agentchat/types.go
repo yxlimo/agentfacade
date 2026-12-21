@@ -149,6 +149,7 @@ type Service struct {
 	PluginDir     string
 	WebAccess     WebAccess
 	OutputDir     string
+	ChatDir       string
 	ToolTimeout   time.Duration
 	ExecutionMode string
 	Logger        logger
@@ -188,6 +189,7 @@ type ChatPart struct {
 
 // ChatRequest is the POST /admin/chat/stream JSON body.
 type ChatRequest struct {
+	SessionID     string        `json:"sessionId,omitempty"`
 	Model         string        `json:"model"`
 	Messages      []ChatMessage `json:"messages"`
 	MaxSteps      int           `json:"maxSteps"`

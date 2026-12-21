@@ -9,6 +9,8 @@ import type { ChatFinish, ChatStreamEvent } from './types'
 export type ChatAdapterOptions = {
   /** 当前选中的模型 id；每次 run 现读，切换模型不用重建 runtime。 */
   model: () => string
+  /** 聊天会话 id：同一次面板会话内复用，网关用来落盘聊天记录。 */
+  sessionId?: () => string
   fetchImpl?: typeof fetch
   maxSteps?: number
   onError?: (message: string) => void
@@ -107,6 +109,7 @@ export function createChatModelAdapter(
         response = await postChatStream(
           {
             model,
+            sessionId: options.sessionId?.(),
             messages: toWireMessages(runOptions.messages),
             maxSteps: options.maxSteps ?? 8,
           },
