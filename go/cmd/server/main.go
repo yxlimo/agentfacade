@@ -1240,7 +1240,6 @@ func manifestOfHost(host *pluginrt.Host, pluginID string) pluginrt.Manifest {
 //
 // Past the plugin's own whitelist, the host-wide secret registry still
 // applies: a key another loaded plugin declares secret, or a built-in
-// gateway provider key (webaccess.SecretConfigKeys), never resolves for
 // gateway provider key (webaccess.SecretConfigKeys), never resolves — even
 // when a plugin declares the same key in its own configFields/auth, because
 // host-side auth injection would otherwise let a plugin exfiltrate the
