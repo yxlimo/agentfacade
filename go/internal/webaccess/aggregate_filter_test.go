@@ -32,7 +32,7 @@ func TestSearchAggregateFilterSkipsOptedOutProviders(t *testing.T) {
 	t.Setenv(ProviderAggregateConfigKey("testaggx-b"), "")
 
 	svc := newTestService(t, MapConfig{
-		KeySearchProviders:                        "testaggx-b,testaggx-a",
+		KeySearchProviders:                       "testaggx-b,testaggx-a",
 		ProviderAggregateConfigKey("testaggx-a"): "false",
 	}, Options{})
 	res := svc.Search(ctx, SearchParams{Query: "q"})
@@ -54,7 +54,7 @@ func TestSearchAggregateFilterSkipsOptedOutProviders(t *testing.T) {
 	}
 
 	svcNone := newTestService(t, MapConfig{
-		KeySearchProviders:                        "testaggx-a,testaggx-b",
+		KeySearchProviders:                       "testaggx-a,testaggx-b",
 		ProviderAggregateConfigKey("testaggx-a"): "false",
 		ProviderAggregateConfigKey("testaggx-b"): "false",
 	}, Options{})
