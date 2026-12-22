@@ -8,7 +8,28 @@ import (
 	"time"
 
 	"agentfacade/internal/pipeline"
+	"agentfacade/internal/routing"
 )
+
+// selectorForStrategy maps a (nested child's) root strategy onto the
+// routing selector its candidates run under. Schedule has already been
+// resolved to a single selected target at catalog time, so it runs as
+// single here; balance keeps the session-affinity rendezvous.
+func (s *Server) selectorForStrategy(strategy, label string, sessionKey string, hasSession bool) (routing.Selector, error) {
+	switch strategy {
+	case "single", "schedule":
+		return routing.Selector{Order: routing.OrderSingle, Affinity: routing.AffinityOff}, nil
+	case "fallback", "":
+		return pipeline.DefaultRoutingSelector(), nil
+	case "balance":
+		if !hasSession {
+			return routing.Selector{}, &pipeline.ModelError{Status: 400, Type: "invalid_request_error", Message: "model " + label + " requires a session id", Hint: balanceSessionHint()}
+		}
+		return routing.Selector{Order: routing.OrderBalance, Affinity: routing.AffinitySessionKey(sessionKey), Degrade: routing.RootDegradeAll}, nil
+	default:
+		return routing.Selector{}, &pipeline.ModelError{Status: 500, Type: "api_error", Message: "unknown selection strategy: " + strategy}
+	}
+}
 
 // writeModelError writes a classified ModelError in TS sendError shape
 // ({"error":{"type","message"},"hint":...}).

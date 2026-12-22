@@ -45,6 +45,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"agentfacade/internal/dialect"
 	"agentfacade/internal/ir"
@@ -202,6 +203,13 @@ type Target struct {
 	// Accounts are the platform's account candidates for a two-level
 	// aggregate target (root target -> platform account policy -> account).
 	Accounts []Target
+	// NestedModel names the child published model when this candidate is a
+	// nested target: Nested holds the child's expanded candidates and
+	// NestedStrategy governs their order, so the parent's fallback over
+	// nested children and the child's own fallback both run for real.
+	NestedModel    string
+	Nested         []Target
+	NestedStrategy string
 	// Unavailable, when non-nil, is the classified reason this target cannot
 	// serve right now (TS routeInGroup platformUnavailable).
 	Unavailable *ModelError
@@ -396,6 +404,16 @@ type Catalog struct {
 	// platform row JSON alone. *store.Store satisfies it; when nil,
 	// Platforms is type-asserted against the same interface.
 	Overrides OverrideLister
+	// Now overrides the wall clock for schedule matching (tests pin it).
+	// Nil means time.Now, judged in that instant's own location.
+	Now func() time.Time
+}
+
+func (c *Catalog) now() time.Time {
+	if c != nil && c.Now != nil {
+		return c.Now()
+	}
+	return time.Now()
 }
 
 func (c *Catalog) overrideLister() OverrideLister {
@@ -460,10 +478,14 @@ func targetsToCandidates(targets []Target) []routing.Candidate {
 	out := make([]routing.Candidate, 0, len(targets))
 	for _, t := range targets {
 		var id string
-		if t.Group != "" && t.UpstreamModel != "" {
-			// Root aggregate candidate: ID is `${group}/${upstreamModel}`
-			// (TS handle/aggregate.ts), weight is the target weight (<=0 keeps
-			// its meaning: balance excludes it, weight order puts it last).
+		if t.NestedModel != "" {
+			// Nested candidate: the child id is the identity, distinct
+			// children must never collapse onto one empty candidate id.
+			id = "@model/" + t.NestedModel
+		} else if t.Group != "" && t.UpstreamModel != "" {
+			// Root aggregate candidate: ID is `${group}/${upstreamModel}`,
+			// weight is the target weight (<=0 keeps its meaning: balance
+			// excludes it, weight order puts it last).
 			id = t.Group + "/" + t.UpstreamModel
 		} else {
 			id = t.PluginID + "/" + t.AccountRef
@@ -474,6 +496,12 @@ func targetsToCandidates(targets []Target) []routing.Candidate {
 		out = append(out, routing.Candidate{ID: id, Weight: t.Weight, Payload: t})
 	}
 	return out
+}
+
+// TargetsToCandidates is targetsToCandidates for callers expanding a
+// nested candidate inside the request path (httpapi).
+func TargetsToCandidates(targets []Target) []routing.Candidate {
+	return targetsToCandidates(targets)
 }
 
 // ErrUnknownModel is returned when a published model name cannot be
@@ -593,7 +621,7 @@ func (c *Catalog) aggregateTargets(ctx context.Context, name string) ([]Target, 
 	}
 	strategy := m.Strategy
 	switch strategy {
-	case "single", "fallback", "balance":
+	case "single", "fallback", "balance", "schedule":
 	default:
 		return nil, "", &ModelError{
 			Status:  500,
@@ -637,102 +665,38 @@ func (c *Catalog) aggregateTargets(ctx context.Context, name string) ([]Target, 
 	}
 	now := nowMs()
 	declaredByPlatform := map[string][]string{}
+	modelsByID := map[string]store.AggregateModelRow{}
 	if c.Aggregates != nil {
 		allModels, lerr := c.Aggregates.ListAggregateModels(ctx)
 		if lerr != nil {
 			return nil, "", gatewayInternalError(fmt.Errorf("pipeline: aggregate model %q declared models: %w", name, lerr))
 		}
 		for _, am := range allModels {
-			for _, at := range am.Targets {
-				if !at.Enabled {
-					continue
+			modelsByID[am.ID] = am
+			declared := func(t store.AggregateTargetRow) {
+				if t.Enabled && t.TargetModel == "" {
+					declaredByPlatform[t.Group] = appendUniqueString(declaredByPlatform[t.Group], t.UpstreamModel)
 				}
-				declaredByPlatform[at.Group] = appendUniqueString(declaredByPlatform[at.Group], at.UpstreamModel)
+			}
+			for _, at := range am.Targets {
+				declared(at)
+			}
+			for _, r := range am.ScheduleRules {
+				declared(r.Target)
+			}
+			if am.ScheduleFallback != nil {
+				declared(*am.ScheduleFallback)
 			}
 		}
 	}
-	ol := c.overrideLister()
-	overridesByGroup := map[string][]store.OverrideRow{}
-	var targets []Target
-	var unreachable []unreachablePlatform
-	var emptyCatalog []string
-	for _, t := range m.Targets {
-		if !t.Enabled {
-			continue
-		}
-		group := t.Group
-		var plat store.PlatformRow
-		platPtr := &plat
-		if hasPlatforms {
-			row, ok := platByID[group]
-			if !ok {
-				continue // 平台行没了：没有这个模型 / 不可达
-			}
-			plat = row
-		} else {
-			kind := ""
-			for _, p := range byPlatform[group] {
-				if p.Kind != "" {
-					kind = p.Kind
-					break
-				}
-			}
-			plat = store.PlatformRow{ID: group, Kind: kind}
-		}
-		provs := byPlatform[group]
-		avail := c.platformAvailabilityOf(ctx, platPtr, provs, cooldowns, now)
-		switch avail.state {
-		case stateReady, stateCooling, stateOutOfCredits:
-			overrides, ok := overridesByGroup[group]
-			if !ok {
-				if ol != nil {
-					var oerr error
-					overrides, oerr = ol.ListOverrides(ctx, group)
-					if oerr != nil {
-						return nil, "", gatewayInternalError(fmt.Errorf("pipeline: aggregate model %q overrides %q: %w", name, group, oerr))
-					}
-				}
-				overridesByGroup[group] = overrides
-			}
-			if len(platformCatalogIDs(plat, overrides, declaredByPlatform[group])) == 0 {
-				emptyCatalog = appendUniqueString(emptyCatalog, group)
-				continue
-			}
-			var root *Target
-			if avail.state == stateOutOfCredits {
-				// TS aggregate.ts routeInGroup catch: an out-of-credits target
-				// is still a candidate (catalog keeps it), answers
-				// platformUnavailable 402, and records aggregate_usage(ok:false)
-				// + usage_event (recordUnroutedUsage口径) through the normal
-				// attempt path. Carry Unavailable so httpapi records that row
-				// with zero upstream round trips.
-				root = &Target{
-					Group:         group,
-					UpstreamModel: t.UpstreamModel,
-					Weight:        int(t.Weight),
-					Label:         name,
-					PlatformLabel: group,
-					PlatformKind:  plat.Kind,
-					Unavailable:   platformStateError(group, avail.state, avail.untilMs),
-				}
-			} else {
-				var rerr error
-				root, rerr = c.aggregateRootTarget(ctx, name, group, t, avail)
-				if rerr != nil {
-					return nil, "", rerr
-				}
-			}
-			if root == nil {
-				continue
-			}
-			root.PlatformKind = plat.Kind
-			targets = append(targets, *root)
-		case stateMissingPlatform:
-			// platform row gone or kind unregistered: not a published model
-			// that can serve; contributes no unreachable diagnosis.
-		default:
-			unreachable = append(unreachable, unreachablePlatform{platform: group, state: avail.state, untilMs: avail.untilMs})
-		}
+	r := &aggResolver{
+		c: c, byPlatform: byPlatform, platByID: platByID, hasPlatforms: hasPlatforms,
+		cooldowns: cooldowns, now: now, modelsByID: modelsByID,
+		declaredByPlatform: declaredByPlatform, overridesByGroup: map[string][]store.OverrideRow{},
+	}
+	targets, _, unreachable, emptyCatalog, ferr := r.expandModel(ctx, m, name, []string{m.ID}, 0)
+	if ferr != nil {
+		return nil, strategy, ferr
 	}
 	if len(targets) > 0 {
 		return targets, strategy, nil
@@ -748,6 +712,198 @@ func (c *Catalog) aggregateTargets(ctx context.Context, name string) ([]Target, 
 		return nil, strategy, publishedModelUnavailableError(name, unreachable)
 	}
 	return nil, strategy, nil
+}
+
+// aggResolver carries the store reads aggregateTargets already paid for so
+// nested expansion does not re-list providers, platforms or models.
+// label is always the top-level published id: usage and response labels
+// keep naming what the client asked for, never an inner model.
+type aggResolver struct {
+	c                  *Catalog
+	byPlatform         map[string][]store.ProviderRow
+	platByID           map[string]store.PlatformRow
+	hasPlatforms       bool
+	cooldowns          map[string]int64
+	now                int64
+	modelsByID         map[string]store.AggregateModelRow
+	declaredByPlatform map[string][]string
+	overridesByGroup   map[string][]store.OverrideRow
+}
+
+// expandModel expands one model (top or nested child) into candidates.
+// chain holds the model ids from the top to this model inclusive and is
+// the cycle guard; depth counts nested hops from the top. A cycle or an
+// over-deep chain is a fatal resolve error, never a silent skip, because
+// the client would otherwise get a misleading unreachable answer.
+func (r *aggResolver) expandModel(ctx context.Context, m store.AggregateModelRow, label string, chain []string, depth int) ([]Target, string, []unreachablePlatform, []string, error) {
+	strategy := m.Strategy
+	switch strategy {
+	case "single", "fallback", "balance", "schedule":
+	default:
+		return nil, strategy, nil, nil, &ModelError{Status: 500, Type: "api_error", Message: fmt.Sprintf("unknown selection strategy: %q", strategy)}
+	}
+	effective := m.Targets
+	if strategy == "schedule" {
+		sel, _, ok := SelectScheduleTarget(m.ScheduleRules, m.ScheduleFallback, r.c.now())
+		if !ok {
+			return nil, strategy, nil, nil, &ModelError{Status: 500, Type: "api_error", Message: fmt.Sprintf("schedule model %q has no fallback target", m.ID)}
+		}
+		effective = []store.AggregateTargetRow{sel}
+	}
+	var targets []Target
+	var unreachable []unreachablePlatform
+	var emptyCatalog []string
+	for _, t := range effective {
+		if !t.Enabled {
+			continue
+		}
+		if t.TargetModel != "" {
+			childTargets, cerr := r.expandNested(ctx, t, label, chain, depth, &unreachable, &emptyCatalog)
+			if cerr != nil {
+				return nil, strategy, unreachable, emptyCatalog, cerr
+			}
+			if childTargets != nil {
+				targets = append(targets, *childTargets)
+			}
+			continue
+		}
+		root, diag := r.directTarget(ctx, t, label)
+		if diag != nil {
+			if diag.emptyCatalog {
+				emptyCatalog = appendUniqueString(emptyCatalog, diag.platform)
+			} else if diag.unreachable {
+				unreachable = append(unreachable, unreachablePlatform{platform: diag.platform, state: diag.state, untilMs: diag.untilMs})
+			}
+			continue
+		}
+		if root != nil {
+			targets = append(targets, *root)
+		}
+	}
+	return targets, strategy, unreachable, emptyCatalog, nil
+}
+
+type directDiag struct {
+	platform     string
+	state        string
+	untilMs      int64
+	unreachable  bool
+	emptyCatalog bool
+}
+
+func (r *aggResolver) expandNested(ctx context.Context, t store.AggregateTargetRow, label string, chain []string, depth int, unreachable *[]unreachablePlatform, emptyCatalog *[]string) (*Target, error) {
+	childID := t.TargetModel
+	for _, id := range chain {
+		if id == childID {
+			return nil, &ModelError{Status: 500, Type: "api_error", Message: fmt.Sprintf("nested model cycle detected: %s -> %s", strings.Join(chain, " -> "), childID)}
+		}
+	}
+	if depth+1 > MaxNestDepth {
+		return nil, &ModelError{Status: 500, Type: "api_error", Message: fmt.Sprintf("nested model depth exceeds %d at %q", MaxNestDepth, childID)}
+	}
+	child, ok := r.modelsByID[childID]
+	if !ok || !child.Enabled {
+		// A missing or disabled child still occupies its slot: the
+		// parent's own degrade order decides whether the failure
+		// surfaces or the next target takes over.
+		return &Target{
+			NestedModel: childID,
+			Weight:      int(t.Weight),
+			Label:       label,
+			Unavailable: &ModelError{Status: 400, Type: "invalid_request_error", Message: fmt.Sprintf("nested model %q is not available", childID), Hint: "嵌套的主路由目标不存在或已停用。在面板里确认它还在并已启用。"},
+		}, nil
+	}
+	childChain := append(append([]string(nil), chain...), childID)
+	childTargets, childStrategy, childUnreachable, childEmpty, ferr := r.expandModel(ctx, child, label, childChain, depth+1)
+	if ferr != nil {
+		return nil, ferr
+	}
+	*unreachable = append(*unreachable, childUnreachable...)
+	for _, p := range childEmpty {
+		*emptyCatalog = appendUniqueString(*emptyCatalog, p)
+	}
+	if len(childTargets) == 0 {
+		return nil, nil
+	}
+	return &Target{NestedModel: childID, Nested: childTargets, NestedStrategy: childStrategy, Weight: int(t.Weight), Label: label}, nil
+}
+
+func (r *aggResolver) directTarget(ctx context.Context, t store.AggregateTargetRow, label string) (*Target, *directDiag) {
+	group := t.Group
+	var plat store.PlatformRow
+	platPtr := &plat
+	if r.hasPlatforms {
+		row, ok := r.platByID[group]
+		if !ok {
+			return nil, nil
+		}
+		plat = row
+	} else {
+		kind := ""
+		for _, p := range r.byPlatform[group] {
+			if p.Kind != "" {
+				kind = p.Kind
+				break
+			}
+		}
+		plat = store.PlatformRow{ID: group, Kind: kind}
+	}
+	provs := r.byPlatform[group]
+	avail := r.c.platformAvailabilityOf(ctx, platPtr, provs, r.cooldowns, r.now)
+	switch avail.state {
+	case stateReady, stateCooling, stateOutOfCredits:
+		overrides, ok := r.overridesByGroup[group]
+		if !ok {
+			if ol := r.c.overrideLister(); ol != nil {
+				var oerr error
+				overrides, oerr = ol.ListOverrides(ctx, group)
+				if oerr != nil {
+					return &Target{Group: group, UpstreamModel: t.UpstreamModel, Weight: int(t.Weight), Label: label, PlatformLabel: group, PlatformKind: plat.Kind, Unavailable: gatewayInternalError(fmt.Errorf("pipeline: aggregate model %q overrides %q: %w", label, group, oerr))}, nil
+				}
+			}
+		}
+		r.overridesByGroup[group] = overrides
+		if len(platformCatalogIDs(plat, overrides, r.declaredByPlatform[group])) == 0 {
+			return nil, &directDiag{platform: group, emptyCatalog: true}
+		}
+		var root *Target
+		if avail.state == stateOutOfCredits {
+			root = &Target{
+				Group:         group,
+				UpstreamModel: t.UpstreamModel,
+				Weight:        int(t.Weight),
+				Label:         label,
+				PlatformLabel: group,
+				PlatformKind:  plat.Kind,
+				Unavailable:   platformStateError(group, avail.state, avail.untilMs),
+			}
+		} else {
+			var rerr error
+			root, rerr = r.c.aggregateRootTarget(ctx, label, group, t, avail)
+			if rerr != nil {
+				// The caller turns a nil root plus this diag into the
+				// classified error via the unreachable path is wrong for
+				// gateway faults, so surface them as a 500 target.
+				root = &Target{Group: group, UpstreamModel: t.UpstreamModel, Weight: int(t.Weight), Label: label, PlatformLabel: group, PlatformKind: plat.Kind, Unavailable: rerrToModelError(rerr)}
+			}
+		}
+		if root == nil {
+			return nil, nil
+		}
+		root.PlatformKind = plat.Kind
+		return root, nil
+	case stateMissingPlatform:
+		return nil, nil
+	default:
+		return nil, &directDiag{platform: group, state: avail.state, untilMs: avail.untilMs, unreachable: true}
+	}
+}
+
+func rerrToModelError(err error) *ModelError {
+	if me, ok := err.(*ModelError); ok {
+		return me
+	}
+	return gatewayInternalError(err)
 }
 
 // aggregateRootTarget builds one root target after platform availability is

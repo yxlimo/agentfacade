@@ -141,12 +141,13 @@ func (s *service) ListAggregateCatalog(ctx context.Context) []AggregateCatalogEn
 			overridesByPlat[id] = m
 		}
 	}
+	graph := graphOf(models)
 	out := []AggregateCatalogEntry{}
 	for _, m := range models {
 		if !m.Enabled {
 			continue
 		}
-		if e, ok := aggregateEntryOf(m, serving, platByID, overridesByPlat); ok {
+		if e, ok := aggregateEntryOf(m, serving, platByID, overridesByPlat, graph); ok {
 			out = append(out, e)
 		}
 	}
@@ -204,7 +205,7 @@ func costMapOf(b *billingShape) map[string]any {
 // aggregateEntryOf merges one model row over its reachable targets'
 // platform catalog traits (with platform_model_override merged in).
 // ok=false when no target is reachable (TS targets.length === 0).
-func aggregateEntryOf(m store.AggregateModelRow, serving map[string]bool, platByID map[string]store.PlatformRow, overridesByPlat map[string]map[string]overrideFields) (AggregateCatalogEntry, bool) {
+func aggregateEntryOf(m store.AggregateModelRow, serving map[string]bool, platByID map[string]store.PlatformRow, overridesByPlat map[string]map[string]overrideFields, graph map[string]store.AggregateModelRow) (AggregateCatalogEntry, bool) {
 	e := AggregateCatalogEntry{ID: m.ID, Display: m.DisplayName}
 	if e.Display == "" {
 		e.Display = m.ID
@@ -217,8 +218,8 @@ func aggregateEntryOf(m store.AggregateModelRow, serving map[string]bool, platBy
 	var billingChosen *billingShape
 	parsedCache := map[string]platformModelsJSON{}
 
-	for _, t := range m.Targets {
-		if !t.Enabled || !serving[t.Group] {
+	for _, t := range leafTargetsOf(m, graph, map[string]bool{}) {
+		if !serving[t.Group] {
 			continue
 		}
 		plat, exists := platByID[t.Group]

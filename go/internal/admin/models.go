@@ -42,6 +42,7 @@ import (
 	"connectrpc.com/connect"
 
 	adminv1 "agentfacade/gen/agentfacade/admin/v1"
+	"agentfacade/internal/pipeline"
 	"agentfacade/internal/store"
 )
 
@@ -62,6 +63,10 @@ const (
 	codeOverrideEntryInvalid  = "MODEL_OVERRIDE_ENTRY_INVALID" // InvalidArgument
 	codeOverrideWriteFailed   = "MODEL_OVERRIDE_WRITE_FAILED"  // Internal
 	codeOverrideNotFound      = "MODEL_OVERRIDE_NOT_FOUND"     // NotFound
+	codeModelScheduleInvalid  = "MODEL_SCHEDULE_INVALID"       // InvalidArgument
+	codeModelNestedInvalid    = "MODEL_NESTED_INVALID"         // InvalidArgument
+	codeModelNestedCycle      = "MODEL_NESTED_CYCLE"           // InvalidArgument
+	codeModelNestedTooDeep    = "MODEL_NESTED_TOO_DEEP"        // InvalidArgument
 )
 
 const int32Max = 2147483647
@@ -1044,22 +1049,136 @@ func targetBlockerOf(t store.AggregateTargetRow, av groupAvailability) adminv1.U
 	return adminv1.UnpublishedReason_UNPUBLISHED_REASON_UNSPECIFIED
 }
 
-func unpublishedReasonOf(m store.AggregateModelRow, availOf func(string) groupAvailability) adminv1.UnpublishedReason {
+// effectiveTargetsOf lists the targets a model can actually route to: its
+// stored targets, plus for schedule models every rule target and the
+// fallback (the rotation picks one at a time, but reachability and the
+// published verdict consider the whole rotation).
+func effectiveTargetsOf(m store.AggregateModelRow) []store.AggregateTargetRow {
+	out := append([]store.AggregateTargetRow(nil), m.Targets...)
+	if m.Strategy == "schedule" {
+		for _, r := range m.ScheduleRules {
+			out = append(out, r.Target)
+		}
+		if m.ScheduleFallback != nil {
+			out = append(out, *m.ScheduleFallback)
+		}
+	}
+	return out
+}
+
+func graphOf(models []store.AggregateModelRow) map[string]store.AggregateModelRow {
+	graph := make(map[string]store.AggregateModelRow, len(models))
+	for _, m := range models {
+		graph[m.ID] = m
+	}
+	return graph
+}
+
+func targetRowKey(t store.AggregateTargetRow) string {
+	if t.TargetModel != "" {
+		return "@model\x00" + t.TargetModel
+	}
+	return targetKeyOf(t.Group, t.UpstreamModel)
+}
+
+// leafTargetsOf expands nested and schedule targets down to direct
+// platform targets, cutting cycles and missing children silently: this
+// is a display/read model, routing has its own loud cycle error.
+func leafTargetsOf(m store.AggregateModelRow, graph map[string]store.AggregateModelRow, visited map[string]bool) []store.AggregateTargetRow {
+	if visited[m.ID] {
+		return nil
+	}
+	visited[m.ID] = true
+	var out []store.AggregateTargetRow
+	for _, t := range effectiveTargetsOf(m) {
+		if !t.Enabled {
+			continue
+		}
+		if t.TargetModel == "" {
+			out = append(out, t)
+			continue
+		}
+		child, ok := graph[t.TargetModel]
+		if !ok {
+			continue
+		}
+		out = append(out, leafTargetsOf(child, graph, visited)...)
+	}
+	return out
+}
+
+// targetBlockerOfRow is targetBlockerOf extended over nested targets: a
+// nested target is blocked exactly when its child has no usable target,
+// and the child's first blocker explains why.
+func targetBlockerOfRow(t store.AggregateTargetRow, availOf func(string) groupAvailability, graph map[string]store.AggregateModelRow, visited map[string]bool) adminv1.UnpublishedReason {
+	if t.TargetModel == "" {
+		return targetBlockerOf(t, availOf(t.Group))
+	}
+	if visited[t.TargetModel] {
+		return adminv1.UnpublishedReason_UNPUBLISHED_REASON_UPSTREAM_DISABLED
+	}
+	child, ok := graph[t.TargetModel]
+	if !ok || !child.Enabled {
+		return adminv1.UnpublishedReason_UNPUBLISHED_REASON_UPSTREAM_DISABLED
+	}
+	visited[t.TargetModel] = true
+	defer delete(visited, t.TargetModel)
+	return unpublishedReasonOf(child, availOf, graph, visited)
+}
+
+func modelHasUsableTarget(m store.AggregateModelRow, availOf func(string) groupAvailability, graph map[string]store.AggregateModelRow, visited map[string]bool) bool {
+	for _, t := range effectiveTargetsOf(m) {
+		if !t.Enabled {
+			continue
+		}
+		if t.TargetModel != "" {
+			if visited[t.TargetModel] {
+				continue
+			}
+			child, ok := graph[t.TargetModel]
+			if !ok || !child.Enabled {
+				continue
+			}
+			visited[t.TargetModel] = true
+			usable := modelHasUsableTarget(child, availOf, graph, visited)
+			delete(visited, t.TargetModel)
+			if usable {
+				return true
+			}
+			continue
+		}
+		av := availOf(t.Group)
+		if targetBlockerOf(t, av) == adminv1.UnpublishedReason_UNPUBLISHED_REASON_UNSPECIFIED && av.usable() {
+			return true
+		}
+	}
+	return false
+}
+func unpublishedReasonOf(m store.AggregateModelRow, availOf func(string) groupAvailability, graph map[string]store.AggregateModelRow, visited map[string]bool) adminv1.UnpublishedReason {
+	if visited == nil {
+		visited = map[string]bool{m.ID: true}
+	}
 	if !m.Enabled {
 		return adminv1.UnpublishedReason_UNPUBLISHED_REASON_DISABLED
 	}
-	if len(m.Targets) == 0 {
+	effective := effectiveTargetsOf(m)
+	if len(effective) == 0 {
 		return adminv1.UnpublishedReason_UNPUBLISHED_REASON_NO_TARGET
 	}
 	var first adminv1.UnpublishedReason = adminv1.UnpublishedReason_UNPUBLISHED_REASON_UNSPECIFIED
 	anyEnabled := false
-	for _, t := range m.Targets {
+	for _, t := range effective {
 		if !t.Enabled {
 			continue
 		}
 		anyEnabled = true
-		b := targetBlockerOf(t, availOf(t.Group))
+		b := targetBlockerOfRow(t, availOf, graph, visited)
 		if b == adminv1.UnpublishedReason_UNPUBLISHED_REASON_UNSPECIFIED {
+			// A nested target whose child exists but has no usable leaf
+			// reports the child's blocker through targetBlockerOfRow, so
+			// UNSPECIFIED here means a direct target passed the blocker
+			// facts; the usable() half (credits/cooling) is the caller's
+			// published verdict in the TS shape too.
 			return adminv1.UnpublishedReason_UNPUBLISHED_REASON_UNSPECIFIED
 		}
 		if first == adminv1.UnpublishedReason_UNPUBLISHED_REASON_UNSPECIFIED {
@@ -1071,19 +1190,29 @@ func unpublishedReasonOf(m store.AggregateModelRow, availOf func(string) groupAv
 	}
 	return first
 }
-
 func targetKeyOf(group, upstreamModel string) string {
 	return group + "\x00" + upstreamModel
 }
 
-func currentTargetKeyOf(m store.AggregateModelRow, availOf func(string) groupAvailability) string {
+func currentTargetKeyOf(m store.AggregateModelRow, availOf func(string) groupAvailability, graph map[string]store.AggregateModelRow) string {
 	type cand struct {
 		key    string
 		weight int64
 	}
 	var cands []cand
-	for _, t := range m.Targets {
+	for _, t := range effectiveTargetsOf(m) {
 		if !t.Enabled {
+			continue
+		}
+		if t.TargetModel != "" {
+			child, ok := graph[t.TargetModel]
+			if !ok || !child.Enabled {
+				continue
+			}
+			if !modelHasUsableTarget(child, availOf, graph, map[string]bool{m.ID: true}) {
+				continue
+			}
+			cands = append(cands, cand{targetRowKey(t), t.Weight})
 			continue
 		}
 		av := availOf(t.Group)
@@ -1108,16 +1237,13 @@ func currentTargetKeyOf(m store.AggregateModelRow, availOf func(string) groupAva
 // reasoning/toolCall only when every target agrees true... TS
 // aggregateCatalog semantics: min for numbers, AND for bools, union
 // intersect for efforts).
-func effectiveMetadata(m store.AggregateModelRow, groups map[string][]catalogModel) *adminv1.ModelMetadata {
+func effectiveMetadata(m store.AggregateModelRow, groups map[string][]catalogModel, graph map[string]store.AggregateModelRow) *adminv1.ModelMetadata {
 	eff := &adminv1.ModelMetadata{}
 	var cw, mo *int64
 	var reasoning, toolCall *bool
 	efforts := []string(nil)
 	seenAny := false
-	for _, t := range m.Targets {
-		if !t.Enabled {
-			continue
-		}
+	for _, t := range leafTargetsOf(m, graph, map[string]bool{}) {
 		for _, cm := range groups[t.Group] {
 			if cm.ID != t.UpstreamModel {
 				continue
@@ -1208,17 +1334,20 @@ func intersectStrings(a, b []string, first bool) []string {
 }
 
 // publishedToProto is TS publishedModels().map(...) per model.
-func (s *service) publishedToProto(ctx context.Context, st modelsStore, m store.AggregateModelRow, groups map[string][]catalogModel, usage []store.AggregateUsageRow, availOf func(string) groupAvailability) *adminv1.PublishedModel {
-	reason := unpublishedReasonOf(m, availOf)
+func (s *service) publishedToProto(ctx context.Context, st modelsStore, m store.AggregateModelRow, groups map[string][]catalogModel, usage []store.AggregateUsageRow, availOf func(string) groupAvailability, graph map[string]store.AggregateModelRow) *adminv1.PublishedModel {
+	if graph == nil {
+		graph = map[string]store.AggregateModelRow{m.ID: m}
+	}
+	reason := unpublishedReasonOf(m, availOf, graph, nil)
 	published := reason == adminv1.UnpublishedReason_UNPUBLISHED_REASON_UNSPECIFIED
-	current := currentTargetKeyOf(m, availOf)
+	current := currentTargetKeyOf(m, availOf, graph)
 	out := &adminv1.PublishedModel{
 		Id: m.ID, DisplayName: m.DisplayName, Enabled: m.Enabled,
 		Published:     published,
 		Strategy:      m.Strategy,
 		EffortOptions: append([]string(nil), m.EffortOptions...),
 		UpdatedAt:     m.UpdatedAt.UnixMilli(),
-		Effective:     effectiveMetadata(m, groups),
+		Effective:     effectiveMetadata(m, groups, graph),
 	}
 	if !published {
 		r := reason
@@ -1244,16 +1373,49 @@ func (s *service) publishedToProto(ctx context.Context, st modelsStore, m store.
 	}
 	for _, t := range m.Targets {
 		pt := &adminv1.PublishedTarget{
-			GroupName: t.Group, UpstreamModel: t.UpstreamModel,
+			GroupName: t.Group, UpstreamModel: t.UpstreamModel, TargetModel: t.TargetModel,
 			Weight: int32(t.Weight), Enabled: t.Enabled,
 		}
-		if u, ok := usageByKey[m.ID+"\x00"+t.Group+"\x00"+t.UpstreamModel]; ok {
+		if t.TargetModel != "" {
+			// Nested usage is recorded under the top model id against the
+			// leaf platform target, so sum the child's leaves back up.
+			if child, ok := graph[t.TargetModel]; ok {
+				for _, leaf := range leafTargetsOf(child, graph, map[string]bool{m.ID: true}) {
+					if u, ok := usageByKey[m.ID+"\x00"+leaf.Group+"\x00"+leaf.UpstreamModel]; ok {
+						pt.Requests += u.Requests
+						pt.Failed += u.Failed
+					}
+				}
+			}
+		} else if u, ok := usageByKey[m.ID+"\x00"+t.Group+"\x00"+t.UpstreamModel]; ok {
 			pt.Requests = u.Requests
 			pt.Failed = u.Failed
 		}
-		pt.Current = t.Enabled && current == targetKeyOf(t.Group, t.UpstreamModel)
-		av := availOf(t.Group)
-		base := targetBlockerOf(t, av)
+		pt.Current = t.Enabled && current == targetRowKey(t)
+		var av groupAvailability
+		var base adminv1.UnpublishedReason
+		if t.TargetModel != "" {
+			base = targetBlockerOfRow(t, availOf, graph, map[string]bool{m.ID: true})
+			blocked := t.Enabled && base != adminv1.UnpublishedReason_UNPUBLISHED_REASON_UNSPECIFIED
+			if child, ok := graph[t.TargetModel]; ok && t.Enabled && !blocked {
+				blocked = !modelHasUsableTarget(child, availOf, graph, map[string]bool{m.ID: true})
+			}
+			pt.Blocked = blocked
+			if blocked {
+				switch base {
+				case adminv1.UnpublishedReason_UNPUBLISHED_REASON_NO_CREDENTIAL:
+					pt.Blocker = adminv1.TargetBlocker_TARGET_BLOCKER_NO_CREDENTIAL
+				case adminv1.UnpublishedReason_UNPUBLISHED_REASON_UNSPECIFIED:
+					pt.Blocker = adminv1.TargetBlocker_TARGET_BLOCKER_UNKNOWN
+				default:
+					pt.Blocker = adminv1.TargetBlocker_TARGET_BLOCKER_UPSTREAM_DISABLED
+				}
+			}
+			out.Targets = append(out.Targets, pt)
+			continue
+		}
+		av = availOf(t.Group)
+		base = targetBlockerOf(t, av)
 		blocked := t.Enabled && (base != adminv1.UnpublishedReason_UNPUBLISHED_REASON_UNSPECIFIED || !av.usable())
 		pt.Blocked = blocked
 		if blocked {
@@ -1300,6 +1462,22 @@ func (s *service) publishedToProto(ctx context.Context, st modelsStore, m store.
 			}
 		}
 		out.Targets = append(out.Targets, pt)
+	}
+	for _, r := range m.ScheduleRules {
+		rule := &adminv1.ScheduleRule{Start: r.Start, End: r.End, Target: &adminv1.PublishedTarget{
+			GroupName: r.Target.Group, UpstreamModel: r.Target.UpstreamModel, TargetModel: r.Target.TargetModel,
+			Weight: int32(r.Target.Weight), Enabled: r.Target.Enabled,
+		}}
+		for _, d := range r.Weekdays {
+			rule.Weekdays = append(rule.Weekdays, int32(d))
+		}
+		out.ScheduleRules = append(out.ScheduleRules, rule)
+	}
+	if m.ScheduleFallback != nil {
+		out.ScheduleFallback = &adminv1.PublishedTarget{
+			GroupName: m.ScheduleFallback.Group, UpstreamModel: m.ScheduleFallback.UpstreamModel, TargetModel: m.ScheduleFallback.TargetModel,
+			Weight: int32(m.ScheduleFallback.Weight), Enabled: m.ScheduleFallback.Enabled,
+		}
 	}
 	return out
 }
@@ -1404,21 +1582,108 @@ func (s *service) ListPublishedModels(
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	out := &adminv1.ListPublishedModelsResponse{Models: []*adminv1.PublishedModel{}}
+	graph := graphOf(models)
 	for _, m := range models {
-		out.Models = append(out.Models, s.publishedToProto(ctx, st, m, groups, usage, availOf))
+		out.Models = append(out.Models, s.publishedToProto(ctx, st, m, groups, usage, availOf, graph))
 	}
 	return connect.NewResponse(out), nil
 }
 
 // ── SavePublishedModel ──
 
-// nestedTargetNote （扩展点结构，派单纪律）: 目标引用未来可指向另一发布
-// 模型（嵌套展开），上限 maxNest=8，成环/超深静默跳过。本单直走映射：
-// group 即平台 id（provider.account 的 platform），不展开嵌套引用。
+// nestedTargetNote: a target may now name another published model
+// (target_model) instead of a platform group. Save rejects unknown
+// children, self-references, cycles and chains deeper than maxNest;
+// pipeline expansion enforces the same bound at resolve time. Direct
+// targets keep the plain group+upstreamModel mapping.
 const (
 	maxNest         = 8
-	nestedRefStates = "直走映射；展开留 catalog 单"
+	nestedRefStates = "nested targets expand in pipeline; save validates the graph"
 )
+
+// publishedTargetRow validates one wire target's shape and converts it:
+// a nested target names a published model and must not also carry a
+// platform group or upstream model, a direct target needs an upstream
+// model. The caller adds position/weight ordering context.
+func publishedTargetRow(id string, pos int, t *adminv1.PublishedTarget) (store.AggregateTargetRow, error) {
+	if t == nil {
+		return store.AggregateTargetRow{}, modelErr(codeModelHasNoTarget, connect.CodeInvalidArgument,
+			fmt.Sprintf("model %s target %d is missing", id, pos))
+	}
+	nested := strings.TrimSpace(t.GetTargetModel())
+	if nested != "" {
+		if strings.TrimSpace(t.GetGroupName()) != "" || strings.TrimSpace(t.GetUpstreamModel()) != "" {
+			return store.AggregateTargetRow{}, modelErr(codeModelNestedInvalid, connect.CodeInvalidArgument,
+				fmt.Sprintf("model %s target %d (%s) is nested and must not carry a platform group or upstream model", id, pos, nested))
+		}
+		return store.AggregateTargetRow{TargetModel: nested, Weight: int64(t.GetWeight()), Position: int64(pos - 1), Enabled: t.GetEnabled()}, nil
+	}
+	up := strings.TrimSpace(t.GetUpstreamModel())
+	if up == "" {
+		return store.AggregateTargetRow{}, modelErr(codeModelMissingUpstream, connect.CodeInvalidArgument,
+			fmt.Sprintf("model %s target %d (%s) has no upstream model", id, pos, t.GetGroupName()))
+	}
+	return store.AggregateTargetRow{Group: t.GetGroupName(), UpstreamModel: up, Weight: int64(t.GetWeight()), Position: int64(pos - 1), Enabled: t.GetEnabled()}, nil
+}
+
+// validateNestedGraph checks every nested reference of the proposed model
+// against the catalogue with the proposal itself overlaid: unknown child
+// and self-reference first, then cycle and depth over the whole graph so
+// a cycle created two hops downstream is still refused at save time.
+func validateNestedGraph(id string, proposed store.AggregateModelRow, existing []store.AggregateModelRow) error {
+	existingGraph := graphOf(existing)
+	graph := graphOf(existing)
+	graph[id] = proposed
+	for _, t := range effectiveTargetsOf(proposed) {
+		if t.TargetModel == "" {
+			continue
+		}
+		if t.TargetModel == id {
+			return modelErr(codeModelNestedCycle, connect.CodeInvalidArgument,
+				fmt.Sprintf("model %s must not target itself", id))
+		}
+		if _, ok := existingGraph[t.TargetModel]; !ok {
+			return modelErr(codeModelNestedInvalid, connect.CodeInvalidArgument,
+				fmt.Sprintf("model %s targets unknown nested model %s", id, t.TargetModel))
+		}
+	}
+	var depthOf func(mid string, path map[string]bool) (int, bool)
+	depthOf = func(mid string, path map[string]bool) (int, bool) {
+		if path[mid] {
+			return 0, true
+		}
+		m, ok := graph[mid]
+		if !ok {
+			return 0, false
+		}
+		path[mid] = true
+		defer delete(path, mid)
+		best := 0
+		for _, t := range effectiveTargetsOf(m) {
+			if t.TargetModel == "" {
+				continue
+			}
+			d, cycle := depthOf(t.TargetModel, path)
+			if cycle {
+				return 0, true
+			}
+			if d+1 > best {
+				best = d + 1
+			}
+		}
+		return best, false
+	}
+	depth, cycle := depthOf(id, map[string]bool{})
+	if cycle {
+		return modelErr(codeModelNestedCycle, connect.CodeInvalidArgument,
+			fmt.Sprintf("model %s is part of a nested target cycle", id))
+	}
+	if depth > maxNest {
+		return modelErr(codeModelNestedTooDeep, connect.CodeInvalidArgument,
+			fmt.Sprintf("model %s nests %d levels deep, over the limit %d", id, depth, maxNest))
+	}
+	return nil
+}
 
 func (s *service) SavePublishedModel(
 	ctx context.Context,
@@ -1436,14 +1701,14 @@ func (s *service) SavePublishedModel(
 	if id == "" {
 		return nil, modelErr(codeModelIDMissing, connect.CodeInvalidArgument, "model id is empty")
 	}
+	strategy := model.GetStrategy()
+	if strategy != "fallback" && strategy != "balance" && strategy != "schedule" {
+		strategy = "single"
+	}
 	targetsIn := model.GetTargets()
-	if len(targetsIn) == 0 {
+	if len(targetsIn) == 0 && strategy != "schedule" {
 		return nil, modelErr(codeModelHasNoTarget, connect.CodeInvalidArgument,
 			fmt.Sprintf("model %s has no target", id))
-	}
-	strategy := model.GetStrategy()
-	if strategy != "fallback" && strategy != "balance" {
-		strategy = "single"
 	}
 	sorted := append([]*adminv1.PublishedTarget(nil), targetsIn...)
 	sort.SliceStable(sorted, func(i, j int) bool {
@@ -1451,30 +1716,61 @@ func (s *service) SavePublishedModel(
 	})
 	targets := make([]store.AggregateTargetRow, 0, len(sorted))
 	for i, t := range sorted {
-		up := strings.TrimSpace(t.GetUpstreamModel())
-		if up == "" {
-			return nil, modelErr(codeModelMissingUpstream, connect.CodeInvalidArgument,
-				fmt.Sprintf("model %s target %d (%s) has no upstream model", id, i+1, t.GetGroupName()))
+		row, terr := publishedTargetRow(id, i+1, t)
+		if terr != nil {
+			return nil, terr
 		}
 		// TS: enabled defaults true (target.enabled !== false); on the
 		// wire a plain bool cannot differ from false, so the panel's
-		// stored-row read-back already carries the real value. 直走映射:
-		// wire false is taken as disabled.
-		targets = append(targets, store.AggregateTargetRow{
-			Group: t.GetGroupName(), UpstreamModel: up,
-			Weight: int64(t.GetWeight()), Position: int64(i), Enabled: t.GetEnabled(),
-		})
+		// stored-row read-back already carries the real value. wire
+		// false is taken as disabled.
+		targets = append(targets, row)
 	}
 	counts := map[string]int{}
 	for _, t := range targets {
-		counts[targetKeyOf(t.Group, t.UpstreamModel)]++
+		counts[targetRowKey(t)]++
 	}
 	for _, t := range targets {
-		k := targetKeyOf(t.Group, t.UpstreamModel)
+		k := targetRowKey(t)
 		if counts[k] >= 2 {
 			return nil, modelErr(codeModelDuplicateTarget, connect.CodeInvalidArgument,
 				fmt.Sprintf("duplicate target %s/%s (appears %d times)", t.Group, t.UpstreamModel, counts[k]))
 		}
+	}
+	var scheduleRules []store.AggregateScheduleRuleRow
+	var scheduleFallback *store.AggregateTargetRow
+	if strategy == "schedule" {
+		rulesIn := model.GetScheduleRules()
+		if len(rulesIn) == 0 {
+			return nil, modelErr(codeModelScheduleInvalid, connect.CodeInvalidArgument,
+				fmt.Sprintf("model %s uses schedule but has no schedule rules", id))
+		}
+		if model.GetScheduleFallback() == nil {
+			return nil, modelErr(codeModelScheduleInvalid, connect.CodeInvalidArgument,
+				fmt.Sprintf("model %s uses schedule but has no fallback target", id))
+		}
+		for i, r := range rulesIn {
+			var weekdays []int
+			for _, d := range r.GetWeekdays() {
+				weekdays = append(weekdays, int(d))
+			}
+			rule := store.AggregateScheduleRuleRow{Weekdays: weekdays, Start: strings.TrimSpace(r.GetStart()), End: strings.TrimSpace(r.GetEnd())}
+			if problem := pipeline.ValidateScheduleRule(rule); problem != "" {
+				return nil, modelErr(codeModelScheduleInvalid, connect.CodeInvalidArgument,
+					fmt.Sprintf("model %s schedule rule %d: %s", id, i+1, problem))
+			}
+			targetRow, terr := publishedTargetRow(id, i+1, r.GetTarget())
+			if terr != nil {
+				return nil, terr
+			}
+			rule.Target = targetRow
+			scheduleRules = append(scheduleRules, rule)
+		}
+		fallbackRow, terr := publishedTargetRow(id, 0, model.GetScheduleFallback())
+		if terr != nil {
+			return nil, terr
+		}
+		scheduleFallback = &fallbackRow
 	}
 	// Unlisted-in-catalog targets are saved as given (TS decision:
 	// the catalog is not a complete service list); the reply notes them.
@@ -1516,6 +1812,15 @@ func (s *service) SavePublishedModel(
 	}
 	if len(model.GetEffortOptions()) > 0 {
 		row.EffortOptions = append([]string(nil), model.GetEffortOptions()...)
+	}
+	row.ScheduleRules = scheduleRules
+	row.ScheduleFallback = scheduleFallback
+	existingModels, lerr := st.ListAggregateModels(ctx)
+	if lerr != nil {
+		return nil, connect.NewError(connect.CodeInternal, lerr)
+	}
+	if err := validateNestedGraph(id, row, existingModels); err != nil {
+		return nil, err
 	}
 	if err := st.SaveAggregateModel(ctx, row); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)

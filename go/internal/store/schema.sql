@@ -150,6 +150,7 @@ CREATE TABLE IF NOT EXISTS aggregate_model (
   reasoning         INTEGER,
   tool_call         INTEGER,
   effort_options    TEXT,
+  schedule_config   TEXT,
   created_at        INTEGER NOT NULL,
   updated_at        INTEGER NOT NULL
 );
@@ -161,6 +162,7 @@ CREATE TABLE IF NOT EXISTS aggregate_target (
   weight         INTEGER NOT NULL DEFAULT 1,
   position       INTEGER NOT NULL DEFAULT 0,
   enabled        INTEGER NOT NULL DEFAULT 1,
+  target_model   TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (model_id, group_name, upstream_model),
   FOREIGN KEY (model_id) REFERENCES aggregate_model(id) ON DELETE CASCADE
 );

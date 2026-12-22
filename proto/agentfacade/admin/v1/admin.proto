@@ -1277,7 +1277,7 @@ message PublishedModel {
   bool published = 4;
   // 没公布的原因。公布了就是 UNSPECIFIED。
   optional UnpublishedReason unpublished_reason = 13;
-  // single / fallback / balance。balance 下 weight 是份额：会话按
+  // single / fallback / balance / schedule（按本地时间轮换：见 schedule_rules）。balance 下 weight 是份额：会话按
   // 加权一致性哈希（weighted rendezvous）分摊到各目标，weight 越大分到的
   // 会话越多；single/fallback 下 weight 是优先级，越大越先试。
   string strategy = 5;
@@ -1297,6 +1297,13 @@ message PublishedModel {
   // 这里 —— 两个是不同的东西，不能混：把现算的值写回库里，就把「继承」
   // 变成了写死的数字。
   ModelMetadata effective = 14;
+  // schedule 策略的时间规则（仅 strategy="schedule" 时有意义）：按顺序
+  // 第一个命中当前本地时间的规则决定目标，都不命中走 schedule_fallback。
+  // 不配 rules 时 schedule 策略不生效，保存会被拒绝（见服务端校验）。
+  repeated ScheduleRule schedule_rules = 15;
+  // schedule 策略的兜底目标：没有任何规则命中当前时间时用它。
+  // strategy="schedule" 时必填。
+  PublishedTarget schedule_fallback = 16;
 }
 
 // 继承之后的元数据。只读。
@@ -1345,6 +1352,26 @@ message PublishedTarget {
   TargetBlocker blocker = 11;
   // 机器词，只有冷却/额度这类才有：refused / rate-limit / quota。空串 = 没有。
   string blocker_reason = 12;
+  // 嵌套目标：指向另一个已发布模型（主路由）的 id。非空时这条目标不直连
+  // 平台：group_name 与 upstream_model 必须空，解析时递归展开子模型的目标，
+  // 遵守父策略与子策略的顺序与降级。空 = 直连 group_name/upstream_model。
+  string target_model = 13;
+}
+
+// 一条时间轮换规则（schedule 策略）：当前本地时间命中时段且星期匹配时，
+// 这条规则的目标被选中（多条按顺序，第一个命中赢）。
+message ScheduleRule {
+  // 生效星期：0=周日 … 6=周六（Go time.Weekday 数值）。空 = 每天。
+  // 跨午夜时段在午夜之后的部分归前一天（按开始那天的星期判）。
+  repeated int32 weekdays = 1;
+  // 生效起始时刻（本地时间 HH:MM，含端点）：00:00–23:59。
+  string start = 2;
+  // 生效结束时刻（本地时间 HH:MM，不含端点）。start > end 表示跨午夜；
+  // start == end 不允许（保存时拒绝）。
+  string end = 3;
+  // 命中时调用的目标：直连平台（group_name+upstream_model）或嵌套模型
+  // （target_model），二选一。
+  PublishedTarget target = 4;
 }
 
 message ListPublishedModelsRequest {}

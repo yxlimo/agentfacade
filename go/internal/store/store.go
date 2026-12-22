@@ -96,6 +96,12 @@ func (s *Store) Migrate(ctx context.Context) error {
 	if err := s.ensureColumn(ctx, "mcp_server", "builtin INTEGER NOT NULL DEFAULT 0"); err != nil {
 		return fmt.Errorf("store: migrate mcp_server builtin column: %w", err)
 	}
+	if err := s.ensureColumn(ctx, "aggregate_model", "schedule_config TEXT"); err != nil {
+		return fmt.Errorf("store: migrate aggregate_model schedule_config column: %w", err)
+	}
+	if err := s.ensureColumn(ctx, "aggregate_target", "target_model TEXT NOT NULL DEFAULT ''"); err != nil {
+		return fmt.Errorf("store: migrate aggregate_target target_model column: %w", err)
+	}
 	return nil
 }
 
@@ -1241,8 +1247,13 @@ type AggregateModelRow struct {
 	ToolCall        *bool
 	EffortOptions   []string // nil = inherit (NULL or [])
 	Targets         []AggregateTargetRow
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	// ScheduleRules and ScheduleFallback carry the schedule strategy's
+	// time rotation. They live in the schedule_config JSON column so an
+	// old row simply has none, and a non-schedule strategy ignores them.
+	ScheduleRules    []AggregateScheduleRuleRow
+	ScheduleFallback *AggregateTargetRow
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 // AggregateTargetRow mirrors one aggregate_target row
@@ -1253,6 +1264,22 @@ type AggregateTargetRow struct {
 	Weight        int64
 	Position      int64
 	Enabled       bool
+	// TargetModel names a nested published model when non-empty: the
+	// target resolves through that model instead of a platform group.
+	// Storage encoding keeps the legacy primary key usable: a nested row
+	// stores group_name='' and upstream_model=<target model id> alongside
+	// this column, so distinct nested targets never collide on the key.
+	TargetModel string
+}
+
+// AggregateScheduleRuleRow mirrors one schedule rule: a local-time window
+// (weekdays empty = every day, start inclusive, end exclusive, start > end
+// crosses midnight) selecting Target.
+type AggregateScheduleRuleRow struct {
+	Weekdays []int
+	Start    string
+	End      string
+	Target   AggregateTargetRow
 }
 
 // AggregateUsageRow mirrors one aggregate_usage row (TS AggregateUsage).
@@ -1273,7 +1300,7 @@ type AggregateUsageRow struct {
 func (s *Store) ListAggregateModels(ctx context.Context) ([]AggregateModelRow, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, display_name, enabled, strategy, context_window, max_output_tokens,
-			reasoning, tool_call, effort_options, created_at, updated_at
+			reasoning, tool_call, effort_options, schedule_config, created_at, updated_at
 		FROM aggregate_model ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("store: list aggregate models: %w", err)
@@ -1285,8 +1312,9 @@ func (s *Store) ListAggregateModels(ctx context.Context) ([]AggregateModelRow, e
 		var enabled int64
 		var cw, mo, rs, tc sql.NullInt64
 		var effort sql.NullString
+		var scheduleCfg sql.NullString
 		var createdAt, updatedAt int64
-		if err := rows.Scan(&r.ID, &r.DisplayName, &enabled, &r.Strategy, &cw, &mo, &rs, &tc, &effort, &createdAt, &updatedAt); err != nil {
+		if err := rows.Scan(&r.ID, &r.DisplayName, &enabled, &r.Strategy, &cw, &mo, &rs, &tc, &effort, &scheduleCfg, &createdAt, &updatedAt); err != nil {
 			return nil, fmt.Errorf("store: scan aggregate model: %w", err)
 		}
 		r.Enabled = enabled != 0
@@ -1307,6 +1335,8 @@ func (s *Store) ListAggregateModels(ctx context.Context) ([]AggregateModelRow, e
 			r.ToolCall = &v
 		}
 		r.EffortOptions = parseEffortOptionsCol(effort)
+		r.EffortOptions = parseEffortOptionsCol(effort)
+		r.ScheduleRules, r.ScheduleFallback = parseScheduleConfig(scheduleCfg)
 		r.CreatedAt = time.UnixMilli(createdAt).UTC()
 		r.UpdatedAt = time.UnixMilli(updatedAt).UTC()
 		out = append(out, r)
@@ -1330,7 +1360,7 @@ func (s *Store) ListAggregateModels(ctx context.Context) ([]AggregateModelRow, e
 
 func (s *Store) listAggregateTargets(ctx context.Context) (map[string][]AggregateTargetRow, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT model_id, group_name, upstream_model, weight, position, enabled
+		SELECT model_id, group_name, upstream_model, weight, position, enabled, COALESCE(target_model, '')
 		FROM aggregate_target ORDER BY model_id, weight DESC, upstream_model`)
 	if err != nil {
 		return nil, fmt.Errorf("store: list aggregate targets: %w", err)
@@ -1341,8 +1371,14 @@ func (s *Store) listAggregateTargets(ctx context.Context) (map[string][]Aggregat
 		var modelID string
 		var t AggregateTargetRow
 		var enabled int64
-		if err := rows.Scan(&modelID, &t.Group, &t.UpstreamModel, &t.Weight, &t.Position, &enabled); err != nil {
+		if err := rows.Scan(&modelID, &t.Group, &t.UpstreamModel, &t.Weight, &t.Position, &enabled, &t.TargetModel); err != nil {
 			return nil, fmt.Errorf("store: scan aggregate target: %w", err)
+		}
+		if t.TargetModel != "" {
+			// Nested rows encode the child id in upstream_model for the
+			// legacy key (see AggregateTargetRow): surface only TargetModel.
+			t.Group = ""
+			t.UpstreamModel = ""
 		}
 		t.Enabled = enabled != 0
 		out[modelID] = append(out[modelID], t)
@@ -1365,6 +1401,77 @@ func (s *Store) GetAggregateModel(ctx context.Context, id string) (AggregateMode
 		}
 	}
 	return AggregateModelRow{}, false, nil
+}
+
+// scheduleConfigJSON is the stored shape of the schedule_config column:
+// rules keep their order because the first match wins at resolve time.
+type scheduleConfigJSON struct {
+	Rules    []scheduleRuleJSON  `json:"rules"`
+	Fallback *scheduleTargetJSON `json:"fallback"`
+}
+
+type scheduleRuleJSON struct {
+	Weekdays []int              `json:"weekdays,omitempty"`
+	Start    string             `json:"start"`
+	End      string             `json:"end"`
+	Target   scheduleTargetJSON `json:"target"`
+}
+
+type scheduleTargetJSON struct {
+	Group         string `json:"group"`
+	UpstreamModel string `json:"upstream_model"`
+	TargetModel   string `json:"target_model,omitempty"`
+	Weight        int64  `json:"weight"`
+	Enabled       bool   `json:"enabled"`
+}
+
+func targetToScheduleJSON(t AggregateTargetRow) scheduleTargetJSON {
+	return scheduleTargetJSON{Group: t.Group, UpstreamModel: t.UpstreamModel, TargetModel: t.TargetModel, Weight: t.Weight, Enabled: t.Enabled}
+}
+
+func targetFromScheduleJSON(j scheduleTargetJSON) AggregateTargetRow {
+	return AggregateTargetRow{Group: j.Group, UpstreamModel: j.UpstreamModel, TargetModel: j.TargetModel, Weight: j.Weight, Enabled: j.Enabled}
+}
+
+// marshalScheduleConfig encodes the schedule column; empty stays NULL so
+// historical rows and non-schedule models read back with no rules.
+func marshalScheduleConfig(rules []AggregateScheduleRuleRow, fallback *AggregateTargetRow) string {
+	if len(rules) == 0 && fallback == nil {
+		return ""
+	}
+	cfg := scheduleConfigJSON{}
+	for _, r := range rules {
+		cfg.Rules = append(cfg.Rules, scheduleRuleJSON{Weekdays: r.Weekdays, Start: r.Start, End: r.End, Target: targetToScheduleJSON(r.Target)})
+	}
+	if fallback != nil {
+		f := targetToScheduleJSON(*fallback)
+		cfg.Fallback = &f
+	}
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		return ""
+	}
+	return string(raw)
+}
+
+func parseScheduleConfig(col sql.NullString) ([]AggregateScheduleRuleRow, *AggregateTargetRow) {
+	if !col.Valid || strings.TrimSpace(col.String) == "" {
+		return nil, nil
+	}
+	var cfg scheduleConfigJSON
+	if err := json.Unmarshal([]byte(col.String), &cfg); err != nil {
+		return nil, nil
+	}
+	var rules []AggregateScheduleRuleRow
+	for _, r := range cfg.Rules {
+		rules = append(rules, AggregateScheduleRuleRow{Weekdays: r.Weekdays, Start: r.Start, End: r.End, Target: targetFromScheduleJSON(r.Target)})
+	}
+	var fallback *AggregateTargetRow
+	if cfg.Fallback != nil {
+		t := targetFromScheduleJSON(*cfg.Fallback)
+		fallback = &t
+	}
+	return rules, fallback
 }
 
 // SaveAggregateModel upserts one model plus replaces its targets in one
@@ -1413,16 +1520,20 @@ func (s *Store) SaveAggregateModel(ctx context.Context, m AggregateModelRow) err
 	if effortsJSON(m.EffortOptions) != "" {
 		effort = effortsJSON(m.EffortOptions)
 	}
+	var scheduleCfg any
+	if raw := marshalScheduleConfig(m.ScheduleRules, m.ScheduleFallback); raw != "" {
+		scheduleCfg = raw
+	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO aggregate_model (id, display_name, enabled, strategy, context_window, max_output_tokens,
-			reasoning, tool_call, effort_options, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			reasoning, tool_call, effort_options, schedule_config, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET display_name = excluded.display_name,
 			enabled = excluded.enabled, strategy = excluded.strategy,
 			context_window = excluded.context_window, max_output_tokens = excluded.max_output_tokens,
 			reasoning = excluded.reasoning, tool_call = excluded.tool_call,
-			effort_options = excluded.effort_options, updated_at = excluded.updated_at`,
-		m.ID, m.DisplayName, enabled, m.Strategy, cw, mo, rs, tc, effort, createdAt, now.UnixMilli()); err != nil {
+			effort_options = excluded.effort_options, schedule_config = excluded.schedule_config, updated_at = excluded.updated_at`,
+		m.ID, m.DisplayName, enabled, m.Strategy, cw, mo, rs, tc, effort, scheduleCfg, createdAt, now.UnixMilli()); err != nil {
 		return fmt.Errorf("store: save aggregate model %q: %w", m.ID, err)
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM aggregate_target WHERE model_id = ?", m.ID); err != nil {
@@ -1437,10 +1548,16 @@ func (s *Store) SaveAggregateModel(ctx context.Context, m AggregateModelRow) err
 		if i > 0 && t.Position == 0 {
 			pos = int64(i)
 		}
+		groupName, upstreamModel := t.Group, t.UpstreamModel
+		if t.TargetModel != "" {
+			// Encode the child in upstream_model so the legacy primary
+			// key stays unique across distinct nested targets.
+			groupName, upstreamModel = "", t.TargetModel
+		}
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO aggregate_target (model_id, group_name, upstream_model, weight, position, enabled)
-			VALUES (?, ?, ?, ?, ?, ?)`,
-			m.ID, t.Group, t.UpstreamModel, t.Weight, pos, tenabled); err != nil {
+			INSERT INTO aggregate_target (model_id, group_name, upstream_model, weight, position, enabled, target_model)
+			VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			m.ID, groupName, upstreamModel, t.Weight, pos, tenabled, t.TargetModel); err != nil {
 			return fmt.Errorf("store: save aggregate target %q: %w", m.ID, err)
 		}
 	}

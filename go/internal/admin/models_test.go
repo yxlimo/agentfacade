@@ -127,7 +127,7 @@ func TestPublishedTargetBlockerOutOfCredits(t *testing.T) {
 		ID: "m1", DisplayName: "m1", Enabled: true, Strategy: "fallback",
 		Targets: []store.AggregateTargetRow{{Group: "plat-1", UpstreamModel: "glm-5.3", Enabled: true}},
 	}
-	out := svc.publishedToProto(context.Background(), nil, m, nil, nil, availOf)
+	out := svc.publishedToProto(context.Background(), nil, m, nil, nil, availOf, nil)
 	if !out.Published {
 		t.Fatal("额度用尽不摘模型：模型仍应公布")
 	}

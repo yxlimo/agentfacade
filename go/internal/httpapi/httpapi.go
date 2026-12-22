@@ -1471,6 +1471,11 @@ func (s *Server) forwardOpt(clientDialect dialect.Dialect, opt forwardOpt) http.
 			switch resolved.Strategy {
 			case "single":
 				sel = routing.Selector{Order: routing.OrderSingle, Affinity: routing.AffinityOff}
+			case "schedule":
+				// The schedule pick already happened at resolve time and
+				// yields one candidate; nested children keep their own
+				// strategy inside the attempt.
+				sel = routing.Selector{Order: routing.OrderSingle, Affinity: routing.AffinityOff}
 			case "fallback":
 				sel = pipeline.DefaultRoutingSelector()
 			case "balance":
@@ -1570,17 +1575,40 @@ func (s *Server) forwardOpt(clientDialect dialect.Dialect, opt forwardOpt) http.
 						s.recordResponsesAttempt(ctx, plan, evs)
 						return nil
 					}
-					var aerr error
-					if len(t.Accounts) == 0 {
-						aerr = attempt(t)
-					} else {
-						aerr = s.runPlatformAccounts(ctx, t, attempt)
+					usageTarget := t
+					var runTarget func(pipeline.Target) error
+					runTarget = func(rt pipeline.Target) error {
+						if rt.Unavailable != nil {
+							usageTarget = rt
+							return rt.Unavailable
+						}
+						if len(rt.Nested) > 0 {
+							sessionKey, hasSession := s.Routing.SessionKeyOf(ctx, r.Header, body)
+							childSel, serr := s.selectorForStrategy(rt.NestedStrategy, rt.Label, sessionKey, hasSession)
+							if serr != nil {
+								return serr
+							}
+							_, serr = routing.Select(pipeline.TargetsToCandidates(rt.Nested), childSel, func(c routing.Candidate) (struct{}, error) {
+								child := c.Payload.(pipeline.Target)
+								if err := runTarget(child); err != nil {
+									return struct{}{}, err
+								}
+								return struct{}{}, nil
+							})
+							return serr
+						}
+						usageTarget = rt
+						if len(rt.Accounts) == 0 {
+							return attempt(rt)
+						}
+						return s.runPlatformAccounts(ctx, rt, attempt)
 					}
+					aerr := runTarget(t)
 					if aerr != nil {
-						s.recordAttempt(ctx, meta, t, aStart, usageStatusOf(aerr), aerr, tokens)
+						s.recordAttempt(ctx, meta, usageTarget, aStart, usageStatusOf(aerr), aerr, tokens)
 						return struct{}{}, aerr
 					}
-					s.recordAttempt(ctx, meta, t, aStart, 200, nil, tokens)
+					s.recordAttempt(ctx, meta, usageTarget, aStart, 200, nil, tokens)
 					return struct{}{}, nil
 				})
 				noteOutcome(lastPlatform, ferr)
@@ -1752,17 +1780,40 @@ func (s *Server) forwardStream(w http.ResponseWriter, r *http.Request, clientDia
 					}
 					return nil
 				}
-				var aerr error
-				if len(t.Accounts) == 0 {
-					aerr = attempt(t)
-				} else {
-					aerr = s.runPlatformAccounts(ctx, t, attempt)
+				usageTarget := t
+				var runTarget func(pipeline.Target) error
+				runTarget = func(rt pipeline.Target) error {
+					if rt.Unavailable != nil {
+						usageTarget = rt
+						return rt.Unavailable
+					}
+					if len(rt.Nested) > 0 {
+						sessionKey, hasSession := s.Routing.SessionKeyOf(ctx, r.Header, body)
+						childSel, serr := s.selectorForStrategy(rt.NestedStrategy, rt.Label, sessionKey, hasSession)
+						if serr != nil {
+							return serr
+						}
+						_, serr = routing.Select(pipeline.TargetsToCandidates(rt.Nested), childSel, func(c routing.Candidate) (struct{}, error) {
+							child := c.Payload.(pipeline.Target)
+							if err := runTarget(child); err != nil {
+								return struct{}{}, err
+							}
+							return struct{}{}, nil
+						})
+						return serr
+					}
+					usageTarget = rt
+					if len(rt.Accounts) == 0 {
+						return attempt(rt)
+					}
+					return s.runPlatformAccounts(ctx, rt, attempt)
 				}
+				aerr := runTarget(t)
 				if aerr != nil {
-					s.recordAttempt(ctx, meta, t, aStart, usageStatusOf(aerr), aerr, tokens)
+					s.recordAttempt(ctx, meta, usageTarget, aStart, usageStatusOf(aerr), aerr, tokens)
 					return struct{}{}, aerr
 				}
-				s.recordAttempt(ctx, meta, t, aStart, 200, nil, tokens)
+				s.recordAttempt(ctx, meta, usageTarget, aStart, 200, nil, tokens)
 				return struct{}{}, nil
 			})
 		} else {
