@@ -148,6 +148,13 @@ fi
 REPO_ROOT="$(cd .. && pwd)"
 export FACADE_PANEL_DIST="${FACADE_PANEL_DIST:-$REPO_ROOT/web/dist}"
 export FACADE_PLUGINS_DIR="${FACADE_PLUGINS_DIR:-$REPO_ROOT/plugins}"
+# 阶段 4 合成 webSearch 插件：拷进本轮数据目录的 plugins 子目录（Go 网关的
+# pluginsDirs 会自动扫描 dataDir/plugins）。不写仓库 plugins/，cleanup 的
+# rm -rf "$DATA_DIR" 会把副本一并删掉，不跨轮残留。
+if [ -d "$REPO_ROOT/e2e/fixtures/websearch-plugins" ]; then
+  mkdir -p "$DATA_DIR/plugins"
+  cp -R "$REPO_ROOT/e2e/fixtures/websearch-plugins/." "$DATA_DIR/plugins/"
+fi
 "$GO_BIN" &
 APP_PID=$!
 # 看门狗：e2e 中途被硬杀（SIGKILL 掉整个 worker，来不及给任何信号）时，网关会
