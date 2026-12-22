@@ -227,8 +227,10 @@ type CatalogSeeder interface {
 	SetSeededPublished(m map[string][]pipeline.Target)
 }
 
-// declaredModelsByPlatform mirrors TS declaredModels: upstream model names
-// explicitly declared by enabled aggregate targets per platform.
+// declaredModelsByPlatform mirrors TS declaredModels: upstream model
+// names explicitly declared by enabled aggregate targets per platform
+// under the effective-target caliber, so schedule models declare
+// through rules plus fallback and stored schedule targets never count
 func (s *service) declaredModelsByPlatform(ctx context.Context, st modelsStore) (map[string][]string, error) {
 	out := map[string][]string{}
 	if st == nil {
@@ -239,8 +241,11 @@ func (s *service) declaredModelsByPlatform(ctx context.Context, st modelsStore) 
 		return nil, err
 	}
 	for _, m := range rows {
-		for _, t := range m.Targets {
-			if !t.Enabled {
+		if !m.Enabled {
+			continue
+		}
+		for _, t := range effectiveTargetsOf(m) {
+			if !t.Enabled || t.TargetModel != "" || t.Group == "" || t.UpstreamModel == "" {
 				continue
 			}
 			out[t.Group] = appendUniqueModel(out[t.Group], t.UpstreamModel)

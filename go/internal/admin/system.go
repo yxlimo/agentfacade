@@ -615,12 +615,17 @@ func (s *service) GetSystemStatus(
 				enabledPlatforms[p.Platform] = true
 			}
 		}
+		graph := graphOf(models)
 		for _, m := range models {
 			if !m.Enabled {
 				continue
 			}
-			for _, t := range m.Targets {
-				if t.Enabled && enabledPlatforms[t.Group] {
+			// Walk effective leaf targets so schedule models count
+			// through rules plus fallback and nested models count
+			// through their child leaves, never through stored
+			// schedule targets routing ignores
+			for _, t := range leafTargetsOf(m, graph, map[string]bool{}) {
+				if enabledPlatforms[t.Group] {
 					published++
 					break
 				}

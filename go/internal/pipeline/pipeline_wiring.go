@@ -673,23 +673,8 @@ func (c *Catalog) aggregateTargets(ctx context.Context, name string) ([]Target, 
 		}
 		for _, am := range allModels {
 			modelsByID[am.ID] = am
-			declared := func(t store.AggregateTargetRow) {
-				if t.Enabled && t.TargetModel == "" {
-					declaredByPlatform[t.Group] = appendUniqueString(declaredByPlatform[t.Group], t.UpstreamModel)
-				}
-			}
-			if am.Strategy != "schedule" {
-				for _, at := range am.Targets {
-					declared(at)
-				}
-			}
-			for _, r := range am.ScheduleRules {
-				declared(r.Target)
-			}
-			if am.ScheduleFallback != nil {
-				declared(*am.ScheduleFallback)
-			}
 		}
+		declaredByPlatform = declaredByPlatformOf(allModels)
 	}
 	r := &aggResolver{
 		c: c, byPlatform: byPlatform, platByID: platByID, hasPlatforms: hasPlatforms,
@@ -714,6 +699,38 @@ func (c *Catalog) aggregateTargets(ctx context.Context, name string) ([]Target, 
 		return nil, strategy, publishedModelUnavailableError(name, unreachable)
 	}
 	return nil, strategy, nil
+}
+
+// declaredByPlatformOf lists the upstream model ids each platform must
+// be treated as declaring, under the same effective-target caliber the
+// catalog faces use: only enabled models count, only direct targets
+// count, and a schedule model counts its rules plus fallback while its
+// stored targets are ignored because routing never reads them
+func declaredByPlatformOf(models []store.AggregateModelRow) map[string][]string {
+	out := map[string][]string{}
+	for _, am := range models {
+		if !am.Enabled {
+			continue
+		}
+		var targets []store.AggregateTargetRow
+		if am.Strategy == "schedule" {
+			for _, r := range am.ScheduleRules {
+				targets = append(targets, r.Target)
+			}
+			if am.ScheduleFallback != nil {
+				targets = append(targets, *am.ScheduleFallback)
+			}
+		} else {
+			targets = am.Targets
+		}
+		for _, t := range targets {
+			if !t.Enabled || t.TargetModel != "" || t.Group == "" || t.UpstreamModel == "" {
+				continue
+			}
+			out[t.Group] = appendUniqueString(out[t.Group], t.UpstreamModel)
+		}
+	}
+	return out
 }
 
 // aggResolver carries the store reads aggregateTargets already paid for so
@@ -794,36 +811,78 @@ func (r *aggResolver) expandModel(ctx context.Context, m store.AggregateModelRow
 }
 
 // scheduleTargetAvailable reports whether a schedule target can carry
-// traffic at selection time: the target itself must be enabled and a
-// nested target must point at an existing enabled child model
+// traffic at selection time: the target itself must be enabled and, for a
+// nested target, the child model must have at least one reachable
+// enabled leaf target
 func (r *aggResolver) scheduleTargetAvailable(t store.AggregateTargetRow) bool {
+	return r.scheduleTargetReachable(t, map[string]bool{}, 0)
+}
+
+// scheduleTargetReachable recurses into nested children over their
+// effective targets, mirroring the catalog-side modelHasUsableTarget
+// caliber but judging reachability from configuration alone so runtime
+// platform cooling never pre-empts the fallback chain at selection
+// time. A schedule child is judged by the target it would select at
+// now, since a non-matching rule leaf can never carry traffic then.
+// Cycles and over-deep chains report unavailable instead of looping
+func (r *aggResolver) scheduleTargetReachable(t store.AggregateTargetRow, visited map[string]bool, depth int) bool {
 	if !t.Enabled {
 		return false
 	}
-	if t.TargetModel != "" {
-		child, ok := r.modelsByID[t.TargetModel]
-		return ok && child.Enabled
+	if t.TargetModel == "" {
+		// A direct leaf is config-reachable as soon as it is enabled;
+		// platform state is classified during expansion so its
+		// diagnosis can still surface downstream
+		return true
 	}
-	return true
+	if depth+1 > MaxNestDepth {
+		return false
+	}
+	child, ok := r.modelsByID[t.TargetModel]
+	if !ok || !child.Enabled {
+		return false
+	}
+	if visited[child.ID] {
+		return false
+	}
+	visited[child.ID] = true
+	defer delete(visited, child.ID)
+	if child.Strategy == "schedule" {
+		_, _, selected := SelectAvailableScheduleTarget(child.ScheduleRules, child.ScheduleFallback, r.c.now(), func(ct store.AggregateTargetRow) bool {
+			return r.scheduleTargetReachable(ct, visited, depth+1)
+		})
+		return selected
+	}
+	for _, ct := range child.Targets {
+		if r.scheduleTargetReachable(ct, visited, depth+1) {
+			return true
+		}
+	}
+	return false
 }
 
 // scheduleUnavailableDiag picks the candidate whose existing diagnosis
 // should surface when every schedule candidate is unavailable: the
-// fallback when present, otherwise the last matching rule
+// fallback when it can carry a diagnosis, otherwise the last matching
+// rule that can. A disabled target is skipped during expansion and can
+// never carry a diagnosis, so it must not swallow one, while an
+// enabled nested target naming a disabled or missing child still
+// carries its child-named diagnosis downstream
 func (r *aggResolver) scheduleUnavailableDiag(m store.AggregateModelRow) (store.AggregateTargetRow, bool) {
-	var diag store.AggregateTargetRow
-	found := false
-	now := r.c.now()
-	for _, rule := range m.ScheduleRules {
-		if ScheduleRuleMatches(rule, now) {
-			diag = rule.Target
-			found = true
-		}
+	canCarryDiag := func(t store.AggregateTargetRow) bool {
+		return t.Enabled
 	}
-	if m.ScheduleFallback != nil {
+	if m.ScheduleFallback != nil && canCarryDiag(*m.ScheduleFallback) {
 		return *m.ScheduleFallback, true
 	}
-	return diag, found
+	now := r.c.now()
+	for i := len(m.ScheduleRules) - 1; i >= 0; i-- {
+		rule := m.ScheduleRules[i]
+		if ScheduleRuleMatches(rule, now) && canCarryDiag(rule.Target) {
+			return rule.Target, true
+		}
+	}
+	return store.AggregateTargetRow{}, false
 }
 
 type directDiag struct {

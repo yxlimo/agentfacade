@@ -991,7 +991,9 @@ func (s *Server) listCooldowns(ctx context.Context, now time.Time) (map[string]c
 
 // declaredModelsByPlatform is TS declaredModels (platform-state/state.ts):
 // upstream model ids declared by enabled aggregate targets, grouped by
-// platform. It is the store read the old phantom upstream_model query was
+// platform under the effective-target caliber, so schedule models
+// declare through rules plus fallback and stored schedule targets never
+// count. It is the store read the old phantom upstream_model query was
 // replaced with.
 func (s *Server) declaredModelsByPlatform(ctx context.Context) (map[string][]string, error) {
 	out := map[string][]string{}
@@ -1003,14 +1005,34 @@ func (s *Server) declaredModelsByPlatform(ctx context.Context) (map[string][]str
 		return nil, err
 	}
 	for _, m := range models {
-		for _, t := range m.Targets {
-			if !t.Enabled {
+		if !m.Enabled {
+			continue
+		}
+		for _, t := range effectiveTargetsOfModel(m) {
+			if !t.Enabled || t.TargetModel != "" || t.Group == "" || t.UpstreamModel == "" {
 				continue
 			}
 			out[t.Group] = appendUniqueString(out[t.Group], t.UpstreamModel)
 		}
 	}
 	return out, nil
+}
+
+// effectiveTargetsOfModel mirrors the admin effectiveTargetsOf caliber:
+// a schedule model routes only through its rules and fallback, so
+// stored group targets never count here
+func effectiveTargetsOfModel(m store.AggregateModelRow) []store.AggregateTargetRow {
+	if m.Strategy == "schedule" {
+		out := []store.AggregateTargetRow{}
+		for _, r := range m.ScheduleRules {
+			out = append(out, r.Target)
+		}
+		if m.ScheduleFallback != nil {
+			out = append(out, *m.ScheduleFallback)
+		}
+		return out
+	}
+	return append([]store.AggregateTargetRow(nil), m.Targets...)
 }
 
 // platformModelCounts computes /health's "models" count per platform (TS

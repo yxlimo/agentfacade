@@ -439,3 +439,160 @@ func TestNestedPreLeafFailureWritesNoStaticUsage(t *testing.T) {
 		t.Fatalf("pre-leaf nested failure left aggregate usage %+v, want none", rec.aggs)
 	}
 }
+
+// TestScheduleNestedChildAllLeavesDisabledFallsToNextRule pins R1: the
+// first matching rule points at an enabled child whose every leaf target
+// is disabled, so selection must continue to the next matching rule
+// instead of dead-ending inside the child expansion.
+func TestScheduleNestedChildAllLeavesDisabledFallsToNextRule(t *testing.T) {
+	upChild := aggChatFake(t, "child-ok")
+	upDay := aggChatFake(t, "day-ok")
+	upNight := aggChatFake(t, "night-ok")
+	st := openAggStore(t)
+	seedAggPlatform(t, st, "plat-child", upChild.URL(), 10)
+	seedAggPlatform(t, st, "plat-day", upDay.URL(), 10)
+	seedAggPlatform(t, st, "plat-night", upNight.URL(), 10)
+	saveAggModel(t, st, store.AggregateModelRow{
+		ID: "child-dead", Enabled: true, Strategy: "fallback",
+		Targets: []store.AggregateTargetRow{
+			{Group: "plat-child", UpstreamModel: "up-child", Weight: 10, Enabled: false},
+		},
+	})
+	saveAggModel(t, st, store.AggregateModelRow{
+		ID: "day-night", Enabled: true, Strategy: "schedule",
+		ScheduleRules: []store.AggregateScheduleRuleRow{
+			{Weekdays: []int{1}, Start: "09:00", End: "18:00",
+				Target: store.AggregateTargetRow{TargetModel: "child-dead", Weight: 10, Enabled: true}},
+			{Weekdays: []int{1}, Start: "09:00", End: "18:00",
+				Target: store.AggregateTargetRow{Group: "plat-day", UpstreamModel: "up-day", Weight: 10, Enabled: true}},
+		},
+		ScheduleFallback: &store.AggregateTargetRow{Group: "plat-night", UpstreamModel: "up-night", Weight: 10, Enabled: true},
+	})
+	now := time.Date(2026, 12, 21, 10, 0, 0, 0, time.Local)
+	gw := newClockGateway(t, st, upDay.URL(), func() time.Time { return now })
+
+	status, body := schedPost(t, gw.URL, "day-night")
+	if status != http.StatusOK || !strings.Contains(string(body), "day-ok") {
+		t.Fatalf("dead-leaf child first rule = %d (%s), want 200 day-ok (second matching rule)", status, body)
+	}
+	if n := len(upChild.Requests()); n != 0 {
+		t.Fatalf("dead child upstream got %d requests, want 0", n)
+	}
+	if n := len(upNight.Requests()); n != 0 {
+		t.Fatalf("fallback upstream got %d requests, want 0 (second rule carried)", n)
+	}
+}
+
+// TestScheduleNestedScheduleChildAllUnavailableFallsToFallback pins R1 for
+// a schedule child: its matching rule and fallback are both disabled
+// leaves, so the parent schedule must fall through to its own fallback.
+func TestScheduleNestedScheduleChildAllUnavailableFallsToFallback(t *testing.T) {
+	upChild := aggChatFake(t, "child-ok")
+	upNight := aggChatFake(t, "night-ok")
+	st := openAggStore(t)
+	seedAggPlatform(t, st, "plat-child", upChild.URL(), 10)
+	seedAggPlatform(t, st, "plat-night", upNight.URL(), 10)
+	// Both the matching rule leaf and the fallback leaf of the child
+	// schedule are disabled, so no child candidate can carry traffic
+	saveAggModel(t, st, store.AggregateModelRow{
+		ID: "child-sched", Enabled: true, Strategy: "schedule",
+		ScheduleRules: []store.AggregateScheduleRuleRow{
+			{Weekdays: []int{1}, Start: "09:00", End: "18:00",
+				Target: store.AggregateTargetRow{Group: "plat-child", UpstreamModel: "up-child", Weight: 10, Enabled: false}},
+		},
+		ScheduleFallback: &store.AggregateTargetRow{Group: "plat-child", UpstreamModel: "up-child", Weight: 10, Enabled: false},
+	})
+	saveAggModel(t, st, store.AggregateModelRow{
+		ID: "day-night", Enabled: true, Strategy: "schedule",
+		ScheduleRules: []store.AggregateScheduleRuleRow{
+			{Weekdays: []int{1}, Start: "09:00", End: "18:00",
+				Target: store.AggregateTargetRow{TargetModel: "child-sched", Weight: 10, Enabled: true}},
+		},
+		ScheduleFallback: &store.AggregateTargetRow{Group: "plat-night", UpstreamModel: "up-night", Weight: 10, Enabled: true},
+	})
+	now := time.Date(2026, 12, 21, 10, 0, 0, 0, time.Local)
+	gw := newClockGateway(t, st, upNight.URL(), func() time.Time { return now })
+
+	status, body := schedPost(t, gw.URL, "day-night")
+	if status != http.StatusOK || !strings.Contains(string(body), "night-ok") {
+		t.Fatalf("dead schedule child first rule = %d (%s), want 200 night-ok (parent fallback)", status, body)
+	}
+	if n := len(upChild.Requests()); n != 0 {
+		t.Fatalf("dead schedule child upstream got %d requests, want 0", n)
+	}
+}
+
+// TestScheduleNestedChildWithOneLiveLeafIsChosen pins the positive side
+// of R1: a child whose first leaf is disabled but a later leaf is enabled
+// still carries the parent rule, so reachability is existential not
+// first-leaf-wins.
+func TestScheduleNestedChildWithOneLiveLeafIsChosen(t *testing.T) {
+	upChild := aggChatFake(t, "child-ok")
+	upNight := aggChatFake(t, "night-ok")
+	st := openAggStore(t)
+	seedAggPlatform(t, st, "plat-child", upChild.URL(), 10)
+	seedAggPlatform(t, st, "plat-night", upNight.URL(), 10)
+	saveAggModel(t, st, store.AggregateModelRow{
+		ID: "child-mixed", Enabled: true, Strategy: "fallback",
+		Targets: []store.AggregateTargetRow{
+			{Group: "plat-night", UpstreamModel: "up-night", Weight: 10, Enabled: false},
+			{Group: "plat-child", UpstreamModel: "up-child", Weight: 5, Enabled: true},
+		},
+	})
+	saveAggModel(t, st, store.AggregateModelRow{
+		ID: "day-night", Enabled: true, Strategy: "schedule",
+		ScheduleRules: []store.AggregateScheduleRuleRow{
+			{Weekdays: []int{1}, Start: "09:00", End: "18:00",
+				Target: store.AggregateTargetRow{TargetModel: "child-mixed", Weight: 10, Enabled: true}},
+		},
+		ScheduleFallback: &store.AggregateTargetRow{Group: "plat-night", UpstreamModel: "up-night", Weight: 10, Enabled: true},
+	})
+	now := time.Date(2026, 12, 21, 10, 0, 0, 0, time.Local)
+	gw := newClockGateway(t, st, upChild.URL(), func() time.Time { return now })
+
+	status, body := schedPost(t, gw.URL, "day-night")
+	if status != http.StatusOK || !strings.Contains(string(body), "child-ok") {
+		t.Fatalf("child with one live leaf = %d (%s), want 200 child-ok", status, body)
+	}
+	if n := len(upNight.Requests()); n != 0 {
+		t.Fatalf("fallback upstream got %d requests, want 0 (child carried)", n)
+	}
+}
+
+// TestScheduleDisabledFallbackDoesNotSwallowRuleDiagnosis pins R2: when
+// every candidate is unavailable and the fallback target itself is a
+// disabled direct target, the diagnosis must come from the last matching
+// rule (a nested disabled child keeps its name), not from the disabled
+// fallback which expands to nothing.
+func TestScheduleDisabledFallbackDoesNotSwallowRuleDiagnosis(t *testing.T) {
+	upNight := aggChatFake(t, "night-ok")
+	st := openAggStore(t)
+	seedAggPlatform(t, st, "plat-night", upNight.URL(), 10)
+	saveAggModel(t, st, store.AggregateModelRow{
+		ID: "child-off", Enabled: false, Strategy: "single",
+		Targets: []store.AggregateTargetRow{
+			{Group: "plat-night", UpstreamModel: "up-night", Weight: 10, Enabled: true},
+		},
+	})
+	saveAggModel(t, st, store.AggregateModelRow{
+		ID: "day-night", Enabled: true, Strategy: "schedule",
+		ScheduleRules: []store.AggregateScheduleRuleRow{
+			{Weekdays: []int{1}, Start: "09:00", End: "18:00",
+				Target: store.AggregateTargetRow{TargetModel: "child-off", Weight: 10, Enabled: true}},
+		},
+		ScheduleFallback: &store.AggregateTargetRow{Group: "plat-night", UpstreamModel: "up-night", Weight: 10, Enabled: false},
+	})
+	now := time.Date(2026, 12, 21, 10, 0, 0, 0, time.Local)
+	gw := newClockGateway(t, st, upNight.URL(), func() time.Time { return now })
+
+	status, body := schedPost(t, gw.URL, "day-night")
+	if status != http.StatusBadRequest {
+		t.Fatalf("disabled fallback schedule = %d (%s), want 400 nested-unavailable diagnosis", status, body)
+	}
+	if !strings.Contains(string(body), "child-off") {
+		t.Fatalf("body = %s, want the matching rule's disabled child named", body)
+	}
+	if n := len(upNight.Requests()); n != 0 {
+		t.Fatalf("night upstream got %d requests, want 0", n)
+	}
+}
