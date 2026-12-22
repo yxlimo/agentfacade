@@ -214,12 +214,12 @@ func startMCPHarness(t *testing.T, upstreamTools []map[string]any, modelFn func(
 	// harness points it at the gateway it is about to start
 	var gatewayBase string
 	svc := &Service{
-		Models:         model,
-		Admin:          &fakeAdmin{info: map[string]ModelInfo{"m": {Exists: true, SupportsTools: true}}},
-		Store:          storeFake,
-		OutputDir:      t.TempDir(),
-		MCPBaseURL:     func(*http.Request) string { return gatewayBase },
-		RequireAPIKey:  func(context.Context) bool { return true },
+		Models:        model,
+		Admin:         &fakeAdmin{info: map[string]ModelInfo{"m": {Exists: true, SupportsTools: true}}},
+		Store:         storeFake,
+		OutputDir:     t.TempDir(),
+		MCPBaseURL:    func(*http.Request) string { return gatewayBase },
+		RequireAPIKey: func(context.Context) bool { return true },
 		GatewayAPIKeyOf: func(context.Context) string {
 			return "gw-key"
 		},
@@ -588,7 +588,7 @@ func TestMCPLegacyInitializeFallback(t *testing.T) {
 	var sawInit, sawList, sawCallWithSession bool
 	for _, hit := range hits {
 		var payload struct {
-			Method string `json:"method"`
+			Method string         `json:"method"`
 			Params map[string]any `json:"params"`
 		}
 		_ = json.Unmarshal(hit.Body, &payload)
@@ -621,31 +621,30 @@ func TestMCPLegacyInitializeFallback(t *testing.T) {
 	}
 }
 
-func TestMCPBuiltinWebToolsServerDeduped(t *testing.T) {
+func TestMCPRegistryDoesNotSpecialCaseBuiltinRows(t *testing.T) {
 	up := &fakeMCPUpstream{toolsList: []map[string]any{echoToolSchema()}}
-	upSrv := httptest.NewServer(up)
-	t.Cleanup(upSrv.Close)
-	row := store.McpServerRow{ID: "web-tools", URL: upSrv.URL, Enabled: true, Builtin: true, TimeoutMs: 5000}
+	row := store.McpServerRow{ID: "web-tools", URL: "https://legacy.example/mcp", Enabled: true, Builtin: true, TimeoutMs: 5000}
+	var firstBody string
 	svc := &Service{
-		Admin:          &fakeAdmin{info: map[string]ModelInfo{"m": {Exists: true, SupportsTools: true}}},
-		Store:          &fakeStore{servers: []store.McpServerRow{row}},
-		WebAccess:      &fakeWeb{searchAvailable: true, fetchAvailable: true},
-		RequireAPIKey:  func(context.Context) bool { return true },
+		Admin:           &fakeAdmin{info: map[string]ModelInfo{"m": {Exists: true, SupportsTools: true}}},
+		Store:           &fakeStore{servers: []store.McpServerRow{row}},
+		WebAccess:       &fakeWeb{searchAvailable: true, fetchAvailable: true},
+		RequireAPIKey:   func(context.Context) bool { return true },
 		GatewayAPIKeyOf: func(context.Context) string { return "gw" },
-		// The builtin server is skipped, so this base is never contacted
-		MCPBaseURL: func(*http.Request) string { return "http://127.0.0.1:6450" },
+		MCPBaseURL:      func(*http.Request) string { return "" },
 	}
-	svc.Models = &fakeModel{fn: func(_ context.Context, _ int, _ []byte, _ map[string][]string, sink func(ir.Event) error) error {
+	svc.Models = &fakeModel{fn: func(_ context.Context, call int, body []byte, _ map[string][]string, sink func(ir.Event) error) error {
+		if call == 1 {
+			firstBody = string(body)
+		}
 		return textDeltaSink(sink, "ok")
 	}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/admin/chat/stream", svc.ServeHTTP)
-	mux.HandleFunc("/mcp/", func(w http.ResponseWriter, r *http.Request) {
-		t.Errorf("builtin web-tools MCP server should not be contacted: %s", r.URL.Path)
-		http.Error(w, "unexpected", http.StatusTeapot)
-	})
+	mux.HandleFunc("/mcp/", up.ServeHTTP)
 	gw := httptest.NewServer(mux)
 	t.Cleanup(gw.Close)
+	svc.MCPBaseURL = func(*http.Request) string { return gw.URL }
 	res := postChatTo(t, gw.URL, svc, map[string]any{
 		"model":    "m",
 		"messages": []any{map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "go"}}}},
@@ -653,7 +652,13 @@ func TestMCPBuiltinWebToolsServerDeduped(t *testing.T) {
 	if res.status != http.StatusOK {
 		t.Fatalf("status=%d body=%s", res.status, res.body)
 	}
-	if up.hitsSnapshot() != nil {
-		t.Fatalf("builtin upstream contacted: %+v", up.hitsSnapshot())
+	// The builtin MCP concept is gone: the registry must not filter rows
+	// by the legacy Builtin flag, so this server's tools are listed like
+	// any other registered MCP server through the gateway path
+	if !strings.Contains(firstBody, `"mcp__web_tools__echo"`) {
+		t.Fatalf("registry special-cased the legacy builtin row instead of listing its tools: %s", firstBody)
+	}
+	if up.hitsSnapshot() == nil {
+		t.Fatal("gateway MCP path was never contacted for the legacy builtin row")
 	}
 }

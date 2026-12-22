@@ -228,7 +228,11 @@ type Server struct {
 	// ChatCompact, when set, serves POST /admin/chat/compact behind the same
 	// admin bearer gate as Chat. It answers one JSON document rather than SSE.
 	ChatCompact http.Handler
-	MCP         *mcp.Proxy
+	// ChatSessions, when set, serves GET /admin/chat/sessions and
+	// GET /admin/chat/sessions/{id} behind the same admin bearer gate.
+	// Nil leaves both routes to the 404 catch-all
+	ChatSessions http.Handler
+	MCP          *mcp.Proxy
 	// McpServers, when set, serves the public GET /v1/mcp/servers list. Nil
 	// answers the honest empty list
 	McpServers McpServerLister
@@ -402,6 +406,10 @@ func (s *Server) Handler() http.Handler {
 	}
 	if s.ChatCompact != nil {
 		r.Handle("/admin/chat/compact", s.requireAdmin(s.ChatCompact))
+	}
+	if s.ChatSessions != nil {
+		r.Handle("/admin/chat/sessions", s.requireAdmin(s.ChatSessions))
+		r.Handle("/admin/chat/sessions/{id}", s.requireAdmin(s.ChatSessions))
 	}
 	// Panel static hosting (TS console.ts staticMiddleware): /admin →
 	// /admin/, files under PanelDist, SPA fallback to index.html; the

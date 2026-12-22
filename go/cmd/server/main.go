@@ -219,7 +219,10 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 		mcpOAuthStore = st
 	}
 	mcpOAuthSvc := mcpoauth.NewService(mcpoauth.Options{
-		Store: mcpOAuthStore,
+		// The handoff-only loopback fallback carries the listen port explicitly
+		// because some authorization servers reject a portless redirect URI
+		LoopbackRedirectURI: fmt.Sprintf("http://localhost:%d/mcp/oauth/callback", cfg.port),
+		Store:               mcpOAuthStore,
 		Config: func(ctx context.Context, key string) string {
 			if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 				return v
@@ -255,7 +258,6 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 	// OAuth service and the public callback leg is answered by the
 	// admin service, which owns the pending login cache
 	mcpProxy := mcp.NewProxy(mcpStore, log, nil)
-	mcpProxy.Tools = webTools
 	mcpProxy.MCPOAuth = mcpOAuthSvc
 	if host != nil {
 		mcpProxy.Transforms = host
@@ -302,6 +304,7 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 	)
 	srv.Chat = chatService
 	srv.ChatCompact = chatService.CompactHandler()
+	srv.ChatSessions = chatService.SessionsHandler()
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, adminPath) && !strings.HasSuffix(r.URL.Path, "/__harness_probe__") {
 			adminHandler.ServeHTTP(w, r)

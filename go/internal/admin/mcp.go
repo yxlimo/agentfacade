@@ -48,7 +48,6 @@ const (
 	codeMcpServerMaxBytesInvalid = "MCP_SERVER_MAX_BYTES_INVALID"
 	codeMcpServerWriteFailed     = "MCP_SERVER_WRITE_FAILED"
 	codeMcpServerIDImmutable     = "MCP_SERVER_ID_IMMUTABLE"
-	codeMcpServerBuiltinUndel    = "MCP_SERVER_BUILTIN_UNDELETABLE"
 )
 
 const (
@@ -89,7 +88,8 @@ func mcpServerToProto(r store.McpServerRow) *adminv1.McpServer {
 		TimeoutMs:        r.TimeoutMs,
 		MaxResponseBytes: r.MaxResponseBytes,
 		Enabled:          r.Enabled,
-		// The built-in web-tools server is owned by the web-tools plugin.
+		// Kept for wire compatibility; no row is builtin any more because
+		// web tools are not an MCP server
 		Builtin:   r.Builtin,
 		PluginIds: append([]string(nil), r.PluginIDs...),
 		Endpoint:  "/mcp/" + r.ID,
@@ -216,10 +216,6 @@ func (s *service) AddMcpServer(
 	if err := validateMcpID(id); err != nil {
 		return nil, err
 	}
-	if id == DefaultBuiltinMcpServerID {
-		return nil, adminErr(codeMcpServerAlreadyExists, connect.CodeAlreadyExists,
-			fmt.Sprintf("mcp server %s already exists", id))
-	}
 	if _, found, err := st.GetPlatformFull(ctx, id); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	} else if found {
@@ -302,31 +298,11 @@ func (s *service) UpdateMcpServer(
 			fmt.Sprintf("no mcp server %s", id))
 	}
 	targetID := id
-	renaming := false
 	if req.Msg.NewId != nil {
 		nextID := strings.TrimSpace(req.Msg.GetNewId())
 		if nextID != "" && nextID != id {
-			if !IsBuiltinMcpServerRow(existing) {
-				return nil, adminErr(codeMcpServerIDImmutable, connect.CodeInvalidArgument,
-					fmt.Sprintf("mcp server id %s is immutable for user-added servers", id))
-			}
-			if err := validateMcpID(nextID); err != nil {
-				return nil, err
-			}
-			if _, conflict, cerr := st.GetPlatformFull(ctx, nextID); cerr != nil {
-				return nil, connect.NewError(connect.CodeInternal, cerr)
-			} else if conflict {
-				return nil, adminErr(codeMcpServerAlreadyExists, connect.CodeAlreadyExists,
-					fmt.Sprintf("mcp server %s already exists", nextID))
-			}
-			if _, account, perr := st.GetProvider(ctx, nextID); perr != nil {
-				return nil, connect.NewError(connect.CodeInternal, perr)
-			} else if account {
-				return nil, adminErr(codeMcpServerIDInvalid, connect.CodeInvalidArgument,
-					fmt.Sprintf("mcp server id %s is an account id", nextID))
-			}
-			targetID = nextID
-			renaming = true
+			return nil, adminErr(codeMcpServerIDImmutable, connect.CodeInvalidArgument,
+				fmt.Sprintf("mcp server id %s is immutable", id))
 		}
 	}
 	label, err := validateMcpLabel(req.Msg.GetLabel())
@@ -373,12 +349,7 @@ func (s *service) UpdateMcpServer(
 				fmt.Sprintf("clear mcp credentials for %s failed: %v", id, err))
 		}
 	}
-	var writeErr error
-	if renaming {
-		writeErr = st.RenameMcpServer(ctx, id, row)
-	} else {
-		writeErr = st.UpdateMcpServer(ctx, row)
-	}
+	writeErr := st.UpdateMcpServer(ctx, row)
 	if writeErr != nil {
 		if errors.Is(writeErr, sql.ErrNoRows) {
 			return nil, adminErr(codeMcpServerNotFound, connect.CodeNotFound,
@@ -413,17 +384,13 @@ func (s *service) DeleteMcpServer(
 	if err := validateMcpID(id); err != nil {
 		return nil, err
 	}
-	target, found, err := st.GetMcpServer(ctx, id)
+	_, found, err := st.GetMcpServer(ctx, id)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	if !found {
 		return nil, adminErr(codeMcpServerNotFound, connect.CodeNotFound,
 			fmt.Sprintf("no mcp server %s", id))
-	}
-	if IsBuiltinMcpServerRow(target) {
-		return nil, adminErr(codeMcpServerBuiltinUndel, connect.CodeInvalidArgument,
-			fmt.Sprintf("mcp server %s is built in and cannot be deleted", id))
 	}
 	providers, err := st.ListProviders(ctx)
 	if err != nil {

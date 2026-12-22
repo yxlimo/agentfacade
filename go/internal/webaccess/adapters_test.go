@@ -102,8 +102,15 @@ func TestToolSearcherSearchFetchAndExec(t *testing.T) {
 	if _, err := failingAdapter.Search(ctx, "q", 0); err == nil || !strings.Contains(err.Error(), "API key not found") {
 		t.Fatalf("expected search error from adapter, got %v", err)
 	}
-	disabled := newTestService(t, MapConfig{}, Options{})
-	if _, err := disabled.Searcher().Fetch(ctx, "http://public.test/page"); err == nil || !strings.Contains(err.Error(), KeyFetchEnabled) {
-		t.Fatalf("expected fetch disabled error from adapter, got %v", err)
+	// With no configuration at all (legacy MCP switch unset) the adapter
+	// fetch still goes through the default http provider: web_fetch is an
+	// independent capability and must not answer "disabled" here
+	disabled := newTestService(t, MapConfig{}, opts)
+	body, err = disabled.Searcher().Fetch(ctx, "http://public.test/page")
+	if err != nil {
+		t.Fatalf("fetch with legacy switch unset failed: %v", err)
+	}
+	if body != "fetched page body" {
+		t.Fatalf("fetch with legacy switch unset body = %q, want the fetched page", body)
 	}
 }

@@ -304,7 +304,7 @@ func TestBeginClientRegistrationDCRThenCache(t *testing.T) {
 		t.Fatalf("client cache row = found:%v err:%v, want stored", found, err)
 	}
 	var cached clientRegistration
-	if err := json.Unmarshal([]byte(row.Data), &cached); err != nil || cached.ClientID != "dcr-1" || cached.Issuer != fake.issuer() {
+	if err := json.Unmarshal([]byte(row.Data), &cached); err != nil || cached.ClientID != "dcr-1" || cached.Issuer != fake.issuer() || cached.RedirectURI != "https://panel.example/mcp/oauth/callback" {
 		t.Fatalf("cached registration = %+v err:%v", cached, err)
 	}
 
@@ -314,6 +314,93 @@ func TestBeginClientRegistrationDCRThenCache(t *testing.T) {
 	}
 	if fake.registers() != 1 {
 		t.Fatalf("registrations after cache hit = %d, want still 1", fake.registers())
+	}
+}
+
+// TestBeginCacheRedirectMismatchReRegisters pins the cache binding: a
+// registration minted for a different redirect URI must not be reused,
+// because the authorization server would reject the authorize call for
+// the new URI. The fresh registration overwrites the cache row
+func TestBeginCacheRedirectMismatchReRegisters(t *testing.T) {
+	st := openTestStore(t)
+	fake := newFakeAS(t)
+	ctx := context.Background()
+	stale, _ := json.Marshal(clientRegistration{
+		ClientID: "stale-client", Issuer: fake.issuer(),
+		RedirectURI: "https://panel.example/some-other-callback",
+	})
+	if err := st.SetCache(ctx, ClientCacheKey("acct-1", fake.issuer()), string(stale)); err != nil {
+		t.Fatalf("seed cache: %v", err)
+	}
+	svc := newService(st, configOf(nil))
+	got := beginOK(t, svc, "acct-1", "https://panel.example", fake)
+	if got.State.ClientID == "stale-client" {
+		t.Fatal("a client registered for another redirect URI was reused")
+	}
+	if fake.registers() != 1 {
+		t.Fatalf("registrations = %d, want 1 fresh DCR registration", fake.registers())
+	}
+	wantRedirect := "https://panel.example/mcp/oauth/callback"
+	if got.State.RedirectURI != wantRedirect {
+		t.Fatalf("redirect_uri = %q, want %q", got.State.RedirectURI, wantRedirect)
+	}
+	row, _, err := st.GetCache(ctx, ClientCacheKey("acct-1", fake.issuer()))
+	if err != nil {
+		t.Fatalf("read cache: %v", err)
+	}
+	var cached clientRegistration
+	if err := json.Unmarshal([]byte(row.Data), &cached); err != nil {
+		t.Fatalf("decode cache: %v", err)
+	}
+	if cached.ClientID != got.State.ClientID || cached.RedirectURI != wantRedirect {
+		t.Fatalf("cache was not overwritten with the fresh registration: %+v", cached)
+	}
+}
+
+// TestBeginLegacyCacheWithoutRedirectURIReregisters pins the migration:
+// cache rows written before redirectUri existed carry no binding and must
+// miss the cache so the login re-registers with the current redirect URI
+// instead of reviving a portless (or otherwise stale) registration
+func TestBeginLegacyCacheWithoutRedirectURIReregisters(t *testing.T) {
+	st := openTestStore(t)
+	fake := newFakeAS(t)
+	ctx := context.Background()
+	legacy := []byte(`{"clientId":"legacy-client","issuer":"` + fake.issuer() + `"}`)
+	if err := st.SetCache(ctx, ClientCacheKey("acct-1", fake.issuer()), string(legacy)); err != nil {
+		t.Fatalf("seed cache: %v", err)
+	}
+	svc := newService(st, configOf(nil))
+	got := beginOK(t, svc, "acct-1", "https://panel.example", fake)
+	if got.State.ClientID == "legacy-client" {
+		t.Fatal("a legacy cache row without redirectUri was reused")
+	}
+	if fake.registers() != 1 {
+		t.Fatalf("registrations = %d, want 1 fresh DCR registration", fake.registers())
+	}
+}
+
+// TestBeginHandoffOnlyUsesConfiguredLoopbackRedirect pins the wiring
+// contract: when cmd/server supplies an explicit-port loopback URI, the
+// handoff-only fallback uses it byte-for-byte instead of the default
+func TestBeginHandoffOnlyUsesConfiguredLoopbackRedirect(t *testing.T) {
+	st := openTestStore(t)
+	fake := newFakeAS(t)
+	fake.mu.Lock()
+	fake.handoffEnabled = true
+	fake.mu.Unlock()
+	svc := NewService(Options{
+		Store:               st,
+		Config:              configOf(map[string]string{"MCP_OAUTH_CLIENT_ID": "c1"}),
+		LoopbackRedirectURI: "http://localhost:49152/mcp/oauth/callback",
+	})
+	got, err := svc.Begin(context.Background(), BeginRequest{
+		AccountID: "acct-1", ServerURL: fake.serverURL(),
+	})
+	if err != nil {
+		t.Fatalf("Begin: %v", err)
+	}
+	if want := "http://localhost:49152/mcp/oauth/callback"; got.State.RedirectURI != want {
+		t.Fatalf("redirect_uri = %q, want the configured loopback %q", got.State.RedirectURI, want)
 	}
 }
 
@@ -381,7 +468,7 @@ func TestBeginRedirectURISelection(t *testing.T) {
 		{
 			name:    "handoff only falls back to loopback",
 			handoff: true,
-			want:    "http://localhost/mcp/oauth/callback",
+			want:    "http://localhost:6450/mcp/oauth/callback",
 		},
 		{
 			name:    "nothing usable fails",

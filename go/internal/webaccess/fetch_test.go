@@ -141,17 +141,21 @@ func newFetchTestService(t *testing.T, h *fetchHarness, extra MapConfig) *Servic
 
 func TestFetchSwitchModesAndValidation(t *testing.T) {
 	ctx := context.Background()
+	// The legacy MCP_WEB_FETCH_ENABLED switch no longer gates fetch at
+	// all: with no configuration the default http provider is available
+	// and a fetch attempt reaches the provider instead of answering
+	// "disabled" (the lookup failure below is expected offline-style)
 	disabled := newTestService(t, MapConfig{}, Options{})
-	if disabled.FetchAvailable(ctx) {
-		t.Fatalf("fetch should be unavailable when disabled")
+	if !disabled.FetchAvailable(ctx) {
+		t.Fatalf("fetch should be available by default (http provider) regardless of the legacy switch")
 	}
 	res := disabled.Fetch(ctx, FetchParams{URL: "http://public.test/text"})
-	if !res.IsError || !strings.Contains(res.Error, KeyFetchEnabled) {
-		t.Fatalf("expected disabled error with switch name, got isError=%v error=%q", res.IsError, res.Error)
+	if strings.Contains(res.Error, KeyFetchEnabled) || strings.Contains(res.Error, "disabled") {
+		t.Fatalf("fetch must not be refused by the legacy MCP switch, got isError=%v error=%q", res.IsError, res.Error)
 	}
 	resTool := disabled.FetchTool(ctx, []byte(`{"url":"http://public.test/text"}`))
-	if !resTool.IsError || !strings.Contains(resTool.Error, KeyFetchEnabled) {
-		t.Fatalf("FetchTool disabled error = %q", resTool.Error)
+	if strings.Contains(resTool.Error, KeyFetchEnabled) || strings.Contains(resTool.Error, "disabled") {
+		t.Fatalf("FetchTool must not be refused by the legacy MCP switch, got %q", resTool.Error)
 	}
 
 	defaultProviders := newTestService(t, MapConfig{KeyFetchEnabled: "true"}, Options{})
@@ -189,8 +193,28 @@ func TestFetchSwitchModesAndValidation(t *testing.T) {
 		}
 	}
 	badTool := svc.FetchTool(ctx, []byte(`not json`))
+
 	if !badTool.IsError || !strings.Contains(badTool.Error, "Invalid web_fetch arguments") {
 		t.Fatalf("expected invalid args error, got %q", badTool.Error)
+	}
+}
+
+// TestFetchIgnoresLegacyMCPSwitch pins the decoupling: with
+// MCP_WEB_FETCH_ENABLED=false the independent web_fetch path (chat and
+// POST /v1/web/fetch) still fetches through the default http provider
+func TestFetchIgnoresLegacyMCPSwitch(t *testing.T) {
+	ctx := context.Background()
+	h := newFetchServer(t)
+	svc := newFetchTestService(t, h, MapConfig{KeyFetchEnabled: "false"})
+	if !svc.FetchAvailable(ctx) {
+		t.Fatal("fetch must report available with the legacy switch off")
+	}
+	res := svc.Fetch(ctx, FetchParams{URL: "http://public.test/text"})
+	if res.IsError {
+		t.Fatalf("fetch with legacy switch off failed: %s", res.Error)
+	}
+	if got := res.StructuredContent.URLs[0].Content; got != "first line title\nsecond line body" {
+		t.Fatalf("unexpected fetched content: %q", got)
 	}
 }
 

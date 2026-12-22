@@ -176,6 +176,16 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var usage runUsage
 	finishReason := "stop"
 
+	// The panel's optional reasoning level maps onto the normalized effort
+	// face: an off-intent level turns thinking off explicitly, any other
+	// non-empty level asks for visible reasoning at that depth, and empty
+	// leaves both flags unset so the upstream default applies
+	effort := strings.ToLower(strings.TrimSpace(req.Effort))
+	thinkOff := effort == "none" || effort == "off" || effort == "disabled"
+	if thinkOff {
+		effort = "none"
+	}
+	thinking := effort != "" && !thinkOff
 	finish := func(reason string) {
 		sse.write("finish", finishPayload{Reason: reason, Usage: usage.payload()})
 		s.runLogger().Info("agentchat run finish", "runId", runID, "reason", reason,
@@ -194,6 +204,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Messages: history,
 			Tools:    reg.irTools(),
 			Stream:   true,
+			Effort:   effort,
+			Thinking: thinking,
+			ThinkOff: thinkOff,
 		}
 		encoded, _, encErr := dialect.NewEncoder(dialect.DialectChat).EncodeRequest(irReq)
 		if encErr != nil {

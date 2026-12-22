@@ -296,6 +296,7 @@ func TestReadOutputFileRejectsEscapePathsAndSymlinks(t *testing.T) {
 		}
 	}
 }
+
 // TestOutputStoreDefaultDirIsPrivateAndTracked pins the default root: without
 // a configured OutputDir the store must not share the temp root with every
 // other process, and a read must be authorised by the store's own write record

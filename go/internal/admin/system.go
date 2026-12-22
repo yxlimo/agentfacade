@@ -126,7 +126,7 @@ var baseUserSettings = []settingDef{
 	{Key: "WEB_TOOLS_FETCH_MAX_BYTES", Type: "number", Fallback: "5242880", Label: "Web 抓取最大字节数", Description: "单次抓取响应允许的最大字节数", Hot: true},
 	{Key: "WEB_TOOLS_SEARXNG_URL", Type: "string", Fallback: "", Label: "SearXNG 地址", Description: "自建 SearXNG 的基础地址", Hot: true},
 	{Key: "WEB_TOOLS_OLLAMA_URL", Type: "string", Fallback: "", Label: "Ollama 地址", Description: "自建 Ollama 的基础地址", Hot: true},
-	{Key: "MCP_WEB_FETCH_ENABLED", Type: "boolean", Fallback: "false", Label: "启用 MCP Web 抓取", Description: "开启后 /mcp/web 暴露 web_fetch 工具", Hot: true},
+	{Key: "MCP_WEB_FETCH_ENABLED", Type: "boolean", Fallback: "false", Label: "启用 MCP Web 抓取", Description: "已废弃的兼容键，不再控制任何能力：网页抓取与 MCP 无关，聊天与 POST /v1/web/fetch 默认可用", Hot: true},
 	{Key: "WEB_TOOLS_ALLOW_PRIVATE_HOSTS", Type: "boolean", Fallback: "false", Label: "Web 工具允许私网搜索源", Description: "允许自建搜索/抓取 provider 使用私网地址（不影响 web_fetch 的 SSRF 拦截）", Hot: true},
 }
 

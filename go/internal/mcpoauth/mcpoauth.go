@@ -52,7 +52,10 @@ const LoginWindowMs = 10 * 60 * 1000
 // token the upstream already considers dead
 const expirySkewMs = 30 * 1000
 
-const loopbackRedirectURI = "http://localhost/mcp/oauth/callback"
+// loopbackRedirectURI is the handoff-only fallback redirect URI. The port
+// is explicit because some authorization servers refuse to match a
+// portless localhost redirect URI against the value registered at DCR
+const loopbackRedirectURI = "http://localhost:6450/mcp/oauth/callback"
 
 // SessionKey is the secrets-row id of one account's OAuth session
 func SessionKey(accountID string) string { return "session:provider:" + accountID }
@@ -94,6 +97,12 @@ type Options struct {
 	HTTPClient *http.Client
 	// Now is the clock for expiry math and login windows; nil means time.Now
 	Now func() time.Time
+	// LoopbackRedirectURI is the explicit-port loopback fallback used when
+	// the browser login carries no usable panel origin and no configured
+	// redirect URI; empty means the package default on port 6450. The
+	// wiring in cmd/server derives it from the listen port so the URI
+	// registered at DCR matches the gateway that actually serves it
+	LoopbackRedirectURI string
 }
 
 // Service is the core MCP OAuth flow. It is stateless apart from its
@@ -101,10 +110,11 @@ type Options struct {
 // discovery capture oauth relies on for the handoff extension can never
 // bleed across concurrent logins
 type Service struct {
-	store  Store
-	config ConfigLookup
-	client *http.Client
-	now    func() time.Time
+	store               Store
+	config              ConfigLookup
+	client              *http.Client
+	now                 func() time.Time
+	loopbackRedirectURI string
 }
 
 // NewService builds a Service from opts
@@ -121,7 +131,16 @@ func NewService(opts Options) *Service {
 	if cfg == nil {
 		cfg = func(_ context.Context, key string) string { return os.Getenv(key) }
 	}
-	return &Service{store: opts.Store, config: cfg, client: client, now: now}
+	return &Service{store: opts.Store, config: cfg, client: client, now: now, loopbackRedirectURI: strings.TrimSpace(opts.LoopbackRedirectURI)}
+}
+
+// loopbackRedirect is the configured explicit-port fallback, or the
+// package default when the wiring did not supply one
+func (s *Service) loopbackRedirect() string {
+	if s != nil && strings.TrimSpace(s.loopbackRedirectURI) != "" {
+		return strings.TrimSpace(s.loopbackRedirectURI)
+	}
+	return loopbackRedirectURI
 }
 
 // oauthFor builds the protocol adapter for one operation together with
@@ -332,6 +351,10 @@ type clientRegistration struct {
 	ClientSecret string `json:"clientSecret,omitempty"`
 	AuthMethod   string `json:"authMethod,omitempty"`
 	Issuer       string `json:"issuer"`
+	// RedirectURI binds the cached client to the exact redirect URI it was
+	// registered with; a row without it (written before this field existed)
+	// never matches and is replaced by a fresh registration
+	RedirectURI string `json:"redirectUri,omitempty"`
 }
 
 // Begin runs discovery, client registration and the authorization URL
@@ -378,7 +401,7 @@ func (s *Service) Begin(ctx context.Context, req BeginRequest) (BeginResult, err
 		redirectURI = configured
 	}
 	if redirectURI == "" && handoffEndpoint != "" {
-		redirectURI = loopbackRedirectURI
+		redirectURI = s.loopbackRedirect()
 	}
 	if redirectURI == "" {
 		return BeginResult{}, fail("config", msgNoCallback)
@@ -465,7 +488,7 @@ func (s *Service) clientRegistration(ctx context.Context, accountID, issuer stri
 		// registered this redirect URI on the authorization server
 		return clientRegistration{ClientID: configuredID, ClientSecret: configuredSecret, Issuer: issuer}, nil
 	}
-	if stored, ok := s.loadClientRegistration(ctx, accountID, issuer); ok {
+	if stored, ok := s.loadClientRegistration(ctx, accountID, issuer, redirectURI); ok {
 		// A cached registration is an issuer-bound identity the server
 		// already knows, so re-registering would only churn clients
 		return stored, nil
@@ -502,12 +525,13 @@ func (s *Service) clientRegistration(ctx context.Context, accountID, issuer stri
 		ClientSecret: registered.ClientSecret,
 		AuthMethod:   registered.AuthMethod,
 		Issuer:       issuer,
+		RedirectURI:  redirectURI,
 	}
 	s.saveClientRegistration(ctx, accountID, record)
 	return record, nil
 }
 
-func (s *Service) loadClientRegistration(ctx context.Context, accountID, issuer string) (clientRegistration, bool) {
+func (s *Service) loadClientRegistration(ctx context.Context, accountID, issuer, redirectURI string) (clientRegistration, bool) {
 	if s.store == nil {
 		return clientRegistration{}, false
 	}
@@ -523,6 +547,13 @@ func (s *Service) loadClientRegistration(ctx context.Context, accountID, issuer 
 	// registration minted for another authorization server must never be
 	// reused here
 	if strings.TrimRight(record.Issuer, "/") != strings.TrimRight(issuer, "/") {
+		return clientRegistration{}, false
+	}
+	// The redirect URI is part of the binding too: a client registered for
+	// a different callback (or a legacy row that recorded none) cannot
+	// authorize against this login's redirect URI, so it misses the cache
+	// and the caller registers a fresh client instead
+	if strings.TrimSpace(record.RedirectURI) != strings.TrimSpace(redirectURI) {
 		return clientRegistration{}, false
 	}
 	if record.ClientID == "" {

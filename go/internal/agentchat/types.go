@@ -194,6 +194,9 @@ type ChatRequest struct {
 	Messages      []ChatMessage `json:"messages"`
 	MaxSteps      int           `json:"maxSteps"`
 	ExecutionMode string        `json:"executionMode"`
+	// Effort is the optional reasoning level (none | low | medium | high |
+	// xhigh | max); empty leaves the model's own default untouched
+	Effort string `json:"effort,omitempty"`
 }
 
 const (

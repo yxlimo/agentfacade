@@ -173,7 +173,6 @@ func mustMarshal(t *testing.T, v any) []byte {
 	return raw
 }
 
-
 // summaryPromptOf reads the prompt text out of the encoded summary request;
 // asserting on the raw body would trip over JSON escaping of < and >
 func summaryPromptOf(t *testing.T, body []byte) string {
@@ -195,6 +194,7 @@ func summaryPromptOf(t *testing.T, body []byte) string {
 	t.Fatalf("summary request has no user prompt: %s", body)
 	return ""
 }
+
 // TestCompactUsesSummaryModel routes the summary through the chosen model and
 // keeps the gateway path (the streamer receives the encoded chat request)
 func TestCompactUsesSummaryModel(t *testing.T) {

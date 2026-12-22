@@ -12,7 +12,8 @@ import (
 	"time"
 )
 
-// Configuration keys, all WEB_TOOLS_* except the explicit web_fetch switch.
+// Configuration keys, all WEB_TOOLS_* except the legacy MCP_WEB_FETCH_ENABLED
+// compatibility key, which no longer gates any web capability
 const (
 	KeySearchProviders      = "WEB_TOOLS_SEARCH_PROVIDERS"
 	KeyFetchProviders       = "WEB_TOOLS_FETCH_PROVIDERS"

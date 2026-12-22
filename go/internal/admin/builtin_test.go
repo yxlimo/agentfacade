@@ -3,13 +3,14 @@ package admin
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
 	adminv1 "agentfacade/gen/agentfacade/admin/v1"
+	"agentfacade/internal/store"
 )
 
 func TestSeedBuiltinWebToolsAndAdminGuards(t *testing.T) {
@@ -18,7 +19,8 @@ func TestSeedBuiltinWebToolsAndAdminGuards(t *testing.T) {
 	if err := SeedBuiltinWebTools(ctx, st); err != nil {
 		t.Fatalf("SeedBuiltinWebTools: %v", err)
 	}
-	// Idempotent across restarts: second seed keeps exactly one builtin row.
+	// Idempotent across restarts: second seed keeps the plugin row and
+	// still creates no MCP server row, because web tools are not MCP.
 	if err := SeedBuiltinWebTools(ctx, st); err != nil {
 		t.Fatalf("SeedBuiltinWebTools second: %v", err)
 	}
@@ -34,15 +36,40 @@ func TestSeedBuiltinWebToolsAndAdminGuards(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListMcpServers: %v", err)
 	}
-	if len(servers) != 1 {
-		t.Fatalf("builtin seed should create one server, got %+v", servers)
+	if len(servers) != 0 {
+		t.Fatalf("seed must not create any MCP server row, got %+v", servers)
 	}
-	builtin := servers[0]
-	if builtin.ID != DefaultBuiltinMcpServerID || !builtin.Builtin || !builtin.Enabled {
-		t.Fatalf("builtin server row = %+v", builtin)
+
+	// A legacy builtin MCP row from an older build is deleted by the next
+	// seed while the plugin row and real user servers survive untouched.
+	now := time.Now().UTC()
+	if err := st.InsertMcpServer(ctx, store.McpServerRow{
+		ID: "web", Label: "Web 工具", URL: "http://builtin.local/mcp/web",
+		AuthMode: defaultMcpAuthMode, TimeoutMs: defaultMcpTimeoutMs,
+		MaxResponseBytes: defaultMcpMaxResponseBytes, Enabled: true, Builtin: true,
+		Headers: "[]", PluginIDs: []string{WebToolsPluginID}, CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("insert legacy builtin row: %v", err)
 	}
-	if len(builtin.PluginIDs) != 1 || builtin.PluginIDs[0] != WebToolsPluginID {
-		t.Fatalf("builtin server pluginIds = %v", builtin.PluginIDs)
+	if err := st.InsertMcpServer(ctx, store.McpServerRow{
+		ID: "real-mcp", Label: "Real", URL: "https://real.example/mcp",
+		AuthMode: defaultMcpAuthMode, TimeoutMs: defaultMcpTimeoutMs,
+		MaxResponseBytes: defaultMcpMaxResponseBytes, Enabled: true,
+		Headers: "[]", CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("insert real row: %v", err)
+	}
+	if err := SeedBuiltinWebTools(ctx, st); err != nil {
+		t.Fatalf("SeedBuiltinWebTools cleanup: %v", err)
+	}
+	if _, found, gerr := st.GetMcpServer(ctx, "web"); gerr != nil || found {
+		t.Fatalf("legacy builtin MCP row survived seed cleanup: found=%v err=%v", found, gerr)
+	}
+	if _, found, gerr := st.GetMcpServer(ctx, "real-mcp"); gerr != nil || !found {
+		t.Fatalf("seed cleanup removed a real MCP server: found=%v err=%v", found, gerr)
+	}
+	if _, found, gerr := st.GetPluginRow(ctx, WebToolsPluginID); gerr != nil || !found {
+		t.Fatalf("seed cleanup removed the web-tools plugin row: found=%v err=%v", found, gerr)
 	}
 
 	listPlugins, err := svc.ListPlugins(ctx, connect.NewRequest(&adminv1.ListPluginsRequest{}))
@@ -77,82 +104,40 @@ func TestSeedBuiltinWebToolsAndAdminGuards(t *testing.T) {
 		t.Fatalf("builtin plugin state changed: row=%+v err=%v", rowAfter, err)
 	}
 
-	// Built-in MCP server cannot be deleted; machine code is pinned.
-	_, err = svc.DeleteMcpServer(ctx, connect.NewRequest(&adminv1.DeleteMcpServerRequest{Id: DefaultBuiltinMcpServerID}))
-	if err == nil || mcpBuddyCode(t, err) != "MCP_SERVER_BUILTIN_UNDELETABLE" {
-		t.Fatalf("DeleteMcpServer builtin err = %v", err)
-	}
-	var ce *connect.Error
-	if !errors.As(err, &ce) || ce.Code() != connect.CodeInvalidArgument {
-		t.Fatalf("DeleteMcpServer builtin code = %v", err)
-	}
-	if _, found, gerr := st.GetMcpServer(ctx, DefaultBuiltinMcpServerID); gerr != nil || !found {
-		t.Fatalf("builtin server disappeared after rejected delete: found=%v err=%v", found, gerr)
-	}
-
-	// AddMcpServer cannot occupy the reserved builtin default id.
-	_, err = svc.AddMcpServer(ctx, connect.NewRequest(&adminv1.AddMcpServerRequest{
-		Id: DefaultBuiltinMcpServerID, Label: "claim", Url: "https://claim.example/mcp", AuthMode: "api_key",
-	}))
-	if err == nil || mcpBuddyCode(t, err) != "MCP_SERVER_ALREADY_EXISTS" {
-		t.Fatalf("AddMcpServer web err = %v", err)
-	}
-	if !errors.As(err, &ce) || ce.Code() != connect.CodeAlreadyExists {
-		t.Fatalf("AddMcpServer web code = %v", err)
-	}
-
-	// Binding web-tools to a user server does not turn it into the builtin row.
-	if _, err := svc.AddMcpServer(ctx, connect.NewRequest(&adminv1.AddMcpServerRequest{
-		Id: "user-mcp", Label: "User", Url: "https://user.example/mcp", AuthMode: "api_key",
-		PluginIds: []string{WebToolsPluginID},
-	})); err != nil {
-		t.Fatalf("AddMcpServer user-mcp: %v", err)
-	}
-	userRow, _, err := st.GetMcpServer(ctx, "user-mcp")
-	if err != nil || userRow.Builtin {
-		t.Fatalf("user-mcp should not be builtin: row=%+v err=%v", userRow, err)
-	}
-	userRenamed := "user-renamed"
-	_, err = svc.UpdateMcpServer(ctx, connect.NewRequest(&adminv1.UpdateMcpServerRequest{
-		Id: "user-mcp", NewId: &userRenamed, Label: "User", Url: "https://user.example/mcp", AuthMode: "api_key",
-	}))
-	if err == nil || mcpBuddyCode(t, err) != "MCP_SERVER_ID_IMMUTABLE" {
-		t.Fatalf("non-builtin rename err = %v", err)
-	}
-
-	// Builtin rename conflict is refused and leaves the row untouched.
-	conflictID := "user-mcp"
-	_, err = svc.UpdateMcpServer(ctx, connect.NewRequest(&adminv1.UpdateMcpServerRequest{
-		Id: DefaultBuiltinMcpServerID, NewId: &conflictID, Label: builtin.Label, Url: builtin.URL, AuthMode: builtin.AuthMode,
-	}))
-	if err == nil || mcpBuddyCode(t, err) != "MCP_SERVER_ALREADY_EXISTS" {
-		t.Fatalf("builtin rename conflict err = %v", err)
-	}
-	if got, _, gerr := st.GetMcpServer(ctx, DefaultBuiltinMcpServerID); gerr != nil || got.ID != DefaultBuiltinMcpServerID {
-		t.Fatalf("builtin row moved on conflict: row=%+v err=%v", got, gerr)
-	}
-
-	// Builtin rename succeeds and keeps the builtin flag.
-	webRenamed := "web-renamed"
-	renameResp, err := svc.UpdateMcpServer(ctx, connect.NewRequest(&adminv1.UpdateMcpServerRequest{
-		Id: DefaultBuiltinMcpServerID, NewId: &webRenamed, Label: builtin.Label, Url: builtin.URL, AuthMode: builtin.AuthMode,
+	// The id "web" is no longer reserved: a user may register a real MCP
+	// server under it, rename stays immutable for every server, and the
+	// row can be deleted like any other real server.
+	addResp, err := svc.AddMcpServer(ctx, connect.NewRequest(&adminv1.AddMcpServerRequest{
+		Id: "web", Label: "Web", Url: "https://user-web.example/mcp", AuthMode: "api_key",
 	}))
 	if err != nil {
-		t.Fatalf("builtin rename: %v", err)
+		t.Fatalf("AddMcpServer web as a real server: %v", err)
 	}
-	renamed := renameResp.Msg.GetServer()
-	if renamed.GetId() != "web-renamed" || !renamed.GetBuiltin() || renamed.GetEndpoint() != "/mcp/web-renamed" {
-		t.Fatalf("renamed builtin = %+v", renamed)
+	if addResp.Msg.GetServer().GetBuiltin() {
+		t.Fatalf("user-registered web server must not be builtin: %+v", addResp.Msg.GetServer())
 	}
-	if _, found, gerr := st.GetMcpServer(ctx, DefaultBuiltinMcpServerID); gerr != nil || found {
-		t.Fatalf("old builtin id survived rename: found=%v err=%v", found, gerr)
+	renamed := "web-renamed"
+	_, err = svc.UpdateMcpServer(ctx, connect.NewRequest(&adminv1.UpdateMcpServerRequest{
+		Id: "web", NewId: &renamed, Label: "Web", Url: "https://user-web.example/mcp", AuthMode: "api_key",
+	}))
+	if err == nil || mcpBuddyCode(t, err) != "MCP_SERVER_ID_IMMUTABLE" {
+		t.Fatalf("rename of a real web server err = %v, want MCP_SERVER_ID_IMMUTABLE", err)
 	}
-	// Re-seeding after a rename does not create a second default server.
-	if err := SeedBuiltinWebTools(ctx, st); err != nil {
-		t.Fatalf("SeedBuiltinWebTools after rename: %v", err)
+	if _, err := svc.DeleteMcpServer(ctx, connect.NewRequest(&adminv1.DeleteMcpServerRequest{Id: "web"})); err != nil {
+		t.Fatalf("DeleteMcpServer real web server: %v", err)
 	}
-	if _, found, gerr := st.GetMcpServer(ctx, DefaultBuiltinMcpServerID); gerr != nil || found {
-		t.Fatalf("reseed created a new default row after rename: found=%v err=%v", found, gerr)
+	if _, found, gerr := st.GetMcpServer(ctx, "web"); gerr != nil || found {
+		t.Fatalf("real web server survived delete: found=%v err=%v", found, gerr)
+	}
+	// The admin MCP listing now contains only the real server.
+	listResp, err := svc.ListMcpServers(ctx, connect.NewRequest(&adminv1.ListMcpServersRequest{}))
+	if err != nil {
+		t.Fatalf("ListMcpServers rpc: %v", err)
+	}
+	for _, srv := range listResp.Msg.GetServers() {
+		if srv.GetBuiltin() {
+			t.Fatalf("admin MCP listing still contains a builtin server: %+v", srv)
+		}
 	}
 }
 

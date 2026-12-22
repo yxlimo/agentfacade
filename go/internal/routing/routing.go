@@ -176,9 +176,9 @@ type Selector struct {
 	// now (TS orderByBalance pinned-first tier). A pinned candidate is
 	// picked before every other untried one regardless of its expiry key;
 	// ties keep input order. Nil = no pin tier.
-	Pinned func(Candidate) bool
-	SessionKey  string
-	OnAttempt   func(Candidate, error)
+	Pinned     func(Candidate) bool
+	SessionKey string
+	OnAttempt  func(Candidate, error)
 }
 
 // Select tries candidates in the Selector's order until one answers or the

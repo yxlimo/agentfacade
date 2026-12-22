@@ -18,10 +18,10 @@ import (
 )
 
 const (
-	callbackCode  = "SYNTH-AUTH-CODE"        // privacy:allow
-	callbackState = "SYNTH-STATE"            // privacy:allow
-	callbackIss   = "https://as.example"     // privacy:allow
-	callbackExtra = "SYNTH-EXTRA-PARAM"      // privacy:allow
+	callbackCode  = "SYNTH-AUTH-CODE"    // privacy:allow
+	callbackState = "SYNTH-STATE"        // privacy:allow
+	callbackIss   = "https://as.example" // privacy:allow
+	callbackExtra = "SYNTH-EXTRA-PARAM"  // privacy:allow
 )
 
 type callbackCapture struct {

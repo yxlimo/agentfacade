@@ -277,11 +277,6 @@ func (s *Service) buildRegistry(ctx context.Context, r *http.Request, out *outpu
 			if !srv.Enabled {
 				continue
 			}
-			if srv.Builtin {
-				// The built-in web-tools server duplicates native
-				// web_search/web_fetch; skip its copies.
-				continue
-			}
 			listCtx, cancel := context.WithTimeout(ctx, mcpServerTimeout(srv))
 			tools, listErr := client.listTools(listCtx, srv)
 			cancel()

@@ -41,13 +41,12 @@ var unsupportedFetchProviders = map[string]bool{
 	"search1api": true, "specstream": true,
 }
 
-// FetchAvailable reports whether web_fetch is enabled and at least one
-// configured fetch provider is usable.
+// FetchAvailable reports whether at least one configured fetch provider is
+// usable. MCP_WEB_FETCH_ENABLED deliberately does not gate this: the switch
+// is a legacy compatibility key only, and web_fetch is an independent
+// capability served to chat and POST /v1/web/fetch, never through MCP
 func (s *Service) FetchAvailable(ctx context.Context) bool {
 	if s == nil {
-		return false
-	}
-	if !s.configBool(ctx, KeyFetchEnabled, false) {
 		return false
 	}
 	for _, id := range s.enabledFetchProviders(ctx) {
@@ -72,9 +71,6 @@ func (p *fetchProvider) available(ctx context.Context, s *Service) bool {
 // Fetch executes web_fetch over one or more URLs; per-URL errors are reported
 // in structuredContent and only an all-failed call is a tool error.
 func (s *Service) Fetch(ctx context.Context, p FetchParams) FetchResult {
-	if !s.configBool(ctx, KeyFetchEnabled, false) {
-		return fetchErrorResult("web_fetch is disabled; set MCP_WEB_FETCH_ENABLED=true to enable it")
-	}
 	mode := strings.ToLower(strings.TrimSpace(p.Mode))
 	if mode == "" {
 		mode = "readable"

@@ -3,12 +3,10 @@ package agentchat
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"strings"
 	"testing"
 
 	"agentfacade/internal/ir"
-	"agentfacade/internal/store"
 )
 
 func TestRegistryWebSearchSchemaHasNoProvider(t *testing.T) {
@@ -97,8 +95,7 @@ func findToolSchemaInBody(t *testing.T, body []byte, name string) map[string]any
 	return schema
 }
 
-func TestRegistryWebToolGatingAndBuiltinDedupe(t *testing.T) {
-	builtin := store.McpServerRow{ID: "web-tools", URL: "https://builtin.example/mcp", Enabled: true, Builtin: true, TimeoutMs: 5000}
+func TestRegistryWebToolGating(t *testing.T) {
 	var firstBody string
 	model := &fakeModel{}
 	model.fn = func(_ context.Context, call int, body []byte, _ map[string][]string, sink func(ir.Event) error) error {
@@ -110,9 +107,8 @@ func TestRegistryWebToolGatingAndBuiltinDedupe(t *testing.T) {
 	svc := &Service{
 		Models: model,
 		Admin:  &fakeAdmin{info: map[string]ModelInfo{"m": {Exists: true, SupportsTools: true}}},
-		// The builtin server is never contacted; the base only has to be fixed
-		Store:      &fakeStore{servers: []store.McpServerRow{builtin}},
-		MCPBaseURL: func(*http.Request) string { return "http://127.0.0.1:6450" },
+		// No MCP store at all: web_fetch is a native chat capability and
+		// must appear without any MCP server existing, let alone a web one
 		WebAccess: &fakeWeb{
 			searchAvailable: false,
 			fetchAvailable:  true,
@@ -132,8 +128,8 @@ func TestRegistryWebToolGatingAndBuiltinDedupe(t *testing.T) {
 	if strings.Contains(firstBody, `"web_search"`) {
 		t.Fatalf("unavailable web_search exposed: %s", firstBody)
 	}
-	if strings.Contains(firstBody, `"mcp__web-tools__`) {
-		t.Fatalf("builtin web-tools MCP copies not deduped: %s", firstBody)
+	if strings.Contains(firstBody, `"mcp__`) {
+		t.Fatalf("web tools must not be exposed through MCP tool names: %s", firstBody)
 	}
 	// read_output_file is always available so truncation pointers stay usable.
 	if !strings.Contains(firstBody, `"read_output_file"`) {
@@ -167,5 +163,79 @@ func TestRegistryWithoutWebAccessExposesNoWebTools(t *testing.T) {
 	}
 	if !strings.Contains(firstBody, `"read_output_file"`) {
 		t.Fatalf("read_output_file missing: %s", firstBody)
+	}
+}
+
+// TestChatRequestEffortReachesModelRequest pins the panel thinking-level
+// passthrough: the optional effort field must land on the normalized
+// request the model streamer receives, not be dropped at the chat edge
+func TestChatRequestEffortReachesModelRequest(t *testing.T) {
+	var firstBody string
+	model := &fakeModel{}
+	model.fn = func(_ context.Context, call int, body []byte, _ map[string][]string, sink func(ir.Event) error) error {
+		if call == 1 {
+			firstBody = string(body)
+		}
+		return textDeltaSink(sink, "ok")
+	}
+	svc := &Service{
+		Models:    model,
+		Admin:     &fakeAdmin{info: map[string]ModelInfo{"m": {Exists: true, SupportsTools: true}}},
+		OutputDir: t.TempDir(),
+	}
+	res := postChat(t, svc, map[string]any{
+		"model":    "m",
+		"effort":   "high",
+		"messages": []any{map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "think hard"}}}},
+	}, nil)
+	if res.status != 200 {
+		t.Fatalf("status=%d body=%s", res.status, res.body)
+	}
+	if !strings.Contains(firstBody, `"reasoning_effort":"high"`) && !strings.Contains(firstBody, `"effort":"high"`) {
+		t.Fatalf("effort=high did not reach the model request body: %s", firstBody)
+	}
+}
+
+// TestMCPListServersReturnsOnlyRealServers pins the chat management tool
+// against the Admin face production actually has after the builtin web
+// MCP server removal: only real registered servers are listed
+func TestMCPListServersReturnsOnlyRealServers(t *testing.T) {
+	admin := &fakeAdmin{
+		info: map[string]ModelInfo{"m": {Exists: true, SupportsTools: true}},
+		servers: []MCPServerView{
+			{ID: "scys-mcp", Label: "SCYS", URL: "https://scys.example/mcp", Enabled: true},
+			{ID: "docs", Label: "Docs", URL: "https://docs.example/mcp", Enabled: true},
+		},
+	}
+	model := &fakeModel{}
+	model.fn = func(_ context.Context, call int, body []byte, _ map[string][]string, sink func(ir.Event) error) error {
+		if call == 1 {
+			for _, ev := range toolCallEvent("c1", "mcp_list_servers", `{}`) {
+				if err := sink(ev); err != nil {
+					return err
+				}
+			}
+			return sink(ir.Event{Kind: ir.KStop, Stop: "tool_calls"})
+		}
+		return textDeltaSink(sink, "done")
+	}
+	svc := &Service{
+		Models:    model,
+		Admin:     admin,
+		OutputDir: t.TempDir(),
+	}
+	res := postChat(t, svc, map[string]any{
+		"model":    "m",
+		"messages": []any{map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "list servers"}}}},
+	}, nil)
+	if res.status != 200 {
+		t.Fatalf("status=%d body=%s", res.status, res.body)
+	}
+	body := string(res.body)
+	if !strings.Contains(body, "scys-mcp") || !strings.Contains(body, "docs") {
+		t.Fatalf("mcp_list_servers result missing real servers: %s", body)
+	}
+	if strings.Contains(body, "builtin") || strings.Contains(body, "web-tools") {
+		t.Fatalf("mcp_list_servers result mentions a web/builtin server: %s", body)
 	}
 }

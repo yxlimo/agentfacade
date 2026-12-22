@@ -24,10 +24,10 @@ import (
 )
 
 const (
-	mcpHeaderProtocolVersion = "MCP-Protocol-Version"
-	mcpHeaderMethod          = "Mcp-Method"
-	mcpHeaderName            = "Mcp-Name"
-	mcpHeaderSessionID       = "Mcp-Session-Id"
+	mcpHeaderProtocolVersion  = "MCP-Protocol-Version"
+	mcpHeaderMethod           = "Mcp-Method"
+	mcpHeaderName             = "Mcp-Name"
+	mcpHeaderSessionID        = "Mcp-Session-Id"
 	mcpMetaProtocolVersion    = "io.modelcontextprotocol/protocolVersion"
 	mcpMetaClientCapabilities = "io.modelcontextprotocol/clientCapabilities"
 )
@@ -255,10 +255,10 @@ type mcpClient struct {
 	logger     logger
 	// scrub keeps upstream error bodies and JSON-RPC messages free of the
 	// credentials this client was built with
-	scrub      func(string) string
-	mu         sync.Mutex
-	sessions   map[string]*mcpServerSession
-	nextID     atomic.Int64
+	scrub    func(string) string
+	mu       sync.Mutex
+	sessions map[string]*mcpServerSession
+	nextID   atomic.Int64
 }
 
 func newMCPClient(baseURL, apiKey string, client *http.Client, log logger) *mcpClient {
@@ -676,7 +676,6 @@ func (c *mcpClient) ensureSession(ctx context.Context, srv store.McpServerRow, m
 	c.setSession(srv.ID, legacy)
 	return legacy, nil, nil
 }
-
 
 func (c *mcpClient) listTools(ctx context.Context, srv store.McpServerRow) ([]mcpToolDef, error) {
 	var all []mcpToolDef
