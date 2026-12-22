@@ -16,6 +16,7 @@ import { WindowSelect } from '@/components/window-select'
 import { useUsageSummary } from '@/features/overview/api'
 import { useUpstreams } from '@/features/upstreams/api'
 import { useUsageEvents } from '@/features/usage/api'
+import { cacheHitRate } from '@/features/usage/cache-rate'
 import { USAGE_TOP_LIMIT, topBuckets } from '@/features/usage/top-buckets'
 import { UsageTable } from '@/features/usage/usage-table'
 import { type NavigateFn } from '@/hooks/use-table-url-state'
@@ -74,6 +75,9 @@ export function UsagePage() {
 
   const parentSession = topBuckets(summary.data?.byParentSession ?? [])
   const subagent = topBuckets(summary.data?.bySubagent ?? [])
+  const cacheRate = total
+    ? cacheHitRate(total.cachedTokens, total.promptTokens)
+    : null
 
   return (
     <PageShell
@@ -125,6 +129,14 @@ export function UsagePage() {
             <StatCard
               title={t('usage.inputTokens')}
               value={formatCompact(total?.promptTokens ?? 0n)}
+              hint={
+                total && cacheRate !== null
+                  ? t('usage.cachedHint', {
+                      cached: formatCompact(total.cachedTokens),
+                      rate: cacheRate,
+                    })
+                  : undefined
+              }
             />
             <StatCard
               title={t('usage.totalLatency')}

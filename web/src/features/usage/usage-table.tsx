@@ -35,6 +35,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { formatCompact, formatDateTime, formatMillis } from '@/lib/format'
+import { cacheHitRate } from '@/features/usage/cache-rate'
 
 // Radix 的 Select 不让用空字符串当值，用一个哨兵表示「不筛」。
 const ALL = '__all__'
@@ -174,6 +175,21 @@ export function UsageTable({
               : ''}
           </span>
         ),
+      },
+      {
+        id: 'cached',
+        accessorKey: 'cachedTokens',
+        header: t('usage.headerCached'),
+        cell: ({ row }) => {
+          const cached = row.original.cachedTokens
+          const rate = cacheHitRate(cached, row.original.promptTokens)
+          if (rate === null) return <span className='text-xs'>—</span>
+          return (
+            <span className='font-mono text-xs whitespace-nowrap'>
+              {formatCompact(cached)} ({rate}%)
+            </span>
+          )
+        },
       },
       {
         id: 'latency',

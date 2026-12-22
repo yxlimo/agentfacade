@@ -59,6 +59,7 @@ type tokenTotals struct {
 	Prompt     int
 	Completion int
 	Reasoning  int
+	Cached     int
 	// anthropic selects the Anthropic input_tokens口径: its input_tokens
 	// EXCLUDES cache_read/cache_creation, while OpenAI/Responses/Gemini
 	// prompt/input totals already INCLUDE the cached subset (TS
@@ -112,6 +113,9 @@ func (t *tokenTotals) observe(ev ir.Event) {
 	}
 	if u.Reasoning > t.Reasoning {
 		t.Reasoning = u.Reasoning
+	}
+	if u.CacheRead > t.Cached {
+		t.Cached = u.CacheRead
 	}
 }
 
@@ -479,6 +483,7 @@ func (s *Server) recordAttempt(ctx context.Context, meta usageMeta, t pipeline.T
 		Ok:              ok,
 		Status:          status,
 		ReasoningTokens: tokens.Reasoning,
+		CachedTokens:    tokens.Cached,
 		LatencyMs:       time.Since(started).Milliseconds(),
 		Error:           errText,
 		UpstreamStatus:  upstreamStatus,

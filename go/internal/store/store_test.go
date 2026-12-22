@@ -238,7 +238,7 @@ func TestRecordUsage(t *testing.T) {
 	at := time.Date(2026, 3, 4, 15, 30, 0, 0, time.Local)
 
 	rows := []UsageRow{
-		{ProviderID: "prov-1", Model: "glm-5", Input: 120, Output: 30, At: at},
+		{ProviderID: "prov-1", Model: "glm-5", Input: 120, Output: 30, CachedTokens: 96, At: at},
 		{ProviderID: "prov-2", Model: "opus-x", Input: 0, Output: 7, At: at.Add(time.Hour)},
 	}
 	for _, u := range rows {
@@ -255,10 +255,11 @@ func TestRecordUsage(t *testing.T) {
 		UpModel    string
 		Prompt     int
 		Completion int
+		Cached     int
 		OK         int
 	}
 	qr, err := s.db.QueryContext(ctx,
-		`SELECT ts, day, hour, upstream_id, upstream_model, prompt_tokens, completion_tokens, ok
+		`SELECT ts, day, hour, upstream_id, upstream_model, prompt_tokens, completion_tokens, cached_tokens, ok
 		 FROM usage_event ORDER BY ts, upstream_id`)
 	if err != nil {
 		t.Fatalf("query usage_event: %v", err)
@@ -267,7 +268,7 @@ func TestRecordUsage(t *testing.T) {
 	var got []storedRow
 	for qr.Next() {
 		var r storedRow
-		if err := qr.Scan(&r.TS, &r.Day, &r.Hour, &r.UpID, &r.UpModel, &r.Prompt, &r.Completion, &r.OK); err != nil {
+		if err := qr.Scan(&r.TS, &r.Day, &r.Hour, &r.UpID, &r.UpModel, &r.Prompt, &r.Completion, &r.Cached, &r.OK); err != nil {
 			t.Fatalf("scan usage row: %v", err)
 		}
 		got = append(got, r)
@@ -276,11 +277,18 @@ func TestRecordUsage(t *testing.T) {
 		t.Fatalf("iterate usage rows: %v", err)
 	}
 	want := []storedRow{
-		{TS: at.UnixMilli(), Day: at.Format("2006-01-02"), Hour: at.Hour(), UpID: "prov-1", UpModel: "glm-5", Prompt: 120, Completion: 30, OK: 1},
-		{TS: at.Add(time.Hour).UnixMilli(), Day: at.Format("2006-01-02"), Hour: at.Add(time.Hour).Hour(), UpID: "prov-2", UpModel: "opus-x", Prompt: 0, Completion: 7, OK: 1},
+		{TS: at.UnixMilli(), Day: at.Format("2006-01-02"), Hour: at.Hour(), UpID: "prov-1", UpModel: "glm-5", Prompt: 120, Completion: 30, Cached: 96, OK: 1},
+		{TS: at.Add(time.Hour).UnixMilli(), Day: at.Format("2006-01-02"), Hour: at.Add(time.Hour).Hour(), UpID: "prov-2", UpModel: "opus-x", Prompt: 0, Completion: 7, Cached: 0, OK: 1},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Fatalf("usage_event rows (-want +got):\n%s", diff)
+	}
+	events, err := s.ListUsageEvents(ctx, "", "", 0, 0, 0)
+	if err != nil {
+		t.Fatalf("ListUsageEvents: %v", err)
+	}
+	if len(events) != 2 || events[1].CachedTokens != 96 || events[0].CachedTokens != 0 {
+		t.Fatalf("ListUsageEvents cached tokens = %+v, want newest 0 and oldest 96", events)
 	}
 
 	// Zero At defaults to now (row still lands, ts near now).
@@ -293,6 +301,46 @@ func TestRecordUsage(t *testing.T) {
 	}
 	if n != 3 {
 		t.Fatalf("usage_event count = %d, want 3", n)
+	}
+}
+
+func TestUsageCacheTokensMigrationPreservesHistory(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	if _, err := s.db.ExecContext(ctx, schemaSQL); err != nil {
+		t.Fatalf("create previous schema: %v", err)
+	}
+	if _, err := s.db.ExecContext(ctx, "ALTER TABLE usage_event DROP COLUMN cached_tokens"); err != nil {
+		t.Fatalf("recreate pre-cache usage schema: %v", err)
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO usage_event
+		(ts, day, hour, upstream_id, upstream_model, agent_model, agent, client, ok, status, prompt_tokens, completion_tokens, reasoning_tokens)
+		VALUES (1700000000000, '2023-11-14', 22, 'legacy', 'm', 'm', 'pi', 'legacy', 1, 200, 120, 30, 10)`); err != nil {
+		t.Fatalf("seed legacy usage: %v", err)
+	}
+	for range 2 {
+		if err := s.Migrate(ctx); err != nil {
+			t.Fatalf("Migrate: %v", err)
+		}
+	}
+	events, err := s.ListUsageEvents(ctx, "", "", 0, 0, 0)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("legacy ListUsageEvents = %+v, %v", events, err)
+	}
+	legacy := events[0]
+	if legacy.PromptTokens != 120 || legacy.CompletionTokens != 30 || legacy.ReasoningTokens != 10 || legacy.CachedTokens != 0 || legacy.UpstreamID != "legacy" {
+		t.Fatalf("legacy usage = %+v, want tokens preserved and cached=0", legacy)
+	}
+	if err := s.RecordUsage(ctx, UsageRow{ProviderID: "new", Model: "m", Input: 80, Output: 5, CachedTokens: 64, Ok: true, Status: 200}); err != nil {
+		t.Fatalf("RecordUsage after migration: %v", err)
+	}
+	events, err = s.ListUsageEvents(ctx, "", "", 0, 0, 0)
+	if err != nil || len(events) != 2 || events[0].CachedTokens != 64 || events[1].CachedTokens != 0 {
+		t.Fatalf("usage after migration = %+v, %v, want cached 64 then legacy 0", events, err)
 	}
 }
 

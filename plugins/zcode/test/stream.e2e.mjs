@@ -222,3 +222,31 @@ test("forwardStream：tool_use / thinking / web_search / error / 业务码 / 坏
     assert.ok(logs.includes("上游帧不是 JSON 对象"));
   });
 });
+
+test("forwardStream：usage 在起始帧与结束帧之间按字段取最大值", async () => {
+  await withPlugin({ nowMs: NOW }, async (session) => {
+    const start = JSON.stringify({
+      type: "message_start",
+      message: {
+        id: "merge", model: "glm-5.3",
+        usage: {
+          input_tokens: 20, output_tokens: 1, cache_read_input_tokens: 80,
+          cache_creation_input_tokens: 16,
+          cache_creation: { ephemeral_1h_input_tokens: 4, ephemeral_5m_input_tokens: 12 },
+        },
+      },
+    });
+    const delta = fMsgDelta("end_turn", { output_tokens: 7 });
+    for (const frames of [[start, fBlock(0, "text"), fText("ok"), delta, fMsgStop()], [start, fBlock(0, "text"), fText("ok"), fMsgStop()]]) {
+      const events = await session.callStream({ model: "GLM-5.3", accountId: "merge-usage" }, sse(frames));
+      const usages = events.filter((e) => e.Kind === 11);
+      assert.equal(usages.length, 1);
+      const u = usages[0].Usage;
+      assert.equal(u.Input, 20);
+      assert.equal(u.CacheRead, 80);
+      assert.equal(u.CacheWrite, 16);
+      assert.equal(u.CacheWrite1h, 4, JSON.stringify(u));
+      assert.equal(u.Output, frames.includes(delta) ? 7 : 1);
+    }
+  });
+});

@@ -90,6 +90,9 @@ func (s *Store) Migrate(ctx context.Context) error {
 	if err := s.ensureColumn(ctx, "platform", "models_url TEXT NOT NULL DEFAULT ''"); err != nil {
 		return fmt.Errorf("store: migrate platform models_url column: %w", err)
 	}
+	if err := s.ensureColumn(ctx, "usage_event", "cached_tokens INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return fmt.Errorf("store: migrate usage_event cached_tokens column: %w", err)
+	}
 	return nil
 }
 
@@ -386,6 +389,7 @@ type UsageRow struct {
 	Ok              bool
 	Status          int
 	ReasoningTokens int
+	CachedTokens    int
 	LatencyMs       int64
 	Error           string
 	UpstreamStatus  int
@@ -415,12 +419,12 @@ func (s *Store) RecordUsage(ctx context.Context, u UsageRow) error {
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO usage_event (ts, day, hour, upstream_id, upstream_model, agent_model,
 			agent, session_id, parent_session_id, session_name, agent_name, client, ok, status,
-			prompt_tokens, completion_tokens, reasoning_tokens, latency_ms, error,
+			prompt_tokens, completion_tokens, reasoning_tokens, cached_tokens, latency_ms, error,
 			upstream_status, upstream_message)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		ts, day, hour, u.ProviderID, u.Model, u.AgentModel,
 		u.Agent, u.SessionID, u.ParentSessionID, u.SessionName, u.AgentName, u.Client, okInt, u.Status,
-		u.Input, u.Output, u.ReasoningTokens, u.LatencyMs, u.Error,
+		u.Input, u.Output, u.ReasoningTokens, u.CachedTokens, u.LatencyMs, u.Error,
 		u.UpstreamStatus, u.UpstreamMessage)
 	if err != nil {
 		return fmt.Errorf("store: record usage: %w", err)
@@ -1737,6 +1741,7 @@ type UsageEventRow struct {
 	PromptTokens     int64
 	CompletionTokens int64
 	ReasoningTokens  int64
+	CachedTokens     int64
 	LatencyMs        int64
 	Error            string
 	UpstreamStatus   int64
@@ -1745,7 +1750,7 @@ type UsageEventRow struct {
 
 const usageEventCols = `id, ts, day, hour, upstream_id, upstream_model, agent_model, agent,
 	session_id, parent_session_id, session_name, agent_name, client, ok, status,
-	prompt_tokens, completion_tokens, reasoning_tokens, latency_ms, error,
+	prompt_tokens, completion_tokens, reasoning_tokens, cached_tokens, latency_ms, error,
 	upstream_status, upstream_message`
 
 func scanUsageEvent(sc interface{ Scan(...any) error }) (UsageEventRow, error) {
@@ -1753,7 +1758,7 @@ func scanUsageEvent(sc interface{ Scan(...any) error }) (UsageEventRow, error) {
 	var ok int64
 	if err := sc.Scan(&r.ID, &r.Ts, &r.Day, &r.Hour, &r.UpstreamID, &r.UpstreamModel, &r.AgentModel,
 		&r.Agent, &r.SessionID, &r.ParentSessionID, &r.SessionName, &r.AgentName, &r.Client, &ok,
-		&r.Status, &r.PromptTokens, &r.CompletionTokens, &r.ReasoningTokens, &r.LatencyMs, &r.Error,
+		&r.Status, &r.PromptTokens, &r.CompletionTokens, &r.ReasoningTokens, &r.CachedTokens, &r.LatencyMs, &r.Error,
 		&r.UpstreamStatus, &r.UpstreamMessage); err != nil {
 		return UsageEventRow{}, err
 	}

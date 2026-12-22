@@ -1184,6 +1184,14 @@ function decodeAnthropicUsage(u) {
   }
   return usage;
 }
+function mergeAnthropicUsage(base, next) {
+  const prev = isPlainObject(base) ? base : {};
+  const merged = {};
+  for (const key of new Set([...Object.keys(prev), ...Object.keys(next)])) {
+    merged[key] = Math.max(num(prev[key]), num(next[key]));
+  }
+  return merged;
+}
 function anthropicStopOf(verbatim, hasToolUse) {
   switch (verbatim) {
     case "end_turn": return "stop";
@@ -1205,7 +1213,7 @@ function responsesErrorCode(err) {
   return "";
 }
 function newStreamState() {
-  return { blocks: new Map(), usageSent: false, rewriter: codeCommentStreamNew(), textIndex: -1 };
+  return { blocks: new Map(), usageSent: false, usage: null, rewriter: codeCommentStreamNew(), textIndex: -1 };
 }
 // 业务码 peek（transport.ts businessFailure）：200 答复的 JSON 对象里 code 非 0 就是拒绝。
 // 返回 {code, message} 或 null。流式面只对完整 JSON 对象帧认（偏离条11）。
@@ -1256,6 +1264,7 @@ function translateFrame(host, state, frameText, emit) {
     case "message_start": {
       const msg = isPlainObject(m.message) ? m.message : {};
       emit({ Kind: K.Start, MsgID: strField(msg, "id"), Model: strField(msg, "model") });
+      if (isPlainObject(msg.usage)) state.usage = decodeAnthropicUsage(msg.usage);
       break;
     }
     case "content_block_start": {
@@ -1325,13 +1334,17 @@ function translateFrame(host, state, frameText, emit) {
       flushHeldBlock(state, emit);
       emit({ Kind: K.Stop, Stop: anthropicStopOf(verbatim, hasToolUse), AnthropicStop: verbatim });
       if (isPlainObject(m.usage) && !state.usageSent) {
-        emit({ Kind: K.Usage, Usage: decodeAnthropicUsage(m.usage) });
+        emit({ Kind: K.Usage, Usage: mergeAnthropicUsage(state.usage, decodeAnthropicUsage(m.usage)) });
         state.usageSent = true;
       }
       break;
     }
     case "message_stop":
       flushHeldBlock(state, emit);
+      if (!state.usageSent && state.usage) {
+        emit({ Kind: K.Usage, Usage: state.usage });
+        state.usageSent = true;
+      }
       break;
     case "ping":
       break; // 上游心跳：静默（KAlive 由宿主管道产）

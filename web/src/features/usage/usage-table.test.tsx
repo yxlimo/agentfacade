@@ -42,4 +42,42 @@ describe('用量明细列表', () => {
     expect(screen.getByText('error')).toBeInTheDocument()
     expect(screen.queryByText('上游返回了一个很长的报错正文')).not.toBeInTheDocument()
   })
+
+  it('shows cached input and hit rate, hiding unavailable or zero hits', () => {
+    const event = (id: bigint, promptTokens: bigint, cachedTokens: bigint) =>
+      create(UsageEventSchema, {
+        id,
+        ts: 1700000000000n,
+        upstreamId: 'qoder',
+        model: 'glm-5.3',
+        agent: 'pi',
+        promptTokens,
+        cachedTokens,
+        latencyMs: 120n,
+      })
+    render(
+      <UsageTable
+        data={[
+          event(1n, 12000n, 9000n),
+          event(2n, 12000n, 0n),
+          event(3n, 100n, 130n),
+          event(4n, 0n, 5n),
+          event(5n, 100n, 100n),
+          event(6n, 3n, 1n),
+        ]}
+        search={{}}
+        navigate={() => {}}
+        upstreamOptions={[]}
+        modelOptions={[]}
+      />
+    )
+
+    const headers = screen.getAllByRole('columnheader')
+    const index = headers.findIndex(
+      (header) => header.textContent?.trim() === '缓存命中'
+    )
+    expect(index).toBeGreaterThanOrEqual(0)
+    const cells = screen.getAllByRole('row').slice(1).map((row) => row.querySelectorAll('td')[index]?.textContent?.trim())
+    expect(cells).toEqual(['9 K (75%)', '—', '—', '—', '100 (100%)', '1 (33%)'])
+  })
 })

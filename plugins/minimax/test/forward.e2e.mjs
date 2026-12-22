@@ -201,3 +201,44 @@ test("forwardStream: Anthropic SSE frames translate into ir text/stop/usage even
     assert.equal(usage.Usage.CacheWrite, 2);
   });
 });
+
+test("forwardStream: merges usage from message_start with final output usage", async () => {
+  await withPlugin({ nowMs: NOW }, async (session) => {
+    const frame = (payload) => `data: ${JSON.stringify(payload)}\n\n`;
+    const bodyFor = (accountId, deltaUsage = { output_tokens: 7 }) => [
+      frame({
+        type: "message_start",
+        message: {
+          id: `msg_${accountId}`, model: "MiniMax-M3",
+          usage: {
+            input_tokens: 20, output_tokens: 1, cache_read_input_tokens: 80,
+            cache_creation_input_tokens: 16,
+            cache_creation: { ephemeral_1h_input_tokens: 4, ephemeral_5m_input_tokens: 12 },
+          },
+        },
+      }),
+      frame({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "ok" } }),
+      frame({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: deltaUsage }),
+      frame({ type: "message_stop" }),
+    ].join("");
+    const events = await session.callStream({ model: "MiniMax-M3", accountId: "merge" }, bodyFor("merge"));
+    const usages = events.filter((e) => e.Kind === 11);
+    assert.equal(usages.length, 1);
+    assert.deepEqual(
+      {
+        Input: usages[0].Usage.Input, Output: usages[0].Usage.Output,
+        CacheRead: usages[0].Usage.CacheRead, CacheWrite: usages[0].Usage.CacheWrite,
+        CacheWrite1h: usages[0].Usage.CacheWrite1h,
+      },
+      { Input: 20, Output: 7, CacheRead: 80, CacheWrite: 16, CacheWrite1h: 4 },
+    );
+    const onlyStart = await session.callStream(
+      { model: "MiniMax-M3", accountId: "only-start" },
+      bodyFor("only-start").split(frame({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 7 } })).join(""),
+    );
+    const earliest = onlyStart.filter((e) => e.Kind === 11);
+    assert.equal(earliest.length, 1);
+    assert.equal(earliest[0].Usage.CacheRead, 80);
+    assert.equal(earliest[0].Usage.Output, 1);
+  });
+});

@@ -87,6 +87,8 @@ export const zh = {
   'usage.headerAgentName': 'Harness 名',
   'usage.headerTokens': 'token（入 / 出）',
   'usage.headerLatency': '耗时',
+  'usage.headerCached': '缓存命中',
+  'usage.cachedHint': '命中 {{cached}}（{{rate}}%）',
   'usage.headerStatus': '结果',
   'usage.mainAgent': '主代理',
   'usage.requestsTimes_one': '{{count}} 次 · 入 {{in}} / 出 {{out}}',

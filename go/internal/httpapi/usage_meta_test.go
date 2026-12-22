@@ -1,12 +1,15 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"agentfacade/internal/admin"
 	"agentfacade/internal/dialect"
+	"agentfacade/internal/fakeupstream"
 	"agentfacade/internal/pipeline"
 	"agentfacade/internal/store"
 )
@@ -15,8 +18,13 @@ import (
 // real HTTP request can be traced into the usage row it produces.
 func usageGatewayWithCapture(t *testing.T, st *store.Store, base string, usage *captureUsage) *httptest.Server {
 	t.Helper()
+	return usageGatewayWithDialectCapture(t, st, base, dialect.DialectChat, usage)
+}
+
+func usageGatewayWithDialectCapture(t *testing.T, st *store.Store, base string, upstreamDialect dialect.Dialect, usage *captureUsage) *httptest.Server {
+	t.Helper()
 	catalog := &pipeline.Catalog{Providers: st, Platforms: st, Aggregates: st, Keys: st}
-	upst := pipeline.Upstream{Base: base, Dialect: dialect.DialectChat}
+	upst := pipeline.Upstream{Base: base, Dialect: upstreamDialect}
 	svc := admin.NewService(admin.Server{Providers: st})
 	srv := &Server{
 		Pipe:            &pipeline.Pipe{Upstream: upst},
@@ -84,6 +92,81 @@ func TestUsageSessionNameHeaderChain(t *testing.T) {
 // Harness/agent name still comes from x-agent-name. Reading the generic
 // headers first — or only the underscore agentfacade_session_id spelling —
 // files the subagent's usage under the parent.
+func TestUsageCacheTokensRecordedPerAttempt(t *testing.T) {
+	const chatBody = `{"id":"cached-ok","object":"chat.completion","model":"up-model-a","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"completion_tokens":7,"prompt_tokens_details":{"cached_tokens":40}}}`
+	up := fakeupstream.StartWithHandler(t, func(req fakeupstream.CapturedRequest) *fakeupstream.Response {
+		return &fakeupstream.Response{Status: 200, Body: chatBody}
+	})
+	st := openAggStore(t)
+	seedAggPlatform(t, st, "plat-cache", up.URL(), 10)
+	saveAggModel(t, st, store.AggregateModelRow{
+		ID: "alias-cache", DisplayName: "Alias Cache", Enabled: true, Strategy: "single",
+		Targets: []store.AggregateTargetRow{{Group: "plat-cache", UpstreamModel: "up-model-a", Weight: 10, Enabled: true}},
+	})
+	usage := &captureUsage{}
+	gw := usageGatewayWithCapture(t, st, up.URL(), usage)
+	status, _, body := doReq(t, http.MethodPost, gw.URL+"/v1/chat/completions", `{"model":"alias-cache","messages":[{"role":"user","content":"hi"}]}`, nil)
+	if status != http.StatusOK {
+		t.Fatalf("POST cached chat = %d (%s), want 200", status, body)
+	}
+	if len(usage.rows) != 1 {
+		t.Fatalf("usage rows = %d, want 1", len(usage.rows))
+	}
+	row := usage.rows[0]
+	if row.Input != 100 || row.CachedTokens != 40 || row.Output != 7 {
+		t.Fatalf("usage input/cached/output = %d/%d/%d, want 100/40/7", row.Input, row.CachedTokens, row.Output)
+	}
+}
+
+func TestUsageCacheTokensRecordedForAnthropicStream(t *testing.T) {
+	const sse = "event: message_start\n" +
+		`data: {"type":"message_start","message":{"id":"msg_synth_stream","model":"up-model-a","usage":{"input_tokens":20,"output_tokens":1,"cache_read_input_tokens":80,"cache_creation_input_tokens":16}}}` + "\n\n" +
+		"event: content_block_delta\n" +
+		`data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}` + "\n\n" +
+		"event: message_delta\n" +
+		`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":7}}` + "\n\n" +
+		"event: message_stop\n" +
+		`data: {"type":"message_stop"}` + "\n\n"
+	up := fakeupstream.StartWithHandler(t, func(req fakeupstream.CapturedRequest) *fakeupstream.Response {
+		return &fakeupstream.Response{Status: 200, Headers: map[string]string{"Content-Type": "text/event-stream"}, Body: sse}
+	})
+	st := openAggStore(t)
+	now := time.Now()
+	if err := st.InsertPlatform(context.Background(), store.PlatformRow{
+		ID: "plat-cache-stream", Label: "plat-cache-stream", BaseURL: up.URL(), Kind: "anthropic",
+		Models: `{"items":["up-model-a"]}`, CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("seed Anthropic platform: %v", err)
+	}
+	if err := st.UpsertProvider(context.Background(), store.ProviderRow{
+		ID: "plat-cache-stream-acct", Platform: "plat-cache-stream", Enabled: true, Weight: 10, CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("seed Anthropic account: %v", err)
+	}
+	if err := st.UpsertSecret(context.Background(), "key:provider:plat-cache-stream-acct:key", "api_key", `{"apiKey":"test-key"}`); err != nil {
+		t.Fatalf("seed Anthropic secret: %v", err)
+	}
+	saveAggModel(t, st, store.AggregateModelRow{
+		ID: "alias-cache-stream", DisplayName: "Alias Cache Stream", Enabled: true, Strategy: "single",
+		Targets: []store.AggregateTargetRow{{Group: "plat-cache-stream", UpstreamModel: "up-model-a", Weight: 10, Enabled: true}},
+	})
+	usage := &captureUsage{}
+	gw := usageGatewayWithDialectCapture(t, st, up.URL(), dialect.DialectAnthropic, usage)
+	status, _, body := doReq(t, http.MethodPost, gw.URL+"/anthropic/v1/messages",
+		`{"model":"alias-cache-stream","max_tokens":16,"stream":true,"messages":[{"role":"user","content":"hi"}]}`,
+		map[string]string{"Content-Type": "application/json"})
+	if status != http.StatusOK {
+		t.Fatalf("POST cached Anthropic stream = %d (%s), want 200", status, body)
+	}
+	if len(usage.rows) != 1 {
+		t.Fatalf("usage rows = %d, want 1", len(usage.rows))
+	}
+	row := usage.rows[0]
+	if row.Input != 116 || row.CachedTokens != 80 || row.Output != 7 {
+		t.Fatalf("usage input/cached/output = %d/%d/%d, want 116/80/7; row=%+v body=%s", row.Input, row.CachedTokens, row.Output, row, body)
+	}
+}
+
 func TestUsageExtensionSessionIdentity(t *testing.T) {
 	up := aggChatFake(t, "ok")
 	st := openAggStore(t)

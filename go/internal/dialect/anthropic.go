@@ -852,6 +852,28 @@ func decodeAnthropicUsage(u map[string]any) ir.Usage {
 	return usage
 }
 
+func mergeMaxUsage(a, b ir.Usage) ir.Usage {
+	if b.Input > a.Input {
+		a.Input = b.Input
+	}
+	if b.Output > a.Output {
+		a.Output = b.Output
+	}
+	if b.CacheRead > a.CacheRead {
+		a.CacheRead = b.CacheRead
+	}
+	if b.CacheWrite > a.CacheWrite {
+		a.CacheWrite = b.CacheWrite
+	}
+	if b.CacheWrite1h > a.CacheWrite1h {
+		a.CacheWrite1h = b.CacheWrite1h
+	}
+	if b.Reasoning > a.Reasoning {
+		a.Reasoning = b.Reasoning
+	}
+	return a
+}
+
 func encodeAnthropicUsage(u ir.Usage) map[string]any {
 	out := map[string]any{"input_tokens": u.Input, "output_tokens": u.Output}
 	if u.CacheRead != 0 {
@@ -1026,6 +1048,7 @@ func (c anthropicCodec) EncodeResponse(events []ir.Event) ([]byte, []ir.Conversi
 func (c anthropicCodec) DecodeStream(r io.Reader, sink func(ir.Event) error) error {
 	started := false
 	usageSent := false
+	var startUsage ir.Usage
 	blockType := map[int]string{}
 	blockID := map[int]string{}
 	blockName := map[int]string{}
@@ -1047,8 +1070,8 @@ func (c anthropicCodec) DecodeStream(r io.Reader, sink func(ir.Event) error) err
 			if msg != nil {
 				emit = append(emit, ir.Event{Kind: ir.KStart, MsgID: strField(msg, "id"), Model: strField(msg, "model")})
 				started = true
-				if u, ok := msg["usage"].(map[string]any); ok && intField(u, "output_tokens") == 0 {
-					// input-side usage only; defer the single KUsage to message_delta
+				if u, ok := msg["usage"].(map[string]any); ok {
+					startUsage = decodeAnthropicUsage(u)
 				}
 			}
 		case "content_block_start":
@@ -1135,11 +1158,14 @@ func (c anthropicCodec) DecodeStream(r io.Reader, sink func(ir.Event) error) err
 			stop, _ = anthropicStopOf(map[string]any{"stop_reason": verbatim}, hasTool)
 			emit = append(emit, ir.Event{Kind: ir.KStop, Stop: stop, AnthropicStop: verbatim})
 			if u, ok := m["usage"].(map[string]any); ok && !usageSent {
-				emit = append(emit, ir.Event{Kind: ir.KUsage, Usage: decodeAnthropicUsage(u)})
+				emit = append(emit, ir.Event{Kind: ir.KUsage, Usage: mergeMaxUsage(startUsage, decodeAnthropicUsage(u))})
 				usageSent = true
 			}
 		case "message_stop":
-			// terminal; nothing extra (usage already reported once)
+			if !usageSent && startUsage != (ir.Usage{}) {
+				emit = append(emit, ir.Event{Kind: ir.KUsage, Usage: startUsage})
+				usageSent = true
+			}
 		case "ping":
 		case "error":
 			emit = append(emit, ir.Event{Kind: ir.KError, Text: responsesErrorText(m["error"]), Code: responsesErrorCode(m["error"])})

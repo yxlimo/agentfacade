@@ -2133,6 +2133,37 @@ func TestStreamingMergingAndUsageOnce(t *testing.T) {
 	}
 }
 
+func TestAnthropicStreamMergesUsageAcrossFrames(t *testing.T) {
+	frames := []string{
+		`event: message_start` + "\n" + `data: {"type":"message_start","message":{"id":"msg_synth","model":"m","usage":{"input_tokens":20,"output_tokens":1,"cache_read_input_tokens":80,"cache_creation_input_tokens":16,"cache_creation":{"ephemeral_1h_input_tokens":4,"ephemeral_5m_input_tokens":12}}}}`,
+		`event: content_block_delta` + "\n" + `data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}`,
+		`event: message_delta` + "\n" + `data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":7}}`,
+		`event: message_stop` + "\n" + `data: {"type":"message_stop"}`,
+	}
+	var events []ir.Event
+	err := newAnthropicDecoder().DecodeStream(strings.NewReader(strings.Join(frames, "\n\n")+"\n\n"), func(e ir.Event) error {
+		events = append(events, e)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	usageCount := 0
+	for _, e := range events {
+		if e.Kind != ir.KUsage {
+			continue
+		}
+		usageCount++
+		want := ir.Usage{Input: 20, Output: 7, CacheRead: 80, CacheWrite: 16, CacheWrite1h: 4}
+		if e.Usage != want {
+			t.Fatalf("usage = %+v, want %+v (start input/cache merged with final output)", e.Usage, want)
+		}
+	}
+	if usageCount != 1 {
+		t.Fatalf("usage events = %d, want 1; events=%+v", usageCount, events)
+	}
+}
+
 var errSentinel = &testSentinelError{}
 
 type testSentinelError struct{}

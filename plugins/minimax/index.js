@@ -934,6 +934,14 @@ function decodeAnthropicUsage(u) {
   }
   return usage;
 }
+function mergeAnthropicUsage(base, next) {
+  const prev = isPlainObject(base) ? base : {};
+  const merged = {};
+  for (const key of new Set([...Object.keys(prev), ...Object.keys(next)])) {
+    merged[key] = Math.max(num(prev[key]), num(next[key]));
+  }
+  return merged;
+}
 // anthropicStopOf（go dialect 同款）：verbatim 保留进 AnthropicStop，Stop 落归一四格。
 function anthropicStopOf(verbatim, hasToolUse) {
   switch (verbatim) {
@@ -956,7 +964,7 @@ function responsesErrorCode(err) {
   return "";
 }
 function newStreamState() {
-  return { blocks: new Map(), usageSent: false };
+  return { blocks: new Map(), usageSent: false, usage: null };
 }
 // 译一帧上游文本为 0..n 个 ir 事件，经 emit(evJson) 逐个回宿主。帧形态见交付报告对照表。
 function translateFrame(host, state, frameText, emit) {
@@ -972,6 +980,7 @@ function translateFrame(host, state, frameText, emit) {
     case "message_start": {
       const msg = isPlainObject(m.message) ? m.message : {};
       emit({ Kind: K.Start, MsgID: strField(msg, "id"), Model: strField(msg, "model") });
+      if (isPlainObject(msg.usage)) state.usage = decodeAnthropicUsage(msg.usage);
       break;
     }
     case "content_block_start": {
@@ -1036,13 +1045,17 @@ function translateFrame(host, state, frameText, emit) {
       const hasToolUse = [...state.blocks.values()].some((b) => b.type === "tool_use");
       emit({ Kind: K.Stop, Stop: anthropicStopOf(verbatim, hasToolUse), AnthropicStop: verbatim });
       if (isPlainObject(m.usage) && !state.usageSent) {
-        emit({ Kind: K.Usage, Usage: decodeAnthropicUsage(m.usage) });
+        emit({ Kind: K.Usage, Usage: mergeAnthropicUsage(state.usage, decodeAnthropicUsage(m.usage)) });
         state.usageSent = true;
       }
       break;
     }
     case "message_stop":
-      break; // 终局帧：KStop/KUsage 已在 message_delta 出
+      if (!state.usageSent && state.usage) {
+        emit({ Kind: K.Usage, Usage: state.usage });
+        state.usageSent = true;
+      }
+      break;
     case "ping":
       break; // 上游心跳：静默（KAlive 由宿主管道产，见偏离条13）
     case "error": {

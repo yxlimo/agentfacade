@@ -112,6 +112,7 @@ CREATE TABLE IF NOT EXISTS usage_event (
   prompt_tokens     INTEGER NOT NULL DEFAULT 0,
   completion_tokens INTEGER NOT NULL DEFAULT 0,
   reasoning_tokens  INTEGER NOT NULL DEFAULT 0,
+  cached_tokens     INTEGER NOT NULL DEFAULT 0,
   latency_ms        INTEGER NOT NULL DEFAULT 0,
   error             TEXT NOT NULL DEFAULT '',
   upstream_status   INTEGER NOT NULL DEFAULT 0,

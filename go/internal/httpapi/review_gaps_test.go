@@ -349,6 +349,39 @@ func (c *captureUsage) RecordAggregateUsage(ctx context.Context, e store.Aggrega
 	return nil
 }
 
+func TestUsageRecordsCachedInputTokens(t *testing.T) {
+	rec := &captureUsage{}
+	s := &Server{Usage: rec}
+	tokens := tokensOfEvents([]ir.Event{{Kind: ir.KUsage, Usage: ir.Usage{Input: 100, CacheRead: 80, CacheWrite: 20, Output: 5}}})
+	s.recordAttempt(context.Background(), usageMeta{RequestedModel: "m"},
+		pipeline.Target{PlatformID: "p", Dialect: dialect.DialectChat}, time.Now(), 200, nil, tokens)
+	if len(rec.rows) != 1 {
+		t.Fatalf("usage rows = %d, want 1", len(rec.rows))
+	}
+	row := rec.rows[0]
+	if row.Input != 100 || row.CachedTokens != 80 {
+		t.Fatalf("usage input/cached = %d/%d, want 100/80 (cached is a subset of prompt)", row.Input, row.CachedTokens)
+	}
+	openaiStream := tokenTotals{anthropic: false}
+	for _, u := range []ir.Usage{
+		{Input: 20, CacheRead: 12},
+		{Input: 30, CacheRead: 18, Output: 4},
+	} {
+		openaiStream.observe(ir.Event{Kind: ir.KUsage, Usage: u})
+	}
+	if openaiStream.Prompt != 30 || openaiStream.Cached != 18 || openaiStream.Completion != 4 {
+		t.Fatalf("OpenAI cumulative stream totals = %+v, want prompt 30, cached 18, completion 4", openaiStream)
+	}
+	// Anthropic input_tokens excludes cache reads/writes; cache totals must not be added twice.
+	anthropicStream := tokensOfEventsFor([]ir.Event{
+		{Kind: ir.KUsage, Usage: ir.Usage{Input: 20, CacheRead: 12, CacheWrite: 8}},
+		{Kind: ir.KUsage, Usage: ir.Usage{Input: 20, CacheRead: 15, CacheWrite: 8, Output: 4}},
+	}, true)
+	if anthropicStream.Prompt != 43 || anthropicStream.Cached != 15 || anthropicStream.Completion != 4 {
+		t.Fatalf("Anthropic cumulative stream totals = %+v, want prompt 43, cached 15, completion 4", anthropicStream)
+	}
+}
+
 func TestUsageEventClientLabelAndUpstreamModel(t *testing.T) {
 	for kind, want := range map[string]string{
 		"openai": "开放平台（OpenAI 兼容）", "anthropic": "Anthropic 兼容", "responses": "Responses 兼容",

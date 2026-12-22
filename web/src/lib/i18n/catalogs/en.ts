@@ -89,6 +89,8 @@ export const en: Record<keyof typeof zh, string> = {
   'usage.headerAgentName': 'Harness name',
   'usage.headerTokens': 'tokens (in / out)',
   'usage.headerLatency': 'Latency',
+  'usage.headerCached': 'Cache hits',
+  'usage.cachedHint': '{{cached}} cached ({{rate}}%)',
   'usage.headerStatus': 'Status',
   'usage.mainAgent': 'Main agent',
   'usage.requestsTimes_one': '{{count}} request · in {{in}} / out {{out}}',

@@ -105,6 +105,7 @@ type usageTotals struct {
 	PromptTokens     int64
 	CompletionTokens int64
 	ReasoningTokens  int64
+	CachedTokens     int64
 	LatencyMsSum     int64
 }
 
@@ -118,6 +119,7 @@ func addToTotals(t *usageTotals, e store.UsageEventRow) {
 	t.PromptTokens += e.PromptTokens
 	t.CompletionTokens += e.CompletionTokens
 	t.ReasoningTokens += e.ReasoningTokens
+	t.CachedTokens += e.CachedTokens
 	t.LatencyMsSum += e.LatencyMs
 }
 
@@ -130,7 +132,7 @@ func (t *usageTotals) toProto() *adminv1.UsageSummary {
 	return &adminv1.UsageSummary{
 		Requests: t.Requests, Succeeded: t.Succeeded, Failed: t.Failed,
 		PromptTokens: t.PromptTokens, CompletionTokens: t.CompletionTokens,
-		ReasoningTokens: t.ReasoningTokens, LatencyMsSum: t.LatencyMsSum,
+		ReasoningTokens: t.ReasoningTokens, CachedTokens: t.CachedTokens, LatencyMsSum: t.LatencyMsSum,
 	}
 }
 
@@ -394,7 +396,7 @@ func usageEventToProto(e store.UsageEventRow) *adminv1.UsageEvent {
 		Id: e.ID, Ts: e.Ts, UpstreamId: e.UpstreamID, Model: e.UpstreamModel,
 		AgentModel: e.AgentModel, Agent: e.Agent, Client: e.Client,
 		PromptTokens: e.PromptTokens, CompletionTokens: e.CompletionTokens,
-		ReasoningTokens: e.ReasoningTokens, LatencyMs: e.LatencyMs,
+		ReasoningTokens: e.ReasoningTokens, CachedTokens: e.CachedTokens, LatencyMs: e.LatencyMs,
 		Status: status, Error: e.Error, SessionId: e.SessionID,
 		ParentSessionId: e.ParentSessionID, AgentName: e.AgentName,
 	}

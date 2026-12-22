@@ -89,4 +89,49 @@ describe('用量页', () => {
 
     window.history.pushState({}, '', '/')
   })
+
+  it('shows aggregate cache hits and their share of input tokens', async () => {
+    const client = mockAdminClient({
+      GetUsageSummary: () =>
+        create(GetUsageSummaryResponseSchema, {
+          total: create(UsageSummarySchema, {
+            requests: 2n,
+            promptTokens: 2000n,
+            completionTokens: 100n,
+            cachedTokens: 500n,
+          }),
+        }),
+      ListUsageEvents: () =>
+        create(ListUsageEventsResponseSchema, { events: [] }),
+      ListUpstreams: () =>
+        create(ListUpstreamsResponseSchema, { upstreams: [] }),
+    })
+    window.history.pushState({}, '', '/usage')
+    renderUsage(client)
+    expect(await screen.findByText('命中 500（25%）')).toBeInTheDocument()
+    window.history.pushState({}, '', '/')
+  })
+
+  it('does not show a hit rate when cached tokens exceed prompt tokens', async () => {
+    const client = mockAdminClient({
+      GetUsageSummary: () =>
+        create(GetUsageSummaryResponseSchema, {
+          total: create(UsageSummarySchema, {
+            requests: 1n,
+            promptTokens: 100n,
+            cachedTokens: 130n,
+          }),
+        }),
+      ListUsageEvents: () =>
+        create(ListUsageEventsResponseSchema, { events: [] }),
+      ListUpstreams: () =>
+        create(ListUpstreamsResponseSchema, { upstreams: [] }),
+    })
+    window.history.pushState({}, '', '/usage')
+    renderUsage(client)
+    expect(await screen.findByText('输入 token')).toBeInTheDocument()
+    expect(screen.getByText('100')).toBeInTheDocument()
+    expect(screen.queryByText(/命中.*（\d+%）/)).not.toBeInTheDocument()
+    window.history.pushState({}, '', '/')
+  })
 })

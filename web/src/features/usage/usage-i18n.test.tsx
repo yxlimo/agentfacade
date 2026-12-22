@@ -33,6 +33,7 @@ describe('用量明细（英文）', () => {
     // 表头：表格列头是 columnheader。
     expect(screen.getByText('Time')).toBeInTheDocument()
     expect(screen.getByText('Latency')).toBeInTheDocument()
+    expect(screen.getByText('Cache hits')).toBeInTheDocument()
     expect(screen.getByText('Harness')).toBeInTheDocument()
     expect(screen.getByText('Harness name')).toBeInTheDocument()
     expect(screen.queryByText('Client')).not.toBeInTheDocument()

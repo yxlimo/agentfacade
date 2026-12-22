@@ -982,6 +982,7 @@ message UsageSummary {
   int64 completion_tokens = 5;
   int64 reasoning_tokens = 6;
   int64 latency_ms_sum = 7;
+  int64 cached_tokens = 8;
 }
 
 message GetUsageSummaryRequest {
@@ -1055,6 +1056,8 @@ message UsageEvent {
   string parent_session_id = 15;
   // 子代理的 agent 名（be-match、reviewer……）。不是子代理就是空的。
   string agent_name = 16;
+  // 本次请求的输入令牌中命中缓存的令牌数，是 prompt_tokens 的子集。
+  int64 cached_tokens = 17;
 }
 
 message ListUsageEventsResponse {
