@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -188,7 +189,7 @@ func jsonString(t *testing.T, v any) string {
 func TestCacheKeepHeartbeatReplaysContextWithOneTokenCap(t *testing.T) {
 	dir := t.TempDir()
 	nowMs := time.Now().UnixMilli()
-	writeKeepSession(t, dir, "chat-heartbeat", "m-keep", nowMs - 60000)
+	writeKeepSession(t, dir, "chat-heartbeat", "m-keep", nowMs-60000)
 	filePath := filepath.Join(dir, "chat-heartbeat.jsonl")
 	before, err := os.ReadFile(filePath)
 	if err != nil {
@@ -273,7 +274,7 @@ func TestCacheKeepHeartbeatReplaysContextWithOneTokenCap(t *testing.T) {
 func TestCacheKeepHeartbeatFailureBacksOffAndScrubs(t *testing.T) {
 	dir := t.TempDir()
 	nowMs := time.Now().UnixMilli()
-	writeKeepSession(t, dir, "chat-failing", "m-fail", nowMs - 60000)
+	writeKeepSession(t, dir, "chat-failing", "m-fail", nowMs-60000)
 	st := openCacheKeepStore(t)
 	if err := st.ReplaceChatCacheKeep(context.Background(), []string{"chat-failing"}, nowMs-1000, nowMs-1000); err != nil {
 		t.Fatalf("seed keep row: %v", err)
@@ -316,7 +317,7 @@ func TestCacheKeepHeartbeatFailureBacksOffAndScrubs(t *testing.T) {
 func TestCacheKeepHeartbeatStreamErrorEventIsFailure(t *testing.T) {
 	dir := t.TempDir()
 	nowMs := time.Now().UnixMilli()
-	writeKeepSession(t, dir, "chat-stream-err", "m-err", nowMs - 60000)
+	writeKeepSession(t, dir, "chat-stream-err", "m-err", nowMs-60000)
 	st := openCacheKeepStore(t)
 	if err := st.ReplaceChatCacheKeep(context.Background(), []string{"chat-stream-err"}, nowMs-1000, nowMs-1000); err != nil {
 		t.Fatalf("seed keep row: %v", err)
@@ -340,8 +341,8 @@ func TestCacheKeepHeartbeatStreamErrorEventIsFailure(t *testing.T) {
 func TestCacheKeepStopsAfterCancelAndAfterArchive(t *testing.T) {
 	dir := t.TempDir()
 	nowMs := time.Now().UnixMilli()
-	writeKeepSession(t, dir, "chat-cancel", "m-cancel", nowMs - 60000)
-	writeKeepSession(t, dir, "chat-archive", "m-archive", nowMs - 60000)
+	writeKeepSession(t, dir, "chat-cancel", "m-cancel", nowMs-60000)
+	writeKeepSession(t, dir, "chat-archive", "m-archive", nowMs-60000)
 	st := openCacheKeepStore(t)
 	fake := &fakeModel{}
 	svc := &Service{ChatDir: dir, Models: fake, CacheKeep: st, CacheKeepInterval: 50 * time.Millisecond}
@@ -380,7 +381,7 @@ func TestCacheKeepStopsAfterCancelAndAfterArchive(t *testing.T) {
 
 	// Archive outside the endpoint (file moved by hand): the scheduler's
 	// next tick drops the stale row instead of heartbeating a ghost.
-	writeKeepSession(t, dir, "chat-ghost", "m-ghost", nowMs - 60000)
+	writeKeepSession(t, dir, "chat-ghost", "m-ghost", nowMs-60000)
 	if err := st.ReplaceChatCacheKeep(ctx, []string{"chat-ghost"}, nowMs-1000, nowMs-1000); err != nil {
 		t.Fatalf("seed keep row: %v", err)
 	}
@@ -399,7 +400,7 @@ func TestCacheKeepStopsAfterCancelAndAfterArchive(t *testing.T) {
 func TestCacheKeepSchedulerSingleFlightPerSession(t *testing.T) {
 	dir := t.TempDir()
 	nowMs := time.Now().UnixMilli()
-	writeKeepSession(t, dir, "chat-slow", "m-slow", nowMs - 60000)
+	writeKeepSession(t, dir, "chat-slow", "m-slow", nowMs-60000)
 	st := openCacheKeepStore(t)
 	if err := st.ReplaceChatCacheKeep(context.Background(), []string{"chat-slow"}, nowMs-1000, nowMs-1000); err != nil {
 		t.Fatalf("seed keep row: %v", err)
@@ -449,7 +450,7 @@ func TestCacheKeepSchedulerSingleFlightPerSession(t *testing.T) {
 func TestCacheKeepSchedulerLoopFiresWhenDue(t *testing.T) {
 	dir := t.TempDir()
 	nowMs := time.Now().UnixMilli()
-	writeKeepSession(t, dir, "chat-loop", "m-loop", nowMs - 60000)
+	writeKeepSession(t, dir, "chat-loop", "m-loop", nowMs-60000)
 	st := openCacheKeepStore(t)
 	// Due in 30ms: only the background loop (not a same-instant tick that
 	// found it not yet due) can deliver this heartbeat.
@@ -538,5 +539,295 @@ func TestCacheKeepIntervalFromEnv(t *testing.T) {
 				t.Fatalf("interval = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestCacheKeepHeartbeatTimeoutResolution(t *testing.T) {
+	// Derived default: min(interval, 60s) floored at 10s.
+	svc := &Service{}
+	if got := svc.cacheKeepHeartbeatTimeout(240 * time.Second); got != 60*time.Second {
+		t.Fatalf("derived timeout for 240s interval = %v, want 60s", got)
+	}
+	if got := svc.cacheKeepHeartbeatTimeout(30 * time.Second); got != 30*time.Second {
+		t.Fatalf("derived timeout for 30s interval = %v, want 30s", got)
+	}
+	if got := svc.cacheKeepHeartbeatTimeout(50 * time.Millisecond); got != 10*time.Second {
+		t.Fatalf("derived timeout for tiny interval = %v, want the 10s floor", got)
+	}
+	// The env override wins over the derived default and keeps the floor.
+	t.Setenv("FACADE_CHAT_CACHE_KEEP_HEARTBEAT_TIMEOUT_MS", "1000")
+	if got := svc.cacheKeepHeartbeatTimeout(240 * time.Second); got != 10*time.Second {
+		t.Fatalf("env timeout = %v, want the 10s floor", got)
+	}
+	t.Setenv("FACADE_CHAT_CACHE_KEEP_HEARTBEAT_TIMEOUT_MS", "45000")
+	if got := svc.cacheKeepHeartbeatTimeout(240 * time.Second); got != 45*time.Second {
+		t.Fatalf("env timeout = %v, want 45s", got)
+	}
+	// An injected Service value wins as-is, below the production floor, so
+	// tests can drive a real timeout without waiting ten seconds.
+	svc.CacheKeepHeartbeatTimeout = 50 * time.Millisecond
+	if got := svc.cacheKeepHeartbeatTimeout(240 * time.Second); got != 50*time.Millisecond {
+		t.Fatalf("injected timeout = %v, want 50ms as-is", got)
+	}
+}
+
+// TestCacheKeepHeartbeatTimeoutReleasesSlot pins K1: a heartbeat whose
+// upstream hangs until the context dies must fail through the normal
+// failure path at the per-heartbeat timeout — single-flight slot released,
+// scrubbed LastError recorded, next attempt backed off — instead of
+// occupying the slot (and never updating next/lastError) forever.
+func TestCacheKeepHeartbeatTimeoutReleasesSlot(t *testing.T) {
+	dir := t.TempDir()
+	nowMs := time.Now().UnixMilli()
+	writeKeepSession(t, dir, "chat-timeout", "m-timeout", nowMs-60000)
+	st := openCacheKeepStore(t)
+	if err := st.ReplaceChatCacheKeep(context.Background(), []string{"chat-timeout"}, nowMs-1000, nowMs-1000); err != nil {
+		t.Fatalf("seed keep row: %v", err)
+	}
+	fake := &fakeModel{fn: func(ctx context.Context, _ int, _ []byte, _ map[string][]string, _ func(ir.Event) error) error {
+		<-ctx.Done()
+		return fmt.Errorf("upstream hung with SECRETVALUE inside: %w", ctx.Err())
+	}}
+	svc := &Service{
+		ChatDir: dir, Models: fake, CacheKeep: st, CacheKeepInterval: 10 * time.Second,
+		CacheKeepHeartbeatTimeout: 50 * time.Millisecond,
+		CredentialValues:          func(context.Context) []string { return []string{"SECRETVALUE"} },
+	}
+	sch := newCacheKeepSchedulerForTest(svc, 10*time.Second)
+	beforeMs := time.Now().UnixMilli()
+	done := make(chan struct{})
+	go func() {
+		sch.runDueCacheKeepHeartbeats(context.Background())
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatalf("heartbeat did not return after its 50ms timeout (slot held forever)")
+	}
+
+	sch.mu.Lock()
+	running := len(sch.running)
+	sch.mu.Unlock()
+	if running != 0 {
+		t.Fatalf("running slots after timed-out heartbeat = %d, want 0 (released)", running)
+	}
+	row, ok, err := st.GetChatCacheKeep(context.Background(), "chat-timeout")
+	if err != nil || !ok {
+		t.Fatalf("keep row ok=%v err=%v (timeout must record on the kept row)", ok, err)
+	}
+	if !strings.Contains(row.LastError, "timed out") {
+		t.Fatalf("lastError = %q, want the timeout recorded as the failure", row.LastError)
+	}
+	if strings.Contains(row.LastError, "SECRETVALUE") {
+		t.Fatalf("lastError leaked a credential: %q", row.LastError)
+	}
+	if row.NextHeartbeatAt < beforeMs+9000 {
+		t.Fatalf("next = %d, want at least one interval of backoff after %d", row.NextHeartbeatAt, beforeMs)
+	}
+	if row.LastHeartbeatAt != 0 {
+		t.Fatalf("lastHeartbeatAt = %d after timeout, want unchanged 0", row.LastHeartbeatAt)
+	}
+
+	// The backed-off row is not retried on the very next tick.
+	sch.runDueCacheKeepHeartbeats(context.Background())
+	if fake.callCount() != 1 {
+		t.Fatalf("model calls = %d, want no immediate retry inside the backoff window", fake.callCount())
+	}
+}
+
+// TestCacheKeepListNeverDropsKeptBeyondLimit pins K2: with more sessions
+// than the plain list limit, an old kept session beyond the cut still
+// appears in GET with kept=true, so a panel replace built from the visible
+// kept set cannot silently cancel it.
+func TestCacheKeepListNeverDropsKeptBeyondLimit(t *testing.T) {
+	dir := t.TempDir()
+	const total = 105
+	for i := 0; i < total; i++ {
+		writeKeepSession(t, dir, fmt.Sprintf("chat-many-%03d", i), "m-many", int64(1000+i*1000))
+	}
+	st := openCacheKeepStore(t)
+	nowMs := time.Now().UnixMilli()
+	// The oldest session is the kept one: it sits far beyond the first
+	// cacheKeepListLimit newest entries a plain truncation would return.
+	if err := st.ReplaceChatCacheKeep(context.Background(), []string{"chat-many-000"}, nowMs, nowMs+60000); err != nil {
+		t.Fatalf("seed keep row: %v", err)
+	}
+	svc := &Service{ChatDir: dir, CacheKeep: st, CacheKeepInterval: time.Minute}
+
+	code, payload := doCacheKeepRequest(t, svc, http.MethodGet, "")
+	if code != http.StatusOK {
+		t.Fatalf("GET status = %d, want 200 (%v)", code, payload)
+	}
+	entries := cacheKeepEntries(t, payload)
+	if len(entries) != cacheKeepListLimit+1 {
+		t.Fatalf("entries = %d, want %d (100 newest unkept cap plus the kept oldest)", len(entries), cacheKeepListLimit+1)
+	}
+	var oldest map[string]any
+	keptIDs := []string{}
+	prevUpdated := float64(1 << 62)
+	for _, entry := range entries {
+		if updated, ok := entry["updatedAt"].(float64); ok {
+			if updated > prevUpdated {
+				t.Fatalf("entries not sorted newest-first at %v: %v", entry["sessionId"], entry)
+			}
+			prevUpdated = updated
+		}
+		if entry["sessionId"] == "chat-many-000" {
+			oldest = entry
+		}
+		if entry["kept"] == true {
+			keptIDs = append(keptIDs, entry["sessionId"].(string))
+		}
+	}
+	if oldest == nil || oldest["kept"] != true {
+		t.Fatalf("oldest kept session missing from GET or not kept: %v", oldest)
+	}
+	if len(keptIDs) != 1 || keptIDs[0] != "chat-many-000" {
+		t.Fatalf("visible kept ids = %v, want only chat-many-000", keptIDs)
+	}
+
+	// Re-posting exactly the visible kept set (what the panel submits)
+	// must not cancel the kept session the truncation would have hidden.
+	body, err := json.Marshal(map[string]any{"sessionIds": keptIDs})
+	if err != nil {
+		t.Fatalf("marshal replace body: %v", err)
+	}
+	code, payload = doCacheKeepRequest(t, svc, http.MethodPost, string(body))
+	if code != http.StatusOK {
+		t.Fatalf("POST visible kept set status = %d, want 200 (%v)", code, payload)
+	}
+	row, ok, err := st.GetChatCacheKeep(context.Background(), "chat-many-000")
+	if err != nil || !ok {
+		t.Fatalf("oldest keep row after visible-set replace ok=%v err=%v, want preserved", ok, err)
+	}
+	_ = row
+	found := false
+	for _, entry := range cacheKeepEntries(t, payload) {
+		if entry["sessionId"] == "chat-many-000" && entry["kept"] == true {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("replace response no longer lists the oldest session as kept")
+	}
+}
+
+// TestCacheKeepDueSessionReadErrorBacksOff pins K5: a kept session whose
+// file fails to read for a reason other than NotExist goes through the
+// failure path (scrubbed LastError + backoff) instead of only a warning
+// with the schedule untouched, and a re-poll inside the backoff window
+// does not keep re-stamping it.
+func TestCacheKeepDueSessionReadErrorBacksOff(t *testing.T) {
+	dir := t.TempDir()
+	// A directory where the transcript file belongs makes the read fail
+	// with a non-NotExist error (reading a directory).
+	if err := os.MkdirAll(filepath.Join(dir, "chat-unreadable.jsonl"), 0o755); err != nil {
+		t.Fatalf("make unreadable session path a directory: %v", err)
+	}
+	st := openCacheKeepStore(t)
+	nowMs := time.Now().UnixMilli()
+	if err := st.ReplaceChatCacheKeep(context.Background(), []string{"chat-unreadable"}, nowMs-1000, nowMs-1000); err != nil {
+		t.Fatalf("seed keep row: %v", err)
+	}
+	fake := &fakeModel{}
+	svc := &Service{
+		ChatDir: dir, Models: fake, CacheKeep: st, CacheKeepInterval: time.Minute,
+		CredentialValues: func(context.Context) []string { return []string{"SECRETVALUE"} },
+	}
+	sch := newCacheKeepSchedulerForTest(svc, time.Minute)
+	beforeMs := time.Now().UnixMilli()
+	sch.runDueCacheKeepHeartbeats(context.Background())
+
+	row, ok, err := st.GetChatCacheKeep(context.Background(), "chat-unreadable")
+	if err != nil || !ok {
+		t.Fatalf("keep row ok=%v err=%v (read failure must keep the row)", ok, err)
+	}
+	if row.LastError == "" {
+		t.Fatalf("lastError empty after unreadable session, want the recorded read failure")
+	}
+	if strings.Contains(row.LastError, "SECRETVALUE") {
+		t.Fatalf("lastError leaked a credential: %q", row.LastError)
+	}
+	if row.NextHeartbeatAt < beforeMs+59000 {
+		t.Fatalf("next = %d, want at least one interval of backoff after %d", row.NextHeartbeatAt, beforeMs)
+	}
+	if fake.callCount() != 0 {
+		t.Fatalf("model calls = %d, want 0 for an unreadable session", fake.callCount())
+	}
+
+	// A poll inside the backoff window must not re-stamp the schedule.
+	sch.runDueCacheKeepHeartbeats(context.Background())
+	again, ok, err := st.GetChatCacheKeep(context.Background(), "chat-unreadable")
+	if err != nil || !ok {
+		t.Fatalf("keep row on repoll ok=%v err=%v", ok, err)
+	}
+	if again.NextHeartbeatAt != row.NextHeartbeatAt || again.LastError != row.LastError {
+		t.Fatalf("backoff re-stamped on repoll: before %+v after %+v", row, again)
+	}
+}
+
+// TestCacheKeepTickBoundsConcurrency pins K4: one tick with more due
+// sessions than the concurrency cap must never run more heartbeats at
+// once than the cap, and every due session still completes once released.
+func TestCacheKeepTickBoundsConcurrency(t *testing.T) {
+	dir := t.TempDir()
+	nowMs := time.Now().UnixMilli()
+	ids := []string{}
+	for i := 0; i < 6; i++ {
+		id := fmt.Sprintf("chat-bound-%d", i)
+		writeKeepSession(t, dir, id, "m-bound", nowMs-60000)
+		ids = append(ids, id)
+	}
+	st := openCacheKeepStore(t)
+	if err := st.ReplaceChatCacheKeep(context.Background(), ids, nowMs-1000, nowMs-1000); err != nil {
+		t.Fatalf("seed keep rows: %v", err)
+	}
+	release := make(chan struct{})
+	var inFlight atomic.Int32
+	var maxInFlight atomic.Int32
+	fake := &fakeModel{fn: func(ctx context.Context, _ int, _ []byte, _ map[string][]string, sink func(ir.Event) error) error {
+		cur := inFlight.Add(1)
+		for {
+			old := maxInFlight.Load()
+			if cur <= old || maxInFlight.CompareAndSwap(old, cur) {
+				break
+			}
+		}
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		inFlight.Add(-1)
+		return sink(ir.Event{Kind: ir.KText, Text: "ok"})
+	}}
+	svc := &Service{ChatDir: dir, Models: fake, CacheKeep: st, CacheKeepInterval: 30 * time.Second}
+	sch := newCacheKeepSchedulerForTest(svc, 30*time.Second)
+	sch.maxConcurrent = 2
+
+	sch.tick(context.Background())
+	waitFor(t, 3*time.Second, func() bool { return fake.callCount() >= 2 })
+	// Give any incorrectly unbounded goroutines a chance to start, then
+	// pin the bound: exactly the cap may be inside the upstream call.
+	time.Sleep(200 * time.Millisecond)
+	if got := fake.callCount(); got != 2 {
+		t.Fatalf("model calls started under a 2-cap = %d, want exactly 2", got)
+	}
+	if got := maxInFlight.Load(); got > 2 {
+		t.Fatalf("max concurrent heartbeats = %d, want at most 2", got)
+	}
+
+	close(release)
+	waitFor(t, 5*time.Second, func() bool {
+		for _, id := range ids {
+			row, ok, err := st.GetChatCacheKeep(context.Background(), id)
+			if err != nil || !ok || row.LastHeartbeatAt <= 0 {
+				return false
+			}
+		}
+		return true
+	})
+	if got := fake.callCount(); got != 6 {
+		t.Fatalf("model calls after release = %d, want all 6 due sessions heartbeated", got)
 	}
 }

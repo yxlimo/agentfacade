@@ -415,7 +415,6 @@ func (s *Server) Handler() http.Handler {
 		r.Handle("/admin/chat/sessions/{id}", s.requireAdmin(s.ChatSessions))
 		r.Handle("/admin/chat/sessions/{id}/close", s.requireAdmin(s.ChatSessions))
 		r.Handle("/admin/chat/sessions/{id}/rename", s.requireAdmin(s.ChatSessions))
-		r.Handle("/admin/chat/sessions/{id}/rename", s.requireAdmin(s.ChatSessions))
 	}
 	if s.ChatCacheKeep != nil {
 		r.Handle("/admin/chat/cache-keep", s.requireAdmin(s.ChatCacheKeep))

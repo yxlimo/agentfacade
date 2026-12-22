@@ -157,7 +157,12 @@ type Service struct {
 	// CacheKeepInterval overrides the heartbeat interval; zero resolves
 	// FACADE_CHAT_CACHE_KEEP_INTERVAL_MS, then the 240s default.
 	CacheKeepInterval time.Duration
-	ToolTimeout       time.Duration
+	// CacheKeepHeartbeatTimeout caps one heartbeat attempt; zero resolves
+	// FACADE_CHAT_CACHE_KEEP_HEARTBEAT_TIMEOUT_MS, then min(interval, 60s)
+	// floored at 10s, so a hung upstream cannot hold the single-flight slot
+	// forever. A positive value is honored as-is (tests inject small ones).
+	CacheKeepHeartbeatTimeout time.Duration
+	ToolTimeout               time.Duration
 	// sessionLocks serializes transcript file mutations per session id
 	// because a rename appends to the file it read while a save rewrites
 	// the whole file from its own prior read, so interleaving the two

@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,6 +32,15 @@ const (
 	defaultCacheKeepInterval = 240 * time.Second
 	minCacheKeepInterval     = 10 * time.Second
 	cacheKeepListLimit       = 100
+	// maxCacheKeepConcurrency bounds one tick's simultaneous heartbeats so a
+	// large kept set cannot amplify into a burst of upstream requests at once.
+	maxCacheKeepConcurrency = 4
+	// maxCacheKeepHeartbeatTimeout caps the derived per-heartbeat timeout:
+	// min(interval, 60s) floored at 10s keeps a hung upstream from holding
+	// the single-flight slot while short test intervals stay testable via
+	// the injected Service field.
+	maxCacheKeepHeartbeatTimeout = 60 * time.Second
+	minCacheKeepHeartbeatTimeout = 10 * time.Second
 )
 
 // CacheKeepStore is the persisted kept-session face the handler and the
@@ -67,6 +77,47 @@ func (s *Service) cacheKeepInterval() time.Duration {
 		return s.CacheKeepInterval
 	}
 	return cacheKeepIntervalFromEnv()
+}
+
+// cacheKeepHeartbeatTimeoutFromEnv resolves
+// FACADE_CHAT_CACHE_KEEP_HEARTBEAT_TIMEOUT_MS the same way the interval env
+// is resolved: a positive integer of milliseconds floored at ten seconds,
+// and anything unparsable or unset reports false so the derived default
+// governs instead.
+func cacheKeepHeartbeatTimeoutFromEnv() (time.Duration, bool) {
+	v := strings.TrimSpace(os.Getenv("FACADE_CHAT_CACHE_KEEP_HEARTBEAT_TIMEOUT_MS"))
+	if v == "" {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || n <= 0 {
+		return 0, false
+	}
+	d := time.Duration(n) * time.Millisecond
+	if d < minCacheKeepHeartbeatTimeout {
+		d = minCacheKeepHeartbeatTimeout
+	}
+	return d, true
+}
+
+// cacheKeepHeartbeatTimeout resolves the per-heartbeat attempt cap for one
+// interval: an injected Service value wins as-is so tests can use small
+// timeouts, then the env override, then min(interval, 60s) floored at 10s.
+func (s *Service) cacheKeepHeartbeatTimeout(interval time.Duration) time.Duration {
+	if s.CacheKeepHeartbeatTimeout > 0 {
+		return s.CacheKeepHeartbeatTimeout
+	}
+	if d, ok := cacheKeepHeartbeatTimeoutFromEnv(); ok {
+		return d
+	}
+	d := interval
+	if d > maxCacheKeepHeartbeatTimeout {
+		d = maxCacheKeepHeartbeatTimeout
+	}
+	if d < minCacheKeepHeartbeatTimeout {
+		d = minCacheKeepHeartbeatTimeout
+	}
+	return d
 }
 
 // chatCacheKeepEntry is one row of the GET/POST /admin/chat/cache-keep list.
@@ -129,9 +180,14 @@ func (s *Service) cacheKeepListPayload(ctx context.Context) (map[string]any, err
 		byID[row.SessionID] = row
 	}
 	entries := make([]chatCacheKeepEntry, 0, len(summaries))
-	for _, sum := range summaries {
-		if len(entries) >= cacheKeepListLimit {
-			break
+	included := make(map[string]bool, len(summaries))
+	for i, sum := range summaries {
+		_, kept := byID[sum.ID]
+		// The plain truncation may only drop unkept sessions: dropping a
+		// kept one would make the panel's full-list replace silently
+		// cancel a session it could not even see in the list.
+		if i >= cacheKeepListLimit && !kept {
+			continue
 		}
 		entry := chatCacheKeepEntry{
 			SessionID: sum.ID,
@@ -146,7 +202,31 @@ func (s *Service) cacheKeepListPayload(ctx context.Context) (map[string]any, err
 			entry.LastError = row.LastError
 		}
 		entries = append(entries, entry)
+		included[sum.ID] = true
 	}
+	// Kept rows whose transcript no longer lists (corrupt or removed file)
+	// are still kept sessions; include them so a panel replace built from
+	// this list can never silently cancel a session it was never shown.
+	for _, row := range rows {
+		if included[row.SessionID] {
+			continue
+		}
+		entries = append(entries, chatCacheKeepEntry{
+			SessionID:       row.SessionID,
+			UpdatedAt:       row.UpdatedAt,
+			Kept:            true,
+			LastHeartbeatAt: row.LastHeartbeatAt,
+			NextHeartbeatAt: row.NextHeartbeatAt,
+			LastError:       row.LastError,
+		})
+		included[row.SessionID] = true
+	}
+	sort.SliceStable(entries, func(i, j int) bool {
+		if entries[i].UpdatedAt != entries[j].UpdatedAt {
+			return entries[i].UpdatedAt > entries[j].UpdatedAt
+		}
+		return entries[i].SessionID < entries[j].SessionID
+	})
 	return map[string]any{"sessions": entries}, nil
 }
 
@@ -173,11 +253,24 @@ func (s *Service) serveCacheKeepReplace(w http.ResponseWriter, r *http.Request) 
 	for _, sum := range summaries {
 		active[sum.ID] = true
 	}
+	// A currently kept row whose transcript no longer lists still validates
+	// here, because the list payload includes it and the panel may submit
+	// it back; omitting it in the replace is how it gets cancelled.
+	keptRows, err := s.CacheKeep.ListChatCacheKeep(r.Context())
+	if err != nil {
+		s.runLogger().Warn("agentchat cache keep validate failed", "error", err.Error())
+		writeJSONError(w, http.StatusInternalServerError, "internal_error", "cannot validate cache keep sessions")
+		return
+	}
+	keptSet := make(map[string]bool, len(keptRows))
+	for _, row := range keptRows {
+		keptSet[row.SessionID] = true
+	}
 	ids := make([]string, 0, len(*payload.SessionIDs))
 	seen := map[string]bool{}
 	for _, raw := range *payload.SessionIDs {
 		id := strings.TrimSpace(raw)
-		if !active[id] {
+		if !active[id] && !keptSet[id] {
 			writeJSONError(w, http.StatusBadRequest, "invalid_request_error", "unknown chat session: "+id)
 			return
 		}
@@ -234,6 +327,13 @@ type cacheKeepScheduler struct {
 	interval time.Duration
 	poll     time.Duration
 	now      func() time.Time
+	// heartbeatTimeout overrides the derived per-heartbeat cap when
+	// positive; tests drive it through the Service field instead.
+	heartbeatTimeout time.Duration
+	// maxConcurrent caps simultaneous heartbeats (zero resolves to
+	// maxCacheKeepConcurrency); sem is created from it lazily by tick.
+	maxConcurrent int
+	sem           chan struct{}
 
 	mu      sync.Mutex
 	running map[string]bool
@@ -263,6 +363,7 @@ func (s *Service) StartCacheKeepScheduler(ctx context.Context) func() {
 		poll:     poll,
 		now:      time.Now,
 		running:  map[string]bool{},
+		sem:      make(chan struct{}, maxCacheKeepConcurrency),
 	}
 	done := make(chan struct{})
 	go sched.run(ctx, done)
@@ -285,14 +386,39 @@ func (sch *cacheKeepScheduler) run(ctx context.Context, done chan struct{}) {
 	}
 }
 
+// semaphore returns the bounded heartbeat gate, creating it from
+// maxConcurrent (or the default cap) on first use so schedulers built by
+// hand in tests get the same bound without wiring.
+func (sch *cacheKeepScheduler) semaphore() chan struct{} {
+	sch.mu.Lock()
+	defer sch.mu.Unlock()
+	if sch.sem == nil {
+		capacity := sch.maxConcurrent
+		if capacity <= 0 {
+			capacity = maxCacheKeepConcurrency
+		}
+		sch.sem = make(chan struct{}, capacity)
+	}
+	return sch.sem
+}
+
 // tick fires every due heartbeat in its own goroutine so one slow upstream
-// never delays the others; the running set keeps a session to one at a time.
+// never delays the others; the running set keeps a session to one at a time
+// and the semaphore keeps a tick's worth of sessions from turning into that
+// many simultaneous upstream requests.
 func (sch *cacheKeepScheduler) tick(ctx context.Context) {
 	due := sch.dueSessions(ctx, sch.now().UnixMilli())
+	sem := sch.semaphore()
 	for _, row := range due {
 		row := row
 		go func() {
 			defer sch.finish(row.SessionID)
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				return
+			}
+			defer func() { <-sem }()
 			sch.runHeartbeat(ctx, row)
 		}()
 	}
@@ -336,7 +462,7 @@ func (sch *cacheKeepScheduler) dueSessions(ctx context.Context, nowMs int64) []s
 				}
 				continue
 			}
-			sch.svc.runLogger().Warn("agentchat cache keep session read failed", "sessionId", row.SessionID, "error", err.Error())
+			sch.recordCacheKeepFailure(ctx, row, err, nowMs, "agentchat cache keep session read failed")
 			continue
 		}
 		effectiveNext := effectiveCacheKeepNext(row, rec.UpdatedAt, intervalMs)
@@ -365,18 +491,66 @@ func (sch *cacheKeepScheduler) runDueCacheKeepHeartbeats(ctx context.Context) {
 	}
 }
 
+// recordCacheKeepFailure persists one failed attempt: the scrubbed error
+// summary into LastError and the next attempt backed off by at least one
+// interval (double after a previous failure), keeping LastHeartbeatAt
+// untouched. A row still inside its recorded backoff window is left alone
+// so a repeatedly failing session read cannot re-stamp (and re-push) the
+// schedule on every poll.
+func (sch *cacheKeepScheduler) recordCacheKeepFailure(ctx context.Context, row store.ChatCacheKeepRow, err error, nowMs int64, logMsg string) {
+	if row.LastError != "" && row.NextHeartbeatAt > nowMs {
+		return
+	}
+	backoffMs := sch.interval.Milliseconds()
+	if row.LastError != "" {
+		backoffMs = 2 * backoffMs
+	}
+	values := []string{}
+	if sch.svc.CredentialValues != nil {
+		values = sch.svc.CredentialValues(ctx)
+	}
+	summary := summarizeLogText(err.Error(), sch.svc.defaultScrubber(values))
+	if uerr := sch.svc.CacheKeep.UpdateChatCacheKeepHeartbeat(ctx, row.SessionID, row.LastHeartbeatAt, nowMs+backoffMs, summary); uerr != nil {
+		sch.svc.runLogger().Warn("agentchat cache keep failure save failed", "sessionId", row.SessionID, "error", uerr.Error())
+	}
+	sch.svc.runLogger().Warn(logMsg, "sessionId", row.SessionID, "error", summary)
+}
+
+// heartbeatTimeoutFor resolves the attempt cap: a scheduler-local override
+// wins, then the Service resolution (injected field, env, derived default).
+func (sch *cacheKeepScheduler) heartbeatTimeoutFor() time.Duration {
+	if sch.heartbeatTimeout > 0 {
+		return sch.heartbeatTimeout
+	}
+	return sch.svc.cacheKeepHeartbeatTimeout(sch.interval)
+}
+
 // runHeartbeat sends one heartbeat and persists the outcome. Success stamps
 // last/next and clears the error; failure keeps the row, records the scrubbed
 // error, and backs the next attempt off by at least one interval (double
-// after a previous failure) so a down upstream is not hammered.
+// after a previous failure) so a down upstream is not hammered. Each attempt
+// runs under its own timeout context derived from the scheduler interval
+// (see cacheKeepHeartbeatTimeout): a hung upstream fails through the same
+// failure path instead of holding the single-flight slot forever, while a
+// parent-context cancellation (shutdown) still records nothing. The outcome
+// is persisted with the parent context because the timed-out attempt context
+// is already expired by the time the failure is recorded.
 func (sch *cacheKeepScheduler) runHeartbeat(ctx context.Context, row store.ChatCacheKeepRow) {
 	if ctx.Err() != nil {
 		return
 	}
 	intervalMs := sch.interval.Milliseconds()
-	err := sch.svc.sendCacheKeepHeartbeat(ctx, row.SessionID)
+	timeout := sch.heartbeatTimeoutFor()
+	hbCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	err := sch.svc.sendCacheKeepHeartbeat(hbCtx, row.SessionID)
 	if ctx.Err() != nil {
 		return
+	}
+	if err == nil && hbCtx.Err() == context.DeadlineExceeded {
+		err = fmt.Errorf("cache keep heartbeat timed out after %s", timeout)
+	} else if err != nil && hbCtx.Err() == context.DeadlineExceeded {
+		err = fmt.Errorf("cache keep heartbeat timed out after %s: %w", timeout, err)
 	}
 	finishMs := sch.now().UnixMilli()
 	if err == nil {
@@ -385,19 +559,7 @@ func (sch *cacheKeepScheduler) runHeartbeat(ctx context.Context, row store.ChatC
 		}
 		return
 	}
-	backoffMs := intervalMs
-	if row.LastError != "" {
-		backoffMs = 2 * intervalMs
-	}
-	values := []string{}
-	if sch.svc.CredentialValues != nil {
-		values = sch.svc.CredentialValues(ctx)
-	}
-	summary := summarizeLogText(err.Error(), sch.svc.defaultScrubber(values))
-	if uerr := sch.svc.CacheKeep.UpdateChatCacheKeepHeartbeat(ctx, row.SessionID, row.LastHeartbeatAt, finishMs+backoffMs, summary); uerr != nil {
-		sch.svc.runLogger().Warn("agentchat cache keep heartbeat failure save failed", "sessionId", row.SessionID, "error", uerr.Error())
-	}
-	sch.svc.runLogger().Warn("agentchat cache keep heartbeat failed", "sessionId", row.SessionID, "error", summary)
+	sch.recordCacheKeepFailure(ctx, row, err, finishMs, "agentchat cache keep heartbeat failed")
 }
 
 func (s *Service) cacheKeepSessionPath(sessionID string) string {

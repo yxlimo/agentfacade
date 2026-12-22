@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -111,5 +112,65 @@ func TestAdminChatCacheKeepRoutes(t *testing.T) {
 	status, _, body = doReq(t, http.MethodPost, gw.URL+"/admin/chat/cache-keep", `{"sessionIds":[]}`, auth)
 	if status != http.StatusOK || strings.Contains(string(body), `"kept":true`) {
 		t.Fatalf("POST clear status = %d body = %s, want 200 with nothing kept", status, body)
+	}
+}
+
+// TestAdminChatSessionsAndCacheKeepCoexistMount pins K3's coexistence half:
+// one router carrying both the sessions handler and the cache-keep handler
+// serves rename, session list, and cache-keep list/select together, so the
+// two mounts can never again drift into a half-wired registration.
+func TestAdminChatSessionsAndCacheKeepCoexistMount(t *testing.T) {
+	dir := t.TempDir()
+	writeRouteSessionFile(t, dir, "chat-coexist", "m-coexist", 5000, "coexist topic")
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if err := st.Migrate(context.Background()); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	svc := &agentchat.Service{ChatDir: dir, CacheKeep: st}
+	srv := &Server{
+		AdminToken:    "adm-1",
+		ChatSessions:  svc.SessionsHandler(),
+		ChatCacheKeep: svc.CacheKeepHandler(),
+	}
+	gw := httptest.NewServer(srv.Handler())
+	defer gw.Close()
+	auth := map[string]string{"Authorization": "Bearer adm-1"}
+
+	status, _, body := doReq(t, http.MethodGet, gw.URL+"/admin/chat/cache-keep", "", auth)
+	if status != http.StatusOK || !strings.Contains(string(body), `"sessionId":"chat-coexist"`) {
+		t.Fatalf("GET cache-keep status = %d body = %s, want 200 listing chat-coexist", status, body)
+	}
+	status, _, body = doReq(t, http.MethodPost, gw.URL+"/admin/chat/sessions/chat-coexist/rename", `{"title":"Coexist Title"}`, auth)
+	if status != http.StatusOK || !strings.Contains(string(body), `"title":"Coexist Title"`) {
+		t.Fatalf("POST rename status = %d body = %s, want 200 with the new title", status, body)
+	}
+	status, _, body = doReq(t, http.MethodGet, gw.URL+"/admin/chat/sessions", "", auth)
+	if status != http.StatusOK || !strings.Contains(string(body), `"title":"Coexist Title"`) {
+		t.Fatalf("GET sessions status = %d body = %s, want the renamed title", status, body)
+	}
+	status, _, body = doReq(t, http.MethodPost, gw.URL+"/admin/chat/cache-keep", `{"sessionIds":["chat-coexist"]}`, auth)
+	if status != http.StatusOK || !strings.Contains(string(body), `"kept":true`) {
+		t.Fatalf("POST cache-keep status = %d body = %s, want 200 with chat-coexist kept", status, body)
+	}
+}
+
+// TestAdminChatRenameRouteRegisteredOnce pins K3's duplication half: the
+// rename pattern must be registered exactly once in Handler. Chi silently
+// tolerates a duplicate Handle for the same pattern (the second mount just
+// overrides the first with the identical handler), so no behavioral mount
+// test can observe the duplication — counting the registration lines in
+// the router source is the only guard that goes red when a copy returns.
+func TestAdminChatRenameRouteRegisteredOnce(t *testing.T) {
+	data, err := os.ReadFile("httpapi.go")
+	if err != nil {
+		t.Fatalf("read router source: %v", err)
+	}
+	needle := `r.Handle("/admin/chat/sessions/{id}/rename"`
+	if got := strings.Count(string(data), needle); got != 1 {
+		t.Fatalf("rename route registrations = %d, want exactly 1", got)
 	}
 }
