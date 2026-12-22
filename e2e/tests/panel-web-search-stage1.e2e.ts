@@ -6,6 +6,7 @@ import { expect } from 'e2e';
 import { test } from '@e2e-dev/web';
 import {
   callTool,
+  gatewayRequest,
   clearConfigKey,
   firstQueryResults,
   listConfigItems,
@@ -104,11 +105,25 @@ test('[WSE1-S1] 无启用源时工具目录不含 web_search', async () => {
   await ensurePublicGateway();
   await clearWebSearchConfigQuietly();
   try {
+    // 内置 web MCP server 已删除：/mcp/web 不再是入口，未注册时走普通
+    // 缺失服务器 404；本阶段用例经 session 适配打独立 /v1/web/* 端点。
+    const mcpWebReply = await gatewayRequest({
+      path: '/mcp/web',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-06-18',
+          capabilities: {},
+          clientInfo: { name: 'e2e-web-search-stage1', version: '1.0.0' },
+        },
+      }),
+    });
+    expect(mcpWebReply.status).toBe(404);
+    expect(mcpWebReply.body).toContain('unknown mcp server');
     const init = await openLegacyMcpSession('web');
-    const result = init.payload.result as
-      | { serverInfo?: { name?: string } }
-      | undefined;
-    expect(result?.serverInfo?.name).toBe('web-tools');
     const names = await listToolNames(init.session);
     expect(names).not.toContain('web_search');
     for (const name of names) {
@@ -387,7 +402,7 @@ test('[WSE1-S8] 启用源全部不可用时工具不可用', async () => {
       query: QUERY,
     });
     expect(result.isError).toBe(true);
-    expect(resultText(result)).toMatch(/not available|no search provider/i);
+    expect(resultText(result)).toMatch(/not available|no search provider|no enabled search provider/i);
   } finally {
     await clearWebSearchConfigQuietly();
   }

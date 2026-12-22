@@ -47,7 +47,7 @@ import {
   setAccountKey,
   waitUntil,
 } from './panel.ts';
-import { BASE } from './paths.ts';
+import { BASE, PANEL_PORT } from './paths.ts';
 
 // ── 契约里钉死的名字 ───────────────────────────────────────────────────────
 
@@ -55,7 +55,7 @@ import { BASE } from './paths.ts';
 const DELETED_OAUTH_PLUGIN = 'mcp-oauth';
 /** 网关的通用 OAuth 回调路由（面板与浏览器都回这里）。 */
 const CALLBACK_PATH = '/mcp/oauth/callback';
-/** 授权服务器要回跳的那一条完整地址：基址由网关从请求的 Host 推。 */
+/** 授权服务器要回跳的那一条完整地址：基址是访问面板时的 origin（带显式端口）。 */
 const CALLBACK_URL = `${BASE}${CALLBACK_PATH}`;
 
 const MODERN_VERSION = '2026-07-28';
@@ -1062,6 +1062,8 @@ test('OAuth 发现与客户端注册：两个 well-known 文档都取过、DCR �
 
     // 授权请求用的就是刚注册的那个客户端；resource 是 MCP 服务器 URL。
     const firstGrant = firstOf(fake.authorizeGrants, 'authorize 请求');
+    // redirect_uri 按访问面板时的 origin 推导，且必须带显式端口（不许是默认端口的裸地址）。
+    expect(new URL(firstGrant.redirectUri).port).toBe(String(PANEL_PORT));
     expect(firstGrant.redirectUri).toBe(CALLBACK_URL);
     expect(firstGrant.resource).toBe(fake.url);
     const clientId = String(firstGrant.clientId ?? '');
@@ -1074,6 +1076,23 @@ test('OAuth 发现与客户端注册：两个 well-known 文档都取过、DCR �
     const secondGrant = lastOf(fake.authorizeGrants, 'authorize 请求');
     expect(secondGrant.clientId).toBe(clientId);
     expect(secondGrant.resource).toBe(fake.url);
+
+    // 换一个访问 origin（面板经另一个Host打开）重新 BeginLogin：redirect_uri
+    // 必须跟着访问 origin 走（带显式端口），且注册缓存按 redirectUri 绑定——
+    // 缓存条目对不上新 redirectUri 就重新 DCR，不许拿旧客户端打新回调。
+    const rebound = await adminRpc<{ ok?: boolean; session?: LoginSessionWire }>(
+      'BeginLogin',
+      { upstreamId: id, accountId },
+      { Origin: `http://localhost:${PANEL_PORT}` },
+    );
+    expect(rebound.ok).toBe(true);
+    const reboundUrl = new URL(String(rebound.session?.authorizationUrl ?? ''));
+    expect(reboundUrl.searchParams.get('redirect_uri')).toBe(
+      `http://localhost:${PANEL_PORT}/mcp/oauth/callback`,
+    );
+    expect(fake.registrations.length, 'redirectUri 变化后缓存未命中，必须重新注册').toBe(
+      registeredBefore + 1,
+    );
   } finally {
     await dropServer(id);
     await fake.close();

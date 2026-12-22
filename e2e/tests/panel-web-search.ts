@@ -20,7 +20,6 @@ export const KEY_OLLAMA_URL = 'WEB_TOOLS_OLLAMA_URL';
 export const KEY_ALLOW_PRIVATE_HOSTS = 'WEB_TOOLS_ALLOW_PRIVATE_HOSTS';
 export const KEY_TAVILY_API_KEY = 'WEB_TOOLS_TAVILY_API_KEY';
 export const KEY_BRAVE_API_KEY = 'WEB_TOOLS_BRAVE_API_KEY';
-export const KEY_WEB_FETCH_ENABLED = 'MCP_WEB_FETCH_ENABLED';
 export const KEY_SEARCH_TIMEOUT_MS = 'WEB_TOOLS_SEARCH_TIMEOUT_MS';
 
 export async function ensurePublicGateway(): Promise<void> {
@@ -39,7 +38,6 @@ export async function clearWebSearchConfigQuietly(): Promise<void> {
     KEY_ALLOW_PRIVATE_HOSTS,
     KEY_TAVILY_API_KEY,
     KEY_BRAVE_API_KEY,
-    KEY_WEB_FETCH_ENABLED,
     KEY_SEARCH_TIMEOUT_MS,
   ]) {
     await clearConfigKey(key).catch(() => {});
@@ -324,7 +322,7 @@ export const BASIC_WEB_TOOLS_PREFIX_KEYS: readonly string[] = [
   KEY_ALLOW_PRIVATE_HOSTS,
 ];
 
-/** 11 个基本配置项（含非 WEB_TOOLS_ 前缀的 MCP_WEB_FETCH_ENABLED）。 */
+/** 10 个基本配置项（废弃的 MCP_WEB_FETCH_ENABLED 已从面板配置目录删除，不再登记）。 */
 export const BASIC_CONFIG_KEYS: readonly string[] = [
   KEY_SEARCH_PROVIDERS,
   KEY_FETCH_PROVIDERS,
@@ -335,7 +333,6 @@ export const BASIC_CONFIG_KEYS: readonly string[] = [
   KEY_FETCH_MAX_BYTES,
   KEY_SEARXNG_URL,
   KEY_OLLAMA_URL,
-  KEY_WEB_FETCH_ENABLED,
   KEY_ALLOW_PRIVATE_HOSTS,
 ];
 
@@ -349,7 +346,6 @@ export const EXPECTED_WEB_TOOLS_PREFIX_KEYS: readonly string[] = [
 export async function clearStage2ConfigQuietly(): Promise<void> {
   const keys = [
     ...EXPECTED_WEB_TOOLS_PREFIX_KEYS,
-    KEY_WEB_FETCH_ENABLED,
     KEY_DUCKDUCKGO_API_KEY_LEGACY,
   ];
   for (const key of keys) {

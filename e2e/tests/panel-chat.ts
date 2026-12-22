@@ -538,6 +538,8 @@ export async function seedChatModel(input: {
   label?: string;
   upstreamBase: string;
   mcp?: { serverId: string; label?: string; url: string };
+  /** 发布模型的可选思考档位（effortOptions）；给了才带进 SavePublishedModel。 */
+  effortOptions?: string[];
 }): Promise<void> {
   await ensurePublicGateway();
   await seedPlatform({
@@ -556,6 +558,7 @@ export async function seedChatModel(input: {
       published: true,
       strategy: 'single',
       toolCall: true,
+      ...(input.effortOptions ? { effortOptions: input.effortOptions } : {}),
       targets: [
         {
           groupName: input.platformId,
@@ -684,4 +687,23 @@ export function adminAuthorization(): string {
 /** 聊天入口的绝对地址（`BASE + /admin/chat/stream`）。 */
 export function chatUrl(path: string): string {
   return `${BASE}${path}`;
+}
+
+/**
+ * 工具卡是默认折叠的 <details>：summary 上只有工具名与状态徽章，参数/结果
+ * 要点开才看得见。按工具名点开对应卡片的 summary（真实用户路径：点标题）。
+ */
+export async function expandToolCard(screen: Screen, toolName: string): Promise<void> {
+  await screen.getByText(toolName, { exact: true }).click();
+}
+
+/** 某张工具卡（按 summary 里的工具名找）当前是否展开。 */
+export async function toolCardOpen(browser: Browser, toolName: string): Promise<boolean> {
+  return await browser.evaluate<boolean>(`(() => {
+    const cards = [...document.querySelectorAll('details')];
+    const card = cards.find((el) =>
+      el.querySelector('summary')?.textContent?.includes(${JSON.stringify(toolName)}),
+    );
+    return card ? card.open : false;
+  })()`);
 }

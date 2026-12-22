@@ -62,7 +62,6 @@ import {
   snapshotRequireApiKey,
   structuredOf,
   xApiKey,
-  KEY_FETCH_ENABLED,
   KEY_FETCH_PROVIDERS,
   KEY_JINA_BASE_URL,
   type McpListEntry,
@@ -145,7 +144,6 @@ const FETCH_BODY_MARKER = 'E2E FETCH MARKER 公开端点抓取正文';
 
 async function configureFakeFetch(): Promise<FakeFetchTargetHandle> {
   const fake = await startFakeFetchTarget(FETCH_BODY_MARKER);
-  await setConfigValue(KEY_FETCH_ENABLED, 'true');
   await setConfigValue(KEY_FETCH_PROVIDERS, 'jina');
   await setConfigValue(KEY_JINA_BASE_URL, fake.origin);
   return fake;
@@ -395,9 +393,10 @@ test('[WEB-3] 非法/空 JSON：search 与 fetch 都 400 标准错误信封且�
   }
 });
 
-test('[WEB-4] IsError 返回 502 标准错误信封：search 无可用 provider、fetch 未启用', async () => {
+test('[WEB-4] IsError 返回 502 标准错误信封：search 无可用 provider、fetch 走默认 http 被 SSRF 拦下、fetch 源未实现', async () => {
   const beforeGate = await snapshotRequireApiKey();
   await clearWebEndpointsConfigQuietly();
+  const fetch = await startFakeFetchTarget(FETCH_BODY_MARKER);
   try {
     await setRequireApiKey(false);
     // 搜索侧：清掉全部搜索配置 = 没有可用 provider。
@@ -406,17 +405,27 @@ test('[WEB-4] IsError 返回 502 标准错误信封：search 无可用 provider�
     const sErr = expectErrorEnvelope(s.body, s.reply);
     expect(sErr.message).toMatch(/provider|search/i);
 
-    // 抓取侧：MCP_WEB_FETCH_ENABLED 未开（清回默认 false）。
-    const f = await postWebEndpoint('/v1/web/fetch', { url: FETCH_TARGET_URL });
-    expect(f.reply.status, `未启用抓取应 502：${f.reply.body.slice(0, 300)}`).toBe(502);
+    // 抓取侧（新契约）：没有任何开关时默认 provider=http 就启用着，所以
+    // 打回环假目标不是「未启用」的 502，而是 http 提供方的 SSRF 拦截 502，
+    // 且假目标一个请求都收不到。
+    const f = await postWebEndpoint('/v1/web/fetch', { url: `${fetch.origin}/e2e-page` });
+    expect(f.reply.status, `默认 http 抓取回环目标应 502：${f.reply.body.slice(0, 300)}`).toBe(502);
     const fErr = expectErrorEnvelope(f.body, f.reply);
-    expect(fErr.message).toMatch(/fetch|disabled|MCP_WEB_FETCH_ENABLED/i);
+    expect(fErr.message).toMatch(/blocked|internal|loopback|private/i);
+    expect(fetch.hits, 'SSRF 拦截时假目标不许被调用').toHaveLength(0);
+
+    // 配置了未实现的标准 fetch 源时同样是明确的 502，不是静默成功/失败。
+    await setConfigValue(KEY_FETCH_PROVIDERS, 'crawl4ai');
+    const unsupported = await postWebEndpoint('/v1/web/fetch', { url: FETCH_TARGET_URL });
+    expect(unsupported.reply.status, `未实现的 fetch 源应 502：${unsupported.reply.body.slice(0, 300)}`).toBe(502);
+    const uErr = expectErrorEnvelope(unsupported.body, unsupported.reply);
+    expect(uErr.message).toMatch(/not implemented|provider/i);
   } finally {
     await restoreRequireApiKey(beforeGate);
     await clearWebEndpointsConfigQuietly();
+    await fetch.close();
   }
 });
-
 test('[WEB-5] search 成功：200 带 responseId+queries，假 SearXNG 收到带查询词的请求且结果原样回来', async () => {
   const beforeGate = await snapshotRequireApiKey();
   await clearWebEndpointsConfigQuietly();

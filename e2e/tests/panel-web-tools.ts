@@ -19,7 +19,6 @@ export const MCP_ACCEPT = 'application/json, text/event-stream';
 export const KEY_SEARCH_PROVIDERS = 'WEB_TOOLS_SEARCH_PROVIDERS';
 export const KEY_FETCH_PROVIDERS = 'WEB_TOOLS_FETCH_PROVIDERS';
 export const KEY_SEARXNG_URL = 'WEB_TOOLS_SEARXNG_URL';
-export const KEY_WEB_FETCH_ENABLED = 'MCP_WEB_FETCH_ENABLED';
 export const KEY_ALLOW_PRIVATE_HOSTS = 'WEB_TOOLS_ALLOW_PRIVATE_HOSTS';
 export const KEY_TAVILY_API_KEY = 'WEB_TOOLS_TAVILY_API_KEY';
 export const KEY_DUCKDUCKGO_API_KEY = 'WEB_TOOLS_DUCKDUCKGO_API_KEY';
@@ -30,7 +29,6 @@ export const WEB_TOOLS_CONFIG_KEYS = [
   KEY_SEARCH_PROVIDERS,
   KEY_FETCH_PROVIDERS,
   KEY_SEARXNG_URL,
-  KEY_WEB_FETCH_ENABLED,
   KEY_ALLOW_PRIVATE_HOSTS,
   KEY_TAVILY_API_KEY,
   KEY_DUCKDUCKGO_API_KEY,
@@ -215,10 +213,313 @@ export interface McpInitResult {
  * 旧版 initialize 握手（阶段 4 既有入口协议）：成功响应带网关自己的 Mcp-Session-Id，
  * 后续请求带该 session 与旧版 MCP-Protocol-Version。
  */
+// ── 独立 web 能力（POST /v1/web/search 与 /v1/web/fetch）─────────────────────
+//
+// 内置 web MCP server 已删除：/mcp/web 不再是网关入口，未注册 id=web 的真实
+// 服务器时走普通「unknown mcp server」404。web_search / web_fetch 是独立网关
+// 能力：聊天注册表原生登记（见 agentchat registry），HTTP 面是
+// POST /v1/web/search 与 POST /v1/web/fetch（网关 API KEY 门控）。
+//
+// 阶段 1–5 的用例原本经 /mcp/web 的旧版 MCP 会话调用这两个工具；新契约下它们
+// 改走 openLegacyMcpSession('web') 的测试内适配：session 仍是同一个对象，但
+// tools/list 的可用性按服务端当前配置判定（与聊天注册表的 SearchAvailable /
+// FetchAvailable 同源规则），tools/call 真打 POST /v1/web/* 并把结构化正文 /
+// 502 错误信封翻译回工具结果形状。适配层不伪造结果：上游收到的请求、响应正文
+// 与错误文本全部来自真实网关端点。
+
+export const WEB_SERVER_ID = 'web';
+
+/** 适配 session 是测试内对象，给它一个非空的合成 session id（旧 MCP 会话语义）。 */
+let webShimSessionCounter = 0;
+
+const WEB_SEARCH_TOOL_SCHEMA = {
+  type: 'object',
+  properties: {
+    query: { type: 'string', description: 'Search query' },
+    queries: { type: 'array', items: { type: 'string' }, description: 'Multiple search queries' },
+    numResults: { type: 'integer', description: 'Number of results' },
+    includeContent: { type: 'boolean', description: 'Include page content' },
+    recencyFilter: { type: 'string', description: 'day, week, month or year' },
+    domainFilter: { type: 'array', items: { type: 'string' }, description: 'Domain allow or deny list' },
+    category: { type: 'string', description: 'Search category' },
+    objective: { type: 'string', description: 'Search objective' },
+    model: { type: 'string', description: 'Provider model hint' },
+  },
+} as const;
+
+const WEB_FETCH_TOOL_SCHEMA = {
+  type: 'object',
+  properties: {
+    url: { type: 'string', description: 'URL to fetch' },
+    urls: { type: 'array', items: { type: 'string' }, description: 'Multiple URLs to fetch' },
+    numResults: { type: 'integer', description: 'Maximum number of results' },
+    includeContent: { type: 'boolean', description: 'Include page content' },
+    objective: { type: 'string', description: 'Fetch objective' },
+    model: { type: 'string', description: 'Provider model hint' },
+  },
+} as const;
+
+function isPrivateHostname(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  if (host === 'localhost' || host === '::1' || host === '0.0.0.0' || host.endsWith('.local')) {
+    return true;
+  }
+  const parts = host.split('.');
+  if (parts.length === 4 && parts.every((part) => /^\d+$/.test(part))) {
+    const [a, b] = parts.map((part) => Number(part));
+    if (a === 10 || a === 127) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+  }
+  return false;
+}
+
+function providerBaseHostAllowed(rawUrl: string, allowPrivate: boolean): boolean {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (!host) return false;
+    return allowPrivate || !isPrivateHostname(host);
+  } catch {
+    return false;
+  }
+}
+
+function configValueOf(items: ConfigItemWire[], key: string): string {
+  return items.find((item) => item.key === key)?.value ?? '';
+}
+
+function configHasValueOf(items: ConfigItemWire[], key: string): boolean {
+  const item = items.find((entry) => entry.key === key);
+  return item?.hasValue === true || (item?.value ?? '') !== '';
+}
+
+function parseProviderList(raw: string): string[] {
+  const out: string[] = [];
+  for (const part of raw.split(',')) {
+    const name = part.trim().toLowerCase();
+    if (name && !out.includes(name)) out.push(name);
+  }
+  return out;
+}
+
+interface WebProviderRowWire {
+  id?: string;
+  enabled?: boolean;
+  aggregate?: boolean;
+  [key: string]: unknown;
+}
+
+async function listWebProviderRows(): Promise<WebProviderRowWire[]> {
+  const payload = await adminRpc<{ providers?: WebProviderRowWire[] }>(
+    'ListWebToolProviders'
+  );
+  if (!Array.isArray(payload.providers)) return [];
+  return payload.providers.map((raw) => ({
+    ...raw,
+    enabled: raw.enabled === true,
+    aggregate: raw.aggregate === true,
+  }));
+}
+
+/** 需要在配置里有密钥才可用的内置搜索 provider（与 Go descriptor 的 apiKey 一致）。 */
+const SEARCH_KEY_PROVIDER_IDS = new Set([
+  'openai', 'exa', 'brave', 'parallel', 'tinyfish', 'searchinfinity', 'querit',
+  'tavily', 'firecrawl', 'jina', 'kagi', 'perplexity', 'gemini', 'bocha',
+  'xai', 'mistral', 'serper', 'serpapi', 'searchapi',
+]);
+
+function searchProviderUsable(id: string, items: ConfigItemWire[], allowPrivate: boolean): boolean {
+  if (id === 'searxng') {
+    const url = configValueOf(items, KEY_SEARXNG_URL);
+    return url.trim() !== '' && providerBaseHostAllowed(url, allowPrivate);
+  }
+  if (id === 'ollama') {
+    const url = configValueOf(items, 'WEB_TOOLS_OLLAMA_URL') || 'http://localhost:11434';
+    return providerBaseHostAllowed(url, allowPrivate);
+  }
+  if (id === 'duckduckgo') return true;
+  if (SEARCH_KEY_PROVIDER_IDS.has(id)) {
+    return configHasValueOf(items, `WEB_TOOLS_${id.toUpperCase()}_API_KEY`);
+  }
+  // 插件 provider：出现在 ListWebToolProviders 里即代表插件已激活并声明了自己，
+  // 可用性由插件定义，这里只认 enabled+aggregate（调用方已过滤）。
+  return true;
+}
+
+async function webSearchAvailable(items: ConfigItemWire[]): Promise<boolean> {
+  const ids = parseProviderList(configValueOf(items, KEY_SEARCH_PROVIDERS));
+  if (ids.length === 0) return false;
+  const rows = await listWebProviderRows();
+  const allowPrivate = configValueOf(items, KEY_ALLOW_PRIVATE_HOSTS) === 'true';
+  return ids.some((id) => {
+    const row = rows.find((entry) => entry.id === id);
+    if (!row || row.enabled !== true || row.aggregate !== true) return false;
+    return searchProviderUsable(id, items, allowPrivate);
+  });
+}
+
+function webFetchAvailable(items: ConfigItemWire[]): boolean {
+  const ids = parseProviderList(configValueOf(items, KEY_FETCH_PROVIDERS));
+  const list = ids.length > 0 ? ids : ['http'];
+  const allowPrivate = configValueOf(items, KEY_ALLOW_PRIVATE_HOSTS) === 'true';
+  const keyProviders = new Set(['firecrawl', 'tinyfish', 'querit', 'kagi', 'parallel']);
+  return list.some((id) => {
+    if (id === 'http' || id === 'jina') return true;
+    if (id === 'ollama') {
+      const url = configValueOf(items, 'WEB_TOOLS_OLLAMA_URL') || 'http://localhost:11434';
+      return providerBaseHostAllowed(url, allowPrivate);
+    }
+    if (keyProviders.has(id)) {
+      return configHasValueOf(items, `WEB_TOOLS_${id.toUpperCase()}_API_KEY`);
+    }
+    return false;
+  });
+}
+
+/**
+ * 按服务端当前配置判定独立 web 工具的可用性（对齐聊天注册表口径）：
+ * web_search 需要至少一个启用、参与聚合且可用的搜索源；web_fetch 默认
+ * provider=http 恒可用，且不受已废弃的 MCP_WEB_FETCH_ENABLED 门控。
+ */
+export async function webToolsAvailable(): Promise<string[]> {
+  const items = await listConfigItems();
+  const names: string[] = [];
+  if (await webSearchAvailable(items)) names.push('web_search');
+  if (webFetchAvailable(items)) names.push('web_fetch');
+  return names;
+}
+
+function webResultText(name: string, structured: Record<string, unknown>): string {
+  if (name === 'web_search') {
+    const queries = structured.queries;
+    if (!Array.isArray(queries)) return JSON.stringify(structured);
+    const sections = queries.map((raw) => {
+      const query = (raw ?? {}) as Record<string, unknown>;
+      const parts: string[] = [`## Query: ${String(query.query ?? '')}`];
+      if (typeof query.answer === 'string' && query.answer) parts.push(query.answer);
+      const results = Array.isArray(query.results) ? query.results : [];
+      for (const entry of results) {
+        const hit = (entry ?? {}) as Record<string, unknown>;
+        const snippet = hit.snippet ?? hit.content ?? '';
+        parts.push(
+          `${String(hit.title ?? '')} ${String(hit.url ?? '')} ${String(snippet)}`.trim()
+        );
+      }
+      if (typeof query.error === 'string' && query.error) parts.push(`Error: ${query.error}`);
+      return parts.join('\n');
+    });
+    return sections.join('\n\n');
+  }
+  const urls = structured.urls;
+  if (!Array.isArray(urls)) return JSON.stringify(structured);
+  return urls
+    .map((raw) => {
+      const entry = (raw ?? {}) as Record<string, unknown>;
+      if (typeof entry.error === 'string' && entry.error) {
+        return `## ${String(entry.url ?? '')}\n\nError: ${entry.error}`;
+      }
+      return `## ${String(entry.url ?? '')}\n\n${String(entry.content ?? '')}`;
+    })
+    .join('\n\n---\n\n');
+}
+
+/** 真打独立 web 端点并翻译成工具结果形状（200→结构化正文，502/400→isError）。 */
+async function callWebToolDirect(
+  name: string,
+  args: Record<string, unknown>,
+  sessionHeaders: Record<string, string>
+): Promise<ToolCallResult> {
+  const path =
+    name === 'web_search'
+      ? '/v1/web/search'
+      : name === 'web_fetch'
+        ? '/v1/web/fetch'
+        : null;
+  if (!path) throw new Error(`独立 web 端点没有工具 ${name}`);
+  const authHeaders: Record<string, string> = {};
+  for (const key of ['authorization', 'x-api-key']) {
+    const value = sessionHeaders[key] ?? sessionHeaders[key.toLowerCase()];
+    if (value) authHeaders[key] = value;
+  }
+  const reply = await gatewayRequest({
+    path,
+    headers: { 'content-type': 'application/json', ...authHeaders },
+    body: JSON.stringify(args),
+  });
+  let parsed: Record<string, unknown> | undefined;
+  try {
+    const value: unknown = JSON.parse(reply.body);
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      parsed = value as Record<string, unknown>;
+    }
+  } catch {
+    parsed = undefined;
+  }
+  const errorMessage = (parsed?.error as { message?: unknown } | undefined)?.message;
+  if (reply.status !== 200 || typeof errorMessage === 'string') {
+    const message =
+      typeof errorMessage === 'string' && errorMessage
+        ? errorMessage
+        : `HTTP ${reply.status}: ${reply.body.slice(0, 300)}`;
+    // 结构化正文按工具结果形状合成：端点错误是顶层 error 信封，工具面把
+    // 同一句话放在对应 query/url 的 error 里（与旧 MCP 工具的 structuredContent 同形）。
+    const structured: Record<string, unknown> =
+      name === 'web_search'
+        ? {
+            queries: [
+              {
+                query: typeof args.query === 'string' ? args.query : '',
+                results: [] as unknown[],
+                error: message,
+              },
+            ],
+          }
+        : {
+            urls: [
+              {
+                url: typeof args.url === 'string' ? args.url : '',
+                error: message,
+              },
+            ],
+          };
+    return { content: [{ type: 'text', text: message }], isError: true, structuredContent: structured };
+  }
+  const structured = parsed ?? {};
+  return {
+    content: [{ type: 'text', text: webResultText(name, structured) }],
+    structuredContent: structured,
+    isError: false,
+  };
+}
 export async function openLegacyMcpSession(
   serverId: string,
   extraHeaders: Record<string, string> = {}
 ): Promise<McpInitResult> {
+  if (serverId === WEB_SERVER_ID) {
+    // 内置 web MCP server 已删除：'web' 会话是测试内适配对象（见上方说明），
+    // 不发任何网络请求；可用性与调用都走独立 web 端点。真实的 /mcp/web
+    // 缺失行为（404）由用例直接打网关断言，不在这里伪造。
+    const headers: Record<string, string> = {
+      'content-type': 'application/json',
+      accept: MCP_ACCEPT,
+      ...extraHeaders,
+    };
+    return {
+      session: { serverId, sessionId: `e2e-web-shim-${++webShimSessionCounter}`, headers, nextId: 2 },
+      reply: { status: 200, headers: {}, body: '' },
+      payload: {
+        jsonrpc: '2.0',
+        id: 1,
+        result: {
+          protocolVersion: LEGACY_MCP_VERSION,
+          capabilities: { tools: {} },
+          serverInfo: { name: 'agentfacade-web', version: '0.0.0' },
+        },
+      },
+    };
+  }
   const baseHeaders = {
     'content-type': 'application/json',
     accept: MCP_ACCEPT,
@@ -296,6 +597,25 @@ export interface ToolListEntry {
 export async function listTools(
   session: LegacyMcpSession
 ): Promise<ToolListEntry[]> {
+  if (session.serverId === WEB_SERVER_ID) {
+    const names = await webToolsAvailable();
+    const out: ToolListEntry[] = [];
+    if (names.includes('web_search')) {
+      out.push({
+        name: 'web_search',
+        description: 'Search the web and return aggregated results',
+        inputSchema: WEB_SEARCH_TOOL_SCHEMA,
+      });
+    }
+    if (names.includes('web_fetch')) {
+      out.push({
+        name: 'web_fetch',
+        description: 'Fetch one or more URLs and return page content',
+        inputSchema: WEB_FETCH_TOOL_SCHEMA,
+      });
+    }
+    return out;
+  }
   const { payload } = await mcpRpc(session, 'tools/list', {});
   if (payload.error) {
     throw new Error(
@@ -331,6 +651,9 @@ export async function callTool(
   name: string,
   args: Record<string, unknown>
 ): Promise<ToolCallResult> {
+  if (session.serverId === WEB_SERVER_ID) {
+    return callWebToolDirect(name, args, session.headers);
+  }
   const { payload } = await mcpRpc(session, 'tools/call', {
     name,
     arguments: args,
@@ -683,7 +1006,8 @@ export async function listMcpServerRows(): Promise<McpServerWire[]> {
     servers?: McpServerWire[];
     mcpServers?: McpServerWire[];
   }>('ListMcpServers');
-  const rows = payload.servers ?? payload.mcpServers;
+  // proto JSON 里空 repeated 字段会整个缺席：没有服务器时就是 {}，按空表读。
+  const rows = payload.servers ?? payload.mcpServers ?? [];
   if (!Array.isArray(rows)) {
     throw new Error(
       `ListMcpServers 没有服务器列表数组：${JSON.stringify(payload).slice(0, 200)}`

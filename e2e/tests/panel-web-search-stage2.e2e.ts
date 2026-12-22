@@ -186,8 +186,8 @@ test('[WSE2-S1] 目录投影全集与字段', async () => {
       expect(String(legacy.label ?? '').length).toBeGreaterThan(0);
     }
 
-    // 11 个基本配置项仍在（MCP_WEB_FETCH_ENABLED 非 WEB_TOOLS_ 前缀；阶段 5 起含模型搜索超时键）。
-    expect(BASIC_CONFIG_KEYS.length).toBe(11);
+    // 10 个基本配置项仍在（废弃的 MCP_WEB_FETCH_ENABLED 已从面板配置目录删除；阶段 5 起含模型搜索超时键）。
+    expect(BASIC_CONFIG_KEYS.length).toBe(10);
     for (const key of BASIC_CONFIG_KEYS) {
       const item = itemByKey(items, key);
       expect(item.pluginId).toBe('web-tools');
@@ -489,7 +489,7 @@ test('[WSE2-S6] 清回默认后行为回退', async () => {
       numResults: 2,
     });
     expect(unavailable.isError).toBe(true);
-    expect(resultText(unavailable)).toMatch(/not available|no search provider/i);
+    expect(resultText(unavailable)).toMatch(/not available|no search provider|no enabled search provider/i);
     expect(fake.hits.length).toBe(h0);
 
     await clearConfigKey(KEY_SEARCH_PROVIDERS);

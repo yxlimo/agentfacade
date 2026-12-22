@@ -15,7 +15,6 @@ import {
   gatewayRequest,
   getGatewayAPIKey,
   listMcpServerRows,
-  requireBuiltinServer,
   restoreConfigItem,
   setConfigValue,
   setGatewayAPIKey,
@@ -38,7 +37,6 @@ export const KEY_REQUIRE_API_KEY = 'REQUIRE_API_KEY';
 export const KEY_FETCH_PROVIDERS = 'WEB_TOOLS_FETCH_PROVIDERS';
 export const KEY_JINA_BASE_URL = 'WEB_TOOLS_JINA_BASE_URL';
 export const KEY_JINA_API_KEY = 'WEB_TOOLS_JINA_API_KEY';
-export const KEY_FETCH_ENABLED = 'MCP_WEB_FETCH_ENABLED';
 
 export type { GatewayReply, McpServerWire };
 
@@ -213,9 +211,13 @@ export function seedOauthSession(accountId: string, mode: 'fresh' | 'expired'): 
   );
 }
 
-/** 内置服务器当前 id（重命名过的轮次上靠这一行认：公开列表不许列出它）。 */
+/**
+ * 已删除的内置 web 服务器 id：公开列表与 ListMcpServers 都不许再出现它。
+ * 内置行已不存在，这里只保留这个名字给「不得出现」类断言用。
+ */
 export async function builtinServerId(): Promise<string> {
-  return String(requireBuiltinServer(await listMcpServerRows()).id ?? '');
+  const row = (await listMcpServerRows()).find((entry) => entry.builtin === true);
+  return String(row?.id ?? 'web');
 }
 
 // ── 网关 API KEY 门禁开关快照 ──────────────────────────────────────────────────
@@ -247,7 +249,7 @@ export async function restoreRequireApiKey(
 /** 收尾用：搜索侧走既有清理，抓取侧清 fetch providers / jina base+key / fetch 开关。 */
 export async function clearWebEndpointsConfigQuietly(): Promise<void> {
   await clearWebSearchConfigQuietly();
-  for (const key of [KEY_FETCH_PROVIDERS, KEY_JINA_BASE_URL, KEY_JINA_API_KEY, KEY_FETCH_ENABLED]) {
+  for (const key of [KEY_FETCH_PROVIDERS, KEY_JINA_BASE_URL, KEY_JINA_API_KEY]) {
     await clearConfigKey(key).catch(() => {});
   }
 }
