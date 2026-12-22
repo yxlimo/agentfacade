@@ -241,6 +241,137 @@ test("forward: rewrites foreign identity, clamps effort and honors the tools gat
   }
 });
 
+test("forward: rewrites rejected openers in every eligible message and part", async () => {
+  const upstream = await startFakeUpstream(async () => ({
+    status: 200,
+    headers: { "content-type": "text/event-stream" },
+    body: OK_SSE,
+  }));
+  const claude = "You are Claude Code, Anthropic's official CLI for Claude.";
+  const harness = "You are an AI agent powered by DeepSeek Harness.";
+  const preset =
+    "You are an agent working with the user toward their goals, using your own judgment along the way. Use the instructions below and the tools available to you to assist the user.";
+  try {
+    await withPlugin({ nowMs: NOW, store: storeWithCatalog(), config: configFor(upstream) }, async (session) => {
+      await hydrate(session);
+      const res = await session.call(
+        "forward",
+        {
+          model: "glm-5.3",
+          stream: true,
+          accountId: ACCOUNT,
+          messages: [
+            {
+              role: "system",
+              content: [
+                { type: "text", text: "You are CodeBuddy Code." },
+                { type: "text", text: `${harness} Keep the rest.\n${claude}` },
+              ],
+            },
+            { role: "developer", content: `  ${preset}\nKeep this too.` },
+            {
+              role: "assistant",
+              content: [
+                { type: "image_url", image_url: { url: "https://example.invalid/unused.png" } },
+                { type: "text", text: `${claude}\nPrior answer.` },
+              ],
+            },
+            { role: "user", content: harness },
+          ],
+        },
+        { accountId: ACCOUNT },
+      );
+      assert.equal(res.status, 200);
+      assert.equal(upstream.requests.length, 1);
+      const body = parseJsonBody(upstream.requests[0]);
+      assert.deepEqual(body.messages[0], {
+        role: "system",
+        content: [
+          { type: "text", text: "You are CodeBuddy Code." },
+          { type: "text", text: "You are CodeBuddy Code. Keep the rest.\n" + claude },
+        ],
+      });
+      // The host folds developer messages into the leading system message.
+      const developer = body.messages.find((m) => m.role === "system" && typeof m.content === "string");
+      assert.equal(developer?.content, "  You are CodeBuddy Code.\nKeep this too.");
+      assert.deepEqual(body.messages.find((m) => m.role === "assistant"), {
+        role: "assistant",
+        content: [
+          { type: "image_url", image_url: { url: "https://example.invalid/unused.png" } },
+          { type: "text", text: "You are CodeBuddy Code.\nPrior answer." },
+        ],
+      });
+      assert.deepEqual(body.messages.at(-1), { role: "user", content: harness });
+    });
+  } finally {
+    await upstream.close();
+  }
+});
+
+test("forward: leaves non-opener text and callers' message objects untouched", async () => {
+  const upstream = await startFakeUpstream(async () => ({
+    status: 200,
+    headers: { "content-type": "text/event-stream" },
+    body: OK_SSE,
+  }));
+  const preset =
+    "You are an agent working with the user toward their goals, using your own judgment along the way. Use the instructions below and the tools available to you to assist the user.";
+  try {
+    await withPlugin({ nowMs: NOW, store: storeWithCatalog(), config: configFor(upstream) }, async (session) => {
+      await hydrate(session);
+      const messages = [
+        {
+          role: "system",
+          content: [
+            { type: "image_url", image_url: { url: "https://example.invalid/icon.png" } },
+            { type: "text" },
+            { type: "text", text: "You are a helpful assistant.\nYou are an AI agent powered by DeepSeek Harness." },
+          ],
+        },
+        {
+          role: "assistant",
+          content: null,
+          tool_calls: [{ id: "call_1", type: "function", function: { name: "lookup", arguments: "{}" } }],
+        },
+        { role: "tool", tool_call_id: "call_1", content: "You are Claude Code." },
+        { role: "user", content: preset },
+        { role: "developer", content: preset.replace("along the way.", "along the wayward.") },
+        { role: "developer", content: preset.replace("assist the user.", "assist the users.") },
+      ];
+      const before = JSON.stringify(messages);
+      const res = await session.call(
+        "forward",
+        { model: "glm-5.3", stream: false, accountId: ACCOUNT, messages },
+        { accountId: ACCOUNT },
+      );
+      assert.equal(res.status, 200);
+      assert.equal(JSON.stringify(messages), before);
+      const body = parseJsonBody(upstream.requests[0]);
+      assert.deepEqual(body.messages[0], {
+        role: "system",
+        content: [
+          { type: "image_url", image_url: { url: "https://example.invalid/icon.png" } },
+          { type: "text" },
+          { type: "text", text: "You are a helpful assistant.\nYou are an AI agent powered by DeepSeek Harness." },
+        ],
+      });
+      assert.deepEqual(body.messages.find((m) => m.role === "assistant"), messages[1]);
+      assert.deepEqual(body.messages.find((m) => m.role === "tool"), messages[2]);
+      assert.deepEqual(body.messages.find((m) => m.role === "user"), messages[3]);
+      const folded = body.messages.filter((m) => m.role === "system" && typeof m.content === "string");
+      assert.deepEqual(
+        folded.map((m) => m.content),
+        [
+          preset.replace("along the way.", "along the wayward."),
+          "You are CodeBuddy Code. Use the instructions below and the tools available to you to assist the users.",
+        ],
+      );
+    });
+  } finally {
+    await upstream.close();
+  }
+});
+
 test("forward: missing session rejects before calling upstream", async () => {
   let calls = 0;
   const upstream = await startFakeUpstream(async () => {

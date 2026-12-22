@@ -290,10 +290,20 @@ const regionFrom = (_region) => pluginRegion;
 const DEFAULT_SYSTEM = "You are CodeBuddy Code.";
 const FOREIGN_IDENTITIES = [
   {
-    pattern: /^(\s*)You are Claude Code(?:,\s*Anthropic[’']s official CLI for Claude)?\.?/i,
+    pattern: /^([ \t]*)You are Claude Code(?:,\s*Anthropic[’']s official CLI for Claude)?\.?/i,
+    replacement: `$1${DEFAULT_SYSTEM}`,
+  },
+  {
+    pattern: /^([ \t]*)You are an AI agent powered by DeepSeek Harness\.?/i,
+    replacement: `$1${DEFAULT_SYSTEM}`,
+  },
+  {
+    pattern:
+      /^([ \t]*)You are an agent working with the user toward their goals, using your own judgment along the way\.?(?![A-Za-z])(?:[ \t]+Use the instructions below and the tools available to you to assist the user\.?(?![A-Za-z]))?/i,
     replacement: `$1${DEFAULT_SYSTEM}`,
   },
 ];
+const SCANNED_ROLES = new Set(["system", "developer", "assistant"]);
 function rewriteIdentity(content) {
   let out = content;
   for (const { pattern, replacement } of FOREIGN_IDENTITIES) {
@@ -304,8 +314,7 @@ function rewriteIdentity(content) {
 function rewriteSystemContent(content) {
   if (typeof content === "string") return rewriteIdentity(content);
   if (!Array.isArray(content)) return content;
-  return content.map((part, index) => {
-    if (index !== 0) return part;
+  return content.map((part) => {
     if (typeof part === "string") return rewriteIdentity(part);
     if (!part || typeof part !== "object") return part;
     const text = part.text;
@@ -1872,14 +1881,17 @@ export async function conversationIdFor(hostArg, messages, given) {
 // TS buildChatBody：同步纯函数（model 对象由调用方查好传入）。
 export function buildChatBody(body, model) {
   const out = { ...body };
-  const messages = Array.isArray(out.messages) ? [...out.messages] : [];
+  const messages = (Array.isArray(out.messages) ? out.messages : []).map((message) => {
+    if (!message || typeof message !== "object") return message;
+    const role = message.role;
+    const rewritten = SCANNED_ROLES.has(String(role))
+      ? { ...message, content: rewriteSystemContent(message.content) }
+      : message;
+    return role === "developer" ? { ...rewritten, role: "system" } : rewritten;
+  });
   if (!messages.length || messages[0]?.role !== "system") {
     out.messages = [{ role: "system", content: DEFAULT_SYSTEM }, ...messages];
   } else {
-    const head = messages[0];
-    if (head && typeof head === "object") {
-      messages[0] = { ...head, content: rewriteSystemContent(head.content) };
-    }
     out.messages = messages;
   }
   out.stream = true;

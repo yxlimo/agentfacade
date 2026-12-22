@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import { NOW, withPlugin } from "./harness.mjs";
 
@@ -27,7 +28,7 @@ test("manifest/capabilities: China WorkBuddy pins cn region, endpoints and allow
     for (const cap of ["forward", "quota", "credential", "login", "models", "benefits"]) {
       assert.ok(session.plugin.capabilities.includes(cap), `missing capability ${cap}`);
     }
-    assert.ok(session.plugin.path.endsWith("plugins/workbuddy-cn"));
+    assert.ok(session.plugin.path.endsWith(path.join("plugins", "workbuddy-cn")));
   });
 });
 

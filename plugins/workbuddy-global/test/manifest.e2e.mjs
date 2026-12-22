@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import { NOW, withPlugin } from "./harness.mjs";
 
@@ -27,7 +28,7 @@ test("manifest/capabilities: Global WorkBuddy pins global region, endpoints and 
     for (const cap of ["forward", "quota", "credential", "login", "models", "benefits"]) {
       assert.ok(session.plugin.capabilities.includes(cap), `missing capability ${cap}`);
     }
-    assert.ok(session.plugin.path.endsWith("plugins/workbuddy-global"));
+    assert.ok(session.plugin.path.endsWith(path.join("plugins", "workbuddy-global")));
   });
 });
 
