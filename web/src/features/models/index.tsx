@@ -61,12 +61,23 @@ import {
  */
 const STRATEGY_LABEL_KEYS: Record<
   string,
-  'models.strategySingle' | 'models.strategyFallback' | 'models.strategyBalance'
+  | 'models.strategySingle'
+  | 'models.strategyFallback'
+  | 'models.strategyBalance'
+  | 'models.strategySchedule'
 > = {
   single: 'models.strategySingle',
   fallback: 'models.strategyFallback',
   balance: 'models.strategyBalance',
+  schedule: 'models.strategySchedule',
 };
+
+function targetLabel(target: { groupName: string; upstreamModel: string; targetModel: string }, t: TFunction): string {
+  if (target.targetModel.trim() !== '') {
+    return t('models.nestedTargetLabel', { id: target.targetModel })
+  }
+  return `${target.groupName} / ${target.upstreamModel}`
+}
 
 
 /**
@@ -123,7 +134,12 @@ function targetBlockerReason(target: PublishedTarget, t: TFunction): string {
  */
 function NoTargetLine({ model }: { model: PublishedModel }) {
   const { t } = useTranslation()
-  if (model.targets.length > 0) return null
+  if (
+    model.targets.length > 0 ||
+    model.scheduleRules.length > 0 ||
+    model.scheduleFallback
+  )
+    return null
   return (
     <span className='text-xs text-muted-foreground'>
       {t('models.noTargets')}
@@ -326,12 +342,29 @@ export function PublishedModelsPage() {
                     <TableCell className='min-w-56 w-[32%]'>
                       <div className='grid gap-1'>
                         <NoTargetLine model={model} />
+                        {model.scheduleRules.map((rule, ruleIndex) => (
+                          <div
+                            key={ruleIndex}
+                            className='font-mono text-xs'
+                          >
+                            {rule.start}–{rule.end}
+                            {' · '}
+                            {rule.target ? targetLabel(rule.target, t) : ''}
+                          </div>
+                        ))}
+                        {model.scheduleFallback ? (
+                          <div className='font-mono text-xs text-muted-foreground'>
+                            {t('models.scheduleFallbackLabel', {
+                              target: targetLabel(model.scheduleFallback, t),
+                            })}
+                          </div>
+                        ) : null}
                         {model.targets.length === 0 ? null : (
                           model.targets.map((target) => {
                             const blockerReason = targetBlockerReason(target, t)
                             return (
                             <div
-                              key={`${target.groupName}-${target.upstreamModel}`}
+                              key={`${target.groupName}-${target.upstreamModel}-${target.targetModel}`}
                               className='grid gap-0.5'
                             >
                               <div className='flex min-w-0 items-center gap-1'>
@@ -347,7 +380,7 @@ export function PublishedModelsPage() {
                                   ].join(' ')}
                                   title={target.blocked && blockerReason ? blockerReason : undefined}
                                 >
-                                  {target.groupName} / {target.upstreamModel}
+                                  {targetLabel(target, t)}
                                 </span>
                               </div>
                               <span className='text-xs text-muted-foreground'>
