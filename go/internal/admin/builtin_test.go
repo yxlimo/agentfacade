@@ -159,7 +159,7 @@ func TestWebToolsConfigRegistrationAndSecretEcho(t *testing.T) {
 	}
 	for _, key := range []string{
 		"WEB_TOOLS_SEARCH_PROVIDERS", "WEB_TOOLS_FETCH_PROVIDERS", "WEB_TOOLS_SEARXNG_URL",
-		"WEB_TOOLS_ALLOW_PRIVATE_HOSTS", "MCP_WEB_FETCH_ENABLED", "WEB_TOOLS_TAVILY_API_KEY",
+		"WEB_TOOLS_ALLOW_PRIVATE_HOSTS", "WEB_TOOLS_TAVILY_API_KEY",
 	} {
 		item := byKey[key]
 		if item == nil {
@@ -178,8 +178,8 @@ func TestWebToolsConfigRegistrationAndSecretEcho(t *testing.T) {
 	if got := byKey["WEB_TOOLS_FETCH_PROVIDERS"].GetValue(); got != "" {
 		t.Fatalf("fetch providers default = %q, want empty", got)
 	}
-	if got := byKey["MCP_WEB_FETCH_ENABLED"].GetValue(); got != "false" {
-		t.Fatalf("MCP_WEB_FETCH_ENABLED default = %q, want false", got)
+	if byKey["MCP_WEB_FETCH_ENABLED"] != nil {
+		t.Fatal("MCP_WEB_FETCH_ENABLED must not be projected: web tools are not MCP")
 	}
 	if got := byKey["WEB_TOOLS_ALLOW_PRIVATE_HOSTS"].GetValue(); got != "false" {
 		t.Fatalf("ALLOW_PRIVATE_HOSTS default = %q, want false", got)
