@@ -181,6 +181,7 @@ func (s *Service) serveSessionRead(w http.ResponseWriter, _ *http.Request, id st
 	}
 	writeJSONResponse(w, http.StatusOK, rec)
 }
+
 // serveSessionClose moves one transcript out of the active list into the
 // archive directory. Closing never deletes the record: it stays available on
 // disk under ChatDir/archive, and can no longer be listed or read through the
