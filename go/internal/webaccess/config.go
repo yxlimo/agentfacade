@@ -213,14 +213,17 @@ func (s *Service) providerKey(ctx context.Context, id string) string {
 	return v
 }
 
+// legacyBaseURLKeys keeps the pre-catalog configuration keys working for the
+// self-hosted providers whose base URL predates the WEB_TOOLS_<ID>_BASE_URL
+// naming
+var legacyBaseURLKeys = map[string]string{
+	"searxng": KeySearxngURL,
+	"ollama":  KeyOllamaURL,
+}
+
 func (s *Service) providerBaseURL(ctx context.Context, id, def string) string {
-	switch id {
-	case "searxng":
-		if v, ok := s.configLookup(ctx, KeySearxngURL); ok {
-			return v
-		}
-	case "ollama":
-		if v, ok := s.configLookup(ctx, KeyOllamaURL); ok {
+	if key, ok := legacyBaseURLKeys[id]; ok {
+		if v, ok := s.configLookup(ctx, key); ok {
 			return v
 		}
 	}

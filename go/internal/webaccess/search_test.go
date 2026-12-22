@@ -70,6 +70,15 @@ func registerTestSearchProvider(t *testing.T, id, label string, available func(c
 	t.Cleanup(func() { delete(providerRegistry, id) })
 }
 
+// legacySearch adapts the older per-call function shape onto SearchFunc so a
+// test can register a provider with one closure. Production providers are data
+// descriptions or protocol adapters, so nothing but tests uses this.
+func legacySearch(fn func(ctx context.Context, s *Service, query string, req SearchRequest) (SearchResponse, error)) SearchFunc {
+	return func(ctx context.Context, call ProviderCall, req SearchRequest) (SearchResponse, error) {
+		return fn(ctx, call.svc, req.Query, req)
+	}
+}
+
 func TestSearchTavilyAndStringifiedArgs(t *testing.T) {
 	var mu sync.Mutex
 	var payloads []map[string]any

@@ -118,8 +118,8 @@ func (s *Service) SearchAvailable(ctx context.Context) bool {
 
 // builtinSearchSeed declares one built-in provider: its label, what it can
 // honour from a request, where it lives and how its credential is injected.
-// Everything else about the provider stays in its search function until the
-// migration onto restSpec descriptors completes.
+// Everything else about the provider is its restSpec description, or - for the
+// protocols that are not a REST/JSON mapping - a shared protocol adapter.
 type builtinSearchSeed struct {
 	label        string
 	capabilities Capabilities
@@ -324,16 +324,6 @@ func providerLabelOf(id string) string {
 		return p.Descriptor.Label
 	}
 	return id
-}
-
-// legacySearch adapts a built-in provider function onto the unified SearchFunc
-// surface. The functions still hold their own credential until the migration
-// onto restSpec descriptors lands, so this is the only place the old shape
-// survives.
-func legacySearch(fn func(ctx context.Context, s *Service, query string, req SearchRequest) (SearchResponse, error)) SearchFunc {
-	return func(ctx context.Context, call ProviderCall, req SearchRequest) (SearchResponse, error) {
-		return fn(ctx, call.svc, req.Query, req)
-	}
 }
 
 // keyRequiredAvailability reports a provider as usable once its credential is

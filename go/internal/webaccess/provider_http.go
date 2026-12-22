@@ -177,3 +177,36 @@ func doRawProviderRequest(ctx context.Context, s *Service, req *http.Request, la
 	outbound.redact = append(outbound.redact, providerRedactValues(ctx, s, req.URL.String(), nil)...)
 	return s.sendOutbound(ctx, outbound, 0)
 }
+
+// encodeQuery renders query parameters for the fetch providers that build their
+// endpoint by hand instead of declaring a restSpec query mapping.
+func encodeQuery(params map[string]string) string {
+	parts := make([]string, 0, len(params))
+	for k, v := range params {
+		if strings.TrimSpace(v) == "" {
+			continue
+		}
+		parts = append(parts, queryEscape(k)+"="+queryEscape(v))
+	}
+	return strings.Join(parts, "&")
+}
+
+func queryEscape(s string) string {
+	const hex = "0123456789ABCDEF"
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~' {
+			b.WriteByte(c)
+			continue
+		}
+		if c == ' ' {
+			b.WriteByte('+')
+			continue
+		}
+		b.WriteByte('%')
+		b.WriteByte(hex[c>>4])
+		b.WriteByte(hex[c&0x0F])
+	}
+	return b.String()
+}

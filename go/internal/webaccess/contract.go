@@ -229,9 +229,9 @@ func (c ProviderCall) label() string {
 	return "provider"
 }
 
-// Provider-neutral aliases kept while the built-in provider functions are
-// still written against the older internal names. Stage 2 rewrites them onto
-// restSpec descriptors and deletes these aliases.
+// Short aliases for the names the package has used internally since before the
+// descriptor contract: inlineFromResults still returns []inlineContent, and the
+// tests' synthetic providers speak the older call shape.
 type providerSearchResponse = SearchResponse
 type providerSearchOptions = SearchRequest
 type inlineContent = InlineContent

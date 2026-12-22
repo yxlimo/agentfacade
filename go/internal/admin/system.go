@@ -47,6 +47,7 @@ import (
 	adminv1 "agentfacade/gen/agentfacade/admin/v1"
 	"agentfacade/internal/pluginrt"
 	"agentfacade/internal/store"
+	"agentfacade/internal/webaccess"
 )
 
 // configStore is the store face the system RPCs forward to.
@@ -85,11 +86,16 @@ type settingDef struct {
 	Label       string
 	Description string
 	Hot         bool
-	Beta        bool
+	// Secret marks a value the panel may write but never read back. Provider
+	// fields carry the flag from their descriptor; a key-name suffix is only
+	// the fallback for entries declared here
+	Secret bool
+	Beta   bool
 }
 
-// userSettings is USER_FACING in TS order with its labels/descriptions.
-var userSettings = []settingDef{
+// baseUserSettings is USER_FACING in TS order with its labels/descriptions.
+// Provider-owned keys are not listed here: the web-tools catalog projects them
+var baseUserSettings = []settingDef{
 	{Key: "REQUIRE_API_KEY", Type: "boolean", Fallback: "false", Label: "是否开启 API KEY 验证", Description: "开启后，调用网关的 agent 必须带 API KEY；关闭则任何请求都放行", Hot: true},
 	{Key: "ADMIN_CORS_ORIGINS", Type: "string", Fallback: "", Label: "允许的跨域来源", Description: "允许跨域访问管理接口的来源，逗号分隔。空表示不允许（面板和网关同源）", Hot: true},
 	{Key: "USAGE_RETENTION_DAYS", Type: "number", Fallback: "30", Label: "用量保留天数", Description: "用量记录保留多少天", Hot: true},
@@ -117,22 +123,54 @@ var userSettings = []settingDef{
 	{Key: "WEB_TOOLS_OLLAMA_URL", Type: "string", Fallback: "", Label: "Ollama 地址", Description: "自建 Ollama 的基础地址", Hot: true},
 	{Key: "MCP_WEB_FETCH_ENABLED", Type: "boolean", Fallback: "false", Label: "启用 MCP Web 抓取", Description: "开启后 /mcp/web 暴露 web_fetch 工具", Hot: true},
 	{Key: "WEB_TOOLS_ALLOW_PRIVATE_HOSTS", Type: "boolean", Fallback: "false", Label: "Web 工具允许私网搜索源", Description: "允许自建搜索/抓取 provider 使用私网地址（不影响 web_fetch 的 SSRF 拦截）", Hot: true},
-	{Key: "WEB_TOOLS_TAVILY_API_KEY", Type: "string", Fallback: "", Label: "Tavily API KEY", Description: "Tavily 搜索服务的 API KEY（只写不读）", Hot: true},
-	{Key: "WEB_TOOLS_DUCKDUCKGO_API_KEY", Type: "string", Fallback: "", Label: "DuckDuckGo API KEY", Description: "DuckDuckGo 搜索服务的 API KEY（只写不读）", Hot: true},
-	{Key: "WEB_TOOLS_BRAVE_API_KEY", Type: "string", Fallback: "", Label: "Brave Search API KEY", Description: "Brave Search 服务的 API KEY（只写不读）", Hot: true},
-	{Key: "WEB_TOOLS_EXA_API_KEY", Type: "string", Fallback: "", Label: "Exa API KEY", Description: "Exa 搜索服务的 API KEY（只写不读）", Hot: true},
-	{Key: "WEB_TOOLS_OPENAI_API_KEY", Type: "string", Fallback: "", Label: "Web Search OpenAI API KEY", Description: "OpenAI 搜索服务的 API KEY（只写不读）", Hot: true},
-	{Key: "WEB_TOOLS_GEMINI_API_KEY", Type: "string", Fallback: "", Label: "Web Search Gemini API KEY", Description: "Gemini 搜索服务的 API KEY（只写不读）", Hot: true},
-	{Key: "WEB_TOOLS_PARALLEL_API_KEY", Type: "string", Fallback: "", Label: "Web Search Parallel API KEY", Description: "Parallel 搜索与抓取服务的 API KEY（只写不读）", Hot: true},
-	{Key: "WEB_TOOLS_TINYFISH_API_KEY", Type: "string", Fallback: "", Label: "Web Search TinyFish API KEY", Description: "TinyFish 搜索与抓取服务的 API KEY（只写不读）", Hot: true},
-	{Key: "WEB_TOOLS_SEARCHINFINITY_API_KEY", Type: "string", Fallback: "", Label: "SearchInfinity API KEY", Description: "SearchInfinity 搜索服务的 API KEY（只写不读）", Hot: true},
-	{Key: "WEB_TOOLS_QUERIT_API_KEY", Type: "string", Fallback: "", Label: "Querit API KEY", Description: "Querit 搜索与抓取服务的 API KEY（只写不读）", Hot: true},
-	{Key: "WEB_TOOLS_FIRECRAWL_API_KEY", Type: "string", Fallback: "", Label: "Firecrawl API KEY", Description: "Firecrawl 搜索与抓取服务的 API KEY（只写不读）", Hot: true},
-	{Key: "WEB_TOOLS_JINA_API_KEY", Type: "string", Fallback: "", Label: "Jina API KEY", Description: "Jina 搜索与抓取服务的 API KEY（只写不读）", Hot: true},
-	{Key: "WEB_TOOLS_KAGI_API_KEY", Type: "string", Fallback: "", Label: "Kagi API KEY", Description: "Kagi 搜索与抓取服务的 API KEY（只写不读）", Hot: true},
-	{Key: "WEB_TOOLS_PERPLEXITY_API_KEY", Type: "string", Fallback: "", Label: "Perplexity API KEY", Description: "Perplexity 搜索服务的 API KEY（只写不读）", Hot: true},
-	{Key: "WEB_TOOLS_BOCHA_API_KEY", Type: "string", Fallback: "", Label: "Bocha API KEY", Description: "Bocha 搜索服务的 API KEY（只写不读）", Hot: true},
 }
+
+// webToolsCompatSettings keeps the one legacy slot old installs and the panel
+// still carry although no provider reads it: DuckDuckGo's HTML endpoint needs
+// no credential, so the slot stays writable only so that a previously stored
+// value does not turn into an unknown configuration item
+var webToolsCompatSettings = []settingDef{
+	{Key: "WEB_TOOLS_DUCKDUCKGO_API_KEY", Type: "string", Fallback: "", Label: "DuckDuckGo API KEY", Description: "DuckDuckGo 搜索服务的 API KEY（只写不读）", Hot: true},
+}
+
+// withWebToolsCatalog folds every search provider's declared ConfigField into
+// the setting list, so the panel renders the provider catalog instead of a
+// table kept in step by hand. The descriptor's own flags travel unchanged:
+// whether a field is write-only is the provider's decision, not a guess from
+// the key's spelling. A key already declared in base wins, which keeps the
+// SearXNG and Ollama address entries exactly as they are
+func withWebToolsCatalog(base []settingDef, descriptors []webaccess.ProviderDescriptor) []settingDef {
+	out := make([]settingDef, 0, len(base)+len(webToolsCompatSettings)+2*len(descriptors))
+	out = append(out, base...)
+	out = append(out, webToolsCompatSettings...)
+	known := map[string]bool{}
+	for _, def := range out {
+		known[def.Key] = true
+	}
+	for _, descriptor := range descriptors {
+		for _, field := range descriptor.Config {
+			if field.Key == "" || known[field.Key] {
+				continue
+			}
+			known[field.Key] = true
+			out = append(out, settingDef{
+				Key:         field.Key,
+				Type:        string(field.Type),
+				Fallback:    field.Fallback,
+				Label:       field.Label,
+				Description: field.Description,
+				Hot:         true,
+				Secret:      field.Secret,
+			})
+		}
+	}
+	return out
+}
+
+// userSettings is the panel's setting list: the base entries plus what the
+// web-tools provider catalog declares. SetConfig accepts exactly these keys, so
+// a provider that declares a new field needs no edit here
+var userSettings = withWebToolsCatalog(baseUserSettings, webaccess.SearchProviderDescriptors())
 
 var userSettingByKey = func() map[string]settingDef {
 	m := map[string]settingDef{}
@@ -385,7 +423,7 @@ func (s *service) ListConfig(
 			continue
 		}
 		raw, source := resolveSetting(def, overrides)
-		secret := isSecretKey(def.Key)
+		secret := def.Secret || isSecretKey(def.Key)
 		override := overrides[def.Key]
 		hasValue := false
 		if _, has := overrides[def.Key]; has {

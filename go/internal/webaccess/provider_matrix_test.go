@@ -313,6 +313,30 @@ func TestSearchProviderRequestParseMatrix(t *testing.T) {
 			},
 			wantURL: "https://allowed.test/ddg", wantTitle: "DDG & Result", wantSuffix: "DDG snippet",
 		},
+		{
+			id:  "tavily",
+			cfg: func(base string) MapConfig { return matrixConfig("tavily", base, nil) },
+			serve: func(t *testing.T, w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/search" {
+					t.Errorf("tavily request = %s %s", r.Method, r.URL.Path)
+				}
+				body := decodeBody(t, r)
+				// The key travels in the body, which is why the descriptor
+				// declares it as a field instead of a header
+				if body["api_key"] != "test-key-tavily" || body["query"] != "matrix query" || body["max_results"].(float64) != 5 {
+					t.Errorf("tavily payload: %+v", body)
+				}
+				if body["time_range"] != "week" || body["search_depth"] != "basic" {
+					t.Errorf("tavily recency/depth: %+v", body)
+				}
+				domains, _ := body["include_domains"].([]any)
+				if len(domains) != 1 || domains[0] != "allowed.test" {
+					t.Errorf("tavily include_domains: %v", body["include_domains"])
+				}
+				_, _ = w.Write([]byte(`{"answer":"tavily answer","results":[{"title":"Tavily Result","url":"https://allowed.test/tavily","content":"tavily snippet"}]}`))
+			},
+			wantURL: "https://allowed.test/tavily", wantTitle: "Tavily Result", wantAnswer: "tavily answer",
+		},
 	}
 
 	for _, tc := range cases {
