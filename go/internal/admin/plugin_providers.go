@@ -1,0 +1,153 @@
+package admin
+
+// plugin_providers.go merges active plugin webSearch providers into the
+// same catalogue the built-in providers use. The admin face reads the
+// plugin host through an optional interface so test doubles that only
+// implement the older PluginLister face keep working unchanged, while a
+// real pluginrt.Host contributes its active search plugins here.
+
+import (
+	"agentfacade/internal/pluginrt"
+	"agentfacade/internal/webaccess"
+)
+
+// webSearchPluginLister is the optional plugin-host face for search
+// providers. *pluginrt.Host satisfies it.
+type webSearchPluginLister interface {
+	ActiveWebSearchPlugins() []pluginrt.WebSearchPlugin
+}
+
+// pluginWebSearchProviders returns the active plugin search providers in
+// registry order, or nil when no host face can supply them.
+func (s *service) pluginWebSearchProviders() []pluginrt.WebSearchPlugin {
+	if s == nil || s.deps.Plugins == nil {
+		return nil
+	}
+	lister, ok := s.deps.Plugins.(webSearchPluginLister)
+	if !ok {
+		return nil
+	}
+	return lister.ActiveWebSearchPlugins()
+}
+
+// allSearchProviderDescriptors is the full provider catalogue: built-ins
+// in their declared order, then plugin providers in registry order. A
+// plugin provider whose id collides with a built-in or an earlier plugin
+// is dropped here, matching the dispatch lookup, because the panel must
+// never offer a switch for a provider that cannot run.
+func (s *service) allSearchProviderDescriptors() []webaccess.ProviderDescriptor {
+	out := webaccess.SearchProviderDescriptors()
+	seen := make(map[string]bool, len(out))
+	for _, d := range out {
+		seen[d.ID] = true
+	}
+	for _, wp := range s.pluginWebSearchProviders() {
+		desc := webaccess.DescriptorFromWebSearchPlugin(wp)
+		if desc.ID == "" || seen[desc.ID] {
+			continue
+		}
+		seen[desc.ID] = true
+		out = append(out, desc)
+	}
+	return out
+}
+
+// webSearchProviderConflict reports whether enabling this plugin would
+// register a search provider id that is already taken, by a built-in
+// provider or by another active webSearch plugin. The plugin itself is
+// excluded so re-enabling an active plugin stays idempotent.
+func (s *service) webSearchProviderConflict(pluginID string, manifest pluginrt.Manifest) (string, bool) {
+	if manifest.WebSearch == nil || manifest.WebSearch.ID == "" {
+		return "", false
+	}
+	providerID := manifest.WebSearch.ID
+	for _, d := range webaccess.SearchProviderDescriptors() {
+		if d.ID == providerID {
+			return providerID, true
+		}
+	}
+	if s.deps.Plugins == nil {
+		return providerID, false
+	}
+	for _, cand := range s.deps.Plugins.List() {
+		if cand.Manifest.ID == pluginID || cand.Manifest.WebSearch == nil || cand.Manifest.WebSearch.ID != providerID {
+			continue
+		}
+		if cand.State != pluginrt.StateActive {
+			continue
+		}
+		for _, c := range s.deps.Plugins.CapabilitiesOf(cand.Manifest.ID) {
+			if c == pluginrt.CapWebSearch {
+				return providerID, true
+			}
+		}
+	}
+	return providerID, false
+}
+
+// pluginSettingDefForKey resolves one plugin-declared config field into
+// the setting shape ListConfig and SetConfig share. The explicit
+// PluginID pins ownership to the declaring plugin instead of guessing
+// from key prefixes, because plugin keys carry no vendor prefix rule.
+func (s *service) pluginSettingDefForKey(key string) (settingDef, bool) {
+	for _, wp := range s.pluginWebSearchProviders() {
+		for _, field := range wp.ConfigFields {
+			if field.Key != key {
+				continue
+			}
+			label := field.Label
+			if label == "" {
+				label = field.Key
+			}
+			fieldType := field.Type
+			if fieldType == "" {
+				fieldType = "string"
+			}
+			return settingDef{
+				Key:         field.Key,
+				Type:        fieldType,
+				Fallback:    field.Fallback,
+				Label:       label,
+				Description: field.Description,
+				Hot:         true,
+				Secret:      field.Secret,
+				PluginID:    wp.PluginID,
+			}, true
+		}
+	}
+	return settingDef{}, false
+}
+
+// pluginSettingDefs projects every plugin-declared config field that the
+// static catalogue does not already own, for ListConfig. A key a built-in
+// already declares stays with the built-in entry, mirroring the static
+// fold, so plugin fields never duplicate a gateway-owned row.
+func (s *service) pluginSettingDefs() []settingDef {
+	var out []settingDef
+	for _, wp := range s.pluginWebSearchProviders() {
+		for _, field := range wp.ConfigFields {
+			if field.Key == "" {
+				continue
+			}
+			if _, taken := userSettingByKey[field.Key]; taken {
+				continue
+			}
+			duplicate := false
+			for _, existing := range out {
+				if existing.Key == field.Key {
+					duplicate = true
+					break
+				}
+			}
+			if duplicate {
+				continue
+			}
+			def, ok := s.pluginSettingDefForKey(field.Key)
+			if !ok {
+				continue
+			}
+			out = append(out, def)
+		}
+	}
+	return out
+}

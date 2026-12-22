@@ -224,9 +224,10 @@ func (s *Service) aggregateProviders(ctx context.Context) ([]*Provider, error) {
 		return nil, fmt.Errorf("No enabled search provider participates in aggregation. Enable aggregation for at least one of: %s", strings.Join(enabled, ", "))
 	}
 	enabled = participating
+	lookup := s.searchProviderLookup()
 	implemented := make([]*Provider, 0, len(enabled))
 	for _, id := range enabled {
-		if p, ok := providerByID(id); ok {
+		if p, ok := lookup[id]; ok {
 			implemented = append(implemented, p)
 		}
 	}
@@ -309,7 +310,10 @@ func (s *Service) runAggregate(ctx context.Context, query string, req SearchRequ
 	labelSections := len(successes) > 1 || len(failures) > 0
 	for _, sl := range successes {
 		providerIDs = append(providerIDs, sl.provider.Descriptor.ID)
-		label := providerLabelOf(sl.provider.Descriptor.ID)
+		label := sl.provider.Descriptor.Label
+		if label == "" {
+			label = providerLabelOf(sl.provider.Descriptor.ID)
+		}
 		answer := sl.resp.Answer
 		if strings.TrimSpace(answer) == "" {
 			if len(sl.resp.Results) > 0 {

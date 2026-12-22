@@ -104,8 +104,9 @@ func (s *Service) SearchAvailable(ctx context.Context) bool {
 	if s == nil {
 		return false
 	}
+	lookup := s.searchProviderLookup()
 	for _, id := range s.enabledSearchProviders(ctx) {
-		p, ok := providerByID(id)
+		p, ok := lookup[id]
 		if !ok {
 			continue
 		}

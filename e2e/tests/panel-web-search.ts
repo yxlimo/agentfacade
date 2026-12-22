@@ -653,11 +653,10 @@ export async function ensureProbePluginActive(): Promise<PluginWire> {
   return after;
 }
 
-/** 收尾专用：先禁插件 provider，再把探针与冲突插件回 OFF，全部 catch。 */
+/** 收尾专用：只把探针与冲突插件回 OFF，全部 catch。配置清理由 clearStage4ConfigQuietly 负责；
+ * 不要在这里调 SetWebToolProviderState({enabled:false})，否则会在清配置之后再写
+ * WEB_TOOLS_E2EPROBE_AGGREGATE=false，污染下一轮默认聚合态。 */
 export async function restoreProbePluginOffQuietly(): Promise<void> {
-  await setWebToolProviderState(PLUGIN_PROVIDER_ID, { enabled: false }).catch(
-    () => {}
-  );
   await setPluginStateWire(PLUGIN_ID, 'PLUGIN_STATE_OFF').catch(() => {});
   await setPluginStateWire(COLLISION_PLUGIN_ID, 'PLUGIN_STATE_OFF').catch(
     () => {}

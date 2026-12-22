@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
 	"log/slog"
+	"sync"
 )
 
 // Configuration keys, all WEB_TOOLS_* except the explicit web_fetch switch.
@@ -58,6 +58,11 @@ type Service struct {
 	client      *http.Client
 	fetchClient *http.Client
 	now         func() time.Time
+
+	// pluginMu guards pluginFn because the wiring sets it once at startup
+	// assembly while dispatches read it concurrently.
+	pluginMu sync.RWMutex
+	pluginFn func() []Provider
 }
 
 // NewService builds a Service. Nil dependencies fall back to process defaults.
@@ -75,10 +80,11 @@ func NewService(opts Options) *Service {
 		client = &http.Client{}
 	}
 	s := &Service{
-		opts:   opts,
-		logger: logger,
-		client: client,
-		now:    now,
+		opts:     opts,
+		logger:   logger,
+		client:   client,
+		now:      now,
+		pluginFn: opts.PluginProviders,
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil

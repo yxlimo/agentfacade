@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -102,6 +103,8 @@ func capabilityToProto(c pluginrt.Capability) (adminv1.PluginCapability, bool) {
 		return adminv1.PluginCapability_PLUGIN_CAPABILITY_MCP_AUTH, true
 	case pluginrt.CapMcpTransform:
 		return adminv1.PluginCapability_PLUGIN_CAPABILITY_MCP_TRANSFORM, true
+	case pluginrt.CapWebSearch:
+		return adminv1.PluginCapability_PLUGIN_CAPABILITY_WEB_SEARCH, true
 	}
 	return adminv1.PluginCapability_PLUGIN_CAPABILITY_UNSPECIFIED, false
 }
@@ -312,6 +315,18 @@ func (s *service) SetPluginState(
 		if manifest.ID == "" {
 			// Fall back to the stored manifest (Host entry may be failed).
 			_ = json.Unmarshal([]byte(row.Manifest), &manifest)
+		}
+		// A webSearch provider id that collides with a built-in or another
+		// active plugin must never be enabled: the directory would carry two
+		// meanings for one configured id. The row stays off and the reason
+		// names both ids so the panel can show why the switch refused.
+		if providerID, conflict := s.webSearchProviderConflict(id, manifest); conflict {
+			slog.Warn("plugin web-search provider conflict on enable", "plugin", id, "provider", providerID)
+			return connect.NewResponse(&adminv1.SetPluginStateResponse{
+				Ok:      false,
+				Message: fmt.Sprintf("插件 %s 的搜索 provider %s 冲突：provider id %s 已被占用，与已有 provider 冲突", id, providerID, providerID),
+				Plugin:  s.pluginToProto(ctx, row, nil),
+			}), nil
 		}
 		hasForward := false
 		if s.deps.Plugins != nil {

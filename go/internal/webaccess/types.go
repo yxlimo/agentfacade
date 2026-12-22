@@ -19,6 +19,7 @@ type Config interface {
 }
 
 // Options injects all external dependencies so tests stay offline.
+// Options injects all external dependencies so tests stay offline.
 type Options struct {
 	Config      Config
 	HTTPClient  *http.Client
@@ -26,6 +27,11 @@ type Options struct {
 	LookupIP    func(ctx context.Context, host string) ([]net.IP, error)
 	DialContext func(ctx context.Context, network, addr string) (net.Conn, error)
 	Now         func() time.Time
+	// PluginProviders, when set, supplies plugin search providers on each
+	// dispatch. It is a function rather than a static list because plugins
+	// enable, disable and reload at runtime, and the directory must follow
+	// those transitions without a restart.
+	PluginProviders func() []Provider
 }
 
 // Content is one MCP tool result content block (text only in this version).

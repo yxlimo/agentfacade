@@ -173,6 +173,18 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 		log.Warn("plugin scan failed; static forwarding only", "error", serr.Error())
 	} else {
 		log.Info("plugins scanned", "count", len(host.List()))
+	// Plugin search providers join the directory through a live bridge
+	// function, so enabling, disabling or reloading a webSearch plugin is
+	// visible to the very next web_search call without a restart.
+	bridge := newPluginSearchBridge(host, log)
+	webTools.SetPluginProviders(bridge.Providers)
+	for _, pid := range bridge.QuarantineConflicts(context.Background()) {
+		if st != nil {
+			if err := st.SetPluginRowState(context.Background(), pid, string(pluginrt.StateOff)); err != nil {
+				log.Warn("plugin web-search conflict row state persist failed", "plugin", pid, "error", err.Error())
+			}
+		}
+	}
 	}
 	// Catalog wiring: the host answers forward-existence (a platform row
 	// whose plugin only exports quota/login must stay on the static

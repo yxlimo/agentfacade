@@ -80,7 +80,22 @@ type Manifest struct {
 	McpAuth *McpAuthManifest `json:"mcpAuth,omitempty"`
 	// McpTransform is the mcpTransform plugin registration surface (design
 	// §4.3): present exactly when the module exports a transform hook.
+	// McpTransform is the mcpTransform plugin registration surface (design
+	// §4.3): present exactly when the module exports a transform hook.
 	McpTransform *McpTransformManifest `json:"mcpTransform,omitempty"`
+	// WebSearch is the web-search provider registration surface: present
+	// exactly when the module exports webSearch.search. The host refuses
+	// that export without it and refuses the descriptor without the export,
+	// because the search directory and the panel both read this descriptor
+	// and a half-registered provider would be invisible or uncallable.
+	WebSearch *WebSearchManifest `json:"webSearch,omitempty"`
+	// ConfigFields declares the plugin-owned panel configuration items.
+	// A field marked Secret is write-only for the plugin: host.config.get
+	// never returns its value and host.http.fetch injects it via Auth.
+	ConfigFields []ConfigFieldManifest `json:"configFields,omitempty"`
+	// Auth declares how the host injects secret config values into outbound
+	// host.http.fetch requests, in declaration order.
+	Auth []AuthRuleManifest `json:"auth,omitempty"`
 }
 
 // QuotaManifest is Manifest.Quota: how the host matches a platform row to
@@ -105,6 +120,54 @@ type McpAuthManifest struct {
 type McpTransformManifest struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
+}
+
+// WebSearchManifest is Manifest.WebSearch: the search provider identity the
+// unified web_search directory registers. ID is the provider id callers
+// configure in WEB_TOOLS_SEARCH_PROVIDERS; Label is the panel text.
+type WebSearchManifest struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+// ConfigFieldManifest is one declared panel configuration item. Secret
+// fields exist only in host storage: the panel shows them write-only and
+// host.config.get answers null for their keys.
+type ConfigFieldManifest struct {
+	Key         string `json:"key"`
+	Label       string `json:"label"`
+	Type        string `json:"type,omitempty"`
+	Secret      bool   `json:"secret,omitempty"`
+	Fallback    string `json:"fallback,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
+// AuthRuleManifest binds one secret config field to one outbound request
+// location. In is header, query or body; Name is the target header name,
+// query parameter or JSON object field; Prefix is prepended host-side.
+type AuthRuleManifest struct {
+	Field  string `json:"field"`
+	In     string `json:"in"`
+	Name   string `json:"name"`
+	Prefix string `json:"prefix,omitempty"`
+}
+
+// isSecretConfigKey reports whether key names a value the plugin must never
+// read back: either a declared secret field or any field an auth rule
+// injects, so a manifest that forgot the secret flag on an injected field
+// still cannot leak it through host.config.get.
+func (m Manifest) isSecretConfigKey(key string) bool {
+	for _, f := range m.ConfigFields {
+		if f.Secret && f.Key == key {
+			return true
+		}
+	}
+	for _, rule := range m.Auth {
+		if rule.Field == key {
+			return true
+		}
+	}
+	return false
 }
 
 // State is a plugin's load state.
@@ -135,7 +198,12 @@ const (
 	// selects it by this capability only.
 	CapMcpAuth Capability = "mcp_auth"
 	// CapMcpTransform marks a plugin exporting any mcpTransform* hook.
+	// CapMcpTransform marks a plugin exporting any mcpTransform* hook.
 	CapMcpTransform Capability = "mcp_transform"
+	// CapWebSearch marks a plugin exporting webSearch.search. It is kept
+	// separate from the other capabilities because the unified search
+	// directory registers these plugins as search providers by this flag.
+	CapWebSearch Capability = "web_search"
 )
 
 // capabilitiesOf maps a module's static export names to capabilities.
@@ -162,6 +230,7 @@ func capabilitiesOf(exports []string) []Capability {
 	add(CapBenefits, "benefits")
 	add(CapMcpAuth, "mcpAuthHeaders")
 	add(CapMcpTransform, "mcpTransformCatalog", "mcpTransformRequest", "mcpTransformResult", "mcpTransformStreamFrame")
+	add(CapWebSearch, "webSearch")
 	return caps
 }
 
@@ -515,6 +584,49 @@ func (h *Host) McpTransformPluginIDs() []string {
 	return out
 }
 
+// WebSearchPlugin is one active plugin's search-provider registration: the
+// manifest identity and config surface the unified directory projects.
+type WebSearchPlugin struct {
+	PluginID     string
+	ProviderID   string
+	Label        string
+	ConfigFields []ConfigFieldManifest
+	Auth         []AuthRuleManifest
+	AllowedHosts []string
+}
+
+// ActiveWebSearchPlugins lists the active plugins that export
+// webSearch.search, in the registry's deterministic list order. Only
+// active plugins are returned because an off or failed plugin must never
+// enter the search directory, whatever its manifest declares.
+func (h *Host) ActiveWebSearchPlugins() []WebSearchPlugin {
+	var out []WebSearchPlugin
+	for _, p := range h.List() {
+		if p.State != StateActive || p.Manifest.WebSearch == nil {
+			continue
+		}
+		has := false
+		for _, c := range h.CapabilitiesOf(p.Manifest.ID) {
+			if c == CapWebSearch {
+				has = true
+				break
+			}
+		}
+		if !has {
+			continue
+		}
+		out = append(out, WebSearchPlugin{
+			PluginID:     p.Manifest.ID,
+			ProviderID:   p.Manifest.WebSearch.ID,
+			Label:        p.Manifest.WebSearch.Label,
+			ConfigFields: append([]ConfigFieldManifest(nil), p.Manifest.ConfigFields...),
+			Auth:         append([]AuthRuleManifest(nil), p.Manifest.Auth...),
+			AllowedHosts: append([]string(nil), p.Manifest.AllowedHosts...),
+		})
+	}
+	return out
+}
+
 // ApplyTableStates folds the plugin table's state column into the
 // registry at startup assembly (design §2.3 step ③): every compiled
 // plugin whose table state is not "active" — off, or no row at all — is
@@ -612,6 +724,12 @@ func (h *Host) List() []Plugin {
 		m.Policies = append([]string(nil), m.Policies...)
 		m.AllowedHosts = append([]string(nil), m.AllowedHosts...)
 		m.ConfigGroups = append([]json.RawMessage(nil), m.ConfigGroups...)
+		m.ConfigFields = append([]ConfigFieldManifest(nil), m.ConfigFields...)
+		m.Auth = append([]AuthRuleManifest(nil), m.Auth...)
+		if m.WebSearch != nil {
+			ws := *m.WebSearch
+			m.WebSearch = &ws
+		}
 		if m.Quota != nil {
 			q := *m.Quota
 			q.BaseURLs = append([]string(nil), q.BaseURLs...)
@@ -637,7 +755,7 @@ func (h *Host) List() []Plugin {
 // Forward (streaming) hooks are callable this way for now; the
 // streaming entry point is CallStream (see stream.go).
 func (h *Host) Call(ctx context.Context, pluginID, hook string, args any) (json.RawMessage, error) {
-	return h.call(ctx, pluginID, accountFromContext(ctx), hook, args)
+	return h.call(ctx, pluginID, accountFromContext(ctx), hook, args, 0)
 }
 
 // CallForAccount is Call with the host.store account bound explicitly.
@@ -646,10 +764,10 @@ func (h *Host) Call(ctx context.Context, pluginID, hook string, args any) (json.
 // of the call and cleared afterwards; a plugin can never name another
 // account — host.store.get/set take only a key.
 func (h *Host) CallForAccount(ctx context.Context, pluginID, accountID, hook string, args any) (json.RawMessage, error) {
-	return h.call(ctx, pluginID, accountID, hook, args)
+	return h.call(ctx, pluginID, accountID, hook, args, 0)
 }
 
-func (h *Host) call(ctx context.Context, pluginID, accountID, hook string, args any) (json.RawMessage, error) {
+func (h *Host) call(ctx context.Context, pluginID, accountID, hook string, args any, timeout time.Duration) (json.RawMessage, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -674,7 +792,11 @@ func (h *Host) call(ctx context.Context, pluginID, accountID, hook string, args 
 		return nil, fmt.Errorf("pluginrt: plugin %q hook %q: %w", pluginID, hook, err)
 	}
 
-	callCtx, cancel := context.WithTimeout(ctx, h.callTimeout())
+	budget := h.callTimeout()
+	if timeout > 0 {
+		budget = timeout
+	}
+	callCtx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 
 	pr, err := h.checkout(callCtx, e)
@@ -1001,7 +1123,88 @@ func checkManifest(m *Manifest, srcPath string, isDir bool) error {
 	if m.ID == "" {
 		m.ID = fallbackID(srcPath, isDir)
 	}
-	return checkAPIVersion(m.API)
+	if err := checkAPIVersion(m.API); err != nil {
+		return err
+	}
+	return validateWebSearchManifest(m)
+}
+
+// validateWebSearchManifest enforces the structural rules the search
+// directory and the secret-injection hook both depend on. It runs on the
+// manifest alone, so a manifest.json-only plugin fails here instead of
+// loading as a half-registered provider the panel cannot configure.
+func validateWebSearchManifest(m *Manifest) error {
+	secretKeys := map[string]bool{}
+	seenKeys := map[string]bool{}
+	for _, field := range m.ConfigFields {
+		key := field.Key
+		if strings.TrimSpace(key) == "" || strings.TrimSpace(key) != key || strings.ContainsAny(key, " \t\r\n") {
+			return fmt.Errorf("pluginrt: manifest configFields key %q is invalid", key)
+		}
+		if seenKeys[key] {
+			return fmt.Errorf("pluginrt: manifest configFields duplicate key %q", key)
+		}
+		seenKeys[key] = true
+		switch field.Type {
+		case "", "string", "number", "boolean":
+		default:
+			return fmt.Errorf("pluginrt: manifest configFields key %q has unsupported type %q", key, field.Type)
+		}
+		if field.Secret {
+			secretKeys[key] = true
+		}
+	}
+	for _, rule := range m.Auth {
+		if !secretKeys[rule.Field] {
+			return fmt.Errorf("pluginrt: manifest auth field %q is not a declared secret config field", rule.Field)
+		}
+		switch rule.In {
+		case "header", "query", "body":
+		default:
+			return fmt.Errorf("pluginrt: manifest auth field %q has unsupported location %q", rule.Field, rule.In)
+		}
+		if strings.TrimSpace(rule.Name) == "" {
+			return fmt.Errorf("pluginrt: manifest auth field %q requires a name", rule.Field)
+		}
+	}
+	if m.WebSearch != nil {
+		if !validWebSearchProviderID(m.WebSearch.ID) {
+			return fmt.Errorf("pluginrt: manifest webSearch id %q is invalid", m.WebSearch.ID)
+		}
+		if strings.TrimSpace(m.WebSearch.Label) == "" {
+			return fmt.Errorf("pluginrt: manifest webSearch id %q requires a label", m.WebSearch.ID)
+		}
+		hasHost := false
+		for _, host := range m.AllowedHosts {
+			if strings.TrimSpace(host) != "" {
+				hasHost = true
+				break
+			}
+		}
+		if !hasHost {
+			return fmt.Errorf("pluginrt: manifest webSearch id %q requires allowedHosts", m.WebSearch.ID)
+		}
+	}
+	return nil
+}
+
+// validWebSearchProviderID pins the provider id shape the comma-separated
+// enabled-provider config can round-trip: lowercase words joined by dashes
+// or underscores, because the dispatch lowercases configured ids.
+func validWebSearchProviderID(id string) bool {
+	if id == "" || len(id) > 64 {
+		return false
+	}
+	for i, r := range id {
+		switch {
+		case r >= 'a' && r <= 'z':
+		case r >= '0' && r <= '9' && i > 0:
+		case (r == '-' || r == '_') && i > 0 && i < len(id)-1:
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // validateHookExports enforces the hook contract at load time. A plugin that
@@ -1071,6 +1274,24 @@ func validateHookExports(pr *pooledRuntime, exports []string, m Manifest) error 
 		if m.McpTransform == nil || strings.TrimSpace(m.McpTransform.ID) == "" {
 			return fmt.Errorf("pluginrt: mcp transform hook requires manifest.mcpTransform with an id")
 		}
+	}
+	if names["webSearch"] {
+		// The search directory registers the provider from manifest.webSearch
+		// and calls webSearch.search, so either half alone would strand the
+		// plugin between a panel row nobody can call and a hook nobody lists.
+		v, ok := pr.rt.Export("webSearch")
+		if !ok || !v.IsObject() {
+			return fmt.Errorf("pluginrt: hook %q must be an object", "webSearch")
+		}
+		sv, err := pr.rt.Get(v, "search")
+		if err != nil || sv.IsUndefined() || sv.IsNull() || !sv.IsObject() || !sv.AsObject().IsCallable() {
+			return fmt.Errorf("pluginrt: hook %q must be a function", "webSearch.search")
+		}
+		if m.WebSearch == nil {
+			return fmt.Errorf("pluginrt: hook %q requires manifest.webSearch with an id and label", "webSearch.search")
+		}
+	} else if m.WebSearch != nil {
+		return fmt.Errorf("pluginrt: manifest.webSearch requires the webSearch export")
 	}
 	return nil
 }

@@ -90,6 +90,10 @@ type settingDef struct {
 	// fields carry the flag from their descriptor; a key-name suffix is only
 	// the fallback for entries declared here
 	Secret bool
+	// PluginID pins ownership to the declaring plugin for fields projected
+	// from a plugin manifest. Empty means ownership resolves from the key
+	// rules as before.
+	PluginID string
 	Beta   bool
 }
 
@@ -400,12 +404,22 @@ func (s *service) ListConfig(
 	}
 	benefitsOwner := configPluginIDForRules(true, capOf, func(id string) string { return pluginStates[id] }, pluginIDs)
 	out := &adminv1.ListConfigResponse{Items: []*adminv1.ConfigItem{}, PendingRestart: pendingRestartOf(ctx, st)}
-	for _, def := range userSettings {
+	defs := make([]settingDef, 0, len(userSettings))
+	defs = append(defs, userSettings...)
+	// Plugin-declared search fields join the same list with explicit
+	// ownership, so the panel renders them under their plugin instead of
+	// never seeing them at all.
+	defs = append(defs, s.pluginSettingDefs()...)
+	for _, def := range defs {
 		// 归属判定一处（configPluginIDOf）：声明归属项照表 state 过滤；
 		// BENEFITS_ 项归当前启用中的 BENEFITS 插件，没有则整组不回。
 		// 平台固定项（pluginID 空且非 BENEFITS）照回。过滤条件即验收
 		// 变异点：删掉下面这段 → 冷启动全回、停用不消失（①③ 红）。
 		ownerIDs, needsBenefits := configPluginIDsOf(def.Key)
+		if def.PluginID != "" {
+			ownerIDs = []string{def.PluginID}
+			needsBenefits = false
+		}
 		if needsBenefits {
 			if benefitsOwner == "" {
 				continue
@@ -502,7 +516,10 @@ func (s *service) SetConfig(
 	if !known {
 		// 聚合键归面板开关管、不进 ListConfig，但 SetConfig 必须能写能清：
 		// 清理路径写不进去会静默失败，留下一份看不见的旧状态
-		def, known = aggregateSettingDefForKey(key)
+		def, known = s.aggregateSettingDefForKey(key)
+	}
+	if !known {
+		def, known = s.pluginSettingDefForKey(key)
 	}
 	if !known {
 		return connect.NewResponse(&adminv1.SetConfigResponse{

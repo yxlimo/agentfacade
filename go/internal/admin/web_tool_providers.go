@@ -96,9 +96,9 @@ func (s *service) webToolProviderOverrides(ctx context.Context) (systemStore, ma
 
 // knownWebToolProviderIDs is the catalog id set, the only ids any enabled
 // view or write-back may carry.
-func knownWebToolProviderIDs() map[string]bool {
+func knownWebToolProviderIDs(descriptors []webaccess.ProviderDescriptor) map[string]bool {
 	known := make(map[string]bool)
-	for _, d := range webaccess.SearchProviderDescriptors() {
+	for _, d := range descriptors {
 		known[d.ID] = true
 	}
 	return known
@@ -108,8 +108,8 @@ func knownWebToolProviderIDs() map[string]bool {
 // order. Unknown ids come from hand-edited or legacy rows: they are never
 // returned as providers and must not consume an order slot, so every enabled
 // list passes through here before it is numbered or written back.
-func filterKnownWebToolProviders(ids []string) []string {
-	known := knownWebToolProviderIDs()
+func filterKnownWebToolProviders(ids []string, descriptors []webaccess.ProviderDescriptor) []string {
+	known := knownWebToolProviderIDs(descriptors)
 	out := make([]string, 0, len(ids))
 	for _, id := range ids {
 		if known[id] {
@@ -165,8 +165,8 @@ func (s *service) writeWebToolProviderConfigs(ctx context.Context, st systemStor
 // flags through its switches, and anything that cleans up state through
 // SetConfig must be able to clear every one of them instead of failing
 // silently on an unknown key.
-func aggregateSettingDefForKey(key string) (settingDef, bool) {
-	for _, d := range webaccess.SearchProviderDescriptors() {
+func (s *service) aggregateSettingDefForKey(key string) (settingDef, bool) {
+	for _, d := range s.allSearchProviderDescriptors() {
 		if webaccess.ProviderAggregateConfigKey(d.ID) == key {
 			return settingDef{
 				Key:         key,
@@ -193,12 +193,12 @@ func (s *service) ListWebToolProviders(
 	}
 	// Only catalog ids are numbered, so unknown ids in a stored list never
 	// leave a gap: enabled orders are exactly 1..N over known providers.
-	enabled := filterKnownWebToolProviders(parseWebToolProviderList(webToolProviderConfigValue(webaccess.KeySearchProviders, overrides)))
+	descriptors := s.allSearchProviderDescriptors()
+	enabled := filterKnownWebToolProviders(parseWebToolProviderList(webToolProviderConfigValue(webaccess.KeySearchProviders, overrides)), descriptors)
 	orderOf := make(map[string]int32, len(enabled))
 	for i, id := range enabled {
 		orderOf[id] = int32(i + 1)
 	}
-	descriptors := webaccess.SearchProviderDescriptors()
 	out := &adminv1.ListWebToolProvidersResponse{Providers: []*adminv1.WebToolProvider{}}
 	seen := map[string]bool{}
 	appendProvider := func(d webaccess.ProviderDescriptor) {
@@ -248,14 +248,14 @@ func (s *service) SetWebToolProviderState(
 	req *connect.Request[adminv1.SetWebToolProviderStateRequest],
 ) (*connect.Response[adminv1.SetWebToolProviderStateResponse], error) {
 	id := strings.ToLower(strings.TrimSpace(req.Msg.GetId()))
-	if !knownWebToolProviderIDs()[id] {
+	if !knownWebToolProviderIDs(s.allSearchProviderDescriptors())[id] {
 		return nil, adminErr(codeWebToolProviderUnknown, connect.CodeInvalidArgument, fmt.Sprintf("unknown web tool provider %q", id))
 	}
 	st, overrides, err := s.webToolProviderOverrides(ctx)
 	if err != nil {
 		return nil, err
 	}
-	enabled := filterKnownWebToolProviders(parseWebToolProviderList(webToolProviderConfigValue(webaccess.KeySearchProviders, overrides)))
+	enabled := filterKnownWebToolProviders(parseWebToolProviderList(webToolProviderConfigValue(webaccess.KeySearchProviders, overrides)), s.allSearchProviderDescriptors())
 	contains := false
 	for _, e := range enabled {
 		if e == id {
@@ -327,7 +327,7 @@ func (s *service) SetWebToolProviderOrder(
 			Message: fmt.Sprintf("%s 被环境变量固定，无法修改", pinnedKey),
 		}), nil
 	}
-	enabled := filterKnownWebToolProviders(parseWebToolProviderList(webToolProviderConfigValue(webaccess.KeySearchProviders, overrides)))
+	enabled := filterKnownWebToolProviders(parseWebToolProviderList(webToolProviderConfigValue(webaccess.KeySearchProviders, overrides)), s.allSearchProviderDescriptors())
 	ids := make([]string, 0, len(req.Msg.GetIds()))
 	for _, raw := range req.Msg.GetIds() {
 		ids = append(ids, strings.ToLower(strings.TrimSpace(raw)))

@@ -378,11 +378,12 @@ func (c *callHolder) doFetch(ctx context.Context, m Manifest, rawURL string, opt
 	if len(opts.body) > maxFetchReqBody {
 		return moejs.Null(), fmt.Errorf("host.http.fetch: request body too large (%d > %d bytes)", len(opts.body), maxFetchReqBody)
 	}
+	secrets := c.authSecretValues(ctx, m)
 	urlStr := rawURL
 	for hop := 0; ; hop++ {
 		u, err := url.Parse(urlStr)
 		if err != nil {
-			return moejs.Null(), fmt.Errorf("host.http.fetch: bad url: %w", err)
+			return moejs.Null(), fmt.Errorf("host.http.fetch: bad url: %s", scrubSecretValues(err.Error(), secrets))
 		}
 		if err := c.host.checkURL("host.http.fetch", m, u); err != nil {
 			return moejs.Null(), err
@@ -393,14 +394,31 @@ func (c *callHolder) doFetch(ctx context.Context, m Manifest, rawURL string, opt
 		}
 		req, err := http.NewRequestWithContext(ctx, opts.method, urlStr, body)
 		if err != nil {
-			return moejs.Null(), fmt.Errorf("host.http.fetch: %w", err)
+			return moejs.Null(), fmt.Errorf("host.http.fetch: %s", scrubSecretValues(err.Error(), secrets))
 		}
 		for k, v := range opts.headers {
 			req.Header.Set(k, v)
 		}
+		// Auth injection is host-side only and only for hosts the manifest
+		// allowlists: a request that merely passed checkURL through the
+		// AllowInternal loopback exception must not carry credentials to a
+		// host the plugin never declared.
+		if hostAllowed(m.AllowedHosts, u.Hostname()) {
+			hopBody := applyAuthInjection(m, req, opts.body, secrets)
+			if len(hopBody) > 0 {
+				req.Body = io.NopCloser(bytes.NewReader(hopBody))
+				req.GetBody = func() (io.ReadCloser, error) {
+					return io.NopCloser(bytes.NewReader(hopBody)), nil
+				}
+				req.ContentLength = int64(len(hopBody))
+			} else {
+				req.Body = nil
+				req.ContentLength = 0
+			}
+		}
 		resp, err := c.host.client.Do(req)
 		if err != nil {
-			return moejs.Null(), c.fetchErr(err)
+			return moejs.Null(), c.fetchErrScrubbed(err, secrets)
 		}
 		if isRedirect(resp.StatusCode) && !opts.manualRedirect {
 			loc := resp.Header.Get("Location")
@@ -411,7 +429,7 @@ func (c *callHolder) doFetch(ctx context.Context, m Manifest, rawURL string, opt
 			}
 			next, err := u.Parse(loc)
 			if err != nil {
-				return moejs.Null(), fmt.Errorf("host.http.fetch: bad redirect: %w", err)
+				return moejs.Null(), fmt.Errorf("host.http.fetch: bad redirect: %s", scrubSecretValues(err.Error(), secrets))
 			}
 			urlStr = next.String()
 			if resp.StatusCode == http.StatusSeeOther || resp.StatusCode == http.StatusFound || resp.StatusCode == http.StatusMovedPermanently {
@@ -426,18 +444,122 @@ func (c *callHolder) doFetch(ctx context.Context, m Manifest, rawURL string, opt
 		defer func() { resp.Body.Close() }()
 		data, err := io.ReadAll(io.LimitReader(resp.Body, maxFetchBody+1))
 		if err != nil {
-			return moejs.Null(), c.fetchErr(err)
+			return moejs.Null(), c.fetchErrScrubbed(err, secrets)
 		}
 		if len(data) > maxFetchBody {
 			return moejs.Null(), fmt.Errorf("host.http.fetch: response body too large (>%d bytes)", maxFetchBody)
 		}
+		// The upstream can echo the injected credential back in its body:
+		// scrub before the text crosses into plugin code.
+		bodyText := scrubSecretValues(string(data), secrets)
 		return c.rt.FromGo(map[string]any{
 			"status":   resp.StatusCode,
 			"headers":  headerMap(resp.Header),
-			"body":     string(data),
-			"bodyText": string(data),
+			"body":     bodyText,
+			"bodyText": bodyText,
 		})
 	}
+}
+
+// authSecretValues resolves the configured value of every distinct auth
+// field once per fetch. The values stay on the host goroutine: they are
+// injected into the outbound request and scrubbed from anything that comes
+// back, and never reach plugin code.
+func (c *callHolder) authSecretValues(ctx context.Context, m Manifest) map[string]string {
+	get := c.host.opts.ConfigGet
+	if get == nil || len(m.Auth) == 0 {
+		return nil
+	}
+	values := map[string]string{}
+	for _, rule := range m.Auth {
+		if _, done := values[rule.Field]; done {
+			continue
+		}
+		raw, err := get(ctx, m.ID, rule.Field)
+		if err != nil || len(raw) == 0 {
+			continue
+		}
+		var decoded string
+		if err := json.Unmarshal(raw, &decoded); err != nil {
+			decoded = string(raw)
+		}
+		if decoded != "" {
+			values[rule.Field] = decoded
+		}
+	}
+	return values
+}
+
+// applyAuthInjection writes every declared auth rule into req in
+// declaration order and returns the possibly rewritten body. It runs after
+// the plugin's own headers are set, so a plugin-supplied value for the same
+// header, query parameter or JSON field can never win over the host value.
+// Body rules only apply to a JSON object body; any other body is untouched.
+func applyAuthInjection(m Manifest, req *http.Request, body []byte, secrets map[string]string) []byte {
+	var obj map[string]json.RawMessage
+	objTried := false
+	for _, rule := range m.Auth {
+		secret, ok := secrets[rule.Field]
+		if !ok || secret == "" {
+			continue
+		}
+		value := rule.Prefix + secret
+		switch rule.In {
+		case "header":
+			req.Header.Set(rule.Name, value)
+		case "query":
+			query := req.URL.Query()
+			query.Set(rule.Name, value)
+			req.URL.RawQuery = query.Encode()
+		case "body":
+			if !objTried {
+				objTried = true
+				if len(bytes.TrimSpace(body)) > 0 {
+					var parsed map[string]json.RawMessage
+					if err := json.Unmarshal(body, &parsed); err == nil && parsed != nil {
+						obj = parsed
+					}
+				}
+			}
+			if obj == nil {
+				continue
+			}
+			encoded, err := json.Marshal(value)
+			if err != nil {
+				continue
+			}
+			obj[rule.Name] = encoded
+		}
+	}
+	if obj != nil {
+		if encoded, err := json.Marshal(obj); err == nil {
+			return encoded
+		}
+	}
+	return body
+}
+
+// scrubSecretValues replaces every resolved secret value in text. Response
+// bodies and transport errors can echo the injected credential back, and
+// neither may cross into plugin code.
+func scrubSecretValues(text string, secrets map[string]string) string {
+	out := text
+	for _, secret := range secrets {
+		if secret == "" {
+			continue
+		}
+		out = strings.ReplaceAll(out, secret, "[redacted]")
+	}
+	return out
+}
+
+// fetchErrScrubbed is fetchErr with secret scrubbing on the message path.
+// Context failures keep their identity so callers can still classify them.
+func (c *callHolder) fetchErrScrubbed(err error, secrets map[string]string) error {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return err
+	}
+	return fmt.Errorf("host.http.fetch: %s", scrubSecretValues(err.Error(), secrets))
 }
 
 func headerMap(h http.Header) map[string]string {
@@ -630,6 +752,12 @@ func (c *callHolder) configGet(r *moejs.Realm, args []moejs.Value) (moejs.Value,
 		return moejs.Null(), nil
 	}
 	key := a.AsString().GoString()
+	// Secret config values never cross into the plugin runtime: the host
+	// injects them into outbound requests instead, so returning one here
+	// would hand the credential to plugin code outright.
+	if c.entry.plugin.Manifest.isSecretConfigKey(key) {
+		return moejs.Null(), nil
+	}
 	get := c.host.opts.ConfigGet
 	if get == nil {
 		return moejs.Null(), nil
