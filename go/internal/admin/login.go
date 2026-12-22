@@ -512,6 +512,12 @@ func (s *service) BeginLogin(
 		}
 		return connect.NewResponse(&adminv1.BeginLoginResponse{Ok: false, Message: msg}), nil
 	}
+	// Oauth-mode MCP servers log in through the gateway core, never a
+	// plugin: the server row behind this account's platform decides,
+	// and no login-capable plugin needs to exist for the flow to work
+	if server, isOAuth := mcpOAuthServerForPlatform(ctx, st, row.Platform); isOAuth {
+		return s.beginMCPOAuthLogin(ctx, st, row, server, strings.TrimSpace(req.Header().Get("Origin")))
+	}
 	pluginID, hasLogin := s.loginPluginIDForRow(row)
 	if !hasLogin {
 		return connect.NewResponse(&adminv1.BeginLoginResponse{
@@ -663,13 +669,12 @@ type loginContextFields struct {
 	region    string
 	loginID   string
 	ticket    map[string]any
-	// serverURL is the MCP upstream base URL (design §5.3). The mcp-oauth
-	// plugin discovers its protected-resource/authorization-server metadata
-	// from it; non-MCP logins never set it.
+	// serverURL is the upstream base URL of plugins that build metadata or
+	// auth URLs from it; non-MCP logins never set it.
 	serverURL string
-	// origin is the panel origin that started the login. The plugin derives
-	// the public callback URL (origin + /mcp/oauth/callback) from it instead
-	// of guessing from the gateway's own address.
+	// origin is the panel origin that started the login, for plugins that
+	// derive a public callback URL from it instead of guessing from the
+	// gateway's own address.
 	origin string
 }
 
@@ -764,6 +769,14 @@ type loginPollReply struct {
 // result (TS runPoll: poll → approved? commit : failed/expired). A nil caller
 // or a session without a poll marker leaves the session pending.
 func (s *service) pollLoginOnce(ctx context.Context, st loginStore, sess *storedLogin) (*storedLogin, error) {
+	// A core-owned MCP OAuth window polls the gateway core flow, not a
+	// plugin hook: the marker decides before any plugin lookup happens,
+	// so a host with no plugins at all still completes the login
+	if sess.Poll != nil {
+		if kind, _ := sess.Poll["kind"].(string); strings.TrimSpace(kind) == mcpOAuthCoreKind {
+			return s.pollMCPOAuthLogin(ctx, st, sess)
+		}
+	}
 	multi := s.loginMultiCaller()
 	if multi == nil || sess.Poll == nil {
 		return sess, nil
@@ -1186,4 +1199,3 @@ func (s *service) ImportLoginToken(
 		Credential: s.credentialMessageOf(ctx, st, out.CredentialID),
 	}), nil
 }
-

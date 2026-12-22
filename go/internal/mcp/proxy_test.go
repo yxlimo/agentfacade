@@ -258,8 +258,8 @@ func TestHTTPEntryRejections(t *testing.T) {
 		message string
 	}{
 		{
-			name: "non-post is 405",
-			req:  httptest.NewRequest(http.MethodGet, "/mcp/github", nil),
+			name:   "non-post is 405",
+			req:    httptest.NewRequest(http.MethodGet, "/mcp/github", nil),
 			server: "github", status: http.StatusMethodNotAllowed, code: codeInvalidRequest,
 			message: "only POST is supported",
 		},
@@ -301,18 +301,18 @@ func TestHTTPEntryRejections(t *testing.T) {
 			server: "github", status: http.StatusBadRequest, code: codeParseError, message: "parse error",
 		},
 		{
-			name: "batch is invalid request",
-			req: postRequest(`[{"jsonrpc":"2.0","id":1,"method":"tools/list"}]`, modernHeaders("2026-07-28", "tools/list", "")),
+			name:   "batch is invalid request",
+			req:    postRequest(`[{"jsonrpc":"2.0","id":1,"method":"tools/list"}]`, modernHeaders("2026-07-28", "tools/list", "")),
 			server: "github", status: http.StatusBadRequest, code: codeInvalidRequest, message: "batch requests are not supported",
 		},
 		{
-			name: "jsonrpc version is required",
-			req: postRequest(`{"jsonrpc":"1.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}`, modernHeaders("2026-07-28", "tools/list", "")),
+			name:   "jsonrpc version is required",
+			req:    postRequest(`{"jsonrpc":"1.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}`, modernHeaders("2026-07-28", "tools/list", "")),
 			server: "github", status: http.StatusBadRequest, code: codeInvalidRequest, message: "invalid jsonrpc version",
 		},
 		{
-			name: "unknown server is 404",
-			req: postRequest(validBody, modernHeaders("2026-07-28", "tools/list", "")),
+			name:   "unknown server is 404",
+			req:    postRequest(validBody, modernHeaders("2026-07-28", "tools/list", "")),
 			server: "nope", status: http.StatusNotFound, code: codeServerNotFound, message: "unknown mcp server",
 		},
 	}
@@ -476,8 +476,9 @@ func TestMissingCredentialAndUnsupportedAuthMode(t *testing.T) {
 	upstream, hits := newUpstream(t, nil)
 	seedServer(t, st, "github", upstream.URL, "api_key", "[]", true)
 	seedAccount(t, st, "acc-empty", "github", "empty", 1, true, "")
-	// oauth 服务器在没有 mcp_auth 插件时不是「不支持的模式」，而是凭据不可用：
-	// 报告 missing_auth_plugin，让人知道缺的是插件而不是配置写错。
+	// An oauth server without the core OAuth service is not an
+	// unsupported mode, it is a missing credential: report
+	// missing_credential and never reach the upstream.
 	seedServer(t, st, "oauth", upstream.URL, "oauth", "[]", true)
 	seedAccount(t, st, "acc-oauth", "oauth", "oauth", 1, true, "")
 	p, _ := newProxyFor(t, st, upstream.URL)
@@ -505,7 +506,7 @@ func TestMissingCredentialAndUnsupportedAuthMode(t *testing.T) {
 	if env.Error.Code != codeMissingCredential {
 		t.Fatalf("oauth code = %d, want %d", env.Error.Code, codeMissingCredential)
 	}
-	if reason, _ := env.Error.Data["reason"].(string); reason != "missing_auth_plugin" {
+	if reason, _ := env.Error.Data["reason"].(string); reason != "missing_credential" {
 		t.Fatalf("oauth reason = %q", reason)
 	}
 	if hits.count() != 0 {

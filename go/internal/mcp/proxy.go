@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"agentfacade/internal/headers"
+	"agentfacade/internal/mcpoauth"
 	"agentfacade/internal/store"
 	"agentfacade/internal/webaccess"
 )
@@ -40,10 +41,10 @@ type Proxy struct {
 	Logger *slog.Logger
 	Client *http.Client
 
-	// Plugins is the MCP auth plugin face (design §5.3). Nil means oauth
-	// servers answer missing_auth_plugin instead of sending an
+	// MCPOAuth is the gateway-core OAuth flow (design §5.3). Nil means
+	// oauth servers answer missing_credential instead of sending an
 	// unauthenticated request.
-	Plugins AuthPlugins
+	MCPOAuth *mcpoauth.Service
 
 	// Transforms is the mcpTransform plugin face (design §4.3). Nil means no
 	// server ever transforms traffic.
@@ -461,22 +462,15 @@ type credential struct {
 	// §5.3: the two auth modes never mix).
 	oauth   bool
 	headers map[string]string
-	// pluginID is the auth plugin a refresh goes back to.
-	pluginID string
 }
 
 func (p *Proxy) selectCredential(ctx context.Context, srv store.McpServerRow) (credential, *proxyError) {
 	switch strings.TrimSpace(srv.AuthMode) {
 	case "oauth":
-		pluginID, perr := p.authPluginFor(srv)
+		cred, perr := p.selectOAuthCredential(ctx, srv)
 		if perr != nil {
 			return credential{}, perr
 		}
-		cred, perr := p.selectOAuthCredential(ctx, srv, pluginID)
-		if perr != nil {
-			return credential{}, perr
-		}
-		cred.pluginID = pluginID
 		return cred, nil
 	case "", "api_key":
 	default:
@@ -640,13 +634,15 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, srv store.McpSer
 			// join the same refresh) and retry the original request once. A
 			// failed refresh must not resend with the stale token.
 			oauthTried = true
-			challenge := resp.Header.Get("WWW-Authenticate")
+			// The challenge itself is not forwarded: the core refresh
+			// replays the stored grant, and logging or echoing the
+			// challenge header would only widen the surface
 			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
 			resp.Body.Close()
-			headers, ok := p.refresh(ctx, cred.pluginID, srv, cred.accountID, challenge)
+			headers, ok := p.refresh(ctx, srv, cred.accountID)
 			if !ok {
 				p.logger().Warn("mcp oauth refresh rejected",
-					"server", srv.ID, "account", cred.accountID, "plugin", cred.pluginID)
+					"server", srv.ID, "account", cred.accountID)
 				writeRPCError(w, http.StatusBadGateway, req.id, codeMissingCredential,
 					"mcp credential unavailable", map[string]any{"reason": "oauth_refresh_failed"})
 				return

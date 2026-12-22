@@ -74,10 +74,6 @@ type Manifest struct {
 	// Quota is the quota-plugin registration surface (plan §3): present
 	// only on open-platform quota plugins. Additive to the §5.1 shape.
 	Quota *QuotaManifest `json:"quota,omitempty"`
-	// McpAuth is the MCP-auth plugin registration surface (design §5.3):
-	// present exactly when the module exports mcpAuthHeaders. The host refuses
-	// that export without it so the panel always has a label to show.
-	McpAuth *McpAuthManifest `json:"mcpAuth,omitempty"`
 	// McpTransform is the mcpTransform plugin registration surface (design
 	// §4.3): present exactly when the module exports a transform hook.
 	// §4.3): present exactly when the module exports a transform hook.
@@ -111,14 +107,6 @@ type QuotaManifest struct {
 	BaseURLs []string          `json:"baseUrls"`
 	Label    string            `json:"label"`
 	Fields   []json.RawMessage `json:"fields,omitempty"`
-}
-
-// McpAuthManifest is Manifest.McpAuth: the MCP upstream auth registration
-// (design §5.3). Only the label/id pair crosses to the panel; the OAuth
-// details stay inside the plugin.
-type McpAuthManifest struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
 }
 
 // McpTransformManifest is Manifest.McpTransform: the MCP transform hook
@@ -292,11 +280,6 @@ const (
 	CapLogin      Capability = "login"      // exports loginFlow
 	CapModels     Capability = "models"     // exports models
 	CapBenefits   Capability = "benefits"   // exports benefits
-	// CapMcpAuth marks an MCP upstream auth plugin (exports mcpAuthHeaders).
-	// It is deliberately separate from CapLogin: a plugin may ship the OAuth
-	// login flow and the per-request header/refresh hooks, and the MCP proxy
-	// selects it by this capability only.
-	CapMcpAuth Capability = "mcp_auth"
 	// CapMcpTransform marks a plugin exporting any mcpTransform* hook.
 	CapMcpTransform Capability = "mcp_transform"
 	// CapWebSearch marks a plugin exporting webSearch.search. It is kept
@@ -331,7 +314,6 @@ func capabilitiesOf(exports []string) []Capability {
 	add(CapLogin, "loginFlow")
 	add(CapModels, "models")
 	add(CapBenefits, "benefits")
-	add(CapMcpAuth, "mcpAuthHeaders")
 	add(CapMcpTransform, "mcpTransformCatalog", "mcpTransformRequest", "mcpTransformResult", "mcpTransformStreamFrame")
 	add(CapWebSearch, "webSearch")
 	add(CapActions, "actions")
@@ -660,30 +642,6 @@ func (h *Host) ActionsOf(id string) []ActionManifest {
 		return nil
 	}
 	return append([]ActionManifest(nil), e.plugin.Manifest.Actions...)
-}
-
-// McpAuthPluginIDs lists the active plugins that export mcpAuthHeaders, in
-// the registry's deterministic list order (design §5.3). The MCP proxy asks
-// this instead of reading manifests itself, so plugin selection stays one
-// normalization point.
-func (h *Host) McpAuthPluginIDs() []string {
-	var out []string
-	for _, p := range h.List() {
-		id := strings.TrimSpace(p.Manifest.ID)
-		if id == "" {
-			continue
-		}
-		if st, ok := h.PluginStateOf(id); ok && st != StateActive {
-			continue
-		}
-		for _, c := range h.CapabilitiesOf(id) {
-			if c == CapMcpAuth {
-				out = append(out, id)
-				break
-			}
-		}
-	}
-	return out
 }
 
 // McpTransformPluginIDs lists the active plugins that export any mcpTransform
@@ -1342,7 +1300,7 @@ func validateHookExports(pr *pooledRuntime, exports []string, m Manifest) error 
 	functionHooks := []string{
 		"forward", "forwardStream", "onStreamEnd", "quotaProbe", "health",
 		"models", "benefits", "refreshSession", "catalogRefresh",
-		"__bindHost", "__translateFrame", "conversationIdFor", "buildChatBody", "mcpAuthHeaders", "mcpAuthRefresh",
+		"__bindHost", "__translateFrame", "conversationIdFor", "buildChatBody",
 		"mcpTransformCatalog", "mcpTransformRequest", "mcpTransformResult", "mcpTransformStreamFrame",
 	}
 	for _, name := range functionHooks {
@@ -1387,16 +1345,8 @@ func validateHookExports(pr *pooledRuntime, exports []string, m Manifest) error 
 			return err
 		}
 	}
-	if names["mcpAuthHeaders"] {
-		// The export alone is not a registration: the panel and the MCP proxy
-		// both read manifest.mcpAuth, so a plugin exporting the hook without
-		// the descriptor would be selectable with no label to show.
-		if m.McpAuth == nil || strings.TrimSpace(m.McpAuth.ID) == "" {
-			return fmt.Errorf("pluginrt: hook %q requires manifest.mcpAuth with an id", "mcpAuthHeaders")
-		}
-	}
 	if names["mcpTransformCatalog"] || names["mcpTransformRequest"] || names["mcpTransformResult"] || names["mcpTransformStreamFrame"] {
-		// Same registration rule as mcpAuth: an exported transform hook
+		// An exported transform hook
 		// without a manifest descriptor would be invisible to the panel.
 		if m.McpTransform == nil || strings.TrimSpace(m.McpTransform.ID) == "" {
 			return fmt.Errorf("pluginrt: mcp transform hook requires manifest.mcpTransform with an id")

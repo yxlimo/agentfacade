@@ -14,12 +14,6 @@ importers:
         specifier: ^0.1.0
         version: link:../../tools/plugin-test-sdk
 
-  plugins/mcp-oauth:
-    devDependencies:
-      agentfacade-plugin-test-sdk:
-        specifier: ^0.1.0
-        version: link:../../tools/plugin-test-sdk
-
   plugins/minimax:
     devDependencies:
       agentfacade-plugin-test-sdk:

@@ -1,14 +1,15 @@
 package mcp
 
-// oauth.go is the MCP upstream OAuth branch (design §5.3): the proxy passes a
-// server URL, an account and a WWW-Authenticate challenge to a plugin that
-// exports mcpAuthHeaders/mcpAuthRefresh, and injects only the headers that
-// plugin returns. No OAuth parameter is parsed or invented here — the gateway
-// core must stay free of vendor flows.
+// oauth.go is the MCP upstream OAuth branch (design §5.3): oauth-mode
+// servers authenticate through the gateway-core OAuth flow
+// (internal/mcpoauth), which owns discovery, sessions and refresh
+// rotation. The proxy only walks the server's accounts in weight
+// order, injects the headers the core returns for the first usable
+// one, and on an upstream 401 refreshes once (singleflight per
+// server+account) and retries the original request exactly once
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"sync"
 
@@ -16,68 +17,29 @@ import (
 )
 
 // OAuthCallback is one authorization callback's query values. Only these
-// fields are read off the query; token/error text never reaches a log.
+// fields are read off the query; token/error text never reaches a log
 type OAuthCallback struct {
 	State            string
 	Code             string
 	Error            string
 	ErrorDescription string
-	Iss            string
+	Iss              string
 }
 
-// AuthPlugins is the plugin face the oauth branch needs. A separate interface
-// (not *pluginrt.Host) so the proxy keeps compiling without the plugin runtime
-// in tests that only exercise api_key.
-type AuthPlugins interface {
-	// McpAuthPluginIDs lists active plugins exporting mcpAuthHeaders.
-	McpAuthPluginIDs() []string
-	// CallMulti dispatches one hook with positional JS arguments; accountID
-	// binds host.store to that account.
-	CallMulti(ctx context.Context, pluginID, accountID, hook string, args ...any) (json.RawMessage, error)
-}
-
-// authResult is the plugin's mcpAuthHeaders/mcpAuthRefresh reply.
-type authResult struct {
-	state   string
-	headers map[string]string
-}
-
-// authState words the plugin contract defines.
-const (
-	authStateReady   = "ready"
-	authStateMissing = "missing"
-	authStateExpired = "expired"
-)
-
-// authResultOf parses the reply shape. A wrong shape is reported as an error
-// so the caller logs the reason instead of sending an unauthenticated request.
-func authResultOf(raw json.RawMessage) (authResult, error) {
-	var wire struct {
-		State   string            `json:"state"`
-		Headers map[string]string `json:"headers"`
+// oauthCredentialMissing is the -32031 answer for an oauth server whose
+// accounts cannot authenticate right now; reason names which of the
+// core's verdicts produced it
+func oauthCredentialMissing(reason string) *proxyError {
+	return &proxyError{
+		status:  502,
+		code:    codeMissingCredential,
+		message: "mcp credential unavailable",
+		data:    map[string]any{"reason": reason},
 	}
-	if err := json.Unmarshal(raw, &wire); err != nil {
-		return authResult{}, err
-	}
-	return authResult{state: strings.TrimSpace(wire.State), headers: wire.Headers}, nil
 }
 
-// usable reports whether the reply can authenticate an upstream request:
-// ready state and at least one non-empty header.
-func (r authResult) usable() bool {
-	if r.state != authStateReady {
-		return false
-	}
-	for name, value := range r.headers {
-		if strings.TrimSpace(name) != "" && strings.TrimSpace(value) != "" {
-			return true
-		}
-	}
-	return false
-}
-
-// cleanHeaders drops empty and malformed names so a plugin cannot inject a
-// header line break or a blank value.
+// cleanHeaders drops empty and malformed names so a credential can never
+// inject a header line break or a blank value
 func cleanHeaders(in map[string]string) map[string]string {
 	out := make(map[string]string, len(in))
 	for name, value := range in {
@@ -97,79 +59,26 @@ func cleanHeaders(in map[string]string) map[string]string {
 	return out
 }
 
-// authPluginFor resolves the plugin that authenticates this server: the first
-// of the server's own plugin ids with the mcp_auth capability, else the only
-// active mcp_auth plugin in the registry. Anything else is ambiguous and must
-// not guess (two auth plugins would silently pick whichever sorted first).
-func (p *Proxy) authPluginFor(srv store.McpServerRow) (string, *proxyError) {
-	if p.Plugins == nil {
-		return "", authPluginMissing()
-	}
-	available := p.Plugins.McpAuthPluginIDs()
-	if len(available) == 0 {
-		return "", authPluginMissing()
-	}
-	has := make(map[string]bool, len(available))
-	for _, id := range available {
-		has[id] = true
-	}
-	for _, id := range srv.PluginIDs {
-		if has[strings.TrimSpace(id)] {
-			return strings.TrimSpace(id), nil
+// usableHeaders reports whether a header set can authenticate an
+// upstream request: at least one non-empty name and value
+func usableHeaders(headers map[string]string) bool {
+	for name, value := range headers {
+		if strings.TrimSpace(name) != "" && strings.TrimSpace(value) != "" {
+			return true
 		}
 	}
-	if len(available) == 1 {
-		return available[0], nil
-	}
-	return "", authPluginMissing()
+	return false
 }
 
-func authPluginMissing() *proxyError {
-	return &proxyError{
-		status:  502,
-		code:    codeMissingCredential,
-		message: "mcp credential unavailable",
-		data:    map[string]any{"reason": "missing_auth_plugin"},
-	}
-}
-
-func oauthCredentialMissing(reason string) *proxyError {
-	return &proxyError{
-		status:  502,
-		code:    codeMissingCredential,
-		message: "mcp credential unavailable",
-		data:    map[string]any{"reason": reason},
-	}
-}
-
-// oauthContext is the ctx handed to mcpAuthHeaders/mcpAuthRefresh.
-func oauthContext(srv store.McpServerRow, accountID string) map[string]any {
-	return map[string]any{
-		"serverId":  srv.ID,
-		"serverUrl": srv.URL,
-		"accountId": accountID,
-	}
-}
-
-// authHeadersOf asks the plugin for one account's headers. It returns the
-// parsed reply and never logs header values.
-func (p *Proxy) authHeadersOf(ctx context.Context, pluginID string, srv store.McpServerRow, accountID string) (authResult, error) {
-	raw, err := p.Plugins.CallMulti(ctx, pluginID, accountID, "mcpAuthHeaders", nil, oauthContext(srv, accountID))
-	if err != nil {
-		return authResult{}, err
-	}
-	return authResultOf(raw)
-}
-
-// refreshCall is one in-flight mcpAuthRefresh; waiters share its outcome so a
-// burst of 401s consumes the refresh token exactly once (design §5.3 step 2).
+// refreshCall is one in-flight core refresh; waiters share its outcome so a
+// burst of 401s consumes the refresh token exactly once (design §5.3 step 2)
 type refreshCall struct {
 	done    chan struct{}
 	headers map[string]string
 	ok      bool
 }
 
-// refreshFlights coalesces mcpAuthRefresh per server+account.
+// refreshFlights coalesces refreshes per server+account
 type refreshFlights struct {
 	mu    sync.Mutex
 	calls map[string]*refreshCall
@@ -190,7 +99,7 @@ func (f *refreshFlights) do(key string, run func() (map[string]string, bool)) (m
 	f.mu.Unlock()
 
 	// The refresh runs outside the lock: a slow token endpoint must not block
-	// other accounts' refreshes.
+	// other accounts' refreshes
 	call.headers, call.ok = run()
 
 	f.mu.Lock()
@@ -204,40 +113,43 @@ func refreshKey(serverID, accountID string) string {
 	return serverID + "\x00" + accountID
 }
 
-// refresh performs (or joins) one mcpAuthRefresh for server+account.
-func (p *Proxy) refresh(ctx context.Context, pluginID string, srv store.McpServerRow, accountID, wwwAuthenticate string) (map[string]string, bool) {
+// refresh performs (or joins) one core refresh for server+account. The
+// core clears the stored session on failure, so a refused refresh can
+// never fall back to resending the stale token
+func (p *Proxy) refresh(ctx context.Context, srv store.McpServerRow, accountID string) (map[string]string, bool) {
 	key := refreshKey(srv.ID, accountID)
 	return p.flights.do(key, func() (map[string]string, bool) {
-		challenge := map[string]any{
-			"status":          401,
-			"wwwAuthenticate": wwwAuthenticate,
+		if p.MCPOAuth == nil {
+			return nil, false
 		}
-		raw, err := p.Plugins.CallMulti(ctx, pluginID, accountID, "mcpAuthRefresh", nil, oauthContext(srv, accountID), challenge)
+		result, err := p.MCPOAuth.Refresh(ctx, accountID)
 		if err != nil {
 			p.logger().Warn("mcp oauth refresh failed",
-				"server", srv.ID, "account", accountID, "plugin", pluginID, "reason", "hook_error")
+				"server", srv.ID, "account", accountID, "reason", "core_error")
 			return nil, false
 		}
-		result, err := authResultOf(raw)
-		if err != nil {
+		if result.State != "ready" || !usableHeaders(result.Headers) {
+			reason := strings.TrimSpace(result.State)
+			if reason == "" {
+				reason = "expired"
+			}
 			p.logger().Warn("mcp oauth refresh failed",
-				"server", srv.ID, "account", accountID, "plugin", pluginID, "reason", "bad_reply")
+				"server", srv.ID, "account", accountID, "reason", reason)
 			return nil, false
 		}
-		if !result.usable() {
-			p.logger().Warn("mcp oauth refresh failed",
-				"server", srv.ID, "account", accountID, "plugin", pluginID, "reason", result.state)
-			return nil, false
-		}
-		return cleanHeaders(result.headers), true
+		return cleanHeaders(result.Headers), true
 	})
 }
 
 // selectOAuthCredential walks the server's enabled accounts in the store's
-// weight order and returns the first one whose plugin headers authenticate.
-// A refresh that fails leaves that account expired; other accounts are still
-// tried so one expired login does not take the whole server down.
-func (p *Proxy) selectOAuthCredential(ctx context.Context, srv store.McpServerRow, pluginID string) (credential, *proxyError) {
+// weight order and returns the first one whose core session authenticates
+// An expired account gets one refresh attempt; a failed refresh leaves it
+// expired (the core cleared its session) while other accounts are still
+// tried so one dead login does not take the whole server down
+func (p *Proxy) selectOAuthCredential(ctx context.Context, srv store.McpServerRow) (credential, *proxyError) {
+	if p.MCPOAuth == nil {
+		return credential{}, oauthCredentialMissing("missing_credential")
+	}
 	if p.Store == nil {
 		return credential{}, oauthCredentialMissing("missing_credential")
 	}
@@ -254,26 +166,26 @@ func (p *Proxy) selectOAuthCredential(ctx context.Context, srv store.McpServerRo
 		if row.Platform != srv.ID || !row.Enabled {
 			continue
 		}
-		result, err := p.authHeadersOf(ctx, pluginID, srv, row.ID)
+		result, err := p.MCPOAuth.Headers(ctx, row.ID)
 		if err != nil {
 			p.logger().Warn("mcp oauth headers failed",
-				"server", srv.ID, "account", row.ID, "plugin", pluginID, "reason", "hook_error")
+				"server", srv.ID, "account", row.ID, "reason", "core_error")
 			continue
 		}
 		switch {
-		case result.state == authStateReady && result.usable():
-			return credential{accountID: row.ID, oauth: true, headers: cleanHeaders(result.headers)}, nil
-		case result.state == authStateExpired:
-			headers, ok := p.refresh(ctx, pluginID, srv, row.ID, "")
+		case result.State == "ready" && usableHeaders(result.Headers):
+			return credential{accountID: row.ID, oauth: true, headers: cleanHeaders(result.Headers)}, nil
+		case result.State == "expired":
+			headers, ok := p.refresh(ctx, srv, row.ID)
 			if ok {
 				return credential{accountID: row.ID, oauth: true, headers: headers}, nil
 			}
 			expired = true
-		case result.state == authStateMissing:
-			// The account never logged in; it simply does not participate.
+		case result.State == "missing":
+			// The account never logged in; it simply does not participate
 		default:
 			p.logger().Warn("mcp oauth headers failed",
-				"server", srv.ID, "account", row.ID, "plugin", pluginID, "reason", "bad_reply")
+				"server", srv.ID, "account", row.ID, "reason", "bad_reply")
 		}
 	}
 	if expired {
@@ -281,4 +193,3 @@ func (p *Proxy) selectOAuthCredential(ctx context.Context, srv store.McpServerRo
 	}
 	return credential{}, oauthCredentialMissing("missing_credential")
 }
-

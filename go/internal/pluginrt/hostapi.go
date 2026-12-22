@@ -830,8 +830,7 @@ func (c *callHolder) configGet(r *moejs.Realm, args []moejs.Value) (moejs.Value,
 //     unrestricted branch and pull a gateway or another plugin's key.
 //   - any other plugin with configGroups keeps that prefix/key
 //     whitelist, and a plugin with neither declaration keeps the legacy
-//     unrestricted default (existing plugins such as mcp-oauth read
-//     their MCP_OAUTH_* keys this way).
+//     unrestricted default older plugins with no declarations rely on.
 //
 // Every branch then passes the host-wide secret registry: a key any
 // loaded plugin declares secret (or the host registers as a built-in

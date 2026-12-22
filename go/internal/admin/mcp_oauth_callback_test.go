@@ -21,8 +21,8 @@ import (
 	"agentfacade/internal/store"
 )
 
-const synthStateValue = "SYNTH-STATE-VALUE" // privacy:allow
-const synthCodeValue = "SYNTH-CODE-VALUE"   // privacy:allow
+const synthStateValue = "SYNTH-STATE-VALUE"   // privacy:allow
+const synthCodeValue = "SYNTH-CODE-VALUE"     // privacy:allow
 const synthIssuerValue = "https://as.example" // privacy:allow
 
 func seedLoginCache(t *testing.T, st *store.Store, ctx context.Context, sess storedLogin) {
@@ -226,12 +226,11 @@ export async function mcpAuthRefresh() {
 
 func synthMcpOAuthSpec() synthPluginSpec {
 	return synthPluginSpec{
-		ID:      "synth-mcp-oauth",
-		Kind:    "synthmcp",
-		Label:   "Synth MCP OAuth",
-		Login:   "browser",
-		McpAuth: map[string]any{"id": "synth-mcp-oauth", "label": "Synth MCP OAuth"},
-		Body:    synthMcpOAuthLoginBody,
+		ID:    "synth-mcp-oauth",
+		Kind:  "synthmcp",
+		Label: "Synth MCP OAuth",
+		Login: "browser",
+		Body:  synthMcpOAuthLoginBody,
 	}
 }
 
@@ -297,7 +296,7 @@ func TestMCPOAuthCallbackDrivesNextPollToApprovedSession(t *testing.T) {
 	}
 }
 
-func TestListPluginsReportsMcpAuthCapability(t *testing.T) {
+func TestListPluginsDropsRetiredMcpAuthCapability(t *testing.T) {
 	st, _ := openHealthTestStore(t)
 	host := newSynthHost(t, []synthPluginSpec{synthMcpOAuthSpec()}, pluginrt.HostOptions{})
 	// ListPlugins enumerates the plugin table, so the row is registered the way
@@ -325,8 +324,10 @@ func TestListPluginsReportsMcpAuthCapability(t *testing.T) {
 			continue
 		}
 		found = true
-		if !hasCap(p, adminv1.PluginCapability_PLUGIN_CAPABILITY_MCP_AUTH) {
-			t.Fatalf("caps = %v, want MCP_AUTH", p.GetCapabilities())
+		// mcpAuthHeaders/mcpAuthRefresh are plain exports now: only the
+		// plugin's loginFlow still maps to a capability
+		if hasCap(p, adminv1.PluginCapability_PLUGIN_CAPABILITY_LOGIN) == false {
+			t.Fatalf("caps = %v, want LOGIN from loginFlow", p.GetCapabilities())
 		}
 		if hasCap(p, adminv1.PluginCapability_PLUGIN_CAPABILITY_FORWARD) {
 			t.Fatal("mcp auth plugin without forward must not report FORWARD")

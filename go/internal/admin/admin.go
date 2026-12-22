@@ -38,6 +38,7 @@ import (
 	adminv1 "agentfacade/gen/agentfacade/admin/v1"
 	"agentfacade/gen/agentfacade/admin/v1/v1connect"
 	"agentfacade/internal/httpauth"
+	"agentfacade/internal/mcpoauth"
 	"agentfacade/internal/pluginrt"
 	"agentfacade/internal/store"
 	"agentfacade/internal/upstreamfailures"
@@ -82,6 +83,12 @@ type Server struct {
 	// performs after 500ms (tests / embedded runs that must not die).
 	// Nil keeps TS behavior: os.Exit(0), container restarts the process.
 	RestartHook func()
+	// MCPOAuth is the gateway-core MCP OAuth flow (internal/mcpoauth):
+	// oauth-mode MCP servers begin and poll logins through it instead of
+	// a plugin, and approved logins land in the session secret row it
+	// writes. Nil keeps those servers on the no-login-method answer
+	// rather than guessing a plugin to ask
+	MCPOAuth *mcpoauth.Service
 }
 
 // ServiceVersion is the gateway version GetSystemStatus reports. TS

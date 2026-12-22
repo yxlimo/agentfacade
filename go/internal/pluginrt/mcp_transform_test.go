@@ -51,7 +51,7 @@ export async function mcpTransformStreamFrame(host, ctx, frame) { return frame; 
 		switch c {
 		case CapMcpTransform:
 			hasTransform = true
-		case CapMcpAuth, CapLogin:
+		case CapLogin:
 			t.Fatalf("transform-only plugin advertised unrelated capability %q", c)
 		}
 	}

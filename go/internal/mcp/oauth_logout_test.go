@@ -1,10 +1,10 @@
 package mcp_test
 
-// The OAuth regression lives across packages: pluginStore.Set persists a
-// session both as the secrets row and as an account-scoped cache row, and the
-// admin LogoutAccount/DeleteAccount path must retire both. This test drives the
-// real proxy and the real admin service against one temporary store so a
-// leftover cache row shows up as a 200 with the retired access token.
+// The OAuth session lives in two rows (secret plus an account-scoped
+// cache mirror), and the admin LogoutAccount/DeleteAccount path must
+// retire both. This test drives the real proxy (through the core OAuth
+// service) and the real admin service against one temporary store so a
+// leftover row shows up as a 200 with the retired access token
 
 import (
 	"context"
@@ -23,61 +23,12 @@ import (
 	adminv1 "agentfacade/gen/agentfacade/admin/v1"
 	"agentfacade/internal/admin"
 	"agentfacade/internal/mcp"
+	"agentfacade/internal/mcpoauth"
 	"agentfacade/internal/store"
 )
 
-type storeAuthPlugins struct {
-	st *store.Store
-}
-
-func (p *storeAuthPlugins) McpAuthPluginIDs() []string { return []string{"mcp-oauth"} }
-
-func (p *storeAuthPlugins) CallMulti(ctx context.Context, _ string, accountID, hook string, _ ...any) (json.RawMessage, error) {
-	switch hook {
-	case "mcpAuthHeaders":
-		raw, found := sessionFromPluginStore(ctx, p.st, accountID)
-		if !found {
-			return json.RawMessage(`{"state":"missing","headers":{}}`), nil
-		}
-		var session struct {
-			AccessToken string `json:"accessToken"`
-		}
-		if err := json.Unmarshal([]byte(raw), &session); err != nil || strings.TrimSpace(session.AccessToken) == "" {
-			return json.RawMessage(`{"state":"missing","headers":{}}`), nil
-		}
-		reply, err := json.Marshal(map[string]any{
-			"state":   "ready",
-			"headers": map[string]string{"Authorization": "Bearer " + session.AccessToken},
-		})
-		return reply, err
-	case "mcpAuthRefresh":
-		return json.RawMessage(`{"state":"expired","headers":{}}`), nil
-	default:
-		return nil, &unexpectedHookError{hook: hook}
-	}
-}
-
-type unexpectedHookError struct{ hook string }
-
-func (e *unexpectedHookError) Error() string { return "unexpected hook " + e.hook }
-
-// sessionFromPluginStore mirrors pluginStore.Get in cmd/server: the secrets
-// row is preferred, and the account-scoped cache row is the fallback a stale
-// logout would leave behind
-func sessionFromPluginStore(ctx context.Context, st *store.Store, accountID string) (string, bool) {
-	key := "session:provider:" + accountID
-	if sec, found, err := st.GetSecret(ctx, key); err == nil && found && strings.TrimSpace(sec.Data) != "" {
-		return sec.Data, true
-	}
-	row, found, err := st.GetCache(ctx, accountID+":"+key)
-	if err != nil || !found || strings.TrimSpace(row.Data) == "" {
-		return "", false
-	}
-	return row.Data, true
-}
-
-// persistOAuthSession mirrors pluginStore.Set for a secret-shaped key: it
-// writes both the secrets row and the account-scoped cache row
+// persistOAuthSession writes the session secret row plus its
+// account-scoped cache mirror, the two rows an approved login leaves
 func persistOAuthSession(t *testing.T, st *store.Store, ctx context.Context, accountID, token string) {
 	t.Helper()
 	data, err := json.Marshal(map[string]any{
@@ -161,7 +112,7 @@ func TestOAuthSessionDoesNotSurviveLogoutOrDelete(t *testing.T) {
 	persistOAuthSession(t, st, ctx, "acct-10", "tok-test-neighbor")
 
 	proxy := mcp.NewProxy(st, slog.New(slog.NewTextHandler(io.Discard, nil)), upstream.Client())
-	proxy.Plugins = &storeAuthPlugins{st: st}
+	proxy.MCPOAuth = mcpoauth.NewService(mcpoauth.Options{Store: st})
 	adm := admin.NewService(admin.Server{Providers: st})
 
 	rr := callProxy(proxy, "srv1")

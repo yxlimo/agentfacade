@@ -89,7 +89,6 @@ func (s *service) isPluginKind(kind string) bool {
 	return false
 }
 
-
 func (s *service) pluginsOfKind(kind string) []pluginrt.Manifest {
 	kind = strings.ToLower(strings.TrimSpace(kind))
 	var out []pluginrt.Manifest

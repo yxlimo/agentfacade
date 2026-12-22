@@ -204,4 +204,3 @@ func (c *callHolder) oauthDeviceAccessToken(_ *moejs.Realm, args []moejs.Value) 
 	}
 	return c.oauthResult(tok)
 }
-

@@ -417,8 +417,6 @@ const (
 	PluginCapability_PLUGIN_CAPABILITY_MODELS PluginCapability = 5
 	// 导出 benefits。
 	PluginCapability_PLUGIN_CAPABILITY_BENEFITS PluginCapability = 6
-	// 导出 mcpAuthHeaders（MCP 上游认证插件，清单另带 mcpAuth 描述）。
-	PluginCapability_PLUGIN_CAPABILITY_MCP_AUTH PluginCapability = 7
 	// 导出任意 mcpTransform* 钩子（MCP 变换插件，清单另带 mcpTransform 描述）。
 	PluginCapability_PLUGIN_CAPABILITY_MCP_TRANSFORM PluginCapability = 8
 	// 导出 webSearch.search（Web 搜索供应商插件，清单另带 webSearch/configFields/auth 描述）。
@@ -437,7 +435,6 @@ var (
 		4:  "PLUGIN_CAPABILITY_LOGIN",
 		5:  "PLUGIN_CAPABILITY_MODELS",
 		6:  "PLUGIN_CAPABILITY_BENEFITS",
-		7:  "PLUGIN_CAPABILITY_MCP_AUTH",
 		8:  "PLUGIN_CAPABILITY_MCP_TRANSFORM",
 		9:  "PLUGIN_CAPABILITY_WEB_SEARCH",
 		10: "PLUGIN_CAPABILITY_ACTIONS",
@@ -450,7 +447,6 @@ var (
 		"PLUGIN_CAPABILITY_LOGIN":         4,
 		"PLUGIN_CAPABILITY_MODELS":        5,
 		"PLUGIN_CAPABILITY_BENEFITS":      6,
-		"PLUGIN_CAPABILITY_MCP_AUTH":      7,
 		"PLUGIN_CAPABILITY_MCP_TRANSFORM": 8,
 		"PLUGIN_CAPABILITY_WEB_SEARCH":    9,
 		"PLUGIN_CAPABILITY_ACTIONS":       10,
@@ -11723,7 +11719,7 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\x13PLUGIN_STATE_ACTIVE\x10\x01\x12\x14\n" +
 	"\x10PLUGIN_STATE_OFF\x10\x02\x12\x17\n" +
 	"\x13PLUGIN_STATE_FAILED\x10\x03\x12\x18\n" +
-	"\x14PLUGIN_STATE_PENDING\x10\x04*\xf4\x02\n" +
+	"\x14PLUGIN_STATE_PENDING\x10\x04*\xf6\x02\n" +
 	"\x10PluginCapability\x12!\n" +
 	"\x1dPLUGIN_CAPABILITY_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19PLUGIN_CAPABILITY_FORWARD\x10\x01\x12\x1b\n" +
@@ -11731,12 +11727,11 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\x1cPLUGIN_CAPABILITY_CREDENTIAL\x10\x03\x12\x1b\n" +
 	"\x17PLUGIN_CAPABILITY_LOGIN\x10\x04\x12\x1c\n" +
 	"\x18PLUGIN_CAPABILITY_MODELS\x10\x05\x12\x1e\n" +
-	"\x1aPLUGIN_CAPABILITY_BENEFITS\x10\x06\x12\x1e\n" +
-	"\x1aPLUGIN_CAPABILITY_MCP_AUTH\x10\a\x12#\n" +
+	"\x1aPLUGIN_CAPABILITY_BENEFITS\x10\x06\x12#\n" +
 	"\x1fPLUGIN_CAPABILITY_MCP_TRANSFORM\x10\b\x12 \n" +
 	"\x1cPLUGIN_CAPABILITY_WEB_SEARCH\x10\t\x12\x1d\n" +
 	"\x19PLUGIN_CAPABILITY_ACTIONS\x10\n" +
-	"*\x95\x02\n" +
+	"\"\x04\b\a\x10\a*\x1aPLUGIN_CAPABILITY_MCP_AUTH*\x95\x02\n" +
 	"\x11UnpublishedReason\x12\"\n" +
 	"\x1eUNPUBLISHED_REASON_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bUNPUBLISHED_REASON_DISABLED\x10\x01\x12(\n" +

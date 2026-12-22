@@ -156,6 +156,7 @@ func newOAuthFakeServer(t *testing.T) *oauthFakeServer {
 	t.Cleanup(f.Close)
 	return f
 }
+
 // buildOAuthHost writes the probe plugin and returns a host with the requested
 // sandbox switches and clock.
 func buildOAuthHost(t *testing.T, source string, opts HostOptions) *Host {
@@ -226,12 +227,12 @@ func TestHostOAuthDiscoveryAuthorizationURLAndExchange(t *testing.T) {
 		t.Fatalf("scan: %v", err)
 	}
 	ctxArg := map[string]any{
-		"discover":     true,
-		"serverUrl":    f.URL + "/mcp",
-		"issuer":       f.URL + "/auth",
-		"redirectUri":  "https://panel.example/mcp/oauth/callback",
-		"state":        "state-1",
-		"register":     true,
+		"discover":        true,
+		"serverUrl":       f.URL + "/mcp",
+		"issuer":          f.URL + "/auth",
+		"redirectUri":     "https://panel.example/mcp/oauth/callback",
+		"state":           "state-1",
+		"register":        true,
 		"registrationUrl": f.URL + "/auth/register",
 		"exchange": map[string]any{
 			"tokenUrl":     f.URL + "/auth/token",

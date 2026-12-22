@@ -162,9 +162,9 @@ func TestSnapshotCacheKeyIsolationAndLRU(t *testing.T) {
 
 	key := snapshotCacheKey(srv, credA)
 	for name, other := range map[string]credential{
-		"different account":  credOtherAccount,
+		"different account":    credOtherAccount,
 		"different credential": credOtherKey,
-		"oauth mode":         credOAuth,
+		"oauth mode":           credOAuth,
 	} {
 		if snapshotCacheKey(srv, other) == key {
 			t.Fatalf("cache key collides across %s", name)

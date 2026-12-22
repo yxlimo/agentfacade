@@ -3,8 +3,8 @@ package pluginrt
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -113,18 +113,18 @@ func TestHostCryptoJSContract(t *testing.T) {
 		t.Fatalf("events = %d (%v), want 1", len(got), got)
 	}
 	var out struct {
-		RB         string `json:"rb"`
-		S          string `json:"s"`
-		RBToString string `json:"rbToString"`
-		SToString  string `json:"sToString"`
-		RBType     string `json:"rbType"`
-		SHA256Type string `json:"shaType"`
-		HM         string `json:"hm"`
-		HMToString string `json:"hmToString"`
-		HMType     string `json:"hmType"`
-		HMB        string `json:"hmb"`
+		RB          string `json:"rb"`
+		S           string `json:"s"`
+		RBToString  string `json:"rbToString"`
+		SToString   string `json:"sToString"`
+		RBType      string `json:"rbType"`
+		SHA256Type  string `json:"shaType"`
+		HM          string `json:"hm"`
+		HMToString  string `json:"hmToString"`
+		HMType      string `json:"hmType"`
+		HMB         string `json:"hmb"`
 		HMBToString string `json:"hmbToString"`
-		HMBType    string `json:"hmbType"`
+		HMBType     string `json:"hmbType"`
 	}
 	if err := json.Unmarshal([]byte(got[0]), &out); err != nil {
 		t.Fatalf("decode plugin output %q: %v", got[0], err)

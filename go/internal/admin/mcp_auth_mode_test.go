@@ -47,7 +47,7 @@ func seedAccountCredentialResidue(t *testing.T, st *store.Store, ctx context.Con
 	}
 	for id, data := range map[string]string{
 		accountID + ":session:provider:" + accountID: `{"accessToken":"cached"}`,
-		accountID + ":" + synthOAuthIssuerKey:          `{"clientId":"dcr"}`,
+		accountID + ":" + synthOAuthIssuerKey:        `{"clientId":"dcr"}`,
 	} {
 		if err := st.SetCache(ctx, id, data); err != nil {
 			t.Fatalf("seed cache %s: %v", id, err)

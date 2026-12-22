@@ -1,129 +1,120 @@
 package mcp
 
 // oauth_test.go exercises the design §5.3 oauth branch through the real proxy
-// entry point (ServeHTTP) with scripted plugins: header injection, account
-// selection by weight, refresh-on-expired, refresh-once-on-401 with exactly one
-// retry, and the credential-unavailable reasons. No fake OAuth server here —
-// the plugin owns the protocol; the proxy only routes replies.
+// entry point (ServeHTTP) with the gateway-core OAuth service backed by a
+// real store and a fake token endpoint: header injection, account
+// selection by weight, refresh-on-expired, refresh-once-on-401 with
+// exactly one retry, singleflight coalescing, and the
+// credential-unavailable reasons
 
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"sync"
 	"testing"
 	"time"
 
+	"agentfacade/internal/mcpoauth"
 	"agentfacade/internal/store"
 )
 
-type authHookCall struct {
-	hook      string
-	pluginID  string
-	accountID string
+// fakeTokenServer is the scriptable authorization-server token endpoint
+// the core refresh talks to. Replies are keyed by the presented refresh
+// token so rotation sequences stay deterministic.
+type fakeTokenServer struct {
+	*httptest.Server
+
+	mu      sync.Mutex
+	replies map[string]string // refresh_token -> token JSON (200) or "FAIL"
+	delay   time.Duration
+	calls   []map[string]string
 }
 
-// fakeAuthPlugins is a scriptable AuthPlugins. Replies are per-account JSON so
-// the tests can drive ready/missing/expired/hook-error states exactly.
-type fakeAuthPlugins struct {
-	ids []string
-
-	mu       sync.Mutex
-	calls    []authHookCall
-	headers  map[string]func() (string, error)
-	refresh  map[string]func(wwwAuth string) (string, error)
-	delay    time.Duration
-}
-
-func newFakeAuthPlugins(ids ...string) *fakeAuthPlugins {
-	return &fakeAuthPlugins{
-		ids:      ids,
-		headers:  map[string]func() (string, error){},
-		refresh:  map[string]func(string) (string, error){},
-	}
-}
-
-func (f *fakeAuthPlugins) McpAuthPluginIDs() []string { return f.ids }
-
-func (f *fakeAuthPlugins) CallMulti(_ context.Context, pluginID, accountID, hook string, args ...any) (json.RawMessage, error) {
-	f.mu.Lock()
-	f.calls = append(f.calls, authHookCall{hook: hook, pluginID: pluginID, accountID: accountID})
-	reply, hasReply := f.headers[accountID]
-	refresh, hasRefresh := f.refresh[accountID]
-	delay := f.delay
-	f.mu.Unlock()
-
-	switch hook {
-	case "mcpAuthHeaders":
-		if !hasReply {
-			return mustJSON(map[string]any{"state": "missing", "headers": map[string]string{}}), nil
+func newFakeTokenServer(t *testing.T) *fakeTokenServer {
+	t.Helper()
+	f := &fakeTokenServer{replies: map[string]string{}}
+	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		values, _ := url.ParseQuery(string(raw))
+		form := map[string]string{}
+		for k := range values {
+			form[k] = values.Get(k)
 		}
-		out, err := reply()
-		if err != nil {
-			return nil, err
-		}
-		return json.RawMessage(out), nil
-	case "mcpAuthRefresh":
+		f.mu.Lock()
+		f.calls = append(f.calls, form)
+		reply, ok := f.replies[form["refresh_token"]]
+		delay := f.delay
+		f.mu.Unlock()
 		if delay > 0 {
 			time.Sleep(delay)
 		}
-		if !hasRefresh {
-			return mustJSON(map[string]any{"state": "expired", "headers": map[string]string{}}), nil
+		w.Header().Set("Content-Type", "application/json")
+		if !ok || reply == "FAIL" {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"error":"invalid_grant","error_description":"refresh refused"}`)
+			return
 		}
-		out, err := refresh(stringArg(args))
-		if err != nil {
-			return nil, err
-		}
-		return json.RawMessage(out), nil
-	default:
-		return nil, fmt.Errorf("fake auth plugins: unexpected hook %q", hook)
-	}
+		_, _ = io.WriteString(w, reply)
+	}))
+	t.Cleanup(f.Close)
+	return f
 }
 
-// stringArg picks the www-authenticate value out of the challenge map; unused
-// hooks pass nothing, so it tolerates arbitrary argument shapes.
-func stringArg(args []any) string {
-	for _, a := range args {
-		if m, ok := a.(map[string]any); ok {
-			if v, ok := m["wwwAuthenticate"].(string); ok {
-				return v
-			}
-		}
-	}
-	return ""
-}
-
-func mustJSON(v any) json.RawMessage {
-	raw, err := json.Marshal(v)
-	if err != nil {
-		panic(err)
-	}
-	return raw
-}
-
-func (f *fakeAuthPlugins) countHook(hook, accountID string) int {
+func (f *fakeTokenServer) refreshCalls(refreshToken string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	n := 0
 	for _, c := range f.calls {
-		if c.hook == hook && c.accountID == accountID {
+		if c["grant_type"] == "refresh_token" && c["refresh_token"] == refreshToken {
 			n++
 		}
 	}
 	return n
 }
 
-
-// readyReply builds the ready-state JSON a plugin returns with one header.
-func readyReply(header, value string) string {
-	return fmt.Sprintf(`{"state":"ready","headers":{%q:%q}}`, header, value)
+// seedCoreSession writes one account's core OAuth session row the way an
+// approved login would leave it.
+func seedCoreSession(t *testing.T, st *store.Store, accountID string, sess mcpoauth.Session) {
+	t.Helper()
+	raw, err := json.Marshal(sess)
+	if err != nil {
+		t.Fatalf("marshal session: %v", err)
+	}
+	if err := st.UpsertSecret(context.Background(), mcpoauth.SessionKey(accountID), "session", string(raw)); err != nil {
+		t.Fatalf("seed session: %v", err)
+	}
 }
 
-func newOAuthProxy(t *testing.T, st Store, plugins *fakeAuthPlugins) *Proxy {
+// readySession is a non-expired core session pointing at the fake token
+// endpoint for refreshes.
+func readySession(tokenURL, access, refresh string) mcpoauth.Session {
+	return mcpoauth.Session{
+		AccessToken:      access,
+		RefreshToken:     refresh,
+		TokenType:        "Bearer",
+		ExpiresAtMs:      time.Now().Add(time.Hour).UnixMilli(),
+		Issuer:           "https://as.example/auth",
+		ClientID:         "core-client",
+		ClientAuthMethod: "none",
+		TokenEndpoint:    tokenURL,
+		Resource:         "https://as.example/mcp",
+	}
+}
+
+func expiredSession(tokenURL, access, refresh string) mcpoauth.Session {
+	sess := readySession(tokenURL, access, refresh)
+	sess.ExpiresAtMs = time.Now().Add(-time.Minute).UnixMilli()
+	return sess
+}
+
+func newOAuthProxy(t *testing.T, st *store.Store) *Proxy {
 	t.Helper()
 	p, _ := newProxyFor(t, st, "")
-	p.Plugins = plugins
+	p.MCPOAuth = mcpoauth.NewService(mcpoauth.Options{Store: st})
 	return p
 }
 
@@ -133,6 +124,7 @@ func modernPOST() *http.Request {
 
 func TestOAuthReadyHeadersInjectedAndPlatformTemplateIgnored(t *testing.T) {
 	st := newTestStore(t)
+	tokens := newFakeTokenServer(t)
 	upstream, hits := newUpstream(t, nil)
 	seedServer(t, st, "gh", upstream.URL, "oauth", `[{"name":"Authorization","value":"Bearer {api-key}"}]`, true)
 	seedAccount(t, st, "acc-1", "gh", "one", 10, true, "")
@@ -141,20 +133,22 @@ func TestOAuthReadyHeadersInjectedAndPlatformTemplateIgnored(t *testing.T) {
 	if err := st.SetSecret(context.Background(), "key:provider:acc-1:key", "key", `{"apiKey":"stale-key"}`); err != nil {
 		t.Fatalf("seed stale key: %v", err)
 	}
+	seedCoreSession(t, st, "acc-1", readySession(tokens.URL+"/token", "core-token", "rt-1"))
 
-	plugins := newFakeAuthPlugins("mcp-oauth")
-	plugins.headers["acc-1"] = func() (string, error) { return readyReply("Authorization", "Bearer plugin-token"), nil }
-	p := newOAuthProxy(t, st, plugins)
-
+	p := newOAuthProxy(t, st)
 	rr := serveProxy(p, "gh", modernPOST())
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (body=%s)", rr.Code, rr.Body.String())
 	}
 	hit := hits.last(t)
-	if got := hit.header.Get("Authorization"); got != "Bearer plugin-token" {
-		t.Fatalf("upstream Authorization = %q, want plugin header", got)
+	if got := hit.header.Get("Authorization"); got != "Bearer core-token" {
+		t.Fatalf("upstream Authorization = %q, want the core session header", got)
 	}
 	if hits.count() != 1 {
+		t.Fatalf("upstream hits = %d, want 1", hits.count())
+	}
+	if n := tokens.refreshCalls("rt-1"); n != 0 {
+		t.Fatalf("refresh calls = %d, want 0 for a ready session", n)
 	}
 }
 
@@ -163,8 +157,7 @@ func TestOAuthMissingSessionReportsMissingCredential(t *testing.T) {
 	upstream, hits := newUpstream(t, nil)
 	seedServer(t, st, "gh", upstream.URL, "oauth", "[]", true)
 	seedAccount(t, st, "acc-1", "gh", "one", 10, true, "")
-	plugins := newFakeAuthPlugins("mcp-oauth")
-	p := newOAuthProxy(t, st, plugins)
+	p := newOAuthProxy(t, st)
 
 	rr := serveProxy(p, "gh", modernPOST())
 	if rr.Code != http.StatusBadGateway {
@@ -184,15 +177,13 @@ func TestOAuthMissingSessionReportsMissingCredential(t *testing.T) {
 
 func TestOAuthExpiredSessionRefreshesBeforeSending(t *testing.T) {
 	st := newTestStore(t)
+	tokens := newFakeTokenServer(t)
+	tokens.replies["rt-1"] = `{"access_token":"refreshed","refresh_token":"rt-2","token_type":"Bearer","expires_in":3600}` // privacy:allow — synthetic token
 	upstream, hits := newUpstream(t, nil)
 	seedServer(t, st, "gh", upstream.URL, "oauth", "[]", true)
 	seedAccount(t, st, "acc-1", "gh", "one", 10, true, "")
-	plugins := newFakeAuthPlugins("mcp-oauth")
-	plugins.headers["acc-1"] = func() (string, error) {
-		return `{"state":"expired","headers":{}}`, nil
-	}
-	plugins.refresh["acc-1"] = func(string) (string, error) { return readyReply("Authorization", "Bearer refreshed"), nil }
-	p := newOAuthProxy(t, st, plugins)
+	seedCoreSession(t, st, "acc-1", expiredSession(tokens.URL+"/token", "stale", "rt-1"))
+	p := newOAuthProxy(t, st)
 
 	rr := serveProxy(p, "gh", modernPOST())
 	if rr.Code != http.StatusOK {
@@ -206,13 +197,15 @@ func TestOAuthExpiredSessionRefreshesBeforeSending(t *testing.T) {
 	if hits.count() != 1 {
 		t.Fatalf("upstream hits = %d, want 1", hits.count())
 	}
-	if n := plugins.countHook("mcpAuthRefresh", "acc-1"); n != 1 {
+	if n := tokens.refreshCalls("rt-1"); n != 1 {
 		t.Fatalf("refresh calls = %d, want 1", n)
 	}
 }
 
 func TestOAuthUnauthorizedRefreshAndRetryExactlyOnce(t *testing.T) {
 	st := newTestStore(t)
+	tokens := newFakeTokenServer(t)
+	tokens.replies["rt-1"] = `{"access_token":"fresh","refresh_token":"rt-2","token_type":"Bearer","expires_in":3600}` // privacy:allow — synthetic token
 	upstream, hits := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 		if r.Header.Get("Authorization") != "Bearer fresh" {
@@ -225,10 +218,8 @@ func TestOAuthUnauthorizedRefreshAndRetryExactlyOnce(t *testing.T) {
 	})
 	seedServer(t, st, "gh", upstream.URL, "oauth", "[]", true)
 	seedAccount(t, st, "acc-1", "gh", "one", 10, true, "")
-	plugins := newFakeAuthPlugins("mcp-oauth")
-	plugins.headers["acc-1"] = func() (string, error) { return readyReply("Authorization", "Bearer stale"), nil }
-	plugins.refresh["acc-1"] = func(string) (string, error) { return readyReply("Authorization", "Bearer fresh"), nil }
-	p := newOAuthProxy(t, st, plugins)
+	seedCoreSession(t, st, "acc-1", readySession(tokens.URL+"/token", "stale", "rt-1"))
+	p := newOAuthProxy(t, st)
 
 	rr := serveProxy(p, "gh", modernPOST())
 	if rr.Code != http.StatusOK {
@@ -240,13 +231,15 @@ func TestOAuthUnauthorizedRefreshAndRetryExactlyOnce(t *testing.T) {
 	if got := hits.last(t).header.Get("Authorization"); got != "Bearer fresh" {
 		t.Fatalf("retry Authorization = %q, want refreshed", got)
 	}
-	if n := plugins.countHook("mcpAuthRefresh", "acc-1"); n != 1 {
+	if n := tokens.refreshCalls("rt-1"); n != 1 {
 		t.Fatalf("refresh calls = %d, want 1", n)
 	}
 }
 
 func TestOAuthSecondUnauthorizedPassesThroughWithoutLooping(t *testing.T) {
 	st := newTestStore(t)
+	tokens := newFakeTokenServer(t)
+	tokens.replies["rt-1"] = `{"access_token":"still-stale","refresh_token":"rt-2","token_type":"Bearer","expires_in":3600}` // privacy:allow — synthetic token
 	upstream, hits := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 		w.WriteHeader(http.StatusUnauthorized)
@@ -254,10 +247,8 @@ func TestOAuthSecondUnauthorizedPassesThroughWithoutLooping(t *testing.T) {
 	})
 	seedServer(t, st, "gh", upstream.URL, "oauth", "[]", true)
 	seedAccount(t, st, "acc-1", "gh", "one", 10, true, "")
-	plugins := newFakeAuthPlugins("mcp-oauth")
-	plugins.headers["acc-1"] = func() (string, error) { return readyReply("Authorization", "Bearer stale"), nil }
-	plugins.refresh["acc-1"] = func(string) (string, error) { return readyReply("Authorization", "Bearer still-stale"), nil }
-	p := newOAuthProxy(t, st, plugins)
+	seedCoreSession(t, st, "acc-1", readySession(tokens.URL+"/token", "stale", "rt-1"))
+	p := newOAuthProxy(t, st)
 
 	rr := serveProxy(p, "gh", modernPOST())
 	if rr.Code != http.StatusUnauthorized {
@@ -267,23 +258,23 @@ func TestOAuthSecondUnauthorizedPassesThroughWithoutLooping(t *testing.T) {
 	if hits.count() != 2 {
 		t.Fatalf("upstream hits = %d, want 2", hits.count())
 	}
-	if n := plugins.countHook("mcpAuthRefresh", "acc-1"); n != 1 {
+	if n := tokens.refreshCalls("rt-1"); n != 1 {
 		t.Fatalf("refresh calls = %d, want 1", n)
 	}
 }
 
 func TestOAuthFailedRefreshReportsMissingCredentialWithoutResend(t *testing.T) {
 	st := newTestStore(t)
+	tokens := newFakeTokenServer(t)
+	tokens.replies["rt-1"] = "FAIL"
 	upstream, hits := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 		w.WriteHeader(http.StatusUnauthorized)
 	})
 	seedServer(t, st, "gh", upstream.URL, "oauth", "[]", true)
 	seedAccount(t, st, "acc-1", "gh", "one", 10, true, "")
-	plugins := newFakeAuthPlugins("mcp-oauth")
-	plugins.headers["acc-1"] = func() (string, error) { return readyReply("Authorization", "Bearer stale"), nil }
-	// Refresh cannot help (no refresh token): the plugin reports expired.
-	p := newOAuthProxy(t, st, plugins)
+	seedCoreSession(t, st, "acc-1", readySession(tokens.URL+"/token", "stale", "rt-1"))
+	p := newOAuthProxy(t, st)
 
 	rr := serveProxy(p, "gh", modernPOST())
 	if rr.Code != http.StatusBadGateway {
@@ -297,19 +288,23 @@ func TestOAuthFailedRefreshReportsMissingCredentialWithoutResend(t *testing.T) {
 	if hits.count() != 1 {
 		t.Fatalf("upstream hits = %d, want 1 (no stale retry)", hits.count())
 	}
+	// And the dead session is gone, so the stale token can never ride again.
+	if _, found, err := st.GetSecret(context.Background(), mcpoauth.SessionKey("acc-1")); err != nil || found {
+		t.Fatalf("session after failed refresh: found=%v err=%v, want cleared", found, err)
+	}
 }
 
 func TestOAuthWeightOrderFallsBackToReadyAccount(t *testing.T) {
 	st := newTestStore(t)
+	tokens := newFakeTokenServer(t)
+	tokens.replies["rt-high"] = "FAIL"
 	upstream, hits := newUpstream(t, nil)
 	seedServer(t, st, "gh", upstream.URL, "oauth", "[]", true)
 	seedAccount(t, st, "acc-high", "gh", "high", 50, true, "")
 	seedAccount(t, st, "acc-low", "gh", "low", 10, true, "")
-	plugins := newFakeAuthPlugins("mcp-oauth")
-	plugins.headers["acc-high"] = func() (string, error) { return `{"state":"expired","headers":{}}`, nil }
-	plugins.refresh["acc-high"] = func(string) (string, error) { return `{"state":"expired","headers":{}}`, nil }
-	plugins.headers["acc-low"] = func() (string, error) { return readyReply("Authorization", "Bearer low"), nil }
-	p := newOAuthProxy(t, st, plugins)
+	seedCoreSession(t, st, "acc-high", expiredSession(tokens.URL+"/token", "high-stale", "rt-high"))
+	seedCoreSession(t, st, "acc-low", readySession(tokens.URL+"/token", "low", "rt-low"))
+	p := newOAuthProxy(t, st)
 
 	rr := serveProxy(p, "gh", modernPOST())
 	if rr.Code != http.StatusOK {
@@ -320,22 +315,26 @@ func TestOAuthWeightOrderFallsBackToReadyAccount(t *testing.T) {
 	}
 	// The high-weight account was tried first (weight order) and refreshed
 	// before falling through.
-	if n := plugins.countHook("mcpAuthRefresh", "acc-high"); n != 1 {
+	if n := tokens.refreshCalls("rt-high"); n != 1 {
 		t.Fatalf("high account refresh calls = %d, want 1", n)
 	}
-	if n := plugins.countHook("mcpAuthRefresh", "acc-low"); n != 0 {
+	if n := tokens.refreshCalls("rt-low"); n != 0 {
 		t.Fatalf("ready account must not be refreshed, calls = %d", n)
+	}
+	if _, found, _ := st.GetSecret(context.Background(), mcpoauth.SessionKey("acc-high")); found {
+		t.Fatal("the refused high account's session must be cleared")
 	}
 }
 
 func TestOAuthAllExpiredReportsOAuthExpired(t *testing.T) {
 	st := newTestStore(t)
+	tokens := newFakeTokenServer(t)
+	tokens.replies["rt-1"] = "FAIL"
 	upstream, _ := newUpstream(t, nil)
 	seedServer(t, st, "gh", upstream.URL, "oauth", "[]", true)
 	seedAccount(t, st, "acc-exp", "gh", "exp", 10, true, "")
-	plugins := newFakeAuthPlugins("mcp-oauth")
-	plugins.headers["acc-exp"] = func() (string, error) { return `{"state":"expired","headers":{}}`, nil }
-	p := newOAuthProxy(t, st, plugins)
+	seedCoreSession(t, st, "acc-exp", expiredSession(tokens.URL+"/token", "stale", "rt-1"))
+	p := newOAuthProxy(t, st)
 
 	rr := serveProxy(p, "gh", modernPOST())
 	if rr.Code != http.StatusBadGateway {
@@ -347,16 +346,20 @@ func TestOAuthAllExpiredReportsOAuthExpired(t *testing.T) {
 	}
 }
 
-func TestOAuthHookErrorSkipsAccount(t *testing.T) {
+func TestOAuthUnusableFirstAccountFallsBackToReadyAccount(t *testing.T) {
 	st := newTestStore(t)
+	tokens := newFakeTokenServer(t)
 	upstream, hits := newUpstream(t, nil)
 	seedServer(t, st, "gh", upstream.URL, "oauth", "[]", true)
 	seedAccount(t, st, "acc-broken", "gh", "broken", 50, true, "")
 	seedAccount(t, st, "acc-ok", "gh", "ok", 10, true, "")
-	plugins := newFakeAuthPlugins("mcp-oauth")
-	plugins.headers["acc-broken"] = func() (string, error) { return "", fmt.Errorf("plugin exploded") }
-	plugins.headers["acc-ok"] = func() (string, error) { return readyReply("Authorization", "Bearer ok"), nil }
-	p := newOAuthProxy(t, st, plugins)
+	// A corrupt session row reads as no session: the account is skipped
+	// instead of failing the whole server.
+	if err := st.UpsertSecret(context.Background(), mcpoauth.SessionKey("acc-broken"), "session", `{"accessToken":`); err != nil {
+		t.Fatalf("seed corrupt session: %v", err)
+	}
+	seedCoreSession(t, st, "acc-ok", readySession(tokens.URL+"/token", "ok", "rt-ok"))
+	p := newOAuthProxy(t, st)
 
 	rr := serveProxy(p, "gh", modernPOST())
 	if rr.Code != http.StatusOK {
@@ -369,6 +372,9 @@ func TestOAuthHookErrorSkipsAccount(t *testing.T) {
 
 func TestOAuthRefreshCoalescedAcrossConcurrentRequests(t *testing.T) {
 	st := newTestStore(t)
+	tokens := newFakeTokenServer(t)
+	tokens.delay = 60 * time.Millisecond
+	tokens.replies["rt-1"] = `{"access_token":"fresh","refresh_token":"rt-2","token_type":"Bearer","expires_in":3600}` // privacy:allow — synthetic token
 	upstream, _ := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 		if r.Header.Get("Authorization") != "Bearer fresh" {
@@ -380,11 +386,8 @@ func TestOAuthRefreshCoalescedAcrossConcurrentRequests(t *testing.T) {
 	})
 	seedServer(t, st, "gh", upstream.URL, "oauth", "[]", true)
 	seedAccount(t, st, "acc-1", "gh", "one", 10, true, "")
-	plugins := newFakeAuthPlugins("mcp-oauth")
-	plugins.delay = 60 * time.Millisecond
-	plugins.headers["acc-1"] = func() (string, error) { return readyReply("Authorization", "Bearer stale"), nil }
-	plugins.refresh["acc-1"] = func(string) (string, error) { return readyReply("Authorization", "Bearer fresh"), nil }
-	p := newOAuthProxy(t, st, plugins)
+	seedCoreSession(t, st, "acc-1", readySession(tokens.URL+"/token", "stale", "rt-1"))
+	p := newOAuthProxy(t, st)
 
 	const n = 5
 	start := make(chan struct{})
@@ -408,91 +411,31 @@ func TestOAuthRefreshCoalescedAcrossConcurrentRequests(t *testing.T) {
 		}
 	}
 	// One refresh token, one consumable rotation: the burst must share it.
-	if got := plugins.countHook("mcpAuthRefresh", "acc-1"); got != 1 {
+	if got := tokens.refreshCalls("rt-1"); got != 1 {
 		t.Fatalf("refresh calls = %d, want exactly 1 shared refresh", got)
 	}
 }
 
-func TestOAuthPluginSelectionByServerPluginIDs(t *testing.T) {
+func TestOAuthNoCoreServiceReportsMissingCredential(t *testing.T) {
 	st := newTestStore(t)
-	upstream, _ := newUpstream(t, nil)
-	seedServer(t, st, "gh", upstream.URL, "oauth", "[]", true)
-	seedServerPluginIDs(t, st, "gh", []string{"auth-b"})
-	seedAccount(t, st, "acc-1", "gh", "one", 10, true, "")
-	plugins := newFakeAuthPlugins("auth-a", "auth-b")
-	p := newOAuthProxy(t, st, plugins)
-
-	rr := serveProxy(p, "gh", modernPOST())
-	if rr.Code != http.StatusBadGateway {
-		// No session scripted for acc-1 on plugin auth-b: the reply is a
-		// missing credential, but the point of this test is which plugin got
-		// called.
-		env := decodeRPCError(t, rr)
-		if reason, _ := env.Error.Data["reason"].(string); reason != "missing_credential" {
-			t.Fatalf("reason = %q", reason)
-		}
-	}
-	plugins.mu.Lock()
-	defer plugins.mu.Unlock()
-	if len(plugins.calls) == 0 {
-		t.Fatal("no plugin was called")
-	}
-	for _, c := range plugins.calls {
-		if c.pluginID != "auth-b" {
-			t.Fatalf("plugin = %q, want the server's own auth-b", c.pluginID)
-		}
-	}
-}
-
-func TestOAuthAmbiguousAuthPluginsReportsMissingPlugin(t *testing.T) {
-	st := newTestStore(t)
-	upstream, _ := newUpstream(t, nil)
+	upstream, hits := newUpstream(t, nil)
 	seedServer(t, st, "gh", upstream.URL, "oauth", "[]", true)
 	seedAccount(t, st, "acc-1", "gh", "one", 10, true, "")
-	p := newOAuthProxy(t, st, newFakeAuthPlugins("auth-a", "auth-b"))
+	// Even with a stored session, an unwired proxy must not send the
+	// request unauthenticated: the core service is the only credential
+	// source on this branch.
+	seedCoreSession(t, st, "acc-1", readySession("https://as.example/token", "tok", "rt-1"))
+	p, _ := newProxyFor(t, st, "")
 
 	rr := serveProxy(p, "gh", modernPOST())
 	if rr.Code != http.StatusBadGateway {
 		t.Fatalf("status = %d, want 502", rr.Code)
 	}
 	env := decodeRPCError(t, rr)
-	if reason, _ := env.Error.Data["reason"].(string); reason != "missing_auth_plugin" {
-		t.Fatalf("reason = %q, want missing_auth_plugin", reason)
+	if reason, _ := env.Error.Data["reason"].(string); reason != "missing_credential" {
+		t.Fatalf("reason = %q, want missing_credential", reason)
+	}
+	if hits.count() != 0 {
+		t.Fatal("upstream must not be called without the core service")
 	}
 }
-
-func TestOAuthSingleAuthPluginUsedWhenServerNamesNone(t *testing.T) {
-	st := newTestStore(t)
-	upstream, hits := newUpstream(t, nil)
-	seedServer(t, st, "gh", upstream.URL, "oauth", "[]", true)
-	seedAccount(t, st, "acc-1", "gh", "one", 10, true, "")
-	plugins := newFakeAuthPlugins("mcp-oauth")
-	plugins.headers["acc-1"] = func() (string, error) { return readyReply("Authorization", "Bearer only"), nil }
-	p := newOAuthProxy(t, st, plugins)
-
-	rr := serveProxy(p, "gh", modernPOST())
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rr.Code)
-	}
-	if got := hits.last(t).header.Get("Authorization"); got != "Bearer only" {
-		t.Fatalf("upstream Authorization = %q", got)
-	}
-}
-
-// seedServerPluginIDs rewrites one server's plugin id list through the real
-// store path, so the proxy sees exactly what the admin face would write.
-func seedServerPluginIDs(t *testing.T, st *store.Store, id string, ids []string) {
-	t.Helper()
-	row, found, err := st.GetMcpServer(context.Background(), id)
-	if err != nil {
-		t.Fatalf("read mcp server %s: %v", id, err)
-	}
-	if !found {
-		t.Fatalf("mcp server %s missing", id)
-	}
-	row.PluginIDs = ids
-	if err := st.UpdateMcpServer(context.Background(), row); err != nil {
-		t.Fatalf("update mcp server %s: %v", id, err)
-	}
-}
-

@@ -457,10 +457,10 @@ func TestHeaderMismatchAndOAuthRefreshShareBoundedAttempts(t *testing.T) {
 	_ = upstream
 	seedServer(t, st, "gh", upstream.URL, "oauth", "[]", true)
 	seedAccount(t, st, "acc-1", "gh", "one", 1, true, "")
-	auth := newFakeAuthPlugins("auth")
-	auth.headers["acc-1"] = func() (string, error) { return readyReply("Authorization", "Bearer old-token"), nil }
-	auth.refresh["acc-1"] = func(string) (string, error) { return readyReply("Authorization", "Bearer new-token"), nil }
-	p := newOAuthProxy(t, st, auth)
+	tokens := newFakeTokenServer(t)
+	tokens.replies["rt-1"] = `{"access_token":"new-token","refresh_token":"rt-2","token_type":"Bearer","expires_in":3600}` // privacy:allow — synthetic token
+	seedCoreSession(t, st, "acc-1", readySession(tokens.URL+"/token", "old-token", "rt-1"))
+	p := newOAuthProxy(t, st)
 
 	rr := serveProxy(p, "gh", postRequest(modernBody("tools/list", ""), modernHeaders(ModernProtocolVersion, "tools/list", "")))
 	if rr.Code != http.StatusOK {
@@ -482,8 +482,8 @@ func TestHeaderMismatchAndOAuthRefreshShareBoundedAttempts(t *testing.T) {
 	if gotLists != 2 {
 		t.Fatalf("tools/list requests = %d, want 2", gotLists)
 	}
-	if got := auth.countHook("mcpAuthRefresh", "acc-1"); got != 1 {
-		t.Fatalf("oauth refresh hook calls = %d, want 1", got)
+	if got := tokens.refreshCalls("rt-1"); got != 1 {
+		t.Fatalf("oauth refresh calls = %d, want 1", got)
 	}
 	hits := rec.snapshot()
 	if len(hits) != 5 {

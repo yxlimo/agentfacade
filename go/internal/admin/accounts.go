@@ -613,30 +613,45 @@ func (s *service) accountCredentials(ctx context.Context, st accountStore, row s
 	if infer == "" {
 		infer = inferWithOf(kind)
 	}
+	// An oauth-mode MCP server's accounts authenticate with the core
+	// OAuth session only: projecting the api_key inference slot there
+	// would tell the panel (and the agent account view) that a key can
+	// log this account in, which the proxy would never send
+	_, isMCPOAuth := mcpOAuthServerForPlatform(ctx, st, row.Platform)
 	var slots []credentialSlot
-	switch infer {
-	case "session":
+	if isMCPOAuth {
 		slots = []credentialSlot{{
 			ID: sessionSecretID(row.ID), Form: "session", Label: "登录会话", Inference: true,
 		}}
-		// Session kinds may also carry quota-plugin fields? TS says no:
-		// their plans are sessionOnlyPlan (one session slot). Keep it so.
-	case "api_key":
-		slots = []credentialSlot{{
-			ID: keySecretID(row.ID, "key"), Form: "api_key", Label: "推理 Key", Inference: true,
-		}}
+	} else {
+		switch infer {
+		case "session":
+			slots = []credentialSlot{{
+				ID: sessionSecretID(row.ID), Form: "session", Label: "登录会话", Inference: true,
+			}}
+			// Session kinds may also carry quota-plugin fields? TS says no:
+			// their plans are sessionOnlyPlan (one session slot). Keep it so.
+		case "api_key":
+			slots = []credentialSlot{{
+				ID: keySecretID(row.ID, "key"), Form: "api_key", Label: "推理 Key", Inference: true,
+			}}
+		}
 	}
-	if _, hasLogin := s.loginPluginIDForRow(row); hasLogin && infer != "session" {
+	if _, hasLogin := s.loginPluginIDForRow(row); hasLogin && infer != "session" && !isMCPOAuth {
 		slots = append(slots, credentialSlot{
 			ID: sessionSecretID(row.ID), Form: "session", Label: "登录会话",
 		})
 	}
 	// Quota-plugin fields for open platforms ride along after the
 	// inference key, in manifest order (openPlatformPlan.fieldSlots).
-	for _, f := range s.quotaFieldsOf(row) {
-		slots = append(slots, credentialSlot{
-			ID: keySecretID(row.ID, f.Name), Form: "cookie", Label: f.Label,
-		})
+	// Oauth-mode MCP accounts carry exactly the session slot, so the
+	// quota fields never join them
+	if !isMCPOAuth {
+		for _, f := range s.quotaFieldsOf(row) {
+			slots = append(slots, credentialSlot{
+				ID: keySecretID(row.ID, f.Name), Form: "cookie", Label: f.Label,
+			})
+		}
 	}
 	if len(slots) == 0 {
 		return nil, nil

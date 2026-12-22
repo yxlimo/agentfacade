@@ -62,6 +62,7 @@ import (
 	"agentfacade/internal/httpapi"
 	"agentfacade/internal/logx"
 	"agentfacade/internal/mcp"
+	"agentfacade/internal/mcpoauth"
 	"agentfacade/internal/pipeline"
 	"agentfacade/internal/pluginrt"
 	"agentfacade/internal/routing"
@@ -206,11 +207,37 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 			log.Warn("platform plugin backfill failed", "error", err.Error())
 		}
 	}
+	// One shared core OAuth service: the admin login face begins and
+	// polls oauth-mode MCP logins through it, and the MCP proxy reads
+	// headers and refreshes through the same instance, so session
+	// writes and reads can never disagree about the storage spelling
+	// MCP_OAUTH_* keys resolve env > DB config, the order the plugin
+	// host's config.get used, and resolve per call so a settings change
+	// applies without a restart
+	var mcpOAuthStore mcpoauth.Store
+	if st != nil {
+		mcpOAuthStore = st
+	}
+	mcpOAuthSvc := mcpoauth.NewService(mcpoauth.Options{
+		Store: mcpOAuthStore,
+		Config: func(ctx context.Context, key string) string {
+			if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+				return v
+			}
+			if st != nil {
+				if v, found, err := st.GetConfigValue(ctx, key); err == nil && found {
+					return v
+				}
+			}
+			return ""
+		},
+	})
 	svc := admin.NewService(admin.Server{
 		Token:     token,
 		Providers: st,
 		Plugins:   host,
 		Catalog:   catalog,
+		MCPOAuth:  mcpOAuthSvc,
 	})
 	// 发布目录播种（catalog_refresh.go）：库里已有的平台目录先挂上
 	// Published（平台 id + 每个完整模型名 → 该平台账号 Targets），
@@ -224,13 +251,13 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 	if st != nil {
 		mcpStore = st
 	}
-	// The MCP proxy authenticates oauth servers through the mcp_auth plugin
-	// capability (design §5.3) and the public callback leg is answered by the
-	// admin service, which owns the pending login cache.
+	// The MCP proxy authenticates oauth servers through the gateway-core
+	// OAuth service and the public callback leg is answered by the
+	// admin service, which owns the pending login cache
 	mcpProxy := mcp.NewProxy(mcpStore, log, nil)
 	mcpProxy.Tools = webTools
+	mcpProxy.MCPOAuth = mcpOAuthSvc
 	if host != nil {
-		mcpProxy.Plugins = host
 		mcpProxy.Transforms = host
 	}
 	srv := &httpapi.Server{
@@ -1237,8 +1264,7 @@ func manifestOfHost(host *pluginrt.Host, pluginID string) pluginrt.Manifest {
 //     nothing — it must never fall into the legacy unrestricted branch.
 //   - any other plugin with configGroups keeps that whitelist; a plugin
 //     with neither declaration keeps the legacy unrestricted default,
-//     which existing plugins such as mcp-oauth depend on for their
-//     MCP_OAUTH_* keys.
+//     which older plugins with no declarations at all rely on.
 //
 // Past the plugin's own whitelist, the host-wide secret registry still
 // applies: a key another loaded plugin declares secret, or a built-in

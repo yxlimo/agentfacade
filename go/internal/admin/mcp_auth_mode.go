@@ -15,8 +15,8 @@ import (
 	"agentfacade/internal/store"
 )
 
-// oauth plugin store keys (mcp-oauth README): the session lives under the
-// standard session:provider slot, client registrations under oauth:client.
+// Core MCP OAuth store keys: the session lives under the standard
+// session:provider slot, client registrations under oauth:client.
 const (
 	oauthSessionPrefix = "session:provider:"
 	oauthClientPrefix  = "oauth:client:"
