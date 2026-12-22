@@ -977,23 +977,23 @@ func isLoopbackHostname(hostname string) bool {
 	return false
 }
 
-// usableOriginRedirect only trusts an origin an authorization server can
-// safely redirect back to: https, or http on a loopback host. A panel on
-// a LAN IP over plain http cannot be a registered redirect URI
+// usableOriginRedirect builds the callback from the origin the operator
+// actually used to open the panel, whatever its host or scheme: the
+// authorization server registers exactly the domain the browser visits, so
+// the redirect lands back on the same gateway. It only validates that the
+// origin is an absolute http(s) URL with a host
 func usableOriginRedirect(origin string) string {
 	if origin == "" {
 		return ""
 	}
-	u, err := url.Parse(origin)
-	if err != nil {
+	u, err := url.Parse(strings.TrimSpace(origin))
+	if err != nil || u.Host == "" {
 		return ""
 	}
-	base := strings.TrimRight(origin, "/")
-	switch {
-	case u.Scheme == "https" && u.Host != "":
-		return base + "/mcp/oauth/callback"
-	case u.Scheme == "http" && u.Host != "" && isLoopbackHostname(u.Hostname()):
-		return base + "/mcp/oauth/callback"
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return ""
 	}
-	return ""
+	base := scheme + "://" + u.Host
+	return base + "/mcp/oauth/callback"
 }

@@ -220,6 +220,38 @@ func (s *Service) buildMCPClient(r *http.Request, scrub func(string) string) (*m
 	return client, nil
 }
 
+// panelOriginOf returns the origin the operator used to open the panel:
+// the browser's Origin header when present, otherwise the forwarded or
+// direct host with the forwarded/TLS scheme. OAuth callbacks must land on
+// that same domain, not on a hardcoded localhost
+func panelOriginOf(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+		return origin
+	}
+	host := strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
+	if host == "" {
+		host = strings.TrimSpace(r.Host)
+	}
+	if host == "" {
+		return ""
+	}
+	proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))
+	if i := strings.IndexByte(proto, ','); i >= 0 {
+		proto = strings.TrimSpace(proto[:i])
+	}
+	if proto == "" {
+		if r.TLS != nil {
+			proto = "https"
+		} else {
+			proto = "http"
+		}
+	}
+	return proto + "://" + host
+}
+
 // buildRegistry freezes the tool snapshot for one run: web availability and
 // MCP tool catalogs are captured now; later config changes do not alter it.
 func (s *Service) buildRegistry(ctx context.Context, r *http.Request, out *outputStore, scrub func(string) string) (*Registry, *mcpClient, error) {
@@ -319,7 +351,7 @@ func (s *Service) buildRegistry(ctx context.Context, r *http.Request, out *outpu
 
 	if s.Admin != nil {
 		s.registerMCPAdminTools(reg)
-		s.registerMCPAccountTools(reg, r.Header.Get("Origin"))
+		s.registerMCPAccountTools(reg, panelOriginOf(r))
 	}
 	s.registerPluginTools(reg)
 	return reg, client, nil

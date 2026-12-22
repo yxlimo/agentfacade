@@ -89,6 +89,29 @@ func TestBuildRegistryPassesOriginToMCPLoginTools(t *testing.T) {
 		t.Fatalf("begin origin = %q, want panel origin", admin.beginOrigin)
 	}
 }
+
+func TestBuildRegistryDerivesOriginFromForwardedHost(t *testing.T) {
+	admin := &fakeAdmin{}
+	svc := &Service{Admin: admin}
+	req := httptest.NewRequest("POST", "/admin/chat/stream", nil)
+	req.Host = "panel.example:6450"
+	req.Header.Set("X-Forwarded-Proto", "https, http")
+	req.Header.Set("X-Forwarded-Host", "panel.example")
+	reg, _, err := svc.buildRegistry(context.Background(), req, nil, func(s string) string { return s })
+	if err != nil {
+		t.Fatalf("buildRegistry: %v", err)
+	}
+	tool, ok := reg.byName["mcp_begin_login"]
+	if !ok {
+		t.Fatal("mcp_begin_login missing from buildRegistry")
+	}
+	if _, isErr := tool.execute(context.Background(), json.RawMessage(`{"serverId":"scys-mcp","accountId":"acct-1"}`)); isErr {
+		t.Fatal("mcp_begin_login returned an error")
+	}
+	if admin.beginOrigin != "https://panel.example" {
+		t.Fatalf("begin origin = %q, want forwarded origin", admin.beginOrigin)
+	}
+}
 func TestChatSystemPromptGuidesPanelMCPOAuth(t *testing.T) {
 	reg := newRegistry()
 	svc := &Service{Admin: &fakeAdmin{}}

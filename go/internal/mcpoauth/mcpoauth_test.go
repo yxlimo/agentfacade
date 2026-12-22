@@ -460,10 +460,10 @@ func TestBeginRedirectURISelection(t *testing.T) {
 			want:   "http://localhost:3000/mcp/oauth/callback",
 		},
 		{
-			name:       "lan http origin falls back to configured redirect",
+			name:       "plain http domain origin wins over configured redirect",
 			origin:     "http://panel.example:6450",
 			configured: "https://gateway.example/mcp/oauth/callback",
-			want:       "https://gateway.example/mcp/oauth/callback",
+			want:       "http://panel.example:6450/mcp/oauth/callback",
 		},
 		{
 			name:    "handoff only falls back to loopback",
