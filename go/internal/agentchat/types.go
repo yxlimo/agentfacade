@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"sync"
 	"time"
 
 	"agentfacade/internal/ir"
@@ -142,23 +143,33 @@ type PluginOps interface {
 // Service is the built-in agent chat backend: fixed tool snapshot, bounded
 // agent loop, SSE output.
 type Service struct {
-	Models        ModelStreamer
-	Store         Store
-	Admin         Admin
-	Plugins       PluginOps
-	PluginDir     string
-	WebAccess     WebAccess
-	OutputDir     string
-	ChatDir       string
+	Models    ModelStreamer
+	Store     Store
+	Admin     Admin
+	Plugins   PluginOps
+	PluginDir string
+	WebAccess WebAccess
+	OutputDir string
+	ChatDir   string
 	// CacheKeep is the persistent kept-session face (task #28); nil disables
 	// the cache-keep endpoints and scheduler instead of panicking.
 	CacheKeep CacheKeepStore
 	// CacheKeepInterval overrides the heartbeat interval; zero resolves
 	// FACADE_CHAT_CACHE_KEEP_INTERVAL_MS, then the 240s default.
 	CacheKeepInterval time.Duration
-	ToolTimeout   time.Duration
-	ExecutionMode string
-	Logger        logger
+	ToolTimeout       time.Duration
+	// sessionLocks serializes transcript file mutations per session id
+	// because a rename appends to the file it read while a save rewrites
+	// the whole file from its own prior read, so interleaving the two
+	// loses whichever landed first
+	sessionLocksMu sync.Mutex
+	sessionLocks   map[string]*sync.Mutex
+	// legacyJSONWarnOnce guards the one-time legacy .json warning in list
+	// because the panel and the cache-keep scheduler list repeatedly and
+	// a per-list warning would spam the log
+	legacyJSONWarnOnce sync.Once
+	ExecutionMode      string
+	Logger             logger
 
 	ScrubCredential  func(text string, values []string) string
 	CredentialValues func(ctx context.Context) []string

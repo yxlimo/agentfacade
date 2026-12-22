@@ -117,6 +117,10 @@ func (s *Service) serveSessionRename(w http.ResponseWriter, r *http.Request, id 
 		writeJSONError(w, http.StatusBadRequest, "invalid_request_error", "invalid session id")
 		return
 	}
+	// Serialize against save and close on this session so the leaf read
+	// and the session_info append stay atomic as a unit
+	unlock := s.lockChatSession(id)
+	defer unlock()
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -229,11 +233,19 @@ func (s *Service) listActiveChatSessions() ([]chatSessionSummary, error) {
 		}
 		return nil, err
 	}
+	legacyJSON := 0
 	for _, entry := range entries {
 		if entry.IsDir() {
 			continue
 		}
 		name := entry.Name()
+		// Legacy pre-jsonl transcripts are counted for the one-time
+		// warning after the loop but never listed, migrated or deleted,
+		// because not migrating them is the settled product decision
+		if strings.HasPrefix(name, "chat-") && strings.HasSuffix(name, ".json") {
+			legacyJSON++
+			continue
+		}
 		if !strings.HasPrefix(name, "chat-") || !strings.HasSuffix(name, ".jsonl") {
 			continue
 		}
@@ -241,7 +253,7 @@ func (s *Service) listActiveChatSessions() ([]chatSessionSummary, error) {
 		if !validChatSessionID(stem) {
 			continue
 		}
-		rec, err := readChatSessionFile(filepath.Join(dir, name))
+		rec, err := readChatSessionFileWithLog(filepath.Join(dir, name), s.sessionParseLog())
 		if err != nil {
 			// One corrupt transcript must not hide every other session
 			continue
@@ -260,6 +272,14 @@ func (s *Service) listActiveChatSessions() ([]chatSessionSummary, error) {
 			CreatedAt:    rec.CreatedAt,
 			UpdatedAt:    rec.UpdatedAt,
 			MessageCount: len(rec.Messages),
+		})
+	}
+	if legacyJSON > 0 {
+		// Warn once per service because the panel and the cache-keep
+		// scheduler list repeatedly; the count still tells the operator
+		// how many legacy transcripts exist without migrating them
+		s.legacyJSONWarnOnce.Do(func() {
+			s.runLogger().Warn("agentchat legacy chat session files ignored (not migrated)", "count", legacyJSON)
 		})
 	}
 	sort.SliceStable(sessions, func(i, j int) bool {
@@ -295,7 +315,7 @@ func (s *Service) serveSessionRead(w http.ResponseWriter, _ *http.Request, id st
 		writeJSONError(w, http.StatusInternalServerError, "internal_error", "cannot read chat session")
 		return
 	}
-	rec, err := readChatSessionFile(path)
+	rec, err := readChatSessionFileWithLog(path, s.sessionParseLog())
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "internal_error", "cannot read chat session")
 		return
@@ -331,6 +351,10 @@ func (s *Service) serveSessionClose(w http.ResponseWriter, r *http.Request, id s
 		writeJSONError(w, http.StatusBadRequest, "invalid_request_error", "invalid session id")
 		return
 	}
+	// Serialize against save and rename on this session so the archive
+	// move cannot interleave a rewrite or an append of the active file
+	unlock := s.lockChatSession(id)
+	defer unlock()
 	if _, err := os.Stat(src); err != nil {
 		if os.IsNotExist(err) {
 			writeJSONError(w, http.StatusNotFound, "invalid_request_error", "chat session not found")
@@ -360,11 +384,15 @@ func (s *Service) serveSessionClose(w http.ResponseWriter, r *http.Request, id s
 	writeJSONResponse(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }
 func readChatSessionFile(path string) (chatSessionRecord, error) {
+	return readChatSessionFileWithLog(path, nil)
+}
+
+func readChatSessionFileWithLog(path string, log *piParseLog) (chatSessionRecord, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return chatSessionRecord{}, err
 	}
-	rec, _, _, err := parseChatSessionJSONL(data)
+	rec, _, _, err := parseChatSessionJSONLWithLog(data, log)
 	if err != nil {
 		return chatSessionRecord{}, err
 	}

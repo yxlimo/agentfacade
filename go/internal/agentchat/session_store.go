@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -177,10 +178,13 @@ func piAssistantStopReason(parts []ChatPart) string {
 // inside a ToolResultMessage content part: plain text, never the JSON
 // encoding of the value, because pi consumers read the text field directly
 func piToolResultText(part ChatPart) string {
-	if part.Text != "" {
-		return part.Text
+	// Result is authoritative because it carries the structured value the
+	// replay path reads; Text is only a display copy that can go stale, so
+	// preferring Text would silently replace the real result on disk
+	if hasResult(part.Result) {
+		return rawResultText(part.Result)
 	}
-	return rawResultText(part.Result)
+	return part.Text
 }
 
 // piToolResultRaw rebuilds the stored result from pi tool-result text so
@@ -236,20 +240,43 @@ func chatMessageToPiMessages(msg ChatMessage, model string, ts int64) []piMessag
 				if err != nil {
 					args = json.RawMessage(`{}`)
 				}
+				// An empty call id can never be matched by a separate
+				// toolResult entry on read-back, so splitting the result
+				// out would turn this turn into an assistant message plus
+				// a stray tool message; carry the result inline on the
+				// call instead, which the reader reattaches to this part
+				var inlineResult json.RawMessage
+				if part.ToolCallID == "" {
+					switch {
+					case hasResult(part.Result):
+						inlineResult = part.Result
+					case part.Text != "":
+						inlineResult = piToolResultRaw(part.Text)
+					}
+				}
 				raw, _ := json.Marshal(struct {
 					Type      string          `json:"type"`
 					ID        string          `json:"id"`
 					Name      string          `json:"name"`
 					Arguments json.RawMessage `json:"arguments"`
-				}{Type: "toolCall", ID: part.ToolCallID, Name: part.ToolName, Arguments: args})
+					Result    json.RawMessage `json:"result,omitempty"`
+					IsError   bool            `json:"isError,omitempty"`
+				}{Type: "toolCall", ID: part.ToolCallID, Name: part.ToolName, Arguments: args, Result: inlineResult, IsError: part.IsError && inlineResult != nil})
 				content = append(content, raw)
-				if hasResult(part.Result) || part.Text != "" {
+				if inlineResult == nil && (hasResult(part.Result) || part.Text != "") {
 					resultPart := part
 					resultPart.Type = "tool-result"
 					results = append(results, piToolResultMessage(resultPart, ts))
 				}
 			case "tool-result":
-				results = append(results, piToolResultMessage(part, ts))
+				if part.ToolCallID == "" {
+					// Same empty-id reasoning as calls above: keep the
+					// part inside this turn instead of splitting it into
+					// a standalone tool message on read-back
+					content = append(content, piInlineToolResultPart(part))
+				} else {
+					results = append(results, piToolResultMessage(part, ts))
+				}
 			default:
 				content = append(content, piPreservedPart(part))
 			}
@@ -313,6 +340,25 @@ func piUserContent(parts []ChatPart) json.RawMessage {
 	return raw
 }
 
+// piInlineToolResultPart renders an empty-id tool-result part inside an
+// assistant turn without splitting it into a separate toolResult entry,
+// because read-back could never match the empty id to a call; the part
+// keeps its text, result and error flag so the turn round-trips intact
+func piInlineToolResultPart(part ChatPart) json.RawMessage {
+	var result json.RawMessage
+	if hasResult(part.Result) {
+		result = part.Result
+	}
+	raw, _ := json.Marshal(struct {
+		Type     string          `json:"type"`
+		ToolName string          `json:"toolName,omitempty"`
+		Text     string          `json:"text"`
+		Result   json.RawMessage `json:"result,omitempty"`
+		IsError  bool            `json:"isError,omitempty"`
+	}{Type: "toolResult", ToolName: part.ToolName, Text: piToolResultText(part), Result: result, IsError: part.IsError})
+	return raw
+}
+
 // piPreservedPart re-emits a non-text part from the raw JSON a caller kept
 // in Result when its type matches, so a part this gateway does not model
 // natively is written back as itself instead of an empty text part
@@ -329,12 +375,52 @@ func piPreservedPart(part ChatPart) json.RawMessage {
 	return raw
 }
 
+// piParseLog carries optional diagnostics for lossy read-back conversions
+// so dropping a part or a duplicate result is visible in the logs instead
+// of silent. A nil log (or nil warn func) stays silent, which is how the
+// internal preservation reads in save and cache-keep avoid warning on
+// every turn for a conversion they immediately discard anyway
+type piParseLog struct {
+	warn    func(msg string, args ...any)
+	dropped map[string]struct{}
+}
+
+func (l *piParseLog) droppedPart(partType string) {
+	if l == nil || l.warn == nil {
+		return
+	}
+	if l.dropped == nil {
+		l.dropped = make(map[string]struct{})
+	}
+	if _, seen := l.dropped[partType]; seen {
+		return
+	}
+	l.dropped[partType] = struct{}{}
+	l.warn("agentchat chat session dropped unsupported part on read", "partType", partType)
+}
+
+func (l *piParseLog) duplicateToolResult(toolCallID string) {
+	if l == nil || l.warn == nil {
+		return
+	}
+	l.warn("agentchat chat session dropped duplicate tool result on read", "toolCallId", toolCallID)
+}
+
+// sessionParseLog builds the per-read piParseLog for panel-facing reads so
+// each read warns once per unsupported part type it actually dropped
+func (s *Service) sessionParseLog() *piParseLog {
+	return &piParseLog{warn: s.runLogger().Warn}
+}
+
 // piContentParts converts pi content (bare string or part array) back into
 // wire parts; assistant thinking becomes the wire reasoning part and
 // toolCall becomes the wire tool-call part, while part types the wire
 // shape cannot carry (image) are dropped here because keeping them would
-// make the read-back session fail replay validation on the next chat turn
-func piContentParts(raw json.RawMessage) []ChatPart {
+// make the read-back session fail replay validation on the next chat turn;
+// the drop warns once per part type through piParseLog when the caller
+// passes one, so a transcript losing parts on read is visible in the logs
+
+func piContentPartsWithLog(raw json.RawMessage, log *piParseLog) []ChatPart {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		return nil
@@ -393,10 +479,17 @@ func piContentParts(raw json.RawMessage) []ChatPart {
 			}
 			parts = append(parts, part)
 		case "toolResult", "tool-result":
-			parts = append(parts, ChatPart{Type: "tool-result", ToolCallID: p.ToolCallID, ToolName: p.ToolName, Text: p.Text, IsError: p.IsError})
+			part := ChatPart{Type: "tool-result", ToolCallID: p.ToolCallID, ToolName: p.ToolName, Text: p.Text, IsError: p.IsError}
+			if hasResult(p.Result) {
+				part.Result = append(json.RawMessage(nil), p.Result...)
+			}
+			parts = append(parts, part)
 		default:
 			// no wire field exists for this part type, so it cannot be
-			// represented without breaking replay of the whole session
+			// represented without breaking replay of the whole session;
+			// the drop still warns once per type because write-back keeps
+			// such parts on disk and silence here hides the loss
+			log.droppedPart(p.Type)
 			continue
 		}
 	}
@@ -438,7 +531,8 @@ func piToolResultPartsText(raw json.RawMessage) string {
 // message with a tool-result part so no result is ever dropped on read
 // it finds the newest still-unmatched call because a cancelled turn can
 // leave a call without a result and a later retry may reuse the same id
-func mergePiToolResult(messages *[]ChatMessage, m piMessage) {
+
+func mergePiToolResultWithLog(messages *[]ChatMessage, m piMessage, log *piParseLog) {
 	text := piToolResultPartsText(m.Content)
 	resultRaw := piToolResultRaw(text)
 	// an empty id can never be matched to a call, so it stays standalone
@@ -457,8 +551,10 @@ func mergePiToolResult(messages *[]ChatMessage, m piMessage) {
 			}
 		}
 	}
-	// no unmatched call: fall back to the newest matching call so a
-	// duplicate result still lands on its call instead of duplicating
+	// every matching call already carries a result, so this entry is a
+	// duplicate of one already merged: keep the first result and drop
+	// this one instead of overwriting, because a re-emitted result must
+	// not rewrite the result the call originally completed with
 	for i := len(*messages) - 1; i >= 0; i-- {
 		msg := &(*messages)[i]
 		if msg.Role != "assistant" {
@@ -467,8 +563,7 @@ func mergePiToolResult(messages *[]ChatMessage, m piMessage) {
 		for j := len(msg.Content) - 1; j >= 0; j-- {
 			part := &msg.Content[j]
 			if part.Type == "tool-call" && m.ToolCallID != "" && part.ToolCallID == m.ToolCallID {
-				part.Result = resultRaw
-				part.IsError = m.IsError
+				log.duplicateToolResult(m.ToolCallID)
 				return
 			}
 		}
@@ -602,6 +697,10 @@ func marshalChatSessionJSONL(rec chatSessionRecord) ([]byte, error) {
 // list/read can treat the whole file as damaged. It also returns the leaf
 // entry id and the entry count so rename can append a chained session_info
 func parseChatSessionJSONL(data []byte) (chatSessionRecord, string, int, error) {
+	return parseChatSessionJSONLWithLog(data, nil)
+}
+
+func parseChatSessionJSONLWithLog(data []byte, log *piParseLog) (chatSessionRecord, string, int, error) {
 	lines := strings.Split(string(data), "\n")
 	rec := chatSessionRecord{Version: chatSessionVersion, Messages: []ChatMessage{}}
 	headerSeen := false
@@ -648,9 +747,9 @@ func parseChatSessionJSONL(data []byte) (chatSessionRecord, string, int, error) 
 					updated = ts
 				}
 				if entry.Message.Role == "toolResult" {
-					mergePiToolResult(&rec.Messages, *entry.Message)
+					mergePiToolResultWithLog(&rec.Messages, *entry.Message, log)
 				} else if entry.Message.Role != "" {
-					parts := piContentParts(entry.Message.Content)
+					parts := piContentPartsWithLog(entry.Message.Content, log)
 					if parts == nil {
 						parts = []ChatPart{}
 					}
@@ -686,6 +785,28 @@ func parseChatSessionJSONL(data []byte) (chatSessionRecord, string, int, error) 
 	return rec, leaf, entryCount, nil
 }
 
+// lockChatSession serializes every mutation of one session transcript
+// (save rewrite, rename append, archive move) because rename appends a
+// session_info line to the file it read while save rewrites the whole
+// file from its own prior read: without the lock, a rename landing
+// between a save's prior read and its atomic replace is silently lost.
+// Locks are never evicted because dropping one races its waiters, and
+// the map grows by one small mutex per session id ever mutated
+func (s *Service) lockChatSession(id string) func() {
+	s.sessionLocksMu.Lock()
+	if s.sessionLocks == nil {
+		s.sessionLocks = make(map[string]*sync.Mutex)
+	}
+	lock, ok := s.sessionLocks[id]
+	if !ok {
+		lock = &sync.Mutex{}
+		s.sessionLocks[id] = lock
+	}
+	s.sessionLocksMu.Unlock()
+	lock.Lock()
+	return lock.Unlock
+}
+
 // saveChatSession writes one session JSONL document atomically with
 // owner-only permissions. Persistence failures are logged but never fail
 // the chat turn. A prior title and creation time survive the rewrite
@@ -695,6 +816,10 @@ func (s *Service) saveChatSession(id, model string, messages []ChatMessage) {
 	if dir == "" || !validChatSessionID(id) {
 		return
 	}
+	// Serialize against rename and close on this session so the prior
+	// read below and the atomic replace stay atomic as a unit
+	unlock := s.lockChatSession(id)
+	defer unlock()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		s.runLogger().Warn("agentchat session mkdir failed", "sessionId", id, "error", err.Error())
 		return
