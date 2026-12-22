@@ -1,0 +1,4 @@
+packages:
+  - "plugins/*"
+  - "tools/plugin-test-sdk"
+linkWorkspacePackages: true

@@ -60,4 +60,4 @@ cd plugins/mcp-oauth && npm test
 ```
 
 插件源码在 Go 宿主的 moejs 运行时里执行；`test/oauth.e2e.mjs` 用
-`tools/plugin-test-sdk` 起本地假授权服务器，不访问外网。
+`agentfacade-plugin-test-sdk` 起本地假授权服务器，不访问外网。

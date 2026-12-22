@@ -6,5 +6,8 @@
   "description": "AgentFacade Qoder (global) plugin repository",
   "scripts": {
     "test": "node --test test/*.e2e.mjs"
+  },
+  "devDependencies": {
+    "agentfacade-plugin-test-sdk": "^0.1.0"
   }
 }

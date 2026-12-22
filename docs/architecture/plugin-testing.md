@@ -28,8 +28,10 @@ plugins/<id>/
 
 规则：
 
-- 插件测试只依赖测试 SDK `agentfacade-plugin-test-sdk`（`tools/plugin-test-sdk`
-  里的独立包，后续发布成 npm 包），不依赖宿主源码路径。
+- 插件测试只依赖测试 SDK 包 `agentfacade-plugin-test-sdk`：在插件 `package.json`
+  声明为 devDependency，并按包名 import；不写宿主源码相对路径。宿主仓库根是
+  pnpm workspace，只负责把 `tools/plugin-test-sdk` 本地链接进各插件；独立插件
+  仓库安装发布包即可。
 - **不要把插件源码 `import` 进 Node 测试**，也不要手写 host 桩对象。Node 里
   有 `setTimeout`、能随意 mock `host`，这会把宿主原语缺失（例如以前没有
   `host.sleep`）掩盖成“测试是绿的、真实宿主是红的”。

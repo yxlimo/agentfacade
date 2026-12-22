@@ -136,6 +136,10 @@ FACADE_DATA_DIR="$tmp" CGO_ENABLED=0 go vet ./...
 FACADE_DATA_DIR="$tmp" CGO_ENABLED=0 go test -count=1 ./...
 '''
 
+[tasks."plugins:install"]
+description = "Link the plugin workspaces and the shared test SDK package"
+run = "pnpm install --offline --frozen-lockfile --ignore-scripts"
+
 [tasks."test:plugin:sdk"]
 description = "Run the plugin test SDK end-to-end smoke (real runner + local fake upstream)"
 run = '''
@@ -153,6 +157,9 @@ set -euo pipefail
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 (cd go && CGO_ENABLED=0 go build -o "$tmp/agentfacade-plugin-test" ./cmd/agentfacade-plugin-test)
+if [ ! -e node_modules/agentfacade-plugin-test-sdk ]; then
+  pnpm install --offline --frozen-lockfile --ignore-scripts
+fi
 for dir in plugins/*/; do
   [ -f "$dir/package.json" ] || continue
   echo "── ${dir%/} ──"

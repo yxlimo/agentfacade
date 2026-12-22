@@ -10,10 +10,9 @@
 
 - 插件代码只在 Go 宿主进程的 moejs 运行时里执行；Node 测试**不 import**
   `index.js`，也不手写 `host` 桩。
-- 测试只依赖测试包 `agentfacade-plugin-test-sdk`（本仓库内经
-  `test/harness.mjs` 相对 import `../../../tools/plugin-test-sdk/index.mjs`；
-  独立仓库把 devDependency 指向发布包，并设置
-  `AGENTFACADE_PLUGIN_TEST_BIN=/path/to/agentfacade-plugin-test`）。
+- 测试只依赖测试包 `agentfacade-plugin-test-sdk`：`test/harness.mjs` 按包名导入，
+  `package.json` 声明为 devDependency；不在插件里写宿主源码相对路径。独立仓库安装
+  该包并设置 `AGENTFACADE_PLUGIN_TEST_BIN=/path/to/agentfacade-plugin-test`。
 - 测试不跨插件相对 import，不访问外网；假上游全部监听 `127.0.0.1`。
 - 文件布局：`index.js`（插件入口）、`package.json`（`npm test` 脚本与 SDK
   devDependency）、`test/harness.mjs`（SDK 薄封装）、`test/*.e2e.mjs`（真实运行时

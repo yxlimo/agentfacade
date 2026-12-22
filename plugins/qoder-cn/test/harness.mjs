@@ -4,7 +4,7 @@
 // local 127.0.0.1 fake upstream.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { startPluginTest, startFakeUpstream } from "../../../tools/plugin-test-sdk/index.mjs";
+import { startPluginTest, startFakeUpstream } from "agentfacade-plugin-test-sdk";
 
 export const PLUGIN_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const NOW = 1700000000000;

@@ -64,13 +64,14 @@ test("loginFlow.poll 一轮返回 pending，第二轮 approved", async () => {
     "test": "node --test test/*.e2e.mjs"
   },
   "devDependencies": {
-    "agentfacade-plugin-test-sdk": "file:../agentfacade/tools/plugin-test-sdk"
+    "agentfacade-plugin-test-sdk": "^0.1.0"
   }
 }
 ```
 
-独立仓库发布后把 `devDependencies` 指向发布包，并把环境变量
-`AGENTFACADE_PLUGIN_TEST_BIN` 指向宿主发布的 `agentfacade-plugin-test` 二进制：
+在宿主仓库根运行时由 pnpm workspace 把 `agentfacade-plugin-test-sdk` 本地链接给
+每个插件；独立插件仓库安装发布包。再把环境变量 `AGENTFACADE_PLUGIN_TEST_BIN`
+指向宿主发布的 `agentfacade-plugin-test` 二进制：
 
 ```bash
 AGENTFACADE_PLUGIN_TEST_BIN=/path/to/agentfacade-plugin-test npm test

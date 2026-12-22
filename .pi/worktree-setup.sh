@@ -38,6 +38,7 @@ install_one() {
 	return 1
 }
 
+install_one .
 install_one e2e
 install_one web
 

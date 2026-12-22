@@ -176,7 +176,7 @@ secret 字段，出站请求的密钥由宿主按 `manifest.auth` 注入；`allo
 
 - 运行器：`agentfacade-plugin-test`（`go/cmd/agentfacade-plugin-test`），用生产同一个
   `pluginrt.Host` 加载插件，测试模式只额外打开临时数据目录与 `AllowInternal`。
-- 测试包：`tools/plugin-test-sdk` 的 `startPluginTest` / `callMulti` / `callStream` /
+- 测试包：`agentfacade-plugin-test-sdk`（宿主仓库内位于 `tools/plugin-test-sdk`）的 `startPluginTest` / `callMulti` / `callStream` /
   `startFakeUpstream` / `storeGet` / `configSet` / `clockAdvance` 等；`callMulti` 的
   第二个参数按位置展开给钩子，第三个参数是测试账号上下文（`{accountId}`），模拟
   并发登录时把 `loginId`/`ticket` 放进给钩子的 `ctx` 参数。

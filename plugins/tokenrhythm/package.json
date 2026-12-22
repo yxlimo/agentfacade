@@ -8,6 +8,6 @@
     "test": "node --test test/*.e2e.mjs"
   },
   "devDependencies": {
-    "agentfacade-plugin-test-sdk": "file:../../../tools/plugin-test-sdk"
+    "agentfacade-plugin-test-sdk": "^0.1.0"
   }
 }

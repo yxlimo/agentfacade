@@ -1,0 +1,6 @@
+{
+  "name": "agentfacade",
+  "private": true,
+  "description": "Workspace root for plugin repositories and the shared plugin test SDK",
+  "type": "module"
+}

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import {
   startPluginTest,
   startFakeUpstream,
-} from "../../../tools/plugin-test-sdk/index.mjs";
+} from "agentfacade-plugin-test-sdk";
 
 export const PLUGIN_DIR = fileURLToPath(new URL("..", import.meta.url));
 

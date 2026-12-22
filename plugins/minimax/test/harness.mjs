@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { startPluginTest, startFakeUpstream } from "../../../tools/plugin-test-sdk/index.mjs";
+import { startPluginTest, startFakeUpstream } from "agentfacade-plugin-test-sdk";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const PLUGIN_DIR = path.resolve(HERE, "..");

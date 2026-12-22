@@ -9,8 +9,8 @@
 测试用宿主的 `agentfacade-plugin-test` 运行器在**真实 `pluginrt` / moejs 运行时**里
 加载本插件，Node 只负责编排和断言：
 
-- `test/harness.mjs` 从仓库根 `tools/plugin-test-sdk/index.mjs` 引入
-  `startPluginTest` / `startFakeUpstream`（`../../../tools/plugin-test-sdk/index.mjs`）；
+- `test/harness.mjs` 从 `agentfacade-plugin-test-sdk` 包引入
+  `startPluginTest` / `startFakeUpstream`（package.json 的 devDependency）；
 - 测试不 `import` 插件源码到 Node，也不手写 host 桩；插件所有 hook 都由运行器在 Go
   宿主进程里执行；
 - 所有上游请求打到 `127.0.0.1` 的本地假上游（测试模式打开 `AllowInternal`），
