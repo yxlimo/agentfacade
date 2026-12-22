@@ -122,3 +122,22 @@ func SelectScheduleTarget(rules []store.AggregateScheduleRuleRow, fallback *stor
 	}
 	return store.AggregateTargetRow{}, false, false
 }
+
+// SelectAvailableScheduleTarget picks the first matching rule whose
+// target is available, then the fallback when it is available. A nil
+// available predicate accepts every target. matched=false with a
+// non-nil fallback means the fallback carried the pick
+func SelectAvailableScheduleTarget(rules []store.AggregateScheduleRuleRow, fallback *store.AggregateTargetRow, now time.Time, available func(store.AggregateTargetRow) bool) (target store.AggregateTargetRow, matched bool, ok bool) {
+	accept := func(t store.AggregateTargetRow) bool {
+		return available == nil || available(t)
+	}
+	for _, r := range rules {
+		if ScheduleRuleMatches(r, now) && accept(r.Target) {
+			return r.Target, true, true
+		}
+	}
+	if fallback != nil && accept(*fallback) {
+		return *fallback, false, true
+	}
+	return store.AggregateTargetRow{}, false, false
+}

@@ -1,7 +1,9 @@
 package store
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"testing"
 	"time"
 )
@@ -97,5 +99,39 @@ func TestAggregateScheduleAndNestedRoundTrip(t *testing.T) {
 	}
 	if len(got.Targets) != 1 || got.Targets[0].Group != "plat-day" {
 		t.Fatalf("targets after re-save = %+v, want plat-day target", got.Targets)
+	}
+}
+
+// TestCorruptScheduleConfigWarnsAndReadsNil pins S5: a corrupt
+// schedule_config keeps the nil read semantics, but the parse failure
+// is warned about instead of vanishing silently.
+func TestCorruptScheduleConfigWarnsAndReadsNil(t *testing.T) {
+	s := openMigrated(t)
+	ctx := context.Background()
+	now := time.Now()
+	if err := s.SaveAggregateModel(ctx, AggregateModelRow{
+		ID: "day-night", Enabled: true, Strategy: "schedule",
+		ScheduleRules:    []AggregateScheduleRuleRow{{Weekdays: []int{1}, Start: "09:00", End: "18:00", Target: AggregateTargetRow{Group: "plat-day", UpstreamModel: "up-day", Enabled: true}}},
+		ScheduleFallback: &AggregateTargetRow{Group: "plat-night", UpstreamModel: "up-night", Enabled: true},
+		CreatedAt:        now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("save schedule model: %v", err)
+	}
+	if _, err := s.db.ExecContext(ctx, "UPDATE aggregate_model SET schedule_config = ? WHERE id = ?", "{not-json", "day-night"); err != nil {
+		t.Fatalf("corrupt schedule_config: %v", err)
+	}
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	defer slog.SetDefault(prev)
+	got, found, err := s.GetAggregateModel(ctx, "day-night")
+	if err != nil || !found {
+		t.Fatalf("get corrupt schedule model: found=%v err=%v", found, err)
+	}
+	if got.ScheduleRules != nil || got.ScheduleFallback != nil {
+		t.Fatalf("corrupt schedule must read back nil, got rules=%+v fallback=%+v", got.ScheduleRules, got.ScheduleFallback)
+	}
+	if !bytes.Contains(buf.Bytes(), []byte("corrupt schedule_config")) {
+		t.Fatalf("corrupt schedule_config produced no warning, log = %q", buf.String())
 	}
 }

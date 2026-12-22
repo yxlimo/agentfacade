@@ -1049,21 +1049,21 @@ func targetBlockerOf(t store.AggregateTargetRow, av groupAvailability) adminv1.U
 	return adminv1.UnpublishedReason_UNPUBLISHED_REASON_UNSPECIFIED
 }
 
-// effectiveTargetsOf lists the targets a model can actually route to: its
-// stored targets, plus for schedule models every rule target and the
-// fallback (the rotation picks one at a time, but reachability and the
-// published verdict consider the whole rotation).
+// effectiveTargetsOf lists the targets a model can actually route to
+// under the same rule routing uses: a schedule model routes only through
+// its rules and fallback, so stored group targets never count here
 func effectiveTargetsOf(m store.AggregateModelRow) []store.AggregateTargetRow {
-	out := append([]store.AggregateTargetRow(nil), m.Targets...)
 	if m.Strategy == "schedule" {
+		out := []store.AggregateTargetRow{}
 		for _, r := range m.ScheduleRules {
 			out = append(out, r.Target)
 		}
 		if m.ScheduleFallback != nil {
 			out = append(out, *m.ScheduleFallback)
 		}
+		return out
 	}
-	return out
+	return append([]store.AggregateTargetRow(nil), m.Targets...)
 }
 
 func graphOf(models []store.AggregateModelRow) map[string]store.AggregateModelRow {
@@ -1082,7 +1082,7 @@ func targetRowKey(t store.AggregateTargetRow) string {
 }
 
 // leafTargetsOf expands nested and schedule targets down to direct
-// platform targets, cutting cycles and missing children silently: this
+// platform targets, cutting cycles and missing or disabled children silently: this
 // is a display/read model, routing has its own loud cycle error.
 func leafTargetsOf(m store.AggregateModelRow, graph map[string]store.AggregateModelRow, visited map[string]bool) []store.AggregateTargetRow {
 	if visited[m.ID] {
@@ -1099,7 +1099,7 @@ func leafTargetsOf(m store.AggregateModelRow, graph map[string]store.AggregateMo
 			continue
 		}
 		child, ok := graph[t.TargetModel]
-		if !ok {
+		if !ok || !child.Enabled {
 			continue
 		}
 		out = append(out, leafTargetsOf(child, graph, visited)...)
@@ -1371,7 +1371,13 @@ func (s *service) publishedToProto(ctx context.Context, st modelsStore, m store.
 	for _, u := range usage {
 		usageByKey[u.ModelID+"\x00"+u.Group+"\x00"+u.UpstreamModel] = u
 	}
-	for _, t := range m.Targets {
+	// Schedule models expose only their rules and fallback on the wire,
+	// matching what routing consults, so legacy stored targets stay hidden
+	protoTargets := m.Targets
+	if m.Strategy == "schedule" {
+		protoTargets = nil
+	}
+	for _, t := range protoTargets {
 		pt := &adminv1.PublishedTarget{
 			GroupName: t.Group, UpstreamModel: t.UpstreamModel, TargetModel: t.TargetModel,
 			Weight: int32(t.Weight), Enabled: t.Enabled,
@@ -1618,12 +1624,19 @@ func publishedTargetRow(id string, pos int, t *adminv1.PublishedTarget) (store.A
 		}
 		return store.AggregateTargetRow{TargetModel: nested, Weight: int64(t.GetWeight()), Position: int64(pos - 1), Enabled: t.GetEnabled()}, nil
 	}
+	group := strings.TrimSpace(t.GetGroupName())
+	if group == "" {
+		// An empty group would collide on the legacy target key and then
+		// be skipped silently at resolve time, so refuse it at save time
+		return store.AggregateTargetRow{}, modelErr(codeModelHasNoTarget, connect.CodeInvalidArgument,
+			fmt.Sprintf("model %s target %d has no platform group", id, pos))
+	}
 	up := strings.TrimSpace(t.GetUpstreamModel())
 	if up == "" {
 		return store.AggregateTargetRow{}, modelErr(codeModelMissingUpstream, connect.CodeInvalidArgument,
-			fmt.Sprintf("model %s target %d (%s) has no upstream model", id, pos, t.GetGroupName()))
+			fmt.Sprintf("model %s target %d (%s) has no upstream model", id, pos, group))
 	}
-	return store.AggregateTargetRow{Group: t.GetGroupName(), UpstreamModel: up, Weight: int64(t.GetWeight()), Position: int64(pos - 1), Enabled: t.GetEnabled()}, nil
+	return store.AggregateTargetRow{Group: group, UpstreamModel: up, Weight: int64(t.GetWeight()), Position: int64(pos - 1), Enabled: t.GetEnabled()}, nil
 }
 
 // validateNestedGraph checks every nested reference of the proposed model
@@ -1706,6 +1719,12 @@ func (s *service) SavePublishedModel(
 		strategy = "single"
 	}
 	targetsIn := model.GetTargets()
+	if strategy == "schedule" && len(targetsIn) > 0 {
+		// Schedule routing reads only rules plus fallback, so a stored
+		// target list would silently disagree with the wire read-back
+		return nil, modelErr(codeModelScheduleInvalid, connect.CodeInvalidArgument,
+			fmt.Sprintf("model %s uses schedule and must not carry stored targets", id))
+	}
 	if len(targetsIn) == 0 && strategy != "schedule" {
 		return nil, modelErr(codeModelHasNoTarget, connect.CodeInvalidArgument,
 			fmt.Sprintf("model %s has no target", id))

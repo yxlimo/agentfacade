@@ -12,6 +12,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1335,7 +1336,6 @@ func (s *Store) ListAggregateModels(ctx context.Context) ([]AggregateModelRow, e
 			r.ToolCall = &v
 		}
 		r.EffortOptions = parseEffortOptionsCol(effort)
-		r.EffortOptions = parseEffortOptionsCol(effort)
 		r.ScheduleRules, r.ScheduleFallback = parseScheduleConfig(scheduleCfg)
 		r.CreatedAt = time.UnixMilli(createdAt).UTC()
 		r.UpdatedAt = time.UnixMilli(updatedAt).UTC()
@@ -1460,6 +1460,9 @@ func parseScheduleConfig(col sql.NullString) ([]AggregateScheduleRuleRow, *Aggre
 	}
 	var cfg scheduleConfigJSON
 	if err := json.Unmarshal([]byte(col.String), &cfg); err != nil {
+		// Keep the nil semantics for corrupt rows, but never swallow the
+		// parse failure silently because the schedule would vanish quietly
+		slog.Warn("store: corrupt schedule_config ignored", "error", err.Error())
 		return nil, nil
 	}
 	var rules []AggregateScheduleRuleRow

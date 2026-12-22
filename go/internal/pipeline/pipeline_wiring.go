@@ -678,8 +678,10 @@ func (c *Catalog) aggregateTargets(ctx context.Context, name string) ([]Target, 
 					declaredByPlatform[t.Group] = appendUniqueString(declaredByPlatform[t.Group], t.UpstreamModel)
 				}
 			}
-			for _, at := range am.Targets {
-				declared(at)
+			if am.Strategy != "schedule" {
+				for _, at := range am.Targets {
+					declared(at)
+				}
 			}
 			for _, r := range am.ScheduleRules {
 				declared(r.Target)
@@ -744,9 +746,17 @@ func (r *aggResolver) expandModel(ctx context.Context, m store.AggregateModelRow
 	}
 	effective := m.Targets
 	if strategy == "schedule" {
-		sel, _, ok := SelectScheduleTarget(m.ScheduleRules, m.ScheduleFallback, r.c.now())
+		// Schedule models route only through rules plus fallback, so
+		// legacy stored group targets never carry traffic here
+		sel, _, ok := SelectAvailableScheduleTarget(m.ScheduleRules, m.ScheduleFallback, r.c.now(), r.scheduleTargetAvailable)
 		if !ok {
-			return nil, strategy, nil, nil, &ModelError{Status: 500, Type: "api_error", Message: fmt.Sprintf("schedule model %q has no fallback target", m.ID)}
+			diag, hasDiag := r.scheduleUnavailableDiag(m)
+			if !hasDiag {
+				return nil, strategy, nil, nil, &ModelError{Status: 500, Type: "api_error", Message: fmt.Sprintf("schedule model %q has no fallback target", m.ID)}
+			}
+			// Every candidate is unavailable, so the chosen candidate
+			// only carries its existing unavailable diagnosis downstream
+			sel = diag
 		}
 		effective = []store.AggregateTargetRow{sel}
 	}
@@ -781,6 +791,39 @@ func (r *aggResolver) expandModel(ctx context.Context, m store.AggregateModelRow
 		}
 	}
 	return targets, strategy, unreachable, emptyCatalog, nil
+}
+
+// scheduleTargetAvailable reports whether a schedule target can carry
+// traffic at selection time: the target itself must be enabled and a
+// nested target must point at an existing enabled child model
+func (r *aggResolver) scheduleTargetAvailable(t store.AggregateTargetRow) bool {
+	if !t.Enabled {
+		return false
+	}
+	if t.TargetModel != "" {
+		child, ok := r.modelsByID[t.TargetModel]
+		return ok && child.Enabled
+	}
+	return true
+}
+
+// scheduleUnavailableDiag picks the candidate whose existing diagnosis
+// should surface when every schedule candidate is unavailable: the
+// fallback when present, otherwise the last matching rule
+func (r *aggResolver) scheduleUnavailableDiag(m store.AggregateModelRow) (store.AggregateTargetRow, bool) {
+	var diag store.AggregateTargetRow
+	found := false
+	now := r.c.now()
+	for _, rule := range m.ScheduleRules {
+		if ScheduleRuleMatches(rule, now) {
+			diag = rule.Target
+			found = true
+		}
+	}
+	if m.ScheduleFallback != nil {
+		return *m.ScheduleFallback, true
+	}
+	return diag, found
 }
 
 type directDiag struct {

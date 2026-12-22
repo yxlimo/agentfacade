@@ -399,6 +399,12 @@ func (s *Server) recordAttempt(ctx context.Context, meta usageMeta, t pipeline.T
 	if errors.As(err, &mse) {
 		return
 	}
+	// A nested placeholder that never reached a leaf platform has no
+	// upstream to account against, so recording it would fabricate a
+	// static usage row for a pre-routing failure
+	if t.NestedModel != "" && t.Group == "" && t.UpstreamModel == "" {
+		return
+	}
 	upstreamID := t.Group
 	if upstreamID == "" {
 		upstreamID = t.PlatformID

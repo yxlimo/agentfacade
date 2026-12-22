@@ -103,3 +103,49 @@ func TestValidateScheduleRule(t *testing.T) {
 		}
 	}
 }
+
+// TestSelectAvailableScheduleTargetSkipsUnavailable pins the B1 selection
+// order: a matching rule whose target is unavailable (disabled direct
+// target, or nested target whose child is disabled) is skipped in favour
+// of the next matching rule and finally the fallback.
+func TestSelectAvailableScheduleTargetSkipsUnavailable(t *testing.T) {
+	now := atTime(1, 10, 0)
+	disabledDirect := store.AggregateTargetRow{Group: "plat-day", UpstreamModel: "up-day", Weight: 10, Enabled: false}
+	disabledNestedTarget := store.AggregateTargetRow{TargetModel: "child-off", Weight: 10, Enabled: true}
+	goodDay := store.AggregateTargetRow{Group: "plat-day", UpstreamModel: "up-day", Weight: 10, Enabled: true}
+	fallback := store.AggregateTargetRow{Group: "plat-night", UpstreamModel: "up-night", Weight: 10, Enabled: true}
+	available := func(tg store.AggregateTargetRow) bool {
+		if !tg.Enabled {
+			return false
+		}
+		if tg.TargetModel != "" {
+			return tg.TargetModel != "child-off"
+		}
+		return true
+	}
+	rules := []store.AggregateScheduleRuleRow{
+		{Weekdays: []int{1}, Start: "09:00", End: "18:00", Target: disabledDirect},
+		{Weekdays: []int{1}, Start: "09:00", End: "18:00", Target: disabledNestedTarget},
+		{Weekdays: []int{1}, Start: "09:00", End: "18:00", Target: goodDay},
+	}
+	got, matched, ok := SelectAvailableScheduleTarget(rules, &fallback, now, available)
+	if !ok || !matched || got.Group != "plat-day" || got.UpstreamModel != "up-day" {
+		t.Fatalf("selection = %+v matched=%v ok=%v, want the third matching good target", got, matched, ok)
+	}
+	// Only unavailable matching rules left: the fallback carries the pick
+	got, matched, ok = SelectAvailableScheduleTarget(rules[:2], &fallback, now, available)
+	if !ok || matched || got.Group != "plat-night" {
+		t.Fatalf("fallback selection = %+v matched=%v ok=%v, want plat-night fallback", got, matched, ok)
+	}
+	// Everything unavailable: nothing is selected
+	offFallback := fallback
+	offFallback.Enabled = false
+	if _, _, ok := SelectAvailableScheduleTarget(rules[:2], &offFallback, now, available); ok {
+		t.Fatal("all unavailable must select nothing")
+	}
+	// A nil availability predicate means every target is available
+	got, _, ok = SelectAvailableScheduleTarget(rules, &fallback, now, nil)
+	if !ok || got.Group != "plat-day" || got.Enabled {
+		t.Fatalf("nil predicate selection = %+v ok=%v, want first matching rule as-is", got, ok)
+	}
+}
