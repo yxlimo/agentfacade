@@ -339,16 +339,16 @@ test('聊天内置插件工具：plugin_write_file 真的落盘、plugin_read_fi
       case 2:
         return {
           kind: 'tool',
-          calls: [{ id: 'call_e2e_reload', name: 'plugin_reload', args: { id: 'mcp-oauth' } }],
+          calls: [{ id: 'call_e2e_reload', name: 'plugin_reload', args: { id: 'qiniu' } }],
         };
       default:
         return { kind: 'text', text: '插件工具都跑完了' };
     }
   });
   // 被 reload 的那个插件必须是启用态（关着的插件 Reload 会直接拒绝）。
-  const beforeState = await pluginStateOf('mcp-oauth');
+  const beforeState = await pluginStateOf('qiniu');
   try {
-    await adminRpc('SetPluginState', { pluginId: 'mcp-oauth', state: 'PLUGIN_STATE_ACTIVE' });
+    await adminRpc('SetPluginState', { pluginId: 'qiniu', state: 'PLUGIN_STATE_ACTIVE' });
     mkdirSync(PLUGIN_PROBE_DIR, { recursive: true });
     await seedChatModel({ modelId: MODEL_ID, platformId: PLATFORM_ID, upstreamBase: model.base });
 
@@ -378,7 +378,7 @@ test('聊天内置插件工具：plugin_write_file 真的落盘、plugin_read_fi
       }
     });
     // reload 的结果里带着被重载插件的快照（id 与启用态）。
-    await waitUntil(async () => (await pageText(browser)).includes('mcp-oauth'));
+    await waitUntil(async () => (await pageText(browser)).includes('qiniu'));
 
     // 模型看到的工具目录里确实有这三条插件工具。
     const declaredTools = (model.hits[0]?.json?.tools ?? [])
@@ -396,7 +396,7 @@ test('聊天内置插件工具：plugin_write_file 真的落盘、plugin_read_fi
     expect(log).toContain('plugin_reload');
   } finally {
     rmSync(PLUGIN_PROBE_DIR, { recursive: true, force: true });
-    await restorePluginState('mcp-oauth', beforeState);
+    await restorePluginState('qiniu', beforeState);
     await cleanupSeed({ modelId: MODEL_ID, platformId: PLATFORM_ID, mcp: false });
     await model.close();
   }

@@ -1,14 +1,15 @@
-// tests/panel-mcp-oauth.e2e.ts — MCP OAuth 插件化的黑盒端到端验收（阶段 3/8）。
+// tests/panel-mcp-oauth.e2e.ts — MCP OAuth 内化为 Go 核心后的黑盒端到端验收。
 //
 // 契约（设计文档 docs/references/designs/2026-12-20-1815-mcp-proxy-design.md §5.3、
 // §9，以及阶段 3 任务书）：
-//   * `auth_mode=oauth` 的 MCP 服务器把认证交给 mcpAuth 插件（服务器行 plugin_ids
-//     指向它）：核心只传服务器 URL、账号上下文与 `WWW-Authenticate` 质询，不解析
-//     厂商 OAuth 参数；`oauth` 模式只发插件返回的头，不发 api_key 头模板，二选一。
+//   * `auth_mode=oauth` 的 MCP 服务器由 Go 核心直接完成登录/凭据投影/代理认证：
+//     不再有 mcp-oauth 插件，也不靠服务器行的 plugin_ids 绑定插件；核心传服务器
+//     URL、账号上下文与 `WWW-Authenticate` 质询。`oauth` 模式只发核心注入的
+//     Authorization，不发 api_key 头模板，二选一。
 //   * 登录复用现有登录流：面板 `BeginLogin` 拿授权 URL，用户在自己浏览器里同意，
 //     授权服务器 302 回网关的通用回调路由 `/mcp/oauth/callback`，面板轮询
 //     `GetLoginStatus` 完成并写入 `session:provider:<account>`。
-//   * 插件遵守的规范约束：预注册 client → CIMD → DCR（客户端注册按 issuer 绑定，
+//   * 核心 OAuth 遵守的规范约束：预注册 client → CIMD → DCR（客户端注册按 issuer 绑定，
 //     issuer 变化不得复用旧客户端）；授权与令牌请求都带 RFC 8707 `resource`
 //     （值 = MCP 服务器 URL）；PKCE 必选（S256）；回调校验 `state` 并按 RFC 9207
 //     校验 `iss`；回调内容不写日志。
@@ -24,7 +25,7 @@
 // authorize 端点的必需参数由假服务器**自己校验**：缺一项就 400 并记下来 ——
 // 「它真的 302 回了回调」本身就是授权 URL 参数齐全的证据。
 //
-// 每个用例自己收尾：删服务器（连带账号与凭据）、关假上游、把插件状态还原。
+// 每个用例自己收尾：删服务器（连带账号与凭据）、关假上游。
 
 import { createServer, request as httpRequest } from 'node:http';
 import type { IncomingHttpHeaders, ServerResponse } from 'node:http';
@@ -50,8 +51,8 @@ import { BASE } from './paths.ts';
 
 // ── 契约里钉死的名字 ───────────────────────────────────────────────────────
 
-/** 通用 MCP OAuth 插件（设计 §5.3 与阶段 3 的插件目录名）。 */
-const OAUTH_PLUGIN = 'mcp-oauth';
+/** 已删除的 OAuth 插件 id：内化后 ListPlugins 里不该再有它（只在缺席断言里出现）。 */
+const DELETED_OAUTH_PLUGIN = 'mcp-oauth';
 /** 网关的通用 OAuth 回调路由（面板与浏览器都回这里）。 */
 const CALLBACK_PATH = '/mcp/oauth/callback';
 /** 授权服务器要回跳的那一条完整地址：基址由网关从请求的 Host 推。 */
@@ -83,7 +84,7 @@ const ECHO_TOOL = {
 const MODERN_META = {
   'io.modelcontextprotocol/protocolVersion': MODERN_VERSION,
   'io.modelcontextprotocol/clientCapabilities': {},
-  'io.modelcontextprotocol/clientInfo': { name: 'e2e-mcp-oauth-client', version: '1.0.0' },
+  'io.modelcontextprotocol/clientInfo': { name: 'e2e-mcp-core-client', version: '1.0.0' },
 };
 
 /**
@@ -421,7 +422,7 @@ async function startFakeMcpOauth(): Promise<FakeMcpOauth> {
           protocolVersion: MODERN_VERSION,
           protocolVersions: [MODERN_VERSION],
           capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: 'e2e-fake-mcp-oauth', version: '1.0.0' },
+          serverInfo: { name: 'e2e-fake-mcp-core', version: '1.0.0' },
           resultType: 'complete',
           ttlMs: 0,
           cacheScope: 'private',
@@ -751,30 +752,16 @@ async function dropServer(id: string): Promise<void> {
   await adminRpc('DeleteMcpServer', { id }).catch(() => {});
 }
 
-/** 插件现在是什么状态（没有这个插件就是空串 —— 阶段 3 还没合入时的红灯在那一句）。 */
-async function pluginState(id: string): Promise<string> {
-  const listed = await adminRpc<{ plugins?: Array<{ id?: string; state?: string }> }>('ListPlugins');
-  return (listed.plugins ?? []).find((plugin) => plugin.id === id)?.state ?? '';
-}
-
 /**
- * 让 mcp-oauth 插件处于启用态，返回一个还原函数。
- *
- * 插件状态是全局的（整套用例共一份库），用完要还原：别的用例不该因为我们被打开。
+ * 内化前置断言：ListPlugins 里没有已删除的 OAuth 插件行。
+ * 每个用例开头都查一次：不启用任何插件，核心 OAuth 应直接可用。
  */
-async function activateOauthPlugin(): Promise<() => Promise<void>> {
-  const before = await pluginState(OAUTH_PLUGIN);
-  if (before === '') {
-    throw new Error(`插件列表里没有 ${OAUTH_PLUGIN}：阶段 3 的通用 OAuth 插件还没合入`);
-  }
-  if (before !== 'PLUGIN_STATE_ACTIVE') {
-    await adminRpc('SetPluginState', { pluginId: OAUTH_PLUGIN, state: 'PLUGIN_STATE_ACTIVE' });
-  }
-  return async () => {
-    if (before !== 'PLUGIN_STATE_ACTIVE') {
-      await adminRpc('SetPluginState', { pluginId: OAUTH_PLUGIN, state: before }).catch(() => {});
-    }
-  };
+async function expectNoOauthPlugin(): Promise<void> {
+  const listed = await adminRpc<{ plugins?: Array<{ id?: string }> }>('ListPlugins');
+  const ids = (listed.plugins ?? []).map((plugin) => String(plugin.id ?? ''));
+  expect(ids, `OAuth 已内化为核心，ListPlugins 不该再含已删除的插件行 ${DELETED_OAUTH_PLUGIN}`).not.toContain(
+    DELETED_OAUTH_PLUGIN,
+  );
 }
 
 /** 铺一台 MCP 服务器（可选地挂账号，返回账号 id）。 */
@@ -791,8 +778,8 @@ async function seedServer(input: {
     label: input.label,
     url: input.url,
     authMode: input.authMode,
-    // 设计 §5.3：认证插件按服务器行的 plugin_ids 绑定。
-    pluginIds: [OAUTH_PLUGIN],
+    // oauth 模式由核心直接完成，不再绑定插件。
+    // 核心内化：不绑定任何 OAuth 插件（不填 pluginIds）。
     ...(input.headers ? { headers: input.headers } : {}),
   });
   return await addAccount(input.id, ACCOUNT_ALIAS);
@@ -814,7 +801,7 @@ async function setAuthMode(input: {
 }
 
 async function beginLogin(serverId: string, accountId: string): Promise<LoginSessionWire> {
-  // 面板在浏览器里调 BeginLogin 会带 Origin，插件据此推回调地址；直接打 RPC 也照此带上。
+  // 面板在浏览器里调 BeginLogin 会带 Origin，核心据此推回调地址；直接打 RPC 也照此带上。
   const answer = await adminRpc<{ ok?: boolean; message?: string; session?: LoginSessionWire }>(
     'BeginLogin',
     { upstreamId: serverId, accountId },
@@ -923,13 +910,17 @@ function serverLogText(): string {
 
 // ── 用例 ───────────────────────────────────────────────────────────────────
 
+test('核心内化：ListPlugins 不含已删除的 OAuth 插件行，也不需启用任何插件', async () => {
+  await expectNoOauthPlugin();
+});
+
 test('OAuth 登录流（面板）：账号行「需要登录」→ 点「登录」→ 授权服务器 302 回回调 → 面板轮询完成、行变「已登录」，真入口带 Bearer', async ({
   app,
   screen,
   browser,
 }) => {
   await ensurePublicGateway();
-  const restore = await activateOauthPlugin();
+  await expectNoOauthPlugin();
   const fake = await startFakeMcpOauth();
   const id = 'e2e-oauth-ui';
   try {
@@ -941,6 +932,12 @@ test('OAuth 登录流（面板）：账号行「需要登录」→ 点「登录�
     });
     // 还没登录：服务端一条凭据都没有。
     expect(await presentCredentials(accountId)).toHaveLength(0);
+    // oauth 账号未登录时凭据投影为 session 缺位，不是一条 api_key。
+    const beforeLoginCredentials = await credentialsOnServer(accountId);
+    expect(
+      beforeLoginCredentials.filter((row) => row.status !== 'missing' && row.kind === 'api_key'),
+      '未登录的 oauth 账号不该有任何已写入的 api_key 凭据',
+    ).toHaveLength(0);
 
     await app.open();
     await openMcpPage(screen, browser);
@@ -991,16 +988,19 @@ test('OAuth 登录流（面板）：账号行「需要登录」→ 点「登录�
     // 服务端：这个账号上有了一条 session 凭据（清单里只有掩码，没有明文）。
     const credentials = await credentialsOnServer(accountId);
     expect(credentials.some((row) => row.kind === 'session' && row.status !== 'missing')).toBe(true);
+    expect(
+      credentials.filter((row) => row.status !== 'missing' && row.kind === 'api_key'),
+      '登录后 oauth 凭据应投影为 session，不该冒出 api_key',
+    ).toHaveLength(0);
     expect(JSON.stringify(credentials)).not.toContain('sk-TESTONLY');
 
-    // 真入口：请求带上插件给的 Authorization，令牌就是授权服务器签发的那一把。
+    // 真入口：请求带上核心注入的 Authorization，令牌就是授权服务器签发的那一把。
     const reply = await listRequest(id, 11);
     expect(reply.status).toBe(200);
     expectEchoTools(reply);
     const hit = lastMcpHit(fake);
     expect(hit.headers.authorization).toBe(`Bearer ${fake.currentAccessToken()}`);
   } finally {
-    await restore();
     await dropServer(id);
     await fake.close();
   }
@@ -1019,7 +1019,7 @@ function callsOf(fake: FakeMcpOauth, requestId: number, method = 'tools/list'): 
 
 test('OAuth 发现与客户端注册：两个 well-known 文档都取过、DCR 的 redirect_uris 是网关回调、同一 issuer 第二次登录不再注册', async () => {
   await ensurePublicGateway();
-  const restore = await activateOauthPlugin();
+  await expectNoOauthPlugin();
   const fake = await startFakeMcpOauth();
   const id = 'e2e-oauth-dcr';
   try {
@@ -1051,7 +1051,7 @@ test('OAuth 发现与客户端注册：两个 well-known 文档都取过、DCR �
     // DCR：注册正文里的 redirect_uris 就是网关的通用回调地址。
     expect(
       fake.registrations.length,
-      '没有预注册客户端可用时，通用插件必须走 DCR',
+      '没有预注册客户端可用时，核心必须走 DCR',
     ).toBeGreaterThan(0);
     const registration = firstOf(fake.registrations, 'DCR 注册请求');
     const redirectUris = registration.redirect_uris as unknown[] | undefined;
@@ -1075,7 +1075,6 @@ test('OAuth 发现与客户端注册：两个 well-known 文档都取过、DCR �
     expect(secondGrant.clientId).toBe(clientId);
     expect(secondGrant.resource).toBe(fake.url);
   } finally {
-    await restore();
     await dropServer(id);
     await fake.close();
   }
@@ -1083,7 +1082,7 @@ test('OAuth 发现与客户端注册：两个 well-known 文档都取过、DCR �
 
 test('PKCE 与回调安全：S256 challenge/verifier 对得上，错 state 与重复回调被拒且不写会话，回调与日志里没有 code/token', async () => {
   await ensurePublicGateway();
-  const restore = await activateOauthPlugin();
+  await expectNoOauthPlugin();
   const fake = await startFakeMcpOauth();
   const id = 'e2e-oauth-pkce';
   try {
@@ -1166,7 +1165,6 @@ test('PKCE 与回调安全：S256 challenge/verifier 对得上，错 state 与�
     expect(log).not.toContain(verifier);
     expect(log, '日志里不该出现任何合成凭据').not.toContain('sk-TESTONLY');
   } finally {
-    await restore();
     await dropServer(id);
     await fake.close();
   }
@@ -1174,7 +1172,7 @@ test('PKCE 与回调安全：S256 challenge/verifier 对得上，错 state 与�
 
 test('认证方式二选一：oauth 模式不发 api_key 模板头；切回 api_key 后旧会话失效、改按 key 模板走', async () => {
   await ensurePublicGateway();
-  const restore = await activateOauthPlugin();
+  await expectNoOauthPlugin();
   const fake = await startFakeMcpOauth();
   const id = 'e2e-oauth-modes';
   const label = 'E2E OAuth 二选一站';
@@ -1191,7 +1189,7 @@ test('认证方式二选一：oauth 模式不发 api_key 模板头；切回 api_
     await completeLogin(id, accountId, '二选一');
     const oauthToken = fake.currentAccessToken();
 
-    // 正向对照：oauth 模式的请求成功，上游只收到插件给的那一个 Authorization。
+    // 正向对照：oauth 模式的请求成功，上游只收到核心注入的那一个 Authorization。
     const viaOauth = await listRequest(id, 21);
     expect(viaOauth.status).toBe(200);
     expectEchoTools(viaOauth);
@@ -1220,7 +1218,6 @@ test('认证方式二选一：oauth 模式不发 api_key 模板头；切回 api_
       expect(authorization).not.toContain('sk-TESTONLY-OAUTH'); // privacy:allow — 合成前缀
     }
   } finally {
-    await restore();
     await dropServer(id);
     await fake.close();
   }
@@ -1228,7 +1225,7 @@ test('认证方式二选一：oauth 模式不发 api_key 模板头；切回 api_
 
 test('上游 401 singleflight：两个并发请求只刷新一次、都重试成功；新 token 再被拒只重试一次', async () => {
   await ensurePublicGateway();
-  const restore = await activateOauthPlugin();
+  await expectNoOauthPlugin();
   const fake = await startFakeMcpOauth();
   const id = 'e2e-oauth-401';
   try {
@@ -1296,7 +1293,6 @@ test('上游 401 singleflight：两个并发请求只刷新一次、都重试成
       fake.setAlwaysUnauthorized(false);
     }
   } finally {
-    await restore();
     await dropServer(id);
     await fake.close();
   }
@@ -1304,7 +1300,7 @@ test('上游 401 singleflight：两个并发请求只刷新一次、都重试成
 
 test('刷新失败：上游只收到那一次旧 token 请求、没有重试；请求 502/-32031，随后不再发上游', async () => {
   await ensurePublicGateway();
-  const restore = await activateOauthPlugin();
+  await expectNoOauthPlugin();
   const fake = await startFakeMcpOauth();
   const id = 'e2e-oauth-refresh-fail';
   try {
@@ -1337,7 +1333,6 @@ test('刷新失败：上游只收到那一次旧 token 请求、没有重试；�
     expectAuthFailure(again, '刷新失败后的再次请求');
     expect(fake.hits.length, '刷新失败后不该再发上游').toBe(beforeAgain);
   } finally {
-    await restore();
     await dropServer(id);
     await fake.close();
   }
@@ -1345,7 +1340,7 @@ test('刷新失败：上游只收到那一次旧 token 请求、没有重试；�
 
 test('登出与删除账号：会话立即不可用、旧 token 不复活，重新登录才可用；删除后账号与凭据一起清掉', async () => {
   await ensurePublicGateway();
-  const restore = await activateOauthPlugin();
+  await expectNoOauthPlugin();
   const fake = await startFakeMcpOauth();
   const id = 'e2e-oauth-cleanup';
   try {
@@ -1388,7 +1383,6 @@ test('登出与删除账号：会话立即不可用、旧 token 不复活，重�
     expectAuthFailure(afterDelete, '删除账号后');
     expect(fake.mcpCredentialHits().length).toBe(credentialsBeforeDelete);
   } finally {
-    await restore();
     await dropServer(id);
     await fake.close();
   }
