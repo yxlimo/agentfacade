@@ -2753,6 +2753,8 @@ func (x *ListWebToolProvidersResponse) GetProviders() []*WebToolProvider {
 	return nil
 }
 
+// enabled 与 aggregate 只改带上的那一格
+// enabled=false 与 aggregate=true 同发时 disable 优先，aggregate 落 false
 type SetWebToolProviderStateRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`

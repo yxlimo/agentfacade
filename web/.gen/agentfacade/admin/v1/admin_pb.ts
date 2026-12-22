@@ -1185,6 +1185,9 @@ export const ListWebToolProvidersResponseSchema: GenMessage<ListWebToolProviders
   messageDesc(file_agentfacade_admin_v1_admin, 23);
 
 /**
+ * enabled 与 aggregate 只改带上的那一格
+ * enabled=false 与 aggregate=true 同发时 disable 优先，aggregate 落 false
+ *
  * @generated from message agentfacade.admin.v1.SetWebToolProviderStateRequest
  */
 export type SetWebToolProviderStateRequest = Message<"agentfacade.admin.v1.SetWebToolProviderStateRequest"> & {

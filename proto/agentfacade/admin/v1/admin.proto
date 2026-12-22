@@ -431,7 +431,6 @@ message SetConfigResponse {
   string message = 3;
 }
 
-
 // ── Web 搜索源 ──────────────────────────────────────────────────────────────
 
 // 一个已实现的搜索 provider 在面板里的启用与聚合状态
@@ -453,6 +452,8 @@ message ListWebToolProvidersResponse {
   repeated WebToolProvider providers = 1;
 }
 
+// enabled 与 aggregate 只改带上的那一格
+// enabled=false 与 aggregate=true 同发时 disable 优先，aggregate 落 false
 message SetWebToolProviderStateRequest {
   string id = 1;
   optional bool enabled = 2;
@@ -472,6 +473,7 @@ message SetWebToolProviderOrderResponse {
   bool ok = 1;
   string message = 2;
 }
+
 // 网关前门的 API KEY：调用方在 Authorization: Bearer 或 x-api-key 里携带。
 // 设置页在「是否开启 API KEY 验证」下面填写/生成这一个 KEY。
 message GetGatewayAPIKeyRequest {}

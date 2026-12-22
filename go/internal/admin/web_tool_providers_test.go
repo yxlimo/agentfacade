@@ -297,3 +297,215 @@ func TestSetConfigAcceptsAggregateKeys(t *testing.T) {
 		t.Fatal("unknown aggregate key should be refused")
 	}
 }
+
+// configRowMap reads the raw DB config rows so tests can assert what a
+// write actually persisted instead of only what a later List resolves.
+func configRowMap(t *testing.T, st *store.Store) map[string]string {
+	t.Helper()
+	rows, err := st.ListConfigRows(context.Background())
+	if err != nil {
+		t.Fatalf("ListConfigRows: %v", err)
+	}
+	out := make(map[string]string, len(rows))
+	for _, r := range rows {
+		out[r.Key] = r.Value
+	}
+	return out
+}
+
+// failingKeyConfigStore fails SetConfigValue for one key only, so a test can
+// let the first write of a pair land and fail the second one.
+type failingKeyConfigStore struct {
+	*store.Store
+	failKey string
+}
+
+func (f failingKeyConfigStore) SetConfigValue(ctx context.Context, key, value string) error {
+	if key == f.failKey {
+		return errors.New("boom")
+	}
+	return f.Store.SetConfigValue(ctx, key, value)
+}
+
+// A disable writes the enabled list first and the aggregate flag second.
+// When the second write fails the first one must be rolled back, whether
+// the original row existed (restore) or not (delete).
+func TestWebToolProviderDisableRollsBackWhenAggregateWriteFails(t *testing.T) {
+	svc, st := seedConfigSvc(t)
+	setWebToolProviderState(t, svc, "brave", boolPtr(true), boolPtr(true))
+	batchSvc := &service{deps: Server{Token: "test", Providers: failingKeyConfigStore{st, webaccess.ProviderAggregateConfigKey("brave")}}}
+	_, err := batchSvc.SetWebToolProviderState(context.Background(), connect.NewRequest(&adminv1.SetWebToolProviderStateRequest{
+		Id: "brave", Enabled: boolPtr(false),
+	}))
+	if err == nil {
+		t.Fatal("second write failure should error")
+	}
+	code, buddy := buddyErrorCode(t, err)
+	if code != connect.CodeInternal || buddy != codeWebToolProviderWriteFailed {
+		t.Fatalf("error = code %v buddy %q, want internal + %s", code, buddy, codeWebToolProviderWriteFailed)
+	}
+	brave := webToolProviderByID(listWebToolProviders(t, svc), "brave")
+	if !brave.GetEnabled() || brave.GetOrder() != 1 || !brave.GetAggregate() {
+		t.Fatalf("brave after rolled-back disable = %+v, want unchanged enabled order 1 aggregate true", brave)
+	}
+	rows := configRowMap(t, st)
+	if rows[webaccess.KeySearchProviders] != "brave" || rows[webaccess.ProviderAggregateConfigKey("brave")] != "true" {
+		t.Fatalf("rows after rollback = %q / %q, want brave / true", rows[webaccess.KeySearchProviders], rows[webaccess.ProviderAggregateConfigKey("brave")])
+	}
+}
+
+func TestWebToolProviderEnableRollsBackWhenAggregateWriteFails(t *testing.T) {
+	svc, st := seedConfigSvc(t)
+	setWebToolProviderState(t, svc, "brave", nil, boolPtr(false))
+	batchSvc := &service{deps: Server{Token: "test", Providers: failingKeyConfigStore{st, webaccess.ProviderAggregateConfigKey("brave")}}}
+	_, err := batchSvc.SetWebToolProviderState(context.Background(), connect.NewRequest(&adminv1.SetWebToolProviderStateRequest{
+		Id: "brave", Enabled: boolPtr(true), Aggregate: boolPtr(true),
+	}))
+	if err == nil {
+		t.Fatal("second write failure should error")
+	}
+	code, buddy := buddyErrorCode(t, err)
+	if code != connect.CodeInternal || buddy != codeWebToolProviderWriteFailed {
+		t.Fatalf("error = code %v buddy %q, want internal + %s", code, buddy, codeWebToolProviderWriteFailed)
+	}
+	brave := webToolProviderByID(listWebToolProviders(t, svc), "brave")
+	if brave.GetEnabled() || brave.GetAggregate() {
+		t.Fatalf("brave after rolled-back enable = %+v, want still disabled", brave)
+	}
+	rows := configRowMap(t, st)
+	if _, present := rows[webaccess.KeySearchProviders]; present {
+		t.Fatalf("enabled list row = %q, want absent after rollback delete", rows[webaccess.KeySearchProviders])
+	}
+	if rows[webaccess.ProviderAggregateConfigKey("brave")] != "false" {
+		t.Fatalf("aggregate row = %q, want false (unchanged)", rows[webaccess.ProviderAggregateConfigKey("brave")])
+	}
+}
+
+// An env-pinned key must refuse the write as ok=false with a named key,
+// never a fake success, and must leave the DB rows untouched.
+func TestWebToolProviderEnvPinnedListKeyRefusesWrites(t *testing.T) {
+	svc, st := seedConfigSvc(t)
+	setWebToolProviderState(t, svc, "brave", boolPtr(true), nil)
+	setWebToolProviderState(t, svc, "tavily", boolPtr(true), nil)
+	t.Setenv(webaccess.KeySearchProviders, "brave")
+	wantMessage := webaccess.KeySearchProviders + " 被环境变量固定，无法修改"
+
+	resp, err := svc.SetWebToolProviderState(context.Background(), connect.NewRequest(&adminv1.SetWebToolProviderStateRequest{
+		Id: "tavily", Enabled: boolPtr(false),
+	}))
+	if err != nil {
+		t.Fatalf("env-pinned SetState should be an ok=false response, got err %v", err)
+	}
+	if resp.Msg.GetOk() || resp.Msg.GetMessage() != wantMessage {
+		t.Fatalf("env-pinned SetState = ok %v message %q, want false + %q", resp.Msg.GetOk(), resp.Msg.GetMessage(), wantMessage)
+	}
+	resp2, err := svc.SetWebToolProviderOrder(context.Background(), connect.NewRequest(&adminv1.SetWebToolProviderOrderRequest{Ids: []string{"tavily", "brave"}}))
+	if err != nil {
+		t.Fatalf("env-pinned SetOrder should be an ok=false response, got err %v", err)
+	}
+	if resp2.Msg.GetOk() || resp2.Msg.GetMessage() != wantMessage {
+		t.Fatalf("env-pinned SetOrder = ok %v message %q, want false + %q", resp2.Msg.GetOk(), resp2.Msg.GetMessage(), wantMessage)
+	}
+	rows := configRowMap(t, st)
+	if rows[webaccess.KeySearchProviders] != "brave,tavily" {
+		t.Fatalf("enabled list row = %q, want brave,tavily unchanged", rows[webaccess.KeySearchProviders])
+	}
+}
+
+func TestWebToolProviderEnvPinnedAggregateKeyRefusesWrites(t *testing.T) {
+	svc, st := seedConfigSvc(t)
+	setWebToolProviderState(t, svc, "brave", boolPtr(true), nil)
+	aggKey := webaccess.ProviderAggregateConfigKey("brave")
+	t.Setenv(aggKey, "true")
+	wantMessage := aggKey + " 被环境变量固定，无法修改"
+
+	resp, err := svc.SetWebToolProviderState(context.Background(), connect.NewRequest(&adminv1.SetWebToolProviderStateRequest{
+		Id: "brave", Aggregate: boolPtr(false),
+	}))
+	if err != nil {
+		t.Fatalf("env-pinned aggregate SetState should be ok=false, got err %v", err)
+	}
+	if resp.Msg.GetOk() || resp.Msg.GetMessage() != wantMessage {
+		t.Fatalf("env-pinned aggregate SetState = ok %v message %q, want false + %q", resp.Msg.GetOk(), resp.Msg.GetMessage(), wantMessage)
+	}
+	// A disable writes both keys, so a pinned aggregate key refuses the
+	// whole request and the enabled list must not change either.
+	resp2, err := svc.SetWebToolProviderState(context.Background(), connect.NewRequest(&adminv1.SetWebToolProviderStateRequest{
+		Id: "brave", Enabled: boolPtr(false),
+	}))
+	if err != nil || resp2.Msg.GetOk() || resp2.Msg.GetMessage() != wantMessage {
+		t.Fatalf("env-pinned disable = err %v resp %+v, want ok=false %q", err, resp2.Msg, wantMessage)
+	}
+	rows := configRowMap(t, st)
+	if rows[webaccess.KeySearchProviders] != "brave" {
+		t.Fatalf("enabled list row = %q, want brave unchanged", rows[webaccess.KeySearchProviders])
+	}
+	if _, present := rows[aggKey]; present {
+		t.Fatalf("aggregate row = %q, want absent unchanged", rows[aggKey])
+	}
+}
+
+// Unknown ids in a stored list are invisible to the panel: known providers
+// keep contiguous orders, and the next write-back stores the canonical
+// known-only string.
+func TestWebToolProvidersUnknownIDsIgnoredAndSelfHealed(t *testing.T) {
+	svc, st := seedConfigSvc(t)
+	ctx := context.Background()
+	if err := st.SetConfigValue(ctx, webaccess.KeySearchProviders, "searxng,bogus,ollama"); err != nil {
+		t.Fatalf("seed enabled list: %v", err)
+	}
+	providers := listWebToolProviders(t, svc)
+	if got := webToolProviderByID(providers, "bogus"); got != nil {
+		t.Fatalf("bogus provider returned: %+v", got)
+	}
+	searxng := webToolProviderByID(providers, "searxng")
+	ollama := webToolProviderByID(providers, "ollama")
+	if searxng == nil || !searxng.GetEnabled() || searxng.GetOrder() != 1 {
+		t.Fatalf("searxng = %+v, want enabled order 1", searxng)
+	}
+	if ollama == nil || !ollama.GetEnabled() || ollama.GetOrder() != 2 {
+		t.Fatalf("ollama = %+v, want enabled order 2 with no gap from bogus", ollama)
+	}
+	orders := []int32{}
+	for _, p := range providers {
+		if p.GetEnabled() {
+			orders = append(orders, p.GetOrder())
+		}
+	}
+	if len(orders) != 2 || orders[0] != 1 || orders[1] != 2 {
+		t.Fatalf("enabled orders = %v, want contiguous [1 2]", orders)
+	}
+
+	resp, err := svc.SetWebToolProviderOrder(context.Background(), connect.NewRequest(&adminv1.SetWebToolProviderOrderRequest{Ids: []string{"ollama", "searxng"}}))
+	if err != nil || !resp.Msg.GetOk() {
+		t.Fatalf("known-only order with bogus in storage: err=%v resp=%+v", err, resp.Msg)
+	}
+	if got := configRowMap(t, st)[webaccess.KeySearchProviders]; got != "ollama,searxng" {
+		t.Fatalf("enabled list after SetOrder = %q, want canonical ollama,searxng", got)
+	}
+
+	// A state write-back drops unknown ids the same way.
+	if err := st.SetConfigValue(ctx, webaccess.KeySearchProviders, "searxng,bogus,ollama"); err != nil {
+		t.Fatalf("reseed enabled list: %v", err)
+	}
+	setWebToolProviderState(t, svc, "brave", boolPtr(true), nil)
+	if got := configRowMap(t, st)[webaccess.KeySearchProviders]; got != "searxng,ollama,brave" {
+		t.Fatalf("enabled list after SetState = %q, want searxng,ollama,brave with bogus dropped", got)
+	}
+}
+
+// Enabled=false and Aggregate=true in one request lands disable: the
+// aggregate flag falls to false with the disable write.
+func TestSetWebToolProviderStateDisableWinsOverAggregate(t *testing.T) {
+	svc, st := seedConfigSvc(t)
+	setWebToolProviderState(t, svc, "brave", boolPtr(true), boolPtr(true))
+	setWebToolProviderState(t, svc, "brave", boolPtr(false), boolPtr(true))
+	brave := webToolProviderByID(listWebToolProviders(t, svc), "brave")
+	if brave.GetEnabled() || brave.GetAggregate() {
+		t.Fatalf("brave after disable+aggregate=true = %+v, want disabled aggregate false", brave)
+	}
+	rows := configRowMap(t, st)
+	if rows[webaccess.ProviderAggregateConfigKey("brave")] != "false" {
+		t.Fatalf("aggregate row = %q, want false (disable wins)", rows[webaccess.ProviderAggregateConfigKey("brave")])
+	}
+}

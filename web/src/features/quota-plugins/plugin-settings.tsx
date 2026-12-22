@@ -105,7 +105,6 @@ export function PluginSettingsButton({
           ) : null}
           {isWebTools ? <WebSearchSourcesSection /> : null}
 
-
           {loading ? (
             <LoadingState label={t('quotaPlugins.settingsLoading')} />
           ) : error ? (
