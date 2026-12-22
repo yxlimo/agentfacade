@@ -42,6 +42,30 @@ export type ChatStreamRequest = {
   model: string
   messages: ChatWireMessage[]
   maxSteps?: number
+  /** 思考档位；空/不传时由模型默认决定。选项来自该模型的 effortOptions。 */
+  effort?: string
+}
+
+export type ChatSessionSummary = {
+  id: string
+  title: string
+  model: string
+  createdAt: number
+  updatedAt: number
+  messageCount: number
+}
+
+export type ChatSessionsResponse = {
+  sessions: ChatSessionSummary[]
+}
+
+export type ChatSessionDetail = {
+  version: number
+  id: string
+  model: string
+  createdAt: number
+  updatedAt: number
+  messages: ChatWireMessage[]
 }
 
 export type ChatUsage = {

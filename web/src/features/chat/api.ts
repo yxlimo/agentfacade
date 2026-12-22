@@ -1,6 +1,12 @@
 import { getEffectiveToken } from '@/features/auth/token-store'
+import type {
+  ChatCompactRequest,
+  ChatCompactResponse,
+  ChatSessionDetail,
+  ChatSessionsResponse,
+  ChatStreamRequest,
+} from './types'
 import { SseParser, type SseFrame } from './sse'
-import type { ChatCompactRequest, ChatCompactResponse, ChatStreamRequest } from './types'
 
 /** 面板与网关同源：开发时 vite 把接口前缀代理到网关（见 vite.config.ts）。 */
 const baseUrl = import.meta.env.VITE_ADMIN_API_BASE ?? ''
@@ -82,6 +88,38 @@ export async function postChatCompact(
     throw new ChatHttpError(response.status, await errorTextOf(response))
   }
   return (await response.json()) as ChatCompactResponse
+}
+
+/** GET /admin/chat/sessions：历史会话摘要，按 updatedAt 降序（服务端排序）。 */
+export async function getChatSessions(
+  fetchImpl: typeof fetch = fetch
+): Promise<ChatSessionsResponse> {
+  const response = await fetchImpl(chatUrl('/admin/chat/sessions'), {
+    method: 'GET',
+    headers: authHeaders(),
+  })
+  if (!response.ok) {
+    throw new ChatHttpError(response.status, await errorTextOf(response))
+  }
+  return (await response.json()) as ChatSessionsResponse
+}
+
+/** GET /admin/chat/sessions/{id}：单个会话的完整消息序列（与落盘一致）。 */
+export async function getChatSession(
+  id: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<ChatSessionDetail> {
+  const response = await fetchImpl(
+    chatUrl(`/admin/chat/sessions/${encodeURIComponent(id)}`),
+    {
+      method: 'GET',
+      headers: authHeaders(),
+    }
+  )
+  if (!response.ok) {
+    throw new ChatHttpError(response.status, await errorTextOf(response))
+  }
+  return (await response.json()) as ChatSessionDetail
 }
 
 /** 逐帧读 SSE 响应体。跨 chunk 的拼帧交给 SseParser。 */

@@ -11,6 +11,8 @@ export type ChatAdapterOptions = {
   model: () => string
   /** 聊天会话 id：同一次面板会话内复用，网关用来落盘聊天记录。 */
   sessionId?: () => string
+  /** 当前思考档位；返回空字符串时不传 effort，走模型默认。 */
+  effort?: () => string
   fetchImpl?: typeof fetch
   maxSteps?: number
   onError?: (message: string) => void
@@ -112,6 +114,7 @@ export function createChatModelAdapter(
             sessionId: options.sessionId?.(),
             messages: toWireMessages(runOptions.messages),
             maxSteps: options.maxSteps ?? 8,
+            ...(options.effort?.() ? { effort: options.effort() } : null),
           },
           options.fetchImpl,
           runOptions.abortSignal

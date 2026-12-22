@@ -18,6 +18,7 @@ function modelsResponse() {
         id: 'qwen',
         displayName: 'Qwen',
         published: true,
+        effortOptions: ['low', 'high'],
       }),
       create(PublishedModelSchema, {
         id: 'hidden',
@@ -67,25 +68,45 @@ interface ChatCall {
     model: string
     messages: { role: string; content: unknown[] }[]
     maxSteps?: number
+    effort?: string
   }
 }
 
+interface SessionFixture {
+  list?: unknown
+  details?: Record<string, unknown>
+}
+
 function fetchMock(
-  handler: (call: ChatCall, init: FetchInit) => Response | Promise<Response>
+  handler: (call: ChatCall, init: FetchInit) => Response | Promise<Response>,
+  sessions?: SessionFixture
 ) {
   const calls: ChatCall[] = []
-  const mock = vi.fn(
-    async (url: RequestInfo | URL, init?: RequestInit) => {
-      const call: ChatCall = {
-        url: String(url),
-        body: JSON.parse(String(init?.body)),
+  const gets: { url: string; init?: RequestInit }[] = []
+  const mock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+    const urlText = String(url)
+    if (!init?.body) {
+      gets.push({ url: urlText, init })
+      if (urlText === '/admin/chat/sessions') {
+        return jsonResponse(sessions?.list ?? { sessions: [] })
       }
-      calls.push(call)
-      return handler(call, init as FetchInit)
+      const detailMatch = /^\/admin\/chat\/sessions\/(.+)$/.exec(urlText)
+      if (detailMatch) {
+        const detail = sessions?.details?.[decodeURIComponent(detailMatch[1])]
+        if (detail) return jsonResponse(detail)
+        return jsonResponse({ message: '会话不存在' }, 404)
+      }
+      return jsonResponse({ message: 'not found' }, 404)
     }
-  )
+    const call: ChatCall = {
+      url: urlText,
+      body: JSON.parse(String(init.body)),
+    }
+    calls.push(call)
+    return handler(call, init as FetchInit)
+  })
   vi.stubGlobal('fetch', mock)
-  return { mock, calls }
+  return { mock, calls, gets }
 }
 
 async function chooseModel(user: ReturnType<typeof userEvent.setup>) {
@@ -95,6 +116,7 @@ async function chooseModel(user: ReturnType<typeof userEvent.setup>) {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  globalThis.localStorage?.clear()
 })
 
 describe('聊天页', () => {
@@ -156,8 +178,15 @@ describe('聊天页', () => {
     await user.click(screen.getByRole('button', { name: '发送' }))
 
     expect(await screen.findByText('echo')).toBeInTheDocument()
-    expect(await screen.findByText('工具失败')).toBeInTheDocument()
+    expect(screen.getByText('工具失败')).toBeInTheDocument()
+    // 工具卡默认折叠：摘要行能看到工具名与状态，参数与结果收在折叠项里。
+    const card = screen.getByText('echo').closest('details')
+    expect(card).not.toBeNull()
+    expect(card).not.toHaveAttribute('open')
+    await user.click(screen.getByText('echo'))
+    expect(card).toHaveAttribute('open')
     expect(screen.getByText('pong')).toBeInTheDocument()
+    expect(screen.getByText('pong')).toHaveAttribute('data-error', 'true')
     expect(screen.getByText(/"q": "hi"/)).toBeInTheDocument()
     expect(screen.getByText('参数')).toBeInTheDocument()
     expect(screen.getByText('结果')).toBeInTheDocument()
@@ -295,6 +324,211 @@ describe('聊天页', () => {
 
     expect(await screen.findByRole('heading', { name: '聊天' })).toBeInTheDocument()
     expect(screen.getByLabelText('输入消息')).toHaveValue('')
+  })
+  it('composer 底部工具条有模型、档位、上下文与发送，未选档位不传 effort、选了就带 effort，并在一轮后刷新会话列表', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { calls, gets } = fetchMock(() =>
+      streamOf(
+        frame('text_delta', { delta: '好' }) + frame('finish', { reason: 'stop' })
+      )
+    )
+    renderWithClient({ client: client(), children: <ChatPage /> })
+
+    const input = await screen.findByLabelText('输入消息')
+    await chooseModel(user)
+    // 模型、档位、上下文都在文本域下方同一条工具条上，发送按钮在最右。
+    const effortTrigger = await screen.findByLabelText('思考档位')
+    const modelTrigger = screen.getByLabelText('聊天模型')
+    const contextText = screen.getByText(/上下文 \d+ 字符/)
+    const sendButton = screen.getByRole('button', { name: '发送' })
+    for (const control of [modelTrigger, effortTrigger, contextText, sendButton]) {
+      expect(
+        input.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+    }
+    // 页面标题区不再有模型下拉：只有一个聊天模型选择器。
+    expect(screen.getAllByLabelText('聊天模型')).toHaveLength(1)
+
+    await user.type(input, '第一句')
+    await user.click(sendButton)
+    await waitFor(() => expect(calls).toHaveLength(1))
+    expect(calls[0].body).not.toHaveProperty('effort')
+
+    await user.click(effortTrigger)
+    await user.click(await screen.findByRole('option', { name: 'high' }))
+    await user.type(screen.getByLabelText('输入消息'), '第二句')
+    await user.click(screen.getByRole('button', { name: '发送' }))
+    await waitFor(() => expect(calls).toHaveLength(2))
+    expect(calls[1].body.effort).toBe('high')
+
+    // 每轮结束后重新拉会话列表（挂载时一次 + 轮次完成后至少再一次）。
+    await waitFor(() =>
+      expect(
+        gets.filter((get) => get.url === '/admin/chat/sessions').length
+      ).toBeGreaterThanOrEqual(2)
+    )
+  })
+
+  it('助手文本按 markdown 渲染：标题、列表与代码块', async () => {
+    const user = userEvent.setup({ delay: null })
+    const markdown = [
+      '# 标题',
+      '',
+      '- 第一项',
+      '- 第二项',
+      '',
+      '```',
+      'code line',
+      '```',
+    ].join('\n')
+    fetchMock(() =>
+      streamOf(
+        frame('text_delta', { delta: markdown }) +
+          frame('finish', { reason: 'stop' })
+      )
+    )
+    renderWithClient({ client: client(), children: <ChatPage /> })
+    await chooseModel(user)
+    await user.type(screen.getByLabelText('输入消息'), '给我 markdown')
+    await user.click(screen.getByRole('button', { name: '发送' }))
+
+    expect(
+      await screen.findByRole('heading', { name: '标题' })
+    ).toBeInTheDocument()
+    expect(screen.getAllByRole('listitem')).toHaveLength(2)
+    expect(screen.getByText('code line')).toBeInTheDocument()
+    expect(screen.queryByText('# 标题')).not.toBeInTheDocument()
+  })
+
+  it('点会话标签拉取该会话并替换消息，切到新对话后选中新的空会话', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { gets } = fetchMock(
+      () => streamOf(frame('finish', { reason: 'stop' })),
+      {
+        list: {
+          sessions: [
+            {
+              id: 'chat-b',
+              title: '会话二',
+              model: 'qwen',
+              createdAt: '2026-01-02T00:00:00Z',
+              updatedAt: '2026-01-02T01:00:00Z',
+              messageCount: 2,
+            },
+            {
+              id: 'chat-a',
+              title: '会话一',
+              model: 'qwen',
+              createdAt: '2026-01-01T00:00:00Z',
+              updatedAt: '2026-01-01T01:00:00Z',
+              messageCount: 2,
+            },
+          ],
+        },
+        details: {
+          'chat-b': {
+            version: 1,
+            id: 'chat-b',
+            model: 'qwen',
+            createdAt: '2026-01-02T00:00:00Z',
+            updatedAt: '2026-01-02T01:00:00Z',
+            messages: [
+              { role: 'user', content: [{ type: 'text', text: '二的问题' }] },
+              { role: 'assistant', content: [{ type: 'text', text: '二的回复' }] },
+            ],
+          },
+          'chat-a': {
+            version: 1,
+            id: 'chat-a',
+            model: 'qwen',
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T01:00:00Z',
+            messages: [
+              { role: 'user', content: [{ type: 'text', text: '一的问题' }] },
+              { role: 'assistant', content: [{ type: 'text', text: '一的回复' }] },
+            ],
+          },
+        },
+      }
+    )
+    renderWithClient({ client: client(), children: <ChatPage /> })
+
+    await user.click(await screen.findByRole('tab', { name: '会话二' }))
+    expect(await screen.findByText('二的回复')).toBeInTheDocument()
+    expect(screen.getByText('二的问题')).toBeInTheDocument()
+    expect(screen.queryByText('一的回复')).not.toBeInTheDocument()
+    expect(
+      gets.some((get) => get.url === '/admin/chat/sessions/chat-b')
+    ).toBe(true)
+    expect(
+      screen.getByRole('tab', { name: '会话二' })
+    ).toHaveAttribute('aria-selected', 'true')
+    expect(globalThis.localStorage?.getItem('agentfacade.chat.sessionId')).toBe(
+      'chat-b'
+    )
+
+    await user.click(screen.getByRole('button', { name: '新对话' }))
+    expect(screen.queryByText('二的回复')).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('tab', { name: '未命名会话' })
+    ).toHaveAttribute('aria-selected', 'true')
+    const newId = globalThis.localStorage?.getItem('agentfacade.chat.sessionId')
+    expect(newId).toMatch(/^chat-/)
+    expect(newId).not.toBe('chat-b')
+  })
+
+  it('组件卸载重挂载后按 localStorage 的 sessionId 恢复上次会话', async () => {
+    globalThis.localStorage?.setItem(
+      'agentfacade.chat.sessionId',
+      'chat-keep'
+    )
+    const { gets } = fetchMock(
+      () => streamOf(frame('finish', { reason: 'stop' })),
+      {
+        list: {
+          sessions: [
+            {
+              id: 'chat-keep',
+              title: '保留的会话',
+              model: 'qwen',
+              createdAt: '2026-01-03T00:00:00Z',
+              updatedAt: '2026-01-03T01:00:00Z',
+              messageCount: 2,
+            },
+          ],
+        },
+        details: {
+          'chat-keep': {
+            version: 1,
+            id: 'chat-keep',
+            model: 'qwen',
+            createdAt: '2026-01-03T00:00:00Z',
+            updatedAt: '2026-01-03T01:00:00Z',
+            messages: [
+              { role: 'user', content: [{ type: 'text', text: '保留的问题' }] },
+              {
+                role: 'assistant',
+                content: [{ type: 'text', text: '恢复的回复' }],
+              },
+            ],
+          },
+        },
+      }
+    )
+
+    const first = renderWithClient({
+      client: client(),
+      children: <ChatPage />,
+    })
+    expect(await screen.findByText('恢复的回复')).toBeInTheDocument()
+    first.unmount()
+
+    renderWithClient({ client: client(), children: <ChatPage /> })
+    expect(await screen.findByText('恢复的回复')).toBeInTheDocument()
+    expect(screen.getByText('保留的问题')).toBeInTheDocument()
+    expect(
+      gets.filter((get) => get.url === '/admin/chat/sessions/chat-keep').length
+    ).toBeGreaterThanOrEqual(2)
   })
 })
 

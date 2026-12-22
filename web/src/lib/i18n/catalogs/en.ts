@@ -876,6 +876,13 @@ export const en: Record<keyof typeof zh, string> = {
   'chat.toolResult': 'Result',
   'chat.toolFailed': 'Tool failed',
   'chat.toolRunning': 'Running',
+  'chat.effortLabel': 'Thinking effort',
+  'chat.effortDefault': 'Model default',
+  'chat.contextUsage': 'Context {{n}} chars',
+  'chat.sessionsLabel': 'Conversations',
+  'chat.newSession': 'New chat',
+  'chat.untitledSession': 'Untitled conversation',
+  'chat.toolDone': 'Done',
   'benefits.panelHint':
     'Check in now runs every account this plugin registered; the result is listed below line by line',
   'benefits.checking': 'Checking in…',

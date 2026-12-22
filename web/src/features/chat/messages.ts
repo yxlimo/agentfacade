@@ -82,7 +82,8 @@ export function toWireMessages(
  * tool-call；接不上就单独成卡，不丢结果。
  */
 export function wireMessagesToThread(
-  messages: readonly ChatWireMessage[]
+  messages: readonly ChatWireMessage[],
+  idPrefix = 'compact'
 ): ThreadMessageLike[] {
   return messages.map((message, index) => {
     const role =
@@ -100,7 +101,7 @@ export function wireMessagesToThread(
         if (text !== '') parts.push({ type: 'text', text })
       }
       return {
-        id: `compact-${index}`,
+        id: `${idPrefix}-${index}`,
         role,
         content: parts as ThreadMessageLike['content'],
       }
@@ -148,7 +149,7 @@ export function wireMessagesToThread(
         isError: resultPart.isError,
       })
     }
-    return { id: `compact-${index}`, role, content: parts }
+    return { id: `${idPrefix}-${index}`, role, content: parts }
   })
 }
 
