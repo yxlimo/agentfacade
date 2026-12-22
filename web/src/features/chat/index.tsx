@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   AssistantRuntimeProvider,
   MessagePrimitive,
   ThreadPrimitive,
+  useAuiState,
   useLocalRuntime,
   type ToolCallMessagePartProps,
 } from '@assistant-ui/react'
-import { MarkdownTextPrimitive } from '@assistant-ui/react-markdown'
-import { Loader2, Plus, Send, Square } from 'lucide-react'
+import { ArrowUp, ChevronDown, Loader2, Plus, Square, Wrench, X } from 'lucide-react'
+import { cn } from 'cn'
 import { PageShell } from '@/components/layout/page-shell'
 import { ErrorState } from '@/components/async-state'
 import { Button } from '@/components/ui/button'
@@ -22,21 +23,28 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
+import { formatCompact, formatTokenCount } from '@/lib/format'
 import { usePublishedModels } from '@/features/models/api'
 import { createChatModelAdapter } from './adapter'
-import { getChatSession, getChatSessions, postChatCompact } from './api'
+import {
+  getChatSession,
+  getChatSessions,
+  postChatCompact,
+  postChatSessionClose,
+} from './api'
+import { MarkdownText } from './markdown'
 import {
   estimateContextChars,
   toWireMessages,
   wireMessagesToThread,
 } from './messages'
 import type { ChatSessionDetail, ChatSessionSummary } from './types'
-
 const COMPACT_COMMAND = '/compact'
 /** 粗估字符数到这个量再提示压缩；真正的判断在服务端。 */
 const COMPACT_HINT_CHARS = 12000
 /** 上次选中的会话 id 与未发送草稿的本地记忆键：切页/重挂载后据此恢复。 */
 const SESSION_STORAGE_KEY = 'agentfacade.chat.sessionId'
+const SESSION_HISTORY_KEY = 'agentfacade.chat.sessionHistory'
 const DRAFT_STORAGE_KEY = 'agentfacade.chat.draft'
 /** 思考档位未选时的哨兵值：Radix Select 不接受空字符串做 Item 值。 */
 const EFFORT_DEFAULT = '__default__'
@@ -67,6 +75,19 @@ function storeValue(key: string, value: string): void {
   }
 }
 
+/** 最近停留过的会话 id（旧到新），关闭当前会话时用来回到上一个。 */
+function storedSessionHistory(): string[] {
+  const raw = storedValue(SESSION_HISTORY_KEY)
+  if (!raw) return []
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === 'string' && item !== '')
+      : []
+  } catch {
+    return []
+  }
+}
 type Failure = { kind: 'stream' | 'compact'; message: string }
 
 function errorText(error: unknown): string {
@@ -102,6 +123,25 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
   const [sessions, setSessions] = useState<ChatSessionSummary[]>([])
   const [sessionError, setSessionError] = useState<string | null>(null)
   const loadSeqRef = useRef(0)
+  const historyRef = useRef<string[]>(storedSessionHistory())
+  const persistHistory = useCallback(() => {
+    storeValue(SESSION_HISTORY_KEY, JSON.stringify(historyRef.current.slice(-20)))
+  }, [])
+  const rememberVisitedSession = useCallback(
+    (id: string) => {
+      if (!id) return
+      historyRef.current = [...historyRef.current.filter((item) => item !== id), id].slice(-20)
+      persistHistory()
+    },
+    [persistHistory]
+  )
+  const forgetVisitedSession = useCallback(
+    (id: string) => {
+      historyRef.current = historyRef.current.filter((item) => item !== id)
+      persistHistory()
+    },
+    [persistHistory]
+  )
 
 
   // 首次挂载就把当前 sessionId 记下来：还没切过会话时重挂载也能恢复同一条。
@@ -193,20 +233,27 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
     update()
     return thread.subscribe(update)
   }, [thread])
-
   const published = (models.data?.models ?? []).filter(
     (model) => model.published
   )
   const selectedModel = published.find((model) => model.id === modelId)
-  const effortOptions = (selectedModel?.effortOptions ?? []).filter(
-    (level) => level !== ''
-  )
+  const rawEffortOptions =
+    selectedModel?.effective?.effortOptions && selectedModel.effective.effortOptions.length > 0
+      ? selectedModel.effective.effortOptions
+      : (selectedModel?.effortOptions ?? [])
+  const effortOptions = rawEffortOptions.filter((level) => level !== '')
   // 换模型或目录更新后，已选档位不在新选项里就回落到模型默认（不传 effort）。
   const effortKey = effortOptions.join(',')
   useEffect(() => {
     if (effort && !effortKey.split(',').includes(effort)) setEffort('')
   }, [effort, effortKey])
-
+  const contextLimit =
+    selectedModel?.effective?.contextWindow || selectedModel?.contextWindow || 0
+  const contextUsed = Math.ceil(view.contextChars / 4)
+  const contextUsage = t('chat.contextUsage', {
+    used: formatCompact(contextUsed).replace(/\s+/g, ''),
+    limit: contextLimit > 0 ? formatTokenCount(contextLimit) : '?',
+  })
   const changeModel = (value: string) => {
     setModelId(value)
     setEffort('')
@@ -236,9 +283,12 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
     thread.cancelRun()
     setFailure(null)
     const seq = ++loadSeqRef.current
+    const previous = sessionIdRef.current
     try {
       const detail = await getChatSession(id)
       if (loadSeqRef.current !== seq) return
+      if (previous && previous !== id) rememberVisitedSession(previous)
+      forgetVisitedSession(detail.id || id)
       activateSession(detail.id || id)
       applySessionDetail(detail)
     } catch (error) {
@@ -248,14 +298,61 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
   }
 
   const startNewSession = () => {
+    const previous = sessionIdRef.current
     thread.cancelRun()
     loadSeqRef.current += 1
     setFailure(null)
     setSessionError(null)
-    activateSession(newChatSessionId())
+    if (previous) rememberVisitedSession(previous)
+    const next = newChatSessionId()
+    forgetVisitedSession(next)
+    activateSession(next)
     thread.reset([])
   }
 
+  const closeCurrentSession = async () => {
+    const closing = sessionIdRef.current
+    const listed = sessions.some((session) => session.id === closing)
+    if (listed) {
+      try {
+        await postChatSessionClose(closing)
+      } catch (error) {
+        setSessionError(errorText(error))
+        return
+      }
+      setSessions((current) => current.filter((session) => session.id !== closing))
+    }
+    forgetVisitedSession(closing)
+    thread.cancelRun()
+    setFailure(null)
+    setSessionError(null)
+    const seq = ++loadSeqRef.current
+    let detail: ChatSessionDetail | null = null
+    let targetId = ''
+    while (historyRef.current.length > 0) {
+      const candidate = historyRef.current[historyRef.current.length - 1]!
+      historyRef.current = historyRef.current.slice(0, -1)
+      persistHistory()
+      if (candidate === closing) continue
+      try {
+        detail = await getChatSession(candidate)
+        if (loadSeqRef.current !== seq) return
+        targetId = detail.id || candidate
+        break
+      } catch {
+        // 上一个停留的会话可能只是尚未落盘的临时会话，继续往前找。
+      }
+    }
+    if (detail) {
+      activateSession(targetId)
+      applySessionDetail(detail)
+      return
+    }
+    const next = newChatSessionId()
+    forgetVisitedSession(next)
+    activateSession(next)
+    thread.reset([])
+  }
   const runCompact = async () => {
     if (!modelId) {
       setFailure({ kind: 'compact', message: t('chat.compactNeedModel') })
@@ -382,6 +479,17 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
               <Plus />
               {t('chat.newSession')}
             </Button>
+            <Button
+              type='button'
+              size='icon-sm'
+              variant='ghost'
+              aria-label={t('chat.closeSession')}
+              title={t('chat.closeSession')}
+              onClick={() => void closeCurrentSession()}
+              className='ml-auto'
+            >
+              <X />
+            </Button>
           </div>
           {sessionError ? (
             <p className='text-xs text-destructive' data-testid='chat-session-error'>
@@ -437,7 +545,7 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
                   {t('chat.compactHint')}
                 </p>
               ) : null}
-              <div className='flex flex-col gap-2'>
+              <div className='rounded-lg border border-input bg-background shadow-xs transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50'>
                 <Textarea
                   ref={textareaRef}
                   aria-label={t('chat.composerLabel')}
@@ -452,9 +560,9 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
                     }
                   }}
                   rows={2}
-                  className='min-h-16 w-full flex-1 resize-none'
+                  className='min-h-16 w-full resize-none border-0 bg-transparent shadow-none focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent'
                 />
-                <div className='flex flex-wrap items-center justify-end gap-2'>
+                <div className='flex flex-wrap items-center justify-end gap-2 px-2 pb-2'>
                   {published.length === 0 ? (
                     <span className='mr-auto text-xs text-muted-foreground'>
                       {t('chat.noModels')}
@@ -467,7 +575,7 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
                   >
                     <SelectTrigger
                       aria-label={t('chat.modelLabel')}
-                      className='w-64 max-w-full'
+                      className='h-8 w-56 max-w-full'
                     >
                       <SelectValue placeholder={t('chat.modelPlaceholder')} />
                     </SelectTrigger>
@@ -488,7 +596,7 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
                     >
                       <SelectTrigger
                         aria-label={t('chat.effortLabel')}
-                        className='w-44 max-w-full'
+                        className='h-8 w-36 max-w-full'
                       >
                         <SelectValue placeholder={t('chat.effortDefault')} />
                       </SelectTrigger>
@@ -504,28 +612,34 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
                       </SelectContent>
                     </Select>
                   ) : null}
-                  <span className='text-xs text-muted-foreground'>
-                    {t('chat.contextUsage', { n: view.contextChars })}
+                  <span
+                    aria-label={t('chat.contextLabel')}
+                    className='text-xs tabular-nums text-muted-foreground'
+                  >
+                    {contextUsage}
                   </span>
                   {view.running ? (
                     <Button
                       type='button'
-                      variant='outline'
+                      size='icon-sm'
                       aria-label={t('chat.stop')}
+                      title={t('chat.stop')}
                       onClick={stop}
+                      className='size-8 rounded-full'
                     >
-                      <Square />
-                      {t('chat.stop')}
+                      <Square className='size-3 fill-current' />
                     </Button>
                   ) : (
                     <Button
                       type='button'
+                      size='icon-sm'
                       aria-label={t('chat.send')}
+                      title={t('chat.send')}
                       disabled={!canType || text.trim() === ''}
                       onClick={send}
+                      className='size-8 rounded-full'
                     >
-                      {compactRunning ? <Loader2 className='animate-spin' /> : <Send />}
-                      {t('chat.send')}
+                      {compactRunning ? <Loader2 className='animate-spin' /> : <ArrowUp className='size-4' />}
                     </Button>
                   )}
                 </div>
@@ -554,34 +668,110 @@ function UserMessage() {
   )
 }
 
-function MarkdownText() {
+function ProcessPanel({
+  part,
+  children,
+}: {
+  part: { indices?: readonly number[] }
+  children: ReactNode
+}) {
+  const { t } = useTranslation()
+  const parts = useAuiState((state) => state.message.parts)
+  const running = useAuiState((state) => state.message.status?.type === 'running')
+  const [open, setOpen] = useState(running)
+  const wasRunning = useRef(running)
+  useEffect(() => {
+    if (wasRunning.current && !running) setOpen(false)
+    wasRunning.current = running
+  }, [running])
+  const indices = part.indices ?? []
+  const reasoningCount = indices.filter((index) => parts[index]?.type === 'reasoning').length
+  const toolCount = indices.filter((index) => parts[index]?.type === 'tool-call').length
   return (
-    <MarkdownTextPrimitive
-      smooth={false}
-      className='leading-relaxed break-words [&_h1]:mb-2 [&_h1]:text-base [&_h1]:font-semibold [&_h2]:mb-2 [&_h2]:text-base [&_h2]:font-semibold [&_h3]:mb-1 [&_h3]:font-semibold [&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-1 [&_pre]:my-2 [&_pre]:overflow-auto [&_pre]:rounded-md [&_pre]:bg-muted [&_pre]:p-3 [&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5'
-    />
+    <section
+      className='rounded-lg border bg-muted/30'
+      data-testid='chat-process-panel'
+    >
+      <button
+        type='button'
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
+        className='flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs text-muted-foreground hover:bg-muted/50'
+      >
+        <Wrench className='size-3.5 shrink-0' />
+        <span className='font-medium text-foreground'>{t('chat.process')}</span>
+        {reasoningCount > 0 ? (
+          <Badge variant='secondary'>
+            {t('chat.reasoningCount', { n: reasoningCount })}
+          </Badge>
+        ) : null}
+        {toolCount > 0 ? (
+          <Badge variant='secondary'>{t('chat.toolCount', { n: toolCount })}</Badge>
+        ) : null}
+        {running ? <Badge variant='outline'>{t('chat.toolRunning')}</Badge> : null}
+        <ChevronDown
+          className={cn(
+            'ms-auto size-4 shrink-0 transition-transform',
+            open && 'rotate-180'
+          )}
+        />
+      </button>
+      {open ? <div className='grid gap-2 border-t px-3 py-2'>{children}</div> : null}
+    </section>
+  )
+}
+
+function ReasoningBlock({ text }: { text: string }) {
+  const { t } = useTranslation()
+  return (
+    <div
+      className='rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground'
+      data-testid='chat-reasoning'
+    >
+      <div className='select-none font-medium'>{t('chat.reasoning')}</div>
+      <p className='mt-1 whitespace-pre-wrap break-words'>{text}</p>
+    </div>
   )
 }
 
 function AssistantMessage() {
-  const { t } = useTranslation()
+  const parts = useAuiState((state) => state.message.parts)
+  const hasProcess = parts.some(
+    (part) => part.type === 'reasoning' || part.type === 'tool-call'
+  )
+  const lastPart = parts[parts.length - 1]
+  const finalTextPart =
+    lastPart && lastPart.type === 'text' && lastPart.text.trim() !== ''
+      ? lastPart
+      : undefined
   return (
     <MessagePrimitive.Root className='mb-3'>
       <div className='grid gap-2 text-sm'>
-        <MessagePrimitive.Parts
-          components={{
-            Text: MarkdownText,
-            Reasoning: ({ text }) => (
-              <details className='rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground'>
-                <summary className='cursor-pointer select-none'>
-                  {t('chat.reasoning')}
-                </summary>
-                <p className='mt-1 whitespace-pre-wrap break-words'>{text}</p>
-              </details>
-            ),
-            tools: { Fallback: ToolCard },
+        <MessagePrimitive.GroupedParts
+          groupBy={(part) => {
+            if (!hasProcess || part === finalTextPart) {
+              return []
+            }
+            return ['group-process'] as const
           }}
-        />
+        >
+          {({ part, children }) => {
+            switch (part.type) {
+              case 'group-process':
+                return <ProcessPanel part={part}>{children}</ProcessPanel>
+              case 'text':
+                return <MarkdownText />
+              case 'reasoning':
+                return <ReasoningBlock text={part.text} />
+              case 'tool-call':
+                return part.toolUI ?? <ToolCard {...part} />
+              case 'indicator':
+                return <Loader2 className='size-4 animate-spin text-muted-foreground' />
+              default:
+                return null
+            }
+          }}
+        </MessagePrimitive.GroupedParts>
       </div>
     </MessagePrimitive.Root>
   )

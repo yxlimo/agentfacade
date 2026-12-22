@@ -120,6 +120,24 @@ export async function getChatSession(
     throw new ChatHttpError(response.status, await errorTextOf(response))
   }
   return (await response.json()) as ChatSessionDetail
+  return (await response.json()) as ChatSessionDetail
+}
+
+/** POST /admin/chat/sessions/{id}/close：把会话移入存档目录，不删除。 */
+export async function postChatSessionClose(
+  id: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<void> {
+  const response = await fetchImpl(
+    chatUrl(`/admin/chat/sessions/${encodeURIComponent(id)}/close`),
+    {
+      method: 'POST',
+      headers: authHeaders(),
+    }
+  )
+  if (!response.ok) {
+    throw new ChatHttpError(response.status, await errorTextOf(response))
+  }
 }
 
 /** 逐帧读 SSE 响应体。跨 chunk 的拼帧交给 SseParser。 */

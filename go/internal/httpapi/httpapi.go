@@ -410,6 +410,7 @@ func (s *Server) Handler() http.Handler {
 	if s.ChatSessions != nil {
 		r.Handle("/admin/chat/sessions", s.requireAdmin(s.ChatSessions))
 		r.Handle("/admin/chat/sessions/{id}", s.requireAdmin(s.ChatSessions))
+		r.Handle("/admin/chat/sessions/{id}/close", s.requireAdmin(s.ChatSessions))
 	}
 	// Panel static hosting (TS console.ts staticMiddleware): /admin →
 	// /admin/, files under PanelDist, SPA fallback to index.html; the

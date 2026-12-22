@@ -27,16 +27,25 @@ type chatSessionSummary struct {
 const chatSessionTitleMaxRunes = 80
 
 // SessionsHandler returns the JSON (non-streaming) handler for
-// GET /admin/chat/sessions and GET /admin/chat/sessions/{id}. The panel
-// mounts it behind the same admin bearer gate as the chat stream.
+// GET /admin/chat/sessions, GET /admin/chat/sessions/{id}, and
+// POST /admin/chat/sessions/{id}/close. The panel mounts it behind the same
+// admin bearer gate as the chat stream.
 func (s *Service) SessionsHandler() http.Handler {
 	return http.HandlerFunc(s.ServeSessions)
 }
 
-// ServeSessions handles the session list and single-session read. The id is
-// taken from the final path segment so the handler works under any mount
-// prefix the router chooses
+// ServeSessions handles the session list, single-session read, and close.
+// The id is taken from the final path segment so the handler works under any
+// mount prefix the router chooses.
 func (s *Service) ServeSessions(w http.ResponseWriter, r *http.Request) {
+	if id, ok := chatSessionCloseIDFromPath(r.URL.Path); ok {
+		if r.Method != http.MethodPost {
+			writeJSONError(w, http.StatusMethodNotAllowed, "invalid_request_error", "POST is required")
+			return
+		}
+		s.serveSessionClose(w, r, id)
+		return
+	}
 	if r.Method != http.MethodGet {
 		writeJSONError(w, http.StatusMethodNotAllowed, "invalid_request_error", "GET is required")
 		return
@@ -47,6 +56,18 @@ func (s *Service) ServeSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.serveSessionList(w, r)
+}
+
+// chatSessionCloseIDFromPath reports the session id for the explicit close
+// route POST /admin/chat/sessions/{id}/close.
+func chatSessionCloseIDFromPath(path string) (string, bool) {
+	trimmed := strings.Trim(path, "/")
+	const prefix = "admin/chat/sessions/"
+	if !strings.HasPrefix(trimmed, prefix) || !strings.HasSuffix(trimmed, "/close") {
+		return "", false
+	}
+	id := strings.TrimSuffix(strings.TrimPrefix(trimmed, prefix), "/close")
+	return id, true
 }
 
 // chatSessionIDFromPath reports the trailing session id when the path
@@ -160,7 +181,48 @@ func (s *Service) serveSessionRead(w http.ResponseWriter, _ *http.Request, id st
 	}
 	writeJSONResponse(w, http.StatusOK, rec)
 }
-
+// serveSessionClose moves one transcript out of the active list into the
+// archive directory. Closing never deletes the record: it stays available on
+// disk under ChatDir/archive, and can no longer be listed or read through the
+// active session endpoints.
+func (s *Service) serveSessionClose(w http.ResponseWriter, _ *http.Request, id string) {
+	if !validChatSessionID(id) {
+		writeJSONError(w, http.StatusBadRequest, "invalid_request_error", "invalid session id")
+		return
+	}
+	dir := strings.TrimSpace(s.ChatDir)
+	if dir == "" {
+		writeJSONError(w, http.StatusNotFound, "invalid_request_error", "chat session not found")
+		return
+	}
+	srcDir := filepath.Clean(dir)
+	archiveDir := filepath.Join(srcDir, "archive")
+	src := filepath.Join(srcDir, id+".json")
+	dst := filepath.Join(archiveDir, id+".json")
+	if filepath.Dir(src) != srcDir || filepath.Dir(dst) != archiveDir {
+		writeJSONError(w, http.StatusBadRequest, "invalid_request_error", "invalid session id")
+		return
+	}
+	if _, err := os.Stat(src); err != nil {
+		if os.IsNotExist(err) {
+			writeJSONError(w, http.StatusNotFound, "invalid_request_error", "chat session not found")
+			return
+		}
+		writeJSONError(w, http.StatusInternalServerError, "internal_error", "cannot close chat session")
+		return
+	}
+	if err := os.MkdirAll(archiveDir, 0o700); err != nil {
+		s.runLogger().Warn("agentchat session archive mkdir failed", "sessionId", id, "error", err.Error())
+		writeJSONError(w, http.StatusInternalServerError, "internal_error", "cannot close chat session")
+		return
+	}
+	if err := os.Rename(src, dst); err != nil {
+		s.runLogger().Warn("agentchat session archive failed", "sessionId", id, "error", err.Error())
+		writeJSONError(w, http.StatusInternalServerError, "internal_error", "cannot close chat session")
+		return
+	}
+	writeJSONResponse(w, http.StatusOK, map[string]any{"ok": true, "id": id})
+}
 func readChatSessionFile(path string) (chatSessionRecord, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
