@@ -42,4 +42,43 @@ describe('用量明细列表', () => {
     expect(screen.getByText('error')).toBeInTheDocument()
     expect(screen.queryByText('上游返回了一个很长的报错正文')).not.toBeInTheDocument()
   })
+
+  it('shows first-token latency separately, including measured zero and unknown', () => {
+    const event = (id: bigint, ttftMs: bigint, latencyMs: bigint) =>
+      create(UsageEventSchema, {
+        id,
+        ts: 1700000000000n,
+        upstreamId: 'qoder',
+        model: 'glm-5.3',
+        agent: 'pi',
+        ttftMs,
+        latencyMs,
+      })
+    render(
+      <UsageTable
+        data={[
+          event(1n, -1n, 700n),
+          event(2n, 0n, 800n),
+          event(3n, 125n, 900n),
+          event(4n, 900n, 900n),
+        ]}
+        search={{}}
+        navigate={() => {}}
+        upstreamOptions={[]}
+        modelOptions={[]}
+      />
+    )
+
+    const headers = screen.getAllByRole('columnheader')
+    const index = headers.findIndex(
+      (header) => header.textContent?.trim() === '首字'
+    )
+    expect(index).toBeGreaterThanOrEqual(0)
+    const cells = screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => row.querySelectorAll('td')[index]?.textContent?.trim())
+    expect(cells).toEqual(['—', '0 毫秒', '125 毫秒', '900 毫秒'])
+    expect(screen.getByRole('columnheader', { name: '耗时' })).toBeInTheDocument()
+  })
 })

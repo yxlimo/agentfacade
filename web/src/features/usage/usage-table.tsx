@@ -176,6 +176,18 @@ export function UsageTable({
         ),
       },
       {
+        id: 'ttft',
+        accessorKey: 'ttftMs',
+        header: t('usage.headerTtft'),
+        cell: ({ row }) => (
+          <span className='font-mono text-xs whitespace-nowrap'>
+            {row.original.ttftMs >= 0n
+              ? formatMillis(row.original.ttftMs)
+              : '—'}
+          </span>
+        ),
+      },
+      {
         id: 'latency',
         accessorKey: 'latencyMs',
         header: t('usage.headerLatency'),

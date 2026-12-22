@@ -232,6 +232,48 @@ func TestProviderKindBaseURLFromPlatform(t *testing.T) {
 // TestRecordUsage: rows land in usage_event with the documented column
 // mapping (ProviderID->upstream_id, Model->upstream_model,
 // Input->prompt_tokens total, Output->completion_tokens, At->ts/day/hour).
+func TestUsageTTFTMigrationAndRoundTrip(t *testing.T) {
+	s := openMigrated(t)
+	ctx := context.Background()
+	if err := s.RecordUsage(ctx, UsageRow{ProviderID: "p", Model: "m", Input: 10, Output: 2}); err != nil {
+		t.Fatalf("record legacy usage: %v", err)
+	}
+	if _, err := s.db.ExecContext(ctx, "ALTER TABLE usage_event DROP COLUMN ttft_ms"); err != nil {
+		t.Fatalf("drop ttft_ms: %v", err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := s.Migrate(ctx); err != nil {
+			t.Fatalf("Migrate pass %d: %v", i+1, err)
+		}
+	}
+	rows, err := s.ListUsageEvents(ctx, "", "", 10, 0, 0)
+	if err != nil {
+		t.Fatalf("list migrated usage: %v", err)
+	}
+	if len(rows) != 1 || rows[0].PromptTokens != 10 || rows[0].TTFTMs != -1 {
+		t.Fatalf("migrated rows = %+v, want preserved tokens and unknown TTFT (-1)", rows)
+	}
+	zero, measured := int64(0), int64(125)
+	for _, ttft := range []*int64{&zero, &measured} {
+		if err := s.RecordUsage(ctx, UsageRow{ProviderID: "p", Model: "m", Input: 20, Output: 3, TTFTMs: ttft}); err != nil {
+			t.Fatalf("record TTFT %v: %v", *ttft, err)
+		}
+	}
+	rows, err = s.ListUsageEvents(ctx, "", "", 10, 0, 0)
+	if err != nil {
+		t.Fatalf("list usage: %v", err)
+	}
+	want := []int64{125, 0, -1}
+	if len(rows) != len(want) {
+		t.Fatalf("usage rows = %d, want %d", len(rows), len(want))
+	}
+	for i, w := range want {
+		if rows[i].TTFTMs != w {
+			t.Fatalf("row %d TTFTMs = %d, want %d", i, rows[i].TTFTMs, w)
+		}
+	}
+}
+
 func TestRecordUsage(t *testing.T) {
 	s := openMigrated(t)
 	ctx := context.Background()

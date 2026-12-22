@@ -1339,8 +1339,8 @@ func (x *CredentialStatus) GetGeneration() int32 {
 //
 // 两格数字面，各是各的，**不能相加**：
 //
-//	balance     数值面：钱或积分（统一成一份，见 BalanceSummary，unit 说单位）。
-//	token_plan  套餐额度（按窗口的百分比）。
+//   balance     数值面：钱或积分（统一成一份，见 BalanceSummary，unit 说单位）。
+//   token_plan  套餐额度（按窗口的百分比）。
 //
 // 后端把能拿到的都放上来，前端按有哪个显示哪个：有 token_plan 就显示
 // token_plan，没有就显示 balance（钱与积分同格，unit 区分）。
@@ -6110,8 +6110,12 @@ type UsageSummary struct {
 	CompletionTokens int64                  `protobuf:"varint,5,opt,name=completion_tokens,json=completionTokens,proto3" json:"completion_tokens,omitempty"`
 	ReasoningTokens  int64                  `protobuf:"varint,6,opt,name=reasoning_tokens,json=reasoningTokens,proto3" json:"reasoning_tokens,omitempty"`
 	LatencyMsSum     int64                  `protobuf:"varint,7,opt,name=latency_ms_sum,json=latencyMsSum,proto3" json:"latency_ms_sum,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// 已测到首字的请求的首字延迟之和；未测到的不计入。
+	TtftMsSum int64 `protobuf:"varint,8,opt,name=ttft_ms_sum,json=ttftMsSum,proto3" json:"ttft_ms_sum,omitempty"`
+	// 参与首字延迟平均的请求数。没有样本时面板显示破折号。
+	TtftSamples   int64 `protobuf:"varint,9,opt,name=ttft_samples,json=ttftSamples,proto3" json:"ttft_samples,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UsageSummary) Reset() {
@@ -6189,6 +6193,20 @@ func (x *UsageSummary) GetReasoningTokens() int64 {
 func (x *UsageSummary) GetLatencyMsSum() int64 {
 	if x != nil {
 		return x.LatencyMsSum
+	}
+	return 0
+}
+
+func (x *UsageSummary) GetTtftMsSum() int64 {
+	if x != nil {
+		return x.TtftMsSum
+	}
+	return 0
+}
+
+func (x *UsageSummary) GetTtftSamples() int64 {
+	if x != nil {
+		return x.TtftSamples
 	}
 	return 0
 }
@@ -6522,7 +6540,10 @@ type UsageEvent struct {
 	// 父会话。只有子代理有；空的是主代理。
 	ParentSessionId string `protobuf:"bytes,15,opt,name=parent_session_id,json=parentSessionId,proto3" json:"parent_session_id,omitempty"`
 	// 子代理的 agent 名（be-match、reviewer……）。不是子代理就是空的。
-	AgentName     string `protobuf:"bytes,16,opt,name=agent_name,json=agentName,proto3" json:"agent_name,omitempty"`
+	AgentName string `protobuf:"bytes,16,opt,name=agent_name,json=agentName,proto3" json:"agent_name,omitempty"`
+	// 请求开始到首个内容（文本、思考或工具调用）出现的毫秒数；非流式在完整答复返回时记。
+	// -1 表示未测到，0 是有效的极短耗时；历史行迁移后也是 -1。
+	TtftMs        int64 `protobuf:"varint,17,opt,name=ttft_ms,json=ttftMs,proto3" json:"ttft_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6667,6 +6688,13 @@ func (x *UsageEvent) GetAgentName() string {
 		return x.AgentName
 	}
 	return ""
+}
+
+func (x *UsageEvent) GetTtftMs() int64 {
+	if x != nil {
+		return x.TtftMs
+	}
+	return 0
 }
 
 type ListUsageEventsResponse struct {
@@ -10606,7 +10634,7 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"upstreamId\x12\x14\n" +
 	"\x05force\x18\x02 \x01(\bR\x05force\"Q\n" +
 	"\x12GetBalanceResponse\x12;\n" +
-	"\x06quotas\x18\x01 \x03(\v2#.agentfacade.admin.v1.UpstreamQuotaR\x06quotas\"\x83\x02\n" +
+	"\x06quotas\x18\x01 \x03(\v2#.agentfacade.admin.v1.UpstreamQuotaR\x06quotas\"\xc6\x02\n" +
 	"\fUsageSummary\x12\x1a\n" +
 	"\brequests\x18\x01 \x01(\x03R\brequests\x12\x1c\n" +
 	"\tsucceeded\x18\x02 \x01(\x03R\tsucceeded\x12\x16\n" +
@@ -10614,7 +10642,9 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\rprompt_tokens\x18\x04 \x01(\x03R\fpromptTokens\x12+\n" +
 	"\x11completion_tokens\x18\x05 \x01(\x03R\x10completionTokens\x12)\n" +
 	"\x10reasoning_tokens\x18\x06 \x01(\x03R\x0freasoningTokens\x12$\n" +
-	"\x0elatency_ms_sum\x18\a \x01(\x03R\flatencyMsSum\"Q\n" +
+	"\x0elatency_ms_sum\x18\a \x01(\x03R\flatencyMsSum\x12\x1e\n" +
+	"\vttft_ms_sum\x18\b \x01(\x03R\tttftMsSum\x12!\n" +
+	"\fttft_samples\x18\t \x01(\x03R\vttftSamples\"Q\n" +
 	"\x16GetUsageSummaryRequest\x12\x1f\n" +
 	"\vupstream_id\x18\x01 \x01(\tR\n" +
 	"upstreamId\x12\x16\n" +
@@ -10641,7 +10671,7 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"upstreamId\x12\x14\n" +
 	"\x05model\x18\x03 \x01(\tR\x05model\x12\x1b\n" +
 	"\tbefore_id\x18\x04 \x01(\x03R\bbeforeId\x12\x16\n" +
-	"\x06window\x18\x05 \x01(\tR\x06window\"\xe6\x03\n" +
+	"\x06window\x18\x05 \x01(\tR\x06window\"\xff\x03\n" +
 	"\n" +
 	"UsageEvent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x0e\n" +
@@ -10665,7 +10695,8 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"session_id\x18\x0e \x01(\tR\tsessionId\x12*\n" +
 	"\x11parent_session_id\x18\x0f \x01(\tR\x0fparentSessionId\x12\x1d\n" +
 	"\n" +
-	"agent_name\x18\x10 \x01(\tR\tagentName\"S\n" +
+	"agent_name\x18\x10 \x01(\tR\tagentName\x12\x17\n" +
+	"\attft_ms\x18\x11 \x01(\x03R\x06ttftMs\"S\n" +
 	"\x17ListUsageEventsResponse\x128\n" +
 	"\x06events\x18\x01 \x03(\v2 .agentfacade.admin.v1.UsageEventR\x06events\"\xe4\x01\n" +
 	"\x12UpstreamErrorGroup\x12\x1f\n" +

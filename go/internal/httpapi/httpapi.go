@@ -1475,6 +1475,7 @@ func (s *Server) forwardOpt(clientDialect dialect.Dialect, opt forwardOpt) http.
 							events = clientEvents
 							tokens = tokensOfEventsFor(evs, anthropicUsage(at.PluginID, at.PlatformKind, at.Dialect))
 						}
+						tokens.markFirstContent(aStart)
 						s.recordResponsesAttempt(ctx, plan, evs)
 						return nil
 					}
@@ -1517,7 +1518,11 @@ func (s *Server) forwardOpt(clientDialect dialect.Dialect, opt forwardOpt) http.
 						s.recordResponsesAttempt(ctx, plan, rawEvents)
 					}
 				}
-				s.recordAttempt(ctx, meta, staticUsageTarget(up), aStart, statusOrOK(fstatus, ferr), ferr, tokensOfEventsFor(rawEvents, isAnthropicDialect(up.Dialect)))
+				tokens := tokensOfEventsFor(rawEvents, isAnthropicDialect(up.Dialect))
+				if ferr == nil {
+					tokens.markFirstContent(aStart)
+				}
+				s.recordAttempt(ctx, meta, staticUsageTarget(up), aStart, statusOrOK(fstatus, ferr), ferr, tokens)
 				noteOutcome(up.PlatformID, ferr)
 			}
 			logDiags(log, clientDialect, up.Dialect, diags)
@@ -1557,6 +1562,7 @@ func (s *Server) forwardStream(w http.ResponseWriter, r *http.Request, clientDia
 	go func() {
 		var ferr error
 		lastPlatform := ""
+		var requestTTFT firstContentMeter
 		if hasRouting {
 			_, ferr = routing.Select(cands, sel, func(c routing.Candidate) (struct{}, error) {
 				t := s.targetOf(c)
@@ -1577,7 +1583,7 @@ func (s *Server) forwardStream(w http.ResponseWriter, r *http.Request, clientDia
 					} else if at.Group != "" {
 						lastPlatform = at.Group
 					}
-					tokens = tokenTotals{anthropic: anthropicUsage(at.PluginID, at.PlatformKind, at.Dialect)}
+					tokens = tokenTotals{anthropic: anthropicUsage(at.PluginID, at.PlatformKind, at.Dialect), ttft: &requestTTFT}
 					upAt := at.Upstream(up)
 					plan, planErr := s.responsesAttemptPlan(ctx, clientDialect, body, at, upAt)
 					if planErr != nil {
@@ -1606,6 +1612,9 @@ func (s *Server) forwardStream(w http.ResponseWriter, r *http.Request, clientDia
 					sink := func(ev ir.Event) error {
 						upstreamEvents = append(upstreamEvents, ev)
 						tokens.observe(ev)
+						if isFirstContentEvent(ev) {
+							tokens.markFirstContent(aStart)
+						}
 						if ev.Kind == ir.KError {
 							kerrs = append(kerrs, ev)
 						}
@@ -1706,6 +1715,9 @@ func (s *Server) forwardStream(w http.ResponseWriter, r *http.Request, clientDia
 				fstatus, diags, err = pipe.ForwardStream(ctx, clientDialect, attemptBody, up, func(ev ir.Event) error {
 					upstreamEvents = append(upstreamEvents, ev)
 					tokens.observe(ev)
+					if isFirstContentEvent(ev) {
+						tokens.markFirstContent(aStart)
+					}
 					if ev.Kind == ir.KError {
 						kerrs = append(kerrs, ev)
 					}

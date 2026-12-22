@@ -19,7 +19,7 @@ import { useUsageEvents } from '@/features/usage/api'
 import { USAGE_TOP_LIMIT, topBuckets } from '@/features/usage/top-buckets'
 import { UsageTable } from '@/features/usage/usage-table'
 import { type NavigateFn } from '@/hooks/use-table-url-state'
-import { formatCompact, formatCount } from '@/lib/format'
+import { formatCompact, formatCount, formatMillis } from '@/lib/format'
 
 const route = getRouteApi('/_authenticated/usage')
 
@@ -102,7 +102,7 @@ export function UsagePage() {
         <ErrorState error={summary.error} onRetry={() => summary.refetch()} />
       ) : (
         <>
-          <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-4'>
+          <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-5'>
             <StatCard
               title={t('usage.requests')}
               value={formatCount(total?.requests ?? 0n)}
@@ -125,6 +125,18 @@ export function UsagePage() {
             <StatCard
               title={t('usage.inputTokens')}
               value={formatCompact(total?.promptTokens ?? 0n)}
+            />
+            <StatCard
+              title={t('usage.averageTtft')}
+              value={
+                total && total.ttftSamples > 0n
+                  ? formatMillis(
+                      (total.ttftMsSum + total.ttftSamples / 2n) /
+                        total.ttftSamples
+                    )
+                  : '—'
+              }
+              hint={t('usage.ttftHint')}
             />
             <StatCard
               title={t('usage.totalLatency')}

@@ -59,11 +59,56 @@ type tokenTotals struct {
 	Prompt     int
 	Completion int
 	Reasoning  int
+	ttft       *firstContentMeter
 	// anthropic selects the Anthropic input_tokens口径: its input_tokens
 	// EXCLUDES cache_read/cache_creation, while OpenAI/Responses/Gemini
 	// prompt/input totals already INCLUDE the cached subset (TS
 	// store/usage.ts uses the normalized promptTokens total directly).
 	anthropic bool
+}
+
+func isFirstContentEvent(ev ir.Event) bool {
+	switch ev.Kind {
+	case ir.KText, ir.KThink, ir.KToolArgs, ir.KSearch, ir.KAdvice:
+		return ev.Text != ""
+	case ir.KToolStart:
+		return ev.ID != "" || ev.Name != ""
+	default:
+		return false
+	}
+}
+
+// firstContentMeter survives account and candidate retries within one request;
+// tokenTotals may be reset for the next attempt, but the first emitted content stays latched.
+type firstContentMeter struct {
+	set     bool
+	elapsed time.Duration
+}
+
+func (t *tokenTotals) markFirstContentAt(started, at time.Time) {
+	if t.ttft == nil {
+		t.ttft = &firstContentMeter{}
+	}
+	if t.ttft.set {
+		return
+	}
+	t.ttft.elapsed = at.Sub(started)
+	if t.ttft.elapsed < 0 {
+		t.ttft.elapsed = 0
+	}
+	t.ttft.set = true
+}
+
+func (t *tokenTotals) markFirstContent(started time.Time) {
+	t.markFirstContentAt(started, time.Now())
+}
+
+// TTFTMs returns -1 when no content was observed; zero is a measured sub-millisecond result.
+func (t tokenTotals) TTFTMs() int64 {
+	if t.ttft == nil || !t.ttft.set {
+		return -1
+	}
+	return t.ttft.elapsed.Milliseconds()
 }
 
 func isAnthropicDialect(d dialect.Dialect) bool {
@@ -461,9 +506,11 @@ func (s *Server) recordAttempt(ctx context.Context, meta usageMeta, t pipeline.T
 	} else {
 		client = upstreamID
 	}
+	ttftMs := tokens.TTFTMs()
 	dbctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = rec.RecordUsage(dbctx, store.UsageRow{
+		TTFTMs:          &ttftMs,
 		ProviderID:      upstreamID,
 		Model:           upstreamModel,
 		Input:           tokens.Prompt,

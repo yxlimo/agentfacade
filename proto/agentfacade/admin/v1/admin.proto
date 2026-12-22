@@ -982,6 +982,10 @@ message UsageSummary {
   int64 completion_tokens = 5;
   int64 reasoning_tokens = 6;
   int64 latency_ms_sum = 7;
+  // 已测到首字的请求的首字延迟之和；未测到的不计入。
+  int64 ttft_ms_sum = 8;
+  // 参与首字延迟平均的请求数。没有样本时面板显示破折号。
+  int64 ttft_samples = 9;
 }
 
 message GetUsageSummaryRequest {
@@ -1055,6 +1059,9 @@ message UsageEvent {
   string parent_session_id = 15;
   // 子代理的 agent 名（be-match、reviewer……）。不是子代理就是空的。
   string agent_name = 16;
+  // 请求开始到首个内容（文本、思考或工具调用）出现的毫秒数；非流式在完整答复返回时记。
+  // -1 表示未测到，0 是有效的极短耗时；历史行迁移后也是 -1。
+  int64 ttft_ms = 17;
 }
 
 message ListUsageEventsResponse {

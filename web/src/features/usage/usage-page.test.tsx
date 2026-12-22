@@ -89,4 +89,28 @@ describe('用量页', () => {
 
     window.history.pushState({}, '', '/')
   })
+
+  it('shows average TTFT from measured requests only', async () => {
+    const client = mockAdminClient({
+      GetUsageSummary: () =>
+        create(GetUsageSummaryResponseSchema, {
+          total: create(UsageSummarySchema, {
+            requests: 5n,
+            latencyMsSum: 5000n,
+            ttftMsSum: 250n,
+            ttftSamples: 2n,
+          }),
+        }),
+      ListUsageEvents: () =>
+        create(ListUsageEventsResponseSchema, { events: [] }),
+      ListUpstreams: () =>
+        create(ListUpstreamsResponseSchema, { upstreams: [] }),
+    })
+    window.history.pushState({}, '', '/usage')
+    renderUsage(client)
+    expect(await screen.findByText('平均首字延迟')).toBeInTheDocument()
+    expect(screen.getByText('125 毫秒')).toBeInTheDocument()
+    expect(screen.getByText('仅统计测到首字的请求')).toBeInTheDocument()
+    window.history.pushState({}, '', '/')
+  })
 })
