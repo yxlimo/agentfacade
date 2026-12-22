@@ -729,7 +729,7 @@ func encodeResponsesInput(req *ir.Request, diags *[]ir.ConversionDiagnostic) []a
 				items = append(items, map[string]any{"type": "web_search_call", "id": p.ID,
 					"action": map[string]any{"type": "search", "query": p.Text}})
 			case ir.Text, ir.Image, ir.File:
-				content = append(content, encodeResponsesContentPart(p))
+				content = append(content, encodeResponsesContentPart(responsesWireRole(role), p))
 			default:
 				if len(p.ESI) > 0 {
 					var v any
@@ -757,7 +757,7 @@ func responsesWireRole(role string) string {
 	return role
 }
 
-func encodeResponsesContentPart(p ir.Part) any {
+func encodeResponsesContentPart(role string, p ir.Part) any {
 	switch p.Kind {
 	case ir.Image:
 		if p.URL != "" {
@@ -785,7 +785,15 @@ func encodeResponsesContentPart(p ir.Part) any {
 		}
 		return body
 	default:
-		return map[string]any{"type": "input_text", "text": p.Text}
+		typ := "input_text"
+		if role == "assistant" {
+			typ = "output_text"
+		}
+		body := map[string]any{"type": typ, "text": p.Text}
+		if role == "assistant" {
+			body["annotations"] = []any{}
+		}
+		return body
 	}
 }
 
