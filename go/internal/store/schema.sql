@@ -207,3 +207,13 @@ CREATE TABLE IF NOT EXISTS response_session (
 );
 CREATE INDEX IF NOT EXISTS response_session_account ON response_session (account_id);
 CREATE INDEX IF NOT EXISTS response_session_platform ON response_session (platform_id);
+-- chat cache keep（任务 #28）：一行一个被用户选为「缓存保持」的聊天会话，
+-- heartbeat 时间与最近错误随行存；会话关闭归档时整行删除，历史不留痕。
+CREATE TABLE IF NOT EXISTS chat_cache_keep (
+  session_id        TEXT PRIMARY KEY,
+  created_at        INTEGER NOT NULL,
+  updated_at        INTEGER NOT NULL,
+  last_heartbeat_at INTEGER NOT NULL DEFAULT 0,
+  next_heartbeat_at INTEGER NOT NULL DEFAULT 0,
+  last_error        TEXT NOT NULL DEFAULT ''
+);

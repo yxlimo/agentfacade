@@ -305,6 +305,7 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 	srv.Chat = chatService
 	srv.ChatCompact = chatService.CompactHandler()
 	srv.ChatSessions = chatService.SessionsHandler()
+	srv.ChatCacheKeep = chatService.CacheKeepHandler()
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, adminPath) && !strings.HasSuffix(r.URL.Path, "/__harness_probe__") {
 			adminHandler.ServeHTTP(w, r)
@@ -352,6 +353,14 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 		})
 		defer stopPeriodic()
 		log.Info("periodic runner started")
+	}
+	// Chat cache keep heartbeats (task #28): kept sessions replay their
+	// context through the model path on the cache-keep interval so the
+	// upstream prompt cache stays warm. Stops with the process ctx.
+	if st != nil {
+		stopCacheKeep := chatService.StartCacheKeepScheduler(ctx)
+		defer stopCacheKeep()
+		log.Info("chat cache keep scheduler started")
 	}
 	errCh := make(chan error, 1)
 	go func() {

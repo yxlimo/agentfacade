@@ -433,10 +433,12 @@ func newAgentChatService(
 	log *slog.Logger,
 ) *agentchat.Service {
 	var storeFace agentchat.Store
+	var cacheKeepFace agentchat.CacheKeepStore
 	var secretLister admin.AgentSecretLister
 	var gatewayKeys func(context.Context) []string
 	if st != nil {
 		storeFace = st
+		cacheKeepFace = st
 		secretLister = st
 		gatewayKeys = func(ctx context.Context) []string {
 			return admin.GatewayAPIKeys(ctx, st)
@@ -458,6 +460,7 @@ func newAgentChatService(
 		WebAccess:     agentChatWebAdapter{svc: webTools},
 		OutputDir:     agentChatOutputDir(),
 		ChatDir:       filepath.Join(dataDir, "chats"),
+		CacheKeep:     cacheKeepFace,
 		ToolTimeout:   agentChatToolTimeout(),
 		ExecutionMode: agentChatExecutionMode(),
 		Logger:        log,

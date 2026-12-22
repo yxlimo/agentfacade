@@ -232,6 +232,9 @@ type Server struct {
 	// GET /admin/chat/sessions/{id} behind the same admin bearer gate.
 	// Nil leaves both routes to the 404 catch-all
 	ChatSessions http.Handler
+	// ChatCacheKeep, when set, serves GET/POST /admin/chat/cache-keep behind
+	// the same admin bearer gate. Nil leaves the route to the 404 catch-all.
+	ChatCacheKeep http.Handler
 	MCP          *mcp.Proxy
 	// McpServers, when set, serves the public GET /v1/mcp/servers list. Nil
 	// answers the honest empty list
@@ -412,6 +415,10 @@ func (s *Server) Handler() http.Handler {
 		r.Handle("/admin/chat/sessions/{id}", s.requireAdmin(s.ChatSessions))
 		r.Handle("/admin/chat/sessions/{id}/close", s.requireAdmin(s.ChatSessions))
 		r.Handle("/admin/chat/sessions/{id}/rename", s.requireAdmin(s.ChatSessions))
+		r.Handle("/admin/chat/sessions/{id}/rename", s.requireAdmin(s.ChatSessions))
+	}
+	if s.ChatCacheKeep != nil {
+		r.Handle("/admin/chat/cache-keep", s.requireAdmin(s.ChatCacheKeep))
 	}
 	// Panel static hosting (TS console.ts staticMiddleware): /admin →
 	// /admin/, files under PanelDist, SPA fallback to index.html; the

@@ -150,6 +150,12 @@ type Service struct {
 	WebAccess     WebAccess
 	OutputDir     string
 	ChatDir       string
+	// CacheKeep is the persistent kept-session face (task #28); nil disables
+	// the cache-keep endpoints and scheduler instead of panicking.
+	CacheKeep CacheKeepStore
+	// CacheKeepInterval overrides the heartbeat interval; zero resolves
+	// FACADE_CHAT_CACHE_KEEP_INTERVAL_MS, then the 240s default.
+	CacheKeepInterval time.Duration
 	ToolTimeout   time.Duration
 	ExecutionMode string
 	Logger        logger

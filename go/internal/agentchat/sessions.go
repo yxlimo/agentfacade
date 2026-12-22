@@ -204,48 +204,63 @@ func chatSessionIDFromPath(path string) (string, bool) {
 }
 
 func (s *Service) serveSessionList(w http.ResponseWriter, _ *http.Request) {
+	sessions, err := s.listActiveChatSessions()
+	if err != nil {
+		s.runLogger().Warn("agentchat session list failed", "error", err.Error())
+		writeJSONError(w, http.StatusInternalServerError, "internal_error", "cannot list chat sessions")
+		return
+	}
+	writeJSONResponse(w, http.StatusOK, map[string]any{"sessions": sessions})
+}
+
+// listActiveChatSessions scans ChatDir for active (unarchived) transcripts,
+// newest first. A missing directory reads as an empty list and one corrupt
+// transcript never hides the others, matching the sessions endpoint.
+func (s *Service) listActiveChatSessions() ([]chatSessionSummary, error) {
 	sessions := make([]chatSessionSummary, 0)
 	dir := strings.TrimSpace(s.ChatDir)
-	if dir != "" {
-		entries, err := os.ReadDir(dir)
-		if err != nil && !os.IsNotExist(err) {
-			s.runLogger().Warn("agentchat session list failed", "error", err.Error())
-			writeJSONError(w, http.StatusInternalServerError, "internal_error", "cannot list chat sessions")
-			return
+	if dir == "" {
+		return sessions, nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return sessions, nil
 		}
-		for _, entry := range entries {
-			if entry.IsDir() {
-				continue
-			}
-			name := entry.Name()
-			if !strings.HasPrefix(name, "chat-") || !strings.HasSuffix(name, ".jsonl") {
-				continue
-			}
-			stem := strings.TrimSuffix(name, ".jsonl")
-			if !validChatSessionID(stem) {
-				continue
-			}
-			rec, err := readChatSessionFile(filepath.Join(dir, name))
-			if err != nil {
-				// One corrupt transcript must not hide every other session
-				continue
-			}
-			id := rec.ID
-			if id == "" {
-				id = stem
-			}
-			if !validChatSessionID(id) {
-				continue
-			}
-			sessions = append(sessions, chatSessionSummary{
-				ID:           id,
-				Title:        chatSessionTitle(rec, id),
-				Model:        rec.Model,
-				CreatedAt:    rec.CreatedAt,
-				UpdatedAt:    rec.UpdatedAt,
-				MessageCount: len(rec.Messages),
-			})
+		return nil, err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
 		}
+		name := entry.Name()
+		if !strings.HasPrefix(name, "chat-") || !strings.HasSuffix(name, ".jsonl") {
+			continue
+		}
+		stem := strings.TrimSuffix(name, ".jsonl")
+		if !validChatSessionID(stem) {
+			continue
+		}
+		rec, err := readChatSessionFile(filepath.Join(dir, name))
+		if err != nil {
+			// One corrupt transcript must not hide every other session
+			continue
+		}
+		id := rec.ID
+		if id == "" {
+			id = stem
+		}
+		if !validChatSessionID(id) {
+			continue
+		}
+		sessions = append(sessions, chatSessionSummary{
+			ID:           id,
+			Title:        chatSessionTitle(rec, id),
+			Model:        rec.Model,
+			CreatedAt:    rec.CreatedAt,
+			UpdatedAt:    rec.UpdatedAt,
+			MessageCount: len(rec.Messages),
+		})
 	}
 	sort.SliceStable(sessions, func(i, j int) bool {
 		if sessions[i].UpdatedAt != sessions[j].UpdatedAt {
@@ -253,9 +268,8 @@ func (s *Service) serveSessionList(w http.ResponseWriter, _ *http.Request) {
 		}
 		return sessions[i].ID < sessions[j].ID
 	})
-	writeJSONResponse(w, http.StatusOK, map[string]any{"sessions": sessions})
+	return sessions, nil
 }
-
 func (s *Service) serveSessionRead(w http.ResponseWriter, _ *http.Request, id string) {
 	if !validChatSessionID(id) {
 		writeJSONError(w, http.StatusBadRequest, "invalid_request_error", "invalid session id")
@@ -299,7 +313,7 @@ func (s *Service) serveSessionRead(w http.ResponseWriter, _ *http.Request, id st
 // archive directory. Closing never deletes the record: it stays available on
 // disk under ChatDir/archive, and can no longer be listed or read through the
 // active session endpoints.
-func (s *Service) serveSessionClose(w http.ResponseWriter, _ *http.Request, id string) {
+func (s *Service) serveSessionClose(w http.ResponseWriter, r *http.Request, id string) {
 	if !validChatSessionID(id) {
 		writeJSONError(w, http.StatusBadRequest, "invalid_request_error", "invalid session id")
 		return
@@ -334,6 +348,14 @@ func (s *Service) serveSessionClose(w http.ResponseWriter, _ *http.Request, id s
 		s.runLogger().Warn("agentchat session archive failed", "sessionId", id, "error", err.Error())
 		writeJSONError(w, http.StatusInternalServerError, "internal_error", "cannot close chat session")
 		return
+	}
+	// Archiving ends cache keep at once: the kept row must not outlive the
+	// active transcript it warms. A failure here is logged, not fatal to the
+	// close, because the scheduler also drops rows whose file has vanished.
+	if s.CacheKeep != nil {
+		if err := s.CacheKeep.DeleteChatCacheKeep(r.Context(), id); err != nil {
+			s.runLogger().Warn("agentchat cache keep cleanup on close failed", "sessionId", id, "error", err.Error())
+		}
 	}
 	writeJSONResponse(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }
