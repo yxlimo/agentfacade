@@ -208,3 +208,264 @@ export function linkBarrier(
   a._barrierWait = arrive;
   b._barrierWait = arrive;
 }
+
+// ── 阶段 2：投影键清单与通用假 REST 源 ─────────────────────────────────────
+
+export const KEY_SEARCH_TIMEOUT_MS_S2 = 'WEB_TOOLS_SEARCH_TIMEOUT_MS';
+export const KEY_FETCH_TIMEOUT_MS = 'WEB_TOOLS_FETCH_TIMEOUT_MS';
+export const KEY_FETCH_PROVIDERS = 'WEB_TOOLS_FETCH_PROVIDERS';
+export const KEY_MAX_RESULTS = 'WEB_TOOLS_MAX_RESULTS';
+export const KEY_FETCH_MAX_BYTES = 'WEB_TOOLS_FETCH_MAX_BYTES';
+export const KEY_DUCKDUCKGO_API_KEY_LEGACY = 'WEB_TOOLS_DUCKDUCKGO_API_KEY';
+
+/** 17 个已实现搜索 provider（顺序按用例文档 §1.3 表格）。 */
+export const SEARCH_PROVIDER_IDS = [
+  'searxng',
+  'openai',
+  'exa',
+  'brave',
+  'parallel',
+  'tinyfish',
+  'searchinfinity',
+  'querit',
+  'tavily',
+  'firecrawl',
+  'jina',
+  'kagi',
+  'ollama',
+  'perplexity',
+  'gemini',
+  'bocha',
+  'duckduckgo',
+] as const;
+
+export type SearchProviderId = (typeof SEARCH_PROVIDER_IDS)[number];
+
+const PROVIDERS_WITH_API_KEY: readonly SearchProviderId[] = [
+  'openai',
+  'exa',
+  'brave',
+  'parallel',
+  'tinyfish',
+  'searchinfinity',
+  'querit',
+  'tavily',
+  'firecrawl',
+  'jina',
+  'kagi',
+  'perplexity',
+  'gemini',
+  'bocha',
+];
+
+export function keyForProvider(
+  id: SearchProviderId,
+  kind: 'baseUrl' | 'apiKey'
+): string {
+  if (kind === 'baseUrl') {
+    if (id === 'searxng') return KEY_SEARXNG_URL;
+    if (id === 'ollama') return KEY_OLLAMA_URL;
+    return `WEB_TOOLS_${id.toUpperCase()}_BASE_URL`;
+  }
+  return `WEB_TOOLS_${id.toUpperCase()}_API_KEY`;
+}
+
+export const PROJECTED_BASE_URL_KEYS: readonly string[] =
+  SEARCH_PROVIDER_IDS.map((id) => keyForProvider(id, 'baseUrl'));
+
+export const PROJECTED_API_KEY_KEYS: readonly string[] =
+  PROVIDERS_WITH_API_KEY.map((id) => keyForProvider(id, 'apiKey'));
+
+/** 7 个仍带 WEB_TOOLS_ 前缀的基本项（不含 searxng/ollama 的 URL 键）。 */
+export const BASIC_WEB_TOOLS_PREFIX_KEYS: readonly string[] = [
+  KEY_SEARCH_PROVIDERS,
+  KEY_FETCH_PROVIDERS,
+  KEY_SEARCH_TIMEOUT_MS_S2,
+  KEY_FETCH_TIMEOUT_MS,
+  KEY_MAX_RESULTS,
+  KEY_FETCH_MAX_BYTES,
+  KEY_ALLOW_PRIVATE_HOSTS,
+];
+
+/** 10 个基本配置项（含非 WEB_TOOLS_ 前缀的 MCP_WEB_FETCH_ENABLED）。 */
+export const BASIC_CONFIG_KEYS: readonly string[] = [
+  KEY_SEARCH_PROVIDERS,
+  KEY_FETCH_PROVIDERS,
+  KEY_SEARCH_TIMEOUT_MS_S2,
+  KEY_FETCH_TIMEOUT_MS,
+  KEY_MAX_RESULTS,
+  KEY_FETCH_MAX_BYTES,
+  KEY_SEARXNG_URL,
+  KEY_OLLAMA_URL,
+  KEY_WEB_FETCH_ENABLED,
+  KEY_ALLOW_PRIVATE_HOSTS,
+];
+
+export const EXPECTED_WEB_TOOLS_PREFIX_KEYS: readonly string[] = [
+  ...PROJECTED_BASE_URL_KEYS,
+  ...PROJECTED_API_KEY_KEYS,
+  ...BASIC_WEB_TOOLS_PREFIX_KEYS,
+];
+
+export async function clearStage2ConfigQuietly(): Promise<void> {
+  const keys = [
+    ...EXPECTED_WEB_TOOLS_PREFIX_KEYS,
+    KEY_WEB_FETCH_ENABLED,
+    KEY_DUCKDUCKGO_API_KEY_LEGACY,
+  ];
+  for (const key of keys) {
+    await clearConfigKey(key).catch(() => {});
+  }
+}
+
+export interface FakeRestHit {
+  method: string;
+  path: string;
+  query: Record<string, string>;
+  headers: Record<string, string>;
+  body: string;
+  at: number;
+}
+
+export interface FakeRestSource {
+  /** 写进配置的假上游 origin：http://127.0.0.1:<port>（不带路径）。 */
+  origin: string;
+  hits: FakeRestHit[];
+  setMode(mode: 'ok' | 'http500'): void;
+  close(): Promise<void>;
+}
+
+export async function startFakeRestSource(
+  handler: { path: string; body: unknown; name?: string }
+): Promise<FakeRestSource> {
+  let mode: 'ok' | 'http500' = 'ok';
+  const hits: FakeRestHit[] = [];
+  const source: FakeRestSource = {
+    origin: '',
+    hits,
+    setMode: (next) => {
+      mode = next;
+    },
+    close: async () => {},
+  };
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk: Buffer) => chunks.push(chunk));
+    req.on('end', () => {
+      const body = Buffer.concat(chunks).toString('utf8');
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      const query: Record<string, string> = {};
+      url.searchParams.forEach((value, key) => {
+        query[key] = value;
+      });
+      const headers: Record<string, string> = {};
+      for (const [name, value] of Object.entries(req.headers)) {
+        if (value === undefined) continue;
+        headers[name.toLowerCase()] = Array.isArray(value)
+          ? value.join(', ')
+          : String(value);
+      }
+      hits.push({
+        method: req.method ?? '',
+        path: url.pathname,
+        query,
+        headers,
+        body,
+        at: Date.now(),
+      });
+      if (mode === 'http500') {
+        res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' });
+        res.end(`e2e fake ${handler.name ?? 'rest'} failure`);
+        return;
+      }
+      if (url.pathname !== handler.path) {
+        res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+        res.end('e2e fake rest not found');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(handler.body));
+    });
+  });
+  server.unref();
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => resolve());
+  });
+  const address = server.address();
+  if (!address || typeof address === 'string') {
+    throw new Error(`假 ${handler.name ?? 'rest'} 源没拿到端口`);
+  }
+  source.origin = `http://127.0.0.1:${address.port}`;
+  source.close = () =>
+    new Promise<void>((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+      server.closeAllConnections();
+    });
+  return source;
+}
+
+export const DEFAULT_TAVILY_BODY = {
+  answer: 'E2E tavily 答案',
+  results: [
+    {
+      title: 'E2E tavily-结果一',
+      url: 'https://tavily.example.com/one',
+      content: '合成摘要 tavily 一',
+    },
+    {
+      title: 'E2E tavily-结果二',
+      url: 'https://tavily.example.com/two',
+      content: '合成摘要 tavily 二',
+    },
+  ],
+};
+
+export const DEFAULT_BRAVE_BODY = {
+  web: {
+    results: [
+      {
+        title: 'E2E brave-结果一',
+        url: 'https://brave.example.com/one',
+        description: '合成摘要 brave 一',
+      },
+      {
+        title: 'E2E brave-结果二',
+        url: 'https://brave.example.com/two',
+        description: '合成摘要 brave 二',
+      },
+    ],
+  },
+};
+
+export const DEFAULT_EXA_BODY = {
+  results: [
+    {
+      title: 'E2E exa-结果一',
+      url: 'https://exa.example.com/one',
+      highlights: ['合成摘要 exa 一'],
+    },
+  ],
+};
+
+export function startFakeTavilySource(
+  body: unknown = DEFAULT_TAVILY_BODY
+): Promise<FakeRestSource> {
+  return startFakeRestSource({ path: '/search', body, name: 'tavily' });
+}
+
+export function startFakeBraveSource(
+  body: unknown = DEFAULT_BRAVE_BODY
+): Promise<FakeRestSource> {
+  return startFakeRestSource({
+    path: '/res/v1/web/search',
+    body,
+    name: 'brave',
+  });
+}
+
+export function startFakeExaSource(
+  body: unknown = DEFAULT_EXA_BODY
+): Promise<FakeRestSource> {
+  return startFakeRestSource({ path: '/search', body, name: 'exa' });
+}
