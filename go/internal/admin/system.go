@@ -94,7 +94,7 @@ type settingDef struct {
 	// from a plugin manifest. Empty means ownership resolves from the key
 	// rules as before.
 	PluginID string
-	Beta   bool
+	Beta     bool
 }
 
 // baseUserSettings is USER_FACING in TS order with its labels/descriptions.
@@ -120,6 +120,7 @@ var baseUserSettings = []settingDef{
 	{Key: "WEB_TOOLS_SEARCH_PROVIDERS", Type: "string", Fallback: "", Label: "Web 搜索源", Description: "启用哪些搜索源，逗号分隔。空表示不启用任何搜索源", Hot: true},
 	{Key: "WEB_TOOLS_FETCH_PROVIDERS", Type: "string", Fallback: "", Label: "Web 抓取源", Description: "启用哪些抓取源，逗号分隔。空表示默认使用内置 http 抓取", Hot: true},
 	{Key: "WEB_TOOLS_SEARCH_TIMEOUT_MS", Type: "number", Fallback: "30000", Label: "Web 搜索超时", Description: "单次搜索请求的超时时间（毫秒）", Hot: true},
+	{Key: "WEB_TOOLS_MODEL_SEARCH_TIMEOUT_MS", Type: "number", Fallback: "120000", Label: "Web 模型搜索超时", Description: "模型内搜索（OpenAI、Gemini、xAI、Mistral）单次请求的超时时间（毫秒），不受普通搜索超时限制", Hot: true},
 	{Key: "WEB_TOOLS_FETCH_TIMEOUT_MS", Type: "number", Fallback: "30000", Label: "Web 抓取超时", Description: "单次抓取请求的超时时间（毫秒）", Hot: true},
 	{Key: "WEB_TOOLS_MAX_RESULTS", Type: "number", Fallback: "5", Label: "Web 搜索最大结果数", Description: "每次搜索默认返回的结果条数", Hot: true},
 	{Key: "WEB_TOOLS_FETCH_MAX_BYTES", Type: "number", Fallback: "5242880", Label: "Web 抓取最大字节数", Description: "单次抓取响应允许的最大字节数", Hot: true},
@@ -189,7 +190,7 @@ var millisecondUnits = map[string]bool{
 	"ROUTER_FIRST_FRAME_MS": true, "ROUTER_STREAM_IDLE_MS": true,
 	"ROUTER_RETRY_BUDGET_MS": true, "HEALTH_CACHE_MS": true,
 	"BENEFITS_INTERVAL_MS": true, "QODER_LEGACY_RETRY_MS": true,
-	"WEB_TOOLS_SEARCH_TIMEOUT_MS": true, "WEB_TOOLS_FETCH_TIMEOUT_MS": true,
+	"WEB_TOOLS_SEARCH_TIMEOUT_MS": true, "WEB_TOOLS_MODEL_SEARCH_TIMEOUT_MS": true, "WEB_TOOLS_FETCH_TIMEOUT_MS": true,
 }
 
 func isStreamLimitKey(key string) bool {

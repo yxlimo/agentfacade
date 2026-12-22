@@ -2,37 +2,39 @@ package webaccess
 
 import (
 	"context"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"strconv"
 	"strings"
-	"time"
-	"log/slog"
 	"sync"
+	"time"
 )
 
 // Configuration keys, all WEB_TOOLS_* except the explicit web_fetch switch.
 const (
-	KeySearchProviders   = "WEB_TOOLS_SEARCH_PROVIDERS"
-	KeyFetchProviders    = "WEB_TOOLS_FETCH_PROVIDERS"
-	KeySearchTimeoutMS   = "WEB_TOOLS_SEARCH_TIMEOUT_MS"
-	KeyFetchTimeoutMS    = "WEB_TOOLS_FETCH_TIMEOUT_MS"
-	KeyMaxResults        = "WEB_TOOLS_MAX_RESULTS"
-	KeyFetchMaxBytes     = "WEB_TOOLS_FETCH_MAX_BYTES"
-	KeySearxngURL        = "WEB_TOOLS_SEARXNG_URL"
-	KeyOllamaURL         = "WEB_TOOLS_OLLAMA_URL"
-	KeyAllowPrivateHosts = "WEB_TOOLS_ALLOW_PRIVATE_HOSTS"
-	KeyFetchEnabled      = "MCP_WEB_FETCH_ENABLED"
+	KeySearchProviders      = "WEB_TOOLS_SEARCH_PROVIDERS"
+	KeyFetchProviders       = "WEB_TOOLS_FETCH_PROVIDERS"
+	KeySearchTimeoutMS      = "WEB_TOOLS_SEARCH_TIMEOUT_MS"
+	KeyModelSearchTimeoutMS = "WEB_TOOLS_MODEL_SEARCH_TIMEOUT_MS"
+	KeyFetchTimeoutMS       = "WEB_TOOLS_FETCH_TIMEOUT_MS"
+	KeyMaxResults           = "WEB_TOOLS_MAX_RESULTS"
+	KeyFetchMaxBytes        = "WEB_TOOLS_FETCH_MAX_BYTES"
+	KeySearxngURL           = "WEB_TOOLS_SEARXNG_URL"
+	KeyOllamaURL            = "WEB_TOOLS_OLLAMA_URL"
+	KeyAllowPrivateHosts    = "WEB_TOOLS_ALLOW_PRIVATE_HOSTS"
+	KeyFetchEnabled         = "MCP_WEB_FETCH_ENABLED"
 )
 
 const (
-	defaultSearchTimeoutMS = 30_000
-	defaultFetchTimeoutMS  = 30_000
-	defaultMaxResults      = 5
-	maxResultsCeiling      = 20
-	defaultFetchMaxBytes   = 5 * 1024 * 1024
-	defaultInlineContent   = 30_000
+	defaultSearchTimeoutMS      = 30_000
+	defaultModelSearchTimeoutMS = 120_000
+	defaultFetchTimeoutMS       = 30_000
+	defaultMaxResults           = 5
+	maxResultsCeiling           = 20
+	defaultFetchMaxBytes        = 5 * 1024 * 1024
+	defaultInlineContent        = 30_000
 )
 
 func providerAPIKeyConfig(id string) string {
@@ -41,6 +43,13 @@ func providerAPIKeyConfig(id string) string {
 
 func providerBaseURLConfig(id string) string {
 	return "WEB_TOOLS_" + strings.ToUpper(id) + "_BASE_URL"
+}
+
+// providerModelConfigKey is the config key that overrides one model-search
+// provider's default model. The descriptor declares the same key so the panel
+// projection and the runtime lookup can never disagree.
+func providerModelConfigKey(id string) string {
+	return "WEB_TOOLS_" + strings.ToUpper(id) + "_MODEL"
 }
 
 // ProviderAggregateConfigKey is the config key that decides whether one
@@ -163,6 +172,12 @@ func (s *Service) searchTimeout(ctx context.Context) time.Duration {
 	return time.Duration(s.configInt(ctx, KeySearchTimeoutMS, defaultSearchTimeoutMS)) * time.Millisecond
 }
 
+// modelSearchTimeout is the budget for one model-inside search call. Model
+// providers answer after reasoning plus searching, so they run on their own
+// configuration instead of the ordinary search timeout.
+func (s *Service) modelSearchTimeout(ctx context.Context) time.Duration {
+	return time.Duration(s.configInt(ctx, KeyModelSearchTimeoutMS, defaultModelSearchTimeoutMS)) * time.Millisecond
+}
 func (s *Service) fetchTimeout(ctx context.Context) time.Duration {
 	return time.Duration(s.configInt(ctx, KeyFetchTimeoutMS, defaultFetchTimeoutMS)) * time.Millisecond
 }

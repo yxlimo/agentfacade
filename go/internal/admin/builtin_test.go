@@ -272,7 +272,7 @@ func TestWebToolsProjectedBaseURLRoundTripAndUnsupportedKeys(t *testing.T) {
 	if item = byKey()[exaKey]; item == nil || item.GetValue() != declaredDefault {
 		t.Fatalf("EXA base URL after clear = %+v, want declared default %q", item, declaredDefault)
 	}
-	for _, key := range []string{"WEB_TOOLS_KIMI_API_KEY", "WEB_TOOLS_SERPER_API_KEY"} {
+	for _, key := range []string{"WEB_TOOLS_KIMI_API_KEY", "WEB_TOOLS_AUTOM_API_KEY"} {
 		if _, ok := byKey()[key]; ok {
 			t.Fatalf("%s must not appear in ListConfig", key)
 		}

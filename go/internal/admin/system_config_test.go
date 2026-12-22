@@ -383,3 +383,37 @@ func TestListConfigNonAPIKeySecretFieldIsWriteOnly(t *testing.T) {
 		t.Fatal("ListConfig wire data contains secret")
 	}
 }
+
+// The model-search timeout is a gateway-owned web-tools setting: it must
+// project into ListConfig with the web-tools plugin id, the gateway group
+// and the 120000 millisecond default, and accept writes like every other
+// declared key
+func TestListConfigProjectsModelSearchTimeout(t *testing.T) {
+	svc, st := seedModelsURLService(t)
+	ctx := context.Background()
+	if err := SeedBuiltinWebTools(ctx, st); err != nil {
+		t.Fatalf("SeedBuiltinWebTools: %v", err)
+	}
+	const key = "WEB_TOOLS_MODEL_SEARCH_TIMEOUT_MS"
+	item := configByKey(listConfigItems(t, svc))[key]
+	if item == nil {
+		t.Fatalf("ListConfig 里没有 %s", key)
+	}
+	if item.GetPluginId() != WebToolsPluginID || item.GetGroup() != "gateway" {
+		t.Fatalf("%s plugin/group = %q/%q, want web-tools/gateway", key, item.GetPluginId(), item.GetGroup())
+	}
+	if item.GetFallback() != "120000" || item.GetValue() != "120000" {
+		t.Fatalf("%s fallback/value = %q/%q, want 120000", key, item.GetFallback(), item.GetValue())
+	}
+	if item.GetKind() != adminv1.ConfigKind_CONFIG_KIND_NUMBER || item.GetSecret() {
+		t.Fatalf("%s kind/secret = %v/%v, want number/false", key, item.GetKind(), item.GetSecret())
+	}
+	resp, err := svc.SetConfig(ctx, connect.NewRequest(&adminv1.SetConfigRequest{Key: key, Value: "45000"}))
+	if err != nil || !resp.Msg.GetOk() {
+		t.Fatalf("SetConfig %s: resp=%+v err=%v", key, resp.Msg, err)
+	}
+	item = configByKey(listConfigItems(t, svc))[key]
+	if item.GetValue() != "45000" {
+		t.Fatalf("%s 写入后 value = %q, want 45000", key, item.GetValue())
+	}
+}

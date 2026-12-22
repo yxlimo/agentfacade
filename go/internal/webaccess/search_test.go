@@ -18,7 +18,7 @@ import (
 func clearWebToolsEnv(t *testing.T) {
 	t.Helper()
 	keys := []string{
-		KeySearchProviders, KeyFetchProviders, KeySearchTimeoutMS, KeyFetchTimeoutMS,
+		KeySearchProviders, KeyFetchProviders, KeySearchTimeoutMS, KeyModelSearchTimeoutMS, KeyFetchTimeoutMS,
 		KeyMaxResults, KeyFetchMaxBytes, KeySearxngURL, KeyOllamaURL,
 		KeyAllowPrivateHosts, KeyFetchEnabled,
 	}
@@ -26,6 +26,9 @@ func clearWebToolsEnv(t *testing.T) {
 		"tavily", "exa", "brave", "gemini", "openai", "parallel", "tinyfish",
 		"searchinfinity", "querit", "firecrawl", "jina", "kagi", "ollama",
 		"perplexity", "bocha", "duckduckgo", "searxng",
+		"xai", "mistral",
+		"serper", "serpapi", "serpbase", "searchapi", "search1api", "serply",
+		"cloro", "xcrawl", "serpdive", "outcrawl",
 		"crawl4ai", "brightdata",
 	}
 	for _, id := range providerIDs {

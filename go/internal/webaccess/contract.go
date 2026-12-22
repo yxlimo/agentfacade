@@ -144,6 +144,11 @@ type Provider struct {
 	Descriptor ProviderDescriptor
 	Search     SearchFunc
 	Available  AvailabilityCheck
+	// modelSearch marks a provider whose call is a model inference with a
+	// built-in search tool. Those calls run on the model-search timeout
+	// instead of the ordinary search timeout, because reasoning plus
+	// searching routinely takes longer than a plain search request.
+	modelSearch bool
 }
 
 // available reports runnability, treating a missing check as always available.

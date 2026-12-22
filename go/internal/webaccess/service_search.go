@@ -263,6 +263,17 @@ func (s *Service) providerContext(ctx context.Context) (context.Context, context
 	return context.WithTimeout(ctx, s.searchTimeout(ctx))
 }
 
+// providerContextFor bounds one provider call by the timeout that matches
+// how the provider answers: model-inside search providers get the longer
+// model-search budget so the ordinary search timeout cannot cut a call
+// that is still reasoning.
+func (s *Service) providerContextFor(ctx context.Context, p *Provider) (context.Context, context.CancelFunc) {
+	if p != nil && p.modelSearch {
+		return context.WithTimeout(ctx, s.modelSearchTimeout(ctx))
+	}
+	return s.providerContext(ctx)
+}
+
 // runAggregate calls every provider in the concurrent set for one query, merges
 // their results by URL, applies the domain filter and truncates to the requested
 // count. One failing provider never removes another provider's results.
@@ -280,7 +291,7 @@ func (s *Service) runAggregate(ctx context.Context, query string, req SearchRequ
 		go func(i int, p *Provider) {
 			defer wg.Done()
 			call := s.callFor(ctx, p)
-			pctx, cancel := s.providerContext(ctx)
+			pctx, cancel := s.providerContextFor(ctx, p)
 			defer cancel()
 			resp, err := p.Search(pctx, call, req)
 			slots[i] = slot{provider: p, resp: resp, err: err}

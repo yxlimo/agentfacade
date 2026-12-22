@@ -13,11 +13,15 @@ import (
 )
 
 // DefaultSearchProviders is the default pool in pi's ALL_SEARCH_PROVIDERS
-// order, extended with duckduckgo (HTML parsing, no credential).
+// order, extended with duckduckgo (HTML parsing, no credential), the xai and
+// mistral model-search providers, and the SERP proxies expressed as data.
 var DefaultSearchProviders = [...]string{
 	"searxng", "openai", "exa", "brave", "parallel", "tinyfish",
 	"searchinfinity", "querit", "tavily", "firecrawl", "jina", "kagi",
 	"ollama", "perplexity", "gemini", "bocha", "duckduckgo",
+	"xai", "mistral",
+	"serper", "serpapi", "serpbase", "searchapi", "search1api", "serply",
+	"cloro", "xcrawl", "serpdive", "outcrawl",
 }
 
 // DefaultFetchProviders is pi's DEFAULT_FETCH_PROVIDER_ORDER.
@@ -27,19 +31,24 @@ var DefaultFetchProviders = [...]string{
 }
 
 // unsupportedSearchProviders are providers pi supports that this build does not
-// register (browser cookies, ADC, Pi model registry, MCP clients, SERP proxies).
+// register (browser cookies, ADC, Pi model registry, MCP clients).
 // The table records what is known but missing, so later stages can migrate
 // entries deliberately instead of rediscovering them.
 var unsupportedSearchProviders = map[string]bool{
 	"kimi": true, "parallel-mcp": true, "degoog": true, "anysearch": true,
-	"xai": true, "mistral": true, "you": true, "valyu": true, "baizhi": true,
+	"you": true, "valyu": true, "baizhi": true,
 	"zai": true, "keenable": true, "ceramic": true, "deepseek": true,
 	"linkup": true, "ninerouter": true, "cloudflare": true, "tabstack": true,
 	"gemini-web": true, "gemini-adc": true,
-	"serper": true, "serpapi": true, "serply": true, "searchapi": true,
-	"serpbase": true, "autom": true, "cloro": true, "xcrawl": true,
-	"serpdive": true, "search1api": true, "outcrawl": true, "sofya": true,
-	"specstream": true, "brightdata": true,
+	// autom, sofya and specstream stay unsupported because their public
+	// endpoint, auth placement and response shape could not be verified
+	// from any record in this repository, and a guessed description would
+	// register a provider that fails against the real service
+	"autom": true, "sofya": true, "specstream": true,
+	// brightdata stays unsupported because its SERP call needs a zone and a
+	// target-URL parameter wrapping the query, neither of which a plain
+	// query-parameter description can express
+	"brightdata": true,
 }
 
 var providerRegistry = map[string]*Provider{}
@@ -117,12 +126,16 @@ func SecretConfigKeys() []string {
 // callFor builds the per-call handle for one provider: config access, the
 // declared auth rules and the search timeout all come from the Service.
 func (s *Service) callFor(ctx context.Context, p *Provider) ProviderCall {
+	timeout := s.searchTimeout(ctx)
+	if p.modelSearch {
+		timeout = s.modelSearchTimeout(ctx)
+	}
 	return ProviderCall{
 		svc:       s,
 		id:        p.Descriptor.ID,
 		auth:      p.Descriptor.Auth,
 		labelText: p.Descriptor.Label,
-		timeout:   s.searchTimeout(ctx),
+		timeout:   timeout,
 	}
 }
 
@@ -158,6 +171,10 @@ type builtinSearchSeed struct {
 	authIn       AuthIn
 	authName     string
 	authPrefix   string
+	// defaultModel, when set, declares a WEB_TOOLS_<ID>_MODEL config field
+	// whose fallback is the model the provider uses when neither the caller
+	// nor the configuration names one
+	defaultModel string
 }
 
 var builtinSearchSeeds = map[string]builtinSearchSeed{
@@ -174,6 +191,7 @@ var builtinSearchSeeds = map[string]builtinSearchSeed{
 		authIn:       AuthHeader,
 		authName:     "Authorization",
 		authPrefix:   "Bearer ",
+		defaultModel: "gpt-4o-mini",
 	},
 	"exa": {
 		label:        "Exa",
@@ -282,6 +300,7 @@ var builtinSearchSeeds = map[string]builtinSearchSeed{
 		apiKey:       true,
 		authIn:       AuthHeader,
 		authName:     "x-goog-api-key",
+		defaultModel: "gemini-2.0-flash",
 	},
 	"bocha": {
 		label:        "Bocha",
@@ -296,6 +315,99 @@ var builtinSearchSeeds = map[string]builtinSearchSeed{
 		label:        "DuckDuckGo",
 		capabilities: Capabilities{CapabilityDomain},
 		baseURL:      ddgEndpoint,
+	},
+	"xai": {
+		label:        "xAI",
+		capabilities: Capabilities{CapabilityAnswer, CapabilityDomain, CapabilityModel},
+		baseURL:      xaiResponses,
+		apiKey:       true,
+		authIn:       AuthHeader,
+		authName:     "Authorization",
+		authPrefix:   "Bearer ",
+		defaultModel: "grok-3-mini",
+	},
+	"mistral": {
+		label:        "Mistral",
+		capabilities: Capabilities{CapabilityAnswer, CapabilityDomain, CapabilityModel},
+		baseURL:      mistralConversations,
+		apiKey:       true,
+		authIn:       AuthHeader,
+		authName:     "Authorization",
+		authPrefix:   "Bearer ",
+		defaultModel: "mistral-medium-latest",
+	},
+	"serper": {
+		label:    "Serper",
+		baseURL:  serperEndpoint,
+		apiKey:   true,
+		authIn:   AuthHeader,
+		authName: "X-API-KEY",
+	},
+	"serpapi": {
+		label:    "SerpAPI",
+		baseURL:  serpapiEndpoint,
+		apiKey:   true,
+		authIn:   AuthQuery,
+		authName: "api_key",
+	},
+	"serpbase": {
+		label:    "SerpBase",
+		baseURL:  serpbaseEndpoint,
+		apiKey:   true,
+		authIn:   AuthQuery,
+		authName: "api_key",
+	},
+	"searchapi": {
+		label:    "SearchApi",
+		baseURL:  searchapiEndpoint,
+		apiKey:   true,
+		authIn:   AuthQuery,
+		authName: "api_key",
+	},
+	"search1api": {
+		label:      "Search1API",
+		baseURL:    search1apiEndpoint,
+		apiKey:     true,
+		authIn:     AuthHeader,
+		authName:   "Authorization",
+		authPrefix: "Bearer ",
+	},
+	"serply": {
+		label:    "Serply",
+		baseURL:  serplyEndpoint,
+		apiKey:   true,
+		authIn:   AuthHeader,
+		authName: "X-Api-Key",
+	},
+	"cloro": {
+		label:      "Cloro",
+		baseURL:    cloroEndpoint,
+		apiKey:     true,
+		authIn:     AuthHeader,
+		authName:   "Authorization",
+		authPrefix: "Bearer ",
+	},
+	"xcrawl": {
+		label:    "XCrawl",
+		baseURL:  xcrawlEndpoint,
+		apiKey:   true,
+		authIn:   AuthQuery,
+		authName: "api_key",
+	},
+	"serpdive": {
+		label:    "SerpDive",
+		baseURL:  serpdiveEndpoint,
+		apiKey:   true,
+		authIn:   AuthQuery,
+		authName: "api_key",
+	},
+	"outcrawl": {
+		label:      "Outcrawl",
+		baseURL:    outcrawlEndpoint,
+		apiKey:     true,
+		authIn:     AuthHeader,
+		authName:   "Authorization",
+		authPrefix: "Bearer ",
 	},
 }
 
@@ -323,6 +435,15 @@ func builtinSearchDescriptor(id string) ProviderDescriptor {
 			Type:        ConfigFieldString,
 			Fallback:    seed.baseURL,
 			Description: seed.label + " 服务的基础地址",
+		})
+	}
+	if seed.defaultModel != "" {
+		descriptor.Config = append(descriptor.Config, ConfigField{
+			Key:         providerModelConfigKey(id),
+			Label:       seed.label + " 模型",
+			Type:        ConfigFieldString,
+			Fallback:    seed.defaultModel,
+			Description: seed.label + " 模型内搜索使用的默认模型",
 		})
 	}
 	if seed.apiKey {
