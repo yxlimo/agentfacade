@@ -120,7 +120,6 @@ export async function getChatSession(
     throw new ChatHttpError(response.status, await errorTextOf(response))
   }
   return (await response.json()) as ChatSessionDetail
-  return (await response.json()) as ChatSessionDetail
 }
 
 /** POST /admin/chat/sessions/{id}/close：把会话移入存档目录，不删除。 */

@@ -5,20 +5,43 @@ import userEvent from '@testing-library/user-event'
 import {
   ListPublishedModelsResponseSchema,
   PublishedModelSchema,
+  ModelMetadataSchema,
 } from '@/gen/agentfacade/admin/v1/admin_pb'
 import { mockAdminClient } from '@/test/mock-transport'
 import { renderWithClient } from '@/test/render'
 import { ChatPage } from './index'
+import { ChatHttpError, postChatSessionClose } from './api'
 import { Route as ChatRoute } from '@/routes/_authenticated/chat'
 
-function modelsResponse() {
+interface ModelOptions {
+  contextWindow?: number
+  effectiveContextWindow?: number
+  effortOptions?: string[]
+  effectiveEffortOptions?: string[]
+}
+
+function modelsResponse(options: ModelOptions = {}) {
+  const effective =
+    options.effectiveContextWindow !== undefined ||
+    options.effectiveEffortOptions !== undefined
+      ? create(ModelMetadataSchema, {
+          ...(options.effectiveContextWindow !== undefined
+            ? { contextWindow: options.effectiveContextWindow }
+            : {}),
+          effortOptions: options.effectiveEffortOptions ?? [],
+        })
+      : undefined
   return create(ListPublishedModelsResponseSchema, {
     models: [
       create(PublishedModelSchema, {
         id: 'qwen',
         displayName: 'Qwen',
         published: true,
-        effortOptions: ['low', 'high'],
+        effortOptions: options.effortOptions ?? ['low', 'high'],
+        ...(options.contextWindow !== undefined
+          ? { contextWindow: options.contextWindow }
+          : {}),
+        ...(effective ? { effective } : {}),
       }),
       create(PublishedModelSchema, {
         id: 'hidden',
@@ -29,11 +52,12 @@ function modelsResponse() {
   })
 }
 
-function client() {
+function client(options: ModelOptions = {}) {
   return mockAdminClient({
-    ListPublishedModels: () => modelsResponse(),
+    ListPublishedModels: () => modelsResponse(options),
   })
 }
+
 
 function frame(event: string, data: unknown): string {
   return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
@@ -75,6 +99,28 @@ interface ChatCall {
 interface SessionFixture {
   list?: unknown
   details?: Record<string, unknown>
+  closeStatus?: number
+}
+function sessionSummary(id: string, title: string) {
+  return {
+    id,
+    title,
+    model: 'qwen',
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T01:00:00Z',
+    messageCount: 2,
+  }
+}
+
+function sessionDetail(id: string, messages: unknown[]) {
+  return {
+    version: 1,
+    id,
+    model: 'qwen',
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T01:00:00Z',
+    messages,
+  }
 }
 
 function fetchMock(
@@ -83,8 +129,22 @@ function fetchMock(
 ) {
   const calls: ChatCall[] = []
   const gets: { url: string; init?: RequestInit }[] = []
+  const closes: { url: string; init?: RequestInit }[] = []
   const mock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
     const urlText = String(url)
+    if (init?.method === 'POST' && urlText.endsWith('/close')) {
+      closes.push({ url: urlText, init })
+      const closeMatch = /^\/admin\/chat\/sessions\/(.+)\/close$/.exec(urlText)
+      const closeId = closeMatch ? decodeURIComponent(closeMatch[1]) : ''
+      // 与服务端一致：没有落盘记录的会话 close 返回 404。
+      if (sessions?.closeStatus && sessions.closeStatus >= 400) {
+        return jsonResponse({ message: '归档失败' }, sessions.closeStatus)
+      }
+      if (!closeId || !sessions?.details?.[closeId]) {
+        return jsonResponse({ message: '会话不存在' }, 404)
+      }
+      return jsonResponse({ ok: true })
+    }
     if (!init?.body) {
       gets.push({ url: urlText, init })
       if (urlText === '/admin/chat/sessions') {
@@ -106,7 +166,7 @@ function fetchMock(
     return handler(call, init as FetchInit)
   })
   vi.stubGlobal('fetch', mock)
-  return { mock, calls, gets }
+  return { mock, calls, gets, closes }
 }
 
 async function chooseModel(user: ReturnType<typeof userEvent.setup>) {
@@ -134,6 +194,10 @@ describe('聊天页', () => {
     const input = screen.getByLabelText('输入消息')
     expect(input).toBeDisabled()
     expect(screen.getByRole('button', { name: '发送' })).toBeDisabled()
+    // 发送是纯图标按钮：无文字，只有 ArrowUp 图标，无障碍名仍是「发送」。
+    const sendButton = screen.getByRole('button', { name: '发送' })
+    expect(sendButton).toHaveTextContent('')
+    expect(sendButton.querySelector('svg')).toHaveClass('lucide-arrow-up')
 
     await chooseModel(user)
     expect(screen.getByLabelText('输入消息')).toBeEnabled()
@@ -177,6 +241,15 @@ describe('聊天页', () => {
     await user.type(screen.getByLabelText('输入消息'), '跑工具')
     await user.click(screen.getByRole('button', { name: '发送' }))
 
+    // 本轮结束后面板自动折叠：工具卡收在「执行过程」里，摘要只露次数徽标。
+    const panelButton = await screen.findByRole('button', { name: /执行过程/ })
+    await waitFor(() =>
+      expect(panelButton).toHaveAttribute('aria-expanded', 'false')
+    )
+    expect(screen.getByText('工具 1 次')).toBeInTheDocument()
+    expect(screen.queryByText('echo')).not.toBeInTheDocument()
+    await user.click(panelButton)
+    expect(panelButton).toHaveAttribute('aria-expanded', 'true')
     expect(await screen.findByText('echo')).toBeInTheDocument()
     expect(screen.getByText('工具失败')).toBeInTheDocument()
     // 工具卡默认折叠：摘要行能看到工具名与状态，参数与结果收在折叠项里。
@@ -283,6 +356,10 @@ describe('聊天页', () => {
     await user.click(screen.getByRole('button', { name: '发送' }))
 
     expect(await screen.findByText('等')).toBeInTheDocument()
+    // 停止是纯图标按钮：无障碍名仍是「停止」，图标是方块。
+    const stopButton = screen.getByRole('button', { name: '停止' })
+    expect(stopButton).toHaveTextContent('')
+    expect(stopButton.querySelector('svg')).toHaveClass('lucide-square')
     await user.click(await screen.findByRole('button', { name: '停止' }))
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: '停止' })).not.toBeInTheDocument()
@@ -339,7 +416,7 @@ describe('聊天页', () => {
     // 模型、档位、上下文都在文本域下方同一条工具条上，发送按钮在最右。
     const effortTrigger = await screen.findByLabelText('思考档位')
     const modelTrigger = screen.getByLabelText('聊天模型')
-    const contextText = screen.getByText(/上下文 \d+ 字符/)
+    const contextText = screen.getByLabelText('上下文')
     const sendButton = screen.getByRole('button', { name: '发送' })
     for (const control of [modelTrigger, effortTrigger, contextText, sendButton]) {
       expect(
@@ -477,6 +554,324 @@ describe('聊天页', () => {
     expect(newId).not.toBe('chat-b')
   })
 
+  it('关闭当前会话调用 close 接口归档并回到上一个停留的会话', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { closes } = fetchMock(
+      () => streamOf(frame('finish', { reason: 'stop' })),
+      {
+        list: {
+          sessions: [sessionSummary('chat-b', '会话二'), sessionSummary('chat-a', '会话一')],
+        },
+        details: {
+          'chat-a': sessionDetail('chat-a', [
+            { role: 'user', content: [{ type: 'text', text: '一的问题' }] },
+            { role: 'assistant', content: [{ type: 'text', text: '一的回复' }] },
+          ]),
+          'chat-b': sessionDetail('chat-b', [
+            { role: 'user', content: [{ type: 'text', text: '二的问题' }] },
+            { role: 'assistant', content: [{ type: 'text', text: '二的回复' }] },
+          ]),
+        },
+      }
+    )
+    renderWithClient({ client: client(), children: <ChatPage /> })
+    await user.click(await screen.findByRole('tab', { name: '会话二' }))
+    expect(await screen.findByText('二的回复')).toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: '会话一' }))
+    expect(await screen.findByText('一的回复')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '关闭当前会话' }))
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('tab', { name: '会话二' })
+      ).toHaveAttribute('aria-selected', 'true')
+    )
+    expect(closes).toHaveLength(1)
+    expect(closes[0].url).toBe('/admin/chat/sessions/chat-a/close')
+    expect(closes[0].init?.method).toBe('POST')
+    expect(screen.queryByRole('tab', { name: '会话一' })).not.toBeInTheDocument()
+    expect(await screen.findByText('二的回复')).toBeInTheDocument()
+    expect(globalThis.localStorage?.getItem('agentfacade.chat.sessionId')).toBe('chat-b')
+  })
+
+  it('关闭当前会话且没有历史时回到新会话', async () => {
+    const user = userEvent.setup({ delay: null })
+    globalThis.localStorage?.setItem('agentfacade.chat.sessionId', 'chat-a')
+    const { closes } = fetchMock(
+      () => streamOf(frame('finish', { reason: 'stop' })),
+      {
+        list: { sessions: [sessionSummary('chat-a', '会话一')] },
+        details: {
+          'chat-a': sessionDetail('chat-a', [
+            { role: 'user', content: [{ type: 'text', text: '一的问题' }] },
+            { role: 'assistant', content: [{ type: 'text', text: '一的回复' }] },
+          ]),
+        },
+      }
+    )
+    renderWithClient({ client: client(), children: <ChatPage /> })
+    expect(await screen.findByText('一的回复')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '关闭当前会话' }))
+
+    expect(
+      await screen.findByRole('tab', { name: '未命名会话' })
+    ).toHaveAttribute('aria-selected', 'true')
+    expect(closes.map((close) => close.url)).toEqual([
+      '/admin/chat/sessions/chat-a/close',
+    ])
+    expect(screen.queryByText('一的回复')).not.toBeInTheDocument()
+    const newId = globalThis.localStorage?.getItem('agentfacade.chat.sessionId')
+    expect(newId).toMatch(/^chat-/)
+    expect(newId).not.toBe('chat-a')
+  })
+
+  it('关闭未落盘的新会话时 close 返回 404 也能回到上一个已停留会话', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { closes } = fetchMock(
+      () => streamOf(frame('finish', { reason: 'stop' })),
+      {
+        list: { sessions: [sessionSummary('chat-a', '会话一')] },
+        details: {
+          'chat-a': sessionDetail('chat-a', [
+            { role: 'user', content: [{ type: 'text', text: '一的问题' }] },
+            { role: 'assistant', content: [{ type: 'text', text: '一的回复' }] },
+          ]),
+        },
+      }
+    )
+    renderWithClient({ client: client(), children: <ChatPage /> })
+    await user.click(await screen.findByRole('tab', { name: '会话一' }))
+    expect(await screen.findByText('一的回复')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '新对话' }))
+    expect(
+      screen.getByRole('tab', { name: '未命名会话' })
+    ).toHaveAttribute('aria-selected', 'true')
+
+    await user.click(screen.getByRole('button', { name: '关闭当前会话' }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: '会话一' })).toHaveAttribute(
+        'aria-selected',
+        'true'
+      )
+    )
+    expect(closes).toHaveLength(1)
+    expect(closes[0].url).toMatch(/^\/admin\/chat\/sessions\/chat-[^/]+\/close$/)
+    expect(await screen.findByText('一的回复')).toBeInTheDocument()
+  })
+
+  it('关闭接口返回非 404 错误时停留在当前会话并提示错误', async () => {
+    const user = userEvent.setup({ delay: null })
+    globalThis.localStorage?.setItem('agentfacade.chat.sessionId', 'chat-a')
+    const { closes } = fetchMock(
+      () => streamOf(frame('finish', { reason: 'stop' })),
+      {
+        list: { sessions: [sessionSummary('chat-a', '会话一')] },
+        details: {
+          'chat-a': sessionDetail('chat-a', [
+            { role: 'user', content: [{ type: 'text', text: '一的问题' }] },
+            { role: 'assistant', content: [{ type: 'text', text: '一的回复' }] },
+          ]),
+        },
+        closeStatus: 500,
+      }
+    )
+    renderWithClient({ client: client(), children: <ChatPage /> })
+    expect(await screen.findByText('一的回复')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '关闭当前会话' }))
+
+    expect(await screen.findByTestId('chat-session-error')).toHaveTextContent('归档失败')
+    expect(closes).toHaveLength(1)
+    expect(screen.getByRole('tab', { name: '会话一' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    )
+    expect(screen.getByText('一的回复')).toBeInTheDocument()
+    expect(globalThis.localStorage?.getItem('agentfacade.chat.sessionId')).toBe('chat-a')
+  })
+
+  it('上下文显示为紧凑形式且 effective 字段优先于旧字段', async () => {
+    const user = userEvent.setup({ delay: null })
+    globalThis.localStorage?.setItem('agentfacade.chat.sessionId', 'chat-long')
+    const longText = 'x'.repeat(8000)
+    fetchMock(
+      () => streamOf(frame('finish', { reason: 'stop' })),
+      {
+        list: { sessions: [sessionSummary('chat-long', '长会话')] },
+        details: {
+          'chat-long': sessionDetail('chat-long', [
+            { role: 'assistant', content: [{ type: 'text', text: longText }] },
+          ]),
+        },
+      }
+    )
+    renderWithClient({
+      client: client({
+        contextWindow: 128000,
+        effectiveContextWindow: 1000000,
+        effortOptions: ['low'],
+        effectiveEffortOptions: ['high', 'max'],
+      }),
+      children: <ChatPage />,
+    })
+    expect(await screen.findByRole('heading', { name: '聊天' })).toBeInTheDocument()
+    const context = screen.getByLabelText('上下文')
+    // 8000 字符约 2K token，上限取 effective 的 1M 而不是旧字段的 128K。
+    await waitFor(() => expect(context).toHaveTextContent('2K/1M'))
+
+    await user.click(await screen.findByLabelText('思考档位'))
+    expect(await screen.findByRole('option', { name: 'high' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'max' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'low' })).not.toBeInTheDocument()
+  })
+
+  it('effective 缺失时上下文与思考档位回退旧字段', async () => {
+    const user = userEvent.setup({ delay: null })
+    fetchMock(() => streamOf(frame('finish', { reason: 'stop' })))
+    renderWithClient({
+      client: client({ contextWindow: 128000, effortOptions: ['low', 'high'] }),
+      children: <ChatPage />,
+    })
+    await chooseModel(user)
+    expect(screen.getByLabelText('上下文')).toHaveTextContent('0/128K')
+    await user.click(screen.getByLabelText('思考档位'))
+    expect(await screen.findByRole('option', { name: 'low' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'high' })).toBeInTheDocument()
+  })
+
+  it('执行过程面板在会话加载后默认折叠，展开能看到推理、中间文本与工具，末尾文本保留在面板外', async () => {
+    const user = userEvent.setup({ delay: null })
+    globalThis.localStorage?.setItem('agentfacade.chat.sessionId', 'chat-a')
+    fetchMock(
+      () => streamOf(frame('finish', { reason: 'stop' })),
+      {
+        list: { sessions: [sessionSummary('chat-a', '会话一')] },
+        details: {
+          'chat-a': sessionDetail('chat-a', [
+            { role: 'user', content: [{ type: 'text', text: '问题' }] },
+            {
+              role: 'assistant',
+              content: [
+                { type: 'reasoning', text: '推理内容XYZ' },
+                { type: 'text', text: '中间文本' },
+                {
+                  type: 'tool-call',
+                  toolCallId: 'c1',
+                  toolName: 'echo',
+                  args: { q: 'hi' },
+                  result: 'pong',
+                },
+                { type: 'text', text: '最终报告' },
+              ],
+            },
+          ]),
+        },
+      }
+    )
+    renderWithClient({ client: client(), children: <ChatPage /> })
+    expect(await screen.findByText('最终报告')).toBeInTheDocument()
+    expect(screen.getByText('问题')).toBeInTheDocument()
+    expect(screen.getByTestId('chat-process-panel')).toBeInTheDocument()
+    const panelButton = screen.getByRole('button', { name: /执行过程/ })
+    expect(panelButton).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByText('推理 1 段')).toBeInTheDocument()
+    expect(screen.getByText('工具 1 次')).toBeInTheDocument()
+    expect(screen.queryByText('推理内容XYZ')).not.toBeInTheDocument()
+    expect(screen.queryByText('中间文本')).not.toBeInTheDocument()
+    expect(screen.queryByText('echo')).not.toBeInTheDocument()
+
+    await user.click(panelButton)
+    expect(panelButton).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('推理内容XYZ')).toBeInTheDocument()
+    expect(screen.getByTestId('chat-reasoning')).toBeInTheDocument()
+    expect(screen.getByText('中间文本')).toBeInTheDocument()
+    expect(screen.getByText('echo')).toBeInTheDocument()
+
+    await user.click(panelButton)
+    expect(panelButton).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('推理内容XYZ')).not.toBeInTheDocument()
+    expect(screen.getByText('最终报告')).toBeInTheDocument()
+  })
+
+  it('执行过程面板运行中默认展开，结束后自动折叠且保留最后文本', async () => {
+    const user = userEvent.setup({ delay: null })
+    let controller: ReadableStreamDefaultController<Uint8Array> | null = null
+    fetchMock(() => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(c) {
+          controller = c
+        },
+      })
+      return new Response(stream, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      })
+    })
+    renderWithClient({ client: client(), children: <ChatPage /> })
+    await chooseModel(user)
+    await user.type(screen.getByLabelText('输入消息'), '跑过程')
+    await user.click(screen.getByRole('button', { name: '发送' }))
+    expect(await screen.findByText('跑过程')).toBeInTheDocument()
+
+    controller!.enqueue(
+      new TextEncoder().encode(frame('reasoning_delta', { delta: '推理XYZ' }))
+    )
+    const panelButton = await screen.findByRole('button', { name: /执行过程/ })
+    await waitFor(() => expect(panelButton).toHaveAttribute('aria-expanded', 'true'))
+    expect(await screen.findByText('推理XYZ')).toBeInTheDocument()
+
+    controller!.enqueue(
+      new TextEncoder().encode(
+        frame('text_delta', { delta: '最终报告' }) +
+          frame('finish', { reason: 'stop' })
+      )
+    )
+    controller!.close()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /执行过程/ })).toHaveAttribute(
+        'aria-expanded',
+        'false'
+      )
+    )
+    expect(await screen.findByText('最终报告')).toBeInTheDocument()
+    expect(screen.queryByText('推理XYZ')).not.toBeInTheDocument()
+  })
+
+  it('助手 markdown 渲染 GFM 表格与自动链接，链接在新窗口打开', async () => {
+    const user = userEvent.setup({ delay: null })
+    const markdown = [
+      '| 名 | 值 |',
+      '| --- | --- |',
+      '| 甲 | 乙 |',
+      '',
+      '访问 https://example.com/path 或 [官网](https://example.org/home)',
+    ].join('\n')
+    fetchMock(() =>
+      streamOf(
+        frame('text_delta', { delta: markdown }) +
+          frame('finish', { reason: 'stop' })
+      )
+    )
+    renderWithClient({ client: client(), children: <ChatPage /> })
+    await chooseModel(user)
+    await user.type(screen.getByLabelText('输入消息'), '给我表格')
+    await user.click(screen.getByRole('button', { name: '发送' }))
+
+    expect(await screen.findByRole('cell', { name: '甲' })).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: '乙' })).toBeInTheDocument()
+    const autoLink = screen.getByRole('link', { name: 'https://example.com/path' })
+    expect(autoLink).toHaveAttribute('href', 'https://example.com/path')
+    expect(autoLink).toHaveAttribute('target', '_blank')
+    expect(autoLink).toHaveAttribute('rel', expect.stringContaining('noopener'))
+    const manualLink = screen.getByRole('link', { name: '官网' })
+    expect(manualLink).toHaveAttribute('href', 'https://example.org/home')
+    expect(manualLink).toHaveAttribute('target', '_blank')
+    expect(manualLink).toHaveAttribute('rel', expect.stringContaining('noopener'))
+  })
+
   it('组件卸载重挂载后按 localStorage 的 sessionId 恢复上次会话', async () => {
     globalThis.localStorage?.setItem(
       'agentfacade.chat.sessionId',
@@ -543,5 +938,23 @@ describe('聊天路由的 prompt 参数', () => {
     expect(validate({})).toEqual({ prompt: undefined })
     expect(validate({ prompt: null })).toEqual({ prompt: undefined })
     expect(validate({ prompt: 42 })).toEqual({ prompt: '42' })
+  })
+})
+
+describe('postChatSessionClose', () => {
+  it('POST 到会话 close 路径并编码 id，失败时抛 ChatHttpError', async () => {
+    const okFetch = vi.fn(async () => jsonResponse({ ok: true }))
+    await postChatSessionClose('chat a/b', okFetch as unknown as typeof fetch)
+    const [url, init] = okFetch.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('/admin/chat/sessions/chat%20a%2Fb/close')
+    expect(init.method).toBe('POST')
+
+    const failFetch = vi.fn(async () => jsonResponse({ message: '会话不存在' }, 404))
+    await expect(
+      postChatSessionClose('chat-x', failFetch as unknown as typeof fetch)
+    ).rejects.toThrowError(ChatHttpError)
+    await expect(
+      postChatSessionClose('chat-x', failFetch as unknown as typeof fetch)
+    ).rejects.toMatchObject({ status: 404, message: '会话不存在' })
   })
 })

@@ -30,6 +30,7 @@ import {
   getChatSession,
   getChatSessions,
   postChatCompact,
+  ChatHttpError,
   postChatSessionClose,
 } from './api'
 import { MarkdownText } from './markdown'
@@ -312,16 +313,17 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
 
   const closeCurrentSession = async () => {
     const closing = sessionIdRef.current
-    const listed = sessions.some((session) => session.id === closing)
-    if (listed) {
-      try {
-        await postChatSessionClose(closing)
-      } catch (error) {
+    try {
+      await postChatSessionClose(closing)
+    } catch (error) {
+      // 未落盘的新会话在服务端没有记录（404），按未保存处理继续关闭；
+      // 其余错误停下来提示，不能假装已归档。
+      if (!(error instanceof ChatHttpError && error.status === 404)) {
         setSessionError(errorText(error))
         return
       }
-      setSessions((current) => current.filter((session) => session.id !== closing))
     }
+    setSessions((current) => current.filter((session) => session.id !== closing))
     forgetVisitedSession(closing)
     thread.cancelRun()
     setFailure(null)
