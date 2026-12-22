@@ -361,20 +361,32 @@ export interface PublishedTargetRow {
   weight?: number;
   enabled?: boolean;
   requests?: string;
+  /** 嵌套主路由目标才有：指向的已发布主路由 id（直连目标为空）。 */
+  targetModel?: string;
 }
 
-/** 服务端存下来的一个主路由模型。 */
+/** 服务端存下来的一个时间段规则（schedule 策略）。 */
+export interface ScheduleRuleRow {
+  weekdays?: number[];
+  start?: string;
+  end?: string;
+  target?: PublishedTargetRow;
+}
 /** 服务端存下来的一个主路由模型。 */
 export interface PublishedModelRow {
   id: string;
+  enabled?: boolean;
   strategy?: string;
   /** 库里存的那份（空 = 继承）；effective 是服务端现算的继承结果，两者不是一回事。 */
   effortOptions?: string[];
   contextWindow?: number;
   effective?: { effortOptions?: string[]; contextWindow?: number };
   targets: PublishedTargetRow[];
+  /** schedule 策略的时间段规则（顺序即判断顺序）；非 schedule 为空。 */
+  scheduleRules?: ScheduleRuleRow[];
+  /** schedule 策略的兜底目标；非 schedule 没有。 */
+  scheduleFallback?: PublishedTargetRow;
 }
-
 /** 按对外 id 取服务端那个主路由模型；没有就是 undefined。 */
 export async function publishedModel(id: string): Promise<PublishedModelRow | undefined> {
   const listed = await adminRpc<{
