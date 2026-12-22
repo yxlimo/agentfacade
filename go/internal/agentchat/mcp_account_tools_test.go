@@ -129,6 +129,8 @@ func TestChatSystemPromptGuidesPanelMCPOAuth(t *testing.T) {
 		"Never fall back to api_key",
 		"localhost callback URL they cannot open",
 		"handoff endpoint server-side",
+		"localhost redirect_uri",
+		"warn the user explicitly that the browser may fail to open the callback page",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("system prompt missing %q:\n%s", want, prompt)
