@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Pencil, Plus, Trash2, Users } from 'lucide-react'
+import { MessageSquare, Pencil, Plus, Trash2, Users } from 'lucide-react'
 import { PageShell } from '@/components/layout/page-shell'
 import {
   EmptyState,
@@ -131,10 +131,21 @@ export function McpPage() {
     <PageShell
       title={t('mcp.title')}
       actions={
-        <Button onClick={openAdd}>
-          <Plus />
-          {t('mcp.addButton')}
-        </Button>
+        <div className='flex items-center gap-2'>
+          <Button onClick={openAdd}>
+            <Plus />
+            {t('mcp.addButton')}
+          </Button>
+          <Button asChild variant='outline' size='icon'>
+            <a
+              href={`${import.meta.env.BASE_URL}chat?prompt=${encodeURIComponent('帮我新增一个MCP：')}`}
+              aria-label={t('chat.openChat')}
+              title={t('chat.openChat')}
+            >
+              <MessageSquare />
+            </a>
+          </Button>
+        </div>
       }
     >
       <Card>

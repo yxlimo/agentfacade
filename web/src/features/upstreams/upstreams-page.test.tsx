@@ -236,6 +236,25 @@ describe('上游页的平台列表', () => {
     expect(screen.queryByText('2')).not.toBeInTheDocument()
     expect(screen.queryByText('账号')).not.toBeInTheDocument()
   })
+
+  it('新增平台右边有打开聊天的图标链接，带平台预置提示词并排在新增按钮之后', async () => {
+    const client = clientWith([platform()])
+
+    renderWithClient({ client, children: <UpstreamsPage /> })
+
+    expect(await screen.findByText('MiniMax Code')).toBeInTheDocument()
+    const link = screen.getByRole('link', { name: '打开聊天' })
+    expect(link).toHaveAttribute('title', '打开聊天')
+    const url = new URL(link.getAttribute('href')!, 'http://localhost')
+    expect(url.pathname.endsWith('/chat')).toBe(true)
+    expect(url.searchParams.get('prompt')).toBe('帮我新增一个平台：')
+
+    const addButton = screen.getByRole('button', { name: /新增平台/ })
+    expect(
+      addButton.compareDocumentPosition(link) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
   it('插件停用（state=OFF）：其播种行不渲染，用户自建行照常渲染', async () => {
     // platform() 的 pluginIds=['minimax']，登记表里把 minimax 置 off：该行应被 platformVisibleFor 藏掉；
     // codeOnly() 的 pluginIds=[]（用户行）不受影响。

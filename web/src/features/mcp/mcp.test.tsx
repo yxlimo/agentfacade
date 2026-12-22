@@ -287,3 +287,24 @@ describe('McpPage', () => {
     expect(update.mock.calls[0]?.[0]?.newId).toBeUndefined()
   })
 
+it('新增按钮右边有打开聊天的图标链接，带 MCP 预置提示词并排在新增按钮之后', async () => {
+  const client = mockAdminClient({
+    ListMcpServers: () =>
+      create(ListMcpServersResponseSchema, { servers: [serverOf()] }),
+  })
+
+  renderWithClient({ client, children: <McpPage /> })
+
+  expect(await screen.findByText('GitHub')).toBeInTheDocument()
+  const link = screen.getByRole('link', { name: '打开聊天' })
+  expect(link).toHaveAttribute('title', '打开聊天')
+  const url = new URL(link.getAttribute('href')!, 'http://localhost')
+  expect(url.pathname.endsWith('/chat')).toBe(true)
+  expect(url.searchParams.get('prompt')).toBe('帮我新增一个MCP：')
+
+  const addButton = screen.getByRole('button', { name: '新增 MCP 服务器' })
+  expect(
+    addButton.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy()
+})
+

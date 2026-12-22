@@ -845,6 +845,7 @@ export const zh = {
   'ui.commandSearch': '搜索要执行的命令…',
 
   'chat.title': '聊天',
+  'chat.openChat': '打开聊天',
   'chat.modelLabel': '聊天模型',
   'chat.modelPlaceholder': '选择模型',
   'chat.noModels': '还没有已发布的模型',

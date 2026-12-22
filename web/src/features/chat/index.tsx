@@ -56,7 +56,7 @@ function errorText(error: unknown): string {
  * POST /admin/chat/stream 的 SSE 帧累计成一条 assistant 消息。
  * /compact 是本地命令，先压缩再整体替换线程。
  */
-export function ChatPage() {
+export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
   const { t } = useTranslation()
   const models = usePublishedModels()
   const [modelId, setModelId] = useState('')
@@ -65,7 +65,10 @@ export function ChatPage() {
   const sessionIdRef = useRef('')
   if (!sessionIdRef.current) sessionIdRef.current = newChatSessionId()
 
-  const [text, setText] = useState('')
+  // 预置提示词只填进输入框，不自动发送：发不发由操作者接着输入后决定。
+  const [text, setText] = useState(prefillPrompt ?? '')
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const prefillFocusedRef = useRef(false)
   const [failure, setFailure] = useState<Failure | null>(null)
   const [compactRunning, setCompactRunning] = useState(false)
   const [view, setView] = useState({ running: false, count: 0, contextChars: 0 })
@@ -99,6 +102,17 @@ export function ChatPage() {
     (model) => model.published
   )
   const canType = modelId !== '' && !compactRunning
+
+  // 带预置提示词进来时，输入框能打字了就把焦点交回去，让操作者直接接着写。
+  // 没选模型时输入框是禁用的，这一步等选中模型后才生效，且只做一次。
+  useEffect(() => {
+    if (prefillPrompt && canType && !prefillFocusedRef.current) {
+      prefillFocusedRef.current = true
+      // 模型下拉框关上时会把焦点还给它自己，下一拍再聚焦才留得住。
+      const timer = setTimeout(() => textareaRef.current?.focus(), 0)
+      return () => clearTimeout(timer)
+    }
+  }, [prefillPrompt, canType])
 
   const runCompact = async () => {
     if (!modelId) {
@@ -245,6 +259,7 @@ export function ChatPage() {
               ) : null}
               <div className='flex items-end gap-2'>
                 <Textarea
+                  ref={textareaRef}
                   aria-label={t('chat.composerLabel')}
                   placeholder={t('chat.composerPlaceholder')}
                   value={text}

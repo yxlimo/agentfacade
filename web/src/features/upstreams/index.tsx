@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { useIsFetching } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Pencil, Plus, RefreshCw } from 'lucide-react'
+import { MessageSquare, Pencil, Plus, RefreshCw } from 'lucide-react'
 import { ExpandableRow, useSingleExpanded } from '@/components/expandable-row'
 import { PageShell } from '@/components/layout/page-shell'
 import {
@@ -297,6 +297,15 @@ export function UpstreamsPage() {
           <Button onClick={openAddPlatform}>
             <Plus />
             {t('upstreams.addPlatform')}
+          </Button>
+          <Button asChild variant='outline' size='icon'>
+            <a
+              href={`${import.meta.env.BASE_URL}chat?prompt=${encodeURIComponent('帮我新增一个平台：')}`}
+              aria-label={t('chat.openChat')}
+              title={t('chat.openChat')}
+            >
+              <MessageSquare />
+            </a>
           </Button>
         </div>
       }

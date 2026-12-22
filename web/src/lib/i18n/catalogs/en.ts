@@ -856,6 +856,7 @@ export const en: Record<keyof typeof zh, string> = {
   'ui.commandSearch': 'Type a command…',
 
   'chat.title': 'Chat',
+  'chat.openChat': 'Open chat',
   'chat.modelLabel': 'Chat model',
   'chat.modelPlaceholder': 'Choose a model',
   'chat.noModels': 'No published models yet',

@@ -9,6 +9,7 @@ import {
 import { mockAdminClient } from '@/test/mock-transport'
 import { renderWithClient } from '@/test/render'
 import { ChatPage } from './index'
+import { Route as ChatRoute } from '@/routes/_authenticated/chat'
 
 function modelsResponse() {
   return create(ListPublishedModelsResponseSchema, {
@@ -261,5 +262,52 @@ describe('聊天页', () => {
     expect(signal?.aborted).toBe(true)
     expect(screen.getByText('等')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('带预置提示词时输入框预填该文本、获得焦点且不自动发送，发送后请求含该文本', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { calls } = fetchMock(() =>
+      streamOf(frame('finish', { reason: 'stop' }))
+    )
+    renderWithClient({
+      client: client(),
+      children: <ChatPage prefillPrompt='帮我新增一个平台：' />,
+    })
+
+    const input = screen.getByLabelText('输入消息')
+    expect(input).toHaveValue('帮我新增一个平台：')
+
+    await chooseModel(user)
+    // 选中模型后焦点回到输入框，且在点发送之前没有发出请求。
+    await waitFor(() => expect(document.activeElement).toBe(input))
+    expect(calls).toHaveLength(0)
+
+    await user.click(screen.getByRole('button', { name: '发送' }))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    expect(calls[0].body.messages).toEqual([
+      { role: 'user', content: [{ type: 'text', text: '帮我新增一个平台：' }] },
+    ])
+  })
+
+  it('不带预置提示词时输入框为空', async () => {
+    fetchMock(() => streamOf(frame('finish', { reason: 'stop' })))
+    renderWithClient({ client: client(), children: <ChatPage /> })
+
+    expect(await screen.findByRole('heading', { name: '聊天' })).toBeInTheDocument()
+    expect(screen.getByLabelText('输入消息')).toHaveValue('')
+  })
+})
+
+describe('聊天路由的 prompt 参数', () => {
+  it('validateSearch 把 prompt 留成字符串，没有时是 undefined', () => {
+    const validate = ChatRoute.options.validateSearch as (
+      search: Record<string, unknown>
+    ) => { prompt: string | undefined }
+    expect(validate({ prompt: '帮我新增一个平台：' })).toEqual({
+      prompt: '帮我新增一个平台：',
+    })
+    expect(validate({})).toEqual({ prompt: undefined })
+    expect(validate({ prompt: null })).toEqual({ prompt: undefined })
+    expect(validate({ prompt: 42 })).toEqual({ prompt: '42' })
   })
 })
