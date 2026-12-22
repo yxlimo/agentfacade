@@ -2,8 +2,7 @@ package admin
 
 // login.go — the login face of AdminService (收尾单):
 // ListCredentials / BeginLogin / GetLoginStatus / CancelLogin /
-// LoginWithPassword / ExchangeLoginCode / ImportLoginToken /
-// GetZcodeClaimStatus / ClaimZcodePlan.
+// LoginWithPassword / ExchangeLoginCode / ImportLoginToken.
 //
 // Semantics follow the TS login surface:
 //   - lib/admin/login/sessions.ts — StoredLogin in the cache table
@@ -19,8 +18,6 @@ package admin
 //     commit / submit / exchangeCode / importToken, never a per-kind list.
 //   - lib/admin/login/exchange.ts — capability dispatch: no hook →
 //     「这个平台不使用授权码/回填 token：<id>」.
-//   - lib/admin/zcode-claim.ts — claim status/outcome shapes
-//     (captcha config + offers; non-zcode account → fixed refusal).
 //
 // Hook reachability: plugin loginFlow hooks take positional arguments —
 // begin(host, ctx), poll(host, ctx, ticket), commit(host, ctx, session),
@@ -85,6 +82,9 @@ type storedLogin struct {
 	Username         string         `json:"username"`
 	Poll             map[string]any `json:"poll"`
 	CredentialID     string         `json:"credentialId"`
+	// PasswordRememberDisabled mirrors the begin wire's rememberPassword:
+	// true when the plugin refuses to store the panel password.
+	PasswordRememberDisabled bool `json:"passwordRememberDisabled,omitempty"`
 }
 
 const loginCachePrefix = "login:"
@@ -310,6 +310,7 @@ func (s *service) loginSessionMessage(ctx context.Context, st loginStore, sess *
 		Status: sess.Status, Method: sess.Method,
 		AuthorizationUrl: sess.AuthorizationURL, UserCode: sess.UserCode,
 		ExpiresAt: sess.ExpiresAt, Message: sess.Message, Username: sess.Username,
+		PasswordRememberDisabled: sess.PasswordRememberDisabled,
 	}
 	if sess.CredentialID != "" {
 		if cs := s.credentialStatusOf(ctx, st, sess.CredentialID); cs != nil {
@@ -479,6 +480,9 @@ type loginTicketWire struct {
 	ExpiresAtMs      int64          `json:"expiresAtMs"`
 	Message          string         `json:"message"`
 	State            map[string]any `json:"state"`
+	// RememberPassword is the plugin's optional "store the panel password"
+	// declaration from loginFlow.begin; nil means the default (remember).
+	RememberPassword *bool `json:"rememberPassword"`
 }
 
 // BeginLogin starts one login window (TS beginLogin): resolve the
@@ -566,6 +570,9 @@ func (s *service) BeginLogin(
 		ExpiresAt:        ticket.ExpiresAtMs,
 		Message:          ticket.Message,
 		Poll:             poll,
+		// The wire decides, not the vendor name: absent means remember
+		// (the historic default), explicit false disables remembering.
+		PasswordRememberDisabled: ticket.RememberPassword != nil && !*ticket.RememberPassword,
 	}
 	if err := saveLogin(ctx, st, sess); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
@@ -1180,163 +1187,3 @@ func (s *service) ImportLoginToken(
 	}), nil
 }
 
-// ── ZCode claim ──
-
-// zcodeAccountOf is TS isZcodeAccount: the row's kind is zcode.
-func (s *service) zcodeAccountOf(row store.ProviderRow) bool {
-	return strings.EqualFold(strings.TrimSpace(row.Kind), "zcode") ||
-		s.kindWordOfRow(row) == "zcode"
-}
-
-// GetZcodeClaimStatus answers captcha config + offers. The offer
-// source is the plugin's claim surface (TS fetchCaptchaConfig /
-// fetchTouch go through lib/zcode/claim-manual.ts against the
-// account's own logged-in session). Host-side this order exposes
-// the dispatch: non-zcode accounts get the fixed refusal; zcode
-// accounts without a reachable claim hook answer the no-session
-// wording; with the hook, offers + captcha ride back.
-func (s *service) GetZcodeClaimStatus(
-	ctx context.Context,
-	req *connect.Request[adminv1.GetZcodeClaimStatusRequest],
-) (*connect.Response[adminv1.GetZcodeClaimStatusResponse], error) {
-	st := s.loginStoreOf()
-	if st == nil {
-		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("admin: login face not wired"))
-	}
-	providerID := strings.TrimSpace(req.Msg.GetProviderId())
-	row, found, err := st.GetProvider(ctx, providerID)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	emptyCaptcha := &adminv1.ZcodeCaptchaConfig{Present: false, Enabled: false}
-	if !found || !s.zcodeAccountOf(row) {
-		return connect.NewResponse(&adminv1.GetZcodeClaimStatusResponse{
-			Ok: false, Message: "这个账号不是 zcode 账号，没有活动额度可领",
-			Captcha: emptyCaptcha, Offers: []*adminv1.ZcodeClaimOffer{}, CaptchaAvailable: false,
-		}), nil
-	}
-	caller, ok := s.deps.Plugins.(pluginCaller)
-	if !ok || caller == nil || !s.hasPlugin("zcode") {
-		return connect.NewResponse(&adminv1.GetZcodeClaimStatusResponse{
-			Ok: false, Message: "本地没有会话（这个账号没登录）",
-			Captcha: emptyCaptcha, Offers: []*adminv1.ZcodeClaimOffer{}, CaptchaAvailable: false,
-		}), nil
-	}
-	raw, err := caller.CallForAccount(ctx, "zcode", row.ID, "fetchCaptchaConfig", map[string]any{
-		"accountId": row.ID, "id": row.ID,
-	})
-	if err != nil {
-		return connect.NewResponse(&adminv1.GetZcodeClaimStatusResponse{
-			Ok: false, Message: "本地没有会话（这个账号没登录）",
-			Captcha: emptyCaptcha, Offers: []*adminv1.ZcodeClaimOffer{}, CaptchaAvailable: false,
-		}), nil
-	}
-	var wire struct {
-		Ok      bool                        `json:"ok"`
-		Message string                      `json:"message"`
-		Captcha *adminv1.ZcodeCaptchaConfig `json:"captcha"`
-		Offers  []struct {
-			CampaignID     string `json:"campaignId"`
-			PlanID         string `json:"planId"`
-			Name           string `json:"name"`
-			Priority       int32  `json:"priority"`
-			AlreadyClaimed bool   `json:"alreadyClaimed"`
-		} `json:"offers"`
-		CaptchaAvailable bool `json:"captchaAvailable"`
-	}
-	if err := json.Unmarshal(raw, &wire); err != nil {
-		return connect.NewResponse(&adminv1.GetZcodeClaimStatusResponse{
-			Ok: false, Message: "本地没有会话（这个账号没登录）",
-			Captcha: emptyCaptcha, Offers: []*adminv1.ZcodeClaimOffer{}, CaptchaAvailable: false,
-		}), nil
-	}
-	offers := []*adminv1.ZcodeClaimOffer{}
-	for _, o := range wire.Offers {
-		offers = append(offers, &adminv1.ZcodeClaimOffer{
-			CampaignId: o.CampaignID, PlanId: o.PlanID, Name: o.Name,
-			Priority: o.Priority, AlreadyClaimed: o.AlreadyClaimed,
-		})
-	}
-	captcha := wire.Captcha
-	if captcha == nil {
-		captcha = emptyCaptcha
-	}
-	return connect.NewResponse(&adminv1.GetZcodeClaimStatusResponse{
-		Ok: wire.Ok, Message: wire.Message, Captcha: captcha,
-		Offers: offers, CaptchaAvailable: wire.CaptchaAvailable && captcha.GetPresent() && captcha.GetEnabled() && captcha.GetSceneId() != "",
-	}), nil
-}
-
-func (s *service) ClaimZcodePlan(
-	ctx context.Context,
-	req *connect.Request[adminv1.ClaimZcodePlanRequest],
-) (*connect.Response[adminv1.ClaimZcodePlanResponse], error) {
-	st := s.loginStoreOf()
-	if st == nil {
-		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("admin: login face not wired"))
-	}
-	providerID := strings.TrimSpace(req.Msg.GetProviderId())
-	row, found, err := st.GetProvider(ctx, providerID)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	fail := func(message string) *connect.Response[adminv1.ClaimZcodePlanResponse] {
-		return connect.NewResponse(&adminv1.ClaimZcodePlanResponse{
-			Ok: false, Message: message, Outcome: adminv1.ZcodeClaimOutcome_ZCODE_CLAIM_OUTCOME_FAILED,
-			PlanId: req.Msg.GetPlanId(), CampaignId: req.Msg.GetCampaignId(),
-		})
-	}
-	if !found || !s.zcodeAccountOf(row) {
-		return connect.NewResponse(&adminv1.ClaimZcodePlanResponse{
-			Ok: false, Message: "这个账号不是 zcode 账号，没有活动额度可领",
-			Outcome: adminv1.ZcodeClaimOutcome_ZCODE_CLAIM_OUTCOME_FAILED,
-			PlanId:  req.Msg.GetPlanId(), CampaignId: req.Msg.GetCampaignId(),
-		}), nil
-	}
-	caller, ok := s.deps.Plugins.(pluginCaller)
-	if !ok || caller == nil || !s.hasPlugin("zcode") {
-		return fail("本地没有会话（这个账号没登录）"), nil
-	}
-	raw, err := caller.CallForAccount(ctx, "zcode", row.ID, "claimManual", map[string]any{
-		"accountId":          row.ID,
-		"id":                 row.ID,
-		"planId":             req.Msg.GetPlanId(),
-		"campaignId":         req.Msg.GetCampaignId(),
-		"captchaVerifyParam": req.Msg.GetCaptchaVerifyParam(),
-		"captchaRegion":      req.Msg.GetCaptchaRegion(),
-	})
-	if err != nil {
-		return fail("本地没有会话（这个账号没登录）"), nil
-	}
-	var wire struct {
-		Ok              bool   `json:"ok"`
-		Message         string `json:"message"`
-		Outcome         string `json:"outcome"`
-		Code            int32  `json:"code"`
-		UpstreamMessage string `json:"upstreamMessage"`
-		PlanID          string `json:"planId"`
-		CampaignID      string `json:"campaignId"`
-		PlanName        string `json:"planName"`
-		EffectiveAtMs   int64  `json:"effectiveAtMs"`
-	}
-	if err := json.Unmarshal(raw, &wire); err != nil {
-		return fail("领取未成功"), nil
-	}
-	outcome := adminv1.ZcodeClaimOutcome_ZCODE_CLAIM_OUTCOME_FAILED
-	switch wire.Outcome {
-	case "claimed":
-		outcome = adminv1.ZcodeClaimOutcome_ZCODE_CLAIM_OUTCOME_CLAIMED
-	case "already":
-		outcome = adminv1.ZcodeClaimOutcome_ZCODE_CLAIM_OUTCOME_ALREADY
-	case "captcha_rejected":
-		outcome = adminv1.ZcodeClaimOutcome_ZCODE_CLAIM_OUTCOME_CAPTCHA_REJECTED
-	case "no_offer":
-		outcome = adminv1.ZcodeClaimOutcome_ZCODE_CLAIM_OUTCOME_NO_OFFER
-	}
-	return connect.NewResponse(&adminv1.ClaimZcodePlanResponse{
-		Ok: wire.Ok, Message: wire.Message, Outcome: outcome,
-		Code: wire.Code, UpstreamMessage: wire.UpstreamMessage,
-		PlanId: wire.PlanID, CampaignId: wire.CampaignID, PlanName: wire.PlanName,
-		EffectiveAtMs: wire.EffectiveAtMs,
-	}), nil
-}

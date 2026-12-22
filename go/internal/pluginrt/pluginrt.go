@@ -95,6 +95,13 @@ type Manifest struct {
 	// Auth declares how the host injects secret config values into outbound
 	// host.http.fetch requests, in declaration order.
 	Auth []AuthRuleManifest `json:"auth,omitempty"`
+	// Actions declares the plugin's custom actions (manifest `actions`):
+	// present exactly when the module exports an `actions` object, and the
+	// two sides must name the same members one-to-one. The host refuses an
+	// action export without a declaration (or the reverse) so the panel
+	// never lists an action it cannot invoke, nor invokes one it cannot
+	// list. Panel calls go through the generic InvokePluginAction RPC.
+	Actions []ActionManifest `json:"actions,omitempty"`
 }
 
 // QuotaManifest is Manifest.Quota: how the host matches a platform row to
@@ -149,6 +156,15 @@ type AuthRuleManifest struct {
 	In     string `json:"in"`
 	Name   string `json:"name"`
 	Prefix string `json:"prefix,omitempty"`
+}
+
+// ActionManifest is one declared custom action: an id the panel may invoke
+// through InvokePluginAction plus the label the panel shows for it. The id
+// is one segment of the dotted hook path ("actions."+id), so it carries no
+// dot and stays within a conservative identifier shape.
+type ActionManifest struct {
+	ID    string `json:"id"`
+	Label string `json:"label,omitempty"`
 }
 
 // isSecretConfigKey reports whether key names a value the plugin must never
@@ -287,6 +303,10 @@ const (
 	// separate from the other capabilities because the unified search
 	// directory registers these plugins as search providers by this flag.
 	CapWebSearch Capability = "web_search"
+	// CapActions marks a plugin exporting an `actions` object whose members
+	// the manifest declares one-to-one. Panel invocation goes through the
+	// generic InvokePluginAction RPC, never a per-plugin RPC.
+	CapActions Capability = "actions"
 )
 
 // capabilitiesOf maps a module's static export names to capabilities.
@@ -314,6 +334,7 @@ func capabilitiesOf(exports []string) []Capability {
 	add(CapMcpAuth, "mcpAuthHeaders")
 	add(CapMcpTransform, "mcpTransformCatalog", "mcpTransformRequest", "mcpTransformResult", "mcpTransformStreamFrame")
 	add(CapWebSearch, "webSearch")
+	add(CapActions, "actions")
 	return caps
 }
 
@@ -626,6 +647,19 @@ func (h *Host) CapabilitiesOf(id string) []Capability {
 		return nil
 	}
 	return append([]Capability(nil), e.caps...)
+}
+
+// ActionsOf returns one plugin's declared custom actions (manifest.actions)
+// for the admin projection; unknown id reads nil. Declaration and export
+// were already reconciled one-to-one at load time.
+func (h *Host) ActionsOf(id string) []ActionManifest {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	e, ok := h.byID[id]
+	if !ok {
+		return nil
+	}
+	return append([]ActionManifest(nil), e.plugin.Manifest.Actions...)
 }
 
 // McpAuthPluginIDs lists the active plugins that export mcpAuthHeaders, in
@@ -1307,7 +1341,7 @@ func validateHookExports(pr *pooledRuntime, exports []string, m Manifest) error 
 	}
 	functionHooks := []string{
 		"forward", "forwardStream", "onStreamEnd", "quotaProbe", "health",
-		"models", "benefits", "refreshSession", "catalogRefresh", "claimManual",
+		"models", "benefits", "refreshSession", "catalogRefresh",
 		"__bindHost", "__translateFrame", "conversationIdFor", "buildChatBody", "mcpAuthHeaders", "mcpAuthRefresh",
 		"mcpTransformCatalog", "mcpTransformRequest", "mcpTransformResult", "mcpTransformStreamFrame",
 	}
@@ -1344,6 +1378,9 @@ func validateHookExports(pr *pooledRuntime, exports []string, m Manifest) error 
 		if err != nil || !ev.IsObject() || !ev.AsObject().IsCallable() {
 			return fmt.Errorf("pluginrt: hook %q must be a function", "startup.ensure")
 		}
+	}
+	if err := validateActions(pr, exports, m); err != nil {
+		return err
 	}
 	if names["loginFlow"] {
 		if err := validateLoginFlow(pr, m); err != nil {
@@ -1386,6 +1423,85 @@ func validateHookExports(pr *pooledRuntime, exports []string, m Manifest) error 
 	return nil
 }
 
+// validateActions enforces the two-sided registration rule for custom
+// actions: the manifest declaration and the exported `actions` object must
+// name the same members one-to-one. A declaration without an export would
+// list an action the panel cannot invoke; an export member without a
+// declaration would be invocable but invisible, so both fail the load.
+func validateActions(pr *pooledRuntime, exports []string, m Manifest) error {
+	exported := false
+	for _, n := range exports {
+		if n == "actions" {
+			exported = true
+			break
+		}
+	}
+	declared := map[string]bool{}
+	for _, a := range m.Actions {
+		id := a.ID
+		if !validActionID(id) {
+			return fmt.Errorf("pluginrt: manifest actions id %q is invalid", id)
+		}
+		if declared[id] {
+			return fmt.Errorf("pluginrt: manifest actions duplicate id %q", id)
+		}
+		declared[id] = true
+	}
+	if !exported {
+		if len(declared) > 0 {
+			return fmt.Errorf("pluginrt: manifest.actions requires the actions export")
+		}
+		return nil
+	}
+	v, ok := pr.rt.Export("actions")
+	if !ok || !v.IsObject() {
+		return fmt.Errorf("pluginrt: hook %q must be an object", "actions")
+	}
+	if len(declared) == 0 {
+		return fmt.Errorf("pluginrt: hook %q requires manifest.actions declarations", "actions")
+	}
+	obj := v.AsObject()
+	members := map[string]bool{}
+	for _, key := range obj.OwnEnumerableStringKeys() {
+		name := key.GoString()
+		if name == "" {
+			continue
+		}
+		members[name] = true
+		mv, err := pr.rt.Get(v, name)
+		if err != nil || !mv.IsObject() || !mv.AsObject().IsCallable() {
+			return fmt.Errorf("pluginrt: hook %q must be a function", "actions."+name)
+		}
+		if !declared[name] {
+			return fmt.Errorf("pluginrt: hook %q is not declared in manifest.actions", "actions."+name)
+		}
+	}
+	for id := range declared {
+		if !members[id] {
+			return fmt.Errorf("pluginrt: manifest.actions id %q has no actions export member", id)
+		}
+	}
+	return nil
+}
+
+// validActionID pins the action id shape: one segment of the dotted hook
+// path, so a letter or underscore first, then letters, digits, underscore
+// or dash, at most 64 bytes and never a dot.
+func validActionID(id string) bool {
+	if id == "" || len(id) > 64 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c == '_':
+		case i > 0 && (c >= '0' && c <= '9' || c == '-'):
+		default:
+			return false
+		}
+	}
+	return true
+}
 func validateLoginFlow(pr *pooledRuntime, m Manifest) error {
 	v, ok := pr.rt.Export("loginFlow")
 	if !ok || !v.IsObject() {

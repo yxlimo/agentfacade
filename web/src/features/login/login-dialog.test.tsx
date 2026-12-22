@@ -40,6 +40,7 @@ function session(
     message: string
     upstreamId: string
     accountId: string
+    passwordRememberDisabled: boolean
   }> = {}
 ) {
   return create(LoginSessionSchema, {
@@ -165,7 +166,7 @@ describe('登录对话框', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
 
-  it('sensenova 的密码型不给「记住密码」这个选项', async () => {
+  it('服务端说密码不记住时不给「记住密码」选项', async () => {
     renderWithClient({
       client: clientWith(
         session({
@@ -175,6 +176,7 @@ describe('登录对话框', () => {
           authorizationUrl: '',
           userCode: '',
           message: '在面板上填账号与密码，然后点「登录」。',
+          passwordRememberDisabled: true,
         }),
         [upstream('sensenova', 'sensenova')]
       ),
@@ -195,11 +197,11 @@ describe('登录对话框', () => {
       screen.getByRole('button', { name: '改用账号密码登录' })
     )
     expect(await screen.findByLabelText('账号名')).toBeInTheDocument()
-    // SenseNova 的 cookie 就是会话本身，密码存不存没有意义。
+    // 判据是 wire 上的 passwordRememberDisabled，不是厂商名。
     expect(screen.queryByText(/记住密码吗/)).not.toBeInTheDocument()
   })
 
-  it('上游 id 换了也不影响：按 kind 判，不按 id 判', async () => {
+  it('判据看 wire 不看 kind：kind 是 sensenova 但服务端没禁用时仍给选项', async () => {
     renderWithClient({
       client: clientWith(
         session({
@@ -209,6 +211,7 @@ describe('登录对话框', () => {
           authorizationUrl: '',
           userCode: '',
           message: '在面板上填账号与密码，然后点「登录」。',
+          passwordRememberDisabled: false,
         }),
         [upstream('my-sense-nova', 'sensenova')]
       ),
@@ -229,8 +232,8 @@ describe('登录对话框', () => {
       screen.getByRole('button', { name: '改用账号密码登录' })
     )
     expect(await screen.findByLabelText('账号名')).toBeInTheDocument()
-    // id 不叫 sensenova，但它就是 sensenova 那一类：一样不给「记住密码」。
-    expect(screen.queryByText(/记住密码吗/)).not.toBeInTheDocument()
+    // kind 是 sensenova，但服务端没禁用记住密码：选项照给。按 kind 判的旧实现在这里会红。
+    expect(screen.getByText(/记住密码吗/)).toBeInTheDocument()
   })
 
   it('token 形态：SSO 链接、贴 token 的框、人机校验的说明', async () => {

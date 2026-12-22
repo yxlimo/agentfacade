@@ -13,6 +13,7 @@ import { Switch } from '@/components/ui/switch'
 import { useConfig } from '@/features/config/api'
 import { pluginIdOf } from '@/features/config/config-items'
 import { PluginCheckinPanel } from '@/features/benefits/plugin-checkin-panel'
+import { ZcodeClaimPanel } from '@/features/quota-plugins/zcode-claim/zcode-claim-panel'
 import { PluginSettingsButton } from '@/features/quota-plugins/plugin-settings'
 import { usePlugins, useSetPluginState } from '@/features/open-platforms/api'
 import { useUpstreams } from '@/features/upstreams/api'
@@ -244,6 +245,17 @@ export function QuotaPluginsPage() {
                         {renderRowActions(plugin)}
                       </div>
                     )}
+                    {/* ZCode 的领取面是插件专属的：挂在这一行下面，不回平台行。 */}
+                    {plugin.id === 'zcode' ? (
+                      <div className='px-4 pb-4 ps-10'>
+                        <ZcodeClaimPanel
+                          active={plugin.state === PluginState.ACTIVE}
+                          accounts={matchedOf('zcode').flatMap(
+                            (upstream) => upstream.accounts ?? []
+                          )}
+                        />
+                      </div>
+                    ) : null}
                   </div>
                 )
               })}

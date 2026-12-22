@@ -112,12 +112,8 @@ message Upstream {
   string quota_plugin_label = 33;
   // 插件要的那几段凭据：按顺序摆在推理 key 后面。
   repeated QuotaPluginField quota_plugin_fields = 34;
-  // 名下有几个账号此刻有可领的活动额度（ZCode 这类）。
-  // 0 = 没有，或者没问过 —— 面板据此不显示提醒；别把「不知道」写成「没有」。
-  int32 claimable_accounts = 35;
-  // 那几份可领额度的活动名（上游给的，比如「ZCODE WEEKEND BUILD」）。
-  // 多个账号可领时给优先级最高的那个的名字；没有可领就空串。
-  string claimable_label = 36;
+  reserved 35, 36;
+  reserved "claimable_accounts", "claimable_label";
 
   // 名下有开着的账号数。
   int32 enabled_accounts = 37;
@@ -1001,8 +997,17 @@ enum PluginCapability {
   PLUGIN_CAPABILITY_MCP_TRANSFORM = 8;
   // 导出 webSearch.search（Web 搜索供应商插件，清单另带 webSearch/configFields/auth 描述）。
   PLUGIN_CAPABILITY_WEB_SEARCH = 9;
+  // 导出 actions 对象（插件自定义动作，面板经 InvokePluginAction 调用）。
+  PLUGIN_CAPABILITY_ACTIONS = 10;
 }
 
+// 插件声明的一个自定义动作（manifest.actions 的一项）。
+message PluginAction {
+  // 动作 id：插件内唯一，点分路径的最后一段（如 claimStatus）。
+  string id = 1;
+  // 给人看的标签。空就是用 id 顶上。
+  string label = 2;
+}
 // 一个已登记插件（off 也清单可见、能力可读）。
 message Plugin {
   // 插件 id（manifest.id）。
@@ -1021,6 +1026,8 @@ message Plugin {
   bool checkin_enabled = 7;
   // 内置插件（随网关发行，不可停用或删除）。
   bool builtin = 8;
+  // 插件声明的自定义动作（manifest.actions）；无动作面为空。
+  repeated PluginAction actions = 9;
 }
 
 // 一个用到某个插件的平台行。
@@ -1595,6 +1602,8 @@ message LoginSession {
   CredentialStatus credential = 10;
   // 账号密码型上游的账号名。
   string username = 11;
+  // 密码登录方式不支持「记住密码」时为 true（厂商在 loginFlow.begin 里声明）。
+  bool password_remember_disabled = 12;
 }
 
 message BeginLoginRequest {
@@ -1685,96 +1694,22 @@ message ImportLoginTokenResponse {
   Credential credential = 3;
 }
 
-// ── ZCode 的活动额度：面板点一次「领取」 ───────────────────────────────────
+// ── 通用插件动作：面板按 plugin_id 调用插件 actions 里的一个动作 ──────────
 
-// 领取的结论。
-//
-// 六种，缺一不可（合成一个 bool 就分不出「没领成」与「领过了」）：
-enum ZcodeClaimOutcome {
-  // 零值：还没问 / 结论未知。
-  ZCODE_CLAIM_OUTCOME_UNKNOWN = 0;
-  // 领到了：上游说 code 0 且给了计划。
-  ZCODE_CLAIM_OUTCOME_CLAIMED = 1;
-  // 已经领过了 / 上游说不能再领（终态码那一组：1001–1005）。
-  ZCODE_CLAIM_OUTCOME_ALREADY = 2;
-  // 上游把验证码判成无效（业务码 3007）：浏览器跑出来的那一张不被认。
-  ZCODE_CLAIM_OUTCOME_CAPTCHA_REJECTED = 3;
-  // 此刻没有这个可领的投放：plan_id 不在上游当前的投放里，
-  // 一个领取请求都不发。
-  ZCODE_CLAIM_OUTCOME_NO_OFFER = 4;
-  // 问到了但没领成：网络、上游 5xx、其它业务码、凭据被拒。
-  ZCODE_CLAIM_OUTCOME_FAILED = 5;
+message InvokePluginActionRequest {
+  // 插件 id（manifest.id）。
+  string plugin_id = 1;
+  // 账号 id（provider 表里的那一行）。动作在该账号的凭据上下文里执行。
+  string account_id = 2;
+  // 动作 id（manifest.actions 里声明的那个，如 claimStatus）。
+  string action = 3;
+  // 入参 JSON 对象原文。宿主校验后原样交给插件动作。
+  string input_json = 4;
 }
 
-// 上游下发的验证码配置（面板拿它初始化阿里云验证码 SDK）。
-message ZcodeCaptchaConfig {
-  // 上游有没有下发 captcha 这一段。
-  bool present = 1;
-  // 上游说这次要不要验证码。
-  bool enabled = 2;
-  // 场景 id（SDK 的 SceneId）。
-  string scene_id = 3;
-  // 前缀（SDK 的 prefix）。
-  string prefix = 4;
-  // 地域（SDK 的 region）。上游没给就是空串。
-  string region = 5;
-}
-
-// 此刻可领的一个投放（marketing/touch 里带 claim_zcode_plan 按钮的那些）。
-message ZcodeClaimOffer {
-  string campaign_id = 1;
-  string plan_id = 2;
-  // 展示名。上游没给就是空串。
-  string name = 3;
-  int32 priority = 4;
-  // 网关记得这个 campaign|plan 已经领成过（领过的不要再点一次）。
-  bool already_claimed = 5;
-}
-
-message GetZcodeClaimStatusRequest {
-  // 账号 id（provider 表里的那一行）。
-  string provider_id = 1;
-}
-
-message GetZcodeClaimStatusResponse {
-  bool ok = 1;
-  string message = 2;
-  // 上游的验证码配置（面板用它初始化 SDK）。
-  ZcodeCaptchaConfig captcha = 3;
-  // 此刻可领的投放。
-  repeated ZcodeClaimOffer offers = 4;
-  // 配置够不够跑一次无感校验：present && enabled && scene_id 非空。
-  // 面板据此决定要不要显示「领取」按钮（false 时不显示）。
-  bool captcha_available = 5;
-}
-
-message ClaimZcodePlanRequest {
-  // 账号 id（provider 表里的那一行）。
-  string provider_id = 1;
-  // 投放里的 plan_id。
-  string plan_id = 2;
-  // 投放里的 campaign_id（幂等与留痕用）。
-  string campaign_id = 3;
-  // 浏览器里跑出来的阿里云无感校验结果（一次性）。
-  string captcha_verify_param = 4;
-  // 阿里云验证码的地域。上游配置里有 region 时才带。
-  string captcha_region = 5;
-}
-
-message ClaimZcodePlanResponse {
-  bool ok = 1;
-  string message = 2;
-  ZcodeClaimOutcome outcome = 3;
-  // 上游的业务码，原样带回来（上游没给就是 0）。
-  int32 code = 4;
-  // 上游的原话（data.message），原样带回来。
-  string upstream_message = 5;
-  string plan_id = 6;
-  string campaign_id = 7;
-  // 领到的计划名（只有领到时才有）。
-  string plan_name = 8;
-  // 领到的计划什么时候开始算数（unix 毫秒；没有就是 0）。
-  int64 effective_at_ms = 9;
+message InvokePluginActionResponse {
+  // 动作返回的 JSON 原文。宿主只校验合法 JSON，不改形状。
+  string output_json = 1;
 }
 
 // ── 服务 ──────────────────────────────────────────────────────────────────
@@ -1869,9 +1804,6 @@ service AdminService {
   rpc ExchangeLoginCode(ExchangeLoginCodeRequest) returns (ExchangeLoginCodeResponse);
   rpc ImportLoginToken(ImportLoginTokenRequest) returns (ImportLoginTokenResponse);
 
-  // ZCode 的活动额度：面板点一次「领取」。
-  // 前端先问「此刻有什么可领、验证码配置是什么」，再在浏览器里跑一次无感
-  // 校验，把结果交给 ClaimZcodePlan。
-  rpc GetZcodeClaimStatus(GetZcodeClaimStatusRequest) returns (GetZcodeClaimStatusResponse);
-  rpc ClaimZcodePlan(ClaimZcodePlanRequest) returns (ClaimZcodePlanResponse);
+  // 通用插件动作：面板按 plugin_id + account_id 调用插件声明的 actions 之一。
+  rpc InvokePluginAction(InvokePluginActionRequest) returns (InvokePluginActionResponse);
 }

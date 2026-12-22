@@ -9,5 +9,9 @@
   "policies": ["single", "fallback"],
   "defaultBaseUrl": "https://zcode.z.ai",
   "allowedHosts": ["zcode.z.ai"],
-  "configGroups": [{ "prefix": "ZCODE_", "group": "zcode" }]
+  "configGroups": [{ "prefix": "ZCODE_", "group": "zcode" }],
+  "actions": [
+    { "id": "claimStatus", "label": "活动额度" },
+    { "id": "claimManual", "label": "领取活动额度" }
+  ]
 }

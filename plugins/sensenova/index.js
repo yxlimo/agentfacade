@@ -992,6 +992,8 @@ export const loginFlow = {
       userCode: "",
       expiresAtMs: (nowHost?.now?.() ?? Date.now()) + 5 * 60_000,
       message: "在面板中填写账号与密码，然后点击「登录」。",
+      // The password is never stored here (submit fixes remember=false), so declare it instead of letting the panel offer a remember toggle that does nothing
+      rememberPassword: false,
       state: {},
     };
   },

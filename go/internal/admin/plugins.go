@@ -105,6 +105,8 @@ func capabilityToProto(c pluginrt.Capability) (adminv1.PluginCapability, bool) {
 		return adminv1.PluginCapability_PLUGIN_CAPABILITY_MCP_TRANSFORM, true
 	case pluginrt.CapWebSearch:
 		return adminv1.PluginCapability_PLUGIN_CAPABILITY_WEB_SEARCH, true
+	case pluginrt.CapActions:
+		return adminv1.PluginCapability_PLUGIN_CAPABILITY_ACTIONS, true
 	}
 	return adminv1.PluginCapability_PLUGIN_CAPABILITY_UNSPECIFIED, false
 }
@@ -162,6 +164,9 @@ func (s *service) pluginToProto(ctx context.Context, row store.PluginRow, platfo
 						p.Fields = append(p.Fields, f)
 					}
 				}
+			}
+			for _, a := range cand.Manifest.Actions {
+				p.Actions = append(p.Actions, &adminv1.PluginAction{Id: a.ID, Label: a.Label})
 			}
 			break
 		}

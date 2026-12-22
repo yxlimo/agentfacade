@@ -35,6 +35,8 @@ type synthPluginSpec struct {
 	// McpAuth declares the mcp_auth registration (design §5.3); nil leaves the
 	// manifest without it, which hook validation then rejects.
 	McpAuth map[string]any
+	// Actions declares manifest.actions for InvokePluginAction fixtures.
+	Actions []pluginrt.ActionManifest
 	Body    string
 }
 
@@ -69,6 +71,9 @@ func (s synthPluginSpec) source() string {
 	}
 	if s.McpAuth != nil {
 		m["mcpAuth"] = s.McpAuth
+	}
+	if len(s.Actions) > 0 {
+		m["actions"] = s.Actions
 	}
 	raw, err := json.Marshal(m)
 	if err != nil {

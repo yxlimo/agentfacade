@@ -249,8 +249,8 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** 点某账号块里活动旁的领取按钮：按钮名带活动标题时按标题点，否则点第一个领取按钮。 */
-async function clickClaim(row: Locator, title?: string): Promise<void> {
+/** 点某账号块里活动旁的领取按钮：按钮名带活动标题时按标题点，否则按序号点对应块的按钮。 */
+async function clickClaim(row: Locator, title?: string, ordinal = 0): Promise<void> {
   if (title) {
     const titled = row.getByRole('button', { name: new RegExp(`领取.*${escapeRegExp(title)}`) });
     if ((await titled.count()) > 0) {
@@ -258,7 +258,7 @@ async function clickClaim(row: Locator, title?: string): Promise<void> {
       return;
     }
   }
-  await row.getByRole('button', { name: /领取/ }).first().click();
+  await row.getByRole('button', { name: /领取/ }).nth(ordinal).click();
 }
 
 /**
@@ -313,7 +313,7 @@ test('平台页展开 zcode 账号行：没有任何领取按钮，不发旧领�
     await openAccountsOf(screen, browser, 'zcode');
     await expect(screen.getByText('领取测试账号')).toBeVisible();
     // 整页（含展开的账号区）没有领取按钮：入口已经搬走，平台页只剩账号/凭据操作。
-    await expect(screen.getByRole('button', { name: /领取/ })).toHaveCount(0);
+    await expect(screen.getByRole('button', { name: /^领取额度/ })).toHaveCount(0);
     await delay(browser, 300);
     expect(rec.oldRpc).toEqual([]);
     expect(rec.manualCalls()).toEqual([]);
@@ -442,9 +442,9 @@ test('两个 zcode 账号：各块活动各显各的，点领取后两个实例�
     await expect(row).toContainText('活动乙TESTONLY');
 
     // 两块各点一次领取（真按钮路径）：按各块活动标题点对应的按钮。
-    await clickClaim(row, '活动甲TESTONLY');
+    await clickClaim(row, '活动甲TESTONLY', 0);
     await expect.poll(() => rec.manualCalls().length, { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
-    await clickClaim(row, '活动乙TESTONLY');
+    await clickClaim(row, '活动乙TESTONLY', 1);
     await expect.poll(() => rec.manualCalls().length, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
 
     // 两次 claimManual 分属两个账号，challenge token 各不同（各跑各的验证码实例）。

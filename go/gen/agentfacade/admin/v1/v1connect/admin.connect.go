@@ -202,12 +202,9 @@ const (
 	// AdminServiceImportLoginTokenProcedure is the fully-qualified name of the AdminService's
 	// ImportLoginToken RPC.
 	AdminServiceImportLoginTokenProcedure = "/agentfacade.admin.v1.AdminService/ImportLoginToken"
-	// AdminServiceGetZcodeClaimStatusProcedure is the fully-qualified name of the AdminService's
-	// GetZcodeClaimStatus RPC.
-	AdminServiceGetZcodeClaimStatusProcedure = "/agentfacade.admin.v1.AdminService/GetZcodeClaimStatus"
-	// AdminServiceClaimZcodePlanProcedure is the fully-qualified name of the AdminService's
-	// ClaimZcodePlan RPC.
-	AdminServiceClaimZcodePlanProcedure = "/agentfacade.admin.v1.AdminService/ClaimZcodePlan"
+	// AdminServiceInvokePluginActionProcedure is the fully-qualified name of the AdminService's
+	// InvokePluginAction RPC.
+	AdminServiceInvokePluginActionProcedure = "/agentfacade.admin.v1.AdminService/InvokePluginAction"
 )
 
 // AdminServiceClient is a client for the agentfacade.admin.v1.AdminService service.
@@ -276,11 +273,8 @@ type AdminServiceClient interface {
 	LoginWithPassword(context.Context, *connect.Request[v1.LoginWithPasswordRequest]) (*connect.Response[v1.LoginWithPasswordResponse], error)
 	ExchangeLoginCode(context.Context, *connect.Request[v1.ExchangeLoginCodeRequest]) (*connect.Response[v1.ExchangeLoginCodeResponse], error)
 	ImportLoginToken(context.Context, *connect.Request[v1.ImportLoginTokenRequest]) (*connect.Response[v1.ImportLoginTokenResponse], error)
-	// ZCode 的活动额度：面板点一次「领取」。
-	// 前端先问「此刻有什么可领、验证码配置是什么」，再在浏览器里跑一次无感
-	// 校验，把结果交给 ClaimZcodePlan。
-	GetZcodeClaimStatus(context.Context, *connect.Request[v1.GetZcodeClaimStatusRequest]) (*connect.Response[v1.GetZcodeClaimStatusResponse], error)
-	ClaimZcodePlan(context.Context, *connect.Request[v1.ClaimZcodePlanRequest]) (*connect.Response[v1.ClaimZcodePlanResponse], error)
+	// 通用插件动作：面板按 plugin_id + account_id 调用插件声明的 actions 之一。
+	InvokePluginAction(context.Context, *connect.Request[v1.InvokePluginActionRequest]) (*connect.Response[v1.InvokePluginActionResponse], error)
 }
 
 // NewAdminServiceClient constructs a client for the agentfacade.admin.v1.AdminService service. By
@@ -630,16 +624,10 @@ func NewAdminServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(adminServiceMethods.ByName("ImportLoginToken")),
 			connect.WithClientOptions(opts...),
 		),
-		getZcodeClaimStatus: connect.NewClient[v1.GetZcodeClaimStatusRequest, v1.GetZcodeClaimStatusResponse](
+		invokePluginAction: connect.NewClient[v1.InvokePluginActionRequest, v1.InvokePluginActionResponse](
 			httpClient,
-			baseURL+AdminServiceGetZcodeClaimStatusProcedure,
-			connect.WithSchema(adminServiceMethods.ByName("GetZcodeClaimStatus")),
-			connect.WithClientOptions(opts...),
-		),
-		claimZcodePlan: connect.NewClient[v1.ClaimZcodePlanRequest, v1.ClaimZcodePlanResponse](
-			httpClient,
-			baseURL+AdminServiceClaimZcodePlanProcedure,
-			connect.WithSchema(adminServiceMethods.ByName("ClaimZcodePlan")),
+			baseURL+AdminServiceInvokePluginActionProcedure,
+			connect.WithSchema(adminServiceMethods.ByName("InvokePluginAction")),
 			connect.WithClientOptions(opts...),
 		),
 	}
@@ -703,8 +691,7 @@ type adminServiceClient struct {
 	loginWithPassword       *connect.Client[v1.LoginWithPasswordRequest, v1.LoginWithPasswordResponse]
 	exchangeLoginCode       *connect.Client[v1.ExchangeLoginCodeRequest, v1.ExchangeLoginCodeResponse]
 	importLoginToken        *connect.Client[v1.ImportLoginTokenRequest, v1.ImportLoginTokenResponse]
-	getZcodeClaimStatus     *connect.Client[v1.GetZcodeClaimStatusRequest, v1.GetZcodeClaimStatusResponse]
-	claimZcodePlan          *connect.Client[v1.ClaimZcodePlanRequest, v1.ClaimZcodePlanResponse]
+	invokePluginAction      *connect.Client[v1.InvokePluginActionRequest, v1.InvokePluginActionResponse]
 }
 
 // GetSystemStatus calls agentfacade.admin.v1.AdminService.GetSystemStatus.
@@ -987,14 +974,9 @@ func (c *adminServiceClient) ImportLoginToken(ctx context.Context, req *connect.
 	return c.importLoginToken.CallUnary(ctx, req)
 }
 
-// GetZcodeClaimStatus calls agentfacade.admin.v1.AdminService.GetZcodeClaimStatus.
-func (c *adminServiceClient) GetZcodeClaimStatus(ctx context.Context, req *connect.Request[v1.GetZcodeClaimStatusRequest]) (*connect.Response[v1.GetZcodeClaimStatusResponse], error) {
-	return c.getZcodeClaimStatus.CallUnary(ctx, req)
-}
-
-// ClaimZcodePlan calls agentfacade.admin.v1.AdminService.ClaimZcodePlan.
-func (c *adminServiceClient) ClaimZcodePlan(ctx context.Context, req *connect.Request[v1.ClaimZcodePlanRequest]) (*connect.Response[v1.ClaimZcodePlanResponse], error) {
-	return c.claimZcodePlan.CallUnary(ctx, req)
+// InvokePluginAction calls agentfacade.admin.v1.AdminService.InvokePluginAction.
+func (c *adminServiceClient) InvokePluginAction(ctx context.Context, req *connect.Request[v1.InvokePluginActionRequest]) (*connect.Response[v1.InvokePluginActionResponse], error) {
+	return c.invokePluginAction.CallUnary(ctx, req)
 }
 
 // AdminServiceHandler is an implementation of the agentfacade.admin.v1.AdminService service.
@@ -1063,11 +1045,8 @@ type AdminServiceHandler interface {
 	LoginWithPassword(context.Context, *connect.Request[v1.LoginWithPasswordRequest]) (*connect.Response[v1.LoginWithPasswordResponse], error)
 	ExchangeLoginCode(context.Context, *connect.Request[v1.ExchangeLoginCodeRequest]) (*connect.Response[v1.ExchangeLoginCodeResponse], error)
 	ImportLoginToken(context.Context, *connect.Request[v1.ImportLoginTokenRequest]) (*connect.Response[v1.ImportLoginTokenResponse], error)
-	// ZCode 的活动额度：面板点一次「领取」。
-	// 前端先问「此刻有什么可领、验证码配置是什么」，再在浏览器里跑一次无感
-	// 校验，把结果交给 ClaimZcodePlan。
-	GetZcodeClaimStatus(context.Context, *connect.Request[v1.GetZcodeClaimStatusRequest]) (*connect.Response[v1.GetZcodeClaimStatusResponse], error)
-	ClaimZcodePlan(context.Context, *connect.Request[v1.ClaimZcodePlanRequest]) (*connect.Response[v1.ClaimZcodePlanResponse], error)
+	// 通用插件动作：面板按 plugin_id + account_id 调用插件声明的 actions 之一。
+	InvokePluginAction(context.Context, *connect.Request[v1.InvokePluginActionRequest]) (*connect.Response[v1.InvokePluginActionResponse], error)
 }
 
 // NewAdminServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -1413,16 +1392,10 @@ func NewAdminServiceHandler(svc AdminServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(adminServiceMethods.ByName("ImportLoginToken")),
 		connect.WithHandlerOptions(opts...),
 	)
-	adminServiceGetZcodeClaimStatusHandler := connect.NewUnaryHandler(
-		AdminServiceGetZcodeClaimStatusProcedure,
-		svc.GetZcodeClaimStatus,
-		connect.WithSchema(adminServiceMethods.ByName("GetZcodeClaimStatus")),
-		connect.WithHandlerOptions(opts...),
-	)
-	adminServiceClaimZcodePlanHandler := connect.NewUnaryHandler(
-		AdminServiceClaimZcodePlanProcedure,
-		svc.ClaimZcodePlan,
-		connect.WithSchema(adminServiceMethods.ByName("ClaimZcodePlan")),
+	adminServiceInvokePluginActionHandler := connect.NewUnaryHandler(
+		AdminServiceInvokePluginActionProcedure,
+		svc.InvokePluginAction,
+		connect.WithSchema(adminServiceMethods.ByName("InvokePluginAction")),
 		connect.WithHandlerOptions(opts...),
 	)
 	return "/agentfacade.admin.v1.AdminService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1539,10 +1512,8 @@ func NewAdminServiceHandler(svc AdminServiceHandler, opts ...connect.HandlerOpti
 			adminServiceExchangeLoginCodeHandler.ServeHTTP(w, r)
 		case AdminServiceImportLoginTokenProcedure:
 			adminServiceImportLoginTokenHandler.ServeHTTP(w, r)
-		case AdminServiceGetZcodeClaimStatusProcedure:
-			adminServiceGetZcodeClaimStatusHandler.ServeHTTP(w, r)
-		case AdminServiceClaimZcodePlanProcedure:
-			adminServiceClaimZcodePlanHandler.ServeHTTP(w, r)
+		case AdminServiceInvokePluginActionProcedure:
+			adminServiceInvokePluginActionHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1776,10 +1747,6 @@ func (UnimplementedAdminServiceHandler) ImportLoginToken(context.Context, *conne
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentfacade.admin.v1.AdminService.ImportLoginToken is not implemented"))
 }
 
-func (UnimplementedAdminServiceHandler) GetZcodeClaimStatus(context.Context, *connect.Request[v1.GetZcodeClaimStatusRequest]) (*connect.Response[v1.GetZcodeClaimStatusResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentfacade.admin.v1.AdminService.GetZcodeClaimStatus is not implemented"))
-}
-
-func (UnimplementedAdminServiceHandler) ClaimZcodePlan(context.Context, *connect.Request[v1.ClaimZcodePlanRequest]) (*connect.Response[v1.ClaimZcodePlanResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentfacade.admin.v1.AdminService.ClaimZcodePlan is not implemented"))
+func (UnimplementedAdminServiceHandler) InvokePluginAction(context.Context, *connect.Request[v1.InvokePluginActionRequest]) (*connect.Response[v1.InvokePluginActionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentfacade.admin.v1.AdminService.InvokePluginAction is not implemented"))
 }

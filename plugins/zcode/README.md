@@ -50,16 +50,14 @@ e2e 用 `ZCODE_BASE_URL` 指向 `127.0.0.1` 假上游；未设置或空串时落
 
 - `jobs` 数组挂上 `run` 自身属性（委托到 `jobs[0].run`），使宿主按 dotted hook
   `jobs.run` 分发可达。
-- `fetchCaptchaConfig(hostArg, accountRef)` 支持 `hostArg` 为配置对象或空
-  （`resolveHostArg`）以及从 `accountRef` / 单参 map 里取 `accountId`。
-- `claimManual(accountRef, input)` 在 `input` 缺省时把 `accountRef` 当作单参
-  map 读取 `planId`/`campaignId`/`captchaVerifyParam`/`captchaRegion`，兼容宿主
-  `CallForAccount` 的单参传法。
+- 手动领取与验证码配置收进导出的 `actions` 对象（`actions.claimStatus(host, ctx)`、
+  `actions.claimManual(host, ctx, input)`），不再有裸导出；面板经宿主通用
+  `InvokePluginAction` 按账号调用，`input` 为 `{offer, challenge}` 形状。
 
 ## 覆盖
 
 - `test/manifest.e2e.mjs`：manifest 全字段、宿主归一能力面
-  `["forward","quota","credential","login","models"]`。
+  `["forward","quota","credential","login","models","actions"]`。
 - `test/login.e2e.mjs`：浏览器登录 `begin`（init 请求形状、poll token 头、票据、
   默认 provider（bigmodel）、authorize_url 原样返回、相对/失败面）、`poll` pending →
   approved → `commit` 落库、
@@ -78,8 +76,8 @@ e2e 用 `ZCODE_BASE_URL` 指向 `127.0.0.1` 假上游；未设置或空串时落
   200 业务码帧与坏帧日志。
 - `test/claims.e2e.mjs`：`jobs.run` 定时领取（投放 → 领取 → 快照、
   `claimedKeys` 防重、最高 priority 选择、`ZCODE_AUTO_CLAIM=false`、无会话、
-  缺设备标识）、`fetchCaptchaConfig`（missing/配置解析/401/fetch 失败）、
-  `claimManual`（参数校验、单参兼容、`no_offer`、`claimed` 两套记忆与重复
+  缺设备标识）、`actions.claimStatus`（无会话/投放与验证码配置/已领标记/401）、
+  `actions.claimManual`（参数校验、`no_offer`、`claimed` 两套记忆与重复
   领取、`captcha_rejected`/终态码/401）。
 - `test/defaults.e2e.mjs`：`cfgNumber` 空串回落默认值的静态守卫迁移 +
   `ZCODE_PROVIDER` 空串回落默认 `bigmodel` 与显式 `zai` 覆盖。

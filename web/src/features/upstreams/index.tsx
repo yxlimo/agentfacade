@@ -6,7 +6,6 @@ import { toast } from 'sonner'
 import { Pencil, Plus, RefreshCw } from 'lucide-react'
 import { ExpandableRow, useSingleExpanded } from '@/components/expandable-row'
 import { PageShell } from '@/components/layout/page-shell'
-import { Badge } from '@/components/ui/badge'
 import {
   EmptyState,
   ErrorState,
@@ -447,19 +446,6 @@ export function UpstreamsPage() {
                             ) : null}
                             {/* 插件状态是另一个独立结论（配置层齐不齐），不并入 state 徽章。 */}
                             {upstream.plugin ? <PluginStatusBadge plugin={upstream.plugin} /> : null}
-                            {/* 名下有没有账号可领由服务端数好；活动名是上游原话，原样显示。 */}
-                            {upstream.claimableAccounts > 0 ? (
-                              <Badge
-                                variant='outline'
-                                className='w-fit max-w-full whitespace-normal border-amber-500/60 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200'
-                              >
-                                {upstream.claimableLabel
-                                  ? t('upstreams.claimableWithName', {
-                                      name: upstream.claimableLabel,
-                                    })
-                                  : t('upstreams.claimable')}
-                              </Badge>
-                            ) : null}
                           </div>
                         </TableCell>
                         <TableCell>

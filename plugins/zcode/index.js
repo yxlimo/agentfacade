@@ -57,6 +57,13 @@ export const manifest = {
   allowedHosts: ["zcode.z.ai"],
   // 面板设置分段规则，原样平移（TS config-group.ts:7）。
   configGroups: [{ prefix: "ZCODE_", group: "zcode" }],
+  // Custom actions (host generic InvokePluginAction face): the panel lists
+  // these from the manifest and invokes them per account; the exported
+  // `actions` object below must carry exactly these members.
+  actions: [
+    { id: "claimStatus", label: "活动额度" },
+    { id: "claimManual", label: "领取活动额度" },
+  ],
 };
 
 // ---------------------------------------------------------------------------
@@ -90,10 +97,10 @@ export const manifest = {
 //    （listProviders）。插件无账号表原语：jobs[].run(accountRef) 收宿主给的单个账号，
 //    枚举与「一个账号失败不挡别的」由宿主调度层做。开关 FACADE_ZCODE_AUTO_CLAIM 在插件面
 //    读配置 ZCODE_AUTO_CLAIM（host.config 只见本厂商分段），默认开。
-// 8. 手动领取不在 §3 钩子表：claim-manual.ts 的手动领取面导出 claimManual(accountRef, input)
-//    给宿主接线（面板按钮路由归宿主），未接线前不可达。验证码配置读取 fetchCaptchaConfig
-//    一并导出（面板初始化阿里云 SDK 要它）。手动侧「只记领成过的」记忆存 host.store
-//    的 claimOk 键，与定时侧 claimedKeys 分开记（同 TS 两套记忆）。
+// 8. 手动领取走通用动作面：claim-manual.ts 的手动领取面与验证码配置读取
+//    收进导出的 actions 对象（claimStatus / claimManual），不再有裸导出；
+//    面板经宿主 InvokePluginAction 按账号调用。手动侧「只记领成过的」记忆存
+//    host.store 的 claimOk 键，与定时侧 claimedKeys 分开记（同 TS 两套记忆）。
 // 9. forward() 走 host.http.fetch 的缓冲响应：响应整段内容译完才 emit，无逐帧背压；
 //    流式主路是宿主 CallStream 逐帧喂 forwardStream。两面共用译法（同 minimax 先例条10）。
 // 10. 上游拒绝文案的客户端抹洗（TS scrubForClient）：插件无抹洗原语，KError.Text 放上游原文
@@ -2261,7 +2268,6 @@ async function fetchCaptchaConfig(hostArg, accountRef) {
     },
   };
 }
-export { fetchCaptchaConfig };
 
 async function loadClaimOk(host, accountId) {
   const raw = await storeGet(host, claimOkKey(accountId));
@@ -2289,12 +2295,10 @@ function logManualClaim(host, fields) {
   else host?.log?.info?.(line);
 }
 // 手动领取面（claim-manual.ts claimZcodePlanManually 平移）。
-export async function claimManual(accountRef, input) {
-  const host = currentHost();
+// Internal manual-claim core: reachable only through actions.claimManual, never as a bare export
+async function claimManualWithHost(host, providerId, spec) {
   if (!host?.http?.fetch) throw new ZcodeError("宿主未提供 host.http.fetch，无法手动领取", "config", 500);
-  const providerId = String(accountRef?.accountId ?? accountRef?.id ?? "zcode");
   const startedAt = nowOf(host);
-  const spec = input && typeof input === "object" ? input : accountRef && typeof accountRef === "object" ? accountRef : {};
   const planId = String(spec?.planId ?? "").trim();
   const campaignId = String(spec?.campaignId ?? "").trim();
   const captchaParam = String(spec?.captchaVerifyParam ?? "").trim();
@@ -2395,6 +2399,97 @@ export async function claimManual(accountRef, input) {
   quotaCache.delete(providerId);
   return answer;
 }
+
+// The captcha SDK script the panel loads in the operator browser. The
+// plugin owns this URL and hands it to the panel through claimStatus, so
+// the panel never hardcodes a vendor script address of its own.
+const CAPTCHA_SCRIPT_URL =
+  "https://o.alicdn.com/captcha-frontend/aliyunCaptcha/AliyunCaptcha.js";
+
+const CLAIM_OUTCOMES = ["claimed", "already", "captcha_rejected", "no_offer", "failed"];
+
+// actions.claimStatus(host, ctx): what can this account claim right now,
+// plus the captcha parameters the panel needs to run one verification.
+// Offer entries carry the claimed flag from the gateway's own claim memory
+// so the panel can disable already-claimed offers without asking twice.
+async function claimStatusAction(hostArg, ctx) {
+  const host = resolveHostArg(hostArg);
+  const accountId = String(ctx?.accountId ?? ctx?.id ?? "zcode");
+  const emptyCaptcha = {
+    provider: "aliyun-traceless",
+    params: { scriptUrl: "", sceneId: "", prefix: "", region: "", language: "cn" },
+  };
+  if (!host) {
+    return { ok: false, message: "宿主不可用", claimable: false, offers: [], captcha: emptyCaptcha };
+  }
+  let captcha = emptyCaptcha;
+  const cfg = await fetchCaptchaConfig(host, { accountId });
+  if (cfg.state === "ok" && cfg.config?.present) {
+    captcha = {
+      provider: "aliyun-traceless",
+      params: {
+        scriptUrl: cfg.config.enabled ? CAPTCHA_SCRIPT_URL : "",
+        sceneId: cfg.config.sceneId,
+        prefix: cfg.config.prefix,
+        region: cfg.config.region,
+        language: "cn",
+      },
+    };
+  }
+  const touch = await fetchTouch(host, accountId);
+  if (touch.state !== "ok") {
+    const message =
+      touch.state === "missing" ? "本地没有会话（这个账号没登录）" : touch.message || "问不到投放";
+    return { ok: false, message, claimable: false, offers: [], captcha };
+  }
+  const claimedOk = await loadClaimOk(host, accountId);
+  const snapshot = await loadClaimSnapshot(host, accountId);
+  const offers = (touch.offers ?? []).map((o) => {
+    const key = offerKeyOf(o);
+    const claimed =
+      claimedOk.has(key) ||
+      (snapshot?.state === "claimed" && snapshot.planId === o.planId && snapshot.campaignId === o.campaignId);
+    return {
+      id: key,
+      title: o.name ?? "",
+      priority: num(o.priority),
+      claimed,
+      offer: { planId: o.planId, campaignId: o.campaignId },
+    };
+  });
+  return { ok: true, message: "", claimable: offers.some((o) => !o.claimed), offers, captcha };
+}
+
+// actions.claimManual(host, ctx, input): input is {offer:{planId,campaignId},
+// challenge:{provider,token,region}}. The return shape is the
+// panel contract: outcome is one of the six words, title names the plan,
+// effectiveAtMs is unix millis or null, upstreamMessage is upstream's own.
+async function claimManualAction(hostArg, ctx, input) {
+  const host = resolveHostArg(hostArg);
+  const accountId = String(ctx?.accountId ?? ctx?.id ?? "zcode");
+  const offer = input?.offer && typeof input.offer === "object" ? input.offer : {};
+  const challenge = input?.challenge && typeof input.challenge === "object" ? input.challenge : {};
+  const answer = await claimManualWithHost(host, accountId, {
+    planId: offer.planId ?? "",
+    campaignId: offer.campaignId ?? "",
+    captchaVerifyParam: challenge.token ?? "",
+    captchaRegion: challenge.region ?? "",
+  });
+  const effectiveAtMs = answer.effectiveAt ? Date.parse(answer.effectiveAt) : NaN;
+  return {
+    ok: answer.outcome === "claimed" || answer.outcome === "already",
+    message: answer.message ?? "",
+    outcome: CLAIM_OUTCOMES.includes(answer.outcome) ? answer.outcome : "unknown",
+    title: answer.planName ?? "",
+    effectiveAtMs: Number.isFinite(effectiveAtMs) ? effectiveAtMs : null,
+    upstreamMessage: answer.upstreamMessage ?? "",
+  };
+}
+
+export const actions = {
+  claimStatus: claimStatusAction,
+  claimManual: claimManualAction,
+};
 
 // OAuth 登录头与参考 auth.ts 逐字段一致：init 四头、poll 三头。
 // 模型/平台归因头（X-Device-Mid、ai-sdk UA 等）不属于 OAuth 端点契约。

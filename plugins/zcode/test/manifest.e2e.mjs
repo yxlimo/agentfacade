@@ -20,15 +20,16 @@ test("manifest 数据面与能力面", async () => {
     assert.equal(m.defaultBaseUrl, expected.defaultBaseUrl);
     assert.deepEqual(m.allowedHosts, expected.allowedHosts);
     assert.deepEqual(m.configGroups, expected.configGroups);
+    assert.deepEqual(m.actions, expected.actions);
 
-    // forward/forwardStream → forward；quotaProbe → quota；credential → credential；
-    // loginFlow → login；models → models。
+    // forward/forwardStream → forward；quotaProbe → quota；credential → credential；loginFlow → login；models → models；actions → actions。
     assert.deepEqual(session.plugin.capabilities, [
       "forward",
       "quota",
       "credential",
       "login",
       "models",
+      "actions",
     ]);
   });
 });

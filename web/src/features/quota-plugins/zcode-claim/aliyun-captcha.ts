@@ -3,6 +3,7 @@
  *
  * SDK 是浏览器脚本，只能在操作者的浏览器里跑：它要往页面里塞节点、读设备指纹，
  * 拿到的 token 也是给这一次浏览器会话用的。后端只收结果，不碰 SDK。
+ * 脚本地址不再写死在面板里：由插件的 claimStatus 配置给出，换 CDN 地址不用发面板。
  *
  * 调用序列照公开 SDK（AliyunCaptcha.js 1.3.7）来：
  * window.AliyunCaptchaConfig 先设，再注入脚本，initAliyunCaptcha 一个参数对象
@@ -16,10 +17,7 @@
 
 import i18n from '@/lib/i18n'
 
-const SDK_URL =
-  'https://o.alicdn.com/captcha-frontend/aliyunCaptcha/AliyunCaptcha.js'
-
-/** 失败发生在哪一步。名字是给日志看的，界面文案在 claim-result.ts。 */
+/** 失败发生在哪一步。名字是给日志看的，界面文案在 wording.ts。 */
 export type CaptchaFailureStage =
   /** CDN 脚本没加载出来（网络、CSP、第三方挂了）。 */
   | 'script'
@@ -51,7 +49,7 @@ export interface CaptchaInstance {
  *
  * success 的第一个参数直接就是 X-Aliyun-Captcha-Verify-Param 的值：
  * SDK 源码 `e.success(u.CertifyId)` / `e.success(btoa({certifyId,sceneId,isSign}))`。
- * 这里不解析、不重组，原样交给 RPC。
+ * 这里不解析、不重组，原样交给领取动作。
  */
 export interface AliyunCaptchaSdk {
   initAliyunCaptcha: (params: {
@@ -73,9 +71,12 @@ export interface AliyunCaptchaSdk {
 
 /** 初始化时给 SDK 的配置。`element` / `button` 是页面上节点的选择器。 */
 export interface TracelessConfig {
+  /** SDK 脚本地址：插件配置给的，不写死在面板里。 */
+  scriptUrl: string
   sceneId: string
   prefix: string
   region: string
+  language?: string
   /** 页面里那个隐藏容器的 CSS 选择器。 */
   element: string
   /** 真实 button 的 CSS 选择器。 */
@@ -85,7 +86,7 @@ export interface TracelessConfig {
 }
 
 /**
- * 成功：param 原样交给 ClaimZcodePlan。
+ * 成功：param 原样交给领取动作。
  * interactive 为 true 表示无感不可用，这次是 instance.show() 走交互式过的。
  */
 export type TracelessResult =
@@ -99,52 +100,42 @@ export type TracelessResult =
       message: string
     }
 
-/** 脚本加载的状态：同一个页面只拉一次，失败也别一遍遍重试。 */
-let scriptLoad: Promise<void> | null = null
+/** 脚本加载的状态：同一个页面按地址只拉一次，失败也别一遍遍重试。 */
+const scriptLoads = new Map<string, Promise<void>>()
 
-function loadScript(doc: Document): Promise<void> {
-  if (scriptLoad) return scriptLoad
-  scriptLoad = new Promise<void>((resolve, reject) => {
+function loadScript(doc: Document, scriptUrl: string): Promise<void> {
+  const cached = scriptLoads.get(scriptUrl)
+  if (cached) return cached
+  const promise = new Promise<void>((resolve, reject) => {
     const existing = doc.querySelector<HTMLScriptElement>(
-      `script[src="${SDK_URL}"]`
+      `script[src="${scriptUrl}"]`
     )
     if (existing) {
       existing.addEventListener('load', () => resolve(), { once: true })
-      existing.addEventListener('error', () => reject(new Error(i18n.t('upstreams.captchaScriptLoadFail'))), {
-        once: true,
-      })
+      existing.addEventListener(
+        'error',
+        () => reject(new Error(i18n.t('quotaPlugins.zcodeCaptchaScriptLoadFail'))),
+        { once: true }
+      )
       return
     }
     const script = doc.createElement('script')
-    script.src = SDK_URL
+    script.src = scriptUrl
     script.async = true
     script.addEventListener('load', () => resolve(), { once: true })
     script.addEventListener(
       'error',
-      () => reject(new Error(i18n.t('upstreams.captchaScriptLoadFail'))),
+      () => reject(new Error(i18n.t('quotaPlugins.zcodeCaptchaScriptLoadFail'))),
       { once: true }
     )
     ;(doc.head ?? doc.documentElement).appendChild(script)
   })
-  void scriptLoad.catch(() => {
-    scriptLoad = null
+  scriptLoads.set(scriptUrl, promise)
+  void promise.catch(() => {
+    scriptLoads.delete(scriptUrl)
   })
-  return scriptLoad
+  return promise
 }
-
-/**
- * 注入假的 SDK 加载器（单测 / e2e 用）。传 null 恢复默认。
- *
- * 测试绝不访问 CDN。
- */
-export function setCaptchaLoaderForTest(
-  loader: (() => Promise<AliyunCaptchaSdk>) | null
-): void {
-  testHook.load = loader ?? undefined
-}
-
-/** 测试注入点，生产里没人写它。 */
-const testHook: { load?: () => Promise<AliyunCaptchaSdk> } = {}
 
 type CaptchaWindow = Window & typeof globalThis & {
   initAliyunCaptcha?: unknown
@@ -193,12 +184,8 @@ export async function runTracelessVerification(
 
   let sdk: AliyunCaptchaSdk | undefined
   try {
-    if (testHook.load) {
-      sdk = await testHook.load()
-    } else {
-      await loadScript(doc)
-      sdk = sdkOf(win)
-    }
+    await loadScript(doc, config.scriptUrl)
+    sdk = sdkOf(win)
   } catch (error) {
     return {
       ok: false,
@@ -213,7 +200,7 @@ export async function runTracelessVerification(
       ok: false,
       stage: 'script',
       code: '',
-      message: i18n.t('upstreams.captchaNoInit'),
+      message: i18n.t('quotaPlugins.zcodeCaptchaNoInit'),
     }
   }
 
@@ -223,7 +210,7 @@ export async function runTracelessVerification(
       ok: false,
       stage: 'init',
       code: 'ELEMENT_MISSING',
-      message: i18n.t('upstreams.captchaElementMissing'),
+      message: i18n.t('quotaPlugins.zcodeCaptchaElementMissing'),
     }
   }
 
@@ -243,7 +230,7 @@ export async function runTracelessVerification(
       if (typeof raw === 'string') return { code: '', message: raw }
       return {
         code: raw?.code ?? '',
-        message: raw?.msg ?? raw?.message ?? i18n.t('upstreams.captchaFailed'),
+        message: raw?.msg ?? raw?.message ?? i18n.t('quotaPlugins.zcodeCaptchaFailed'),
       }
     }
 
@@ -253,7 +240,7 @@ export async function runTracelessVerification(
           ok: false,
           stage: 'verification',
           code: '',
-          message: i18n.t('upstreams.captchaNoParam'),
+          message: i18n.t('quotaPlugins.zcodeCaptchaNoParam'),
         })
         return
       }
@@ -281,7 +268,7 @@ export async function runTracelessVerification(
         ok: false,
         stage: 'timeout',
         code: 'TIMEOUT',
-        message: i18n.t('upstreams.captchaTimeout', { ms: timeoutMs }),
+        message: i18n.t('quotaPlugins.zcodeCaptchaTimeout', { ms: timeoutMs }),
       })
     }, timeoutMs)
 
@@ -294,7 +281,7 @@ export async function runTracelessVerification(
             ok: false,
             stage: 'verification',
             code: 'VERIFICATION_FAIL',
-            message: i18n.t('upstreams.captchaNoEntry'),
+            message: i18n.t('quotaPlugins.zcodeCaptchaNoEntry'),
           })
           return
         }
@@ -325,7 +312,7 @@ export async function runTracelessVerification(
         region: config.region,
         prefix: config.prefix,
         mode: 'popup',
-        language: 'cn',
+        language: config.language ?? 'cn',
         showErrorTip: false,
         element: config.element,
         button: config.button,
