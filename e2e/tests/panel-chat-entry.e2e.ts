@@ -74,7 +74,7 @@ async function expectChatButtonRightOf(browser: Browser, addButtonName: string):
     `(() => {
       const buttons = [...document.querySelectorAll('button')];
       const add = buttons.find((el) => (el.textContent ?? '').trim() === ${JSON.stringify(addButtonName)});
-      const chat = document.querySelector('button[aria-label="打开聊天"]');
+      const chat = document.querySelector('[aria-label="打开聊天"]');
       if (!add || !chat) return { addRight: -1, chatLeft: -1 };
       const addRect = add.getBoundingClientRect();
       const chatRect = chat.getBoundingClientRect();
@@ -119,7 +119,7 @@ test('平台页入口：新增平台右侧「打开聊天」跳聊天页并预�
     await app.open();
     await openPlatforms(screen, browser);
     await expect(screen.getByRole('button', { name: '新增平台' })).toBeVisible();
-    const chatButton = screen.getByRole('button', { name: '打开聊天', exact: true });
+    const chatButton = screen.getByRole('link', { name: '打开聊天', exact: true });
     await expect(chatButton).toBeVisible();
     await expectChatButtonRightOf(browser, '新增平台');
 
@@ -139,7 +139,7 @@ test('MCP 页入口：新增 MCP 服务器右侧「打开聊天」跳聊天页�
     await app.open();
     await openAdminPage(screen, browser, { link: 'MCP', heading: 'MCP 服务器', url: '/admin/mcp' });
     await expect(screen.getByRole('button', { name: '新增 MCP 服务器' })).toBeVisible();
-    const chatButton = screen.getByRole('button', { name: '打开聊天', exact: true });
+    const chatButton = screen.getByRole('link', { name: '打开聊天', exact: true });
     await expect(chatButton).toBeVisible();
     await expectChatButtonRightOf(browser, '新增 MCP 服务器');
 
