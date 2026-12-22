@@ -4,7 +4,13 @@
 // panel-web-tools.ts 的 serverLogText（同时读取 app.log 与 auth.log）。
 import { createServer } from 'node:http';
 import { adminRpc } from './panel.ts';
-import { clearConfigKey, serverLogText } from './panel-web-tools.ts';
+import {
+  clearConfigKey,
+  pluginRowById,
+  serverLogText,
+  setPluginStateWire,
+  type PluginWire,
+} from './panel-web-tools.ts';
 
 export { serverLogText };
 
@@ -563,4 +569,97 @@ export async function clearStage3ConfigQuietly(): Promise<void> {
   for (const id of SEARCH_PROVIDER_IDS) {
     await clearConfigKey(aggregateKeyForProvider(id)).catch(() => {});
   }
+}
+
+// ── 阶段 4：合成插件播种件的键、清理与启用/还原 ────────────────────────────────
+
+export const PLUGIN_ID = 'e2e-websearch-probe';
+export const PLUGIN_PROVIDER_ID = 'e2eprobe';
+export const PLUGIN_PROVIDER_LABEL = 'E2E Probe Search';
+export const PLUGIN_SECRET_KEY = 'E2E_WEBSEARCH_API_KEY';
+export const PLUGIN_BASE_KEY = 'E2E_WEBSEARCH_BASE_URL';
+export const PLUGIN_MODE_KEY = 'E2E_WEBSEARCH_MODE';
+export const COLLISION_PLUGIN_ID = 'e2e-websearch-collision';
+export const COLLISION_SECRET_KEY = 'E2E_COLLISION_API_KEY';
+export const COLLISION_BASE_KEY = 'E2E_COLLISION_BASE_URL';
+export const COLLISION_MODE_KEY = 'E2E_COLLISION_MODE';
+export const KEY_TAVILY_BASE_URL = 'WEB_TOOLS_TAVILY_BASE_URL';
+
+/** §2.3 插件假上游返回体（路径 /search，与探针插件的 fetch 面对齐）。 */
+export const PLUGIN_FAKE_BODY = {
+  results: [
+    {
+      title: 'E2E 插件源-结果一',
+      url: 'https://plugin.example.com/one',
+      content: '合成摘要插件一',
+    },
+    {
+      title: 'E2E 插件源-结果二',
+      url: 'https://plugin.example.com/two',
+      content: '合成摘要插件二',
+    },
+  ],
+};
+
+/**
+ * clearStage3ConfigQuietly() 之上再清探针/冲突插件三键、插件 provider 聚合键
+ * 与内置 tavily 的 base/key 键，全部 catch（实现未合入时清插件键会被
+ * SetConfig 拒绝，吞掉即可，不算失败）。
+ */
+export async function clearStage4ConfigQuietly(): Promise<void> {
+  await clearStage3ConfigQuietly();
+  for (const key of [
+    PLUGIN_SECRET_KEY,
+    PLUGIN_BASE_KEY,
+    PLUGIN_MODE_KEY,
+    COLLISION_SECRET_KEY,
+    COLLISION_BASE_KEY,
+    COLLISION_MODE_KEY,
+    aggregateKeyForProvider(PLUGIN_PROVIDER_ID),
+    KEY_TAVILY_BASE_URL,
+    KEY_TAVILY_API_KEY,
+  ]) {
+    await clearConfigKey(key).catch(() => {});
+  }
+}
+
+/**
+ * 把探针插件置 ACTIVE 并返回复读行。行不存在即抛「合成插件未播种」
+ * （§1.2 方案甲未落地时的明确红点）；启用被拒或复读仍非 ACTIVE 也抛错，
+ * 让红因落在用例前置上而不是后面的断言里。
+ */
+export async function ensureProbePluginActive(): Promise<PluginWire> {
+  const before = await pluginRowById(PLUGIN_ID);
+  if (!before) {
+    throw new Error(
+      `合成插件未播种：ListPlugins 里没有 ${PLUGIN_ID} 行（panel-e2e-app.sh 播种接线未生效）`
+    );
+  }
+  if (before.state === 'PLUGIN_STATE_ACTIVE') {
+    return before;
+  }
+  const enable = await setPluginStateWire(PLUGIN_ID, 'PLUGIN_STATE_ACTIVE');
+  if (enable.ok === false) {
+    throw new Error(
+      `合成插件启用被拒：${enable.message ?? JSON.stringify(enable).slice(0, 200)}`
+    );
+  }
+  const after = await pluginRowById(PLUGIN_ID);
+  if (!after || after.state !== 'PLUGIN_STATE_ACTIVE') {
+    throw new Error(
+      `合成插件启用后复读非 ACTIVE：${JSON.stringify(after).slice(0, 200)}`
+    );
+  }
+  return after;
+}
+
+/** 收尾专用：先禁插件 provider，再把探针与冲突插件回 OFF，全部 catch。 */
+export async function restoreProbePluginOffQuietly(): Promise<void> {
+  await setWebToolProviderState(PLUGIN_PROVIDER_ID, { enabled: false }).catch(
+    () => {}
+  );
+  await setPluginStateWire(PLUGIN_ID, 'PLUGIN_STATE_OFF').catch(() => {});
+  await setPluginStateWire(COLLISION_PLUGIN_ID, 'PLUGIN_STATE_OFF').catch(
+    () => {}
+  );
 }
