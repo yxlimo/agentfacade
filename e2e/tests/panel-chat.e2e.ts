@@ -11,6 +11,12 @@
 //   * 前端聊天页（侧栏 `聊天`，标题 `聊天`）：模型下拉 `aria-label="聊天模型"`（选项来自
 //     已发布模型）、输入框 `输入消息`、`发送`、流式时 `停止`、未选模型时输入禁用、错误
 //     文本 + `重试`、工具卡显示工具名/参数/结果、`/compact` 走压缩接口并替换 thread。
+//     文本 + `重试`、工具卡显示工具名/参数/结果、`/compact` 走压缩接口并替换 thread。
+//   * 会话落盘在 `<dataDir>/chats/<id>.jsonl`（pi 风格 JSONL：首行 session/version=3/id，
+//     之后 model_change/session_info/message 条目）；关闭会话移到 `chats/archive/` 不删。
+//   * 会话标签铅笔按钮（`重命名会话`）/双击进入重命名，输入框 `会话标题` 回车保存、
+//     空标题报 `标题不能为空` 且不保存；`恢复会话` 按钮展开 `历史会话` 对话框（无历史时
+//     显示 `还没有历史会话`），点一条恢复该会话并可继续对话。
 //   * 聊天没有开关：ListConfig 里没有 `AGENT_CHAT_ENABLED` 这一类项，导航始终出现。
 //
 // 假上游一律在测试进程内（`startFakeChatModel` 可编程回话、`startFakeChatMcp` 说
@@ -113,6 +119,111 @@ async function listChatSessions(): Promise<Array<{ id: string; title: string }>>
     sessions?: Array<{ id: string; title: string }>;
   };
   return listed.sessions ?? [];
+}
+
+/** GET /admin/chat/sessions/{id} 详情（真实入口）。 */
+async function getChatSessionDetail(
+  id: string,
+): Promise<{ id: string; title?: string; messages?: Array<{ role?: string; content?: unknown }> }> {
+  const reply = await gatewayRequest({
+    path: `/admin/chat/sessions/${id}`,
+    method: 'GET',
+    headers: { authorization: adminAuthorization() },
+  });
+  expect(reply.status).toBe(200);
+  return JSON.parse(reply.body) as {
+    id: string;
+    title?: string;
+    messages?: Array<{ role?: string; content?: unknown }>;
+  };
+}
+
+/**
+ * 把服务端现有的全部会话归档掉（真实 close 入口）。
+ * 整套用例共享一份库，前面的用例会留下会话；重命名/resume 用例需要一个
+ * 已知干净的列表（铅笔按钮不被别的标签干扰、历史列表的空态才成立），
+ * 所以开场先把存量会话归档，再进页面。这不是页面操作本身的断言。
+ */
+async function archiveAllChatSessions(): Promise<void> {
+  for (let round = 0; round < 50; round += 1) {
+    const listed = await listChatSessions();
+    if (listed.length === 0) return;
+    for (const session of listed) {
+      const reply = await gatewayRequest({
+        path: `/admin/chat/sessions/${session.id}/close`,
+        method: 'POST',
+        headers: { authorization: adminAuthorization() },
+      });
+      expect(reply.status).toBe(200);
+    }
+  }
+  throw new Error('归档存量会话 50 轮后仍有残留，服务端列表没有清空');
+}
+
+/** pi 风格 JSONL 的一行（只 modeled 用例要断言的格子）。 */
+interface PiJsonlEntry {
+  type?: string;
+  version?: number;
+  id?: string;
+  timestamp?: string;
+  cwd?: string;
+  parentId?: string | null;
+  name?: string;
+  modelId?: string;
+  message?: { role?: string; content?: Array<{ type?: string; text?: string }> };
+}
+
+/** 把一整份 JSONL 解开（任一行不是 JSON 就直接红，免得断言落在原始字符串上）。 */
+function parsePiJsonl(raw: string): PiJsonlEntry[] {
+  const lines = raw.split('\n').filter((line) => line.trim().length > 0);
+  expect(lines.length).toBeGreaterThanOrEqual(3);
+  return lines.map((line, index) => {
+    try {
+      return JSON.parse(line) as PiJsonlEntry;
+    } catch {
+      throw new Error(`JSONL 第 ${index + 1} 行不是合法 JSON：${line.slice(0, 200)}`);
+    }
+  });
+}
+
+/**
+ * 钉住「落盘文件是 pi 风格 JSONL」（commit 67c7937 的当前实现）：
+ * 首行是 type=session/version=3/id 的会话头，其后是 model_change 与
+ * message 条目、parentId 链条相接；标题则落在 session_info 的 name 里
+ * （给了期望标题才查，没重命名过的会话没有 session_info 行）。
+ */
+function expectPiJsonl(raw: string, sessionId: string, markers: string[], sessionInfoName?: string): void {
+  const entries = parsePiJsonl(raw);
+  const header = entries[0]!;
+  expect(header.type).toBe('session');
+  expect(header.version).toBe(3);
+  expect(header.id).toBe(sessionId);
+  expect(typeof header.timestamp).toBe('string');
+  expect((header.timestamp ?? '').length).toBeGreaterThan(0);
+  expect(typeof header.cwd).toBe('string');
+
+  const body = entries.slice(1);
+  for (const entry of body) {
+    expect(typeof entry.id, '会话头之后的每行都应带条目 id').toBe('string');
+    expect((entry.id ?? '').length).toBeGreaterThan(0);
+  }
+  for (let i = 1; i < body.length; i += 1) {
+    expect(body[i]!.parentId, `第 ${i + 1} 行应链回上一行`).toBe(body[i - 1]!.id);
+  }
+  const types = body.map((entry) => entry.type);
+  expect(types).toContain('message');
+  const messageTexts = body
+    .filter((entry) => entry.type === 'message')
+    .flatMap((entry) => entry.message?.content ?? [])
+    .map((part) => part.text ?? '')
+    .join('\n');
+  for (const marker of markers) {
+    expect(messageTexts, `消息条目里应有「${marker}」`).toContain(marker);
+  }
+  if (sessionInfoName !== undefined) {
+    const names = body.filter((entry) => entry.type === 'session_info').map((entry) => entry.name);
+    expect(names[names.length - 1], '最后一条 session_info 应是新标题').toBe(sessionInfoName);
+  }
 }
 // ── 1. 后端契约（真实入口；UI 用例的前置证明） ───────────────────────────────
 
@@ -829,6 +940,148 @@ test('聊天页新布局：输入框下方右侧工具条（模型/思考档位/
   }
 });
 
+// ── 7c. 会话重命名与历史恢复（resume）────────────────────────────────────────
+
+test('聊天会话重命名：铅笔入口回车保存新标题，空标题被拦下不保存，列表/详情/落盘/刷新后都保留新标题', async ({ app, screen, browser }) => {
+  const ORIGINAL_TITLE = '原标题会话的问题E2E';
+  const NEW_TITLE = '新标题E2E会话';
+  const model = await startFakeChatModel(() => ({ kind: 'text', text: '原会话回答E2E' }));
+  try {
+    await seedChatModel({ modelId: MODEL_ID, platformId: PLATFORM_ID, upstreamBase: model.base });
+    // 干净列表开场：铅笔按钮只属于本用例这条会话（存量会话先归档走真实 close 入口）。
+    await archiveAllChatSessions();
+
+    await app.open();
+    await openChatPage(screen, browser);
+    await chooseChatModel(screen, browser, MODEL_ID);
+    await sendChatMessage(screen, ORIGINAL_TITLE);
+    await waitUntil(async () => (await pageText(browser)).includes('原会话回答E2E'));
+    // 落盘后标签以首条用户消息为标题（还没有 session_info，标题是派生的）。
+    await expect(screen.getByRole('tab', { name: ORIGINAL_TITLE })).toBeVisible();
+
+    const listed = await listChatSessions();
+    const session = listed.find((item) => item.title === ORIGINAL_TITLE);
+    expect(session, '服务端列表应有这条刚落盘的会话').toBeTruthy();
+
+    // 铅笔按钮（aria-label「重命名会话」）进入编辑态后，输入框里先是原标题。
+    await screen.getByRole('button', { name: '重命名会话' }).click();
+    const titleInput = screen.getByLabel('会话标题');
+    await expect(titleInput).toBeVisible();
+    await expect(titleInput).toHaveValue(ORIGINAL_TITLE);
+
+    // 空标题（全空格）回车：显示「标题不能为空」，编辑态不退出，服务端标题不变。
+    await titleInput.fill('   ');
+    await titleInput.press('Enter');
+    await expect(screen.getByText('标题不能为空', { exact: true })).toBeVisible();
+    await expect(titleInput).toBeVisible();
+    const stillOriginal = (await listChatSessions()).find((item) => item.id === session!.id);
+    expect(stillOriginal?.title, '空标题不该被保存到服务端').toBe(ORIGINAL_TITLE);
+    const detailBefore = await getChatSessionDetail(session!.id);
+    expect(JSON.stringify(detailBefore.messages ?? [])).toContain('原会话回答E2E');
+
+    // 输入新标题回车保存：标签换成新标题、旧标签消失、错误条消除。
+    await titleInput.fill(NEW_TITLE);
+    await titleInput.press('Enter');
+    await expect(screen.getByRole('tab', { name: NEW_TITLE })).toBeVisible();
+    await expect(screen.getByRole('tab', { name: ORIGINAL_TITLE })).toHaveCount(0);
+    await expect(screen.getByText('标题不能为空', { exact: true })).toHaveCount(0);
+
+    // 服务端：列表与详情都是新标题（rename 落在 session_info 里，详情的 title 直接回新值）。
+    const renamed = (await listChatSessions()).find((item) => item.id === session!.id);
+    expect(renamed?.title, 'GET /admin/chat/sessions 应持久化新标题').toBe(NEW_TITLE);
+    const detail = await getChatSessionDetail(session!.id);
+    expect(detail.title, 'GET /admin/chat/sessions/{id} 应回新标题').toBe(NEW_TITLE);
+    expect(JSON.stringify(detail.messages ?? [])).toContain('原会话回答E2E');
+
+    // 磁盘：<dataDir>/chats/<id>.jsonl 的最后一条 session_info 就是新标题。
+    const sessionFile = `${dataDir()}/chats/${session!.id}.jsonl`;
+    await waitUntil(async () => existsSync(sessionFile));
+    expectPiJsonl(readFileSync(sessionFile, 'utf8'), session!.id, [ORIGINAL_TITLE, '原会话回答E2E'], NEW_TITLE);
+
+    // 刷新页面：标签仍是新标题，服务端列表也还是新标题（不是只在内存里改了个名）。
+    await browser.reload();
+    await expect(screen.getByRole('heading', { name: '聊天' })).toBeVisible();
+    await expect(screen.getByRole('tab', { name: NEW_TITLE })).toBeVisible();
+    const afterReload = (await listChatSessions()).find((item) => item.id === session!.id);
+    expect(afterReload?.title).toBe(NEW_TITLE);
+  } finally {
+    await cleanupSeed({ modelId: MODEL_ID, platformId: PLATFORM_ID, mcp: false });
+    await model.close();
+  }
+});
+
+test('聊天会话恢复（resume）：无历史时显示空态，恢复另一条历史会话后窗口换回其内容并可继续对话', async ({ app, screen, browser }) => {
+  const TITLE_A = '恢复甲会话的问题E2E';
+  const TITLE_B = '恢复乙会话的问题E2E';
+  const model = await startFakeChatModel((turn) =>
+    turn.index === 0
+      ? { kind: 'text', text: '恢复甲回答E2E' }
+      : turn.index === 1
+        ? { kind: 'text', text: '恢复乙回答E2E' }
+        : { kind: 'text', text: '恢复后继续回答E2E' },
+  );
+  try {
+    await seedChatModel({ modelId: MODEL_ID, platformId: PLATFORM_ID, upstreamBase: model.base });
+    // 干净开场：先断言「没有历史」的空态，存量会话要先归档（走真实 close 入口）。
+    await archiveAllChatSessions();
+
+    await app.open();
+    await openChatPage(screen, browser);
+    await chooseChatModel(screen, browser, MODEL_ID);
+
+    // 无历史：点「恢复会话」，历史对话框显示空态文案而不是空白或报错。
+    await screen.getByRole('button', { name: '恢复会话' }).click();
+    const dialog = screen.getByRole('dialog', { name: '历史会话' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText('还没有历史会话', { exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: '关闭当前会话' }).click();
+    await expect(screen.getByRole('dialog', { name: '历史会话' })).toHaveCount(0);
+
+    // 造甲、乙两条已落盘会话，最后停在空白新会话上。
+    await sendChatMessage(screen, TITLE_A);
+    await waitUntil(async () => (await pageText(browser)).includes('恢复甲回答E2E'));
+    await screen.getByRole('button', { name: '新对话' }).click();
+    await sendChatMessage(screen, TITLE_B);
+    await waitUntil(async () => (await pageText(browser)).includes('恢复乙回答E2E'));
+    await screen.getByRole('button', { name: '新对话' }).click();
+    await waitUntil(async () => !(await pageText(browser)).includes('恢复甲回答E2E'));
+    expect(await pageText(browser)).not.toContain('恢复乙回答E2E');
+
+    // 打开历史列表：两条都在对话框里（作用域到 dialog，避免和会话标签撞名）。
+    await screen.getByRole('button', { name: '恢复会话' }).click();
+    const history = screen.getByRole('dialog', { name: '历史会话' });
+    await expect(history).toBeVisible();
+    await expect(history.getByText(TITLE_A, { exact: true })).toBeVisible();
+    await expect(history.getByText(TITLE_B, { exact: true })).toBeVisible();
+
+    // 点甲那一行：对话框关掉，窗口换回甲会话的完整内容，乙的内容不在眼前。
+    await history.getByText(TITLE_A, { exact: true }).click();
+    await waitUntil(async () => (await pageText(browser)).includes('恢复甲回答E2E'));
+    expect(await pageText(browser)).toContain(TITLE_A);
+    expect(await pageText(browser)).not.toContain('恢复乙回答E2E');
+    await expect(screen.getByRole('dialog', { name: '历史会话' })).toHaveCount(0);
+
+    // 恢复后可继续聊：追问得到回答，且这次请求带着甲会话的历史（不是另起一条空会话）。
+    await sendChatMessage(screen, '恢复后的追问E2E');
+    await waitUntil(async () => (await pageText(browser)).includes('恢复后继续回答E2E'));
+    expect(model.hits).toHaveLength(3);
+    const resumedHit = JSON.stringify(model.hits[2]?.json?.messages ?? []);
+    expect(resumedHit).toContain(TITLE_A);
+    expect(resumedHit).toContain('恢复后的追问E2E');
+
+    // 服务端甲会话详情里多了这一轮（继续聊是写回同一条会话，不是新开一条）。
+    const listed = await listChatSessions();
+    const sessionA = listed.find((item) => item.title === TITLE_A);
+    expect(sessionA, '服务端列表应有甲会话').toBeTruthy();
+    const detailA = await getChatSessionDetail(sessionA!.id);
+    expect(JSON.stringify(detailA.messages ?? [])).toContain('恢复后的追问E2E');
+    expect(JSON.stringify(detailA.messages ?? [])).toContain('恢复后继续回答E2E');
+  } finally {
+    await cleanupSeed({ modelId: MODEL_ID, platformId: PLATFORM_ID, mcp: false });
+    await model.close();
+  }
+});
+
 test('聊天页关闭会话：归档不删除、列表与详情都消失、自动跳回上一个停留会话，未落盘的新会话关掉不报错', async ({ app, screen, browser }) => {
   const model = await startFakeChatModel((turn) =>
     turn.index === 0
@@ -875,20 +1128,24 @@ test('聊天页关闭会话：归档不删除、列表与详情都消失、自�
       headers: { authorization: adminAuthorization() },
     });
     expect(detailB.status).toBe(404);
-    const archiveB = `${dataDir()}/chats/archive/${sessionB!.id}.json`;
+    const archiveB = `${dataDir()}/chats/archive/${sessionB!.id}.jsonl`;
     await waitUntil(async () => existsSync(archiveB));
-    expect(readFileSync(archiveB, 'utf8')).toContain('乙回答E2E');
+    // 归档文件是 pi 风格 JSONL：首行 session/version=3/id，其后 model_change+message，
+    // 消息条目里是乙会话的完整对话（不是旧的单行 .json 记录，旧路径也确实不存在）。
+    expectPiJsonl(readFileSync(archiveB, 'utf8'), sessionB!.id, ['乙会话的问题E2E', '乙回答E2E']);
+    expect(existsSync(`${dataDir()}/chats/${sessionB!.id}.jsonl`)).toBe(false);
     expect(existsSync(`${dataDir()}/chats/${sessionB!.id}.json`)).toBe(false);
-
+    expect(existsSync(`${dataDir()}/chats/archive/${sessionB!.id}.json`)).toBe(false);
     // 再关甲：没有上一个会话了，落到空白新会话，页面不再显示甲，甲也进归档。
     await screen.getByRole('button', { name: '关闭当前会话' }).click();
     await waitUntil(async () => !(await pageText(browser)).includes('甲回答E2E'));
     const afterCloseA = await listChatSessions();
     expect(afterCloseA.map((s) => s.id)).not.toContain(sessionA!.id);
-    const archiveA = `${dataDir()}/chats/archive/${sessionA!.id}.json`;
+    const archiveA = `${dataDir()}/chats/archive/${sessionA!.id}.jsonl`;
     await waitUntil(async () => existsSync(archiveA));
-    expect(readFileSync(archiveA, 'utf8')).toContain('甲回答E2E');
-
+    expectPiJsonl(readFileSync(archiveA, 'utf8'), sessionA!.id, ['甲会话的问题E2E', '甲回答E2E']);
+    expect(existsSync(`${dataDir()}/chats/${sessionA!.id}.jsonl`)).toBe(false);
+    expect(existsSync(`${dataDir()}/chats/archive/${sessionA!.id}.json`)).toBe(false);
     // 关闭未落盘的新会话不报错：当前是空白临时会话（不在服务端列表里），
     // 点关闭只换一个新会话，没有错误条，页面仍可正常对话。
     await screen.getByRole('button', { name: '关闭当前会话' }).click();
