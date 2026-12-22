@@ -231,8 +231,13 @@ func (a ModelSearchAdapter) searchGeminiGrounding(ctx context.Context, call Prov
 	label := call.label()
 	model := sanitizeGeminiModel(a.resolveModel(ctx, call, req), a.DefaultModel)
 	endpoint := strings.TrimRight(call.BaseURL(ctx, geminiEndpoint), "/")
-	if !strings.Contains(endpoint, "/models/") {
+	switch {
+	case strings.Contains(endpoint, "/models/"):
+		// Already a full model endpoint: keep it as configured.
+	case strings.HasSuffix(endpoint, "/models"):
 		endpoint += "/" + model + ":generateContent"
+	default:
+		endpoint += "/models/" + model + ":generateContent"
 	}
 	body := map[string]any{
 		"contents": []any{map[string]any{

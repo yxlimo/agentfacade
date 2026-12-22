@@ -146,7 +146,7 @@ func TestModelSearchProtocolMatrix(t *testing.T) {
 			id:   "gemini",
 			check: func(t *testing.T, r *http.Request, body map[string]any) {
 				t.Helper()
-				if !strings.HasSuffix(r.URL.Path, "/gemini-2.0-flash:generateContent") || r.Header.Get("x-goog-api-key") != "test-key-gemini" {
+				if !strings.Contains(r.URL.Path, "/models/") || !strings.HasSuffix(r.URL.Path, "/gemini-2.0-flash:generateContent") || r.Header.Get("x-goog-api-key") != "test-key-gemini" {
 					t.Errorf("gemini path=%s key=%q", r.URL.Path, r.Header.Get("x-goog-api-key"))
 				}
 				raw, _ := body["tools"].([]any)
