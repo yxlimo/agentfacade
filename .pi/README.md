@@ -10,7 +10,6 @@
 | `.pi/main-only.md` | 只注入主会话的操作手册：派单模板、审批边界、生产机边界。子代理看不到。 |
 | `.pi/worklogs/` | 子代理的任务日志，随任务提交；形状见该目录的 `README.md`。 |
 | `.pi/worktree-setup.sh` | 建工作树后的安装钩子，根与 `web/` 两个项目都装、各自校验 `node_modules/.bin`，并把 `web/.gen`、`web/.tanstack`、`web/dist` 先建出来（沙箱只授权已经存在的路径）。它由全局 `~/.pi/agent/extensions/subagent/config.json` 的 `worktreeSetupHook` 转调，改那份配置要重启 pi 才生效。 |
-| `.pi/check-subagent-only-skill.mjs` | 不调模型的回归检查：技能只出现在子代理提示词里（见文末）。 |
 | `.pi/reviews/` | 审核报告的本机落点，用 `.git/info/exclude` 排除，不入库。 |
 
 ## 工作树钩子的接线（改了要重启 pi）
@@ -113,12 +112,3 @@ pi 的 skill 列表进提示词的路径：`loadSkills` → `systemPromptOptions
 - 人工仍可显式加载：`/skill:hello-js-reverse-skill`。
 - 扩展是全局的：所有 pi 项目都加载它，是否隐藏看每个 skill 自己的标记。
 
-## 校验
-
-```bash
-node .pi/check-subagent-only-skill.mjs
-```
-
-覆盖：pi 启动时发现技能、加载扩展、扩展剔除它、pi 渲染后的提示词不含它、pi-subagents 发现 `js-reverse` agent 并按 `skills` + `skillPath` 解析到同一个技能、技能进入子代理提示词。
-
-本机没有 pi / pi-subagents / 扩展安装时脚本直接跳过。
