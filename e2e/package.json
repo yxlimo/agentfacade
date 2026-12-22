@@ -1,6 +1,6 @@
 {
   "name": "agentfacade",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "description": "End-to-end panel tests and offline repository tooling for the AgentFacade Go gateway",
   "packageManager": "pnpm@12.16.1",
   "type": "module",
