@@ -9,6 +9,7 @@ import {
   Settings2,
   TriangleAlert,
   Wallet,
+  Snowflake,
 } from 'lucide-react'
 import { type SidebarData } from '../types'
 
@@ -31,6 +32,11 @@ export const sidebarData: SidebarData = {
           title: 'shell.navChat',
           url: '/chat',
           icon: MessageSquare,
+        },
+        {
+          title: 'shell.navCacheKeep',
+          url: '/cache-keep',
+          icon: Snowflake,
         },
         {
           title: 'shell.navPlatforms',

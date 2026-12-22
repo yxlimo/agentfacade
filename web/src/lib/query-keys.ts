@@ -108,4 +108,8 @@ export const queryKeys = {
   webToolProviders: {
     all: ['web-tool-providers'] as const,
   },
+  /** 缓存保持的会话清单：服务端那一份保持集合与心跳状态。 */
+  cacheKeep: {
+    all: ['chat-cache-keep'] as const,
+  },
 } as const
