@@ -170,7 +170,7 @@ interface PiJsonlEntry {
   parentId?: string | null;
   name?: string;
   modelId?: string;
-  message?: { role?: string; content?: Array<{ type?: string; text?: string }> };
+  message?: { role?: string; content?: string | Array<{ type?: string; text?: string }> };
 }
 
 /** 把一整份 JSONL 解开（任一行不是 JSON 就直接红，免得断言落在原始字符串上）。 */
@@ -214,8 +214,11 @@ function expectPiJsonl(raw: string, sessionId: string, markers: string[], sessio
   expect(types).toContain('message');
   const messageTexts = body
     .filter((entry) => entry.type === 'message')
-    .flatMap((entry) => entry.message?.content ?? [])
-    .map((part) => part.text ?? '')
+    .flatMap((entry) => {
+      const content = entry.message?.content;
+      if (typeof content === 'string') return [content];
+      return (content ?? []).map((part) => part.text ?? '');
+    })
     .join('\n');
   for (const marker of markers) {
     expect(messageTexts, `消息条目里应有「${marker}」`).toContain(marker);
