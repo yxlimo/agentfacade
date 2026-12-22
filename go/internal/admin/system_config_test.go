@@ -8,6 +8,8 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -331,5 +333,53 @@ func TestWithWebToolsCatalogKeepsDescriptorFields(t *testing.T) {
 	}
 	if searx := byKey["WEB_TOOLS_SEARXNG_URL"]; searx.Label != "SearXNG 地址" {
 		t.Fatalf("目录把老键名顶成了 %q", searx.Label)
+	}
+}
+
+// A catalog field whose key does not end in _API_KEY but whose descriptor
+// marks it secret must stay write-only at the ListConfig layer too: the
+// stored value reports HasValue without ever echoing the value itself
+func TestListConfigNonAPIKeySecretFieldIsWriteOnly(t *testing.T) {
+	svc, st := seedModelsURLService(t)
+	ctx := context.Background()
+	if err := SeedBuiltinWebTools(ctx, st); err != nil {
+		t.Fatalf("SeedBuiltinWebTools: %v", err)
+	}
+	origSettings, origByKey := userSettings, userSettingByKey
+	t.Cleanup(func() {
+		userSettings = origSettings
+		userSettingByKey = origByKey
+	})
+	userSettings = withWebToolsCatalog(baseUserSettings, []webaccess.ProviderDescriptor{{
+		ID:    "synth",
+		Label: "Synth",
+		Config: []webaccess.ConfigField{
+			{Key: "WEB_TOOLS_SYNTH_MATERIAL", Label: "Synth 材料", Type: webaccess.ConfigFieldString, Secret: true, Description: "只写不读"},
+		},
+	}})
+	userSettingByKey = map[string]settingDef{}
+	for _, def := range userSettings {
+		userSettingByKey[def.Key] = def
+	}
+	const secret = "synth-material-secret-value" // privacy:allow — synthetic test fixture
+	if err := st.SetConfigValue(ctx, "WEB_TOOLS_SYNTH_MATERIAL", secret); err != nil {
+		t.Fatalf("SetConfigValue: %v", err)
+	}
+	item := configByKey(listConfigItems(t, svc))["WEB_TOOLS_SYNTH_MATERIAL"]
+	if item == nil {
+		t.Fatal("目录声明的非 _API_KEY 密钥字段未出现在 ListConfig")
+	}
+	if !item.GetSecret() || !item.GetHasValue() || item.GetValue() != "" || item.GetOverrideValue() != "" {
+		t.Fatalf("非 _API_KEY 密钥字段在 ListConfig 回显了值：%+v", item)
+	}
+	if item.GetPluginId() != WebToolsPluginID || item.GetGroup() != "gateway" {
+		t.Fatalf("非 _API_KEY 密钥字段 plugin/group = %q/%q", item.GetPluginId(), item.GetGroup())
+	}
+	raw, err := json.Marshal(listConfigItems(t, svc))
+	if err != nil {
+		t.Fatalf("marshal ListConfig items: %v", err)
+	}
+	if strings.Contains(string(raw), secret) {
+		t.Fatal("ListConfig wire data contains secret")
 	}
 }

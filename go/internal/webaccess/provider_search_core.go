@@ -88,6 +88,7 @@ func init() {
 			URL:     []string{"url"},
 			Snippet: []string{"description", "snippet", "extra_snippets"},
 		},
+		EmptyResultsError: "Brave returned no results",
 	}, keyRequiredAvailability("brave"))
 
 	registerDataProvider(builtinSearchDescriptor("parallel"), restSpec{
@@ -100,12 +101,12 @@ func init() {
 			{Name: "max_results", Source: restFromNumResults, Value: 5},
 		},
 		Results: restResults{
-			List:    []string{"results"},
-			Extra:   []string{"search_results"},
-			Title:   []string{"title"},
-			URL:     []string{"url"},
-			Snippet: []string{"excerpt", "excerpts"},
-			Content: []string{"excerpt", "excerpts"},
+			List:     []string{"results"},
+			Fallback: []string{"search_results"},
+			Title:    []string{"title"},
+			URL:      []string{"url"},
+			Snippet:  []string{"excerpt", "excerpts"},
+			Content:  []string{"excerpt", "excerpts"},
 		},
 	}, keyRequiredAvailability("parallel"))
 

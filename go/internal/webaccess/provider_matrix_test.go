@@ -422,3 +422,139 @@ func TestSearchProviderErrorMappingMatrix(t *testing.T) {
 		})
 	}
 }
+
+// searchPayloadOnce runs one real provider dispatch against a fake upstream
+// that answers with one fixed payload
+func searchPayloadOnce(t *testing.T, cfg func(string) MapConfig, payload string, params SearchParams) SearchResult {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(payload))
+	}))
+	defer srv.Close()
+	svc := newTestService(t, cfg(srv.URL), Options{})
+	return svc.Search(context.Background(), params)
+}
+
+func searchPayloadURLs(t *testing.T, res SearchResult) []string {
+	t.Helper()
+	if res.IsError {
+		t.Fatalf("search failed: %s", res.Error)
+	}
+	query := res.StructuredContent.Queries[0]
+	if query.Error != nil {
+		t.Fatalf("query error: %s", *query.Error)
+	}
+	urls := make([]string, 0, len(query.Results))
+	for _, hit := range query.Results {
+		urls = append(urls, hit.URL)
+	}
+	return urls
+}
+
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// The baseline fallback contract: a secondary list is consulted only when the
+// primary list is empty, except Brave where the grounding list always follows
+// the web list, and empty replies from Brave and Perplexity are provider errors
+func TestSearchBaselineFallbackAndEmptySemantics(t *testing.T) {
+	t.Run("parallel ignores search_results when results is present", func(t *testing.T) {
+		res := searchPayloadOnce(t, func(base string) MapConfig { return matrixConfig("parallel", base, nil) },
+			`{"results":[{"title":"Primary","url":"https://ok.test/primary","excerpt":"p"}],"search_results":[{"title":"Secondary","url":"https://ok.test/secondary","excerpt":"s"}]}`,
+			SearchParams{Query: "q"})
+		if got := searchPayloadURLs(t, res); !equalStrings(got, []string{"https://ok.test/primary"}) {
+			t.Fatalf("urls = %v, want only the primary list", got)
+		}
+	})
+	t.Run("parallel falls back to search_results when results is empty", func(t *testing.T) {
+		res := searchPayloadOnce(t, func(base string) MapConfig { return matrixConfig("parallel", base, nil) },
+			`{"results":[],"search_results":[{"title":"Secondary","url":"https://ok.test/secondary","excerpt":"s"}]}`,
+			SearchParams{Query: "q"})
+		if got := searchPayloadURLs(t, res); !equalStrings(got, []string{"https://ok.test/secondary"}) {
+			t.Fatalf("urls = %v, want the fallback list", got)
+		}
+	})
+	t.Run("perplexity ignores citations when search_results is present", func(t *testing.T) {
+		res := searchPayloadOnce(t, func(base string) MapConfig { return matrixConfig("perplexity", base, nil) },
+			`{"choices":[{"message":{"content":"pplx answer"}}],"search_results":[{"title":"Primary","url":"https://ok.test/primary","snippet":"s"}],"citations":["https://ok.test/cited"]}`,
+			SearchParams{Query: "q"})
+		if got := searchPayloadURLs(t, res); !equalStrings(got, []string{"https://ok.test/primary"}) {
+			t.Fatalf("urls = %v, want only search_results", got)
+		}
+		if got := res.StructuredContent.Queries[0].Answer; got != "pplx answer" {
+			t.Fatalf("answer = %q, want the message content preserved", got)
+		}
+	})
+	t.Run("perplexity falls back to citations when search_results is empty", func(t *testing.T) {
+		res := searchPayloadOnce(t, func(base string) MapConfig { return matrixConfig("perplexity", base, nil) },
+			`{"choices":[{"message":{"content":"pplx answer"}}],"search_results":[],"citations":["https://ok.test/cited"]}`,
+			SearchParams{Query: "q"})
+		if got := searchPayloadURLs(t, res); !equalStrings(got, []string{"https://ok.test/cited"}) {
+			t.Fatalf("urls = %v, want the citations", got)
+		}
+		if got := res.StructuredContent.Queries[0].Answer; got != "pplx answer" {
+			t.Fatalf("answer = %q, want the message content preserved", got)
+		}
+	})
+	t.Run("brave appends grounding after web results", func(t *testing.T) {
+		res := searchPayloadOnce(t, func(base string) MapConfig { return matrixConfig("brave", base, nil) },
+			`{"web":{"results":[{"title":"Web","url":"https://ok.test/web","description":"w"}]},"grounding":{"generic":[{"title":"Grounding","url":"https://ok.test/grounding","snippet":"g"}]}}`,
+			SearchParams{Query: "q"})
+		want := []string{"https://ok.test/web", "https://ok.test/grounding"}
+		if got := searchPayloadURLs(t, res); !equalStrings(got, want) {
+			t.Fatalf("urls = %v, want %v", got, want)
+		}
+	})
+	t.Run("brave with no results is an error", func(t *testing.T) {
+		res := searchPayloadOnce(t, func(base string) MapConfig { return matrixConfig("brave", base, nil) },
+			`{"web":{"results":[]},"grounding":{"generic":[]}}`,
+			SearchParams{Query: "q"})
+		if !res.IsError || !strings.Contains(res.Error, "Brave returned no results") {
+			t.Fatalf("error = %q, want Brave returned no results", res.Error)
+		}
+	})
+	t.Run("perplexity with no answer and no results is an error", func(t *testing.T) {
+		res := searchPayloadOnce(t, func(base string) MapConfig { return matrixConfig("perplexity", base, nil) },
+			`{"choices":[{"message":{"content":""}}],"search_results":[],"citations":[]}`,
+			SearchParams{Query: "q"})
+		if !res.IsError || !strings.Contains(res.Error, "Perplexity returned no answer or citations") {
+			t.Fatalf("error = %q, want Perplexity returned no answer or citations", res.Error)
+		}
+	})
+	t.Run("perplexity answer alone is not an empty-result error", func(t *testing.T) {
+		res := searchPayloadOnce(t, func(base string) MapConfig { return matrixConfig("perplexity", base, nil) },
+			`{"choices":[{"message":{"content":"pplx answer"}}],"search_results":[],"citations":[]}`,
+			SearchParams{Query: "q"})
+		if got := searchPayloadURLs(t, res); len(got) != 0 {
+			t.Fatalf("urls = %v, want none beside the answer", got)
+		}
+	})
+	t.Run("searxng filters domains before truncating", func(t *testing.T) {
+		res := searchPayloadOnce(t, func(base string) MapConfig {
+			return MapConfig{
+				KeySearchProviders:   "searxng",
+				KeySearxngURL:        base,
+				KeyAllowPrivateHosts: "true",
+			}
+		}, `{"results":[
+			{"title":"Out 1","url":"https://out.test/1","content":"o1"},
+			{"title":"Out 2","url":"https://out.test/2","content":"o2"},
+			{"title":"In 1","url":"https://allowed.test/1","content":"i1"},
+			{"title":"In 2","url":"https://allowed.test/2","content":"i2"},
+			{"title":"In 3","url":"https://allowed.test/3","content":"i3"}
+		]}`, SearchParams{Query: "q", NumResults: 2, DomainFilter: []string{"allowed.test"}})
+		want := []string{"https://allowed.test/1", "https://allowed.test/2"}
+		if got := searchPayloadURLs(t, res); !equalStrings(got, want) {
+			t.Fatalf("urls = %v, want %v (out-of-domain hits must not crowd out in-domain ones)", got, want)
+		}
+	})
+}

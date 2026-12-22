@@ -232,3 +232,59 @@ func TestWebToolsConfigRegistrationAndSecretEcho(t *testing.T) {
 		t.Fatalf("ListConfig wire data contains secret")
 	}
 }
+
+// A projected base URL key round-trips through SetConfig and ListConfig, and
+// clearing it falls back to the default the provider catalog declares. Keys
+// no implemented provider declares stay absent from ListConfig and are
+// refused by SetConfig instead of being stored as unknown settings
+func TestWebToolsProjectedBaseURLRoundTripAndUnsupportedKeys(t *testing.T) {
+	svc, st := seedModelsURLService(t)
+	ctx := context.Background()
+	if err := SeedBuiltinWebTools(ctx, st); err != nil {
+		t.Fatalf("SeedBuiltinWebTools: %v", err)
+	}
+	const (
+		exaKey          = "WEB_TOOLS_EXA_BASE_URL"
+		fakeOrigin      = "https://exa.invalid"
+		declaredDefault = "https://api.exa.ai/search"
+	)
+	byKey := func() map[string]*adminv1.ConfigItem {
+		return configByKey(listConfigItems(t, svc))
+	}
+	if item := byKey()[exaKey]; item == nil || item.GetValue() != declaredDefault {
+		t.Fatalf("EXA base URL before write = %+v, want default %q", item, declaredDefault)
+	}
+	resp, err := svc.SetConfig(ctx, connect.NewRequest(&adminv1.SetConfigRequest{Key: exaKey, Value: fakeOrigin}))
+	if err != nil || !resp.Msg.GetOk() {
+		t.Fatalf("SetConfig %s: resp=%+v err=%v", exaKey, resp.Msg, err)
+	}
+	item := byKey()[exaKey]
+	if item == nil || item.GetValue() != fakeOrigin {
+		t.Fatalf("EXA base URL after write = %+v, want %q", item, fakeOrigin)
+	}
+	if item.GetFallback() != declaredDefault {
+		t.Fatalf("EXA base URL fallback = %q, want declared default %q", item.GetFallback(), declaredDefault)
+	}
+	resp, err = svc.SetConfig(ctx, connect.NewRequest(&adminv1.SetConfigRequest{Key: exaKey, Clear: true}))
+	if err != nil || !resp.Msg.GetOk() {
+		t.Fatalf("SetConfig clear %s: resp=%+v err=%v", exaKey, resp.Msg, err)
+	}
+	if item = byKey()[exaKey]; item == nil || item.GetValue() != declaredDefault {
+		t.Fatalf("EXA base URL after clear = %+v, want declared default %q", item, declaredDefault)
+	}
+	for _, key := range []string{"WEB_TOOLS_KIMI_API_KEY", "WEB_TOOLS_SERPER_API_KEY"} {
+		if _, ok := byKey()[key]; ok {
+			t.Fatalf("%s must not appear in ListConfig", key)
+		}
+		resp, err := svc.SetConfig(ctx, connect.NewRequest(&adminv1.SetConfigRequest{Key: key, Value: "synthetic-test-value"}))
+		if err != nil {
+			t.Fatalf("SetConfig %s: %v", key, err)
+		}
+		if resp.Msg.GetOk() {
+			t.Fatalf("SetConfig %s must be refused for an undeclared key", key)
+		}
+		if _, ok := byKey()[key]; ok {
+			t.Fatalf("%s must stay absent from ListConfig after the refused write", key)
+		}
+	}
+}

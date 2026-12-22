@@ -70,11 +70,15 @@ type restParam struct {
 // restResults declares the candidate JSON paths for the result array and for
 // each field. Several candidates are allowed because one provider family wraps
 // results differently (results, data.results, data.web, ...) and the first
-// non-empty wins. Extra lists are appended after List, for providers that split
-// results across two arrays. SkipWhenTruthy drops list items whose declared
-// field is set, which is how a provider flags non-result entries.
+// non-empty wins. Fallback lists are consulted only when List yields no items,
+// for providers that name the same result set two ways. Extra lists are
+// appended after List unconditionally, for providers that split results
+// across two arrays that both contribute. SkipWhenTruthy drops list items
+// whose declared field is set, which is how a provider flags non-result
+// entries.
 type restResults struct {
 	List           []string
+	Fallback       []string
 	Extra          []string
 	Title          []string
 	URL            []string
@@ -108,6 +112,15 @@ type restSpec struct {
 	Results      restResults
 	Answer       []string
 	Failure      []restFailure
+	// EmptyResultsError, when set, turns a reply with no results into a
+	// provider error carrying this text. A declared Answer softens it: an
+	// answer with no results still succeeds, mirroring providers whose
+	// answer is the payload and whose citations are only a fallback
+	EmptyResultsError string
+	// FilterDomainsBeforeTruncate applies the domain filter inside the
+	// provider before the result count caps the list, so out-of-domain
+	// hits cannot crowd out in-domain ones that arrived later
+	FilterDomainsBeforeTruncate bool
 }
 
 // newRESTProvider turns one description into a registered provider. The auth
@@ -182,7 +195,11 @@ func (spec restSpec) search(ctx context.Context, call ProviderCall, req SearchRe
 	if reason := spec.failure(root); reason != "" {
 		return SearchResponse{}, newProviderError(ProviderErrorInvalidResponse, label+" API error: "+reason)
 	}
-	return spec.parse(root, req), nil
+	resp := spec.parse(root, req)
+	if spec.EmptyResultsError != "" && len(resp.Results) == 0 && (len(spec.Answer) == 0 || resp.Answer == "") {
+		return SearchResponse{}, newProviderError(ProviderErrorInvalidResponse, spec.EmptyResultsError)
+	}
+	return resp, nil
 }
 
 // endpoint resolves the base URL and appends the declared path, substituting
@@ -434,6 +451,9 @@ func (spec restSpec) parse(root any, req SearchRequest) SearchResponse {
 		resp.Answer = answer
 	}
 	items := firstListAt(root, spec.Results.List)
+	if len(items) == 0 {
+		items = firstListAt(root, spec.Results.Fallback)
+	}
 	for _, extra := range spec.Results.Extra {
 		items = append(items, firstListAt(root, []string{extra})...)
 	}
@@ -467,6 +487,23 @@ func (spec restSpec) parse(root any, req SearchRequest) SearchResponse {
 			Snippet: strings.TrimSpace(snippet),
 		})
 		contents = append(contents, [2]string{url, strings.TrimSpace(content)})
+	}
+	if spec.FilterDomainsBeforeTruncate {
+		filters := parseDomainFilter(req.DomainFilter)
+		if filters.active() {
+			kept := make([]SearchHit, 0, len(hits))
+			keptContents := make([][2]string, 0, len(contents))
+			for i, hit := range hits {
+				if filters.matchesURL(hit.URL) {
+					kept = append(kept, hit)
+					if i < len(contents) {
+						keptContents = append(keptContents, contents[i])
+					}
+				}
+			}
+			hits = kept
+			contents = keptContents
+		}
 	}
 	resp.Results = normalizeDisplayHits(hits, req.NumResults)
 	if req.IncludeContent {

@@ -142,13 +142,14 @@ func init() {
 		},
 		Results: restResults{
 			// A response may carry search results, bare citation URLs, or both
-			List:    []string{"search_results"},
-			Extra:   []string{"citations"},
-			Title:   []string{"title"},
-			URL:     []string{"url"},
-			Snippet: []string{"snippet"},
+			List:     []string{"search_results"},
+			Fallback: []string{"citations"},
+			Title:    []string{"title"},
+			URL:      []string{"url"},
+			Snippet:  []string{"snippet"},
 		},
-		Answer: []string{"choices.0.message.content"},
+		Answer:            []string{"choices.0.message.content"},
+		EmptyResultsError: "Perplexity returned no answer or citations",
 	}, keyRequiredAvailability("perplexity"))
 
 	registerDataProvider(builtinSearchDescriptor("bocha"), restSpec{
@@ -185,6 +186,7 @@ func init() {
 			URL:     []string{"url"},
 			Snippet: []string{"content"},
 		},
+		FilterDomainsBeforeTruncate: true,
 	}, selfHostedAvailability("searxng"))
 
 	// The HTML endpoint cannot be described as a JSON mapping, so its search
