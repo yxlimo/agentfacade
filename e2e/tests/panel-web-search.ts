@@ -57,6 +57,8 @@ export interface FakeSearchSource {
   hits: FakeSearchHit[];
   /** 屏障中对方的请求是否已经到达并放行本次响应。 */
   peerSatisfied: boolean;
+  /** 回包前额外延迟毫秒（默认 0；阶段 3 S11 用它让甲源完成序晚于乙源）。 */
+  delayMs: number;
   setMode(mode: FakeSearchMode): void;
   close(): Promise<void>;
   /** 由 linkBarrier 安装；测试其他用例不装。 */
@@ -79,6 +81,7 @@ async function startFakeSource(
     url: '',
     hits,
     peerSatisfied: false,
+    delayMs: 0,
     setMode: (next) => {
       mode = next;
     },
@@ -135,6 +138,9 @@ async function startFakeSource(
             return;
           }
           source.peerSatisfied = true;
+        }
+        if (source.delayMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, source.delayMs));
         }
         res.writeHead(200, {
           'content-type': 'application/json; charset=utf-8',
@@ -468,4 +474,93 @@ export function startFakeExaSource(
   body: unknown = DEFAULT_EXA_BODY
 ): Promise<FakeRestSource> {
   return startFakeRestSource({ path: '/search', body, name: 'exa' });
+}
+
+// ── 阶段 3：provider 启用/聚合/顺序管理面 RPC ────────────────────────────────
+
+export interface WebToolProviderWire {
+  id?: string;
+  label?: string;
+  capabilities?: string[];
+  enabled?: boolean;
+  aggregate?: boolean;
+  order?: number;
+  [key: string]: unknown;
+}
+
+export interface WebToolProviderWriteResult {
+  ok?: boolean;
+  message?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * 列出全部搜索 provider。wire 上 proto3 会省略 false/0 默认值，
+ * 这里统一归一化：enabled/aggregate 缺失即 false，order 缺失即 0。
+ */
+export async function listWebToolProviders(): Promise<WebToolProviderWire[]> {
+  const payload = await adminRpc<{ providers?: WebToolProviderWire[] }>(
+    'ListWebToolProviders'
+  );
+  if (!Array.isArray(payload.providers)) {
+    throw new Error(
+      `ListWebToolProviders 没有 providers 数组：${JSON.stringify(payload).slice(0, 200)}`
+    );
+  }
+  return payload.providers.map((raw) => ({
+    ...raw,
+    id: raw.id ?? '',
+    label: raw.label ?? '',
+    capabilities: raw.capabilities ?? [],
+    enabled: raw.enabled === true,
+    aggregate: raw.aggregate === true,
+    order: raw.order ?? 0,
+  }));
+}
+
+/** 只改 patch 里实际给了的字段（optional 语义：没给的字段不以 false 冒充）。 */
+export async function setWebToolProviderState(
+  id: string,
+  patch: { enabled?: boolean; aggregate?: boolean }
+): Promise<WebToolProviderWriteResult> {
+  const body: Record<string, unknown> = { id };
+  if (patch.enabled !== undefined) body.enabled = patch.enabled;
+  if (patch.aggregate !== undefined) body.aggregate = patch.aggregate;
+  const result = await adminRpc<WebToolProviderWriteResult>(
+    'SetWebToolProviderState',
+    body
+  );
+  if (result.ok !== true) {
+    throw new Error(
+      `SetWebToolProviderState(${id}) 被拒绝：${result.message ?? JSON.stringify(result).slice(0, 200)}`
+    );
+  }
+  return result;
+}
+
+export async function setWebToolProviderOrder(
+  ids: string[]
+): Promise<WebToolProviderWriteResult> {
+  const result = await adminRpc<WebToolProviderWriteResult>(
+    'SetWebToolProviderOrder',
+    { ids }
+  );
+  if (result.ok !== true) {
+    throw new Error(
+      `SetWebToolProviderOrder(${ids.join(',')}) 被拒绝：${result.message ?? JSON.stringify(result).slice(0, 200)}`
+    );
+  }
+  return result;
+}
+
+export function aggregateKeyForProvider(id: string): string {
+  return `WEB_TOOLS_${id.toUpperCase()}_AGGREGATE`;
+}
+
+/** 清回阶段 3 全部键：阶段 2 的投影/基本键 + 17 个 provider 的聚合键。 */
+export async function clearStage3ConfigQuietly(): Promise<void> {
+  await clearStage2ConfigQuietly();
+  for (const id of SEARCH_PROVIDER_IDS) {
+    await clearConfigKey(aggregateKeyForProvider(id)).catch(() => {});
+  }
 }
