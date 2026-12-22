@@ -45,7 +45,7 @@ import {
   PLUGIN_PROVIDER_ID,
   PLUGIN_PROVIDER_LABEL,
   PLUGIN_SECRET_KEY,
-  SEARCH_PROVIDER_IDS,
+  ALL_PROJECTED_PROVIDER_IDS,
   clearStage4ConfigQuietly,
   ensureProbePluginActive,
   ensurePublicGateway,
@@ -119,11 +119,11 @@ function providerById(
   return found as WebToolProviderWire;
 }
 
-function expectSeventeenBuiltins(providers: WebToolProviderWire[]): void {
-  expect(providers).toHaveLength(17);
+function expectAllBuiltins(providers: WebToolProviderWire[]): void {
+  expect(providers).toHaveLength(22);
   const ids = providers.map((item) => item.id);
-  expect(new Set(ids).size).toBe(17);
-  expect(new Set(ids)).toEqual(new Set<string>(SEARCH_PROVIDER_IDS));
+  expect(new Set(ids).size).toBe(22);
+  expect(new Set(ids)).toEqual(new Set<string>(ALL_PROJECTED_PROVIDER_IDS));
 }
 
 function capCount(row: PluginWire, cap: string): number {
@@ -229,7 +229,7 @@ async function enabledSwitchDomLabels(browser: Browser): Promise<string[]> {
 
 // ── S1–S2：Tier A 基线 ─────────────────────────────────────────────────────────
 
-test('[WSE4-S1] 基线：两播种插件 OFF，仅它们报 WEB_SEARCH，目录恰 17 家', async ({
+test('[WSE4-S1] 基线：两播种插件 OFF，仅它们报 WEB_SEARCH，目录恰 22 家', async ({
   app,
   screen,
   browser,
@@ -258,7 +258,7 @@ test('[WSE4-S1] 基线：两播种插件 OFF，仅它们报 WEB_SEARCH，目录�
     ).toBe(true);
 
     const providers = await listWebToolProviders();
-    expectSeventeenBuiltins(providers);
+    expectAllBuiltins(providers);
     expect(providers.map((item) => item.id)).not.toContain(PLUGIN_PROVIDER_ID);
     for (const item of providers) {
       expect(item.enabled).toBe(false);
@@ -317,7 +317,7 @@ test('[WSE4-S2] 基线：OFF 插件配置不投影、provider 不可启停', asy
     expect(reply.body).not.toContain('"ok":true');
     expect(reply.body).not.toContain('"ok": true');
 
-    expectSeventeenBuiltins(await listWebToolProviders());
+    expectAllBuiltins(await listWebToolProviders());
     const afterKeys = new Set(
       (await listConfigItems()).map((item) => item.key)
     );
@@ -693,7 +693,7 @@ test('[WSE4-S8] 插件失败隔离与错误脱敏', async () => {
 
 // ── S9：面板搜索源含插件行 ─────────────────────────────────────────────────────
 
-test('[WSE4-S9] 面板「搜索源」含插件行，开关操作与刷新保持，停用插件回落 17 行', async ({
+test('[WSE4-S9] 面板「搜索源」含插件行，开关操作与刷新保持，停用插件回落 22 行', async ({
   app,
   screen,
   browser,
@@ -705,7 +705,7 @@ test('[WSE4-S9] 面板「搜索源」含插件行，开关操作与刷新保持�
     await writeProbeKeys(pluginFake);
 
     const providersBefore = await listWebToolProviders();
-    expect(providersBefore).toHaveLength(18);
+    expect(providersBefore).toHaveLength(23);
     const probeLabel = String(
       providerById(providersBefore, PLUGIN_PROVIDER_ID).label
     );
@@ -731,7 +731,7 @@ test('[WSE4-S9] 面板「搜索源」含插件行，开关操作与刷新保持�
     await expect(upButton(dialog, probeLabel)).toBeDisabled();
     await expect(downButton(dialog, probeLabel)).toBeDisabled();
     const domLabels = await enabledSwitchDomLabels(browser);
-    expect(domLabels).toHaveLength(18);
+    expect(domLabels).toHaveLength(23);
     expect(domLabels).toEqual(
       providersBefore.map((item) => String(item.label))
     );
@@ -779,13 +779,13 @@ test('[WSE4-S9] 面板「搜索源」含插件行，开关操作与刷新保持�
     expect(probe.aggregate).toBe(false);
     expect((await configItemByKey(KEY_SEARCH_PROVIDERS))?.value ?? '').toBe('');
 
-    // 停用插件：目录回落 17 家、弹框行消失。
+    // 停用插件：目录回落 22 家、弹框行消失。
     await setPluginStateWire(PLUGIN_ID, 'PLUGIN_STATE_OFF');
-    expectSeventeenBuiltins(await listWebToolProviders());
+    expectAllBuiltins(await listWebToolProviders());
     await browser.reload();
     const afterOff = await reopenPluginSettings(screen, browser, webToolsLabel);
     const domLabelsAfterOff = await enabledSwitchDomLabels(browser);
-    expect(domLabelsAfterOff).toHaveLength(17);
+    expect(domLabelsAfterOff).toHaveLength(22);
     expect(domLabelsAfterOff).not.toContain(probeLabel);
     expect((await afterOff.textContent()) ?? '').not.toContain(probeLabel);
 
@@ -842,7 +842,7 @@ test('[WSE4-S10] provider id 与内置冲突时不注册、不覆盖', async () 
     const tavilyRows = providers.filter((item) => item.id === 'tavily');
     expect(tavilyRows).toHaveLength(1);
     expect(tavilyRows[0].label).toBe(builtinTavilyLabel);
-    expectSeventeenBuiltins(providers);
+    expectAllBuiltins(providers);
 
     await setWebToolProviderState('tavily', { enabled: true });
     const tavily0 = tavilyFake.hits.length;
@@ -873,5 +873,5 @@ test('[WSE4-S10] provider id 与内置冲突时不注册、不覆盖', async () 
     await tavilyFake.close();
   }
   // 收尾复原后再读一次：冲突残留不占行（此时假源已关，只读目录）。
-  expectSeventeenBuiltins(await listWebToolProviders());
+  expectAllBuiltins(await listWebToolProviders());
 });

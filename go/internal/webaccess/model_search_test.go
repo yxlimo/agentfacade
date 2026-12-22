@@ -8,8 +8,10 @@ package webaccess
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -297,13 +299,12 @@ func TestModelSearchTimeoutIsIndependentOfOrdinarySearchTimeout(t *testing.T) {
 }
 
 // Stage 5 registers xai and mistral as ordinary pool members and keeps the
-// four SERP proxies whose protocols cannot be expressed honestly out of the
-// registry, named as unsupported instead of silently absent.
+// SERP proxies whose endpoint, auth placement and response shape could not be
+// verified out of the registry, naming each as unsupported instead of guessed.
 func TestStage5ProvidersRegisteredAndUnsupportedPinned(t *testing.T) {
 	implemented := []string{
 		"xai", "mistral",
-		"serper", "serpapi", "serpbase", "searchapi", "search1api",
-		"serply", "cloro", "xcrawl", "serpdive", "outcrawl",
+		"serper", "serpapi", "searchapi",
 	}
 	for _, id := range implemented {
 		p, ok := providerByID(id)
@@ -351,12 +352,84 @@ func TestStage5ProvidersRegisteredAndUnsupportedPinned(t *testing.T) {
 			t.Fatalf("provider %s must be marked as a model-search provider", id)
 		}
 	}
-	for _, id := range []string{"autom", "sofya", "specstream", "brightdata"} {
+	for _, id := range []string{
+		"autom", "sofya", "specstream", "brightdata",
+		"serpbase", "search1api", "serply", "cloro", "xcrawl", "serpdive", "outcrawl",
+	} {
 		if _, ok := providerByID(id); ok {
 			t.Fatalf("provider %s must stay unregistered", id)
 		}
 		if !unsupportedSearchProviders[id] {
 			t.Fatalf("provider %s must stay listed as unsupported", id)
 		}
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// TestModelSearchDefaultEndpointsPerProvider pins the default endpoint each
+// model-search provider uses when its base URL config is empty: the runtime
+// endpoint and the panel descriptor fallback must agree per provider, and no
+// provider may silently inherit another provider's host.
+func TestModelSearchDefaultEndpointsPerProvider(t *testing.T) {
+	cases := []struct {
+		id       string
+		host     string
+		path     string
+		fallback string
+		body     string
+	}{
+		{id: "openai", host: "api.openai.com", path: "/v1/responses", fallback: openaiResponses, body: `{"output_text":"ok","output":[]}`},
+		{id: "xai", host: "api.x.ai", path: "/v1/responses", fallback: xaiResponses, body: `{"output_text":"ok","output":[]}`},
+		{id: "gemini", host: "generativelanguage.googleapis.com", path: "/v1beta/models/gemini-2.0-flash:generateContent", fallback: geminiEndpoint, body: `{"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}`},
+		{id: "mistral", host: "api.mistral.ai", path: "/v1/conversations", fallback: mistralConversations, body: `{"outputs":[{"type":"message.output","content":[{"type":"text","text":"ok"}]}]}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.id, func(t *testing.T) {
+			cfg := MapConfig{
+				KeySearchProviders:          tc.id,
+				providerAPIKeyConfig(tc.id): "test-key-" + tc.id,
+			}
+			var gotURL string
+			client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				gotURL = r.URL.String()
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     make(http.Header),
+					Body:       io.NopCloser(strings.NewReader(tc.body)),
+					Request:    r,
+				}, nil
+			})}
+			svc := newTestService(t, cfg, Options{HTTPClient: client})
+			_ = svc.Search(context.Background(), SearchParams{Query: "q"})
+			if gotURL == "" {
+				t.Fatal("provider was not called")
+			}
+			parsed, err := url.Parse(gotURL)
+			if err != nil {
+				t.Fatalf("parse endpoint %q: %v", gotURL, err)
+			}
+			if parsed.Host != tc.host || parsed.Path != tc.path {
+				t.Fatalf("default endpoint = %s%s, want %s%s", parsed.Host, parsed.Path, tc.host, tc.path)
+			}
+			p, ok := providerByID(tc.id)
+			if !ok {
+				t.Fatalf("provider %s not registered", tc.id)
+			}
+			found := false
+			for _, field := range p.Descriptor.Config {
+				if field.Key == providerBaseURLConfig(tc.id) {
+					found = true
+					if field.Fallback != tc.fallback {
+						t.Fatalf("descriptor base fallback = %q, want %q", field.Fallback, tc.fallback)
+					}
+				}
+			}
+			if !found {
+				t.Fatalf("provider %s declares no base URL fallback field", tc.id)
+			}
+		})
 	}
 }

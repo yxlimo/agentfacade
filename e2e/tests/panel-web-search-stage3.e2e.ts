@@ -28,7 +28,7 @@ import {
 } from './panel-web-tools.ts';
 import {
   KEY_OLLAMA_URL,
-  SEARCH_PROVIDER_IDS,
+  ALL_PROJECTED_PROVIDER_IDS,
   clearStage3ConfigQuietly,
   ensurePublicGateway,
   linkBarrier,
@@ -256,10 +256,10 @@ test('[WSE3-S1] ListWebToolProviders 全集与字段口径', async () => {
     const second = await listWebToolProviders();
 
     expect(Array.isArray(first)).toBe(true);
-    expect(first).toHaveLength(17);
+    expect(first).toHaveLength(22);
     const ids = first.map((item) => item.id);
-    expect(new Set(ids).size).toBe(17);
-    expect(new Set(ids)).toEqual(new Set(SEARCH_PROVIDER_IDS));
+    expect(new Set(ids).size).toBe(22);
+    expect(new Set(ids)).toEqual(new Set(ALL_PROJECTED_PROVIDER_IDS));
     expect(ids).not.toContain('http');
 
     for (const item of first) {

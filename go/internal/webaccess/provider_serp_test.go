@@ -49,18 +49,6 @@ func TestSERPSearchProvidersMatrix(t *testing.T) {
 			payload: `{"organic_results":[{"title":"SerpAPI Result","link":"https://allowed.test/serpapi","snippet":"serp snippet"}]}`,
 		},
 		{
-			id:        "serpbase",
-			wantTitle: "SerpBase Result",
-			check: func(t *testing.T, r *http.Request, body map[string]any) {
-				t.Helper()
-				q := r.URL.Query()
-				if r.Method != http.MethodGet || r.URL.Path != "/search" || q.Get("api_key") != "test-key-serpbase" || q.Get("engine") != "google" || q.Get("q") != "serp query" {
-					t.Errorf("serpbase method=%s path=%s query=%s", r.Method, r.URL.Path, r.URL.RawQuery)
-				}
-			},
-			payload: `{"results":[{"title":"SerpBase Result","url":"https://allowed.test/serpbase","snippet":"serp snippet"}]}`,
-		},
-		{
 			id:        "searchapi",
 			wantTitle: "SearchApi Result",
 			check: func(t *testing.T, r *http.Request, body map[string]any) {
@@ -71,80 +59,6 @@ func TestSERPSearchProvidersMatrix(t *testing.T) {
 				}
 			},
 			payload: `{"organic_results":[{"title":"SearchApi Result","link":"https://allowed.test/searchapi","snippet":"serp snippet"}]}`,
-		},
-		{
-			id:        "search1api",
-			wantTitle: "Search1API Result",
-			check: func(t *testing.T, r *http.Request, body map[string]any) {
-				t.Helper()
-				if r.Method != http.MethodPost || r.URL.Path != "/search" || r.Header.Get("Authorization") != "Bearer test-key-search1api" { // privacy:allow — synthetic test fixture
-					t.Errorf("search1api method=%s path=%s auth=%q", r.Method, r.URL.Path, r.Header.Get("Authorization"))
-				}
-				if body["query"] != "serp query" || body["num_results"].(float64) != 5 || body["search_service"] != "google" {
-					t.Errorf("search1api payload: %+v", body)
-				}
-			},
-			payload: `{"results":[{"title":"Search1API Result","url":"https://allowed.test/search1api","snippet":"serp snippet"}]}`,
-		},
-		{
-			id:        "serply",
-			wantTitle: "Serply Result",
-			check: func(t *testing.T, r *http.Request, body map[string]any) {
-				t.Helper()
-				if r.Method != http.MethodGet || r.URL.Path != "/v1/search" || r.Header.Get("X-Api-Key") != "test-key-serply" || r.URL.Query().Get("q") != "serp query" {
-					t.Errorf("serply method=%s path=%s key=%q q=%q", r.Method, r.URL.Path, r.Header.Get("X-Api-Key"), r.URL.Query().Get("q"))
-				}
-			},
-			payload: `{"results":[{"title":"Serply Result","url":"https://allowed.test/serply","snippet":"serp snippet"}]}`,
-		},
-		{
-			id:        "cloro",
-			wantTitle: "Cloro Result",
-			check: func(t *testing.T, r *http.Request, body map[string]any) {
-				t.Helper()
-				if r.Method != http.MethodPost || r.URL.Path != "/search" || r.Header.Get("Authorization") != "Bearer test-key-cloro" {
-					t.Errorf("cloro method=%s path=%s auth=%q", r.Method, r.URL.Path, r.Header.Get("Authorization"))
-				}
-				if body["query"] != "serp query" || body["engine"] != "google" {
-					t.Errorf("cloro payload: %+v", body)
-				}
-			},
-			payload: `{"results":[{"title":"Cloro Result","link":"https://allowed.test/cloro","snippet":"serp snippet"}]}`,
-		},
-		{
-			id:        "xcrawl",
-			wantTitle: "XCrawl Result",
-			check: func(t *testing.T, r *http.Request, body map[string]any) {
-				t.Helper()
-				q := r.URL.Query()
-				if r.Method != http.MethodGet || r.URL.Path != "/v1/search" || q.Get("api_key") != "test-key-xcrawl" || q.Get("query") != "serp query" || q.Get("limit") != "5" {
-					t.Errorf("xcrawl method=%s path=%s query=%s", r.Method, r.URL.Path, r.URL.RawQuery)
-				}
-			},
-			payload: `{"data":[{"title":"XCrawl Result","url":"https://allowed.test/xcrawl","description":"serp snippet"}]}`,
-		},
-		{
-			id:        "serpdive",
-			wantTitle: "SerpDive Result",
-			check: func(t *testing.T, r *http.Request, body map[string]any) {
-				t.Helper()
-				q := r.URL.Query()
-				if r.Method != http.MethodGet || r.URL.Path != "/search" || q.Get("api_key") != "test-key-serpdive" || q.Get("q") != "serp query" {
-					t.Errorf("serpdive method=%s path=%s query=%s", r.Method, r.URL.Path, r.URL.RawQuery)
-				}
-			},
-			payload: `{"organic_results":[{"title":"SerpDive Result","url":"https://allowed.test/serpdive","snippet":"serp snippet"}]}`,
-		},
-		{
-			id:        "outcrawl",
-			wantTitle: "Outcrawl Result",
-			check: func(t *testing.T, r *http.Request, body map[string]any) {
-				t.Helper()
-				if r.Method != http.MethodGet || r.URL.Path != "/v1/search" || r.Header.Get("Authorization") != "Bearer test-key-outcrawl" || r.URL.Query().Get("q") != "serp query" { // privacy:allow — synthetic test fixture
-					t.Errorf("outcrawl method=%s path=%s auth=%q q=%q", r.Method, r.URL.Path, r.Header.Get("Authorization"), r.URL.Query().Get("q"))
-				}
-			},
-			payload: `{"results":[{"title":"Outcrawl Result","url":"https://allowed.test/outcrawl","snippet":"serp snippet"}]}`,
 		},
 	}
 	for _, tc := range cases {

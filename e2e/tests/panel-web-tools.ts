@@ -380,8 +380,12 @@ export interface SearchResultEntry {
 }
 
 /** 从 web_search 的 structuredContent 里取第一条 query 的结果列表。 */
+/** 从 web_search 的 structuredContent 里取第一条 query 的结果（阶段 5 起含 answer/providers/error）。 */
 export function firstQueryResults(result: ToolCallResult): {
   query?: string;
+  answer?: string;
+  providers?: string[];
+  error?: string;
   results?: SearchResultEntry[];
 } {
   const structured = structuredContentOf(result);
@@ -396,9 +400,20 @@ export function firstQueryResults(result: ToolCallResult): {
       `structuredContent.queries 不是非空数组：${JSON.stringify(structured).slice(0, 300)}`
     );
   }
-  const first = queries[0] as { query?: string; results?: unknown };
+  const first = queries[0] as {
+    query?: string;
+    answer?: string;
+    providers?: unknown;
+    error?: string;
+    results?: unknown;
+  };
   return {
     query: first.query,
+    answer: first.answer,
+    providers: Array.isArray(first.providers)
+      ? (first.providers as string[])
+      : undefined,
+    error: first.error,
     results: Array.isArray(first.results)
       ? (first.results as SearchResultEntry[])
       : undefined,

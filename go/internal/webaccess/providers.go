@@ -20,8 +20,7 @@ var DefaultSearchProviders = [...]string{
 	"searchinfinity", "querit", "tavily", "firecrawl", "jina", "kagi",
 	"ollama", "perplexity", "gemini", "bocha", "duckduckgo",
 	"xai", "mistral",
-	"serper", "serpapi", "serpbase", "searchapi", "search1api", "serply",
-	"cloro", "xcrawl", "serpdive", "outcrawl",
+	"serper", "serpapi", "searchapi",
 }
 
 // DefaultFetchProviders is pi's DEFAULT_FETCH_PROVIDER_ORDER.
@@ -49,6 +48,13 @@ var unsupportedSearchProviders = map[string]bool{
 	// target-URL parameter wrapping the query, neither of which a plain
 	// query-parameter description can express
 	"brightdata": true,
+	// serpbase, search1api, serply, cloro, xcrawl, serpdive and outcrawl stay
+	// unsupported: their endpoint, auth placement and response shape have not
+	// been verified against a recorded real response, and a guessed
+	// declaration would register a provider that fails against the service.
+	// Re-enable each one only after recording its real protocol.
+	"serpbase": true, "search1api": true, "serply": true,
+	"cloro": true, "xcrawl": true, "serpdive": true, "outcrawl": true,
 }
 
 var providerRegistry = map[string]*Provider{}
@@ -350,64 +356,12 @@ var builtinSearchSeeds = map[string]builtinSearchSeed{
 		authIn:   AuthQuery,
 		authName: "api_key",
 	},
-	"serpbase": {
-		label:    "SerpBase",
-		baseURL:  serpbaseEndpoint,
-		apiKey:   true,
-		authIn:   AuthQuery,
-		authName: "api_key",
-	},
 	"searchapi": {
 		label:    "SearchApi",
 		baseURL:  searchapiEndpoint,
 		apiKey:   true,
 		authIn:   AuthQuery,
 		authName: "api_key",
-	},
-	"search1api": {
-		label:      "Search1API",
-		baseURL:    search1apiEndpoint,
-		apiKey:     true,
-		authIn:     AuthHeader,
-		authName:   "Authorization",
-		authPrefix: "Bearer ",
-	},
-	"serply": {
-		label:    "Serply",
-		baseURL:  serplyEndpoint,
-		apiKey:   true,
-		authIn:   AuthHeader,
-		authName: "X-Api-Key",
-	},
-	"cloro": {
-		label:      "Cloro",
-		baseURL:    cloroEndpoint,
-		apiKey:     true,
-		authIn:     AuthHeader,
-		authName:   "Authorization",
-		authPrefix: "Bearer ",
-	},
-	"xcrawl": {
-		label:    "XCrawl",
-		baseURL:  xcrawlEndpoint,
-		apiKey:   true,
-		authIn:   AuthQuery,
-		authName: "api_key",
-	},
-	"serpdive": {
-		label:    "SerpDive",
-		baseURL:  serpdiveEndpoint,
-		apiKey:   true,
-		authIn:   AuthQuery,
-		authName: "api_key",
-	},
-	"outcrawl": {
-		label:      "Outcrawl",
-		baseURL:    outcrawlEndpoint,
-		apiKey:     true,
-		authIn:     AuthHeader,
-		authName:   "Authorization",
-		authPrefix: "Bearer ",
 	},
 }
 

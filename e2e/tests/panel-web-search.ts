@@ -253,7 +253,30 @@ export const SEARCH_PROVIDER_IDS = [
 
 export type SearchProviderId = (typeof SEARCH_PROVIDER_IDS)[number];
 
-const PROVIDERS_WITH_API_KEY: readonly SearchProviderId[] = [
+/** 阶段 5 新增进目录的 5 家：xai/mistral 两家模型搜索 + 已核实接入的 serper/serpapi/searchapi 三家 SERP（其余 SERP 未核实，留在 unsupported，不投影）。 */
+export const STAGE5_NEW_PROVIDER_IDS = [
+  'xai',
+  'mistral',
+  'serper',
+  'serpapi',
+  'searchapi',
+] as const;
+
+/** 全部 22 家有 base/key 投影的搜索 provider（17 家既有 + 阶段 5 新增 5 家）。 */
+export const ALL_PROJECTED_PROVIDER_IDS: readonly string[] = [
+  ...SEARCH_PROVIDER_IDS,
+  ...STAGE5_NEW_PROVIDER_IDS,
+];
+
+/** 四家模型搜索 provider 的默认模型覆盖键（descriptor 声明，阶段 5 起投影）。 */
+export const MODEL_CONFIG_KEYS: readonly string[] = [
+  'WEB_TOOLS_OPENAI_MODEL',
+  'WEB_TOOLS_GEMINI_MODEL',
+  'WEB_TOOLS_XAI_MODEL',
+  'WEB_TOOLS_MISTRAL_MODEL',
+];
+
+const PROVIDERS_WITH_API_KEY: readonly string[] = [
   'openai',
   'exa',
   'brave',
@@ -268,10 +291,11 @@ const PROVIDERS_WITH_API_KEY: readonly SearchProviderId[] = [
   'perplexity',
   'gemini',
   'bocha',
+  ...STAGE5_NEW_PROVIDER_IDS,
 ];
 
 export function keyForProvider(
-  id: SearchProviderId,
+  id: SearchProviderId | string,
   kind: 'baseUrl' | 'apiKey'
 ): string {
   if (kind === 'baseUrl') {
@@ -283,27 +307,29 @@ export function keyForProvider(
 }
 
 export const PROJECTED_BASE_URL_KEYS: readonly string[] =
-  SEARCH_PROVIDER_IDS.map((id) => keyForProvider(id, 'baseUrl'));
+  ALL_PROJECTED_PROVIDER_IDS.map((id) => keyForProvider(id, 'baseUrl'));
 
 export const PROJECTED_API_KEY_KEYS: readonly string[] =
   PROVIDERS_WITH_API_KEY.map((id) => keyForProvider(id, 'apiKey'));
 
-/** 7 个仍带 WEB_TOOLS_ 前缀的基本项（不含 searxng/ollama 的 URL 键）。 */
+/** 8 个仍带 WEB_TOOLS_ 前缀的基本项（不含 searxng/ollama 的 URL 键；阶段 5 起含模型搜索超时键，字面值与 KEY_MODEL_SEARCH_TIMEOUT_MS 同值）。 */
 export const BASIC_WEB_TOOLS_PREFIX_KEYS: readonly string[] = [
   KEY_SEARCH_PROVIDERS,
   KEY_FETCH_PROVIDERS,
   KEY_SEARCH_TIMEOUT_MS_S2,
+  'WEB_TOOLS_MODEL_SEARCH_TIMEOUT_MS',
   KEY_FETCH_TIMEOUT_MS,
   KEY_MAX_RESULTS,
   KEY_FETCH_MAX_BYTES,
   KEY_ALLOW_PRIVATE_HOSTS,
 ];
 
-/** 10 个基本配置项（含非 WEB_TOOLS_ 前缀的 MCP_WEB_FETCH_ENABLED）。 */
+/** 11 个基本配置项（含非 WEB_TOOLS_ 前缀的 MCP_WEB_FETCH_ENABLED）。 */
 export const BASIC_CONFIG_KEYS: readonly string[] = [
   KEY_SEARCH_PROVIDERS,
   KEY_FETCH_PROVIDERS,
   KEY_SEARCH_TIMEOUT_MS_S2,
+  'WEB_TOOLS_MODEL_SEARCH_TIMEOUT_MS',
   KEY_FETCH_TIMEOUT_MS,
   KEY_MAX_RESULTS,
   KEY_FETCH_MAX_BYTES,
@@ -317,6 +343,7 @@ export const EXPECTED_WEB_TOOLS_PREFIX_KEYS: readonly string[] = [
   ...PROJECTED_BASE_URL_KEYS,
   ...PROJECTED_API_KEY_KEYS,
   ...BASIC_WEB_TOOLS_PREFIX_KEYS,
+  ...MODEL_CONFIG_KEYS,
 ];
 
 export async function clearStage2ConfigQuietly(): Promise<void> {
@@ -661,4 +688,246 @@ export async function restoreProbePluginOffQuietly(): Promise<void> {
   await setPluginStateWire(COLLISION_PLUGIN_ID, 'PLUGIN_STATE_OFF').catch(
     () => {}
   );
+}
+
+// ── 阶段 5：模型内搜索假源、SERP 体与新键清理 ───────────────────────────────────
+
+export const KEY_MODEL_SEARCH_TIMEOUT_MS = 'WEB_TOOLS_MODEL_SEARCH_TIMEOUT_MS';
+export const KEY_OPENAI_BASE_URL = 'WEB_TOOLS_OPENAI_BASE_URL';
+export const KEY_OPENAI_API_KEY = 'WEB_TOOLS_OPENAI_API_KEY';
+export const KEY_GEMINI_BASE_URL = 'WEB_TOOLS_GEMINI_BASE_URL';
+export const KEY_GEMINI_API_KEY = 'WEB_TOOLS_GEMINI_API_KEY';
+export const KEY_XAI_BASE_URL = 'WEB_TOOLS_XAI_BASE_URL';
+export const KEY_XAI_API_KEY = 'WEB_TOOLS_XAI_API_KEY';
+export const KEY_MISTRAL_BASE_URL = 'WEB_TOOLS_MISTRAL_BASE_URL';
+export const KEY_MISTRAL_API_KEY = 'WEB_TOOLS_MISTRAL_API_KEY';
+export const KEY_SERPER_BASE_URL = 'WEB_TOOLS_SERPER_BASE_URL';
+export const KEY_SERPER_API_KEY = 'WEB_TOOLS_SERPER_API_KEY';
+export const KEY_SERPAPI_BASE_URL = 'WEB_TOOLS_SERPAPI_BASE_URL';
+export const KEY_SERPAPI_API_KEY = 'WEB_TOOLS_SERPAPI_API_KEY';
+
+export const STAGE5_PROVIDER_IDS = ['openai', 'xai', 'gemini', 'mistral', 'serper', 'serpapi'] as const;
+
+/** §2.2 openai Responses 体：annotation 给 one 两次，action.sources 给 one+two。 */
+export const OPENAI_RESPONSES_BODY = {
+  output_text: 'E2E openai 答案',
+  output: [
+    {
+      type: 'message',
+      content: [
+        {
+          type: 'output_text',
+          text: 'E2E openai 答案',
+          annotations: [
+            { type: 'url_citation', url: 'https://openai.example.com/one', title: 'E2E openai-结果一' },
+            { type: 'url_citation', url: 'https://openai.example.com/one', title: 'E2E openai-结果一' },
+          ],
+        },
+      ],
+    },
+    {
+      type: 'web_search_call',
+      id: 'e2e_ws_1',
+      action: {
+        type: 'search',
+        sources: [
+          { type: 'url', url: 'https://openai.example.com/one', title: 'E2E openai-结果一' },
+          { type: 'url', url: 'https://openai.example.com/two', title: 'E2E openai-结果二' },
+        ],
+      },
+    },
+  ],
+};
+
+/** §2.2 xai Responses 体：无 annotation，只有 action.sources 与响应级 citations（首 URL 重复）。 */
+export const XAI_RESPONSES_BODY = {
+  output: [
+    {
+      type: 'message',
+      content: [{ type: 'output_text', text: 'E2E xai 答案', annotations: [] }],
+    },
+    {
+      type: 'web_search_call',
+      id: 'e2e_ws_xai_1',
+      action: {
+        type: 'search',
+        sources: [
+          { type: 'url', url: 'https://xai.example.com/one', title: 'E2E xai-结果一' },
+          { type: 'url', url: 'https://xai.example.com/two', title: 'E2E xai-结果二' },
+        ],
+      },
+    },
+  ],
+  citations: ['https://xai.example.com/one'],
+};
+
+/** §2.2 gemini Grounding 体：groundingChunks 三条（首条 URL 重复）。 */
+export const GEMINI_GROUNDING_BODY = {
+  candidates: [
+    {
+      content: { parts: [{ text: 'E2E gemini 答案' }] },
+      groundingMetadata: {
+        groundingChunks: [
+          { web: { uri: 'https://gemini.example.com/one', title: 'E2E gemini-结果一' } },
+          { web: { uri: 'https://gemini.example.com/two', title: 'E2E gemini-结果二' } },
+          { web: { uri: 'https://gemini.example.com/one', title: 'E2E gemini-结果一' } },
+        ],
+      },
+    },
+  ],
+};
+
+/** §2.2 mistral Conversations 体：message.output 答案 + tool_reference 三条（首条重复）。 */
+export const MISTRAL_CONVERSATIONS_BODY = {
+  outputs: [
+    {
+      type: 'message.output',
+      id: 'e2e_msg_1',
+      content: [{ type: 'text', text: 'E2E mistral 答案' }],
+    },
+    {
+      type: 'message.output',
+      id: 'e2e_ref_1',
+      content: [
+        { type: 'tool_reference', id: 'ref_1', url: 'https://mistral.example.com/one', title: 'E2E mistral-结果一', description: 'E2E mistral 摘要一' },
+        { type: 'tool_reference', id: 'ref_2', url: 'https://mistral.example.com/two', title: 'E2E mistral-结果二', description: 'E2E mistral 摘要二' },
+        { type: 'tool_reference', id: 'ref_3', url: 'https://mistral.example.com/one', title: 'E2E mistral-结果一', description: 'E2E mistral 摘要一' },
+      ],
+    },
+  ],
+};
+
+/** §2.2 answerOnly 体（S5 用）：有答案、无 annotation、无 sources。 */
+export const OPENAI_ANSWER_ONLY_BODY = {
+  output_text: 'E2E openai 无来源答案',
+  output: [
+    {
+      type: 'message',
+      content: [{ type: 'output_text', text: 'E2E openai 无来源答案' }],
+    },
+  ],
+};
+
+/** §2.2 empty 体（S5 用）：无答案、无来源。 */
+export const OPENAI_EMPTY_BODY = { output_text: '', output: [] as unknown[] };
+
+/** §2.3 serper 体：数组 organic。 */
+export const SERPER_FAKE_BODY = {
+  organic: [
+    { title: 'E2E SERP-结果一', link: 'https://serp.example.com/one', snippet: 'E2E SERP 摘要一' },
+    { title: 'E2E SERP-结果二', link: 'https://serp.example.com/two', snippet: 'E2E SERP 摘要二' },
+  ],
+};
+
+/** §2.3 serpapi 体：数组 organic_results。 */
+export const SERPAPI_FAKE_BODY = {
+  organic_results: [
+    { title: 'E2E SERP-结果一', link: 'https://serp.example.com/one', snippet: 'E2E SERP 摘要一' },
+    { title: 'E2E SERP-结果二', link: 'https://serp.example.com/two', snippet: 'E2E SERP 摘要二' },
+  ],
+};
+
+export type FakeModelMode = 'ok' | 'http500' | 'answerOnly' | 'empty';
+
+export interface FakeModelSource {
+  origin: string;
+  hits: FakeRestHit[];
+  setMode(mode: FakeModelMode): void;
+  setDelayMs(ms: number): void;
+  close(): Promise<void>;
+}
+
+/** 按路径后缀匹配（gemini 的 model 段不可预知），记录每次请求的完整面；支持模式切换与回包前延迟。 */
+export async function startFakeModelSource(opts: {
+  pathSuffix: string;
+  okBody: unknown;
+  answerOnlyBody?: unknown;
+  emptyBody?: unknown;
+  name?: string;
+}): Promise<FakeModelSource> {
+  let mode: FakeModelMode = 'ok';
+  let delayMs = 0;
+  const hits: FakeRestHit[] = [];
+  const source: FakeModelSource = {
+    origin: '',
+    hits,
+    setMode: (next) => { mode = next; },
+    setDelayMs: (ms) => { delayMs = ms; },
+    close: async () => {},
+  };
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk: Buffer) => chunks.push(chunk));
+    req.on('end', () => {
+      void (async () => {
+        const body = Buffer.concat(chunks).toString('utf8');
+        const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+        const query: Record<string, string> = {};
+        url.searchParams.forEach((value, key) => { query[key] = value; });
+        const headers: Record<string, string> = {};
+        for (const [name, value] of Object.entries(req.headers)) {
+          if (value === undefined) continue;
+          headers[name.toLowerCase()] = Array.isArray(value) ? value.join(', ') : String(value);
+        }
+        hits.push({ method: req.method ?? '', path: url.pathname, query, headers, body, at: Date.now() });
+        if (mode === 'http500') {
+          res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' });
+          res.end(`e2e fake ${opts.name ?? 'model'} failure`);
+          return;
+        }
+        if (!url.pathname.endsWith(opts.pathSuffix)) {
+          res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+          res.end('e2e fake model not found');
+          return;
+        }
+        if (delayMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+        }
+        const payload =
+          mode === 'answerOnly' ? (opts.answerOnlyBody ?? opts.okBody)
+          : mode === 'empty' ? (opts.emptyBody ?? opts.okBody)
+          : opts.okBody;
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(payload));
+      })();
+    });
+  });
+  server.unref();
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => resolve());
+  });
+  const address = server.address();
+  if (!address || typeof address === 'string') {
+    throw new Error(`假 ${opts.name ?? 'model'} 源没拿到端口`);
+  }
+  source.origin = `http://127.0.0.1:${address.port}`;
+  source.close = () =>
+    new Promise<void>((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+      server.closeAllConnections();
+    });
+  return source;
+}
+
+/** clearStage4 之上再清阶段 5 新键（xai/mistral/serper/serpapi base/key/aggregate + 模型搜索超时键），全部 catch。 */
+export async function clearStage5ConfigQuietly(): Promise<void> {
+  await clearStage4ConfigQuietly();
+  for (const key of [
+    KEY_MODEL_SEARCH_TIMEOUT_MS,
+    KEY_XAI_BASE_URL,
+    KEY_XAI_API_KEY,
+    KEY_MISTRAL_BASE_URL,
+    KEY_MISTRAL_API_KEY,
+    KEY_SERPER_BASE_URL,
+    KEY_SERPER_API_KEY,
+    KEY_SERPAPI_BASE_URL,
+    KEY_SERPAPI_API_KEY,
+    aggregateKeyForProvider('xai'),
+    aggregateKeyForProvider('mistral'),
+    aggregateKeyForProvider('serper'),
+    aggregateKeyForProvider('serpapi'),
+  ]) {
+    await clearConfigKey(key).catch(() => {});
+  }
 }

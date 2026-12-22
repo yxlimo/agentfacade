@@ -31,6 +31,7 @@ import {
   KEY_SEARCH_PROVIDERS,
   KEY_SEARXNG_URL,
   KEY_TAVILY_API_KEY,
+  MODEL_CONFIG_KEYS,
   PROJECTED_API_KEY_KEYS,
   PROJECTED_BASE_URL_KEYS,
   clearStage2ConfigQuietly,
@@ -111,18 +112,18 @@ test('[WSE2-S1] 目录投影全集与字段', async () => {
     // key 去重：任何 key 出现两次即红。
     expect(new Set(keys).size).toBe(keys.length);
 
-    // 全集：38 个期望键 + 至多一个历史遗留 duckduckgo API key（最多 39）。
-    expect(keys.length).toBeGreaterThanOrEqual(38);
-    expect(keys.length).toBeLessThanOrEqual(39);
+    // 全集：53 个期望键（阶段 5 后：base 22 + api-key 19 + 基本前缀 8 + _MODEL 4）+ 至多一个历史遗留 duckduckgo API key（最多 54）。
+    expect(keys.length).toBeGreaterThanOrEqual(53);
+    expect(keys.length).toBeLessThanOrEqual(54);
     const withoutLegacy = keys.filter(
       (key) => key !== KEY_DUCKDUCKGO_API_KEY_LEGACY
     );
     expect([...withoutLegacy].sort()).toEqual(
       [...EXPECTED_WEB_TOOLS_PREFIX_KEYS].sort()
     );
-    expect(new Set(withoutLegacy).size).toBe(38);
-    expect(PROJECTED_BASE_URL_KEYS.length).toBe(17);
-    expect(PROJECTED_API_KEY_KEYS.length).toBe(14);
+    expect(new Set(withoutLegacy).size).toBe(53);
+    expect(PROJECTED_BASE_URL_KEYS.length).toBe(22);
+    expect(PROJECTED_API_KEY_KEYS.length).toBe(19);
 
     for (const key of [
       ...PROJECTED_BASE_URL_KEYS,
@@ -185,8 +186,8 @@ test('[WSE2-S1] 目录投影全集与字段', async () => {
       expect(String(legacy.label ?? '').length).toBeGreaterThan(0);
     }
 
-    // 10 个基本配置项仍在（MCP_WEB_FETCH_ENABLED 非 WEB_TOOLS_ 前缀）。
-    expect(BASIC_CONFIG_KEYS.length).toBe(10);
+    // 11 个基本配置项仍在（MCP_WEB_FETCH_ENABLED 非 WEB_TOOLS_ 前缀；阶段 5 起含模型搜索超时键）。
+    expect(BASIC_CONFIG_KEYS.length).toBe(11);
     for (const key of BASIC_CONFIG_KEYS) {
       const item = itemByKey(items, key);
       expect(item.pluginId).toBe('web-tools');
@@ -194,6 +195,14 @@ test('[WSE2-S1] 目录投影全集与字段', async () => {
       expect(String(item.label ?? '').length).toBeGreaterThan(0);
     }
     expect(itemByKey(items, KEY_SEARCH_PROVIDERS).label).toBe('Web 搜索源');
+    // 四个 _MODEL 键同为 web-tools/gateway 投影、非 secret（阶段 5 descriptor 配置面）。
+    for (const key of MODEL_CONFIG_KEYS) {
+      const item = itemByKey(items, key);
+      expect(item.pluginId).toBe('web-tools');
+      expect(item.group).toBe('gateway');
+      expect(String(item.label ?? '').length).toBeGreaterThan(0);
+      expect(item.secret).not.toBe(true);
+    }
   } finally {
     await clearStage2ConfigQuietly();
   }

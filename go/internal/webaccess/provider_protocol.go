@@ -43,15 +43,26 @@ const (
 // carries what the panel and the credential injector need; the adapter only
 // carries the protocol shape and the fallback model.
 type ModelSearchAdapter struct {
-	Protocol     ModelSearchProtocol
-	DefaultModel string
+	Protocol        ModelSearchProtocol
+	DefaultModel    string
+	DefaultEndpoint string
+}
+
+// defaultString returns value when set, otherwise fallback. Model-search
+// adapters keep their protocol default endpoint here so a provider without a
+// configured base URL never inherits another provider's host.
+func defaultString(value, fallback string) string {
+	if strings.TrimSpace(value) != "" {
+		return value
+	}
+	return fallback
 }
 
 func init() {
-	registerProvider(ModelSearchAdapter{Protocol: ModelSearchOpenAIResponses, DefaultModel: defaultOpenAIModel}.provider(builtinSearchDescriptor("openai")))
-	registerProvider(ModelSearchAdapter{Protocol: ModelSearchGeminiGrounding, DefaultModel: defaultGeminiModel}.provider(builtinSearchDescriptor("gemini")))
-	registerProvider(ModelSearchAdapter{Protocol: ModelSearchOpenAIResponses, DefaultModel: "grok-3-mini"}.provider(builtinSearchDescriptor("xai")))
-	registerProvider(ModelSearchAdapter{Protocol: ModelSearchMistralConversations, DefaultModel: defaultMistralModel}.provider(builtinSearchDescriptor("mistral")))
+	registerProvider(ModelSearchAdapter{Protocol: ModelSearchOpenAIResponses, DefaultModel: defaultOpenAIModel, DefaultEndpoint: openaiResponses}.provider(builtinSearchDescriptor("openai")))
+	registerProvider(ModelSearchAdapter{Protocol: ModelSearchGeminiGrounding, DefaultModel: defaultGeminiModel, DefaultEndpoint: geminiEndpoint}.provider(builtinSearchDescriptor("gemini")))
+	registerProvider(ModelSearchAdapter{Protocol: ModelSearchOpenAIResponses, DefaultModel: "grok-3-mini", DefaultEndpoint: xaiResponses}.provider(builtinSearchDescriptor("xai")))
+	registerProvider(ModelSearchAdapter{Protocol: ModelSearchMistralConversations, DefaultModel: defaultMistralModel, DefaultEndpoint: mistralConversations}.provider(builtinSearchDescriptor("mistral")))
 }
 
 // provider turns the adapter into a registered provider. The model-search
@@ -109,7 +120,7 @@ func finishModelSearch(label string, resp SearchResponse) (SearchResponse, error
 func (a ModelSearchAdapter) searchOpenAIResponses(ctx context.Context, call ProviderCall, req SearchRequest) (SearchResponse, error) {
 	label := call.label()
 	model := a.resolveModel(ctx, call, req)
-	endpoint := call.BaseURL(ctx, openaiResponses)
+	endpoint := call.BaseURL(ctx, defaultString(a.DefaultEndpoint, openaiResponses))
 	if !strings.HasSuffix(strings.TrimRight(endpoint, "/"), "/responses") {
 		endpoint = joinURLPath(endpoint, "/responses")
 	}
@@ -153,7 +164,8 @@ func (a ModelSearchAdapter) searchOpenAIResponses(ctx context.Context, call Prov
 		return SearchResponse{}, err
 	}
 	if decoded.Error != nil && decoded.Error.Message != "" {
-		return SearchResponse{}, newProviderError(ProviderErrorInvalidResponse, label+" response error: "+decoded.Error.Message)
+		message := redactSecrets(decoded.Error.Message, providerRedactValues(ctx, call.svc, endpoint, map[string]any{"query": req.Query, "q": req.Query})...)
+		return SearchResponse{}, newProviderError(ProviderErrorInvalidResponse, label+" response error: "+message)
 	}
 	resp := SearchResponse{}
 	var texts []string
@@ -230,7 +242,7 @@ func sanitizeGeminiModel(model, fallback string) string {
 func (a ModelSearchAdapter) searchGeminiGrounding(ctx context.Context, call ProviderCall, req SearchRequest) (SearchResponse, error) {
 	label := call.label()
 	model := sanitizeGeminiModel(a.resolveModel(ctx, call, req), a.DefaultModel)
-	endpoint := strings.TrimRight(call.BaseURL(ctx, geminiEndpoint), "/")
+	endpoint := strings.TrimRight(call.BaseURL(ctx, defaultString(a.DefaultEndpoint, geminiEndpoint)), "/")
 	switch {
 	case strings.Contains(endpoint, "/models/"):
 		// Already a full model endpoint: keep it as configured.
@@ -300,7 +312,7 @@ func (a ModelSearchAdapter) searchGeminiGrounding(ctx context.Context, call Prov
 func (a ModelSearchAdapter) searchMistralConversations(ctx context.Context, call ProviderCall, req SearchRequest) (SearchResponse, error) {
 	label := call.label()
 	model := a.resolveModel(ctx, call, req)
-	endpoint := call.BaseURL(ctx, mistralConversations)
+	endpoint := call.BaseURL(ctx, defaultString(a.DefaultEndpoint, mistralConversations))
 	if !strings.HasSuffix(strings.TrimRight(endpoint, "/"), "/conversations") {
 		endpoint = joinURLPath(endpoint, "/conversations")
 	}
@@ -319,6 +331,7 @@ func (a ModelSearchAdapter) searchMistralConversations(ctx context.Context, call
 		return SearchResponse{}, newProviderError(ProviderErrorInvalidResponse, label+" response parse failed: "+err.Error())
 	}
 	if message := mistralErrorMessage(root); message != "" {
+		message = redactSecrets(message, providerRedactValues(ctx, call.svc, endpoint, map[string]any{"query": req.Query, "q": req.Query})...)
 		return SearchResponse{}, newProviderError(ProviderErrorInvalidResponse, label+" response error: "+message)
 	}
 	var texts []string
