@@ -1,0 +1,299 @@
+package admin
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+
+	adminv1 "agentfacade/gen/agentfacade/admin/v1"
+	"agentfacade/internal/store"
+	"agentfacade/internal/webaccess"
+)
+
+func boolPtr(v bool) *bool { return &v }
+
+func listWebToolProviders(t *testing.T, svc *service) []*adminv1.WebToolProvider {
+	t.Helper()
+	resp, err := svc.ListWebToolProviders(context.Background(), connect.NewRequest(&adminv1.ListWebToolProvidersRequest{}))
+	if err != nil {
+		t.Fatalf("ListWebToolProviders: %v", err)
+	}
+	return resp.Msg.GetProviders()
+}
+
+func webToolProviderByID(providers []*adminv1.WebToolProvider, id string) *adminv1.WebToolProvider {
+	for _, p := range providers {
+		if p.GetId() == id {
+			return p
+		}
+	}
+	return nil
+}
+
+func setWebToolProviderState(t *testing.T, svc *service, id string, enabled, aggregate *bool) {
+	t.Helper()
+	resp, err := svc.SetWebToolProviderState(context.Background(), connect.NewRequest(&adminv1.SetWebToolProviderStateRequest{
+		Id: id, Enabled: enabled, Aggregate: aggregate,
+	}))
+	if err != nil {
+		t.Fatalf("SetWebToolProviderState %s: %v", id, err)
+	}
+	if !resp.Msg.GetOk() {
+		t.Fatalf("SetWebToolProviderState %s not ok: %q", id, resp.Msg.GetMessage())
+	}
+}
+
+func buddyErrorCode(t *testing.T, err error) (connect.Code, string) {
+	t.Helper()
+	var ce *connect.Error
+	if !errors.As(err, &ce) {
+		t.Fatalf("want connect error, got %T %v", err, err)
+	}
+	return ce.Code(), ce.Meta().Get(buddyErrorHeader)
+}
+
+func TestWebToolProvidersListEnableAggregateAndOrder(t *testing.T) {
+	svc, st := seedConfigSvc(t)
+	ctx := context.Background()
+
+	descriptors := webaccess.SearchProviderDescriptors()
+	providers := listWebToolProviders(t, svc)
+	if len(providers) != len(descriptors) {
+		t.Fatalf("providers = %d, want catalog %d", len(providers), len(descriptors))
+	}
+	for i, d := range descriptors {
+		if providers[i].GetId() != d.ID || providers[i].GetLabel() != d.Label {
+			t.Fatalf("providers[%d] = %s/%s, want catalog %s/%s", i, providers[i].GetId(), providers[i].GetLabel(), d.ID, d.Label)
+		}
+		if providers[i].GetEnabled() || providers[i].GetOrder() != 0 || providers[i].GetAggregate() {
+			t.Fatalf("providers[%d] (%s) should start disabled, got %+v", i, d.ID, providers[i])
+		}
+	}
+
+	setWebToolProviderState(t, svc, "brave", boolPtr(true), nil)
+	setWebToolProviderState(t, svc, "tavily", boolPtr(true), nil)
+	providers = listWebToolProviders(t, svc)
+	if providers[0].GetId() != "brave" || providers[0].GetOrder() != 1 || !providers[0].GetAggregate() {
+		t.Fatalf("first provider = %+v, want brave order 1 aggregate true", providers[0])
+	}
+	if providers[1].GetId() != "tavily" || providers[1].GetOrder() != 2 || len(providers[1].GetCapabilities()) == 0 {
+		t.Fatalf("second provider = %+v, want tavily order 2 with capabilities", providers[1])
+	}
+
+	// Aggregation is its own switch on an enabled provider.
+	setWebToolProviderState(t, svc, "brave", nil, boolPtr(false))
+	brave := webToolProviderByID(listWebToolProviders(t, svc), "brave")
+	if !brave.GetEnabled() || brave.GetAggregate() || brave.GetOrder() != 1 {
+		t.Fatalf("brave after aggregate off = %+v, want enabled order 1 aggregate false", brave)
+	}
+
+	// Disabling removes the provider from the aggregation set, so a later
+	// re-enable without an explicit aggregate value stays opted out.
+	setWebToolProviderState(t, svc, "brave", boolPtr(false), nil)
+	brave = webToolProviderByID(listWebToolProviders(t, svc), "brave")
+	if brave.GetEnabled() || brave.GetAggregate() || brave.GetOrder() != 0 {
+		t.Fatalf("brave after disable = %+v, want disabled order 0 aggregate false", brave)
+	}
+	setWebToolProviderState(t, svc, "brave", boolPtr(true), nil)
+	brave = webToolProviderByID(listWebToolProviders(t, svc), "brave")
+	if !brave.GetEnabled() || brave.GetAggregate() || brave.GetOrder() != 2 {
+		t.Fatalf("brave after re-enable = %+v, want enabled order 2 aggregate still false", brave)
+	}
+	setWebToolProviderState(t, svc, "brave", nil, boolPtr(true))
+	brave = webToolProviderByID(listWebToolProviders(t, svc), "brave")
+	if !brave.GetAggregate() {
+		t.Fatalf("brave after explicit aggregate on = %+v, want aggregate true", brave)
+	}
+
+	// The Web 搜索源 config item resolves the same key, so it shows the
+	// panel order without anyone editing it by hand.
+	if err := st.UpsertPluginRow(ctx, store.PluginRow{
+		ID: WebToolsPluginID, Source: "test:web-tools", State: "active", Manifest: "{}", UpdatedAt: time.Now(),
+	}); err != nil {
+		t.Fatalf("登记 web-tools: %v", err)
+	}
+	item := configByKey(listConfigItems(t, svc))[webaccess.KeySearchProviders]
+	if item == nil {
+		t.Fatal("WEB_TOOLS_SEARCH_PROVIDERS missing from ListConfig")
+	}
+	if item.GetValue() != "tavily,brave" {
+		t.Fatalf("WEB_TOOLS_SEARCH_PROVIDERS = %q, want %q", item.GetValue(), "tavily,brave")
+	}
+}
+
+func TestWebToolProvidersEnvWinsOverDB(t *testing.T) {
+	svc, _ := seedConfigSvc(t)
+	t.Setenv(webaccess.KeySearchProviders, "exa")
+	t.Setenv(webaccess.ProviderAggregateConfigKey("exa"), "false")
+	exa := webToolProviderByID(listWebToolProviders(t, svc), "exa")
+	if exa == nil || !exa.GetEnabled() || exa.GetOrder() != 1 || exa.GetAggregate() {
+		t.Fatalf("exa from env = %+v, want enabled order 1 aggregate false", exa)
+	}
+}
+
+func TestSetWebToolProviderStateUnknownID(t *testing.T) {
+	svc, _ := seedConfigSvc(t)
+	for _, id := range []string{"", "nope"} {
+		_, err := svc.SetWebToolProviderState(context.Background(), connect.NewRequest(&adminv1.SetWebToolProviderStateRequest{
+			Id: id, Enabled: boolPtr(true),
+		}))
+		if err == nil {
+			t.Fatalf("id %q should fail", id)
+		}
+		code, buddy := buddyErrorCode(t, err)
+		if code != connect.CodeInvalidArgument || buddy != codeWebToolProviderUnknown {
+			t.Fatalf("id %q error = code %v buddy %q, want invalid argument + %s", id, code, buddy, codeWebToolProviderUnknown)
+		}
+	}
+}
+
+func TestSetWebToolProviderOrderValidation(t *testing.T) {
+	svc, _ := seedConfigSvc(t)
+	for _, id := range []string{"brave", "tavily", "exa"} {
+		setWebToolProviderState(t, svc, id, boolPtr(true), nil)
+	}
+	resp, err := svc.SetWebToolProviderOrder(context.Background(), connect.NewRequest(&adminv1.SetWebToolProviderOrderRequest{
+		Ids: []string{"exa", "brave", "tavily"},
+	}))
+	if err != nil || !resp.Msg.GetOk() {
+		t.Fatalf("valid order: err=%v resp=%+v", err, resp.Msg)
+	}
+	providers := listWebToolProviders(t, svc)
+	if providers[0].GetId() != "exa" || providers[1].GetId() != "brave" || providers[2].GetId() != "tavily" {
+		t.Fatalf("order after reorder = %s,%s,%s", providers[0].GetId(), providers[1].GetId(), providers[2].GetId())
+	}
+
+	invalid := map[string][]string{
+		"duplicate": {"exa", "exa", "brave"},
+		"missing":   {"exa", "brave"},
+		"unknown":   {"exa", "brave", "nope"},
+		"disabled":  {"exa", "brave", "duckduckgo"},
+		"empty":     {},
+		"blank":     {"exa", "", "tavily"},
+	}
+	for name, ids := range invalid {
+		_, err := svc.SetWebToolProviderOrder(context.Background(), connect.NewRequest(&adminv1.SetWebToolProviderOrderRequest{Ids: ids}))
+		if err == nil {
+			t.Fatalf("%s: order %v should fail", name, ids)
+		}
+		code, buddy := buddyErrorCode(t, err)
+		if code != connect.CodeInvalidArgument || buddy != codeWebToolProviderOrderInvalid {
+			t.Fatalf("%s: error = code %v buddy %q, want invalid argument + %s", name, code, buddy, codeWebToolProviderOrderInvalid)
+		}
+	}
+	providers = listWebToolProviders(t, svc)
+	if providers[0].GetId() != "exa" {
+		t.Fatalf("failed orders must not change state, first = %s", providers[0].GetId())
+	}
+}
+
+type failingConfigStore struct {
+	*store.Store
+}
+
+func (failingConfigStore) SetConfigValue(context.Context, string, string) error {
+	return errors.New("boom")
+}
+
+func TestWebToolProviderWriteFailed(t *testing.T) {
+	_, st := seedConfigSvc(t)
+	svc := &service{deps: Server{Token: "test", Providers: failingConfigStore{st}}}
+	_, err := svc.SetWebToolProviderState(context.Background(), connect.NewRequest(&adminv1.SetWebToolProviderStateRequest{
+		Id: "tavily", Enabled: boolPtr(true),
+	}))
+	if err == nil {
+		t.Fatal("write failure should error")
+	}
+	code, buddy := buddyErrorCode(t, err)
+	if code != connect.CodeInternal || buddy != codeWebToolProviderWriteFailed {
+		t.Fatalf("error = code %v buddy %q, want internal + %s", code, buddy, codeWebToolProviderWriteFailed)
+	}
+}
+
+// The two optional fields are independent: setting only aggregate on a
+// disabled provider stores the flag without enabling it, and setting
+// neither field changes nothing.
+func TestSetWebToolProviderStateAggregateOnlyAndNoop(t *testing.T) {
+	svc, _ := seedConfigSvc(t)
+
+	setWebToolProviderState(t, svc, "brave", nil, boolPtr(false))
+	brave := webToolProviderByID(listWebToolProviders(t, svc), "brave")
+	if brave.GetEnabled() || brave.GetOrder() != 0 || brave.GetAggregate() {
+		t.Fatalf("brave after aggregate-only off = %+v, want still disabled", brave)
+	}
+	setWebToolProviderState(t, svc, "brave", nil, boolPtr(true))
+	brave = webToolProviderByID(listWebToolProviders(t, svc), "brave")
+	if brave.GetEnabled() || brave.GetAggregate() {
+		t.Fatalf("brave after aggregate-only on while disabled = %+v, want still disabled and not aggregating", brave)
+	}
+
+	// Both fields in one request apply together.
+	setWebToolProviderState(t, svc, "brave", boolPtr(true), boolPtr(true))
+	brave = webToolProviderByID(listWebToolProviders(t, svc), "brave")
+	if !brave.GetEnabled() || !brave.GetAggregate() || brave.GetOrder() != 1 {
+		t.Fatalf("brave after enable+aggregate = %+v, want enabled order 1 aggregate true", brave)
+	}
+
+	// Neither field: a no-op that leaves enabled state and order untouched.
+	setWebToolProviderState(t, svc, "brave", nil, nil)
+	setWebToolProviderState(t, svc, "tavily", nil, nil)
+	brave = webToolProviderByID(listWebToolProviders(t, svc), "brave")
+	tavily := webToolProviderByID(listWebToolProviders(t, svc), "tavily")
+	if !brave.GetEnabled() || !brave.GetAggregate() || brave.GetOrder() != 1 {
+		t.Fatalf("brave after noop = %+v, want unchanged", brave)
+	}
+	if tavily.GetEnabled() || tavily.GetOrder() != 0 {
+		t.Fatalf("tavily after noop = %+v, want still disabled", tavily)
+	}
+}
+
+// The aggregation keys are not projected into ListConfig, but SetConfig
+// must still accept and clear every one of them: cleanup paths clear
+// through SetConfig, and an unknown-key refusal there would silently
+// leave the old flag behind.
+func TestSetConfigAcceptsAggregateKeys(t *testing.T) {
+	svc, _ := seedConfigSvc(t)
+	ctx := context.Background()
+	setWebToolProviderState(t, svc, "tavily", boolPtr(true), nil)
+
+	setConfig := func(key, value string, clear bool) bool {
+		t.Helper()
+		resp, err := svc.SetConfig(ctx, connect.NewRequest(&adminv1.SetConfigRequest{
+			Key: key, Value: value, Clear: clear,
+		}))
+		if err != nil {
+			t.Fatalf("SetConfig %s: %v", key, err)
+		}
+		return resp.Msg.GetOk()
+	}
+
+	aggKey := webaccess.ProviderAggregateConfigKey("tavily")
+	if !setConfig(aggKey, "false", false) {
+		t.Fatalf("SetConfig %s=false should be accepted", aggKey)
+	}
+	if tavily := webToolProviderByID(listWebToolProviders(t, svc), "tavily"); tavily.GetAggregate() {
+		t.Fatalf("tavily after SetConfig aggregate=false = %+v, want aggregate false", tavily)
+	}
+	if !setConfig(aggKey, "", true) {
+		t.Fatalf("SetConfig clear %s should be accepted", aggKey)
+	}
+	if tavily := webToolProviderByID(listWebToolProviders(t, svc), "tavily"); !tavily.GetAggregate() {
+		t.Fatalf("tavily after clear = %+v, want aggregate back to unset default true", tavily)
+	}
+
+	for _, d := range webaccess.SearchProviderDescriptors() {
+		key := webaccess.ProviderAggregateConfigKey(d.ID)
+		if !setConfig(key, "false", false) {
+			t.Fatalf("SetConfig %s should be accepted", key)
+		}
+		if !setConfig(key, "", true) {
+			t.Fatalf("SetConfig clear %s should be accepted", key)
+		}
+	}
+	if setConfig("WEB_TOOLS_NOPE_AGGREGATE", "false", false) {
+		t.Fatal("unknown aggregate key should be refused")
+	}
+}

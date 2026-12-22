@@ -109,7 +109,7 @@ func (s *Service) SearchAvailable(ctx context.Context) bool {
 		if !ok {
 			continue
 		}
-		if p.available(ctx, s.callFor(ctx, p)).Available {
+		if s.aggregateEnabled(ctx, id) && p.available(ctx, s.callFor(ctx, p)).Available {
 			return true
 		}
 	}

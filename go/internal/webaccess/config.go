@@ -43,6 +43,14 @@ func providerBaseURLConfig(id string) string {
 	return "WEB_TOOLS_" + strings.ToUpper(id) + "_BASE_URL"
 }
 
+// ProviderAggregateConfigKey is the config key that decides whether one
+// provider participates in the aggregated web_search call. The admin panel
+// writes it through the same key the dispatch reads, so the two faces can
+// never disagree about where the setting lives.
+func ProviderAggregateConfigKey(id string) string {
+	return "WEB_TOOLS_" + strings.ToUpper(id) + "_AGGREGATE"
+}
+
 // Service owns search provider dispatch and web_fetch execution.
 type Service struct {
 	opts        Options
@@ -195,6 +203,13 @@ func parseProviderList(raw string) []string {
 func (s *Service) enabledSearchProviders(ctx context.Context) []string {
 	raw, _ := s.configLookup(ctx, KeySearchProviders)
 	return parseProviderList(raw)
+}
+
+// aggregateEnabled reports whether one enabled provider participates in the
+// aggregated web_search call. Unset means enabled providers participate, so
+// configurations written before the panel switch existed keep their meaning.
+func (s *Service) aggregateEnabled(ctx context.Context, id string) bool {
+	return s.configBool(ctx, ProviderAggregateConfigKey(id), true)
 }
 
 func (s *Service) enabledFetchProviders(ctx context.Context) []string {

@@ -13,6 +13,7 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { ConfigItemsTable } from '@/features/config/config-items'
 import { useSetPluginCheckinEnabled } from '@/features/open-platforms/api'
+import { WebSearchSourcesSection } from '@/features/quota-plugins/web-search-sources'
 import {
   PluginCapability,
   type ConfigItem,
@@ -52,6 +53,7 @@ export function PluginSettingsButton({
   const [open, setOpen] = useState(false)
   const setCheckin = useSetPluginCheckinEnabled()
   const hasCheckin = plugin.capabilities.includes(PluginCapability.BENEFITS)
+  const isWebTools = plugin.id === 'web-tools'
   const label = t('quotaPlugins.settingsAria', { label: plugin.label })
 
   return (
@@ -101,6 +103,8 @@ export function PluginSettingsButton({
               />
             </div>
           ) : null}
+          {isWebTools ? <WebSearchSourcesSection /> : null}
+
 
           {loading ? (
             <LoadingState label={t('quotaPlugins.settingsLoading')} />

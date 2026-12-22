@@ -211,6 +211,19 @@ func noQueryMessage(p SearchParams) string {
 // fires when nothing at all can run.
 func (s *Service) aggregateProviders(ctx context.Context) ([]*Provider, error) {
 	enabled := s.enabledSearchProviders(ctx)
+	// Only providers the panel marked for aggregation take part in the
+	// concurrent call; an enabled provider with aggregation off stays
+	// configured but is not invoked by web_search.
+	participating := make([]string, 0, len(enabled))
+	for _, id := range enabled {
+		if s.aggregateEnabled(ctx, id) {
+			participating = append(participating, id)
+		}
+	}
+	if len(enabled) > 0 && len(participating) == 0 {
+		return nil, fmt.Errorf("No enabled search provider participates in aggregation. Enable aggregation for at least one of: %s", strings.Join(enabled, ", "))
+	}
+	enabled = participating
 	implemented := make([]*Provider, 0, len(enabled))
 	for _, id := range enabled {
 		if p, ok := providerByID(id); ok {

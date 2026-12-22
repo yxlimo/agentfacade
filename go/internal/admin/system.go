@@ -500,6 +500,11 @@ func (s *service) SetConfig(
 	}
 	def, known := userSettingByKey[key]
 	if !known {
+		// 聚合键归面板开关管、不进 ListConfig，但 SetConfig 必须能写能清：
+		// 清理路径写不进去会静默失败，留下一份看不见的旧状态
+		def, known = aggregateSettingDefForKey(key)
+	}
+	if !known {
 		return connect.NewResponse(&adminv1.SetConfigResponse{
 			Ok: false, PendingRestart: pendingRestartOf(ctx, st),
 			Message: fmt.Sprintf("无法识别的配置项：%s", key),

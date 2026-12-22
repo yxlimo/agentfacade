@@ -814,7 +814,7 @@ test('[WSE3-S10] 面板 RPC 失败不伪造成功', async ({ app, screen, browse
 
     await enableSwitch(dialog, searxngLabel).click();
     await expect(
-      screen.getByText('e2e forced provider state failure')
+      screen.getByText(/e2e forced provider state failure/)
     ).toBeVisible();
     intercept = false;
 

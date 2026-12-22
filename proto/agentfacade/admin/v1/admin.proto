@@ -431,6 +431,47 @@ message SetConfigResponse {
   string message = 3;
 }
 
+
+// ── Web 搜索源 ──────────────────────────────────────────────────────────────
+
+// 一个已实现的搜索 provider 在面板里的启用与聚合状态
+// enabled 与 order 以 WEB_TOOLS_SEARCH_PROVIDERS 为准
+// aggregate 以 WEB_TOOLS_<ID>_AGGREGATE 为准，未设置时已启用的 provider 默认参与聚合
+message WebToolProvider {
+  string id = 1;
+  string label = 2;
+  repeated string capabilities = 3;
+  bool enabled = 4;
+  bool aggregate = 5;
+  // 1-based，仅在 enabled=true 时非零；0 表示未启用
+  int32 order = 6;
+}
+
+message ListWebToolProvidersRequest {}
+
+message ListWebToolProvidersResponse {
+  repeated WebToolProvider providers = 1;
+}
+
+message SetWebToolProviderStateRequest {
+  string id = 1;
+  optional bool enabled = 2;
+  optional bool aggregate = 3;
+}
+
+message SetWebToolProviderStateResponse {
+  bool ok = 1;
+  string message = 2;
+}
+
+message SetWebToolProviderOrderRequest {
+  repeated string ids = 1;
+}
+
+message SetWebToolProviderOrderResponse {
+  bool ok = 1;
+  string message = 2;
+}
 // 网关前门的 API KEY：调用方在 Authorization: Bearer 或 x-api-key 里携带。
 // 设置页在「是否开启 API KEY 验证」下面填写/生成这一个 KEY。
 message GetGatewayAPIKeyRequest {}
@@ -1758,6 +1799,9 @@ service AdminService {
 
   rpc ListConfig(ListConfigRequest) returns (ListConfigResponse);
   rpc SetConfig(SetConfigRequest) returns (SetConfigResponse);
+  rpc ListWebToolProviders(ListWebToolProvidersRequest) returns (ListWebToolProvidersResponse);
+  rpc SetWebToolProviderState(SetWebToolProviderStateRequest) returns (SetWebToolProviderStateResponse);
+  rpc SetWebToolProviderOrder(SetWebToolProviderOrderRequest) returns (SetWebToolProviderOrderResponse);
   rpc GetGatewayAPIKey(GetGatewayAPIKeyRequest) returns (GetGatewayAPIKeyResponse);
   rpc SetGatewayAPIKey(SetGatewayAPIKeyRequest) returns (SetGatewayAPIKeyResponse);
   rpc GenerateGatewayAPIKey(GenerateGatewayAPIKeyRequest) returns (GenerateGatewayAPIKeyResponse);
