@@ -5881,7 +5881,6 @@ export const PluginCapability = {
 
   /**
    * 导出任意 mcpTransform* 钩子（MCP 变换插件，清单另带 mcpTransform 描述）。
-   * 导出任意 mcpTransform* 钩子（MCP 变换插件，清单另带 mcpTransform 描述）。
    *
    * @generated from enum value: PLUGIN_CAPABILITY_MCP_TRANSFORM = 8;
    */

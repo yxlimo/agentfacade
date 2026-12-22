@@ -420,7 +420,6 @@ const (
 	// 导出 mcpAuthHeaders（MCP 上游认证插件，清单另带 mcpAuth 描述）。
 	PluginCapability_PLUGIN_CAPABILITY_MCP_AUTH PluginCapability = 7
 	// 导出任意 mcpTransform* 钩子（MCP 变换插件，清单另带 mcpTransform 描述）。
-	// 导出任意 mcpTransform* 钩子（MCP 变换插件，清单另带 mcpTransform 描述）。
 	PluginCapability_PLUGIN_CAPABILITY_MCP_TRANSFORM PluginCapability = 8
 	// 导出 webSearch.search（Web 搜索供应商插件，清单另带 webSearch/configFields/auth 描述）。
 	PluginCapability_PLUGIN_CAPABILITY_WEB_SEARCH PluginCapability = 9

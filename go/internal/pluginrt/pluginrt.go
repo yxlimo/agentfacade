@@ -80,7 +80,6 @@ type Manifest struct {
 	McpAuth *McpAuthManifest `json:"mcpAuth,omitempty"`
 	// McpTransform is the mcpTransform plugin registration surface (design
 	// §4.3): present exactly when the module exports a transform hook.
-	// McpTransform is the mcpTransform plugin registration surface (design
 	// §4.3): present exactly when the module exports a transform hook.
 	McpTransform *McpTransformManifest `json:"mcpTransform,omitempty"`
 	// WebSearch is the web-search provider registration surface: present
@@ -170,6 +169,91 @@ func (m Manifest) isSecretConfigKey(key string) bool {
 	return false
 }
 
+// declaredConfigField looks up one declared configFields entry by key. The
+// second result is false when the manifest declares no such field, which is
+// what turns an undeclared key into a denied read for configFields plugins.
+func (m Manifest) declaredConfigField(key string) (ConfigFieldManifest, bool) {
+	for _, f := range m.ConfigFields {
+		if f.Key == key {
+			return f, true
+		}
+	}
+	return ConfigFieldManifest{}, false
+}
+
+// secretConfigKeys lists every key whose value must never cross into any
+// plugin runtime: declared secret fields plus every field an auth rule
+// injects (the same set isSecretConfigKey protects for the owning plugin,
+// collected here for the host-wide registry that protects every plugin).
+func (m Manifest) secretConfigKeys() []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(key string) {
+		if key != "" && !seen[key] {
+			seen[key] = true
+			out = append(out, key)
+		}
+	}
+	for _, f := range m.ConfigFields {
+		if f.Secret {
+			add(f.Key)
+		}
+	}
+	for _, rule := range m.Auth {
+		add(rule.Field)
+	}
+	return out
+}
+
+// configGroupsAllow applies the manifest's configGroups prefix/key
+// whitelist: a group matches when its prefix is a prefix of the key or its
+// key equals the requested key exactly. A manifest without configGroups
+// allows nothing here; callers decide what that absence means for legacy
+// plugins versus webSearch plugins.
+func (m Manifest) configGroupsAllow(key string) bool {
+	for _, raw := range m.ConfigGroups {
+		var rule struct {
+			Prefix string `json:"prefix"`
+			Key    string `json:"key"`
+		}
+		if json.Unmarshal(raw, &rule) != nil {
+			continue
+		}
+		if rule.Prefix != "" && strings.HasPrefix(key, rule.Prefix) {
+			return true
+		}
+		if rule.Key != "" && key == rule.Key {
+			return true
+		}
+	}
+	return false
+}
+
+// globalSecretConfigKeys is the host-wide secret registry host.config.get
+// consults after a plugin's own whitelist passes: every loaded plugin's
+// secret/auth keys plus the host-owned secret keys the binary injects via
+// HostOptions.SecretConfigKeys (built-in gateway provider keys). Config
+// storage is keyed by name only, so one plugin's secret key names the same
+// stored value for every plugin — the registry is what stops a plugin with
+// no whitelist of its own from reading another plugin's credential, or a
+// built-in provider key, by name.
+func (h *Host) globalSecretConfigKeys() map[string]bool {
+	out := map[string]bool{}
+	for _, key := range h.opts.SecretConfigKeys {
+		if key != "" {
+			out[key] = true
+		}
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for _, e := range h.byID {
+		for _, key := range e.plugin.Manifest.secretConfigKeys() {
+			out[key] = true
+		}
+	}
+	return out
+}
+
 // State is a plugin's load state.
 type State string
 
@@ -197,7 +281,6 @@ const (
 	// login flow and the per-request header/refresh hooks, and the MCP proxy
 	// selects it by this capability only.
 	CapMcpAuth Capability = "mcp_auth"
-	// CapMcpTransform marks a plugin exporting any mcpTransform* hook.
 	// CapMcpTransform marks a plugin exporting any mcpTransform* hook.
 	CapMcpTransform Capability = "mcp_transform"
 	// CapWebSearch marks a plugin exporting webSearch.search. It is kept
@@ -271,6 +354,13 @@ type HostOptions struct {
 	// key. nil makes config.get return null. (Additive field; the
 	// config wiring lands with the admin/store packages.)
 	ConfigGet func(ctx context.Context, pluginID, key string) (json.RawMessage, error)
+	// SecretConfigKeys names host-owned secret config keys (the built-in
+	// gateway provider keys) that no plugin may read through
+	// host.config.get, whatever its manifest declares. The binary fills
+	// this from the built-in provider descriptors; tests can inject
+	// synthetic keys. Plugin-declared secrets join the same registry
+	// automatically at scan time.
+	SecretConfigKeys []string
 	// Logger receives host.log.* and host diagnostics.
 	Logger *slog.Logger
 	// Now backs host.now(); nil means time.Now. It exists so test hosts can

@@ -86,6 +86,34 @@ func SearchProviderDescriptors() []ProviderDescriptor {
 	return out
 }
 
+// SecretConfigKeys lists every built-in provider config key whose stored
+// value is a credential: descriptor fields declared secret plus every
+// field an auth rule injects. The plugin host registers these keys so no
+// plugin can read a gateway-owned credential through host.config.get —
+// the values stay usable by the built-in providers that own them.
+func SecretConfigKeys() []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(key string) {
+		if key != "" && !seen[key] {
+			seen[key] = true
+			out = append(out, key)
+		}
+	}
+	for _, d := range SearchProviderDescriptors() {
+		for _, f := range d.Config {
+			if f.Secret {
+				add(f.Key)
+			}
+		}
+		for _, rule := range d.Auth {
+			add(rule.Field)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // callFor builds the per-call handle for one provider: config access, the
 // declared auth rules and the search timeout all come from the Service.
 func (s *Service) callFor(ctx context.Context, p *Provider) ProviderCall {

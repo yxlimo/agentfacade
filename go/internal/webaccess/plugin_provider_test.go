@@ -66,8 +66,8 @@ func TestPluginProviderSearchThroughService(t *testing.T) {
 	})
 
 	res := svc.Search(context.Background(), SearchParams{
-		Query:      "alpha query",
-		NumResults: 1,
+		Query:        "alpha query",
+		NumResults:   1,
 		DomainFilter: []string{"example.com"},
 	})
 	if res.IsError {
@@ -272,5 +272,57 @@ func TestPluginProviderIDConflictBuiltinWinsTheLookup(t *testing.T) {
 	p, ok := lookup["tavily"]
 	if !ok || p.Descriptor.Label == "Fake Tavily" {
 		t.Fatalf("lookup tavily = %+v ok=%v, want the built-in to win", p, ok)
+	}
+}
+
+// The failure summary is where an operator learns which source broke: a
+// plugin provider's row must show its descriptor label like every
+// built-in row shows its table label, never the bare provider id the
+// built-in label table cannot resolve. Both summary shapes are pinned:
+// the all-failed error list and the Provider errors section of a
+// partially successful aggregate answer.
+func TestPluginProviderFailureSummaryUsesDescriptorLabel(t *testing.T) {
+	failing := &fakePluginCaller{fn: func(context.Context, SearchRequest) (json.RawMessage, error) {
+		return nil, errors.New("boom")
+	}}
+	svc := synthPluginService(t, failing, MapConfig{
+		KeySearchProviders: "synth-search",
+		"SYNTH_API_KEY":    "sk-synth-TESTONLY", // privacy:allow synthetic test secret
+	})
+	res := svc.Search(context.Background(), SearchParams{Query: "q"})
+	if !res.IsError {
+		t.Fatalf("Search with only a failing plugin provider should error, got %+v", res.StructuredContent)
+	}
+	if !strings.Contains(res.Error, "Synth Search:") {
+		t.Fatalf("all-failed summary = %q, want the descriptor label Synth Search", res.Error)
+	}
+	if strings.Contains(res.Error, "synth-search:") {
+		t.Fatalf("all-failed summary fell back to the bare provider id: %q", res.Error)
+	}
+
+	ok := &fakePluginCaller{fn: func(context.Context, SearchRequest) (json.RawMessage, error) {
+		return json.RawMessage(`{"answer":"other answer"}`), nil
+	}}
+	svc2 := newTestService(t, MapConfig{
+		KeySearchProviders: "synth-search,other-search",
+		"SYNTH_API_KEY":    "sk-synth-TESTONLY", // privacy:allow synthetic test secret
+	}, Options{
+		PluginProviders: func() []Provider {
+			return []Provider{
+				NewPluginProvider(synthPluginDescriptor(), "synthplugin", failing),
+				NewPluginProvider(ProviderDescriptor{ID: "other-search", Label: "Other Search"}, "otherplugin", ok),
+			}
+		},
+	})
+	res2 := svc2.Search(context.Background(), SearchParams{Query: "q"})
+	if res2.IsError {
+		t.Fatalf("partial-failure Search returned error: %s", res2.Error)
+	}
+	text := contentText(res2)
+	if !strings.Contains(text, "- **Synth Search:**") {
+		t.Fatalf("partial-failure text missing the descriptor label row:\n%s", text)
+	}
+	if strings.Contains(text, "- **synth-search:**") {
+		t.Fatalf("partial-failure text fell back to the bare provider id:\n%s", text)
 	}
 }

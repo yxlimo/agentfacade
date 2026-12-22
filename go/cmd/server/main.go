@@ -157,6 +157,7 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 		AllowInternal: true, // local upstreams in dev/smoke; prod allowlist tightens later
 	}
 	hostOpts.ConfigGet = pluginConfigGet(st, func() *pluginrt.Host { return host })
+	hostOpts.SecretConfigKeys = webaccess.SecretConfigKeys()
 	var tableStates map[string]pluginrt.State
 	if st != nil {
 		// GAP-3: plugins read their account-scoped state through
@@ -173,18 +174,18 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 		log.Warn("plugin scan failed; static forwarding only", "error", serr.Error())
 	} else {
 		log.Info("plugins scanned", "count", len(host.List()))
-	// Plugin search providers join the directory through a live bridge
-	// function, so enabling, disabling or reloading a webSearch plugin is
-	// visible to the very next web_search call without a restart.
-	bridge := newPluginSearchBridge(host, log)
-	webTools.SetPluginProviders(bridge.Providers)
-	for _, pid := range bridge.QuarantineConflicts(context.Background()) {
-		if st != nil {
-			if err := st.SetPluginRowState(context.Background(), pid, string(pluginrt.StateOff)); err != nil {
-				log.Warn("plugin web-search conflict row state persist failed", "plugin", pid, "error", err.Error())
+		// Plugin search providers join the directory through a live bridge
+		// function, so enabling, disabling or reloading a webSearch plugin is
+		// visible to the very next web_search call without a restart.
+		bridge := newPluginSearchBridge(host, log)
+		webTools.SetPluginProviders(bridge.Providers)
+		for _, pid := range bridge.QuarantineConflicts(context.Background()) {
+			if st != nil {
+				if err := st.SetPluginRowState(context.Background(), pid, string(pluginrt.StateOff)); err != nil {
+					log.Warn("plugin web-search conflict row state persist failed", "plugin", pid, "error", err.Error())
+				}
 			}
 		}
-	}
 	}
 	// Catalog wiring: the host answers forward-existence (a platform row
 	// whose plugin only exports quota/login must stay on the static
@@ -1177,7 +1178,7 @@ func seedActivePluginPlatforms(ctx context.Context, st *store.Store, host *plugi
 // the next request.
 func pluginConfigGet(st *store.Store, hostOf func() *pluginrt.Host) func(ctx context.Context, pluginID, key string) (json.RawMessage, error) {
 	return func(ctx context.Context, pluginID, key string) (json.RawMessage, error) {
-		if !pluginConfigKeyAllowed(manifestOfHost(hostOf(), pluginID), key) {
+		if !pluginConfigKeyAllowed(hostOf(), pluginID, key) {
 			return nil, nil
 		}
 		if v, ok := os.LookupEnv(key); ok && v != "" {
@@ -1216,13 +1217,91 @@ func manifestOfHost(host *pluginrt.Host, pluginID string) pluginrt.Manifest {
 	return pluginrt.Manifest{}
 }
 
-// pluginConfigKeyAllowed applies one plugin manifest's configGroups
-// declaration. A plugin that declares no configGroups stays unrestricted
-// (matching the old “no vendor section” default).
-func pluginConfigKeyAllowed(manifest pluginrt.Manifest, key string) bool {
-	if len(manifest.ConfigGroups) == 0 {
-		return true
+// pluginConfigKeyAllowed decides whether the host may resolve key for
+// pluginID through the ConfigGet callback. This callback serves two
+// callers with opposite needs: host.config.get (JS-visible, gated again
+// inside pluginrt) and host-side auth injection, which must resolve the
+// plugin's own declared secret fields while JS never may. The pluginrt
+// gate blocks JS from secrets before this callback runs, so letting a
+// plugin's own declared fields through here is what keeps injection
+// working without handing the value to plugin code.
+//
+// The whitelist itself mirrors the pluginrt manifest rules:
+//
+//   - a plugin declaring configFields resolves only its declared fields
+//     (injection needs the secret ones; undeclared keys never resolve).
+//   - a webSearch plugin without configFields resolves only its
+//     configGroups whitelist, and with neither declaration resolves
+//     nothing — it must never fall into the legacy unrestricted branch.
+//   - any other plugin with configGroups keeps that whitelist; a plugin
+//     with neither declaration keeps the legacy unrestricted default,
+//     which existing plugins such as mcp-oauth depend on for their
+//     MCP_OAUTH_* keys.
+//
+// Past the plugin's own whitelist, the host-wide secret registry still
+// applies: a key another loaded plugin declares secret, or a built-in
+// gateway provider key (webaccess.SecretConfigKeys), never resolves for
+// gateway provider key (webaccess.SecretConfigKeys), never resolves — even
+// when a plugin declares the same key in its own configFields/auth, because
+// host-side auth injection would otherwise let a plugin exfiltrate the
+// gateway credential to its allowedHosts. Only a plugin's own distinct
+// fields resolve for its own auth injection.
+func pluginConfigKeyAllowed(host *pluginrt.Host, pluginID, key string) bool {
+	if strings.TrimSpace(key) == "" {
+		return false
 	}
+	manifest := manifestOfHost(host, pluginID)
+	if len(manifest.ConfigFields) > 0 {
+		declared := false
+		for _, field := range manifest.ConfigFields {
+			if field.Key == key {
+				declared = true
+				break
+			}
+		}
+		if !declared {
+			return false
+		}
+	} else if manifest.WebSearch != nil {
+		if len(manifest.ConfigGroups) == 0 || !configGroupsAllow(manifest, key) {
+			return false
+		}
+	} else if len(manifest.ConfigGroups) > 0 && !configGroupsAllow(manifest, key) {
+		return false
+	}
+	// Global secret registry: other plugins' declared secrets and the
+	// built-in gateway provider keys are never resolvable cross-plugin,
+	// even for a legacy plugin whose own whitelist is unrestricted.
+	if host != nil {
+		for _, p := range host.List() {
+			if p.Manifest.ID == pluginID {
+				continue
+			}
+			for _, field := range p.Manifest.ConfigFields {
+				if field.Secret && field.Key == key {
+					return false
+				}
+			}
+			for _, rule := range p.Manifest.Auth {
+				if rule.Field == key {
+					return false
+				}
+			}
+		}
+	}
+	for _, secretKey := range webaccess.SecretConfigKeys() {
+		if secretKey == key {
+			return false
+		}
+	}
+	return true
+}
+
+// configGroupsAllow applies one manifest's configGroups prefix/key
+// whitelist. It is the main-package twin of the pluginrt gate: both
+// layers enforce the same manifest declaration so neither a direct
+// ConfigGet caller nor the JS surface can widen it.
+func configGroupsAllow(manifest pluginrt.Manifest, key string) bool {
 	for _, raw := range manifest.ConfigGroups {
 		var rule struct {
 			Prefix string `json:"prefix"`

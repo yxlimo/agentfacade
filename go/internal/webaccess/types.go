@@ -19,7 +19,6 @@ type Config interface {
 }
 
 // Options injects all external dependencies so tests stay offline.
-// Options injects all external dependencies so tests stay offline.
 type Options struct {
 	Config      Config
 	HTTPClient  *http.Client

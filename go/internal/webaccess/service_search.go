@@ -27,7 +27,12 @@ type searchedAggregate struct {
 
 type providerFailure struct {
 	Provider string
-	Err      string
+	// Label is the provider descriptor's display label captured at failure
+	// time: plugin providers are not in the built-in label table, so the
+	// failure summary must carry the descriptor label itself instead of
+	// falling back to the bare provider id.
+	Label string
+	Err   string
 }
 
 // Search executes web_search across one or more queries. Query concurrency is
@@ -244,7 +249,7 @@ func (s *Service) aggregateProviders(ctx context.Context) ([]*Provider, error) {
 		}
 		reason := availability.Reason
 		if reason == "" {
-			reason = providerLabelOf(p.Descriptor.ID) + ": not available"
+			reason = descriptorLabelOf(p.Descriptor) + ": not available"
 		}
 		reasons = append(reasons, reason)
 	}
@@ -290,7 +295,7 @@ func (s *Service) runAggregate(ctx context.Context, query string, req SearchRequ
 	failures := make([]providerFailure, 0)
 	for _, sl := range slots {
 		if sl.err != nil {
-			failures = append(failures, providerFailure{Provider: sl.provider.Descriptor.ID, Err: sl.err.Error()})
+			failures = append(failures, providerFailure{Provider: sl.provider.Descriptor.ID, Label: descriptorLabelOf(sl.provider.Descriptor), Err: sl.err.Error()})
 			continue
 		}
 		successes = append(successes, sl)
@@ -345,7 +350,7 @@ func (s *Service) runAggregate(ctx context.Context, query string, req SearchRequ
 	if len(failures) > 0 {
 		lines := make([]string, 0, len(failures))
 		for _, f := range failures {
-			lines = append(lines, "- **"+providerLabelOf(f.Provider)+":** "+f.Err)
+			lines = append(lines, "- **"+f.label()+":** "+f.Err)
 		}
 		answerSections = append(answerSections, "## Provider errors\n\n"+strings.Join(lines, "\n"))
 	}
@@ -365,10 +370,31 @@ func truncateHits(hits []SearchHit, limit int) []SearchHit {
 	return hits[:limit]
 }
 
+// descriptorLabelOf resolves one provider's display label from its own
+// descriptor, falling back to the built-in label table only when the
+// descriptor carries no label. Plugin providers never enter the built-in
+// table, so routing their failure rows through the table alone printed
+// the bare provider id where every other source shows its label.
+func descriptorLabelOf(d ProviderDescriptor) string {
+	if d.Label != "" {
+		return d.Label
+	}
+	return providerLabelOf(d.ID)
+}
+
+// label resolves the display label for one recorded failure, preferring
+// the descriptor label captured when the failure was recorded.
+func (f providerFailure) label() string {
+	if f.Label != "" {
+		return f.Label
+	}
+	return providerLabelOf(f.Provider)
+}
+
 func formatProviderFailures(failures []providerFailure) string {
 	lines := make([]string, 0, len(failures))
 	for _, f := range failures {
-		lines = append(lines, providerLabelOf(f.Provider)+": "+f.Err)
+		lines = append(lines, f.label()+": "+f.Err)
 	}
 	return strings.Join(lines, "\n  - ")
 }

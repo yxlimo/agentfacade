@@ -379,14 +379,32 @@ func (c *callHolder) doFetch(ctx context.Context, m Manifest, rawURL string, opt
 		return moejs.Null(), fmt.Errorf("host.http.fetch: request body too large (%d > %d bytes)", len(opts.body), maxFetchReqBody)
 	}
 	secrets := c.authSecretValues(ctx, m)
+	// The scrub set widens the resolved values with their prefixed
+	// injection forms: an upstream that echoes back the exact header or
+	// query value it received (prefix included) must not re-enter plugin
+	// code, so every surface below — errors, headers, body — scrubs
+	// against this set, never the bare secrets alone.
+	scrubSet := make(map[string]string, len(secrets)*2)
+	for field, secret := range secrets {
+		scrubSet[field] = secret
+	}
+	for _, rule := range m.Auth {
+		if secret, ok := secrets[rule.Field]; ok && secret != "" && rule.Prefix != "" {
+			scrubSet[rule.Field+"#prefixed"] = rule.Prefix + secret
+		}
+	}
 	urlStr := rawURL
 	for hop := 0; ; hop++ {
 		u, err := url.Parse(urlStr)
 		if err != nil {
-			return moejs.Null(), fmt.Errorf("host.http.fetch: bad url: %s", scrubSecretValues(err.Error(), secrets))
+			return moejs.Null(), fmt.Errorf("host.http.fetch: bad url: %s", scrubSecretValues(err.Error(), scrubSet))
 		}
 		if err := c.host.checkURL("host.http.fetch", m, u); err != nil {
-			return moejs.Null(), err
+			// checkURL errors quote the refused host, and a redirect
+			// Location can carry an injected credential into that host
+			// text, so the refusal takes the same scrubbing as every
+			// other error leaving this primitive.
+			return moejs.Null(), fmt.Errorf("%s", scrubSecretValues(err.Error(), scrubSet))
 		}
 		var body io.Reader
 		if len(opts.body) > 0 {
@@ -394,7 +412,7 @@ func (c *callHolder) doFetch(ctx context.Context, m Manifest, rawURL string, opt
 		}
 		req, err := http.NewRequestWithContext(ctx, opts.method, urlStr, body)
 		if err != nil {
-			return moejs.Null(), fmt.Errorf("host.http.fetch: %s", scrubSecretValues(err.Error(), secrets))
+			return moejs.Null(), fmt.Errorf("host.http.fetch: %s", scrubSecretValues(err.Error(), scrubSet))
 		}
 		for k, v := range opts.headers {
 			req.Header.Set(k, v)
@@ -418,7 +436,7 @@ func (c *callHolder) doFetch(ctx context.Context, m Manifest, rawURL string, opt
 		}
 		resp, err := c.host.client.Do(req)
 		if err != nil {
-			return moejs.Null(), c.fetchErrScrubbed(err, secrets)
+			return moejs.Null(), c.fetchErrScrubbed(err, scrubSet)
 		}
 		if isRedirect(resp.StatusCode) && !opts.manualRedirect {
 			loc := resp.Header.Get("Location")
@@ -429,7 +447,7 @@ func (c *callHolder) doFetch(ctx context.Context, m Manifest, rawURL string, opt
 			}
 			next, err := u.Parse(loc)
 			if err != nil {
-				return moejs.Null(), fmt.Errorf("host.http.fetch: bad redirect: %s", scrubSecretValues(err.Error(), secrets))
+				return moejs.Null(), fmt.Errorf("host.http.fetch: bad redirect: %s", scrubSecretValues(err.Error(), scrubSet))
 			}
 			urlStr = next.String()
 			if resp.StatusCode == http.StatusSeeOther || resp.StatusCode == http.StatusFound || resp.StatusCode == http.StatusMovedPermanently {
@@ -444,17 +462,17 @@ func (c *callHolder) doFetch(ctx context.Context, m Manifest, rawURL string, opt
 		defer func() { resp.Body.Close() }()
 		data, err := io.ReadAll(io.LimitReader(resp.Body, maxFetchBody+1))
 		if err != nil {
-			return moejs.Null(), c.fetchErrScrubbed(err, secrets)
+			return moejs.Null(), c.fetchErrScrubbed(err, scrubSet)
 		}
 		if len(data) > maxFetchBody {
 			return moejs.Null(), fmt.Errorf("host.http.fetch: response body too large (>%d bytes)", maxFetchBody)
 		}
 		// The upstream can echo the injected credential back in its body:
 		// scrub before the text crosses into plugin code.
-		bodyText := scrubSecretValues(string(data), secrets)
+		bodyText := scrubSecretValues(string(data), scrubSet)
 		return c.rt.FromGo(map[string]any{
 			"status":   resp.StatusCode,
-			"headers":  headerMap(resp.Header),
+			"headers":  headerMapScrubbed(resp.Header, scrubSet),
 			"body":     bodyText,
 			"bodyText": bodyText,
 		})
@@ -549,6 +567,17 @@ func scrubSecretValues(text string, secrets map[string]string) string {
 			continue
 		}
 		out = strings.ReplaceAll(out, secret, "[redacted]")
+		// An upstream or a redirect Location can echo the credential back
+		// URL-encoded (query injection encodes the value it received), so
+		// the escaped spellings of the same secret are scrubbed too —
+		// otherwise the encoded form crosses into plugin code untouched
+		// even though it decodes straight back to the credential.
+		if escaped := url.QueryEscape(secret); escaped != secret {
+			out = strings.ReplaceAll(out, escaped, "[redacted]")
+		}
+		if escaped := url.PathEscape(secret); escaped != secret {
+			out = strings.ReplaceAll(out, escaped, "[redacted]")
+		}
 	}
 	return out
 }
@@ -566,6 +595,18 @@ func headerMap(h http.Header) map[string]string {
 	out := make(map[string]string, len(h))
 	for k, vs := range h {
 		out[strings.ToLower(k)] = strings.Join(vs, ", ")
+	}
+	return out
+}
+
+// headerMapScrubbed is headerMap with secret scrubbing on every value:
+// response headers cross into plugin code exactly like the body does, and
+// an upstream echoing the injected credential in a header must meet the
+// same redaction instead of bypassing it through the headers field.
+func headerMapScrubbed(h http.Header, secrets map[string]string) map[string]string {
+	out := headerMap(h)
+	for key, value := range out {
+		out[key] = scrubSecretValues(value, secrets)
 	}
 	return out
 }
@@ -758,6 +799,9 @@ func (c *callHolder) configGet(r *moejs.Realm, args []moejs.Value) (moejs.Value,
 	if c.entry.plugin.Manifest.isSecretConfigKey(key) {
 		return moejs.Null(), nil
 	}
+	if !c.configKeyReadableByPlugin(key) {
+		return moejs.Null(), nil
+	}
 	get := c.host.opts.ConfigGet
 	if get == nil {
 		return moejs.Null(), nil
@@ -771,6 +815,60 @@ func (c *callHolder) configGet(r *moejs.Realm, args []moejs.Value) (moejs.Value,
 		return moejs.Null(), nil
 	}
 	return jv, nil
+}
+
+// configKeyReadableByPlugin decides whether this plugin may read key
+// through host.config.get at all. The manifest is the whitelist:
+//
+//   - a plugin declaring configFields may read only its declared
+//     non-secret fields; undeclared keys answer null. Its declared
+//     secrets are already refused by isSecretConfigKey above, and the
+//     host still resolves them host-side for auth injection.
+//   - a webSearch plugin without configFields may read only what its
+//     configGroups whitelist names; with neither declaration it reads
+//     nothing, so a search plugin can never fall into the legacy
+//     unrestricted branch and pull a gateway or another plugin's key.
+//   - any other plugin with configGroups keeps that prefix/key
+//     whitelist, and a plugin with neither declaration keeps the legacy
+//     unrestricted default (existing plugins such as mcp-oauth read
+//     their MCP_OAUTH_* keys this way).
+//
+// Every branch then passes the host-wide secret registry: a key any
+// loaded plugin declares secret (or the host registers as a built-in
+// gateway secret) answers null even when a whitelist would have allowed
+// it, because config storage is keyed by name only and the same row
+// would otherwise hand one plugin's credential to another.
+func (c *callHolder) configKeyReadableByPlugin(key string) bool {
+	m := c.entry.plugin.Manifest
+	if field, declared := m.declaredConfigField(key); declared {
+		if field.Secret {
+			return false
+		}
+	} else if len(m.ConfigFields) > 0 {
+		return false
+	} else if m.WebSearch != nil || c.hasCapability(CapWebSearch) {
+		if len(m.ConfigGroups) == 0 || !m.configGroupsAllow(key) {
+			return false
+		}
+	} else if len(m.ConfigGroups) > 0 && !m.configGroupsAllow(key) {
+		return false
+	}
+	if c.host.globalSecretConfigKeys()[key] {
+		return false
+	}
+	return true
+}
+
+// hasCapability reports whether this plugin's normalized export set carries
+// one capability. The entry snapshot is immutable after publication, so
+// reading it needs no lock.
+func (c *callHolder) hasCapability(cap Capability) bool {
+	for _, have := range c.entry.caps {
+		if have == cap {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *callHolder) logFn(level string) moejs.NativeFunc {
