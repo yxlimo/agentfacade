@@ -19,12 +19,12 @@
 //
 // 每个用例自己收尾：删发布模型与平台、删 MCP 服务器（连带账号凭据）、关假上游、删
 // 临时插件目录。共享一份库，用例串行跑。
-import { mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect } from 'e2e';
 import type { Screen } from 'e2e';
 import { test } from '@e2e-dev/web';
-import { adminRpc, dropQuietly, waitUntil } from './panel.ts';
+import { adminRpc, dataDir, dropQuietly, publishedModel, waitUntil } from './panel.ts';
 import { clearConfigKey, gatewayRequest, setConfigValue } from './panel-web-tools.ts';
 import { clearWebSearchConfigQuietly, startFakeSearxngSource } from './panel-web-search.ts';
 import {
@@ -39,9 +39,12 @@ import {
   adminAuthorization,
   chooseChatModel,
   dropChatModelQuietly,
+  clearChatEffectiveOverrideQuietly,
   dropMcpServerQuietly,
   expandToolCard,
+  expandProcessPanel,
   frameJson,
+  processPanelExpanded,
   lastToolCallHit,
   openChatPage,
   pageText,
@@ -83,6 +86,7 @@ async function cleanupSeed(options: {
   mcp: boolean;
 }): Promise<void> {
   await dropChatModelQuietly(options.modelId);
+  await clearChatEffectiveOverrideQuietly(options.platformId);
   await dropQuietly(options.platformId);
   if (options.mcp) await dropMcpServerQuietly(CHAT_MCP_SERVER);
 }
@@ -96,6 +100,20 @@ function mcpToolCall(args: unknown = { text: 'ping-e2e' }): {
   return { id: 'call_e2e_mcp_1', name: CHAT_MCP_TOOL_NAME, args };
 }
 
+
+/** 服务端会话列表（真实入口 GET /admin/chat/sessions）。 */
+async function listChatSessions(): Promise<Array<{ id: string; title: string }>> {
+  const reply = await gatewayRequest({
+    path: '/admin/chat/sessions',
+    method: 'GET',
+    headers: { authorization: adminAuthorization() },
+  });
+  expect(reply.status).toBe(200);
+  const listed = JSON.parse(reply.body) as {
+    sessions?: Array<{ id: string; title: string }>;
+  };
+  return listed.sessions ?? [];
+}
 // ── 1. 后端契约（真实入口；UI 用例的前置证明） ───────────────────────────────
 
 test('聊天流后端契约：工具调用经真入口打到 /mcp/<server>，工具结果带回第二轮，SSE 事件与密钥都不外泄', async () => {
@@ -265,16 +283,20 @@ test('聊天页入口与模型选择：侧栏恒有「聊天」，未选模型�
 // ── 3. 文本流 + 工具调用 + 最终回答（浏览器） ───────────────────────────────
 
 test('聊天文本流 + MCP 工具调用 + 最终回答：工具卡显示工具名/参数/结果，第二轮请求带上工具结果', async ({ app, screen, browser }) => {
-  const model = await startFakeChatModel((turn) =>
-    turn.index === 0
-      ? {
-          kind: 'tool',
-          text: '我先查一下。',
-          calls: [mcpToolCall()],
-          usage: { prompt_tokens: 11, completion_tokens: 5, total_tokens: 16 },
-        }
-      : { kind: 'text', text: '最终回答：工具说 echo:ping-e2e' },
-  );
+  const model = await startFakeChatModel(async (turn) => {
+    if (turn.index === 0) {
+      return {
+        kind: 'tool',
+        text: '我先查一下。',
+        reasoning: '推理E2E：用户想要 ping-e2e',
+        calls: [mcpToolCall()],
+        usage: { prompt_tokens: 11, completion_tokens: 5, total_tokens: 16 },
+      };
+    }
+    // 第二轮故意停顿：这期间消息还在 running，过程面板应展开着（结束后才折叠）。
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    return { kind: 'text', text: '最终回答：工具说 echo:ping-e2e' };
+  });
   const mcp = await startFakeChatMcp();
   try {
     await seedChatModel({
@@ -289,15 +311,37 @@ test('聊天文本流 + MCP 工具调用 + 最终回答：工具卡显示工具�
     await chooseChatModel(screen, browser, MODEL_ID);
     await sendChatMessage(screen, '请用工具查 ping');
 
-    // 工具卡默认折叠：先只等最终回答出现（卡片 summary 上看得见工具名），
-    // 断言卡片初始是折叠的，再点开它核参数/结果真的在页面上。
+    // 运行中（第二轮停顿窗口）：过程面板展开，推理与工具名都可见。
+    await waitUntil(async () => (await processPanelExpanded(browser)) === true);
+    await waitUntil(async () => {
+      const text = await pageText(browser);
+      return text.includes('推理E2E：用户想要 ping-e2e') && text.includes(CHAT_MCP_TOOL_NAME);
+    });
+
+    // 结束后：最终回答出现，过程面板自动折叠，推理与工具卡内容从页面上收起
+    //（只保留用户消息、面板标题与最后的文本报告）。
     await waitUntil(async () => (await pageText(browser)).includes('最终回答：工具说 echo:ping-e2e'));
+    await waitUntil(async () => (await processPanelExpanded(browser)) === false);
+    const collapsedText = await pageText(browser);
+    expect(collapsedText).not.toContain('推理E2E：用户想要 ping-e2e');
+    expect(collapsedText).not.toContain(CHAT_MCP_TOOL_NAME);
+    expect(collapsedText).toContain('请用工具查 ping');
+
+    // 点过程面板标题展开：推理与工具卡再现；工具卡仍是默认折叠的 details，
+    // 再点开它核参数/结果真的在页面上。
+    await expandProcessPanel(screen);
+    await waitUntil(async () => (await processPanelExpanded(browser)) === true);
     expect(await toolCardOpen(browser, CHAT_MCP_TOOL_NAME)).toBe(false);
     await expandToolCard(screen, CHAT_MCP_TOOL_NAME);
     await waitUntil(async () => toolCardOpen(browser, CHAT_MCP_TOOL_NAME));
     await waitUntil(async () => {
       const text = await pageText(browser);
-      return text.includes(CHAT_MCP_TOOL_NAME) && text.includes('ping-e2e') && text.includes('echo:ping-e2e');
+      return (
+        text.includes('推理E2E：用户想要 ping-e2e') &&
+        text.includes(CHAT_MCP_TOOL_NAME) &&
+        text.includes('ping-e2e') &&
+        text.includes('echo:ping-e2e')
+      );
     });
 
     // 模型在第一轮被真的问过：tools 里声明了这条 MCP 工具、模型按它点了工具。
@@ -368,10 +412,13 @@ test('聊天内置插件工具：plugin_write_file 真的落盘、plugin_read_fi
     await chooseChatModel(screen, browser, MODEL_ID);
     await sendChatMessage(screen, '把插件探针跑一遍');
 
-    // 页面：三条工具卡的工具名与结果都在，最终回答也在。
-    // 页面：三条工具卡默认折叠（summary 上只看得见工具名），最终回答先出现；
-    // 再逐个点开卡片核结果——read 的回读内容与 reload 的插件快照都在折叠体里。
+    // 结束后过程面板自动折叠：三张工具卡都收在面板里（只留面板标题与最终回答），
+    // 先断言折叠，再点标题展开，逐个点开卡片核结果——read 的回读内容与 reload
+    // 的插件快照都在折叠体里。
     await waitUntil(async () => (await pageText(browser)).includes('插件工具都跑完了'));
+    await waitUntil(async () => (await processPanelExpanded(browser)) === false);
+    await expandProcessPanel(screen);
+    await waitUntil(async () => (await processPanelExpanded(browser)) === true);
     for (const name of ['plugin_write_file', 'plugin_read_file', 'plugin_reload']) {
       expect(await toolCardOpen(browser, name), `${name} 工具卡初始应折叠`).toBe(false);
       await expandToolCard(screen, name);
@@ -623,8 +670,9 @@ test('聊天工具注册表新契约：默认含 web_fetch、配好搜索源含 
   }
 });
 
-test('聊天页新布局：输入框下方右侧工具条（模型/思考档位/上下文字符数/发送）、Markdown 渲染、会话标签切换与服务端列表', async ({ app, screen, browser }) => {
-  const MARKDOWN_TEXT = '前文 **加粗E2E标记** 后文\n\n- 列表项E2E';
+test('聊天页新布局：输入框下方右侧工具条（模型/思考档位/上下文用量/发送）、Markdown 渲染、会话标签切换与服务端列表', async ({ app, screen, browser }) => {
+  const MARKDOWN_TEXT =
+    '前文 **加粗E2E标记** 后文 https://markdown.example.com/e2e-link\n\n| 列一E2E | 列二E2E |\n| --- | --- |\n| 格一E2E | 格二E2E |\n\n- 列表项E2E';
   const model = await startFakeChatModel((turn) =>
     turn.index === 0
       ? { kind: 'text', text: MARKDOWN_TEXT }
@@ -635,49 +683,68 @@ test('聊天页新布局：输入框下方右侧工具条（模型/思考档位/
       modelId: MODEL_ID,
       platformId: PLATFORM_ID,
       upstreamBase: model.base,
-      effortOptions: ['low', 'high'],
+      effectiveEffortOptions: ['medium', 'max'],
+      effectiveContextWindow: 1_000_000,
     });
 
+
+    // 前置条件钉住：发布行旧字段为空，effective 是目录喂进去的档位与 1M 上下文。
+    // 下面的下拉与上下文分母若从旧字段取，这里就该红，证明测的确实是 effective。
+    const seeded = await publishedModel(MODEL_ID);
+    expect(seeded?.effortOptions ?? []).toEqual([]);
+    expect(seeded?.effective?.effortOptions).toEqual(['medium', 'max']);
+    expect(seeded?.effective?.contextWindow).toBe(1_000_000);
     await app.open();
     await openChatPage(screen, browser);
     await chooseChatModel(screen, browser, MODEL_ID);
 
-    // 思考档位下拉只在模型有可选档位时出现；选 high，下一条请求必须带上它。
+    // 思考档位下拉只在模型有可选档位时出现；档位来自 effective（旧字段为空），选 max，下一条请求必须带上它。
     await screen.getByLabel('思考档位').click();
-    await screen.getByRole('option', { name: 'high', exact: true }).click();
+    await screen.getByRole('option', { name: 'max', exact: true }).click();
 
-    // 布局：输入框下方同一横排里有模型下拉、思考档位、上下文字符数与发送钮。
+    // 布局：输入框下方同一横排里有模型下拉、思考档位、上下文用量与发送钮。
     const layout = await browser.evaluate<{
       textareaBottom: number;
       modelTop: number;
       effortTop: number;
       sendTop: number;
+      sendText: string;
       contextText: string;
       contextTop: number;
+      modelMid: number;
+      contextMid: number;
     }>(`(() => {
       const rect = (el) => (el ? el.getBoundingClientRect() : null);
       const byLabel = (label) => document.querySelector('[aria-label="' + label + '"]');
       const ta = rect(byLabel('输入消息'));
       const model = rect(byLabel('聊天模型'));
       const effort = rect(byLabel('思考档位'));
-      const send = rect(byLabel('发送'));
-      const context = [...document.querySelectorAll('span')].find((el) =>
-        /上下文 \\d+ 字符/.test(el.textContent ?? ''),
-      );
-      const ctx = rect(context);
+      const sendEl = byLabel('发送');
+      const send = rect(sendEl);
+      const contextEl = document.querySelector('[aria-label="上下文"]');
+      const ctx = rect(contextEl);
       return {
         textareaBottom: ta ? ta.bottom : -1,
         modelTop: model ? model.top : -1,
         effortTop: effort ? effort.top : -1,
         sendTop: send ? send.top : -1,
-        contextText: context ? (context.textContent ?? '') : '',
+        sendText: sendEl ? (sendEl.textContent ?? '') : '',
+        contextText: contextEl ? (contextEl.textContent ?? '') : '',
         contextTop: ctx ? ctx.top : -1,
+        modelMid: model ? (model.top + model.bottom) / 2 : -1,
+        contextMid: ctx ? (ctx.top + ctx.bottom) / 2 : -1,
       };
     })()`);
     expect(layout.modelTop).toBeGreaterThanOrEqual(layout.textareaBottom - 4);
     expect(Math.abs(layout.modelTop - layout.sendTop)).toBeLessThanOrEqual(8);
     expect(Math.abs(layout.modelTop - layout.effortTop)).toBeLessThanOrEqual(8);
-    expect(layout.contextText).toMatch(/上下文 \d+ 字符/);
+    expect(Math.abs(layout.modelMid - layout.contextMid)).toBeLessThanOrEqual(8);
+    // 上下文是「已用/上限」紧凑形式，分母由 effective.contextWindow=1M 决定，不是旧的字符数文案。
+    expect(layout.contextText.trim()).toMatch(/^\d+(\.\d+)?[KM]?\/(1M|\d+[KM])$/);
+    expect(layout.contextText.trim().endsWith('/1M')).toBe(true);
+    // 发送是图标按钮：仍按 aria-label「发送」可达，但按钮内没有「发送」文字。
+    expect(layout.sendText.trim()).toBe('');
+    await expect(screen.getByRole('button', { name: '发送' })).toBeVisible();
 
     await sendChatMessage(screen, '发个Markdown看看');
     await waitUntil(async () => (await pageText(browser)).includes('加粗E2E标记'));
@@ -690,7 +757,31 @@ test('聊天页新布局：输入框下方右侧工具条（模型/思考档位/
     }))()`);
     expect(rendered.strong).toContain('加粗E2E标记');
     expect(rendered.item).toContain('列表项E2E');
-    expect(model.hits[0]?.json?.reasoning_effort).toBe('high');
+    // GFM 真渲染：表格变成 <table>/<th>/<td>，裸 URL 自动成链接且在新窗口打开。
+    const gfm = await browser.evaluate<{
+      headers: string;
+      cells: string;
+      tableCount: number;
+      linkHref: string;
+      linkTarget: string;
+    }>(`(() => {
+      const link = document.querySelector('a[href="https://markdown.example.com/e2e-link"]');
+      return {
+        headers: [...document.querySelectorAll('th')].map((el) => el.textContent ?? '').join('|'),
+        cells: [...document.querySelectorAll('td')].map((el) => el.textContent ?? '').join('|'),
+        tableCount: document.querySelectorAll('table').length,
+        linkHref: link ? (link.getAttribute('href') ?? '') : '',
+        linkTarget: link ? (link.getAttribute('target') ?? '') : '',
+      };
+    })()`);
+    expect(gfm.tableCount).toBeGreaterThanOrEqual(1);
+    expect(gfm.headers).toContain('列一E2E');
+    expect(gfm.headers).toContain('列二E2E');
+    expect(gfm.cells).toContain('格一E2E');
+    expect(gfm.cells).toContain('格二E2E');
+    expect(gfm.linkHref).toBe('https://markdown.example.com/e2e-link');
+    expect(gfm.linkTarget).toBe('_blank');
+    expect(model.hits[0]?.json?.reasoning_effort).toBe('max');
 
     // 会话标签：本轮结束后服务端会话列表刷新，出现以首条用户消息为标题的标签。
     await expect(screen.getByRole('tab', { name: '发个Markdown看看' })).toBeVisible();
@@ -732,6 +823,82 @@ test('聊天页新布局：输入框下方右侧工具条（模型/思考档位/
     };
     expect(JSON.stringify(detail.messages ?? [])).toContain('发个Markdown看看');
     expect(JSON.stringify(detail.messages ?? [])).toContain('加粗E2E标记');
+  } finally {
+    await cleanupSeed({ modelId: MODEL_ID, platformId: PLATFORM_ID, mcp: false });
+    await model.close();
+  }
+});
+
+test('聊天页关闭会话：归档不删除、列表与详情都消失、自动跳回上一个停留会话，未落盘的新会话关掉不报错', async ({ app, screen, browser }) => {
+  const model = await startFakeChatModel((turn) =>
+    turn.index === 0
+      ? { kind: 'text', text: '甲回答E2E' }
+      : turn.index === 1
+        ? { kind: 'text', text: '乙回答E2E' }
+        : { kind: 'text', text: '丙回答E2E' },
+  );
+  try {
+    await seedChatModel({ modelId: MODEL_ID, platformId: PLATFORM_ID, upstreamBase: model.base });
+    await app.open();
+    await openChatPage(screen, browser);
+    await chooseChatModel(screen, browser, MODEL_ID);
+
+    // 甲、乙两个已落盘会话：乙是停留过的最后一个。
+    await sendChatMessage(screen, '甲会话的问题E2E');
+    await waitUntil(async () => (await pageText(browser)).includes('甲回答E2E'));
+    await screen.getByRole('button', { name: '新对话' }).click();
+    await sendChatMessage(screen, '乙会话的问题E2E');
+    await waitUntil(async () => (await pageText(browser)).includes('乙回答E2E'));
+    await expect(screen.getByRole('tab', { name: '乙会话的问题E2E' })).toBeVisible();
+
+    const before = await listChatSessions();
+    const sessionA = before.find((s) => s.title === '甲会话的问题E2E');
+    const sessionB = before.find((s) => s.title === '乙会话的问题E2E');
+    expect(sessionA, '服务端列表应有甲会话').toBeTruthy();
+    expect(sessionB, '服务端列表应有乙会话').toBeTruthy();
+    expect(sessionA!.id).not.toBe(sessionB!.id);
+
+    // 点「关闭当前会话」：自动跳回上一个停留会话（甲），页面显示甲内容、乙内容不在眼前。
+    await screen.getByRole('button', { name: '关闭当前会话' }).click();
+    await waitUntil(async () => (await pageText(browser)).includes('甲回答E2E'));
+    expect(await pageText(browser)).not.toContain('乙回答E2E');
+    await expect(screen.getByRole('tab', { name: '乙会话的问题E2E' })).toHaveCount(0);
+    await expect(screen.getByRole('tab', { name: '甲会话的问题E2E' })).toBeVisible();
+
+    // 服务端：乙不在列表、详情 404；磁盘：文件进了 chats/archive（没删），原位已移走。
+    const afterCloseB = await listChatSessions();
+    expect(afterCloseB.map((s) => s.id)).not.toContain(sessionB!.id);
+    expect(afterCloseB.map((s) => s.id)).toContain(sessionA!.id);
+    const detailB = await gatewayRequest({
+      path: `/admin/chat/sessions/${sessionB!.id}`,
+      method: 'GET',
+      headers: { authorization: adminAuthorization() },
+    });
+    expect(detailB.status).toBe(404);
+    const archiveB = `${dataDir()}/chats/archive/${sessionB!.id}.json`;
+    await waitUntil(async () => existsSync(archiveB));
+    expect(readFileSync(archiveB, 'utf8')).toContain('乙回答E2E');
+    expect(existsSync(`${dataDir()}/chats/${sessionB!.id}.json`)).toBe(false);
+
+    // 再关甲：没有上一个会话了，落到空白新会话，页面不再显示甲，甲也进归档。
+    await screen.getByRole('button', { name: '关闭当前会话' }).click();
+    await waitUntil(async () => !(await pageText(browser)).includes('甲回答E2E'));
+    const afterCloseA = await listChatSessions();
+    expect(afterCloseA.map((s) => s.id)).not.toContain(sessionA!.id);
+    const archiveA = `${dataDir()}/chats/archive/${sessionA!.id}.json`;
+    await waitUntil(async () => existsSync(archiveA));
+    expect(readFileSync(archiveA, 'utf8')).toContain('甲回答E2E');
+
+    // 关闭未落盘的新会话不报错：当前是空白临时会话（不在服务端列表里），
+    // 点关闭只换一个新会话，没有错误条，页面仍可正常对话。
+    await screen.getByRole('button', { name: '关闭当前会话' }).click();
+    await expect(screen.getByRole('heading', { name: '聊天' })).toBeVisible();
+    const errorCount = await browser.evaluate<number>(
+      "document.querySelectorAll('[data-testid=\"chat-session-error\"]').length",
+    );
+    expect(errorCount, '关闭未落盘会话不该留下会话错误条').toBe(0);
+    await sendChatMessage(screen, '丙会话的问题E2E');
+    await waitUntil(async () => (await pageText(browser)).includes('丙回答E2E'));
   } finally {
     await cleanupSeed({ modelId: MODEL_ID, platformId: PLATFORM_ID, mcp: false });
     await model.close();

@@ -522,6 +522,14 @@ export async function dropChatModelQuietly(id: string): Promise<void> {
   await adminRpc('DeletePublishedModel', { id }).catch(() => {});
 }
 
+/** 删掉 seedChatModel 经目录写的那条人工元数据（收尾用；没有或平台已删都当成功）。 */
+export async function clearChatEffectiveOverrideQuietly(platformId: string): Promise<void> {
+  await adminRpc('DeleteModelOverride', {
+    platformId,
+    modelId: CHAT_UPSTREAM_MODEL,
+  }).catch(() => {});
+}
+
 /**
  * 铺一条「已发布模型 → 假模型上游」的路，外加一台登记的 MCP 服务器。
  *
@@ -540,6 +548,13 @@ export async function seedChatModel(input: {
   mcp?: { serverId: string; label?: string; url: string };
   /** 发布模型的可选思考档位（effortOptions）；给了才带进 SavePublishedModel。 */
   effortOptions?: string[];
+  /**
+   * 期望的 effective（服务端现算的继承值）：档位与上下文窗口经平台目录人工
+   * 元数据喂进去，使 ListPublishedModels 回的 effective 与发布行旧字段不同
+   * （旧字段保持为空），聊天页只能从 effective 取到值。
+   */
+  effectiveEffortOptions?: string[];
+  effectiveContextWindow?: number;
 }): Promise<void> {
   await ensurePublicGateway();
   await seedPlatform({
@@ -569,6 +584,26 @@ export async function seedChatModel(input: {
       ],
     },
   });
+  // effective 是只读现算值：写不进 SavePublishedModel（保存时忽略），只能让
+  // 服务端从目标平台目录算出来。这里走真实接口 SetModelOverrides 给假上游
+  // 模型 id 写一条人工元数据，目录层覆盖后 ListPublishedModels 的 effective
+  // 就带这些值，而发布行自己的旧字段保持为空。
+  if (input.effectiveEffortOptions || input.effectiveContextWindow !== undefined) {
+    await adminRpc('SetModelOverrides', {
+      platformId: input.platformId,
+      overrides: [
+        {
+          id: CHAT_UPSTREAM_MODEL,
+          ...(input.effectiveContextWindow !== undefined
+            ? { contextWindow: input.effectiveContextWindow }
+            : {}),
+          ...(input.effectiveEffortOptions
+            ? { effortOptions: { levels: input.effectiveEffortOptions } }
+            : {}),
+        },
+      ],
+    });
+  }
   if (input.mcp) {
     await dropMcpServerQuietly(input.mcp.serverId);
     await adminRpc('AddMcpServer', {
@@ -706,4 +741,21 @@ export async function toolCardOpen(browser: Browser, toolName: string): Promise<
     );
     return card ? card.open : false;
   })()`);
+}
+
+/**
+ * 过程面板（`data-testid="chat-process-panel"`）标题按钮的 aria-expanded：
+ * 运行中应为 true（展开）、结束后应自动折叠为 false；面板还没出现时为 null。
+ */
+export async function processPanelExpanded(browser: Browser): Promise<boolean | null> {
+  return await browser.evaluate<boolean | null>(`(() => {
+    const btn = document.querySelector('[data-testid="chat-process-panel"] > button');
+    if (!btn) return null;
+    return btn.getAttribute('aria-expanded') === 'true';
+  })()`);
+}
+
+/** 点过程面板标题展开它（真实用户路径：点标题），展开后推理与工具卡才可见。 */
+export async function expandProcessPanel(screen: Screen): Promise<void> {
+  await screen.getByText('执行过程', { exact: true }).click();
 }

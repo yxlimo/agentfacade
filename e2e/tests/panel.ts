@@ -364,9 +364,14 @@ export interface PublishedTargetRow {
 }
 
 /** 服务端存下来的一个主路由模型。 */
+/** 服务端存下来的一个主路由模型。 */
 export interface PublishedModelRow {
   id: string;
   strategy?: string;
+  /** 库里存的那份（空 = 继承）；effective 是服务端现算的继承结果，两者不是一回事。 */
+  effortOptions?: string[];
+  contextWindow?: number;
+  effective?: { effortOptions?: string[]; contextWindow?: number };
   targets: PublishedTargetRow[];
 }
 
