@@ -228,7 +228,13 @@ type Server struct {
 	// ChatCompact, when set, serves POST /admin/chat/compact behind the same
 	// admin bearer gate as Chat. It answers one JSON document rather than SSE.
 	ChatCompact http.Handler
-	MCP  *mcp.Proxy
+	MCP         *mcp.Proxy
+	// McpServers, when set, serves the public GET /v1/mcp/servers list. Nil
+	// answers the honest empty list
+	McpServers McpServerLister
+	// WebTools, when set, serves POST /v1/web/search and /v1/web/fetch behind
+	// the gateway gate. Nil answers 503 on those routes
+	WebTools WebTools
 	// MCPOAuthCallback answers GET /mcp/oauth/callback. The admin service
 	// injects it (it owns the pending login cache and the plugin dispatch);
 	// httpapi never reads the login store itself and never echoes the query.
@@ -348,6 +354,11 @@ func (s *Server) Handler() http.Handler {
 	r.Use(requestLogger(s.logger()))
 	r.Get("/health", s.handleHealth)
 	r.Get("/v1/models", s.modelsRoot)
+	// Public MCP discovery list: deliberately outside the gateway gate because
+	// a client learns the per-server entry from here before sending any key
+	r.Handle("/v1/mcp/servers", http.HandlerFunc(s.handleMcpServers))
+	r.Post("/v1/web/search", s.requireGatewayAPIKey(s.handleWebSearch))
+	r.Post("/v1/web/fetch", s.requireGatewayAPIKey(s.handleWebFetch))
 	r.Post("/v1/chat/completions", s.requireGatewayAPIKey(s.forward(dialect.DialectChat)))
 	r.Post("/v1/responses", s.requireGatewayAPIKey(s.forward(dialect.DialectResponses)))
 	// Family-prefixed bases (opencode inference API shape,

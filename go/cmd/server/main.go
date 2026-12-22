@@ -242,6 +242,8 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 		AdminToken:               token,
 		MCP:                      mcpProxy,
 		MCPOAuthCallback:         svc.HandleMCPOAuthCallback,
+		McpServers:               mcpServerListerOf(st),
+		WebTools:                 webTools,
 		PanelDist:                panelDistDir(),
 		RoutingSelector:          routingSelectorOf(st, log),
 		Usage:                    usageRecorderOf(st),
