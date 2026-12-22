@@ -69,12 +69,8 @@ func listedSessionIDs(t *testing.T, svc *Service) []string {
 
 func readRecordFile(t *testing.T, path string) chatSessionRecord {
 	t.Helper()
-	raw, err := os.ReadFile(path)
+	rec, err := readChatSessionFile(path)
 	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
-	var rec chatSessionRecord
-	if err := json.Unmarshal(raw, &rec); err != nil {
 		t.Fatalf("decode %s: %v", path, err)
 	}
 	return rec
@@ -90,8 +86,8 @@ func TestServeSessionCloseArchivesWithoutDeleting(t *testing.T) {
 		Version: 1, ID: "chat-stays", Model: "m-stay", CreatedAt: 50, UpdatedAt: 60,
 		Messages: []ChatMessage{userTextMessage("keep me active")},
 	})
-	activePath := filepath.Join(dir, "chat-close-me.json")
-	archivedPath := filepath.Join(dir, "archive", "chat-close-me.json")
+	activePath := filepath.Join(dir, "chat-close-me.jsonl")
+	archivedPath := filepath.Join(dir, "archive", "chat-close-me.jsonl")
 	before, err := os.ReadFile(activePath)
 	if err != nil {
 		t.Fatalf("read active session before close: %v", err)
@@ -153,7 +149,7 @@ func TestServeSessionCloseRejectsBadIDsMethodsAndMissing(t *testing.T) {
 	})
 	// A transcript-shaped file one level above ChatDir must stay untouched
 	// by every rejected close attempt
-	secretPath := filepath.Join(root, "secret.json")
+	secretPath := filepath.Join(root, "secret.jsonl")
 	if err := os.WriteFile(secretPath, []byte(`{"version":1,"id":"secret","model":"s","createdAt":1,"updatedAt":2,"messages":[]}`), 0o600); err != nil {
 		t.Fatalf("write secret: %v", err)
 	}
@@ -173,7 +169,7 @@ func TestServeSessionCloseRejectsBadIDsMethodsAndMissing(t *testing.T) {
 	if _, err := os.ReadFile(secretPath); err != nil {
 		t.Fatalf("secret outside ChatDir vanished or moved: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "chat-real.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "chat-real.jsonl")); err != nil {
 		t.Fatalf("chat-real left the active dir during rejected closes: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "archive")); !os.IsNotExist(err) {
@@ -186,7 +182,7 @@ func TestServeSessionCloseRejectsBadIDsMethodsAndMissing(t *testing.T) {
 			t.Fatalf("%s close status = %d, want 405 (payload %v)", method, code, payload)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(dir, "chat-real.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "chat-real.jsonl")); err != nil {
 		t.Fatalf("chat-real left the active dir after wrong-method closes: %v", err)
 	}
 
@@ -208,8 +204,8 @@ func TestServeSessionCloseThenResaveSameIDStartsFreshActiveRecord(t *testing.T) 
 		Version: 1, ID: "chat-reborn", Model: "m-old", CreatedAt: 111, UpdatedAt: 222,
 		Messages: []ChatMessage{userTextMessage("first life")},
 	})
-	activePath := filepath.Join(dir, "chat-reborn.json")
-	archivedPath := filepath.Join(dir, "archive", "chat-reborn.json")
+	activePath := filepath.Join(dir, "chat-reborn.jsonl")
+	archivedPath := filepath.Join(dir, "archive", "chat-reborn.jsonl")
 
 	svc := &Service{ChatDir: dir}
 	code, payload := doSessionsRequest(t, svc, http.MethodPost, "/admin/chat/sessions/chat-reborn/close")

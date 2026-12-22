@@ -6,30 +6,29 @@ package httpapi
 // agentchat sessions handler
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"agentfacade/internal/agentchat"
 )
 
 func writeRouteSessionFile(t *testing.T, dir, id, model string, updatedAt int64, title string) {
 	t.Helper()
-	rec := map[string]any{
-		"version": 1, "id": id, "model": model, "createdAt": updatedAt - 10, "updatedAt": updatedAt,
-		"messages": []any{
-			map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": title}}},
-		},
+	ts := func(ms int64) string {
+		return time.UnixMilli(ms).UTC().Format("2006-01-02T15:04:05.000Z")
 	}
-	raw, err := json.Marshal(rec)
-	if err != nil {
-		t.Fatalf("marshal session: %v", err)
+	lines := []string{
+		`{"type":"session","version":3,"id":"` + id + `","timestamp":"` + ts(updatedAt-10) + `","cwd":"/tmp"}`,
+		`{"type":"model_change","id":"00000001","parentId":null,"timestamp":"` + ts(updatedAt) + `","modelId":"` + model + `"}`,
+		`{"type":"message","id":"00000002","parentId":"00000001","timestamp":"` + ts(updatedAt) + `","message":{"role":"user","content":[{"type":"text","text":"` + title + `"}]}}`,
 	}
-	if err := os.WriteFile(filepath.Join(dir, id+".json"), raw, 0o600); err != nil {
+	raw := []byte(strings.Join(lines, "\n") + "\n")
+	if err := os.WriteFile(filepath.Join(dir, id+".jsonl"), raw, 0o600); err != nil {
 		t.Fatalf("write session: %v", err)
 	}
 }
@@ -97,8 +96,8 @@ func TestAdminChatSessionCloseRoute(t *testing.T) {
 	writeRouteSessionFile(t, dir, "chat-close-route", "m-close", 200, "close me via route")
 	writeRouteSessionFile(t, dir, "chat-stays-route", "m-stay", 100, "stay via route")
 	chatSessions := (&agentchat.Service{ChatDir: dir}).SessionsHandler()
-	activePath := filepath.Join(dir, "chat-close-route.json")
-	archivedPath := filepath.Join(dir, "archive", "chat-close-route.json")
+	activePath := filepath.Join(dir, "chat-close-route.jsonl")
+	archivedPath := filepath.Join(dir, "archive", "chat-close-route.jsonl")
 
 	authHeaders := func(token string) map[string]string {
 		if token == "" {
@@ -213,9 +212,84 @@ func TestAdminChatSessionCloseRouteGates(t *testing.T) {
 			if status != tc.want {
 				t.Fatalf("status = %d, want %d (body %s)", status, tc.want, body)
 			}
-			if _, err := os.Stat(filepath.Join(dir, "chat-gated.json")); err != nil {
+			if _, err := os.Stat(filepath.Join(dir, "chat-gated.jsonl")); err != nil {
 				t.Fatalf("gated close moved the active file: %v", err)
 			}
 		})
+	}
+}
+
+// TestAdminChatSessionRenameRoute pins the rename mount behind the same
+// admin bearer gate: wrong token and unwired handler never touch the file,
+// an accepted rename is visible in the very next list
+func TestAdminChatSessionRenameRoute(t *testing.T) {
+	dir := t.TempDir()
+	writeRouteSessionFile(t, dir, "chat-rename-route", "m-rename", 200, "derived topic")
+	chatSessions := (&agentchat.Service{ChatDir: dir}).SessionsHandler()
+	filePath := filepath.Join(dir, "chat-rename-route.jsonl")
+	before, err := os.ReadFile(filePath)
+	if err != nil {
+		t.Fatalf("read session before rename: %v", err)
+	}
+	renameURL := "/admin/chat/sessions/chat-rename-route/rename"
+	body := `{"title":"Routed Title"}`
+
+	gates := []struct {
+		name   string
+		token  string
+		header string
+		wired  bool
+		want   int
+	}{
+		{name: "wrong token -> 401", token: "adm-1", header: "Bearer nope", wired: true, want: http.StatusUnauthorized},
+		{name: "no header -> 401", token: "adm-1", wired: true, want: http.StatusUnauthorized},
+		{name: "unconfigured token -> 401", token: "", header: "Bearer adm-1", wired: true, want: http.StatusUnauthorized},
+		{name: "unwired handler -> 404", token: "adm-1", header: "Bearer adm-1", wired: false, want: http.StatusNotFound},
+	}
+	for _, tc := range gates {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := &Server{AdminToken: tc.token}
+			if tc.wired {
+				srv.ChatSessions = chatSessions
+			}
+			gw := httptest.NewServer(srv.Handler())
+			defer gw.Close()
+			headers := map[string]string{}
+			if tc.header != "" {
+				headers["Authorization"] = tc.header
+			}
+			status, _, respBody := doReq(t, http.MethodPost, gw.URL+renameURL, body, headers)
+			if status != tc.want {
+				t.Fatalf("status = %d, want %d (body %s)", status, tc.want, respBody)
+			}
+			after, err := os.ReadFile(filePath)
+			if err != nil {
+				t.Fatalf("read session after gated rename: %v", err)
+			}
+			if string(after) != string(before) {
+				t.Fatalf("gated rename changed the file:\nbefore %s\nafter %s", before, after)
+			}
+		})
+	}
+
+	gw := httptest.NewServer((&Server{AdminToken: "adm-1", ChatSessions: chatSessions}).Handler())
+	defer gw.Close()
+	auth := map[string]string{"Authorization": "Bearer adm-1"}
+
+	status, _, respBody := doReq(t, http.MethodGet, gw.URL+renameURL, "", auth)
+	if status != http.StatusMethodNotAllowed {
+		t.Fatalf("GET rename status = %d, want 405 (body %s)", status, respBody)
+	}
+	status, _, respBody = doReq(t, http.MethodPost, gw.URL+"/admin/chat/sessions/chat-rename-route/rename", `{"title":"  "}`, auth)
+	if status != http.StatusBadRequest {
+		t.Fatalf("empty rename status = %d, want 400 (body %s)", status, respBody)
+	}
+	status, _, respBody = doReq(t, http.MethodPost, gw.URL+renameURL, body, auth)
+	if status != http.StatusOK || !strings.Contains(string(respBody), `"title":"Routed Title"`) || !strings.Contains(string(respBody), "chat-rename-route") {
+		t.Fatalf("rename status = %d body = %s, want 200 naming id and title", status, respBody)
+	}
+	status, _, respBody = doReq(t, http.MethodGet, gw.URL+"/admin/chat/sessions", "", auth)
+	if status != http.StatusOK || !strings.Contains(string(respBody), `"title":"Routed Title"`) {
+		t.Fatalf("list after rename status = %d body = %s, want Routed Title", status, respBody)
 	}
 }

@@ -7,11 +7,13 @@ package agentchat
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 // chatSessionSummary is one entry of the GET /admin/chat/sessions list.
@@ -38,6 +40,14 @@ func (s *Service) SessionsHandler() http.Handler {
 // The id is taken from the final path segment so the handler works under any
 // mount prefix the router chooses.
 func (s *Service) ServeSessions(w http.ResponseWriter, r *http.Request) {
+	if id, ok := chatSessionRenameIDFromPath(r.URL.Path); ok {
+		if r.Method != http.MethodPost {
+			writeJSONError(w, http.StatusMethodNotAllowed, "invalid_request_error", "POST is required")
+			return
+		}
+		s.serveSessionRename(w, r, id)
+		return
+	}
 	if id, ok := chatSessionCloseIDFromPath(r.URL.Path); ok {
 		if r.Method != http.MethodPost {
 			writeJSONError(w, http.StatusMethodNotAllowed, "invalid_request_error", "POST is required")
@@ -56,6 +66,109 @@ func (s *Service) ServeSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.serveSessionList(w, r)
+}
+
+// chatSessionRenameIDFromPath reports the session id for the explicit rename
+// route POST /admin/chat/sessions/{id}/rename.
+func chatSessionRenameIDFromPath(path string) (string, bool) {
+	trimmed := strings.Trim(path, "/")
+	const prefix = "admin/chat/sessions/"
+	if !strings.HasPrefix(trimmed, prefix) || !strings.HasSuffix(trimmed, "/rename") {
+		return "", false
+	}
+	id := strings.TrimSuffix(strings.TrimPrefix(trimmed, prefix), "/rename")
+	return id, true
+}
+
+// serveSessionRename persists a panel-chosen title as a pi session_info
+// entry appended to the JSONL file. The title wins over the derived
+// first-user-text title in list and read until the next save rewrites it
+// back in the same position.
+func (s *Service) serveSessionRename(w http.ResponseWriter, r *http.Request, id string) {
+	if !validChatSessionID(id) {
+		writeJSONError(w, http.StatusBadRequest, "invalid_request_error", "invalid session id")
+		return
+	}
+	dir := strings.TrimSpace(s.ChatDir)
+	if dir == "" {
+		writeJSONError(w, http.StatusNotFound, "invalid_request_error", "chat session not found")
+		return
+	}
+	var payload struct {
+		Title string `json:"title"`
+	}
+	decoder := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	if err := decoder.Decode(&payload); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid_request_error", "invalid rename body")
+		return
+	}
+	title := strings.TrimSpace(payload.Title)
+	if title == "" {
+		writeJSONError(w, http.StatusBadRequest, "invalid_request_error", "title is required")
+		return
+	}
+	if len([]rune(title)) > chatSessionTitleMaxRunes {
+		writeJSONError(w, http.StatusBadRequest, "invalid_request_error", "title is too long")
+		return
+	}
+	srcDir := filepath.Clean(dir)
+	path := filepath.Join(srcDir, id+chatSessionFileExt)
+	if filepath.Dir(path) != srcDir {
+		writeJSONError(w, http.StatusBadRequest, "invalid_request_error", "invalid session id")
+		return
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			writeJSONError(w, http.StatusNotFound, "invalid_request_error", "chat session not found")
+			return
+		}
+		writeJSONError(w, http.StatusInternalServerError, "internal_error", "cannot rename chat session")
+		return
+	}
+	_, leaf, _, err := parseChatSessionJSONL(raw)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "internal_error", "cannot rename chat session")
+		return
+	}
+	entry := piSessionEntry{
+		Type:      "session_info",
+		ID:        randomHex(4),
+		Timestamp: piTimestamp(time.Now().UnixMilli()),
+		Name:      title,
+	}
+	if leaf != "" {
+		parent := leaf
+		entry.ParentID = &parent
+	}
+	line, err := json.Marshal(entry)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "internal_error", "cannot rename chat session")
+		return
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		s.runLogger().Warn("agentchat session rename append failed", "sessionId", id, "error", err.Error())
+		writeJSONError(w, http.StatusInternalServerError, "internal_error", "cannot rename chat session")
+		return
+	}
+	if !strings.HasSuffix(string(raw), "\n") {
+		if _, err := f.WriteString("\n"); err != nil {
+			_ = f.Close()
+			writeJSONError(w, http.StatusInternalServerError, "internal_error", "cannot rename chat session")
+			return
+		}
+	}
+	if _, err := f.Write(append(line, '\n')); err != nil {
+		_ = f.Close()
+		writeJSONError(w, http.StatusInternalServerError, "internal_error", "cannot rename chat session")
+		return
+	}
+	if err := f.Close(); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "internal_error", "cannot rename chat session")
+		return
+	}
+	writeJSONResponse(w, http.StatusOK, map[string]any{"ok": true, "id": id, "title": title})
 }
 
 // chatSessionCloseIDFromPath reports the session id for the explicit close
@@ -105,10 +218,10 @@ func (s *Service) serveSessionList(w http.ResponseWriter, _ *http.Request) {
 				continue
 			}
 			name := entry.Name()
-			if !strings.HasPrefix(name, "chat-") || !strings.HasSuffix(name, ".json") {
+			if !strings.HasPrefix(name, "chat-") || !strings.HasSuffix(name, ".jsonl") {
 				continue
 			}
-			stem := strings.TrimSuffix(name, ".json")
+			stem := strings.TrimSuffix(name, ".jsonl")
 			if !validChatSessionID(stem) {
 				continue
 			}
@@ -153,7 +266,7 @@ func (s *Service) serveSessionRead(w http.ResponseWriter, _ *http.Request, id st
 		writeJSONError(w, http.StatusNotFound, "invalid_request_error", "chat session not found")
 		return
 	}
-	path := filepath.Join(dir, id+".json")
+	path := filepath.Join(dir, id+chatSessionFileExt)
 	// Defense in depth: the validated id is a single file name, but the
 	// resolved path must still land directly inside ChatDir
 	if filepath.Dir(path) != filepath.Clean(dir) {
@@ -198,8 +311,8 @@ func (s *Service) serveSessionClose(w http.ResponseWriter, _ *http.Request, id s
 	}
 	srcDir := filepath.Clean(dir)
 	archiveDir := filepath.Join(srcDir, "archive")
-	src := filepath.Join(srcDir, id+".json")
-	dst := filepath.Join(archiveDir, id+".json")
+	src := filepath.Join(srcDir, id+chatSessionFileExt)
+	dst := filepath.Join(archiveDir, id+chatSessionFileExt)
 	if filepath.Dir(src) != srcDir || filepath.Dir(dst) != archiveDir {
 		writeJSONError(w, http.StatusBadRequest, "invalid_request_error", "invalid session id")
 		return
@@ -229,17 +342,24 @@ func readChatSessionFile(path string) (chatSessionRecord, error) {
 	if err != nil {
 		return chatSessionRecord{}, err
 	}
-	var rec chatSessionRecord
-	if err := json.Unmarshal(data, &rec); err != nil {
+	rec, _, _, err := parseChatSessionJSONL(data)
+	if err != nil {
 		return chatSessionRecord{}, err
 	}
 	return rec, nil
 }
 
-// chatSessionTitle derives the list title from the first user text message
-// so the panel tab shows what the conversation was about; a session without
-// user text falls back to its id
+// chatSessionTitle prefers the persisted session_info title; without one it
+// derives the list title from the first user text message so the panel tab
+// shows what the conversation was about, falling back to the id
 func chatSessionTitle(rec chatSessionRecord, fallbackID string) string {
+	if title := strings.TrimSpace(rec.Title); title != "" {
+		runes := []rune(title)
+		if len(runes) > chatSessionTitleMaxRunes {
+			title = string(runes[:chatSessionTitleMaxRunes])
+		}
+		return title
+	}
 	for _, msg := range rec.Messages {
 		if msg.Role != "user" {
 			continue

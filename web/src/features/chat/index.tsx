@@ -8,7 +8,18 @@ import {
   useLocalRuntime,
   type ToolCallMessagePartProps,
 } from '@assistant-ui/react'
-import { ArrowUp, ChevronDown, Loader2, Plus, Square, Wrench, X } from 'lucide-react'
+import {
+  ArrowUp,
+  Check,
+  ChevronDown,
+  History,
+  Loader2,
+  Pencil,
+  Plus,
+  Square,
+  Wrench,
+  X,
+} from 'lucide-react'
 import { cn } from 'cn'
 import { PageShell } from '@/components/layout/page-shell'
 import { ErrorState } from '@/components/async-state'
@@ -32,6 +43,7 @@ import {
   postChatCompact,
   ChatHttpError,
   postChatSessionClose,
+  postChatSessionRename,
 } from './api'
 import { MarkdownText } from './markdown'
 import {
@@ -96,6 +108,18 @@ function errorText(error: unknown): string {
   return String(error)
 }
 
+/** updatedAt 可能是毫秒数（真实接口）或 ISO 字符串（夹具），两种都渲染成本地时间。 */
+function formatSessionTime(value: unknown): string {
+  const date =
+    typeof value === 'number'
+      ? new Date(value)
+      : typeof value === 'string'
+        ? new Date(value)
+        : null
+  if (!date || Number.isNaN(date.getTime()) || date.getTime() === 0) return ''
+  return date.toLocaleString()
+}
+
 /**
  * 内置 Agent 聊天页。
  *
@@ -123,6 +147,9 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
   const [activeSessionId, setActiveSessionId] = useState(sessionIdRef.current)
   const [sessions, setSessions] = useState<ChatSessionSummary[]>([])
   const [sessionError, setSessionError] = useState<string | null>(null)
+  const [resumeOpen, setResumeOpen] = useState(false)
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [renameDraft, setRenameDraft] = useState('')
   const loadSeqRef = useRef(0)
   const historyRef = useRef<string[]>(storedSessionHistory())
   const persistHistory = useCallback(() => {
@@ -298,6 +325,51 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
     }
   }
 
+  // 只有已落盘的会话能重命名：未落盘的临时标签在服务端没有记录。
+  const startRename = (session: ChatSessionSummary) => {
+    if (!sessions.some((item) => item.id === session.id)) return
+    setRenamingId(session.id)
+    setRenameDraft(session.title ?? '')
+    setSessionError(null)
+  }
+  const cancelRename = () => {
+    setRenamingId(null)
+    setRenameDraft('')
+  }
+  const saveRename = async (id: string) => {
+    const title = renameDraft.trim()
+    if (!title) {
+      setSessionError(t('chat.renameEmpty'))
+      return
+    }
+    try {
+      const result = await postChatSessionRename(id, title)
+      const savedTitle = result.title || title
+      setSessions((current) =>
+        current.map((session) =>
+          session.id === id ? { ...session, title: savedTitle } : session
+        )
+      )
+      setRenamingId(null)
+      setRenameDraft('')
+      setSessionError(null)
+    } catch (error) {
+      setSessionError(errorText(error))
+    }
+  }
+  const toggleResume = () => {
+    setResumeOpen((current) => {
+      const next = !current
+      if (next) void refreshSessions()
+      return next
+    })
+  }
+  const resumeSession = (id: string) => {
+    setResumeOpen(false)
+    cancelRename()
+    void switchToSession(id)
+  }
+
   const startNewSession = () => {
     const previous = sessionIdRef.current
     thread.cancelRun()
@@ -453,22 +525,77 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
               {tabSessions.map((session) => {
                 const active = session.id === activeSessionId
                 const label = session.title || t('chat.untitledSession')
+                const persisted = sessions.some((item) => item.id === session.id)
+                const tabClass = active
+                  ? 'flex max-w-64 items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs text-primary-foreground'
+                  : 'flex max-w-64 items-center gap-1 rounded-md border px-2.5 py-1 text-xs text-muted-foreground hover:bg-muted'
+                if (renamingId === session.id) {
+                  return (
+                    <span key={session.id} className={tabClass}>
+                      <input
+                        aria-label={t('chat.renameSessionLabel')}
+                        value={renameDraft}
+                        autoFocus
+                        onChange={(event) => setRenameDraft(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault()
+                            void saveRename(session.id)
+                          } else if (event.key === 'Escape') {
+                            cancelRename()
+                          }
+                        }}
+                        className='w-36 min-w-0 bg-transparent outline-none'
+                      />
+                      <button
+                        type='button'
+                        aria-label={t('chat.renameSave')}
+                        title={t('chat.renameSave')}
+                        onClick={() => void saveRename(session.id)}
+                        className='shrink-0'
+                      >
+                        <Check className='size-3.5' />
+                      </button>
+                      <button
+                        type='button'
+                        aria-label={t('chat.renameCancel')}
+                        title={t('chat.renameCancel')}
+                        onClick={cancelRename}
+                        className='shrink-0'
+                      >
+                        <X className='size-3.5' />
+                      </button>
+                    </span>
+                  )
+                }
                 return (
-                  <button
-                    key={session.id}
-                    type='button'
-                    role='tab'
-                    aria-selected={active}
-                    title={session.title || session.id}
-                    onClick={() => void switchToSession(session.id)}
-                    className={
-                      active
-                        ? 'max-w-56 truncate rounded-md bg-primary px-2.5 py-1 text-xs text-primary-foreground'
-                        : 'max-w-56 truncate rounded-md border px-2.5 py-1 text-xs text-muted-foreground hover:bg-muted'
-                    }
-                  >
-                    {label}
-                  </button>
+                  <span key={session.id} className={tabClass}>
+                    <button
+                      type='button'
+                      role='tab'
+                      aria-selected={active}
+                      title={session.title || session.id}
+                      onClick={() => void switchToSession(session.id)}
+                      onDoubleClick={() => startRename(session)}
+                      className='min-w-0 truncate'
+                    >
+                      {label}
+                    </button>
+                    {persisted ? (
+                      <button
+                        type='button'
+                        aria-label={t('chat.renameSession')}
+                        title={t('chat.renameSession')}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          startRename(session)
+                        }}
+                        className='shrink-0'
+                      >
+                        <Pencil className='size-3.5' />
+                      </button>
+                    ) : null}
+                  </span>
                 )
               })}
             </div>
@@ -483,6 +610,16 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
             </Button>
             <Button
               type='button'
+              size='sm'
+              variant='outline'
+              aria-expanded={resumeOpen}
+              onClick={toggleResume}
+            >
+              <History />
+              {t('chat.resumeSession')}
+            </Button>
+            <Button
+              type='button'
               size='icon-sm'
               variant='ghost'
               aria-label={t('chat.closeSession')}
@@ -493,6 +630,50 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
               <X />
             </Button>
           </div>
+          {resumeOpen ? (
+            <div
+              role='dialog'
+              aria-label={t('chat.resumeHistory')}
+              className='mt-2 rounded-md border px-3 py-2'
+            >
+              <div className='mb-1 flex items-center justify-between'>
+                <span className='text-xs font-medium'>{t('chat.resumeHistory')}</span>
+                <button
+                  type='button'
+                  aria-label={t('chat.closeSession')}
+                  onClick={() => setResumeOpen(false)}
+                  className='shrink-0'
+                >
+                  <X className='size-3.5' />
+                </button>
+              </div>
+              {sessions.length === 0 ? (
+                <p className='py-2 text-xs text-muted-foreground'>{t('chat.resumeEmpty')}</p>
+              ) : (
+                <ul className='flex flex-col'>
+                  {sessions.map((session) => {
+                    const updated = formatSessionTime(session.updatedAt)
+                    return (
+                      <li key={session.id}>
+                        <button
+                          type='button'
+                          onClick={() => resumeSession(session.id)}
+                          className='flex w-full items-baseline justify-between gap-2 rounded px-1 py-1 text-left text-xs hover:bg-muted'
+                        >
+                          <span className='min-w-0 truncate'>
+                            {session.title || t('chat.untitledSession')}
+                          </span>
+                          {updated ? (
+                            <span className='shrink-0 text-muted-foreground'>{updated}</span>
+                          ) : null}
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </div>
+          ) : null}
           {sessionError ? (
             <p className='text-xs text-destructive' data-testid='chat-session-error'>
               {sessionError}

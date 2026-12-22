@@ -1,6 +1,6 @@
 import { create } from '@bufbuild/protobuf'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
   ListPublishedModelsResponseSchema,
@@ -10,7 +10,7 @@ import {
 import { mockAdminClient } from '@/test/mock-transport'
 import { renderWithClient } from '@/test/render'
 import { ChatPage } from './index'
-import { ChatHttpError, postChatSessionClose } from './api'
+import { ChatHttpError, postChatSessionClose, postChatSessionRename } from './api'
 import { Route as ChatRoute } from '@/routes/_authenticated/chat'
 
 interface ModelOptions {
@@ -100,6 +100,7 @@ interface SessionFixture {
   list?: unknown
   details?: Record<string, unknown>
   closeStatus?: number
+  renameStatus?: number
 }
 function sessionSummary(id: string, title: string) {
   return {
@@ -130,6 +131,7 @@ function fetchMock(
   const calls: ChatCall[] = []
   const gets: { url: string; init?: RequestInit }[] = []
   const closes: { url: string; init?: RequestInit }[] = []
+  const renames: { url: string; init?: RequestInit }[] = []
   const mock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
     const urlText = String(url)
     if (init?.method === 'POST' && urlText.endsWith('/close')) {
@@ -144,6 +146,19 @@ function fetchMock(
         return jsonResponse({ message: '会话不存在' }, 404)
       }
       return jsonResponse({ ok: true })
+    }
+    if (init?.method === 'POST' && urlText.endsWith('/rename')) {
+      renames.push({ url: urlText, init })
+      const renameMatch = /^\/admin\/chat\/sessions\/(.+)\/rename$/.exec(urlText)
+      const renameId = renameMatch ? decodeURIComponent(renameMatch[1]) : ''
+      if (sessions?.renameStatus && sessions.renameStatus >= 400) {
+        return jsonResponse({ message: '重命名失败' }, sessions.renameStatus)
+      }
+      if (!renameId || !sessions?.details?.[renameId]) {
+        return jsonResponse({ message: '会话不存在' }, 404)
+      }
+      const renameBody = JSON.parse(String(init.body ?? '{}')) as { title?: string }
+      return jsonResponse({ ok: true, id: renameId, title: renameBody.title ?? '' })
     }
     if (!init?.body) {
       gets.push({ url: urlText, init })
@@ -166,7 +181,7 @@ function fetchMock(
     return handler(call, init as FetchInit)
   })
   vi.stubGlobal('fetch', mock)
-  return { mock, calls, gets, closes }
+  return { mock, calls, gets, closes, renames }
 }
 
 async function chooseModel(user: ReturnType<typeof userEvent.setup>) {
@@ -924,6 +939,152 @@ describe('聊天页', () => {
     expect(
       gets.filter((get) => get.url === '/admin/chat/sessions/chat-keep').length
     ).toBeGreaterThanOrEqual(2)
+  })
+})
+
+describe('会话重命名与恢复', () => {
+  function twoSessions() {
+    return {
+      list: { sessions: [sessionSummary('chat-b', '会话二'), sessionSummary('chat-a', '会话一')] },
+      details: {
+        'chat-a': sessionDetail('chat-a', [
+          { role: 'user', content: [{ type: 'text', text: '一的问题' }] },
+          { role: 'assistant', content: [{ type: 'text', text: '一的回复' }] },
+        ]),
+        'chat-b': sessionDetail('chat-b', [
+          { role: 'user', content: [{ type: 'text', text: '二的问题' }] },
+          { role: 'assistant', content: [{ type: 'text', text: '二的回复' }] },
+        ]),
+      },
+    }
+  }
+
+  it('标签内编辑按钮重命名：不触发切换，保存后标签与请求体都是新标题', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { gets, renames } = fetchMock(
+      () => streamOf(frame('finish', { reason: 'stop' })),
+      twoSessions()
+    )
+    renderWithClient({ client: client(), children: <ChatPage /> })
+
+    // 点编辑按钮只进编辑态：不拉详情、不切会话（当前仍是未命名新会话）。
+    const editButtons = await screen.findAllByRole('button', { name: '重命名会话' })
+    await user.click(editButtons[0])
+    const input = await screen.findByLabelText('会话标题')
+    expect(input).toHaveValue('会话二')
+    expect(gets.some((get) => get.url === '/admin/chat/sessions/chat-b')).toBe(false)
+    expect(screen.getByRole('tab', { name: '未命名会话' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    )
+
+    await user.clear(input)
+    await user.type(input, '新名字')
+    await user.keyboard('{Enter}')
+
+    await waitFor(() => expect(screen.getByRole('tab', { name: '新名字' })).toBeInTheDocument())
+    expect(renames).toHaveLength(1)
+    expect(renames[0].url).toBe('/admin/chat/sessions/chat-b/rename')
+    expect(renames[0].init?.method).toBe('POST')
+    expect(JSON.parse(String(renames[0].init?.body))).toEqual({ title: '新名字' })
+    // 重命名没有顺带切换会话。
+    expect(screen.getByRole('tab', { name: '未命名会话' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    )
+    expect(screen.queryByText('二的回复')).not.toBeInTheDocument()
+  })
+
+  it('双击标签进入重命名编辑态，取消不发请求', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { renames } = fetchMock(
+      () => streamOf(frame('finish', { reason: 'stop' })),
+      twoSessions()
+    )
+    renderWithClient({ client: client(), children: <ChatPage /> })
+
+    await user.dblClick(await screen.findByRole('tab', { name: '会话一' }))
+    const input = await screen.findByLabelText('会话标题')
+    expect(input).toHaveValue('会话一')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByLabelText('会话标题')).not.toBeInTheDocument())
+    expect(renames).toHaveLength(0)
+    expect(screen.getByRole('tab', { name: '会话一' })).toBeInTheDocument()
+  })
+
+  it('空标题保存被拦下并提示，不发重命名请求', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { renames } = fetchMock(
+      () => streamOf(frame('finish', { reason: 'stop' })),
+      twoSessions()
+    )
+    renderWithClient({ client: client(), children: <ChatPage /> })
+
+    const editButtons = await screen.findAllByRole('button', { name: '重命名会话' })
+    await user.click(editButtons[0])
+    const input = await screen.findByLabelText('会话标题')
+    await user.clear(input)
+    await user.keyboard('{Enter}')
+    expect(await screen.findByTestId('chat-session-error')).toHaveTextContent('标题不能为空')
+    expect(renames).toHaveLength(0)
+    expect(screen.getByLabelText('会话标题')).toBeInTheDocument()
+  })
+
+  it('resume 按钮打开历史列表，点一条恢复该会话', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { gets } = fetchMock(
+      () => streamOf(frame('finish', { reason: 'stop' })),
+      twoSessions()
+    )
+    renderWithClient({ client: client(), children: <ChatPage /> })
+
+    await user.click(await screen.findByRole('button', { name: '恢复会话' }))
+    const dialog = await screen.findByRole('dialog', { name: '历史会话' })
+    expect(within(dialog).getByText('会话一')).toBeInTheDocument()
+    expect(within(dialog).getByText('会话二')).toBeInTheDocument()
+    // 列表条目带更新时间（夹具 updatedAt 是 ISO 字符串）。
+    expect(within(dialog).getAllByText(/2026/)).toHaveLength(2)
+
+    await user.click(within(dialog).getByRole('button', { name: /会话一/ }))
+    expect(await screen.findByText('一的回复')).toBeInTheDocument()
+    expect(gets.some((get) => get.url === '/admin/chat/sessions/chat-a')).toBe(true)
+    expect(screen.queryByRole('dialog', { name: '历史会话' })).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('tab', { name: '会话一' })
+    ).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('resume 无历史时显示空态', async () => {
+    const user = userEvent.setup({ delay: null })
+    fetchMock(() => streamOf(frame('finish', { reason: 'stop' })))
+    renderWithClient({ client: client(), children: <ChatPage /> })
+
+    await user.click(await screen.findByRole('button', { name: '恢复会话' }))
+    const dialog = await screen.findByRole('dialog', { name: '历史会话' })
+    expect(within(dialog).getByText('还没有历史会话')).toBeInTheDocument()
+  })
+})
+
+describe('postChatSessionRename', () => {
+  it('POST 到会话 rename 路径并编码 id、带标题正文，失败时抛 ChatHttpError', async () => {
+    const okFetch = vi.fn(async () =>
+      jsonResponse({ ok: true, id: 'chat a/b', title: '新标题' })
+    )
+    const result = await postChatSessionRename(
+      'chat a/b',
+      '新标题',
+      okFetch as unknown as typeof fetch
+    )
+    const [url, init] = okFetch.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('/admin/chat/sessions/chat%20a%2Fb/rename')
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(String(init.body))).toEqual({ title: '新标题' })
+    expect(result).toEqual({ ok: true, id: 'chat a/b', title: '新标题' })
+
+    const failFetch = vi.fn(async () => jsonResponse({ message: '标题不能为空' }, 400))
+    await expect(
+      postChatSessionRename('chat-x', '', failFetch as unknown as typeof fetch)
+    ).rejects.toMatchObject({ status: 400, message: '标题不能为空' })
   })
 })
 

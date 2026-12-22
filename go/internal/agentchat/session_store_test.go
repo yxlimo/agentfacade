@@ -2,7 +2,6 @@ package agentchat
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,13 +13,9 @@ import (
 
 func readSessionFile(t *testing.T, chatsDir, id string) chatSessionRecord {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(chatsDir, id+".json"))
+	rec, err := readChatSessionFile(filepath.Join(chatsDir, id+chatSessionFileExt))
 	if err != nil {
 		t.Fatalf("read session file: %v", err)
-	}
-	var rec chatSessionRecord
-	if err := json.Unmarshal(raw, &rec); err != nil {
-		t.Fatalf("decode session file: %v", err)
 	}
 	return rec
 }
@@ -95,7 +90,7 @@ func TestChatSessionPersistsTranscriptAndUsesSessionHeader(t *testing.T) {
 	if assistant.Content[1].Type != "text" || assistant.Content[1].Text != "回答" {
 		t.Fatalf("text part = %+v", assistant.Content[1])
 	}
-	info, err := os.Stat(filepath.Join(chatsDir, sessionID+".json"))
+	info, err := os.Stat(filepath.Join(chatsDir, sessionID+chatSessionFileExt))
 	if err != nil {
 		t.Fatalf("stat session file: %v", err)
 	}

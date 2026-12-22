@@ -3,6 +3,7 @@ import type {
   ChatCompactRequest,
   ChatCompactResponse,
   ChatSessionDetail,
+  ChatSessionRenameResponse,
   ChatSessionsResponse,
   ChatStreamRequest,
 } from './types'
@@ -138,6 +139,26 @@ export async function postChatSessionClose(
     throw new ChatHttpError(response.status, await errorTextOf(response))
   }
 }
+/** POST /admin/chat/sessions/{id}/rename：持久化会话标题，返回 ok/id/title。 */
+export async function postChatSessionRename(
+  id: string,
+  title: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<ChatSessionRenameResponse> {
+  const response = await fetchImpl(
+    chatUrl(`/admin/chat/sessions/${encodeURIComponent(id)}/rename`),
+    {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ title }),
+    }
+  )
+  if (!response.ok) {
+    throw new ChatHttpError(response.status, await errorTextOf(response))
+  }
+  return (await response.json()) as ChatSessionRenameResponse
+}
+
 
 /** 逐帧读 SSE 响应体。跨 chunk 的拼帧交给 SseParser。 */
 export async function* readSseFrames(

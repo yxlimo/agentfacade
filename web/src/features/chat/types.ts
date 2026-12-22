@@ -62,12 +62,18 @@ export type ChatSessionsResponse = {
 export type ChatSessionDetail = {
   version: number
   id: string
+  title?: string
   model: string
   createdAt: number
   updatedAt: number
   messages: ChatWireMessage[]
 }
 
+export type ChatSessionRenameResponse = {
+  ok: boolean
+  id: string
+  title: string
+}
 export type ChatUsage = {
   inputTokens?: number
   outputTokens?: number
