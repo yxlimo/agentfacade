@@ -360,6 +360,7 @@ test('聊天页入口与模型选择：侧栏恒有「聊天」，未选模型�
       mcp: { serverId: CHAT_MCP_SERVER, url: mcp.url },
     });
 
+    await archiveAllChatSessions();
     await app.open();
     await openChatPage(screen, browser);
     const controls = chatControls(screen);
@@ -420,6 +421,7 @@ test('聊天文本流 + MCP 工具调用 + 最终回答：工具卡显示工具�
       mcp: { serverId: CHAT_MCP_SERVER, url: mcp.url },
     });
 
+    await archiveAllChatSessions();
     await app.open();
     await openChatPage(screen, browser);
     await chooseChatModel(screen, browser, MODEL_ID);
@@ -521,6 +523,7 @@ test('聊天内置插件工具：plugin_write_file 真的落盘、plugin_read_fi
     mkdirSync(PLUGIN_PROBE_DIR, { recursive: true });
     await seedChatModel({ modelId: MODEL_ID, platformId: PLATFORM_ID, upstreamBase: model.base });
 
+    await archiveAllChatSessions();
     await app.open();
     await openChatPage(screen, browser);
     await chooseChatModel(screen, browser, MODEL_ID);
@@ -585,6 +588,7 @@ test('停止生成：点「停止」后页面保留已产出的内容、后续�
   const model = await startFakeChatModel(() => ({ kind: 'hold', text: '开始生成：', tail: '这段不应该出现' }));
   try {
     await seedChatModel({ modelId: MODEL_ID, platformId: PLATFORM_ID, upstreamBase: model.base });
+    await archiveAllChatSessions();
     await app.open();
     await openChatPage(screen, browser);
     const controls = chatControls(screen);
@@ -625,6 +629,7 @@ test('上游报错：页面显示错误文本与「重试」，点重试再请�
   );
   try {
     await seedChatModel({ modelId: MODEL_ID, platformId: PLATFORM_ID, upstreamBase: model.base });
+    await archiveAllChatSessions();
     await app.open();
     await openChatPage(screen, browser);
     const controls = chatControls(screen);
@@ -661,6 +666,7 @@ test('/compact：恰好 /compact 不发普通消息，压缩后页面换成摘�
   });
   try {
     await seedChatModel({ modelId: MODEL_ID, platformId: PLATFORM_ID, upstreamBase: model.base });
+    await archiveAllChatSessions();
     await app.open();
     await openChatPage(screen, browser);
     await chooseChatModel(screen, browser, MODEL_ID);
@@ -697,6 +703,7 @@ test('/compact 失败：摘要模型报错时保留原 thread 并显示错误，
   });
   try {
     await seedChatModel({ modelId: MODEL_ID, platformId: PLATFORM_ID, upstreamBase: model.base });
+    await archiveAllChatSessions();
     await app.open();
     await openChatPage(screen, browser);
     await chooseChatModel(screen, browser, MODEL_ID);
@@ -808,6 +815,7 @@ test('聊天页新布局：输入框下方右侧工具条（模型/思考档位/
     expect(seeded?.effortOptions ?? []).toEqual([]);
     expect(seeded?.effective?.effortOptions).toEqual(['medium', 'max']);
     expect(seeded?.effective?.contextWindow).toBe(1_000_000);
+    await archiveAllChatSessions();
     await app.open();
     await openChatPage(screen, browser);
     await chooseChatModel(screen, browser, MODEL_ID);
@@ -953,7 +961,6 @@ test('聊天会话重命名：铅笔入口回车保存新标题，空标题被�
     await seedChatModel({ modelId: MODEL_ID, platformId: PLATFORM_ID, upstreamBase: model.base });
     // 干净列表开场：铅笔按钮只属于本用例这条会话（存量会话先归档走真实 close 入口）。
     await archiveAllChatSessions();
-
     await app.open();
     await openChatPage(screen, browser);
     await chooseChatModel(screen, browser, MODEL_ID);
@@ -1027,7 +1034,6 @@ test('聊天会话恢复（resume）：无历史时显示空态，恢复另一�
     await seedChatModel({ modelId: MODEL_ID, platformId: PLATFORM_ID, upstreamBase: model.base });
     // 干净开场：先断言「没有历史」的空态，存量会话要先归档（走真实 close 入口）。
     await archiveAllChatSessions();
-
     await app.open();
     await openChatPage(screen, browser);
     await chooseChatModel(screen, browser, MODEL_ID);
@@ -1095,6 +1101,7 @@ test('聊天页关闭会话：归档不删除、列表与详情都消失、自�
   );
   try {
     await seedChatModel({ modelId: MODEL_ID, platformId: PLATFORM_ID, upstreamBase: model.base });
+    await archiveAllChatSessions();
     await app.open();
     await openChatPage(screen, browser);
     await chooseChatModel(screen, browser, MODEL_ID);
