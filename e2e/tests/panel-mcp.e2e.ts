@@ -2,8 +2,9 @@
 //
 // 黑盒契约（阶段 1）：
 //   * 面板 /admin/mcp 与侧栏「MCP」，标题「MCP 服务器」；
-//   * 列头：服务器 / 地址 / 认证方式 / 接入地址 / 操作；行里有 label+id、url、
-//     认证方式文案（API Key / OAuth）与 /mcp/{id}；
+//   * 列头：服务器 / 地址 / 认证方式 / 状态 / 接入地址 / 操作；行里有 label+id、url、
+//     认证方式文案（API Key / OAuth）、与平台页同一套组件渲染的状态徽章文案
+//     （未登录 / 已停用 / 就绪，来自 ListMcpServers 的 state）与 /mcp/{id}；
 //   * 新增弹窗「新增 MCP 服务器」、编辑弹窗「编辑 MCP 服务器」（id 只读），
 //     保存后列表即时刷新（不整页刷新）；删除直接生效，没有二次确认；
 //   * 管理 RPC ListMcpServers / AddMcpServer / UpdateMcpServer / DeleteMcpServer，
@@ -57,6 +58,8 @@ interface McpServerRow {
   enabled?: boolean;
   builtin?: boolean;
   endpoint?: string;
+  /** 服务端现算的状态（UpstreamState）：Connect JSON 里是枚举名字符串，容忍数字形态。 */
+  state?: string | number;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -116,13 +119,18 @@ async function openMcpPage(screen: Screen, browser: Parameters<typeof openAdminP
   });
 }
 
-/** 表格的五个列头，按契约逐个钉住。 */
-async function expectMcpColumns(screen: Screen): Promise<void> {
-  for (const name of ['服务器', '地址', '认证方式', '接入地址', '操作']) {
+/** 表格的六个列头，按契约逐个钉住，并钉住顺序与总数（多了少了都不行）。 */
+async function expectMcpColumns(screen: Screen, browser: Parameters<typeof openAdminPage>[1]): Promise<void> {
+  const expected = ['服务器', '地址', '认证方式', '状态', '接入地址', '操作'];
+  for (const name of expected) {
     await expect(screen.getByRole('columnheader', { name, exact: true })).toBeVisible();
   }
+  await expect(screen.getByRole('columnheader')).toHaveCount(expected.length);
+  const actual = await browser.evaluate<string[]>(
+    `[...document.querySelectorAll('th')].map((el) => (el.textContent ?? '').trim())`,
+  );
+  expect(actual, 'MCP 表格列头应按 服务器/地址/认证方式/状态/接入地址/操作 的顺序出现').toEqual(expected);
 }
-
 /** 在弹窗里把「认证方式」选成指定选项（下拉展开后点选项）。 */
 async function pickAuthMode(screen: Screen, dialog: Locator, option: 'API Key' | 'OAuth'): Promise<void> {
   const select = dialog.getByRole('combobox', { name: '认证方式' });
@@ -141,7 +149,7 @@ test('MCP 页：侧栏进入 /admin/mcp，标题、列头与新增按钮都在�
   await openMcpPage(screen, browser);
 
   await expect(screen.getByRole('heading', { name: 'MCP 服务器' })).toBeVisible();
-  await expectMcpColumns(screen);
+  await expectMcpColumns(screen, browser);
   await expect(screen.getByRole('button', { name: '新增 MCP 服务器' })).toBeVisible();
   // 空/初始列表里没有测试要用的那个 id（内置服务器以后可以有，不把「整张表为空」当契约）。
   await expect(screen.getByRole('row').filter({ hasText: ID })).toHaveCount(0);
@@ -188,6 +196,8 @@ test('新增 MCP 服务器：弹窗保存后列表即时出现（没整页刷新
     await expect(row).toContainText(ID);
     await expect(row).toContainText(URL_);
     await expect(row).toContainText('API Key');
+    // 状态列（第 4 列）：刚新增、启用着但名下没有账号/凭据，徽章应说「未登录」。
+    await expect(row.getByRole('cell').nth(3)).toContainText('未登录');
     await expect(row).toContainText(`/mcp/${ID}`);
     await expect(row.getByRole('button', { name: '编辑' })).toBeEnabled();
     await expect(row.getByRole('button', { name: '删除' })).toBeEnabled();
@@ -267,6 +277,72 @@ test('编辑 MCP 服务器：id 只读，改名字/地址/认证方式为 OAuth 
   }
 });
 
+/**
+ * 状态列的徽章跟随后端现算的 state 走（与平台页同一套组件/文案）：
+ * 启用但没有账号凭据 → 未登录；停用 → 已停用；补上账号并写 key → 就绪。
+ * 每一步都同时核对服务端 ListMcpServers 的 state 与面板状态格的文案，
+ * 不是只看页面上出现了某个词。
+ */
+test('MCP 状态列：无凭据显「未登录」、停用显「已停用」、补账号 key 后显「就绪」（与服务端 state 一致）', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  await dropMcpServer(ID);
+  try {
+    await adminRpc('AddMcpServer', { id: ID, label: LABEL, url: URL_, authMode: 'api_key' });
+    const expectWireState = async (name: string, numeric: number, where: string) => {
+      const row = await mcpServerById(ID);
+      expect(row, `${where}：服务端应有这台 MCP 服务器`).toBeDefined();
+      expect(
+        row?.state === name || row?.state === numeric,
+        `${where}：服务端 state 应是 ${name}，实际 ${JSON.stringify(row?.state)}`,
+      ).toBe(true);
+    };
+
+    await app.open();
+    await openMcpPage(screen, browser);
+
+    // 1) 刚新增：启用着、名下没有任何账号 → 未登录。
+    await expectWireState('UPSTREAM_STATE_NO_CREDENTIAL', 3, '新增后');
+    await expect(rowOf(screen, LABEL).getByRole('cell').nth(3)).toContainText('未登录');
+
+    // 2) 停用（走真实 UpdateMcpServer）→ 已停用；徽章在刷新后跟上。
+    const disabled = await adminRpc<{ server?: McpServerRow }>('UpdateMcpServer', {
+      id: ID,
+      label: LABEL,
+      url: URL_,
+      authMode: 'api_key',
+      enabled: false,
+    });
+    expect(
+      disabled.server?.state === 'UPSTREAM_STATE_DISABLED' || disabled.server?.state === 2,
+      `停用的 UpdateMcpServer 响应应带 DISABLED 状态，实际 ${JSON.stringify(disabled.server?.state)}`,
+    ).toBe(true);
+    await browser.reload();
+    await expect(screen.getByRole('heading', { name: 'MCP 服务器' })).toBeVisible();
+    await expectWireState('UPSTREAM_STATE_DISABLED', 2, '停用后');
+    await expect(rowOf(screen, LABEL).getByRole('cell').nth(3)).toContainText('已停用');
+    await expect(rowOf(screen, LABEL).getByRole('cell').nth(3)).not.toContainText('未登录');
+
+    // 3) 重新启用并补上账号与一把可用的 key → 就绪。
+    await adminRpc('UpdateMcpServer', {
+      id: ID,
+      label: LABEL,
+      url: URL_,
+      authMode: 'api_key',
+      enabled: true,
+    });
+    const accountId = await addAccount(ID, 'E2E MCP 状态账号');
+    await setAccountKey(accountId, MCP_KEY);
+    await browser.reload();
+    await expect(screen.getByRole('heading', { name: 'MCP 服务器' })).toBeVisible();
+    await expectWireState('UPSTREAM_STATE_READY', 1, '补上账号 key 后');
+    await expect(rowOf(screen, LABEL).getByRole('cell').nth(3)).toContainText('就绪');
+  } finally {
+    await dropMcpServer(ID);
+  }
+});
 test('删除 MCP 服务器：点删除直接生效（无二次确认），行消失且服务端不再有', async ({
   app,
   screen,

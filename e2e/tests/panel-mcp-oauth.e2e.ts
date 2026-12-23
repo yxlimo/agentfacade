@@ -283,7 +283,10 @@ interface FakeMcpOauth {
   /** 作废一把 access token：上游收到它就回 401 质询。 */
   invalidate(token: string): void;
   /** 令牌端点对 refresh_token 怎么答。 */
+  /** 令牌端点对 refresh_token 怎么答。 */
   setTokenMode(mode: 'ok' | 'invalid_grant'): void;
+  /** 新签发的 access token 有效期（秒）；设成 1 就能在测试里等它过期、只剩 refreshToken 可用。 */
+  setTokenExpiresIn(seconds: number): void;
   /** /mcp 的 401 晚多少毫秒回来（并发 singleflight 用例要它们同时在飞）。 */
   setUnauthorizedDelay(ms: number): void;
   /** 打开后所有 `/mcp` 请求（无论带不带 Authorization）都回 401。 */
@@ -324,6 +327,7 @@ async function startFakeMcpOauth(): Promise<FakeMcpOauth> {
   const tokenRequests: TokenRequestRecord[] = [];
   let refreshCount = 0;
   let tokenMode: 'ok' | 'invalid_grant' = 'ok';
+  let tokenExpiresInSeconds = 3600;
   let unauthorizedDelayMs = 0;
   let alwaysUnauthorized = false;
   let tokenSeq = 0;
@@ -519,7 +523,7 @@ async function startFakeMcpOauth(): Promise<FakeMcpOauth> {
       sendJson(res, 200, {
         access_token: tokens.access,
         token_type: 'Bearer',
-        expires_in: 3600,
+        expires_in: tokenExpiresInSeconds,
         refresh_token: tokens.refresh,
         scope: 'mcp.read',
       });
@@ -546,7 +550,7 @@ async function startFakeMcpOauth(): Promise<FakeMcpOauth> {
       sendJson(res, 200, {
         access_token: tokens.access,
         token_type: 'Bearer',
-        expires_in: 3600,
+        expires_in: tokenExpiresInSeconds,
         refresh_token: tokens.refresh,
         scope: 'mcp.read',
       });
@@ -694,6 +698,9 @@ async function startFakeMcpOauth(): Promise<FakeMcpOauth> {
     },
     setTokenMode: (mode: 'ok' | 'invalid_grant') => {
       tokenMode = mode;
+    },
+    setTokenExpiresIn: (seconds: number) => {
+      tokenExpiresInSeconds = seconds;
     },
     setUnauthorizedDelay: (ms: number) => {
       unauthorizedDelayMs = ms;
@@ -998,6 +1005,72 @@ test('OAuth 登录流（面板）：账号行「需要登录」→ 点「登录�
     const reply = await listRequest(id, 11);
     expect(reply.status).toBe(200);
     expectEchoTools(reply);
+    const hit = lastMcpHit(fake);
+    expect(hit.headers.authorization).toBe(`Bearer ${fake.currentAccessToken()}`);
+  } finally {
+    await dropServer(id);
+    await fake.close();
+  }
+});
+
+test('OAuth 会话 access token 已过期但带 refreshToken：账号弹窗显「已登录」不显「已过期」，真入口靠刷新恢复', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  await ensurePublicGateway();
+  await expectNoOauthPlugin();
+  const fake = await startFakeMcpOauth();
+  const id = 'e2e-oauth-expired-refresh';
+  try {
+    // 新签发的 access token 只活 1 秒、refresh token 照常签发：
+    // 等它真过期后存下来的会话就是「access 已过期 + 有 refreshToken」那一态。
+    fake.setTokenExpiresIn(1);
+    const accountId = await seedServer({
+      id,
+      label: 'E2E OAuth 过期刷新站',
+      url: fake.url,
+      authMode: 'oauth',
+    });
+    await completeLogin(id, accountId, '过期刷新');
+    expect(fake.refreshTokens.length, '授权服务器应签发过 refresh token').toBeGreaterThan(0);
+
+    type SessionCred = { kind?: string; status?: string; expiresAt?: number | string };
+    const sessionCredOf = async (): Promise<SessionCred | undefined> =>
+      ((await credentialsOnServer(accountId)) as SessionCred[]).find((row) => row.kind === 'session');
+    const expiresAtMs = (cred: SessionCred | undefined): number => Number(cred?.expiresAt ?? 0);
+    await waitUntil(
+      async () => {
+        const cred = await sessionCredOf();
+        return expiresAtMs(cred) > 0 && expiresAtMs(cred) < Date.now();
+      },
+      { timeoutMs: 15_000, intervalMs: 200 },
+    );
+    const expiredCred = await sessionCredOf();
+    expect(expiresAtMs(expiredCred), '前置条件：access token 的过期时间应已在过去').toBeLessThan(Date.now());
+    expect(
+      expiredCred?.status,
+      'access 已过期但 refreshToken 还在时，服务端凭据状态应可用而不是 expired',
+    ).toBe('usable');
+
+    // 面板账号弹窗：同一条会话应显示「已登录」，不许误报「已过期」。
+    await app.open();
+    await openMcpPage(screen, browser);
+    const serverRow = rowOf(screen, 'E2E OAuth 过期刷新站');
+    await expect(serverRow).toBeVisible();
+    await serverRow.getByRole('button', { name: /^账号/ }).click();
+    const dialog = screen.getByRole('dialog', { name: ACCOUNTS_TITLE });
+    await expect(dialog).toBeVisible();
+    const entry = await accountEntry(dialog, ACCOUNT_ALIAS);
+    await expect(entry.getByText(LOGGED_IN)).toBeVisible();
+    await expect(entry.getByText('已过期')).toHaveCount(0);
+
+    // 真入口：过期 access 触发一次 refresh 并成功，工具列表回来、带的是新 token。
+    const refreshBefore = fake.refreshCalls();
+    const reply = await listRequest(id, 71);
+    expect(reply.status).toBe(200);
+    expectEchoTools(reply);
+    expect(fake.refreshCalls(), '真入口应真的用 refreshToken 刷过一次新令牌').toBeGreaterThan(refreshBefore);
     const hit = lastMcpHit(fake);
     expect(hit.headers.authorization).toBe(`Bearer ${fake.currentAccessToken()}`);
   } finally {
