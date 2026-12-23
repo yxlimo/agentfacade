@@ -247,7 +247,7 @@ describe('面板上的开放平台', () => {
     await waitFor(() => {
       expect(sent).toEqual([
         {
-          id: 'api-example-com',
+          id: 'api-example',
           label: '我的中转站',
           baseUrl: 'https://api.example.com/v1',
           kind: 'openai',
@@ -574,8 +574,8 @@ describe('面板上的开放平台', () => {
       'https://api.example.com/v1'
     )
     // id 在这一单里可改：没改就不带 newId（整单逐字段对时看得到）。
-    expect(within(dialog).getByLabelText('平台 id')).toHaveValue('my-gateway')
-    expect(within(dialog).getByLabelText('平台 id')).toBeEnabled()
+    expect(within(dialog).getByLabelText('路由地址')).toHaveValue('my-gateway')
+    expect(within(dialog).getByLabelText('路由地址')).toBeEnabled()
     // 目录不由用户管：弹窗里没有开关也没有文本域。
     expect(
       within(dialog).queryByRole('switch', { name: '自动拉模型目录' })
@@ -603,6 +603,43 @@ describe('面板上的开放平台', () => {
         .filter((key) => key !== '$typeName')
         .sort()
     ).toEqual(['baseUrl', 'headers', 'id', 'label', 'modelsUrl'])
+  })
+
+  it('改平台路由地址：API 收到旧 id 与 newId，列表按新 id 更新', async () => {
+    const user = userEvent.setup({ delay: null })
+    const rows: Upstream[] = [openPlatform()]
+    const sent: { id?: string; newId?: string }[] = []
+    const client = clientWith(rows, {
+      UpdatePlatform: (input) => {
+        sent.push({ id: input.id, newId: input.newId })
+        const renamed = openPlatform({
+          id: input.newId ?? input.id ?? '',
+          label: input.label ?? '',
+        })
+        rows[0] = renamed
+        return create(UpdatePlatformResponseSchema, {
+          platform: create(OpenPlatformSchema, {
+            id: renamed.id,
+            label: renamed.label,
+            baseUrl: input.baseUrl ?? '',
+          }),
+        })
+      },
+    })
+
+    renderWithClient({ client, children: <UpstreamsPage /> })
+
+    const dialog = await openEdit(user, '我的中转站')
+    const routing = within(dialog).getByLabelText('路由地址')
+    await user.clear(routing)
+    await user.type(routing, 'renamed-gateway')
+    await user.click(within(dialog).getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(sent).toEqual([{ id: 'my-gateway', newId: 'renamed-gateway' }]))
+
+    // 列表已 refetch 到改名后的行：再进编辑弹窗，路由地址是新值。
+    const again = await openEdit(user, '我的中转站')
+    expect(within(again).getByLabelText('路由地址')).toHaveValue('renamed-gateway')
   })
 
   it('改平台：开关没动过就不发这一格，动了才带', async () => {
@@ -1030,7 +1067,7 @@ describe('面板上的开放平台', () => {
 
     // 三格被模板填上了。
     // 模板填了类型/名字/地址；id 不摆，由地址生成。
-    expect(within(dialog).queryByLabelText('平台 id')).not.toBeInTheDocument()
+    expect(within(dialog).queryByLabelText('路由地址')).not.toBeInTheDocument()
     expect(within(dialog).getByRole('combobox', { name: '类型' })).toHaveTextContent(
       'OpenAI 兼容'
     )
@@ -1044,7 +1081,7 @@ describe('面板上的开放平台', () => {
     await waitFor(() => {
       expect(sent).toEqual([
         {
-          id: 'api-deepseek-com',
+          id: 'api-deepseek',
           label: 'DeepSeek',
           baseUrl: 'https://api.deepseek.com/v1',
           kind: 'openai',
@@ -1095,7 +1132,7 @@ describe('面板上的开放平台', () => {
     await waitFor(() => {
       expect(sent).toEqual([
         {
-          id: 'api-my-deepseek-com',
+          id: 'api-my-deepseek',
           label: 'DeepSeek',
           baseUrl: 'https://api.my-deepseek.com/v1',
           kind: 'openai',
@@ -1173,7 +1210,7 @@ describe('面板上的开放平台', () => {
     await waitFor(() => {
       expect(sent).toEqual([
         {
-          id: 'api-example-com',
+          id: 'api-example',
           label: '我的中转站',
           baseUrl: 'https://api.example.com/v1',
           kind: 'openai',
@@ -1264,7 +1301,7 @@ describe('建平台时能选类型', () => {
     await waitFor(() => {
       expect(sent).toEqual([
         {
-          id: 'api-example-com',
+          id: 'api-example',
           label: '我的中转站',
           baseUrl: 'https://api.example.com/v1',
           kind: 'anthropic',

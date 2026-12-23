@@ -14,7 +14,44 @@ const RESERVED_IDS = ['v1', 'admin', 'health', 'healthz', 'metrics']
 
 /** 平台 id 的字面：小写字母与数字开头，后面是它们与连字符（与 lib/platform/open-platforms.ts 同一份）。 */
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,30}$/
+/** 复合域名后缀：去掉这两段，例如 example.co.uk、example.com.cn。 */
+const COMPOUND_SUFFIXES = new Set([
+  'com.cn', 'net.cn', 'org.cn', 'gov.cn', 'edu.cn', 'ac.cn',
+  'co.uk', 'org.uk', 'ac.uk', 'gov.uk',
+  'com.au', 'net.au', 'org.au', 'co.au',
+  'co.jp', 'or.jp', 'ne.jp', 'ac.jp',
+  'co.kr', 'or.kr', 'ac.kr',
+  'com.br', 'com.tw', 'com.hk', 'com.sg', 'co.nz', 'com.mx',
+  'co.in', 'com.ar', 'com.tr', 'co.za',
+])
 
+/**
+ * 去掉域名后缀，只留主机名里有区分意义的部分。
+ *
+ * IP 与 localhost 原样保留；www 已在调用前去掉。最后一段是字母域名后缀
+ * （.com/.ai/.vip/.cn 等）就去掉，复合后缀（.co.uk/.com.cn 等）去两段；
+ * 没有点的主机名（intranet 之类）不误删。
+ */
+function stripDomainSuffix(host: string): string {
+  if (!host || host === 'localhost') return host
+  if (/^(\d{1,3}\.){3}\d{1,3}$/.test(host)) return host
+  if (host.includes(':')) return host
+  const parts = host.split('.').filter(Boolean)
+  if (parts.length <= 1) return host
+  const last = parts[parts.length - 1]
+  const lastTwo = parts.slice(-2).join('.')
+  const secondLast = parts[parts.length - 2]
+  if (
+    COMPOUND_SUFFIXES.has(lastTwo) ||
+    (/^(com|net|org|co|ac|gov)$/.test(secondLast) && /^[a-z]{2}$/.test(last))
+  ) {
+    return parts.slice(0, -2).join('.')
+  }
+  if (/^[a-z]{2,24}$/.test(last)) {
+    return parts.slice(0, -1).join('.')
+  }
+  return host
+}
 
 /**
  * 从平台地址生成一个能用的平台 id。
@@ -39,6 +76,7 @@ export function platformIdFromBaseUrl(
     host = ''
   }
   if (host.startsWith('www.')) host = host.slice(4)
+  host = stripDomainSuffix(host)
   let stem = host
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')

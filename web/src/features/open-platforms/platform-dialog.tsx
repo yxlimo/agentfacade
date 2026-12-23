@@ -442,7 +442,8 @@ export function PlatformDialog({
   const submit = () => {
     if (editing) {
       const shared = {
-        id: draft.id.trim(),
+        // id 永远是旧 id：后端按它定位平台，newId 才是改后的新值。
+        id: platform.id,
         label: draft.label.trim(),
         // 只有真改了才带：new_id 是 optional，没变不带。
         ...(draft.id.trim() !== platform.id

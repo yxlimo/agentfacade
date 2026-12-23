@@ -301,6 +301,63 @@ describe('平台弹窗交出去的那一单', () => {
     await user.click(screen.getByRole('button', { name: '保存' }))
     expect(submitted[0]).not.toHaveProperty('kind')
   })
+  it('编辑平台改路由地址：payload 的 id 是旧 id，newId 是新值', async () => {
+    const user = userEvent.setup({ delay: null })
+    const submitted: unknown[] = []
+
+    render(
+      <PlatformDialog
+        open
+        platform={platform}
+        existing={[]}
+        kinds={kinds}
+        pending={false}
+        onSubmit={(input) => submitted.push(input)}
+        onOpenChange={() => {}}
+      />
+    )
+
+    expect(screen.getByText('请求的地址，修改后旧地址失效。')).toBeInTheDocument()
+    const routing = screen.getByLabelText('路由地址')
+    await user.clear(routing)
+    await user.type(routing, 'renamed-gateway')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+
+    expect(submitted).toEqual([
+      {
+        id: 'my-gateway',
+        newId: 'renamed-gateway',
+        label: '我的中转站',
+        baseUrl: 'https://api.example.com/v1',
+        modelsUrl: '',
+        headers: [],
+      },
+    ])
+  })
+
+  it('编辑平台不改路由地址：不带 newId', async () => {
+    const user = userEvent.setup({ delay: null })
+    const submitted: unknown[] = []
+
+    render(
+      <PlatformDialog
+        open
+        platform={platform}
+        existing={[]}
+        kinds={kinds}
+        pending={false}
+        onSubmit={(input) => submitted.push(input)}
+        onOpenChange={() => {}}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: '保存' }))
+
+    expect(submitted).toHaveLength(1)
+    expect(submitted[0]).not.toHaveProperty('newId')
+    expect(submitted[0]).toMatchObject({ id: 'my-gateway' })
+  })
+
   it('新增平台：带 kind，别的格不带', async () => {
     const user = userEvent.setup({ delay: null })
     const submitted: unknown[] = []
@@ -323,7 +380,7 @@ describe('平台弹窗交出去的那一单', () => {
 
     expect(submitted).toEqual([
       {
-        id: 'api-example-com',
+        id: 'api-example',
         label: '我的中转站',
         // 清单到手后默认选第一条。
         kind: 'openai',
@@ -378,7 +435,7 @@ describe('新增平台：类型只来方言', () => {
     await pickKind(user, 'OpenAI 兼容')
 
     // id 由地址生成，界面上没有这一格。
-    expect(screen.queryByLabelText('平台 id')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('路由地址')).not.toBeInTheDocument()
     expect(screen.getByLabelText('地址')).toBeInTheDocument()
     // 搜模板框为空时不摆候选；输入关键字才列出来。
     expect(
@@ -758,11 +815,11 @@ describe('正常操作点不出的错：提交前就拦住', () => {
     const user = userEvent.setup({ delay: null })
     const submitted = renderEdit()
 
-    const id = screen.getByLabelText('平台 id')
+    const id = screen.getByLabelText('路由地址')
     await user.clear(id)
     await user.type(id, 'qoder')
 
-    expect(screen.getByText('这个平台 id 已经被占用')).toBeInTheDocument()
+    expect(screen.getByText('这个路由地址已经被占用')).toBeInTheDocument()
     // 那一格自己指着这句话：红边框之外还说得出来。
     expect(id).toHaveAttribute('aria-invalid', 'true')
     const button = screen.getByRole('button', { name: '保存' })
@@ -776,7 +833,7 @@ describe('正常操作点不出的错：提交前就拦住', () => {
     await user.clear(id)
     await user.type(id, 'my-gateway')
     expect(
-      screen.queryByText('这个平台 id 已经被占用')
+      screen.queryByText('这个路由地址已经被占用')
     ).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '保存' })).toBeEnabled()
   })
@@ -785,12 +842,12 @@ describe('正常操作点不出的错：提交前就拦住', () => {
     const user = userEvent.setup({ delay: null })
     const submitted = renderEdit()
 
-    const id = screen.getByLabelText('平台 id')
+    const id = screen.getByLabelText('路由地址')
     await user.clear(id)
     await user.type(id, 'My_Gateway')
 
     expect(
-      screen.getByText('平台 id 只能用小写字母、数字和连字符')
+      screen.getByText('路由地址只能用小写字母、数字和连字符')
     ).toBeInTheDocument()
     const button = screen.getByRole('button', { name: '保存' })
     expect(button).toBeDisabled()
@@ -825,11 +882,11 @@ describe('正常操作点不出的错：提交前就拦住', () => {
     const user = userEvent.setup({ delay: null })
     const submitted = renderEdit()
 
-    const id = screen.getByLabelText('平台 id')
+    const id = screen.getByLabelText('路由地址')
     await user.clear(id)
     await user.type(id, 'qoder-2')
 
-    expect(screen.getByText('这个 id 已经是账号名')).toBeInTheDocument()
+    expect(screen.getByText('这个路由地址已经是账号名')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
     expect(submitted).toEqual([])
   })
@@ -843,7 +900,7 @@ describe('正常操作点不出的错：提交前就拦住', () => {
 
     expect(submitted).toEqual([
       {
-        id: 'api-example-com',
+        id: 'api-example',
         label: '另一个中转站',
         baseUrl: 'https://api.example.com/v1',
         modelsUrl: '',
@@ -863,7 +920,7 @@ describe('正常操作点不出的错：提交前就拦住', () => {
     expect(screen.queryByText('地址没有填')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '加上' })).toBeDisabled()
     // 新增不摆 id 输入框：它由地址生成。
-    expect(screen.queryByLabelText('平台 id')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('路由地址')).not.toBeInTheDocument()
     expect(screen.getByLabelText('名字')).toHaveAttribute('aria-invalid', 'true')
     expect(screen.getByLabelText('地址')).toHaveAttribute('aria-invalid', 'true')
 
@@ -1057,7 +1114,7 @@ describe('新建平台：按类型预填地址', () => {
 
     expect(submitted).toEqual([
       {
-        id: 'api-qnaigc-com',
+        id: 'api-qnaigc',
         label: '我的七牛',
         kind: 'qiniu',
         baseUrl: 'https://api.qnaigc.com/v1',
