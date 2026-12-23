@@ -206,6 +206,10 @@ type Server struct {
 	// (TS router/handle/usage.ts + catalog/aggregate.ts). Nil = accounting
 	// skipped (minimal wirings/tests keep serving).
 	Usage UsageRecorder
+	// ExternalSessions, when set, receives the last replayable request of
+	// each external harness session for cache keep. Nil falls back to Store
+	// when it satisfies ExternalSessionRecorder.
+	ExternalSessions ExternalSessionRecorder
 	// ResponseSessions persists Responses previous_response_id sessions
 	// (phase 1: upstream response id → platform/account/dialect). Optional;
 	// nil falls back to Store when it satisfies ResponseSessionStore.
@@ -1567,6 +1571,9 @@ func (s *Server) forwardOpt(clientDialect dialect.Dialect, opt forwardOpt) http.
 			requested = opt.pathModel
 		}
 		meta := usageMetaOf(r, requested)
+		snapshotOnSuccess := func() {
+			s.recordExternalSessionSnapshot(ctx, r, meta, clientDialect, body, requested)
+		}
 		if !stream {
 			var events []ir.Event
 			var diags []ir.ConversionDiagnostic
@@ -1715,13 +1722,14 @@ func (s *Server) forwardOpt(clientDialect dialect.Dialect, opt forwardOpt) http.
 				writeErr(w, http.StatusBadGateway, "api_error", "encode response: "+err.Error())
 				return
 			}
+			snapshotOnSuccess()
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write(out)
 			return
 		}
 
-		s.forwardStream(w, r, clientDialect, body, up, pipe, ctx, cands, hasRouting, sel, meta)
+		s.forwardStream(w, r, clientDialect, body, up, pipe, ctx, cands, hasRouting, sel, meta, snapshotOnSuccess)
 	}
 }
 
@@ -1729,7 +1737,7 @@ func (s *Server) forwardOpt(clientDialect dialect.Dialect, opt forwardOpt) http.
 // is configured, cands/hasRouting carry the pre-resolved catalog
 // candidates (unknown-model errors are rejected before this call).
 // When routing is not configured, the static env upstream is used.
-func (s *Server) forwardStream(w http.ResponseWriter, r *http.Request, clientDialect dialect.Dialect, body []byte, up pipeline.Upstream, pipe *pipeline.Pipe, ctx context.Context, cands []routing.Candidate, hasRouting bool, sel routing.Selector, meta usageMeta) {
+func (s *Server) forwardStream(w http.ResponseWriter, r *http.Request, clientDialect dialect.Dialect, body []byte, up pipeline.Upstream, pipe *pipeline.Pipe, ctx context.Context, cands []routing.Candidate, hasRouting bool, sel routing.Selector, meta usageMeta, onSuccess func()) {
 	log := s.logger()
 	events := make(chan ir.Event, 16)
 	errCh := make(chan error, 1)
@@ -1950,6 +1958,9 @@ func (s *Server) forwardStream(w http.ResponseWriter, r *http.Request, clientDia
 			noteOutcome(lastPlatform, ferr)
 		} else {
 			noteOutcome(up.PlatformID, ferr)
+		}
+		if ferr == nil && onSuccess != nil {
+			onSuccess()
 		}
 		errCh <- ferr // buffered: never blocks even if the handler left early
 		close(events)

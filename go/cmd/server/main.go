@@ -277,6 +277,7 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 		PanelDist:                  panelDistDir(),
 		RoutingSelector:            routingSelectorOf(st, log),
 		Usage:                      usageRecorderOf(st),
+		ExternalSessions:           externalSessionRecorderOf(st),
 		ResponseSessions:           responseSessionStoreOf(st),
 		Logger:                     log,
 		ResponseHistoryEnabledOf:   func(context.Context) bool { return responsesHistoryCacheEnabledOf(st) },
@@ -886,6 +887,15 @@ func usageRecorderOf(st *store.Store) httpapi.UsageRecorder {
 // responseSessionStoreOf avoids a typed-nil *store.Store sitting in the
 // httpapi.ResponseSessionStore interface (same nil-store rule as usage).
 func responseSessionStoreOf(st *store.Store) httpapi.ResponseSessionStore {
+	if st == nil {
+		return nil
+	}
+	return st
+}
+
+// externalSessionRecorderOf avoids a typed-nil *store.Store sitting in the
+// httpapi.ExternalSessionRecorder interface (same nil-store rule as above).
+func externalSessionRecorderOf(st *store.Store) httpapi.ExternalSessionRecorder {
 	if st == nil {
 		return nil
 	}

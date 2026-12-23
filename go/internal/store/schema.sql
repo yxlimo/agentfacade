@@ -218,3 +218,16 @@ CREATE TABLE IF NOT EXISTS chat_cache_keep (
   next_heartbeat_at INTEGER NOT NULL DEFAULT 0,
   last_error        TEXT NOT NULL DEFAULT ''
 );
+-- External harness session snapshots for cache keep: one row per external
+-- session holds the last replayable request so a heartbeat can re-send its
+-- prefix; headers hold only safe session-routing headers, never credentials.
+CREATE TABLE IF NOT EXISTS external_session_snapshot (
+  session_id TEXT PRIMARY KEY,
+  model      TEXT NOT NULL DEFAULT '',
+  dialect    TEXT NOT NULL DEFAULT '',
+  title      TEXT NOT NULL DEFAULT '',
+  body       TEXT NOT NULL DEFAULT '',
+  headers    TEXT NOT NULL DEFAULT '{}',
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS external_session_snapshot_updated ON external_session_snapshot (updated_at);

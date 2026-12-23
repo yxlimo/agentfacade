@@ -156,6 +156,9 @@ type Service struct {
 	// CacheKeep is the persistent kept-session face (task #28); nil disables
 	// the cache-keep endpoints and scheduler instead of panicking.
 	CacheKeep CacheKeepStore
+	// ExternalSessions, when set, lists external harness session snapshots
+	// in the cache-keep list and heartbeats them from their last request.
+	ExternalSessions ExternalSessionStore
 	// CacheKeepInterval overrides the heartbeat interval; zero resolves
 	// FACADE_CHAT_CACHE_KEEP_INTERVAL_MS, then the 240s default.
 	CacheKeepInterval time.Duration

@@ -53,6 +53,28 @@ type CacheKeepStore interface {
 	DeleteChatCacheKeep(ctx context.Context, sessionID string) error
 }
 
+// ExternalSessionStore is the external harness snapshot face the cache-keep
+// list, validation and heartbeat share; *store.Store satisfies it. A nil
+// face simply means no external sessions exist for this service.
+type ExternalSessionStore interface {
+	ListExternalSessionSnapshots(ctx context.Context, limit int) ([]store.ExternalSessionSnapshotRow, error)
+	GetExternalSessionSnapshot(ctx context.Context, sessionID string) (store.ExternalSessionSnapshotRow, bool, error)
+}
+
+func (s *Service) externalSnapshots(ctx context.Context) ([]store.ExternalSessionSnapshotRow, error) {
+	if s.ExternalSessions == nil {
+		return nil, nil
+	}
+	return s.ExternalSessions.ListExternalSessionSnapshots(ctx, 0)
+}
+
+func (s *Service) externalSnapshot(ctx context.Context, sessionID string) (store.ExternalSessionSnapshotRow, bool, error) {
+	if s.ExternalSessions == nil {
+		return store.ExternalSessionSnapshotRow{}, false, nil
+	}
+	return s.ExternalSessions.GetExternalSessionSnapshot(ctx, sessionID)
+}
+
 // cacheKeepIntervalFromEnv resolves FACADE_CHAT_CACHE_KEEP_INTERVAL_MS: a
 // positive integer of milliseconds, floored at ten seconds so a stray tiny
 // value cannot hammer the upstream; anything unparsable reads as the default.
@@ -163,9 +185,12 @@ func (s *Service) serveCacheKeepList(w http.ResponseWriter, r *http.Request) {
 	writeJSONResponse(w, http.StatusOK, payload)
 }
 
-// cacheKeepListPayload merges the active transcript list with the persisted
-// keep rows; sessions beyond the kept set read kept=false with zero heartbeat
-// fields so the panel can render one uniform table.
+// cacheKeepListPayload merges the active transcript list, recent external
+// harness snapshots and the persisted keep rows; sessions beyond the kept
+// set read kept=false with zero heartbeat fields so the panel can render one
+// uniform table. The plain truncation may only drop unkept sessions:
+// dropping a kept one would make the panel's full-list replace silently
+// cancel a session it could not even see in the list.
 func (s *Service) cacheKeepListPayload(ctx context.Context) (map[string]any, error) {
 	summaries, err := s.listActiveChatSessions()
 	if err != nil {
@@ -175,34 +200,66 @@ func (s *Service) cacheKeepListPayload(ctx context.Context) (map[string]any, err
 	if err != nil {
 		return nil, err
 	}
+	snapshots, err := s.externalSnapshots(ctx)
+	if err != nil {
+		return nil, err
+	}
 	byID := make(map[string]store.ChatCacheKeepRow, len(rows))
 	for _, row := range rows {
 		byID[row.SessionID] = row
 	}
-	entries := make([]chatCacheKeepEntry, 0, len(summaries))
-	included := make(map[string]bool, len(summaries))
-	for i, sum := range summaries {
-		_, kept := byID[sum.ID]
-		// The plain truncation may only drop unkept sessions: dropping a
-		// kept one would make the panel's full-list replace silently
-		// cancel a session it could not even see in the list.
-		if i >= cacheKeepListLimit && !kept {
-			continue
-		}
-		entry := chatCacheKeepEntry{
+	candidates := make([]chatCacheKeepEntry, 0, len(summaries)+len(snapshots))
+	for _, sum := range summaries {
+		candidates = append(candidates, chatCacheKeepEntry{
 			SessionID: sum.ID,
 			Title:     sum.Title,
 			Model:     sum.Model,
 			UpdatedAt: sum.UpdatedAt,
+		})
+	}
+	seen := make(map[string]bool, len(summaries))
+	for _, sum := range summaries {
+		seen[sum.ID] = true
+	}
+	snapshotByID := make(map[string]store.ExternalSessionSnapshotRow, len(snapshots))
+	for _, snap := range snapshots {
+		snapshotByID[snap.SessionID] = snap
+		if seen[snap.SessionID] {
+			continue
 		}
-		if row, ok := byID[sum.ID]; ok {
+		seen[snap.SessionID] = true
+		title := strings.TrimSpace(snap.Title)
+		if title == "" {
+			title = snap.SessionID
+		}
+		candidates = append(candidates, chatCacheKeepEntry{
+			SessionID: snap.SessionID,
+			Title:     title,
+			Model:     snap.Model,
+			UpdatedAt: snap.UpdatedAt,
+		})
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].UpdatedAt != candidates[j].UpdatedAt {
+			return candidates[i].UpdatedAt > candidates[j].UpdatedAt
+		}
+		return candidates[i].SessionID < candidates[j].SessionID
+	})
+	entries := make([]chatCacheKeepEntry, 0, len(candidates))
+	included := make(map[string]bool, len(candidates))
+	for i, entry := range candidates {
+		row, kept := byID[entry.SessionID]
+		if i >= cacheKeepListLimit && !kept {
+			continue
+		}
+		if kept {
 			entry.Kept = true
 			entry.LastHeartbeatAt = row.LastHeartbeatAt
 			entry.NextHeartbeatAt = row.NextHeartbeatAt
 			entry.LastError = row.LastError
 		}
 		entries = append(entries, entry)
-		included[sum.ID] = true
+		included[entry.SessionID] = true
 	}
 	// Kept rows whose transcript no longer lists (corrupt or removed file)
 	// are still kept sessions; include them so a panel replace built from
@@ -211,14 +268,26 @@ func (s *Service) cacheKeepListPayload(ctx context.Context) (map[string]any, err
 		if included[row.SessionID] {
 			continue
 		}
-		entries = append(entries, chatCacheKeepEntry{
+		entry := chatCacheKeepEntry{
 			SessionID:       row.SessionID,
+			Title:           row.SessionID,
 			UpdatedAt:       row.UpdatedAt,
 			Kept:            true,
 			LastHeartbeatAt: row.LastHeartbeatAt,
 			NextHeartbeatAt: row.NextHeartbeatAt,
 			LastError:       row.LastError,
-		})
+		}
+		if snap, ok := snapshotByID[row.SessionID]; ok {
+			entry.Title = strings.TrimSpace(snap.Title)
+			if entry.Title == "" {
+				entry.Title = snap.SessionID
+			}
+			entry.Model = snap.Model
+			if snap.UpdatedAt > entry.UpdatedAt {
+				entry.UpdatedAt = snap.UpdatedAt
+			}
+		}
+		entries = append(entries, entry)
 		included[row.SessionID] = true
 	}
 	sort.SliceStable(entries, func(i, j int) bool {
@@ -271,8 +340,18 @@ func (s *Service) serveCacheKeepReplace(w http.ResponseWriter, r *http.Request) 
 	for _, raw := range *payload.SessionIDs {
 		id := strings.TrimSpace(raw)
 		if !active[id] && !keptSet[id] {
-			writeJSONError(w, http.StatusBadRequest, "invalid_request_error", "unknown chat session: "+id)
-			return
+			// An external harness session validates only when a replay
+			// snapshot exists; unknown ids still reject the whole replace.
+			_, hasSnapshot, serr := s.externalSnapshot(r.Context(), id)
+			if serr != nil {
+				s.runLogger().Warn("agentchat cache keep validate failed", "error", serr.Error())
+				writeJSONError(w, http.StatusInternalServerError, "internal_error", "cannot validate cache keep sessions")
+				return
+			}
+			if !hasSnapshot {
+				writeJSONError(w, http.StatusBadRequest, "invalid_request_error", "unknown chat session: "+id)
+				return
+			}
 		}
 		if !seen[id] {
 			seen[id] = true
@@ -440,9 +519,10 @@ func (sch *cacheKeepScheduler) finish(sessionID string) {
 	delete(sch.running, sessionID)
 }
 
-// dueSessions lists kept rows whose session file is gone (archive cleanup),
+// dueSessions lists kept rows whose session is gone (archive cleanup),
 // persists any re-anchored next time, and returns the rows due a heartbeat
-// now that were not already claimed by tryStart.
+// now that were not already claimed by tryStart. A kept row resolves to its
+// transcript file when one exists, otherwise to its external snapshot.
 func (sch *cacheKeepScheduler) dueSessions(ctx context.Context, nowMs int64) []store.ChatCacheKeepRow {
 	rows, err := sch.svc.CacheKeep.ListChatCacheKeep(ctx)
 	if err != nil {
@@ -452,20 +532,21 @@ func (sch *cacheKeepScheduler) dueSessions(ctx context.Context, nowMs int64) []s
 	intervalMs := sch.interval.Milliseconds()
 	due := []store.ChatCacheKeepRow{}
 	for _, row := range rows {
-		rec, err := readChatSessionFile(sch.svc.cacheKeepSessionPath(row.SessionID))
-		if err != nil {
-			if os.IsNotExist(err) {
-				// The transcript was archived or removed outside the close
-				// endpoint; the keep row must not outlive it.
-				if derr := sch.svc.CacheKeep.DeleteChatCacheKeep(ctx, row.SessionID); derr != nil {
-					sch.svc.runLogger().Warn("agentchat cache keep stale row delete failed", "sessionId", row.SessionID, "error", derr.Error())
-				}
-				continue
-			}
-			sch.recordCacheKeepFailure(ctx, row, err, nowMs, "agentchat cache keep session read failed")
+		sessionUpdatedAt, gone, readErr := sch.cacheKeepSessionUpdatedAt(ctx, row.SessionID)
+		if readErr != nil {
+			sch.recordCacheKeepFailure(ctx, row, readErr, nowMs, "agentchat cache keep session read failed")
 			continue
 		}
-		effectiveNext := effectiveCacheKeepNext(row, rec.UpdatedAt, intervalMs)
+		if gone {
+			// The transcript was archived or removed outside the close
+			// endpoint (and no external snapshot backs the row); the keep
+			// row must not outlive its session.
+			if derr := sch.svc.CacheKeep.DeleteChatCacheKeep(ctx, row.SessionID); derr != nil {
+				sch.svc.runLogger().Warn("agentchat cache keep stale row delete failed", "sessionId", row.SessionID, "error", derr.Error())
+			}
+			continue
+		}
+		effectiveNext := effectiveCacheKeepNext(row, sessionUpdatedAt, intervalMs)
 		if effectiveNext != row.NextHeartbeatAt && effectiveNext > nowMs {
 			if serr := sch.svc.CacheKeep.SetChatCacheKeepNext(ctx, row.SessionID, effectiveNext); serr != nil {
 				sch.svc.runLogger().Warn("agentchat cache keep reschedule failed", "sessionId", row.SessionID, "error", serr.Error())
@@ -479,6 +560,30 @@ func (sch *cacheKeepScheduler) dueSessions(ctx context.Context, nowMs int64) []s
 		}
 	}
 	return due
+}
+
+// cacheKeepSessionUpdatedAt resolves one kept session's content time: the
+// transcript file wins when it exists, an external snapshot backs rows with
+// no file. gone reports neither source exists; a non-NotExist read error
+// is returned verbatim so the caller records it as a failure.
+func (sch *cacheKeepScheduler) cacheKeepSessionUpdatedAt(ctx context.Context, sessionID string) (int64, bool, error) {
+	if validChatSessionID(sessionID) {
+		rec, err := readChatSessionFile(sch.svc.cacheKeepSessionPath(sessionID))
+		if err == nil {
+			return rec.UpdatedAt, false, nil
+		}
+		if !os.IsNotExist(err) {
+			return 0, false, err
+		}
+	}
+	snap, ok, err := sch.svc.externalSnapshot(ctx, sessionID)
+	if err != nil {
+		return 0, false, err
+	}
+	if !ok {
+		return 0, true, nil
+	}
+	return snap.UpdatedAt, false, nil
 }
 
 // runDueCacheKeepHeartbeats is the synchronous twin of tick used by tests:
@@ -572,17 +677,24 @@ func (s *Service) cacheKeepSessionPath(sessionID string) string {
 // output at one token, discards whatever comes back, and never executes a
 // tool call the model might emit.
 func (s *Service) sendCacheKeepHeartbeat(ctx context.Context, sessionID string) error {
-	dir := strings.TrimSpace(s.ChatDir)
-	if dir == "" {
-		return errors.New("chat directory is not configured")
-	}
 	if s.Models == nil {
 		return errors.New("chat model streamer is not configured")
 	}
-	rec, err := readChatSessionFile(filepath.Join(dir, sessionID+chatSessionFileExt))
-	if err != nil {
-		return err
+	// A panel transcript wins when it exists; anything else resolves to the
+	// external snapshot so harness sessions heartbeat from their last request.
+	if dir := strings.TrimSpace(s.ChatDir); dir != "" && validChatSessionID(sessionID) {
+		rec, err := readChatSessionFile(filepath.Join(dir, sessionID+chatSessionFileExt))
+		if err == nil {
+			return s.sendPanelCacheKeepHeartbeat(ctx, sessionID, rec)
+		}
+		if !os.IsNotExist(err) {
+			return err
+		}
 	}
+	return s.sendExternalCacheKeepHeartbeat(ctx, sessionID)
+}
+
+func (s *Service) sendPanelCacheKeepHeartbeat(ctx context.Context, sessionID string, rec chatSessionRecord) error {
 	model := strings.TrimSpace(rec.Model)
 	if model == "" {
 		return errors.New("chat session has no model")
@@ -622,6 +734,81 @@ func (s *Service) sendCacheKeepHeartbeat(ctx context.Context, sessionID string) 
 	encoded, _, encErr := dialect.NewEncoder(dialect.DialectChat).EncodeRequest(irReq)
 	if encErr != nil {
 		return fmt.Errorf("encode heartbeat request: %w", encErr)
+	}
+	streamErr := ""
+	err = s.Models.StreamChat(ctx, model, encoded, headers, func(ev ir.Event) error {
+		if ev.Kind == ir.KError && streamErr == "" {
+			streamErr = strings.TrimSpace(ev.Text)
+			if streamErr == "" {
+				streamErr = strings.TrimSpace(ev.Code)
+			}
+			if streamErr == "" {
+				streamErr = "upstream model error"
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if streamErr != "" {
+		return errors.New(streamErr)
+	}
+	return nil
+}
+
+// sendExternalCacheKeepHeartbeat replays one external harness session: its
+// last request is decoded in its original dialect, capped to a one-token
+// stream (model, tools and message prefix preserved), re-encoded as chat
+// dialect and sent through the model streamer with the snapshot's safe
+// session headers. Output is discarded and no tool ever executes.
+func (s *Service) sendExternalCacheKeepHeartbeat(ctx context.Context, sessionID string) error {
+	snap, ok, err := s.externalSnapshot(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("external session snapshot not found")
+	}
+	if len(snap.Body) == 0 {
+		return errors.New("external session snapshot has no request body")
+	}
+	d := dialect.Dialect(strings.TrimSpace(snap.Dialect))
+	if d == "" {
+		d = dialect.DialectChat
+	}
+	decoded, _, err := dialect.NewDecoder(d).DecodeRequest(snap.Body)
+	if err != nil {
+		return fmt.Errorf("decode external heartbeat request: %w", err)
+	}
+	if decoded == nil {
+		return errors.New("external session snapshot has no decodable request")
+	}
+	model := strings.TrimSpace(decoded.Model)
+	if model == "" {
+		model = strings.TrimSpace(snap.Model)
+	}
+	if model == "" {
+		return errors.New("external session snapshot has no model")
+	}
+	decoded.Model = model
+	decoded.MaxTokens = 1
+	decoded.Stream = true
+	encoded, _, encErr := dialect.NewEncoder(dialect.DialectChat).EncodeRequest(decoded)
+	if encErr != nil {
+		return fmt.Errorf("encode heartbeat request: %w", encErr)
+	}
+	headers := make(map[string][]string, len(snap.Headers)+1)
+	hasSession := false
+	for name, values := range snap.Headers {
+		copied := append([]string(nil), values...)
+		headers[http.CanonicalHeaderKey(name)] = copied
+		if strings.EqualFold(name, "agentfacade-session-id") {
+			hasSession = true
+		}
+	}
+	if !hasSession {
+		headers[http.CanonicalHeaderKey("agentfacade-session-id")] = []string{sessionID}
 	}
 	streamErr := ""
 	err = s.Models.StreamChat(ctx, model, encoded, headers, func(ev ir.Event) error {

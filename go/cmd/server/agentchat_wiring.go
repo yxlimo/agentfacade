@@ -436,11 +436,13 @@ func newAgentChatService(
 ) *agentchat.Service {
 	var storeFace agentchat.Store
 	var cacheKeepFace agentchat.CacheKeepStore
+	var externalFace agentchat.ExternalSessionStore
 	var secretLister admin.AgentSecretLister
 	var gatewayKeys func(context.Context) []string
 	if st != nil {
 		storeFace = st
 		cacheKeepFace = st
+		externalFace = st
 		secretLister = st
 		gatewayKeys = func(ctx context.Context) []string {
 			return admin.GatewayAPIKeys(ctx, st)
@@ -456,16 +458,17 @@ func newAgentChatService(
 			selector: selector,
 			upstream: frontUpstream,
 		},
-		Store:         storeFace,
-		Admin:         agentChatAdminAdapter{svc: svc},
-		PluginDir:     agentChatPluginDir(dataDir),
-		WebAccess:     agentChatWebAdapter{svc: webTools},
-		OutputDir:     agentChatOutputDir(),
-		ChatDir:       filepath.Join(dataDir, "chats"),
-		CacheKeep:     cacheKeepFace,
-		ToolTimeout:   agentChatToolTimeout(),
-		ExecutionMode: agentChatExecutionMode(),
-		Logger:        log,
+		Store:            storeFace,
+		Admin:            agentChatAdminAdapter{svc: svc},
+		PluginDir:        agentChatPluginDir(dataDir),
+		WebAccess:        agentChatWebAdapter{svc: webTools},
+		OutputDir:        agentChatOutputDir(),
+		ChatDir:          filepath.Join(dataDir, "chats"),
+		CacheKeep:        cacheKeepFace,
+		ExternalSessions: externalFace,
+		ToolTimeout:      agentChatToolTimeout(),
+		ExecutionMode:    agentChatExecutionMode(),
+		Logger:           log,
 		ScrubCredential: func(text string, values []string) string {
 			return admin.AgentScrubCredentialText(text, values)
 		},

@@ -79,10 +79,9 @@ func TestUsageSessionNameHeaderChain(t *testing.T) {
 // Why it matters: on a pi subagent the harness rewrites x-session-id and
 // x-session-affinity to the PARENT session id (so the request keeps hitting
 // the parent's prompt cache). The child's real session id only travels in
-// agentfacade-session-id; the harness/agent name only in
-// agentfacade-session-id; agentfacade-session-name is the session title.
-// Harness/agent name still comes from x-agent-name. Reading the generic
-// headers first — or only the underscore agentfacade_session_id spelling —
+// agentfacade-session-id; the harness/agent name prefers x-agent-name and
+// falls back to agentfacade-session-name. Reading the generic headers first
+// — or only the underscore agentfacade_session_id spelling —
 // files the subagent's usage under the parent.
 func TestUsageExtensionSessionIdentity(t *testing.T) {
 	up := aggChatFake(t, "ok")
@@ -111,7 +110,7 @@ func TestUsageExtensionSessionIdentity(t *testing.T) {
 				"x-session-id":       "parent-session",
 				"x-session-affinity": "parent-session",
 			},
-			want: want{session: "child-session", parent: "parent-session", agentName: "", sessionName: "coder-main"},
+			want: want{session: "child-session", parent: "parent-session", agentName: "coder-main", sessionName: "coder-main"},
 		},
 		{
 			name:    "x-agent-name sets AgentName while agentfacade-session-name stays SessionName",
