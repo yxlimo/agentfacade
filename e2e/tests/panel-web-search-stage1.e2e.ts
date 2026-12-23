@@ -123,6 +123,11 @@ test('[WSE1-S1] 无启用源时工具目录不含 web_search', async () => {
     });
     expect(mcpWebReply.status).toBe(404);
     expect(mcpWebReply.body).toContain('unknown mcp server');
+    // fresh 无行态（上面只 clear 不写空）：默认 DuckDuckGo 已启用，目录应含 web_search。
+    const freshInit = await openLegacyMcpSession('web');
+    expect(await listToolNames(freshInit.session)).toContain('web_search');
+    // 全禁用必须显式写空：写空行后 web_search 才从目录消失。
+    await setConfigValue(KEY_SEARCH_PROVIDERS, '');
     const init = await openLegacyMcpSession('web');
     const names = await listToolNames(init.session);
     expect(names).not.toContain('web_search');

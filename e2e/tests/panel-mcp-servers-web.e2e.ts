@@ -408,7 +408,9 @@ test('[WEB-4] IsError 返回 502 标准错误信封：search 无可用 provider�
   const fetch = await startFakeFetchTarget(FETCH_BODY_MARKER);
   try {
     await setRequireApiKey(false);
-    // 搜索侧：清掉全部搜索配置 = 没有可用 provider。
+    // 搜索侧：显式空搜索源 = 没有可用 provider（只 clear 会恢复默认 DuckDuckGo，
+    // 那会真的外呼默认源，所以这里必须写显式空行）。
+    await setConfigValue(KEY_SEARCH_PROVIDERS, '');
     const s = await postWebEndpoint('/v1/web/search', { query: SEARCH_QUERY });
     expect(s.reply.status, `无 provider 搜索应 502：${s.reply.body.slice(0, 300)}`).toBe(502);
     const sErr = expectErrorEnvelope(s.body, s.reply);

@@ -82,6 +82,9 @@ const B3 = {
 async function resetStage3(): Promise<void> {
   await ensurePublicGateway();
   await clearStage3ConfigQuietly();
+  // 规范基线必须是显式空行：clear 只恢复 fresh 默认 DuckDuckGo（启用且占 order 1），
+  // 会污染本文件全部序/集合断言；显式空后启停经 RPC 在空行上自然长出。
+  await setConfigValue(KEY_SEARCH_PROVIDERS, '');
   // §1.2：web-tools 必须已启用（wire 上 PLUGIN_STATE_ACTIVE），否则环境未就绪直接红。
   const row = await pluginRowById(WEB_TOOLS_PLUGIN_ID);
   expect(row).toBeDefined();

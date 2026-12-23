@@ -30,6 +30,8 @@ export async function ensurePublicGateway(): Promise<void> {
   });
 }
 
+/** 收尾清场一律用 clear：SEARCH_PROVIDERS 回到 fresh 默认（fallback duckduckgo），
+ * 不是全禁用；要全禁用须显式写空行，且不要把空行留在清场里（会让后续 fresh 用例误判）。 */
 export async function clearWebSearchConfigQuietly(): Promise<void> {
   for (const key of [
     KEY_SEARCH_PROVIDERS,

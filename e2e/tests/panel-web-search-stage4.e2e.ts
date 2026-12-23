@@ -93,6 +93,9 @@ async function resetStage4(): Promise<void> {
   // 才被 SetConfig 认作可清，否则上一轮 disable 写下的 aggregate=false 会残留。
   await ensureProbePluginActive().catch(() => {});
   await clearStage4ConfigQuietly();
+  // 规范基线必须是显式空行：clear 只恢复 fresh 默认 DuckDuckGo（启用占 order 1），
+  // 本文件基线断言（全集未启用、插件源启用序 1）都建立在空行之上。
+  await setConfigValue(KEY_SEARCH_PROVIDERS, '');
   await restoreProbePluginOffQuietly();
   // §S1 前置：web-tools 必须已启用，否则环境未就绪直接红。
   const row = await pluginRowById(WEB_TOOLS_PLUGIN_ID);

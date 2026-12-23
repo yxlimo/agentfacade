@@ -494,8 +494,18 @@ test('[WSE2-S6] 清回默认后行为回退', async () => {
 
     await clearConfigKey(KEY_SEARCH_PROVIDERS);
     expect(init.session.sessionId).toBe(sessionId);
+    // clear 清掉的是 override：回到 fallback 默认 DuckDuckGo（值即 fallback），
+    // web_search 重新出现；tavily 假源不再被打（列表里已无 tavily、key 已清）。
+    expect(
+      itemByKey(await listConfigItems(), KEY_SEARCH_PROVIDERS).value
+    ).toBe('duckduckgo');
     const namesAfterProvidersClear = await listToolNames(init.session);
-    expect(namesAfterProvidersClear).not.toContain('web_search');
+    expect(namesAfterProvidersClear).toContain('web_search');
+    expect(fake.hits.length).toBe(h0);
+    // 只有显式空值能全禁用：写空后 web_search 再次消失，假源仍不被打。
+    await setConfigValue(KEY_SEARCH_PROVIDERS, '');
+    const namesAfterExplicitEmpty = await listToolNames(init.session);
+    expect(namesAfterExplicitEmpty).not.toContain('web_search');
     expect(fake.hits.length).toBe(h0);
   } finally {
     await clearStage2ConfigQuietly();

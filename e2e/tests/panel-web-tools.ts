@@ -22,6 +22,7 @@ export const KEY_SEARXNG_URL = 'WEB_TOOLS_SEARXNG_URL';
 export const KEY_ALLOW_PRIVATE_HOSTS = 'WEB_TOOLS_ALLOW_PRIVATE_HOSTS';
 export const KEY_TAVILY_API_KEY = 'WEB_TOOLS_TAVILY_API_KEY';
 export const KEY_DUCKDUCKGO_API_KEY = 'WEB_TOOLS_DUCKDUCKGO_API_KEY';
+export const KEY_DUCKDUCKGO_BASE_URL = 'WEB_TOOLS_DUCKDUCKGO_BASE_URL';
 export const KEY_BRAVE_API_KEY = 'WEB_TOOLS_BRAVE_API_KEY';
 
 /** 阶段 5A 承诺登记在 ListConfig 里的配置项（密钥项是写只读槽）。 */
@@ -304,14 +305,16 @@ function parseProviderList(raw: string): string[] {
   return out;
 }
 
-interface WebProviderRowWire {
+export interface WebProviderRowWire {
+  label?: string;
+  order?: number;
   id?: string;
   enabled?: boolean;
   aggregate?: boolean;
   [key: string]: unknown;
 }
 
-async function listWebProviderRows(): Promise<WebProviderRowWire[]> {
+export async function listWebProviderRows(): Promise<WebProviderRowWire[]> {
   const payload = await adminRpc<{ providers?: WebProviderRowWire[] }>(
     'ListWebToolProviders'
   );
@@ -819,6 +822,62 @@ export async function startFakeSearxng(
   };
 }
 
+export interface FakeDuckDuckGoHandle {
+  /** 配到 WEB_TOOLS_DUCKDUCKGO_BASE_URL 的假源根地址（无路径）。 */
+  url: string;
+  hits: FakeSearxngHit[];
+  close: () => Promise<void>;
+}
+
+function escapeHtmlText(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+/** 假 DuckDuckGo HTML 源：回服务端 HTML 解析器认的 result__a/result__snippet 形状，uddg 编码真实目标 URL。 */
+export async function startFakeDuckDuckGoSource(
+  results: FakeSearxngResult[]
+): Promise<FakeDuckDuckGoHandle> {
+  const hits: FakeSearxngHit[] = [];
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const query: Record<string, string> = {};
+    url.searchParams.forEach((value, key) => {
+      query[key] = value;
+    });
+    hits.push({ method: req.method ?? '', path: url.pathname, query, body: '' });
+    const links = results
+      .map(
+        (result) =>
+          `<a class="result__a" href="//duckduckgo.com/l/?uddg=${encodeURIComponent(result.url)}&amp;rut=e2e">${escapeHtmlText(result.title)}</a>` +
+          `<a class="result__snippet">${escapeHtmlText(result.content)}</a>`
+      )
+      .join('');
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(`<html><body>${links}</body></html>`);
+  });
+  server.unref();
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => resolve());
+  });
+  const address = server.address();
+  if (!address || typeof address === 'string') {
+    throw new Error('假 DuckDuckGo 源没拿到端口');
+  }
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    hits,
+    close: () =>
+      new Promise<void>((resolve, reject) => {
+        server.close((err) => (err ? reject(err) : resolve()));
+        server.closeAllConnections();
+      }),
+  };
+}
+
 export interface FakeFetchTargetHandle {
   /** 假目标根地址（http://127.0.0.1:<port>）。 */
   origin: string;
@@ -928,7 +987,10 @@ export async function clearConfigKey(key: string): Promise<void> {
   }
 }
 
-/** 收尾用：把阶段 5A 的配置项全部清回默认；本来就没设置的不算错。 */
+/** 收尾用：把阶段 5A 的配置项全部清回默认；本来就没设置的不算错。
+ * 注意 WEB_TOOLS_SEARCH_PROVIDERS 的「默认」自零凭据默认契约起是 fallback
+ * duckduckgo：clear 回到的是 fresh 默认启用 DuckDuckGo，不是全禁用。
+ * 要表达全禁用必须 setConfigValue(KEY_SEARCH_PROVIDERS, '') 写显式空行。 */
 export async function clearWebToolsConfigQuietly(): Promise<void> {
   for (const key of WEB_TOOLS_CONFIG_KEYS) {
     await clearConfigKey(key).catch(() => {});

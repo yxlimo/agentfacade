@@ -86,6 +86,14 @@ test('[WEBTOOLS-TAB] 侧栏进 /admin/web-tools：启停/聚合/上下移即时�
   browser,
 }) => {
   await clearStage3ConfigQuietly();
+  // fresh 默认钉住后再显式写空建立规范基线：无 override 时默认 DuckDuckGo 已启用
+  // 并占 order 1，会污染下方 searxng,ollama 的序断言；全禁用必须写显式空行（clear 只恢复默认）。
+  const freshDdg = providerById(await listWebToolProviders(), 'duckduckgo');
+  expect(freshDdg.enabled).toBe(true);
+  expect(freshDdg.aggregate).toBe(true);
+  expect(freshDdg.order).toBe(1);
+  expect(await searchProvidersConfigValue()).toBe('duckduckgo');
+  await setConfigValue('WEB_TOOLS_SEARCH_PROVIDERS', '');
   const [searxngFake, ollamaFake] = await Promise.all([
     startFakeSearxngSource(SEARXNG_RESULTS),
     startFakeOllamaSource(OLLAMA_RESULTS),
@@ -184,5 +192,36 @@ test('[WEBTOOLS-TAB] 侧栏进 /admin/web-tools：启停/聚合/上下移即时�
   } finally {
     await clearStage3ConfigQuietly().catch(() => {});
     for (const fake of fakes) await fake.close().catch(() => {});
+  }
+});
+
+test('[WEBTOOLS-TAB] fresh 默认：Web 工具页显示 DuckDuckGo 已启用并参与聚合', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  await clearStage3ConfigQuietly();
+  try {
+    const providers = await listWebToolProviders();
+    const ddg = providerById(providers, 'duckduckgo');
+    const ddgLabel = String(ddg.label ?? '');
+    expect(ddgLabel.length).toBeGreaterThan(0);
+    expect(ddg.enabled).toBe(true);
+    expect(ddg.aggregate).toBe(true);
+    expect(ddg.order).toBe(1);
+    expect(await enabledIds()).toEqual(['duckduckgo']);
+    expect(await searchProvidersConfigValue()).toBe('duckduckgo');
+
+    await app.open();
+    await openAdminPage(screen, browser, {
+      link: 'Web 工具',
+      heading: 'Web 工具',
+      url: '/admin/web-tools',
+    });
+    await expect(enableSwitch(screen, ddgLabel)).toBeVisible();
+    await expect(enableSwitch(screen, ddgLabel)).toHaveAttribute('aria-checked', 'true');
+    await expect(aggregateSwitch(screen, ddgLabel)).toHaveAttribute('aria-checked', 'true');
+  } finally {
+    await clearStage3ConfigQuietly().catch(() => {});
   }
 });
