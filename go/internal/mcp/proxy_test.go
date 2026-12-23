@@ -638,6 +638,133 @@ func TestLegacyInitializeMintsGatewaySession(t *testing.T) {
 	}
 }
 
+const sseInitializeBody = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"serverInfo\":{\"name\":\"figma\",\"version\":\"1.0\"}}}\n\n"
+
+const legacyInitializeBody = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"test"},"capabilities":{}}}`
+
+func TestLegacyInitializeSSEWithUpstreamSessionMintsGatewaySession(t *testing.T) {
+	st := newTestStore(t)
+	upstream, hits := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set(HeaderSessionID, "upstream-session-sse")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(sseInitializeBody))
+	})
+	seedServer(t, st, "figma", upstream.URL, "api_key", "[]", true)
+	seedAccount(t, st, "acc", "figma", "acc", 1, true, "key")
+	p, _ := newProxyFor(t, st, upstream.URL)
+
+	rr := serveProxy(p, "figma", postRequest(legacyInitializeBody, baseHeaders(nil)))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("initialize status = %d body=%s", rr.Code, rr.Body.String())
+	}
+	if got := rr.Header().Get("Content-Type"); got != "text/event-stream" {
+		t.Fatalf("initialize content-type = %q, want text/event-stream preserved", got)
+	}
+	if got := rr.Body.String(); got != sseInitializeBody {
+		t.Fatalf("initialize body changed:\n got %q\nwant %q", got, sseInitializeBody)
+	}
+	gatewaySession := rr.Header().Get(HeaderSessionID)
+	if gatewaySession == "" {
+		t.Fatal("SSE initialize did not mint Mcp-Session-Id")
+	}
+	if gatewaySession == "upstream-session-sse" {
+		t.Fatal("gateway leaked the upstream session id")
+	}
+	if hit := hits.last(t); hit.header.Get(HeaderSessionID) != "" {
+		t.Fatalf("initialize forwarded session header %q", hit.header.Get(HeaderSessionID))
+	}
+
+	rr = serveProxy(p, "figma", postRequest(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+		baseHeaders(map[string]string{
+			HeaderProtocolVersion: "2025-06-18",
+			HeaderSessionID:       gatewaySession,
+		})))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("session follow-up status = %d body=%s", rr.Code, rr.Body.String())
+	}
+	if got := hits.last(t).header.Get(HeaderSessionID); got != "upstream-session-sse" {
+		t.Fatalf("follow-up upstream session = %q, want recorded upstream id", got)
+	}
+}
+
+func TestLegacyInitializeSSEWithoutUpstreamSessionMintsGatewaySession(t *testing.T) {
+	st := newTestStore(t)
+	upstream, hits := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(sseInitializeBody))
+	})
+	seedServer(t, st, "figma", upstream.URL, "api_key", "[]", true)
+	seedAccount(t, st, "acc", "figma", "acc", 1, true, "key")
+	p, _ := newProxyFor(t, st, upstream.URL)
+
+	rr := serveProxy(p, "figma", postRequest(legacyInitializeBody, baseHeaders(nil)))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("initialize status = %d body=%s", rr.Code, rr.Body.String())
+	}
+	if got := rr.Header().Get("Content-Type"); got != "text/event-stream; charset=utf-8" {
+		t.Fatalf("initialize content-type = %q, want upstream value preserved", got)
+	}
+	if got := rr.Body.String(); got != sseInitializeBody {
+		t.Fatalf("initialize body changed:\n got %q\nwant %q", got, sseInitializeBody)
+	}
+	gatewaySession := rr.Header().Get(HeaderSessionID)
+	if gatewaySession == "" {
+		t.Fatal("SSE initialize without upstream session did not mint Mcp-Session-Id")
+	}
+
+	rr = serveProxy(p, "figma", postRequest(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+		baseHeaders(map[string]string{
+			HeaderProtocolVersion: "2025-06-18",
+			HeaderSessionID:       gatewaySession,
+		})))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("session follow-up status = %d body=%s", rr.Code, rr.Body.String())
+	}
+	if got := hits.last(t).header.Get(HeaderSessionID); got != "" {
+		t.Fatalf("follow-up upstream session = %q, want empty when upstream sent none", got)
+	}
+}
+
+func TestLegacyInitializeSSEFailuresDoNotMintSession(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{"rpc error", http.StatusOK, "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32603,\"message\":\"boom\"}}\n\n"},
+		{"malformed data", http.StatusOK, "event: message\ndata: {not-json\n\n"},
+		{"no result", http.StatusOK, "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"notifications/progress\",\"params\":{}}\n\n"},
+		{"non-2xx with result", http.StatusBadGateway, sseInitializeBody},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			st := newTestStore(t)
+			upstream, _ := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				w.Header().Set(HeaderSessionID, "upstream-session-sse")
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			})
+			seedServer(t, st, "figma", upstream.URL, "api_key", "[]", true)
+			seedAccount(t, st, "acc", "figma", "acc", 1, true, "key")
+			p, _ := newProxyFor(t, st, upstream.URL)
+
+			rr := serveProxy(p, "figma", postRequest(legacyInitializeBody, baseHeaders(nil)))
+			if rr.Code != tc.status {
+				t.Fatalf("initialize status = %d, want upstream %d body=%s", rr.Code, tc.status, rr.Body.String())
+			}
+			if got := rr.Header().Get(HeaderSessionID); got != "" {
+				t.Fatalf("failed SSE initialize minted session %q", got)
+			}
+			if got := rr.Body.String(); got != tc.body {
+				t.Fatalf("initialize body changed:\n got %q\nwant %q", got, tc.body)
+			}
+		})
+	}
+}
+
 func TestLegacyInitializeValidation(t *testing.T) {
 	st := newTestStore(t)
 	upstream, hits := newUpstream(t, nil)

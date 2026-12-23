@@ -1014,6 +1014,12 @@ func initializeSucceeded(status int, contentType string, body []byte) bool {
 	if status < http.StatusOK || status >= http.StatusMultipleChoices {
 		return false
 	}
+	// SSE upstreams answer initialize with a framed stream rather than a
+	// single JSON body, so success must be read from the data frames and a
+	// JSON-only check would refuse to mint the gateway session they need
+	if isEventStream(contentType) {
+		return initializeSucceededSSE(body)
+	}
 	if media, _, err := mime.ParseMediaType(contentType); err == nil && !strings.EqualFold(media, "application/json") {
 		return false
 	}
@@ -1025,6 +1031,57 @@ func initializeSucceeded(status int, contentType string, body []byte) bool {
 		return false
 	}
 	return envelope.Result != nil && envelope.Error == nil
+}
+
+// initializeSucceededSSE scans SSE data frames for the initialize response
+// the same way the JSON path reads its single envelope: a frame carrying a
+// result without an error proves success, while any error frame, malformed
+// payload, or a stream with no result at all must not mint a session
+func initializeSucceededSSE(body []byte) bool {
+	sawResult := false
+	sawError := false
+	var dataLines []string
+	flush := func() bool {
+		if len(dataLines) == 0 {
+			return true
+		}
+		payload := strings.TrimSpace(strings.Join(dataLines, "\n"))
+		dataLines = nil
+		if payload == "" {
+			return true
+		}
+		var envelope struct {
+			Result json.RawMessage `json:"result"`
+			Error  json.RawMessage `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(payload), &envelope); err != nil {
+			return false
+		}
+		if envelope.Error != nil && string(envelope.Error) != "null" {
+			sawError = true
+		}
+		if envelope.Result != nil && string(envelope.Result) != "null" {
+			sawResult = true
+		}
+		return true
+	}
+	for _, line := range strings.Split(strings.ReplaceAll(string(body), "\r\n", "\n"), "\n") {
+		if line == "" {
+			if !flush() {
+				return false
+			}
+			continue
+		}
+		// Only data lines carry the JSON-RPC payload; event names, ids,
+		// retries and comments stay part of the untouched stream
+		if strings.HasPrefix(line, "data:") {
+			dataLines = append(dataLines, strings.TrimPrefix(line, "data:"))
+		}
+	}
+	if !flush() {
+		return false
+	}
+	return sawResult && !sawError
 }
 
 func isEventStream(contentType string) bool {
