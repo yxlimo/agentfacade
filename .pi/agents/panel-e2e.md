@@ -30,7 +30,7 @@ extend:
     bash:
       # e2e 的 app 脚本会在子进程里 go build ./cmd/server；Go 构建缓存必须在沙箱写范围内
       writablePaths:
-        - /home/shay/.cache/go-build
+        - /home/shay/.cache/go-build # privacy:allow — 本机 Go 构建缓存，沙箱授权必须写绝对路径
       allow:
         - ls
         - cat
