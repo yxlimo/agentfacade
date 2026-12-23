@@ -18,6 +18,12 @@ import {
 import { formatCount } from '@/lib/format'
 import type { Upstream } from '@/gen/agentfacade/admin/v1/admin_pb'
 
+/**
+ * 「主路由」不是平台：它只是界面里的哨兵，让平台下拉多出一个选项。
+ * 选中它的目标存的是 targetModel，groupName 保持为空，这个值永不落库。
+ */
+export const MAIN_ROUTER_GROUP_VALUE = '__agentfacade_main_router__'
+
 type GroupPickerProps = {
   /** 存的是组名（上游 id），跟契约里 PublishedTarget.groupName 一个形状。 */
   value: string
@@ -76,10 +82,11 @@ export function GroupPicker({ value, onChange, id }: GroupPickerProps) {
   }, [all])
 
   // 草稿里的组现在指着一个上游：看它还能不能用。
+  const isMainRouter = value === MAIN_ROUTER_GROUP_VALUE
   const selected = all.find((u) => u.id === value)
   // 草稿里的组指着的上游已经没了：留着它，用户看得见自己填的是啥，
-  // 也方便换回去。
-  const missing = value.trim() !== '' && selected === undefined
+  // 也方便换回去。主路由哨兵不是平台，不算缺失。
+  const missing = !isMainRouter && value.trim() !== '' && selected === undefined
 
   if (upstreams.isPending) {
     return (
@@ -95,11 +102,7 @@ export function GroupPicker({ value, onChange, id }: GroupPickerProps) {
 
   return (
     <div className='grid gap-1'>
-      <Select
-        value={value}
-        onValueChange={onChange}
-        disabled={all.length === 0}
-      >
+      <Select value={value} onValueChange={onChange}>
         <SelectTrigger id={id} className='w-full'>
           <SelectValue placeholder={t('models.groupPlaceholder')} />
         </SelectTrigger>
@@ -109,6 +112,9 @@ export function GroupPicker({ value, onChange, id }: GroupPickerProps) {
               {value}{t('models.optionMissingSuffix')}
             </SelectItem>
           ) : null}
+          <SelectItem value={MAIN_ROUTER_GROUP_VALUE}>
+            {t('models.mainRouterOption')}
+          </SelectItem>
           {ordered.map((upstream) => (
             <SelectItem
               key={upstream.id}

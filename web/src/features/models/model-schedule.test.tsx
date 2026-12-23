@@ -97,17 +97,23 @@ async function pickStrategy(
   await user.click(await screen.findByRole('option', { name: label }))
 }
 
-/** 把第 index 个目标切成嵌套，并选 list 里的主路由 id。 */
-async function pickNested(
+/**
+ * 把第 groupIndex 个目标编辑器的平台下拉切到「主路由」，
+ * 再在第 nestedIndex 个主路由模型选择器里选 modelId。
+ */
+async function pickMainRouter(
   user: ReturnType<typeof userEvent.setup>,
-  targetIndex: number,
-  modelId: string
+  groupIndex: number,
+  modelId: string,
+  nestedIndex = groupIndex
 ) {
-  await user.click(screen.getAllByRole('button', { name: '嵌套主路由' })[targetIndex])
+  const groups = await screen.findAllByRole('combobox', { name: '平台组' })
+  await user.click(groups[groupIndex])
+  await user.click(await screen.findByRole('option', { name: '主路由' }))
   const combos = await screen.findAllByRole('combobox', {
-    name: '嵌套主路由模型',
+    name: '主路由模型',
   })
-  await user.click(combos[combos.length - 1])
+  await user.click(combos[nestedIndex])
   await user.click(await screen.findByRole('option', { name: modelId }))
 }
 
@@ -122,6 +128,11 @@ describe('按时间段轮换策略', () => {
 
     expect(screen.getByText('时间段规则 1')).toBeInTheDocument()
     expect(screen.getByText('其他时间段兜底')).toBeInTheDocument()
+    // schedule 不渲染主目标列表、加目标按钮与排序按钮
+    expect(screen.queryByText('目标 1')).toBeNull()
+    expect(screen.queryByRole('button', { name: '加一个目标' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '排序' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '嵌套主路由' })).toBeNull()
     // 兜底还没选目标：保存灰着，并说清缺什么。
     expect(screen.getByText('其他时间段兜底还没选目标')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
@@ -137,14 +148,15 @@ describe('按时间段轮换策略', () => {
       'false'
     )
 
-    // 规则目标与兜底都走嵌套主路由（第 1、2 个目标编辑器，主目标是第 0 个）。
-    await pickNested(user, 1, 'child-pool')
-    await pickNested(user, 2, 'night-pool')
+    // 规则目标与兜底都走主路由平台选项（schedule 时第 0、1 个目标编辑器）。
+    await pickMainRouter(user, 0, 'child-pool')
+    await pickMainRouter(user, 1, 'night-pool', 1)
 
     await user.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(submitted).toHaveLength(1))
     const saved = submitted[0]
     expect(saved.strategy).toBe('schedule')
+    expect(saved.targets).toEqual([])
     expect(saved.scheduleRules).toHaveLength(1)
     expect(saved.scheduleRules[0].weekdays).toEqual([1])
     expect(saved.scheduleRules[0].start).toBe('09:00')
@@ -152,6 +164,50 @@ describe('按时间段轮换策略', () => {
     expect(saved.scheduleRules[0].target?.targetModel).toBe('child-pool')
     expect(saved.scheduleRules[0].target?.groupName).toBe('')
     expect(saved.scheduleFallback?.targetModel).toBe('night-pool')
+  })
+
+  it('旧主目标重复也不拦 schedule 保存，保存 targets 为空，切回原策略旧主目标还在', async () => {
+    const user = userEvent.setup({ delay: null })
+    const submitted: PublishedModel[] = []
+    const model = create(PublishedModelSchema, {
+      id: 'buddy-max',
+      displayName: 'buddy-max',
+      enabled: true,
+      strategy: 'fallback',
+      targets: [
+        create(PublishedTargetSchema, {
+          groupName: 'tokenrhythm',
+          upstreamModel: 'glm-5.3-flash',
+          weight: 2,
+          enabled: true,
+        }),
+        create(PublishedTargetSchema, {
+          groupName: 'tokenrhythm',
+          upstreamModel: 'glm-5.3-flash',
+          weight: 1,
+          enabled: true,
+        }),
+      ],
+    })
+    renderDialog(model, submitted)
+    await pickStrategy(user, '按时间段轮换')
+    await openTargets(user)
+    expect(screen.queryByText('目标 1')).toBeNull()
+    await pickMainRouter(user, 0, 'child-pool')
+    await pickMainRouter(user, 1, 'night-pool', 1)
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(submitted).toHaveLength(1))
+    expect(submitted[0].strategy).toBe('schedule')
+    expect(submitted[0].targets).toEqual([])
+
+    // 切回 fallback：草稿里的旧主目标原样回显
+    await pickStrategy(user, '依次回退')
+    await openTargets(user)
+    expect(screen.getByText('目标 1')).toBeInTheDocument()
+    expect(screen.getByText('目标 2')).toBeInTheDocument()
+    expect(
+      screen.getAllByRole('combobox', { name: '平台组' })[0].textContent
+    ).toContain('TokenRhythm')
   })
 
   it('加一条规则会出现第二条，开始时间等于结束时间时拦下保存', async () => {
@@ -216,6 +272,17 @@ describe('按时间段轮换策略', () => {
     expect(saved.scheduleFallback?.targetModel).toBe('')
   })
 
+  it('fromDraft 在 schedule 时永远丢弃草稿里的旧主目标，非 schedule 保持原样', () => {
+    const draft = toDraft(directModel('fallback'))
+    draft.strategy = 'schedule'
+    expect(draft.targets).toHaveLength(1)
+    expect(fromDraft(draft).targets).toEqual([])
+    draft.strategy = 'fallback'
+    const saved = fromDraft(draft)
+    expect(saved.targets).toHaveLength(1)
+    expect(saved.targets[0].groupName).toBe('tokenrhythm')
+  })
+
   it('没切到 schedule 时保存不携带 schedule 配置', () => {
     const draft = toDraft(directModel('fallback'))
     draft.scheduleRules = [
@@ -245,28 +312,27 @@ describe('按时间段轮换策略', () => {
   })
 })
 
-describe('嵌套主路由目标', () => {
-  it('主目标切成嵌套后写入 targetModel，不带平台组与上游模型，候选排除当前模型自己', async () => {
+describe('主路由平台选项', () => {
+  it('没有目标类型切换按钮，平台下拉选主路由后能选已发布模型并写 targetModel', async () => {
     const user = userEvent.setup({ delay: null })
     const submitted: PublishedModel[] = []
     renderDialog(directModel(), submitted)
     await openTargets(user)
 
-    await user.click(screen.getByRole('button', { name: '嵌套主路由' }))
+    expect(screen.queryByRole('button', { name: '嵌套主路由' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '平台直连' })).toBeNull()
+
+    await pickMainRouter(user, 0, 'child-pool')
     expect(
       screen.getByText(/后端保存时会校验是否成环/)
     ).toBeInTheDocument()
-
-    const picker = await screen.findByRole('combobox', {
-      name: '嵌套主路由模型',
-    })
-    await user.click(picker)
+    // 平台下拉当前显示的是主路由
     expect(
-      await screen.findByRole('option', { name: 'child-pool' })
-    ).toBeInTheDocument()
-    // 当前模型自己（buddy-max）不在候选里。
-    expect(screen.queryByRole('option', { name: 'buddy-max' })).toBeNull()
-    await user.click(screen.getByRole('option', { name: 'child-pool' }))
+      screen.getAllByRole('combobox', { name: '平台组' })[0].textContent
+    ).toContain('主路由')
+    expect(
+      screen.getByRole('combobox', { name: '主路由模型' }).textContent
+    ).toContain('child-pool')
 
     await user.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(submitted).toHaveLength(1))
@@ -274,6 +340,77 @@ describe('嵌套主路由目标', () => {
     expect(submitted[0].targets[0].targetModel).toBe('child-pool')
     expect(submitted[0].targets[0].groupName).toBe('')
     expect(submitted[0].targets[0].upstreamModel).toBe('')
+  })
+
+  it('主路由候选排除当前模型自己', async () => {
+    const user = userEvent.setup({ delay: null })
+    const submitted: PublishedModel[] = []
+    renderDialog(directModel(), submitted)
+    await openTargets(user)
+    const groups = await screen.findAllByRole('combobox', { name: '平台组' })
+    await user.click(groups[0])
+    await user.click(await screen.findByRole('option', { name: '主路由' }))
+    const picker = await screen.findByRole('combobox', {
+      name: '主路由模型',
+    })
+    await user.click(picker)
+    expect(
+      await screen.findByRole('option', { name: 'child-pool' })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'buddy-max' })).toBeNull()
+  })
+
+  it('普通平台路径不变：原直连目标直接保存仍带平台组与上游模型', async () => {
+    const user = userEvent.setup({ delay: null })
+    const submitted: PublishedModel[] = []
+    renderDialog(directModel(), submitted)
+    await openTargets(user)
+    expect(
+      screen.getAllByRole('combobox', { name: '平台组' })[0].textContent
+    ).toContain('TokenRhythm')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(submitted).toHaveLength(1))
+    expect(submitted[0].targets[0].groupName).toBe('tokenrhythm')
+    expect(submitted[0].targets[0].upstreamModel).toBe('glm-5.3-flash')
+    expect(submitted[0].targets[0].targetModel).toBe('')
+  })
+
+  it('从主路由切回普通平台时清掉 targetModel', async () => {
+    const user = userEvent.setup({ delay: null })
+    const submitted: PublishedModel[] = []
+    const model = create(PublishedModelSchema, {
+      id: 'wrap',
+      displayName: 'wrap',
+      enabled: true,
+      strategy: 'single',
+      targets: [
+        create(PublishedTargetSchema, {
+          targetModel: 'child-pool',
+          weight: 1,
+          enabled: true,
+        }),
+      ],
+    })
+    renderDialog(model, submitted)
+    await openTargets(user)
+    const groups = await screen.findAllByRole('combobox', { name: '平台组' })
+    await user.click(groups[0])
+    await user.click(
+      await screen.findByRole('option', { name: /TokenRhythm/ })
+    )
+    // 切回平台后第二个选择器换回来选平台模型
+    const modelPicker = await screen.findByRole('combobox', {
+      name: '平台模型 id',
+    })
+    await user.click(modelPicker)
+    await user.click(
+      await screen.findByRole('option', { name: 'glm-5.3-flash' })
+    )
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(submitted).toHaveLength(1))
+    expect(submitted[0].targets[0].groupName).toBe('tokenrhythm')
+    expect(submitted[0].targets[0].upstreamModel).toBe('glm-5.3-flash')
+    expect(submitted[0].targets[0].targetModel).toBe('')
   })
 
   it('嵌套目标读回再保存保持 targetModel', () => {

@@ -34,7 +34,10 @@ import {
   splitLevels,
 } from '@/components/model-levels-field'
 import { ModelPicker } from '@/features/models/model-picker'
-import { GroupPicker } from '@/features/models/group-picker'
+import {
+  GroupPicker,
+  MAIN_ROUTER_GROUP_VALUE,
+} from '@/features/models/group-picker'
 import { usePublishedModels } from '@/features/models/api'
 import { describeIntField } from '@/lib/int-field'
 import {
@@ -390,14 +393,19 @@ export function fromDraft(draft: ModelDraft): PublishedModel {
       .filter(Boolean),
     // single / fallback 下位次即权重：按草稿里的先后填，第一个最大（只有一个目标时
     // 顺序没有意义，权重仍然是它自己那一个）。balance 下用草稿里填的份额。
-    targets: draft.targets
-      .filter(targetFilled)
-      .map((target, index, all) =>
-        coreToPublished(
-          target,
-          resolvedWeight(target, index, all.length, draft.strategy)
-        )
-      ),
+    // schedule 只走时间规则与兜底：主目标永远不发。草稿里留着的旧主目标
+    // 只影响切回其他策略时的回显，不进这一单保存。
+    targets:
+      draft.strategy === 'schedule'
+        ? []
+        : draft.targets
+            .filter(targetFilled)
+            .map((target, index, all) =>
+              coreToPublished(
+                target,
+                resolvedWeight(target, index, all.length, draft.strategy)
+              )
+            ),
     // 只有 schedule 策略才带时间规则与兜底：切回其他策略时不携带（后端只在
     // strategy=schedule 时读这两格），保持 single / fallback / balance 的旧行为。
     scheduleRules:
@@ -639,13 +647,18 @@ export function ModelDialog({
   const targetsMissing = !isSchedule && filledTargets.length === 0
   // 组合撞了、或者 balance 下的权重填不对，都是「平台目标」那一页的问题：保存灰着的
   // 时候，用户得知道去哪看。
-  const targetsProblem =
-    targetsMissing ||
-    duplicated.size > 0 ||
-    weightProblems.size > 0 ||
-    scheduleProblems.size > 0 ||
-    scheduleFallbackMissing ||
-    scheduleRulesMissing
+  // schedule 时主目标列表不渲染、校验也不看它：旧草稿里的主目标（重复、
+  // 没填全）不能拦住 schedule 保存。切回非 schedule 时草稿原样还在，照常校验。
+  const targetsProblem = isSchedule
+    ? scheduleProblems.size > 0 ||
+      scheduleFallbackMissing ||
+      scheduleRulesMissing
+    : targetsMissing ||
+      duplicated.size > 0 ||
+      weightProblems.size > 0 ||
+      scheduleProblems.size > 0 ||
+      scheduleFallbackMissing ||
+      scheduleRulesMissing
 
   // 两个整数格：继承时不判（那两格灰着，值不属于这一单），填了才判。
   const contextProblem = draft.contextWindowInherit
@@ -660,8 +673,8 @@ export function ModelDialog({
     !targetsMissing &&
     contextProblem === null &&
     outputProblem === null &&
-    duplicated.size === 0 &&
-    weightProblems.size === 0 &&
+    (isSchedule || duplicated.size === 0) &&
+    (isSchedule || weightProblems.size === 0) &&
     scheduleProblems.size === 0 &&
     !scheduleFallbackMissing &&
     !scheduleRulesMissing
@@ -686,7 +699,7 @@ export function ModelDialog({
               {targetsProblem ? <RequiredDot /> : null}
             </TabsTrigger>
           </TabsList>
-            {tab === 'targets' ? (
+            {tab === 'targets' && draft.strategy !== 'schedule' ? (
               <Button
                 variant='outline'
                 size='sm'
@@ -852,6 +865,10 @@ export function ModelDialog({
           </TabsContent>
 
           <TabsContent value='targets' className='grid gap-3'>
+            {/* schedule 只显示时间段规则与兜底：主目标列表、加目标与排序
+                都不渲染，草稿里的旧主目标留着供切回其他策略时回显 */}
+            {isSchedule ? null : (
+              <>
             {targetsMissing && !sorting ? (
               <p className='text-xs text-destructive'>
                 {t('models.targetsRequired')}
@@ -891,8 +908,11 @@ export function ModelDialog({
                     <>
                       {target.kind === 'nested' ? (
                         <span className='font-mono text-sm font-medium'>
-                          {(target.targetModel ?? '').trim() ||
-                            t('models.nestedUnfilled')}
+                          {(target.targetModel ?? '').trim()
+                            ? t('models.nestedTargetLabel', {
+                                id: (target.targetModel ?? '').trim(),
+                              })
+                            : t('models.nestedUnfilled')}
                         </span>
                       ) : (
                         <>
@@ -1051,6 +1071,8 @@ export function ModelDialog({
               <Plus />
               {t('models.addTarget')}
             </Button>
+              </>
+            )}
             {isSchedule ? (
               <div className='grid gap-3 border-t pt-3'>
                 <div className='grid gap-1'>
@@ -1252,10 +1274,10 @@ export function ModelDialog({
 }
 
 /**
- * 一个目标的编辑面：直连平台（平台组 + 上游模型）或嵌套已发布主路由
- * （只写 targetModel），两种形状由契约校验二选一，面板不混填。
- * 类型切换用按钮不用下拉：已存在用例按 combobox 下标找平台组与模型选择器，
- * 多一个下拉会把下标顶错。
+ * 一个目标的编辑面：第一个选择器是平台组下拉，主路由只是其中一个特殊
+ * 选项（哨兵值不落库）。选了主路由，第二个选择器列已发布模型，存的是
+ * targetModel；选了普通平台，第二个选择器列该平台的上游模型。切换时把
+ * 另一边的字段清掉，两种形状二选一，面板不混填。
  */
 function TargetEditorFields({
   idPrefix,
@@ -1267,33 +1289,37 @@ function TargetEditorFields({
   idPrefix: string
   target: TargetDraftCore
   onChange: (part: Partial<TargetDraftCore>) => void
-  /** 当前正在编辑的模型 id：嵌套候选里排除它自己。 */
+  /** 当前正在编辑的模型 id：主路由候选里排除它自己。 */
   selfId: string
   takenModelIds?: string[]
 }) {
   const { t } = useTranslation()
   const nested = target.kind === 'nested'
   return (
-    <div className='grid gap-2'>
-      <div className='flex gap-1' role='group' aria-label={t('models.targetKindLabel')}>
-        <Button
-          type='button'
-          size='sm'
-          variant={nested ? 'outline' : 'default'}
-          aria-pressed={!nested}
-          onClick={() => onChange({ kind: 'direct' })}
-        >
-          {t('models.targetKindDirect')}
-        </Button>
-        <Button
-          type='button'
-          size='sm'
-          variant={nested ? 'default' : 'outline'}
-          aria-pressed={nested}
-          onClick={() => onChange({ kind: 'nested' })}
-        >
-          {t('models.targetKindNested')}
-        </Button>
+    <div className='grid gap-2 sm:grid-cols-2'>
+      <div className='grid gap-2'>
+        <Label htmlFor={`${idPrefix}-group`}>
+          {t('models.groupColumn')}
+        </Label>
+        <GroupPicker
+          id={`${idPrefix}-group`}
+          value={nested ? MAIN_ROUTER_GROUP_VALUE : target.groupName}
+          onChange={(value) =>
+            value === MAIN_ROUTER_GROUP_VALUE
+              ? onChange({
+                  kind: 'nested',
+                  groupName: '',
+                  upstreamModel: '',
+                  targetModel: target.targetModel ?? '',
+                })
+              : onChange({
+                  kind: 'direct',
+                  groupName: value,
+                  upstreamModel: '',
+                  targetModel: '',
+                })
+          }
+        />
       </div>
       {nested ? (
         <div className='grid gap-2'>
@@ -1304,27 +1330,21 @@ function TargetEditorFields({
             id={`${idPrefix}-nested`}
             value={target.targetModel ?? ''}
             selfId={selfId}
-            onChange={(value) => onChange({ targetModel: value })}
+            onChange={(value) =>
+              onChange({
+                kind: 'nested',
+                groupName: '',
+                upstreamModel: '',
+                targetModel: value,
+              })
+            }
           />
         </div>
       ) : (
-        <div className='grid gap-2 sm:grid-cols-2'>
-          <div className='grid gap-2'>
-            <Label htmlFor={`${idPrefix}-group`}>
-              {t('models.groupColumn')}
-            </Label>
-            <GroupPicker
-              id={`${idPrefix}-group`}
-              value={target.groupName}
-              onChange={(value) =>
-                onChange({ groupName: value, upstreamModel: '' })
-              }
-            />
-          </div>
-          <div className='grid gap-2'>
-            <Label htmlFor={`${idPrefix}-model`}>
-              {t('models.modelIdColumn')}
-            </Label>
+        <div className='grid gap-2'>
+          <Label htmlFor={`${idPrefix}-model`}>
+            {t('models.modelIdColumn')}
+          </Label>
             <ModelPicker
               id={`${idPrefix}-model`}
               groupName={target.groupName}
@@ -1333,16 +1353,15 @@ function TargetEditorFields({
               onChange={(value) => onChange({ upstreamModel: value })}
             />
           </div>
-        </div>
       )}
     </div>
   )
 }
 
 /**
- * 嵌套目标候选：已发布模型列表排掉当前模型自己（后端也会拒自引用与成环，
+ * 主路由目标候选：已发布模型列表排掉当前模型自己（后端也会拒自引用与成环，
  * 这里先把自己摘掉，并把「会校验环」写明）。
- * 只有切到嵌套时才挂载、才拉列表，不给直连编辑多一次请求。
+ * 只有选了主路由时才挂载、才拉列表，不给直连编辑多一次请求。
  */
 function NestedModelPicker({
   id,
