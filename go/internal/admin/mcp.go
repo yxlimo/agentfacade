@@ -58,9 +58,14 @@ const (
 	defaultMcpMaxResponseBytes = int64(10485760)
 )
 
+// reservedMcpServerID is the built-in self MCP entry id. It must match
+// agentchat.SelfMCPServerID and httpapi's public-list entry.
+const reservedMcpServerID = "agentfacade"
+
 // validMcpServerID: the MCP server id is a URL path segment for
 // /mcp/{server}; lowercase alnum plus hyphen/underscore, 1..31 chars,
-// first character must be alnum. No reserved ids (design §4).
+// first character must be alnum. The one reserved id is rejected in
+// validateMcpID rather than here so its error keeps the same code family.
 func validMcpServerID(id string) bool {
 	if len(id) < 1 || len(id) > 31 {
 		return false
@@ -243,6 +248,13 @@ func validateMcpID(id string) error {
 	if !validMcpServerID(id) {
 		return adminErr(codeMcpServerIDInvalid, connect.CodeInvalidArgument,
 			fmt.Sprintf("mcp server id %q must match [a-z0-9][a-z0-9_-]{0,30}", id))
+	}
+	// agentfacade is the built-in self MCP entry served by the gateway
+	// itself; a stored row under the same id would shadow /mcp/agentfacade
+	// through the per-server proxy, so the id is reserved before any write
+	if id == reservedMcpServerID {
+		return adminErr(codeMcpServerIDInvalid, connect.CodeInvalidArgument,
+			fmt.Sprintf("mcp server id %q is reserved for the built-in AgentFacade MCP server", id))
 	}
 	return nil
 }

@@ -304,6 +304,7 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 		cfg.dataDir, cfg.port, log,
 	)
 	srv.Chat = chatService
+	srv.SelfMCP = chatService.SelfMCPHandler()
 	srv.ChatCompact = chatService.CompactHandler()
 	srv.ChatSessions = chatService.SessionsHandler()
 	srv.ChatCacheKeep = chatService.CacheKeepHandler()

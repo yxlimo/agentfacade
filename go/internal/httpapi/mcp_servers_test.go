@@ -55,11 +55,11 @@ func TestMcpServersListIsPublicAndProjected(t *testing.T) {
 	if got.Object != "list" {
 		t.Fatalf("object = %q, want list", got.Object)
 	}
-	if len(got.Data) != 2 {
-		t.Fatalf("data len = %d, want 2; body=%s", len(got.Data), rr.Body.String())
+	if len(got.Data) != 3 {
+		t.Fatalf("data len = %d, want 3 (built-in agentfacade plus the two available servers); body=%s", len(got.Data), rr.Body.String())
 	}
-	wantFirst := map[string]any{"id": "alpha", "name": "Alpha MCP", "endpoint": "/mcp/alpha", "transport": "streamable-http"}
-	for i, wantID := range []string{"alpha", "zeta"} {
+	wantFirst := map[string]any{"id": "agentfacade", "name": "AgentFacade", "endpoint": "/mcp/agentfacade", "transport": "streamable-http"}
+	for i, wantID := range []string{"agentfacade", "alpha", "zeta"} {
 		entry := got.Data[i]
 		if entry["id"] != wantID {
 			t.Fatalf("data[%d].id = %v, want %s (ascending id order)", i, entry["id"], wantID)
@@ -83,8 +83,8 @@ func TestMcpServersListIsPublicAndProjected(t *testing.T) {
 	}
 }
 
-// TestMcpServersEmptyListStill200 pins the honest empty shape: no available
-// servers answers data [] rather than null or an error
+// TestMcpServersEmptyListStill200 pins the shape with no available upstream
+// servers: the built-in agentfacade entry is always present on its own
 func TestMcpServersEmptyListStill200(t *testing.T) {
 	for name, lister := range map[string]McpServerLister{
 		"empty infos": fakeMcpServerLister{infos: []McpServerInfo{}},
@@ -98,8 +98,14 @@ func TestMcpServersEmptyListStill200(t *testing.T) {
 			if rr.Code != http.StatusOK {
 				t.Fatalf("status = %d, want 200; body=%s", rr.Code, rr.Body.String())
 			}
-			if !strings.Contains(rr.Body.String(), `"data":[]`) {
-				t.Fatalf("body = %s, want data []", rr.Body.String())
+			var got struct {
+				Data []map[string]any `json:"data"`
+			}
+			if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
+				t.Fatalf("body not JSON: %v (%s)", err, rr.Body.String())
+			}
+			if len(got.Data) != 1 || got.Data[0]["id"] != "agentfacade" || got.Data[0]["name"] != "AgentFacade" || got.Data[0]["endpoint"] != "/mcp/agentfacade" || got.Data[0]["transport"] != "streamable-http" {
+				t.Fatalf("data = %v, want only the built-in agentfacade entry", got.Data)
 			}
 		})
 	}

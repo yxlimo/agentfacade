@@ -236,6 +236,11 @@ type Server struct {
 	// the same admin bearer gate. Nil leaves the route to the 404 catch-all.
 	ChatCacheKeep http.Handler
 	MCP           *mcp.Proxy
+	// SelfMCP, when set, serves the built-in /mcp/agentfacade entry behind
+	// the same gateway API KEY gate. It is registered before the per-server
+	// proxy so the reserved id can never resolve to a stored upstream row.
+	// Nil leaves /mcp/agentfacade to the proxy (unknown server, 404).
+	SelfMCP http.Handler
 	// McpServers, when set, serves the public GET /v1/mcp/servers list. Nil
 	// answers the honest empty list
 	McpServers McpServerLister
@@ -393,6 +398,12 @@ func (s *Server) Handler() http.Handler {
 	r.Post("/anthropic/v1/messages", s.requireGatewayAPIKey(s.forward(dialect.DialectAnthropic)))
 	r.Post("/google/v1beta/models/{model}:generateContent", s.requireGatewayAPIKey(s.geminiForward(false)))
 	r.Post("/google/v1beta/models/{model}:streamGenerateContent", s.requireGatewayAPIKey(s.geminiForward(true)))
+	// Built-in self MCP entry: the gateway's own chat tools served as MCP.
+	// Registered before /mcp/{server} so chi never routes the reserved
+	// agentfacade id to the proxy, and behind the same gateway key gate.
+	if s.SelfMCP != nil {
+		r.Handle("/mcp/agentfacade", s.requireGatewayAPIKey(s.SelfMCP.ServeHTTP))
+	}
 	// Per-server MCP proxy (design §4.1): N registered upstreams produce N
 	// endpoints, each behind the same gateway API KEY gate. The proxy itself
 	// answers non-POST with 405 and unknown servers with 404.

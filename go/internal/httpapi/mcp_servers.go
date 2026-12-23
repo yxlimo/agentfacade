@@ -28,6 +28,10 @@ type mcpServerEntry struct {
 	Transport string `json:"transport"`
 }
 
+// builtinMcpServerID is the reserved id of the gateway's own MCP entry. It
+// must match agentchat.SelfMCPServerID and the admin-side reserved id.
+const builtinMcpServerID = "agentfacade"
+
 // handleMcpServers serves GET /v1/mcp/servers. The route is deliberately
 // public because a client must discover servers before it can know it needs a
 // key for the per-server proxy entry, so no gateway gate is mounted here
@@ -37,7 +41,7 @@ func (s *Server) handleMcpServers(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusMethodNotAllowed, "invalid_request_error", "method not allowed")
 		return
 	}
-	infos := []McpServerInfo{}
+	infos := []McpServerInfo{{ID: builtinMcpServerID, Name: "AgentFacade"}}
 	if s.McpServers != nil {
 		got, err := s.McpServers.ListAvailableMcpServers(r.Context())
 		if err != nil {
@@ -47,7 +51,15 @@ func (s *Server) handleMcpServers(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusInternalServerError, "api_error", "mcp servers list failed")
 			return
 		}
-		infos = got
+		for _, info := range got {
+			// The built-in entry above already carries the reserved id, so
+			// an adapter row under it (a stale pre-reservation row) must
+			// not produce a second entry with a different name.
+			if info.ID == builtinMcpServerID {
+				continue
+			}
+			infos = append(infos, info)
+		}
 	}
 	// Sort here rather than trusting the adapter ordering because the public
 	// contract promises ascending ids regardless of the backing read

@@ -171,8 +171,13 @@ type Service struct {
 	// loses whichever landed first
 	sessionLocksMu sync.Mutex
 	sessionLocks   map[string]*sync.Mutex
-	ExecutionMode  string
-	Logger         logger
+	// selfMCPSessions is the legacy-era session table of the built-in
+	// /mcp/agentfacade entry; it lives here so every handler built from this
+	// Service shares one table
+	selfMCPSessionsMu sync.Mutex
+	selfMCPSessions   map[string]time.Time
+	ExecutionMode     string
+	Logger            logger
 
 	ScrubCredential  func(text string, values []string) string
 	CredentialValues func(ctx context.Context) []string

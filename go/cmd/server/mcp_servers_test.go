@@ -158,10 +158,14 @@ func TestMcpServersEndpointOverRealStore(t *testing.T) {
 	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
 		t.Fatalf("body not JSON: %v (%s)", err, rr.Body.String())
 	}
-	if got.Object != "list" || len(got.Data) != 1 {
-		t.Fatalf("body = %s, want one listed server", rr.Body.String())
+	if got.Object != "list" || len(got.Data) != 2 {
+		t.Fatalf("body = %s, want the built-in agentfacade entry plus one listed server", rr.Body.String())
 	}
-	entry := got.Data[0]
+	builtin := got.Data[0]
+	if builtin.ID != "agentfacade" || builtin.Name != "AgentFacade" || builtin.Endpoint != "/mcp/agentfacade" || builtin.Transport != "streamable-http" {
+		t.Fatalf("builtin entry = %+v", builtin)
+	}
+	entry := got.Data[1]
 	if entry.ID != "github" || entry.Name != "GitHub MCP" || entry.Endpoint != "/mcp/github" || entry.Transport != "streamable-http" {
 		t.Fatalf("entry = %+v", entry)
 	}
