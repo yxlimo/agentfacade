@@ -349,6 +349,9 @@ func TestChatSessionJSONLFormatAndCorruptLineSkip(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("read corrupted-line session status = %d", code)
 	}
+	if code, _ := getSessions(t, svc, "/admin/chat/sessions/chat-legacy"); code != http.StatusNotFound {
+		t.Fatalf("legacy .json read status = %d, want 404", code)
+	}
 	msgs, _ := readPayload["messages"].([]any)
 	if len(msgs) != 2 || readPayload["model"] != "m-fmt" {
 		t.Fatalf("read payload = %v, want 2 messages model m-fmt", readPayload)

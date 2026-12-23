@@ -372,6 +372,9 @@ func readChatSessionFile(path string) (chatSessionRecord, error) {
 }
 
 func readChatSessionFileWithLog(path string, log *piParseLog) (chatSessionRecord, error) {
+	if !strings.HasSuffix(path, chatSessionFileExt) {
+		return chatSessionRecord{}, os.ErrInvalid
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return chatSessionRecord{}, err

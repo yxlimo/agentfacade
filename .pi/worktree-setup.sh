@@ -67,10 +67,12 @@ if ! grep -qx '/\*\*/.npmrc' "$exclude" 2>/dev/null; then
 	printf '/**/.npmrc\n' >> "$exclude"
 fi
 
-# mise 的 auto_install 在沙箱里每次调用 shim 都会走 install：先尝试删除/重装
-# 工具到 ~/.local/share/mise/installs，失败后还会重建 alias symlink（例如
-# node/lts-krypton、buf/latest）。这些都是写范围外的宿主目录，Landlock 拒绝。
-# 工具已经在 preExec 装好，工作树里关掉 auto_install，沙箱只解析已安装版本。
+# mise 判定“已安装”不只要求 ~/.local/share/mise/installs 里有目录，还会检查
+# 共享 MISE_STATE_DIR 下的 incomplete-installs/<tool>/<version>/incomplete 标记；
+# 一次中断/失败的安装留下标记后，发版目录明明存在也会被判定为未安装，之后每次
+# 调用 shim 都自动重走 install，先删装目录再下载，在沙箱里被 Landlock 拒并反复
+# 留下标记。工具由 preExec 在沙箱外装好，这里在工作树关掉 auto_install，让
+# 沙箱只解析已安装版本（若真遇到残留标记则明确报错而不是空转安装）。
 if [ ! -f mise.local.toml ]; then
 	printf '[settings]\nauto_install = false\n' > mise.local.toml
 fi
