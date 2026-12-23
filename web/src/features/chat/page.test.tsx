@@ -101,6 +101,8 @@ interface SessionFixture {
   details?: Record<string, unknown>
   closeStatus?: number
   renameStatus?: number
+  // 列表请求先等这个 Promise（持久化时机用例用来卡住初始化）
+  listGate?: Promise<void>
 }
 function sessionSummary(id: string, title: string) {
   return {
@@ -163,6 +165,7 @@ function fetchMock(
     if (!init?.body) {
       gets.push({ url: urlText, init })
       if (urlText === '/admin/chat/sessions') {
+        await sessions?.listGate
         return jsonResponse(sessions?.list ?? { sessions: [] })
       }
       const detailMatch = /^\/admin\/chat\/sessions\/(.+)$/.exec(urlText)
@@ -942,6 +945,180 @@ describe('聊天页', () => {
   })
 })
 
+describe('首次进入聊天页定会话', () => {
+  function entryFixture() {
+    return {
+      list: { sessions: [sessionSummary('chat-b', '会话二'), sessionSummary('chat-a', '会话一')] },
+      details: {
+        'chat-a': sessionDetail('chat-a', [
+          { role: 'user', content: [{ type: 'text', text: '一的问题' }] },
+          { role: 'assistant', content: [{ type: 'text', text: '一的回复' }] },
+        ]),
+        'chat-b': sessionDetail('chat-b', [
+          { role: 'user', content: [{ type: 'text', text: '二的问题' }] },
+          { role: 'assistant', content: [{ type: 'text', text: '二的回复' }] },
+        ]),
+      },
+    }
+  }
+
+  function detailGets(gets: { url: string }[]) {
+    return gets.filter((get) => get.url.startsWith('/admin/chat/sessions/')).map((g) => g.url)
+  }
+
+  it('无 localStorage 且有历史会话时进列表第一个（最后使用），发送复用该 id 不生成新会话', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { calls, gets } = fetchMock(
+      () => streamOf(frame('finish', { reason: 'stop' })),
+      entryFixture()
+    )
+    renderWithClient({ client: client(), children: <ChatPage /> })
+
+    expect(await screen.findByText('二的回复')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '会话二' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByText('一的回复')).not.toBeInTheDocument()
+    expect(globalThis.localStorage?.getItem('agentfacade.chat.sessionId')).toBe('chat-b')
+    expect(detailGets(gets)).toContain('/admin/chat/sessions/chat-b')
+    expect(detailGets(gets)).not.toContain('/admin/chat/sessions/chat-a')
+    expect(screen.queryByTestId('chat-session-error')).not.toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('输入消息'), '继续说')
+    await user.click(screen.getByRole('button', { name: '发送' }))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    expect(calls[0].body.sessionId).toBe('chat-b')
+  })
+
+  it('localStorage 里是有效会话时恢复它而不是列表第一个', async () => {
+    globalThis.localStorage?.setItem('agentfacade.chat.sessionId', 'chat-a')
+    const { gets } = fetchMock(
+      () => streamOf(frame('finish', { reason: 'stop' })),
+      entryFixture()
+    )
+    renderWithClient({ client: client(), children: <ChatPage /> })
+
+    expect(await screen.findByText('一的回复')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '会话一' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByText('二的回复')).not.toBeInTheDocument()
+    expect(globalThis.localStorage?.getItem('agentfacade.chat.sessionId')).toBe('chat-a')
+    expect(detailGets(gets)).toEqual(['/admin/chat/sessions/chat-a'])
+  })
+
+  it('localStorage 是已失效 id（不在列表）时静默回退列表第一个且不显示错误', async () => {
+    globalThis.localStorage?.setItem('agentfacade.chat.sessionId', 'chat-gone')
+    const { gets } = fetchMock(
+      () => streamOf(frame('finish', { reason: 'stop' })),
+      entryFixture()
+    )
+    renderWithClient({ client: client(), children: <ChatPage /> })
+
+    expect(await screen.findByText('二的回复')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '会话二' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByTestId('chat-session-error')).not.toBeInTheDocument()
+    expect(screen.queryByText('chat session not found')).not.toBeInTheDocument()
+    expect(screen.queryByText('会话不存在')).not.toBeInTheDocument()
+    expect(globalThis.localStorage?.getItem('agentfacade.chat.sessionId')).toBe('chat-b')
+    expect(detailGets(gets)).not.toContain('/admin/chat/sessions/chat-gone')
+  })
+
+  it('记住的会话在列表里但详情 404 时静默回退到下一个有效会话', async () => {
+    globalThis.localStorage?.setItem('agentfacade.chat.sessionId', 'chat-x')
+    const fixture = entryFixture()
+    fetchMock(() => streamOf(frame('finish', { reason: 'stop' })), {
+      list: { sessions: [sessionSummary('chat-x', '已归档会话'), ...fixture.list.sessions] },
+      details: fixture.details,
+    })
+    renderWithClient({ client: client(), children: <ChatPage /> })
+
+    expect(await screen.findByText('二的回复')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '会话二' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByTestId('chat-session-error')).not.toBeInTheDocument()
+    expect(screen.queryByText('会话不存在')).not.toBeInTheDocument()
+    expect(globalThis.localStorage?.getItem('agentfacade.chat.sessionId')).toBe('chat-b')
+  })
+
+  it('完全没有会话时进入新会话且不报错', async () => {
+    fetchMock(() => streamOf(frame('finish', { reason: 'stop' })))
+    renderWithClient({ client: client(), children: <ChatPage /> })
+
+    expect(
+      await screen.findByRole('tab', { name: '未命名会话' })
+    ).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByTestId('chat-session-error')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('输入消息')).toHaveValue('')
+    const stored = globalThis.localStorage?.getItem('agentfacade.chat.sessionId')
+    expect(stored).toMatch(/^chat-/)
+  })
+
+  it('记住的 id 已失效且列表为空时回退新会话且不报错', async () => {
+    globalThis.localStorage?.setItem('agentfacade.chat.sessionId', 'chat-gone')
+    fetchMock(() => streamOf(frame('finish', { reason: 'stop' })))
+    renderWithClient({ client: client(), children: <ChatPage /> })
+
+    expect(
+      await screen.findByRole('tab', { name: '未命名会话' })
+    ).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByTestId('chat-session-error')).not.toBeInTheDocument()
+    const stored = globalThis.localStorage?.getItem('agentfacade.chat.sessionId')
+    expect(stored).toMatch(/^chat-/)
+    expect(stored).not.toBe('chat-gone')
+  })
+
+  it('带 prompt 进入时强制新空会话并预填，不拉旧会话详情、不进旧会话', async () => {
+    const user = userEvent.setup({ delay: null })
+    globalThis.localStorage?.setItem('agentfacade.chat.sessionId', 'chat-a')
+    const { calls, gets } = fetchMock(
+      () => streamOf(frame('finish', { reason: 'stop' })),
+      entryFixture()
+    )
+    renderWithClient({
+      client: client(),
+      children: <ChatPage prefillPrompt='帮我新增一个平台：' />,
+    })
+
+    expect(await screen.findByLabelText('输入消息')).toHaveValue('帮我新增一个平台：')
+    expect(
+      screen.getByRole('tab', { name: '未命名会话' })
+    ).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByText('一的回复')).not.toBeInTheDocument()
+    expect(screen.queryByText('二的回复')).not.toBeInTheDocument()
+    expect(detailGets(gets)).toEqual([])
+    expect(screen.queryByTestId('chat-session-error')).not.toBeInTheDocument()
+    const stored = globalThis.localStorage?.getItem('agentfacade.chat.sessionId')
+    expect(stored).toMatch(/^chat-/)
+    expect(stored).not.toBe('chat-a')
+
+    await chooseModel(user)
+    await user.click(screen.getByRole('button', { name: '发送' }))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    expect(calls[0].body.sessionId).toBe(stored)
+    expect(calls[0].body.messages).toEqual([
+      { role: 'user', content: [{ type: 'text', text: '帮我新增一个平台：' }] },
+    ])
+  })
+
+  it('初始化确认前不写 localStorage，确认选中的会话后才持久化', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    fetchMock(() => streamOf(frame('finish', { reason: 'stop' })), {
+      ...entryFixture(),
+      listGate: gate,
+    })
+    renderWithClient({ client: client(), children: <ChatPage /> })
+
+    expect(await screen.findByRole('heading', { name: '聊天' })).toBeInTheDocument()
+    // 列表还没回来：不能把尚未确认的临时 id 写进 localStorage。
+    expect(globalThis.localStorage?.getItem('agentfacade.chat.sessionId')).toBeNull()
+
+    release()
+    expect(await screen.findByText('二的回复')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(globalThis.localStorage?.getItem('agentfacade.chat.sessionId')).toBe('chat-b')
+    )
+  })
+})
+
 describe('会话重命名与恢复', () => {
   function twoSessions() {
     return {
@@ -967,17 +1144,21 @@ describe('会话重命名与恢复', () => {
     )
     renderWithClient({ client: client(), children: <ChatPage /> })
 
-    // 点编辑按钮只进编辑态：不拉详情、不切会话（当前仍是未命名新会话）。
+    // 首次进入自动进列表第一个（会话二）；点编辑按钮只进编辑态：
+    // 不再拉详情、不切会话（仍停留在会话二）。
+    await screen.findByText('二的回复')
+    const detailGetsBefore = gets.filter((get) =>
+      get.url.startsWith('/admin/chat/sessions/')
+    ).length
     const editButtons = await screen.findAllByRole('button', { name: '重命名会话' })
     await user.click(editButtons[0])
     const input = await screen.findByLabelText('会话标题')
     expect(input).toHaveValue('会话二')
-    expect(gets.some((get) => get.url === '/admin/chat/sessions/chat-b')).toBe(false)
-    expect(screen.getByRole('tab', { name: '未命名会话' })).toHaveAttribute(
-      'aria-selected',
-      'true'
-    )
-
+    expect(
+      gets.filter((get) => get.url.startsWith('/admin/chat/sessions/')).length
+    ).toBe(detailGetsBefore)
+    expect(screen.getByRole('tab', { name: '会话一' })).toHaveAttribute('aria-selected', 'false')
+    expect(screen.getByText('二的回复')).toBeInTheDocument()
     await user.clear(input)
     await user.type(input, '新名字')
     await user.keyboard('{Enter}')
@@ -987,12 +1168,9 @@ describe('会话重命名与恢复', () => {
     expect(renames[0].url).toBe('/admin/chat/sessions/chat-b/rename')
     expect(renames[0].init?.method).toBe('POST')
     expect(JSON.parse(String(renames[0].init?.body))).toEqual({ title: '新名字' })
-    // 重命名没有顺带切换会话。
-    expect(screen.getByRole('tab', { name: '未命名会话' })).toHaveAttribute(
-      'aria-selected',
-      'true'
-    )
-    expect(screen.queryByText('二的回复')).not.toBeInTheDocument()
+    // 重命名没有顺带切换会话：仍停留在会话二（已改名），消息不变。
+    expect(screen.getByRole('tab', { name: '新名字' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText('二的回复')).toBeInTheDocument()
   })
 
   it('双击标签进入重命名编辑态，取消不发请求', async () => {

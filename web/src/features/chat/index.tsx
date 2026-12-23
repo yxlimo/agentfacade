@@ -142,7 +142,13 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
   const rememberedSessionRef = useRef<string | null>(storedValue(SESSION_STORAGE_KEY))
   const sessionIdRef = useRef('')
   if (!sessionIdRef.current) {
-    sessionIdRef.current = rememberedSessionRef.current ?? newChatSessionId()
+    // 带 ?prompt= 进来时渲染期就定下一个全新 id（只作当前展示与发送用，
+    // 确认进入后才写 localStorage）；无 prompt 时先用记住的 id 占位，
+    // 拉到列表后按服务端顺序校正，未确认前不写 localStorage。
+    sessionIdRef.current =
+      prefillPrompt !== undefined
+        ? newChatSessionId()
+        : (rememberedSessionRef.current ?? newChatSessionId())
   }
   const [activeSessionId, setActiveSessionId] = useState(sessionIdRef.current)
   const [sessions, setSessions] = useState<ChatSessionSummary[]>([])
@@ -172,23 +178,26 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
   )
 
 
-  // 首次挂载就把当前 sessionId 记下来：还没切过会话时重挂载也能恢复同一条。
-  useEffect(() => {
-    storeValue(SESSION_STORAGE_KEY, sessionIdRef.current)
-  }, [])
+  // 不在挂载时立刻写 localStorage：初始 id 可能还没被服务端列表确认存在。
+  // 确认选中（有效的历史会话、无会话时的新会话、或 prompt 强制的新会话）后
+  // 由 activateSession 统一持久化。
   const activateSession = useCallback((id: string) => {
     sessionIdRef.current = id
     setActiveSessionId(id)
     storeValue(SESSION_STORAGE_KEY, id)
   }, [])
 
-  const refreshSessions = useCallback(async () => {
+  // 返回本次拉到的列表（失败返回 null），供首次进入时按服务端顺序选会话。
+  const refreshSessions = useCallback(async (): Promise<ChatSessionSummary[] | null> => {
     try {
       const response = await getChatSessions()
-      setSessions(response.sessions ?? [])
+      const list = response.sessions ?? []
+      setSessions(list)
       setSessionError(null)
+      return list
     } catch (error) {
       setSessionError(errorText(error))
+      return null
     }
   }, [])
 
@@ -227,27 +236,55 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
     [thread]
   )
 
-  // 首次进入：先拉列表；localStorage 里有上次的 sessionId 就把那条会话恢复回来。
+  // 首次进入定会话（只跑一次，期间的切换/新对话会让 seq 失效，自动放弃）：
+  // - 带 ?prompt=（prefillPrompt 已定义）：强制进入渲染期生成的新会话，
+  //   不拉旧会话详情、不恢复 localStorage 里的旧 id；确认后持久化新 id。
+  // - 无 prompt：拉列表后优先恢复 localStorage 记住且仍在列表里的会话，
+  //   否则进列表第一个（服务端按 updatedAt 降序，即最后使用的）；列表为空
+  //   则进新会话。记住的 id 已失效（不在列表/详情 404）时静默往后试列表里
+  //   的会话，都不可用再回退新会话，不显示「会话不存在」类错误。
   useEffect(() => {
     let cancelled = false
+    const seq = ++loadSeqRef.current
     void (async () => {
-      await refreshSessions()
-      const remembered = rememberedSessionRef.current
-      if (!remembered || cancelled) return
-      const seq = ++loadSeqRef.current
-      try {
-        const detail = await getChatSession(remembered)
-        if (cancelled || loadSeqRef.current !== seq) return
-        applySessionDetail(detail)
-      } catch (error) {
-        if (cancelled || loadSeqRef.current !== seq) return
-        setSessionError(errorText(error))
+      const list = await refreshSessions()
+      if (cancelled || loadSeqRef.current !== seq) return
+      if (prefillPrompt !== undefined) {
+        activateSession(sessionIdRef.current)
+        return
       }
+      if (!list) return
+      const remembered = rememberedSessionRef.current
+      const candidates: string[] = []
+      if (remembered && list.some((session) => session.id === remembered)) {
+        candidates.push(remembered)
+      }
+      for (const session of list) {
+        if (!candidates.includes(session.id)) candidates.push(session.id)
+      }
+      for (const candidate of candidates) {
+        try {
+          const detail = await getChatSession(candidate)
+          if (cancelled || loadSeqRef.current !== seq) return
+          activateSession(detail.id || candidate)
+          applySessionDetail(detail)
+          return
+        } catch {
+          if (cancelled || loadSeqRef.current !== seq) return
+          // 详情拿不到（404/已被归档等）：静默试下一个候选，不把错误留给界面。
+        }
+      }
+      if (cancelled || loadSeqRef.current !== seq) return
+      const fallbackId = remembered
+        ? newChatSessionId()
+        : sessionIdRef.current || newChatSessionId()
+      activateSession(fallbackId)
+      setSessionError(null)
     })()
     return () => {
       cancelled = true
     }
-  }, [applySessionDetail, refreshSessions])
+  }, [activateSession, applySessionDetail, prefillPrompt, refreshSessions])
 
   useEffect(() => {
     const update = () => {
