@@ -315,6 +315,156 @@ test('编辑平台改路由地址能保存：新 id 立刻出现在列表与服�
 });
 
 /**
+ * 分表回归（platform.primary_id + 独立 mcp_server 表）：UI 新建 model 平台、
+ * UI 新建 MCP 服务器并给它加账号（provider.platform 指向 MCP 的 route_address）
+ * 后回平台列表——带账号的 MCP 行绝不能被 ListUpstreams 聚合成平台行露出来
+ * （修复前正是「带 MCP 账号时」才聚合进来，只有账号行触发，原 MCP 不入列表
+ * 用例因为没给 MCP 加账号而漏掉）；再在 UI 上改该 model 平台的路由地址，
+ * 保存成功且名下账号随 primary_id 一起迁到新 route_address（后端按主键定位
+ * 才不会拿新值当定位键报「平台不存在」），MCP 服务器与它的账号不受误伤。
+ */
+test('分表隔离：带账号的 MCP 不进平台列表，改平台路由地址不误伤 MCP 服务器', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  const modelRoute = 'e2e-split-model';
+  const modelLabel = 'E2E 分表模型站';
+  const newRoute = 'e2e-split-renamed';
+  const mcpId = 'e2e-split-mcp';
+  const mcpLabel = 'E2E 分表 MCP 站';
+  const mcpUrl = 'https://e2e-split-mcp.example.com/mcp';
+  const mcpAlias = '分表 MCP 探针';
+  const modelAlias = '分表模型探针';
+  const dropMcp = () => adminRpc('DeleteMcpServer', { id: mcpId }).catch(() => {});
+  const listAccounts = async () =>
+    (
+      await adminRpc<{
+        accounts?: Array<{ id?: string; platform?: string; alias?: string }>;
+      }>('ListAccounts')
+    ).accounts ?? [];
+  await dropPlatform(newRoute).catch(() => {});
+  await dropPlatform(modelRoute).catch(() => {});
+  await dropMcp();
+  await app.open();
+  await openPlatforms(screen, browser);
+
+  try {
+    // ① UI 新建 model 平台（名字 + 上游地址，路由地址由地址生成）。
+    await screen.getByRole('button', { name: '新增平台' }).click();
+    const addPlatform = screen.getByRole('dialog', { name: '新增平台' });
+    await expect(addPlatform).toBeVisible();
+    await addPlatform.getByLabel('名字').fill(modelLabel);
+    await addPlatform.getByLabel('地址').fill('https://e2e-split-model.example/v1');
+    await addPlatform.getByLabel('地址').focus();
+    await submitDialogByKeyboard(browser, '加上');
+    await expect(addPlatform).toBeHidden();
+    await expect(rowOf(screen, modelLabel)).toBeVisible();
+    await expect(rowOf(screen, modelLabel)).toContainText(modelRoute);
+    const modelAccountId = await addAccount(modelRoute, modelAlias);
+
+    // ② UI 新建 MCP 服务器，再给它加账号并写 key（provider 行指向 MCP route）。
+    await screen.getByRole('link', { name: 'MCP' }).click();
+    await expect(screen.getByRole('heading', { name: 'MCP 服务器' })).toBeVisible();
+    await screen.getByRole('button', { name: '新增 MCP 服务器' }).click();
+    const addMcp = screen.getByRole('dialog', { name: '新增 MCP 服务器' });
+    await expect(addMcp).toBeVisible();
+    await addMcp.getByLabel('服务器 id').fill(mcpId);
+    await addMcp.getByLabel('名字').fill(mcpLabel);
+    await addMcp.getByLabel('地址').fill(mcpUrl);
+    const authSelect = addMcp.getByRole('combobox', { name: '认证方式' });
+    await authSelect.click();
+    await screen.getByRole('option', { name: 'API Key', exact: true }).click();
+    await expect(authSelect).toContainText('API Key');
+    await addMcp.getByRole('button', { name: '保存' }).click();
+    await expect(addMcp).toBeHidden();
+    await expect(rowOf(screen, mcpLabel)).toBeVisible();
+    const mcpAccountId = await addAccount(mcpId, mcpAlias);
+    await setAccountKey(mcpAccountId, ACCOUNT_KEY);
+    // provider 行真的挂在 MCP route_address 下（触发聚合的那一行存在）。
+    const accountsBefore = await listAccounts();
+    expect(accountsBefore.find((a) => a.id === mcpAccountId)?.platform).toBe(mcpId);
+    expect(accountsBefore.find((a) => a.id === modelAccountId)?.platform).toBe(modelRoute);
+
+    // ③ 平台列表：只有 model 平台，MCP 的名字/route/地址一概不出现（UI 与服务端两边）。
+    // 先整页刷新再断言：SPA 内跳转可能吃 React Query 缓存（那份是加 MCP 账号之前
+    // 的列表），刷新后列表只能来自服务端现算的 ListUpstreams。
+    await screen.getByRole('link', { name: '平台' }).click();
+    await expect(screen.getByRole('heading', { name: '平台' })).toBeVisible();
+    await browser.reload();
+    await expect(screen.getByRole('heading', { name: '平台' })).toBeVisible();
+    await expect(rowOf(screen, modelLabel)).toBeVisible();
+    await expect(screen.getByRole('row').filter({ hasText: mcpId })).toHaveCount(0);
+    await expect(screen.getByRole('row').filter({ hasText: mcpLabel })).toHaveCount(0);
+    await expect(screen.getByRole('row').filter({ hasText: mcpUrl })).toHaveCount(0);
+    const upstreamsBefore = await listUpstreams();
+    expect(upstreamsBefore.some((item) => item.id === mcpId)).toBe(false);
+    expect(upstreamsBefore.some((item) => item.label === mcpLabel)).toBe(false);
+    expect(upstreamsBefore.some((item) => item.id === modelRoute)).toBe(true);
+
+    // MCP 页上它还在（数据没丢，是平台列表不读 mcp_server 表）。
+    await screen.getByRole('link', { name: 'MCP' }).click();
+    await expect(screen.getByRole('heading', { name: 'MCP 服务器' })).toBeVisible();
+    await expect(rowOf(screen, mcpLabel)).toBeVisible();
+
+    // ④ UI 改 model 平台的路由地址：保存无「平台不存在」、列表即时换新值、
+    // 重开编辑弹窗显示新路由地址；名下账号迁到新 route（旧地址失效、新地址生效）。
+    await screen.getByRole('link', { name: '平台' }).click();
+    await expect(screen.getByRole('heading', { name: '平台' })).toBeVisible();
+    const modelRow = rowOf(screen, modelLabel);
+    await expect(modelRow).toBeVisible();
+    await markPage(browser);
+    await modelRow.getByRole('button', { name: '编辑' }).click();
+    const editDialog = screen.getByRole('dialog', { name: `改平台 ${modelLabel}` });
+    await expect(editDialog).toBeVisible();
+    await expect(editDialog.getByLabel('路由地址')).toHaveValue(modelRoute);
+    await editDialog.getByLabel('路由地址').fill(newRoute);
+    await editDialog.getByRole('button', { name: '保存' }).click();
+    await expect(editDialog).toBeHidden();
+    await expect(screen.getByText(/平台不存在/)).toHaveCount(0);
+    await expect(rowOf(screen, modelLabel)).toContainText(newRoute);
+    await expect(rowOf(screen, modelLabel)).not.toContainText(modelRoute);
+    await expectSamePage(browser);
+    await rowOf(screen, modelLabel).getByRole('button', { name: '编辑' }).click();
+    const reopened = screen.getByRole('dialog', { name: `改平台 ${modelLabel}` });
+    await expect(reopened).toBeVisible();
+    await expect(reopened.getByLabel('路由地址')).toHaveValue(newRoute);
+    await reopened.getByRole('button', { name: '取消' }).click();
+    await expect(reopened).toBeHidden();
+    // 服务端：新 route 在、旧 route 查不到，账号已随行迁到新 route。
+    expect((await upstreamById(newRoute))?.label).toBe(modelLabel);
+    expect(await upstreamById(modelRoute)).toBeUndefined();
+    const accountsAfter = await listAccounts();
+    expect(accountsAfter.find((a) => a.id === modelAccountId)?.platform).toBe(newRoute);
+    // 两表隔离：改平台路由没有误伤 MCP——它的账号还挂在自己的 route_address 下。
+    expect(accountsAfter.find((a) => a.id === mcpAccountId)?.platform).toBe(mcpId);
+    const upstreamsAfter = await listUpstreams();
+    expect(upstreamsAfter.some((item) => item.id === mcpId)).toBe(false);
+
+    // ⑤ MCP 页仍能看到该服务器与账号（改路由之后再验一遍，证明没被连带清掉）。
+    await screen.getByRole('link', { name: 'MCP' }).click();
+    await expect(screen.getByRole('heading', { name: 'MCP 服务器' })).toBeVisible();
+    const mcpRow = rowOf(screen, mcpLabel);
+    await expect(mcpRow).toBeVisible();
+    await expect(mcpRow).toContainText(mcpId);
+    await expect(mcpRow).toContainText(mcpUrl);
+    await browser.reload();
+    await expect(screen.getByRole('heading', { name: 'MCP 服务器' })).toBeVisible();
+    await expect(rowOf(screen, mcpLabel).getByRole('cell').nth(3)).toContainText('就绪');
+    await rowOf(screen, mcpLabel).getByRole('button', { name: /^账号/ }).click();
+    const accountsDialog = screen.getByRole('dialog', { name: 'MCP 账号' });
+    await expect(accountsDialog).toBeVisible();
+    await expect(accountsDialog.getByText(mcpAlias)).toBeVisible();
+    await browser.keyboard.press('Escape');
+    await expect(accountsDialog).toBeHidden();
+  } finally {
+    await dropPlatform(newRoute).catch(() => {});
+    await dropPlatform(modelRoute).catch(() => {});
+    await dropMcp();
+  }
+});
+
+/**
  * 新建平台闭环（BUG 回填钉子）：UI 路径新建带名字（label）+ 两条注入头，
  * 关窗后整页刷新、重开编辑，名字框与两条头行必须都在。
  * 根因曾在 Go 侧 ListUpstreams 组装漏 Label/Headers（2eec493 修）：那时
