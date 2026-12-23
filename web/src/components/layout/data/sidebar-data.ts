@@ -6,6 +6,7 @@ import {
   Layers,
   MessageSquare,
   PlugZap,
+  Globe,
   Settings2,
   TriangleAlert,
   Wallet,
@@ -52,6 +53,11 @@ export const sidebarData: SidebarData = {
           title: 'shell.navPlugins',
           url: '/quota-plugins',
           icon: PlugZap,
+        },
+        {
+          title: 'shell.navWebTools',
+          url: '/web-tools',
+          icon: Globe,
         },
         {
           title: 'shell.navQuotas',

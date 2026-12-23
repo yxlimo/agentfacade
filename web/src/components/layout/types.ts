@@ -6,6 +6,7 @@ type NavTitleKey =
   | 'shell.navGateway'
   | 'shell.navChat'
   | 'shell.navCacheKeep'
+  | 'shell.navWebTools'
   | 'shell.navPlatforms'
   | 'shell.navMcp'
   | 'shell.navPlugins'
