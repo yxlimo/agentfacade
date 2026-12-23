@@ -473,7 +473,7 @@ export function UpstreamsPage() {
                             列不会透出来。 */}
                         <TableStickyCell className='w-max max-xl:w-40 xl:min-w-max'>
                           <div
-                            className='flex min-w-max max-xl:min-w-0 flex-wrap items-center justify-end gap-2'
+                            className='flex min-w-max max-xl:min-w-0 flex-wrap items-center justify-center gap-2'
                             onClick={(event) => event.stopPropagation()}
                           >
                             {/* 能改能删看的是表里有没有它这一行：开放平台与模拟客户

@@ -22,6 +22,8 @@ import {
 import {
   Table,
   TableBody,
+  TableActionCell,
+  TableActionHead,
   TableCell,
   TableHead,
   TableHeader,
@@ -337,7 +339,7 @@ export function ConfigItemsTable({
             <Badge variant='outline'>{t('configPage.unknown')}</Badge>
           )}
         </TableCell>
-        <TableCell className='text-right'>
+        <TableActionCell>
           <Button
             variant='outline'
             size='sm'
@@ -349,7 +351,7 @@ export function ConfigItemsTable({
                 : 'configPage.apiKeyFill'
             )}
           </Button>
-        </TableCell>
+        </TableActionCell>
       </TableRow>
     )
   }
@@ -423,7 +425,7 @@ export function ConfigItemsTable({
             : t('configPage.unknown')}
         </Badge>
       </TableCell>
-      <TableCell className='text-right'>
+      <TableActionCell>
         {item.key === 'REQUIRE_API_KEY' ? (
           <Switch
             checked={item.value === 'true'}
@@ -432,7 +434,7 @@ export function ConfigItemsTable({
             onCheckedChange={onRequireApiKeyChange}
           />
         ) : (
-          <div className='flex justify-end gap-2'>
+          <div className='flex justify-center gap-2'>
             <Button
               variant='outline'
               size='sm'
@@ -470,7 +472,7 @@ export function ConfigItemsTable({
             ) : null}
           </div>
         )}
-      </TableCell>
+      </TableActionCell>
       </TableRow>
       {item.key === 'REQUIRE_API_KEY' ? renderApiKeyRow(item) : null}
     </Fragment>
@@ -484,9 +486,9 @@ export function ConfigItemsTable({
             <TableHead>{t('configPage.setting')}</TableHead>
             <TableHead>{t('configPage.currentValue')}</TableHead>
             <TableHead>{t('configPage.source')}</TableHead>
-            <TableHead className='text-right'>
+            <TableActionHead>
               {t('configPage.actions')}
-            </TableHead>
+            </TableActionHead>
           </TableRow>
         </TableHeader>
         <TableBody>{items.map((item) => renderItemRow(item))}</TableBody>

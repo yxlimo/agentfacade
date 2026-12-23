@@ -1532,4 +1532,32 @@ describe('推理测试', () => {
       within(dialog).getByRole('button', { name: '开始测试' })
     ).toBeDisabled()
   })
+  it('账号表与凭据表的操作列都居中：两张表头、单元格与按钮容器都用共享操作列组件', async () => {
+    const user = userEvent.setup({ delay: null })
+    const client = clientWith([account()])
+
+    renderWithClient({ client, children: <UpstreamsPage /> })
+    await expand(user)
+    await screen.findByText('session:minimax')
+
+    const actionHeads = screen.getAllByRole('columnheader', { name: '操作' })
+    // 平台表、账号表、凭据表各一列操作表头
+    expect(actionHeads).toHaveLength(3)
+    for (const head of actionHeads) {
+      expect(head.className).toContain('text-center')
+      expect(head.className).not.toContain('text-right')
+      expect(head).toHaveAttribute('data-slot', 'table-action-head')
+    }
+
+    for (const label of ['主账号', 'session:minimax']) {
+      const row = screen.getByText(label).closest('tr')!
+      const actionCell = within(row).getAllByRole('cell').at(-1)!
+      expect(actionCell.className).toContain('text-center')
+      expect(actionCell.className).not.toContain('text-right')
+      expect(actionCell).toHaveAttribute('data-slot', 'table-action-cell')
+      const container = actionCell.querySelector(':scope > div')
+      expect(container?.className).toContain('justify-center')
+      expect(container?.className).not.toContain('justify-end')
+    }
+  })
 })

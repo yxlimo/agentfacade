@@ -11,6 +11,8 @@ import { Switch } from '@/components/ui/switch'
 import {
   Table,
   TableBody,
+  TableActionCell,
+  TableActionHead,
   TableCell,
   TableHead,
   TableHeader,
@@ -361,9 +363,9 @@ export function ProviderAccounts({
             <TableHead className='text-right'>
               {t('upstreams.headerEnabled')}
             </TableHead>
-            <TableHead className='text-right'>
+            <TableActionHead>
               {t('upstreams.headerActions')}
-            </TableHead>
+            </TableActionHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -426,9 +428,9 @@ export function ProviderAccounts({
                   />
                 </div>
               </TableCell>
-              <TableCell className='text-right'>
+              <TableActionCell>
                 <div
-                  className='flex items-center justify-end gap-2'
+                  className='flex items-center justify-center gap-2'
                   onClick={(event) => event.stopPropagation()}
                 >
                   {/* 别名是账号自己的：同一个平台下两个账号靠它分辨。这里只给
@@ -507,7 +509,7 @@ export function ProviderAccounts({
                     <Trash2 />
                   </Button>
                 </div>
-              </TableCell>
+              </TableActionCell>
             </TableRow>
           ))}
         </TableBody>
@@ -534,9 +536,9 @@ export function ProviderAccounts({
               <TableHead>{t('upstreams.headerFingerprint')}</TableHead>
               <TableHead>{t('upstreams.headerState')}</TableHead>
               <TableHead>{t('upstreams.headerExpiry')}</TableHead>
-              <TableHead className='text-right'>
+              <TableActionHead>
                 {t('upstreams.headerActions')}
-              </TableHead>
+              </TableActionHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -604,8 +606,8 @@ export function ProviderAccounts({
                       </div>
                     ) : null}
                   </TableCell>
-                  <TableCell className='text-right'>
-                    <div className='flex justify-end gap-2'>
+                  <TableActionCell>
+                    <div className='flex justify-center gap-2'>
                       {/* 会话失效了只能重新授权：走账号那一行现成的登录流程，
                           不另写一套。 */}
                       {relogin && owner ? (
@@ -619,7 +621,7 @@ export function ProviderAccounts({
                         </Button>
                       ) : null}
                     </div>
-                  </TableCell>
+                  </TableActionCell>
                 </TableRow>
               )
             })}

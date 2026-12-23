@@ -10,6 +10,8 @@ import {
   TableHeader,
   TableRow,
   TableStickyCell,
+  TableActionCell,
+  TableActionHead,
   TableStickyHead,
 } from '@/components/ui/table'
 
@@ -105,5 +107,55 @@ describe('表格表面与 sticky 操作列', () => {
       'bg-[color-mix(in_oklab,var(--muted)_30%,var(--card))]'
     )
     expect(expanded.className).not.toContain('bg-muted/30')
+  })
+  it('共享操作列组件与 sticky 操作列都居中：表头和单元格同一套基础原语，不再右对齐', () => {
+    render(
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableActionHead data-testid='action-head'>操作</TableActionHead>
+            <TableStickyHead data-testid='sticky-action-head'>操作</TableStickyHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <TableRow>
+            <TableActionCell data-testid='action-cell'>
+              <div className='flex items-center justify-center gap-2'>编辑</div>
+            </TableActionCell>
+            <TableStickyCell data-testid='sticky-action-cell'>
+              <div className='flex items-center justify-center gap-2'>编辑</div>
+            </TableStickyCell>
+          </TableRow>
+        </TableBody>
+      </Table>
+    )
+
+    for (const element of [
+      screen.getByTestId('action-head'),
+      screen.getByTestId('sticky-action-head'),
+    ]) {
+      expect(element.className).toContain('text-center')
+      expect(element.className).not.toContain('text-right')
+      expect(element.className).not.toContain('text-left')
+      expect(element).toHaveAttribute('data-slot', 'table-action-head')
+    }
+    for (const element of [
+      screen.getByTestId('action-cell'),
+      screen.getByTestId('sticky-action-cell'),
+    ]) {
+      expect(element.className).toContain('text-center')
+      expect(element.className).not.toContain('text-right')
+      expect(element.className).not.toContain('text-left')
+      expect(element).toHaveAttribute('data-slot', 'table-action-cell')
+      const container = element.querySelector(':scope > div')
+      expect(container?.className).toContain('justify-center')
+      expect(container?.className).not.toContain('justify-end')
+    }
+    expect(screen.getByTestId('sticky-action-head').className).toContain('sticky')
+    expect(screen.getByTestId('sticky-action-head').className).toContain('right-0')
+    expect(screen.getByTestId('sticky-action-head').className).toContain('bg-inherit')
+    expect(screen.getByTestId('sticky-action-cell').className).toContain('sticky')
+    expect(screen.getByTestId('sticky-action-cell').className).toContain('right-0')
+    expect(screen.getByTestId('sticky-action-cell').className).toContain('bg-inherit')
   })
 })

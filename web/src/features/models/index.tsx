@@ -35,6 +35,8 @@ import {
 import {
   Table,
   TableBody,
+  TableActionCell,
+  TableActionHead,
   TableCell,
   TableHead,
   TableHeader,
@@ -274,9 +276,9 @@ export function PublishedModelsPage() {
                   <TableHead className='text-right'>
                     {t('models.headRequests')}
                   </TableHead>
-                  <TableHead className='text-right'>
+                  <TableActionHead>
                     {t('models.headActions')}
-                  </TableHead>
+                  </TableActionHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -411,8 +413,8 @@ export function PublishedModelsPage() {
                         )
                       )}
                     </TableCell>
-                    <TableCell className='text-right'>
-                      <div className='flex justify-end gap-2'>
+                    <TableActionCell>
+                      <div className='flex justify-center gap-2'>
                         <Button
                           variant='ghost'
                           size='icon-sm'
@@ -456,7 +458,7 @@ export function PublishedModelsPage() {
                           <Trash2 />
                         </Button>
                       </div>
-                    </TableCell>
+                    </TableActionCell>
                   </TableRow>
                 ))}
               </TableBody>

@@ -114,15 +114,39 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
   )
 }
 /**
- * sticky 列的表头与单元格：位置、层级、底色都在这里统一。
+ * 操作列的表头与单元格：与左侧列同一套 TableHead/TableCell 基础原语，
+ * 只把对齐统一成居中。各表的操作列都用这一对，不再各自写 text-right 或默认左对齐。
+ */
+function TableActionHead({ className, ...props }: React.ComponentProps<"th">) {
+  return (
+    <TableHead
+      data-slot="table-action-head"
+      className={cn("text-center", className)}
+      {...props}
+    />
+  )
+}
+
+function TableActionCell({ className, ...props }: React.ComponentProps<"td">) {
+  return (
+    <TableCell
+      data-slot="table-action-cell"
+      className={cn("text-center", className)}
+      {...props}
+    />
+  )
+}
+
+/**
+ * sticky 操作列：在共享操作列之上统一位置、层级与底色，同样居中。
  * 底色继承所在行的表面，所以表头、行悬浮与展开选中自动跟随 TableRow 的同一份规则；
  * 操作列按钮在选中/悬浮的 muted 底色上也能看见 hover（用前景色叠一层对比）。
  */
 function TableStickyHead({ className, ...props }: React.ComponentProps<"th">) {
   return (
-    <TableHead
+    <TableActionHead
       className={cn(
-        "sticky right-0 z-20 bg-inherit text-right whitespace-nowrap",
+        "sticky right-0 z-20 bg-inherit whitespace-nowrap",
         className
       )}
       {...props}
@@ -132,9 +156,9 @@ function TableStickyHead({ className, ...props }: React.ComponentProps<"th">) {
 
 function TableStickyCell({ className, ...props }: React.ComponentProps<"td">) {
   return (
-    <TableCell
+    <TableActionCell
       className={cn(
-        "sticky right-0 z-10 bg-inherit text-right whitespace-nowrap [&_button:hover]:bg-foreground/10",
+        "sticky right-0 z-10 bg-inherit whitespace-nowrap [&_button:hover]:bg-foreground/10",
         className
       )}
       {...props}
@@ -163,6 +187,8 @@ export {
   TableHead,
   TableRow,
   TableExpandedRow,
+  TableActionHead,
+  TableActionCell,
   TableStickyHead,
   TableStickyCell,
   TableCell,

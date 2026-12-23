@@ -389,6 +389,9 @@ describe('上游页的平台列表', () => {
     expect(actionHead.className).toContain('right-0')
     expect(actionHead.className).toContain('bg-inherit')
     expect(actionHead.className).not.toContain('bg-background')
+    expect(actionHead.className).toContain('text-center')
+    expect(actionHead.className).not.toContain('text-right')
+    expect(actionHead).toHaveAttribute('data-slot', 'table-action-head')
 
     const row = rowOf('MiniMax Code')
     expect(row.className).toContain('bg-card')
@@ -399,6 +402,12 @@ describe('上游页的平台列表', () => {
     expect(actionCell.className).toContain('bg-inherit')
     expect(actionCell.className).toContain('[&_button:hover]:bg-foreground/10')
     expect(actionCell.className).not.toContain('bg-background')
+    expect(actionCell.className).toContain('text-center')
+    expect(actionCell.className).not.toContain('text-right')
+    expect(actionCell).toHaveAttribute('data-slot', 'table-action-cell')
+    const actionContainer = actionCell.querySelector(':scope > div')
+    expect(actionContainer?.className).toContain('justify-center')
+    expect(actionContainer?.className).not.toContain('justify-end')
     expect(actionCell.className).not.toContain('group-hover')
 
     await user.click(

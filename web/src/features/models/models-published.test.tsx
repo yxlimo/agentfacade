@@ -1,6 +1,6 @@
 import { create } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import {
   ListPublishedModelsResponseSchema,
   ModelMetadataSchema,
@@ -184,5 +184,40 @@ describe('主路由模型的公布数', () => {
     expect(await screen.findByText('200K / 50K')).toBeInTheDocument()
     expect(screen.getByText('0 / 0')).toBeInTheDocument()
     expect(screen.queryByText(/继承/)).not.toBeInTheDocument()
+  })
+  it('操作列居中：表头、单元格与按钮容器都用共享操作列组件，请求数仍靠右', async () => {
+    const client = mockAdminClient({
+      ListPublishedModels: () =>
+        create(ListPublishedModelsResponseSchema, {
+          models: [
+            create(PublishedModelSchema, {
+              id: 'a-model',
+              displayName: 'A',
+              enabled: true,
+              published: true,
+            }),
+          ],
+        }),
+    })
+
+    renderWithClient({ client, children: <PublishedModelsPage /> })
+    await screen.findByText('主路由当前公布 1 个（共 1 个）。')
+
+    const actionHead = screen.getByRole('columnheader', { name: '操作' })
+    expect(actionHead.className).toContain('text-center')
+    expect(actionHead.className).not.toContain('text-right')
+    expect(actionHead).toHaveAttribute('data-slot', 'table-action-head')
+    expect(
+      screen.getByRole('columnheader', { name: '请求' }).className
+    ).toContain('text-right')
+
+    const row = screen.getByText('a-model').closest('tr')!
+    const actionCell = within(row).getAllByRole('cell').at(-1)!
+    expect(actionCell.className).toContain('text-center')
+    expect(actionCell.className).not.toContain('text-right')
+    expect(actionCell).toHaveAttribute('data-slot', 'table-action-cell')
+    const container = actionCell.querySelector(':scope > div')
+    expect(container?.className).toContain('justify-center')
+    expect(container?.className).not.toContain('justify-end')
   })
 })

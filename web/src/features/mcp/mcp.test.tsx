@@ -526,3 +526,26 @@ it('未知或空档案回填默认值，API Key 模式保存时保留已存档�
     )
   )
 })
+
+it('操作列居中：表头、单元格与按钮容器都用共享操作列组件', async () => {
+  const client = mockAdminClient({
+    ListMcpServers: () =>
+      create(ListMcpServersResponseSchema, { servers: [serverOf()] }),
+  })
+  renderWithClient({ client, children: <McpPage /> })
+  expect(await screen.findByText('GitHub')).toBeInTheDocument()
+
+  const actionHead = screen.getByRole('columnheader', { name: '操作' })
+  expect(actionHead.className).toContain('text-center')
+  expect(actionHead.className).not.toContain('text-right')
+  expect(actionHead).toHaveAttribute('data-slot', 'table-action-head')
+
+  const row = screen.getByText('GitHub').closest('tr')!
+  const actionCell = within(row).getAllByRole('cell').at(-1)!
+  expect(actionCell.className).toContain('text-center')
+  expect(actionCell.className).not.toContain('text-right')
+  expect(actionCell).toHaveAttribute('data-slot', 'table-action-cell')
+  const container = actionCell.querySelector(':scope > div')
+  expect(container?.className).toContain('justify-center')
+  expect(container?.className).not.toContain('justify-end')
+})

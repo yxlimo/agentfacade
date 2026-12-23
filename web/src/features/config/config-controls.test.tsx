@@ -367,4 +367,31 @@ describe('配置页按契约渲染控件', () => {
     expect(row.textContent).not.toMatch(/ROUTER_[A-Z_]+/)
     expect(row.textContent).not.toMatch(/CONFIG_(UNIT|KIND)_[A-Z_]+/)
   })
+  it('操作列居中：表头、单元格与按钮容器都用共享操作列组件', async () => {
+    const user = userEvent.setup({ delay: null })
+    const client = mockAdminClient({
+      ListConfig: () =>
+        create(ListConfigResponseSchema, { items: [millisecondItem()] }),
+    })
+
+    renderWithClient({ client, children: <ConfigPage /> })
+    await user.click(await screen.findByRole('tab', { name: /网关/ }))
+    await screen.findByText('首帧时限')
+
+    const actionHead = screen.getByRole('columnheader', { name: '操作' })
+    expect(actionHead.className).toContain('text-center')
+    expect(actionHead.className).not.toContain('text-right')
+    expect(actionHead).toHaveAttribute('data-slot', 'table-action-head')
+
+    const row = screen
+      .getAllByRole('row')
+      .find((candidate) => candidate.textContent?.includes('首帧时限'))!
+    const actionCell = within(row).getAllByRole('cell').at(-1)!
+    expect(actionCell.className).toContain('text-center')
+    expect(actionCell.className).not.toContain('text-right')
+    expect(actionCell).toHaveAttribute('data-slot', 'table-action-cell')
+    const container = actionCell.querySelector(':scope > div')
+    expect(container?.className).toContain('justify-center')
+    expect(container?.className).not.toContain('justify-end')
+  })
 })

@@ -30,6 +30,8 @@ import {
 import {
   Table,
   TableBody,
+  TableActionCell,
+  TableActionHead,
   TableCell,
   TableHead,
   TableHeader,
@@ -162,7 +164,7 @@ export function McpPage() {
                   <TableHead>{t('mcp.headerAuthMode')}</TableHead>
                   <TableHead>{t('upstreams.headerState')}</TableHead>
                   <TableHead>{t('mcp.headerEndpoint')}</TableHead>
-                  <TableHead>{t('mcp.headerActions')}</TableHead>
+                  <TableActionHead>{t('mcp.headerActions')}</TableActionHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -198,8 +200,8 @@ export function McpPage() {
                     <TableCell className='font-mono text-xs break-all'>
                       {server.endpoint || `/mcp/${server.id}`}
                     </TableCell>
-                    <TableCell>
-                      <div className='flex items-center justify-end gap-1'>
+                    <TableActionCell>
+                      <div className='flex items-center justify-center gap-1'>
                         <Button
                           type='button'
                           size='sm'
@@ -236,7 +238,7 @@ export function McpPage() {
                           <Trash2 />
                         </Button>
                       </div>
-                    </TableCell>
+                    </TableActionCell>
                   </TableRow>
                 ))}
               </TableBody>
