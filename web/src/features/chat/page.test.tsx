@@ -1,6 +1,6 @@
 import { create } from '@bufbuild/protobuf'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
   ListPublishedModelsResponseSchema,
@@ -195,6 +195,7 @@ async function chooseModel(user: ReturnType<typeof userEvent.setup>) {
 afterEach(() => {
   vi.unstubAllGlobals()
   globalThis.localStorage?.clear()
+  vi.restoreAllMocks()
 })
 
 describe('聊天页', () => {
@@ -1295,5 +1296,116 @@ describe('postChatSessionClose', () => {
     await expect(
       postChatSessionClose('chat-x', failFetch as unknown as typeof fetch)
     ).rejects.toMatchObject({ status: 404, message: '会话不存在' })
+  })
+})
+
+describe('聊天窗口布局与高度调整', () => {
+  const HEIGHT_KEY = 'agentfacade.chat.windowHeight'
+
+  function renderLayout() {
+    fetchMock(() => streamOf(frame('finish', { reason: 'stop' })))
+    return renderWithClient({ client: client(), children: <ChatPage /> })
+  }
+
+  function mockRectHeight(height: number) {
+    return vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      () =>
+        ({
+          x: 0,
+          y: 0,
+          width: 800,
+          height,
+          top: 0,
+          right: 800,
+          bottom: height,
+          left: 0,
+          toJSON: () => ({}),
+        }) as DOMRect
+    )
+  }
+
+  it('会话栏 sticky 吸附、聊天窗口默认固定高度且消息区内部滚动', async () => {
+    renderLayout()
+    const bar = await screen.findByTestId('chat-session-bar')
+    expect(bar.className).toContain('sticky')
+    expect(bar.className).toContain('top-16')
+    expect(bar.className).toContain('z-30')
+    expect(bar.className).toContain('bg-background')
+    // 会话标签与操作都还在吸附条里
+    expect(within(bar).getByRole('button', { name: '新对话' })).toBeInTheDocument()
+    expect(within(bar).getByRole('button', { name: '恢复会话' })).toBeInTheDocument()
+
+    const win = screen.getByTestId('chat-window')
+    expect(win.className).toContain('h-[clamp(20rem,60vh,44rem)]')
+    expect(win.className).toContain('overflow-hidden')
+    expect(win.style.height).toBe('')
+    const viewport = win.querySelector('.overflow-y-auto')
+    expect(viewport).not.toBeNull()
+    expect(viewport?.className).toContain('min-h-0')
+    expect(viewport?.className).toContain('flex-1')
+
+    const handle = screen.getByTestId('chat-window-resize-handle')
+    expect(handle).toHaveAttribute('aria-label', '拖动调整聊天窗口高度')
+    expect(handle.className).toContain('cursor-ns-resize')
+  })
+
+  it('向上拖动加高、向下拖动减矮，松开后停拖并持久化', async () => {
+    mockRectHeight(600)
+    const rendered = renderLayout()
+    const win = await screen.findByTestId('chat-window')
+    const handle = screen.getByTestId('chat-window-resize-handle')
+
+    fireEvent.pointerDown(handle, { clientY: 500, pointerId: 1, pointerType: 'mouse', button: 0 })
+    // 向上拖 100px：高度增加
+    fireEvent.pointerMove(window, { clientY: 400, pointerId: 1 })
+    expect(win.style.height).toBe('700px')
+    expect(globalThis.localStorage?.getItem(HEIGHT_KEY)).toBe('700')
+    // 同一次拖拽向下移到比起点低 100px：高度减小到 500
+    fireEvent.pointerMove(window, { clientY: 600, pointerId: 1 })
+    expect(win.style.height).toBe('500px')
+    expect(globalThis.localStorage?.getItem(HEIGHT_KEY)).toBe('500')
+
+    fireEvent.pointerUp(window, { clientY: 600, pointerId: 1 })
+    fireEvent.pointerMove(window, { clientY: 300, pointerId: 1 })
+    expect(win.style.height).toBe('500px')
+
+    // 重挂载后持久化的高度恢复为内联样式
+    rendered.unmount()
+    renderLayout()
+    expect(await screen.findByTestId('chat-window')).toHaveStyle({ height: '500px' })
+  })
+
+  it('键盘上箭头加高、下箭头减矮并持久化', async () => {
+    globalThis.localStorage?.setItem(HEIGHT_KEY, '600')
+    renderLayout()
+    const win = await screen.findByTestId('chat-window')
+    expect(win.style.height).toBe('600px')
+    const handle = screen.getByTestId('chat-window-resize-handle')
+    handle.focus()
+    fireEvent.keyDown(handle, { key: 'ArrowUp' })
+    expect(win.style.height).toBe('632px')
+    fireEvent.keyDown(handle, { key: 'ArrowDown' })
+    fireEvent.keyDown(handle, { key: 'ArrowDown' })
+    expect(win.style.height).toBe('568px')
+    expect(globalThis.localStorage?.getItem(HEIGHT_KEY)).toBe('568')
+  })
+
+  it('存储了非数字高度时回落默认 clamp 高度且不写内联高度', async () => {
+    globalThis.localStorage?.setItem(HEIGHT_KEY, 'not-a-number')
+    renderLayout()
+    const win = await screen.findByTestId('chat-window')
+    expect(win.style.height).toBe('')
+    expect(win.className).toContain('h-[clamp(20rem,60vh,44rem)]')
+  })
+
+  it('拖到下限时夹住最小 320px', async () => {
+    globalThis.localStorage?.setItem(HEIGHT_KEY, '340')
+    renderLayout()
+    const win = await screen.findByTestId('chat-window')
+    fireEvent.keyDown(screen.getByTestId('chat-window-resize-handle'), { key: 'ArrowDown' })
+    expect(win.style.height).toBe('320px')
+    fireEvent.keyDown(screen.getByTestId('chat-window-resize-handle'), { key: 'ArrowDown' })
+    expect(win.style.height).toBe('320px')
+    expect(globalThis.localStorage?.getItem(HEIGHT_KEY)).toBe('320')
   })
 })

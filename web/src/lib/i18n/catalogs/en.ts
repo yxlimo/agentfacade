@@ -928,6 +928,7 @@ export const en: Record<keyof typeof zh, string> = {
   'chat.resumeSession': 'Resume conversation',
   'chat.resumeHistory': 'Conversation history',
   'chat.resumeEmpty': 'No previous conversations yet',
+  'chat.resizeWindow': 'Drag to resize chat window',
   'benefits.panelHint':
     'Check in now runs every account this plugin registered; the result is listed below line by line',
   'benefits.checking': 'Checking in…',

@@ -915,6 +915,7 @@ export const zh = {
   'chat.resumeSession': '恢复会话',
   'chat.resumeHistory': '历史会话',
   'chat.resumeEmpty': '还没有历史会话',
+  'chat.resizeWindow': '拖动调整聊天窗口高度',
   'benefits.panelHint': '点「立即签到」会把这个插件名下登记过的账号签一遍，下面逐条给出结果',
   'benefits.checking': '签到中…',
   'benefits.checkinNow': '立即签到',

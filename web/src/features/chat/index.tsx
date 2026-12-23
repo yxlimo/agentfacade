@@ -10,6 +10,7 @@ import {
 } from '@assistant-ui/react'
 import {
   ArrowUp,
+  GripHorizontal,
   Check,
   ChevronDown,
   History,
@@ -59,6 +60,32 @@ const COMPACT_HINT_CHARS = 12000
 const SESSION_STORAGE_KEY = 'agentfacade.chat.sessionId'
 const SESSION_HISTORY_KEY = 'agentfacade.chat.sessionHistory'
 const DRAFT_STORAGE_KEY = 'agentfacade.chat.draft'
+/** 聊天窗口高度的本地记忆键：拖拽或键盘调整后的像素高度，重挂载时据此恢复。 */
+const WINDOW_HEIGHT_STORAGE_KEY = 'agentfacade.chat.windowHeight'
+const WINDOW_MIN_HEIGHT = 320
+const WINDOW_MAX_HEIGHT = 4096
+const WINDOW_KEYBOARD_STEP = 32
+
+function clampWindowHeight(value: number): number {
+  return Math.min(WINDOW_MAX_HEIGHT, Math.max(WINDOW_MIN_HEIGHT, Math.round(value)))
+}
+
+/** 合法数字才生效并夹到合法区间；读不到或非数字时回落到默认 clamp 高度（null 表示无内联高度）。 */
+function storedWindowHeight(): number | null {
+  const raw = storedValue(WINDOW_HEIGHT_STORAGE_KEY)
+  if (raw === null) return null
+  const parsed = Number(raw)
+  return Number.isFinite(parsed) ? clampWindowHeight(parsed) : null
+}
+
+/** 默认 clamp高度在拿不到真实布局（如无布局环境）时的像素估算，与 CSS clamp(20rem,60vh,44rem) 对齐。 */
+function defaultWindowHeightPx(): number {
+  const viewportHeight = globalThis.window?.innerHeight
+  if (typeof viewportHeight === 'number' && Number.isFinite(viewportHeight) && viewportHeight > 0) {
+    return Math.min(704, Math.max(WINDOW_MIN_HEIGHT, viewportHeight * 0.6))
+  }
+  return 480
+}
 /** 思考档位未选时的哨兵值：Radix Select 不接受空字符串做 Item 值。 */
 const EFFORT_DEFAULT = '__default__'
 
@@ -138,6 +165,74 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
   const [effort, setEffort] = useState('')
   const effortRef = useRef('')
   effortRef.current = effort
+  // 聊天窗口高度：null 表示用默认 clamp 高度，数字表示拖拽/键盘调整后持久化的内联高度。
+  const [windowHeight, setWindowHeight] = useState<number | null>(() => storedWindowHeight())
+  const windowHeightRef = useRef<number | null>(windowHeight)
+  const chatWindowRef = useRef<HTMLDivElement>(null)
+  const dragRef = useRef<{ startY: number; startHeight: number } | null>(null)
+  const applyWindowHeight = useCallback((value: number) => {
+    const next = clampWindowHeight(value)
+    windowHeightRef.current = next
+    setWindowHeight(next)
+    storeValue(WINDOW_HEIGHT_STORAGE_KEY, String(next))
+  }, [])
+  const currentWindowHeight = useCallback((): number => {
+    if (windowHeightRef.current !== null) return windowHeightRef.current
+    const rectHeight = chatWindowRef.current?.getBoundingClientRect().height
+    if (typeof rectHeight === 'number' && Number.isFinite(rectHeight) && rectHeight >= WINDOW_MIN_HEIGHT) {
+      return clampWindowHeight(rectHeight)
+    }
+    return clampWindowHeight(defaultWindowHeightPx())
+  }, [])
+  // 向上拖（clientY 减小）增加高度，向下拖减小；在拖拽起点高度上按位移绝对计算。
+  const moveWindowDrag = useCallback(
+    (clientY: number) => {
+      const drag = dragRef.current
+      if (!drag) return
+      applyWindowHeight(drag.startHeight + (drag.startY - clientY))
+    },
+    [applyWindowHeight]
+  )
+  const endWindowDrag = useCallback(() => {
+    dragRef.current = null
+  }, [])
+  useEffect(() => {
+    const onMove = (event: PointerEvent) => moveWindowDrag(event.clientY)
+    const onUp = () => endWindowDrag()
+    globalThis.window?.addEventListener('pointermove', onMove)
+    globalThis.window?.addEventListener('pointerup', onUp)
+    globalThis.window?.addEventListener('pointercancel', onUp)
+    return () => {
+      globalThis.window?.removeEventListener('pointermove', onMove)
+      globalThis.window?.removeEventListener('pointerup', onUp)
+      globalThis.window?.removeEventListener('pointercancel', onUp)
+    }
+  }, [moveWindowDrag, endWindowDrag])
+  const startWindowDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+    event.preventDefault()
+    dragRef.current = { startY: event.clientY, startHeight: currentWindowHeight() }
+    try {
+      event.currentTarget.setPointerCapture?.(event.pointerId)
+    } catch {
+      // 无捕获时靠窗口监听继续拖拽
+    }
+  }
+  const keyResizeWindow = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      applyWindowHeight(currentWindowHeight() + WINDOW_KEYBOARD_STEP)
+    } else if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      applyWindowHeight(currentWindowHeight() - WINDOW_KEYBOARD_STEP)
+    } else if (event.key === 'Home') {
+      event.preventDefault()
+      applyWindowHeight(WINDOW_MIN_HEIGHT)
+    } else if (event.key === 'End') {
+      event.preventDefault()
+      applyWindowHeight(WINDOW_MAX_HEIGHT)
+    }
+  }
 
   const rememberedSessionRef = useRef<string | null>(storedValue(SESSION_STORAGE_KEY))
   const sessionIdRef = useRef('')
@@ -552,7 +647,10 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <PageShell title={t('chat.title')}>
-        <div className='flex flex-col gap-1'>
+        <div
+          data-testid='chat-session-bar'
+          className='sticky top-16 z-30 flex flex-col gap-1 bg-background py-1'
+        >
           <div className='flex flex-wrap items-center gap-1'>
             <div
               role='tablist'
@@ -717,10 +815,15 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
             </p>
           ) : null}
         </div>
-        <Card className='flex min-h-0 flex-1 gap-0 overflow-hidden py-0'>
+        <Card
+          ref={chatWindowRef}
+          data-testid='chat-window'
+          style={windowHeight !== null ? { height: windowHeight } : undefined}
+          className='relative flex h-[clamp(20rem,60vh,44rem)] shrink-0 gap-0 overflow-hidden py-0'
+        >
           <ThreadPrimitive.Root className='flex min-h-0 flex-1 flex-col'>
             <ThreadPrimitive.Viewport
-              className='flex-1 overflow-y-auto px-4 py-4'
+              className='min-h-0 flex-1 overflow-y-auto px-4 py-4'
               autoScroll
             >
               {view.count === 0 ? (
@@ -866,6 +969,29 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
               </div>
             </div>
           </ThreadPrimitive.Root>
+          <div
+            role='separator'
+            aria-orientation='horizontal'
+            aria-label={t('chat.resizeWindow')}
+            title={t('chat.resizeWindow')}
+            tabIndex={0}
+            data-testid='chat-window-resize-handle'
+            onPointerDown={startWindowDrag}
+            onPointerMove={(event) => moveWindowDrag(event.clientY)}
+            onPointerUp={(event) => {
+              endWindowDrag()
+              try {
+                event.currentTarget.releasePointerCapture?.(event.pointerId)
+              } catch {
+                // 指针已结束时释放捕获可能抛错，无需处理
+              }
+            }}
+            onPointerCancel={endWindowDrag}
+            onKeyDown={keyResizeWindow}
+            className='absolute right-3 bottom-1 z-20 flex h-4 w-10 cursor-ns-resize touch-none items-center justify-center rounded text-muted-foreground select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
+          >
+            <GripHorizontal className='size-4' />
+          </div>
         </Card>
       </PageShell>
     </AssistantRuntimeProvider>
