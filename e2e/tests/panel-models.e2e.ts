@@ -31,6 +31,7 @@ import {
   adminRpc,
   dropPlatform,
   expectSamePage,
+  expectActionColumnCentered,
   login,
   markPage,
   publishedModel,
@@ -503,6 +504,55 @@ test('主路由模型：balance 下手填权重 7 / 3 存住，切回依次回�
       ['fake-model-one', 2],
       ['fake-model-two', 1],
     ]);
+  } finally {
+    if (saved) {
+      await adminRpc('DeletePublishedModel', { id: modelId }).catch(() => {});
+    }
+    await dropPlatform(platform).catch(() => {});
+  }
+});
+
+/**
+ * 操作列居中回归（主路由模型表）：与 MCP/平台表同一契约——表头「操作」与操作
+ * 按钮组都要在列内居中。单独钉这一张表，防止「只修了平台/MCP 两张表」漏掉它
+ * （修复前它的表头与按钮同为靠右，和居中要求不一致，这里量出来就是红）。
+ */
+test('主路由模型表操作列居中：表头「操作」与操作按钮组都在列内居中', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  const platform = 'e2e-actions-center-model';
+  const label = 'E2E 操作列模型站';
+  const modelId = 'e2e-actions-center-model-id';
+  let saved = false;
+  await adminRpc('DeletePublishedModel', { id: modelId }).catch(() => {});
+  await dropPlatform(platform).catch(() => {});
+  try {
+    await seedOpenPlatform(platform, label);
+
+    await app.open();
+    await login(screen);
+    await screen.getByRole('link', { name: '主路由模型' }).click();
+    await expect(screen.getByRole('heading', { name: '主路由模型' })).toBeVisible();
+
+    // 走真实 UI 建一条主路由模型（对话框路径与本文件其他用例一致）。
+    await screen.getByRole('button', { name: '新增' }).click();
+    const create = screen.getByRole('dialog', { name: '新增主路由模型' });
+    await expect(create).toBeVisible();
+    await create.getByLabel('对外 id').fill(modelId);
+    await create.getByRole('tab', { name: /平台目标/ }).click();
+    await create.getByLabel('平台组').click();
+    await screen.getByRole('option', { name: /E2E 操作列模型站/ }).click();
+    await create.getByRole('textbox', { name: '平台模型 id' }).fill('fake-model-actions-center');
+    await create.getByRole('button', { name: '保存' }).click();
+    await expect(create).toBeHidden();
+    saved = true;
+
+    const row = rowOf(screen, modelId);
+    await expect(row).toBeVisible();
+    await expect(row.getByRole('button', { name: '编辑' })).toBeEnabled();
+    await expectActionColumnCentered(browser, { rowText: modelId });
   } finally {
     if (saved) {
       await adminRpc('DeletePublishedModel', { id: modelId }).catch(() => {});

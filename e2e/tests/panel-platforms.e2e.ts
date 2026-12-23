@@ -13,6 +13,7 @@ import {
   dropPlatform,
   ensurePlatform,
   expectSamePage,
+  expectActionColumnCentered,
   upstreamById,
   listUpstreams,
   markPage,
@@ -813,5 +814,35 @@ test('手动刷新只更新平台目录：未发布的平台模型不出现在�
   } finally {
     await upstream.close();
     await dropPlatform(platform).catch(() => {});
+  }
+});
+
+/**
+ * 操作列居中回归（sticky 列）：修复前平台表操作列整体靠右。这条量表头与按钮组
+ * 在列内的中心偏移与容器计算样式，并同时钉住居中之后仍是 sticky right-0——
+ * 横向滚动时操作列不该跑走。列宽贴着按钮走（w-max）时几何本身分不出左右，
+ * 所以按钮那半还要看容器样式（flex 必须 justify-center），不许几何冒充。
+ */
+test('平台表 sticky 操作列居中：表头与操作按钮居中且仍 sticky', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  await dropPlatform('e2e-actions-center').catch(() => {});
+  await seedOpenPlatform('e2e-actions-center', 'E2E 操作列站');
+  // 零账号行在列表里不可见（见本文件其他用例的注释），先铺账号再量这一行。
+  await addAccount('e2e-actions-center', '操作列探针');
+  try {
+    await app.open();
+    await openPlatforms(screen, browser);
+    const row = rowOf(screen, 'E2E 操作列站');
+    await expect(row).toBeVisible();
+    await expect(row.getByRole('button', { name: '编辑' })).toBeEnabled();
+    await expectActionColumnCentered(browser, {
+      rowText: 'E2E 操作列站',
+      expectSticky: true,
+    });
+  } finally {
+    await dropPlatform('e2e-actions-center').catch(() => {});
   }
 });

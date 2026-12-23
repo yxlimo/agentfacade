@@ -602,6 +602,178 @@ export function rowOf(screen: Screen, text: string): Locator {
   return screen.getByRole('row').filter({ hasText: text });
 }
 
+/** 一张表「操作」列的实测几何与计算样式（真浏览器里量出来的，不是类名快照）。 */
+export interface ActionColumnMeasure {
+  found: boolean;
+  headTextAlign?: string;
+  headFlexCenter?: boolean;
+  headCenterOffset?: number;
+  headWidth?: number;
+  headTextWidth?: number;
+  cellTextAlign?: string;
+  headPosition?: string;
+  headRight?: string;
+  cellPosition?: string;
+  cellRight?: string;
+  groupWidth?: number;
+  cellWidth?: number;
+  groupCenterOffsetVsCell?: number;
+  groupCenterOffsetVsHead?: number;
+  flexCenter?: boolean;
+  gridCenter?: boolean;
+  anyFlexContainer?: boolean;
+  buttonCount?: number;
+}
+
+/**
+ * 量「操作」列：表头文字、操作按钮组在单元格/表头里的水平居中程度，以及按钮容器的排布方式。
+ *
+ * 居中不能只看元素存在：修复前 MCP 是表头左对齐、按钮靠右，平台/模型是整体靠右，
+ * 这里要能把这三种都量红。列宽贴着内容走时（平台 sticky 列 w-max），按钮组几何上
+ * 左右都「居中」，所以按钮那半还要看容器计算样式：有 flex 容器就必须 justify-center，
+ * 没有 flex 容器才接受 text-align 或大空隙下的几何居中（内联按钮靠 text-align 居中）。
+ * 表头那半同理：text-align center，或表头内有 flex 容器 justify-center，都算居中机制，
+ * 但几何中心偏移必须在 3px 内——机制对但量不对仍是红。
+ */
+export async function measureActionColumn(
+  browser: Browser,
+  rowText: string,
+): Promise<ActionColumnMeasure> {
+  return JSON.parse(
+    await browser.evaluate<string>(`
+(() => {
+  const rowText = ${JSON.stringify(rowText)};
+  const tables = [...document.querySelectorAll('table')];
+  for (const table of tables) {
+    const heads = [...table.querySelectorAll(':scope > thead > tr > th')];
+    const idx = heads.findIndex((el) => (el.textContent || '').trim() === '操作');
+    if (idx < 0) continue;
+    const rows = [...table.querySelectorAll(':scope > tbody > tr')];
+    const row = rows.find((el) => {
+      const cells = el.querySelectorAll(':scope > td');
+      return cells.length > idx && (el.textContent || '').includes(rowText);
+    });
+    if (!row) continue;
+    const head = heads[idx];
+    const cell = row.querySelectorAll(':scope > td')[idx];
+    const headRect = head.getBoundingClientRect();
+    const cellRect = cell.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(head);
+    const textRect = range.getBoundingClientRect();
+    const headStyle = getComputedStyle(head);
+    const cellStyle = getComputedStyle(cell);
+    let headFlexCenter = false;
+    for (const el of [head, ...head.querySelectorAll('*')]) {
+      const s = getComputedStyle(el);
+      if ((s.display === 'flex' || s.display === 'inline-flex') && s.justifyContent === 'center') {
+        headFlexCenter = true;
+      }
+    }
+    const buttons = [...cell.querySelectorAll('button')];
+    let groupLeft = 0;
+    let groupRight = 0;
+    if (buttons.length) {
+      const rects = buttons.map((b) => b.getBoundingClientRect());
+      groupLeft = Math.min(...rects.map((r) => r.left));
+      groupRight = Math.max(...rects.map((r) => r.right));
+    }
+    let flexCenter = false;
+    let gridCenter = false;
+    let anyFlexContainer = false;
+    if (buttons.length) {
+      let cur = buttons[0].parentElement;
+      while (cur && cur !== cell.parentElement) {
+        const s = getComputedStyle(cur);
+        if (s.display === 'flex' || s.display === 'inline-flex') {
+          anyFlexContainer = true;
+          if (s.justifyContent === 'center') flexCenter = true;
+        }
+        if (s.display === 'grid' && s.justifyItems === 'center') gridCenter = true;
+        if (cur === cell) break;
+        cur = cur.parentElement;
+      }
+    }
+    const center = (r) => r.left + r.width / 2;
+    return JSON.stringify({
+      found: true,
+      headTextAlign: headStyle.textAlign,
+      headFlexCenter,
+      headCenterOffset: Math.abs(center(textRect) - center(headRect)),
+      headWidth: headRect.width,
+      headTextWidth: textRect.width,
+      cellTextAlign: cellStyle.textAlign,
+      headPosition: headStyle.position,
+      headRight: headStyle.right,
+      cellPosition: cellStyle.position,
+      cellRight: cellStyle.right,
+      groupWidth: buttons.length ? groupRight - groupLeft : 0,
+      cellWidth: cellRect.width,
+      groupCenterOffsetVsCell: buttons.length
+        ? Math.abs((groupLeft + groupRight) / 2 - center(cellRect))
+        : -1,
+      groupCenterOffsetVsHead: buttons.length
+        ? Math.abs((groupLeft + groupRight) / 2 - center(headRect))
+        : -1,
+      flexCenter,
+      gridCenter,
+      anyFlexContainer,
+      buttonCount: buttons.length,
+    });
+  }
+  return JSON.stringify({ found: false });
+})()
+`)) as ActionColumnMeasure;
+}
+
+/**
+ * 断言「操作」列表头与操作按钮都在列内居中。`expectSticky` 时另钉表头与单元格
+ * 仍是 sticky right-0（平台表横向滚动时操作列不跑走）。失败消息带上实测值，
+ * 红在哪半（表头/按钮/样式）一眼可见。
+ */
+export async function expectActionColumnCentered(
+  browser: Browser,
+  options: { rowText: string; expectSticky?: boolean },
+): Promise<ActionColumnMeasure> {
+  const measure = await measureActionColumn(browser, options.rowText);
+  const shown = JSON.stringify(measure);
+  expect(measure.found, `应找到含「${options.rowText}」行与「操作」表头的表：${shown}`).toBe(true);
+  expect((measure.buttonCount ?? 0) > 0, `操作列应有可量几何的操作按钮：${shown}`).toBe(true);
+  const TOL = 3;
+  // 表头半边：对齐机制必须是居中（text-align 或表头内 flex 居中），且文字几何居中。
+  const headMechanism =
+    measure.headTextAlign === 'center' || measure.headFlexCenter === true;
+  expect(
+    headMechanism && (measure.headCenterOffset ?? Infinity) <= TOL,
+    `「操作」表头应居中（textAlign=${measure.headTextAlign}、表头内flex居中=${measure.headFlexCenter}、文字中心偏移=${measure.headCenterOffset}px、表头宽=${measure.headWidth}、文字宽=${measure.headTextWidth}）`,
+  ).toBe(true);
+  // 按钮半边：按钮组几何居中于单元格；容器若为 flex/grid 则必须真居中排布，
+  // 不许拿「列宽刚好贴着按钮」冒充居中。无 flex 容器时接受 text-align 居中，
+  // 或列内有足够空隙且几何居中（内联按钮等其他居中机制）。
+  const slack = (measure.cellWidth ?? 0) - (measure.groupWidth ?? 0);
+  const containerCentered =
+    measure.flexCenter === true ||
+    measure.gridCenter === true ||
+    (measure.anyFlexContainer !== true &&
+      (measure.cellTextAlign === 'center' || slack > 24));
+  expect(
+    containerCentered &&
+      (measure.groupCenterOffsetVsCell ?? Infinity) <= TOL &&
+      (measure.groupCenterOffsetVsHead ?? Infinity) <= TOL,
+    `操作按钮容器应居中（flex居中=${measure.flexCenter}、grid居中=${measure.gridCenter}、有flex容器=${measure.anyFlexContainer}、单元格textAlign=${measure.cellTextAlign}、按钮组中心偏移(对单元格)=${measure.groupCenterOffsetVsCell}px、(对表头)=${measure.groupCenterOffsetVsHead}px、列宽=${measure.cellWidth}、按钮组宽=${measure.groupWidth}）`,
+  ).toBe(true);
+  if (options.expectSticky) {
+    expect(
+      measure.headPosition === 'sticky' &&
+        measure.cellPosition === 'sticky' &&
+        measure.headRight === '0px' &&
+        measure.cellRight === '0px',
+      `操作列居中后仍应 sticky right-0（表头 position=${measure.headPosition} right=${measure.headRight}，单元格 position=${measure.cellPosition} right=${measure.cellRight}）`,
+    ).toBe(true);
+  }
+  return measure;
+}
+
 /**
  * 清掉这个平台名下残留的人工条目。
  *

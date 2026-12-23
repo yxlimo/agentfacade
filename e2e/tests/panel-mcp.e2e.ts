@@ -23,6 +23,7 @@ import {
   adminRpc,
   credentialsOnServer,
   expectSamePage,
+  expectActionColumnCentered,
   listUpstreams,
   markPage,
   openAdminPage,
@@ -698,6 +699,32 @@ test('MCP 服务器不进入现有开放平台与模型平台列表（ListUpstre
     await screen.getByRole('link', { name: 'MCP' }).click();
     await expect(screen.getByRole('heading', { name: 'MCP 服务器' })).toBeVisible();
     await expect(rowOf(screen, LABEL)).toBeVisible();
+  } finally {
+    await dropMcpServer(ID);
+  }
+});
+
+/**
+ * 操作列居中回归：修复前 MCP 表头「操作」左对齐、操作按钮组靠右（justify-end），
+ * 两半方向不一致。这条在真浏览器里量表头文字与按钮组在列内的中心偏移并看
+ * 按钮容器的计算样式；任一半不对齐就红，不拿「按钮能点」冒充居中。
+ */
+test('MCP 表操作列居中：表头「操作」与操作按钮组都在列内居中', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  await dropMcpServer(ID);
+  await adminRpc('AddMcpServer', { id: ID, label: LABEL, url: URL_, authMode: 'api_key' });
+  try {
+    await app.open();
+    await openMcpPage(screen, browser);
+    const row = rowOf(screen, LABEL);
+    await expect(row).toBeVisible();
+    // 先钉操作按钮真的在（量几何的前提），再量居中。
+    await expect(row.getByRole('button', { name: '编辑' })).toBeEnabled();
+    await expect(row.getByRole('button', { name: '删除' })).toBeEnabled();
+    await expectActionColumnCentered(browser, { rowText: LABEL });
   } finally {
     await dropMcpServer(ID);
   }
