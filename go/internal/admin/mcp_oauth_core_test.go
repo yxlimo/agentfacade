@@ -277,13 +277,13 @@ func seedCoreSessionRow(t *testing.T, st *store.Store, ctx context.Context, acco
 	}
 }
 
-// TestCoreMCPOAuthBeginPassesServerOAuthClientName pins the admin wiring: the persisted per-server client name must reach dynamic registration as client_name
-func TestCoreMCPOAuthBeginPassesServerOAuthClientName(t *testing.T) {
+// TestCoreMCPOAuthBeginPassesServerOAuthClientProfile pins the admin wiring: the persisted per-server profile must reach dynamic registration as its client_name and fixed callback
+func TestCoreMCPOAuthBeginPassesServerOAuthClientProfile(t *testing.T) {
 	st, ctx := openHealthTestStore(t)
 	fake := newCoreOAuthFakeAS(t)
 	if err := st.InsertMcpServer(ctx, store.McpServerRow{
 		ID: "figma", Label: "Figma", URL: fake.serverURL(), AuthMode: "oauth", Enabled: true,
-		OAuthClientName: "opencode",
+		OAuthClientProfile: "opencode",
 	}); err != nil {
 		t.Fatalf("insert mcp server: %v", err)
 	}
@@ -316,5 +316,11 @@ func TestCoreMCPOAuthBeginPassesServerOAuthClientName(t *testing.T) {
 	}
 	if got := authURL.Query().Get("client_id"); got != "dcr-1" {
 		t.Fatalf("client_id = %q, want the dynamically registered dcr-1", got)
+	}
+	if got := authURL.Query().Get("redirect_uri"); got != "http://127.0.0.1:6450/callback" {
+		t.Fatalf("redirect_uri = %q, want the opencode fixed loopback callback on the gateway port", got)
+	}
+	if !core.ActiveCallbackPath("/callback") {
+		t.Fatal("pending opencode login must keep /callback active")
 	}
 }

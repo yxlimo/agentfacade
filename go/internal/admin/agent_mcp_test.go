@@ -218,39 +218,39 @@ func TestAgentCredentialValuesAndScrubber(t *testing.T) {
 	}
 }
 
-// TestAgentMCPOAuthClientNameStates pins nil=keep, empty=reset-to-default, value=set
-func TestAgentMCPOAuthClientNameStates(t *testing.T) {
+// TestAgentMCPOAuthClientProfileStates pins nil=keep, empty=reset-to-default, value=set
+func TestAgentMCPOAuthClientProfileStates(t *testing.T) {
 	svc, st := seedModelsURLService(t)
 	ctx := context.Background()
 	opencode := " opencode "
 	view, err := svc.AgentAddMcpServer(ctx, AgentMCPServerSpec{
 		ID: "figma", Label: "Figma", URL: "https://figma.example/mcp", AuthMode: "oauth",
-		OAuthClientName: &opencode,
+		OAuthClientProfile: &opencode,
 	})
 	if err != nil {
 		t.Fatalf("AgentAddMcpServer: %v", err)
 	}
-	if view.OAuthClientName != "opencode" {
-		t.Fatalf("added view oauthClientName = %q, want trimmed opencode", view.OAuthClientName)
+	if view.OAuthClientProfile != "opencode" {
+		t.Fatalf("added view oauthClientProfile = %q, want trimmed opencode", view.OAuthClientProfile)
 	}
 	// omitted (nil) keeps the stored name
 	view, err = svc.AgentUpdateMcpServer(ctx, "figma", AgentMCPServerSpec{Label: "Figma 2"})
-	if err != nil || view.OAuthClientName != "opencode" {
+	if err != nil || view.OAuthClientProfile != "opencode" {
 		t.Fatalf("omitted update = %+v err=%v, want name kept", view, err)
 	}
 	// explicit empty resets it to the persisted default
 	empty := ""
-	view, err = svc.AgentUpdateMcpServer(ctx, "figma", AgentMCPServerSpec{OAuthClientName: &empty})
-	if err != nil || view.OAuthClientName != "AgentFacade" {
-		t.Fatalf("clearing update = %+v err=%v, want the persisted default name", view, err)
+	view, err = svc.AgentUpdateMcpServer(ctx, "figma", AgentMCPServerSpec{OAuthClientProfile: &empty})
+	if err != nil || view.OAuthClientProfile != "default" {
+		t.Fatalf("clearing update = %+v err=%v, want the default profile", view, err)
 	}
 	// explicit value sets it again and the list view shows it
-	other := "other-client"
-	if view, err = svc.AgentUpdateMcpServer(ctx, "figma", AgentMCPServerSpec{OAuthClientName: &other}); err != nil || view.OAuthClientName != "other-client" {
+	other := "claude-code"
+	if view, err = svc.AgentUpdateMcpServer(ctx, "figma", AgentMCPServerSpec{OAuthClientProfile: &other}); err != nil || view.OAuthClientProfile != "claude-code" {
 		t.Fatalf("setting update = %+v err=%v", view, err)
 	}
 	stored, found, err := st.GetMcpServer(ctx, "figma")
-	if err != nil || !found || stored.OAuthClientName != "other-client" {
+	if err != nil || !found || stored.OAuthClientProfile != "claude-code" {
 		t.Fatalf("stored row = %+v found=%v err=%v", stored, found, err)
 	}
 }

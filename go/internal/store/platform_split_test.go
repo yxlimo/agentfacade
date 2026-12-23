@@ -110,11 +110,11 @@ func TestMigrateOldSharedPlatformShapeSplitsMcp(t *testing.T) {
 		srv.CreatedAt.UnixMilli() != 5000 || srv.UpdatedAt.UnixMilli() != 6000 {
 		t.Fatalf("preserved mcp server fields mismatch: %+v", srv)
 	}
-	if srv.OAuthClientName != "AgentFacade" {
-		t.Fatalf("split MCP rows must receive the persisted default oauth_client_name, got %q", srv.OAuthClientName)
+	if srv.OAuthClientProfile != "default" {
+		t.Fatalf("split MCP rows must receive the persisted default oauth_client_profile, got %q", srv.OAuthClientProfile)
 	}
-	if servers[1].OAuthClientName != "AgentFacade" {
-		t.Fatalf("every split MCP row must receive the persisted default oauth_client_name, got %q", servers[1].OAuthClientName)
+	if servers[1].OAuthClientProfile != "default" {
+		t.Fatalf("every split MCP row must receive the persisted default oauth_client_profile, got %q", servers[1].OAuthClientProfile)
 	}
 
 	providers, err := st.ListProviders(ctx)
@@ -145,8 +145,8 @@ func TestMigrateOldSharedPlatformShapeSplitsMcp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("mcp_server columns: %v", err)
 	}
-	if !mcpCols["oauth_client_name"] {
-		t.Fatalf("mcp_server must carry oauth_client_name after migration: %v", mcpCols)
+	if !mcpCols["oauth_client_profile"] || mcpCols["oauth_client_name"] {
+		t.Fatalf("mcp_server must carry oauth_client_profile after migration: %v", mcpCols)
 	}
 	if mcpCols["platform_id"] || !mcpCols["route_address"] {
 		t.Fatalf("mcp_server must be independent (route_address PK, no platform_id): %v", mcpCols)

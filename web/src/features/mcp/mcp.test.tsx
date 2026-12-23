@@ -35,7 +35,7 @@ function serverOf(
     label?: string
     url?: string
     authMode?: string
-    oauthClientName?: string
+    oauthClientProfile?: string
     endpoint?: string
     builtin?: boolean
     state?: UpstreamState
@@ -339,14 +339,14 @@ it('按后端 state 显示状态徽章', async () => {
   expect(within(disabledRow).getByText('已停用')).toBeInTheDocument()
 })
 
-it('OAuth 客户端名称仅在 OAuth 模式显示，切换模式保留草稿，编辑回填且可清空', async () => {
+it('OAuth 客户端档案仅在 OAuth 模式显示，切换模式保留选择，编辑回填且可选回默认', async () => {
   const user = userEvent.setup()
   let rows: McpServer[] = [
     serverOf({
       id: 'figma',
       label: 'Figma',
       authMode: 'oauth',
-      oauthClientName: 'opencode',
+      oauthClientProfile: 'opencode',
       endpoint: '/mcp/figma',
     }),
   ]
@@ -357,7 +357,7 @@ it('OAuth 客户端名称仅在 OAuth 模式显示，切换模式保留草稿，
         label: input.label,
         url: input.url,
         authMode: input.authMode,
-        oauthClientName: input.oauthClientName,
+        oauthClientProfile: input.oauthClientProfile,
         endpoint: `/mcp/${input.id}`,
       })
       rows = [...rows, row]
@@ -373,7 +373,7 @@ it('OAuth 客户端名称仅在 OAuth 模式显示，切换模式保留草稿，
               label: input.label,
               url: input.url,
               authMode: input.authMode,
-              oauthClientName: input.oauthClientName,
+              oauthClientProfile: input.oauthClientProfile,
             })
           : row
       )
@@ -393,59 +393,75 @@ it('OAuth 客户端名称仅在 OAuth 模式显示，切换模式保留草稿，
 
   const figmaRow = (await screen.findByText('Figma')).closest('tr')!
   await user.click(within(figmaRow).getByRole('button', { name: '编辑' }))
-  const nameInput = screen.getByLabelText('OAuth 客户端名称')
-  expect(nameInput).toHaveValue('opencode')
-  expect(nameInput).toHaveAttribute('placeholder', '比如 opencode（默认 AgentFacade）')
   expect(
-    screen.getByText('动态客户端注册上报的 client_name，部分服务按客户端白名单识别')
+    screen.getByRole('combobox', { name: 'OAuth 客户端档案' })
+  ).toHaveTextContent('opencode')
+  expect(
+    screen.getByText(
+      '模拟对应客户端的行为进行动态客户端注册，部分服务按客户端白名单识别'
+    )
   ).toBeInTheDocument()
 
-  await user.clear(nameInput)
-  await user.type(nameInput, 'custom-client')
+  // 改选 Claude Code 后保存发送档案 id 而非自由文本
+  await user.click(screen.getByRole('combobox', { name: 'OAuth 客户端档案' }))
+  await user.click(await screen.findByRole('option', { name: 'Claude Code' }))
   await user.click(screen.getByRole('button', { name: '保存' }))
   await waitFor(() =>
     expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'figma', oauthClientName: 'custom-client' })
+      expect.objectContaining({ id: 'figma', oauthClientProfile: 'claude-code' })
     )
   )
 
-  // 重开回填新值；切到 API Key 隐藏成立，切回 OAuth 草稿不丢
+  // 重开回填新档案；切到 API Key 隐藏成立，切回 OAuth 选择不丢
   await user.click(within(figmaRow).getByRole('button', { name: '编辑' }))
-  expect(screen.getByLabelText('OAuth 客户端名称')).toHaveValue('custom-client')
+  expect(
+    screen.getByRole('combobox', { name: 'OAuth 客户端档案' })
+  ).toHaveTextContent('Claude Code')
   await user.click(screen.getByRole('combobox', { name: '认证方式' }))
   await user.click(await screen.findByRole('option', { name: 'API Key' }))
-  expect(screen.queryByLabelText('OAuth 客户端名称')).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('combobox', { name: 'OAuth 客户端档案' })
+  ).not.toBeInTheDocument()
   await user.click(screen.getByRole('combobox', { name: '认证方式' }))
   await user.click(await screen.findByRole('option', { name: 'OAuth' }))
-  expect(screen.getByLabelText('OAuth 客户端名称')).toHaveValue('custom-client')
+  expect(
+    screen.getByRole('combobox', { name: 'OAuth 客户端档案' })
+  ).toHaveTextContent('Claude Code')
 
-  // 清空后保存回落到持久化默认名 AgentFacade
-  await user.clear(screen.getByLabelText('OAuth 客户端名称'))
+  // 选回默认档案后保存发送 default
+  await user.click(screen.getByRole('combobox', { name: 'OAuth 客户端档案' }))
+  await user.click(
+    await screen.findByRole('option', { name: '默认（AgentFacade）' })
+  )
   await user.click(screen.getByRole('button', { name: '保存' }))
   await waitFor(() =>
     expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'figma', oauthClientName: 'AgentFacade' })
+      expect.objectContaining({ id: 'figma', oauthClientProfile: 'default' })
     )
   )
 
-  // 新增：默认 API Key 不显示该字段；切到 OAuth 后可填并随保存发送
+  // 新增：默认 API Key 不显示该字段；切到 OAuth 后预选默认档案，改选后随保存发送
   await user.click(screen.getByRole('button', { name: '新增 MCP 服务器' }))
-  expect(screen.queryByLabelText('OAuth 客户端名称')).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('combobox', { name: 'OAuth 客户端档案' })
+  ).not.toBeInTheDocument()
   await user.click(screen.getByRole('combobox', { name: '认证方式' }))
   await user.click(await screen.findByRole('option', { name: 'OAuth' }))
   await user.type(screen.getByLabelText('服务器 id'), 'notion')
   await user.type(screen.getByLabelText('名字'), 'Notion')
   await user.type(screen.getByLabelText('地址'), 'https://notion.example/mcp')
-  expect(screen.getByLabelText('OAuth 客户端名称')).toHaveValue('AgentFacade')
-  await user.clear(screen.getByLabelText('OAuth 客户端名称'))
-  await user.type(screen.getByLabelText('OAuth 客户端名称'), 'opencode')
+  expect(
+    screen.getByRole('combobox', { name: 'OAuth 客户端档案' })
+  ).toHaveTextContent('默认（AgentFacade）')
+  await user.click(screen.getByRole('combobox', { name: 'OAuth 客户端档案' }))
+  await user.click(await screen.findByRole('option', { name: 'opencode' }))
   await user.click(screen.getByRole('button', { name: '保存' }))
   await waitFor(() =>
     expect(add).toHaveBeenCalledWith(
       expect.objectContaining({
         id: 'notion',
         authMode: 'oauth',
-        oauthClientName: 'opencode',
+        oauthClientProfile: 'opencode',
       })
     )
   )

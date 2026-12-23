@@ -28,7 +28,7 @@ func TestMcpServerAdminLifecycleHeadersAndValidation(t *testing.T) {
 	enabled := false
 	addResp, err := svc.AddMcpServer(ctx, connect.NewRequest(&adminv1.AddMcpServerRequest{
 		Id: "github", Label: "GitHub", Url: "https://mcp.example.com/mcp",
-		AuthMode: "oauth", OauthClientName: " opencode ", Enabled: &enabled,
+		AuthMode: "oauth", OauthClientProfile: " opencode ", Enabled: &enabled,
 		Headers: []*adminv1.HeaderTemplate{
 			{Name: "X-API-Key", Value: "{api-key}"},
 		},
@@ -44,8 +44,8 @@ func TestMcpServerAdminLifecycleHeadersAndValidation(t *testing.T) {
 	if server.GetAuthMode() != "oauth" || server.GetEnabled() {
 		t.Fatalf("auth/enabled = %q/%v", server.GetAuthMode(), server.GetEnabled())
 	}
-	if server.GetOauthClientName() != "opencode" {
-		t.Fatalf("oauth_client_name = %q, want trimmed opencode", server.GetOauthClientName())
+	if server.GetOauthClientProfile() != "opencode" {
+		t.Fatalf("oauth_client_profile = %q, want trimmed opencode", server.GetOauthClientProfile())
 	}
 	if len(server.GetHeaders()) != 1 || server.GetHeaders()[0].GetValue() != "{api-key}" {
 		t.Fatalf("headers not persisted: %+v", server.GetHeaders())
@@ -63,8 +63,8 @@ func TestMcpServerAdminLifecycleHeadersAndValidation(t *testing.T) {
 	if def.GetTimeoutMs() != 30000 || def.GetMaxResponseBytes() != 10485760 || !def.GetEnabled() {
 		t.Fatalf("default limits/enabled = %d/%d/%v", def.GetTimeoutMs(), def.GetMaxResponseBytes(), def.GetEnabled())
 	}
-	if def.GetOauthClientName() != "AgentFacade" {
-		t.Fatalf("defaulted oauth_client_name = %q, want the persisted default AgentFacade", def.GetOauthClientName())
+	if def.GetOauthClientProfile() != "default" {
+		t.Fatalf("defaulted oauth_client_profile = %q, want the persisted default profile", def.GetOauthClientProfile())
 	}
 	if h := def.GetHeaders(); len(h) != 1 || h[0].GetName() != "Authorization" || h[0].GetValue() != "Bearer {api-key}" {
 		t.Fatalf("default api_key header = %+v", h)
@@ -114,11 +114,33 @@ func TestMcpServerAdminLifecycleHeadersAndValidation(t *testing.T) {
 		}
 	}
 
+	// An unknown profile is InvalidArgument with its own machine code, on add and on update alike
+	_, err = svc.AddMcpServer(ctx, connect.NewRequest(&adminv1.AddMcpServerRequest{
+		Id: "bad-profile", Label: "x", Url: "https://x.example/mcp", AuthMode: "oauth", OauthClientProfile: "bogus",
+	}))
+	if err == nil || mcpBuddyCode(t, err) != "MCP_SERVER_OAUTH_CLIENT_PROFILE_INVALID" {
+		t.Fatalf("add with bogus oauth_client_profile err = %v", err)
+	}
+	if errors.As(err, &ce); ce.Code() != connect.CodeInvalidArgument {
+		t.Fatalf("bogus profile code = %v, want InvalidArgument", ce.Code())
+	}
+	bogusProfile := "bogus"
+	_, err = svc.UpdateMcpServer(ctx, connect.NewRequest(&adminv1.UpdateMcpServerRequest{
+		Id: "github", Label: "GitHub", Url: "https://mcp.example.com/mcp", AuthMode: "oauth",
+		OauthClientProfile: &bogusProfile, TimeoutMs: 5000, MaxResponseBytes: 2048,
+	}))
+	if err == nil || mcpBuddyCode(t, err) != "MCP_SERVER_OAUTH_CLIENT_PROFILE_INVALID" {
+		t.Fatalf("update with bogus oauth_client_profile err = %v", err)
+	}
+	if errors.As(err, &ce); ce.Code() != connect.CodeInvalidArgument {
+		t.Fatalf("bogus profile update code = %v, want InvalidArgument", ce.Code())
+	}
+
 	// Update preserves bindings and only changes present enabled flag.
-	figmaClient := "figma-client"
+	figmaClient := "claude-code"
 	updResp, err := svc.UpdateMcpServer(ctx, connect.NewRequest(&adminv1.UpdateMcpServerRequest{
 		Id: "github", Label: "GitHub v2", Url: "https://mcp2.example.com/mcp",
-		AuthMode: "api_key", OauthClientName: &figmaClient, TimeoutMs: 5000, MaxResponseBytes: 2048,
+		AuthMode: "api_key", OauthClientProfile: &figmaClient, TimeoutMs: 5000, MaxResponseBytes: 2048,
 	}))
 	if err != nil {
 		t.Fatalf("UpdateMcpServer: %v", err)
@@ -129,8 +151,8 @@ func TestMcpServerAdminLifecycleHeadersAndValidation(t *testing.T) {
 		updated.GetMaxResponseBytes() != 2048 {
 		t.Fatalf("update fields wrong: %+v", updated)
 	}
-	if updated.GetOauthClientName() != "figma-client" {
-		t.Fatalf("update oauth_client_name = %q, want figma-client", updated.GetOauthClientName())
+	if updated.GetOauthClientProfile() != "claude-code" {
+		t.Fatalf("update oauth_client_profile = %q, want claude-code", updated.GetOauthClientProfile())
 	}
 	if updated.GetEnabled() {
 		t.Fatal("omitted enabled must preserve the stored false value")
@@ -156,19 +178,19 @@ func TestMcpServerAdminLifecycleHeadersAndValidation(t *testing.T) {
 	if kept.GetTimeoutMs() != 5000 || kept.GetMaxResponseBytes() != 2048 || !kept.GetEnabled() {
 		t.Fatalf("omitted limits/enabled changed stored values: %+v", kept)
 	}
-	if kept.GetOauthClientName() != "figma-client" {
-		t.Fatalf("omitted oauth_client_name must preserve the stored name, got %q", kept.GetOauthClientName())
+	if kept.GetOauthClientProfile() != "claude-code" {
+		t.Fatalf("omitted oauth_client_profile must preserve the stored profile, got %q", kept.GetOauthClientProfile())
 	}
 	emptyName := ""
 	updResp, err = svc.UpdateMcpServer(ctx, connect.NewRequest(&adminv1.UpdateMcpServerRequest{
 		Id: "github", Label: "GitHub v5", Url: "https://mcp2.example.com/mcp", AuthMode: "api_key",
-		OauthClientName: &emptyName, TimeoutMs: 5000, MaxResponseBytes: 2048,
+		OauthClientProfile: &emptyName, TimeoutMs: 5000, MaxResponseBytes: 2048,
 	}))
 	if err != nil {
-		t.Fatalf("UpdateMcpServer explicit empty oauth_client_name: %v", err)
+		t.Fatalf("UpdateMcpServer explicit empty oauth_client_profile: %v", err)
 	}
-	if got := updResp.Msg.GetServer().GetOauthClientName(); got != "AgentFacade" {
-		t.Fatalf("explicit empty oauth_client_name must reset to the persisted default, got %q", got)
+	if got := updResp.Msg.GetServer().GetOauthClientProfile(); got != "default" {
+		t.Fatalf("explicit empty oauth_client_profile must reset to the default profile, got %q", got)
 	}
 
 	// Missing id paths are NotFound with machine code.

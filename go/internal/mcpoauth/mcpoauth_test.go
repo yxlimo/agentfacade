@@ -38,10 +38,12 @@ type fakeAS struct {
 	handoffMode      string // pending | complete | reject400
 	refreshScript    map[string]refreshReply
 
-	registerCount int
-	tokenForms    []map[string]string
-	registerNames []string
-	handoffForms  []map[string]string
+	registerCount     int
+	tokenForms        []map[string]string
+	registerNames     []string
+	registerURIs      []string
+	registerRedirects []string
+	handoffForms      []map[string]string
 }
 
 type refreshReply struct {
@@ -111,6 +113,15 @@ func (f *fakeAS) handle(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(raw, &regBody)
 		regName, _ := regBody["client_name"].(string)
 		f.registerNames = append(f.registerNames, regName)
+		regURI, _ := regBody["client_uri"].(string)
+		f.registerURIs = append(f.registerURIs, regURI)
+		regRedirect, _ := regBody["redirect_uris"].([]any)
+		redirects := make([]string, 0, len(regRedirect))
+		for _, r := range regRedirect {
+			s, _ := r.(string)
+			redirects = append(redirects, s)
+		}
+		f.registerRedirects = append(f.registerRedirects, strings.Join(redirects, ","))
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprintf(w, `{"client_id":"dcr-%d","token_endpoint_auth_method":"none"}`, f.registerCount)
 	case "/auth/token":
@@ -181,6 +192,20 @@ func (f *fakeAS) registeredNames() []string {
 	return append([]string(nil), f.registerNames...)
 }
 
+// registeredURIs returns the client_uri of every DCR payload in order
+func (f *fakeAS) registeredURIs() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.registerURIs...)
+}
+
+// registeredRedirects returns the joined redirect_uris of every DCR payload in order
+func (f *fakeAS) registeredRedirects() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.registerRedirects...)
+}
+
 func (f *fakeAS) forms() []map[string]string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -220,10 +245,10 @@ func newService(st *store.Store, cfg ConfigLookup) *Service {
 func beginOK(t *testing.T, svc *Service, accountID, origin string, fake *fakeAS) BeginResult {
 	t.Helper()
 	got, err := svc.Begin(context.Background(), BeginRequest{
-		AccountID:  accountID,
-		ServerURL:  fake.serverURL(),
-		Origin:     origin,
-		ClientName: "AgentFacade",
+		AccountID:     accountID,
+		ServerURL:     fake.serverURL(),
+		Origin:        origin,
+		ClientProfile: "default",
 	})
 	if err != nil {
 		t.Fatalf("Begin: %v", err)
@@ -457,9 +482,10 @@ func TestBeginCIMDWhenSupportedAndConfigured(t *testing.T) {
 	}
 }
 
-// A configured client name skips CIMD (whose identity cannot carry it) and
-// registers with that name; a second Begin reuses the cache under the same name
-func TestBeginCustomClientNameSkipsCIMDAndRegisters(t *testing.T) {
+// The opencode profile skips CIMD (whose identity cannot carry it) and
+// registers with that name, its client_uri and its fixed loopback
+// callback; a second Begin reuses the cache under the same profile
+func TestBeginOpencodeProfileSkipsCIMDAndRegisters(t *testing.T) {
 	st := openTestStore(t)
 	fake := newFakeAS(t)
 	fake.mu.Lock()
@@ -469,7 +495,7 @@ func TestBeginCustomClientNameSkipsCIMDAndRegisters(t *testing.T) {
 		"MCP_OAUTH_CLIENT_METADATA_URL": "https://client.example/metadata.json",
 	}))
 	got, err := svc.Begin(context.Background(), BeginRequest{
-		AccountID: "acct-1", ServerURL: fake.serverURL(), Origin: "https://panel.example", ClientName: "opencode",
+		AccountID: "acct-1", ServerURL: fake.serverURL(), Origin: "https://panel.example", ClientProfile: "opencode",
 	})
 	if err != nil {
 		t.Fatalf("Begin: %v", err)
@@ -480,17 +506,29 @@ func TestBeginCustomClientNameSkipsCIMDAndRegisters(t *testing.T) {
 	if names := fake.registeredNames(); len(names) != 1 || names[0] != "opencode" {
 		t.Fatalf("DCR client_name = %v, want [opencode]", names)
 	}
+	if uris := fake.registeredURIs(); len(uris) != 1 || uris[0] != "https://opencode.ai" {
+		t.Fatalf("DCR client_uri = %v, want [https://opencode.ai]", uris)
+	}
+	if redirects := fake.registeredRedirects(); len(redirects) != 1 || redirects[0] != "http://127.0.0.1:6450/callback" {
+		t.Fatalf("DCR redirect_uris = %v, want the fixed opencode loopback callback", redirects)
+	}
+	if got.State.RedirectURI != "http://127.0.0.1:6450/callback" {
+		t.Fatalf("ticket redirect_uri = %q, want the fixed opencode callback overriding the panel origin", got.State.RedirectURI)
+	}
+	if got.State.Profile != "opencode" {
+		t.Fatalf("ticket profile = %q, want opencode", got.State.Profile)
+	}
 	row, found, err := st.GetCache(context.Background(), ClientCacheKey("acct-1", fake.issuer()))
 	if err != nil || !found {
 		t.Fatalf("client cache = found:%v err:%v", found, err)
 	}
 	var cached clientRegistration
-	if err := json.Unmarshal([]byte(row.Data), &cached); err != nil || cached.ClientName != "opencode" {
-		t.Fatalf("cached registration = %+v err:%v, want clientName opencode", cached, err)
+	if err := json.Unmarshal([]byte(row.Data), &cached); err != nil || cached.ClientName != "opencode" || cached.Profile != "opencode" {
+		t.Fatalf("cached registration = %+v err:%v, want profile opencode", cached, err)
 	}
 	// same name again hits the cache without a second registration
 	again, err := svc.Begin(context.Background(), BeginRequest{
-		AccountID: "acct-1", ServerURL: fake.serverURL(), Origin: "https://panel.example", ClientName: "opencode",
+		AccountID: "acct-1", ServerURL: fake.serverURL(), Origin: "https://panel.example", ClientProfile: "opencode",
 	})
 	if err != nil {
 		t.Fatalf("second Begin: %v", err)
@@ -500,42 +538,46 @@ func TestBeginCustomClientNameSkipsCIMDAndRegisters(t *testing.T) {
 	}
 }
 
-// A changed client name must miss the cached registration and register again under the new name, then hit the cache under that name
-func TestBeginClientNameChangeReRegisters(t *testing.T) {
+// A changed profile must miss the cached registration and register again under that profile's client_name, then hit the cache under that profile
+func TestBeginClientProfileChangeReRegisters(t *testing.T) {
 	st := openTestStore(t)
 	fake := newFakeAS(t)
 	svc := newService(st, configOf(nil))
-	begin := func(name string) BeginResult {
+	begin := func(profileID string) BeginResult {
 		got, err := svc.Begin(context.Background(), BeginRequest{
-			AccountID: "acct-1", ServerURL: fake.serverURL(), Origin: "https://panel.example", ClientName: name,
+			AccountID: "acct-1", ServerURL: fake.serverURL(), Origin: "https://panel.example", ClientProfile: profileID,
 		})
 		if err != nil {
-			t.Fatalf("Begin(%q): %v", name, err)
+			t.Fatalf("Begin(%q): %v", profileID, err)
 		}
 		return got
 	}
-	if first := begin("first-client"); first.State.ClientID != "dcr-1" {
+	if first := begin("default"); first.State.ClientID != "dcr-1" {
 		t.Fatalf("first client id = %q, want dcr-1", first.State.ClientID)
 	}
-	if second := begin("second-client"); second.State.ClientID != "dcr-2" {
-		t.Fatalf("changed-name client id = %q, want a fresh dcr-2 registration", second.State.ClientID)
+	if second := begin("opencode"); second.State.ClientID != "dcr-2" {
+		t.Fatalf("opencode client id = %q, want a fresh dcr-2 registration", second.State.ClientID)
 	}
-	if names := fake.registeredNames(); len(names) != 2 || names[0] != "first-client" || names[1] != "second-client" {
-		t.Fatalf("registered names = %v, want [first-client second-client]", names)
+	if third := begin("claude-code"); third.State.ClientID != "dcr-3" {
+		t.Fatalf("claude-code client id = %q, want a fresh dcr-3 registration", third.State.ClientID)
 	}
-	if again := begin("second-client"); again.State.ClientID != "dcr-2" || fake.registers() != 2 {
-		t.Fatalf("same-name begin client=%q registers=%d, want cache hit on dcr-2", again.State.ClientID, fake.registers())
+	if names := fake.registeredNames(); len(names) != 3 || names[0] != "AgentFacade" || names[1] != "opencode" || names[2] != "Claude Code" {
+		t.Fatalf("registered names = %v, want [AgentFacade opencode Claude Code]", names)
+	}
+	if again := begin("claude-code"); again.State.ClientID != "dcr-3" || fake.registers() != 3 {
+		t.Fatalf("same-profile begin client=%q registers=%d, want cache hit on dcr-3", again.State.ClientID, fake.registers())
 	}
 }
 
-// A cache row written before the client_name binding existed carries no name and must miss against the normalized default name
-func TestBeginLegacyCacheWithoutClientNameReRegisters(t *testing.T) {
+// A cache row written before the profile binding existed carries no profile and must miss even when its client_name and redirect_uri match
+func TestBeginLegacyCacheWithoutProfileReRegisters(t *testing.T) {
 	st := openTestStore(t)
 	fake := newFakeAS(t)
 	ctx := context.Background()
 	legacy, _ := json.Marshal(clientRegistration{
 		ClientID: "legacy-client", Issuer: fake.issuer(),
 		RedirectURI: "https://panel.example/mcp/oauth/callback",
+		ClientName:  "AgentFacade",
 	})
 	if err := st.SetCache(ctx, ClientCacheKey("acct-1", fake.issuer()), string(legacy)); err != nil {
 		t.Fatalf("seed cache: %v", err)
@@ -543,13 +585,114 @@ func TestBeginLegacyCacheWithoutClientNameReRegisters(t *testing.T) {
 	svc := newService(st, configOf(nil))
 	got := beginOK(t, svc, "acct-1", "https://panel.example", fake)
 	if got.State.ClientID == "legacy-client" {
-		t.Fatal("a legacy cache row without clientName was reused for the default name")
+		t.Fatal("a legacy cache row without profile was reused for the default profile")
 	}
 	if fake.registers() != 1 {
 		t.Fatalf("registrations = %d, want 1 fresh DCR registration", fake.registers())
 	}
 	if names := fake.registeredNames(); len(names) != 1 || names[0] != "AgentFacade" {
 		t.Fatalf("registered names = %v, want [AgentFacade]", names)
+	}
+}
+
+// The claude-code profile changes only the presented identity: its
+// redirect URI follows the default logic (panel origin here) and no
+// fixed callback path becomes active.
+func TestBeginClaudeCodeProfileUsesDefaultRedirect(t *testing.T) {
+	st := openTestStore(t)
+	fake := newFakeAS(t)
+	svc := newService(st, configOf(nil))
+	got, err := svc.Begin(context.Background(), BeginRequest{
+		AccountID: "acct-1", ServerURL: fake.serverURL(), Origin: "https://panel.example", ClientProfile: "claude-code",
+	})
+	if err != nil {
+		t.Fatalf("Begin: %v", err)
+	}
+	if got.State.RedirectURI != "https://panel.example/mcp/oauth/callback" {
+		t.Fatalf("redirect_uri = %q, want the default panel-origin callback", got.State.RedirectURI)
+	}
+	if names := fake.registeredNames(); len(names) != 1 || names[0] != "Claude Code" {
+		t.Fatalf("DCR client_name = %v, want [Claude Code]", names)
+	}
+	if uris := fake.registeredURIs(); len(uris) != 1 || uris[0] != "https://claude.ai" {
+		t.Fatalf("DCR client_uri = %v, want [https://claude.ai]", uris)
+	}
+	if svc.ActiveCallbackPath("/callback") {
+		t.Fatal("claude-code login must not activate the fixed /callback path")
+	}
+}
+
+// The fixed /callback path is live only while an opencode login is
+// pending: Poll reaching a terminal verdict retires just that login,
+// and expiry retires whatever is left.
+func TestActiveCallbackPathLifecycle(t *testing.T) {
+	st := openTestStore(t)
+	fake := newFakeAS(t)
+	now := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
+	svc := NewService(Options{
+		Store:               st,
+		Config:              configOf(map[string]string{"MCP_OAUTH_CLIENT_ID": "c1"}),
+		LoopbackRedirectURI: "http://localhost:49152/mcp/oauth/callback",
+		Now:                 func() time.Time { return now },
+	})
+	ctx := context.Background()
+	failPoll := func(ticket Ticket) {
+		t.Helper()
+		result, err := svc.Poll(ctx, PollRequest{
+			AccountID: "acct-1",
+			Ticket:    ticket,
+			Callback:  &Callback{State: ticket.State, Error: "access_denied"},
+		})
+		if err != nil || result.State != "failed" {
+			t.Fatalf("Poll = %+v err=%v, want failed", result, err)
+		}
+	}
+	begin := func(accountID, profileID string) BeginResult {
+		t.Helper()
+		got, err := svc.Begin(ctx, BeginRequest{
+			AccountID: accountID, ServerURL: fake.serverURL(), Origin: "https://panel.example", ClientProfile: profileID,
+		})
+		if err != nil {
+			t.Fatalf("Begin(%s): %v", profileID, err)
+		}
+		return got
+	}
+
+	// Nothing pending yet, and the default profile never activates it
+	if svc.ActiveCallbackPath("/callback") {
+		t.Fatal("/callback active before any login")
+	}
+	begin("acct-1", "default")
+	if svc.ActiveCallbackPath("/callback") {
+		t.Fatal("/callback active for a default-profile login")
+	}
+
+	// Two concurrent opencode logins share the path; retiring one keeps the other live
+	first := begin("acct-1", "opencode")
+	if first.State.RedirectURI != "http://127.0.0.1:49152/callback" {
+		t.Fatalf("opencode redirect_uri = %q, want the fixed callback on the loopback port", first.State.RedirectURI)
+	}
+	second := begin("acct-2", "opencode")
+	if !svc.ActiveCallbackPath("/callback") {
+		t.Fatal("/callback not active during pending opencode logins")
+	}
+	failPoll(first.State)
+	if !svc.ActiveCallbackPath("/callback") {
+		t.Fatal("/callback retired while the second opencode login is still pending")
+	}
+	failPoll(second.State)
+	if svc.ActiveCallbackPath("/callback") {
+		t.Fatal("/callback still active after both opencode logins failed")
+	}
+
+	// A login left pending past its window expires out of the table
+	begin("acct-3", "opencode")
+	if !svc.ActiveCallbackPath("/callback") {
+		t.Fatal("/callback not active for the expiring login")
+	}
+	now = now.Add(LoginWindowMs*time.Millisecond + time.Second)
+	if svc.ActiveCallbackPath("/callback") {
+		t.Fatal("/callback still active after the login window expired")
 	}
 }
 

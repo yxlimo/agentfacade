@@ -41,7 +41,7 @@ import { useAccountLogin } from '@/features/login/use-account-login'
 import { UpstreamStateBadge } from '@/features/upstreams/state-badge'
 import type { McpServer } from '@/gen/agentfacade/admin/v1/admin_pb'
 import {
-  defaultOAuthClientName,
+  defaultOAuthClientProfile,
   useAddMcpServer,
   useDeleteMcpServer,
   useMcpServers,
@@ -121,7 +121,7 @@ export function McpPage() {
             url: server.url,
             authMode: server.authMode,
             ...(input.id !== server.id ? { newId: input.id } : {}),
-            oauthClientName: input.oauthClientName ?? server.oauthClientName ?? defaultOAuthClientName,
+            oauthClientProfile: input.oauthClientProfile ?? server.oauthClientProfile ?? defaultOAuthClientProfile,
           }
         : input
       updateServer.mutate(next, { onSuccess: closeDialog })
@@ -293,7 +293,7 @@ type Draft = {
   label: string
   url: string
   authMode: string
-  oauthClientName: string
+  oauthClientProfile: string
 }
 
 const emptyDraft: Draft = {
@@ -301,7 +301,7 @@ const emptyDraft: Draft = {
   label: '',
   url: '',
   authMode: 'api_key',
-  oauthClientName: defaultOAuthClientName,
+  oauthClientProfile: defaultOAuthClientProfile,
 }
 
 function draftOf(server: McpServer | undefined): Draft {
@@ -311,7 +311,7 @@ function draftOf(server: McpServer | undefined): Draft {
     label: server.label,
     url: server.url,
     authMode: server.authMode || 'api_key',
-    oauthClientName: server.oauthClientName || defaultOAuthClientName,
+    oauthClientProfile: server.oauthClientProfile || defaultOAuthClientProfile,
   }
 }
 
@@ -367,7 +367,7 @@ function McpServerDialog({
               label: draft.label.trim(),
               url: draft.url.trim(),
               authMode: draft.authMode,
-              oauthClientName: draft.oauthClientName.trim() || defaultOAuthClientName,
+              oauthClientProfile: draft.oauthClientProfile.trim() || defaultOAuthClientProfile,
             })
           }}
         >
@@ -429,21 +429,33 @@ function McpServerDialog({
           </div>
           {draft.authMode === 'oauth' ? (
             <div className='grid gap-2'>
-              <Label htmlFor='mcp-server-oauth-client-name'>
-                {t('mcp.oauthClientNameLabel')}
+              <Label htmlFor='mcp-server-oauth-client-profile'>
+                {t('mcp.oauthClientProfileLabel')}
               </Label>
-              <Input
-                id='mcp-server-oauth-client-name'
-                value={draft.oauthClientName}
-                placeholder={t('mcp.oauthClientNamePlaceholder')}
-                aria-describedby='mcp-server-oauth-client-name-hint'
-                onChange={(event) => patch({ oauthClientName: event.target.value })}
-              />
+              <Select
+                value={draft.oauthClientProfile}
+                onValueChange={(value) => patch({ oauthClientProfile: value })}
+              >
+                <SelectTrigger
+                  id='mcp-server-oauth-client-profile'
+                  className='w-full'
+                  aria-describedby='mcp-server-oauth-client-profile-hint'
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value='default'>
+                    {t('mcp.oauthClientProfileDefault')}
+                  </SelectItem>
+                  <SelectItem value='opencode'>opencode</SelectItem>
+                  <SelectItem value='claude-code'>Claude Code</SelectItem>
+                </SelectContent>
+              </Select>
               <p
-                id='mcp-server-oauth-client-name-hint'
+                id='mcp-server-oauth-client-profile-hint'
                 className='text-xs text-muted-foreground'
               >
-                {t('mcp.oauthClientNameHint')}
+                {t('mcp.oauthClientProfileHint')}
               </p>
             </div>
           ) : null}

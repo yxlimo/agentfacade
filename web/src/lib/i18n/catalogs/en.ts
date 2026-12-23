@@ -496,10 +496,10 @@ export const en: Record<keyof typeof zh, string> = {
   'mcp.authModeLabel': 'Auth mode',
   'mcp.authApiKey': 'API Key',
   'mcp.authOAuth': 'OAuth',
-  'mcp.oauthClientNameLabel': 'OAuth client name',
-  'mcp.oauthClientNamePlaceholder': 'for example opencode (default AgentFacade)',
-  'mcp.oauthClientNameHint':
-    'Reported as client_name during dynamic client registration; some services recognize clients by allowlist',
+  'mcp.oauthClientProfileLabel': 'OAuth client profile',
+  'mcp.oauthClientProfileDefault': 'Default (AgentFacade)',
+  'mcp.oauthClientProfileHint':
+    'Simulates the corresponding client during dynamic client registration; some services recognize clients by allowlist',
   'mcp.save': 'Save',
   'mcp.cancel': 'Cancel',
   'mcp.edit': 'Edit',
@@ -769,6 +769,8 @@ export const en: Record<keyof typeof zh, string> = {
   'errors.admin.MCP_SERVER_TIMEOUT_INVALID': 'Timeout must be a positive integer',
   'errors.admin.MCP_SERVER_MAX_BYTES_INVALID': 'Response size limit must be a positive integer',
   'errors.admin.MCP_SERVER_WRITE_FAILED': 'Failed to write the MCP server',
+  'errors.admin.MCP_SERVER_OAUTH_CLIENT_PROFILE_INVALID':
+    'OAuth client profile must be default, opencode or Claude Code',
   'errors.admin.WEB_TOOL_PROVIDER_ORDER_INVALID': 'Invalid search source order',
   'errors.admin.WEB_TOOL_PROVIDER_UNKNOWN': 'Unknown search source',
   'errors.admin.WEB_TOOL_PROVIDER_WRITE_FAILED': 'Failed to write search source settings',

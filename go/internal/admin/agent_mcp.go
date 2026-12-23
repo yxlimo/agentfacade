@@ -157,7 +157,6 @@ func protoHeadersOf(headers []AgentHeaderView) []*adminv1.HeaderTemplate {
 	return out
 }
 
-// oauthClientNameValue dereferences the optional spec field; nil on add stores the persisted default name
 // oauthClientProfileValue dereferences the optional spec field; nil on add stores the default profile
 func oauthClientProfileValue(p *string) string {
 	if p == nil {
