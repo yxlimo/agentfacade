@@ -395,7 +395,7 @@ it('OAuth 客户端名称仅在 OAuth 模式显示，切换模式保留草稿，
   await user.click(within(figmaRow).getByRole('button', { name: '编辑' }))
   const nameInput = screen.getByLabelText('OAuth 客户端名称')
   expect(nameInput).toHaveValue('opencode')
-  expect(nameInput).toHaveAttribute('placeholder', '比如 opencode（留空用默认名称）')
+  expect(nameInput).toHaveAttribute('placeholder', '比如 opencode（默认 AgentFacade）')
   expect(
     screen.getByText('动态客户端注册上报的 client_name，部分服务按客户端白名单识别')
   ).toBeInTheDocument()

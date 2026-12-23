@@ -5957,8 +5957,8 @@ type UpdateMcpServerRequest struct {
 	Enabled *bool `protobuf:"varint,7,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
 	// rename target for built-in servers; absent leaves the id untouched
 	NewId *string `protobuf:"bytes,8,opt,name=new_id,json=newId,proto3,oneof" json:"new_id,omitempty"`
-	// OAuth client name for dynamic client registration; empty resets it to the persisted default AgentFacade
-	OauthClientName string `protobuf:"bytes,9,opt,name=oauth_client_name,json=oauthClientName,proto3" json:"oauth_client_name,omitempty"`
+	// OAuth client name for dynamic client registration; absent keeps the current name, explicit empty resets it to the persisted default AgentFacade
+	OauthClientName *string `protobuf:"bytes,9,opt,name=oauth_client_name,json=oauthClientName,proto3,oneof" json:"oauth_client_name,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -6050,8 +6050,8 @@ func (x *UpdateMcpServerRequest) GetNewId() string {
 }
 
 func (x *UpdateMcpServerRequest) GetOauthClientName() string {
-	if x != nil {
-		return x.OauthClientName
+	if x != nil && x.OauthClientName != nil {
+		return *x.OauthClientName
 	}
 	return ""
 }
@@ -11442,7 +11442,7 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\n" +
 	"\b_enabled\"O\n" +
 	"\x14AddMcpServerResponse\x127\n" +
-	"\x06server\x18\x01 \x01(\v2\x1f.agentfacade.admin.v1.McpServerR\x06server\"\xb8\x02\n" +
+	"\x06server\x18\x01 \x01(\v2\x1f.agentfacade.admin.v1.McpServerR\x06server\"\xd3\x02\n" +
 	"\x16UpdateMcpServerRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x10\n" +
@@ -11452,11 +11452,12 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"timeout_ms\x18\x05 \x01(\x03R\ttimeoutMs\x12,\n" +
 	"\x12max_response_bytes\x18\x06 \x01(\x03R\x10maxResponseBytes\x12\x1d\n" +
 	"\aenabled\x18\a \x01(\bH\x00R\aenabled\x88\x01\x01\x12\x1a\n" +
-	"\x06new_id\x18\b \x01(\tH\x01R\x05newId\x88\x01\x01\x12*\n" +
-	"\x11oauth_client_name\x18\t \x01(\tR\x0foauthClientNameB\n" +
+	"\x06new_id\x18\b \x01(\tH\x01R\x05newId\x88\x01\x01\x12/\n" +
+	"\x11oauth_client_name\x18\t \x01(\tH\x02R\x0foauthClientName\x88\x01\x01B\n" +
 	"\n" +
 	"\b_enabledB\t\n" +
-	"\a_new_id\"R\n" +
+	"\a_new_idB\x14\n" +
+	"\x12_oauth_client_name\"R\n" +
 	"\x17UpdateMcpServerResponse\x127\n" +
 	"\x06server\x18\x01 \x01(\v2\x1f.agentfacade.admin.v1.McpServerR\x06server\"(\n" +
 	"\x16DeleteMcpServerRequest\x12\x0e\n" +

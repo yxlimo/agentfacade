@@ -323,9 +323,6 @@ func CallbackFromMap(in map[string]any) Callback {
 	return cb
 }
 
-// defaultClientName is the gateway default client_name; callers pass the persisted name so registration never falls back to it here, and only the CIMD gate compares against it
-const defaultClientName = "AgentFacade"
-
 // BeginRequest is one browser login start
 type BeginRequest struct {
 	AccountID string
@@ -502,7 +499,7 @@ func (s *Service) clientRegistration(ctx context.Context, accountID, issuer stri
 		return stored, nil
 	}
 	metadataURL := strings.TrimSpace(s.config(ctx, "MCP_OAUTH_CLIENT_METADATA_URL"))
-	if clientName == defaultClientName && meta["client_id_metadata_document_supported"] == true && metadataURL != "" {
+	if clientName == store.DefaultOAuthClientName && meta["client_id_metadata_document_supported"] == true && metadataURL != "" {
 		// A per-server custom name skips CIMD because the metadata document identity cannot carry it; the gateway default name keeps the pre-existing CIMD path
 		// CIMD: the client identity is the metadata document URL itself
 		return clientRegistration{ClientID: metadataURL, Issuer: issuer}, nil

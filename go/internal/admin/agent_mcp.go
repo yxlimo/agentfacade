@@ -228,20 +228,18 @@ func (s *service) AgentUpdateMcpServer(ctx context.Context, id string, spec Agen
 	if maxBytesReq == 0 {
 		maxBytesReq = existing.MaxResponseBytes
 	}
-	// nil means the caller omitted oauthClientName and the stored name stays; an explicit empty string resets it to the persisted default through the update below
-	oauthClientName := existing.OAuthClientName
-	if spec.OAuthClientName != nil {
-		oauthClientName = strings.TrimSpace(*spec.OAuthClientName)
-	}
 	req := &adminv1.UpdateMcpServerRequest{
 		Id:               id,
 		Label:            label,
 		Url:              endpoint,
 		AuthMode:         authMode,
 		TimeoutMs:        timeoutReq,
-		OauthClientName:  oauthClientName,
 		MaxResponseBytes: maxBytesReq,
 		Enabled:          spec.Enabled,
+	}
+	if spec.OAuthClientName != nil {
+		name := strings.TrimSpace(*spec.OAuthClientName)
+		req.OauthClientName = &name
 	}
 	if next := strings.TrimSpace(spec.NewID); next != "" && next != id {
 		req.NewId = &next

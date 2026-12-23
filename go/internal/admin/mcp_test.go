@@ -115,9 +115,10 @@ func TestMcpServerAdminLifecycleHeadersAndValidation(t *testing.T) {
 	}
 
 	// Update preserves bindings and only changes present enabled flag.
+	figmaClient := "figma-client"
 	updResp, err := svc.UpdateMcpServer(ctx, connect.NewRequest(&adminv1.UpdateMcpServerRequest{
 		Id: "github", Label: "GitHub v2", Url: "https://mcp2.example.com/mcp",
-		AuthMode: "api_key", OauthClientName: "figma-client", TimeoutMs: 5000, MaxResponseBytes: 2048,
+		AuthMode: "api_key", OauthClientName: &figmaClient, TimeoutMs: 5000, MaxResponseBytes: 2048,
 	}))
 	if err != nil {
 		t.Fatalf("UpdateMcpServer: %v", err)
@@ -155,8 +156,19 @@ func TestMcpServerAdminLifecycleHeadersAndValidation(t *testing.T) {
 	if kept.GetTimeoutMs() != 5000 || kept.GetMaxResponseBytes() != 2048 || !kept.GetEnabled() {
 		t.Fatalf("omitted limits/enabled changed stored values: %+v", kept)
 	}
-	if kept.GetOauthClientName() != "AgentFacade" {
-		t.Fatalf("proto update without oauth_client_name must reset it to the persisted default, got %q", kept.GetOauthClientName())
+	if kept.GetOauthClientName() != "figma-client" {
+		t.Fatalf("omitted oauth_client_name must preserve the stored name, got %q", kept.GetOauthClientName())
+	}
+	emptyName := ""
+	updResp, err = svc.UpdateMcpServer(ctx, connect.NewRequest(&adminv1.UpdateMcpServerRequest{
+		Id: "github", Label: "GitHub v5", Url: "https://mcp2.example.com/mcp", AuthMode: "api_key",
+		OauthClientName: &emptyName, TimeoutMs: 5000, MaxResponseBytes: 2048,
+	}))
+	if err != nil {
+		t.Fatalf("UpdateMcpServer explicit empty oauth_client_name: %v", err)
+	}
+	if got := updResp.Msg.GetServer().GetOauthClientName(); got != "AgentFacade" {
+		t.Fatalf("explicit empty oauth_client_name must reset to the persisted default, got %q", got)
 	}
 
 	// Missing id paths are NotFound with machine code.

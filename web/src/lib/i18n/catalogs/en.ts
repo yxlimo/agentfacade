@@ -497,7 +497,7 @@ export const en: Record<keyof typeof zh, string> = {
   'mcp.authApiKey': 'API Key',
   'mcp.authOAuth': 'OAuth',
   'mcp.oauthClientNameLabel': 'OAuth client name',
-  'mcp.oauthClientNamePlaceholder': 'for example opencode (empty uses the default name)',
+  'mcp.oauthClientNamePlaceholder': 'for example opencode (default AgentFacade)',
   'mcp.oauthClientNameHint':
     'Reported as client_name during dynamic client registration; some services recognize clients by allowlist',
   'mcp.save': 'Save',

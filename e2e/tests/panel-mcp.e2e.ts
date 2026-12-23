@@ -498,6 +498,14 @@ test('MCP 服务器 RPC 的 oauth_client_name：Add 带值落库，Update 空串
       oauthClientName: 'renamed-client',
     });
     expect(oauthClientNameOf(await mcpServerById(NAME_RPC_ID)), 'Update 非空应改写').toBe('renamed-client');
+
+    await adminRpc('UpdateMcpServer', {
+      id: NAME_RPC_ID,
+      label: 'E2E MCP OAuth 名称 RPC 站',
+      url: 'https://oauth-name-rpc.example.com/mcp',
+      authMode: 'oauth',
+    });
+    expect(oauthClientNameOf(await mcpServerById(NAME_RPC_ID)), 'Update 省略 oauth_client_name 应保留原值').toBe('renamed-client');
   } finally {
     await dropMcpServer(NAME_RPC_ID);
   }

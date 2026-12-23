@@ -945,8 +945,8 @@ message UpdateMcpServerRequest {
   optional bool enabled = 7;
   // rename target for built-in servers; absent leaves the id untouched
   optional string new_id = 8;
-  // OAuth client name for dynamic client registration; empty resets it to the persisted default AgentFacade
-  string oauth_client_name = 9;
+  // OAuth client name for dynamic client registration; absent keeps the current name, explicit empty resets it to the persisted default AgentFacade
+  optional string oauth_client_name = 9;
 }
 
 message UpdateMcpServerResponse {

@@ -486,7 +486,7 @@ export const zh = {
   'mcp.authApiKey': 'API Key',
   'mcp.authOAuth': 'OAuth',
   'mcp.oauthClientNameLabel': 'OAuth 客户端名称',
-  'mcp.oauthClientNamePlaceholder': '比如 opencode（留空用默认名称）',
+  'mcp.oauthClientNamePlaceholder': '比如 opencode（默认 AgentFacade）',
   'mcp.oauthClientNameHint': '动态客户端注册上报的 client_name，部分服务按客户端白名单识别',
   'mcp.save': '保存',
   'mcp.cancel': '取消',

@@ -420,7 +420,9 @@ func (s *service) UpdateMcpServer(
 	row.Label = label
 	row.URL = endpoint
 	row.AuthMode = authMode
-	row.OAuthClientName = normalizeOAuthClientNameField(req.Msg.GetOauthClientName())
+	if req.Msg.OauthClientName != nil {
+		row.OAuthClientName = normalizeOAuthClientNameField(*req.Msg.OauthClientName)
+	}
 	row.TimeoutMs = timeout
 	row.MaxResponseBytes = maxBytes
 	if req.Msg.Enabled != nil {
