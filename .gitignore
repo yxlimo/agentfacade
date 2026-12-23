@@ -51,3 +51,6 @@ __pycache__/
 .agents/skills/e2e/
 .dockerignore.local
 Dockerfile.go.local
+
+# 主代理专用说明：本机使用，不入库
+.pi/main-only.md
