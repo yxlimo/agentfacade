@@ -66,3 +66,14 @@ mkdir -p "$(dirname "$exclude")"
 if ! grep -qx '/\*\*/.npmrc' "$exclude" 2>/dev/null; then
 	printf '/**/.npmrc\n' >> "$exclude"
 fi
+
+# mise 的 auto_install 在沙箱里每次调用 shim 都会走 install：先尝试删除/重装
+# 工具到 ~/.local/share/mise/installs，失败后还会重建 alias symlink（例如
+# node/lts-krypton、buf/latest）。这些都是写范围外的宿主目录，Landlock 拒绝。
+# 工具已经在 preExec 装好，工作树里关掉 auto_install，沙箱只解析已安装版本。
+if [ ! -f mise.local.toml ]; then
+	printf '[settings]\nauto_install = false\n' > mise.local.toml
+fi
+if ! grep -qxF '/mise.local.toml' "$exclude" 2>/dev/null; then
+	printf '/mise.local.toml\n' >> "$exclude"
+fi

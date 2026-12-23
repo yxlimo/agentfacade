@@ -269,48 +269,6 @@ func TestReadWarnsOnUnsupportedParts(t *testing.T) {
 	}
 }
 
-// TestListWarnsOnceAboutLegacyJSONFiles pins S4: legacy chat-*.json files are
-// never listed, migrated or deleted, but discovering them logs one warning
-// carrying their count, and only once per service even though the panel (and
-// the cache-keep scheduler) list repeatedly
-func TestListWarnsOnceAboutLegacyJSONFiles(t *testing.T) {
-	dir := t.TempDir()
-	writeSessionFile(t, dir, chatSessionRecord{
-		Version: 1, ID: "chat-live", Model: "m", CreatedAt: 100, UpdatedAt: 200,
-		Messages: []ChatMessage{userTextMessage("live")},
-	})
-	legacy := []string{"chat-old-one.json", "chat-old-two.json"}
-	for _, name := range legacy {
-		body := `{"version":1,"id":"` + strings.TrimSuffix(name, ".json") + `","model":"m","createdAt":1,"updatedAt":300,"messages":[]}`
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
-			t.Fatalf("write legacy %s: %v", name, err)
-		}
-	}
-	logger, buf := newTestLogger()
-	svc := &Service{ChatDir: dir, Logger: logger}
-	for call := 0; call < 2; call++ {
-		sessions, err := svc.listActiveChatSessions()
-		if err != nil {
-			t.Fatalf("list call %d: %v", call, err)
-		}
-		if len(sessions) != 1 || sessions[0].ID != "chat-live" {
-			t.Fatalf("list call %d sessions = %+v, want only chat-live (legacy files stay unlisted)", call, sessions)
-		}
-	}
-	for _, name := range legacy {
-		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
-			t.Fatalf("legacy file %s was touched: %v", name, err)
-		}
-	}
-	logged := buf.String()
-	if n := strings.Count(logged, "legacy"); n != 1 {
-		t.Fatalf("legacy warnings across 2 lists = %d, want exactly 1 (log %q)", n, logged)
-	}
-	if !strings.Contains(logged, "count=2") {
-		t.Fatalf("legacy warning = %q, want it to carry count=2", logged)
-	}
-}
-
 // TestSessionMutationsSerializeOnHeldLock pins S1 deterministically for all
 // three mutators: while the per-session lock is held, rename and close (over
 // HTTP) and save must block; once released they complete and take effect

@@ -169,12 +169,8 @@ type Service struct {
 	// loses whichever landed first
 	sessionLocksMu sync.Mutex
 	sessionLocks   map[string]*sync.Mutex
-	// legacyJSONWarnOnce guards the one-time legacy .json warning in list
-	// because the panel and the cache-keep scheduler list repeatedly and
-	// a per-list warning would spam the log
-	legacyJSONWarnOnce sync.Once
-	ExecutionMode      string
-	Logger             logger
+	ExecutionMode  string
+	Logger         logger
 
 	ScrubCredential  func(text string, values []string) string
 	CredentialValues func(ctx context.Context) []string

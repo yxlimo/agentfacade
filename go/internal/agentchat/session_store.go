@@ -143,9 +143,10 @@ type piMessage struct {
 	IsError    bool            `json:"isError"`
 }
 
-// piPart is one content element of a pi message; the fields cover the pi
-// part shapes plus the legacy wire part shapes so pre-pi jsonl lines still
-// parse, and any other type is dropped by the converter on purpose
+// piPart is one content element of a pi message: the pi AgentMessage
+// part shapes (text, thinking, toolCall), plus the gateway's empty-id
+// inline tool result representation; any other type is dropped by the
+// converter on purpose
 type piPart struct {
 	Type       string          `json:"type"`
 	Text       string          `json:"text,omitempty"`
@@ -155,7 +156,6 @@ type piPart struct {
 	Arguments  json.RawMessage `json:"arguments,omitempty"`
 	ToolCallID string          `json:"toolCallId,omitempty"`
 	ToolName   string          `json:"toolName,omitempty"`
-	Args       json.RawMessage `json:"args,omitempty"`
 	Result     json.RawMessage `json:"result,omitempty"`
 	IsError    bool            `json:"isError,omitempty"`
 }
@@ -448,37 +448,22 @@ func piContentPartsWithLog(raw json.RawMessage, log *piParseLog) []ChatPart {
 		switch p.Type {
 		case "text":
 			parts = append(parts, ChatPart{Type: "text", Text: p.Text})
-		case "thinking", "reasoning":
-			text := p.Thinking
-			if text == "" {
-				text = p.Text
-			}
-			parts = append(parts, ChatPart{Type: "reasoning", Text: text})
-		case "toolCall", "tool-call":
+		case "thinking":
+			parts = append(parts, ChatPart{Type: "reasoning", Text: p.Thinking})
+		case "toolCall":
 			args := p.Arguments
-			if len(bytes.TrimSpace(args)) == 0 {
-				args = p.Args
-			}
 			if len(bytes.TrimSpace(args)) == 0 {
 				args = json.RawMessage(`{}`)
 			}
-			id := p.ID
-			if id == "" {
-				id = p.ToolCallID
-			}
-			name := p.Name
-			if name == "" {
-				name = p.ToolName
-			}
-			part := ChatPart{Type: "tool-call", ToolCallID: id, ToolName: name, Args: append(json.RawMessage(nil), args...)}
-			// a legacy inline result (pre-pi jsonl) stays on the part so
-			// those files still read back with their result attached
+			part := ChatPart{Type: "tool-call", ToolCallID: p.ID, ToolName: p.Name, Args: append(json.RawMessage(nil), args...)}
+			// an empty-id call keeps its result inline because no separate
+			// toolResult entry can match an empty call id on read-back
 			if hasResult(p.Result) {
 				part.Result = append(json.RawMessage(nil), p.Result...)
 				part.IsError = p.IsError
 			}
 			parts = append(parts, part)
-		case "toolResult", "tool-result":
+		case "toolResult":
 			part := ChatPart{Type: "tool-result", ToolCallID: p.ToolCallID, ToolName: p.ToolName, Text: p.Text, IsError: p.IsError}
 			if hasResult(p.Result) {
 				part.Result = append(json.RawMessage(nil), p.Result...)

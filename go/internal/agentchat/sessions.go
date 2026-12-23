@@ -233,19 +233,11 @@ func (s *Service) listActiveChatSessions() ([]chatSessionSummary, error) {
 		}
 		return nil, err
 	}
-	legacyJSON := 0
 	for _, entry := range entries {
 		if entry.IsDir() {
 			continue
 		}
 		name := entry.Name()
-		// Legacy pre-jsonl transcripts are counted for the one-time
-		// warning after the loop but never listed, migrated or deleted,
-		// because not migrating them is the settled product decision
-		if strings.HasPrefix(name, "chat-") && strings.HasSuffix(name, ".json") {
-			legacyJSON++
-			continue
-		}
 		if !strings.HasPrefix(name, "chat-") || !strings.HasSuffix(name, ".jsonl") {
 			continue
 		}
@@ -272,14 +264,6 @@ func (s *Service) listActiveChatSessions() ([]chatSessionSummary, error) {
 			CreatedAt:    rec.CreatedAt,
 			UpdatedAt:    rec.UpdatedAt,
 			MessageCount: len(rec.Messages),
-		})
-	}
-	if legacyJSON > 0 {
-		// Warn once per service because the panel and the cache-keep
-		// scheduler list repeatedly; the count still tells the operator
-		// how many legacy transcripts exist without migrating them
-		s.legacyJSONWarnOnce.Do(func() {
-			s.runLogger().Warn("agentchat legacy chat session files ignored (not migrated)", "count", legacyJSON)
 		})
 	}
 	sort.SliceStable(sessions, func(i, j int) bool {
