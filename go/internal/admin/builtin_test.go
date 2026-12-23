@@ -172,8 +172,8 @@ func TestWebToolsConfigRegistrationAndSecretEcho(t *testing.T) {
 			t.Fatalf("%s label is empty", key)
 		}
 	}
-	if got := byKey["WEB_TOOLS_SEARCH_PROVIDERS"].GetValue(); got != "" {
-		t.Fatalf("search providers default = %q, want empty", got)
+	if got := byKey["WEB_TOOLS_SEARCH_PROVIDERS"].GetValue(); got != "duckduckgo" {
+		t.Fatalf("search providers default = %q, want duckduckgo", got)
 	}
 	if got := byKey["WEB_TOOLS_FETCH_PROVIDERS"].GetValue(); got != "" {
 		t.Fatalf("fetch providers default = %q, want empty", got)

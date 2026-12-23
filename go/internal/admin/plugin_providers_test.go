@@ -187,8 +187,8 @@ func TestPluginSearchProviderDirectoryAndConfigProjection(t *testing.T) {
 	// Enabling the provider through the directory works like a built-in.
 	setWebToolProviderState(t, svc, "synth-search", boolPtr(true), nil)
 	enabled := webToolProviderByID(listWebToolProviders(t, svc), "synth-search")
-	if enabled == nil || !enabled.GetEnabled() || enabled.GetOrder() != 1 {
-		t.Fatalf("synth-search after enable = %+v, want enabled order 1", enabled)
+	if enabled == nil || !enabled.GetEnabled() || enabled.GetOrder() != 2 {
+		t.Fatalf("synth-search after enable = %+v, want enabled order 2 behind the duckduckgo default", enabled)
 	}
 
 	// Active-only projection: flipping the registry state off (the row

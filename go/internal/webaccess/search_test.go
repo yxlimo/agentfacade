@@ -278,9 +278,21 @@ func TestSearchParamsClampAndRecency(t *testing.T) {
 // when no provider at all can run.
 func TestSearchProviderPoolAndAvailability(t *testing.T) {
 	ctx := context.Background()
-	svc := newTestService(t, MapConfig{}, Options{})
+	// A fresh install (no env, no DB row) defaults to the zero-credential
+	// duckduckgo provider instead of reporting no provider at all
+	fresh := newTestService(t, MapConfig{}, Options{})
+	if !fresh.SearchAvailable(ctx) {
+		t.Fatalf("fresh install should be available via the duckduckgo default")
+	}
+	if got := fresh.enabledSearchProviders(ctx); len(got) != 1 || got[0] != "duckduckgo" {
+		t.Fatalf("fresh enabled providers = %v, want [duckduckgo]", got)
+	}
+
+	// An explicit empty row is the opt-out: it disables every provider and
+	// keeps the original no-configured-provider error
+	svc := newTestService(t, MapConfig{KeySearchProviders: ""}, Options{})
 	if svc.SearchAvailable(ctx) {
-		t.Fatalf("empty provider config should not be available")
+		t.Fatalf("explicitly empty provider config should not be available")
 	}
 	for _, params := range []SearchParams{{Query: "q"}, {Queries: []string{"q"}}} {
 		res := svc.Search(ctx, params)
@@ -334,6 +346,58 @@ func TestSearchProviderPoolAndAvailability(t *testing.T) {
 	}, Options{})
 	if !svcPrivateAllowed.SearchAvailable(ctx) {
 		t.Fatalf("searxng loopback should be available with allow private hosts")
+	}
+}
+
+// A fresh install dispatches to duckduckgo without any configured
+// provider list: the fake upstream stands in for the HTML endpoint, so
+// reaching it proves the default feeds the real dispatch path and not
+// only the availability report. clearWebToolsEnv leaves the env var
+// present but empty, which must still count as unconfigured here
+func TestSearchFreshInstallDefaultsToDuckDuckGo(t *testing.T) {
+	var gotQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.Query().Get("q")
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<html><body>` +
+			`<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fddg&amp;rut=abc">DDG &amp; Result</a>` +
+			`<a class="result__snippet">DDG snippet</a>` +
+			`</body></html>`))
+	}))
+	defer srv.Close()
+
+	// No KeySearchProviders row at all: only the base URL is configured,
+	// pointed at the fake upstream
+	svc := newTestService(t, MapConfig{
+		providerBaseURLConfig("duckduckgo"): srv.URL,
+	}, Options{})
+	ctx := context.Background()
+	if !svc.SearchAvailable(ctx) {
+		t.Fatalf("fresh install should report search available via duckduckgo")
+	}
+	res := svc.Search(ctx, SearchParams{Query: "fresh query"})
+	if res.IsError {
+		t.Fatalf("fresh search should dispatch to duckduckgo, got error: %s", res.Error)
+	}
+	if gotQuery != "fresh query" {
+		t.Fatalf("duckduckgo upstream saw q=%q, want the search query", gotQuery)
+	}
+	q := res.StructuredContent.Queries[0]
+	if len(q.Providers) != 1 || q.Providers[0] != "duckduckgo" {
+		t.Fatalf("providers = %v, want [duckduckgo]", q.Providers)
+	}
+	if len(q.Results) != 1 || q.Results[0].URL != "https://example.com/ddg" {
+		t.Fatalf("results = %+v, want the duckduckgo hit", q.Results)
+	}
+
+	// An explicit list still wins over the default: with only tavily
+	// configured (and no key) duckduckgo must not be consulted at all
+	svcExplicit := newTestService(t, MapConfig{
+		KeySearchProviders:                  "tavily",
+		providerBaseURLConfig("duckduckgo"): srv.URL,
+	}, Options{})
+	if svcExplicit.SearchAvailable(ctx) {
+		t.Fatalf("explicit tavily-only config without a key should not be available via the default")
 	}
 }
 

@@ -15,7 +15,13 @@ import (
 // Configuration keys, all WEB_TOOLS_* except the legacy MCP_WEB_FETCH_ENABLED
 // compatibility key, which no longer gates any web capability
 const (
-	KeySearchProviders      = "WEB_TOOLS_SEARCH_PROVIDERS"
+	KeySearchProviders = "WEB_TOOLS_SEARCH_PROVIDERS"
+	// DefaultSearchProvider is the zero-credential provider a fresh install
+	// runs without any configuration, so web_search works out of the box
+	// instead of answering that no search provider is available. An explicit
+	// empty configuration still means no provider at all — the default only
+	// fills the slot where nothing was ever configured
+	DefaultSearchProvider   = "duckduckgo"
 	KeyFetchProviders       = "WEB_TOOLS_FETCH_PROVIDERS"
 	KeySearchTimeoutMS      = "WEB_TOOLS_SEARCH_TIMEOUT_MS"
 	KeyModelSearchTimeoutMS = "WEB_TOOLS_MODEL_SEARCH_TIMEOUT_MS"
@@ -222,9 +228,33 @@ func parseProviderList(raw string) []string {
 	return out
 }
 
+// enabledSearchProviders resolves the effective search provider list:
+// a non-empty env value wins, then a DB row when one exists (even an
+// empty one, which is the explicit opt-out that disables every
+// provider), and only when nothing was ever configured does the
+// zero-credential default apply. configLookup cannot express this
+// because it folds an empty DB value into "unset", which would resurrect
+// the default after a user explicitly disabled every provider
 func (s *Service) enabledSearchProviders(ctx context.Context) []string {
-	raw, _ := s.configLookup(ctx, KeySearchProviders)
-	return parseProviderList(raw)
+	if s == nil {
+		return nil
+	}
+	if v, ok := os.LookupEnv(KeySearchProviders); ok && strings.TrimSpace(v) != "" {
+		return parseProviderList(v)
+	}
+	if s.opts.Config != nil {
+		v, found, err := s.opts.Config.GetConfigValue(ctx, KeySearchProviders)
+		if err != nil {
+			if s.logger != nil {
+				s.logger.Warn("web tools config read failed", "key", KeySearchProviders)
+			}
+			return []string{DefaultSearchProvider}
+		}
+		if found {
+			return parseProviderList(v)
+		}
+	}
+	return []string{DefaultSearchProvider}
 }
 
 // aggregateEnabled reports whether one enabled provider participates in the

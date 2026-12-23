@@ -3,6 +3,8 @@ package admin
 import (
 	"context"
 	"errors"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +16,27 @@ import (
 )
 
 func boolPtr(v bool) *bool { return &v }
+
+// unsetSearchProvidersEnv removes the search-providers env var for the
+// duration of a test and restores the prior state afterwards, because
+// ListConfig treats even an empty env var as set while the provider
+// resolution treats it as unset — a test for the fallback must control
+// which of the two it is exercising
+func unsetSearchProvidersEnv(t *testing.T) {
+	t.Helper()
+	key := webaccess.KeySearchProviders
+	prior, had := os.LookupEnv(key)
+	if err := os.Unsetenv(key); err != nil {
+		t.Fatalf("unset %s: %v", key, err)
+	}
+	t.Cleanup(func() {
+		if had {
+			_ = os.Setenv(key, prior)
+		} else {
+			_ = os.Unsetenv(key)
+		}
+	})
+}
 
 func listWebToolProviders(t *testing.T, svc *service) []*adminv1.WebToolProvider {
 	t.Helper()
@@ -64,30 +87,46 @@ func TestWebToolProvidersListEnableAggregateAndOrder(t *testing.T) {
 	if len(providers) != len(descriptors) {
 		t.Fatalf("providers = %d, want catalog %d", len(providers), len(descriptors))
 	}
-	for i, d := range descriptors {
-		if providers[i].GetId() != d.ID || providers[i].GetLabel() != d.Label {
-			t.Fatalf("providers[%d] = %s/%s, want catalog %s/%s", i, providers[i].GetId(), providers[i].GetLabel(), d.ID, d.Label)
+	// A fresh install has nothing configured, so the zero-credential
+	// duckduckgo default is the one enabled provider and lists first;
+	// every other provider follows in catalog order, disabled
+	ddg := providers[0]
+	if ddg.GetId() != webaccess.DefaultSearchProvider || !ddg.GetEnabled() || ddg.GetOrder() != 1 || !ddg.GetAggregate() {
+		t.Fatalf("first provider = %+v, want %s enabled order 1 aggregate true", ddg, webaccess.DefaultSearchProvider)
+	}
+	rest := providers[1:]
+	di := 0
+	for _, d := range descriptors {
+		if d.ID == webaccess.DefaultSearchProvider {
+			continue
 		}
-		if providers[i].GetEnabled() || providers[i].GetOrder() != 0 || providers[i].GetAggregate() {
-			t.Fatalf("providers[%d] (%s) should start disabled, got %+v", i, d.ID, providers[i])
+		if rest[di].GetId() != d.ID || rest[di].GetLabel() != d.Label {
+			t.Fatalf("providers[%d] = %s/%s, want catalog %s/%s", di+1, rest[di].GetId(), rest[di].GetLabel(), d.ID, d.Label)
 		}
+		if rest[di].GetEnabled() || rest[di].GetOrder() != 0 || rest[di].GetAggregate() {
+			t.Fatalf("providers[%d] (%s) should start disabled, got %+v", di+1, d.ID, rest[di])
+		}
+		di++
 	}
 
 	setWebToolProviderState(t, svc, "brave", boolPtr(true), nil)
 	setWebToolProviderState(t, svc, "tavily", boolPtr(true), nil)
 	providers = listWebToolProviders(t, svc)
-	if providers[0].GetId() != "brave" || providers[0].GetOrder() != 1 || !providers[0].GetAggregate() {
-		t.Fatalf("first provider = %+v, want brave order 1 aggregate true", providers[0])
+	if providers[0].GetId() != "duckduckgo" || providers[0].GetOrder() != 1 || !providers[0].GetAggregate() {
+		t.Fatalf("first provider = %+v, want duckduckgo order 1 aggregate true", providers[0])
 	}
-	if providers[1].GetId() != "tavily" || providers[1].GetOrder() != 2 || len(providers[1].GetCapabilities()) == 0 {
-		t.Fatalf("second provider = %+v, want tavily order 2 with capabilities", providers[1])
+	if providers[1].GetId() != "brave" || providers[1].GetOrder() != 2 || !providers[1].GetAggregate() {
+		t.Fatalf("second provider = %+v, want brave order 2 aggregate true", providers[1])
+	}
+	if providers[2].GetId() != "tavily" || providers[2].GetOrder() != 3 || len(providers[2].GetCapabilities()) == 0 {
+		t.Fatalf("third provider = %+v, want tavily order 3 with capabilities", providers[2])
 	}
 
 	// Aggregation is its own switch on an enabled provider.
 	setWebToolProviderState(t, svc, "brave", nil, boolPtr(false))
 	brave := webToolProviderByID(listWebToolProviders(t, svc), "brave")
-	if !brave.GetEnabled() || brave.GetAggregate() || brave.GetOrder() != 1 {
-		t.Fatalf("brave after aggregate off = %+v, want enabled order 1 aggregate false", brave)
+	if !brave.GetEnabled() || brave.GetAggregate() || brave.GetOrder() != 2 {
+		t.Fatalf("brave after aggregate off = %+v, want enabled order 2 aggregate false", brave)
 	}
 
 	// Disabling removes the provider from the aggregation set, so a later
@@ -99,8 +138,8 @@ func TestWebToolProvidersListEnableAggregateAndOrder(t *testing.T) {
 	}
 	setWebToolProviderState(t, svc, "brave", boolPtr(true), nil)
 	brave = webToolProviderByID(listWebToolProviders(t, svc), "brave")
-	if !brave.GetEnabled() || brave.GetAggregate() || brave.GetOrder() != 2 {
-		t.Fatalf("brave after re-enable = %+v, want enabled order 2 aggregate still false", brave)
+	if !brave.GetEnabled() || brave.GetAggregate() || brave.GetOrder() != 3 {
+		t.Fatalf("brave after re-enable = %+v, want enabled order 3 aggregate still false", brave)
 	}
 	setWebToolProviderState(t, svc, "brave", nil, boolPtr(true))
 	brave = webToolProviderByID(listWebToolProviders(t, svc), "brave")
@@ -119,8 +158,8 @@ func TestWebToolProvidersListEnableAggregateAndOrder(t *testing.T) {
 	if item == nil {
 		t.Fatal("WEB_TOOLS_SEARCH_PROVIDERS missing from ListConfig")
 	}
-	if item.GetValue() != "tavily,brave" {
-		t.Fatalf("WEB_TOOLS_SEARCH_PROVIDERS = %q, want %q", item.GetValue(), "tavily,brave")
+	if item.GetValue() != "duckduckgo,tavily,brave" {
+		t.Fatalf("WEB_TOOLS_SEARCH_PROVIDERS = %q, want %q", item.GetValue(), "duckduckgo,tavily,brave")
 	}
 }
 
@@ -155,24 +194,26 @@ func TestSetWebToolProviderOrderValidation(t *testing.T) {
 	for _, id := range []string{"brave", "tavily", "exa"} {
 		setWebToolProviderState(t, svc, id, boolPtr(true), nil)
 	}
+	// The fresh duckduckgo default is part of the enabled set, so a valid
+	// permutation must carry it too
 	resp, err := svc.SetWebToolProviderOrder(context.Background(), connect.NewRequest(&adminv1.SetWebToolProviderOrderRequest{
-		Ids: []string{"exa", "brave", "tavily"},
+		Ids: []string{"exa", "brave", "tavily", "duckduckgo"},
 	}))
 	if err != nil || !resp.Msg.GetOk() {
 		t.Fatalf("valid order: err=%v resp=%+v", err, resp.Msg)
 	}
 	providers := listWebToolProviders(t, svc)
-	if providers[0].GetId() != "exa" || providers[1].GetId() != "brave" || providers[2].GetId() != "tavily" {
-		t.Fatalf("order after reorder = %s,%s,%s", providers[0].GetId(), providers[1].GetId(), providers[2].GetId())
+	if providers[0].GetId() != "exa" || providers[1].GetId() != "brave" || providers[2].GetId() != "tavily" || providers[3].GetId() != "duckduckgo" {
+		t.Fatalf("order after reorder = %s,%s,%s,%s", providers[0].GetId(), providers[1].GetId(), providers[2].GetId(), providers[3].GetId())
 	}
 
 	invalid := map[string][]string{
-		"duplicate": {"exa", "exa", "brave"},
+		"duplicate": {"exa", "exa", "brave", "duckduckgo"},
 		"missing":   {"exa", "brave"},
-		"unknown":   {"exa", "brave", "nope"},
-		"disabled":  {"exa", "brave", "duckduckgo"},
+		"unknown":   {"exa", "brave", "nope", "duckduckgo"},
+		"disabled":  {"exa", "brave", "tavily", "searxng"},
 		"empty":     {},
-		"blank":     {"exa", "", "tavily"},
+		"blank":     {"exa", "", "tavily", "duckduckgo"},
 	}
 	for name, ids := range invalid {
 		_, err := svc.SetWebToolProviderOrder(context.Background(), connect.NewRequest(&adminv1.SetWebToolProviderOrderRequest{Ids: ids}))
@@ -233,8 +274,8 @@ func TestSetWebToolProviderStateAggregateOnlyAndNoop(t *testing.T) {
 	// Both fields in one request apply together.
 	setWebToolProviderState(t, svc, "brave", boolPtr(true), boolPtr(true))
 	brave = webToolProviderByID(listWebToolProviders(t, svc), "brave")
-	if !brave.GetEnabled() || !brave.GetAggregate() || brave.GetOrder() != 1 {
-		t.Fatalf("brave after enable+aggregate = %+v, want enabled order 1 aggregate true", brave)
+	if !brave.GetEnabled() || !brave.GetAggregate() || brave.GetOrder() != 2 {
+		t.Fatalf("brave after enable+aggregate = %+v, want enabled order 2 aggregate true", brave)
 	}
 
 	// Neither field: a no-op that leaves enabled state and order untouched.
@@ -242,7 +283,7 @@ func TestSetWebToolProviderStateAggregateOnlyAndNoop(t *testing.T) {
 	setWebToolProviderState(t, svc, "tavily", nil, nil)
 	brave = webToolProviderByID(listWebToolProviders(t, svc), "brave")
 	tavily := webToolProviderByID(listWebToolProviders(t, svc), "tavily")
-	if !brave.GetEnabled() || !brave.GetAggregate() || brave.GetOrder() != 1 {
+	if !brave.GetEnabled() || !brave.GetAggregate() || brave.GetOrder() != 2 {
 		t.Fatalf("brave after noop = %+v, want unchanged", brave)
 	}
 	if tavily.GetEnabled() || tavily.GetOrder() != 0 {
@@ -345,12 +386,12 @@ func TestWebToolProviderDisableRollsBackWhenAggregateWriteFails(t *testing.T) {
 		t.Fatalf("error = code %v buddy %q, want internal + %s", code, buddy, codeWebToolProviderWriteFailed)
 	}
 	brave := webToolProviderByID(listWebToolProviders(t, svc), "brave")
-	if !brave.GetEnabled() || brave.GetOrder() != 1 || !brave.GetAggregate() {
-		t.Fatalf("brave after rolled-back disable = %+v, want unchanged enabled order 1 aggregate true", brave)
+	if !brave.GetEnabled() || brave.GetOrder() != 2 || !brave.GetAggregate() {
+		t.Fatalf("brave after rolled-back disable = %+v, want unchanged enabled order 2 aggregate true", brave)
 	}
 	rows := configRowMap(t, st)
-	if rows[webaccess.KeySearchProviders] != "brave" || rows[webaccess.ProviderAggregateConfigKey("brave")] != "true" {
-		t.Fatalf("rows after rollback = %q / %q, want brave / true", rows[webaccess.KeySearchProviders], rows[webaccess.ProviderAggregateConfigKey("brave")])
+	if rows[webaccess.KeySearchProviders] != "duckduckgo,brave" || rows[webaccess.ProviderAggregateConfigKey("brave")] != "true" {
+		t.Fatalf("rows after rollback = %q / %q, want duckduckgo,brave / true", rows[webaccess.KeySearchProviders], rows[webaccess.ProviderAggregateConfigKey("brave")])
 	}
 }
 
@@ -407,8 +448,8 @@ func TestWebToolProviderEnvPinnedListKeyRefusesWrites(t *testing.T) {
 		t.Fatalf("env-pinned SetOrder = ok %v message %q, want false + %q", resp2.Msg.GetOk(), resp2.Msg.GetMessage(), wantMessage)
 	}
 	rows := configRowMap(t, st)
-	if rows[webaccess.KeySearchProviders] != "brave,tavily" {
-		t.Fatalf("enabled list row = %q, want brave,tavily unchanged", rows[webaccess.KeySearchProviders])
+	if rows[webaccess.KeySearchProviders] != "duckduckgo,brave,tavily" {
+		t.Fatalf("enabled list row = %q, want duckduckgo,brave,tavily unchanged", rows[webaccess.KeySearchProviders])
 	}
 }
 
@@ -437,8 +478,8 @@ func TestWebToolProviderEnvPinnedAggregateKeyRefusesWrites(t *testing.T) {
 		t.Fatalf("env-pinned disable = err %v resp %+v, want ok=false %q", err, resp2.Msg, wantMessage)
 	}
 	rows := configRowMap(t, st)
-	if rows[webaccess.KeySearchProviders] != "brave" {
-		t.Fatalf("enabled list row = %q, want brave unchanged", rows[webaccess.KeySearchProviders])
+	if rows[webaccess.KeySearchProviders] != "duckduckgo,brave" {
+		t.Fatalf("enabled list row = %q, want duckduckgo,brave unchanged", rows[webaccess.KeySearchProviders])
 	}
 	if _, present := rows[aggKey]; present {
 		t.Fatalf("aggregate row = %q, want absent unchanged", rows[aggKey])
@@ -507,5 +548,104 @@ func TestSetWebToolProviderStateDisableWinsOverAggregate(t *testing.T) {
 	rows := configRowMap(t, st)
 	if rows[webaccess.ProviderAggregateConfigKey("brave")] != "false" {
 		t.Fatalf("aggregate row = %q, want false (disable wins)", rows[webaccess.ProviderAggregateConfigKey("brave")])
+	}
+}
+
+// A fresh install shows the duckduckgo default enabled, appending a new
+// provider keeps it first, and disabling it writes an explicit empty
+// row that disables every provider instead of resurrecting the default
+func TestWebToolProvidersFreshDefaultAndDisableWritesEmptyRow(t *testing.T) {
+	unsetSearchProvidersEnv(t)
+	svc, st := seedConfigSvc(t)
+
+	ddg := webToolProviderByID(listWebToolProviders(t, svc), "duckduckgo")
+	if ddg == nil || !ddg.GetEnabled() || ddg.GetOrder() != 1 || !ddg.GetAggregate() {
+		t.Fatalf("fresh duckduckgo = %+v, want enabled order 1 aggregate true", ddg)
+	}
+	if brave := webToolProviderByID(listWebToolProviders(t, svc), "brave"); brave.GetEnabled() {
+		t.Fatalf("fresh brave = %+v, want disabled", brave)
+	}
+
+	// Enabling another provider appends it behind the default
+	setWebToolProviderState(t, svc, "searxng", boolPtr(true), nil)
+	if got := configRowMap(t, st)[webaccess.KeySearchProviders]; got != "duckduckgo,searxng" {
+		t.Fatalf("enabled list after enabling searxng on fresh install = %q, want duckduckgo,searxng", got)
+	}
+	providers := listWebToolProviders(t, svc)
+	if providers[0].GetId() != "duckduckgo" || providers[0].GetOrder() != 1 || providers[1].GetId() != "searxng" || providers[1].GetOrder() != 2 {
+		t.Fatalf("order after fresh enable = %s(%d),%s(%d), want duckduckgo(1),searxng(2)", providers[0].GetId(), providers[0].GetOrder(), providers[1].GetId(), providers[1].GetOrder())
+	}
+
+	// Disabling the only default provider on a fresh install writes the
+	// explicit empty row, and the list then shows nothing enabled
+	svc2, st2 := seedConfigSvc(t)
+	setWebToolProviderState(t, svc2, "duckduckgo", boolPtr(false), nil)
+	row, present := configRowMap(t, st2)[webaccess.KeySearchProviders]
+	if !present || row != "" {
+		t.Fatalf("enabled list row after disabling the default = %q present=%v, want an explicit empty row", row, present)
+	}
+	for _, p := range listWebToolProviders(t, svc2) {
+		if p.GetEnabled() || p.GetOrder() != 0 {
+			t.Fatalf("provider %s after disabling the default = %+v, want disabled order 0", p.GetId(), p)
+		}
+	}
+}
+
+// An env var that is set but empty counts as unconfigured for provider
+// resolution, so the duckduckgo default still applies on a fresh install
+func TestWebToolProvidersEmptyEnvFallsBackToDefault(t *testing.T) {
+	t.Setenv(webaccess.KeySearchProviders, "")
+	svc, _ := seedConfigSvc(t)
+	ddg := webToolProviderByID(listWebToolProviders(t, svc), "duckduckgo")
+	if ddg == nil || !ddg.GetEnabled() || ddg.GetOrder() != 1 {
+		t.Fatalf("duckduckgo with empty env = %+v, want enabled order 1 via the default", ddg)
+	}
+}
+
+// ListConfig shows the duckduckgo fallback while nothing is configured,
+// an explicit empty override shows empty, and clearing the override
+// returns to the fallback
+func TestSearchProvidersConfigFallbackExplicitEmptyAndClear(t *testing.T) {
+	unsetSearchProvidersEnv(t)
+	svc, st := seedConfigSvc(t)
+	ctx := context.Background()
+	if err := SeedBuiltinWebTools(ctx, st); err != nil {
+		t.Fatalf("SeedBuiltinWebTools: %v", err)
+	}
+	itemOf := func() *adminv1.ConfigItem {
+		t.Helper()
+		item := configByKey(listConfigItems(t, svc))[webaccess.KeySearchProviders]
+		if item == nil {
+			t.Fatal("WEB_TOOLS_SEARCH_PROVIDERS missing from ListConfig")
+		}
+		return item
+	}
+
+	fresh := itemOf()
+	if fresh.GetValue() != "duckduckgo" || fresh.GetFallback() != "duckduckgo" {
+		t.Fatalf("fresh search providers item = value %q fallback %q, want duckduckgo/duckduckgo", fresh.GetValue(), fresh.GetFallback())
+	}
+	if !strings.Contains(fresh.GetDescription(), "未设置时默认 DuckDuckGo") || !strings.Contains(fresh.GetDescription(), "空值表示不启用任何搜索源") {
+		t.Fatalf("description = %q, want it to state the default and the empty-means-none rule", fresh.GetDescription())
+	}
+
+	resp, err := svc.SetConfig(ctx, connect.NewRequest(&adminv1.SetConfigRequest{
+		Key: webaccess.KeySearchProviders, Value: "",
+	}))
+	if err != nil || !resp.Msg.GetOk() {
+		t.Fatalf("SetConfig empty: err=%v resp=%+v", err, resp.Msg)
+	}
+	if got := itemOf().GetValue(); got != "" {
+		t.Fatalf("explicit empty override value = %q, want empty", got)
+	}
+
+	resp, err = svc.SetConfig(ctx, connect.NewRequest(&adminv1.SetConfigRequest{
+		Key: webaccess.KeySearchProviders, Clear: true,
+	}))
+	if err != nil || !resp.Msg.GetOk() {
+		t.Fatalf("SetConfig clear: err=%v resp=%+v", err, resp.Msg)
+	}
+	if got := itemOf().GetValue(); got != "duckduckgo" {
+		t.Fatalf("after clear value = %q, want the duckduckgo fallback again", got)
 	}
 }

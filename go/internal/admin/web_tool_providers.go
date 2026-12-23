@@ -31,7 +31,23 @@ const (
 	codeWebToolProviderWriteFailed  = "WEB_TOOL_PROVIDER_WRITE_FAILED"
 )
 
-// webToolProviderConfigValue resolves one key with the same precedence the
+// effectiveEnabledSearchProviderIDs resolves the enabled search
+// providers with the same precedence the dispatch uses: a non-empty env
+// value wins, then a DB row when one exists (even an empty one, the
+// explicit opt-out), and only when nothing was ever configured does the
+// zero-credential default apply. webToolProviderConfigValue folds an
+// absent row and an empty row into the same "", which would hide the
+// difference between "never configured" and "explicitly emptied"
+func effectiveEnabledSearchProviderIDs(overrides map[string]string) []string {
+	if v, ok := os.LookupEnv(webaccess.KeySearchProviders); ok && strings.TrimSpace(v) != "" {
+		return parseWebToolProviderList(v)
+	}
+	if v, found := overrides[webaccess.KeySearchProviders]; found {
+		return parseWebToolProviderList(v)
+	}
+	return []string{webaccess.DefaultSearchProvider}
+}
+
 // dispatch uses (env > DB > unset) so the list the panel shows is the list
 // web_search runs. Empty env counts as unset, matching webaccess.
 func webToolProviderConfigValue(key string, overrides map[string]string) string {
@@ -194,7 +210,7 @@ func (s *service) ListWebToolProviders(
 	// Only catalog ids are numbered, so unknown ids in a stored list never
 	// leave a gap: enabled orders are exactly 1..N over known providers.
 	descriptors := s.allSearchProviderDescriptors()
-	enabled := filterKnownWebToolProviders(parseWebToolProviderList(webToolProviderConfigValue(webaccess.KeySearchProviders, overrides)), descriptors)
+	enabled := filterKnownWebToolProviders(effectiveEnabledSearchProviderIDs(overrides), descriptors)
 	orderOf := make(map[string]int32, len(enabled))
 	for i, id := range enabled {
 		orderOf[id] = int32(i + 1)
@@ -255,7 +271,7 @@ func (s *service) SetWebToolProviderState(
 	if err != nil {
 		return nil, err
 	}
-	enabled := filterKnownWebToolProviders(parseWebToolProviderList(webToolProviderConfigValue(webaccess.KeySearchProviders, overrides)), s.allSearchProviderDescriptors())
+	enabled := filterKnownWebToolProviders(effectiveEnabledSearchProviderIDs(overrides), s.allSearchProviderDescriptors())
 	contains := false
 	for _, e := range enabled {
 		if e == id {
@@ -327,7 +343,7 @@ func (s *service) SetWebToolProviderOrder(
 			Message: fmt.Sprintf("%s 被环境变量固定，无法修改", pinnedKey),
 		}), nil
 	}
-	enabled := filterKnownWebToolProviders(parseWebToolProviderList(webToolProviderConfigValue(webaccess.KeySearchProviders, overrides)), s.allSearchProviderDescriptors())
+	enabled := filterKnownWebToolProviders(effectiveEnabledSearchProviderIDs(overrides), s.allSearchProviderDescriptors())
 	ids := make([]string, 0, len(req.Msg.GetIds()))
 	for _, raw := range req.Msg.GetIds() {
 		ids = append(ids, strings.ToLower(strings.TrimSpace(raw)))
