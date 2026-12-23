@@ -30,6 +30,7 @@ type MCPServerView struct {
 	Label            string       `json:"label"`
 	URL              string       `json:"url"`
 	AuthMode         string       `json:"authMode,omitempty"`
+	OAuthClientName  string       `json:"oauthClientName,omitempty"`
 	TimeoutMs        int64        `json:"timeoutMs,omitempty"`
 	MaxResponseBytes int64        `json:"maxResponseBytes,omitempty"`
 	Enabled          bool         `json:"enabled"`
@@ -48,6 +49,7 @@ type MCPServerSpec struct {
 	Label            string
 	URL              string
 	AuthMode         string
+	OAuthClientName  *string
 	TimeoutMs        int64
 	MaxResponseBytes int64
 	Enabled          *bool

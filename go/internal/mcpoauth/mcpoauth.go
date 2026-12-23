@@ -323,6 +323,9 @@ func CallbackFromMap(in map[string]any) Callback {
 	return cb
 }
 
+// defaultClientName is the gateway default client_name; callers pass the persisted name so registration never falls back to it here, and only the CIMD gate compares against it
+const defaultClientName = "AgentFacade"
+
 // BeginRequest is one browser login start
 type BeginRequest struct {
 	AccountID string
@@ -333,6 +336,8 @@ type BeginRequest struct {
 	// Challenge is an explicit scope request from the caller context;
 	// empty means the minimal-scope rule over the resource metadata
 	Challenge string
+	// ClientName is the per-server persisted oauth client name for dynamic client registration; callers pass the normalized non-empty value
+	ClientName string
 }
 
 // BeginResult is one started login: the URL to open plus the ticket the
@@ -355,6 +360,8 @@ type clientRegistration struct {
 	// registered with; a row without it (written before this field existed)
 	// never matches and is replaced by a fresh registration
 	RedirectURI string `json:"redirectUri,omitempty"`
+	// ClientName binds the cached client to the client_name it was registered with; an absent value never matches a normalized name
+	ClientName string `json:"clientName,omitempty"`
 }
 
 // Begin runs discovery, client registration and the authorization URL
@@ -409,7 +416,7 @@ func (s *Service) Begin(ctx context.Context, req BeginRequest) (BeginResult, err
 	if authorizationEndpoint == "" || tokenEndpoint == "" {
 		return BeginResult{}, fail("metadata", msgNoEndpoints)
 	}
-	registration, err := s.clientRegistration(ctx, req.AccountID, issuer, meta, redirectURI)
+	registration, err := s.clientRegistration(ctx, req.AccountID, issuer, meta, redirectURI, req.ClientName)
 	if err != nil {
 		return BeginResult{}, err
 	}
@@ -480,7 +487,8 @@ func oauthFailure(err error) string {
 
 // clientRegistration resolves the client identity in the plugin's
 // priority order: preconfigured, cached per account+issuer, CIMD, DCR
-func (s *Service) clientRegistration(ctx context.Context, accountID, issuer string, meta map[string]any, redirectURI string) (clientRegistration, error) {
+func (s *Service) clientRegistration(ctx context.Context, accountID, issuer string, meta map[string]any, redirectURI, clientName string) (clientRegistration, error) {
+	// The caller passes the already-normalized persisted name; it is used as given and binds the cached registration below
 	configuredID := strings.TrimSpace(s.config(ctx, "MCP_OAUTH_CLIENT_ID"))
 	configuredSecret := strings.TrimSpace(s.config(ctx, "MCP_OAUTH_CLIENT_SECRET"))
 	if configuredID != "" {
@@ -488,13 +496,14 @@ func (s *Service) clientRegistration(ctx context.Context, accountID, issuer stri
 		// registered this redirect URI on the authorization server
 		return clientRegistration{ClientID: configuredID, ClientSecret: configuredSecret, Issuer: issuer}, nil
 	}
-	if stored, ok := s.loadClientRegistration(ctx, accountID, issuer, redirectURI); ok {
+	if stored, ok := s.loadClientRegistration(ctx, accountID, issuer, redirectURI, clientName); ok {
 		// A cached registration is an issuer-bound identity the server
 		// already knows, so re-registering would only churn clients
 		return stored, nil
 	}
 	metadataURL := strings.TrimSpace(s.config(ctx, "MCP_OAUTH_CLIENT_METADATA_URL"))
-	if meta["client_id_metadata_document_supported"] == true && metadataURL != "" {
+	if clientName == defaultClientName && meta["client_id_metadata_document_supported"] == true && metadataURL != "" {
+		// A per-server custom name skips CIMD because the metadata document identity cannot carry it; the gateway default name keeps the pre-existing CIMD path
 		// CIMD: the client identity is the metadata document URL itself
 		return clientRegistration{ClientID: metadataURL, Issuer: issuer}, nil
 	}
@@ -509,7 +518,7 @@ func (s *Service) clientRegistration(ctx context.Context, accountID, issuer stri
 	registered, err := s.oauthFor().RegisterClient(ctx, oauth.RegistrationRequest{
 		RegistrationURL: endpoint,
 		RedirectURI:     redirectURI,
-		ClientName:      "AgentFacade MCP OAuth",
+		ClientName:      clientName,
 		AuthMethod:      authMethod,
 		GrantTypes:      []string{"authorization_code", "refresh_token"},
 		ResponseTypes:   []string{"code"},
@@ -526,12 +535,13 @@ func (s *Service) clientRegistration(ctx context.Context, accountID, issuer stri
 		AuthMethod:   registered.AuthMethod,
 		Issuer:       issuer,
 		RedirectURI:  redirectURI,
+		ClientName:   clientName,
 	}
 	s.saveClientRegistration(ctx, accountID, record)
 	return record, nil
 }
 
-func (s *Service) loadClientRegistration(ctx context.Context, accountID, issuer, redirectURI string) (clientRegistration, bool) {
+func (s *Service) loadClientRegistration(ctx context.Context, accountID, issuer, redirectURI, clientName string) (clientRegistration, bool) {
 	if s.store == nil {
 		return clientRegistration{}, false
 	}
@@ -554,6 +564,10 @@ func (s *Service) loadClientRegistration(ctx context.Context, accountID, issuer,
 	// authorize against this login's redirect URI, so it misses the cache
 	// and the caller registers a fresh client instead
 	if strings.TrimSpace(record.RedirectURI) != strings.TrimSpace(redirectURI) {
+		return clientRegistration{}, false
+	}
+	// The client name binds exactly: a client registered under another name (or a legacy row with none) misses and is re-registered
+	if record.ClientName != clientName {
 		return clientRegistration{}, false
 	}
 	if record.ClientID == "" {

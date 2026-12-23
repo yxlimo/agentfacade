@@ -187,6 +187,7 @@ const mcpServerNewTableSQL = `CREATE TABLE mcp_server_new (
   builtin            INTEGER NOT NULL DEFAULT 0,
   headers            TEXT NOT NULL DEFAULT '[]',
   plugin_ids         TEXT NOT NULL DEFAULT '[]',
+  oauth_client_name  TEXT NOT NULL DEFAULT 'AgentFacade',
   created_at         INTEGER NOT NULL,
   updated_at         INTEGER NOT NULL
 )`
@@ -246,8 +247,8 @@ func (s *Store) migratePlatformSplit(ctx context.Context) error {
 		if !platOld {
 			joinKey = "route_address"
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO mcp_server_new (route_address, label, url, auth_mode, timeout_ms, max_response_bytes, enabled, builtin, headers, plugin_ids, created_at, updated_at)
-			SELECT p.`+joinKey+`, p.label, p.base_url, m.auth_mode, m.timeout_ms, m.max_response_bytes, m.enabled, COALESCE(m.builtin, 0), p.headers, p.plugin_ids, m.created_at, m.updated_at
+		if _, err := tx.ExecContext(ctx, `INSERT INTO mcp_server_new (route_address, label, url, auth_mode, timeout_ms, max_response_bytes, enabled, builtin, headers, plugin_ids, oauth_client_name, created_at, updated_at)
+			SELECT p.`+joinKey+`, p.label, p.base_url, m.auth_mode, m.timeout_ms, m.max_response_bytes, m.enabled, COALESCE(m.builtin, 0), p.headers, p.plugin_ids, 'AgentFacade', m.created_at, m.updated_at
 			FROM mcp_server m JOIN platform p ON p.`+joinKey+` = m.platform_id`); err != nil {
 			return err
 		}

@@ -41,6 +41,7 @@ import { useAccountLogin } from '@/features/login/use-account-login'
 import { UpstreamStateBadge } from '@/features/upstreams/state-badge'
 import type { McpServer } from '@/gen/agentfacade/admin/v1/admin_pb'
 import {
+  defaultOAuthClientName,
   useAddMcpServer,
   useDeleteMcpServer,
   useMcpServers,
@@ -120,6 +121,7 @@ export function McpPage() {
             url: server.url,
             authMode: server.authMode,
             ...(input.id !== server.id ? { newId: input.id } : {}),
+            oauthClientName: input.oauthClientName ?? server.oauthClientName ?? defaultOAuthClientName,
           }
         : input
       updateServer.mutate(next, { onSuccess: closeDialog })
@@ -291,6 +293,7 @@ type Draft = {
   label: string
   url: string
   authMode: string
+  oauthClientName: string
 }
 
 const emptyDraft: Draft = {
@@ -298,6 +301,7 @@ const emptyDraft: Draft = {
   label: '',
   url: '',
   authMode: 'api_key',
+  oauthClientName: defaultOAuthClientName,
 }
 
 function draftOf(server: McpServer | undefined): Draft {
@@ -307,6 +311,7 @@ function draftOf(server: McpServer | undefined): Draft {
     label: server.label,
     url: server.url,
     authMode: server.authMode || 'api_key',
+    oauthClientName: server.oauthClientName || defaultOAuthClientName,
   }
 }
 
@@ -362,6 +367,7 @@ function McpServerDialog({
               label: draft.label.trim(),
               url: draft.url.trim(),
               authMode: draft.authMode,
+              oauthClientName: draft.oauthClientName.trim() || defaultOAuthClientName,
             })
           }}
         >
@@ -421,6 +427,26 @@ function McpServerDialog({
               </SelectContent>
             </Select>
           </div>
+          {draft.authMode === 'oauth' ? (
+            <div className='grid gap-2'>
+              <Label htmlFor='mcp-server-oauth-client-name'>
+                {t('mcp.oauthClientNameLabel')}
+              </Label>
+              <Input
+                id='mcp-server-oauth-client-name'
+                value={draft.oauthClientName}
+                placeholder={t('mcp.oauthClientNamePlaceholder')}
+                aria-describedby='mcp-server-oauth-client-name-hint'
+                onChange={(event) => patch({ oauthClientName: event.target.value })}
+              />
+              <p
+                id='mcp-server-oauth-client-name-hint'
+                className='text-xs text-muted-foreground'
+              >
+                {t('mcp.oauthClientNameHint')}
+              </p>
+            </div>
+          ) : null}
           {error ? (
             <p role='alert' className='text-sm text-destructive'>
               {describeErrorText(error, t)}

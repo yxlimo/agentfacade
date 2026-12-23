@@ -285,6 +285,8 @@ interface FakeMcpOauth {
   /** 令牌端点对 refresh_token 怎么答。 */
   /** 令牌端点对 refresh_token 怎么答。 */
   setTokenMode(mode: 'ok' | 'invalid_grant'): void;
+  /** 只放行该 client_name 的 DCR（别的名回 403）；null = 不设白名单。 */
+  setAllowedClientName(name: string | null): void;
   /** 新签发的 access token 有效期（秒）；设成 1 就能在测试里等它过期、只剩 refreshToken 可用。 */
   setTokenExpiresIn(seconds: number): void;
   /** /mcp 的 401 晚多少毫秒回来（并发 singleflight 用例要它们同时在飞）。 */
@@ -327,6 +329,7 @@ async function startFakeMcpOauth(): Promise<FakeMcpOauth> {
   const tokenRequests: TokenRequestRecord[] = [];
   let refreshCount = 0;
   let tokenMode: 'ok' | 'invalid_grant' = 'ok';
+  let allowedClientName: string | null = null;
   let tokenExpiresInSeconds = 3600;
   let unauthorizedDelayMs = 0;
   let alwaysUnauthorized = false;
@@ -637,6 +640,10 @@ async function startFakeMcpOauth(): Promise<FakeMcpOauth> {
         if (hit.method === 'POST' && path === '/oauth/register') {
           const registration = (hit.json ?? {}) as Record<string, unknown>;
           registrations.push(registration);
+          if (allowedClientName !== null && registration.client_name !== allowedClientName) {
+            oauthError(res, 403, 'invalid_client_metadata', `client_name not allowed: ${String(registration.client_name ?? '')}`);
+            return;
+          }
           clientSeq += 1;
           const clientId = `e2e-oauth-client-${clientSeq}`;
           const redirectUris = Array.isArray(registration.redirect_uris)
@@ -695,6 +702,9 @@ async function startFakeMcpOauth(): Promise<FakeMcpOauth> {
     currentAccessToken: () => (accessTokens.length > 0 ? accessTokens[accessTokens.length - 1]! : ''),
     invalidate: (token: string) => {
       invalidAccess.add(token);
+    },
+    setAllowedClientName: (name: string | null) => {
+      allowedClientName = name;
     },
     setTokenMode: (mode: 'ok' | 'invalid_grant') => {
       tokenMode = mode;
@@ -777,6 +787,7 @@ async function seedServer(input: {
   label: string;
   url: string;
   authMode: 'oauth' | 'api_key';
+  oauthClientName?: string;
   headers?: Array<{ name: string; value: string }>;
 }): Promise<string> {
   await dropServer(input.id);
@@ -787,6 +798,7 @@ async function seedServer(input: {
     authMode: input.authMode,
     // oauth 模式由核心直接完成，不再绑定插件。
     // 核心内化：不绑定任何 OAuth 插件（不填 pluginIds）。
+    ...(input.oauthClientName !== undefined ? { oauthClientName: input.oauthClientName } : {}),
     ...(input.headers ? { headers: input.headers } : {}),
   });
   return await addAccount(input.id, ACCOUNT_ALIAS);
@@ -1474,6 +1486,95 @@ test('登出与删除账号：会话立即不可用、旧 token 不复活，重�
     const afterDelete = await listRequest(id, 54);
     expectAuthFailure(afterDelete, '删除账号后');
     expect(fake.mcpCredentialHits().length).toBe(credentialsBeforeDelete);
+  } finally {
+    await dropServer(id);
+    await fake.close();
+  }
+});
+
+test('OAuth 客户端名称：配置名走 DCR 时请求体 client_name 是配置值，白名单只放行该值时登录成功；空名时保持默认名', async () => {
+  await ensurePublicGateway();
+  await expectNoOauthPlugin();
+  const fake = await startFakeMcpOauth();
+  const namedId = 'e2e-oauth-client-name';
+  const unnamedId = 'e2e-oauth-client-name-default';
+  try {
+    // 授权服务器只放行 client_name=opencode 的注册（别的名 403）。
+    // 网关若不发送配置值（发默认名）在 BeginLogin 就被拒、登录走不通 —— 红在这里。
+    fake.setAllowedClientName('opencode');
+    const namedAccount = await seedServer({
+      id: namedId,
+      label: 'E2E OAuth 客户端名称站',
+      url: fake.url,
+      authMode: 'oauth',
+      oauthClientName: 'opencode',
+    });
+    await completeLogin(namedId, namedAccount, '配置 client_name');
+    expect(fake.registrations.length, '白名单下应恰好注册一次且被放行').toBe(1);
+    expect(fake.registrations[0]?.client_name, 'DCR 请求体 client_name 必须是配置值').toBe('opencode');
+    const namedGrant = lastOf(fake.authorizeGrants, 'authorize 请求');
+    expect(namedGrant.clientId.startsWith('http'), '非空配置名不得走 CIMD：client_id 应是注册得到的 id，不是元数据 URL').toBe(false);
+    expect(namedGrant.clientId).not.toBe('');
+
+    // 没配名称的服务器：关白名单后登录，DCR 应发默认名 AgentFacade。
+    fake.setAllowedClientName(null);
+    const unnamedAccount = await seedServer({
+      id: unnamedId,
+      label: 'E2E OAuth 默认客户端名称站',
+      url: fake.url,
+      authMode: 'oauth',
+    });
+    await completeLogin(unnamedId, unnamedAccount, '默认 client_name');
+    expect(fake.registrations.length).toBe(2);
+    expect(fake.registrations[1]?.client_name, '空名时 DCR 请求体 client_name 应保持默认值').toBe('AgentFacade');
+  } finally {
+    await dropServer(namedId);
+    await dropServer(unnamedId);
+    await fake.close();
+  }
+});
+
+test('OAuth 客户端名称改动使注册缓存失效：同 issuer 同 redirect URI 下改名后必须重新注册并用新名', async () => {
+  await ensurePublicGateway();
+  await expectNoOauthPlugin();
+  const fake = await startFakeMcpOauth();
+  const id = 'e2e-oauth-client-name-cache';
+  const label = 'E2E OAuth 客户端名称缓存站';
+  try {
+    const accountId = await seedServer({
+      id,
+      label,
+      url: fake.url,
+      authMode: 'oauth',
+      oauthClientName: 'opencode',
+    });
+    await completeLogin(id, accountId, '改名前的首次登录');
+    expect(fake.registrations.length).toBe(1);
+    expect(fake.registrations[0]?.client_name).toBe('opencode');
+    const firstClientId = lastOf(fake.authorizeGrants, 'authorize 请求').clientId;
+
+    // 名称不变时第二次登录复用缓存：不再注册，client_id 不变。
+    await completeLogin(id, accountId, '改名前的第二次登录');
+    expect(fake.registrations.length, '名称未变时同 issuer 第二次登录不该重复注册').toBe(1);
+    expect(lastOf(fake.authorizeGrants, 'authorize 请求').clientId).toBe(firstClientId);
+
+    // 改名（issuer 与 redirect URI 都不变）：必须重新注册且发新名。
+    // 白名单只放行新名 —— 若仍命中旧缓存用旧客户端，authorize 用的就是旧 client_id，
+    // registrations 也不增加，两处断言都会红。
+    fake.setAllowedClientName('opencode-renamed');
+    await adminRpc('UpdateMcpServer', {
+      id,
+      label,
+      url: fake.url,
+      authMode: 'oauth',
+      oauthClientName: 'opencode-renamed',
+    });
+    await completeLogin(id, accountId, '改名后的登录');
+    expect(fake.registrations.length, '改名后必须重新 DCR 注册').toBe(2);
+    expect(fake.registrations[1]?.client_name, '重新注册的请求体应带新 client_name').toBe('opencode-renamed');
+    const renamedGrant = lastOf(fake.authorizeGrants, 'authorize 请求');
+    expect(renamedGrant.clientId, '改名登录应使用新注册得到的 client_id').not.toBe(firstClientId);
+    expect(renamedGrant.clientId).not.toBe('');
   } finally {
     await dropServer(id);
     await fake.close();

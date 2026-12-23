@@ -18,6 +18,7 @@ func TestMcpServerStoreLifecycleAndModelIsolation(t *testing.T) {
 		Headers:   `[{"Name":"X-API-Key","Value":"{api-key}"}]`,
 		PluginIDs: []string{"mcp-oauth", "web-tools"},
 		CreatedAt: now, UpdatedAt: now,
+		OAuthClientName: "opencode",
 	}
 	if err := s.InsertMcpServer(ctx, row); err != nil {
 		t.Fatalf("InsertMcpServer: %v", err)
@@ -46,6 +47,9 @@ func TestMcpServerStoreLifecycleAndModelIsolation(t *testing.T) {
 		t.Fatalf("plugin ids = %v", servers[0].PluginIDs)
 	}
 
+	if servers[0].OAuthClientName != "opencode" {
+		t.Fatalf("stored oauth client name = %q, want opencode", servers[0].OAuthClientName)
+	}
 	got, found, err := s.GetMcpServer(ctx, "github")
 	if err != nil || !found {
 		t.Fatalf("GetMcpServer found=%v err=%v", found, err)
@@ -53,6 +57,7 @@ func TestMcpServerStoreLifecycleAndModelIsolation(t *testing.T) {
 	got.Label = "GitHub renamed"
 	got.URL = "https://mcp-new.example.com/mcp"
 	got.AuthMode = "api_key"
+	got.OAuthClientName = "custom-name"
 	got.Enabled = false
 	got.UpdatedAt = now.Add(time.Hour)
 	if err := s.UpdateMcpServer(ctx, got); err != nil {
@@ -68,6 +73,25 @@ func TestMcpServerStoreLifecycleAndModelIsolation(t *testing.T) {
 	}
 	if !slices.Equal(updated.PluginIDs, []string{"mcp-oauth", "web-tools"}) {
 		t.Fatalf("update dropped plugin ids: %v", updated.PluginIDs)
+	}
+	if updated.OAuthClientName != "custom-name" {
+		t.Fatalf("update did not persist oauth client name: %+v", updated)
+	}
+	// An insert without a name stores the persisted default, and a blank update resets to it
+	if err := s.InsertMcpServer(ctx, McpServerRow{ID: "plain", Label: "Plain", CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatalf("InsertMcpServer plain: %v", err)
+	}
+	plain, found, err := s.GetMcpServer(ctx, "plain")
+	if err != nil || !found || plain.OAuthClientName != "AgentFacade" {
+		t.Fatalf("plain oauth client name = %+v found=%v err=%v, want persisted default", plain, found, err)
+	}
+	updated.OAuthClientName = "   "
+	if err := s.UpdateMcpServer(ctx, updated); err != nil {
+		t.Fatalf("UpdateMcpServer blank name: %v", err)
+	}
+	reset, found, err := s.GetMcpServer(ctx, "github")
+	if err != nil || !found || reset.OAuthClientName != "AgentFacade" {
+		t.Fatalf("blank update oauth client name = %+v found=%v err=%v, want persisted default", reset, found, err)
 	}
 }
 

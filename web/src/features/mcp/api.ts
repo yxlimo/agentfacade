@@ -41,11 +41,15 @@ export function useMcpServers() {
   })
 }
 
+// Persisted default reported as client_name when a server configured none; the backend stores this same non-empty value
+export const defaultOAuthClientName = 'AgentFacade'
+
 export type McpServerInput = {
   id: string
   label: string
   url: string
   authMode: string
+  oauthClientName?: string
   newId?: string
 }
 
@@ -60,6 +64,7 @@ export function useAddMcpServer() {
         label: input.label,
         url: input.url,
         authMode: input.authMode,
+        oauthClientName: input.oauthClientName?.trim() || defaultOAuthClientName,
       }
       return await client.addMcpServer(
         create(AddMcpServerRequestSchema, init)
@@ -86,6 +91,7 @@ export function useUpdateMcpServer() {
         label: input.label,
         url: input.url,
         authMode: input.authMode,
+        oauthClientName: input.oauthClientName?.trim() || defaultOAuthClientName,
         ...(input.newId ? { newId: input.newId } : {}),
       }
       return await client.updateMcpServer(

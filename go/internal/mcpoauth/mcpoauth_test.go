@@ -40,6 +40,7 @@ type fakeAS struct {
 
 	registerCount int
 	tokenForms    []map[string]string
+	registerNames []string
 	handoffForms  []map[string]string
 }
 
@@ -105,6 +106,11 @@ func (f *fakeAS) handle(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(raw)
 	case "/auth/register":
 		f.registerCount++
+		raw, _ := io.ReadAll(r.Body)
+		var regBody map[string]any
+		_ = json.Unmarshal(raw, &regBody)
+		regName, _ := regBody["client_name"].(string)
+		f.registerNames = append(f.registerNames, regName)
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprintf(w, `{"client_id":"dcr-%d","token_endpoint_auth_method":"none"}`, f.registerCount)
 	case "/auth/token":
@@ -168,6 +174,13 @@ func (f *fakeAS) registers() int {
 	return f.registerCount
 }
 
+// registeredNames returns the client_name of every DCR payload in order
+func (f *fakeAS) registeredNames() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.registerNames...)
+}
+
 func (f *fakeAS) forms() []map[string]string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -207,9 +220,10 @@ func newService(st *store.Store, cfg ConfigLookup) *Service {
 func beginOK(t *testing.T, svc *Service, accountID, origin string, fake *fakeAS) BeginResult {
 	t.Helper()
 	got, err := svc.Begin(context.Background(), BeginRequest{
-		AccountID: accountID,
-		ServerURL: fake.serverURL(),
-		Origin:    origin,
+		AccountID:  accountID,
+		ServerURL:  fake.serverURL(),
+		Origin:     origin,
+		ClientName: "AgentFacade",
 	})
 	if err != nil {
 		t.Fatalf("Begin: %v", err)
@@ -298,6 +312,9 @@ func TestBeginClientRegistrationDCRThenCache(t *testing.T) {
 	}
 	if fake.registers() != 1 {
 		t.Fatalf("registrations = %d, want 1", fake.registers())
+	}
+	if names := fake.registeredNames(); len(names) != 1 || names[0] != "AgentFacade" {
+		t.Fatalf("default DCR client_name = %v, want the gateway default", names)
 	}
 	row, found, err := st.GetCache(context.Background(), ClientCacheKey("acct-1", fake.issuer()))
 	if err != nil || !found {
@@ -437,6 +454,102 @@ func TestBeginCIMDWhenSupportedAndConfigured(t *testing.T) {
 	}
 	if fake.registers() != 0 {
 		t.Fatalf("registrations = %d, want 0 for CIMD", fake.registers())
+	}
+}
+
+// A configured client name skips CIMD (whose identity cannot carry it) and
+// registers with that name; a second Begin reuses the cache under the same name
+func TestBeginCustomClientNameSkipsCIMDAndRegisters(t *testing.T) {
+	st := openTestStore(t)
+	fake := newFakeAS(t)
+	fake.mu.Lock()
+	fake.cimdSupported = true
+	fake.mu.Unlock()
+	svc := newService(st, configOf(map[string]string{
+		"MCP_OAUTH_CLIENT_METADATA_URL": "https://client.example/metadata.json",
+	}))
+	got, err := svc.Begin(context.Background(), BeginRequest{
+		AccountID: "acct-1", ServerURL: fake.serverURL(), Origin: "https://panel.example", ClientName: "opencode",
+	})
+	if err != nil {
+		t.Fatalf("Begin: %v", err)
+	}
+	if got.State.ClientID != "dcr-1" {
+		t.Fatalf("client id = %q, want a DCR client not the CIMD metadata URL", got.State.ClientID)
+	}
+	if names := fake.registeredNames(); len(names) != 1 || names[0] != "opencode" {
+		t.Fatalf("DCR client_name = %v, want [opencode]", names)
+	}
+	row, found, err := st.GetCache(context.Background(), ClientCacheKey("acct-1", fake.issuer()))
+	if err != nil || !found {
+		t.Fatalf("client cache = found:%v err:%v", found, err)
+	}
+	var cached clientRegistration
+	if err := json.Unmarshal([]byte(row.Data), &cached); err != nil || cached.ClientName != "opencode" {
+		t.Fatalf("cached registration = %+v err:%v, want clientName opencode", cached, err)
+	}
+	// same name again hits the cache without a second registration
+	again, err := svc.Begin(context.Background(), BeginRequest{
+		AccountID: "acct-1", ServerURL: fake.serverURL(), Origin: "https://panel.example", ClientName: "opencode",
+	})
+	if err != nil {
+		t.Fatalf("second Begin: %v", err)
+	}
+	if again.State.ClientID != "dcr-1" || fake.registers() != 1 {
+		t.Fatalf("second begin client=%q registers=%d, want cache hit", again.State.ClientID, fake.registers())
+	}
+}
+
+// A changed client name must miss the cached registration and register again under the new name, then hit the cache under that name
+func TestBeginClientNameChangeReRegisters(t *testing.T) {
+	st := openTestStore(t)
+	fake := newFakeAS(t)
+	svc := newService(st, configOf(nil))
+	begin := func(name string) BeginResult {
+		got, err := svc.Begin(context.Background(), BeginRequest{
+			AccountID: "acct-1", ServerURL: fake.serverURL(), Origin: "https://panel.example", ClientName: name,
+		})
+		if err != nil {
+			t.Fatalf("Begin(%q): %v", name, err)
+		}
+		return got
+	}
+	if first := begin("first-client"); first.State.ClientID != "dcr-1" {
+		t.Fatalf("first client id = %q, want dcr-1", first.State.ClientID)
+	}
+	if second := begin("second-client"); second.State.ClientID != "dcr-2" {
+		t.Fatalf("changed-name client id = %q, want a fresh dcr-2 registration", second.State.ClientID)
+	}
+	if names := fake.registeredNames(); len(names) != 2 || names[0] != "first-client" || names[1] != "second-client" {
+		t.Fatalf("registered names = %v, want [first-client second-client]", names)
+	}
+	if again := begin("second-client"); again.State.ClientID != "dcr-2" || fake.registers() != 2 {
+		t.Fatalf("same-name begin client=%q registers=%d, want cache hit on dcr-2", again.State.ClientID, fake.registers())
+	}
+}
+
+// A cache row written before the client_name binding existed carries no name and must miss against the normalized default name
+func TestBeginLegacyCacheWithoutClientNameReRegisters(t *testing.T) {
+	st := openTestStore(t)
+	fake := newFakeAS(t)
+	ctx := context.Background()
+	legacy, _ := json.Marshal(clientRegistration{
+		ClientID: "legacy-client", Issuer: fake.issuer(),
+		RedirectURI: "https://panel.example/mcp/oauth/callback",
+	})
+	if err := st.SetCache(ctx, ClientCacheKey("acct-1", fake.issuer()), string(legacy)); err != nil {
+		t.Fatalf("seed cache: %v", err)
+	}
+	svc := newService(st, configOf(nil))
+	got := beginOK(t, svc, "acct-1", "https://panel.example", fake)
+	if got.State.ClientID == "legacy-client" {
+		t.Fatal("a legacy cache row without clientName was reused for the default name")
+	}
+	if fake.registers() != 1 {
+		t.Fatalf("registrations = %d, want 1 fresh DCR registration", fake.registers())
+	}
+	if names := fake.registeredNames(); len(names) != 1 || names[0] != "AgentFacade" {
+		t.Fatalf("registered names = %v, want [AgentFacade]", names)
 	}
 }
 

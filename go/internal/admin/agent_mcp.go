@@ -28,6 +28,7 @@ type AgentMCPServerView struct {
 	Label            string            `json:"label"`
 	URL              string            `json:"url"`
 	AuthMode         string            `json:"authMode,omitempty"`
+	OAuthClientName  string            `json:"oauthClientName,omitempty"`
 	TimeoutMs        int64             `json:"timeoutMs,omitempty"`
 	MaxResponseBytes int64             `json:"maxResponseBytes,omitempty"`
 	Enabled          bool              `json:"enabled"`
@@ -41,11 +42,13 @@ type AgentMCPServerView struct {
 
 // AgentMCPServerSpec is the agent-chat write input for MCP servers.
 type AgentMCPServerSpec struct {
-	ID               string
-	NewID            string
-	Label            string
-	URL              string
-	AuthMode         string
+	ID       string
+	NewID    string
+	Label    string
+	URL      string
+	AuthMode string
+	// OAuthClientName nil means omitted (keep stored value on update); a non-nil empty string resets it to the persisted default name
+	OAuthClientName  *string
 	TimeoutMs        int64
 	MaxResponseBytes int64
 	Enabled          *bool
@@ -110,6 +113,7 @@ func agentViewFromProto(srv *adminv1.McpServer) AgentMCPServerView {
 		Label:            srv.GetLabel(),
 		URL:              srv.GetUrl(),
 		AuthMode:         srv.GetAuthMode(),
+		OAuthClientName:  srv.GetOauthClientName(),
 		TimeoutMs:        srv.GetTimeoutMs(),
 		MaxResponseBytes: srv.GetMaxResponseBytes(),
 		Enabled:          srv.GetEnabled(),
@@ -153,6 +157,14 @@ func protoHeadersOf(headers []AgentHeaderView) []*adminv1.HeaderTemplate {
 	return out
 }
 
+// oauthClientNameValue dereferences the optional spec field; nil on add stores the persisted default name
+func oauthClientNameValue(p *string) string {
+	if p == nil {
+		return store.DefaultOAuthClientName
+	}
+	return strings.TrimSpace(*p)
+}
+
 // AgentAddMcpServer reuses AddMcpServer validation and rejects literal
 // credential header values instead of persisting them from chat.
 func (s *service) AgentAddMcpServer(ctx context.Context, spec AgentMCPServerSpec) (AgentMCPServerView, error) {
@@ -164,6 +176,7 @@ func (s *service) AgentAddMcpServer(ctx context.Context, spec AgentMCPServerSpec
 		Label:            spec.Label,
 		Url:              spec.URL,
 		AuthMode:         spec.AuthMode,
+		OauthClientName:  oauthClientNameValue(spec.OAuthClientName),
 		TimeoutMs:        spec.TimeoutMs,
 		MaxResponseBytes: spec.MaxResponseBytes,
 		Enabled:          spec.Enabled,
@@ -215,12 +228,18 @@ func (s *service) AgentUpdateMcpServer(ctx context.Context, id string, spec Agen
 	if maxBytesReq == 0 {
 		maxBytesReq = existing.MaxResponseBytes
 	}
+	// nil means the caller omitted oauthClientName and the stored name stays; an explicit empty string resets it to the persisted default through the update below
+	oauthClientName := existing.OAuthClientName
+	if spec.OAuthClientName != nil {
+		oauthClientName = strings.TrimSpace(*spec.OAuthClientName)
+	}
 	req := &adminv1.UpdateMcpServerRequest{
 		Id:               id,
 		Label:            label,
 		Url:              endpoint,
 		AuthMode:         authMode,
 		TimeoutMs:        timeoutReq,
+		OauthClientName:  oauthClientName,
 		MaxResponseBytes: maxBytesReq,
 		Enabled:          spec.Enabled,
 	}

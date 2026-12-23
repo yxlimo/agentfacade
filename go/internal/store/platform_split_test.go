@@ -47,6 +47,10 @@ func TestMigrateOldSharedPlatformShapeSplitsMcp(t *testing.T) {
 		 VALUES ('mcp-a','MCP A','https://mcp-a.example/mcp','[]','mcp','[{"name":"Authorization","value":"Bearer {api-key}"}]','["plug-mcp"]','model',3000,4000)`,
 		`INSERT INTO mcp_server (platform_id,auth_mode,timeout_ms,max_response_bytes,enabled,created_at,updated_at)
 		 VALUES ('mcp-a','oauth',7777,8888,1,5000,6000)`,
+		`INSERT INTO platform (id,label,base_url,models,kind,headers,plugin_ids,target_kind,created_at,updated_at)
+		 VALUES ('mcp-b','MCP B','https://mcp-b.example/mcp','[]','mcp','[]','[]','model',3000,4000)`,
+		`INSERT INTO mcp_server (platform_id,auth_mode,timeout_ms,max_response_bytes,enabled,created_at,updated_at)
+		 VALUES ('mcp-b','oauth',7777,8888,1,5000,6000)`,
 		`INSERT INTO provider (id,platform,alias,enabled,weight,created_at,updated_at)
 		 VALUES ('2','mcp-a','mcp acct',1,90,1000,1000)`,
 		`INSERT INTO provider (id,platform,alias,enabled,weight,created_at,updated_at)
@@ -95,8 +99,8 @@ func TestMigrateOldSharedPlatformShapeSplitsMcp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListMcpServers: %v", err)
 	}
-	if len(servers) != 1 || servers[0].ID != "mcp-a" {
-		t.Fatalf("ListMcpServers = %+v, want the single preserved mcp-a", servers)
+	if len(servers) != 2 || servers[0].ID != "mcp-a" || servers[1].ID != "mcp-b" {
+		t.Fatalf("ListMcpServers = %+v, want the preserved mcp-a and mcp-b rows", servers)
 	}
 	srv := servers[0]
 	if srv.Label != "MCP A" || srv.URL != "https://mcp-a.example/mcp" ||
@@ -105,6 +109,12 @@ func TestMigrateOldSharedPlatformShapeSplitsMcp(t *testing.T) {
 		len(srv.PluginIDs) != 1 || srv.PluginIDs[0] != "plug-mcp" ||
 		srv.CreatedAt.UnixMilli() != 5000 || srv.UpdatedAt.UnixMilli() != 6000 {
 		t.Fatalf("preserved mcp server fields mismatch: %+v", srv)
+	}
+	if srv.OAuthClientName != "AgentFacade" {
+		t.Fatalf("split MCP rows must receive the persisted default oauth_client_name, got %q", srv.OAuthClientName)
+	}
+	if servers[1].OAuthClientName != "AgentFacade" {
+		t.Fatalf("every split MCP row must receive the persisted default oauth_client_name, got %q", servers[1].OAuthClientName)
 	}
 
 	providers, err := st.ListProviders(ctx)
@@ -134,6 +144,9 @@ func TestMigrateOldSharedPlatformShapeSplitsMcp(t *testing.T) {
 	mcpCols, err := st.tableColumns(ctx, "mcp_server")
 	if err != nil {
 		t.Fatalf("mcp_server columns: %v", err)
+	}
+	if !mcpCols["oauth_client_name"] {
+		t.Fatalf("mcp_server must carry oauth_client_name after migration: %v", mcpCols)
 	}
 	if mcpCols["platform_id"] || !mcpCols["route_address"] {
 		t.Fatalf("mcp_server must be independent (route_address PK, no platform_id): %v", mcpCols)

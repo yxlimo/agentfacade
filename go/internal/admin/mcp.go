@@ -79,12 +79,21 @@ func validMcpServerID(id string) bool {
 	return true
 }
 
+// normalizeOAuthClientNameField stores the persisted default for a blank name so the column never holds an empty client_name
+func normalizeOAuthClientNameField(name string) string {
+	if strings.TrimSpace(name) == "" {
+		return store.DefaultOAuthClientName
+	}
+	return strings.TrimSpace(name)
+}
+
 func mcpServerToProto(r store.McpServerRow) *adminv1.McpServer {
 	out := &adminv1.McpServer{
 		Id:               r.ID,
 		Label:            r.Label,
 		Url:              r.URL,
 		AuthMode:         r.AuthMode,
+		OauthClientName:  r.OAuthClientName,
 		TimeoutMs:        r.TimeoutMs,
 		MaxResponseBytes: r.MaxResponseBytes,
 		Enabled:          r.Enabled,
@@ -332,7 +341,8 @@ func (s *service) AddMcpServer(
 	row := store.McpServerRow{
 		ID: id, Label: label, URL: endpoint, AuthMode: authMode,
 		TimeoutMs: timeout, MaxResponseBytes: maxBytes, Enabled: enabled,
-		Headers: serializeHeaders(templates), PluginIDs: pluginIDs, CreatedAt: now, UpdatedAt: now,
+		Headers: serializeHeaders(templates), PluginIDs: pluginIDs,
+		OAuthClientName: normalizeOAuthClientNameField(req.Msg.GetOauthClientName()), CreatedAt: now, UpdatedAt: now,
 	}
 	if err := st.InsertMcpServer(ctx, row); err != nil {
 		lower := strings.ToLower(err.Error())
@@ -410,6 +420,7 @@ func (s *service) UpdateMcpServer(
 	row.Label = label
 	row.URL = endpoint
 	row.AuthMode = authMode
+	row.OAuthClientName = normalizeOAuthClientNameField(req.Msg.GetOauthClientName())
 	row.TimeoutMs = timeout
 	row.MaxResponseBytes = maxBytes
 	if req.Msg.Enabled != nil {

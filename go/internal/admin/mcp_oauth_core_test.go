@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -26,9 +27,11 @@ import (
 )
 
 // coreOAuthFakeAS is a minimal authorization server plus protected
-// resource document on one httptest origin.
 type coreOAuthFakeAS struct {
 	*httptest.Server
+	mu             sync.Mutex
+	registerCount  int
+	registeredName []string
 }
 
 func newCoreOAuthFakeAS(t *testing.T) *coreOAuthFakeAS {
@@ -47,12 +50,24 @@ func newCoreOAuthFakeAS(t *testing.T) *coreOAuthFakeAS {
 				f.URL+"/mcp", issuer)
 		case "/auth/.well-known/oauth-authorization-server":
 			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprintf(w, `{"issuer":%q,"authorization_endpoint":%q,"token_endpoint":%q,"jwks_uri":%q,"response_types_supported":["code"]}`,
-				issuer, issuer+"/authorize", issuer+"/token", issuer+"/jwks")
+			fmt.Fprintf(w, `{"issuer":%q,"authorization_endpoint":%q,"token_endpoint":%q,"jwks_uri":%q,"registration_endpoint":%q,"response_types_supported":["code"]}`,
+				issuer, issuer+"/authorize", issuer+"/token", issuer+"/jwks", issuer+"/register")
 		case "/auth/token":
 			_, _ = io.ReadAll(r.Body)
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"access_token":"access-1","refresh_token":"refresh-1","token_type":"Bearer","expires_in":3600,"scope":"mcp.read"}`) // privacy:allow — synthetic token
+		case "/auth/register":
+			raw, _ := io.ReadAll(r.Body)
+			var regBody map[string]any
+			_ = json.Unmarshal(raw, &regBody)
+			regName, _ := regBody["client_name"].(string)
+			f.mu.Lock()
+			f.registerCount++
+			f.registeredName = append(f.registeredName, regName)
+			count := f.registerCount
+			f.mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{"client_id":"dcr-%d","token_endpoint_auth_method":"none"}`, count)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -63,6 +78,13 @@ func newCoreOAuthFakeAS(t *testing.T) *coreOAuthFakeAS {
 
 func (f *coreOAuthFakeAS) issuer() string    { return f.URL + "/auth" }
 func (f *coreOAuthFakeAS) serverURL() string { return f.URL + "/mcp" }
+
+// registeredNames returns the client_name of every DCR payload in order
+func (f *coreOAuthFakeAS) registeredNames() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.registeredName...)
+}
 
 // seedCoreOAuthServerAccount inserts one MCP server row and one account
 // row under it through the real store paths.
@@ -252,5 +274,47 @@ func seedCoreSessionRow(t *testing.T, st *store.Store, ctx context.Context, acco
 	}
 	if err := st.UpsertSecret(ctx, mcpoauth.SessionKey(accountID), "session", string(raw)); err != nil {
 		t.Fatalf("seed session: %v", err)
+	}
+}
+
+// TestCoreMCPOAuthBeginPassesServerOAuthClientName pins the admin wiring: the persisted per-server client name must reach dynamic registration as client_name
+func TestCoreMCPOAuthBeginPassesServerOAuthClientName(t *testing.T) {
+	st, ctx := openHealthTestStore(t)
+	fake := newCoreOAuthFakeAS(t)
+	if err := st.InsertMcpServer(ctx, store.McpServerRow{
+		ID: "figma", Label: "Figma", URL: fake.serverURL(), AuthMode: "oauth", Enabled: true,
+		OAuthClientName: "opencode",
+	}); err != nil {
+		t.Fatalf("insert mcp server: %v", err)
+	}
+	if err := st.UpsertProvider(ctx, store.ProviderRow{
+		ID: "acct-1", Platform: "figma", Alias: "acct-1", Enabled: true, Weight: 10,
+	}); err != nil {
+		t.Fatalf("upsert account: %v", err)
+	}
+	core := mcpoauth.NewService(mcpoauth.Options{
+		Store:  st,
+		Config: func(_ context.Context, key string) string { return "" },
+	})
+	svc := NewService(Server{Providers: st, MCPOAuth: core})
+
+	req := connect.NewRequest(&adminv1.BeginLoginRequest{UpstreamId: "figma", AccountId: "acct-1"})
+	req.Header().Set("Origin", "https://panel.example")
+	begin, err := svc.BeginLogin(ctx, req)
+	if err != nil {
+		t.Fatalf("BeginLogin: %v", err)
+	}
+	if !begin.Msg.GetOk() || begin.Msg.GetSession() == nil {
+		t.Fatalf("BeginLogin = ok:%v msg:%q, want a pending browser login", begin.Msg.GetOk(), begin.Msg.GetMessage())
+	}
+	if names := fake.registeredNames(); len(names) != 1 || names[0] != "opencode" {
+		t.Fatalf("DCR client_name = %v, want [opencode] from the server row", names)
+	}
+	authURL, err := url.Parse(begin.Msg.GetSession().GetAuthorizationUrl())
+	if err != nil {
+		t.Fatalf("parse authorization url: %v", err)
+	}
+	if got := authURL.Query().Get("client_id"); got != "dcr-1" {
+		t.Fatalf("client_id = %q, want the dynamically registered dcr-1", got)
 	}
 }

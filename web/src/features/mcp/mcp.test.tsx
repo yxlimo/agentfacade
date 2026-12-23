@@ -35,6 +35,7 @@ function serverOf(
     label?: string
     url?: string
     authMode?: string
+    oauthClientName?: string
     endpoint?: string
     builtin?: boolean
     state?: UpstreamState
@@ -336,4 +337,116 @@ it('按后端 state 显示状态徽章', async () => {
   expect(within(expiredRow).getByText('登录过期了')).toBeInTheDocument()
   const disabledRow = screen.getByText('停用服务').closest('tr')!
   expect(within(disabledRow).getByText('已停用')).toBeInTheDocument()
+})
+
+it('OAuth 客户端名称仅在 OAuth 模式显示，切换模式保留草稿，编辑回填且可清空', async () => {
+  const user = userEvent.setup()
+  let rows: McpServer[] = [
+    serverOf({
+      id: 'figma',
+      label: 'Figma',
+      authMode: 'oauth',
+      oauthClientName: 'opencode',
+      endpoint: '/mcp/figma',
+    }),
+  ]
+  const add = vi.fn(
+    async (input: MessageInitShape<typeof AddMcpServerRequestSchema>) => {
+      const row = serverOf({
+        id: input.id,
+        label: input.label,
+        url: input.url,
+        authMode: input.authMode,
+        oauthClientName: input.oauthClientName,
+        endpoint: `/mcp/${input.id}`,
+      })
+      rows = [...rows, row]
+      return create(AddMcpServerResponseSchema, { server: row })
+    }
+  )
+  const update = vi.fn(
+    async (input: MessageInitShape<typeof UpdateMcpServerRequestSchema>) => {
+      rows = rows.map((row) =>
+        row.id === input.id
+          ? serverOf({
+              ...row,
+              label: input.label,
+              url: input.url,
+              authMode: input.authMode,
+              oauthClientName: input.oauthClientName,
+            })
+          : row
+      )
+      return create(UpdateMcpServerResponseSchema, {
+        server: rows.find((row) => row.id === input.id)!,
+      })
+    }
+  )
+  const client = mockAdminClient({
+    ListMcpServers: () =>
+      create(ListMcpServersResponseSchema, { servers: rows }),
+    AddMcpServer: add,
+    UpdateMcpServer: update,
+  })
+
+  renderWithClient({ client, children: <McpPage /> })
+
+  const figmaRow = (await screen.findByText('Figma')).closest('tr')!
+  await user.click(within(figmaRow).getByRole('button', { name: '编辑' }))
+  const nameInput = screen.getByLabelText('OAuth 客户端名称')
+  expect(nameInput).toHaveValue('opencode')
+  expect(nameInput).toHaveAttribute('placeholder', '比如 opencode（留空用默认名称）')
+  expect(
+    screen.getByText('动态客户端注册上报的 client_name，部分服务按客户端白名单识别')
+  ).toBeInTheDocument()
+
+  await user.clear(nameInput)
+  await user.type(nameInput, 'custom-client')
+  await user.click(screen.getByRole('button', { name: '保存' }))
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'figma', oauthClientName: 'custom-client' })
+    )
+  )
+
+  // 重开回填新值；切到 API Key 隐藏成立，切回 OAuth 草稿不丢
+  await user.click(within(figmaRow).getByRole('button', { name: '编辑' }))
+  expect(screen.getByLabelText('OAuth 客户端名称')).toHaveValue('custom-client')
+  await user.click(screen.getByRole('combobox', { name: '认证方式' }))
+  await user.click(await screen.findByRole('option', { name: 'API Key' }))
+  expect(screen.queryByLabelText('OAuth 客户端名称')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('combobox', { name: '认证方式' }))
+  await user.click(await screen.findByRole('option', { name: 'OAuth' }))
+  expect(screen.getByLabelText('OAuth 客户端名称')).toHaveValue('custom-client')
+
+  // 清空后保存回落到持久化默认名 AgentFacade
+  await user.clear(screen.getByLabelText('OAuth 客户端名称'))
+  await user.click(screen.getByRole('button', { name: '保存' }))
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'figma', oauthClientName: 'AgentFacade' })
+    )
+  )
+
+  // 新增：默认 API Key 不显示该字段；切到 OAuth 后可填并随保存发送
+  await user.click(screen.getByRole('button', { name: '新增 MCP 服务器' }))
+  expect(screen.queryByLabelText('OAuth 客户端名称')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('combobox', { name: '认证方式' }))
+  await user.click(await screen.findByRole('option', { name: 'OAuth' }))
+  await user.type(screen.getByLabelText('服务器 id'), 'notion')
+  await user.type(screen.getByLabelText('名字'), 'Notion')
+  await user.type(screen.getByLabelText('地址'), 'https://notion.example/mcp')
+  expect(screen.getByLabelText('OAuth 客户端名称')).toHaveValue('AgentFacade')
+  await user.clear(screen.getByLabelText('OAuth 客户端名称'))
+  await user.type(screen.getByLabelText('OAuth 客户端名称'), 'opencode')
+  await user.click(screen.getByRole('button', { name: '保存' }))
+  await waitFor(() =>
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'notion',
+        authMode: 'oauth',
+        oauthClientName: 'opencode',
+      })
+    )
+  )
 })

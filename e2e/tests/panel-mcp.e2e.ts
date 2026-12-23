@@ -55,6 +55,9 @@ interface McpServerRow {
   authMode?: string;
   headers?: HeaderRow[];
   pluginIds?: string[];
+  /** OAuth 客户端名称（契约 oauth_client_name，线上 JSON 为驼峰）。未实现时为 undefined。 */
+  oauthClientName?: string;
+  oauth_client_name?: string;
   enabled?: boolean;
   builtin?: boolean;
   endpoint?: string;
@@ -108,6 +111,20 @@ async function mcpServerById(id: string): Promise<McpServerRow | undefined> {
 /** 收尾用：删 MCP 服务器，不在或已删就当成功。 */
 async function dropMcpServer(id: string): Promise<void> {
   await adminRpc('DeleteMcpServer', { id }).catch(() => {});
+}
+
+/** 服务端返回的 OAuth 客户端名称，归一化成空串：契约里空 = 没配。 */
+function oauthClientNameOf(row: McpServerRow | undefined): string {
+  return row?.oauthClientName ?? row?.oauth_client_name ?? '';
+}
+
+/** 字段必须不可见：没渲染出来、或渲染了但藏起来都算隐藏；真显示着就红。 */
+async function expectOAuthClientNameHidden(dialog: Locator, label: string): Promise<void> {
+  const field = dialog.getByLabel(label);
+  if ((await field.count()) === 0) return;
+  // 认证方式不是 OAuth 时这个字段不该显示（带标签名进失败信息）。
+  await expect(field).toBeHidden();
+  void label;
 }
 
 /** 进「MCP」页：过闸门 → 点侧栏「MCP」→ 等标题与地址。 */
@@ -365,6 +382,124 @@ test('删除 MCP 服务器：点删除直接生效（无二次确认），行消
     expect(await mcpServerById(ID)).toBeUndefined();
   } finally {
     await dropMcpServer(ID);
+  }
+});
+
+test('OAuth 客户端名称：api_key 时隐藏、OAuth 时显示可填，保存后服务端落库，重开回填，能改能清空（中英标签）', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  const NAME_ID = 'e2e-mcp-oauth-name';
+  const NAME_LABEL = 'E2E MCP OAuth 名称站';
+  const ZH_LABEL = 'OAuth 客户端名称';
+  const EN_LABEL = 'OAuth client name';
+  await dropMcpServer(NAME_ID);
+  try {
+    await app.open();
+    await openMcpPage(screen, browser);
+
+    // 新增：默认 api_key 时没有这个字段；切到 OAuth 才出现，且默认预填 AgentFacade，可直接保存。
+    await screen.getByRole('button', { name: '新增 MCP 服务器' }).click();
+    const createDialog = screen.getByRole('dialog', { name: '新增 MCP 服务器' });
+    await expect(createDialog).toBeVisible();
+    await createDialog.getByLabel('服务器 id').fill(NAME_ID);
+    await createDialog.getByLabel('名字').fill(NAME_LABEL);
+    await createDialog.getByLabel('地址').fill(URL_);
+    await pickAuthMode(screen, createDialog, 'API Key');
+    await expectOAuthClientNameHidden(createDialog, ZH_LABEL);
+    await pickAuthMode(screen, createDialog, 'OAuth');
+    await expect(createDialog.getByLabel(ZH_LABEL)).toBeVisible();
+    await expect(createDialog.getByLabel(ZH_LABEL)).toHaveValue('AgentFacade');
+    await markPage(browser);
+    await createDialog.getByRole('button', { name: '保存' }).click();
+    await expect(createDialog).toBeHidden();
+    await expectSamePage(browser);
+    expect(oauthClientNameOf(await mcpServerById(NAME_ID)), '默认预填保存后服务端应为 AgentFacade').toBe('AgentFacade');
+
+    // 编辑：OAuth 模式下字段在、为空；填 opencode 保存 → 服务端落库。
+    const openEdit = async (dialogName: string): Promise<Locator> => {
+      await rowOf(screen, NAME_LABEL).getByRole('button', { name: dialogName.includes('编辑') ? '编辑' : 'Edit' }).click();
+      const dialog = screen.getByRole('dialog', { name: dialogName });
+      await expect(dialog).toBeVisible();
+      return dialog;
+    };
+    let dialog = await openEdit('编辑 MCP 服务器');
+    await expect(dialog.getByLabel(ZH_LABEL)).toBeVisible();
+    await expect(dialog.getByLabel(ZH_LABEL)).toHaveValue('AgentFacade');
+    await dialog.getByLabel(ZH_LABEL).fill('opencode');
+    await dialog.getByRole('button', { name: '保存' }).click();
+    await expect(dialog).toBeHidden();
+    expect(oauthClientNameOf(await mcpServerById(NAME_ID)), '保存后 ListMcpServers 应返回 opencode').toBe('opencode');
+
+    // 重开编辑：回填 opencode；清空保存 → 服务端回到默认名 AgentFacade。
+    dialog = await openEdit('编辑 MCP 服务器');
+    await expect(dialog.getByLabel(ZH_LABEL)).toHaveValue('opencode');
+    await dialog.getByLabel(ZH_LABEL).fill('');
+    await dialog.getByRole('button', { name: '保存' }).click();
+    await expect(dialog).toBeHidden();
+    expect(oauthClientNameOf(await mcpServerById(NAME_ID)), '清空保存后服务端应回落 AgentFacade').toBe('AgentFacade');
+
+    // 重开仍为默认名 AgentFacade；在编辑弹窗里切回 API Key，字段必须消失（取消不保存）。
+    dialog = await openEdit('编辑 MCP 服务器');
+    await expect(dialog.getByLabel(ZH_LABEL)).toHaveValue('AgentFacade');
+    await pickAuthMode(screen, dialog, 'API Key');
+    await expectOAuthClientNameHidden(dialog, ZH_LABEL);
+    await dialog.getByRole('button', { name: '取消' }).click();
+    await expect(dialog).toBeHidden();
+
+    // 英文：同一字段标签是 OAuth client name，填值保存仍落到同一服务端字段。
+    await screen.getByRole('button', { name: '语言' }).click();
+    await screen.getByRole('menuitem', { name: 'English' }).click();
+    await expect(screen.getByRole('heading', { name: 'MCP Servers' })).toBeVisible();
+    dialog = await openEdit('Edit MCP server');
+    await expect(dialog.getByLabel(EN_LABEL)).toBeVisible();
+    await expect(dialog.getByLabel(EN_LABEL)).toHaveValue('AgentFacade');
+    await dialog.getByLabel(EN_LABEL).fill('opencode');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(dialog).toBeHidden();
+    expect(oauthClientNameOf(await mcpServerById(NAME_ID)), '英文标签保存的值应落到同一字段').toBe('opencode');
+    dialog = await openEdit('Edit MCP server');
+    await expect(dialog.getByLabel(EN_LABEL)).toHaveValue('opencode');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toBeHidden();
+  } finally {
+    await dropMcpServer(NAME_ID);
+  }
+});
+
+test('MCP 服务器 RPC 的 oauth_client_name：Add 带值落库，Update 空串回落默认 AgentFacade、非空改写', async () => {
+  const NAME_RPC_ID = 'e2e-mcp-oauth-name-rpc';
+  await dropMcpServer(NAME_RPC_ID);
+  try {
+    await adminRpc('AddMcpServer', {
+      id: NAME_RPC_ID,
+      label: 'E2E MCP OAuth 名称 RPC 站',
+      url: 'https://oauth-name-rpc.example.com/mcp',
+      authMode: 'oauth',
+      oauthClientName: 'opencode',
+    });
+    expect(oauthClientNameOf(await mcpServerById(NAME_RPC_ID)), 'Add 带 oauth_client_name 后 List 应返回原值').toBe('opencode');
+
+    await adminRpc('UpdateMcpServer', {
+      id: NAME_RPC_ID,
+      label: 'E2E MCP OAuth 名称 RPC 站',
+      url: 'https://oauth-name-rpc.example.com/mcp',
+      authMode: 'oauth',
+      oauthClientName: '',
+    });
+    expect(oauthClientNameOf(await mcpServerById(NAME_RPC_ID)), 'Update 空串应回落默认 AgentFacade').toBe('AgentFacade');
+
+    await adminRpc('UpdateMcpServer', {
+      id: NAME_RPC_ID,
+      label: 'E2E MCP OAuth 名称 RPC 站',
+      url: 'https://oauth-name-rpc.example.com/mcp',
+      authMode: 'oauth',
+      oauthClientName: 'renamed-client',
+    });
+    expect(oauthClientNameOf(await mcpServerById(NAME_RPC_ID)), 'Update 非空应改写').toBe('renamed-client');
+  } finally {
+    await dropMcpServer(NAME_RPC_ID);
   }
 });
 
