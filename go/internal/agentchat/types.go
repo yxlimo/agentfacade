@@ -26,35 +26,35 @@ type HeaderView struct {
 
 // MCPServerView is the model-visible MCP server listing.
 type MCPServerView struct {
-	ID               string       `json:"id"`
-	Label            string       `json:"label"`
-	URL              string       `json:"url"`
-	AuthMode         string       `json:"authMode,omitempty"`
-	OAuthClientName  string       `json:"oauthClientName,omitempty"`
-	TimeoutMs        int64        `json:"timeoutMs,omitempty"`
-	MaxResponseBytes int64        `json:"maxResponseBytes,omitempty"`
-	Enabled          bool         `json:"enabled"`
-	Builtin          bool         `json:"builtin,omitempty"`
-	Headers          []HeaderView `json:"headers,omitempty"`
-	HeaderNames      []string     `json:"headerNames,omitempty"`
-	PluginIDs        []string     `json:"pluginIds,omitempty"`
-	CreatedAt        int64        `json:"createdAt,omitempty"`
-	UpdatedAt        int64        `json:"updatedAt,omitempty"`
+	ID                 string       `json:"id"`
+	Label              string       `json:"label"`
+	URL                string       `json:"url"`
+	AuthMode           string       `json:"authMode,omitempty"`
+	OAuthClientProfile string       `json:"oauthClientProfile,omitempty"`
+	TimeoutMs          int64        `json:"timeoutMs,omitempty"`
+	MaxResponseBytes   int64        `json:"maxResponseBytes,omitempty"`
+	Enabled            bool         `json:"enabled"`
+	Builtin            bool         `json:"builtin,omitempty"`
+	Headers            []HeaderView `json:"headers,omitempty"`
+	HeaderNames        []string     `json:"headerNames,omitempty"`
+	PluginIDs          []string     `json:"pluginIds,omitempty"`
+	CreatedAt          int64        `json:"createdAt,omitempty"`
+	UpdatedAt          int64        `json:"updatedAt,omitempty"`
 }
 
 // MCPServerSpec is the write input of the MCP management tools.
 type MCPServerSpec struct {
-	ID               string
-	NewID            string
-	Label            string
-	URL              string
-	AuthMode         string
-	OAuthClientName  *string
-	TimeoutMs        int64
-	MaxResponseBytes int64
-	Enabled          *bool
-	Headers          []HeaderView
-	PluginIDs        []string
+	ID                 string
+	NewID              string
+	Label              string
+	URL                string
+	AuthMode           string
+	OAuthClientProfile *string
+	TimeoutMs          int64
+	MaxResponseBytes   int64
+	Enabled            *bool
+	Headers            []HeaderView
+	PluginIDs          []string
 }
 
 // MCPAccountView is the model-visible MCP account row: login state only.

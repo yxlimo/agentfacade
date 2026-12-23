@@ -12,6 +12,7 @@ import (
 	"connectrpc.com/connect"
 
 	adminv1 "agentfacade/gen/agentfacade/admin/v1"
+	"agentfacade/internal/mcpoauth/profile"
 	"agentfacade/internal/store"
 )
 
@@ -38,16 +39,17 @@ func (s *service) mcpStoreOf() mcpStore {
 }
 
 const (
-	codeMcpServerIDInvalid       = "MCP_SERVER_ID_INVALID"
-	codeMcpServerAlreadyExists   = "MCP_SERVER_ALREADY_EXISTS"
-	codeMcpServerNotFound        = "MCP_SERVER_NOT_FOUND"
-	codeMcpServerLabelInvalid    = "MCP_SERVER_LABEL_INVALID"
-	codeMcpServerURLInvalid      = "MCP_SERVER_URL_INVALID"
-	codeMcpServerAuthModeInvalid = "MCP_SERVER_AUTH_MODE_INVALID"
-	codeMcpServerTimeoutInvalid  = "MCP_SERVER_TIMEOUT_INVALID"
-	codeMcpServerMaxBytesInvalid = "MCP_SERVER_MAX_BYTES_INVALID"
-	codeMcpServerWriteFailed     = "MCP_SERVER_WRITE_FAILED"
-	codeMcpServerIDImmutable     = "MCP_SERVER_ID_IMMUTABLE"
+	codeMcpServerIDInvalid                 = "MCP_SERVER_ID_INVALID"
+	codeMcpServerAlreadyExists             = "MCP_SERVER_ALREADY_EXISTS"
+	codeMcpServerNotFound                  = "MCP_SERVER_NOT_FOUND"
+	codeMcpServerLabelInvalid              = "MCP_SERVER_LABEL_INVALID"
+	codeMcpServerURLInvalid                = "MCP_SERVER_URL_INVALID"
+	codeMcpServerAuthModeInvalid           = "MCP_SERVER_AUTH_MODE_INVALID"
+	codeMcpServerTimeoutInvalid            = "MCP_SERVER_TIMEOUT_INVALID"
+	codeMcpServerMaxBytesInvalid           = "MCP_SERVER_MAX_BYTES_INVALID"
+	codeMcpServerWriteFailed               = "MCP_SERVER_WRITE_FAILED"
+	codeMcpServerOAuthClientProfileInvalid = "MCP_SERVER_OAUTH_CLIENT_PROFILE_INVALID"
+	codeMcpServerIDImmutable               = "MCP_SERVER_ID_IMMUTABLE"
 )
 
 const (
@@ -79,24 +81,28 @@ func validMcpServerID(id string) bool {
 	return true
 }
 
-// normalizeOAuthClientNameField stores the persisted default for a blank name so the column never holds an empty client_name
-func normalizeOAuthClientNameField(name string) string {
-	if strings.TrimSpace(name) == "" {
-		return store.DefaultOAuthClientName
+// validateOAuthClientProfileField maps a caller-supplied profile onto
+// its persisted id: blank means the default profile and any other value
+// must be one of the built-in profiles, because the gateway can only
+// simulate clients it actually defines.
+func validateOAuthClientProfileField(raw string) (string, error) {
+	normalized, err := profile.Normalize(raw)
+	if err != nil {
+		return "", adminErr(codeMcpServerOAuthClientProfileInvalid, connect.CodeInvalidArgument,
+			fmt.Sprintf("oauth_client_profile %q is not a built-in profile", strings.TrimSpace(raw)))
 	}
-	return strings.TrimSpace(name)
+	return normalized, nil
 }
-
 func mcpServerToProto(r store.McpServerRow) *adminv1.McpServer {
 	out := &adminv1.McpServer{
-		Id:               r.ID,
-		Label:            r.Label,
-		Url:              r.URL,
-		AuthMode:         r.AuthMode,
-		OauthClientName:  r.OAuthClientName,
-		TimeoutMs:        r.TimeoutMs,
-		MaxResponseBytes: r.MaxResponseBytes,
-		Enabled:          r.Enabled,
+		Id:                 r.ID,
+		Label:              r.Label,
+		Url:                r.URL,
+		AuthMode:           r.AuthMode,
+		OauthClientProfile: r.OAuthClientProfile,
+		TimeoutMs:          r.TimeoutMs,
+		MaxResponseBytes:   r.MaxResponseBytes,
+		Enabled:            r.Enabled,
 		// Kept for wire compatibility; no row is builtin any more because
 		// web tools are not an MCP server
 		Builtin:   r.Builtin,
@@ -337,12 +343,16 @@ func (s *service) AddMcpServer(
 		templates = []headerTemplate{{Name: "Authorization", Value: "Bearer {api-key}"}}
 	}
 	pluginIDs := normalizeMcpPluginIDs(req.Msg.GetPluginIds())
+	oauthProfile, err := validateOAuthClientProfileField(req.Msg.GetOauthClientProfile())
+	if err != nil {
+		return nil, err
+	}
 	now := time.Now().UTC()
 	row := store.McpServerRow{
 		ID: id, Label: label, URL: endpoint, AuthMode: authMode,
 		TimeoutMs: timeout, MaxResponseBytes: maxBytes, Enabled: enabled,
 		Headers: serializeHeaders(templates), PluginIDs: pluginIDs,
-		OAuthClientName: normalizeOAuthClientNameField(req.Msg.GetOauthClientName()), CreatedAt: now, UpdatedAt: now,
+		OAuthClientProfile: oauthProfile, CreatedAt: now, UpdatedAt: now,
 	}
 	if err := st.InsertMcpServer(ctx, row); err != nil {
 		lower := strings.ToLower(err.Error())
@@ -420,8 +430,12 @@ func (s *service) UpdateMcpServer(
 	row.Label = label
 	row.URL = endpoint
 	row.AuthMode = authMode
-	if req.Msg.OauthClientName != nil {
-		row.OAuthClientName = normalizeOAuthClientNameField(*req.Msg.OauthClientName)
+	if req.Msg.OauthClientProfile != nil {
+		oauthProfile, err := validateOAuthClientProfileField(*req.Msg.OauthClientProfile)
+		if err != nil {
+			return nil, err
+		}
+		row.OAuthClientProfile = oauthProfile
 	}
 	row.TimeoutMs = timeout
 	row.MaxResponseBytes = maxBytes

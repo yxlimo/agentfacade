@@ -247,6 +247,10 @@ type Server struct {
 	// httpapi never reads the login store itself and never echoes the query.
 	// Nil means the route answers 503.
 	MCPOAuthCallback func(ctx context.Context, cb mcp.OAuthCallback) (int, string)
+	// MCPOAuthActiveCallbackPath reports whether a pending non-default
+	// profile login currently owns the given path (the fixed /callback);
+	// nil keeps that path on the ordinary 404 fallthrough
+	MCPOAuthActiveCallbackPath func(path string) bool
 	// PanelDist, when non-empty, is the built panel directory (web/dist)
 	// served under /admin/ — the TS staticMiddleware face. Empty → no
 	// panel routes at all: /admin/* falls to the 404 catch-all, exactly
@@ -359,6 +363,7 @@ func (s *Server) pipe() *pipeline.Pipe {
 func (s *Server) Handler() http.Handler {
 	r := chi.NewRouter()
 	r.Use(requestLogger(s.logger()))
+	r.Use(s.profileOAuthCallback)
 	r.Get("/health", s.handleHealth)
 	r.Get("/v1/models", s.modelsRoot)
 	// Public MCP discovery list: deliberately outside the gateway gate because
@@ -452,6 +457,21 @@ func (s *Server) Handler() http.Handler {
 	}
 	r.NotFound(s.notFound)
 	return r
+}
+
+// profileOAuthCallback hands a GET request to the shared OAuth callback
+// handler only while a pending non-default profile login owns that path
+// (the fixed /callback a simulated client was registered with). When no
+// login is pending the path is not a route at all, so it falls through
+// to the ordinary dispatch and its 404 instead of staying exposed.
+func (s *Server) profileOAuthCallback(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && s.MCPOAuthActiveCallbackPath != nil && s.MCPOAuthActiveCallbackPath(r.URL.Path) {
+			s.mcpOAuthCallback(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // mcpOAuthCallback is the public browser return leg of an MCP OAuth login.

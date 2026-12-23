@@ -63,36 +63,36 @@ func headerViewsToAdmin(in []agentchat.HeaderView) []admin.AgentHeaderView {
 
 func agentMCPServerViewFromAdmin(v admin.AgentMCPServerView) agentchat.MCPServerView {
 	return agentchat.MCPServerView{
-		ID:               v.ID,
-		Label:            v.Label,
-		URL:              v.URL,
-		AuthMode:         v.AuthMode,
-		OAuthClientName:  v.OAuthClientName,
-		TimeoutMs:        v.TimeoutMs,
-		MaxResponseBytes: v.MaxResponseBytes,
-		Enabled:          v.Enabled,
-		Builtin:          v.Builtin,
-		Headers:          headerViewsFromAdmin(v.Headers),
-		HeaderNames:      append([]string(nil), v.HeaderNames...),
-		PluginIDs:        append([]string(nil), v.PluginIDs...),
-		CreatedAt:        v.CreatedAt,
-		UpdatedAt:        v.UpdatedAt,
+		ID:                 v.ID,
+		Label:              v.Label,
+		URL:                v.URL,
+		AuthMode:           v.AuthMode,
+		OAuthClientProfile: v.OAuthClientProfile,
+		TimeoutMs:          v.TimeoutMs,
+		MaxResponseBytes:   v.MaxResponseBytes,
+		Enabled:            v.Enabled,
+		Builtin:            v.Builtin,
+		Headers:            headerViewsFromAdmin(v.Headers),
+		HeaderNames:        append([]string(nil), v.HeaderNames...),
+		PluginIDs:          append([]string(nil), v.PluginIDs...),
+		CreatedAt:          v.CreatedAt,
+		UpdatedAt:          v.UpdatedAt,
 	}
 }
 
 func agentMCPServerSpecToAdmin(spec agentchat.MCPServerSpec) admin.AgentMCPServerSpec {
 	return admin.AgentMCPServerSpec{
-		ID:               spec.ID,
-		NewID:            spec.NewID,
-		Label:            spec.Label,
-		URL:              spec.URL,
-		AuthMode:         spec.AuthMode,
-		OAuthClientName:  spec.OAuthClientName,
-		TimeoutMs:        spec.TimeoutMs,
-		MaxResponseBytes: spec.MaxResponseBytes,
-		Enabled:          spec.Enabled,
-		Headers:          headerViewsToAdmin(spec.Headers),
-		PluginIDs:        spec.PluginIDs,
+		ID:                 spec.ID,
+		NewID:              spec.NewID,
+		Label:              spec.Label,
+		URL:                spec.URL,
+		AuthMode:           spec.AuthMode,
+		OAuthClientProfile: spec.OAuthClientProfile,
+		TimeoutMs:          spec.TimeoutMs,
+		MaxResponseBytes:   spec.MaxResponseBytes,
+		Enabled:            spec.Enabled,
+		Headers:            headerViewsToAdmin(spec.Headers),
+		PluginIDs:          spec.PluginIDs,
 	}
 }
 

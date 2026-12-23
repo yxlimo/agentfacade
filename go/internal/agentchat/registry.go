@@ -514,7 +514,7 @@ func (s *Service) registerMCPAdminTools(reg *Registry) {
 		Description: "Register a new MCP server. Sensitive headers must use a reference template such as {api-key} or Bearer {api-key}, never literal credentials.",
 		Schema: json.RawMessage(`{"type":"object","properties":{
 			"id":{"type":"string"},"label":{"type":"string"},"url":{"type":"string"},
-			"authMode":{"type":"string","enum":["api_key","oauth"]},"oauthClientName":{"type":"string"},
+			"authMode":{"type":"string","enum":["api_key","oauth"]},"oauthClientProfile":{"type":"string","enum":["default","opencode","claude-code"]},
 			"timeoutMs":{"type":"integer"},"maxResponseBytes":{"type":"integer"},
 			"enabled":{"type":"boolean"},"headers":` + headerSchema + `,
 			"pluginIds":{"type":"array","items":{"type":"string"}}
@@ -538,7 +538,7 @@ func (s *Service) registerMCPAdminTools(reg *Registry) {
 		Description: "Update an MCP server; omitted fields keep their current values. Headers and pluginIds cannot be changed through this tool.",
 		Schema: json.RawMessage(`{"type":"object","properties":{
 			"id":{"type":"string"},"newId":{"type":"string"},"label":{"type":"string"},"url":{"type":"string"},
-			"authMode":{"type":"string","enum":["api_key","oauth"]},"oauthClientName":{"type":"string"},
+			"authMode":{"type":"string","enum":["api_key","oauth"]},"oauthClientProfile":{"type":"string","enum":["default","opencode","claude-code"]},
 			"timeoutMs":{"type":"integer"},"maxResponseBytes":{"type":"integer"},
 			"enabled":{"type":"boolean"}
 		},"required":["id"]}`),
@@ -588,17 +588,17 @@ func (s *Service) registerMCPAdminTools(reg *Registry) {
 }
 
 type mcpSpecArgs struct {
-	ID               string       `json:"id"`
-	NewID            string       `json:"newId"`
-	Label            string       `json:"label"`
-	URL              string       `json:"url"`
-	AuthMode         string       `json:"authMode"`
-	TimeoutMs        int64        `json:"timeoutMs"`
-	OAuthClientName  *string      `json:"oauthClientName"`
-	MaxResponseBytes int64        `json:"maxResponseBytes"`
-	Enabled          *bool        `json:"enabled"`
-	Headers          []HeaderView `json:"headers"`
-	PluginIDs        []string     `json:"pluginIds"`
+	ID                 string       `json:"id"`
+	NewID              string       `json:"newId"`
+	Label              string       `json:"label"`
+	URL                string       `json:"url"`
+	AuthMode           string       `json:"authMode"`
+	TimeoutMs          int64        `json:"timeoutMs"`
+	OAuthClientProfile *string      `json:"oauthClientProfile"`
+	MaxResponseBytes   int64        `json:"maxResponseBytes"`
+	Enabled            *bool        `json:"enabled"`
+	Headers            []HeaderView `json:"headers"`
+	PluginIDs          []string     `json:"pluginIds"`
 }
 
 func decodeMCPServerSpec(raw json.RawMessage) (MCPServerSpec, error) {
@@ -606,22 +606,22 @@ func decodeMCPServerSpec(raw json.RawMessage) (MCPServerSpec, error) {
 	if err := decodeArgs(raw, &in); err != nil {
 		return MCPServerSpec{}, err
 	}
-	if in.OAuthClientName != nil {
-		trimmed := strings.TrimSpace(*in.OAuthClientName)
-		in.OAuthClientName = &trimmed
+	if in.OAuthClientProfile != nil {
+		trimmed := strings.TrimSpace(*in.OAuthClientProfile)
+		in.OAuthClientProfile = &trimmed
 	}
 	return MCPServerSpec{
-		ID:               strings.TrimSpace(in.ID),
-		NewID:            strings.TrimSpace(in.NewID),
-		Label:            strings.TrimSpace(in.Label),
-		URL:              strings.TrimSpace(in.URL),
-		AuthMode:         strings.TrimSpace(in.AuthMode),
-		OAuthClientName:  in.OAuthClientName,
-		TimeoutMs:        in.TimeoutMs,
-		MaxResponseBytes: in.MaxResponseBytes,
-		Enabled:          in.Enabled,
-		Headers:          in.Headers,
-		PluginIDs:        in.PluginIDs,
+		ID:                 strings.TrimSpace(in.ID),
+		NewID:              strings.TrimSpace(in.NewID),
+		Label:              strings.TrimSpace(in.Label),
+		URL:                strings.TrimSpace(in.URL),
+		AuthMode:           strings.TrimSpace(in.AuthMode),
+		OAuthClientProfile: in.OAuthClientProfile,
+		TimeoutMs:          in.TimeoutMs,
+		MaxResponseBytes:   in.MaxResponseBytes,
+		Enabled:            in.Enabled,
+		Headers:            in.Headers,
+		PluginIDs:          in.PluginIDs,
 	}, nil
 }
 

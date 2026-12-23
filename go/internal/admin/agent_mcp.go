@@ -24,20 +24,20 @@ type AgentHeaderView struct {
 
 // AgentMCPServerView is the model-visible view of one MCP server.
 type AgentMCPServerView struct {
-	ID               string            `json:"id"`
-	Label            string            `json:"label"`
-	URL              string            `json:"url"`
-	AuthMode         string            `json:"authMode,omitempty"`
-	OAuthClientName  string            `json:"oauthClientName,omitempty"`
-	TimeoutMs        int64             `json:"timeoutMs,omitempty"`
-	MaxResponseBytes int64             `json:"maxResponseBytes,omitempty"`
-	Enabled          bool              `json:"enabled"`
-	Builtin          bool              `json:"builtin,omitempty"`
-	Headers          []AgentHeaderView `json:"headers,omitempty"`
-	HeaderNames      []string          `json:"headerNames,omitempty"`
-	PluginIDs        []string          `json:"pluginIds,omitempty"`
-	CreatedAt        int64             `json:"createdAt,omitempty"`
-	UpdatedAt        int64             `json:"updatedAt,omitempty"`
+	ID                 string            `json:"id"`
+	Label              string            `json:"label"`
+	URL                string            `json:"url"`
+	AuthMode           string            `json:"authMode,omitempty"`
+	OAuthClientProfile string            `json:"oauthClientProfile,omitempty"`
+	TimeoutMs          int64             `json:"timeoutMs,omitempty"`
+	MaxResponseBytes   int64             `json:"maxResponseBytes,omitempty"`
+	Enabled            bool              `json:"enabled"`
+	Builtin            bool              `json:"builtin,omitempty"`
+	Headers            []AgentHeaderView `json:"headers,omitempty"`
+	HeaderNames        []string          `json:"headerNames,omitempty"`
+	PluginIDs          []string          `json:"pluginIds,omitempty"`
+	CreatedAt          int64             `json:"createdAt,omitempty"`
+	UpdatedAt          int64             `json:"updatedAt,omitempty"`
 }
 
 // AgentMCPServerSpec is the agent-chat write input for MCP servers.
@@ -47,13 +47,13 @@ type AgentMCPServerSpec struct {
 	Label    string
 	URL      string
 	AuthMode string
-	// OAuthClientName nil means omitted (keep stored value on update); a non-nil empty string resets it to the persisted default name
-	OAuthClientName  *string
-	TimeoutMs        int64
-	MaxResponseBytes int64
-	Enabled          *bool
-	Headers          []AgentHeaderView
-	PluginIDs        []string
+	// OAuthClientProfile nil means omitted (keep stored value on update); a non-nil empty string resets it to the default profile
+	OAuthClientProfile *string
+	TimeoutMs          int64
+	MaxResponseBytes   int64
+	Enabled            *bool
+	Headers            []AgentHeaderView
+	PluginIDs          []string
 }
 
 func sensitiveHeaderName(name string) bool {
@@ -109,18 +109,18 @@ func validateAgentHeaders(headers []AgentHeaderView) error {
 
 func agentViewFromProto(srv *adminv1.McpServer) AgentMCPServerView {
 	view := AgentMCPServerView{
-		ID:               srv.GetId(),
-		Label:            srv.GetLabel(),
-		URL:              srv.GetUrl(),
-		AuthMode:         srv.GetAuthMode(),
-		OAuthClientName:  srv.GetOauthClientName(),
-		TimeoutMs:        srv.GetTimeoutMs(),
-		MaxResponseBytes: srv.GetMaxResponseBytes(),
-		Enabled:          srv.GetEnabled(),
-		Builtin:          srv.GetBuiltin(),
-		PluginIDs:        append([]string(nil), srv.GetPluginIds()...),
-		CreatedAt:        srv.GetCreatedAt(),
-		UpdatedAt:        srv.GetUpdatedAt(),
+		ID:                 srv.GetId(),
+		Label:              srv.GetLabel(),
+		URL:                srv.GetUrl(),
+		AuthMode:           srv.GetAuthMode(),
+		OAuthClientProfile: srv.GetOauthClientProfile(),
+		TimeoutMs:          srv.GetTimeoutMs(),
+		MaxResponseBytes:   srv.GetMaxResponseBytes(),
+		Enabled:            srv.GetEnabled(),
+		Builtin:            srv.GetBuiltin(),
+		PluginIDs:          append([]string(nil), srv.GetPluginIds()...),
+		CreatedAt:          srv.GetCreatedAt(),
+		UpdatedAt:          srv.GetUpdatedAt(),
 	}
 	for _, h := range srv.GetHeaders() {
 		if h == nil || h.GetName() == "" {
@@ -158,9 +158,10 @@ func protoHeadersOf(headers []AgentHeaderView) []*adminv1.HeaderTemplate {
 }
 
 // oauthClientNameValue dereferences the optional spec field; nil on add stores the persisted default name
-func oauthClientNameValue(p *string) string {
+// oauthClientProfileValue dereferences the optional spec field; nil on add stores the default profile
+func oauthClientProfileValue(p *string) string {
 	if p == nil {
-		return store.DefaultOAuthClientName
+		return store.DefaultOAuthClientProfile
 	}
 	return strings.TrimSpace(*p)
 }
@@ -172,16 +173,16 @@ func (s *service) AgentAddMcpServer(ctx context.Context, spec AgentMCPServerSpec
 		return AgentMCPServerView{}, err
 	}
 	resp, err := s.AddMcpServer(ctx, connect.NewRequest(&adminv1.AddMcpServerRequest{
-		Id:               spec.ID,
-		Label:            spec.Label,
-		Url:              spec.URL,
-		AuthMode:         spec.AuthMode,
-		OauthClientName:  oauthClientNameValue(spec.OAuthClientName),
-		TimeoutMs:        spec.TimeoutMs,
-		MaxResponseBytes: spec.MaxResponseBytes,
-		Enabled:          spec.Enabled,
-		Headers:          protoHeadersOf(spec.Headers),
-		PluginIds:        spec.PluginIDs,
+		Id:                 spec.ID,
+		Label:              spec.Label,
+		Url:                spec.URL,
+		AuthMode:           spec.AuthMode,
+		OauthClientProfile: oauthClientProfileValue(spec.OAuthClientProfile),
+		TimeoutMs:          spec.TimeoutMs,
+		MaxResponseBytes:   spec.MaxResponseBytes,
+		Enabled:            spec.Enabled,
+		Headers:            protoHeadersOf(spec.Headers),
+		PluginIds:          spec.PluginIDs,
 	}))
 	if err != nil {
 		return AgentMCPServerView{}, err
@@ -237,9 +238,9 @@ func (s *service) AgentUpdateMcpServer(ctx context.Context, id string, spec Agen
 		MaxResponseBytes: maxBytesReq,
 		Enabled:          spec.Enabled,
 	}
-	if spec.OAuthClientName != nil {
-		name := strings.TrimSpace(*spec.OAuthClientName)
-		req.OauthClientName = &name
+	if spec.OAuthClientProfile != nil {
+		profileValue := strings.TrimSpace(*spec.OAuthClientProfile)
+		req.OauthClientProfile = &profileValue
 	}
 	if next := strings.TrimSpace(spec.NewID); next != "" && next != id {
 		req.NewId = &next

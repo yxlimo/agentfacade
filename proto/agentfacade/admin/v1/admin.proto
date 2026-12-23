@@ -895,8 +895,8 @@ message McpServer {
   // Gateway-local path clients call: /mcp/{id}
   string endpoint = 13;
   UpstreamState state = 14;
-  // OAuth client name reported as client_name during dynamic client registration; persisted non-empty with gateway default AgentFacade
-  string oauth_client_name = 15;
+  // Built-in OAuth client profile (default, opencode or claude-code) driving client_name and the redirect URI during dynamic registration; persisted non-empty
+  string oauth_client_profile = 15;
 }
 
 message ListMcpServersRequest {}
@@ -922,8 +922,8 @@ message AddMcpServerRequest {
   optional bool enabled = 7;
   repeated HeaderTemplate headers = 8;
   repeated string plugin_ids = 9;
-  // OAuth client name for dynamic client registration; empty is normalized to the persisted default AgentFacade
-  string oauth_client_name = 10;
+  // Built-in OAuth client profile for dynamic client registration; empty is normalized to default
+  string oauth_client_profile = 10;
 }
 
 message AddMcpServerResponse {
@@ -945,8 +945,8 @@ message UpdateMcpServerRequest {
   optional bool enabled = 7;
   // rename target for built-in servers; absent leaves the id untouched
   optional string new_id = 8;
-  // OAuth client name for dynamic client registration; absent keeps the current name, explicit empty resets it to the persisted default AgentFacade
-  optional string oauth_client_name = 9;
+  // Built-in OAuth client profile for dynamic client registration; absent keeps the current profile, explicit empty resets it to default
+  optional string oauth_client_profile = 9;
 }
 
 message UpdateMcpServerResponse {

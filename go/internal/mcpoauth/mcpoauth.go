@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"agentfacade/internal/mcpoauth/profile"
 	"agentfacade/internal/oauth"
 	"agentfacade/internal/store"
 )
@@ -115,6 +116,10 @@ type Service struct {
 	client              *http.Client
 	now                 func() time.Time
 	loopbackRedirectURI string
+	// activeMu guards activeCallbacks, the in-memory table of pending
+	// non-default profile logins whose fixed /callback route is live
+	activeMu        sync.Mutex
+	activeCallbacks map[string]activeCallback
 }
 
 // NewService builds a Service from opts
@@ -131,7 +136,7 @@ func NewService(opts Options) *Service {
 	if cfg == nil {
 		cfg = func(_ context.Context, key string) string { return os.Getenv(key) }
 	}
-	return &Service{store: opts.Store, config: cfg, client: client, now: now, loopbackRedirectURI: strings.TrimSpace(opts.LoopbackRedirectURI)}
+	return &Service{store: opts.Store, config: cfg, client: client, now: now, loopbackRedirectURI: strings.TrimSpace(opts.LoopbackRedirectURI), activeCallbacks: map[string]activeCallback{}}
 }
 
 // loopbackRedirect is the configured explicit-port fallback, or the
@@ -141,6 +146,72 @@ func (s *Service) loopbackRedirect() string {
 		return strings.TrimSpace(s.loopbackRedirectURI)
 	}
 	return loopbackRedirectURI
+}
+
+// activeCallback is one pending non-default profile login: the fixed
+// callback path it keeps live and when that liveness expires.
+type activeCallback struct {
+	path      string
+	expiresAt time.Time
+}
+
+// registerActiveCallback marks one pending login's callback path live
+// until expiresAt; registering the same state again replaces its entry.
+func (s *Service) registerActiveCallback(path, state string, expiresAt time.Time) {
+	if s == nil || strings.TrimSpace(path) == "" || strings.TrimSpace(state) == "" {
+		return
+	}
+	s.activeMu.Lock()
+	defer s.activeMu.Unlock()
+	if s.activeCallbacks == nil {
+		s.activeCallbacks = map[string]activeCallback{}
+	}
+	s.activeCallbacks[state] = activeCallback{path: path, expiresAt: expiresAt}
+}
+
+// unregisterActiveCallback drops one pending login by state, leaving any
+// other concurrent login on the same path untouched.
+func (s *Service) unregisterActiveCallback(state string) {
+	if s == nil || strings.TrimSpace(state) == "" {
+		return
+	}
+	s.activeMu.Lock()
+	defer s.activeMu.Unlock()
+	delete(s.activeCallbacks, state)
+}
+
+// ActiveCallbackPath reports whether any live pending login currently
+// owns the given callback path. Expired entries are pruned on sight so a
+// stale login can never keep /callback exposed past its login window.
+func (s *Service) ActiveCallbackPath(path string) bool {
+	if s == nil || strings.TrimSpace(path) == "" {
+		return false
+	}
+	s.activeMu.Lock()
+	defer s.activeMu.Unlock()
+	now := s.now()
+	for state, entry := range s.activeCallbacks {
+		if !now.Before(entry.expiresAt) {
+			delete(s.activeCallbacks, state)
+			continue
+		}
+		if entry.path == path {
+			return true
+		}
+	}
+	return false
+}
+
+// loopbackPort extracts the listen port from the loopback fallback URI
+// so a simulated client's fixed callback lands on this gateway. It
+// comes from loopbackRedirect, whose own default carries port 6450 when
+// the wiring supplied none, so the profile logic needs no port constant.
+func loopbackPort(loopbackURI string) string {
+	u, err := url.Parse(strings.TrimSpace(loopbackURI))
+	if err != nil {
+		return ""
+	}
+	return u.Port()
 }
 
 // oauthFor builds the protocol adapter for one operation together with
@@ -268,6 +339,8 @@ type Ticket struct {
 	CodeChallenge                string `json:"codeChallenge"`
 	IssRequired                  bool   `json:"issRequired"`
 	AuthorizationHandoffEndpoint string `json:"authorizationHandoffEndpoint"`
+	// Profile is the built-in client profile this login was begun under
+	Profile string `json:"profile,omitempty"`
 }
 
 // TicketMap flattens the ticket into the map shape the admin login Poll
@@ -333,8 +406,9 @@ type BeginRequest struct {
 	// Challenge is an explicit scope request from the caller context;
 	// empty means the minimal-scope rule over the resource metadata
 	Challenge string
-	// ClientName is the per-server persisted oauth client name for dynamic client registration; callers pass the normalized non-empty value
-	ClientName string
+	// ClientProfile is the per-server built-in OAuth client profile id;
+	// empty resolves to the default profile inside Begin
+	ClientProfile string
 }
 
 // BeginResult is one started login: the URL to open plus the ticket the
@@ -357,6 +431,8 @@ type clientRegistration struct {
 	// registered with; a row without it (written before this field existed)
 	// never matches and is replaced by a fresh registration
 	RedirectURI string `json:"redirectUri,omitempty"`
+	// Profile binds the cached client to the built-in profile it was registered under; a row without it never matches
+	Profile string `json:"profile,omitempty"`
 	// ClientName binds the cached client to the client_name it was registered with; an absent value never matches a normalized name
 	ClientName string `json:"clientName,omitempty"`
 }
@@ -400,12 +476,20 @@ func (s *Service) Begin(ctx context.Context, req BeginRequest) (BeginResult, err
 	tokenEndpoint, _ := meta["token_endpoint"].(string)
 	handoffEndpoint, _ := meta["authorization_handoff_endpoint"].(string)
 	handoffEndpoint = strings.TrimSpace(handoffEndpoint)
+	// A simulated client's allowlist pins both its client_name and a
+	// fixed loopback callback shape, so a non-default profile overrides
+	// the panel origin and any configured redirect URI outright
+	profileDef, _ := profile.Lookup(req.ClientProfile)
 	redirectURI := originRedirect
-	if redirectURI == "" {
-		redirectURI = configured
-	}
-	if redirectURI == "" && handoffEndpoint != "" {
-		redirectURI = s.loopbackRedirect()
+	if profileDef.HasFixedCallback() {
+		redirectURI = profileDef.RedirectURI(loopbackPort(s.loopbackRedirect()))
+	} else {
+		if redirectURI == "" {
+			redirectURI = configured
+		}
+		if redirectURI == "" && handoffEndpoint != "" {
+			redirectURI = s.loopbackRedirect()
+		}
 	}
 	if redirectURI == "" {
 		return BeginResult{}, fail("config", msgNoCallback)
@@ -413,7 +497,7 @@ func (s *Service) Begin(ctx context.Context, req BeginRequest) (BeginResult, err
 	if authorizationEndpoint == "" || tokenEndpoint == "" {
 		return BeginResult{}, fail("metadata", msgNoEndpoints)
 	}
-	registration, err := s.clientRegistration(ctx, req.AccountID, issuer, meta, redirectURI, req.ClientName)
+	registration, err := s.clientRegistration(ctx, req.AccountID, issuer, meta, redirectURI, profileDef)
 	if err != nil {
 		return BeginResult{}, err
 	}
@@ -436,6 +520,11 @@ func (s *Service) Begin(ctx context.Context, req BeginRequest) (BeginResult, err
 	if err != nil {
 		return BeginResult{}, err
 	}
+	if profileDef.HasFixedCallback() {
+		// Keep the fixed /callback route live only while this login is
+		// pending, so the simulated client's callback can land here
+		s.registerActiveCallback(profile.CallbackPath, state, s.now().Add(LoginWindowMs*time.Millisecond))
+	}
 	ticket := Ticket{
 		State:                        state,
 		Verifier:                     pkce.Verifier,
@@ -452,6 +541,7 @@ func (s *Service) Begin(ctx context.Context, req BeginRequest) (BeginResult, err
 		CodeChallenge:                pkce.Challenge,
 		IssRequired:                  meta["authorization_response_iss_parameter_supported"] == true,
 		AuthorizationHandoffEndpoint: handoffEndpoint,
+		Profile:                      profileDef.ID,
 	}
 	return BeginResult{
 		Method:           "browser",
@@ -484,8 +574,9 @@ func oauthFailure(err error) string {
 
 // clientRegistration resolves the client identity in the plugin's
 // priority order: preconfigured, cached per account+issuer, CIMD, DCR
-func (s *Service) clientRegistration(ctx context.Context, accountID, issuer string, meta map[string]any, redirectURI, clientName string) (clientRegistration, error) {
-	// The caller passes the already-normalized persisted name; it is used as given and binds the cached registration below
+func (s *Service) clientRegistration(ctx context.Context, accountID, issuer string, meta map[string]any, redirectURI string, def profile.Definition) (clientRegistration, error) {
+	// The profile is the single source of the client_name and client_uri
+	// a registration presents; the caller never supplies a free-form name
 	configuredID := strings.TrimSpace(s.config(ctx, "MCP_OAUTH_CLIENT_ID"))
 	configuredSecret := strings.TrimSpace(s.config(ctx, "MCP_OAUTH_CLIENT_SECRET"))
 	if configuredID != "" {
@@ -493,14 +584,16 @@ func (s *Service) clientRegistration(ctx context.Context, accountID, issuer stri
 		// registered this redirect URI on the authorization server
 		return clientRegistration{ClientID: configuredID, ClientSecret: configuredSecret, Issuer: issuer}, nil
 	}
-	if stored, ok := s.loadClientRegistration(ctx, accountID, issuer, redirectURI, clientName); ok {
+	if stored, ok := s.loadClientRegistration(ctx, accountID, issuer, redirectURI, def); ok {
 		// A cached registration is an issuer-bound identity the server
 		// already knows, so re-registering would only churn clients
 		return stored, nil
 	}
 	metadataURL := strings.TrimSpace(s.config(ctx, "MCP_OAUTH_CLIENT_METADATA_URL"))
-	if clientName == store.DefaultOAuthClientName && meta["client_id_metadata_document_supported"] == true && metadataURL != "" {
-		// A per-server custom name skips CIMD because the metadata document identity cannot carry it; the gateway default name keeps the pre-existing CIMD path
+	if def.IsDefault() && meta["client_id_metadata_document_supported"] == true && metadataURL != "" {
+		// Only the default profile keeps CIMD because the metadata
+		// document identity cannot carry a simulated client's name and
+		// fixed callback; the gateway default name keeps the pre-existing CIMD path
 		// CIMD: the client identity is the metadata document URL itself
 		return clientRegistration{ClientID: metadataURL, Issuer: issuer}, nil
 	}
@@ -512,13 +605,18 @@ func (s *Service) clientRegistration(ctx context.Context, accountID, issuer stri
 	if configuredSecret != "" {
 		authMethod = "client_secret_post"
 	}
+	extra := map[string]string{}
+	if def.ClientURI != "" {
+		extra["client_uri"] = def.ClientURI
+	}
 	registered, err := s.oauthFor().RegisterClient(ctx, oauth.RegistrationRequest{
 		RegistrationURL: endpoint,
 		RedirectURI:     redirectURI,
-		ClientName:      clientName,
+		ClientName:      def.ClientName,
 		AuthMethod:      authMethod,
 		GrantTypes:      []string{"authorization_code", "refresh_token"},
 		ResponseTypes:   []string{"code"},
+		ExtraMetadata:   extra,
 	})
 	if err != nil {
 		return clientRegistration{}, fail("client_registration", msgRegisterFailed)
@@ -532,13 +630,14 @@ func (s *Service) clientRegistration(ctx context.Context, accountID, issuer stri
 		AuthMethod:   registered.AuthMethod,
 		Issuer:       issuer,
 		RedirectURI:  redirectURI,
-		ClientName:   clientName,
+		ClientName:   def.ClientName,
+		Profile:      def.ID,
 	}
 	s.saveClientRegistration(ctx, accountID, record)
 	return record, nil
 }
 
-func (s *Service) loadClientRegistration(ctx context.Context, accountID, issuer, redirectURI, clientName string) (clientRegistration, bool) {
+func (s *Service) loadClientRegistration(ctx context.Context, accountID, issuer, redirectURI string, def profile.Definition) (clientRegistration, bool) {
 	if s.store == nil {
 		return clientRegistration{}, false
 	}
@@ -563,8 +662,15 @@ func (s *Service) loadClientRegistration(ctx context.Context, accountID, issuer,
 	if strings.TrimSpace(record.RedirectURI) != strings.TrimSpace(redirectURI) {
 		return clientRegistration{}, false
 	}
-	// The client name binds exactly: a client registered under another name (or a legacy row with none) misses and is re-registered
-	if record.ClientName != clientName {
+	// The profile binds exactly: a client registered under another
+	// profile (or a legacy row that recorded none) misses the cache and
+	// is re-registered, because the upstream allowlist keyed on that
+	// profile's client_name may not know this identity
+	if record.Profile == "" || record.Profile != def.ID {
+		return clientRegistration{}, false
+	}
+	// The client name binds exactly too: a client registered under another name (or a legacy row with none) misses and is re-registered
+	if record.ClientName != def.ClientName {
 		return clientRegistration{}, false
 	}
 	if record.ClientID == "" {
@@ -603,7 +709,18 @@ type PollResult struct {
 
 // Poll advances one pending login by one round, falling back to the
 // handoff endpoint when no callback has landed yet
+// Poll advances one pending login and, once the login reaches a
+// terminal verdict, retires its fixed callback path so /callback stops
+// being exposed for a login that is already over
 func (s *Service) Poll(ctx context.Context, req PollRequest) (PollResult, error) {
+	result, err := s.pollOnce(ctx, req)
+	if err == nil && (result.State == "approved" || result.State == "failed") {
+		s.unregisterActiveCallback(req.Ticket.State)
+	}
+	return result, err
+}
+
+func (s *Service) pollOnce(ctx context.Context, req PollRequest) (PollResult, error) {
 	ticket := req.Ticket
 	var callback *Callback
 	if req.Callback != nil {

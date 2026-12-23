@@ -5553,10 +5553,10 @@ type McpServer struct {
 	// Gateway-local path clients call: /mcp/{id}
 	Endpoint string        `protobuf:"bytes,13,opt,name=endpoint,proto3" json:"endpoint,omitempty"`
 	State    UpstreamState `protobuf:"varint,14,opt,name=state,proto3,enum=agentfacade.admin.v1.UpstreamState" json:"state,omitempty"`
-	// OAuth client name reported as client_name during dynamic client registration; persisted non-empty with gateway default AgentFacade
-	OauthClientName string `protobuf:"bytes,15,opt,name=oauth_client_name,json=oauthClientName,proto3" json:"oauth_client_name,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Built-in OAuth client profile (default, opencode or claude-code) driving client_name and the redirect URI during dynamic registration; persisted non-empty
+	OauthClientProfile string `protobuf:"bytes,15,opt,name=oauth_client_profile,json=oauthClientProfile,proto3" json:"oauth_client_profile,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *McpServer) Reset() {
@@ -5687,9 +5687,9 @@ func (x *McpServer) GetState() UpstreamState {
 	return UpstreamState_UPSTREAM_STATE_UNSPECIFIED
 }
 
-func (x *McpServer) GetOauthClientName() string {
+func (x *McpServer) GetOauthClientProfile() string {
 	if x != nil {
-		return x.OauthClientName
+		return x.OauthClientProfile
 	}
 	return ""
 }
@@ -5791,10 +5791,10 @@ type AddMcpServerRequest struct {
 	Enabled   *bool             `protobuf:"varint,7,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
 	Headers   []*HeaderTemplate `protobuf:"bytes,8,rep,name=headers,proto3" json:"headers,omitempty"`
 	PluginIds []string          `protobuf:"bytes,9,rep,name=plugin_ids,json=pluginIds,proto3" json:"plugin_ids,omitempty"`
-	// OAuth client name for dynamic client registration; empty is normalized to the persisted default AgentFacade
-	OauthClientName string `protobuf:"bytes,10,opt,name=oauth_client_name,json=oauthClientName,proto3" json:"oauth_client_name,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Built-in OAuth client profile for dynamic client registration; empty is normalized to default
+	OauthClientProfile string `protobuf:"bytes,10,opt,name=oauth_client_profile,json=oauthClientProfile,proto3" json:"oauth_client_profile,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *AddMcpServerRequest) Reset() {
@@ -5890,9 +5890,9 @@ func (x *AddMcpServerRequest) GetPluginIds() []string {
 	return nil
 }
 
-func (x *AddMcpServerRequest) GetOauthClientName() string {
+func (x *AddMcpServerRequest) GetOauthClientProfile() string {
 	if x != nil {
-		return x.OauthClientName
+		return x.OauthClientProfile
 	}
 	return ""
 }
@@ -5957,10 +5957,10 @@ type UpdateMcpServerRequest struct {
 	Enabled *bool `protobuf:"varint,7,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
 	// rename target for built-in servers; absent leaves the id untouched
 	NewId *string `protobuf:"bytes,8,opt,name=new_id,json=newId,proto3,oneof" json:"new_id,omitempty"`
-	// OAuth client name for dynamic client registration; absent keeps the current name, explicit empty resets it to the persisted default AgentFacade
-	OauthClientName *string `protobuf:"bytes,9,opt,name=oauth_client_name,json=oauthClientName,proto3,oneof" json:"oauth_client_name,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Built-in OAuth client profile for dynamic client registration; absent keeps the current profile, explicit empty resets it to default
+	OauthClientProfile *string `protobuf:"bytes,9,opt,name=oauth_client_profile,json=oauthClientProfile,proto3,oneof" json:"oauth_client_profile,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *UpdateMcpServerRequest) Reset() {
@@ -6049,9 +6049,9 @@ func (x *UpdateMcpServerRequest) GetNewId() string {
 	return ""
 }
 
-func (x *UpdateMcpServerRequest) GetOauthClientName() string {
-	if x != nil && x.OauthClientName != nil {
-		return *x.OauthClientName
+func (x *UpdateMcpServerRequest) GetOauthClientProfile() string {
+	if x != nil && x.OauthClientProfile != nil {
+		return *x.OauthClientProfile
 	}
 	return ""
 }
@@ -11400,7 +11400,7 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\bplatform\x18\x03 \x01(\v2\".agentfacade.admin.v1.OpenPlatformR\bplatformJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03R\x02okR\amessage\"'\n" +
 	"\x15DeletePlatformRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"1\n" +
-	"\x16DeletePlatformResponseJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03R\x02okR\amessage\"\x81\x04\n" +
+	"\x16DeletePlatformResponseJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03R\x02okR\amessage\"\x87\x04\n" +
 	"\tMcpServer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x10\n" +
@@ -11420,11 +11420,11 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\n" +
 	"updated_at\x18\f \x01(\x03R\tupdatedAt\x12\x1a\n" +
 	"\bendpoint\x18\r \x01(\tR\bendpoint\x129\n" +
-	"\x05state\x18\x0e \x01(\x0e2#.agentfacade.admin.v1.UpstreamStateR\x05state\x12*\n" +
-	"\x11oauth_client_name\x18\x0f \x01(\tR\x0foauthClientName\"\x17\n" +
+	"\x05state\x18\x0e \x01(\x0e2#.agentfacade.admin.v1.UpstreamStateR\x05state\x120\n" +
+	"\x14oauth_client_profile\x18\x0f \x01(\tR\x12oauthClientProfile\"\x17\n" +
 	"\x15ListMcpServersRequest\"S\n" +
 	"\x16ListMcpServersResponse\x129\n" +
-	"\aservers\x18\x01 \x03(\v2\x1f.agentfacade.admin.v1.McpServerR\aservers\"\xed\x02\n" +
+	"\aservers\x18\x01 \x03(\v2\x1f.agentfacade.admin.v1.McpServerR\aservers\"\xf3\x02\n" +
 	"\x13AddMcpServerRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x10\n" +
@@ -11436,13 +11436,13 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\aenabled\x18\a \x01(\bH\x00R\aenabled\x88\x01\x01\x12>\n" +
 	"\aheaders\x18\b \x03(\v2$.agentfacade.admin.v1.HeaderTemplateR\aheaders\x12\x1d\n" +
 	"\n" +
-	"plugin_ids\x18\t \x03(\tR\tpluginIds\x12*\n" +
-	"\x11oauth_client_name\x18\n" +
-	" \x01(\tR\x0foauthClientNameB\n" +
+	"plugin_ids\x18\t \x03(\tR\tpluginIds\x120\n" +
+	"\x14oauth_client_profile\x18\n" +
+	" \x01(\tR\x12oauthClientProfileB\n" +
 	"\n" +
 	"\b_enabled\"O\n" +
 	"\x14AddMcpServerResponse\x127\n" +
-	"\x06server\x18\x01 \x01(\v2\x1f.agentfacade.admin.v1.McpServerR\x06server\"\xd3\x02\n" +
+	"\x06server\x18\x01 \x01(\v2\x1f.agentfacade.admin.v1.McpServerR\x06server\"\xdc\x02\n" +
 	"\x16UpdateMcpServerRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x10\n" +
@@ -11452,12 +11452,12 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"timeout_ms\x18\x05 \x01(\x03R\ttimeoutMs\x12,\n" +
 	"\x12max_response_bytes\x18\x06 \x01(\x03R\x10maxResponseBytes\x12\x1d\n" +
 	"\aenabled\x18\a \x01(\bH\x00R\aenabled\x88\x01\x01\x12\x1a\n" +
-	"\x06new_id\x18\b \x01(\tH\x01R\x05newId\x88\x01\x01\x12/\n" +
-	"\x11oauth_client_name\x18\t \x01(\tH\x02R\x0foauthClientName\x88\x01\x01B\n" +
+	"\x06new_id\x18\b \x01(\tH\x01R\x05newId\x88\x01\x01\x125\n" +
+	"\x14oauth_client_profile\x18\t \x01(\tH\x02R\x12oauthClientProfile\x88\x01\x01B\n" +
 	"\n" +
 	"\b_enabledB\t\n" +
-	"\a_new_idB\x14\n" +
-	"\x12_oauth_client_name\"R\n" +
+	"\a_new_idB\x17\n" +
+	"\x15_oauth_client_profile\"R\n" +
 	"\x17UpdateMcpServerResponse\x127\n" +
 	"\x06server\x18\x01 \x01(\v2\x1f.agentfacade.admin.v1.McpServerR\x06server\"(\n" +
 	"\x16DeleteMcpServerRequest\x12\x0e\n" +

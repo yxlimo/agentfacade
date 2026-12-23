@@ -7,30 +7,32 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"agentfacade/internal/mcpoauth/profile"
 )
 
 // McpServerRow is one MCP upstream target. The row is self-contained in
 // the independent mcp_server table (route_address is its primary key);
 // it never shares a platform row with model platforms
 type McpServerRow struct {
-	ID               string
-	Label            string
-	URL              string
-	AuthMode         string
-	TimeoutMs        int64
-	MaxResponseBytes int64
-	Enabled          bool
-	Builtin          bool
-	Headers          string
-	PluginIDs        []string
-	OAuthClientName  string
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	ID                 string
+	Label              string
+	URL                string
+	AuthMode           string
+	TimeoutMs          int64
+	MaxResponseBytes   int64
+	Enabled            bool
+	Builtin            bool
+	Headers            string
+	PluginIDs          []string
+	OAuthClientProfile string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 const mcpServerSelect = `
 	SELECT route_address, label, url, auth_mode, timeout_ms, max_response_bytes,
-	       enabled, builtin, headers, plugin_ids, oauth_client_name, created_at, updated_at
+	       enabled, builtin, headers, plugin_ids, oauth_client_profile, created_at, updated_at
 	FROM mcp_server`
 
 func scanMcpServerRow(sc interface{ Scan(...any) error }) (McpServerRow, error) {
@@ -39,7 +41,7 @@ func scanMcpServerRow(sc interface{ Scan(...any) error }) (McpServerRow, error) 
 	var pluginIDsRaw string
 	var createdAt, updatedAt int64
 	if err := sc.Scan(&r.ID, &r.Label, &r.URL, &r.AuthMode, &r.TimeoutMs, &r.MaxResponseBytes,
-		&enabled, &builtin, &r.Headers, &pluginIDsRaw, &r.OAuthClientName, &createdAt, &updatedAt); err != nil {
+		&enabled, &builtin, &r.Headers, &pluginIDsRaw, &r.OAuthClientProfile, &createdAt, &updatedAt); err != nil {
 		return McpServerRow{}, err
 	}
 	r.Enabled = enabled != 0
@@ -84,17 +86,16 @@ func (s *Store) GetMcpServer(ctx context.Context, id string) (McpServerRow, bool
 	return r, true, nil
 }
 
-// DefaultOAuthClientName is the persisted client_name when a server configured none; the column never stores an empty name so readers need no fallback
-const DefaultOAuthClientName = "AgentFacade"
+// DefaultOAuthClientProfile is the persisted profile when a server configured none; the column never stores an empty id so readers need no fallback
+const DefaultOAuthClientProfile = profile.Default
 
-// normalizeOAuthClientName trims the configured name and stores the default when it is blank
-func normalizeOAuthClientName(name string) string {
-	if strings.TrimSpace(name) == "" {
-		return DefaultOAuthClientName
+// normalizeOAuthClientProfile maps a caller-supplied value onto a persisted profile id, falling back to the default for blank or unknown values written by direct store callers; the admin layer rejects unknown values before they reach the store
+func normalizeOAuthClientProfile(value string) string {
+	if normalized, err := profile.Normalize(value); err == nil {
+		return normalized
 	}
-	return strings.TrimSpace(name)
+	return profile.FromLegacyClientName(value)
 }
-
 func mcpRowDefaults(r McpServerRow) (McpServerRow, error) {
 	now := time.Now().UTC()
 	if r.AuthMode == "" {
@@ -115,7 +116,7 @@ func mcpRowDefaults(r McpServerRow) (McpServerRow, error) {
 	if r.Headers == "" {
 		r.Headers = "[]"
 	}
-	r.OAuthClientName = normalizeOAuthClientName(r.OAuthClientName)
+	r.OAuthClientProfile = normalizeOAuthClientProfile(r.OAuthClientProfile)
 	return r, nil
 }
 
@@ -139,10 +140,10 @@ func (s *Store) InsertMcpServer(ctx context.Context, r McpServerRow) error {
 		return err
 	}
 	if _, err := s.db.ExecContext(ctx, `
-		INSERT INTO mcp_server (route_address, label, url, auth_mode, timeout_ms, max_response_bytes, enabled, builtin, headers, plugin_ids, oauth_client_name, created_at, updated_at)
+		INSERT INTO mcp_server (route_address, label, url, auth_mode, timeout_ms, max_response_bytes, enabled, builtin, headers, plugin_ids, oauth_client_profile, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.ID, r.Label, r.URL, r.AuthMode, r.TimeoutMs, r.MaxResponseBytes, boolInt(r.Enabled), boolInt(r.Builtin),
-		r.Headers, pluginIDs, r.OAuthClientName, r.CreatedAt.UnixMilli(), r.UpdatedAt.UnixMilli()); err != nil {
+		r.Headers, pluginIDs, r.OAuthClientProfile, r.CreatedAt.UnixMilli(), r.UpdatedAt.UnixMilli()); err != nil {
 		return fmt.Errorf("store: insert mcp server %q: %w", r.ID, err)
 	}
 	return nil
@@ -160,10 +161,10 @@ func (s *Store) UpdateMcpServer(ctx context.Context, r McpServerRow) error {
 		return err
 	}
 	res, err := s.db.ExecContext(ctx, `
-		UPDATE mcp_server SET label = ?, url = ?, auth_mode = ?, timeout_ms = ?, max_response_bytes = ?, enabled = ?, builtin = ?, headers = ?, plugin_ids = ?, oauth_client_name = ?, updated_at = ?
+		UPDATE mcp_server SET label = ?, url = ?, auth_mode = ?, timeout_ms = ?, max_response_bytes = ?, enabled = ?, builtin = ?, headers = ?, plugin_ids = ?, oauth_client_profile = ?, updated_at = ?
 		WHERE route_address = ?`,
 		r.Label, r.URL, r.AuthMode, r.TimeoutMs, r.MaxResponseBytes, boolInt(r.Enabled), boolInt(r.Builtin),
-		r.Headers, pluginIDs, r.OAuthClientName, r.UpdatedAt.UnixMilli(), r.ID)
+		r.Headers, pluginIDs, r.OAuthClientProfile, r.UpdatedAt.UnixMilli(), r.ID)
 	if err != nil {
 		return fmt.Errorf("store: update mcp server %q: %w", r.ID, err)
 	}
@@ -195,10 +196,10 @@ func (s *Store) RenameMcpServer(ctx context.Context, oldID string, r McpServerRo
 	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx, `
-		UPDATE mcp_server SET route_address = ?, label = ?, url = ?, auth_mode = ?, timeout_ms = ?, max_response_bytes = ?, enabled = ?, builtin = ?, headers = ?, plugin_ids = ?, oauth_client_name = ?, updated_at = ?
+		UPDATE mcp_server SET route_address = ?, label = ?, url = ?, auth_mode = ?, timeout_ms = ?, max_response_bytes = ?, enabled = ?, builtin = ?, headers = ?, plugin_ids = ?, oauth_client_profile = ?, updated_at = ?
 		WHERE route_address = ?`,
 		r.ID, r.Label, r.URL, r.AuthMode, r.TimeoutMs, r.MaxResponseBytes, boolInt(r.Enabled), boolInt(r.Builtin),
-		r.Headers, pluginIDs, r.OAuthClientName, r.UpdatedAt.UnixMilli(), oldID)
+		r.Headers, pluginIDs, r.OAuthClientProfile, r.UpdatedAt.UnixMilli(), oldID)
 	if err != nil {
 		return fmt.Errorf("store: rename mcp server %q -> %q: %w", oldID, r.ID, err)
 	}

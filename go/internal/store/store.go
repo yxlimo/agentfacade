@@ -99,6 +99,9 @@ func (s *Store) Migrate(ctx context.Context) error {
 	if err := s.migratePlatformSplit(ctx); err != nil {
 		return fmt.Errorf("store: migrate platform/mcp split: %w", err)
 	}
+	if err := s.migrateOAuthClientProfile(ctx); err != nil {
+		return fmt.Errorf("store: migrate mcp_server oauth_client_profile column: %w", err)
+	}
 	if err := s.ensureColumn(ctx, "aggregate_model", "schedule_config TEXT"); err != nil {
 		return fmt.Errorf("store: migrate aggregate_model schedule_config column: %w", err)
 	}
@@ -187,7 +190,7 @@ const mcpServerNewTableSQL = `CREATE TABLE mcp_server_new (
   builtin            INTEGER NOT NULL DEFAULT 0,
   headers            TEXT NOT NULL DEFAULT '[]',
   plugin_ids         TEXT NOT NULL DEFAULT '[]',
-  oauth_client_name  TEXT NOT NULL DEFAULT 'AgentFacade',
+  oauth_client_profile TEXT NOT NULL DEFAULT 'default',
   created_at         INTEGER NOT NULL,
   updated_at         INTEGER NOT NULL
 )`
@@ -247,8 +250,8 @@ func (s *Store) migratePlatformSplit(ctx context.Context) error {
 		if !platOld {
 			joinKey = "route_address"
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO mcp_server_new (route_address, label, url, auth_mode, timeout_ms, max_response_bytes, enabled, builtin, headers, plugin_ids, oauth_client_name, created_at, updated_at)
-			SELECT p.`+joinKey+`, p.label, p.base_url, m.auth_mode, m.timeout_ms, m.max_response_bytes, m.enabled, COALESCE(m.builtin, 0), p.headers, p.plugin_ids, 'AgentFacade', m.created_at, m.updated_at
+		if _, err := tx.ExecContext(ctx, `INSERT INTO mcp_server_new (route_address, label, url, auth_mode, timeout_ms, max_response_bytes, enabled, builtin, headers, plugin_ids, oauth_client_profile, created_at, updated_at)
+			SELECT p.`+joinKey+`, p.label, p.base_url, m.auth_mode, m.timeout_ms, m.max_response_bytes, m.enabled, COALESCE(m.builtin, 0), p.headers, p.plugin_ids, 'default', m.created_at, m.updated_at
 			FROM mcp_server m JOIN platform p ON p.`+joinKey+` = m.platform_id`); err != nil {
 			return err
 		}
@@ -278,6 +281,137 @@ func (s *Store) migratePlatformSplit(ctx context.Context) error {
 		}
 	}
 	return tx.Commit()
+}
+
+// oauthClientProfileExpr maps a stored legacy client name (or an
+// already-migrated profile id) onto the built-in profile id with the
+// same behaviour, in SQL so the rebuild below stays one statement.
+func oauthClientProfileExpr(column string) string {
+	return "CASE WHEN trim(" + column + ") = 'opencode' THEN 'opencode' " +
+		"WHEN trim(" + column + ") IN ('Claude Code', 'claude-code') THEN 'claude-code' " +
+		"WHEN trim(" + column + ") = 'default' THEN 'default' ELSE 'default' END"
+}
+
+// migrateOAuthClientProfile moves mcp_server from the free-form
+// oauth_client_name column to the built-in oauth_client_profile column:
+// AgentFacade and blank become default, opencode stays opencode, Claude
+// Code becomes claude-code and every other legacy name becomes default.
+// A database already in the new shape (profile column present with the
+// 'default' column default and only built-in values) is left alone apart
+// from normalizing any stray value, so a second run never re-transforms.
+func (s *Store) migrateOAuthClientProfile(ctx context.Context) error {
+	rows, err := s.db.QueryContext(ctx, "PRAGMA table_info(mcp_server)")
+	if err != nil {
+		return err
+	}
+	defaults := map[string]string{}
+	present := map[string]bool{}
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notNull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &typ, &notNull, &dflt, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		present[name] = true
+		if dflt.Valid {
+			defaults[name] = strings.TrimSpace(dflt.String)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	_, hasProfile := present["oauth_client_profile"]
+	// Re-read names only when a column carried no default at all.
+	if !present["oauth_client_profile"] && !present["oauth_client_name"] {
+		// Either the table is absent (schemaSQL creates it, so this is a
+		// defensive no-op) or both columns lack defaults; fall through to
+		// the name-only check below.
+		names, nerr := s.tableColumns(ctx, "mcp_server")
+		if nerr != nil {
+			return nerr
+		}
+		if !names["oauth_client_profile"] && !names["oauth_client_name"] {
+			return nil
+		}
+		present = names
+		_, hasProfile = names["oauth_client_profile"]
+	}
+	_, hasLegacy := present["oauth_client_name"]
+	profileDefaultOK := defaults["oauth_client_profile"] == "'default'"
+	if hasProfile && !hasLegacy && profileDefaultOK {
+		return s.normalizeStoredOAuthClientProfiles(ctx)
+	}
+	source := "oauth_client_profile"
+	if hasLegacy && !hasProfile {
+		source = "oauth_client_name"
+	}
+	expr := oauthClientProfileExpr(source)
+	if hasProfile && hasLegacy {
+		expr = "CASE WHEN trim(oauth_client_profile) IN ('default', 'opencode', 'claude-code') " +
+			"THEN trim(oauth_client_profile) ELSE " + oauthClientProfileExpr("oauth_client_name") + " END"
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "DROP TABLE IF EXISTS mcp_server_new"); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, mcpServerNewTableSQL); err != nil {
+		return err
+	}
+	insert := `INSERT INTO mcp_server_new (route_address, label, url, auth_mode, timeout_ms, max_response_bytes, enabled, builtin, headers, plugin_ids, oauth_client_profile, created_at, updated_at)
+		SELECT route_address, label, url, auth_mode, timeout_ms, max_response_bytes, enabled, builtin, headers, plugin_ids, ` + expr + `, created_at, updated_at FROM mcp_server`
+	if _, err := tx.ExecContext(ctx, insert); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DROP TABLE mcp_server"); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "ALTER TABLE mcp_server_new RENAME TO mcp_server"); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// normalizeStoredOAuthClientProfiles rewrites any non-built-in stored
+// profile (written by a direct store caller before validation existed)
+// onto the profile that behaves like it.
+func (s *Store) normalizeStoredOAuthClientProfiles(ctx context.Context) error {
+	rows, err := s.db.QueryContext(ctx, "SELECT route_address, oauth_client_profile FROM mcp_server")
+	if err != nil {
+		return err
+	}
+	type stored struct{ id, value string }
+	var stale []stored
+	for rows.Next() {
+		var r stored
+		if err := rows.Scan(&r.id, &r.value); err != nil {
+			rows.Close()
+			return err
+		}
+		normalized := normalizeOAuthClientProfile(r.value)
+		if normalized != r.value {
+			stale = append(stale, stored{id: r.id, value: normalized})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, r := range stale {
+		if _, err := s.db.ExecContext(ctx, "UPDATE mcp_server SET oauth_client_profile = ? WHERE route_address = ?", r.value, r.id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // migratePlatformPluginIDs folds the one-off single-value column into the

@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS mcp_server (
   label              TEXT NOT NULL DEFAULT '',
   url                TEXT NOT NULL DEFAULT '',
   auth_mode          TEXT NOT NULL DEFAULT 'api_key' CHECK (auth_mode IN ('api_key', 'oauth')),
-  oauth_client_name  TEXT NOT NULL DEFAULT 'AgentFacade',
+  oauth_client_profile TEXT NOT NULL DEFAULT 'default',
   timeout_ms         INTEGER NOT NULL DEFAULT 30000 CHECK (timeout_ms > 0),
   max_response_bytes INTEGER NOT NULL DEFAULT 10485760 CHECK (max_response_bytes > 0),
   enabled            INTEGER NOT NULL DEFAULT 1,

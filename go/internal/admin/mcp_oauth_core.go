@@ -62,10 +62,10 @@ func (s *service) beginMCPOAuthLogin(ctx context.Context, st loginStore, row sto
 	cleanupLogins(ctx, st)
 	loginID := newLoginID()
 	result, err := s.deps.MCPOAuth.Begin(ctx, mcpoauth.BeginRequest{
-		AccountID:  row.ID,
-		ServerURL:  server.URL,
-		Origin:     origin,
-		ClientName: server.OAuthClientName,
+		AccountID:     row.ID,
+		ServerURL:     server.URL,
+		Origin:        origin,
+		ClientProfile: server.OAuthClientProfile,
 	})
 	if err != nil {
 		// mcpoauth failures are panel sentences by construction; any
