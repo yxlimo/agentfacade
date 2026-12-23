@@ -28,6 +28,9 @@ extend:
       deny: 5
       writeDeny: 2
     bash:
+      # e2e 的 app 脚本会在子进程里 go build ./cmd/server；Go 构建缓存必须在沙箱写范围内
+      writablePaths:
+        - /home/shay/.cache/go-build
       allow:
         - ls
         - cat
