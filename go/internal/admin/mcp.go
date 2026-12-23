@@ -102,6 +102,72 @@ func mcpServerToProto(r store.McpServerRow) *adminv1.McpServer {
 	return out
 }
 
+// mcpServerStates derives each MCP server's panel state from the same facts a model platform uses, because the status badge answers the same question on both lists
+func (s *service) mcpServerStates(ctx context.Context, st mcpStore, rows []store.McpServerRow) (map[string]adminv1.UpstreamState, error) {
+	states := make(map[string]adminv1.UpstreamState, len(rows))
+	wanted := make(map[string]bool)
+	for _, r := range rows {
+		if !r.Enabled {
+			states[r.ID] = adminv1.UpstreamState_UPSTREAM_STATE_DISABLED
+			continue
+		}
+		wanted[r.ID] = true
+	}
+	if len(wanted) == 0 {
+		return states, nil
+	}
+	providers, err := st.ListProviders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	accountsByPlatform := make(map[string][]store.ProviderRow)
+	for _, p := range providers {
+		if wanted[p.Platform] {
+			accountsByPlatform[p.Platform] = append(accountsByPlatform[p.Platform], p)
+		}
+	}
+	credsByID := make(map[string][]credentialView)
+	if acctSt := s.accountStoreOf(); acctSt != nil {
+		for _, list := range accountsByPlatform {
+			for _, r := range list {
+				creds, err := s.accountCredentials(ctx, acctSt, r)
+				if err != nil {
+					return nil, err
+				}
+				credsByID[r.ID] = creds
+			}
+		}
+	}
+	nowMs := time.Now().UnixMilli()
+	bst := s.benefitsStoreOf()
+	cooldowns := map[string]store.CooldownRow{}
+	if bst != nil {
+		if cdRows, err := bst.Cooldowns(ctx); err == nil {
+			for id, cd := range cdRows {
+				if cd.UntilMs > nowMs {
+					cooldowns[id] = cd
+				}
+			}
+		}
+	}
+	for _, r := range rows {
+		if wanted[r.ID] {
+			states[r.ID] = upstreamStateOfAccounts(ctx, bst, r.ID, accountsByPlatform[r.ID], credsByID, cooldowns, nowMs)
+		}
+	}
+	return states, nil
+}
+
+func (s *service) mcpServerToProtoWithState(ctx context.Context, st mcpStore, r store.McpServerRow) (*adminv1.McpServer, error) {
+	out := mcpServerToProto(r)
+	states, err := s.mcpServerStates(ctx, st, []store.McpServerRow{r})
+	if err != nil {
+		return nil, err
+	}
+	out.State = states[r.ID]
+	return out, nil
+}
+
 func validateMcpLabel(label string) (string, error) {
 	label = strings.TrimSpace(label)
 	if label == "" {
@@ -195,9 +261,15 @@ func (s *service) ListMcpServers(
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
+	states, err := s.mcpServerStates(ctx, st, rows)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
 	out := &adminv1.ListMcpServersResponse{Servers: make([]*adminv1.McpServer, 0, len(rows))}
 	for _, r := range rows {
-		out.Servers = append(out.Servers, mcpServerToProto(r))
+		server := mcpServerToProto(r)
+		server.State = states[r.ID]
+		out.Servers = append(out.Servers, server)
 	}
 	return connect.NewResponse(out), nil
 }
@@ -271,7 +343,11 @@ func (s *service) AddMcpServer(
 		return nil, adminErr(codeMcpServerWriteFailed, connect.CodeInternal,
 			fmt.Sprintf("insert mcp server %s failed: %v", id, err))
 	}
-	return connect.NewResponse(&adminv1.AddMcpServerResponse{Server: mcpServerToProto(row)}), nil
+	server, err := s.mcpServerToProtoWithState(ctx, st, row)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	return connect.NewResponse(&adminv1.AddMcpServerResponse{Server: server}), nil
 }
 
 // UpdateMcpServer replaces the editable fields of one MCP target. The id
@@ -366,7 +442,11 @@ func (s *service) UpdateMcpServer(
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	return connect.NewResponse(&adminv1.UpdateMcpServerResponse{Server: mcpServerToProto(saved)}), nil
+	server, err := s.mcpServerToProtoWithState(ctx, st, saved)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	return connect.NewResponse(&adminv1.UpdateMcpServerResponse{Server: server}), nil
 }
 
 // DeleteMcpServer thoroughly removes an MCP target: memory snapshots and

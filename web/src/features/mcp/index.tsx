@@ -38,6 +38,7 @@ import {
 import { describeErrorText } from '@/lib/errors'
 import { LoginDialog } from '@/features/login/login-dialog'
 import { useAccountLogin } from '@/features/login/use-account-login'
+import { UpstreamStateBadge } from '@/features/upstreams/state-badge'
 import type { McpServer } from '@/gen/agentfacade/admin/v1/admin_pb'
 import {
   useAddMcpServer,
@@ -156,6 +157,7 @@ export function McpPage() {
                   <TableHead>{t('mcp.headerServer')}</TableHead>
                   <TableHead>{t('mcp.headerUrl')}</TableHead>
                   <TableHead>{t('mcp.headerAuthMode')}</TableHead>
+                  <TableHead>{t('upstreams.headerState')}</TableHead>
                   <TableHead>{t('mcp.headerEndpoint')}</TableHead>
                   <TableHead>{t('mcp.headerActions')}</TableHead>
                 </TableRow>
@@ -163,7 +165,7 @@ export function McpPage() {
               <TableBody>
                 {rows.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5}>
+                    <TableCell colSpan={6}>
                       <EmptyState title={t('mcp.empty')} />
                     </TableCell>
                   </TableRow>
@@ -187,6 +189,9 @@ export function McpPage() {
                       {server.url}
                     </TableCell>
                     <TableCell>{authLabel(server.authMode)}</TableCell>
+                    <TableCell>
+                      <UpstreamStateBadge state={server.state} />
+                    </TableCell>
                     <TableCell className='font-mono text-xs break-all'>
                       {server.endpoint || `/mcp/${server.id}`}
                     </TableCell>

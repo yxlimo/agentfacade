@@ -691,7 +691,8 @@ func readSlot(ctx context.Context, st accountStore, row store.ProviderRow, slot 
 		v.Generation = int(firstInt64(data, "generation"))
 		v.ExpiresAt = firstInt64(data, "expiresAtMs")
 		v.LastOkAt = firstInt64(data, "refreshedAtMs", "obtainedAtMs", "loginAtMs")
-		if v.ExpiresAt > 0 && v.ExpiresAt <= time.Now().UnixMilli() {
+		// An expired access token is still usable when a refresh token remains, because the proxy can recover the session by refreshing and clears it only when refresh fails
+		if v.ExpiresAt > 0 && v.ExpiresAt <= time.Now().UnixMilli() && strings.TrimSpace(firstString(data, "refreshToken")) == "" {
 			v.Status = statusExpired
 		} else {
 			v.Status = statusUsable

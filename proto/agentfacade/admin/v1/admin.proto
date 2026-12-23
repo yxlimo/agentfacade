@@ -882,6 +882,7 @@ message McpServer {
   int64 updated_at = 12;
   // Gateway-local path clients call: /mcp/{id}
   string endpoint = 13;
+  UpstreamState state = 14;
 }
 
 message ListMcpServersRequest {}

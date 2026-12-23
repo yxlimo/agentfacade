@@ -12,6 +12,7 @@ import {
   UpdateMcpServerRequestSchema,
   UpdateMcpServerResponseSchema,
   type McpServer,
+  UpstreamState,
 } from '@/gen/agentfacade/admin/v1/admin_pb'
 import { McpPage } from '@/features/mcp'
 import i18n from '@/lib/i18n'
@@ -36,6 +37,7 @@ function serverOf(
     authMode?: string
     endpoint?: string
     builtin?: boolean
+    state?: UpstreamState
   } = {}
 ): McpServer {
   return create(McpServerSchema, {
@@ -308,3 +310,30 @@ it('新增按钮右边有打开聊天的图标链接，带 MCP 预置提示词�
   ).toBeTruthy()
 })
 
+
+it('按后端 state 显示状态徽章', async () => {
+  const client = mockAdminClient({
+    ListMcpServers: () =>
+      create(ListMcpServersResponseSchema, {
+        servers: [
+          serverOf({ id: 'ready-srv', label: '就绪服务', state: UpstreamState.READY }),
+          serverOf({
+            id: 'exp-srv',
+            label: '过期服务',
+            state: UpstreamState.CREDENTIAL_EXPIRED,
+          }),
+          serverOf({ id: 'off-srv', label: '停用服务', state: UpstreamState.DISABLED }),
+        ],
+      }),
+  })
+
+  renderWithClient({ client, children: <McpPage /> })
+
+  expect(await screen.findByText('状态')).toBeInTheDocument()
+  const readyRow = screen.getByText('就绪服务').closest('tr')!
+  expect(within(readyRow).getByText('就绪')).toBeInTheDocument()
+  const expiredRow = screen.getByText('过期服务').closest('tr')!
+  expect(within(expiredRow).getByText('登录过期了')).toBeInTheDocument()
+  const disabledRow = screen.getByText('停用服务').closest('tr')!
+  expect(within(disabledRow).getByText('已停用')).toBeInTheDocument()
+})
