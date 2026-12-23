@@ -20,6 +20,7 @@ import (
 
 	"golang.org/x/oauth2"
 
+	"agentfacade/internal/mcpoauth/profile"
 	"agentfacade/internal/store"
 )
 
@@ -316,7 +317,7 @@ func TestBeginRejectsResourceMismatch(t *testing.T) {
 	fake.mu.Unlock()
 	svc := newService(st, configOf(map[string]string{"MCP_OAUTH_CLIENT_ID": "c1"}))
 	_, err := svc.Begin(context.Background(), BeginRequest{
-		AccountID: "acct-1", ServerURL: fake.serverURL(), Origin: "https://panel.example",
+		AccountID: "acct-1", ServerURL: fake.serverURL(), Origin: "https://panel.example", ClientProfile: profile.Default,
 	})
 	if err == nil {
 		t.Fatal("Begin against a mismatched resource must fail")
@@ -436,7 +437,7 @@ func TestBeginHandoffOnlyUsesConfiguredLoopbackRedirect(t *testing.T) {
 		LoopbackRedirectURI: "http://localhost:49152/mcp/oauth/callback",
 	})
 	got, err := svc.Begin(context.Background(), BeginRequest{
-		AccountID: "acct-1", ServerURL: fake.serverURL(),
+		AccountID: "acct-1", ServerURL: fake.serverURL(), ClientProfile: profile.Default,
 	})
 	if err != nil {
 		t.Fatalf("Begin: %v", err)
@@ -744,7 +745,7 @@ func TestBeginRedirectURISelection(t *testing.T) {
 			}
 			svc := newService(st, configOf(cfg))
 			got, err := svc.Begin(context.Background(), BeginRequest{
-				AccountID: "acct-1", ServerURL: fake.serverURL(), Origin: tc.origin,
+				AccountID: "acct-1", ServerURL: fake.serverURL(), Origin: tc.origin, ClientProfile: profile.Default,
 			})
 			if tc.wantErr != "" {
 				if err == nil || err.Error() != tc.wantErr {

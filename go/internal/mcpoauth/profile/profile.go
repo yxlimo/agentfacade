@@ -54,19 +54,16 @@ var definitions = map[string]Definition{
 	},
 }
 
-// Lookup resolves a persisted profile id. Empty resolves to the default
-// profile because rows written before a profile was chosen carry "".
+// Lookup resolves a persisted profile id; the column never stores an
+// empty id, so a missing or unknown value is a miss rather than a
+// silent fallback.
 func Lookup(id string) (Definition, bool) {
 	id = strings.TrimSpace(id)
-	if id == "" {
-		return definitions[Default], true
-	}
 	def, ok := definitions[id]
 	return def, ok
 }
 
-// Valid reports whether id is one of the three built-in profiles, with
-// empty counting as the default profile.
+// Valid reports whether id is one of the three built-in profiles.
 func Valid(id string) bool {
 	_, ok := Lookup(id)
 	return ok
@@ -121,7 +118,7 @@ func (d Definition) RedirectURI(port string) string {
 // IsDefault reports whether the profile is the gateway's own identity
 // rather than a simulated client's; only it keeps the CIMD path.
 func (d Definition) IsDefault() bool {
-	return d.ID == Default || d.ID == ""
+	return d.ID == Default
 }
 
 // HasFixedCallback reports whether the profile pins its own loopback

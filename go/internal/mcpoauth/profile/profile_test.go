@@ -37,8 +37,8 @@ func TestProfileDefinitionsPinIdentityAndCallback(t *testing.T) {
 			t.Fatalf("%s IsDefault = %v, want %v", tc.id, def.IsDefault(), tc.wantIsDefault)
 		}
 	}
-	if def, ok := Lookup(""); !ok || def.ID != Default {
-		t.Fatalf("Lookup(empty) = %+v, %v, want the default profile", def, ok)
+	if _, ok := Lookup(""); ok {
+		t.Fatal("Lookup(empty) hit, want a miss: the persisted column never holds an empty profile")
 	}
 	if _, ok := Lookup("bogus"); ok {
 		t.Fatal("Lookup(bogus) hit, want a miss")

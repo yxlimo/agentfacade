@@ -479,7 +479,10 @@ func (s *Service) Begin(ctx context.Context, req BeginRequest) (BeginResult, err
 	// A simulated client's allowlist pins both its client_name and a
 	// fixed loopback callback shape, so a non-default profile overrides
 	// the panel origin and any configured redirect URI outright
-	profileDef, _ := profile.Lookup(req.ClientProfile)
+	profileDef, ok := profile.Lookup(req.ClientProfile)
+	if !ok {
+		return BeginResult{}, fail("config", "未知的 OAuth 客户端档案。")
+	}
 	redirectURI := originRedirect
 	if profileDef.HasFixedCallback() {
 		redirectURI = profileDef.RedirectURI(loopbackPort(s.loopbackRedirect()))
