@@ -1,10 +1,10 @@
-// tests/panel-model-schedule.e2e.ts — 主路由「按时间段轮换」与「嵌套主路由」黑盒验收。
+// tests/panel-model-schedule.e2e.ts — 主路由「按时间段轮换」与「主路由目标」黑盒验收。
 //
 // 两条能力都走真实入口：
-//   · 面板上新建/编辑已发布模型（策略下拉、时间段规则、星期多选、嵌套目标、兜底目标），
+//   · 面板上新建/编辑已发布模型（策略下拉、时间段规则、星期多选、主路由目标、兜底目标），
 //     保存后用 admin RPC 回读 scheduleRules/scheduleFallback/targetModel，并重新打开
 //     编辑框断言界面上仍是保存的那些值——只断言元素存在不算数。
-//   · schedule 真实路由与嵌套转发：请求经网关前门 POST /v1/chat/completions 打两台
+//   · schedule 真实路由与主路由目标转发：请求经网关前门 POST /v1/chat/completions 打两台
 //     （或一台叶子）临时假上游，按「哪台上游收到了哪个模型名、哪把 key」断言路由落点；
 //     只看网关回包证明不了请求走到哪儿去了。
 //
@@ -101,25 +101,101 @@ async function pickStrategy(screen: Screen, dialog: Locator, label: string): Pro
 }
 
 /**
- * 某个目标编辑器选平台组并手填平台模型 id。
- *
- * 定位按 DOM 次序的 nth：编辑器在弹窗里的先后是主目标行 → 时间段规则 → 兜底，
- * 直连编辑器里各有一只「平台组」下拉与一只「平台模型 id」文本框（目录为空时
- * ModelPicker 退回手填）。调用方按「当前还挂着的直连编辑器」个数算 nth。
+ * schedule 的规则目标编辑器：按规则容器（aria-label「时间段规则 N」）定位，
+ * 不按弹窗里 combobox 的 nth 数——选了「主路由」的编辑器同样有一个平台组下拉，
+ * nth 数会把规则、兜底错位。
+ */
+function ruleEditor(dialog: Locator, ruleIndex: number): Locator {
+  return dialog.getByLabel(`时间段规则 ${ruleIndex + 1}`, { exact: true });
+}
+
+/**
+ * schedule 的兜底目标编辑器：兜底容器没有 aria-label（认不出容器），但它在时间段区
+ * DOM 次序上排在所有规则之后，是最后一个目标编辑器。本套件里兜底恒为直连，
+ * 所以它的平台组下拉是最后一个「平台组」combobox、平台模型框是最后一个直连文本框。
+ * 规则编辑器一律按上面的容器定位，不与这条 last() 混用。
+ */
+function fallbackGroupPicker(dialog: Locator): Locator {
+  return dialog.getByRole('combobox', { name: '平台组' }).last();
+}
+
+function fallbackModelBox(dialog: Locator): Locator {
+  return dialog.getByRole('textbox', { name: '平台模型 id' }).last();
+}
+
+/** 普通目标列表里第 index 个目标编辑器（aria-label「目标 N」的卡片，schedule 时不渲染）。 */
+function targetEditor(dialog: Locator, targetIndex: number): Locator {
+  return dialog.getByLabel(`目标 ${targetIndex + 1}`, { exact: true });
+}
+
+/**
+ * 在给定目标编辑器里选平台组并手填平台模型 id（目录为空时 ModelPicker 退回手填）。
+ * 编辑器由调用方按规则/兜底/目标容器定位，编辑器内各选择器唯一。
  */
 async function fillDirectTarget(
   screen: Screen,
-  dialog: Locator,
-  directIndex: number,
+  editor: Locator,
   platformLabel: RegExp,
   upstreamModel: string,
 ): Promise<void> {
-  await dialog.getByRole('combobox', { name: '平台组' }).nth(directIndex).click();
+  await editor.getByRole('combobox', { name: '平台组' }).click();
   await screen.getByRole('option', { name: platformLabel }).click();
-  const model = dialog.getByRole('textbox', { name: '平台模型 id' }).nth(directIndex);
+  const model = editor.getByRole('textbox', { name: '平台模型 id' });
   await expect(model).toBeVisible();
   await model.fill(upstreamModel);
   await expect(model).toHaveValue(upstreamModel);
+}
+
+/** 在兜底编辑器里选平台组并手填平台模型 id（定位口径见 fallbackGroupPicker）。 */
+async function fillFallbackDirectTarget(
+  screen: Screen,
+  dialog: Locator,
+  platformLabel: RegExp,
+  upstreamModel: string,
+): Promise<void> {
+  await fallbackGroupPicker(dialog).click();
+  await screen.getByRole('option', { name: platformLabel }).click();
+  const model = fallbackModelBox(dialog);
+  await expect(model).toBeVisible();
+  await model.fill(upstreamModel);
+  await expect(model).toHaveValue(upstreamModel);
+}
+
+/**
+ * 在给定目标编辑器里把平台组下拉切到「主路由」，再在「主路由模型」下拉选已发布模型。
+ * 候选里必须有被指的模型、不能有当前模型自己；平台组下拉本身要回显「主路由」。
+ */
+async function pickMainRouterTarget(
+  screen: Screen,
+  editor: Locator,
+  dialog: Locator,
+  childId: string,
+  selfId: string,
+): Promise<void> {
+  // 类型切换按钮已下线：旧的「嵌套主路由」「平台直连」按钮在弹窗里不该再出现。
+  await expect(dialog.getByRole('button', { name: '嵌套主路由' })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: '平台直连' })).toHaveCount(0);
+  await editor.getByRole('combobox', { name: '平台组' }).click();
+  await screen.getByRole('option', { name: '主路由', exact: true }).click();
+  await expect(editor.getByRole('combobox', { name: '平台组' })).toContainText('主路由');
+  const picker = editor.getByRole('combobox', { name: '主路由模型' });
+  await expect(picker).toBeVisible();
+  await picker.click();
+  await expect(screen.getByRole('option', { name: childId, exact: true })).toBeVisible();
+  await expect(screen.getByRole('option', { name: selfId, exact: true })).toHaveCount(0);
+  await screen.getByRole('option', { name: childId, exact: true }).click();
+  await expect(picker).toContainText(childId);
+}
+
+/**
+ * schedule 的平台目标页只摆时间段规则与兜底：主目标行、「加一个目标」、
+ * 「排序」都不渲染。只剩规则与兜底两个目标编辑器的平台组下拉。
+ */
+async function expectNoMainTargetsInSchedule(dialog: Locator): Promise<void> {
+  await expect(dialog.getByText('目标 1', { exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: '加一个目标' })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: '排序', exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: '完成排序' })).toHaveCount(0);
 }
 
 /** 铺一个指向临时假上游的开放平台并给它加账号写 key，返回平台 id。 */
@@ -147,7 +223,7 @@ async function deleteModelQuietly(id: string): Promise<void> {
 
 // ── 1) 面板配置：两条规则 + 兜底，保存读回、重开回填、start==end 拦截 ──────────
 
-test('主路由模型：面板新建按时间段轮换，星期多选、两条规则（含嵌套目标）与兜底存住且重开回填，开始等于结束被拦截', async ({
+test('主路由模型：面板新建按时间段轮换，星期多选、两条规则（含主路由目标）与兜底存住且重开回填，开始等于结束被拦截', async ({
   app,
   screen,
   browser,
@@ -163,8 +239,8 @@ test('主路由模型：面板新建按时间段轮换，星期多选、两条�
       kind: 'openai',
       baseUrl: 'https://probe.example/v1',
     });
-    // 嵌套候选来自已发布模型：先用 API 铺一条子主路由（它不在本用例的面板动线里，
-    // 本用例验的是「面板把规则目标配成嵌套」；嵌套的真实转发在第三条用例里验）。
+    // 主路由候选来自已发布模型：先用 API 铺一条子主路由（它不在本用例的面板动线里，
+    // 本用例验的是「面板把规则目标配成主路由目标」；主路由目标的真实转发在第三条用例里验）。
     await adminRpc('SavePublishedModel', {
       model: {
         id: childId,
@@ -196,54 +272,49 @@ test('主路由模型：面板新建按时间段轮换，星期多选、两条�
     await toTargetsTab(dialog);
     await expect(dialog.getByText('时间段规则 1')).toBeVisible();
     await expect(dialog.getByText('其他时间段兜底')).toBeVisible();
+    // schedule 只渲染规则与兜底：没有主目标行、加目标按钮与排序按钮。
+    await expectNoMainTargetsInSchedule(dialog);
     // 兜底还没选目标时保存灰着，并说清缺什么。
     await expect(dialog.getByText('其他时间段兜底还没选目标')).toBeVisible();
     await expect(dialog.getByRole('button', { name: '保存' })).toBeDisabled();
 
     // 第一条规则：星期多选只勾周一、周三，其余没勾；起止填 09:00–18:00。
+    // 都在规则 1 容器里定位，不数弹窗里按钮的 nth。
     const weekday = (day: string, rule: number): Locator =>
-      dialog.getByRole('button', { name: day, exact: true }).nth(rule);
+      ruleEditor(dialog, rule).getByRole('button', { name: day, exact: true });
     await weekday('周一', 0).click();
     await weekday('周三', 0).click();
     await expect(weekday('周一', 0)).toHaveAttribute('aria-pressed', 'true');
     await expect(weekday('周三', 0)).toHaveAttribute('aria-pressed', 'true');
     await expect(weekday('周二', 0)).toHaveAttribute('aria-pressed', 'false');
     await expect(weekday('周五', 0)).toHaveAttribute('aria-pressed', 'false');
-    await dialog.getByLabel('开始时间').nth(0).fill('09:00');
-    await dialog.getByLabel('结束时间').nth(0).fill('18:00');
+    await ruleEditor(dialog, 0).getByLabel('开始时间').fill('09:00');
+    await ruleEditor(dialog, 0).getByLabel('结束时间').fill('18:00');
 
-    // 第一条规则目标：平台直连。直连编辑器次序：主目标行(0) → 规则1(1) → 兜底(2)。
-    await fillDirectTarget(screen, dialog, 1, /^E2E 时间段站/, 'sched-leaf-a');
+    // 第一条规则目标：平台直连，就在规则 1 的编辑器里。
+    await fillDirectTarget(screen, ruleEditor(dialog, 0), /^E2E 时间段站/, 'sched-leaf-a');
 
     // 加第二条规则；不勾任何星期 = 每天生效，界面上要明说。
     await dialog.getByRole('button', { name: '加一条时间段规则' }).click();
     await expect(dialog.getByText('时间段规则 2')).toBeVisible();
     await expect(dialog.getByText('不选星期就是每天生效')).toBeVisible();
     await expect(weekday('周一', 1)).toHaveAttribute('aria-pressed', 'false');
-    await dialog.getByLabel('开始时间').nth(1).fill('22:00');
-    await dialog.getByLabel('结束时间').nth(1).fill('02:00');
+    await ruleEditor(dialog, 1).getByLabel('开始时间').fill('22:00');
+    await ruleEditor(dialog, 1).getByLabel('结束时间').fill('02:00');
 
-    // 第二条规则目标：切嵌套主路由，候选里有子模型、没有当前模型自己。
-    const nestedButtons = dialog.getByRole('button', { name: '嵌套主路由' });
-    await expect(nestedButtons).toHaveCount(4);
-    await nestedButtons.nth(2).click();
-    const nestedPicker = dialog.getByRole('combobox', { name: '嵌套主路由模型' });
-    await expect(nestedPicker).toBeVisible();
-    await nestedPicker.click();
-    await expect(screen.getByRole('option', { name: childId, exact: true })).toBeVisible();
-    await expect(screen.getByRole('option', { name: modelId, exact: true })).toHaveCount(0);
-    await screen.getByRole('option', { name: childId, exact: true }).click();
-    await expect(nestedPicker).toContainText(childId);
+    // 第二条规则目标：在规则 2 编辑器的平台组下拉点「主路由」，再选已发布子模型；
+    // 候选里有子模型、没有当前模型自己（pickMainRouterTarget 里断言）。
+    await pickMainRouterTarget(screen, ruleEditor(dialog, 1), dialog, childId, modelId);
 
-    // 兜底目标：平台直连到另一条叶子模型。现在直连编辑器是主目标行(0)、规则1(1)、兜底(2)——
-    // 规则2 已切嵌套，它的平台组下拉不在了。
-    await fillDirectTarget(screen, dialog, 2, /^E2E 时间段站/, 'sched-leaf-b');
+    // 兜底目标：平台直连到另一条叶子模型，就在兜底编辑器里——规则 2 已是主路由目标，
+    // 它的平台组下拉还占一位，按弹窗 nth 数兜底会串到规则 2 头上。
+    await fillFallbackDirectTarget(screen, dialog, /^E2E 时间段站/, 'sched-leaf-b');
 
     // start == end：前端当场拦截并说清，保存灰着。
-    await dialog.getByLabel('结束时间').nth(1).fill('22:00');
+    await ruleEditor(dialog, 1).getByLabel('结束时间').fill('22:00');
     await expect(dialog.getByText('开始时间和结束时间不能相同')).toBeVisible();
     await expect(dialog.getByRole('button', { name: '保存' })).toBeDisabled();
-    await dialog.getByLabel('结束时间').nth(1).fill('02:00');
+    await ruleEditor(dialog, 1).getByLabel('结束时间').fill('02:00');
     await expect(dialog.getByText('开始时间和结束时间不能相同')).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: '保存' })).toBeEnabled();
 
@@ -255,6 +326,8 @@ test('主路由模型：面板新建按时间段轮换，星期多选、两条�
     // 保存后服务端读回：策略、两条规则（星期/起止/目标形状）、兜底逐项对上。
     const stored = await publishedModel(modelId);
     expect(stored?.strategy).toBe('schedule');
+    // schedule 保存不带主目标：targets 必须为空。
+    expect(stored?.targets ?? []).toEqual([]);
     expect(stored?.scheduleRules).toHaveLength(2);
     expect(stored?.scheduleRules?.[0]?.weekdays).toEqual([1, 3]);
     expect(stored?.scheduleRules?.[0]?.start).toBe('09:00');
@@ -301,10 +374,12 @@ test('主路由模型：面板新建按时间段轮换，星期多选、两条�
       'false',
     );
     await expect(edit.getByText('不选星期就是每天生效')).toBeVisible();
-    await expect(edit.getByRole('combobox', { name: '嵌套主路由模型' })).toContainText(childId);
-    // 编辑回填里主目标列表是空的（schedule 模型的 targets 本就为空），文本框次序是规则1、兜底。
-    await expect(edit.getByRole('textbox', { name: '平台模型 id' }).nth(0)).toHaveValue('sched-leaf-a');
-    await expect(edit.getByRole('textbox', { name: '平台模型 id' }).nth(1)).toHaveValue('sched-leaf-b');
+    // 重开同样没有主目标行/加目标/排序；规则 2 的平台组回显「主路由」、主路由模型回显子模型 id。
+    await expectNoMainTargetsInSchedule(edit);
+    await expect(ruleEditor(edit, 1).getByRole('combobox', { name: '平台组' })).toContainText('主路由');
+    await expect(ruleEditor(edit, 1).getByRole('combobox', { name: '主路由模型' })).toContainText(childId);
+    await expect(ruleEditor(edit, 0).getByRole('textbox', { name: '平台模型 id' })).toHaveValue('sched-leaf-a');
+    await expect(fallbackModelBox(edit)).toHaveValue('sched-leaf-b');
     await browser.keyboard.press('Escape');
     await expect(edit).toBeHidden();
   } finally {
@@ -347,7 +422,7 @@ test('主路由模型：时间段轮换命中当前时间走规则目标假上�
     await openModelsPage(screen);
 
     // 面板新建 schedule 模型：规则（每天）窗口正罩住当前时间 → 目标 A；
-    // 兜底 → 平台 B。直连次序：主目标行(0)、规则1(1)、兜底(2)。
+    // 兜底 → 平台 B。目标都在各自规则/兜底编辑器里填，不数弹窗 nth。
     await screen.getByRole('button', { name: '新增' }).click();
     const dialog = screen.getByRole('dialog', { name: '新增主路由模型' });
     await expect(dialog).toBeVisible();
@@ -355,16 +430,18 @@ test('主路由模型：时间段轮换命中当前时间走规则目标假上�
     await dialog.getByLabel('显示名').fill('E2E 时间段路由');
     await pickStrategy(screen, dialog, '按时间段轮换');
     await toTargetsTab(dialog);
+    await expectNoMainTargetsInSchedule(dialog);
     await expect(dialog.getByText('不选星期就是每天生效')).toBeVisible();
-    await dialog.getByLabel('开始时间').nth(0).fill(win.hit[0]);
-    await dialog.getByLabel('结束时间').nth(0).fill(win.hit[1]);
-    await fillDirectTarget(screen, dialog, 1, /^E2E 时段命中站/, 'route-leaf-a');
-    await fillDirectTarget(screen, dialog, 2, /^E2E 时段兜底站/, 'route-leaf-b');
+    await ruleEditor(dialog, 0).getByLabel('开始时间').fill(win.hit[0]);
+    await ruleEditor(dialog, 0).getByLabel('结束时间').fill(win.hit[1]);
+    await fillDirectTarget(screen, ruleEditor(dialog, 0), /^E2E 时段命中站/, 'route-leaf-a');
+    await fillFallbackDirectTarget(screen, dialog, /^E2E 时段兜底站/, 'route-leaf-b');
     await dialog.getByRole('button', { name: '保存' }).click();
     await expect(dialog).toBeHidden();
 
     const stored = await publishedModel(modelId);
     expect(stored?.strategy).toBe('schedule');
+    expect(stored?.targets ?? []).toEqual([]);
     expect(stored?.scheduleRules?.[0]?.start).toBe(win.hit[0]);
     expect(stored?.scheduleRules?.[0]?.end).toBe(win.hit[1]);
     expect(await clientCatalog()).toContain(modelId);
@@ -386,12 +463,15 @@ test('主路由模型：时间段轮换命中当前时间走规则目标假上�
     const edit = screen.getByRole('dialog', { name: '编辑主路由模型' });
     await expect(edit).toBeVisible();
     await toTargetsTab(edit);
-    await edit.getByLabel('开始时间').nth(0).fill(win.miss[0]);
-    await edit.getByLabel('结束时间').nth(0).fill(win.miss[1]);
+    await expectNoMainTargetsInSchedule(edit);
+    await ruleEditor(edit, 0).getByLabel('开始时间').fill(win.miss[0]);
+    await ruleEditor(edit, 0).getByLabel('结束时间').fill(win.miss[1]);
     await edit.getByRole('button', { name: '保存' }).click();
     await expect(edit).toBeHidden();
 
     const after = await publishedModel(modelId);
+    expect(after?.strategy).toBe('schedule');
+    expect(after?.targets ?? []).toEqual([]);
     expect(after?.scheduleRules?.[0]?.start).toBe(win.miss[0]);
     expect(after?.scheduleRules?.[0]?.end).toBe(win.miss[1]);
 
@@ -413,9 +493,9 @@ test('主路由模型：时间段轮换命中当前时间走规则目标假上�
   }
 });
 
-// ── 3) 嵌套主路由：面板配置、真实转发到叶子、停用子模型后回落 ───────────────────
+// ── 3) 主路由目标：面板配置、真实转发到叶子、停用子模型后回落 ───────────────────
 
-test('主路由模型：嵌套主路由经网关转发到子模型叶子上游，停用子模型后回落直连兜底目标', async ({
+test('主路由模型：主路由目标经网关转发到子模型叶子上游，停用子模型后回落直连兜底目标', async ({
   app,
   screen,
 }) => {
@@ -452,13 +532,13 @@ test('主路由模型：嵌套主路由经网关转发到子模型叶子上游�
     await childDialog.getByLabel('对外 id').fill(childId);
     await childDialog.getByLabel('显示名').fill('E2E 嵌套子模型');
     await toTargetsTab(childDialog);
-    await fillDirectTarget(screen, childDialog, 0, /^E2E 嵌套叶子站/, 'nest-leaf-model');
+    await fillDirectTarget(screen, targetEditor(childDialog, 0), /^E2E 嵌套叶子站/, 'nest-leaf-model');
     await childDialog.getByRole('button', { name: '保存' }).click();
     await expect(childDialog).toBeHidden();
     expect((await publishedModel(childId))?.targets?.[0]?.upstreamModel).toBe('nest-leaf-model');
     expect(await clientCatalog()).toContain(childId);
 
-    // 面板上建父主路由（依次回退）：目标1 嵌套 → 子模型；目标2 直连兜底平台。
+    // 面板上建父主路由（依次回退）：目标1 的平台组选「主路由」→ 子模型；目标2 直连兜底平台。
     await screen.getByRole('button', { name: '新增' }).click();
     const dialog = screen.getByRole('dialog', { name: '新增主路由模型' });
     await expect(dialog).toBeVisible();
@@ -469,20 +549,14 @@ test('主路由模型：嵌套主路由经网关转发到子模型叶子上游�
     await pickStrategy(screen, dialog, '依次回退');
     await toTargetsTab(dialog);
 
-    // 先加第二目标并填直连（次序 0=第一目标、1=第二目标，都还是直连时）。
+    // 先加第二目标并在「目标 2」编辑器里填直连（与第一目标谁先谁后无关，各自容器定位）。
     await dialog.getByRole('button', { name: '加一个目标' }).click();
-    await fillDirectTarget(screen, dialog, 1, /^E2E 嵌套兜底站/, 'nest-direct-model');
+    await fillDirectTarget(screen, targetEditor(dialog, 1), /^E2E 嵌套兜底站/, 'nest-direct-model');
 
-    // 第一目标切嵌套：候选里有子模型、没有父模型自己；后端成环校验的提示在场。
-    await dialog.getByRole('button', { name: '嵌套主路由' }).nth(0).click();
+    // 第一目标：平台组下拉点「主路由」再选子模型——候选里有子模型、没有父模型自己，
+    // 后端成环校验的提示在场（pickMainRouterTarget 里断言候选与按钮下线）。
+    await pickMainRouterTarget(screen, targetEditor(dialog, 0), dialog, childId, parentId);
     await expect(dialog.getByText(/后端保存时会校验是否成环/)).toBeVisible();
-    const nestedPicker = dialog.getByRole('combobox', { name: '嵌套主路由模型' });
-    await expect(nestedPicker).toBeVisible();
-    await nestedPicker.click();
-    await expect(screen.getByRole('option', { name: childId, exact: true })).toBeVisible();
-    await expect(screen.getByRole('option', { name: parentId, exact: true })).toHaveCount(0);
-    await screen.getByRole('option', { name: childId, exact: true }).click();
-    await expect(nestedPicker).toContainText(childId);
 
     await dialog.getByRole('button', { name: '保存' }).click();
     await expect(dialog).toBeHidden();
@@ -498,9 +572,9 @@ test('主路由模型：嵌套主路由经网关转发到子模型叶子上游�
 
     const parentRow = rowOf(screen, parentId);
     await expect(parentRow).toBeVisible();
-    await expect(parentRow).toContainText(`嵌套 ${childId}`);
+    await expect(parentRow).toContainText(`主路由 / ${childId}`);
 
-    // 请求父主路由：经网关嵌套展开到子模型的叶子上游，收到的是叶子模型名；兜底上游没动。
+    // 请求父主路由：经网关展开主路由目标到子模型的叶子上游，收到的是叶子模型名；兜底上游没动。
     const answer = await clientChat({ model: parentId, content: 'say ok' });
     expect(answer.status).toBe(200);
     const payload = (await answer.json()) as { model?: string };
@@ -511,7 +585,7 @@ test('主路由模型：嵌套主路由经网关转发到子模型叶子上游�
     expect(chatHits(direct)).toHaveLength(0);
 
     // 面板上停用子模型（列表行的停用按钮 → 确认框），服务端 enabled 变 false。
-    // 子行按行首的对外 id 认：父行正文里也带着这个 id（「嵌套 e2e-nest-child」），子串定位会串。
+    // 子行按行首的对外 id 认：父行正文里也带着这个 id（「主路由 / e2e-nest-child」），子串定位会串。
     const childRow = screen.getByRole('row', { name: new RegExp(`^${childId}`) });
     await expect(childRow).toBeVisible();
     await childRow.getByRole('button', { name: '停用' }).click();
@@ -539,5 +613,117 @@ test('主路由模型：嵌套主路由经网关转发到子模型叶子上游�
     await dropPlatform(directPlatform).catch(() => {});
     await leaf.close();
     await direct.close();
+  }
+});
+
+// ── 4) 回归：已有直连目标的模型切到 schedule，旧主目标不能拦保存、不能进保存单 ──────
+//
+// 旧实现下草稿里的主目标还挂在弹窗里：切 schedule 后它仍参与校验（重复/没填全会灰掉保存），
+// 且保存单里带着 targets 被后端拒。钉住三件事：切过去后主目标列表不渲染、
+// 填一条规则与兜底能保存、服务端读回 strategy=schedule 且 targets 为空。变异验证：
+// 把「schedule 时 targets 发空」退回去，这条要么存不进、要么读回 targets 非空而红。
+
+test('主路由模型：已有直连目标的依次回退模型切到按时间段轮换，保存后服务端 targets 为空且重开回显正确', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  const platform = 'e2e-sched-switch';
+  const label = 'E2E 切换站';
+  const modelId = 'e2e-sched-switch-model';
+  try {
+    await seedPlatform({
+      id: platform,
+      label,
+      kind: 'openai',
+      baseUrl: 'https://probe.example/v1',
+    });
+    // 先用 API 铺一条已有直连目标的依次回退模型（面板动线从「编辑它」开始）。
+    await adminRpc('SavePublishedModel', {
+      model: {
+        id: modelId,
+        displayName: 'E2E 切换模型',
+        enabled: true,
+        strategy: 'fallback',
+        targets: [{ groupName: platform, upstreamModel: 'orig-leaf', weight: 1, enabled: true }],
+      },
+    });
+    const seeded = await publishedModel(modelId);
+    expect(seeded?.strategy).toBe('fallback');
+    expect(seeded?.targets?.[0]?.upstreamModel).toBe('orig-leaf');
+
+    await app.open();
+    await login(screen);
+    await openModelsPage(screen);
+
+    const row = rowOf(screen, modelId);
+    await expect(row).toBeVisible();
+    await row.getByRole('button', { name: '编辑' }).click();
+    const edit = screen.getByRole('dialog', { name: '编辑主路由模型' });
+    await expect(edit).toBeVisible();
+    await toBasicTab(edit);
+    await expect(edit.getByRole('combobox', { name: '策略' })).toContainText('依次回退');
+
+    // 切到按时间段轮换：平台目标页不再渲染主目标行/加目标/排序，旧直连草稿原样消失在界面上。
+    await pickStrategy(screen, edit, '按时间段轮换');
+    await toTargetsTab(edit);
+    await expectNoMainTargetsInSchedule(edit);
+    await expect(edit.getByText('时间段规则 1')).toBeVisible();
+    await expect(edit.getByText('其他时间段兜底')).toBeVisible();
+    // 界面上只剩规则与兜底两个直连编辑器的模型框（旧主目标的 orig-leaf 编辑器不在了）：
+    // 两格都是空的，刚从服务端读到的 orig-leaf 没有被哪个编辑器接着。
+    await expect(edit.getByRole('textbox', { name: '平台模型 id' })).toHaveCount(2);
+    await expect(ruleEditor(edit, 0).getByRole('textbox', { name: '平台模型 id' })).toHaveValue('');
+    await expect(fallbackModelBox(edit)).toHaveValue('');
+    // 兜底还没填，保存灰着——灰的理由只能是缺兜底，不能是旧主目标残留在校验里。
+    await expect(edit.getByText('其他时间段兜底还没选目标')).toBeVisible();
+    await expect(edit.getByRole('button', { name: '保存' })).toBeDisabled();
+
+    // 填一条规则（每天 09:00–18:00 → switch-leaf-a）与兜底（→ switch-leaf-b）。
+    await ruleEditor(edit, 0).getByLabel('开始时间').fill('09:00');
+    await ruleEditor(edit, 0).getByLabel('结束时间').fill('18:00');
+    await fillDirectTarget(screen, ruleEditor(edit, 0), /^E2E 切换站/, 'switch-leaf-a');
+    await fillFallbackDirectTarget(screen, edit, /^E2E 切换站/, 'switch-leaf-b');
+    await expect(edit.getByRole('button', { name: '保存' })).toBeEnabled();
+
+    await markPage(browser);
+    await edit.getByRole('button', { name: '保存' }).click();
+    await expect(edit).toBeHidden();
+    await expectSamePage(browser);
+
+    // 服务端读回：策略已切、主目标清空、规则与兜底正是刚填的那两个。
+    const stored = await publishedModel(modelId);
+    expect(stored?.strategy).toBe('schedule');
+    expect(stored?.targets ?? []).toEqual([]);
+    expect(stored?.scheduleRules).toHaveLength(1);
+    expect(stored?.scheduleRules?.[0]?.weekdays ?? []).toEqual([]);
+    expect(stored?.scheduleRules?.[0]?.start).toBe('09:00');
+    expect(stored?.scheduleRules?.[0]?.end).toBe('18:00');
+    expect(stored?.scheduleRules?.[0]?.target?.groupName).toBe(platform);
+    expect(stored?.scheduleRules?.[0]?.target?.upstreamModel).toBe('switch-leaf-a');
+    expect(stored?.scheduleFallback?.groupName).toBe(platform);
+    expect(stored?.scheduleFallback?.upstreamModel).toBe('switch-leaf-b');
+
+    // 再打开回显：策略、规则时段与两个直连目标都还是存下来的那些值，主目标仍不渲染。
+    const rowAgain = rowOf(screen, modelId);
+    await expect(rowAgain).toBeVisible();
+    await rowAgain.getByRole('button', { name: '编辑' }).click();
+    const reopened = screen.getByRole('dialog', { name: '编辑主路由模型' });
+    await expect(reopened).toBeVisible();
+    await toBasicTab(reopened);
+    await expect(reopened.getByRole('combobox', { name: '策略' })).toContainText('按时间段轮换');
+    await toTargetsTab(reopened);
+    await expectNoMainTargetsInSchedule(reopened);
+    await expect(ruleEditor(reopened, 0).getByLabel('开始时间')).toHaveValue('09:00');
+    await expect(ruleEditor(reopened, 0).getByLabel('结束时间')).toHaveValue('18:00');
+    await expect(ruleEditor(reopened, 0).getByRole('combobox', { name: '平台组' })).toContainText(label);
+    await expect(ruleEditor(reopened, 0).getByRole('textbox', { name: '平台模型 id' })).toHaveValue('switch-leaf-a');
+    await expect(fallbackGroupPicker(reopened)).toContainText(label);
+    await expect(fallbackModelBox(reopened)).toHaveValue('switch-leaf-b');
+    await browser.keyboard.press('Escape');
+    await expect(reopened).toBeHidden();
+  } finally {
+    await deleteModelQuietly(modelId);
+    await dropPlatform(platform).catch(() => {});
   }
 });

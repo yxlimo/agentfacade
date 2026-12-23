@@ -361,7 +361,7 @@ export interface PublishedTargetRow {
   weight?: number;
   enabled?: boolean;
   requests?: string;
-  /** 嵌套主路由目标才有：指向的已发布主路由 id（直连目标为空）。 */
+  /** 主路由目标才有：指向的已发布主路由 id（直连目标为空）。 */
   targetModel?: string;
 }
 
