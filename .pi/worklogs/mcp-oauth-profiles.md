@@ -13,7 +13,7 @@
 
 ## 改动
 
-- proto + 生成物：`proto/agentfacade/admin/v1/admin.proto`、TS（mise run proto）与 Go（buf generate --template buf.gen.go.yaml）均已由现有工具在 /home/shay/go/bin + mise shims 重跑核对，工作树无生成物 diff（即生成物与当前 proto 一致，无手改残留）
+- proto + 生成物：`proto/agentfacade/admin/v1/admin.proto`、TS（mise run proto）与 Go（buf generate --template buf.gen.go.yaml）均已由既有 protoc 插件与 mise shims 重跑核对，工作树无生成物 diff（即生成物与当前 proto 一致，无手改残留）
 - store：`schema.sql` 列默认值 `default`；迁移 `migrateOAuthClientProfile` 幂等搬运旧列（AgentFacade/空→default、opencode→opencode、Claude Code/claude-code→claude-code、其余→default）并落新列后删旧列，含 platform_split 重建路径
 - admin：校验与机器码、proto 映射、Agent 层三态（省略合并为 nil）
 - mcpoauth：Begin 按档案取 client_name/client_uri/redirect（opencode 覆盖、其余默认逻辑）、非默认跳过 CIMD、缓存 profile 绑定、活跃回调登记/注销/过期
@@ -49,6 +49,6 @@
 
 ## 未决/说明
 
-- 未联网安装任何工具（protoc-gen-go/connect 在 /home/shay/go/bin 既有；首次安装动作后已停，未继续尝试）
+- 未联网安装任何工具（protoc-gen-go/connect 用既有安装；未继续做任何工具安装尝试）
 - E2E 由 panel-e2e 角色并行处理，本日志不含 e2e 结论
 - claude-code 与 default 在 redirect/CIMD 上仅以档案身份区分：非默认档案跳过 CIMD 走 DCR，缓存以 profile+client_name 双绑定
