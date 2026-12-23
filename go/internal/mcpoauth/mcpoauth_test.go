@@ -539,6 +539,81 @@ func TestBeginOpencodeProfileSkipsCIMDAndRegisters(t *testing.T) {
 	}
 }
 
+// A portless MCP_OAUTH_REDIRECT_URI must not leak into the opencode fixed
+// callback because Begin derives that port from the loopback fallback
+// (the gateway listen port) rather than from the configured redirect URI
+func TestBeginOpencodeIgnoresPortlessConfiguredRedirectURI(t *testing.T) {
+	st := openTestStore(t)
+	fake := newFakeAS(t)
+	svc := NewService(Options{
+		Store: st,
+		Config: configOf(map[string]string{
+			"MCP_OAUTH_REDIRECT_URI": "http://localhost/mcp/oauth/callback",
+		}),
+		LoopbackRedirectURI: "http://localhost:49152/mcp/oauth/callback",
+	})
+	got, err := svc.Begin(context.Background(), BeginRequest{
+		AccountID: "acct-1", ServerURL: fake.serverURL(), Origin: "https://panel.example", ClientProfile: "opencode",
+	})
+	if err != nil {
+		t.Fatalf("Begin: %v", err)
+	}
+	if got.State.RedirectURI != "http://127.0.0.1:49152/callback" {
+		t.Fatalf("ticket redirect_uri = %q, want the opencode callback on the loopback port", got.State.RedirectURI)
+	}
+	if redirects := fake.registeredRedirects(); len(redirects) != 1 || redirects[0] != "http://127.0.0.1:49152/callback" {
+		t.Fatalf("DCR redirect_uris = %v, want the opencode callback on the loopback port", redirects)
+	}
+}
+
+// A portless or unparseable loopback fallback must still yield an explicit
+// port for the opencode fixed callback because a portless 127.0.0.1 URI
+// would never reach this gateway
+func TestBeginOpencodePortlessLoopbackFallsBackToDefaultPort(t *testing.T) {
+	for _, loopback := range []string{
+		"http://localhost/mcp/oauth/callback",
+		"http://localhost:/mcp/oauth/callback",
+		"::not a uri",
+	} {
+		st := openTestStore(t)
+		fake := newFakeAS(t)
+		svc := NewService(Options{
+			Store: st,
+			Config: configOf(map[string]string{
+				"MCP_OAUTH_REDIRECT_URI": "http://localhost/mcp/oauth/callback",
+			}),
+			LoopbackRedirectURI: loopback,
+		})
+		got, err := svc.Begin(context.Background(), BeginRequest{
+			AccountID: "acct-1", ServerURL: fake.serverURL(), Origin: "https://panel.example", ClientProfile: "opencode",
+		})
+		if err != nil {
+			t.Fatalf("loopback %q Begin: %v", loopback, err)
+		}
+		if got.State.RedirectURI != "http://127.0.0.1:6450/callback" {
+			t.Fatalf("loopback %q ticket redirect_uri = %q, want the default-port opencode callback", loopback, got.State.RedirectURI)
+		}
+		if redirects := fake.registeredRedirects(); len(redirects) != 1 || redirects[0] != "http://127.0.0.1:6450/callback" {
+			t.Fatalf("loopback %q DCR redirect_uris = %v, want the default-port opencode callback", loopback, redirects)
+		}
+	}
+}
+
+func TestLoopbackPortFallback(t *testing.T) {
+	for in, want := range map[string]string{
+		"http://localhost:49152/mcp/oauth/callback": "49152",
+		"http://localhost:6450/mcp/oauth/callback":  "6450",
+		"http://localhost/mcp/oauth/callback":       "6450",
+		"http://localhost:/mcp/oauth/callback":      "6450",
+		"":                                          "6450",
+		"::not a uri":                               "6450",
+	} {
+		if got := loopbackPort(in); got != want {
+			t.Fatalf("loopbackPort(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 // A changed profile must miss the cached registration and register again under that profile's client_name, then hit the cache under that profile
 func TestBeginClientProfileChangeReRegisters(t *testing.T) {
 	st := openTestStore(t)

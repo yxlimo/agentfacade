@@ -210,15 +210,20 @@ func (s *Service) ActiveCallbackPath(path string) bool {
 }
 
 // loopbackPort extracts the listen port from the loopback fallback URI
-// so a simulated client's fixed callback lands on this gateway. It
-// comes from loopbackRedirect, whose own default carries port 6450 when
-// the wiring supplied none, so the profile logic needs no port constant.
+// so a simulated client's fixed callback lands on this gateway. A
+// portless or unparseable fallback falls back to the default loopback
+// port because a portless fixed callback would never reach this gateway
 func loopbackPort(loopbackURI string) string {
 	u, err := url.Parse(strings.TrimSpace(loopbackURI))
-	if err != nil {
-		return ""
+	if err == nil {
+		if port := u.Port(); port != "" {
+			return port
+		}
 	}
-	return u.Port()
+	if fallback, ferr := url.Parse(loopbackRedirectURI); ferr == nil {
+		return fallback.Port()
+	}
+	return "6450"
 }
 
 // oauthFor builds the protocol adapter for one operation together with
