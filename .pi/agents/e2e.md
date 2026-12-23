@@ -12,7 +12,6 @@ extend:
   setup:
     preExec: sh .pi/worktree-setup.sh
   permissions:
-    allowTools: [fffind, ffgrep]
     scope: ["."]
     write:
       - test/e2e/**
@@ -34,21 +33,6 @@ extend:
       deny: 5
       writeDeny: 2
     bash:
-      allow:
-        - ls
-        - cat
-        - rg
-        - git status
-        - git diff
-        - git log
-        - git show
-        - git add
-        - git commit
-        - git rev-parse
-        - git branch
-        - mise run
-        - node
-        - pnpm
       deny:
         - git push
         - git rebase
