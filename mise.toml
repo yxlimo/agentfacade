@@ -69,9 +69,18 @@ description = "Run the panel in development mode"
 run = "cd web && pnpm dev"
 
 [tasks."web:build"]
-description = "Build the panel into web/dist"
-run = "cd web && pnpm build"
 
+description = "Build the panel into web/dist"
+quiet = true
+run = '''
+set -euo pipefail
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+if ! (cd web && pnpm build) >"$log" 2>&1; then
+  cat "$log"
+  exit 1
+fi
+'''
 [tasks."web:typecheck"]
 description = "Type-check the panel"
 run = "cd web && pnpm typecheck"
@@ -82,12 +91,23 @@ run = "cd web && pnpm test"
 
 [tasks."test:panel:e2e"]
 description = "面板的 e2e 套件（真浏览器 + 本地网关，不发真请求）"
+quiet = true
 depends = ["web:build"]
-run = "cd e2e && E2E_TELEMETRY_DISABLED=1 pnpm exec e2e run --reporter list,junit"
+run = "node --experimental-strip-types tools/run-panel-e2e.ts"
 
 [tasks."test:panel:e2e:typecheck"]
+
 description = "Type-check the panel e2e suite (e2e.config.ts and tests/)"
-run = "cd e2e && pnpm exec tsc -p tsconfig.e2e.json"
+quiet = true
+run = '''
+set -euo pipefail
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+if ! (cd e2e && pnpm exec tsc -p tsconfig.e2e.json) >"$log" 2>&1; then
+  cat "$log"
+  exit 1
+fi
+'''
 
 # ── 构建 ──────────────────────────────────────────────────────────────────
 

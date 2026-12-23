@@ -34,6 +34,9 @@ if (typeof Element.prototype.scrollIntoView !== 'function') {
   Element.prototype.scrollIntoView = () => {}
 }
 
+// jsdom 的 Window.scrollTo 只是个会打印 Not implemented 的占位实现，测试里调用它会刷噪音。
+window.scrollTo = (() => {}) as typeof window.scrollTo
+
 // jsdom 没有 pointer capture 的那几个，Radix 的下拉框要用。
 if (typeof Element.prototype.hasPointerCapture !== 'function') {
   Element.prototype.hasPointerCapture = () => false
