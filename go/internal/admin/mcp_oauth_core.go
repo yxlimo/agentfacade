@@ -102,6 +102,18 @@ func (s *service) beginMCPOAuthLogin(ctx context.Context, st loginStore, row sto
 	}), nil
 }
 
+// releaseMCPOAuthCallback retires a pending core login's temporary
+// /callback route when the login ends outside Poll (cancel/forget); a
+// plugin login's poll map has no active entry so the call is a no-op
+func (s *service) releaseMCPOAuthCallback(sess *storedLogin) {
+	if s.deps.MCPOAuth == nil || sess == nil {
+		return
+	}
+	if state := mcpoauth.TicketFromMap(sess.Poll).State; state != "" {
+		s.deps.MCPOAuth.ReleaseActiveCallback(state)
+	}
+}
+
 // pollMCPOAuthLogin advances one core-owned pending login by one round:
 // the stored callback (or the authorization handoff endpoint) decides,
 // and an approved round writes the session secret the core owns

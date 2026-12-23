@@ -499,7 +499,7 @@ export const en: Record<keyof typeof zh, string> = {
   'mcp.oauthClientProfileLabel': 'OAuth client profile',
   'mcp.oauthClientProfileDefault': 'Default (AgentFacade)',
   'mcp.oauthClientProfileHint':
-    'Simulates the corresponding client during dynamic client registration; some services recognize clients by allowlist',
+    'The selected profile sets the client identity and callback URL used for dynamic client registration; some services recognize clients by allowlist',
   'mcp.save': 'Save',
   'mcp.cancel': 'Cancel',
   'mcp.edit': 'Edit',

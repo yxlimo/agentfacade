@@ -324,3 +324,55 @@ func TestCoreMCPOAuthBeginPassesServerOAuthClientProfile(t *testing.T) {
 		t.Fatal("pending opencode login must keep /callback active")
 	}
 }
+
+// TestCoreMCPOAuthCancelAndForgetReleaseFixedCallback pins that ending a
+// pending opencode login outside Poll (explicit cancel or forgetting an
+// account's logins) retires the temporary /callback route immediately.
+func TestCoreMCPOAuthCancelAndForgetReleaseFixedCallback(t *testing.T) {
+	st, ctx := openHealthTestStore(t)
+	fake := newCoreOAuthFakeAS(t)
+	if err := st.InsertMcpServer(ctx, store.McpServerRow{
+		ID: "figma-cancel", Label: "Figma cancel", URL: fake.serverURL(), AuthMode: "oauth", Enabled: true,
+		OAuthClientProfile: "opencode",
+	}); err != nil {
+		t.Fatalf("insert mcp server: %v", err)
+	}
+	if err := st.UpsertProvider(ctx, store.ProviderRow{
+		ID: "acct-cancel", Platform: "figma-cancel", Alias: "acct-cancel", Enabled: true, Weight: 10,
+	}); err != nil {
+		t.Fatalf("upsert account: %v", err)
+	}
+	core := mcpoauth.NewService(mcpoauth.Options{
+		Store:  st,
+		Config: func(_ context.Context, key string) string { return "" },
+	})
+	svc := NewService(Server{Providers: st, MCPOAuth: core})
+	begin := func() string {
+		t.Helper()
+		req := connect.NewRequest(&adminv1.BeginLoginRequest{UpstreamId: "figma-cancel", AccountId: "acct-cancel"})
+		req.Header().Set("Origin", "https://panel.example")
+		resp, err := svc.BeginLogin(ctx, req)
+		if err != nil || !resp.Msg.GetOk() || resp.Msg.GetSession() == nil {
+			t.Fatalf("BeginLogin = ok:%v msg:%q err:%v", resp.Msg.GetOk(), resp.Msg.GetMessage(), err)
+		}
+		if !core.ActiveCallbackPath("/callback") {
+			t.Fatal("pending opencode login must keep /callback active")
+		}
+		return resp.Msg.GetSession().GetLoginId()
+	}
+
+	loginID := begin()
+	cancel, err := svc.CancelLogin(ctx, connect.NewRequest(&adminv1.CancelLoginRequest{LoginId: loginID}))
+	if err != nil || !cancel.Msg.GetOk() {
+		t.Fatalf("CancelLogin = ok:%v msg:%q err:%v", cancel.Msg.GetOk(), cancel.Msg.GetMessage(), err)
+	}
+	if core.ActiveCallbackPath("/callback") {
+		t.Fatal("/callback must stop being exposed immediately after CancelLogin")
+	}
+
+	begin()
+	svc.forgetLoginsOf(ctx, st, "acct-cancel")
+	if core.ActiveCallbackPath("/callback") {
+		t.Fatal("/callback must stop being exposed immediately after forgetLoginsOf")
+	}
+}

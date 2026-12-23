@@ -89,7 +89,7 @@ func (s *Store) GetMcpServer(ctx context.Context, id string) (McpServerRow, bool
 // DefaultOAuthClientProfile is the persisted profile when a server configured none; the column never stores an empty id so readers need no fallback
 const DefaultOAuthClientProfile = profile.Default
 
-// normalizeOAuthClientProfile maps a caller-supplied value onto a persisted profile id, falling back to the default for blank or unknown values written by direct store callers; the admin layer rejects unknown values before they reach the store
+// normalizeOAuthClientProfile maps a caller-supplied value onto a persisted profile id, defensively falling back to the default for blank or unknown values written by direct store callers; the admin layer rejects unknown values before they reach the store
 func normalizeOAuthClientProfile(value string) string {
 	if normalized, err := profile.Normalize(value); err == nil {
 		return normalized

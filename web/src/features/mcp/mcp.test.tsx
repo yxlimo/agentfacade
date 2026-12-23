@@ -398,7 +398,7 @@ it('OAuth 客户端档案仅在 OAuth 模式显示，切换模式保留选择，
   ).toHaveTextContent('opencode')
   expect(
     screen.getByText(
-      '模拟对应客户端的行为进行动态客户端注册，部分服务按客户端白名单识别'
+      '所选档案决定动态客户端注册时上报的客户端身份与回调地址，部分服务按客户端白名单识别'
     )
   ).toBeInTheDocument()
 
@@ -463,6 +463,66 @@ it('OAuth 客户端档案仅在 OAuth 模式显示，切换模式保留选择，
         authMode: 'oauth',
         oauthClientProfile: 'opencode',
       })
+    )
+  )
+})
+
+
+it('未知或空档案回填默认值，API Key 模式保存时保留已存档案', async () => {
+  const user = userEvent.setup()
+  const update = vi.fn(
+    async (input: MessageInitShape<typeof UpdateMcpServerRequestSchema>) =>
+      create(UpdateMcpServerResponseSchema, {
+        server: serverOf({
+          id: input.id,
+          label: input.label,
+          url: input.url,
+          authMode: input.authMode,
+          oauthClientProfile: input.oauthClientProfile,
+        }),
+      })
+  )
+  const client = mockAdminClient({
+    ListMcpServers: () =>
+      create(ListMcpServersResponseSchema, {
+        servers: [
+          serverOf({
+            id: 'legacy',
+            label: '旧档案服务',
+            authMode: 'oauth',
+            oauthClientProfile: 'unknown-profile',
+          }),
+          serverOf({
+            id: 'key-mode',
+            label: 'Key 模式服务',
+            authMode: 'api_key',
+            oauthClientProfile: 'opencode',
+          }),
+        ],
+      }),
+    UpdateMcpServer: update,
+  })
+
+  renderWithClient({ client, children: <McpPage /> })
+
+  const legacyRow = (await screen.findByText('旧档案服务')).closest('tr')!
+  await user.click(within(legacyRow).getByRole('button', { name: '编辑' }))
+  expect(
+    screen.getByRole('combobox', { name: 'OAuth 客户端档案' })
+  ).toHaveTextContent('默认（AgentFacade）')
+  await user.click(screen.getByRole('button', { name: '保存' }))
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'legacy', oauthClientProfile: 'default' })
+    )
+  )
+
+  const keyRow = (await screen.findByText('Key 模式服务')).closest('tr')!
+  await user.click(within(keyRow).getByRole('button', { name: '编辑' }))
+  await user.click(screen.getByRole('button', { name: '保存' }))
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'key-mode', oauthClientProfile: 'opencode' })
     )
   )
 })

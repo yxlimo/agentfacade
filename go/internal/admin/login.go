@@ -145,6 +145,7 @@ func (s *service) forgetLoginsOf(ctx context.Context, st loginStore, accountID s
 			continue
 		}
 		if sess.Status == "pending" {
+			s.releaseMCPOAuthCallback(&sess)
 			sess.Status = "cancelled"
 			sess.Message = "登录已取消。"
 			saveLogin(ctx, st, &sess)
@@ -924,6 +925,7 @@ func (s *service) CancelLogin(
 			Ok: false, Message: fmt.Sprintf("这次登录已结束（%s）。", sess.Status),
 		}), nil
 	}
+	s.releaseMCPOAuthCallback(sess)
 	sess.Status = "cancelled"
 	sess.Message = "登录已取消。"
 	if err := saveLogin(ctx, st, sess); err != nil {

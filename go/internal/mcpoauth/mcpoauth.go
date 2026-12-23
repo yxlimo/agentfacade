@@ -180,6 +180,13 @@ func (s *Service) unregisterActiveCallback(state string) {
 	delete(s.activeCallbacks, state)
 }
 
+// ReleaseActiveCallback retires one pending login's temporary callback
+// path when the login is cancelled outside Poll (admin CancelLogin or
+// forgetting an account's logins), leaving other concurrent logins alone.
+func (s *Service) ReleaseActiveCallback(state string) {
+	s.unregisterActiveCallback(state)
+}
+
 // ActiveCallbackPath reports whether any live pending login currently
 // owns the given callback path. Expired entries are pruned on sight so a
 // stale login can never keep /callback exposed past its login window.
@@ -407,7 +414,7 @@ type BeginRequest struct {
 	// empty means the minimal-scope rule over the resource metadata
 	Challenge string
 	// ClientProfile is the per-server built-in OAuth client profile id;
-	// empty resolves to the default profile inside Begin
+	// must be a persisted built-in profile id; empty or unknown is rejected
 	ClientProfile string
 }
 
@@ -523,10 +530,11 @@ func (s *Service) Begin(ctx context.Context, req BeginRequest) (BeginResult, err
 	if err != nil {
 		return BeginResult{}, err
 	}
+	expiresAt := s.now().Add(LoginWindowMs * time.Millisecond)
 	if profileDef.HasFixedCallback() {
 		// Keep the fixed /callback route live only while this login is
 		// pending, so the simulated client's callback can land here
-		s.registerActiveCallback(profile.CallbackPath, state, s.now().Add(LoginWindowMs*time.Millisecond))
+		s.registerActiveCallback(profile.CallbackPath, state, expiresAt)
 	}
 	ticket := Ticket{
 		State:                        state,
@@ -549,7 +557,7 @@ func (s *Service) Begin(ctx context.Context, req BeginRequest) (BeginResult, err
 	return BeginResult{
 		Method:           "browser",
 		AuthorizationURL: authorizationURL,
-		ExpiresAtMs:      s.now().UnixMilli() + LoginWindowMs,
+		ExpiresAtMs:      expiresAt.UnixMilli(),
 		Message:          "在浏览器完成授权后自动继续。",
 		State:            ticket,
 	}, nil
@@ -710,8 +718,6 @@ type PollResult struct {
 	Session *Session
 }
 
-// Poll advances one pending login by one round, falling back to the
-// handoff endpoint when no callback has landed yet
 // Poll advances one pending login and, once the login reaches a
 // terminal verdict, retires its fixed callback path so /callback stops
 // being exposed for a login that is already over

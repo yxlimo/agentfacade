@@ -487,7 +487,7 @@ export const zh = {
   'mcp.authOAuth': 'OAuth',
   'mcp.oauthClientProfileLabel': 'OAuth 客户端档案',
   'mcp.oauthClientProfileDefault': '默认（AgentFacade）',
-  'mcp.oauthClientProfileHint': '模拟对应客户端的行为进行动态客户端注册，部分服务按客户端白名单识别',
+  'mcp.oauthClientProfileHint': '所选档案决定动态客户端注册时上报的客户端身份与回调地址，部分服务按客户端白名单识别',
   'mcp.save': '保存',
   'mcp.cancel': '取消',
   'mcp.edit': '编辑',

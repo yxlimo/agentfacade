@@ -44,6 +44,20 @@ export function useMcpServers() {
 // Persisted default profile when a server configured none; the backend stores this same non-empty value
 export const defaultOAuthClientProfile = 'default'
 
+/** Built-in profile ids accepted by the backend; any other value falls back to default in the form. */
+export const oauthClientProfiles = [
+  defaultOAuthClientProfile,
+  'opencode',
+  'claude-code',
+] as const
+
+export function normalizeOAuthClientProfile(value: string | undefined): string {
+  const trimmed = value?.trim() ?? ''
+  return (oauthClientProfiles as readonly string[]).includes(trimmed)
+    ? trimmed
+    : defaultOAuthClientProfile
+}
+
 export type McpServerInput = {
   id: string
   label: string
@@ -64,7 +78,7 @@ export function useAddMcpServer() {
         label: input.label,
         url: input.url,
         authMode: input.authMode,
-        oauthClientProfile: input.oauthClientProfile?.trim() || defaultOAuthClientProfile,
+        oauthClientProfile: normalizeOAuthClientProfile(input.oauthClientProfile),
       }
       return await client.addMcpServer(
         create(AddMcpServerRequestSchema, init)
@@ -91,7 +105,7 @@ export function useUpdateMcpServer() {
         label: input.label,
         url: input.url,
         authMode: input.authMode,
-        oauthClientProfile: input.oauthClientProfile?.trim() || defaultOAuthClientProfile,
+        oauthClientProfile: normalizeOAuthClientProfile(input.oauthClientProfile),
         ...(input.newId ? { newId: input.newId } : {}),
       }
       return await client.updateMcpServer(

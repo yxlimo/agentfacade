@@ -42,6 +42,7 @@ import { UpstreamStateBadge } from '@/features/upstreams/state-badge'
 import type { McpServer } from '@/gen/agentfacade/admin/v1/admin_pb'
 import {
   defaultOAuthClientProfile,
+  normalizeOAuthClientProfile,
   useAddMcpServer,
   useDeleteMcpServer,
   useMcpServers,
@@ -311,7 +312,9 @@ function draftOf(server: McpServer | undefined): Draft {
     label: server.label,
     url: server.url,
     authMode: server.authMode || 'api_key',
-    oauthClientProfile: server.oauthClientProfile || defaultOAuthClientProfile,
+    oauthClientProfile: normalizeOAuthClientProfile(
+      server.oauthClientProfile
+    ),
   }
 }
 
