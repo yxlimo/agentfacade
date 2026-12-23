@@ -41,7 +41,7 @@ func TestListUpstreamsFillsPluginStatus(t *testing.T) {
 	}
 	for _, id := range []string{"qiniu", "qoder"} {
 		if err := st.InsertPlatform(ctx, store.PlatformRow{
-			ID: id, Label: id, Kind: "openai", Models: emptyModelsJSON(), Headers: "[]",
+			RouteAddress: id, Label: id, Kind: "openai", Models: emptyModelsJSON(), Headers: "[]",
 		}); err != nil {
 			t.Fatalf("insert platform %s: %v", id, err)
 		}

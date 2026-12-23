@@ -541,7 +541,7 @@ func TestE2EExpiryFirstPinSelectsAccount(t *testing.T) {
 	seedGatewayStore(t, dataDir, func(ctx context.Context, st *store.Store) {
 		now := time.Now()
 		if err := st.InsertPlatform(ctx, store.PlatformRow{
-			ID: "pinplat", Label: "pinplat", BaseURL: up.URL(), Kind: "openai",
+			RouteAddress: "pinplat", Label: "pinplat", BaseURL: up.URL(), Kind: "openai",
 			Models: `{"items":["m"]}`, CreatedAt: now, UpdatedAt: now,
 		}); err != nil {
 			t.Fatalf("seed platform: %v", err)

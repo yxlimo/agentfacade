@@ -74,12 +74,13 @@ export type AddPlatformSubmit = {
  * 插件注册平台不提交地址字段：该字段不出现，而不是出现为空串。
  */
 export type UpdatePlatformSubmit = {
-  id: string
+  /** 行定位主键（platform.primaryId）：后端按它找行，改路由地址也不变 */
+  primaryId: bigint
   /**
-   * 改 id 时带上新值：契约里 `new_id` 是 optional string，不给 = 不改。
-   * 只在真的变了的时候带，没变不带。
+   * 改路由地址时带上新值：契约里 `route_address` 是 optional string，
+   * 不给 = 不改。只在真的变了的时候带，没变不带。
    */
-  newId?: string
+  routeAddress?: string
   label: string
   /** 插件注册平台不提交该字段。 */
   baseUrl?: string
@@ -442,12 +443,12 @@ export function PlatformDialog({
   const submit = () => {
     if (editing) {
       const shared = {
-        // id 永远是旧 id：后端按它定位平台，newId 才是改后的新值。
-        id: platform.id,
+        // primaryId 永远是这行的主键：后端按它定位平台，routeAddress 才是改后的新值。
+        primaryId: platform.primaryId,
         label: draft.label.trim(),
-        // 只有真改了才带：new_id 是 optional，没变不带。
+        // 只有真改了才带：route_address 是 optional，没变不带。
         ...(draft.id.trim() !== platform.id
-          ? { newId: draft.id.trim() }
+          ? { routeAddress: draft.id.trim() }
           : {}),
       }
       // 插件注册的平台不提交插件未提供的字段。

@@ -54,7 +54,7 @@ func TestPruneSeededPlatformsWithoutForward(t *testing.T) {
 	now := time.Now()
 	insert := func(id, baseURL string, pluginIDs []string) {
 		if err := st.InsertPlatform(ctx, store.PlatformRow{
-			ID: id, Label: id, BaseURL: baseURL, Models: "{}", Kind: "",
+			RouteAddress: id, Label: id, BaseURL: baseURL, Models: "{}", Kind: "",
 			Headers: "[]", PluginIDs: pluginIDs, CreatedAt: now, UpdatedAt: now,
 		}); err != nil {
 			t.Fatalf("insert platform %s: %v", id, err)
@@ -79,7 +79,7 @@ func TestPruneSeededPlatformsWithoutForward(t *testing.T) {
 	}
 	got := map[string]bool{}
 	for _, row := range rows {
-		got[row.ID] = true
+		got[row.RouteAddress] = true
 	}
 	if got["nonfwd-empty"] {
 		t.Fatalf("orphan seeded row of non-forward plugin was not pruned: %v", got)

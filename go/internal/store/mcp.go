@@ -9,9 +9,9 @@ import (
 	"time"
 )
 
-// McpServerRow is one MCP upstream target (design §5.1). Public fields
-// live on the platform row (id/label/url/headers/plugin_ids); MCP-only
-// protocol settings live on the mcp_server side table.
+// McpServerRow is one MCP upstream target. The row is self-contained in
+// the independent mcp_server table (route_address is its primary key);
+// it never shares a platform row with model platforms
 type McpServerRow struct {
 	ID               string
 	Label            string
@@ -28,10 +28,9 @@ type McpServerRow struct {
 }
 
 const mcpServerSelect = `
-	SELECT p.id, p.label, p.base_url, m.auth_mode, m.timeout_ms, m.max_response_bytes,
-	       m.enabled, m.builtin, p.headers, p.plugin_ids, p.created_at, p.updated_at
-	FROM mcp_server m JOIN platform p ON p.id = m.platform_id
-	WHERE p.target_kind = 'mcp'`
+	SELECT route_address, label, url, auth_mode, timeout_ms, max_response_bytes,
+	       enabled, builtin, headers, plugin_ids, created_at, updated_at
+	FROM mcp_server`
 
 func scanMcpServerRow(sc interface{ Scan(...any) error }) (McpServerRow, error) {
 	var r McpServerRow
@@ -50,9 +49,9 @@ func scanMcpServerRow(sc interface{ Scan(...any) error }) (McpServerRow, error) 
 	return r, nil
 }
 
-// ListMcpServers returns every MCP target ordered by id.
+// ListMcpServers returns every MCP target ordered by route_address.
 func (s *Store) ListMcpServers(ctx context.Context) ([]McpServerRow, error) {
-	rows, err := s.db.QueryContext(ctx, mcpServerSelect+" ORDER BY p.id")
+	rows, err := s.db.QueryContext(ctx, mcpServerSelect+" ORDER BY route_address")
 	if err != nil {
 		return nil, fmt.Errorf("store: list mcp servers: %w", err)
 	}
@@ -71,9 +70,9 @@ func (s *Store) ListMcpServers(ctx context.Context) ([]McpServerRow, error) {
 	return out, nil
 }
 
-// GetMcpServer returns one MCP target; false when absent.
+// GetMcpServer returns one MCP target by route_address; false when absent.
 func (s *Store) GetMcpServer(ctx context.Context, id string) (McpServerRow, bool, error) {
-	row := s.db.QueryRowContext(ctx, mcpServerSelect+" AND p.id = ?", id)
+	row := s.db.QueryRowContext(ctx, mcpServerSelect+" WHERE route_address = ?", id)
 	r, err := scanMcpServerRow(row)
 	if err == sql.ErrNoRows {
 		return McpServerRow{}, false, nil
@@ -114,9 +113,9 @@ func boolInt(v bool) int64 {
 	return 0
 }
 
-// InsertMcpServer creates the shared platform row and its mcp_server side
-// row atomically. A taken platform id surfaces the UNIQUE error verbatim
-// so the admin layer can map it to MCP_SERVER_ALREADY_EXISTS.
+// InsertMcpServer creates one independent mcp_server row. A taken
+// route_address surfaces the UNIQUE error verbatim so the admin layer
+// can map it to MCP_SERVER_ALREADY_EXISTS
 func (s *Store) InsertMcpServer(ctx context.Context, r McpServerRow) error {
 	r, err := mcpRowDefaults(r)
 	if err != nil {
@@ -126,32 +125,18 @@ func (s *Store) InsertMcpServer(ctx context.Context, r McpServerRow) error {
 	if err != nil {
 		return err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
+	if _, err := s.db.ExecContext(ctx, `
+		INSERT INTO mcp_server (route_address, label, url, auth_mode, timeout_ms, max_response_bytes, enabled, builtin, headers, plugin_ids, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.ID, r.Label, r.URL, r.AuthMode, r.TimeoutMs, r.MaxResponseBytes, boolInt(r.Enabled), boolInt(r.Builtin),
+		r.Headers, pluginIDs, r.CreatedAt.UnixMilli(), r.UpdatedAt.UnixMilli()); err != nil {
 		return fmt.Errorf("store: insert mcp server %q: %w", r.ID, err)
-	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO platform (id, label, base_url, models, traits_from_common, kind, region, headers, created_at, updated_at, plugin_ids, models_url, target_kind)
-		VALUES (?, ?, ?, '[]', 1, 'mcp', '', ?, ?, ?, ?, '', 'mcp')`,
-		r.ID, r.Label, r.URL, r.Headers, r.CreatedAt.UnixMilli(), r.UpdatedAt.UnixMilli(), pluginIDs); err != nil {
-		return fmt.Errorf("store: insert mcp platform %q: %w", r.ID, err)
-	}
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO mcp_server (platform_id, auth_mode, timeout_ms, max_response_bytes, enabled, builtin, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.ID, r.AuthMode, r.TimeoutMs, r.MaxResponseBytes, boolInt(r.Enabled), boolInt(r.Builtin),
-		r.CreatedAt.UnixMilli(), r.UpdatedAt.UnixMilli()); err != nil {
-		return fmt.Errorf("store: insert mcp server %q: %w", r.ID, err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("store: insert mcp server %q commit: %w", r.ID, err)
 	}
 	return nil
 }
 
-// UpdateMcpServer replaces one MCP target's editable fields. The id is
-// immutable. Missing row returns sql.ErrNoRows.
+// UpdateMcpServer replaces one MCP target's editable fields. The
+// route_address is immutable. Missing row returns sql.ErrNoRows.
 func (s *Store) UpdateMcpServer(ctx context.Context, r McpServerRow) error {
 	r, err := mcpRowDefaults(r)
 	if err != nil {
@@ -161,15 +146,11 @@ func (s *Store) UpdateMcpServer(ctx context.Context, r McpServerRow) error {
 	if err != nil {
 		return err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("store: update mcp server %q: %w", r.ID, err)
-	}
-	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `
-		UPDATE mcp_server SET auth_mode = ?, timeout_ms = ?, max_response_bytes = ?, enabled = ?, builtin = ?, updated_at = ?
-		WHERE platform_id = ?`,
-		r.AuthMode, r.TimeoutMs, r.MaxResponseBytes, boolInt(r.Enabled), boolInt(r.Builtin), r.UpdatedAt.UnixMilli(), r.ID)
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE mcp_server SET label = ?, url = ?, auth_mode = ?, timeout_ms = ?, max_response_bytes = ?, enabled = ?, builtin = ?, headers = ?, plugin_ids = ?, updated_at = ?
+		WHERE route_address = ?`,
+		r.Label, r.URL, r.AuthMode, r.TimeoutMs, r.MaxResponseBytes, boolInt(r.Enabled), boolInt(r.Builtin),
+		r.Headers, pluginIDs, r.UpdatedAt.UnixMilli(), r.ID)
 	if err != nil {
 		return fmt.Errorf("store: update mcp server %q: %w", r.ID, err)
 	}
@@ -180,30 +161,12 @@ func (s *Store) UpdateMcpServer(ctx context.Context, r McpServerRow) error {
 	if n == 0 {
 		return sql.ErrNoRows
 	}
-	res, err = tx.ExecContext(ctx, `
-		UPDATE platform SET label = ?, base_url = ?, headers = ?, plugin_ids = ?, updated_at = ?
-		WHERE id = ? AND target_kind = 'mcp'`,
-		r.Label, r.URL, r.Headers, pluginIDs, r.UpdatedAt.UnixMilli(), r.ID)
-	if err != nil {
-		return fmt.Errorf("store: update mcp platform %q: %w", r.ID, err)
-	}
-	n, err = res.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("store: update mcp platform %q: %w", r.ID, err)
-	}
-	if n == 0 {
-		return sql.ErrNoRows
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("store: update mcp server %q commit: %w", r.ID, err)
-	}
 	return nil
 }
 
-// RenameMcpServer changes one MCP target's id and carries every structured
-// reference along in one transaction. r carries the new id and editable
-// fields; the platform row keeps its models/kind/plugin ownership only via
-// r.PluginIDs, so callers pass the full row. usage_event stays history.
+// RenameMcpServer changes one MCP target's route_address and carries
+// every structured text reference along in one transaction. usage_event
+// stays history.
 func (s *Store) RenameMcpServer(ctx context.Context, oldID string, r McpServerRow) error {
 	r, err := mcpRowDefaults(r)
 	if err != nil {
@@ -218,35 +181,17 @@ func (s *Store) RenameMcpServer(ctx context.Context, oldID string, r McpServerRo
 		return fmt.Errorf("store: rename mcp server %q -> %q: %w", oldID, r.ID, err)
 	}
 	defer tx.Rollback()
-	// platform.id is referenced by mcp_server without ON UPDATE CASCADE;
-	// deferring lets the parent and child rows move together inside the tx.
-	if _, err := tx.ExecContext(ctx, "PRAGMA defer_foreign_keys = ON"); err != nil {
-		return fmt.Errorf("store: rename mcp server %q -> %q: %w", oldID, r.ID, err)
-	}
 	res, err := tx.ExecContext(ctx, `
-		UPDATE platform SET id = ?, label = ?, base_url = ?, headers = ?, plugin_ids = ?, updated_at = ?
-		WHERE id = ? AND target_kind = 'mcp'`,
-		r.ID, r.Label, r.URL, r.Headers, pluginIDs, r.UpdatedAt.UnixMilli(), oldID)
+		UPDATE mcp_server SET route_address = ?, label = ?, url = ?, auth_mode = ?, timeout_ms = ?, max_response_bytes = ?, enabled = ?, builtin = ?, headers = ?, plugin_ids = ?, updated_at = ?
+		WHERE route_address = ?`,
+		r.ID, r.Label, r.URL, r.AuthMode, r.TimeoutMs, r.MaxResponseBytes, boolInt(r.Enabled), boolInt(r.Builtin),
+		r.Headers, pluginIDs, r.UpdatedAt.UnixMilli(), oldID)
 	if err != nil {
-		return fmt.Errorf("store: rename mcp platform %q -> %q: %w", oldID, r.ID, err)
+		return fmt.Errorf("store: rename mcp server %q -> %q: %w", oldID, r.ID, err)
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("store: rename mcp platform %q -> %q: %w", oldID, r.ID, err)
-	}
-	if n == 0 {
-		return sql.ErrNoRows
-	}
-	res, err = tx.ExecContext(ctx, `
-		UPDATE mcp_server SET platform_id = ?, auth_mode = ?, timeout_ms = ?, max_response_bytes = ?, enabled = ?, builtin = ?, updated_at = ?
-		WHERE platform_id = ?`,
-		r.ID, r.AuthMode, r.TimeoutMs, r.MaxResponseBytes, boolInt(r.Enabled), boolInt(r.Builtin), r.UpdatedAt.UnixMilli(), oldID)
-	if err != nil {
-		return fmt.Errorf("store: rename mcp server row %q -> %q: %w", oldID, r.ID, err)
-	}
-	n, err = res.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("store: rename mcp server row %q -> %q: %w", oldID, r.ID, err)
+		return fmt.Errorf("store: rename mcp server %q -> %q: %w", oldID, r.ID, err)
 	}
 	if n == 0 {
 		return sql.ErrNoRows
@@ -330,9 +275,12 @@ type cacheCleanupRow struct {
 }
 
 // DeleteMcpServer removes one MCP target and every trace tied to it:
-// mcp_server, platform, providers, all credential prefixes, cooldown,
-// session_map, platform_policy, platform_model_override, response_session,
-// cache rows and platform_pin. usage_event is history and stays.
+// the mcp_server row, its providers, all credential prefixes, cooldown,
+// session_map, platform_policy, platform_model_override,
+// response_session, cache rows and platform_pin. It never touches a
+// model platform row, even one sharing the same route text in a legacy
+// database, because existence is judged by the mcp_server table alone.
+// usage_event is history and stays.
 func (s *Store) DeleteMcpServer(ctx context.Context, id string) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -340,9 +288,9 @@ func (s *Store) DeleteMcpServer(ctx context.Context, id string) (bool, error) {
 	}
 	defer tx.Rollback()
 
-	var targetKind string
-	err = tx.QueryRowContext(ctx, "SELECT target_kind FROM platform WHERE id = ?", id).Scan(&targetKind)
-	if err == sql.ErrNoRows || (err == nil && targetKind != "mcp") {
+	var one int
+	err = tx.QueryRowContext(ctx, "SELECT 1 FROM mcp_server WHERE route_address = ?", id).Scan(&one)
+	if err == sql.ErrNoRows {
 		return false, nil
 	}
 	if err != nil {
@@ -386,8 +334,6 @@ func (s *Store) DeleteMcpServer(ctx context.Context, id string) (bool, error) {
 		}
 	}
 
-	// Cache cleanup covers quota snapshots, account-scoped plugin caches,
-	// platform catalogue rows and login sessions naming this target/account.
 	cacheRows, err := tx.QueryContext(ctx, "SELECT id, data FROM cache")
 	if err != nil {
 		return false, fmt.Errorf("store: delete mcp server %q cache: %w", id, err)
@@ -421,8 +367,7 @@ func (s *Store) DeleteMcpServer(ctx context.Context, id string) (bool, error) {
 		"DELETE FROM platform_model_override WHERE platform_id = ?",
 		"DELETE FROM platform_pin WHERE platform = ?",
 		"DELETE FROM provider WHERE platform = ?",
-		"DELETE FROM mcp_server WHERE platform_id = ?",
-		"DELETE FROM platform WHERE id = ? AND target_kind = 'mcp'",
+		"DELETE FROM mcp_server WHERE route_address = ?",
 	} {
 		if _, err := tx.ExecContext(ctx, stmt, id); err != nil {
 			return false, fmt.Errorf("store: delete mcp server %q: %w", id, err)

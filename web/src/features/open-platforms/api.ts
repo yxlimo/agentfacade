@@ -212,9 +212,10 @@ export function useUpdatePlatform() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (input: {
-      id: string
-      /** 改了平台 id 时带新值：契约里是 optional `new_id`，不给 = 不改。 */
-      newId?: string
+      /** 行定位主键：必填。更新只认它，路由文本变了也找得到同一行 */
+      primaryId: bigint
+      /** 改了路由地址时带新值：optional `route_address`，不给 = 不改 */
+      routeAddress?: string
       /** 改了平台方言时带新值：optional `kind`，空串/不给都不出现，不拿空串当有效值。 */
       kind?: string
       label: string
@@ -232,10 +233,12 @@ export function useUpdatePlatform() {
       headers?: HeaderField[]
     }) => {
       const init: MessageInitShape<typeof UpdatePlatformRequestSchema> = {
-        id: input.id,
+        primaryId: input.primaryId,
         label: input.label,
-        // optional string：不给 = 不改 id；给了才换。
-        ...(input.newId !== undefined ? { newId: input.newId } : {}),
+        // optional string：不给 = 不改路由地址；给了才换。
+        ...(input.routeAddress !== undefined
+          ? { routeAddress: input.routeAddress }
+          : {}),
         // optional string：只发非空值，空串/空白/undefined 都不出现。
         ...(input.kind !== undefined && input.kind.trim() !== ''
           ? { kind: input.kind }

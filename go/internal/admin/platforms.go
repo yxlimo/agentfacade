@@ -50,10 +50,12 @@ import (
 type platformStore interface {
 	ListPlatforms(ctx context.Context) ([]store.PlatformRow, error)
 	GetPlatformFull(ctx context.Context, id string) (store.PlatformRow, bool, error)
+	GetPlatformByID(ctx context.Context, id int64) (store.PlatformRow, bool, error)
+	GetMcpServer(ctx context.Context, id string) (store.McpServerRow, bool, error)
 	InsertPlatform(ctx context.Context, r store.PlatformRow) error
 	ClaimPlatformPlugin(ctx context.Context, platformID, pluginID string) error
 	UpdatePlatformRow(ctx context.Context, r store.PlatformRow) error
-	RenamePlatform(ctx context.Context, oldID string, r store.PlatformRow) error
+	RenamePlatform(ctx context.Context, primaryID int64, r store.PlatformRow) error
 	UpdatePlatformModels(ctx context.Context, id, models string, updatedAt time.Time) error
 	DeletePlatformRow(ctx context.Context, id string) (bool, error)
 	SetPlatformPolicy(ctx context.Context, platform, policy string) error
@@ -277,7 +279,8 @@ func normalizeModelNames(items []string) []string {
 func platformToProto(r store.PlatformRow) *adminv1.OpenPlatform {
 	models := parsePlatformModels(r.Models)
 	out := &adminv1.OpenPlatform{
-		Id:                r.ID,
+		Id:                r.RouteAddress,
+		PrimaryId:         r.ID,
 		Label:             r.Label,
 		BaseUrl:           r.BaseURL,
 		Models:            append([]string(nil), models.Items...),
@@ -416,6 +419,14 @@ func (s *service) AddPlatform(
 		return nil, platErr(codePlatformAlreadyExists, connect.CodeAlreadyExists,
 			fmt.Sprintf("platform %s already exists", id))
 	}
+	// provider.platform is one shared text namespace across model
+	// platforms and MCP servers, so a route_address must be unique in both
+	if _, found, err := st.GetMcpServer(ctx, id); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	} else if found {
+		return nil, platErr(codePlatformAlreadyExists, connect.CodeAlreadyExists,
+			fmt.Sprintf("platform %s already exists", id))
+	}
 	label := strings.TrimSpace(req.Msg.GetLabel())
 	if label == "" {
 		return nil, platErr(codePlatformLabelMissing, connect.CodeInvalidArgument, "label is empty")
@@ -470,7 +481,7 @@ func (s *service) AddPlatform(
 	}
 	now := time.Now()
 	row := store.PlatformRow{
-		ID: id, Label: label, BaseURL: normalizeBaseURL(baseURL),
+		RouteAddress: id, Label: label, BaseURL: normalizeBaseURL(baseURL),
 		Models: emptyModelsJSON(), TraitsFromCommon: true, Kind: kind, Region: region,
 		Headers: serializeHeaders(templates), CreatedAt: now, UpdatedAt: now, ModelsURL: modelsURLVal,
 	}
@@ -487,9 +498,12 @@ func (s *service) AddPlatform(
 	// 前端零感知（matchPlatformPlugins 一处判定，与倒挂共用）。
 	row.PluginIDs = matchPlatformPlugins(s.deps.Plugins, row)
 	for _, pid := range row.PluginIDs {
-		if err := st.ClaimPlatformPlugin(ctx, row.ID, pid); err != nil {
+		if err := st.ClaimPlatformPlugin(ctx, row.RouteAddress, pid); err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err)
 		}
+	}
+	if saved, found, err := st.GetPlatformFull(ctx, row.RouteAddress); err == nil && found {
+		row = saved
 	}
 	return connect.NewResponse(&adminv1.AddPlatformResponse{Platform: platformToProto(row)}), nil
 }
@@ -507,27 +521,34 @@ func (s *service) UpdatePlatform(
 	if st == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("admin: platform write face not wired"))
 	}
-	id := strings.TrimSpace(req.Msg.GetId())
-	row, found, err := st.GetPlatformFull(ctx, id)
+	// Rows are located by autoincrement primary key; the deprecated
+	// id/new_id fields are ignored. route_address is optional and only
+	// a real change renames (plugin-registered platforms cannot rename)
+	primaryID := req.Msg.GetPrimaryId()
+	if primaryID == 0 {
+		return nil, platErr(codePlatformIDMissing, connect.CodeInvalidArgument, "primary_id is empty")
+	}
+	row, found, err := st.GetPlatformByID(ctx, primaryID)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	if !found {
-		return nil, platErr(codePlatformNotFound, connect.CodeNotFound, fmt.Sprintf("no platform %s", id))
+		return nil, platErr(codePlatformNotFound, connect.CodeNotFound, fmt.Sprintf("no platform with primary id %d", primaryID))
 	}
-	newID := strings.TrimSpace(req.Msg.GetNewId())
-	rename := newID != "" && newID != id
-	targetID := id
-	if rename {
-		targetID = newID
+	id := row.RouteAddress
+	newRoute := id
+	rename := false
+	if req.Msg.RouteAddress != nil {
+		newRoute = strings.TrimSpace(*req.Msg.RouteAddress)
+		rename = newRoute != id
 	}
 	label := row.Label
 	if t := strings.TrimSpace(req.Msg.GetLabel()); t != "" {
 		label = t
 	}
 	pluginPlatform := s.isPluginKind(row.Kind) ||
-		slices.Contains(row.PluginIDs, row.ID) ||
-		pluginOwnsPlatformID(s.deps.Plugins, row.ID)
+		slices.Contains(row.PluginIDs, row.RouteAddress) ||
+		pluginOwnsPlatformID(s.deps.Plugins, row.RouteAddress)
 	kind := row.Kind
 	if req.Msg.Kind != nil {
 		if pluginPlatform {
@@ -546,14 +567,20 @@ func (s *service) UpdatePlatform(
 			return nil, platErr(codePlatformIDFixed, connect.CodeInvalidArgument,
 				fmt.Sprintf("平台 %s 由插件注册，id 固定不能改名", id))
 		}
-		if err := checkPlatformID(ctx, st, newID); err != nil {
+		if err := checkPlatformID(ctx, st, newRoute); err != nil {
 			return nil, err
 		}
-		if _, found, err := st.GetPlatformFull(ctx, newID); err != nil {
+		if _, found, err := st.GetPlatformFull(ctx, newRoute); err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err)
 		} else if found {
 			return nil, platErr(codePlatformAlreadyExists, connect.CodeAlreadyExists,
-				fmt.Sprintf("platform %s already exists", newID))
+				fmt.Sprintf("platform %s already exists", newRoute))
+		}
+		if _, found, err := st.GetMcpServer(ctx, newRoute); err != nil {
+			return nil, connect.NewError(connect.CodeInternal, err)
+		} else if found {
+			return nil, platErr(codePlatformAlreadyExists, connect.CodeAlreadyExists,
+				fmt.Sprintf("platform %s already exists", newRoute))
 		}
 	}
 	if !pluginPlatform && req.Msg.BaseUrl != nil {
@@ -582,18 +609,18 @@ func (s *service) UpdatePlatform(
 		traits = *req.Msg.TraitsFromCommon
 	}
 	updated := store.PlatformRow{
-		ID: targetID, Label: label, BaseURL: normalizeBaseURL(baseURL),
+		ID: row.ID, RouteAddress: newRoute, Label: label, BaseURL: normalizeBaseURL(baseURL),
 		TraitsFromCommon: traits, Headers: serializeHeaders(headers),
 		UpdatedAt: time.Now(), ModelsURL: modelsURLVal, Kind: kind,
 	}
 	if rename {
-		if err := st.RenamePlatform(ctx, id, updated); err != nil {
+		if err := st.RenamePlatform(ctx, row.ID, updated); err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err)
 		}
 	} else if err := st.UpdatePlatformRow(ctx, updated); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	saved, _, err := st.GetPlatformFull(ctx, targetID)
+	saved, _, err := st.GetPlatformByID(ctx, row.ID)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -690,7 +717,7 @@ func (s *service) fetchPlatformModels(ctx context.Context, st platformStore, row
 	}
 	key := ""
 	for _, p := range providers {
-		if p.Platform != row.ID || !p.Enabled {
+		if p.Platform != row.RouteAddress || !p.Enabled {
 			continue
 		}
 		view, err := s.readInferenceKey(ctx, p.ID)

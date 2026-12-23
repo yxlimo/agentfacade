@@ -18,15 +18,20 @@ func TestHTTPUpdatePlatformKindRoundTrip(t *testing.T) {
 	client := adminClient(t, gw)
 	ctx := t.Context()
 
-	if _, err := client.AddPlatform(ctx, connect.NewRequest(&adminv1.AddPlatformRequest{
+	addResp, err := client.AddPlatform(ctx, connect.NewRequest(&adminv1.AddPlatformRequest{
 		Id: "plat-dialect", Label: "Dialect", BaseUrl: "https://example.com/v1", Kind: "openai",
-	})); err != nil {
+	}))
+	if err != nil {
 		t.Fatalf("AddPlatform: %v", err)
+	}
+	primaryID := addResp.Msg.GetPlatform().GetPrimaryId()
+	if primaryID == 0 {
+		t.Fatalf("AddPlatform 应回 primary_id")
 	}
 
 	newKind := "anthropic"
 	resp, err := client.UpdatePlatform(ctx, connect.NewRequest(&adminv1.UpdatePlatformRequest{
-		Id: "plat-dialect", Label: "Dialect", Kind: &newKind,
+		PrimaryId: primaryID, Id: "plat-dialect", Label: "Dialect", Kind: &newKind,
 	}))
 	if err != nil {
 		t.Fatalf("UpdatePlatform(改 kind): %v", err)
@@ -55,7 +60,7 @@ func TestHTTPUpdatePlatformKindRoundTrip(t *testing.T) {
 
 	// 不带 kind 的更新：保持 anthropic。
 	if _, err := client.UpdatePlatform(ctx, connect.NewRequest(&adminv1.UpdatePlatformRequest{
-		Id: "plat-dialect", Label: "Dialect Renamed",
+		PrimaryId: primaryID, Id: "plat-dialect", Label: "Dialect Renamed",
 	})); err != nil {
 		t.Fatalf("UpdatePlatform(不带 kind): %v", err)
 	}

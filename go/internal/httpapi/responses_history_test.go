@@ -24,7 +24,7 @@ func historySeedTarget(t *testing.T, st *store.Store, id, kind, baseURL string) 
 	ctx := context.Background()
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: id, Label: id, BaseURL: baseURL, Kind: kind,
+		RouteAddress: id, Label: id, BaseURL: baseURL, Kind: kind,
 		Models:    `{"items":["m"]}`,
 		CreatedAt: now, UpdatedAt: now,
 	}); err != nil {

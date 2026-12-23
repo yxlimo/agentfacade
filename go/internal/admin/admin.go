@@ -223,10 +223,11 @@ func (s *service) ListUpstreams(
 	if bst != nil {
 		if plats, perr := bst.ListPlatforms(ctx); perr == nil {
 			for _, p := range plats {
-				platformRowsByID[p.ID] = p
+				platformRowsByID[p.RouteAddress] = p
 				models := parsePlatformModels(p.Models)
 				up := &adminv1.Upstream{
-					Id:                p.ID,
+					Id:                p.RouteAddress,
+					PrimaryId:         p.ID,
 					Label:             p.Label,
 					Kind:              p.Kind,
 					BaseUrl:           p.BaseURL,
@@ -242,12 +243,18 @@ func (s *service) ListUpstreams(
 						up.Headers = append(up.Headers, &adminv1.HeaderTemplate{Name: t.Name, Value: t.Value})
 					}
 				}
-				byPlatform[p.ID] = up
+				byPlatform[p.RouteAddress] = up
 				out.Upstreams = append(out.Upstreams, up)
 			}
 		}
 	}
 	for _, r := range rows {
+		// MCP accounts hang off mcp_server rows, never model platforms:
+		// they must not aggregate into an Upstream here, or the panel
+		// platform list shows MCP servers as model platforms
+		if r.IsMcp {
+			continue
+		}
 		up, ok := byPlatform[r.Platform]
 		if !ok {
 			// 平台行不存在的老行：label 回退 platform id（TS platformMessage:
@@ -331,7 +338,7 @@ func (s *service) ListUpstreams(
 		if ms := s.modelsStoreOf(); ms != nil {
 			plat, ok := platformRowsByID[up.Id]
 			if !ok {
-				plat = store.PlatformRow{ID: up.Id, Kind: up.Kind, Models: emptyModelsJSON()}
+				plat = store.PlatformRow{ID: up.PrimaryId, RouteAddress: up.Id, Kind: up.Kind, Models: emptyModelsJSON()}
 			}
 			models, err := s.effectivePlatformCatalog(ctx, ms, plat, accountsByPlatform[up.Id])
 			if err == nil {

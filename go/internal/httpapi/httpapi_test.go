@@ -737,7 +737,7 @@ export async function quotaProbe(accountRef) {
 	}
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "quotaplug", Label: "quotaplug", BaseURL: up.URL, Kind: "responses",
+		RouteAddress: "quotaplug", Label: "quotaplug", BaseURL: up.URL, Kind: "responses",
 		Models:    `{"items":["m"]}`,
 		CreatedAt: now, UpdatedAt: now,
 	}); err != nil {

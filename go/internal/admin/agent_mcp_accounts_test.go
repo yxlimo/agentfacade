@@ -22,7 +22,7 @@ func TestAgentMCPAccountToolsReadAndCreateAccounts(t *testing.T) {
 	}
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "scys-mcp", Label: "生财有术", BaseURL: "https://mcp.scys.com/shengcai-web/mcp",
+		RouteAddress: "scys-mcp", Label: "生财有术", BaseURL: "https://mcp.scys.com/shengcai-web/mcp",
 		Kind: "mcp", Models: "[]", CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("insert platform: %v", err)

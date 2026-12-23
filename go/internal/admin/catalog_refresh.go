@@ -100,7 +100,7 @@ const catalogNotAskedAgain = "刚刚查询过上游，暂不重复查询"
 // outcome (and a WARN log for the automatic faces).
 func (s *service) pullPlatformCatalog(ctx context.Context, st platformStore, row store.PlatformRow, force bool) catalogOutcome {
 	stg := s.catalogPullOf()
-	id := row.ID
+	id := row.RouteAddress
 
 	stg.mu.Lock()
 	if !force {
@@ -138,7 +138,7 @@ func (s *service) pullPlatformCatalog(ctx context.Context, st platformStore, row
 // the joiners see it escape: the round as a whole never throws.
 func (s *service) pullCatalogRound(ctx context.Context, st platformStore, row store.PlatformRow) (out catalogOutcome) {
 	stg := s.catalogPullOf()
-	id := row.ID
+	id := row.RouteAddress
 	markFailed := func() {
 		stg.mu.Lock()
 		stg.failed[id] = true
@@ -213,7 +213,7 @@ func (s *service) RefreshStaleCatalogs(ctx context.Context) {
 			continue
 		}
 		if out := s.pullPlatformCatalog(ctx, st, row, false); !out.ok {
-			slog.Warn("[OPEN-PLATFORM] 目录没拉到", "platform", row.ID, "message", out.message)
+			slog.Warn("[OPEN-PLATFORM] 目录没拉到", "platform", row.RouteAddress, "message", out.message)
 		}
 	}
 }
@@ -260,7 +260,7 @@ func (s *service) declaredModelsByPlatform(ctx context.Context, st modelsStore) 
 func SeedPublishedCatalog(ctx context.Context, rows []store.PlatformRow, providers []store.ProviderRow, seeder CatalogSeeder) map[string][]pipeline.Target {
 	idsByPlatform := map[string][]string{}
 	for _, row := range rows {
-		idsByPlatform[row.ID] = parsePlatformModels(row.Models).Items
+		idsByPlatform[row.RouteAddress] = parsePlatformModels(row.Models).Items
 	}
 	return SeedPublishedCatalogWithIDs(ctx, rows, providers, idsByPlatform, seeder)
 }
@@ -276,15 +276,15 @@ func SeedPublishedCatalogWithIDs(ctx context.Context, rows []store.PlatformRow, 
 	}
 	out := map[string][]pipeline.Target{}
 	for _, row := range rows {
-		ids := idsByPlatform[row.ID]
+		ids := idsByPlatform[row.RouteAddress]
 		if len(ids) == 0 {
 			continue
 		}
-		targets := seeder.TargetsForProviders(ctx, byPlatform[row.ID])
+		targets := seeder.TargetsForProviders(ctx, byPlatform[row.RouteAddress])
 		if len(targets) == 0 {
 			continue
 		}
-		out[row.ID] = append(out[row.ID], targets...)
+		out[row.RouteAddress] = append(out[row.RouteAddress], targets...)
 		for _, id := range ids {
 			if strings.TrimSpace(id) == "" {
 				continue
@@ -325,19 +325,19 @@ func (s *service) reseedCatalog(ctx context.Context, st platformStore) {
 	for _, row := range plats {
 		var ids []string
 		if ms != nil {
-			models, merr := s.effectivePlatformCatalog(ctx, ms, row, byPlatform[row.ID])
+			models, merr := s.effectivePlatformCatalog(ctx, ms, row, byPlatform[row.RouteAddress])
 			if merr != nil {
-				slog.Warn("[OPEN-PLATFORM] 目录播种：模型覆盖读不到", "platform", row.ID, "error", merr.Error())
-				models, _ = s.effectivePlatformCatalog(ctx, nil, row, byPlatform[row.ID])
+				slog.Warn("[OPEN-PLATFORM] 目录播种：模型覆盖读不到", "platform", row.RouteAddress, "error", merr.Error())
+				models, _ = s.effectivePlatformCatalog(ctx, nil, row, byPlatform[row.RouteAddress])
 			}
 			ids = catalogModelIDs(models)
 		} else {
 			ids = parsePlatformModels(row.Models).Items
 		}
-		for _, id := range declared[row.ID] {
+		for _, id := range declared[row.RouteAddress] {
 			ids = appendUniqueModel(ids, id)
 		}
-		idsByPlatform[row.ID] = ids
+		idsByPlatform[row.RouteAddress] = ids
 	}
 	s.deps.Catalog.SetSeededPublished(SeedPublishedCatalogWithIDs(ctx, plats, providers, idsByPlatform, s.deps.Catalog))
 }
@@ -436,10 +436,10 @@ func (s *service) ListSeededModels(ctx context.Context) []PublishedModelInfo {
 		parsed := parsePlatformModels(p.Models)
 		var models []catalogModel
 		if ms != nil {
-			computed, cerr := s.effectivePlatformCatalog(ctx, ms, p, byPlatform[p.ID])
+			computed, cerr := s.effectivePlatformCatalog(ctx, ms, p, byPlatform[p.RouteAddress])
 			if cerr != nil {
-				slog.Warn("[OPEN-PLATFORM] /v1/models 模型覆盖读不到", "platform", p.ID, "error", cerr.Error())
-				computed, _ = s.effectivePlatformCatalog(ctx, nil, p, byPlatform[p.ID])
+				slog.Warn("[OPEN-PLATFORM] /v1/models 模型覆盖读不到", "platform", p.RouteAddress, "error", cerr.Error())
+				computed, _ = s.effectivePlatformCatalog(ctx, nil, p, byPlatform[p.RouteAddress])
 			}
 			models = computed
 		} else {
@@ -450,7 +450,7 @@ func (s *service) ListSeededModels(ctx context.Context) []PublishedModelInfo {
 				continue
 			}
 			seen[m.ID] = true
-			info := PublishedModelInfo{ID: m.ID, Display: m.DisplayName, OwnedBy: p.ID, Created: parsed.FetchedAt / 1000}
+			info := PublishedModelInfo{ID: m.ID, Display: m.DisplayName, OwnedBy: p.RouteAddress, Created: parsed.FetchedAt / 1000}
 			if info.Display == "" {
 				info.Display = m.ID
 			}
@@ -460,13 +460,13 @@ func (s *service) ListSeededModels(ctx context.Context) []PublishedModelInfo {
 			}
 			out = append(out, info)
 		}
-		for _, id := range declared[p.ID] {
+		for _, id := range declared[p.RouteAddress] {
 			id = strings.TrimSpace(id)
 			if id == "" || seen[id] {
 				continue
 			}
 			seen[id] = true
-			out = append(out, PublishedModelInfo{ID: id, Display: id, OwnedBy: p.ID, Created: parsed.FetchedAt / 1000})
+			out = append(out, PublishedModelInfo{ID: id, Display: id, OwnedBy: p.RouteAddress, Created: parsed.FetchedAt / 1000})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })

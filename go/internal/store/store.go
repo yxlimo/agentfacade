@@ -91,11 +91,13 @@ func (s *Store) Migrate(ctx context.Context) error {
 	if err := s.ensureColumn(ctx, "platform", "models_url TEXT NOT NULL DEFAULT ''"); err != nil {
 		return fmt.Errorf("store: migrate platform models_url column: %w", err)
 	}
-	if err := s.ensureColumn(ctx, "platform", "target_kind TEXT NOT NULL DEFAULT 'model'"); err != nil {
-		return fmt.Errorf("store: migrate platform target_kind column: %w", err)
-	}
 	if err := s.ensureColumn(ctx, "mcp_server", "builtin INTEGER NOT NULL DEFAULT 0"); err != nil {
 		return fmt.Errorf("store: migrate mcp_server builtin column: %w", err)
+	}
+	// Shape rebuild must run after the column backfills above (plugin_ids /
+	// models_url / builtin) so the copy selects final columns on old rows
+	if err := s.migratePlatformSplit(ctx); err != nil {
+		return fmt.Errorf("store: migrate platform/mcp split: %w", err)
 	}
 	if err := s.ensureColumn(ctx, "aggregate_model", "schedule_config TEXT"); err != nil {
 		return fmt.Errorf("store: migrate aggregate_model schedule_config column: %w", err)
@@ -131,6 +133,150 @@ func (s *Store) platformColumns(ctx context.Context) (map[string]bool, error) {
 		return nil, err
 	}
 	return cols, nil
+}
+
+// tableColumns returns one table's column names (PRAGMA table_info) as a set
+func (s *Store) tableColumns(ctx context.Context, table string) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, "PRAGMA table_info("+table+")")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	cols := map[string]bool{}
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notNull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &typ, &notNull, &dflt, &pk); err != nil {
+			return nil, err
+		}
+		cols[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return cols, nil
+}
+
+const platformNewTableSQL = `CREATE TABLE platform_new (
+  id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+  route_address      TEXT NOT NULL UNIQUE,
+  label              TEXT NOT NULL,
+  base_url           TEXT NOT NULL,
+  models             TEXT NOT NULL DEFAULT '[]',
+  models_auto        INTEGER NOT NULL DEFAULT 1,
+  traits_from_common INTEGER NOT NULL DEFAULT 1,
+  kind               TEXT NOT NULL DEFAULT 'openai',
+  region             TEXT NOT NULL DEFAULT '',
+  headers            TEXT NOT NULL DEFAULT '[]',
+  plugin_ids         TEXT NOT NULL DEFAULT '[]',
+  models_url         TEXT NOT NULL DEFAULT '',
+  created_at         INTEGER NOT NULL,
+  updated_at         INTEGER NOT NULL
+)`
+
+const mcpServerNewTableSQL = `CREATE TABLE mcp_server_new (
+  route_address      TEXT PRIMARY KEY,
+  label              TEXT NOT NULL DEFAULT '',
+  url                TEXT NOT NULL DEFAULT '',
+  auth_mode          TEXT NOT NULL DEFAULT 'api_key' CHECK (auth_mode IN ('api_key', 'oauth')),
+  timeout_ms         INTEGER NOT NULL DEFAULT 30000 CHECK (timeout_ms > 0),
+  max_response_bytes INTEGER NOT NULL DEFAULT 10485760 CHECK (max_response_bytes > 0),
+  enabled            INTEGER NOT NULL DEFAULT 1,
+  builtin            INTEGER NOT NULL DEFAULT 0,
+  headers            TEXT NOT NULL DEFAULT '[]',
+  plugin_ids         TEXT NOT NULL DEFAULT '[]',
+  created_at         INTEGER NOT NULL,
+  updated_at         INTEGER NOT NULL
+)`
+
+// migratePlatformSplit rebuilds old-shape platform/mcp_server tables in one
+// transaction: model platform rows move their text id into route_address
+// under a fresh autoincrement id, and every row the old mcp_server side
+// table claimed moves into the independent mcp_server table (joined with
+// the old platform row for label/url/headers/plugin_ids/timestamps).
+// Membership in the old side table decides MCP-ness, never target_kind,
+// because old rows may carry a mislabelled target_kind. Shape detection
+// makes a second run a no-op
+func (s *Store) migratePlatformSplit(ctx context.Context) error {
+	platCols, err := s.tableColumns(ctx, "platform")
+	if err != nil {
+		return err
+	}
+	mcpCols, err := s.tableColumns(ctx, "mcp_server")
+	if err != nil {
+		return err
+	}
+	platOld := !platCols["route_address"]
+	mcpOld := !mcpCols["route_address"] && mcpCols["platform_id"]
+	if !platOld && !mcpOld {
+		return nil
+	}
+	platKey := "id"
+	if !platOld {
+		platKey = "route_address"
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, platformNewTableSQL); err != nil {
+		return err
+	}
+	memColumn := platKey
+	memSub := ""
+	if mcpOld {
+		memSub = " AND " + memColumn + " NOT IN (SELECT platform_id FROM mcp_server)"
+	} else if len(mcpCols) > 0 {
+		memSub = " AND " + memColumn + " NOT IN (SELECT route_address FROM mcp_server)"
+	}
+	if platOld {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO platform_new (route_address, label, base_url, models, models_auto, traits_from_common, kind, region, headers, plugin_ids, models_url, created_at, updated_at)
+			SELECT id, label, base_url, models, models_auto, traits_from_common, kind, region, headers, plugin_ids, models_url, created_at, updated_at FROM platform WHERE 1=1`+memSub); err != nil {
+			return err
+		}
+	}
+	if mcpOld {
+		if _, err := tx.ExecContext(ctx, mcpServerNewTableSQL); err != nil {
+			return err
+		}
+		joinKey := "id"
+		if !platOld {
+			joinKey = "route_address"
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO mcp_server_new (route_address, label, url, auth_mode, timeout_ms, max_response_bytes, enabled, builtin, headers, plugin_ids, created_at, updated_at)
+			SELECT p.`+joinKey+`, p.label, p.base_url, m.auth_mode, m.timeout_ms, m.max_response_bytes, m.enabled, COALESCE(m.builtin, 0), p.headers, p.plugin_ids, m.created_at, m.updated_at
+			FROM mcp_server m JOIN platform p ON p.`+joinKey+` = m.platform_id`); err != nil {
+			return err
+		}
+	}
+	// Drop the child side table before its old parent so the foreign key
+	// cascade can never erase rows already copied into the new tables
+	if mcpOld {
+		if _, err := tx.ExecContext(ctx, "DROP TABLE mcp_server"); err != nil {
+			return err
+		}
+	}
+	if platOld {
+		if _, err := tx.ExecContext(ctx, "DROP TABLE platform"); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "ALTER TABLE platform_new RENAME TO platform"); err != nil {
+			return err
+		}
+	} else {
+		if _, err := tx.ExecContext(ctx, "DROP TABLE platform_new"); err != nil {
+			return err
+		}
+	}
+	if mcpOld {
+		if _, err := tx.ExecContext(ctx, "ALTER TABLE mcp_server_new RENAME TO mcp_server"); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // migratePlatformPluginIDs folds the one-off single-value column into the
@@ -287,17 +433,33 @@ type ProviderRow struct {
 	PluginIDs []string
 	// ModelsURL 是该账号所属平台行的模型接口完整 URL（platform.models_url 随行读出）：空 = 走默认 base+/models。
 	ModelsURL string
+	// IsMcp marks an account whose platform text names an mcp_server row
+	// instead of a model platform row; Kind reads 'mcp' for these rows
+	IsMcp bool
 }
+
+// providerJoinCols is the shared provider SELECT list: model platforms join
+// platform(route_address), MCP accounts join mcp_server(route_address) and
+// surface kind='mcp' with the server label/url/headers/plugin_ids
+const providerJoinCols = `p.id, p.platform, p.alias, p.enabled, p.weight, p.created_at, p.updated_at,
+		       CASE WHEN m.route_address IS NOT NULL THEN 'mcp' ELSE COALESCE(pl.kind, '') END,
+		       CASE WHEN m.route_address IS NOT NULL THEN m.url ELSE COALESCE(pl.base_url, '') END,
+		       CASE WHEN m.route_address IS NOT NULL THEN m.plugin_ids ELSE COALESCE(pl.plugin_ids, '[]') END,
+		       CASE WHEN m.route_address IS NOT NULL THEN '' ELSE COALESCE(pl.models_url, '') END,
+		       CASE WHEN m.route_address IS NOT NULL THEN m.label ELSE COALESCE(pl.label, '') END,
+		       CASE WHEN m.route_address IS NOT NULL THEN m.headers ELSE COALESCE(pl.headers, '') END,
+		       CASE WHEN m.route_address IS NOT NULL THEN 0 ELSE COALESCE(pl.traits_from_common, 0) END,
+		       CASE WHEN m.route_address IS NOT NULL THEN 1 ELSE 0 END`
+
+const providerJoinFrom = `FROM provider p LEFT JOIN platform pl ON pl.route_address = p.platform LEFT JOIN mcp_server m ON m.route_address = p.platform`
 
 // ListProviders returns every account ordered exactly as TS
 // listProviders() does (lib/platform/providers.ts:81-85):
 // ORDER BY platform, weight DESC, created_at, id.
 func (s *Store) ListProviders(ctx context.Context) ([]ProviderRow, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT p.id, p.platform, p.alias, p.enabled, p.weight, p.created_at, p.updated_at,
-		       COALESCE(pl.kind, ''), COALESCE(pl.base_url, ''), COALESCE(pl.plugin_ids, '[]'), COALESCE(pl.models_url, ''),
-		       COALESCE(pl.label, ''), COALESCE(pl.headers, ''), COALESCE(pl.traits_from_common, 0)
-		FROM provider p LEFT JOIN platform pl ON pl.id = p.platform
+		SELECT `+providerJoinCols+`
+		`+providerJoinFrom+`
 		ORDER BY p.platform, p.weight DESC, p.created_at, p.id`)
 	if err != nil {
 		return nil, fmt.Errorf("store: list providers: %w", err)
@@ -310,10 +472,12 @@ func (s *Store) ListProviders(ctx context.Context) ([]ProviderRow, error) {
 		var createdAt, updatedAt int64
 		var pluginIDsRaw string
 		var traits int64
-		if err := rows.Scan(&r.ID, &r.Platform, &r.Alias, &enabled, &r.Weight, &createdAt, &updatedAt, &r.Kind, &r.BaseURL, &pluginIDsRaw, &r.ModelsURL, &r.Label, &r.Headers, &traits); err != nil {
+		var isMcp int64
+		if err := rows.Scan(&r.ID, &r.Platform, &r.Alias, &enabled, &r.Weight, &createdAt, &updatedAt, &r.Kind, &r.BaseURL, &pluginIDsRaw, &r.ModelsURL, &r.Label, &r.Headers, &traits, &isMcp); err != nil {
 			return nil, fmt.Errorf("store: scan provider: %w", err)
 		}
 		r.Enabled = enabled != 0
+		r.IsMcp = isMcp != 0
 		r.CreatedAt = time.UnixMilli(createdAt).UTC()
 		r.UpdatedAt = time.UnixMilli(updatedAt).UTC()
 		r.PluginIDs = parsePluginIDs(pluginIDsRaw)
@@ -451,20 +615,18 @@ func (s *Store) RecordUsage(ctx context.Context, u UsageRow) error {
 
 // getProviderQuery 与 ListProviders 同列序（含 platform 表的 kind/base_url join）。
 const getProviderQuery = `
-		SELECT p.id, p.platform, p.alias, p.enabled, p.weight, p.created_at, p.updated_at,
-		       COALESCE(pl.kind, ''), COALESCE(pl.base_url, ''), COALESCE(pl.plugin_ids, '[]'), COALESCE(pl.models_url, ''),
-		       COALESCE(pl.label, ''), COALESCE(pl.headers, ''), COALESCE(pl.traits_from_common, 0)
-		FROM provider p LEFT JOIN platform pl ON pl.id = p.platform
+		SELECT ` + providerJoinCols + `
+		` + providerJoinFrom + `
 		WHERE p.id = ?`
 
 // GetProvider returns one account row by id (TS provider(id)); the bool is
 // false when no such row exists.
 func (s *Store) GetProvider(ctx context.Context, id string) (ProviderRow, bool, error) {
 	var r ProviderRow
-	var enabled, createdAt, updatedAt, traits int64
+	var enabled, createdAt, updatedAt, traits, isMcp int64
 	var pluginIDsRaw string
 	err := s.db.QueryRowContext(ctx, getProviderQuery, id).Scan(
-		&r.ID, &r.Platform, &r.Alias, &enabled, &r.Weight, &createdAt, &updatedAt, &r.Kind, &r.BaseURL, &pluginIDsRaw, &r.ModelsURL, &r.Label, &r.Headers, &traits)
+		&r.ID, &r.Platform, &r.Alias, &enabled, &r.Weight, &createdAt, &updatedAt, &r.Kind, &r.BaseURL, &pluginIDsRaw, &r.ModelsURL, &r.Label, &r.Headers, &traits, &isMcp)
 	if err == sql.ErrNoRows {
 		return ProviderRow{}, false, nil
 	}
@@ -472,6 +634,7 @@ func (s *Store) GetProvider(ctx context.Context, id string) (ProviderRow, bool, 
 		return ProviderRow{}, false, fmt.Errorf("store: get provider %q: %w", id, err)
 	}
 	r.Enabled = enabled != 0
+	r.IsMcp = isMcp != 0
 	r.CreatedAt = time.UnixMilli(createdAt).UTC()
 	r.UpdatedAt = time.UnixMilli(updatedAt).UTC()
 	r.PluginIDs = parsePluginIDs(pluginIDsRaw)
@@ -556,24 +719,24 @@ func (s *Store) DeleteCooldown(ctx context.Context, providerID string) error {
 // row via openPlatformOf(); kind/base_url ride along for the same join
 // ListProviders already does.
 type PlatformRowLite struct {
-	ID         string
-	Label      string
-	Kind       string
-	BaseURL    string
-	PluginIDs  []string
-	ModelsURL  string
-	TargetKind string
+	ID           int64
+	RouteAddress string
+	Label        string
+	Kind         string
+	BaseURL      string
+	PluginIDs    []string
+	ModelsURL    string
 }
 
-// GetPlatform returns one open-platform row by id (TS openPlatformOf);
-// false when the platform table has no such row. Preset (template)
-// platforms live in code, not this table — callers check those separately.
+// GetPlatform returns one open-platform row by route address (the text
+// platform identifier providers carry); false when no such row exists.
+// MCP servers live in their own table and never match here
 func (s *Store) GetPlatform(ctx context.Context, id string) (PlatformRowLite, bool, error) {
 	var r PlatformRowLite
 	var pluginIDsRaw string
 	err := s.db.QueryRowContext(ctx,
-		"SELECT id, label, kind, base_url, plugin_ids, models_url, target_kind FROM platform WHERE id = ?", id).Scan(
-		&r.ID, &r.Label, &r.Kind, &r.BaseURL, &pluginIDsRaw, &r.ModelsURL, &r.TargetKind)
+		"SELECT id, route_address, label, kind, base_url, plugin_ids, models_url FROM platform WHERE route_address = ?", id).Scan(
+		&r.ID, &r.RouteAddress, &r.Label, &r.Kind, &r.BaseURL, &pluginIDsRaw, &r.ModelsURL)
 	if err == sql.ErrNoRows {
 		return PlatformRowLite{}, false, nil
 	}
@@ -584,10 +747,11 @@ func (s *Store) GetPlatform(ctx context.Context, id string) (PlatformRowLite, bo
 	return r, true, nil
 }
 
-// ListPlatformIDs returns every open-platform row id, ordered by id (the
-// "known:" tail of TS's ACCOUNT_PLATFORM_NOT_FOUND message).
+// ListPlatformIDs returns every model platform route address, ordered
+// by the autoincrement primary key (the "known:" tail of
+// TS's ACCOUNT_PLATFORM_NOT_FOUND message)
 func (s *Store) ListPlatformIDs(ctx context.Context) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id FROM platform ORDER BY id")
+	rows, err := s.db.QueryContext(ctx, "SELECT route_address FROM platform ORDER BY id")
 	if err != nil {
 		return nil, fmt.Errorf("store: list platforms: %w", err)
 	}
@@ -740,7 +904,10 @@ func (s *Store) DeleteProviderCredentials(ctx context.Context, id string) (int, 
 // open-platforms.ts). Models is the stored JSON verbatim
 // ({items,traits,fetchedAt}); Headers the stored JSON verbatim.
 type PlatformRow struct {
-	ID               string
+	// ID is the autoincrement primary key (row identity for updates)
+	ID int64
+	// RouteAddress is the routing identifier providers carry (the former text id)
+	RouteAddress     string
 	Label            string
 	BaseURL          string
 	Models           string
@@ -755,20 +922,17 @@ type PlatformRow struct {
 	PluginIDs []string
 	// ModelsURL 是模型接口的完整 URL（整段替换）：空 = 走默认 base_url + /models。
 	ModelsURL string
-	// TargetKind distinguishes upstream target shapes sharing this table;
-	// model routing only lists target_kind='model' rows.
-	TargetKind string
 }
 
 // platformCols is the shared SELECT column list (TS listOpenPlatforms).
-const platformCols = `id, label, base_url, models, traits_from_common, kind, region, headers, created_at, updated_at, plugin_ids, models_url, target_kind`
+const platformCols = `id, route_address, label, base_url, models, traits_from_common, kind, region, headers, created_at, updated_at, plugin_ids, models_url`
 
 func scanPlatformRow(sc interface{ Scan(...any) error }) (PlatformRow, error) {
 	var r PlatformRow
 	var traits int64
 	var createdAt, updatedAt int64
 	var pluginIDsRaw string
-	if err := sc.Scan(&r.ID, &r.Label, &r.BaseURL, &r.Models, &traits, &r.Kind, &r.Region, &r.Headers, &createdAt, &updatedAt, &pluginIDsRaw, &r.ModelsURL, &r.TargetKind); err != nil {
+	if err := sc.Scan(&r.ID, &r.RouteAddress, &r.Label, &r.BaseURL, &r.Models, &traits, &r.Kind, &r.Region, &r.Headers, &createdAt, &updatedAt, &pluginIDsRaw, &r.ModelsURL); err != nil {
 		return PlatformRow{}, err
 	}
 	r.TraitsFromCommon = traits != 0
@@ -781,7 +945,7 @@ func scanPlatformRow(sc interface{ Scan(...any) error }) (PlatformRow, error) {
 // ListPlatforms returns every open-platform row ordered by id
 // (TS listOpenPlatforms).
 func (s *Store) ListPlatforms(ctx context.Context) ([]PlatformRow, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+platformCols+" FROM platform WHERE target_kind = 'model' ORDER BY id")
+	rows, err := s.db.QueryContext(ctx, "SELECT "+platformCols+" FROM platform ORDER BY id")
 	if err != nil {
 		return nil, fmt.Errorf("store: list platforms: %w", err)
 	}
@@ -802,13 +966,28 @@ func (s *Store) ListPlatforms(ctx context.Context) ([]PlatformRow, error) {
 
 // GetPlatformFull returns one platform row whole; false when absent.
 func (s *Store) GetPlatformFull(ctx context.Context, id string) (PlatformRow, bool, error) {
-	row := s.db.QueryRowContext(ctx, "SELECT "+platformCols+" FROM platform WHERE id = ?", id)
+	row := s.db.QueryRowContext(ctx, "SELECT "+platformCols+" FROM platform WHERE route_address = ?", id)
 	r, err := scanPlatformRow(row)
 	if err == sql.ErrNoRows {
 		return PlatformRow{}, false, nil
 	}
 	if err != nil {
 		return PlatformRow{}, false, fmt.Errorf("store: get platform %q: %w", id, err)
+	}
+	return r, true, nil
+}
+
+// GetPlatformByID returns one platform row by autoincrement primary key;
+// false when absent. Update flows locate rows by this key so a route
+// rename can never miss its row
+func (s *Store) GetPlatformByID(ctx context.Context, id int64) (PlatformRow, bool, error) {
+	row := s.db.QueryRowContext(ctx, "SELECT "+platformCols+" FROM platform WHERE id = ?", id)
+	r, err := scanPlatformRow(row)
+	if err == sql.ErrNoRows {
+		return PlatformRow{}, false, nil
+	}
+	if err != nil {
+		return PlatformRow{}, false, fmt.Errorf("store: get platform by id %d: %w", id, err)
 	}
 	return r, true, nil
 }
@@ -825,17 +1004,13 @@ func (s *Store) InsertPlatform(ctx context.Context, r PlatformRow) error {
 	if r.TraitsFromCommon {
 		traits = 1
 	}
-	targetKind := r.TargetKind
-	if targetKind == "" {
-		targetKind = "model"
-	}
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO platform (id, label, base_url, models, traits_from_common, kind, region, headers, created_at, updated_at, plugin_ids, models_url, target_kind)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.ID, r.Label, r.BaseURL, r.Models, traits, r.Kind, r.Region, r.Headers,
-		r.CreatedAt.UnixMilli(), r.UpdatedAt.UnixMilli(), pluginIDs, r.ModelsURL, targetKind)
+		INSERT INTO platform (route_address, label, base_url, models, traits_from_common, kind, region, headers, created_at, updated_at, plugin_ids, models_url)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.RouteAddress, r.Label, r.BaseURL, r.Models, traits, r.Kind, r.Region, r.Headers,
+		r.CreatedAt.UnixMilli(), r.UpdatedAt.UnixMilli(), pluginIDs, r.ModelsURL)
 	if err != nil {
-		return fmt.Errorf("store: insert platform %q: %w", r.ID, err)
+		return fmt.Errorf("store: insert platform %q: %w", r.RouteAddress, err)
 	}
 	return nil
 }
@@ -850,7 +1025,7 @@ func (s *Store) ClaimPlatformPlugin(ctx context.Context, platformID, pluginID st
 	}
 	var raw string
 	err := s.db.QueryRowContext(ctx,
-		"SELECT plugin_ids FROM platform WHERE id = ?", platformID).Scan(&raw)
+		"SELECT plugin_ids FROM platform WHERE route_address = ?", platformID).Scan(&raw)
 	if err == sql.ErrNoRows {
 		return nil
 	}
@@ -869,7 +1044,7 @@ func (s *Store) ClaimPlatformPlugin(ctx context.Context, platformID, pluginID st
 		return fmt.Errorf("store: claim platform %q for plugin %q: %w", platformID, pluginID, merr)
 	}
 	_, err = s.db.ExecContext(ctx,
-		"UPDATE platform SET plugin_ids = ?, updated_at = ? WHERE id = ?",
+		"UPDATE platform SET plugin_ids = ?, updated_at = ? WHERE route_address = ?",
 		encoded, time.Now().UTC().UnixMilli(), platformID)
 	if err != nil {
 		return fmt.Errorf("store: claim platform %q for plugin %q: %w", platformID, pluginID, err)
@@ -885,7 +1060,7 @@ func (s *Store) SetPlatformPluginIDs(ctx context.Context, platformID string, plu
 		return fmt.Errorf("store: set platform %q plugin ids: %w", platformID, err)
 	}
 	_, err = s.db.ExecContext(ctx,
-		"UPDATE platform SET plugin_ids = ?, updated_at = ? WHERE id = ?",
+		"UPDATE platform SET plugin_ids = ?, updated_at = ? WHERE route_address = ?",
 		encoded, time.Now().UTC().UnixMilli(), platformID)
 	if err != nil {
 		return fmt.Errorf("store: set platform %q plugin ids: %w", platformID, err)
@@ -988,74 +1163,86 @@ func (s *Store) SetPluginRowState(ctx context.Context, id, state string) error {
 }
 
 // UpdatePlatformRow updates label/base_url/traits/kind/headers/models_url/
-// updated_at. The caller passes the full row it wants stored; columns not in
-// the SET (models/region/created_at/plugin_ids) stay as they are, and an empty
-// Kind keeps the stored value (a rename/patch that did not touch kind).
+// updated_at on the row located by autoincrement primary key (r.ID).
+// route_address deliberately stays put here: a route change goes through
+// RenamePlatform so every text reference cascades in the same transaction
 func (s *Store) UpdatePlatformRow(ctx context.Context, r PlatformRow) error {
 	traits := int64(0)
 	if r.TraitsFromCommon {
 		traits = 1
 	}
-	_, err := s.db.ExecContext(ctx, `
+	res, err := s.db.ExecContext(ctx, `
 		UPDATE platform SET label = ?, base_url = ?, traits_from_common = ?,
 			kind = COALESCE(NULLIF(?, ''), kind), headers = ?, models_url = ?, updated_at = ? WHERE id = ?`,
 		r.Label, r.BaseURL, traits, r.Kind, r.Headers, r.ModelsURL, r.UpdatedAt.UnixMilli(), r.ID)
 	if err != nil {
-		return fmt.Errorf("store: update platform %q: %w", r.ID, err)
+		return fmt.Errorf("store: update platform %d: %w", r.ID, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("store: update platform %d: %w", r.ID, err)
+	}
+	if n == 0 {
+		return fmt.Errorf("store: update platform %d: %w", r.ID, sql.ErrNoRows)
 	}
 	return nil
 }
 
-// RenamePlatform changes one platform's id and carries every structured
-// reference along in a single transaction (r.ID is the new id, oldID the
-// current one). The row update also applies the submitted
-// label/base_url/traits/kind/headers/models_url/updated_at (empty Kind stays
-// as stored); models, region, created_at and plugin_ids stay as they are. usage_event is
-// history and is deliberately left pointing at the old id. Any failed
-// statement rolls the whole rename back.
-func (s *Store) RenamePlatform(ctx context.Context, oldID string, r PlatformRow) error {
+// RenamePlatform changes one platform's route_address and carries every
+// structured reference along in a single transaction. The row is located
+// by autoincrement primary key (primaryID); r.RouteAddress is the new
+// route and the remaining fields apply the submitted
+// label/base_url/traits/kind/headers/models_url/updated_at (empty Kind
+// stays as stored). The primary key never changes. usage_event is
+// history and is deliberately left pointing at the old route. Any failed
+// statement rolls the whole rename back
+func (s *Store) RenamePlatform(ctx context.Context, primaryID int64, r PlatformRow) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("store: rename platform %q -> %q: %w", oldID, r.ID, err)
+		return fmt.Errorf("store: rename platform %d -> %q: %w", primaryID, r.RouteAddress, err)
 	}
 	defer tx.Rollback()
+	var oldRoute string
+	if err := tx.QueryRowContext(ctx, "SELECT route_address FROM platform WHERE id = ?", primaryID).Scan(&oldRoute); err != nil {
+		return fmt.Errorf("store: rename platform %d -> %q: %w", primaryID, r.RouteAddress, err)
+	}
 	traits := int64(0)
 	if r.TraitsFromCommon {
 		traits = 1
 	}
 	res, err := tx.ExecContext(ctx, `
-		UPDATE platform SET id = ?, label = ?, base_url = ?, traits_from_common = ?,
+		UPDATE platform SET route_address = ?, label = ?, base_url = ?, traits_from_common = ?,
 			kind = COALESCE(NULLIF(?, ''), kind), headers = ?, models_url = ?, updated_at = ? WHERE id = ?`,
-		r.ID, r.Label, r.BaseURL, traits, r.Kind, r.Headers, r.ModelsURL, r.UpdatedAt.UnixMilli(), oldID)
+		r.RouteAddress, r.Label, r.BaseURL, traits, r.Kind, r.Headers, r.ModelsURL, r.UpdatedAt.UnixMilli(), primaryID)
 	if err != nil {
-		return fmt.Errorf("store: rename platform %q -> %q: %w", oldID, r.ID, err)
+		return fmt.Errorf("store: rename platform %d -> %q: %w", primaryID, r.RouteAddress, err)
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("store: rename platform %q -> %q: %w", oldID, r.ID, err)
+		return fmt.Errorf("store: rename platform %d -> %q: %w", primaryID, r.RouteAddress, err)
 	}
 	if n == 0 {
-		return fmt.Errorf("store: rename platform %q -> %q: %w", oldID, r.ID, sql.ErrNoRows)
+		return fmt.Errorf("store: rename platform %d -> %q: %w", primaryID, r.RouteAddress, sql.ErrNoRows)
 	}
-	// Every structured reference to the platform id moves with it: the
-	// schema's platform-id columns minus usage_event (history stays).
-	cascades := []string{
-		"UPDATE provider SET platform = ? WHERE platform = ?",
-		"UPDATE platform_policy SET platform = ? WHERE platform = ?",
-		"UPDATE platform_model_override SET platform_id = ? WHERE platform_id = ?",
-		"UPDATE session_map SET upstream = ? WHERE upstream = ?",
-		"UPDATE platform_pin SET platform = ? WHERE platform = ?",
-		"UPDATE response_session SET platform_id = ? WHERE platform_id = ?",
-		"UPDATE aggregate_target SET group_name = ? WHERE group_name = ?",
-		"UPDATE aggregate_usage SET group_name = ? WHERE group_name = ?",
-	}
-	for _, q := range cascades {
-		if _, err := tx.ExecContext(ctx, q, r.ID, oldID); err != nil {
-			return fmt.Errorf("store: rename platform %q -> %q: %w", oldID, r.ID, err)
+	if oldRoute != r.RouteAddress {
+		cascades := []string{
+			"UPDATE provider SET platform = ? WHERE platform = ?",
+			"UPDATE platform_policy SET platform = ? WHERE platform = ?",
+			"UPDATE platform_model_override SET platform_id = ? WHERE platform_id = ?",
+			"UPDATE session_map SET upstream = ? WHERE upstream = ?",
+			"UPDATE platform_pin SET platform = ? WHERE platform = ?",
+			"UPDATE response_session SET platform_id = ? WHERE platform_id = ?",
+			"UPDATE aggregate_target SET group_name = ? WHERE group_name = ?",
+			"UPDATE aggregate_usage SET group_name = ? WHERE group_name = ?",
+		}
+		for _, q := range cascades {
+			if _, err := tx.ExecContext(ctx, q, r.RouteAddress, oldRoute); err != nil {
+				return fmt.Errorf("store: rename platform %d -> %q: %w", primaryID, r.RouteAddress, err)
+			}
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("store: rename platform %q -> %q commit: %w", oldID, r.ID, err)
+		return fmt.Errorf("store: rename platform %d -> %q commit: %w", primaryID, r.RouteAddress, err)
 	}
 	return nil
 }
@@ -1065,7 +1252,7 @@ func (s *Store) RenamePlatform(ctx context.Context, oldID string, r PlatformRow)
 // the caller passes the already-decided updated_at).
 func (s *Store) UpdatePlatformModels(ctx context.Context, id, models string, updatedAt time.Time) error {
 	_, err := s.db.ExecContext(ctx,
-		"UPDATE platform SET models = ?, updated_at = ? WHERE id = ?",
+		"UPDATE platform SET models = ?, updated_at = ? WHERE route_address = ?",
 		models, updatedAt.UnixMilli(), id)
 	if err != nil {
 		return fmt.Errorf("store: sync platform models %q: %w", id, err)
@@ -1082,14 +1269,14 @@ func (s *Store) DeletePlatformRow(ctx context.Context, id string) (bool, error) 
 	}
 	defer tx.Rollback()
 	var one int
-	err = tx.QueryRowContext(ctx, "SELECT 1 FROM platform WHERE id = ?", id).Scan(&one)
+	err = tx.QueryRowContext(ctx, "SELECT 1 FROM platform WHERE route_address = ?", id).Scan(&one)
 	if err == sql.ErrNoRows {
 		return false, nil
 	}
 	if err != nil {
 		return false, fmt.Errorf("store: delete platform %q: %w", id, err)
 	}
-	res, err := tx.ExecContext(ctx, "DELETE FROM platform WHERE id = ?", id)
+	res, err := tx.ExecContext(ctx, "DELETE FROM platform WHERE route_address = ?", id)
 	if err != nil {
 		return false, fmt.Errorf("store: delete platform %q: %w", id, err)
 	}

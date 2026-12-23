@@ -83,7 +83,7 @@ func TestDeleteMcpServerClearsTracesButKeepsUsageEvent(t *testing.T) {
 		t.Fatalf("InsertMcpServer: %v", err)
 	}
 	if err := s.InsertPlatform(ctx, PlatformRow{
-		ID: "model-keep", Label: "Model", BaseURL: "https://model.example.com/v1",
+		RouteAddress: "model-keep", Label: "Model", BaseURL: "https://model.example.com/v1",
 		Models: "[]", Kind: "openai", CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("InsertPlatform model: %v", err)

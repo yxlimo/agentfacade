@@ -56,7 +56,7 @@ func TestQuotaProbeConcurrencyIsBounded(t *testing.T) {
 	probe := &probePoolProbe{hold: 20 * time.Millisecond}
 	now := time.Now()
 	platform := store.PlatformRow{
-		ID: "testquota", Label: "测试平台", BaseURL: "https://testquota.example/v1",
+		RouteAddress: "testquota", Label: "测试平台", BaseURL: "https://testquota.example/v1",
 		Kind: "openai", CreatedAt: now, UpdatedAt: now,
 	}
 	rows := make([]store.ProviderRow, 0, accounts)
@@ -90,7 +90,7 @@ func TestQuotaProbePanicIsContainedPerAccount(t *testing.T) {
 	probe := &panicOnAccountProbe{panicID: "acct-bad"}
 	now := time.Now()
 	platform := store.PlatformRow{
-		ID: "testquota", Label: "测试平台", BaseURL: "https://testquota.example/v1",
+		RouteAddress: "testquota", Label: "测试平台", BaseURL: "https://testquota.example/v1",
 		Kind: "openai", CreatedAt: now, UpdatedAt: now,
 	}
 	rows := []store.ProviderRow{

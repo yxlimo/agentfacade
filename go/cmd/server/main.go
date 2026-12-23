@@ -928,7 +928,7 @@ func pruneSeededPlatformsWithoutForward(ctx context.Context, st *store.Store, ho
 	}
 	byID := make(map[string]store.PlatformRow, len(rows))
 	for _, row := range rows {
-		byID[row.ID] = row
+		byID[row.RouteAddress] = row
 	}
 	providers, err := st.ListProviders(ctx)
 	if err != nil {

@@ -206,7 +206,7 @@ func TestProviderKindBaseURLFromPlatform(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UnixMilli()
 	if _, err := s.db.ExecContext(ctx,
-		`INSERT INTO platform (id, label, base_url, kind, created_at, updated_at)
+		`INSERT INTO platform (route_address, label, base_url, kind, created_at, updated_at)
 		 VALUES ('platX', 'Platform X', 'https://up.example/v1', 'anthropic', ?, ?)`, now, now); err != nil {
 		t.Fatalf("insert platform: %v", err)
 	}

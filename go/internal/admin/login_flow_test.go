@@ -186,7 +186,7 @@ func seedLoginTestAccount(t *testing.T, st *store.Store, ctx context.Context, id
 	t.Helper()
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: platform, Label: platform, BaseURL: "https://" + platform + ".example",
+		RouteAddress: platform, Label: platform, BaseURL: "https://" + platform + ".example",
 		Kind: kind, Models: "[]", CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("insert platform %s: %v", platform, err)
@@ -304,7 +304,7 @@ func TestLoginDispatchFollowsPlatformPluginIDs(t *testing.T) {
 	// Custom platform id with plugin_ids carrying synth-device: login dispatch
 	// must follow the platform's plugin, not a hardcoded platform id.
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "custom-plat", Label: "Custom Plat", BaseURL: "https://custom.example/v1",
+		RouteAddress: "custom-plat", Label: "Custom Plat", BaseURL: "https://custom.example/v1",
 		Kind: "responses", Models: "[]", PluginIDs: []string{"synth-device"},
 		CreatedAt: now, UpdatedAt: now,
 	}); err != nil {

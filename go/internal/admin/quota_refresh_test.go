@@ -103,14 +103,14 @@ func setupQuotaRefresh(t *testing.T) (*service, *pluginrt.Host, *store.Store) {
 
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "testquota", Label: "测试平台", BaseURL: "https://testquota.example/v1",
+		RouteAddress: "testquota", Label: "测试平台", BaseURL: "https://testquota.example/v1",
 		Kind: "openai", CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("insert platform: %v", err)
 	}
 	// 对不上任何插件的地址（没有额度接口的对照账号）。
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "noplatform", Label: "没插件的站", BaseURL: "https://no-plugin.example/v1",
+		RouteAddress: "noplatform", Label: "没插件的站", BaseURL: "https://no-plugin.example/v1",
 		Kind: "openai", CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("insert platform: %v", err)

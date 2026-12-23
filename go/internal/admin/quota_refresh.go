@@ -197,7 +197,7 @@ func (q *quotaRefresh) refreshQuotas(
 			return
 		}
 		for _, p := range plats {
-			platformRows[p.ID] = p
+			platformRows[p.RouteAddress] = p
 		}
 		partial, scopeRows := s.refreshQuotaRows(ctx, caller, s.deps.Plugins, rows, platformRows)
 		at := time.Now()
@@ -325,7 +325,7 @@ func (s *service) probeAccountQuota(
 		raw, err := caller.CallForAccount(ctx, pid, row.ID, "quotaProbe", map[string]any{
 			"accountId": row.ID,
 			"id":        row.ID,
-			"platform":  platform.ID,
+			"platform":  platform.RouteAddress,
 			"baseUrl":   strings.TrimSpace(platform.BaseURL),
 		})
 		if err != nil {

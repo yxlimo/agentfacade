@@ -18,7 +18,7 @@ func platformCoolingTestStore(t *testing.T, platformID string, accountIDs ...str
 	st, ctx := openHealthTestStore(t)
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: platformID, Label: platformID, BaseURL: "https://example.test/v1",
+		RouteAddress: platformID, Label: platformID, BaseURL: "https://example.test/v1",
 		Models: emptyModelsJSON(), Kind: "openai", Headers: "[]",
 		CreatedAt: now, UpdatedAt: now,
 	}); err != nil {

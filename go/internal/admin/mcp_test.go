@@ -213,7 +213,7 @@ func TestMcpServerAccountAndKeyCleanup(t *testing.T) {
 	}
 	// Other model rows are unaffected by the MCP deletion.
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "model-keep", Label: "M", BaseURL: "https://m.example/v1", Models: "[]",
+		RouteAddress: "model-keep", Label: "M", BaseURL: "https://m.example/v1", Models: "[]",
 		Kind: "openai", Headers: "[]", CreatedAt: time.Now(), UpdatedAt: time.Now(),
 	}); err != nil {
 		t.Fatalf("InsertPlatform: %v", err)

@@ -55,7 +55,7 @@ func TestHealthFailureClearsSnapshotAndCache(t *testing.T) {
 	st, ctx := openHealthTestStore(t)
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "health-plat", Label: "Health", Kind: "minimax", Models: "[]",
+		RouteAddress: "health-plat", Label: "Health", Kind: "minimax", Models: "[]",
 		CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("insert platform: %v", err)

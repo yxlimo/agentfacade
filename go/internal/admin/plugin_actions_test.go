@@ -46,7 +46,7 @@ func seedActionAccount(t *testing.T, st *store.Store, ctx context.Context, platf
 	t.Helper()
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: platformID, Label: platformID, BaseURL: "https://" + platformID + ".example",
+		RouteAddress: platformID, Label: platformID, BaseURL: "https://" + platformID + ".example",
 		Kind: "synthactions", Models: "[]", PluginIDs: pluginIDs,
 		CreatedAt: now, UpdatedAt: now,
 	}); err != nil {

@@ -81,7 +81,7 @@ func TestHealthSeededPlatformAndAccount(t *testing.T) {
 	}
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "acme", Label: "Acme 开放平台", BaseURL: "https://acme.example",
+		RouteAddress: "acme", Label: "Acme 开放平台", BaseURL: "https://acme.example",
 		Kind: "openai", Region: "cn", CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("seed platform: %v", err)
@@ -98,7 +98,7 @@ func TestHealthSeededPlatformAndAccount(t *testing.T) {
 	}
 	// 无账号的平台：state=no_account 的那条用例。
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "empty", Label: "无账号平台", Kind: "openai", CreatedAt: now, UpdatedAt: now,
+		RouteAddress: "empty", Label: "无账号平台", Kind: "openai", CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("seed empty platform: %v", err)
 	}

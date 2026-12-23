@@ -35,7 +35,7 @@ func TestHealthAdminAdapterProductionWiring(t *testing.T) {
 	}
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "acme", Label: "Acme", BaseURL: "https://acme.example",
+		RouteAddress: "acme", Label: "Acme", BaseURL: "https://acme.example",
 		Kind: "openai", Models: `{"items":["m1","m2"]}`, CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("insert platform: %v", err)
@@ -81,7 +81,7 @@ export async function benefits() { return { upstream: "", ok: true, credits: 0, 
 		t.Fatalf("write synthetic plugin: %v", err)
 	}
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "synth-benefits", Label: "Synth Benefits", Kind: "benefitkind", CreatedAt: now, UpdatedAt: now,
+		RouteAddress: "synth-benefits", Label: "Synth Benefits", Kind: "benefitkind", CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("insert benefits platform: %v", err)
 	}

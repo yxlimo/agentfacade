@@ -235,7 +235,7 @@ type Server struct {
 	// ChatCacheKeep, when set, serves GET/POST /admin/chat/cache-keep behind
 	// the same admin bearer gate. Nil leaves the route to the 404 catch-all.
 	ChatCacheKeep http.Handler
-	MCP          *mcp.Proxy
+	MCP           *mcp.Proxy
 	// McpServers, when set, serves the public GET /v1/mcp/servers list. Nil
 	// answers the honest empty list
 	McpServers McpServerLister
@@ -605,7 +605,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	upstreams := map[string]any{}
 	providerViews := make([]any, 0, len(platforms))
 	for _, plat := range platforms {
-		rows := providersByPlatform[plat.ID]
+		rows := providersByPlatform[plat.RouteAddress]
 		if rows == nil {
 			rows = []store.ProviderRow{}
 		}
@@ -723,14 +723,14 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			state = "out_of_credits"
 		case blockedByCooling:
 			state = "cooling"
-		case queuedEveryTime(plat.ID, nowMs):
+		case queuedEveryTime(plat.RouteAddress, nowMs):
 			// 账号与凭据都好，但最近每次请求都被上游排进队列（TS queuedEveryTime）：
 			// 它只改这一格 —— 不冷却账号、不改选号、不摘模型。
 			state = "queued"
 		default:
 			state = "ready"
 		}
-		reason := healthReason(state, plat.ID, len(rows), on, usable, unknown, ready)
+		reason := healthReason(state, plat.RouteAddress, len(rows), on, usable, unknown, ready)
 
 		accounts := make([]any, 0, len(rows))
 		for _, row := range rows {
@@ -757,7 +757,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 
-		policy := policies[plat.ID]
+		policy := policies[plat.RouteAddress]
 		if !validProviderPolicy(policy) {
 			policy = "single" // TS platformPolicy default
 		}
@@ -765,8 +765,8 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		if len(rows) > 0 {
 			base = rows[0].BaseURL // TS kind.baseUrl(accounts[0]); null without accounts
 		}
-		upstreams[plat.ID] = map[string]any{
-			"id":       plat.ID,
+		upstreams[plat.RouteAddress] = map[string]any{
+			"id":       plat.RouteAddress,
 			"label":    plat.Label,
 			"kind":     plat.Kind,
 			"region":   plat.Region,
@@ -776,11 +776,11 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			"policy":   policy,
 			"policies": providerPolicies,
 			"base":     base,
-			"models":   modelCounts[plat.ID],
+			"models":   modelCounts[plat.RouteAddress],
 			"accounts": accounts,
 		}
 		providerViews = append(providerViews, map[string]any{
-			"id":       plat.ID,
+			"id":       plat.RouteAddress,
 			"name":     plat.Label,
 			"kind":     plat.Kind,
 			"enabled":  serving > 0,
@@ -1054,10 +1054,10 @@ func (s *Server) platformModelCounts(ctx context.Context, platforms []store.Plat
 	}
 	out := map[string]int{}
 	for _, plat := range platforms {
-		if accountsByPlatform[plat.ID] == 0 {
+		if accountsByPlatform[plat.RouteAddress] == 0 {
 			continue
 		}
-		out[plat.ID] = platformModelCountFallback(plat, declared[plat.ID])
+		out[plat.RouteAddress] = platformModelCountFallback(plat, declared[plat.RouteAddress])
 	}
 	return out, nil
 }

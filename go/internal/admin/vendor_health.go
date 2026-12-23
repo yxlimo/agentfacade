@@ -94,7 +94,7 @@ func callVendorHealth(
 	raw, err := caller.CallForAccount(ctx, pluginID, row.ID, "health", map[string]any{
 		"accountId": row.ID,
 		"id":        row.ID,
-		"platform":  platform.ID,
+		"platform":  platform.RouteAddress,
 		"kind":      platform.Kind,
 		"region":    platform.Region,
 	})

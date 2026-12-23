@@ -34,7 +34,7 @@ import (
 
 func TestPlatformModelCountFallbackMatchesKindRegistry(t *testing.T) {
 	for _, k := range kinds.All() {
-		plat := store.PlatformRow{ID: "p", Kind: k, Models: `{"items":["a","b"]}`}
+		plat := store.PlatformRow{RouteAddress: "p", Kind: k, Models: `{"items":["a","b"]}`}
 		if got := platformModelCountFallback(plat, []string{"c"}); got != 3 {
 			t.Fatalf("kind %q fallback models = %d, want 3 (2 stored + 1 declared)", k, got)
 		}

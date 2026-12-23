@@ -27,7 +27,7 @@ func setupModelsStore(t *testing.T) *store.Store {
 	}
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "plat-1", Label: "Platform", Kind: "openai",
+		RouteAddress: "plat-1", Label: "Platform", Kind: "openai",
 		CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("insert platform: %v", err)

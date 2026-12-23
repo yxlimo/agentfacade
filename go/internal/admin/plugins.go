@@ -188,7 +188,7 @@ func (s *service) pluginToProto(ctx context.Context, row store.PluginRow, platfo
 			continue
 		}
 		p.Platforms = append(p.Platforms, &adminv1.PluginPlatform{
-			PlatformId: pr.ID,
+			PlatformId: pr.RouteAddress,
 			Label:      pr.Label,
 			BaseUrl:    pr.BaseURL,
 		})
@@ -257,7 +257,7 @@ func SeedPluginPlatforms(ctx context.Context, st PluginStore, m pluginrt.Manifes
 	}
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: pluginID, Label: label, BaseURL: "", Models: emptyModelsJSON(),
+		RouteAddress: pluginID, Label: label, BaseURL: "", Models: emptyModelsJSON(),
 		TraitsFromCommon: true, Kind: strings.TrimSpace(m.Kind), Region: region,
 		Headers: "[]", CreatedAt: now, UpdatedAt: now, PluginIDs: []string{pluginID},
 	}); err != nil {

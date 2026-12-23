@@ -30,7 +30,7 @@ func seedOrderPlatform(t *testing.T, st *store.Store, ctx context.Context, platI
 	t.Helper()
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: platID, Label: platID, BaseURL: "https://" + platID + ".example/v1",
+		RouteAddress: platID, Label: platID, BaseURL: "https://" + platID + ".example/v1",
 		Models: models, Kind: "openai", TraitsFromCommon: traitsFromCommon,
 		Headers: "[]", CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
@@ -196,7 +196,7 @@ func TestSeedAndSeededModelsIncludeOverrides(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "seed-ov", Label: "Seed Override", BaseURL: "https://seed-ov.example/v1",
+		RouteAddress: "seed-ov", Label: "Seed Override", BaseURL: "https://seed-ov.example/v1",
 		Kind: "openai", Models: `{"items":["seed-row"]}`,
 		TraitsFromCommon: true, Headers: "[]", CreatedAt: now, UpdatedAt: now,
 	}); err != nil {

@@ -32,7 +32,7 @@ func insertOpenRow(t *testing.T, st *store.Store, id, baseURL string) store.Plat
 	t.Helper()
 	now := time.Now()
 	row := store.PlatformRow{
-		ID: id, Label: id, BaseURL: baseURL, Models: emptyModelsJSON(),
+		RouteAddress: id, Label: id, BaseURL: baseURL, Models: emptyModelsJSON(),
 		TraitsFromCommon: true, Kind: "openai", Region: "",
 		Headers: "[]", CreatedAt: now, UpdatedAt: now,
 	}
@@ -73,7 +73,7 @@ func TestColdStartPluginIDsEmpty(t *testing.T) {
 	}
 	for _, r := range rows {
 		if len(r.PluginIDs) != 0 {
-			t.Fatalf("冷启动全 off 时 plugin_ids 应全为空数组，行 %s 实 %v", r.ID, r.PluginIDs)
+			t.Fatalf("冷启动全 off 时 plugin_ids 应全为空数组，行 %s 实 %v", r.RouteAddress, r.PluginIDs)
 		}
 	}
 	_ = svc
@@ -91,7 +91,7 @@ func TestEnableSynthQuotaBackfillsOpenRow(t *testing.T) {
 	// 额度与推理方言无关（2026-12-15 拍板），这类行一样挂 quota 插件。
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "quota-anthropic", Label: "quota-anthropic", BaseURL: synthQuotaBase,
+		RouteAddress: "quota-anthropic", Label: "quota-anthropic", BaseURL: synthQuotaBase,
 		Models: emptyModelsJSON(), TraitsFromCommon: true, Kind: "anthropic",
 		Headers: "[]", CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
@@ -99,7 +99,7 @@ func TestEnableSynthQuotaBackfillsOpenRow(t *testing.T) {
 	}
 	// kind=responses + 地址命中：直接现场。
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "quota-responses", Label: "quota-responses", BaseURL: synthQuotaBase,
+		RouteAddress: "quota-responses", Label: "quota-responses", BaseURL: synthQuotaBase,
 		Models: emptyModelsJSON(), TraitsFromCommon: true, Kind: "responses",
 		Headers: "[]", CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
@@ -107,7 +107,7 @@ func TestEnableSynthQuotaBackfillsOpenRow(t *testing.T) {
 	}
 	// kind=responses + 地址不命中：不认——地址是 QUOTA 面唯一的门。
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "resp-miss", Label: "resp-miss", BaseURL: "https://example.com/v1",
+		RouteAddress: "resp-miss", Label: "resp-miss", BaseURL: "https://example.com/v1",
 		Models: emptyModelsJSON(), TraitsFromCommon: true, Kind: "responses",
 		Headers: "[]", CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
@@ -314,16 +314,16 @@ func TestMatchPlatformPluginsBothFaces(t *testing.T) {
 		},
 		active: map[string]bool{"synth-quota": true, "synth-dialect": true},
 	}
-	quotaRow := store.PlatformRow{ID: "x", Kind: "openai", BaseURL: synthQuotaBase}
+	quotaRow := store.PlatformRow{RouteAddress: "x", Kind: "openai", BaseURL: synthQuotaBase}
 	if got := matchPlatformPlugins(lister, quotaRow); !slices.Contains(got, "synth-quota") {
 		t.Fatalf("quota 腿应命中 synth-quota，实 %v", got)
 	}
-	dialectRow := store.PlatformRow{ID: "y", Kind: "synthdialect", BaseURL: synthDialectBase}
+	dialectRow := store.PlatformRow{RouteAddress: "y", Kind: "synthdialect", BaseURL: synthDialectBase}
 	if got := matchPlatformPlugins(lister, dialectRow); !slices.Contains(got, "synth-dialect") {
 		t.Fatalf("dialect 腿应命中 synth-dialect，实 %v", got)
 	}
 	// 地址不命中（kind 腿对、地址错）：两面都不认。
-	miss := store.PlatformRow{ID: "z", Kind: "synthdialect", BaseURL: "https://elsewhere.example/v1"}
+	miss := store.PlatformRow{RouteAddress: "z", Kind: "synthdialect", BaseURL: "https://elsewhere.example/v1"}
 	if got := matchPlatformPlugins(lister, miss); len(got) != 0 {
 		t.Fatalf("地址不命中不应认领，实 %v", got)
 	}

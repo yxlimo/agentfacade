@@ -17,7 +17,7 @@ import (
 func seedKindStorePlatform(t *testing.T, s *Store, id string, created time.Time) {
 	t.Helper()
 	if err := s.InsertPlatform(context.Background(), PlatformRow{
-		ID: id, Label: "旧名字", BaseURL: "https://old.example/v1",
+		RouteAddress: id, Label: "旧名字", BaseURL: "https://old.example/v1",
 		Models:           `{"items":["m-old"],"traits":{},"fetchedAt":0}`,
 		TraitsFromCommon: true, Kind: "openai", Region: "cn",
 		Headers: `[{"name":"X-A","value":"1"}]`, CreatedAt: created, UpdatedAt: created,
@@ -35,11 +35,16 @@ func TestUpdatePlatformRowWritesKind(t *testing.T) {
 	updated := time.Now().UTC().Truncate(time.Millisecond)
 
 	want := PlatformRow{
-		ID: "plat-kind", Label: "新名字", BaseURL: "https://new.example/v2",
+		RouteAddress: "plat-kind", Label: "新名字", BaseURL: "https://new.example/v2",
 		TraitsFromCommon: false, Kind: "anthropic",
 		Headers:   `[{"name":"X-B","value":"2"}]`,
 		ModelsURL: "https://new.example/list", UpdatedAt: updated,
 	}
+	seeded, found, err := s.GetPlatformFull(ctx, "plat-kind")
+	if err != nil || !found {
+		t.Fatalf("seeded platform missing: found=%v err=%v", found, err)
+	}
+	want.ID = seeded.ID
 	if err := s.UpdatePlatformRow(ctx, want); err != nil {
 		t.Fatalf("UpdatePlatformRow: %v", err)
 	}
@@ -100,12 +105,16 @@ func TestRenamePlatformWritesKind(t *testing.T) {
 	updated := time.Now().UTC().Truncate(time.Millisecond)
 
 	want := PlatformRow{
-		ID: "plat-kind-new", Label: "改名后", BaseURL: "https://renamed.example/v3",
+		RouteAddress: "plat-kind-new", Label: "改名后", BaseURL: "https://renamed.example/v3",
 		TraitsFromCommon: false, Kind: "responses",
 		Headers:   `[{"name":"X-C","value":"3"}]`,
 		ModelsURL: "https://renamed.example/list", UpdatedAt: updated,
 	}
-	if err := s.RenamePlatform(ctx, "plat-kind-old", want); err != nil {
+	seeded, found, err := s.GetPlatformFull(ctx, "plat-kind-old")
+	if err != nil || !found {
+		t.Fatalf("seeded platform missing: found=%v err=%v", found, err)
+	}
+	if err := s.RenamePlatform(ctx, seeded.ID, want); err != nil {
 		t.Fatalf("RenamePlatform: %v", err)
 	}
 	if _, found, err := s.GetPlatformFull(ctx, "plat-kind-old"); err != nil || found {
@@ -138,11 +147,11 @@ func TestRenamePlatformWritesKind(t *testing.T) {
 
 	// 只改名、不带 kind（空串）：保留已有 responses。
 	renameOnly := PlatformRow{
-		ID: "plat-kind-final", Label: "再改名", BaseURL: want.BaseURL,
+		RouteAddress: "plat-kind-final", Label: "再改名", BaseURL: want.BaseURL,
 		TraitsFromCommon: false, Headers: want.Headers,
 		ModelsURL: want.ModelsURL, UpdatedAt: updated,
 	}
-	if err := s.RenamePlatform(ctx, "plat-kind-new", renameOnly); err != nil {
+	if err := s.RenamePlatform(ctx, seeded.ID, renameOnly); err != nil {
 		t.Fatalf("RenamePlatform(不带 kind): %v", err)
 	}
 	got, found, err = s.GetPlatformFull(ctx, "plat-kind-final")

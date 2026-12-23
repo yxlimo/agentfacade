@@ -162,7 +162,7 @@ func (s *service) effectivePlatformCatalog(
 	var overrides []overrideFields
 	if st != nil {
 		var err error
-		overrides, err = s.readOverrides(ctx, st, plat.ID)
+		overrides, err = s.readOverrides(ctx, st, plat.RouteAddress)
 		if err != nil {
 			return nil, err
 		}
@@ -211,7 +211,7 @@ func (s *service) catalogGroupsOf(ctx context.Context, st modelsStore) (map[stri
 	}
 	byID := map[string]store.PlatformRow{}
 	for _, p := range platforms {
-		byID[p.ID] = p
+		byID[p.RouteAddress] = p
 	}
 	// first enabled account per platform (TS seen-set + enabled skip).
 	firstAccount := map[string]store.ProviderRow{}
@@ -1503,7 +1503,7 @@ func (s *service) availabilityResolver(ctx context.Context, st modelsStore) (fun
 	}
 	byID := map[string]store.PlatformRow{}
 	for _, p := range platforms {
-		byID[p.ID] = p
+		byID[p.RouteAddress] = p
 	}
 	cooldowns, err := st.Cooldowns(ctx)
 	if err != nil {

@@ -35,7 +35,7 @@ func TestListUpstreamsCarriesPlatformLabelAndHeaders(t *testing.T) {
 	}
 	// 开放平台行：label + 两条注入头 + traits 开。
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "my-gateway", Label: "我的中转站", BaseURL: "https://api.example.com/v1",
+		RouteAddress: "my-gateway", Label: "我的中转站", BaseURL: "https://api.example.com/v1",
 		Models: emptyModelsJSON(), TraitsFromCommon: true, Kind: "openai",
 		Headers: string(headersJSON), CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
@@ -43,7 +43,7 @@ func TestListUpstreamsCarriesPlatformLabelAndHeaders(t *testing.T) {
 	}
 	// 模拟客户端行：同款 headers 落盘，但 List 不应报出来。
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "sim-one", Label: "模拟平台", BaseURL: "",
+		RouteAddress: "sim-one", Label: "模拟平台", BaseURL: "",
 		Models: emptyModelsJSON(), TraitsFromCommon: true, Kind: "synthfwd",
 		Headers: string(headersJSON), CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
@@ -127,7 +127,7 @@ func TestListUpstreamsCarriesPlatformModels(t *testing.T) {
 		t.Fatalf("marshal models: %v", err)
 	}
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "models-gw", Label: "模型平台", BaseURL: "https://api.example.com/v1",
+		RouteAddress: "models-gw", Label: "模型平台", BaseURL: "https://api.example.com/v1",
 		Models: string(raw), TraitsFromCommon: true, Kind: "openai",
 		Headers: "[]", CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
@@ -169,7 +169,7 @@ func TestListUpstreamsModelCountAndListModelsIncludeOverrides(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "ov-platform", Label: "Override 平台", BaseURL: "https://api.example.com/v1",
+		RouteAddress: "ov-platform", Label: "Override 平台", BaseURL: "https://api.example.com/v1",
 		Models: emptyModelsJSON(), Kind: "openai", Headers: "[]",
 		CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
@@ -224,7 +224,7 @@ func TestSetProviderKeysKeepsBlankSlotsAndWritesQuotaFields(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "qv-platform", Label: "Quota 平台",
+		RouteAddress: "qv-platform", Label: "Quota 平台",
 		BaseURL: "https://synth-quota.example/v1", Models: emptyModelsJSON(),
 		Kind: "openai", Headers: "[]", CreatedAt: now, UpdatedAt: now,
 	}); err != nil {

@@ -54,8 +54,11 @@ CREATE TABLE IF NOT EXISTS platform_policy (
   updated_at INTEGER NOT NULL
 );
 -- 来源：schema.ts:99-112（开放平台；models_auto 为留列不读写，见原注释）
+-- id 是自增主键（行定位），route_address 是路由标识（原文本 id 列改名）：
+-- 改路由地址时按 id 主键更新一行并级联文本引用，主键不变
 CREATE TABLE IF NOT EXISTS platform (
-  id                 TEXT PRIMARY KEY,
+  id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+  route_address      TEXT NOT NULL UNIQUE,
   label              TEXT NOT NULL,
   base_url           TEXT NOT NULL,
   models             TEXT NOT NULL DEFAULT '[]',
@@ -66,26 +69,23 @@ CREATE TABLE IF NOT EXISTS platform (
   headers            TEXT NOT NULL DEFAULT '[]',
   plugin_ids         TEXT NOT NULL DEFAULT '[]',
   models_url         TEXT NOT NULL DEFAULT '',
-  -- target_kind separates upstream target shapes sharing this table (design
-  -- §5.1): model rows keep the dialect/plugin semantics in kind; mcp rows
-  -- carry target_kind='mcp' and join the mcp_server side table.
-  target_kind        TEXT NOT NULL DEFAULT 'model',
   created_at         INTEGER NOT NULL,
   updated_at         INTEGER NOT NULL
 );
--- MCP upstream target side table (design §5.1): one row per target with
--- target_kind='mcp'. Public fields (id/label/url/headers/plugin_ids/enabled)
--- live on the platform row; MCP-only protocol settings live here.
+-- MCP server 独立表：完全自包含，不再与 platform 共用行（无 platform_id 外键）
 CREATE TABLE IF NOT EXISTS mcp_server (
-  platform_id        TEXT PRIMARY KEY,
+  route_address      TEXT PRIMARY KEY,
+  label              TEXT NOT NULL DEFAULT '',
+  url                TEXT NOT NULL DEFAULT '',
   auth_mode          TEXT NOT NULL DEFAULT 'api_key' CHECK (auth_mode IN ('api_key', 'oauth')),
   timeout_ms         INTEGER NOT NULL DEFAULT 30000 CHECK (timeout_ms > 0),
   max_response_bytes INTEGER NOT NULL DEFAULT 10485760 CHECK (max_response_bytes > 0),
   enabled            INTEGER NOT NULL DEFAULT 1,
   builtin            INTEGER NOT NULL DEFAULT 0,
+  headers            TEXT NOT NULL DEFAULT '[]',
+  plugin_ids         TEXT NOT NULL DEFAULT '[]',
   created_at         INTEGER NOT NULL,
-  updated_at         INTEGER NOT NULL,
-  FOREIGN KEY (platform_id) REFERENCES platform(id) ON DELETE CASCADE
+  updated_at         INTEGER NOT NULL
 );
 -- 来源：schema.ts:122-129（人给模型的元数据，主键即读序）
 CREATE TABLE IF NOT EXISTS platform_model_override (

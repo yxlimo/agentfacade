@@ -19,11 +19,20 @@ import (
 //   ④ 插件注册平台带 kind：PLATFORM_KIND_FIXED 拒绝且数据库一字不动；
 //   ⑤ 改名分支同时改 kind：新 id 行带上新 kind，其它字段保留。
 
+func primaryIDOf(t *testing.T, st *store.Store, route string) int64 {
+	t.Helper()
+	row, found, err := st.GetPlatformFull(context.Background(), route)
+	if err != nil || !found {
+		t.Fatalf("primaryIDOf(%s): found=%v err=%v", route, found, err)
+	}
+	return row.ID
+}
+
 func seedDialectKindPlatform(t *testing.T, st *store.Store, id, kind string) store.PlatformRow {
 	t.Helper()
 	now := time.Now().UTC().Add(-time.Hour).Truncate(time.Millisecond)
 	row := store.PlatformRow{
-		ID: id, Label: "Old " + id, BaseURL: "https://example.com/v1",
+		RouteAddress: id, Label: "Old " + id, BaseURL: "https://example.com/v1",
 		Models:           `{"items":["m-1"],"traits":{},"fetchedAt":0}`,
 		TraitsFromCommon: true, Kind: kind, Region: "cn",
 		Headers:   `[{"name":"X-Old","value":"1"}]`,
@@ -43,7 +52,8 @@ func TestUpdatePlatformKindPersists(t *testing.T) {
 
 	kind := "anthropic"
 	resp, err := svc.UpdatePlatform(ctx, connect.NewRequest(&adminv1.UpdatePlatformRequest{
-		Id: "plat-kind", Kind: &kind, Label: "Kind Changed",
+		PrimaryId: primaryIDOf(t, st, "plat-kind"),
+		Id:        "plat-kind", Kind: &kind, Label: "Kind Changed",
 	}))
 	if err != nil {
 		t.Fatalf("UpdatePlatform(改 kind): %v", err)
@@ -79,7 +89,8 @@ func TestUpdatePlatformWithoutKindKeepsExisting(t *testing.T) {
 	seedDialectKindPlatform(t, st, "plat-keep", "openai")
 
 	resp, err := svc.UpdatePlatform(ctx, connect.NewRequest(&adminv1.UpdatePlatformRequest{
-		Id: "plat-keep", Label: "Only Label",
+		PrimaryId: primaryIDOf(t, st, "plat-keep"),
+		Id:        "plat-keep", Label: "Only Label",
 	}))
 	if err != nil {
 		t.Fatalf("UpdatePlatform(不带 kind): %v", err)
@@ -114,7 +125,8 @@ func TestUpdatePlatformKindRejectsInvalid(t *testing.T) {
 
 			want := c.value
 			_, err := svc.UpdatePlatform(ctx, connect.NewRequest(&adminv1.UpdatePlatformRequest{
-				Id: "plat-bad", Kind: &want, Label: "Should Not Save",
+				PrimaryId: primaryIDOf(t, st, "plat-bad"),
+				Id:        "plat-bad", Kind: &want, Label: "Should Not Save",
 			}))
 			if err == nil {
 				t.Fatalf("非法 kind %q 应被拒", c.value)
@@ -148,7 +160,8 @@ func TestUpdatePlatformKindRejectedForPluginPlatform(t *testing.T) {
 
 	kind := "openai"
 	_, err = svc.UpdatePlatform(ctx, connect.NewRequest(&adminv1.UpdatePlatformRequest{
-		Id: "synth-fwd", Kind: &kind, Label: "Should Not Save",
+		PrimaryId: primaryIDOf(t, st, "synth-fwd"),
+		Id:        "synth-fwd", Kind: &kind, Label: "Should Not Save",
 	}))
 	if err == nil {
 		t.Fatalf("插件注册平台改 kind 应被拒")
@@ -176,7 +189,8 @@ func TestUpdatePlatformKindWithRename(t *testing.T) {
 	newID := "plat-renamed-kind"
 	kind := "responses"
 	resp, err := svc.UpdatePlatform(ctx, connect.NewRequest(&adminv1.UpdatePlatformRequest{
-		Id: "plat-rename-kind", NewId: &newID, Label: "Renamed", Kind: &kind,
+		PrimaryId: primaryIDOf(t, st, "plat-rename-kind"),
+		Id:        "plat-rename-kind", RouteAddress: &newID, Label: "Renamed", Kind: &kind,
 	}))
 	if err != nil {
 		t.Fatalf("UpdatePlatform(改名+改 kind): %v", err)

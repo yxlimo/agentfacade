@@ -148,6 +148,19 @@ func (s *service) AddAccount(
 		isOpen = found
 	}
 	if !isPlugin && !isOpen {
+		// MCP accounts hang off an mcp_server route_address, not a model
+		// platform row: accept the server route as a valid platform text
+		if ml, ok := s.deps.Providers.(interface {
+			GetMcpServer(ctx context.Context, id string) (store.McpServerRow, bool, error)
+		}); ok {
+			_, found, err := ml.GetMcpServer(ctx, platform)
+			if err != nil {
+				return nil, connect.NewError(connect.CodeInternal, err)
+			}
+			isOpen = found
+		}
+	}
+	if !isPlugin && !isOpen {
 		known, err := s.knownPlatformIDs(ctx, st)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err)
@@ -211,6 +224,17 @@ func (s *service) knownPlatformIDs(ctx context.Context, st accountStore) ([]stri
 	}
 	for _, id := range openIDs {
 		add(id)
+	}
+	if ml, ok := s.deps.Providers.(interface {
+		ListMcpServers(ctx context.Context) ([]store.McpServerRow, error)
+	}); ok {
+		servers, err := ml.ListMcpServers(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, srv := range servers {
+			add(srv.ID)
+		}
 	}
 	return ids, nil
 }
@@ -877,8 +901,20 @@ func (s *service) SetProviderKeys(
 			return nil, connect.NewError(connect.CodeInternal, err2)
 		} else if ok2 {
 			kind = strings.ToLower(strings.TrimSpace(prow.Kind))
-			platformID = prow.ID
+			platformID = prow.RouteAddress
 			row.BaseURL = prow.BaseURL
+		} else if ml, ok3 := s.deps.Providers.(interface {
+			GetMcpServer(ctx context.Context, id string) (store.McpServerRow, bool, error)
+		}); ok3 {
+			// An MCP server route is not a model platform row: resolve the
+			// kind from the independent mcp_server table instead
+			if srv, found3, err3 := ml.GetMcpServer(ctx, upstreamID); err3 != nil {
+				return nil, connect.NewError(connect.CodeInternal, err3)
+			} else if found3 {
+				kind = "mcp"
+				platformID = srv.ID
+				row.BaseURL = srv.URL
+			}
 		}
 	}
 	if infer == "" {

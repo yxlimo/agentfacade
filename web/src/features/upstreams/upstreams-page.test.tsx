@@ -51,6 +51,7 @@ function platform(
 ) {
   const base: MessageInitShape<typeof UpstreamSchema> = {
     id: 'minimax',
+    primaryId: 3n,
     kind: 'minimax',
     label: 'MiniMax Code',
     region: 'cn',
@@ -974,14 +975,14 @@ describe('平台的编辑与删除入口', () => {
   it('编辑模拟客户端：改名字能存，地址不带值', async () => {
     const user = userEvent.setup({ delay: null })
     const sent: {
-      id: string
+      primaryId: bigint
       label: string
       baseUrl: string
     }[] = []
     const client = clientWith([platform()], {
       UpdatePlatform: (input) => {
         sent.push({
-          id: input.id ?? '',
+          primaryId: input.primaryId ?? 0n,
           label: input.label ?? '',
           baseUrl: input.baseUrl ?? '',
         })
@@ -1009,7 +1010,7 @@ describe('平台的编辑与删除入口', () => {
     await waitFor(() => {
       expect(sent).toEqual([
         {
-          id: 'minimax',
+          primaryId: 3n,
           label: '改过的名字',
           // 面板不往地址那一格放值。注意：合同里 string 没有 presence 位，
           // 落在这条 RPC 上「没带」与「带空串」是同一个字节 —— 面板那一侧

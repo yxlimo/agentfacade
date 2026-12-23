@@ -361,7 +361,7 @@ func (s *service) HealthPlatformModels(ctx context.Context, platforms []store.Pl
 	}
 	out := map[string]int{}
 	for _, plat := range platforms {
-		accounts := byPlatform[plat.ID]
+		accounts := byPlatform[plat.RouteAddress]
 		if len(accounts) == 0 {
 			continue // TS platformCatalog: no accounts → empty catalog
 		}
@@ -375,12 +375,12 @@ func (s *service) HealthPlatformModels(ctx context.Context, platforms []store.Pl
 				seen[m.ID] = true
 			}
 		}
-		for _, id := range declared[plat.ID] {
+		for _, id := range declared[plat.RouteAddress] {
 			if strings.TrimSpace(id) != "" {
 				seen[id] = true
 			}
 		}
-		out[plat.ID] = len(seen)
+		out[plat.RouteAddress] = len(seen)
 	}
 	return out, nil
 }

@@ -58,7 +58,7 @@ func e2eSeedPlatforms(t *testing.T, dataDir string, plats []e2ePlatform, extra f
 				models = `{"items":["m"]}`
 			}
 			if err := st.InsertPlatform(ctx, store.PlatformRow{
-				ID: p.id, Label: label, BaseURL: p.baseURL, Kind: kind,
+				RouteAddress: p.id, Label: label, BaseURL: p.baseURL, Kind: kind,
 				Models: models, Headers: p.headers,
 				CreatedAt: now, UpdatedAt: now,
 			}); err != nil {

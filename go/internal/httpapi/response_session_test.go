@@ -24,7 +24,7 @@ func newResponseSessionGateway(t *testing.T, st *store.Store, upBase string) *ht
 	ctx := context.Background()
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "plat-rs", Label: "plat-rs", BaseURL: upBase, Kind: "responses",
+		RouteAddress: "plat-rs", Label: "plat-rs", BaseURL: upBase, Kind: "responses",
 		Models:    `{"items":["m"]}`,
 		CreatedAt: now, UpdatedAt: now,
 	}); err != nil {

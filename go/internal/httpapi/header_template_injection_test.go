@@ -70,7 +70,7 @@ func newHeaderTemplateGateway(t *testing.T, fake *headerTemplateFakeUpstream, he
 	up := httptest.NewServer(fake.handler())
 	t.Cleanup(up.Close)
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "opencode-go", Label: "opencode-go", BaseURL: up.URL, Kind: "responses",
+		RouteAddress: "opencode-go", Label: "opencode-go", BaseURL: up.URL, Kind: "responses",
 		Models:    `{"items":["m"]}`,
 		Headers:   headersJSON,
 		CreatedAt: now, UpdatedAt: now,

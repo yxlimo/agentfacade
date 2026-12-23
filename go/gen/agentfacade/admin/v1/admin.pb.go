@@ -778,8 +778,11 @@ type Upstream struct {
 	// （地址、模型接口、注入头、模型目录、共性参数开关）面板不展示也不提交；
 	// 这个判据不取决于插件是否提供 forward。
 	PluginRegistered bool `protobuf:"varint,47,opt,name=plugin_registered,json=pluginRegistered,proto3" json:"plugin_registered,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// 数据库 platform 表的自增主键。模板平台（无表行）为 0；更新平台时
+	// 用它定位行，与路由地址文本无关
+	PrimaryId     int64 `protobuf:"varint,48,opt,name=primary_id,json=primaryId,proto3" json:"primary_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Upstream) Reset() {
@@ -1069,6 +1072,13 @@ func (x *Upstream) GetPluginRegistered() bool {
 		return x.PluginRegistered
 	}
 	return false
+}
+
+func (x *Upstream) GetPrimaryId() int64 {
+	if x != nil {
+		return x.PrimaryId
+	}
+	return 0
 }
 
 // 一个平台插件的状态。插件是平台这一层的声明：登记了哪些能力、缺了哪些、
@@ -4927,7 +4937,9 @@ type OpenPlatform struct {
 	//
 	// 为什么需要它：有的上游拿某个会话头当缓存键（opencode-go 要
 	// x-opencode-session），而客户端未必发 —— 那个头缺了上游直接拒。
-	Headers       []*HeaderTemplate `protobuf:"bytes,10,rep,name=headers,proto3" json:"headers,omitempty"`
+	Headers []*HeaderTemplate `protobuf:"bytes,10,rep,name=headers,proto3" json:"headers,omitempty"`
+	// 数据库 platform 表的自增主键（行定位）。0 = 无表行
+	PrimaryId     int64 `protobuf:"varint,11,opt,name=primary_id,json=primaryId,proto3" json:"primary_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5009,6 +5021,13 @@ func (x *OpenPlatform) GetHeaders() []*HeaderTemplate {
 		return x.Headers
 	}
 	return nil
+}
+
+func (x *OpenPlatform) GetPrimaryId() int64 {
+	if x != nil {
+		return x.PrimaryId
+	}
+	return 0
 }
 
 // 一个要注入的请求头。name 必须是 RFC 7230 的 token；value 里 {session-id}
@@ -5259,8 +5278,10 @@ func (x *AddPlatformResponse) GetPlatform() *OpenPlatform {
 // 归上游还是归代码由平台的族决定。
 type UpdatePlatformRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// 新的平台 id。没给或空串 = 不改。插件注册的平台 id 固定，不给改。
+	// Deprecated: 仅为 wire 兼容保留，服务端忽略。定位行用 primary_id，
+	// 改路由地址用 route_address
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Deprecated: 仅为 wire 兼容保留，服务端忽略。改名用 route_address
 	NewId *string `protobuf:"bytes,10,opt,name=new_id,json=newId,proto3,oneof" json:"new_id,omitempty"`
 	Label string  `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
 	// 没给 = 别动这一格；给了空串 = 清空（空串会被地址校验拦下：平台得有地址）。
@@ -5277,7 +5298,12 @@ type UpdatePlatformRequest struct {
 	Headers *HeaderTemplateList `protobuf:"bytes,8,opt,name=headers,proto3" json:"headers,omitempty"`
 	// 平台方言（适配器类型）。没给 = 不动；给了空串或非法值 = 拒绝。
 	// 插件注册的平台不可改（PLATFORM_KIND_FIXED）。
-	Kind          *string `protobuf:"bytes,11,opt,name=kind,proto3,oneof" json:"kind,omitempty"`
+	Kind *string `protobuf:"bytes,11,opt,name=kind,proto3,oneof" json:"kind,omitempty"`
+	// 行定位主键（必填）：platform 表自增 id。0 或查不到 = 错误
+	PrimaryId int64 `protobuf:"varint,12,opt,name=primary_id,json=primaryId,proto3" json:"primary_id,omitempty"`
+	// 新的路由地址。没给 = 不改；给了空串或非法值 = 拒绝；与现值相同按不改
+	// 处理。插件注册的平台不可改（PLATFORM_ID_FIXED）
+	RouteAddress  *string `protobuf:"bytes,13,opt,name=route_address,json=routeAddress,proto3,oneof" json:"route_address,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5364,6 +5390,20 @@ func (x *UpdatePlatformRequest) GetHeaders() *HeaderTemplateList {
 func (x *UpdatePlatformRequest) GetKind() string {
 	if x != nil && x.Kind != nil {
 		return *x.Kind
+	}
+	return ""
+}
+
+func (x *UpdatePlatformRequest) GetPrimaryId() int64 {
+	if x != nil {
+		return x.PrimaryId
+	}
+	return 0
+}
+
+func (x *UpdatePlatformRequest) GetRouteAddress() string {
+	if x != nil && x.RouteAddress != nil {
+		return *x.RouteAddress
 	}
 	return ""
 }
@@ -10948,7 +10988,7 @@ var File_agentfacade_admin_v1_admin_proto protoreflect.FileDescriptor
 
 const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\n" +
-	" agentfacade/admin/v1/admin.proto\x12\x14agentfacade.admin.v1\"\xbb\x0e\n" +
+	" agentfacade/admin/v1/admin.proto\x12\x14agentfacade.admin.v1\"\xda\x0e\n" +
 	"\bUpstream\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x12\n" +
@@ -10992,7 +11032,9 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"plugin_ids\x18- \x03(\tR\tpluginIds\x12\x1d\n" +
 	"\n" +
 	"models_url\x18. \x01(\tR\tmodelsUrl\x12+\n" +
-	"\x11plugin_registered\x18/ \x01(\bR\x10pluginRegisteredJ\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x1a\x10\x1bJ\x04\b\x1d\x10\x1eJ\x04\b\x1e\x10\x1fJ\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b#\x10$J\x04\b$\x10%R\x10is_open_platformR\bfrom_rowR\vmodels_autoR\rmodels_sourceR\x14models_from_upstreamR\fstate_reasonR\fquota_pluginR\x12claimable_accountsR\x0fclaimable_label\"\xa3\x01\n" +
+	"\x11plugin_registered\x18/ \x01(\bR\x10pluginRegistered\x12\x1d\n" +
+	"\n" +
+	"primary_id\x180 \x01(\x03R\tprimaryIdJ\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x1a\x10\x1bJ\x04\b\x1d\x10\x1eJ\x04\b\x1e\x10\x1fJ\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b#\x10$J\x04\b$\x10%R\x10is_open_platformR\bfrom_rowR\vmodels_autoR\rmodels_sourceR\x14models_from_upstreamR\fstate_reasonR\fquota_pluginR\x12claimable_accountsR\x0fclaimable_label\"\xa3\x01\n" +
 	"\fPluginStatus\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1e\n" +
 	"\n" +
@@ -11280,7 +11322,7 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\x04hint\x18\x03 \x01(\tR\x04hint\x12 \n" +
 	"\vplaceholder\x18\x04 \x01(\tR\vplaceholder\"U\n" +
 	"\x19ListProviderKindsResponse\x128\n" +
-	"\x05kinds\x18\x01 \x03(\v2\".agentfacade.admin.v1.ProviderKindR\x05kinds\"\xa8\x02\n" +
+	"\x05kinds\x18\x01 \x03(\v2\".agentfacade.admin.v1.ProviderKindR\x05kinds\"\xc7\x02\n" +
 	"\fOpenPlatform\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x19\n" +
@@ -11289,7 +11331,9 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\x14models_fetched_at_ms\x18\a \x01(\x03R\x11modelsFetchedAtMs\x12\x12\n" +
 	"\x04kind\x18\t \x01(\tR\x04kind\x12>\n" +
 	"\aheaders\x18\n" +
-	" \x03(\v2$.agentfacade.admin.v1.HeaderTemplateR\aheadersJ\x04\b\x06\x10\aJ\x04\b\b\x10\tJ\x04\b\x04\x10\x05R\vmodels_autoR\rmodels_sourceR\fquota_plugin\":\n" +
+	" \x03(\v2$.agentfacade.admin.v1.HeaderTemplateR\aheaders\x12\x1d\n" +
+	"\n" +
+	"primary_id\x18\v \x01(\x03R\tprimaryIdJ\x04\b\x06\x10\aJ\x04\b\b\x10\tJ\x04\b\x04\x10\x05R\vmodels_autoR\rmodels_sourceR\fquota_plugin\":\n" +
 	"\x0eHeaderTemplate\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value\"P\n" +
@@ -11304,7 +11348,7 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\n" +
 	"models_url\x18\a \x01(\tR\tmodelsUrlJ\x04\b\x05\x10\x06R\fquota_plugin\"n\n" +
 	"\x13AddPlatformResponse\x12>\n" +
-	"\bplatform\x18\x03 \x01(\v2\".agentfacade.admin.v1.OpenPlatformR\bplatformJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03R\x02okR\amessage\"\xa9\x03\n" +
+	"\bplatform\x18\x03 \x01(\v2\".agentfacade.admin.v1.OpenPlatformR\bplatformJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03R\x02okR\amessage\"\x84\x04\n" +
 	"\x15UpdatePlatformRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\x06new_id\x18\n" +
@@ -11315,12 +11359,16 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\n" +
 	"models_url\x18\t \x01(\tH\x03R\tmodelsUrl\x88\x01\x01\x12B\n" +
 	"\aheaders\x18\b \x01(\v2(.agentfacade.admin.v1.HeaderTemplateListR\aheaders\x12\x17\n" +
-	"\x04kind\x18\v \x01(\tH\x04R\x04kind\x88\x01\x01B\t\n" +
+	"\x04kind\x18\v \x01(\tH\x04R\x04kind\x88\x01\x01\x12\x1d\n" +
+	"\n" +
+	"primary_id\x18\f \x01(\x03R\tprimaryId\x12(\n" +
+	"\rroute_address\x18\r \x01(\tH\x05R\frouteAddress\x88\x01\x01B\t\n" +
 	"\a_new_idB\v\n" +
 	"\t_base_urlB\x15\n" +
 	"\x13_traits_from_commonB\r\n" +
 	"\v_models_urlB\a\n" +
-	"\x05_kindJ\x04\b\x05\x10\x06J\x04\b\x06\x10\aJ\x04\b\x04\x10\x05R\vmodels_autoR\x06modelsR\fquota_plugin\"q\n" +
+	"\x05_kindB\x10\n" +
+	"\x0e_route_addressJ\x04\b\x05\x10\x06J\x04\b\x06\x10\aJ\x04\b\x04\x10\x05R\vmodels_autoR\x06modelsR\fquota_plugin\"q\n" +
 	"\x16UpdatePlatformResponse\x12>\n" +
 	"\bplatform\x18\x03 \x01(\v2\".agentfacade.admin.v1.OpenPlatformR\bplatformJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03R\x02okR\amessage\"'\n" +
 	"\x15DeletePlatformRequest\x12\x0e\n" +

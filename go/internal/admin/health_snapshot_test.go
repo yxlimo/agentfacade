@@ -93,7 +93,7 @@ func seedSnapPlatform(t *testing.T, st *store.Store, ctx context.Context, platID
 	t.Helper()
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: platID, Label: platID, BaseURL: baseURL, Kind: kind, Models: "[]",
+		RouteAddress: platID, Label: platID, BaseURL: baseURL, Kind: kind, Models: "[]",
 		CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("insert platform %s: %v", platID, err)

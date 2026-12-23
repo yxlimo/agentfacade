@@ -42,7 +42,7 @@ func seedHealthFix(t *testing.T, st *store.Store, ctx context.Context, platID, k
 		models = "[]"
 	}
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: platID, Label: platID, BaseURL: "https://" + platID + ".example",
+		RouteAddress: platID, Label: platID, BaseURL: "https://" + platID + ".example",
 		Kind: kind, Models: models, CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("insert platform: %v", err)

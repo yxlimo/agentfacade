@@ -148,7 +148,7 @@ func TestCatalogAnthropicAuthHeaders(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "plat-anth", Label: "plat-anth", BaseURL: up.URL + "/v1", Models: emptyModelsJSON(),
+		RouteAddress: "plat-anth", Label: "plat-anth", BaseURL: up.URL + "/v1", Models: emptyModelsJSON(),
 		TraitsFromCommon: true, Kind: "anthropic", Headers: "[]",
 		CreatedAt: now, UpdatedAt: now,
 	}); err != nil {

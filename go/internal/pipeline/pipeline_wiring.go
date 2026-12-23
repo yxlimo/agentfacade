@@ -648,7 +648,7 @@ func (c *Catalog) aggregateTargets(ctx context.Context, name string) ([]Target, 
 			return nil, "", gatewayInternalError(fmt.Errorf("pipeline: aggregate model %q platforms: %w", name, perr))
 		}
 		for _, p := range plats {
-			platByID[p.ID] = p
+			platByID[p.RouteAddress] = p
 		}
 	}
 	cooldowns := map[string]int64{}
@@ -948,7 +948,7 @@ func (r *aggResolver) directTarget(ctx context.Context, t store.AggregateTargetR
 				break
 			}
 		}
-		plat = store.PlatformRow{ID: group, Kind: kind}
+		plat = store.PlatformRow{RouteAddress: group, Kind: kind}
 	}
 	provs := r.byPlatform[group]
 	avail := r.c.platformAvailabilityOf(ctx, platPtr, provs, r.cooldowns, r.now)

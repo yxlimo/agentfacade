@@ -160,6 +160,7 @@ function expectDistinctValues(list: PlatformKindList) {
 /** 表里的一个开放平台。 */
 const platform = create(UpstreamSchema, {
   id: 'my-gateway',
+  primaryId: 7n,
   kind: 'openai',
   label: '我的中转站',
   baseUrl: 'https://api.example.com/v1',
@@ -190,7 +191,7 @@ describe('平台弹窗交出去的那一单', () => {
     expect(submitted).toHaveLength(1)
     // 逐字段对：整单就这几格。
     expect(submitted[0]).toEqual({
-      id: 'my-gateway',
+      primaryId: 7n,
       label: '我的中转站',
       baseUrl: 'https://api.example.com/v1',
       modelsUrl: '',
@@ -202,9 +203,9 @@ describe('平台弹窗交出去的那一单', () => {
     expect(Object.keys(submitted[0] as object).sort()).toEqual([
       'baseUrl',
       'headers',
-      'id',
       'label',
       'modelsUrl',
+      'primaryId',
     ])
   })
 
@@ -301,7 +302,7 @@ describe('平台弹窗交出去的那一单', () => {
     await user.click(screen.getByRole('button', { name: '保存' }))
     expect(submitted[0]).not.toHaveProperty('kind')
   })
-  it('编辑平台改路由地址：payload 的 id 是旧 id，newId 是新值', async () => {
+  it('编辑平台改路由地址：payload 的 primaryId 不变，routeAddress 是新值', async () => {
     const user = userEvent.setup({ delay: null })
     const submitted: unknown[] = []
 
@@ -325,8 +326,8 @@ describe('平台弹窗交出去的那一单', () => {
 
     expect(submitted).toEqual([
       {
-        id: 'my-gateway',
-        newId: 'renamed-gateway',
+        primaryId: 7n,
+        routeAddress: 'renamed-gateway',
         label: '我的中转站',
         baseUrl: 'https://api.example.com/v1',
         modelsUrl: '',
@@ -335,7 +336,7 @@ describe('平台弹窗交出去的那一单', () => {
     ])
   })
 
-  it('编辑平台不改路由地址：不带 newId', async () => {
+  it('编辑平台不改路由地址：不带 routeAddress', async () => {
     const user = userEvent.setup({ delay: null })
     const submitted: unknown[] = []
 
@@ -354,8 +355,8 @@ describe('平台弹窗交出去的那一单', () => {
     await user.click(screen.getByRole('button', { name: '保存' }))
 
     expect(submitted).toHaveLength(1)
-    expect(submitted[0]).not.toHaveProperty('newId')
-    expect(submitted[0]).toMatchObject({ id: 'my-gateway' })
+    expect(submitted[0]).not.toHaveProperty('routeAddress')
+    expect(submitted[0]).toMatchObject({ primaryId: 7n })
   })
 
   it('新增平台：带 kind，别的格不带', async () => {
@@ -496,7 +497,7 @@ describe('改一个模拟客户端', () => {
     expect(submitted[0]).not.toHaveProperty('quotaPlugin')
     expect(submitted[0]).not.toHaveProperty('modelsUrl')
     expect(submitted[0]).toEqual({
-      id: 'minimax',
+      primaryId: 0n,
       label: '我的 MiniMax',
     })
   })
@@ -545,7 +546,7 @@ describe('改一个模拟客户端', () => {
     // 整单对：多一格都不行（baseUrl / quotaPlugin 在模拟客户端这一族不出现）。
     expect(submitted).toEqual([
       {
-        id: 'minimax',
+        primaryId: 0n,
         label: '我的 MiniMax',
       },
     ])
@@ -576,7 +577,7 @@ describe('改一个模拟客户端', () => {
     // 开放平台的地址本来就摆在界面上：整单提交带的是现在的值。插件不是
     // 弹窗里的一格（按地址匹配）：任何族都没有这个控件。
     expect(submitted[0]).toEqual({
-      id: 'my-gateway',
+      primaryId: 7n,
       label: '新的名字',
       baseUrl: 'https://api.example.com/v1',
       modelsUrl: '',
@@ -982,7 +983,7 @@ describe('自动填充模型参数', () => {
     await user.click(screen.getByRole('button', { name: '保存' }))
 
     expect(submitted[0]).toEqual({
-      id: 'my-gateway',
+      primaryId: 7n,
       label: '我的中转站',
       baseUrl: 'https://api.example.com/v1',
       modelsUrl: '',

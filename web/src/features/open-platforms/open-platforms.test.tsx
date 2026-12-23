@@ -108,6 +108,7 @@ function openPlatform(
 ): Upstream {
   const base: MessageInitShape<typeof UpstreamSchema> = {
     id: 'my-gateway',
+    primaryId: 7n,
     kind: 'openai',
     label: '我的中转站',
     region: '',
@@ -573,7 +574,7 @@ describe('面板上的开放平台', () => {
     expect(within(dialog).getByLabelText('地址')).toHaveValue(
       'https://api.example.com/v1'
     )
-    // id 在这一单里可改：没改就不带 newId（整单逐字段对时看得到）。
+    // 路由地址在这一单里可改：没改就不带 routeAddress（整单逐字段对时看得到）。
     expect(within(dialog).getByLabelText('路由地址')).toHaveValue('my-gateway')
     expect(within(dialog).getByLabelText('路由地址')).toBeEnabled()
     // 目录不由用户管：弹窗里没有开关也没有文本域。
@@ -591,7 +592,7 @@ describe('面板上的开放平台', () => {
     })
     // 整单就这几格：模型目录不由用户管，不许发过去；注入头按服务端那份原样带过去。
     expect(sent[0]).toMatchObject({
-      id: 'my-gateway',
+      primaryId: 7n,
       label: '新的名字',
       baseUrl: 'https://api.example.com/v1',
       modelsUrl: '',
@@ -602,18 +603,18 @@ describe('面板上的开放平台', () => {
       Object.keys(sent[0])
         .filter((key) => key !== '$typeName')
         .sort()
-    ).toEqual(['baseUrl', 'headers', 'id', 'label', 'modelsUrl'])
+    ).toEqual(['baseUrl', 'headers', 'id', 'label', 'modelsUrl', 'primaryId'])
   })
 
-  it('改平台路由地址：API 收到旧 id 与 newId，列表按新 id 更新', async () => {
+  it('改平台路由地址：API 收到 primaryId 与 routeAddress，列表按新 id 更新', async () => {
     const user = userEvent.setup({ delay: null })
     const rows: Upstream[] = [openPlatform()]
-    const sent: { id?: string; newId?: string }[] = []
+    const sent: { primaryId?: bigint; routeAddress?: string }[] = []
     const client = clientWith(rows, {
       UpdatePlatform: (input) => {
-        sent.push({ id: input.id, newId: input.newId })
+        sent.push({ primaryId: input.primaryId, routeAddress: input.routeAddress })
         const renamed = openPlatform({
-          id: input.newId ?? input.id ?? '',
+          id: input.routeAddress ?? 'my-gateway',
           label: input.label ?? '',
         })
         rows[0] = renamed
@@ -635,7 +636,7 @@ describe('面板上的开放平台', () => {
     await user.type(routing, 'renamed-gateway')
     await user.click(within(dialog).getByRole('button', { name: '保存' }))
 
-    await waitFor(() => expect(sent).toEqual([{ id: 'my-gateway', newId: 'renamed-gateway' }]))
+    await waitFor(() => expect(sent).toEqual([{ primaryId: 7n, routeAddress: 'renamed-gateway' }]))
 
     // 列表已 refetch 到改名后的行：再进编辑弹窗，路由地址是新值。
     const again = await openEdit(user, '我的中转站')
@@ -685,6 +686,7 @@ describe('面板上的开放平台', () => {
       UpdatePlatform: (input) => {
         const whole: Record<string, unknown> = {
           id: input.id ?? '',
+          primaryId: input.primaryId,
           label: input.label ?? '',
           baseUrl: input.baseUrl ?? '',
         }
@@ -704,7 +706,8 @@ describe('面板上的开放平台', () => {
 
     await waitFor(() => expect(sent).toHaveLength(1))
     expect(sent[0]).toEqual({
-      id: 'my-gateway',
+      id: '',
+      primaryId: 7n,
       label: '我的中转站',
       baseUrl: 'https://api.example.com/v1',
     })
@@ -859,7 +862,7 @@ describe('面板上的开放平台', () => {
       Object.keys(sent[0])
         .filter((key) => key !== '$typeName')
         .sort()
-    ).toEqual(['baseUrl', 'headers', 'id', 'label', 'modelsUrl'])
+    ).toEqual(['baseUrl', 'headers', 'id', 'label', 'modelsUrl', 'primaryId'])
   })
 
   it('刷新模型目录：发的是 RefreshPlatformModels，成功不额外提示', async () => {
@@ -1789,7 +1792,7 @@ describe('useUpdatePlatform：请求 init 里 kind 的 presence', () => {
 
     await act(async () => {
       await result.current.mutateAsync({
-        id: 'my-gateway',
+        primaryId: 7n,
         label: '我的中转站',
         kind: 'anthropic',
       })
@@ -1804,18 +1807,18 @@ describe('useUpdatePlatform：请求 init 里 kind 的 presence', () => {
     const { result } = renderHook(() => useUpdatePlatform(), { wrapper })
 
     await act(async () => {
-      await result.current.mutateAsync({ id: 'my-gateway', label: '没带 kind' })
+      await result.current.mutateAsync({ primaryId: 7n, label: '没带 kind' })
     })
     await act(async () => {
       await result.current.mutateAsync({
-        id: 'my-gateway',
+        primaryId: 7n,
         label: '空串 kind',
         kind: '',
       })
     })
     await act(async () => {
       await result.current.mutateAsync({
-        id: 'my-gateway',
+        primaryId: 7n,
         label: '空白 kind',
         kind: '   ',
       })

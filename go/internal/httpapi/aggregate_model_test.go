@@ -56,7 +56,7 @@ func seedAggPlatform(t *testing.T, st *store.Store, id, baseURL string, weight i
 	ctx := context.Background()
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: id, Label: id, BaseURL: baseURL, Kind: "openai",
+		RouteAddress: id, Label: id, BaseURL: baseURL, Kind: "openai",
 		Models:    `{"items":["seed-model"]}`,
 		CreatedAt: now, UpdatedAt: now,
 	}); err != nil {

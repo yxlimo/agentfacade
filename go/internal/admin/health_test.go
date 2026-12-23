@@ -34,7 +34,7 @@ func seedHealthPlatform(t *testing.T, st *store.Store, ctx context.Context, plat
 		models = "[]"
 	}
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: platID, Label: platID, BaseURL: "https://" + platID + ".example",
+		RouteAddress: platID, Label: platID, BaseURL: "https://" + platID + ".example",
 		Kind: kind, Models: models, CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("insert platform %s: %v", platID, err)
@@ -111,7 +111,7 @@ func TestHealthPlatformModelsCountsCatalogOverridesAndDeclared(t *testing.T) {
 		t.Fatalf("upsert override: %v", err)
 	}
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "empty", Label: "empty", Kind: "openai", Models: `{"items":["x"]}`,
+		RouteAddress: "empty", Label: "empty", Kind: "openai", Models: `{"items":["x"]}`,
 		CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("insert empty platform: %v", err)

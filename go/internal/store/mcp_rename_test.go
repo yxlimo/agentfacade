@@ -106,10 +106,8 @@ func TestRenameMcpServerCascades(t *testing.T) {
 	if _, found, err := s.GetPlatformFull(ctx, "web"); err != nil || found {
 		t.Fatalf("old platform row should be gone: found=%v err=%v", found, err)
 	}
-	platform, found, err := s.GetPlatformFull(ctx, "web-renamed")
-	if err != nil || !found || platform.Kind != "mcp" || platform.TargetKind != "mcp" ||
-		len(platform.PluginIDs) != 1 || platform.PluginIDs[0] != "web-tools" {
-		t.Fatalf("renamed platform row = %+v found=%v err=%v", platform, found, err)
+	if _, found, err := s.GetPlatformFull(ctx, "web-renamed"); err != nil || found {
+		t.Fatalf("mcp rename must not create a platform row: found=%v err=%v", found, err)
 	}
 	providers, err := s.ListProviders(ctx)
 	if err != nil || len(providers) != 1 || providers[0].Platform != "web-renamed" {

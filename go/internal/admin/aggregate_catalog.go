@@ -113,7 +113,7 @@ func (s *service) ListAggregateCatalog(ctx context.Context) []AggregateCatalogEn
 	}
 	platByID := map[string]store.PlatformRow{}
 	for _, p := range plats {
-		platByID[p.ID] = p
+		platByID[p.RouteAddress] = p
 	}
 	serving := map[string]bool{}
 	for id, p := range platByID {
