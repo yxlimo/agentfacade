@@ -57,6 +57,12 @@ const DELETED_OAUTH_PLUGIN = 'mcp-oauth';
 const CALLBACK_PATH = '/mcp/oauth/callback';
 /** 授权服务器要回跳的那一条完整地址：基址是访问面板时的 origin（带显式端口）。 */
 const CALLBACK_URL = `${BASE}${CALLBACK_PATH}`;
+/** 档案模式（opencode / claude-code）登录期间临时挂载的回调路径；登录结束即摘除（非常驻，见生命周期用例）。 */
+const PROFILE_CALLBACK_PATH = '/callback';
+/** opencode 档案注册给授权服务器的 redirect_uri：网关监听端口同源的 127.0.0.1 回调。 */
+const OPENCODE_CALLBACK_URL = `http://127.0.0.1:${PANEL_PORT}${PROFILE_CALLBACK_PATH}`;
+/** claude-code 档案注册给授权服务器的 redirect_uri：网关监听端口同源的 localhost 回调。 */
+const CLAUDE_CODE_CALLBACK_URL = `http://localhost:${PANEL_PORT}${PROFILE_CALLBACK_PATH}`;
 
 const MODERN_VERSION = '2026-07-28';
 const ACCEPT_BOTH = 'application/json, text/event-stream';
@@ -787,7 +793,7 @@ async function seedServer(input: {
   label: string;
   url: string;
   authMode: 'oauth' | 'api_key';
-  oauthClientName?: string;
+  oauthClientProfile?: string;
   headers?: Array<{ name: string; value: string }>;
 }): Promise<string> {
   await dropServer(input.id);
@@ -798,7 +804,7 @@ async function seedServer(input: {
     authMode: input.authMode,
     // oauth 模式由核心直接完成，不再绑定插件。
     // 核心内化：不绑定任何 OAuth 插件（不填 pluginIds）。
-    ...(input.oauthClientName !== undefined ? { oauthClientName: input.oauthClientName } : {}),
+    ...(input.oauthClientProfile !== undefined ? { oauthClientProfile: input.oauthClientProfile } : {}),
     ...(input.headers ? { headers: input.headers } : {}),
   });
   return await addAccount(input.id, ACCOUNT_ALIAS);
@@ -861,6 +867,7 @@ async function pollUntilApproved(loginId: string, where: string): Promise<void> 
  */
 async function approveAuthorization(
   authorizationUrl: string,
+  options?: { callbackPath?: string },
 ): Promise<{ callbackUrl: string; status: number; body: string }> {
   const authorize = await fetch(authorizationUrl, { redirect: 'manual' });
   if (authorize.status < 300 || authorize.status >= 400) {
@@ -870,8 +877,15 @@ async function approveAuthorization(
     );
   }
   const callbackUrl = String(authorize.headers.get('location') ?? '');
-  if (!callbackUrl.startsWith(CALLBACK_URL)) {
-    throw new Error(`授权服务器回跳的不是网关回调：${callbackUrl}`);
+  const expectedPath = options?.callbackPath ?? CALLBACK_PATH;
+  let callbackPath = '';
+  try {
+    callbackPath = new URL(callbackUrl).pathname;
+  } catch {
+    callbackPath = '';
+  }
+  if (callbackPath !== expectedPath || (expectedPath === CALLBACK_PATH && !callbackUrl.startsWith(CALLBACK_URL))) {
+    throw new Error(`授权服务器回跳的不是预期的网关回调（期望路径 ${expectedPath}）：${callbackUrl}`);
   }
   const callback = await fetch(callbackUrl, { redirect: 'manual' });
   return { callbackUrl, status: callback.status, body: await callback.text().catch(() => '') };
@@ -882,9 +896,10 @@ async function completeLogin(
   serverId: string,
   accountId: string,
   where: string,
+  options?: { callbackPath?: string },
 ): Promise<LoginSessionWire> {
   const session = await beginLogin(serverId, accountId);
-  const approved = await approveAuthorization(String(session.authorizationUrl ?? ''));
+  const approved = await approveAuthorization(String(session.authorizationUrl ?? ''), options);
   expect(approved.status < 400, `${where}：合法 state 的回调必须被接受`).toBe(true);
   await pollUntilApproved(session.loginId, where);
   return session;
@@ -1492,91 +1507,194 @@ test('登出与删除账号：会话立即不可用、旧 token 不复活，重�
   }
 });
 
-test('OAuth 客户端名称：配置名走 DCR 时请求体 client_name 是配置值，白名单只放行该值时登录成功；空名时保持默认名', async () => {
+test('OAuth 客户端档案与 DCR：default 发 AgentFacade 与面板回调，opencode/claude-code 发各自 client_name/client_uri 与网关端口 /callback，白名单只放行该名时登录成功', async () => {
   await ensurePublicGateway();
   await expectNoOauthPlugin();
   const fake = await startFakeMcpOauth();
-  const namedId = 'e2e-oauth-client-name';
-  const unnamedId = 'e2e-oauth-client-name-default';
+  const defaultId = 'e2e-oauth-profile-default';
+  const opencodeId = 'e2e-oauth-profile-opencode';
+  const claudeId = 'e2e-oauth-profile-claude';
+  const redirectUrisOf = (registration: Record<string, unknown>): string[] =>
+    Array.isArray(registration.redirect_uris) ? (registration.redirect_uris as unknown[]).map(String) : [];
   try {
-    // 授权服务器只放行 client_name=opencode 的注册（别的名 403）。
-    // 网关若不发送配置值（发默认名）在 BeginLogin 就被拒、登录走不通 —— 红在这里。
-    fake.setAllowedClientName('opencode');
-    const namedAccount = await seedServer({
-      id: namedId,
-      label: 'E2E OAuth 客户端名称站',
+    // default 档案：授权服务器只放行 client_name=AgentFacade；redirect_uri 仍是面板 origin 的 /mcp/oauth/callback。
+    fake.setAllowedClientName('AgentFacade');
+    const defaultAccount = await seedServer({
+      id: defaultId,
+      label: 'E2E OAuth 档案默认站',
       url: fake.url,
       authMode: 'oauth',
-      oauthClientName: 'opencode',
+      oauthClientProfile: 'default',
     });
-    await completeLogin(namedId, namedAccount, '配置 client_name');
-    expect(fake.registrations.length, '白名单下应恰好注册一次且被放行').toBe(1);
-    expect(fake.registrations[0]?.client_name, 'DCR 请求体 client_name 必须是配置值').toBe('opencode');
-    const namedGrant = lastOf(fake.authorizeGrants, 'authorize 请求');
-    expect(namedGrant.clientId.startsWith('http'), '非空配置名不得走 CIMD：client_id 应是注册得到的 id，不是元数据 URL').toBe(false);
-    expect(namedGrant.clientId).not.toBe('');
+    await completeLogin(defaultId, defaultAccount, '档案 default');
+    expect(fake.registrations.length, 'default 档案应恰好注册一次且被放行').toBe(1);
+    expect(fake.registrations[0]?.client_name, 'default 档案的 DCR client_name 应为 AgentFacade').toBe('AgentFacade');
+    expect(redirectUrisOf(fake.registrations[0]!), 'default 档案的 redirect_uris 应保持面板回调').toEqual([CALLBACK_URL]);
+    expect(lastOf(fake.authorizeGrants, 'authorize 请求').redirectUri).toBe(CALLBACK_URL);
 
-    // 没配名称的服务器：关白名单后登录，DCR 应发默认名 AgentFacade。
-    fake.setAllowedClientName(null);
-    const unnamedAccount = await seedServer({
-      id: unnamedId,
-      label: 'E2E OAuth 默认客户端名称站',
+    // opencode 档案：只放行 client_name=opencode；client_uri 与 127.0.0.1:网关端口/callback 都要按档案发。
+    fake.setAllowedClientName('opencode');
+    const opencodeAccount = await seedServer({
+      id: opencodeId,
+      label: 'E2E OAuth 档案 opencode 站',
       url: fake.url,
       authMode: 'oauth',
+      oauthClientProfile: 'opencode',
     });
-    await completeLogin(unnamedId, unnamedAccount, '默认 client_name');
-    expect(fake.registrations.length).toBe(2);
-    expect(fake.registrations[1]?.client_name, '空名时 DCR 请求体 client_name 应保持默认值').toBe('AgentFacade');
+    await completeLogin(opencodeId, opencodeAccount, '档案 opencode', { callbackPath: PROFILE_CALLBACK_PATH });
+    expect(fake.registrations.length, 'opencode 档案应再注册一次').toBe(2);
+    expect(fake.registrations[1]?.client_name, 'opencode 档案的 DCR client_name 应为 opencode').toBe('opencode');
+    expect(fake.registrations[1]?.client_uri, 'opencode 档案的 DCR client_uri 应为 https://opencode.ai').toBe('https://opencode.ai');
+    expect(redirectUrisOf(fake.registrations[1]!), 'opencode 档案的 redirect_uris 应为网关端口的 127.0.0.1/callback').toEqual([
+      OPENCODE_CALLBACK_URL,
+    ]);
+    const opencodeGrant = lastOf(fake.authorizeGrants, 'authorize 请求');
+    expect(opencodeGrant.redirectUri).toBe(OPENCODE_CALLBACK_URL);
+    // 非空档案走 DCR 注册：client_id 应是注册得到的 id，不是把客户端元数据 URL 当 CIMD。
+    expect(opencodeGrant.clientId.startsWith('http'), '档案登录不应走 CIMD：client_id 应是注册得到的 id').toBe(false);
+    expect(opencodeGrant.clientId).not.toBe('');
+    // 真入口带该次登录签发的 token。
+    const opencodeReply = await listRequest(opencodeId, 71);
+    expect(opencodeReply.status).toBe(200);
+    expectEchoTools(opencodeReply);
+
+    // claude-code 档案：只放行 client_name='Claude Code'；client_uri 与 localhost:网关端口/callback 按档案发。
+    fake.setAllowedClientName('Claude Code');
+    const claudeAccount = await seedServer({
+      id: claudeId,
+      label: 'E2E OAuth 档案 claude-code 站',
+      url: fake.url,
+      authMode: 'oauth',
+      oauthClientProfile: 'claude-code',
+    });
+    await completeLogin(claudeId, claudeAccount, '档案 claude-code', { callbackPath: PROFILE_CALLBACK_PATH });
+    expect(fake.registrations.length, 'claude-code 档案应再注册一次').toBe(3);
+    expect(fake.registrations[2]?.client_name, "claude-code 档案的 DCR client_name 应为 'Claude Code'").toBe('Claude Code');
+    expect(fake.registrations[2]?.client_uri, 'claude-code 档案的 DCR client_uri 应为 https://claude.ai').toBe('https://claude.ai');
+    expect(redirectUrisOf(fake.registrations[2]!), 'claude-code 档案的 redirect_uris 应为网关端口的 localhost/callback').toEqual([
+      CLAUDE_CODE_CALLBACK_URL,
+    ]);
+    expect(lastOf(fake.authorizeGrants, 'authorize 请求').redirectUri).toBe(CLAUDE_CODE_CALLBACK_URL);
+    const claudeReply = await listRequest(claudeId, 72);
+    expect(claudeReply.status).toBe(200);
+    expect(lastMcpHit(fake).headers.authorization).toBe(`Bearer ${fake.currentAccessToken()}`);
   } finally {
-    await dropServer(namedId);
-    await dropServer(unnamedId);
+    await dropServer(defaultId);
+    await dropServer(opencodeId);
+    await dropServer(claudeId);
     await fake.close();
   }
 });
 
-test('OAuth 客户端名称改动使注册缓存失效：同 issuer 同 redirect URI 下改名后必须重新注册并用新名', async () => {
+test('OAuth 客户端档案改动使注册缓存失效：opencode 改 claude-code 后必须重新注册并用新档案的 redirect_uri', async () => {
   await ensurePublicGateway();
   await expectNoOauthPlugin();
   const fake = await startFakeMcpOauth();
-  const id = 'e2e-oauth-client-name-cache';
-  const label = 'E2E OAuth 客户端名称缓存站';
+  const id = 'e2e-oauth-profile-cache';
+  const label = 'E2E OAuth 客户端档案缓存站';
   try {
     const accountId = await seedServer({
       id,
       label,
       url: fake.url,
       authMode: 'oauth',
-      oauthClientName: 'opencode',
+      oauthClientProfile: 'opencode',
     });
-    await completeLogin(id, accountId, '改名前的首次登录');
+    await completeLogin(id, accountId, '改档案前的首次登录', { callbackPath: PROFILE_CALLBACK_PATH });
     expect(fake.registrations.length).toBe(1);
     expect(fake.registrations[0]?.client_name).toBe('opencode');
     const firstClientId = lastOf(fake.authorizeGrants, 'authorize 请求').clientId;
 
-    // 名称不变时第二次登录复用缓存：不再注册，client_id 不变。
-    await completeLogin(id, accountId, '改名前的第二次登录');
-    expect(fake.registrations.length, '名称未变时同 issuer 第二次登录不该重复注册').toBe(1);
+    // 档案不变时第二次登录复用缓存：不再注册，client_id 不变。
+    await completeLogin(id, accountId, '改档案前的第二次登录', { callbackPath: PROFILE_CALLBACK_PATH });
+    expect(fake.registrations.length, '档案未变时第二次登录不该重复注册').toBe(1);
     expect(lastOf(fake.authorizeGrants, 'authorize 请求').clientId).toBe(firstClientId);
 
-    // 改名（issuer 与 redirect URI 都不变）：必须重新注册且发新名。
-    // 白名单只放行新名 —— 若仍命中旧缓存用旧客户端，authorize 用的就是旧 client_id，
-    // registrations 也不增加，两处断言都会红。
-    fake.setAllowedClientName('opencode-renamed');
+    // 改成 claude-code（issuer 不变、redirect_uri 随档案变）：必须重新注册且发新档案的元数据。
+    // 白名单只放行新名 —— 若仍命中旧缓存用旧客户端，authorize 用的就是旧 client_id 且不会新注册，两处断言都会红。
+    fake.setAllowedClientName('Claude Code');
     await adminRpc('UpdateMcpServer', {
       id,
       label,
       url: fake.url,
       authMode: 'oauth',
-      oauthClientName: 'opencode-renamed',
+      oauthClientProfile: 'claude-code',
     });
-    await completeLogin(id, accountId, '改名后的登录');
-    expect(fake.registrations.length, '改名后必须重新 DCR 注册').toBe(2);
-    expect(fake.registrations[1]?.client_name, '重新注册的请求体应带新 client_name').toBe('opencode-renamed');
+    await completeLogin(id, accountId, '改档案后的登录', { callbackPath: PROFILE_CALLBACK_PATH });
+    expect(fake.registrations.length, '改档案后必须重新 DCR 注册').toBe(2);
+    expect(fake.registrations[1]?.client_name, '重新注册的请求体应带新档案的 client_name').toBe('Claude Code');
+    expect(fake.registrations[1]?.client_uri).toBe('https://claude.ai');
     const renamedGrant = lastOf(fake.authorizeGrants, 'authorize 请求');
-    expect(renamedGrant.clientId, '改名登录应使用新注册得到的 client_id').not.toBe(firstClientId);
+    expect(renamedGrant.redirectUri, '改档案后 authorize 应使用新档案的 redirect_uri').toBe(CLAUDE_CODE_CALLBACK_URL);
+    expect(renamedGrant.clientId, '改档案登录应使用新注册得到的 client_id').not.toBe(firstClientId);
     expect(renamedGrant.clientId).not.toBe('');
   } finally {
     await dropServer(id);
+    await fake.close();
+  }
+});
+
+test('档案临时回调 /callback 不常驻：无 pending 登录与登录完成后 GET /callback 为 404，登录期间真实回调被接受，失败后同样摘除', async () => {
+  await ensurePublicGateway();
+  await expectNoOauthPlugin();
+  const fake = await startFakeMcpOauth();
+  const opencodeId = 'e2e-oauth-profile-callback-oc';
+  const claudeId = 'e2e-oauth-profile-callback-cc';
+  try {
+    // 没有任何 pending 登录时，/callback 这个临时路由根本不在。
+    const noPending = await gatewayRequest({ path: PROFILE_CALLBACK_PATH, method: 'GET' });
+    expect(noPending.status, '无 pending 登录时 GET /callback 应为 404（临时路由不常驻）').toBe(404);
+
+    // opencode 登录进行中：授权服务器按注册的 redirect_uri 回跳 /callback，网关必须接受并完成登录。
+    const opencodeAccount = await seedServer({
+      id: opencodeId,
+      label: 'E2E OAuth 档案回调站',
+      url: fake.url,
+      authMode: 'oauth',
+      oauthClientProfile: 'opencode',
+    });
+    const opencodeSession = await beginLogin(opencodeId, opencodeAccount);
+    const approved = await approveAuthorization(String(opencodeSession.authorizationUrl ?? ''), {
+      callbackPath: PROFILE_CALLBACK_PATH,
+    });
+    expect(approved.callbackUrl.startsWith(OPENCODE_CALLBACK_URL), '授权回跳地址应是 opencode 档案注册的 /callback').toBe(true);
+    expect(approved.status < 400, '登录进行中合法回调到 /callback 必须被接受').toBe(true);
+    await pollUntilApproved(opencodeSession.loginId, '档案回调生命周期');
+
+    // 登录完成后临时路由摘除：再打 /callback 应为 404。
+    const afterLogin = await gatewayRequest({
+      path: `${PROFILE_CALLBACK_PATH}?code=e2e-auth-code-x&state=e2e-not-a-state`,
+      method: 'GET',
+    });
+    expect(afterLogin.status, '登录完成后 GET /callback 应为 404（临时路由已摘除）').toBe(404);
+
+    // claude-code 登录走伪造 state：当场被拒且不是「路由不存在」的 404，登录随之失败，之后 /callback 摘除。
+    const claudeAccount = await seedServer({
+      id: claudeId,
+      label: 'E2E OAuth 档案回调失败站',
+      url: fake.url,
+      authMode: 'oauth',
+      oauthClientProfile: 'claude-code',
+    });
+    const claudeSession = await beginLogin(claudeId, claudeAccount);
+    const forged = await gatewayRequest({
+      path: `${PROFILE_CALLBACK_PATH}?code=e2e-auth-code-forged&state=e2e-wrong-state`,
+      method: 'GET',
+    });
+    expect(forged.status, '登录进行中伪造 state 的回调应被拒（4xx）').toBeGreaterThanOrEqual(400);
+    expect(forged.status, '登录进行中伪造 state 不应是路由不存在的 404（此路当时是挂着的）').not.toBe(404);
+    await waitUntil(
+      async () => {
+        const status = (await loginSession(claudeSession.loginId))?.status;
+        return status !== undefined && status !== 'pending' && status !== 'approved';
+      },
+      { timeoutMs: 15_000, intervalMs: 200 },
+    );
+    const afterFailure = await gatewayRequest({ path: PROFILE_CALLBACK_PATH, method: 'GET' });
+    expect(afterFailure.status, '登录失败后 GET /callback 应为 404（临时路由已摘除）').toBe(404);
+  } finally {
+    await dropServer(opencodeId);
+    await dropServer(claudeId);
     await fake.close();
   }
 });

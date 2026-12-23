@@ -55,9 +55,9 @@ interface McpServerRow {
   authMode?: string;
   headers?: HeaderRow[];
   pluginIds?: string[];
-  /** OAuth 客户端名称（契约 oauth_client_name，线上 JSON 为驼峰）。未实现时为 undefined。 */
-  oauthClientName?: string;
-  oauth_client_name?: string;
+  /** OAuth 客户端档案（契约 oauth_client_profile，线上 JSON 为驼峰）：default / opencode / claude-code。 */
+  oauthClientProfile?: string;
+  oauth_client_profile?: string;
   enabled?: boolean;
   builtin?: boolean;
   endpoint?: string;
@@ -114,17 +114,39 @@ async function dropMcpServer(id: string): Promise<void> {
 }
 
 /** 服务端返回的 OAuth 客户端名称，归一化成空串：契约里空 = 没配。 */
-function oauthClientNameOf(row: McpServerRow | undefined): string {
-  return row?.oauthClientName ?? row?.oauth_client_name ?? '';
+/** 服务端返回的 OAuth 客户端档案，归一化成空串：契约里空 = 没配。 */
+function oauthClientProfileOf(row: McpServerRow | undefined): string {
+  return row?.oauthClientProfile ?? row?.oauth_client_profile ?? '';
 }
 
-/** 字段必须不可见：没渲染出来、或渲染了但藏起来都算隐藏；真显示着就红。 */
-async function expectOAuthClientNameHidden(dialog: Locator, label: string): Promise<void> {
-  const field = dialog.getByLabel(label);
-  if ((await field.count()) === 0) return;
-  // 认证方式不是 OAuth 时这个字段不该显示（带标签名进失败信息）。
-  await expect(field).toBeHidden();
-  void label;
+/** 档案控件是弹窗里第二个 combobox（第一个是「认证方式」）——不按中英文案定位，按位置钉住它是个 Select。 */
+function profileSelect(dialog: Locator): Locator {
+  return dialog.getByRole('combobox').nth(1);
+}
+
+function isDefaultProfileText(text: string): boolean {
+  return /default|默认/i.test(text);
+}
+
+/**
+ * 档案字段必须不可见：api_key 时弹窗里只剩「认证方式」一个 combobox，
+ * 文本框恒为 id/名字/地址三个（档案是 Select，不是自由输入框，出现第四个文本框即红）。
+ */
+async function expectOAuthClientProfileHidden(dialog: Locator): Promise<void> {
+  await expect(dialog.getByRole('combobox')).toHaveCount(1);
+  await expect(dialog.getByRole('textbox')).toHaveCount(3);
+}
+
+/** 打开档案 Select 并返回当前语言下的选项文案（列表保持打开，由调用方点选项）。 */
+async function openProfileOptions(screen: Screen, dialog: Locator): Promise<string[]> {
+  await profileSelect(dialog).click();
+  return (await screen.getByRole('option').allTextContents()).map((text) => text.trim()).filter(Boolean);
+}
+
+/** 在已打开的档案列表里点中指定文案的选项，并断言触发器回显该文案。 */
+async function clickProfileOption(screen: Screen, dialog: Locator, optionText: string): Promise<void> {
+  await screen.getByRole('option', { name: optionText, exact: true }).click();
+  await expect(profileSelect(dialog)).toContainText(optionText);
 }
 
 /** 进「MCP」页：过闸门 → 点侧栏「MCP」→ 等标题与地址。 */
@@ -385,129 +407,159 @@ test('删除 MCP 服务器：点删除直接生效（无二次确认），行消
   }
 });
 
-test('OAuth 客户端名称：api_key 时隐藏、OAuth 时显示可填，保存后服务端落库，重开回填，能改能清空（中英标签）', async ({
+test('OAuth 客户端档案：api_key 时隐藏、OAuth 时是 Select（default/opencode/Claude Code），保存后服务端落库、重开回显、显式选 default 落库 default（中英）', async ({
   app,
   screen,
   browser,
 }) => {
-  const NAME_ID = 'e2e-mcp-oauth-name';
-  const NAME_LABEL = 'E2E MCP OAuth 名称站';
-  const ZH_LABEL = 'OAuth 客户端名称';
-  const EN_LABEL = 'OAuth client name';
-  await dropMcpServer(NAME_ID);
+  const PROFILE_ID = 'e2e-mcp-oauth-profile';
+  const PROFILE_LABEL = 'E2E MCP OAuth 档案站';
+  await dropMcpServer(PROFILE_ID);
   try {
     await app.open();
     await openMcpPage(screen, browser);
 
-    // 新增：默认 api_key 时没有这个字段；切到 OAuth 才出现，且默认预填 AgentFacade，可直接保存。
+    // 新增：默认 api_key 时没有档案控件；切到 OAuth 才出现一个 Select（第二个 combobox，
+    // 不是自由输入框——文本框数仍是 id/名字/地址三件），默认选中 default。
     await screen.getByRole('button', { name: '新增 MCP 服务器' }).click();
     const createDialog = screen.getByRole('dialog', { name: '新增 MCP 服务器' });
     await expect(createDialog).toBeVisible();
-    await createDialog.getByLabel('服务器 id').fill(NAME_ID);
-    await createDialog.getByLabel('名字').fill(NAME_LABEL);
+    await createDialog.getByLabel('服务器 id').fill(PROFILE_ID);
+    await createDialog.getByLabel('名字').fill(PROFILE_LABEL);
     await createDialog.getByLabel('地址').fill(URL_);
     await pickAuthMode(screen, createDialog, 'API Key');
-    await expectOAuthClientNameHidden(createDialog, ZH_LABEL);
+    await expectOAuthClientProfileHidden(createDialog);
     await pickAuthMode(screen, createDialog, 'OAuth');
-    await expect(createDialog.getByLabel(ZH_LABEL)).toBeVisible();
-    await expect(createDialog.getByLabel(ZH_LABEL)).toHaveValue('AgentFacade');
+    await expect(createDialog.getByRole('combobox')).toHaveCount(2);
+    await expect(createDialog.getByRole('textbox')).toHaveCount(3);
+    expect(
+      isDefaultProfileText(String(await profileSelect(createDialog).textContent())),
+      '新增 OAuth 时档案 Select 应默认收起在 default 上',
+    ).toBe(true);
+
+    // 三个选项恰好为 default（中英文案）/ opencode / Claude Code；选 opencode 保存。
+    const zhOptions = await openProfileOptions(screen, createDialog);
+    expect(zhOptions, '档案 Select 应恰好有三个选项').toHaveLength(3);
+    expect(zhOptions).toContain('opencode');
+    expect(zhOptions).toContain('Claude Code');
+    expect(zhOptions.some(isDefaultProfileText), '三个选项里应有一个 default（中文文案同为默认类）').toBe(true);
+    await clickProfileOption(screen, createDialog, 'opencode');
     await markPage(browser);
     await createDialog.getByRole('button', { name: '保存' }).click();
     await expect(createDialog).toBeHidden();
     await expectSamePage(browser);
-    expect(oauthClientNameOf(await mcpServerById(NAME_ID)), '默认预填保存后服务端应为 AgentFacade').toBe('AgentFacade');
+    expect(oauthClientProfileOf(await mcpServerById(PROFILE_ID)), '选 opencode 保存后 ListMcpServers 应返回 opencode').toBe('opencode');
 
-    // 编辑：OAuth 模式下字段在、为空；填 opencode 保存 → 服务端落库。
     const openEdit = async (dialogName: string): Promise<Locator> => {
-      await rowOf(screen, NAME_LABEL).getByRole('button', { name: dialogName.includes('编辑') ? '编辑' : 'Edit' }).click();
+      await rowOf(screen, PROFILE_LABEL).getByRole('button', { name: dialogName.includes('编辑') ? '编辑' : 'Edit' }).click();
       const dialog = screen.getByRole('dialog', { name: dialogName });
       await expect(dialog).toBeVisible();
       return dialog;
     };
+
+    // 编辑：回显 opencode；显式选 default 保存 → 服务端落库 default（不是保持 opencode）。
     let dialog = await openEdit('编辑 MCP 服务器');
-    await expect(dialog.getByLabel(ZH_LABEL)).toBeVisible();
-    await expect(dialog.getByLabel(ZH_LABEL)).toHaveValue('AgentFacade');
-    await dialog.getByLabel(ZH_LABEL).fill('opencode');
+    await expect(dialog.getByRole('combobox')).toHaveCount(2);
+    await expect(profileSelect(dialog)).toContainText('opencode');
+    const zhEditOptions = await openProfileOptions(screen, dialog);
+    const zhDefaultText = zhEditOptions.find(isDefaultProfileText);
+    if (!zhDefaultText) throw new Error(`中文档案选项里没有 default 类文案：${zhEditOptions.join(' / ')}`);
+    await clickProfileOption(screen, dialog, zhDefaultText);
     await dialog.getByRole('button', { name: '保存' }).click();
     await expect(dialog).toBeHidden();
-    expect(oauthClientNameOf(await mcpServerById(NAME_ID)), '保存后 ListMcpServers 应返回 opencode').toBe('opencode');
+    expect(oauthClientProfileOf(await mcpServerById(PROFILE_ID)), '显式选 default 保存后服务端应落库 default').toBe('default');
 
-    // 重开编辑：回填 opencode；清空保存 → 服务端回到默认名 AgentFacade。
+    // 重开仍为 default；在编辑弹窗里切回 API Key，档案控件必须消失（取消不保存）。
     dialog = await openEdit('编辑 MCP 服务器');
-    await expect(dialog.getByLabel(ZH_LABEL)).toHaveValue('opencode');
-    await dialog.getByLabel(ZH_LABEL).fill('');
-    await dialog.getByRole('button', { name: '保存' }).click();
-    await expect(dialog).toBeHidden();
-    expect(oauthClientNameOf(await mcpServerById(NAME_ID)), '清空保存后服务端应回落 AgentFacade').toBe('AgentFacade');
-
-    // 重开仍为默认名 AgentFacade；在编辑弹窗里切回 API Key，字段必须消失（取消不保存）。
-    dialog = await openEdit('编辑 MCP 服务器');
-    await expect(dialog.getByLabel(ZH_LABEL)).toHaveValue('AgentFacade');
+    expect(
+      isDefaultProfileText(String(await profileSelect(dialog).textContent())),
+      '重开编辑时档案 Select 应回显 default',
+    ).toBe(true);
     await pickAuthMode(screen, dialog, 'API Key');
-    await expectOAuthClientNameHidden(dialog, ZH_LABEL);
+    await expectOAuthClientProfileHidden(dialog);
     await dialog.getByRole('button', { name: '取消' }).click();
     await expect(dialog).toBeHidden();
+    expect(oauthClientProfileOf(await mcpServerById(PROFILE_ID)), '取消编辑不应改动已落库的 default').toBe('default');
 
-    // 英文：同一字段标签是 OAuth client name，填值保存仍落到同一服务端字段。
+    // 英文：同一 Select 的选项是 Default / opencode / Claude Code，选 Claude Code 保存落 claude-code。
     await screen.getByRole('button', { name: '语言' }).click();
     await screen.getByRole('menuitem', { name: 'English' }).click();
     await expect(screen.getByRole('heading', { name: 'MCP Servers' })).toBeVisible();
     dialog = await openEdit('Edit MCP server');
-    await expect(dialog.getByLabel(EN_LABEL)).toBeVisible();
-    await expect(dialog.getByLabel(EN_LABEL)).toHaveValue('AgentFacade');
-    await dialog.getByLabel(EN_LABEL).fill('opencode');
+    await expect(dialog.getByRole('combobox')).toHaveCount(2);
+    await expect(dialog.getByRole('textbox')).toHaveCount(3);
+    const enOptions = await openProfileOptions(screen, dialog);
+    expect(enOptions, '英文档案 Select 应恰好有三个选项').toHaveLength(3);
+    expect(enOptions).toContain('opencode');
+    expect(enOptions).toContain('Claude Code');
+    expect(enOptions.some((text) => /default/i.test(text)), '英文选项里应有 Default').toBe(true);
+    await clickProfileOption(screen, dialog, 'Claude Code');
     await dialog.getByRole('button', { name: 'Save' }).click();
     await expect(dialog).toBeHidden();
-    expect(oauthClientNameOf(await mcpServerById(NAME_ID)), '英文标签保存的值应落到同一字段').toBe('opencode');
+    expect(oauthClientProfileOf(await mcpServerById(PROFILE_ID)), '英文选 Claude Code 保存后应落库 claude-code').toBe('claude-code');
     dialog = await openEdit('Edit MCP server');
-    await expect(dialog.getByLabel(EN_LABEL)).toHaveValue('opencode');
+    await expect(profileSelect(dialog)).toContainText('Claude Code');
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await expect(dialog).toBeHidden();
   } finally {
-    await dropMcpServer(NAME_ID);
+    await dropMcpServer(PROFILE_ID);
   }
 });
-
-test('MCP 服务器 RPC 的 oauth_client_name：Add 带值落库，Update 空串回落默认 AgentFacade、非空改写', async () => {
-  const NAME_RPC_ID = 'e2e-mcp-oauth-name-rpc';
-  await dropMcpServer(NAME_RPC_ID);
+test('MCP 服务器 RPC 的 oauth_client_profile：Add 缺省/空串落 default，Update 省略保持、空串重置 default、非空改写，未知值报 MCP_SERVER_OAUTH_CLIENT_PROFILE_INVALID', async () => {
+  const PROFILE_RPC_ID = 'e2e-mcp-oauth-profile-rpc';
+  const PROFILE_INVALID_CODE = 'MCP_SERVER_OAUTH_CLIENT_PROFILE_INVALID';
+  const base = {
+    id: PROFILE_RPC_ID,
+    label: 'E2E MCP OAuth 档案 RPC 站',
+    url: 'https://oauth-profile-rpc.example.com/mcp',
+    authMode: 'oauth',
+  };
+  await dropMcpServer(PROFILE_RPC_ID);
   try {
-    await adminRpc('AddMcpServer', {
-      id: NAME_RPC_ID,
-      label: 'E2E MCP OAuth 名称 RPC 站',
-      url: 'https://oauth-name-rpc.example.com/mcp',
-      authMode: 'oauth',
-      oauthClientName: 'opencode',
-    });
-    expect(oauthClientNameOf(await mcpServerById(NAME_RPC_ID)), 'Add 带 oauth_client_name 后 List 应返回原值').toBe('opencode');
+    // Add 省略档案 → default。
+    await adminRpc('AddMcpServer', { ...base });
+    expect(oauthClientProfileOf(await mcpServerById(PROFILE_RPC_ID)), 'Add 省略 oauth_client_profile 应落库 default').toBe('default');
+    await dropMcpServer(PROFILE_RPC_ID);
 
-    await adminRpc('UpdateMcpServer', {
-      id: NAME_RPC_ID,
-      label: 'E2E MCP OAuth 名称 RPC 站',
-      url: 'https://oauth-name-rpc.example.com/mcp',
-      authMode: 'oauth',
-      oauthClientName: '',
-    });
-    expect(oauthClientNameOf(await mcpServerById(NAME_RPC_ID)), 'Update 空串应回落默认 AgentFacade').toBe('AgentFacade');
+    // Add 显式空串 → default（与省略同路）。
+    await adminRpc('AddMcpServer', { ...base, oauthClientProfile: '' });
+    expect(oauthClientProfileOf(await mcpServerById(PROFILE_RPC_ID)), 'Add 显式空串应落库 default').toBe('default');
 
-    await adminRpc('UpdateMcpServer', {
-      id: NAME_RPC_ID,
-      label: 'E2E MCP OAuth 名称 RPC 站',
-      url: 'https://oauth-name-rpc.example.com/mcp',
-      authMode: 'oauth',
-      oauthClientName: 'renamed-client',
-    });
-    expect(oauthClientNameOf(await mcpServerById(NAME_RPC_ID)), 'Update 非空应改写').toBe('renamed-client');
+    // Add 带 opencode → opencode；Update 省略 → 保持 opencode。
+    await adminRpc('UpdateMcpServer', { ...base, oauthClientProfile: 'opencode' });
+    expect(oauthClientProfileOf(await mcpServerById(PROFILE_RPC_ID)), 'Update 非空 opencode 应改写落库').toBe('opencode');
+    await adminRpc('UpdateMcpServer', { ...base });
+    expect(oauthClientProfileOf(await mcpServerById(PROFILE_RPC_ID)), 'Update 省略 oauth_client_profile 应保持原值').toBe('opencode');
 
-    await adminRpc('UpdateMcpServer', {
-      id: NAME_RPC_ID,
-      label: 'E2E MCP OAuth 名称 RPC 站',
-      url: 'https://oauth-name-rpc.example.com/mcp',
+    // Update 显式空串 → 重置 default。
+    await adminRpc('UpdateMcpServer', { ...base, oauthClientProfile: '' });
+    expect(oauthClientProfileOf(await mcpServerById(PROFILE_RPC_ID)), 'Update 显式空串应重置为 default').toBe('default');
+    await adminRpc('UpdateMcpServer', { ...base, oauthClientProfile: 'claude-code' });
+    expect(oauthClientProfileOf(await mcpServerById(PROFILE_RPC_ID)), 'Update claude-code 应改写落库').toBe('claude-code');
+
+    // 未知档案值：Add 与 Update 都应被拒（400 InvalidArgument + 机器码），且不建行/不改存量。
+    const badAdd = await adminFetch('AddMcpServer', {
+      id: 'e2e-mcp-oauth-profile-bad',
+      label: 'E2E MCP OAuth 档案非法站',
+      url: 'https://oauth-profile-bad.example.com/mcp',
       authMode: 'oauth',
+      oauthClientProfile: 'bogus-profile',
     });
-    expect(oauthClientNameOf(await mcpServerById(NAME_RPC_ID)), 'Update 省略 oauth_client_name 应保留原值').toBe('renamed-client');
+    expect(badAdd.status, 'Add 未知 oauth_client_profile 应为 400').toBe(400);
+    const badAddSignal = `${badAdd.headers.get('buddy-error') ?? ''} ${await badAdd.text()}`;
+    expect(badAddSignal, 'Add 未知档案的响应应带机器码').toContain(PROFILE_INVALID_CODE);
+    expect(badAddSignal).toMatch(/invalid_argument|InvalidArgument/i);
+    expect(await mcpServerById('e2e-mcp-oauth-profile-bad'), '被拒的 Add 不应建行').toBeUndefined();
+
+    const badUpdate = await adminFetch('UpdateMcpServer', { ...base, oauthClientProfile: 'bogus-profile' });
+    expect(badUpdate.status, 'Update 未知 oauth_client_profile 应为 400').toBe(400);
+    const badUpdateSignal = `${badUpdate.headers.get('buddy-error') ?? ''} ${await badUpdate.text()}`;
+    expect(badUpdateSignal, 'Update 未知档案的响应应带机器码').toContain(PROFILE_INVALID_CODE);
+    expect(badUpdateSignal).toMatch(/invalid_argument|InvalidArgument/i);
+    expect(oauthClientProfileOf(await mcpServerById(PROFILE_RPC_ID)), '被拒的 Update 不应改掉已落库的 claude-code').toBe('claude-code');
   } finally {
-    await dropMcpServer(NAME_RPC_ID);
+    await dropMcpServer(PROFILE_RPC_ID);
+    await dropMcpServer('e2e-mcp-oauth-profile-bad');
   }
 });
 
