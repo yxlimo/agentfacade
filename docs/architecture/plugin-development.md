@@ -2,6 +2,8 @@
 
 面向在 `plugins/<id>/` 下编写或维护插件的作者。测试运行器、SDK 与 CI 分工见
 [plugin-testing.md](./plugin-testing.md)。
+调用网关 MCP / Web HTTP 接口的完整契约见
+[mcp-web-http-api.md](./mcp-web-http-api.md)。
 
 ## 1. 仓库边界与加载
 
