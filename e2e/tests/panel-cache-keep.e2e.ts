@@ -429,3 +429,133 @@ test('缓存保持：后端 POST 未知 sessionId 返回 400 且保持集合一�
     .sort((a, b) => a.sessionId.localeCompare(b.sessionId));
   expect(keptAfter, '被拒绝的 POST 不许改变保持集合与既有心跳安排').toEqual(keptBefore);
 });
+
+// ── 4. 外部会话（非网页聊天）：真实模型请求的 session 也要能被保持 ──────────────
+//
+// 契约：带 `agentfacade-session-id: e2e-ext-session` 的真实模型请求（假上游
+// 成功）之后，GET /admin/chat/cache-keep 列表里应出现该外部 session（它没有
+// 网页聊天 transcript 行，靠请求侧记录进列表）；POST 选中它返回 kept=true；
+// 一次心跳后假上游应收到 replay 请求：消息前缀保留、上限等价为 1
+// （max_tokens / max_output_tokens / max_completion_tokens 任一为 1）。
+// 网页聊天会话的既有行为由本文件前三条用例钉住，不在这里重复。
+
+const EXT_SESSION_ID = 'e2e-ext-session';
+const EXT_SYSTEM = '外部系统前缀E2E';
+const EXT_USER = '外部用户消息E2E';
+const EXT_ANSWER = '外部会话回答E2E';
+
+test('缓存保持：外部 session 出现在列表里，选中后 kept=true，心跳 replay 保留前缀且上限为 1', async () => {
+  const model = await startFakeChatModel(() => ({ kind: 'text', text: EXT_ANSWER }));
+  try {
+    await seedChatModel({ modelId: MODEL_ID, platformId: PLATFORM_ID, upstreamBase: model.base });
+    await resetChatAndKeepState();
+
+    const originalMessages = [
+      { role: 'system', content: EXT_SYSTEM },
+      { role: 'user', content: EXT_USER },
+    ];
+    const sent = await gatewayRequest({
+      path: '/v1/chat/completions',
+      headers: {
+        'content-type': 'application/json',
+        'agentfacade-session-id': EXT_SESSION_ID,
+        'agentfacade-session-name': 'e2e-ext-session-name',
+      },
+      body: JSON.stringify({
+        model: MODEL_ID,
+        messages: originalMessages,
+        max_tokens: 64,
+      }),
+    });
+    expect(sent.status, `外部会话模型请求应成功：${sent.body.slice(0, 300)}`).toBe(200);
+    expect(sent.body).toContain(EXT_ANSWER);
+    expect(model.hits.length).toBeGreaterThanOrEqual(1);
+    expect(model.hits[0]?.json?.messages).toEqual(originalMessages);
+
+    // 列表应出现该外部 session，且初始未保持。
+    await waitUntil(async () =>
+      (await getCacheKeepEntries()).some((entry) => entry.sessionId === EXT_SESSION_ID),
+    );
+    const beforeKeep = (await getCacheKeepEntries()).find(
+      (entry) => entry.sessionId === EXT_SESSION_ID,
+    )!;
+    expect(beforeKeep.kept, '外部 session 初始应未保持').toBe(false);
+    expect(beforeKeep.updatedAt, '外部 session 应有更新时间（请求真的被记下）').toBeGreaterThan(0);
+
+    // POST 选中它：响应里该条 kept=true，GET 复读一致。
+    const posted = await postCacheKeep([EXT_SESSION_ID]);
+    expect(posted.status, `POST 选中外部 session 应 200：${posted.body.slice(0, 300)}`).toBe(200);
+    const postedBody = JSON.parse(posted.body) as { sessions?: CacheKeepEntry[] };
+    const postedEntry = (postedBody.sessions ?? []).find(
+      (entry) => entry.sessionId === EXT_SESSION_ID,
+    );
+    if (postedEntry) {
+      expect(postedEntry.kept, 'POST 响应里外部 session 应 kept=true').toBe(true);
+    }
+    const afterKeep = (await getCacheKeepEntries()).find(
+      (entry) => entry.sessionId === EXT_SESSION_ID,
+    )!;
+    expect(afterKeep.kept, 'POST 后 GET 复读外部 session 应 kept=true').toBe(true);
+    expect(
+      afterKeep.nextHeartbeatAt,
+      '保持后应排上下一次心跳（nextHeartbeatAt>0）',
+    ).toBeGreaterThan(0);
+
+    // 等一次心跳：允许的时间窗按服务端排的 nextHeartbeatAt 走（e2e 配置若把
+    // FACADE_CHAT_CACHE_KEEP_INTERVAL_MS 调短，这里几秒就到；没调时按 next 走）。
+    const waitMs = Math.min(
+      360_000,
+      Math.max(30_000, afterKeep.nextHeartbeatAt - Date.now() + 60_000),
+    );
+    await waitUntil(
+      () =>
+        model.hits.length > 1 &&
+        model.hits
+          .slice(1)
+          .some((hit) => {
+            const cap =
+              hit.json?.max_tokens ??
+              hit.json?.max_output_tokens ??
+              hit.json?.max_completion_tokens;
+            return cap === 1;
+          }),
+      { timeoutMs: waitMs, intervalMs: 250 },
+    );
+
+    // replay 的形状：消息前缀就是原请求的前缀，上限为 1（不是原请求的 64）。
+    const replay = model.hits
+      .slice(1)
+      .find((hit) => {
+        const cap =
+          hit.json?.max_tokens ??
+          hit.json?.max_output_tokens ??
+          hit.json?.max_completion_tokens;
+        return cap === 1;
+      })!;
+    expect(replay, '心跳应向假上游发过一条 replay 请求').toBeDefined();
+    const replayCap =
+      replay.json?.max_tokens ??
+      replay.json?.max_output_tokens ??
+      replay.json?.max_completion_tokens;
+    expect(replayCap, 'replay 上限应等价为 1').toBe(1);
+    expect(
+      replay.json?.messages?.slice(0, originalMessages.length),
+      'replay 应保留原请求的消息前缀（system + user）',
+    ).toEqual(originalMessages);
+
+    // 心跳真的记账：lastHeartbeatAt 应被推进到 0 之后。
+    await waitUntil(
+      async () => {
+        const entry = (await getCacheKeepEntries()).find(
+          (item) => item.sessionId === EXT_SESSION_ID,
+        );
+        return (entry?.lastHeartbeatAt ?? 0) > 0;
+      },
+      { timeoutMs: 30_000 },
+    );
+  } finally {
+    await postCacheKeep([]).catch(() => {});
+    await cleanupSeed();
+    await model.close();
+  }
+});

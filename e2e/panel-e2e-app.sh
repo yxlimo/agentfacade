@@ -35,6 +35,8 @@ echo "  面板 e2e 的数据目录：$DATA_DIR"
 
 export FACADE_DATA_DIR="$DATA_DIR"
 export ROUTER_PORT
+# 缓存保持心跳：E2E 需在数秒内看到一次真实心跳（后端下限 10s，默认 240s）
+export FACADE_CHAT_CACHE_KEEP_INTERVAL_MS="${FACADE_CHAT_CACHE_KEEP_INTERVAL_MS:-10000}"
 
 # ── 上游地址：**这一批用例走到的**上游指到本机的假上游 ────────────────────
 #

@@ -1,0 +1,188 @@
+// tests/panel-web-tools-tab.e2e.ts — 面板「Web 工具」独立 tab 的黑盒验收。
+//
+// 契约：
+//   * 真实浏览器登录后侧栏点「Web 工具」进入 /web-tools，能看到 provider 列表；
+//   * 点启用/停用开关、聚合开关、上移/下移后，ListWebToolProviders 与
+//     WEB_TOOLS_SEARCH_PROVIDERS（启用中的搜索源集合）同步变化，刷新页面后
+//     状态保持（以服务端为准，不是浏览器本地草稿）；
+//   * 停用后该源从启用搜索源集合移除，重新启用后回到集合（且按既有语义
+//     重新启用不自动恢复聚合，聚合要单独再开）。
+//
+// 控件按既有 WebSearchSourcesSection 的 aria 口径定位（启用 <label> /
+// 参与聚合 <label> / 上移 <label> / 下移 <label>），label 取自
+// ListWebToolProviders 的真实行。前置两条源（searxng/ollama）是测试进程内
+// 假源；启停一律走本用例的浏览器点击，RPC 只用来复读服务端状态（不拿它
+// 替 UI 铺启用态——开场两条启用也走 RPC，这是为已知的规范初态，非被测行为）。
+
+import { expect } from 'e2e';
+import type { Screen } from 'e2e';
+import { test } from '@e2e-dev/web';
+import { openAdminPage, waitUntil } from './panel.ts';
+import { configItemByKey, setConfigValue } from './panel-web-tools.ts';
+import {
+  KEY_ALLOW_PRIVATE_HOSTS,
+  KEY_OLLAMA_URL,
+  KEY_SEARXNG_URL,
+  clearStage3ConfigQuietly,
+  listWebToolProviders,
+  setWebToolProviderState,
+  startFakeOllamaSource,
+  startFakeSearxngSource,
+  type FakeSearchSource,
+  type WebToolProviderWire,
+} from './panel-web-search.ts';
+
+const ID_SEARXNG = 'searxng';
+const ID_OLLAMA = 'ollama';
+
+const SEARXNG_RESULTS = [
+  {
+    title: 'E2E WebToolsTab 甲源结果',
+    url: 'https://tab-a.example.com/a',
+    content: '合成摘要甲',
+  },
+];
+const OLLAMA_RESULTS = [
+  {
+    title: 'E2E WebToolsTab 乙源结果',
+    url: 'https://tab-b.example.com/b',
+    content: '合成摘要乙',
+  },
+];
+
+function providerById(providers: WebToolProviderWire[], id: string): WebToolProviderWire {
+  const found = providers.find((item) => item.id === id);
+  expect(found, `ListWebToolProviders 应有 ${id} 行`).toBeDefined();
+  return found as WebToolProviderWire;
+}
+
+async function searchProvidersConfigValue(): Promise<string> {
+  const item = await configItemByKey('WEB_TOOLS_SEARCH_PROVIDERS');
+  expect(item).toBeDefined();
+  return item?.value ?? '';
+}
+
+async function enabledIds(): Promise<string[]> {
+  const providers = await listWebToolProviders();
+  return providers
+    .filter((item) => item.enabled === true)
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    .map((item) => String(item.id));
+}
+
+function enableSwitch(screen: Screen, label: string) {
+  return screen.getByRole('switch', { name: `启用 ${label}` });
+}
+function aggregateSwitch(screen: Screen, label: string) {
+  return screen.getByRole('switch', { name: `参与聚合 ${label}` });
+}
+function upButton(screen: Screen, label: string) {
+  return screen.getByRole('button', { name: `上移 ${label}` });
+}
+
+test('[WEBTOOLS-TAB] 侧栏进 /web-tools：启停/聚合/上下移即时同步服务端且刷新保持，停用移出启用集合、重启用回归', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  await clearStage3ConfigQuietly();
+  const [searxngFake, ollamaFake] = await Promise.all([
+    startFakeSearxngSource(SEARXNG_RESULTS),
+    startFakeOllamaSource(OLLAMA_RESULTS),
+  ]);
+  const fakes: FakeSearchSource[] = [searxngFake, ollamaFake];
+  try {
+    // 地址与私网开关走 SetConfig（与 stage3 同口径）；规范初态：两源启用、都参与聚合，序 searxng,ollama。
+    await setConfigValue(KEY_SEARXNG_URL, searxngFake.url);
+    await setConfigValue(KEY_OLLAMA_URL, ollamaFake.url);
+    await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
+    await setWebToolProviderState(ID_SEARXNG, { enabled: true });
+    await setWebToolProviderState(ID_OLLAMA, { enabled: true });
+
+    const initial = await listWebToolProviders();
+    const searxngLabel = String(providerById(initial, ID_SEARXNG).label ?? '');
+    const ollamaLabel = String(providerById(initial, ID_OLLAMA).label ?? '');
+    expect(searxngLabel.length).toBeGreaterThan(0);
+    expect(ollamaLabel.length).toBeGreaterThan(0);
+    expect(await searchProvidersConfigValue()).toBe('searxng,ollama');
+
+    // ── 进 tab：侧栏「Web 工具」→ /web-tools，provider 列表与两源开关都在 ──
+    await app.open();
+    await openAdminPage(screen, browser, {
+      link: 'Web 工具',
+      heading: 'Web 工具',
+      url: '/web-tools',
+    });
+    await expect(enableSwitch(screen, searxngLabel)).toBeVisible();
+    await expect(enableSwitch(screen, ollamaLabel)).toBeVisible();
+    await expect(enableSwitch(screen, searxngLabel)).toHaveAttribute('aria-checked', 'true');
+    await expect(enableSwitch(screen, ollamaLabel)).toHaveAttribute('aria-checked', 'true');
+    await expect(aggregateSwitch(screen, searxngLabel)).toHaveAttribute('aria-checked', 'true');
+    await expect(aggregateSwitch(screen, ollamaLabel)).toHaveAttribute('aria-checked', 'true');
+
+    // ── 上移 ollama：服务端序与启用集合同步翻成 ollama,searxng ──
+    await upButton(screen, ollamaLabel).click();
+    await waitUntil(async () => (await enabledIds()).join(',') === 'ollama,searxng');
+    expect(await searchProvidersConfigValue()).toBe('ollama,searxng');
+    const afterMove = await listWebToolProviders();
+    expect(providerById(afterMove, ID_OLLAMA).order).toBe(1);
+    expect(providerById(afterMove, ID_SEARXNG).order).toBe(2);
+
+    // ── 关 ollama 聚合：只动 aggregate，启用与序不动 ──
+    await aggregateSwitch(screen, ollamaLabel).click();
+    await waitUntil(async () => {
+      const providers = await listWebToolProviders();
+      return providerById(providers, ID_OLLAMA).aggregate === false;
+    });
+    await expect(aggregateSwitch(screen, ollamaLabel)).toHaveAttribute('aria-checked', 'false');
+    expect(await searchProvidersConfigValue()).toBe('ollama,searxng');
+    expect((await enabledIds()).join(',')).toBe('ollama,searxng');
+
+    // ── 停用 searxng：从启用搜索源集合移除（配置与 RPC 同步），聚合随停用清掉 ──
+    await enableSwitch(screen, searxngLabel).click();
+    await waitUntil(async () => (await enabledIds()).join(',') === 'ollama');
+    expect(await searchProvidersConfigValue()).toBe('ollama');
+    const afterDisable = await listWebToolProviders();
+    expect(providerById(afterDisable, ID_SEARXNG).enabled).toBe(false);
+    expect(providerById(afterDisable, ID_SEARXNG).aggregate).toBe(false);
+    expect(providerById(afterDisable, ID_SEARXNG).order).toBe(0);
+
+    // ── 刷新：状态以服务端为准保持（searxng 停用、ollama 启用且不聚合）──
+    await browser.reload();
+    await expect(screen.getByRole('heading', { name: 'Web 工具' })).toBeVisible();
+    await expect(enableSwitch(screen, searxngLabel)).toHaveAttribute('aria-checked', 'false');
+    await expect(enableSwitch(screen, ollamaLabel)).toHaveAttribute('aria-checked', 'true');
+    await expect(aggregateSwitch(screen, ollamaLabel)).toHaveAttribute('aria-checked', 'false');
+    expect(await searchProvidersConfigValue()).toBe('ollama');
+
+    // ── 重新启用 searxng：回到启用集合尾部，聚合不自动恢复（既有语义） ──
+    await enableSwitch(screen, searxngLabel).click();
+    await waitUntil(async () => (await enabledIds()).join(',') === 'ollama,searxng');
+    expect(await searchProvidersConfigValue()).toBe('ollama,searxng');
+    const afterReenable = await listWebToolProviders();
+    expect(providerById(afterReenable, ID_SEARXNG).enabled).toBe(true);
+    expect(providerById(afterReenable, ID_SEARXNG).aggregate).toBe(false);
+    await expect(aggregateSwitch(screen, searxngLabel)).toHaveAttribute('aria-checked', 'false');
+
+    // ── 再开聚合并上移到首位，刷新后仍保持 ──
+    await aggregateSwitch(screen, searxngLabel).click();
+    await waitUntil(async () => {
+      const providers = await listWebToolProviders();
+      return providerById(providers, ID_SEARXNG).aggregate === true;
+    });
+    await upButton(screen, searxngLabel).click();
+    await waitUntil(async () => (await enabledIds()).join(',') === 'searxng,ollama');
+    expect(await searchProvidersConfigValue()).toBe('searxng,ollama');
+
+    await browser.reload();
+    await expect(screen.getByRole('heading', { name: 'Web 工具' })).toBeVisible();
+    await expect(enableSwitch(screen, searxngLabel)).toHaveAttribute('aria-checked', 'true');
+    await expect(aggregateSwitch(screen, searxngLabel)).toHaveAttribute('aria-checked', 'true');
+    await expect(enableSwitch(screen, ollamaLabel)).toHaveAttribute('aria-checked', 'true');
+    await expect(aggregateSwitch(screen, ollamaLabel)).toHaveAttribute('aria-checked', 'false');
+    expect((await enabledIds()).join(',')).toBe('searxng,ollama');
+  } finally {
+    await clearStage3ConfigQuietly().catch(() => {});
+    for (const fake of fakes) await fake.close().catch(() => {});
+  }
+});

@@ -16,7 +16,9 @@
 import { expect } from 'e2e';
 import { test } from '@e2e-dev/web';
 import type { Browser } from '@e2e-dev/web';
-import { consoleErrors, login, runSeed, watchConsole } from './panel.ts';
+import { consoleErrors, adminRpc, dropQuietly, login, runSeed, waitUntil, watchConsole } from './panel.ts';
+import { dropChatModelQuietly, seedChatModel, startFakeChatModel } from './panel-chat.ts';
+import { gatewayRequest } from './panel-web-tools.ts';
 import type { Screen } from 'e2e';
 
 /** 一张 BreakdownCard 摆出来的东西：说明文案 + 每行的桶 key 与右侧统计。 */
@@ -176,4 +178,142 @@ test('同一次播种里三块卡片的截断一致：12 个子代理，按会�
   expect(subagents.description).toBe('共 12 条，显示前 10');
 
   expect(await consoleErrors(browser)).toEqual([]);
+});
+
+// ── Harness 名：agentfacade-session-name 回退 + x-agent-name 优先 ─────────────
+//
+// 契约：真实网关入口的模型请求不带 x-agent-name、只带
+// `agentfacade-session-name: coder-main` 时，用量明细里 Harness 名（agentName）
+// 应记为 coder-main，GetUsageSummary 的 byAgentName 应有 coder-main 桶；
+// 同带 x-agent-name 时 x-agent-name 优先（压过 session-name）。
+// 这里全程走真实入口（/v1/chat/completions → 已发布模型 → 测试进程内假上游），
+// 不用 seed-usage 直写库——直写库测不到请求头解析那一跳。
+
+const HARNESS_MODEL_ID = 'e2e-usage-harness-model';
+const HARNESS_PLATFORM_ID = 'e2e-usage-harness-platform';
+const HARNESS_SESSION_A = 'e2e-usage-harness-session-a';
+const HARNESS_SESSION_B = 'e2e-usage-harness-session-b';
+const HARNESS_X_NAME = 'e2e-harness-x-agent';
+
+interface UsageEventWire {
+  sessionId?: string;
+  agentName?: string;
+  agentModel?: string;
+  model?: string;
+}
+
+async function listUsageEventsBySession(sessionId: string): Promise<UsageEventWire | undefined> {
+  const byPlatform = await adminRpc<{ events?: UsageEventWire[] }>('ListUsageEvents', {
+    limit: 50,
+    upstreamId: HARNESS_PLATFORM_ID,
+  });
+  const found =
+    (byPlatform.events ?? []).find((event) => event.sessionId === sessionId) ??
+    (
+      await adminRpc<{ events?: UsageEventWire[] }>('ListUsageEvents', { limit: 50 })
+    ).events?.find((event) => event.sessionId === sessionId);
+  return found;
+}
+
+async function byAgentNameKeys(): Promise<string[]> {
+  const payload = await adminRpc<{ byAgentName?: Array<{ key?: string }> }>(
+    'GetUsageSummary',
+    { upstreamId: HARNESS_PLATFORM_ID },
+  );
+  let keys = (payload.byAgentName ?? []).map((bucket) => String(bucket.key ?? ''));
+  if (!keys.includes('coder-main') && !keys.includes(HARNESS_X_NAME)) {
+    // upstream 维度对不上时不拿空桶冒充通过：退到全量聚合再找这两个专属名。
+    const all = await adminRpc<{ byAgentName?: Array<{ key?: string }> }>(
+      'GetUsageSummary',
+      {},
+    );
+    keys = (all.byAgentName ?? []).map((bucket) => String(bucket.key ?? ''));
+  }
+  return keys;
+}
+
+test('用量 Harness 名：只带 agentfacade-session-name 时记为 coder-main 且有聚合桶，x-agent-name 优先', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  const model = await startFakeChatModel(() => ({
+    kind: 'text',
+    text: 'E2E Harness 回答',
+    usage: { prompt_tokens: 11, completion_tokens: 7, total_tokens: 18 },
+  }));
+  try {
+    await seedChatModel({
+      modelId: HARNESS_MODEL_ID,
+      platformId: HARNESS_PLATFORM_ID,
+      upstreamBase: model.base,
+    });
+
+    // 第一条：只有 agentfacade-session-name: coder-main，没有 x-agent-name。
+    const first = await gatewayRequest({
+      path: '/v1/chat/completions',
+      headers: {
+        'content-type': 'application/json',
+        'agentfacade-session-id': HARNESS_SESSION_A,
+        'agentfacade-session-name': 'coder-main',
+      },
+      body: JSON.stringify({
+        model: HARNESS_MODEL_ID,
+        messages: [{ role: 'user', content: 'Harness 名回退查询E2E' }],
+      }),
+    });
+    expect(first.status, `第一条模型请求应成功：${first.body.slice(0, 300)}`).toBe(200);
+    expect(first.body).toContain('E2E Harness 回答');
+
+    // 第二条：x-agent-name 与 session-name 同带，x-agent-name 应压过后者。
+    const second = await gatewayRequest({
+      path: '/v1/chat/completions',
+      headers: {
+        'content-type': 'application/json',
+        'agentfacade-session-id': HARNESS_SESSION_B,
+        'agentfacade-session-name': 'coder-main-x-session',
+        'x-agent-name': HARNESS_X_NAME,
+      },
+      body: JSON.stringify({
+        model: HARNESS_MODEL_ID,
+        messages: [{ role: 'user', content: 'Harness 名优先查询E2E' }],
+      }),
+    });
+    expect(second.status, `第二条模型请求应成功：${second.body.slice(0, 300)}`).toBe(200);
+
+    // 两条都真的到了假模型上游（且第二条带的是显式 harness 头，不靠明细行倒推）。
+    expect(model.hits.length).toBeGreaterThanOrEqual(2);
+    expect(model.hits[1]?.headers['x-agent-name']).toBe(HARNESS_X_NAME);
+
+    // 明细：服务端真的把两条记成了预期的 Harness 名（按会话 id 精确找到它们）。
+    await waitUntil(async () => (await listUsageEventsBySession(HARNESS_SESSION_A)) !== undefined);
+    await waitUntil(async () => (await listUsageEventsBySession(HARNESS_SESSION_B)) !== undefined);
+    const eventA = (await listUsageEventsBySession(HARNESS_SESSION_A))!;
+    const eventB = (await listUsageEventsBySession(HARNESS_SESSION_B))!;
+    expect(eventA.agentName, '只带 session-name 时 Harness 名应回退为 coder-main').toBe('coder-main');
+    expect(eventB.agentName, '同带 x-agent-name 时它应压过 session-name').toBe(HARNESS_X_NAME);
+    expect(eventB.agentName).not.toBe('coder-main-x-session');
+
+    // 聚合：byAgentName 里要有 coder-main 桶（以及优先名的桶），名是真聚合出来的。
+    await waitUntil(async () => (await byAgentNameKeys()).includes('coder-main'));
+    const keys = await byAgentNameKeys();
+    expect(keys, 'byAgentName 应有 coder-main 桶').toContain('coder-main');
+    expect(keys, 'byAgentName 应有 x-agent-name 桶').toContain(HARNESS_X_NAME);
+
+    // 页面：用量页明细表「Harness 名」列应显示这两条的名字（按本平台筛）。
+    await app.open();
+    await watchConsole(browser);
+    await login(screen);
+    await browser.goto(`/admin/usage?upstream=${HARNESS_PLATFORM_ID}`);
+    await expect(screen.getByRole('columnheader', { name: 'Harness 名' })).toBeVisible();
+    await expect(screen.getByRole('row').filter({ hasText: 'coder-main' }).first()).toBeVisible();
+    await expect(
+      screen.getByRole('row').filter({ hasText: HARNESS_X_NAME }).first(),
+    ).toBeVisible();
+    expect(await consoleErrors(browser)).toEqual([]);
+  } finally {
+    await dropChatModelQuietly(HARNESS_MODEL_ID).catch(() => {});
+    await dropQuietly(HARNESS_PLATFORM_ID);
+    await model.close();
+  }
 });
