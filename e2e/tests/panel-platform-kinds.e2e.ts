@@ -2,7 +2,7 @@
 //
 // 下拉的内容来自服务端 `ListPlatformKinds`：只有三种方言（openai /
 // anthropic / responses）。厂商专用 kind 与模拟客户端预置都不再出现在能建
-// 的清单里；平台 id 由地址生成，新增弹窗没有 id 输入框。
+// 的清单里；路由地址由地址生成（去域名后缀），新增弹窗没有路由地址输入框。
 //
 // 老平台行：厂商 kind 从代码里拿掉后迁移成 `openai` + 规范推理地址；额度
 // 插件按地址认出来。这里验迁移后的行照旧能显示、编辑、保存，凭据栏两段还在。
@@ -123,7 +123,8 @@ test('新增平台：选「Anthropic 兼容」建得出来，列表立刻有这�
   screen,
   browser,
 }) => {
-  const id = 'e2e-kind-anthropic-example';
+  // 路由地址由地址生成且去掉域名后缀：e2e-kind-anthropic.example 只留 e2e-kind-anthropic。
+  const id = 'e2e-kind-anthropic';
   await dropPlatform(id).catch(() => {});
   await app.open();
   await openPlatforms(screen, browser);
@@ -132,7 +133,7 @@ test('新增平台：选「Anthropic 兼容」建得出来，列表立刻有这�
     const dialog = screen.getByRole('dialog', { name: '新增平台' });
     await screen.getByRole('button', { name: '新增平台' }).click();
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByLabel('平台 id')).toHaveCount(0);
+    await expect(dialog.getByLabel('路由地址')).toHaveCount(0);
     await dialog.getByRole('combobox', { name: '类型' }).click();
     await screen.getByRole('option', { name: 'Anthropic 兼容' }).click();
     await expect(dialog.getByRole('combobox', { name: '类型' })).toContainText(
@@ -150,6 +151,7 @@ test('新增平台：选「Anthropic 兼容」建得出来，列表立刻有这�
 
     await expect(rowOf(screen, 'E2E 方言站')).toBeVisible();
     await expect(rowOf(screen, 'E2E 方言站')).toContainText(id);
+    await expect(rowOf(screen, 'E2E 方言站')).not.toContainText('e2e-kind-anthropic-example');
     await expectSamePage(browser);
 
     // 库里的那一行也真是这一种：面板画得出来不等于服务端收下了。
