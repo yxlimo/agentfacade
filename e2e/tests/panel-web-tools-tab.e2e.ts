@@ -1,7 +1,7 @@
 // tests/panel-web-tools-tab.e2e.ts — 面板「Web 工具」独立 tab 的黑盒验收。
 //
 // 契约：
-//   * 真实浏览器登录后侧栏点「Web 工具」进入 /web-tools，能看到 provider 列表；
+//   * 真实浏览器登录后侧栏点「Web 工具」进入 /admin/web-tools，能看到 provider 列表；
 //   * 点启用/停用开关、聚合开关、上移/下移后，ListWebToolProviders 与
 //     WEB_TOOLS_SEARCH_PROVIDERS（启用中的搜索源集合）同步变化，刷新页面后
 //     状态保持（以服务端为准，不是浏览器本地草稿）；
@@ -80,7 +80,7 @@ function upButton(screen: Screen, label: string) {
   return screen.getByRole('button', { name: `上移 ${label}` });
 }
 
-test('[WEBTOOLS-TAB] 侧栏进 /web-tools：启停/聚合/上下移即时同步服务端且刷新保持，停用移出启用集合、重启用回归', async ({
+test('[WEBTOOLS-TAB] 侧栏进 /admin/web-tools：启停/聚合/上下移即时同步服务端且刷新保持，停用移出启用集合、重启用回归', async ({
   app,
   screen,
   browser,
@@ -106,12 +106,12 @@ test('[WEBTOOLS-TAB] 侧栏进 /web-tools：启停/聚合/上下移即时同步�
     expect(ollamaLabel.length).toBeGreaterThan(0);
     expect(await searchProvidersConfigValue()).toBe('searxng,ollama');
 
-    // ── 进 tab：侧栏「Web 工具」→ /web-tools，provider 列表与两源开关都在 ──
+    // ── 进 tab：侧栏「Web 工具」→ /admin/web-tools，provider 列表与两源开关都在 ──
     await app.open();
     await openAdminPage(screen, browser, {
       link: 'Web 工具',
       heading: 'Web 工具',
-      url: '/web-tools',
+      url: '/admin/web-tools',
     });
     await expect(enableSwitch(screen, searxngLabel)).toBeVisible();
     await expect(enableSwitch(screen, ollamaLabel)).toBeVisible();

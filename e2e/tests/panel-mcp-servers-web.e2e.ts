@@ -5,8 +5,9 @@
 // 契约要点（按任务书黑盒契约落地，实现合入前红灯归属到具体用例，不改实现）：
 //   A. /v1/mcp/servers：REQUIRE_API_KEY 开时无 key 也 200；形状
 //      {object:"list",data:[{id,name,endpoint,transport}]}，endpoint=/mcp/{id}、
-//      transport=streamable-http、按 id 升序、无可用时 data=[]；条目没有
-//      builtin/created/object/auth/description 等多余字段；只列 enabled 且非内置、
+//      transport=streamable-http、按 id 升序；保留内置条目 agentfacade 恒在（无可用
+//      用户服务器时 data 只剩它一条）；条目没有
+//      builtin/created/object/auth/description 等多余字段；用户服务器只列 enabled 且非内置、
 //      且至少有一个启用账号已配置凭据（api_key 有 key:provider:<acct>:key、
 //      oauth 有 session:provider:<acct>，会话过期但仍保存也要列）的服务器。
 //   B. /v1/web/search、/v1/web/fetch：gate 开时无 key/错 key 401（与既有前门同形），
@@ -151,18 +152,22 @@ async function configureFakeFetch(): Promise<FakeFetchTargetHandle> {
 
 // ── A. GET /v1/mcp/servers ─────────────────────────────────────────────────────
 
-test('[SERVERS-1] 空列表：没有任何可用服务器时 data 为 []，顶层形状精确', async () => {
+test('[SERVERS-1] 没有任何可用用户服务器时 data 只剩内置 agentfacade 一条，顶层形状精确', async () => {
   const beforeGate = await snapshotRequireApiKey();
   try {
     await setRequireApiKey(false);
     await dropAllNonBuiltinMcpServers();
 
     const { reply, body } = await getMcpServersList();
-    expect(reply.status, `空列表应 200：${reply.body.slice(0, 200)}`).toBe(200);
+    expect(reply.status, `无可用用户服务器应 200：${reply.body.slice(0, 200)}`).toBe(200);
     expect(body).toBeDefined();
     expect(Object.keys(body ?? {}).sort()).toEqual(['data', 'object']);
     expect(body?.object).toBe('list');
-    expect(body?.data).toEqual([]);
+    // 内置 agentfacade 条目恒在：没有可用用户服务器时清单不是空数组，而是只剩它一条，
+    // 字段集与四字段值都要钉住（少了它或多了用户条目都算红）。
+    expect(body?.data).toEqual([
+      { id: 'agentfacade', name: 'AgentFacade', endpoint: '/mcp/agentfacade', transport: 'streamable-http' },
+    ]);
   } finally {
     await restoreRequireApiKey(beforeGate);
   }
@@ -241,6 +246,10 @@ test('[SERVERS-3] 凭据过滤矩阵：api_key 有/无、混合账号、oauth �
     const first = await getMcpServersList();
     expect(first.reply.status, `矩阵第一响应应 200：${first.reply.body.slice(0, 200)}`).toBe(200);
     const firstIds = listedIds(first.body?.data ?? []);
+    expect(
+      firstIds.filter((id) => id === 'agentfacade'),
+      '内置 agentfacade 条目应恰好出现一次（矩阵里没有同名用户服务器时不许缺席或重复）',
+    ).toHaveLength(1);
     expect(firstIds).toContain(MATRIX_IDS.apiOk);
     expect(firstIds).toContain(MATRIX_IDS.oauthOk);
     expect(firstIds).toContain(MATRIX_IDS.oauthExpired);

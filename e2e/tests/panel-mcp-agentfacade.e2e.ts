@@ -4,7 +4,7 @@
 //   * GET /v1/mcp/servers（完全公开）包含 id=agentfacade 的条目，endpoint
 //     指向 /mcp/agentfacade；
 //   * 带网关 key POST /mcp/agentfacade 做旧版 initialize 成功，tools/list
-//     含聊天工具 web_search / plugin_list / mcp_list_servers，tools/call
+//     含聊天工具 web_fetch / plugin_list / mcp_list_servers，tools/call
 //     plugin_list 返回真实插件列表（含 ListPlugins 里的真实插件行）；
 //   * 无网关 key（或错 key）被拒（401，与既有前门同形）；
 //   * admin AddMcpServer id=agentfacade 与 UpdateMcpServer 改名 agentfacade
@@ -113,9 +113,10 @@ test('[AGENTFACADE-MCP-2] /mcp/agentfacade：无/错 key 被拒，对 key 可 in
     expect(init.reply.status).toBe(200);
     expect(init.payload.result).toBeDefined();
 
-    // tools/list 含聊天工具（至少任务点名的三个，不能只有 web_search）。
+    // tools/list 含聊天工具 web_fetch / plugin_list / mcp_list_servers。web_search 按可用性
+    // 出现（本实例没配搜索源时真实清单就不含它，这条契约在 panel-web-tools 系列里钉）。
     const names = await listToolNames(init.session);
-    for (const tool of ['web_search', 'plugin_list', 'mcp_list_servers']) {
+    for (const tool of ['web_fetch', 'plugin_list', 'mcp_list_servers']) {
       expect(names, `tools/list 应含 ${tool}，实际 ${JSON.stringify(names)}`).toContain(tool);
     }
 
