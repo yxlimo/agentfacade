@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"agentfacade/internal/ir"
-	"agentfacade/internal/kinds"
 	"agentfacade/internal/routing"
 	"agentfacade/internal/store"
 )

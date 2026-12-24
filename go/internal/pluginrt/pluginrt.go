@@ -1008,6 +1008,16 @@ func (h *Host) reloadEntry(ctx context.Context, id string) error {
 	return nil
 }
 
+// Manifests returns every loaded plugin's manifest in List order, for
+// callers that resolve platform entries (allowed hosts, login words)
+// without reaching into the registry themselves.
+func (h *Host) Manifests() []Manifest {
+	out := []Manifest{}
+	for _, p := range h.List() {
+		out = append(out, p.Manifest)
+	}
+	return out
+}
 // List returns a snapshot of registered plugins sorted by id.
 func (h *Host) List() []Plugin {
 	h.mu.RLock()
