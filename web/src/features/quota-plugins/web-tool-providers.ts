@@ -8,6 +8,7 @@ import {
   RemoveWebToolProviderRequestSchema,
   SetWebToolProviderOrderRequestSchema,
   SetWebToolProviderStateRequestSchema,
+  TestWebToolProviderRequestSchema,
 } from '@/gen/agentfacade/admin/v1/admin_pb'
 import { useAdminClient } from '@/features/auth/client-provider'
 import { assertOk, describeErrorText } from '@/lib/errors'
@@ -161,6 +162,24 @@ export function useSetWebToolProviderOrder() {
     },
     onSettled: () => {
       invalidateServerData(queryClient, 'webToolProviders')
+    },
+  })
+}
+
+/** 测试一个搜索源：ok / message / result 原样交给弹框，不替服务端吞错误。 */
+export function useTestWebToolProvider() {
+  const client = useAdminClient()
+  return useMutation({
+    mutationFn: (input: { id: string; query: string; numResults: number }) =>
+      client.testWebToolProvider(
+        create(TestWebToolProviderRequestSchema, {
+          id: input.id,
+          query: input.query,
+          numResults: input.numResults,
+        })
+      ),
+    onError: (error) => {
+      toast.error(describeErrorText(error, i18n.t))
     },
   })
 }

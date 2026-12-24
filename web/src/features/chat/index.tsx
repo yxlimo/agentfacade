@@ -184,12 +184,12 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
     }
     return clampWindowHeight(defaultWindowHeightPx())
   }, [])
-  // 向上拖（clientY 减小）增加高度，向下拖减小；在拖拽起点高度上按位移绝对计算。
+  // 向下拖（clientY 增大）增加高度，向上拖减小；在拖拽起点高度上按位移绝对计算。
   const moveWindowDrag = useCallback(
     (clientY: number) => {
       const drag = dragRef.current
       if (!drag) return
-      applyWindowHeight(drag.startHeight + (drag.startY - clientY))
+      applyWindowHeight(drag.startHeight + (clientY - drag.startY))
     },
     [applyWindowHeight]
   )
@@ -219,10 +219,10 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
     }
   }
   const keyResizeWindow = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'ArrowUp') {
+    if (event.key === 'ArrowDown') {
       event.preventDefault()
       applyWindowHeight(currentWindowHeight() + WINDOW_KEYBOARD_STEP)
-    } else if (event.key === 'ArrowDown') {
+    } else if (event.key === 'ArrowUp') {
       event.preventDefault()
       applyWindowHeight(currentWindowHeight() - WINDOW_KEYBOARD_STEP)
     } else if (event.key === 'Home') {
@@ -736,6 +736,16 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
             </div>
             <Button
               type='button'
+              size='icon-sm'
+              variant='ghost'
+              aria-label={t('chat.closeSession')}
+              title={t('chat.closeSession')}
+              onClick={() => void closeCurrentSession()}
+            >
+              <X />
+            </Button>
+            <Button
+              type='button'
               size='sm'
               variant='outline'
               onClick={startNewSession}
@@ -752,17 +762,6 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
             >
               <History />
               {t('chat.resumeSession')}
-            </Button>
-            <Button
-              type='button'
-              size='icon-sm'
-              variant='ghost'
-              aria-label={t('chat.closeSession')}
-              title={t('chat.closeSession')}
-              onClick={() => void closeCurrentSession()}
-              className='ml-auto'
-            >
-              <X />
             </Button>
           </div>
           {resumeOpen ? (
@@ -988,7 +987,7 @@ export function ChatPage({ prefillPrompt }: { prefillPrompt?: string }) {
             }}
             onPointerCancel={endWindowDrag}
             onKeyDown={keyResizeWindow}
-            className='absolute right-3 bottom-1 z-20 flex h-4 w-10 cursor-ns-resize touch-none items-center justify-center rounded text-muted-foreground select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
+            className='absolute right-0 bottom-0 z-20 flex size-5 cursor-ns-resize touch-none items-center justify-center rounded-br-xl border-t border-l bg-card text-muted-foreground select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
           >
             <GripHorizontal className='size-4' />
           </div>

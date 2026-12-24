@@ -44,65 +44,50 @@ function renderTargets(targets: ReturnType<typeof target>[]) {
   renderWithClient({ client, children: <PublishedModelsPage /> })
 }
 
-describe('模型目标接不了的原因', () => {
+describe('模型目标不显示阻断文案', () => {
   afterEach(async () => {
     await setLang('zh')
     localStorage.removeItem('agentfacade.lang')
   })
 
-  it('标红已足够，不再写「接不了」句子；原因只放在 title 里', async () => {
-    const cases: [TargetBlocker, string][] = [
-      [TargetBlocker.UPSTREAM_DISABLED, '平台已停用'],
-      [TargetBlocker.NO_CREDENTIAL, '没有可用凭据'],
-      [TargetBlocker.CREDENTIAL_EXPIRED, '凭据已过期'],
-      [TargetBlocker.CREDENTIAL_REJECTED, '凭据被拒绝'],
-      [TargetBlocker.OUT_OF_CREDITS, '额度用尽'],
-      [TargetBlocker.COOLING, '冷却中'],
-      [TargetBlocker.QUEUED, '排队中'],
-      [TargetBlocker.LOGGING_IN, '正在登录'],
-      [TargetBlocker.UNKNOWN, '这个目标现在接不了'],
+  it('阻断目标只标红，不写阻断原因、恢复时间或停用文案', async () => {
+    const cases: TargetBlocker[] = [
+      TargetBlocker.UPSTREAM_DISABLED,
+      TargetBlocker.NO_CREDENTIAL,
+      TargetBlocker.CREDENTIAL_EXPIRED,
+      TargetBlocker.CREDENTIAL_REJECTED,
+      TargetBlocker.OUT_OF_CREDITS,
+      TargetBlocker.COOLING,
+      TargetBlocker.QUEUED,
+      TargetBlocker.LOGGING_IN,
+      TargetBlocker.UNKNOWN,
     ]
     renderTargets(
-      cases.map(([blocker], index) =>
-        target(blocker, { upstreamModel: `m-${index}` })
+      cases.map((blocker, index) =>
+        target(blocker, {
+          upstreamModel: `m-${index}`,
+          enabled: index === 0 ? false : true,
+          recoversAtMs: 1793160000000n,
+          blockerReason: 'refused',
+        })
       )
     )
 
-    for (const [index, [, reason]] of cases.entries()) {
+    for (let index = 0; index < cases.length; index++) {
       const name = await screen.findByText(`g / m-${index}`)
-      expect(name).toHaveAttribute('title', reason)
       expect(name.className).toContain('text-red-600')
+      expect(name).not.toHaveAttribute('title')
     }
-    expect(screen.queryByText(/接不了：/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/额度用尽|冷却中|恢复|已停用|接不了/)).not.toBeInTheDocument()
+    expect(screen.queryByTitle(/额度用尽|冷却中|恢复|已停用|接不了/)).not.toBeInTheDocument()
   })
 
-  it('冷却与额度用尽只在 title 里补恢复时刻，正文只保留恢复时间', async () => {
+  it('UNSPECIFIED 不标红，blocked=false 也不标红', async () => {
     renderTargets([
-      target(TargetBlocker.COOLING, {
-        upstreamModel: 'cool',
-        recoversAtMs: 1793160000000n,
-        blockerReason: 'refused',
+      target(TargetBlocker.UNSPECIFIED, {
+        upstreamModel: 'unspecified',
+        blocked: false,
       }),
-      target(TargetBlocker.OUT_OF_CREDITS, {
-        upstreamModel: 'credits',
-        recoversAtMs: 1793163600000n,
-        blockerReason: 'quota',
-      }),
-    ])
-
-    const cooling = await screen.findByText('g / cool')
-    expect(cooling.getAttribute('title')).toMatch(
-      /^冷却中，.+ 恢复（上游拒绝服务）$/
-    )
-    const credits = screen.getByText('g / credits')
-    expect(credits.getAttribute('title')).toMatch(/^额度用尽，.+ 恢复（quota）$/)
-    expect(screen.getAllByText(/恢复 /)).toHaveLength(2)
-    expect(screen.queryByText(/接不了/)).not.toBeInTheDocument()
-  })
-
-  it('UNSPECIFIED 不显示，blocked=false 也不显示', async () => {
-    renderTargets([
-      target(TargetBlocker.UNSPECIFIED, { upstreamModel: 'unspecified' }),
       target(TargetBlocker.COOLING, {
         upstreamModel: 'unblocked',
         blocked: false,
@@ -111,13 +96,15 @@ describe('模型目标接不了的原因', () => {
 
     await screen.findByText('主路由当前公布 1 个（共 1 个）。')
     const unspecified = screen.getByText('g / unspecified')
+    expect(unspecified.className).not.toContain('text-red-600')
     expect(unspecified).not.toHaveAttribute('title')
     const unblocked = screen.getByText('g / unblocked')
+    expect(unblocked.className).not.toContain('text-red-600')
     expect(unblocked).not.toHaveAttribute('title')
-    expect(screen.queryByText(/接不了/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/恢复|冷却中|接不了/)).not.toBeInTheDocument()
   })
 
-  it('英文下冷却原因只放在 title 里', async () => {
+  it('英文下也不出现阻断文案', async () => {
     await setLang('en')
     renderTargets([
       target(TargetBlocker.COOLING, {
@@ -128,10 +115,8 @@ describe('模型目标接不了的原因', () => {
     ])
 
     const name = await screen.findByText('g / cool')
-    expect(name.getAttribute('title')).toMatch(
-      /^Cooling down, .+ \(Upstream refused the request\)$/
-    )
-    expect(screen.queryByText(/Unavailable:/)).not.toBeInTheDocument()
-    expect(screen.queryByText(/接不了/)).not.toBeInTheDocument()
+    expect(name.className).toContain('text-red-600')
+    expect(name).not.toHaveAttribute('title')
+    expect(screen.queryByText(/Cooling down|resumes|Unavailable/)).not.toBeInTheDocument()
   })
 })

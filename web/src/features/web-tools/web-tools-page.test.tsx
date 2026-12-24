@@ -1,18 +1,26 @@
 import { create } from '@bufbuild/protobuf'
 import { Code, ConnectError } from '@connectrpc/connect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import {
   AddWebToolProviderResponseSchema,
+  ConfigItemSchema,
+  ConfigKind,
+  ConfigUnit,
+  ListConfigResponseSchema,
   ListWebToolProviderTemplatesResponseSchema,
   ListWebToolProvidersResponseSchema,
   RemoveWebToolProviderResponseSchema,
+  SetConfigResponseSchema,
   SetWebToolProviderOrderResponseSchema,
   SetWebToolProviderStateResponseSchema,
+  TestWebToolProviderResponseSchema,
+  WebToolProviderConfigFieldSchema,
   WebToolProviderSchema,
+  WebToolProviderTemplateSchema,
 } from '@/gen/agentfacade/admin/v1/admin_pb'
 import { AdminClientProvider } from '@/features/auth/client-provider'
 import { createAppRouter } from '@/router'
@@ -51,6 +59,8 @@ function setup(
   options: {
     failAddAlreadyAdded?: boolean
     failRemoveNotAdded?: boolean
+    failTest?: boolean
+    testResult?: { ok: boolean; message: string; result: string }
   } = {},
 ) {
   const state: ProviderState[] = initial ?? [
@@ -91,6 +101,35 @@ function setup(
     { id: 'duckduckgo', label: 'DuckDuckGo', capabilities: ['search'] },
   ]
 
+  const tavilyFields = [
+    create(WebToolProviderConfigFieldSchema, {
+      key: 'WEB_TOOLS_TAVILY_API_KEY',
+      label: 'Tavily API KEY',
+      type: 'string',
+      secret: true,
+    }),
+    create(WebToolProviderConfigFieldSchema, {
+      key: 'WEB_TOOLS_TAVILY_TIMEOUT',
+      label: 'Tavily 超时',
+      type: 'number',
+      fallback: '10',
+    }),
+  ]
+  const duckduckgoFields = [
+    create(WebToolProviderConfigFieldSchema, {
+      key: 'WEB_TOOLS_DDG_URL',
+      label: 'DuckDuckGo 地址',
+      type: 'string',
+      fallback: 'https://ddg.example',
+    }),
+  ]
+  const configValues = new Map<string, string>([
+    ['WEB_TOOLS_TAVILY_TIMEOUT', '15'],
+
+  ])
+  const setConfigInputs: { key: string; value: string; clear: boolean }[] = []
+  const testInputs: { id: string; query: string; numResults: number }[] = []
+
   const orderOf = (provider: ProviderState) => {
     const enabled = state.filter((item) => item.enabled)
     const index = enabled.indexOf(provider)
@@ -108,12 +147,19 @@ function setup(
             enabled: provider.enabled,
             aggregate: provider.enabled && provider.aggregate,
             order: orderOf(provider),
+            configFields: provider.id === 'tavily' ? tavilyFields : [],
           }),
         ),
       }),
     ListWebToolProviderTemplates: () =>
       create(ListWebToolProviderTemplatesResponseSchema, {
-        templates,
+        templates: templates.map((template) =>
+          create(WebToolProviderTemplateSchema, {
+            ...template,
+            configFields:
+              template.id === 'duckduckgo' ? duckduckgoFields : [],
+          })
+        ),
       }),
     AddWebToolProvider: (input) => {
       addInputs.push({ id: input.id })
@@ -182,8 +228,56 @@ function setup(
         message: '已保存',
       })
     },
+    ListConfig: () =>
+      create(ListConfigResponseSchema, {
+        items: Array.from(configValues.entries()).map(([key, value]) =>
+          create(ConfigItemSchema, {
+            key,
+            label: key,
+            value,
+            source: 'database',
+            fallback: '',
+            kind: ConfigKind.STRING,
+            unit: ConfigUnit.UNSPECIFIED,
+          })
+        ),
+      }),
+    SetConfig: (input) => {
+      setConfigInputs.push({
+        key: input.key ?? '',
+        value: input.value ?? '',
+        clear: input.clear ?? false,
+      })
+      if (input.clear) configValues.delete(input.key ?? '')
+      else configValues.set(input.key ?? '', input.value ?? '')
+      return create(SetConfigResponseSchema, { ok: true, message: '已保存' })
+    },
+    TestWebToolProvider: (input) => {
+      testInputs.push({
+        id: input.id ?? '',
+        query: input.query ?? '',
+        numResults: input.numResults ?? 0,
+      })
+      if (options.failTest) {
+        throw new ConnectError('测试请求失败', Code.Internal)
+      }
+      return create(TestWebToolProviderResponseSchema, options.testResult ?? {
+        ok: true,
+        message: '测试成功',
+        result: '合成搜索结果',
+      })
+    },
   })
-  return { client, state, stateInputs, orderInputs, addInputs, removeInputs }
+  return {
+    client,
+    state,
+    stateInputs,
+    orderInputs,
+    addInputs,
+    removeInputs,
+    setConfigInputs,
+    testInputs,
+  }
 }
 
 type MockClient = ReturnType<typeof setup>['client']
@@ -210,7 +304,7 @@ afterEach(() => {
 })
 
 describe('Web 工具页', () => {
-  it('侧边栏可进入，表格列出 label、id、能力、状态与顺序，未启用时聚合与上下移禁用', async () => {
+  it('侧边栏可进入，表格状态列只放徽章、启用开关独立成列且没有顺序列', async () => {
     const { client } = setup()
     window.history.pushState({}, '', '/web-tools')
     renderWebToolsPage(client)
@@ -237,9 +331,20 @@ describe('Web 工具页', () => {
     expect(screen.getByRole('button', { name: '下移 Brave' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '上移 Exa' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '下移 Exa' })).toBeDisabled()
-    // 顺序列：已启用为 1-based，未启用为 —
-    expect(screen.getByText('1')).toBeInTheDocument()
-    expect(screen.getByText('2')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('columnheader', { name: '顺序' })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByText('POST /v1/web/search、POST /v1/web/fetch')
+    ).toBeInTheDocument()
+    const table = screen.getByRole('table') as HTMLTableElement
+    const stateCell = table.rows[1].cells[2]
+    expect(stateCell).toHaveTextContent('已启用')
+    expect(within(stateCell).queryByRole('switch')).not.toBeInTheDocument()
+    const enabledCell = table.rows[1].cells[3]
+    expect(within(enabledCell).getByRole('switch', { name: '启用 Tavily' })).toBeChecked()
+    expect(table.rows[3].cells[2]).toHaveTextContent('未启用')
+    expect(within(table.rows[3].cells[2]).queryByRole('switch')).not.toBeInTheDocument()
   })
 
   it('空列表时显示空态，不渲染开关', async () => {
@@ -383,7 +488,6 @@ describe('Web 工具页', () => {
     expect(
       screen.getByRole('switch', { name: '参与聚合 DuckDuckGo' }),
     ).toBeChecked()
-    expect(screen.getByText('3')).toBeInTheDocument()
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull()
     })
@@ -487,5 +591,122 @@ describe('Web 工具页', () => {
     expect(toastSuccess).not.toHaveBeenCalled()
     expect(screen.getByRole('switch', { name: '启用 Exa' })).toBeInTheDocument()
     expect(screen.getAllByText('未启用')).toHaveLength(1)
+  })
+
+  it('配置弹框按 config_fields 读 ListConfig 并写 SetConfig，敏感项留空不改、清回默认发 clear', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { client, setConfigInputs } = setup()
+    window.history.pushState({}, '', '/web-tools')
+    renderWebToolsPage(client)
+
+    await user.click(
+      await screen.findByRole('button', { name: '配置 Tavily' })
+    )
+    const dialog = await screen.findByRole('dialog', { name: 'Tavily 的配置' })
+    expect(within(dialog).getByText('Tavily API KEY')).toBeInTheDocument()
+    expect(within(dialog).getByText('Tavily 超时')).toBeInTheDocument()
+    expect(within(dialog).getByText('15')).toBeInTheDocument()
+
+    const secretRow = within(dialog).getByText('Tavily API KEY').closest('tr')!
+    expect(within(secretRow).getByText('未设置')).toBeInTheDocument()
+    await user.click(within(secretRow).getByRole('button', { name: '改' }))
+    const editDialog = await screen.findByRole('dialog')
+    const secretInput = within(editDialog).getByLabelText('新值')
+    expect(secretInput).toHaveAttribute('type', 'password')
+    expect(secretInput).toHaveValue('')
+    await user.type(secretInput, 'sk-TESTONLY0000000000') // privacy:allow — 编造的样例
+    await user.click(within(editDialog).getByRole('button', { name: '保存' }))
+    await waitFor(() => {
+      expect(setConfigInputs).toContainEqual({
+        key: 'WEB_TOOLS_TAVILY_API_KEY',
+        value: 'sk-TESTONLY0000000000', // privacy:allow — 编造的样例
+        clear: false,
+      })
+    })
+
+    const timeoutRow = within(dialog).getByText('Tavily 超时').closest('tr')!
+    await user.click(
+      within(timeoutRow).getByRole('button', { name: '清回默认' })
+    )
+    await waitFor(() => {
+      expect(setConfigInputs).toContainEqual({
+        key: 'WEB_TOOLS_TAVILY_TIMEOUT',
+        value: '',
+        clear: true,
+      })
+    })
+  })
+
+  it('测试弹框发 TestWebToolProvider 并如实显示 ok、message 与 result', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { client, testInputs } = setup()
+    window.history.pushState({}, '', '/web-tools')
+    renderWebToolsPage(client)
+
+    await user.click(await screen.findByRole('button', { name: '测试 Tavily' }))
+    const dialog = await screen.findByRole('dialog', { name: '测试 Tavily' })
+    await user.type(
+      within(dialog).getByLabelText('关键词'),
+      '合成关键词'
+    )
+    await user.type(within(dialog).getByLabelText('结果条数'), '3')
+    await user.click(within(dialog).getByRole('button', { name: '测试' }))
+
+    await waitFor(() => {
+      expect(testInputs).toEqual([
+        { id: 'tavily', query: '合成关键词', numResults: 3 },
+      ])
+    })
+    expect(within(dialog).getByText('成功')).toBeInTheDocument()
+    expect(within(dialog).getByText('测试成功')).toBeInTheDocument()
+    expect(within(dialog).getByText('合成搜索结果')).toBeInTheDocument()
+  })
+
+  it('测试失败时如实显示 ok=false 的 message', async () => {
+    const user = userEvent.setup({ delay: null })
+    const failed = setup(undefined, {
+      testResult: { ok: false, message: '上游拒绝了请求', result: '' },
+    })
+    window.history.pushState({}, '', '/web-tools')
+    renderWebToolsPage(failed.client)
+
+    await user.click(await screen.findByRole('button', { name: '测试 Tavily' }))
+    const dialog = await screen.findByRole('dialog', { name: '测试 Tavily' })
+    await user.type(within(dialog).getByLabelText('关键词'), '合成关键词')
+    await user.click(within(dialog).getByRole('button', { name: '测试' }))
+    expect(await within(dialog).findByText('失败')).toBeInTheDocument()
+    expect(within(dialog).getByText('上游拒绝了请求')).toBeInTheDocument()
+  })
+
+  it('测试传输报错时显示服务端错误，不吞掉', async () => {
+    const user = userEvent.setup({ delay: null })
+    const errored = setup(undefined, { failTest: true })
+    window.history.pushState({}, '', '/web-tools')
+    renderWebToolsPage(errored.client)
+
+    await user.click(await screen.findByRole('button', { name: '测试 Tavily' }))
+    const dialog = await screen.findByRole('dialog', { name: '测试 Tavily' })
+    await user.type(within(dialog).getByLabelText('关键词'), '合成关键词')
+    await user.click(within(dialog).getByRole('button', { name: '测试' }))
+    expect(
+      await within(dialog).findByText(/测试请求失败/)
+    ).toBeInTheDocument()
+  })
+
+  it('添加模板弹框展示该模板需要的配置字段与默认值', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { client } = setup()
+    window.history.pushState({}, '', '/web-tools')
+    renderWebToolsPage(client)
+
+    await user.click(
+      await screen.findByRole('button', { name: '添加搜索源' })
+    )
+    await user.click(await screen.findByRole('combobox', { name: '搜索源' }))
+    await user.click(
+      await screen.findByRole('option', { name: 'DuckDuckGo' })
+    )
+    expect(await screen.findByText('DuckDuckGo 地址')).toBeInTheDocument()
+    expect(screen.getByText('https://ddg.example')).toBeInTheDocument()
   })
 })

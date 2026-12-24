@@ -39,7 +39,9 @@ function jsonResponse(body: unknown, status = 200): Response {
   })
 }
 
-function stubFetch(handler: (call: FetchCall) => Response) {
+function stubFetch(
+  handler: (call: FetchCall) => Response | Promise<Response>
+) {
   const calls: FetchCall[] = []
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : String(input)
@@ -74,7 +76,7 @@ afterEach(() => {
 
 describe('缓存保持页', () => {
   it('侧边栏有缓存保持入口，页面列出会话并显示已保持会话的心跳与错误', async () => {
-    stubFetch(() =>
+    const calls = stubFetch(() =>
       jsonResponse({ sessions: [KEPT_SESSION, OTHER_SESSION] })
     )
     window.history.pushState({}, '', '/cache-keep')
@@ -83,6 +85,7 @@ describe('缓存保持页', () => {
     const keptBox = await screen.findByRole('checkbox', {
       name: '保持缓存 会话甲',
     })
+    expect(calls[0].url).toBe('/admin/chat/cache-keep?limit=20&offset=0')
     expect(screen.getByRole('link', { name: '缓存保持' })).toHaveAttribute(
       'href',
       expect.stringContaining('/cache-keep')
@@ -195,4 +198,119 @@ describe('缓存保持页', () => {
     expect(await screen.findByText(/缓存接口炸了/)).toBeInTheDocument()
     expect(screen.queryByText('还没有会话')).not.toBeInTheDocument()
   })
+  it('默认每页 20 条，翻页带 limit 与 offset 并显示总页数', async () => {
+    const calls = stubFetch((call) => {
+      const url = new URL(call.url, 'http://localhost')
+      const offset = Number(url.searchParams.get('offset') ?? 0)
+      return jsonResponse({
+        sessions: Array.from({ length: offset === 0 ? 20 : 5 }, (_, index) => ({
+          ...OTHER_SESSION,
+          sessionId: `s-${offset + index}`,
+          title: `会话 ${offset + index}`,
+        })),
+        total: 25,
+        keptSessionIds: [],
+      })
+    })
+    window.history.pushState({}, '', '/cache-keep')
+    renderCacheKeepPage()
+    const user = userEvent.setup()
+
+    await screen.findByText('第 1 页，共 2 页')
+    expect(calls[0].url).toBe('/admin/chat/cache-keep?limit=20&offset=0')
+
+    await user.click(screen.getByRole('button', { name: '下一页' }))
+    await waitFor(() => {
+      expect(calls).toContainEqual(
+        expect.objectContaining({ url: '/admin/chat/cache-keep?limit=20&offset=20' })
+      )
+    })
+    expect(await screen.findByText('第 2 页，共 2 页')).toBeInTheDocument()
+  })
+
+  it('改每页条数后回到第 1 页按新的 limit 拉取', async () => {
+    const calls = stubFetch(() =>
+      jsonResponse({ sessions: [OTHER_SESSION], total: 25, keptSessionIds: [] })
+    )
+    window.history.pushState({}, '', '/cache-keep')
+    renderCacheKeepPage()
+    await screen.findByText('第 1 页，共 2 页')
+    const user = userEvent.setup()
+
+    await user.click(screen.getByRole('combobox', { name: '每页条数' }))
+    await user.click(await screen.findByRole('option', { name: '50' }))
+    await waitFor(() => {
+      expect(calls).toContainEqual(
+        expect.objectContaining({ url: '/admin/chat/cache-keep?limit=50&offset=0' })
+      )
+    })
+    expect(screen.getByText('第 1 页，共 1 页')).toBeInTheDocument()
+  })
+
+  it('跨页勾选草稿不丢，保存提交完整 keptSessionIds 与改动', async () => {
+    const keptSessionIds = ['s-1', 's-offpage']
+    const calls = stubFetch((call) => {
+      if (call.method === 'POST') {
+        return jsonResponse({
+          sessions: [{ ...KEPT_SESSION, kept: false }],
+          total: 3,
+          keptSessionIds: ['s-offpage', 's-3'],
+        })
+      }
+      const url = new URL(call.url, 'http://localhost')
+      const offset = Number(url.searchParams.get('offset') ?? 0)
+      return jsonResponse({
+        sessions:
+          offset === 0
+            ? [
+                { ...KEPT_SESSION, sessionId: 's-1', title: '会话甲' },
+                { ...OTHER_SESSION, sessionId: 's-2', title: '会话乙' },
+              ]
+            : [{ ...OTHER_SESSION, sessionId: 's-3', title: '会话丙' }],
+        total: 25,
+        keptSessionIds,
+      })
+    })
+    window.history.pushState({}, '', '/cache-keep')
+    renderCacheKeepPage()
+    const user = userEvent.setup()
+
+    await user.click(
+      await screen.findByRole('checkbox', { name: '保持缓存 会话甲' })
+    )
+    await user.click(screen.getByRole('button', { name: '下一页' }))
+    await user.click(
+      await screen.findByRole('checkbox', { name: '保持缓存 会话丙' })
+    )
+    await user.click(screen.getByRole('button', { name: '上一页' }))
+
+    // 回到第一页，之前那次取消勾选还留着。
+    expect(
+      await screen.findByRole('checkbox', { name: '保持缓存 会话甲' })
+    ).toHaveAttribute('aria-checked', 'false')
+    expect(screen.getAllByText('待保存')).toHaveLength(1)
+
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => {
+      const post = calls.find((c) => c.method === 'POST')
+      expect(post?.url).toBe('/admin/chat/cache-keep')
+      expect(post?.body).toBe(
+        JSON.stringify({ sessionIds: ['s-offpage', 's-3'] })
+      )
+    })
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
+    )
+    expect(screen.queryByText('待保存')).not.toBeInTheDocument()
+  })
+
+  it('加载中不显示空态', async () => {
+    stubFetch(() => new Promise<Response>(() => {}))
+    window.history.pushState({}, '', '/cache-keep')
+    renderCacheKeepPage()
+
+    expect(await screen.findByText('正在加载会话…')).toBeInTheDocument()
+    expect(screen.queryByText('还没有会话')).not.toBeInTheDocument()
+  })
+
 })

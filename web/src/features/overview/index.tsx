@@ -1,21 +1,12 @@
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
-import {
-  Activity,
-  Boxes,
-  Clock,
-  Layers,
-} from 'lucide-react'
+import { Activity, Boxes, Clock, Layers } from 'lucide-react'
 import { PageShell } from '@/components/layout/page-shell'
 import {
   EmptyState,
   ErrorState,
   LoadingState,
 } from '@/components/async-state'
-import {
-  CredentialStateBadge,
-  UpstreamStateBadge,
-} from '@/features/upstreams/state-badge'
 import {
   Card,
   CardContent,
@@ -24,16 +15,49 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
-import { QuotaSummary } from '@/features/balance/quota'
-import { DailyCheckinPanel } from '@/features/benefits/daily-checkin'
+import { useMcpServers } from '@/features/mcp/api'
 import { useSystemStatus, useUsageSummary } from '@/features/overview/api'
-import { credentialKindLabel } from '@/lib/credential-kind'
+import { useWebToolProviders } from '@/features/quota-plugins/web-tool-providers'
+import { useUpstreams } from '@/features/upstreams/api'
 import { formatCompact, formatCount, formatUptime } from '@/lib/format'
+
+type CountQuery = {
+  isPending: boolean
+  isError: boolean
+  error: unknown
+  refetch: () => void
+}
+
+function StatCell({
+  label,
+  value,
+  query,
+}: {
+  label: string
+  value: number
+  query: CountQuery
+}) {
+  return (
+    <div className='rounded-lg border p-3'>
+      <p className='text-sm text-muted-foreground'>{label}</p>
+      {query.isPending ? (
+        <p className='text-2xl font-semibold'>…</p>
+      ) : query.isError ? (
+        <ErrorState error={query.error} onRetry={() => query.refetch()} />
+      ) : (
+        <p className='text-2xl font-semibold'>{value}</p>
+      )}
+    </div>
+  )
+}
 
 export function OverviewPage() {
   const { t } = useTranslation()
   const status = useSystemStatus()
   const usage = useUsageSummary({ upstreamId: '', window: 'day' })
+  const upstreams = useUpstreams()
+  const mcpServers = useMcpServers()
+  const webToolProviders = useWebToolProviders()
 
   if (status.isPending) {
     return <LoadingState />
@@ -44,19 +68,15 @@ export function OverviewPage() {
 
   const data = status.data
   const total = usage.data?.total
+  const enabledPlatforms = (upstreams.data?.upstreams ?? []).filter(
+    (upstream) => upstream.enabled
+  ).length
 
   return (
     <PageShell
       title={t('overview.title')}
       description={t('overview.description')}
     >
-
-      <div className='mb-4'>
-        <DailyCheckinPanel />
-      </div>
-
-      {/* 额度不在这里求和：余额（钱）、积分（点数）、套餐额度（百分比）
-          单位不同，加起来没有意义。各上游的额度去「平台」页看。 */}
       <div className='grid gap-4 lg:grid-cols-3'>
         <Card>
           <CardHeader>
@@ -113,92 +133,67 @@ export function OverviewPage() {
 
       <Separator className='my-6' />
 
-      <div className='grid gap-4 lg:grid-cols-2'>
-        <Card>
-          <CardHeader>
-            <CardTitle className='flex items-center gap-2 text-base'>
-              <Boxes className='size-4' />
-              {t('overview.platforms')}
-            </CardTitle>
-            <CardDescription>
-              {t('overview.platformSwitchHint')}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className='grid gap-3'>
-            {data.upstreams.length === 0 ? (
-              <EmptyState title={t('overview.noPlatforms')} />
-            ) : (
-              data.upstreams.map((upstream) => (
-                <div
-                  key={upstream.id}
-                  className='flex items-start justify-between gap-3 rounded-lg border p-3'
-                >
-                  <div className='grid gap-1'>
-                    <span className='text-sm font-medium'>
-                      {upstream.label || upstream.id}
-                    </span>
-                    <span className='text-xs text-muted-foreground'>
-                      {upstream.id} · {t('overview.models', { count: upstream.modelCount })}
-                    </span>
-                    {upstream.credential ? (
-                      <span className='text-xs text-muted-foreground'>
-                        {credentialKindLabel(upstream.credential.kind)
-                          ? t('overview.credentialKind', {
-                              kind: credentialKindLabel(upstream.credential.kind),
-                            })
-                          : ''}
-                      </span>
-                    ) : null}
-                  </div>
-                  <div className='flex min-w-0 flex-col items-end gap-1'>
-                    <UpstreamStateBadge state={upstream.state} />
-                    {upstream.credential ? (
-                      <CredentialStateBadge status={upstream.credential.status} />
-                    ) : null}
-                    {upstream.quota ? (
-                      <QuotaSummary quota={upstream.quota} />
-                    ) : null}
-                  </div>
-                </div>
-              ))
-            )}
-          </CardContent>
-        </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle className='flex items-center gap-2 text-base'>
+            <Boxes className='size-4' />
+            {t('overview.statsTitle')}
+          </CardTitle>
+        </CardHeader>
+        <CardContent className='grid gap-3 sm:grid-cols-3'>
+          <StatCell
+            label={t('overview.enabledPlatforms')}
+            value={enabledPlatforms}
+            query={upstreams}
+          />
+          <StatCell
+            label={t('overview.mcpServers')}
+            value={mcpServers.data?.servers.length ?? 0}
+            query={mcpServers}
+          />
+          <StatCell
+            label={t('overview.webSearchSources')}
+            value={webToolProviders.data?.providers.length ?? 0}
+            query={webToolProviders}
+          />
+        </CardContent>
+      </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle className='flex items-center gap-2 text-base'>
-              <Activity className='size-4' />
-              {t('overview.todayUsage')}
-            </CardTitle>
-            <CardDescription>{t('overview.usageByPlatform')}</CardDescription>
-          </CardHeader>
-          <CardContent className='grid gap-3'>
-            {usage.isPending ? (
-              <LoadingState label={t('usage.loadingUsage')} />
-            ) : usage.isError ? (
-              <ErrorState error={usage.error} onRetry={() => usage.refetch()} />
-            ) : (usage.data?.byUpstream.length ?? 0) === 0 ? (
-              <EmptyState title={t('overview.noRequestsToday')} />
-            ) : (
-              usage.data?.byUpstream.map((bucket) => (
-                <div
-                  key={bucket.key}
-                  className='flex items-center justify-between gap-3 rounded-lg border p-3 text-sm'
-                >
-                  <span className='font-medium'>{bucket.key}</span>
-                  <span className='font-mono text-muted-foreground'>
-                    {t('overview.inOut', {
-                      in: formatCompact(bucket.summary?.promptTokens ?? 0n),
-                      out: formatCompact(bucket.summary?.completionTokens ?? 0n),
-                    })}
-                  </span>
-                </div>
-              ))
-            )}
-          </CardContent>
-        </Card>
-      </div>
+      <Separator className='my-6' />
+
+      <Card>
+        <CardHeader>
+          <CardTitle className='flex items-center gap-2 text-base'>
+            <Activity className='size-4' />
+            {t('overview.todayUsage')}
+          </CardTitle>
+          <CardDescription>{t('overview.usageByPlatform')}</CardDescription>
+        </CardHeader>
+        <CardContent className='grid gap-3'>
+          {usage.isPending ? (
+            <LoadingState label={t('usage.loadingUsage')} />
+          ) : usage.isError ? (
+            <ErrorState error={usage.error} onRetry={() => usage.refetch()} />
+          ) : (usage.data?.byUpstream.length ?? 0) === 0 ? (
+            <EmptyState title={t('overview.noRequestsToday')} />
+          ) : (
+            usage.data?.byUpstream.map((bucket) => (
+              <div
+                key={bucket.key}
+                className='flex items-center justify-between gap-3 rounded-lg border p-3 text-sm'
+              >
+                <span className='font-medium'>{bucket.key}</span>
+                <span className='font-mono text-muted-foreground'>
+                  {t('overview.inOut', {
+                    in: formatCompact(bucket.summary?.promptTokens ?? 0n),
+                    out: formatCompact(bucket.summary?.completionTokens ?? 0n),
+                  })}
+                </span>
+              </div>
+            ))
+          )}
+        </CardContent>
+      </Card>
     </PageShell>
   )
 }

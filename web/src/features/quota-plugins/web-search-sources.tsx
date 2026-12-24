@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronUp, Cog, FlaskConical, Plus, Trash2 } from 'lucide-react'
 import { EmptyState, ErrorState, LoadingState } from '@/components/async-state'
 import {
   AlertDialog,
@@ -47,6 +47,12 @@ import {
   useWebToolProviderTemplates,
   useWebToolProviders,
 } from '@/features/quota-plugins/web-tool-providers'
+import {
+  WebToolConfigDialog,
+  WebToolConfigFields,
+  WebToolTestDialog,
+  selectedTemplateOf,
+} from '@/features/quota-plugins/web-tool-provider-dialogs'
 import type { WebToolProvider } from '@/gen/agentfacade/admin/v1/admin_pb'
 
 /**
@@ -113,6 +119,10 @@ export function AddWebSearchSourceButton() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [available.map((template) => template.id).join(','), selectedId])
 
+  const selectedTemplate = selectedTemplateOf(
+    templatesQuery.data?.templates ?? [],
+    selectedId
+  )
   const close = () => setOpen(false)
 
   return (
@@ -154,6 +164,7 @@ export function AddWebSearchSourceButton() {
                   ))}
                 </SelectContent>
               </Select>
+              <WebToolConfigFields fields={selectedTemplate?.configFields ?? []} />
             </div>
           )}
           <DialogFooter>
@@ -295,6 +306,50 @@ function RemoveButton({
   )
 }
 
+function ConfigButton({
+  provider,
+  onOpen,
+}: {
+  provider: WebToolProvider
+  onOpen: (provider: WebToolProvider) => void
+}) {
+  const { t } = useTranslation()
+  return (
+    <Button
+      size='icon-sm'
+      variant='ghost'
+      onClick={() => onOpen(provider)}
+      aria-label={t('quotaPlugins.webProviderConfigAria', {
+        label: provider.label,
+      })}
+    >
+      <Cog />
+    </Button>
+  )
+}
+
+function TestButton({
+  provider,
+  onOpen,
+}: {
+  provider: WebToolProvider
+  onOpen: (provider: WebToolProvider) => void
+}) {
+  const { t } = useTranslation()
+  return (
+    <Button
+      size='icon-sm'
+      variant='ghost'
+      onClick={() => onOpen(provider)}
+      aria-label={t('quotaPlugins.webProviderTestAria', {
+        label: provider.label,
+      })}
+    >
+      <FlaskConical />
+    </Button>
+  )
+}
+
 /** 移除确认：确认后调 RemoveWebToolProvider，失败由 mutation 的 toast 报错，不伪造成功。 */
 function RemoveConfirmDialog({
   provider,
@@ -352,6 +407,8 @@ export function WebSearchSourcesSection() {
   const { providersQuery, providers, enabledProviders, pending, setState, remove, move } =
     useWebSearchSources()
   const [removeTarget, setRemoveTarget] = useState<WebToolProvider | null>(null)
+  const [configTarget, setConfigTarget] = useState<WebToolProvider | null>(null)
+  const [testTarget, setTestTarget] = useState<WebToolProvider | null>(null)
 
   return (
     <section
@@ -401,6 +458,8 @@ export function WebSearchSourcesSection() {
               pending={pending}
               move={move}
             />
+            <ConfigButton provider={provider} onOpen={setConfigTarget} />
+            <TestButton provider={provider} onOpen={setTestTarget} />
             <RemoveButton
               provider={provider}
               pending={pending}
@@ -415,13 +474,21 @@ export function WebSearchSourcesSection() {
         remove={remove}
         onClose={() => setRemoveTarget(null)}
       />
+      <WebToolConfigDialog
+        provider={configTarget}
+        onClose={() => setConfigTarget(null)}
+      />
+      <WebToolTestDialog
+        provider={testTarget}
+        onClose={() => setTestTarget(null)}
+      />
     </section>
   )
 }
 
 /**
  * Web 工具独立页的搜索源表格：与弹框区共用同一份状态处理，
- * 只是把同一批控件摆进完整表格（label / id / capabilities / 状态 / 聚合 / 顺序 / 操作）。
+ * 只是把同一批控件摆进完整表格（label / id / capabilities / 状态 / 启用 / 聚合 / 操作）。
  * 独立页把「添加搜索源」放在 PageShell 的 actions 里时传 hideAddButton，避免同名按钮出现两处。
  */
 export function WebSearchSourcesTable({
@@ -433,6 +500,8 @@ export function WebSearchSourcesTable({
   const { providersQuery, providers, enabledProviders, pending, setState, remove, move } =
     useWebSearchSources()
   const [removeTarget, setRemoveTarget] = useState<WebToolProvider | null>(null)
+  const [configTarget, setConfigTarget] = useState<WebToolProvider | null>(null)
+  const [testTarget, setTestTarget] = useState<WebToolProvider | null>(null)
 
   if (providersQuery.isPending) {
     return (
@@ -473,8 +542,8 @@ export function WebSearchSourcesTable({
             <TableHead>{t('webTools.headerProvider')}</TableHead>
             <TableHead>{t('webTools.headerCapabilities')}</TableHead>
             <TableHead>{t('webTools.headerState')}</TableHead>
+            <TableHead>{t('webTools.headerEnabled')}</TableHead>
             <TableHead>{t('webTools.headerAggregate')}</TableHead>
-            <TableHead>{t('webTools.headerOrder')}</TableHead>
             <TableActionHead>{t('webTools.headerActions')}</TableActionHead>
           </TableRow>
         </TableHeader>
@@ -495,18 +564,18 @@ export function WebSearchSourcesTable({
                   : '—'}
               </TableCell>
               <TableCell>
-                <div className='flex items-center gap-2'>
-                  <EnableSwitch
-                    provider={provider}
-                    pending={pending}
-                    setState={setState}
-                  />
-                  {provider.enabled ? (
-                    <Badge>{t('webTools.enabled')}</Badge>
-                  ) : (
-                    <Badge variant='outline'>{t('webTools.disabled')}</Badge>
-                  )}
-                </div>
+                {provider.enabled ? (
+                  <Badge>{t('webTools.enabled')}</Badge>
+                ) : (
+                  <Badge variant='outline'>{t('webTools.disabled')}</Badge>
+                )}
+              </TableCell>
+              <TableCell>
+                <EnableSwitch
+                  provider={provider}
+                  pending={pending}
+                  setState={setState}
+                />
               </TableCell>
               <TableCell>
                 <AggregateSwitch
@@ -514,9 +583,6 @@ export function WebSearchSourcesTable({
                   pending={pending}
                   setState={setState}
                 />
-              </TableCell>
-              <TableCell>
-                {provider.enabled && provider.order > 0 ? provider.order : '—'}
               </TableCell>
               <TableActionCell>
                 <div className='flex items-center justify-center gap-1'>
@@ -527,6 +593,8 @@ export function WebSearchSourcesTable({
                     pending={pending}
                     move={move}
                   />
+                  <ConfigButton provider={provider} onOpen={setConfigTarget} />
+                  <TestButton provider={provider} onOpen={setTestTarget} />
                   <RemoveButton
                     provider={provider}
                     pending={pending}
@@ -543,6 +611,14 @@ export function WebSearchSourcesTable({
         pending={remove.isPending}
         remove={remove}
         onClose={() => setRemoveTarget(null)}
+      />
+      <WebToolConfigDialog
+        provider={configTarget}
+        onClose={() => setConfigTarget(null)}
+      />
+      <WebToolTestDialog
+        provider={testTarget}
+        onClose={() => setTestTarget(null)}
       />
     </div>
   )

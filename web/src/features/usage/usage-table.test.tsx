@@ -38,7 +38,9 @@ describe('用量明细列表', () => {
     ).not.toBeInTheDocument()
     expect(screen.queryByText('zcode')).not.toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'Harness' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: 'Harness 名' })).toBeInTheDocument()
+    expect(
+      screen.queryByRole('columnheader', { name: 'Harness 名' })
+    ).not.toBeInTheDocument()
     expect(screen.getByText('error')).toBeInTheDocument()
     expect(screen.queryByText('上游返回了一个很长的报错正文')).not.toBeInTheDocument()
   })

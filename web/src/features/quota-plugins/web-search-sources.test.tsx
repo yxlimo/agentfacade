@@ -1,17 +1,21 @@
 import { create } from '@bufbuild/protobuf'
 import { Code, ConnectError } from '@connectrpc/connect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
   AddWebToolProviderResponseSchema,
   ConfigItemSchema,
+  ListConfigResponseSchema,
   ListWebToolProviderTemplatesResponseSchema,
   ListWebToolProvidersResponseSchema,
   PluginSchema,
   RemoveWebToolProviderResponseSchema,
+  SetConfigResponseSchema,
   SetWebToolProviderOrderResponseSchema,
   SetWebToolProviderStateResponseSchema,
+  TestWebToolProviderResponseSchema,
+  WebToolProviderConfigFieldSchema,
   WebToolProviderSchema,
 } from '@/gen/agentfacade/admin/v1/admin_pb'
 import type {
@@ -77,6 +81,16 @@ function setup(
     { id: 'exa', label: 'Exa', capabilities: ['recency'] },
     { id: 'duckduckgo', label: 'DuckDuckGo', capabilities: ['recency'] },
   ]
+  const tavilyFields = [
+    create(WebToolProviderConfigFieldSchema, {
+      key: 'WEB_TOOLS_TAVILY_API_KEY',
+      label: 'Tavily API KEY',
+      type: 'string',
+      secret: true,
+    }),
+  ]
+  const configInputs: { key: string; value: string; clear: boolean }[] = []
+  const testInputs: { id: string; query: string; numResults: number }[] = []
   const renumber = () => {
     let order = 0
     for (const provider of state) {
@@ -100,6 +114,7 @@ function setup(
             order: provider.enabled
               ? (provider as ProviderState & { order: number }).order
               : 0,
+            configFields: provider.id === 'tavily' ? tavilyFields : [],
           })
         ),
       }),
@@ -195,8 +210,39 @@ function setup(
         message: '已保存',
       })
     },
+    ListConfig: () =>
+      create(ListConfigResponseSchema, { items: [] }),
+    SetConfig: (input) => {
+      configInputs.push({
+        key: input.key ?? '',
+        value: input.value ?? '',
+        clear: input.clear ?? false,
+      })
+      return create(SetConfigResponseSchema, { ok: true, message: '已保存' })
+    },
+    TestWebToolProvider: (input) => {
+      testInputs.push({
+        id: input.id ?? '',
+        query: input.query ?? '',
+        numResults: input.numResults ?? 0,
+      })
+      return create(TestWebToolProviderResponseSchema, {
+        ok: true,
+        message: '测试成功',
+        result: '共享区搜索结果',
+      })
+    },
   })
-  return { client, state, stateInputs, orderInputs, addInputs, removeInputs }
+  return {
+    client,
+    state,
+    stateInputs,
+    orderInputs,
+    addInputs,
+    removeInputs,
+    configInputs,
+    testInputs,
+  }
 }
 
 
@@ -501,5 +547,54 @@ describe('Web 搜索源区域', () => {
     expect(
       screen.getByRole('switch', { name: '启用 Tavily' }),
     ).toBeChecked()
+  })
+
+  it('共享搜索源区每行提供配置与测试入口，配置走 SetConfig、测试显示结果', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { client, configInputs, testInputs } = setup()
+    renderWithClient({ client, children: <WebSearchSourcesSection /> })
+
+    await user.click(
+      await screen.findByRole('button', { name: '配置 Tavily' })
+    )
+    const configDialog = await screen.findByRole('dialog', {
+      name: 'Tavily 的配置',
+    })
+    expect(
+      within(configDialog).getByText('Tavily API KEY')
+    ).toBeInTheDocument()
+    const secretRow = within(configDialog)
+      .getByText('Tavily API KEY')
+      .closest('tr')!
+    await user.click(within(secretRow).getByRole('button', { name: '改' }))
+    const editDialog = await screen.findByRole('dialog')
+    await user.type(
+      within(editDialog).getByLabelText('新值'),
+      'sk-TESTONLY0000000000' // privacy:allow — 编造的样例
+    )
+    await user.click(within(editDialog).getByRole('button', { name: '保存' }))
+    await waitFor(() => {
+      expect(configInputs).toEqual([
+        {
+          key: 'WEB_TOOLS_TAVILY_API_KEY',
+          value: 'sk-TESTONLY0000000000', // privacy:allow — 编造的样例
+          clear: false,
+        },
+      ])
+    })
+    await user.click(
+      within(configDialog).getByRole('button', { name: '取消' })
+    )
+
+    await user.click(screen.getByRole('button', { name: '测试 Tavily' }))
+    const testDialog = await screen.findByRole('dialog', { name: '测试 Tavily' })
+    await user.type(within(testDialog).getByLabelText('关键词'), '合成关键词')
+    await user.click(within(testDialog).getByRole('button', { name: '测试' }))
+    await waitFor(() => {
+      expect(testInputs).toEqual([
+        { id: 'tavily', query: '合成关键词', numResults: 0 },
+      ])
+    })
+    expect(within(testDialog).getByText('共享区搜索结果')).toBeInTheDocument()
   })
 })

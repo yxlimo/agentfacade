@@ -21,11 +21,13 @@ export type CacheKeepSession = {
   nextHeartbeatAt: CacheKeepTimestamp
   lastError: string | null | undefined
 }
-
 export type CacheKeepResponse = {
   sessions: CacheKeepSession[]
+  /** 服务端会话总数；旧响应没给时退回当前页条数。 */
+  total: number
+  /** 服务端完整保持集合（可含当前页之外的会话）；旧响应按当前页 kept 推。 */
+  keptSessionIds: string[]
 }
-
 export class CacheKeepHttpError extends Error {
   readonly status: number
 
@@ -68,40 +70,61 @@ async function errorTextOf(response: Response): Promise<string> {
 }
 
 function normalizeSessions(data: unknown): CacheKeepResponse {
-  if (!data || typeof data !== 'object') return { sessions: [] }
-  const raw = (data as Record<string, unknown>).sessions
-  if (!Array.isArray(raw)) return { sessions: [] }
-  const sessions: CacheKeepSession[] = []
-  for (const item of raw) {
-    if (!item || typeof item !== 'object') continue
-    const row = item as Record<string, unknown>
-    const sessionId = typeof row.sessionId === 'string' ? row.sessionId : ''
-    if (!sessionId) continue
-    sessions.push({
-      sessionId,
-      title: typeof row.title === 'string' ? row.title : '',
-      model: typeof row.model === 'string' ? row.model : '',
-      updatedAt: (row.updatedAt as CacheKeepTimestamp) ?? null,
-      kept: row.kept === true,
-      lastHeartbeatAt: (row.lastHeartbeatAt as CacheKeepTimestamp) ?? null,
-      nextHeartbeatAt: (row.nextHeartbeatAt as CacheKeepTimestamp) ?? null,
-      lastError:
-        typeof row.lastError === 'string' && row.lastError.trim()
-          ? row.lastError
-          : null,
-    })
+  if (!data || typeof data !== 'object') {
+    return { sessions: [], total: 0, keptSessionIds: [] }
   }
-  return { sessions }
+  const record = data as Record<string, unknown>
+  const raw = record.sessions
+  const sessions: CacheKeepSession[] = []
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue
+      const row = item as Record<string, unknown>
+      const sessionId = typeof row.sessionId === 'string' ? row.sessionId : ''
+      if (!sessionId) continue
+      sessions.push({
+        sessionId,
+        title: typeof row.title === 'string' ? row.title : '',
+        model: typeof row.model === 'string' ? row.model : '',
+        updatedAt: (row.updatedAt as CacheKeepTimestamp) ?? null,
+        kept: row.kept === true,
+        lastHeartbeatAt: (row.lastHeartbeatAt as CacheKeepTimestamp) ?? null,
+        nextHeartbeatAt: (row.nextHeartbeatAt as CacheKeepTimestamp) ?? null,
+        lastError:
+          typeof row.lastError === 'string' && row.lastError.trim()
+            ? row.lastError
+            : null,
+      })
+    }
+  }
+  const total =
+    typeof record.total === 'number' && Number.isFinite(record.total)
+      ? record.total
+      : sessions.length
+  const keptSessionIds = Array.isArray(record.keptSessionIds)
+    ? record.keptSessionIds.filter(
+        (id): id is string => typeof id === 'string' && id !== ''
+      )
+    : sessions.filter((s) => s.kept).map((s) => s.sessionId)
+  return { sessions, total, keptSessionIds }
 }
 
-/** GET /admin/chat/cache-keep：最近会话与服务端保持集合。 */
+export const CACHE_KEEP_DEFAULT_PAGE_SIZE = 20
+
+/** GET /admin/chat/cache-keep：一页会话与服务端完整保持集合。 */
 export async function getCacheKeepSessions(
+  input: { limit?: number; offset?: number } = {},
   fetchImpl: typeof fetch = fetch
 ): Promise<CacheKeepResponse> {
-  const response = await fetchImpl(`${baseUrl}/admin/chat/cache-keep`, {
-    method: 'GET',
-    headers: authHeaders(),
-  })
+  const limit = input.limit ?? CACHE_KEEP_DEFAULT_PAGE_SIZE
+  const offset = input.offset ?? 0
+  const response = await fetchImpl(
+    `${baseUrl}/admin/chat/cache-keep?limit=${limit}&offset=${offset}`,
+    {
+      method: 'GET',
+      headers: authHeaders(),
+    }
+  )
   if (!response.ok) {
     throw new CacheKeepHttpError(response.status, await errorTextOf(response))
   }
@@ -124,21 +147,25 @@ export async function postCacheKeepSessions(
   return normalizeSessions(await response.json())
 }
 
-export function useCacheKeepSessions() {
+export function useCacheKeepSessions(input: {
+  limit: number
+  offset: number
+}) {
   return useQuery({
-    queryKey: queryKeys.cacheKeep.all,
-    queryFn: () => getCacheKeepSessions(),
+    queryKey: queryKeys.cacheKeep.page(input.limit, input.offset),
+    queryFn: () => getCacheKeepSessions(input),
   })
 }
 
 export function useSaveCacheKeepSessions(
+  page: { limit: number; offset: number },
   onSaved?: (data: CacheKeepResponse) => void
 ) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (sessionIds: string[]) => postCacheKeepSessions(sessionIds),
     onSuccess: (data) => {
-      queryClient.setQueryData(queryKeys.cacheKeep.all, data)
+      queryClient.setQueryData(queryKeys.cacheKeep.page(page.limit, page.offset), data)
       onSaved?.(data)
       toast.success(i18n.t('cacheKeep.saved'))
     },

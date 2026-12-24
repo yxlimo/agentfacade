@@ -220,4 +220,27 @@ describe('主路由模型的公布数', () => {
     expect(container?.className).toContain('justify-center')
     expect(container?.className).not.toContain('justify-end')
   })
+  it('操作区新增按钮固定宽度，与刷新按钮同排且靠右对齐', async () => {
+    const client = mockAdminClient({
+      ListPublishedModels: () =>
+        create(ListPublishedModelsResponseSchema, { models: [] }),
+    })
+
+    renderWithClient({ client, children: <PublishedModelsPage /> })
+    await screen.findByText('主路由当前公布 0 个（共 0 个）。')
+
+    const add = screen.getByRole('button', { name: '新增' })
+    const row = add.parentElement!
+    const refresh = within(row).getByRole('button', { name: '刷新' })
+
+    expect(add.className).toContain('w-28')
+    expect(row.className).toContain('flex')
+    expect(row.className).toContain('items-center')
+    expect(row).toContainElement(refresh)
+    expect(refresh.className).toContain('size-9')
+    expect(add.className).not.toContain('size-9')
+    // 两个按钮同排右对齐，刷新在新增右侧。
+    expect(add.compareDocumentPosition(refresh) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
 })

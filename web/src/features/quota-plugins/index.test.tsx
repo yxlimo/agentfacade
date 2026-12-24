@@ -510,12 +510,12 @@ describe('插件列表页', () => {
     const sent: { pluginId?: string; state?: PluginState }[] = []
     const { client } = clientOf({
       plugins: [
-        plugin({ id: 'web-tools', label: 'Web 工具', builtin: true }),
+        plugin({ id: 'minimax', label: 'MiniMax Code', builtin: true }),
         plugin({ id: 'qiniu', label: '七牛云资源包' }),
       ],
       items: [
-        configItem('WEB_TOOLS_SEARXNG_URL', '搜索源地址', 'web-tools', {
-          value: 'http://searx.example',
+        configItem('MINIMAX_API_KEY', 'MiniMax Key', 'minimax', {
+          value: 'sk-TESTONLY0000000000', // privacy:allow — 编造的样例
         }),
       ],
       onSetPluginState: (input) => sent.push(input),
@@ -524,11 +524,11 @@ describe('插件列表页', () => {
     renderWithClient({ client, children: <QuotaPluginsPage /> })
 
     const builtinRow = await screen.findByRole('listitem', {
-      name: '插件 Web 工具',
+      name: '插件 MiniMax Code',
     })
     expect(within(builtinRow).getByText('内置')).toBeInTheDocument()
     const builtinSwitch = within(builtinRow).getByRole('switch', {
-      name: 'Web 工具 的开关',
+      name: 'MiniMax Code 的开关',
     })
     expect(builtinSwitch).toBeDisabled()
     expect(builtinSwitch).toHaveAttribute('title', '内置插件不可关闭')
@@ -544,11 +544,29 @@ describe('插件列表页', () => {
     ).toBeEnabled()
 
     await user.click(
-      within(builtinRow).getByRole('button', { name: 'Web 工具 的插件设置' })
+      within(builtinRow).getByRole('button', { name: 'MiniMax Code 的插件设置' })
     )
     const dialog = await screen.findByRole('dialog', {
-      name: 'Web 工具 的插件设置',
+      name: 'MiniMax Code 的插件设置',
     })
-    expect(within(dialog).getByText('搜索源地址')).toBeInTheDocument()
+    expect(within(dialog).getByText('MiniMax Key')).toBeInTheDocument()
+  })
+
+  it('服务端仍返回 web-tools 伪插件时也不在插件列表里显示', async () => {
+    const { client } = clientOf({
+      plugins: [
+        plugin({ id: 'web-tools', label: 'Web 工具', builtin: true }),
+        plugin({ id: 'qiniu', label: '七牛云资源包' }),
+      ],
+      items: [],
+    })
+
+    renderWithClient({ client, children: <QuotaPluginsPage /> })
+
+    expect(await screen.findByText('七牛云资源包')).toBeInTheDocument()
+    expect(screen.queryByText('Web 工具')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('listitem', { name: '插件 Web 工具' })
+    ).not.toBeInTheDocument()
   })
 })

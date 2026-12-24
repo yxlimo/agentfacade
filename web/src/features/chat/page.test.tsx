@@ -1347,25 +1347,33 @@ describe('聊天窗口布局与高度调整', () => {
     const handle = screen.getByTestId('chat-window-resize-handle')
     expect(handle).toHaveAttribute('aria-label', '拖动调整聊天窗口高度')
     expect(handle.className).toContain('cursor-ns-resize')
+    expect(win).toContainElement(handle)
+    expect(handle.parentElement).toBe(win)
+    // 手柄贴住聊天窗口右下角边框，与卡片圆角对齐，不悬浮在输入区里
+    expect(handle.className).toContain('right-0')
+    expect(handle.className).toContain('bottom-0')
+    expect(handle.className).toContain('rounded-br-xl')
+    expect(handle.className).toContain('border-t')
+    expect(handle.className).toContain('border-l')
   })
 
-  it('向上拖动加高、向下拖动减矮，松开后停拖并持久化', async () => {
+  it('向下拖动加高、向上拖动减矮，松开后停拖并持久化', async () => {
     mockRectHeight(600)
     const rendered = renderLayout()
     const win = await screen.findByTestId('chat-window')
     const handle = screen.getByTestId('chat-window-resize-handle')
 
     fireEvent.pointerDown(handle, { clientY: 500, pointerId: 1, pointerType: 'mouse', button: 0 })
-    // 向上拖 100px：高度增加
-    fireEvent.pointerMove(window, { clientY: 400, pointerId: 1 })
+    // 向下拖 100px：高度增加
+    fireEvent.pointerMove(window, { clientY: 600, pointerId: 1 })
     expect(win.style.height).toBe('700px')
     expect(globalThis.localStorage?.getItem(HEIGHT_KEY)).toBe('700')
-    // 同一次拖拽向下移到比起点低 100px：高度减小到 500
-    fireEvent.pointerMove(window, { clientY: 600, pointerId: 1 })
+    // 同一次拖拽向上移到比起点高 100px：高度减小到 500
+    fireEvent.pointerMove(window, { clientY: 400, pointerId: 1 })
     expect(win.style.height).toBe('500px')
     expect(globalThis.localStorage?.getItem(HEIGHT_KEY)).toBe('500')
 
-    fireEvent.pointerUp(window, { clientY: 600, pointerId: 1 })
+    fireEvent.pointerUp(window, { clientY: 400, pointerId: 1 })
     fireEvent.pointerMove(window, { clientY: 300, pointerId: 1 })
     expect(win.style.height).toBe('500px')
 
@@ -1375,17 +1383,17 @@ describe('聊天窗口布局与高度调整', () => {
     expect(await screen.findByTestId('chat-window')).toHaveStyle({ height: '500px' })
   })
 
-  it('键盘上箭头加高、下箭头减矮并持久化', async () => {
+  it('键盘下箭头加高、上箭头减矮并持久化', async () => {
     globalThis.localStorage?.setItem(HEIGHT_KEY, '600')
     renderLayout()
     const win = await screen.findByTestId('chat-window')
     expect(win.style.height).toBe('600px')
     const handle = screen.getByTestId('chat-window-resize-handle')
     handle.focus()
-    fireEvent.keyDown(handle, { key: 'ArrowUp' })
+    fireEvent.keyDown(handle, { key: 'ArrowDown' })
     expect(win.style.height).toBe('632px')
-    fireEvent.keyDown(handle, { key: 'ArrowDown' })
-    fireEvent.keyDown(handle, { key: 'ArrowDown' })
+    fireEvent.keyDown(handle, { key: 'ArrowUp' })
+    fireEvent.keyDown(handle, { key: 'ArrowUp' })
     expect(win.style.height).toBe('568px')
     expect(globalThis.localStorage?.getItem(HEIGHT_KEY)).toBe('568')
   })
@@ -1398,14 +1406,30 @@ describe('聊天窗口布局与高度调整', () => {
     expect(win.className).toContain('h-[clamp(20rem,60vh,44rem)]')
   })
 
-  it('拖到下限时夹住最小 320px', async () => {
+  it('缩到下限时不小于 320px', async () => {
     globalThis.localStorage?.setItem(HEIGHT_KEY, '340')
     renderLayout()
     const win = await screen.findByTestId('chat-window')
-    fireEvent.keyDown(screen.getByTestId('chat-window-resize-handle'), { key: 'ArrowDown' })
+    fireEvent.keyDown(screen.getByTestId('chat-window-resize-handle'), { key: 'ArrowUp' })
     expect(win.style.height).toBe('320px')
-    fireEvent.keyDown(screen.getByTestId('chat-window-resize-handle'), { key: 'ArrowDown' })
+    fireEvent.keyDown(screen.getByTestId('chat-window-resize-handle'), { key: 'ArrowUp' })
     expect(win.style.height).toBe('320px')
     expect(globalThis.localStorage?.getItem(HEIGHT_KEY)).toBe('320')
+  })
+
+  it('关闭会话按钮紧跟会话标签右侧，不靠右对齐', async () => {
+    renderLayout()
+    const bar = await screen.findByTestId('chat-session-bar')
+    const row = bar.firstElementChild
+    const tablist = within(bar).getByRole('tablist')
+    const close = within(bar).getByRole('button', { name: '关闭当前会话' })
+    const newSession = within(bar).getByRole('button', { name: '新对话' })
+    const resume = within(bar).getByRole('button', { name: '恢复会话' })
+
+    expect(row).toContainElement(tablist)
+    expect(tablist.nextElementSibling).toBe(close)
+    expect(close.nextElementSibling).toBe(newSession)
+    expect(newSession.nextElementSibling).toBe(resume)
+    expect(close.className).not.toContain('ml-auto')
   })
 })

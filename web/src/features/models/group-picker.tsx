@@ -5,7 +5,6 @@ import { useUpstreams } from '@/features/upstreams/api'
 import { usePlugins } from '@/features/open-platforms/api'
 import { platformVisibleFor } from '@/lib/server-data'
 import {
-  UPSTREAM_STATE_HINTS,
   isUpstreamReady,
 } from '@/features/upstreams/state'
 import {
@@ -32,10 +31,7 @@ type GroupPickerProps = {
 }
 
 /**
- * 一行里说什么。
- *
- * 能用的上游只说模型数；不能用的把原因带上（冷却中、额度用完……），
- * 免得看着是同一个东西却不知道差别在哪。没有模型时说清楚没有。
+ * 一行只给平台名字和模型数，不附状态提示。
  */
 function optionText(upstream: Upstream): string {
   const label = upstream.label || upstream.id
@@ -45,12 +41,7 @@ function optionText(upstream: Upstream): string {
           count: formatCount(upstream.modelCount),
         })
       : i18n.t('models.optionNoModels')
-  if (isUpstreamReady(upstream.state)) {
-    return i18n.t('models.optionWithModels', { label, models })
-  }
-  const hint =
-    UPSTREAM_STATE_HINTS[upstream.state] ?? i18n.t('models.optionUnavailable')
-  return i18n.t('models.optionUnavailableWithModels', { label, hint, models })
+  return i18n.t('models.optionWithModels', { label, models })
 }
 
 /**

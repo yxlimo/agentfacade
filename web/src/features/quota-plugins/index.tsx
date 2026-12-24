@@ -27,7 +27,7 @@ import {
 import { platformVisibleFor } from '@/lib/server-data'
 
 /**
- * 插件列表页：服务端登记的全部插件，一行一个，带开关。
+ * 插件列表页：服务端登记的插件，一行一个，带开关；web-tools 不是插件，不在这里显示。
  *
  * 每行 Switch 直接改插件 state（OFF/ACTIVE）；成功后失效 plugins/
  * upstreams 两键（失效表在 server-data.ts，这里不手写 key）。
@@ -49,7 +49,10 @@ export function QuotaPluginsPage() {
   /** 展开着的那个插件。 */
   const expandedRows = useSingleExpanded<string>()
   const plugins = useMemo(
-    () => pluginsQuery.data?.plugins ?? [],
+    () =>
+      (pluginsQuery.data?.plugins ?? []).filter(
+        (plugin) => plugin.id !== 'web-tools'
+      ),
     [pluginsQuery.data]
   )
   const platforms = useMemo(

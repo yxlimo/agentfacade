@@ -5,9 +5,7 @@ import { create } from '@bufbuild/protobuf'
 import { Pencil, Play, Plus, Square, Trash2 } from 'lucide-react'
 import {
   PublishedModelSchema,
-  TargetBlocker,
   type PublishedModel,
-  type PublishedTarget,
 } from '@/gen/agentfacade/admin/v1/admin_pb'
 import { PageShell } from '@/components/layout/page-shell'
 import {
@@ -17,6 +15,7 @@ import {
 } from '@/components/async-state'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { RefreshButton } from '@/components/layout/refresh-button'
 import {
   Card,
   CardContent,
@@ -50,10 +49,8 @@ import {
 import { UNPUBLISHED_REASON_LABELS } from '@/features/upstreams/state'
 import { UnpublishedReason } from '@/gen/agentfacade/admin/v1/admin_pb'
 import { ModelDialog } from '@/features/models/model-dialog'
-import { cooldownReasonLabel } from '@/features/upstreams/provider-accounts'
 import {
   formatCount,
-  formatLocalMoment,
   formatTokenCount,
 } from '@/lib/format'
 
@@ -82,51 +79,6 @@ function targetLabel(target: { groupName: string; upstreamModel: string; targetM
 }
 
 
-/**
- * 模型目标上「为什么接不了」那一句。
- *
- * blocker 是枚举，句子在这里按语言渲染；只有冷却/额度这几种才有回复时刻和机器词，
- * 机器词跟平台行共用同一份映射。
- */
-function targetBlockerReason(target: PublishedTarget, t: TFunction): string {
-  switch (target.blocker) {
-    case TargetBlocker.UPSTREAM_DISABLED:
-      return t('models.blockerUpstreamDisabled')
-    case TargetBlocker.NO_CREDENTIAL:
-      return t('models.blockerNoCredential')
-    case TargetBlocker.CREDENTIAL_EXPIRED:
-      return t('models.blockerCredentialExpired')
-    case TargetBlocker.CREDENTIAL_REJECTED:
-      return t('models.blockerCredentialRejected')
-    case TargetBlocker.OUT_OF_CREDITS:
-    case TargetBlocker.COOLING: {
-      let reason = t(
-        target.blocker === TargetBlocker.COOLING
-          ? 'models.blockerCooling'
-          : 'models.blockerOutOfCredits'
-      )
-      if (target.recoversAtMs > 0n) {
-        reason += t('models.blockerRecoversAt', {
-          time: formatLocalMoment(target.recoversAtMs),
-        })
-      }
-      if (target.blockerReason) {
-        reason += t('upstreams.cooldownReason', {
-          reason: cooldownReasonLabel(target.blockerReason, t),
-        })
-      }
-      return reason
-    }
-    case TargetBlocker.QUEUED:
-      return t('models.blockerQueued')
-    case TargetBlocker.LOGGING_IN:
-      return t('models.blockerLoggingIn')
-    case TargetBlocker.UNKNOWN:
-      return t('models.blockerUnknown')
-    default:
-      return ''
-  }
-}
 
 /**
  *
@@ -233,10 +185,13 @@ export function PublishedModelsPage() {
       title={t('models.pageTitle')}
       description={t('models.pageDescription')}
       actions={
-        <Button onClick={openCreate}>
-          <Plus />
-          {t('models.add')}
-        </Button>
+        <div className='flex items-center gap-2'>
+          <Button onClick={openCreate} className='w-28'>
+            <Plus />
+            {t('models.add')}
+          </Button>
+          <RefreshButton />
+        </div>
       }
     >
       <Card>
@@ -362,46 +317,25 @@ export function PublishedModelsPage() {
                           </div>
                         ) : null}
                         {model.targets.length === 0 ? null : (
-                          model.targets.map((target) => {
-                            const blockerReason = targetBlockerReason(target, t)
-                            return (
+                          model.targets.map((target) => (
                             <div
                               key={`${target.groupName}-${target.upstreamModel}-${target.targetModel}`}
-                              className='grid gap-0.5'
                             >
-                              <div className='flex min-w-0 items-center gap-1'>
-                                <span
-                                  className={[
-                                    'min-w-0 flex-1 font-mono text-xs break-all',
-                                    // 当前目标只靠颜色认：文字标记一律不要。
-                                    target.current
-                                      ? 'text-emerald-600 dark:text-emerald-400'
-                                      : target.blocked
-                                        ? 'text-red-600 dark:text-red-400'
-                                        : '',
-                                  ].join(' ')}
-                                  title={target.blocked && blockerReason ? blockerReason : undefined}
-                                >
-                                  {targetLabel(target, t)}
-                                </span>
-                              </div>
-                              <span className='text-xs text-muted-foreground'>
-                                {[
-                                  !target.enabled
-                                    ? t('models.targetDisabled')
-                                    : '',
-                                  target.blocked && target.recoversAtMs > 0n
-                                    ? t('models.recoversAt', {
-                                        at: formatLocalMoment(target.recoversAtMs),
-                                      })
-                                    : '',
-                                ]
-                                  .filter(Boolean)
-                                  .join(' ')}
+                              <span
+                                className={[
+                                  'min-w-0 flex-1 font-mono text-xs break-all',
+                                  // 当前目标只靠颜色认：文字标记一律不要。
+                                  target.current
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : target.blocked
+                                      ? 'text-red-600 dark:text-red-400'
+                                      : '',
+                                ].join(' ')}
+                              >
+                                {targetLabel(target, t)}
                               </span>
                             </div>
-                            )
-                          })
+                          ))
                         )}
                       </div>
                     </TableCell>

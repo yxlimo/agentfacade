@@ -155,14 +155,6 @@ export function UsageTable({
         ),
       },
       {
-        id: 'agentName',
-        accessorKey: 'agentName',
-        header: t('usage.headerAgentName'),
-        cell: ({ row }) => (
-          <span className='text-xs'>{row.original.agentName || '—'}</span>
-        ),
-      },
-      {
         id: 'tokens',
         header: t('usage.headerTokens'),
         cell: ({ row }) => (

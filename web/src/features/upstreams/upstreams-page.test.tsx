@@ -414,8 +414,8 @@ describe('上游页的平台列表', () => {
     const selectedActionCell = within(expandedRow).getAllByRole('cell').slice(-1)[0]
     expect(selectedActionCell.className).toContain('bg-inherit')
     const detailRow = screen
-      .getByText(/每日签到/)
-      .closest('tr') as HTMLElement
+      .getByText('账号')
+      .closest('[data-slot="table-expanded-row"]') as HTMLElement
     expect(detailRow.className).toContain(
       'bg-[color-mix(in_oklab,var(--muted)_30%,var(--card))]'
     )

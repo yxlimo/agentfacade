@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PageShell } from '@/components/layout/page-shell'
 import {
@@ -26,11 +26,19 @@ import {
 } from '@/components/ui/table'
 import { formatDateTime } from '@/lib/format'
 import {
+  CACHE_KEEP_DEFAULT_PAGE_SIZE,
   useCacheKeepSessions,
   useSaveCacheKeepSessions,
   type CacheKeepSession,
   type CacheKeepTimestamp,
 } from './api'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 
 /** 后端时刻可能是 ISO 字符串也可能是毫秒数：能解析成时刻就格式化，解析不了原样给。 */
 function formatTime(value: CacheKeepTimestamp): string {
@@ -48,19 +56,34 @@ function sameIdSet(a: readonly string[], b: readonly string[]): boolean {
 
 export function CacheKeepPage() {
   const { t } = useTranslation()
-  const query = useCacheKeepSessions()
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(CACHE_KEEP_DEFAULT_PAGE_SIZE)
+  const offset = (page - 1) * pageSize
+  const query = useCacheKeepSessions({ limit: pageSize, offset })
   const sessions = useMemo(() => query.data?.sessions ?? [], [query.data])
+  const total = query.data?.total ?? sessions.length
   const serverKeptIds = useMemo(
-    () => sessions.filter((s) => s.kept).map((s) => s.sessionId),
-    [sessions]
+    () =>
+      query.data?.keptSessionIds ??
+      sessions.filter((s) => s.kept).map((s) => s.sessionId),
+    [query.data, sessions]
   )
-  // 草稿为 null 表示没动过：勾选状态直接读服务端那份， refetch 后也跟着走。
+  // 草稿是完整保持集合：跨页勾选不丢，保存交全量 keptSessionIds ∪ 改动。
   const [draft, setDraft] = useState<string[] | null>(null)
-  const save = useSaveCacheKeepSessions(() => setDraft(null))
+  const save = useSaveCacheKeepSessions(
+    { limit: pageSize, offset },
+    () => setDraft(null)
+  )
 
   const selectedIds = draft ?? serverKeptIds
   const selected = useMemo(() => new Set(selectedIds), [selectedIds])
   const dirty = !sameIdSet(selectedIds, serverKeptIds)
+
+  useEffect(() => {
+    if (!query.isPending && !query.isError && page > 1 && sessions.length === 0) {
+      setPage(1)
+    }
+  }, [query.isPending, query.isError, page, sessions.length])
 
   const toggle = (sessionId: string, checked: boolean) => {
     const next = new Set(selected)
@@ -69,14 +92,20 @@ export function CacheKeepPage() {
     } else {
       next.delete(sessionId)
     }
-    // 按服务端列表的顺序交，请求体稳定可预期。
-    setDraft(sessions.filter((s) => next.has(s.sessionId)).map((s) => s.sessionId))
+    // 按服务端保持集合的顺序交，新增的排在后面，请求体稳定可预期。
+    const ordered = serverKeptIds.filter((id) => next.has(id))
+    for (const id of next) {
+      if (!serverKeptIds.includes(id)) ordered.push(id)
+    }
+    setDraft(ordered)
   }
 
   const handleSave = () => {
     if (!dirty || save.isPending) return
     save.mutate(selectedIds)
   }
+
+  const totalPages = Math.max(1, Math.ceil(total / pageSize))
 
   return (
     <PageShell
@@ -106,7 +135,7 @@ export function CacheKeepPage() {
         <LoadingState label={t('cacheKeep.loading')} />
       ) : query.isError ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-      ) : sessions.length === 0 ? (
+      ) : total === 0 ? (
         <EmptyState
           title={t('cacheKeep.empty')}
           description={t('cacheKeep.emptyHint')}
@@ -153,6 +182,57 @@ export function CacheKeepPage() {
                 ))}
               </TableBody>
             </Table>
+            <div className='flex flex-wrap items-center justify-between gap-2 pt-2 text-sm'>
+              <div className='flex items-center gap-2'>
+                <Select
+                  value={`${pageSize}`}
+                  onValueChange={(value) => {
+                    setPageSize(Number(value))
+                    setPage(1)
+                  }}
+                >
+                  <SelectTrigger
+                    className='h-8 w-17.5'
+                    aria-label={t('cacheKeep.pageSize')}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent side='top'>
+                    {[20, 50, 100].map((size) => (
+                      <SelectItem key={size} value={`${size}`}>
+                        {size}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <span className='hidden sm:block'>
+                  {t('cacheKeep.pageSize')}
+                </span>
+              </div>
+              <div className='flex items-center gap-2'>
+                <span className='whitespace-nowrap text-sm font-medium'>
+                  {t('table.pageInfo', { current: page, total: totalPages })}
+                </span>
+                <Button
+                  variant='outline'
+                  size='sm'
+                  disabled={page <= 1 || query.isPending}
+                  onClick={() => setPage((current) => Math.max(1, current - 1))}
+                >
+                  {t('cacheKeep.prevPage')}
+                </Button>
+                <Button
+                  variant='outline'
+                  size='sm'
+                  disabled={page >= totalPages || query.isPending}
+                  onClick={() =>
+                    setPage((current) => Math.min(totalPages, current + 1))
+                  }
+                >
+                  {t('cacheKeep.nextPage')}
+                </Button>
+              </div>
+            </div>
           </CardContent>
         </Card>
       )}

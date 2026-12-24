@@ -92,17 +92,18 @@ describe('上游组下拉', () => {
     ).toBeInTheDocument()
 
     // 能用的排在前面。主路由是平台下拉里的特殊选项，排在最前面。
+    // 能用的排在前面。主路由是平台下拉里的特殊选项，排在最前面。
     const options = screen.getAllByRole('option')
     expect(options.map((option) => option.textContent)).toEqual([
       '主路由',
       'Qoder 全球区（6 个模型）',
       'TokenRhythm（2 个模型）',
-      'Qoder 中国区（开关关着，没有模型）',
-      'WorkBuddy 中国区（未登录，没有模型）',
+      'Qoder 中国区（没有模型）',
+      'WorkBuddy 中国区（没有模型）',
     ])
   })
 
-  it('行里说清楚为什么现在不能选', async () => {
+  it('平台名称不带状态提示，只给名字和模型数', async () => {
     const user = userEvent.setup({ delay: null })
     const client = mockAdminClient({
       ListUpstreams: () =>
@@ -133,14 +134,14 @@ describe('上游组下拉', () => {
 
     expect(
       await screen.findByRole('option', { name: /Sensenova/ })
-    ).toHaveTextContent('Sensenova（正在冷却，3 个模型）')
+    ).toHaveTextContent('Sensenova（3 个模型）')
     expect(
       screen.getByRole('option', { name: /TokenRhythm/ })
-    ).toHaveTextContent('TokenRhythm（额度用完了，1 个模型）')
-    // 能用的那一行还是老样子。
+    ).toHaveTextContent('TokenRhythm（1 个模型）')
     expect(
       screen.getByRole('option', { name: /Qoder 全球区/ })
     ).toHaveTextContent('Qoder 全球区（6 个模型）')
+    expect(screen.queryByText(/额度用完了|正在冷却/)).not.toBeInTheDocument()
   })
 
   it('不能用的上游也选得到', async () => {
@@ -208,7 +209,7 @@ describe('上游组下拉', () => {
 
     expect(
       await screen.findByRole('option', { name: /Sensenova/ })
-    ).toHaveTextContent('Sensenova（正在冷却，没有模型）')
+    ).toHaveTextContent('Sensenova（没有模型）')
     expect(
       screen.getByRole('option', { name: /InternAI/ })
     ).toHaveTextContent('InternAI（没有模型）')

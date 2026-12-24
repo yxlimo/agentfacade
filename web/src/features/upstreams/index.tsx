@@ -65,8 +65,6 @@ import {
   type UpdatePlatformSubmit,
 } from '@/features/open-platforms/platform-dialog'
 import { PlatformModelsButton } from '@/features/open-platforms/models-dialog'
-import { useBenefitStatus, useRunBenefitNow } from '@/features/upstreams/benefits'
-import { BenefitsPanel } from '@/features/upstreams/benefits-panel'
 import { ProviderAccounts } from '@/features/upstreams/provider-accounts'
 import { accountDisplayName } from '@/features/upstreams/account-name'
 import { ProviderPolicySelect } from '@/features/upstreams/provider-policy'
@@ -94,7 +92,6 @@ import { LoginDialog } from '@/features/login/login-dialog'
 import {
   UpstreamState,
   type Account,
-  type RunBenefitNowResponse,
   type Upstream,
 } from '@/gen/agentfacade/admin/v1/admin_pb'
 import { formatLocalMoment } from '@/lib/format'
@@ -151,11 +148,6 @@ export function UpstreamsPage() {
     updatePlatform.reset()
     setEditingPlatform(upstream)
   }
-  /** 刚才那次签到的结果：签到是全局的，结果留在页面上，换个平台也还在。 */
-  const [runResult, setRunResult] = useState<RunBenefitNowResponse | null>(null)
-  // 签到状态是所有账号一份的：展开了才去取，没展开不费那个请求。
-  const benefits = useBenefitStatus({ enabled: expandedRows.expanded !== null })
-  const runBenefit = useRunBenefitNow()
 
   // 正在改的是哪一个：用 mutation 的 variables 判断，不用自己存一份 busy ——
   // 两个账号一起点的时候，后一个的 finally 会把前一个的 busy 清掉。
@@ -508,23 +500,6 @@ export function UpstreamsPage() {
                         <TableExpandedRow>
                           <TableCell colSpan={5} className='p-0'>
                             <div {...contentProps} className='grid gap-4 p-4'>
-                              {/* 签到是账号的事，但跟账号表不是一回事：
-                                  单独一块，不占账号表的一列。 */}
-                              <BenefitsPanel
-                                accounts={upstream.accounts}
-                                benefits={benefits.data?.benefits ?? []}
-                                loading={benefits.isPending}
-                                error={benefits.error}
-                                running={runBenefit.isPending}
-                                runResult={runResult}
-                                onRun={() =>
-                                  runBenefit.mutate(undefined, {
-                                    onSuccess: (result) =>
-                                      setRunResult(result),
-                                  })
-                                }
-                                onRetry={() => void benefits.refetch()}
-                              />
                               <ProviderAccounts
                                 canLogin={
                                   platformPluginFacts(upstream, allPlugins).canLogin

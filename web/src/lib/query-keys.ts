@@ -113,5 +113,7 @@ export const queryKeys = {
   /** 缓存保持的会话清单：服务端那一份保持集合与心跳状态。 */
   cacheKeep: {
     all: ['chat-cache-keep'] as const,
+    page: (limit: number, offset: number) =>
+      ['chat-cache-keep', limit, offset] as const,
   },
 } as const

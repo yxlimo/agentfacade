@@ -158,7 +158,7 @@ export function UsagePage() {
             <DaySeries buckets={summary.data?.byDay ?? []} />
           </div>
 
-          <div className='grid gap-4 lg:grid-cols-2'>
+          <div className='grid gap-4 lg:grid-cols-3'>
             {/* 会话太多，只列用得最多的那几个。 */}
             <BreakdownCard
               title={t('usage.bySession')}
@@ -171,13 +171,6 @@ export function UsagePage() {
               buckets={parentSession.shown}
               total={parentSession.total}
             />
-          </div>
-
-          <div className='grid gap-4 lg:grid-cols-2'>
-            <BreakdownCard
-              title={t('usage.byAgentName')}
-              buckets={summary.data?.byAgentName ?? []}
-            />
             <BreakdownCard
               title={t('usage.bySubagent')}
               buckets={subagent.shown}
@@ -186,7 +179,6 @@ export function UsagePage() {
           </div>
         </>
       )}
-
       <Card>
         <CardHeader>
           <CardTitle className='text-base'>{t('usage.events')}</CardTitle>
