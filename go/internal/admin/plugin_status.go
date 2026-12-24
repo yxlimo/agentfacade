@@ -25,13 +25,20 @@ var platformPluginKnownCapabilities = []string{
 // loaded plugin registered under that platform id. It is the Go counterpart of
 // TS pluginViewOf/platformPluginOf: no manifest match means nil (the panel must
 // not see a fabricated "all missing" status).
-func (s *service) pluginStatusOf(platformID string) *adminv1.PluginStatus {
+func (s *service) pluginStatusOf(platformID, pluginID string) *adminv1.PluginStatus {
 	if s == nil || s.deps.Plugins == nil || platformID == "" {
 		return nil
 	}
+	// The owning plugin resolves through the row's plugin_id first
+	// (one plugin backs many rows); the platform-id-as-plugin-id match
+	// keeps pre-decoupling rows working.
+	wantID := pluginID
+	if wantID == "" {
+		wantID = platformID
+	}
 	var found *pluginrt.Plugin
 	for _, pl := range s.deps.Plugins.List() {
-		if pl.Manifest.ID == platformID {
+		if pl.Manifest.ID == wantID {
 			p := pl
 			found = &p
 			break
@@ -43,16 +50,16 @@ func (s *service) pluginStatusOf(platformID string) *adminv1.PluginStatus {
 
 	got := map[string]bool{}
 	m := found.Manifest
-	if m.Kind != "" {
+	if len(m.Platforms) > 0 {
 		got["kind"] = true
 	}
 	if len(m.ConfigGroups) > 0 {
 		got["configGroups"] = true
 	}
-	if m.Login != "" {
+	if m.LoginForKind("") != "" {
 		got["login"] = true
 	}
-	for _, c := range s.deps.Plugins.CapabilitiesOf(platformID) {
+	for _, c := range s.deps.Plugins.CapabilitiesOf(wantID) {
 		switch c {
 		case pluginrt.CapForward:
 			got["forward"] = true
@@ -66,11 +73,11 @@ func (s *service) pluginStatusOf(platformID string) *adminv1.PluginStatus {
 	}
 
 	state := found.State
-	if st, ok := s.deps.Plugins.PluginStateOf(platformID); ok {
+	if st, ok := s.deps.Plugins.PluginStateOf(wantID); ok {
 		state = st
 	}
 	out := &adminv1.PluginStatus{
-		Id:         platformID,
+		Id:         wantID,
 		Registered: []string{},
 		Missing:    []string{},
 		State:      pluginStateToProto(string(state)),

@@ -16,12 +16,12 @@ type HostPluginOps struct {
 func pluginSnapshotOf(p pluginrt.Plugin) PluginSnapshot {
 	snap := PluginSnapshot{
 		ID:    p.Manifest.ID,
-		Label: p.Manifest.Label,
+		Label: p.Manifest.DisplayLabel(),
 		State: string(p.State),
 		Path:  p.Path,
 		API:   p.Manifest.API,
-		Kind:  p.Manifest.Kind,
-		Login: p.Manifest.Login,
+		Kind:  p.Manifest.FirstKind(),
+		Login: p.Manifest.LoginForKind(""),
 	}
 	if p.Err != nil {
 		snap.Error = p.Err.Error()

@@ -42,60 +42,80 @@ func (s *service) pluginManifests() []pluginrt.Manifest {
 }
 
 // kindOfMergedRow resolves the kind word for an account/platform row:
-// row kind first, then the owning plugin manifest's kind. No static
-// preset table.
+// row kind first, then the owning plugin manifest's first entry kind.
 func (s *service) kindOfMergedRow(platformID, rowKind string) string {
 	if k := strings.ToLower(strings.TrimSpace(rowKind)); k != "" {
 		return k
 	}
 	if m, ok := s.manifestForPlatform(platformID); ok {
-		return strings.ToLower(strings.TrimSpace(m.Kind))
+		return m.FirstKind()
 	}
 	return ""
 }
 
-// inferWithForRow resolves a row's credential source from its owning plugin
-// manifest (inferWith), falling back to the legacy kind table only when no
-// plugin owns the row.
+// inferWithForRow resolves a row's credential source from its owning
+// plugin: the platform entry matching the row kind first, then the
+// manifest-level fallbacks. Empty when no plugin owns the row.
 func (s *service) inferWithForRow(row store.ProviderRow) string {
-	if m, ok := s.manifestForPlatform(row.Platform); ok {
-		if v := strings.ToLower(strings.TrimSpace(m.InferWith)); v != "" {
-			return v
-		}
+	ownerID := strings.TrimSpace(row.PluginID)
+	if ownerID == "" && len(row.PluginIDs) > 0 {
+		ownerID = row.PluginIDs[0]
 	}
-	for _, id := range row.PluginIDs {
-		if m, ok := s.manifestForPluginID(id); ok {
-			if v := strings.ToLower(strings.TrimSpace(m.InferWith)); v != "" {
-				return v
-			}
+	if ownerID == "" {
+		ownerID = row.Platform
+	}
+	if m, ok := s.manifestForPluginID(ownerID); ok {
+		if v := strings.TrimSpace(m.InferWithForKind(row.Kind)); v != "" {
+			return strings.ToLower(v)
 		}
 	}
 	return ""
 }
 
-// isPluginKind reports whether a kind belongs to a loaded plugin manifest
-// (any plugin source). The old hardcoded simulated-kind map is retired;
-// built-in dialect kinds stay in creatableKinds.
+// isPluginKind reports whether a kind belongs to a loaded plugin
+// manifest's platforms[] entries (any plugin source).
 func (s *service) isPluginKind(kind string) bool {
 	kind = strings.ToLower(strings.TrimSpace(kind))
 	if kind == "" {
 		return false
 	}
 	for _, m := range s.pluginManifests() {
-		if strings.ToLower(strings.TrimSpace(m.Kind)) == kind {
+		if _, ok := m.PlatformEntryForKind(kind); ok {
 			return true
 		}
 	}
 	return false
 }
 
+// pluginsOfKind returns the manifests declaring a platforms[] entry for
+// kind.
 func (s *service) pluginsOfKind(kind string) []pluginrt.Manifest {
 	kind = strings.ToLower(strings.TrimSpace(kind))
 	var out []pluginrt.Manifest
 	for _, m := range s.pluginManifests() {
-		if strings.ToLower(strings.TrimSpace(m.Kind)) == kind {
+		if _, ok := m.PlatformEntryForKind(kind); ok {
 			out = append(out, m)
 		}
 	}
 	return out
+}
+
+// enabledPlatformEntry finds the platforms[] entry for kind declared by
+// an enabled (active-state) plugin, with its owning plugin id. A kind
+// no enabled plugin declares cannot create a platform row.
+func (s *service) enabledPlatformEntry(kind string) (pluginrt.PlatformEntry, string, bool) {
+	if s == nil || s.deps.Plugins == nil {
+		return pluginrt.PlatformEntry{}, "", false
+	}
+	for _, p := range s.deps.Plugins.List() {
+		entry, ok := p.Manifest.PlatformEntryForKind(kind)
+		if !ok {
+			continue
+		}
+		if st, known := s.deps.Plugins.PluginStateOf(p.Manifest.ID); known && st != pluginrt.StateActive {
+			continue
+		}
+		return entry, p.Manifest.ID, true
+	}
+	return pluginrt.PlatformEntry{}, "", false
 }

@@ -895,8 +895,8 @@ func (s *service) SetProviderKeys(
 		// convention): resolve the kind through the loaded plugin manifest
 		// or the platform row itself.
 		if m, ok := s.manifestForPlatform(upstreamID); ok {
-			kind, platformID = strings.ToLower(strings.TrimSpace(m.Kind)), m.ID
-			infer = strings.ToLower(strings.TrimSpace(m.InferWith))
+			kind, platformID = m.FirstKind(), m.ID
+			infer = strings.ToLower(strings.TrimSpace(m.InferWithForKind(kind)))
 		} else if prow, ok2, err2 := st.GetPlatform(ctx, upstreamID); err2 != nil {
 			return nil, connect.NewError(connect.CodeInternal, err2)
 		} else if ok2 {
@@ -1216,7 +1216,7 @@ func (s *service) callPluginCredential(
 	}
 	found := false
 	for _, p := range s.deps.Plugins.List() {
-		if p.Manifest.Kind == pluginID || p.Manifest.ID == pluginID {
+		if _, isEntry := p.Manifest.PlatformEntryForKind(pluginID); isEntry || p.Manifest.ID == pluginID {
 			found = true
 			break
 		}

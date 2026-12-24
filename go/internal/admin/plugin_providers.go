@@ -57,28 +57,44 @@ func (s *service) allSearchProviderDescriptors() []webaccess.ProviderDescriptor 
 // provider or by another active webSearch plugin. The plugin itself is
 // excluded so re-enabling an active plugin stays idempotent.
 func (s *service) webSearchProviderConflict(pluginID string, manifest pluginrt.Manifest) (string, bool) {
-	if manifest.WebSearch == nil || manifest.WebSearch.ID == "" {
+	if len(manifest.WebProviders) == 0 {
 		return "", false
 	}
-	providerID := manifest.WebSearch.ID
+	builtin := map[string]bool{}
 	for _, d := range webaccess.SearchProviderDescriptors() {
-		if d.ID == providerID {
-			return providerID, true
-		}
+		builtin[d.ID] = true
 	}
-	if s.deps.Plugins == nil {
+	providerID := ""
+	for _, ws := range manifest.WebProviders {
+		if builtin[ws.ID] {
+			return ws.ID, true
+		}
+		providerID = ws.ID
+	}
+	if s.deps.Plugins == nil || providerID == "" {
 		return providerID, false
 	}
+	ids := map[string]bool{}
+	for _, ws := range manifest.WebProviders {
+		ids[ws.ID] = true
+	}
 	for _, cand := range s.deps.Plugins.List() {
-		if cand.Manifest.ID == pluginID || cand.Manifest.WebSearch == nil || cand.Manifest.WebSearch.ID != providerID {
+		if cand.Manifest.ID == pluginID || cand.State != pluginrt.StateActive {
 			continue
 		}
-		if cand.State != pluginrt.StateActive {
+		conflict := ""
+		for _, ws := range cand.Manifest.WebProviders {
+			if ids[ws.ID] {
+				conflict = ws.ID
+				break
+			}
+		}
+		if conflict == "" {
 			continue
 		}
 		for _, c := range s.deps.Plugins.CapabilitiesOf(cand.Manifest.ID) {
 			if c == pluginrt.CapWebSearch {
-				return providerID, true
+				return conflict, true
 			}
 		}
 	}

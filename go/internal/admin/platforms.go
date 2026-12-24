@@ -95,6 +95,8 @@ const (
 	codePlatformKindUnknown         = "PLATFORM_KIND_UNKNOWN"           // InvalidArgument
 	codePlatformKindNotCreatable    = "PLATFORM_KIND_NOT_CREATABLE"     // FailedPrecondition
 	codePlatformKindFixed           = "PLATFORM_KIND_FIXED"             // FailedPrecondition
+	codePlatformKindInvalid         = "PLATFORM_KIND_INVALID"           // InvalidArgument
+	codePlatformBaseInUse           = "PLATFORM_BASE_IN_USE"            // FailedPrecondition
 	codePlatformNotFound            = "PLATFORM_NOT_FOUND"              // NotFound
 	codePlatformWriteFailed         = "PLATFORM_WRITE_FAILED"           // Internal
 	codePlatformHeadersInvalid      = "PLATFORM_HEADERS_INVALID"        // InvalidArgument
@@ -112,11 +114,7 @@ func platErr(codeName string, cc connect.Code, detail string) error {
 
 // ── kind catalog (platform-catalog.ts) ──
 
-const openPlatformKindName = "openai" // TS OPEN_PLATFORM_KIND_NAME
-
-// creatableKinds is PLATFORM_KIND_OPTIONS: the three dialect kinds a
-// panel may create by hand. Simulated-client kinds go through presets.
-var creatableKinds = []string{"openai", "anthropic", "responses"}
+const openPlatformKindName = "api" // the open api platform kind word
 
 var reservedPlatformIDs = map[string]bool{
 	"v1": true, "admin": true, "health": true, "healthz": true, "metrics": true,
@@ -286,6 +284,9 @@ func platformToProto(r store.PlatformRow) *adminv1.OpenPlatform {
 		Models:            append([]string(nil), models.Items...),
 		ModelsFetchedAtMs: models.FetchedAt,
 		Kind:              r.Kind,
+		Bases:             r.Bases,
+		DefaultProtocol:   r.DefaultProtocol,
+		Enabled:           r.Enabled,
 	}
 	for _, t := range parseStoredHeaders(r.Headers) {
 		out.Headers = append(out.Headers, &adminv1.HeaderTemplate{Name: t.Name, Value: t.Value})
@@ -382,14 +383,29 @@ func modelsURL(mURL, baseURL string) string {
 	return strings.TrimRight(baseURL, "/") + "/models"
 }
 
-func checkCreatableKind(kind string) error {
-	for _, k := range creatableKinds {
-		if k == kind {
-			return nil
+// checkBases validates one protocol->base-url map for an api row:
+// every protocol key names a non-empty protocol and every address is
+// an http(s) URL. The at-least-one and default-in-bases rules live at
+// the callers because plugin rows may legitimately carry no bases.
+func validateBases(bases map[string]string) error {
+	for proto, value := range bases {
+		if strings.TrimSpace(proto) == "" {
+			return platErr(codePlatformBaseURLInvalid, connect.CodeInvalidArgument, "protocol name is empty")
+		}
+		if err := checkBaseURL(strings.TrimSpace(value)); err != nil {
+			return err
 		}
 	}
-	return platErr(codePlatformKindUnknown, connect.CodeInvalidArgument,
-		fmt.Sprintf("no platform kind %s, creatable: %s", kind, strings.Join(creatableKinds, ", ")))
+	return nil
+}
+
+// normalizeBases trims protocol keys and addresses into stored form.
+func normalizeBases(bases map[string]string) map[string]string {
+	out := map[string]string{}
+	for proto, value := range bases {
+		out[strings.TrimSpace(proto)] = strings.TrimRight(strings.TrimSpace(value), "/")
+	}
+	return out
 }
 
 func normalizeBaseURL(value string) string {
@@ -428,50 +444,76 @@ func (s *service) AddPlatform(
 			fmt.Sprintf("platform %s already exists", id))
 	}
 	label := strings.TrimSpace(req.Msg.GetLabel())
-	if label == "" {
-		return nil, platErr(codePlatformLabelMissing, connect.CodeInvalidArgument, "label is empty")
-	}
-	kind := strings.TrimSpace(req.Msg.GetKind())
+	kind := strings.ToLower(strings.TrimSpace(req.Msg.GetKind()))
 	if kind == "" {
 		kind = openPlatformKindName
 	}
 	baseURL := strings.TrimSpace(req.Msg.GetBaseUrl())
 	modelsURLVal := strings.TrimSpace(req.Msg.GetModelsUrl())
-	region := ""
-	if s.isPluginKind(kind) {
-		ps := s.pluginsOfKind(kind)
-		var chosen *pluginrt.Manifest
-		for i := range ps {
-			if ps[i].ID == id {
-				chosen = &ps[i]
-				break
-			}
+	bases := normalizeBases(req.Msg.GetBases())
+	defaultProtocol := strings.TrimSpace(req.Msg.GetDefaultProtocol())
+	pluginID := ""
+	if kind == openPlatformKindName {
+		if label == "" {
+			return nil, platErr(codePlatformLabelMissing, connect.CodeInvalidArgument, "label is empty")
 		}
-		if chosen == nil {
-			ids := make([]string, 0, len(ps))
-			for _, p := range ps {
-				ids = append(ids, p.ID)
-			}
-			if len(ids) == 0 {
-				return nil, platErr(codePlatformKindNotCreatable, connect.CodeFailedPrecondition,
-					fmt.Sprintf("kind %s is created by the internal preset only", kind))
-			}
-			return nil, platErr(codePlatformIDNotPreset, connect.CodeInvalidArgument,
-				fmt.Sprintf("kind %s wants one of %s, got %s", kind, strings.Join(ids, ", "), id))
+		if len(bases) == 0 {
+			return nil, platErr(codePlatformBaseURLMissing, connect.CodeInvalidArgument, "bases is empty: an api platform needs at least one protocol base")
 		}
-		if len(chosen.Regions) > 0 {
-			region = strings.TrimSpace(chosen.Regions[0])
-		}
-		baseURL = ""
-		modelsURLVal = ""
-	} else {
-		if err := checkBaseURL(baseURL); err != nil {
+		if err := validateBases(bases); err != nil {
 			return nil, err
+		}
+		if defaultProtocol == "" {
+			return nil, platErr(codePlatformKindInvalid, connect.CodeInvalidArgument, "default_protocol is required and must name a bases key")
+		}
+		if _, ok := bases[defaultProtocol]; !ok {
+			return nil, platErr(codePlatformKindInvalid, connect.CodeInvalidArgument,
+				fmt.Sprintf("default_protocol %q is not in bases", defaultProtocol))
 		}
 		if err := checkModelsURL(modelsURLVal); err != nil {
 			return nil, err
 		}
-		if err := checkCreatableKind(kind); err != nil {
+		baseURL = bases[defaultProtocol]
+	} else {
+		// Plugin kind: the row must match an enabled plugin's declared
+		// platform entry; label and base_url default from the entry
+		// and stay overridable per row. route_address is independent
+		// of the kind, so one plugin can back many rows.
+		entry, ownerID, found := s.enabledPlatformEntry(kind)
+		if !found {
+			return nil, platErr(codePlatformKindNotCreatable, connect.CodeFailedPrecondition,
+				fmt.Sprintf("kind %s matches no enabled plugin platform entry", kind))
+		}
+		pluginID = ownerID
+		if label == "" {
+			label = strings.TrimSpace(entry.Label)
+		}
+		if label == "" {
+			return nil, platErr(codePlatformLabelMissing, connect.CodeInvalidArgument, "label is empty")
+		}
+		if baseURL == "" {
+			baseURL = strings.TrimSpace(entry.DefaultBaseURL)
+		}
+		if baseURL == "" && len(bases) > 0 && defaultProtocol != "" {
+			baseURL = bases[defaultProtocol]
+		}
+		if baseURL != "" {
+			if err := checkBaseURL(baseURL); err != nil {
+				return nil, err
+			}
+		}
+		if len(bases) > 0 {
+			if err := validateBases(bases); err != nil {
+				return nil, err
+			}
+			if defaultProtocol != "" {
+				if _, ok := bases[defaultProtocol]; !ok {
+					return nil, platErr(codePlatformKindInvalid, connect.CodeInvalidArgument,
+						fmt.Sprintf("default_protocol %q is not in bases", defaultProtocol))
+				}
+			}
+		}
+		if err := checkModelsURL(modelsURLVal); err != nil {
 			return nil, err
 		}
 	}
@@ -482,7 +524,8 @@ func (s *service) AddPlatform(
 	now := time.Now()
 	row := store.PlatformRow{
 		RouteAddress: id, Label: label, BaseURL: normalizeBaseURL(baseURL),
-		Models: emptyModelsJSON(), TraitsFromCommon: true, Kind: kind, Region: region,
+		Models: emptyModelsJSON(), TraitsFromCommon: true, Kind: kind,
+		PluginID: pluginID, Enabled: true, Bases: bases, DefaultProtocol: defaultProtocol,
 		Headers: serializeHeaders(templates), CreatedAt: now, UpdatedAt: now, ModelsURL: modelsURLVal,
 	}
 	if err := st.InsertPlatform(ctx, row); err != nil {
@@ -546,18 +589,20 @@ func (s *service) UpdatePlatform(
 	if t := strings.TrimSpace(req.Msg.GetLabel()); t != "" {
 		label = t
 	}
-	pluginPlatform := s.isPluginKind(row.Kind) ||
-		slices.Contains(row.PluginIDs, row.RouteAddress) ||
-		pluginOwnsPlatformID(s.deps.Plugins, row.RouteAddress)
+	// A plugin-registered row is fixed in kind and plugin_id; the
+	// stored plugin_id is authoritative, the entry-kind check covers
+	// pre-decoupling rows a migration has not backfilled yet.
+	pluginPlatform := row.PluginID != "" || s.isPluginKind(row.Kind)
 	kind := row.Kind
 	if req.Msg.Kind != nil {
 		if pluginPlatform {
 			return nil, platErr(codePlatformKindFixed, connect.CodeFailedPrecondition,
 				fmt.Sprintf("平台 %s 由插件注册，类型固定不能改", id))
 		}
-		requested := strings.TrimSpace(*req.Msg.Kind)
-		if err := checkCreatableKind(requested); err != nil {
-			return nil, err
+		requested := strings.ToLower(strings.TrimSpace(*req.Msg.Kind))
+		if requested != openPlatformKindName {
+			return nil, platErr(codePlatformKindUnknown, connect.CodeInvalidArgument,
+				fmt.Sprintf("no platform kind %s, creatable: %s (or an enabled plugin entry kind)", requested, openPlatformKindName))
 		}
 		kind = requested
 	}
@@ -608,10 +653,84 @@ func (s *service) UpdatePlatform(
 	if req.Msg.TraitsFromCommon != nil {
 		traits = *req.Msg.TraitsFromCommon
 	}
+	// Protocol bases + default + row switch (the decoupling write face).
+	bases := row.Bases
+	defaultProtocol := row.DefaultProtocol
+	if req.Msg.Bases != nil {
+		bases = normalizeBases(req.Msg.Bases.GetItems())
+		if len(bases) == 0 {
+			return nil, platErr(codePlatformBaseURLMissing, connect.CodeInvalidArgument, "bases is empty: an api platform needs at least one protocol base")
+		}
+		if err := validateBases(bases); err != nil {
+			return nil, err
+		}
+	}
+	if dp := strings.TrimSpace(req.Msg.GetDefaultProtocol()); dp != "" {
+		defaultProtocol = dp
+	}
+	if len(bases) > 0 && (defaultProtocol != "" || kind == openPlatformKindName) {
+		if _, ok := bases[defaultProtocol]; !ok {
+			return nil, platErr(codePlatformKindInvalid, connect.CodeInvalidArgument,
+				fmt.Sprintf("default_protocol %q is not in bases", defaultProtocol))
+		}
+	}
+	if req.Msg.Bases != nil && len(row.Bases) > 0 {
+		// A base may only disappear when nothing references it: not
+		// the old default, and not any model's override protocol.
+		var conflicts []string
+		removed := []string{}
+		for proto := range row.Bases {
+			if _, kept := bases[proto]; !kept {
+				removed = append(removed, proto)
+			}
+		}
+		slices.Sort(removed)
+		for _, proto := range removed {
+			if proto == row.DefaultProtocol {
+				conflicts = append(conflicts, fmt.Sprintf("protocol %q is the current default_protocol", proto))
+			}
+		}
+		if ol, ok := interface{}(st).(interface {
+			ListOverrides(ctx context.Context, platformID string) ([]store.OverrideRow, error)
+		}); ok && len(removed) > 0 {
+			overrides, oerr := ol.ListOverrides(ctx, id)
+			if oerr != nil {
+				return nil, connect.NewError(connect.CodeInternal, oerr)
+			}
+			removedSet := map[string]bool{}
+			for _, proto := range removed {
+				removedSet[proto] = true
+			}
+			for _, o := range overrides {
+				if proto := store.OverrideProtocolOf(o.Data); proto != "" && removedSet[proto] {
+					conflicts = append(conflicts, fmt.Sprintf("model %q uses protocol %q", o.ModelID, proto))
+				}
+			}
+		}
+		if len(conflicts) > 0 {
+			return nil, platErr(codePlatformBaseInUse, connect.CodeFailedPrecondition,
+				fmt.Sprintf("cannot delete referenced base(s): %s", strings.Join(conflicts, "; ")))
+		}
+	}
+	enabled := row.Enabled
+	if req.Msg.Enabled != nil {
+		enabled = *req.Msg.Enabled
+	}
+	// A legacy base_url edit on an api row rewrites the default
+	// protocol's base so the two write faces never disagree.
+	if !pluginPlatform && req.Msg.BaseUrl != nil && req.Msg.Bases == nil && len(bases) > 0 && defaultProtocol != "" {
+		bases[defaultProtocol] = normalizeBaseURL(baseURL)
+	}
+	if len(bases) > 0 && defaultProtocol != "" {
+		if resolved, ok := bases[defaultProtocol]; ok {
+			baseURL = resolved
+		}
+	}
 	updated := store.PlatformRow{
 		ID: row.ID, RouteAddress: newRoute, Label: label, BaseURL: normalizeBaseURL(baseURL),
 		TraitsFromCommon: traits, Headers: serializeHeaders(headers),
 		UpdatedAt: time.Now(), ModelsURL: modelsURLVal, Kind: kind,
+		PluginID: row.PluginID, Enabled: enabled, Bases: bases, DefaultProtocol: defaultProtocol,
 	}
 	if rename {
 		if err := st.RenamePlatform(ctx, row.ID, updated); err != nil {
@@ -708,7 +827,7 @@ func (s *service) DeletePlatform(
 // first enabled account's inference key, GET <base>/models. Returns
 // ids + reported traits; any failure is an error the caller phrases.
 func (s *service) fetchPlatformModels(ctx context.Context, st platformStore, row store.PlatformRow) (ids []string, traits map[string]modelTraits, msg string, ok bool) {
-	if s.isPluginKind(row.Kind) {
+	if row.PluginID != "" || s.isPluginKind(row.Kind) {
 		return nil, nil, "这个平台不需要从上游获取目录", false
 	}
 	providers, err := st.ListProviders(ctx)
@@ -729,8 +848,15 @@ func (s *service) fetchPlatformModels(ctx context.Context, st platformStore, row
 	if key == "" {
 		return nil, nil, "还没有可用的 API key，不向上游获取目录", false
 	}
-	endpoint := modelsURL(row.ModelsURL, row.BaseURL)
-	fetched, ferr := fetchModelListDetailed(ctx, endpoint, key, row.Kind)
+	resolved, rerr := store.ResolvePlatformProtocol(row, "")
+	baseForModels := row.BaseURL
+	protocol := ""
+	if rerr == nil {
+		baseForModels = resolved.BaseURL
+		protocol = resolved.Protocol
+	}
+	endpoint := modelsURL(row.ModelsURL, baseForModels)
+	fetched, ferr := fetchModelListDetailed(ctx, endpoint, key, protocol)
 	if ferr != nil {
 		return nil, nil, scrubCredentialText(fmt.Sprintf("无法获取模型目录（%s）：%v", endpoint, ferr), []string{key}), false
 	}
@@ -836,9 +962,7 @@ type providerKindMeta struct {
 }
 
 var providerKindCatalog = []providerKindMeta{
-	{Kind: "openai", Label: "OpenAI 兼容", Login: "key", Policies: []adminv1.ProviderPolicy{adminv1.ProviderPolicy_PROVIDER_POLICY_SINGLE, adminv1.ProviderPolicy_PROVIDER_POLICY_FALLBACK}, CredentialTitle: "凭据", CredentialFields: []*adminv1.CredentialField{{Name: "key", Label: "推理 Key", Hint: "API Key"}}},
-	{Kind: "anthropic", Label: "Anthropic 兼容", Login: "key", Policies: []adminv1.ProviderPolicy{adminv1.ProviderPolicy_PROVIDER_POLICY_SINGLE, adminv1.ProviderPolicy_PROVIDER_POLICY_FALLBACK}, CredentialTitle: "凭据", CredentialFields: []*adminv1.CredentialField{{Name: "key", Label: "推理 Key", Hint: "API Key"}}},
-	{Kind: "responses", Label: "Responses 兼容", Login: "key", Policies: []adminv1.ProviderPolicy{adminv1.ProviderPolicy_PROVIDER_POLICY_SINGLE, adminv1.ProviderPolicy_PROVIDER_POLICY_FALLBACK}, CredentialTitle: "凭据", CredentialFields: []*adminv1.CredentialField{{Name: "key", Label: "推理 Key", Hint: "API Key"}}},
+	{Kind: "api", Label: "API 开放平台", Login: "key", Policies: []adminv1.ProviderPolicy{adminv1.ProviderPolicy_PROVIDER_POLICY_SINGLE, adminv1.ProviderPolicy_PROVIDER_POLICY_FALLBACK}, CredentialTitle: "凭据", CredentialFields: []*adminv1.CredentialField{{Name: "key", Label: "推理 Key", Hint: "API Key"}}},
 }
 
 // ListProviderKinds answers the adapter-kind registry (TS
@@ -866,13 +990,15 @@ func (s *service) pluginProviderKinds() []providerKindMeta {
 	byKind := map[string]*providerKindMeta{}
 	var order []string
 	for _, m := range s.pluginManifests() {
-		kind := strings.ToLower(strings.TrimSpace(m.Kind))
-		if kind == "" {
-			continue
-		}
-		meta, ok := byKind[kind]
-		if !ok {
-			label := strings.TrimSpace(m.Label)
+		for _, e := range m.Platforms {
+			kind := strings.ToLower(strings.TrimSpace(e.Kind))
+			if kind == "" {
+				continue
+			}
+			if _, dup := byKind[kind]; dup {
+				continue
+			}
+			label := strings.TrimSpace(e.Label)
 			if idx := strings.Index(label, "（"); idx > 0 {
 				label = strings.TrimSpace(label[:idx])
 			}
@@ -880,60 +1006,40 @@ func (s *service) pluginProviderKinds() []providerKindMeta {
 				label = kind
 			}
 			title := "凭据"
-			if strings.EqualFold(strings.TrimSpace(m.InferWith), "session") {
+			if strings.EqualFold(strings.TrimSpace(m.InferWithForKind(kind)), "session") {
 				title = "登录会话"
 			}
-			meta = &providerKindMeta{Kind: kind, Label: label, Login: m.Login, CredentialTitle: title}
+			meta := &providerKindMeta{Kind: kind, Label: label, Login: strings.TrimSpace(e.Login), CredentialTitle: title}
+			for _, p := range e.Policies {
+				var pol adminv1.ProviderPolicy
+				switch strings.ToLower(strings.TrimSpace(p)) {
+				case "single":
+					pol = adminv1.ProviderPolicy_PROVIDER_POLICY_SINGLE
+				case "fallback":
+					pol = adminv1.ProviderPolicy_PROVIDER_POLICY_FALLBACK
+				case "expiry_first":
+					pol = adminv1.ProviderPolicy_PROVIDER_POLICY_EXPIRY_FIRST
+				default:
+					continue
+				}
+				found := false
+				for _, existing := range meta.Policies {
+					if existing == pol {
+						found = true
+						break
+					}
+				}
+				if !found {
+					meta.Policies = append(meta.Policies, pol)
+				}
+			}
 			byKind[kind] = meta
 			order = append(order, kind)
-		}
-		if meta.Login == "" {
-			meta.Login = m.Login
-		}
-		for _, r := range m.Regions {
-			r = strings.TrimSpace(r)
-			if r == "" {
-				continue
-			}
-			found := false
-			for _, existing := range meta.Regions {
-				if existing == r {
-					found = true
-					break
-				}
-			}
-			if !found {
-				meta.Regions = append(meta.Regions, r)
-			}
-		}
-		for _, p := range m.Policies {
-			var pol adminv1.ProviderPolicy
-			switch strings.ToLower(strings.TrimSpace(p)) {
-			case "single":
-				pol = adminv1.ProviderPolicy_PROVIDER_POLICY_SINGLE
-			case "fallback":
-				pol = adminv1.ProviderPolicy_PROVIDER_POLICY_FALLBACK
-			case "expiry_first":
-				pol = adminv1.ProviderPolicy_PROVIDER_POLICY_EXPIRY_FIRST
-			default:
-				continue
-			}
-			found := false
-			for _, existing := range meta.Policies {
-				if existing == pol {
-					found = true
-					break
-				}
-			}
-			if !found {
-				meta.Policies = append(meta.Policies, pol)
-			}
 		}
 	}
 	out := make([]providerKindMeta, 0, len(order))
 	for _, kind := range order {
 		meta := byKind[kind]
-		meta.NeedsRegion = len(meta.Regions) > 1
 		if meta.CredentialTitle != "登录会话" && len(meta.CredentialFields) == 0 {
 			meta.CredentialFields = []*adminv1.CredentialField{{Name: "key", Label: "推理 Key"}}
 		}
@@ -942,20 +1048,29 @@ func (s *service) pluginProviderKinds() []providerKindMeta {
 	return out
 }
 
-// ListPlatformKinds answers the create-platform choices: the three
-// dialect kinds only. This is backend static configuration: the platform
-// types a panel may create come from the dialect list the backend ships,
-// never from the loaded plugin manifests. Order is part of the contract.
+// ListPlatformKinds answers the create-platform choices from exactly
+// two sources: the open api kind, and every platforms[] entry of every
+// enabled plugin. A disabled plugin contributes nothing, so its kinds
+// cannot be chosen (and creating one is refused at AddPlatform).
 func (s *service) ListPlatformKinds(
 	ctx context.Context,
 	req *connect.Request[adminv1.ListPlatformKindsRequest],
 ) (*connect.Response[adminv1.ListPlatformKindsResponse], error) {
 	out := &adminv1.ListPlatformKindsResponse{Kinds: []*adminv1.PlatformKind{}}
-	labels := map[string]string{"openai": "OpenAI 兼容", "anthropic": "Anthropic 兼容", "responses": "Responses 兼容"}
-	for _, k := range creatableKinds {
-		out.Kinds = append(out.Kinds, &adminv1.PlatformKind{
-			Kind: k, Label: labels[k], Category: "dialect",
-		})
+	out.Kinds = append(out.Kinds, &adminv1.PlatformKind{
+		Kind: openPlatformKindName, Label: "API 开放平台", Category: "open", DefaultBaseUrl: "",
+	})
+	if s.deps.Plugins != nil {
+		for _, p := range s.deps.Plugins.List() {
+			if p.State != pluginrt.StateActive {
+				continue
+			}
+			for _, e := range p.Manifest.Platforms {
+				out.Kinds = append(out.Kinds, &adminv1.PlatformKind{
+					Kind: e.Kind, Label: e.Label, Category: "plugin", DefaultBaseUrl: e.DefaultBaseURL,
+				})
+			}
+		}
 	}
 	return connect.NewResponse(out), nil
 }
@@ -1044,7 +1159,7 @@ type fetchedModels struct {
 // fetchPlatformModels and the automatic catalog_refresh.go face via
 // pullPlatformCatalog) share this dispatch.
 func catalogAuthHeaders(kind, key string) map[string]string {
-	if strings.EqualFold(strings.TrimSpace(kind), "anthropic") {
+	if k := strings.ToLower(strings.TrimSpace(kind)); k == "messages" || k == "anthropic" {
 		return map[string]string{
 			"x-api-key":         key,
 			"anthropic-version": "2023-06-01",

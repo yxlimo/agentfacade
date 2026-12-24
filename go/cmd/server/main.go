@@ -204,8 +204,6 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 	}
 	if st != nil {
 		registerScannedPlugins(context.Background(), st, host, pluginsDirs(cfg.dataDir), cfg.dataDir, log)
-		pruneSeededPlatformsWithoutForward(context.Background(), st, host, log)
-		seedActivePluginPlatforms(context.Background(), st, host, log)
 		if err := admin.BackfillPlatformPluginIDs(context.Background(), st, host); err != nil {
 			log.Warn("platform plugin backfill failed", "error", err.Error())
 		}
@@ -937,79 +935,6 @@ func pluginTableStates(ctx context.Context, st *store.Store) map[string]pluginrt
 	return out
 }
 
-// pruneSeededPlatformsWithoutForward removes the platform row earlier
-// versions planted for a plugin that no longer exports forward (a
-// FORWARD plugin gets a seeded row from its manifest; once forward is
-// removed the row is an orphan blank platform). Only the exact seeded
-// shape is removed — blank base_url/kind, no accounts, plugin_ids empty
-// or [pluginID] — so a user-created platform that happens to share the
-// plugin id (opencode-go) is kept.
-func pruneSeededPlatformsWithoutForward(ctx context.Context, st *store.Store, host *pluginrt.Host, log *slog.Logger) {
-	rows, err := st.ListPlatforms(ctx)
-	if err != nil {
-		log.Warn("platform rows read failed", "error", err.Error())
-		return
-	}
-	byID := make(map[string]store.PlatformRow, len(rows))
-	for _, row := range rows {
-		byID[row.RouteAddress] = row
-	}
-	providers, err := st.ListProviders(ctx)
-	if err != nil {
-		log.Warn("providers read failed", "error", err.Error())
-		return
-	}
-	accountCount := map[string]int{}
-	for _, p := range providers {
-		accountCount[p.Platform]++
-	}
-	for _, pl := range host.List() {
-		id := pl.Manifest.ID
-		if id == "" {
-			continue
-		}
-		hasForward := false
-		for _, c := range host.CapabilitiesOf(id) {
-			if c == pluginrt.CapForward {
-				hasForward = true
-				break
-			}
-		}
-		if hasForward {
-			continue
-		}
-		row, ok := byID[id]
-		if !ok {
-			continue
-		}
-		if strings.TrimSpace(row.BaseURL) != "" || strings.TrimSpace(row.Kind) != "" {
-			continue
-		}
-		if len(row.PluginIDs) > 0 {
-			owned := false
-			for _, pid := range row.PluginIDs {
-				if pid == id {
-					owned = true
-					break
-				}
-			}
-			if !owned {
-				continue
-			}
-		}
-		if accountCount[id] > 0 {
-			continue
-		}
-		deleted, err := st.DeletePlatformRow(ctx, id)
-		if err != nil {
-			log.Warn("seeded platform prune failed", "platform", id, "error", err.Error())
-			continue
-		}
-		if deleted {
-			log.Info("pruned seeded platform row for non-forward plugin", "platform", id)
-		}
-	}
-}
 
 // registerScannedPlugins writes one plugin row per scanned plugin
 // (step \u2460): new rows land state=off with the manifest JSON; existing
@@ -1210,28 +1135,6 @@ func pluginSourcePaths(ctx context.Context, dataDir string, st *store.Store, log
 	return paths
 }
 
-// seedActivePluginPlatforms plants platform rows for every enabled plugin
-// that declares a platform (step \u2463), using each plugin's manifest.
-func seedActivePluginPlatforms(ctx context.Context, st *store.Store, host *pluginrt.Host, log *slog.Logger) {
-	for _, pl := range host.List() {
-		if pl.State != pluginrt.StateActive {
-			continue
-		}
-		hasForward := false
-		for _, c := range host.CapabilitiesOf(pl.Manifest.ID) {
-			if c == pluginrt.CapForward {
-				hasForward = true
-				break
-			}
-		}
-		if !hasForward {
-			continue
-		}
-		if err := admin.SeedPluginPlatforms(ctx, st, pl.Manifest); err != nil {
-			log.Warn("plugin seed failed", "plugin", pl.Manifest.ID, "error", err.Error())
-		}
-	}
-}
 
 // pluginConfigGet builds host.config.get for the plugin host: env > DB
 // config table > unset (nil), matching TS readEnvValue/config resolve order
@@ -1348,7 +1251,7 @@ func pluginConfigKeyAllowed(host *pluginrt.Host, pluginID, key string) bool {
 		if !declared {
 			return false
 		}
-	} else if manifest.WebSearch != nil {
+	} else if len(manifest.WebProviders) > 0 {
 		if len(manifest.ConfigGroups) == 0 || !configGroupsAllow(manifest, key) {
 			return false
 		}

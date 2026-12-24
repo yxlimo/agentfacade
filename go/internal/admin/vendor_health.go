@@ -68,7 +68,7 @@ func findVendorHealthPlugin(lister PluginLister, row store.ProviderRow, kind str
 	}
 	for _, p := range lister.List() {
 		pid := p.Manifest.ID
-		if pid == "" || strings.TrimSpace(p.Manifest.Kind) != kind {
+		if pid == "" || func() bool { _, ok := p.Manifest.PlatformEntryForKind(kind); return ok }() == false {
 			continue
 		}
 		if st, ok := lister.PluginStateOf(pid); ok && st != pluginrt.StateActive {
@@ -96,7 +96,6 @@ func callVendorHealth(
 		"id":        row.ID,
 		"platform":  platform.RouteAddress,
 		"kind":      platform.Kind,
-		"region":    platform.Region,
 	})
 	if err != nil {
 		return nil, err
@@ -117,6 +116,22 @@ func callVendorHealth(
 // quotaProbeFromHealth derives the unified quotaProbeRow (the quota cache row)
 // from one vendor health row. It never invents data: probes that were not ok
 // map to their conclusion state, and missing cells stay null/empty.
+// regionWordOfKind derives the legacy region display word from a
+// platform entry kind for quota-summary derivation only (currency
+// unit): international entry kinds carry an en/global/intl segment.
+// The host itself stores and passes no region anywhere else.
+func regionWordOfKind(kind string) string {
+	k := strings.ToLower(strings.TrimSpace(kind))
+	for _, seg := range strings.FieldsFunc(k, func(r rune) bool {
+		return r == '-' || r == '_' || r == '.'
+	}) {
+		switch seg {
+		case "en", "global", "intl", "international":
+			return "en"
+		}
+	}
+	return ""
+}
 func quotaProbeFromHealth(kind string, value map[string]any, region string) *quotaProbeRow {
 	switch kind {
 	case vendorKindMinimax:

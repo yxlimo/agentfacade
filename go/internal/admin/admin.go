@@ -347,7 +347,7 @@ func (s *service) ListUpstreams(
 			}
 		}
 		up.State = upstreamStateOfAccounts(ctx, bst, up.Id, accountsByPlatform[up.Id], credsByID, cooldowns, nowMs)
-		up.Plugin = s.pluginStatusOf(up.Id)
+		up.Plugin = s.pluginStatusOf(up.Id, platformRowsByID[up.Id].PluginID)
 		cooling := platformCoolingOf(ctx, bst, accountsByPlatform[up.Id], cooldowns, nowMs)
 		up.CooldownUntilMs = cooling.CooldownUntilMs
 		up.CooldownReason = cooling.CooldownReason

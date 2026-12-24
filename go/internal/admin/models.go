@@ -342,7 +342,7 @@ func (s *service) hasPlugin(id string) bool {
 		return false
 	}
 	for _, p := range s.deps.Plugins.List() {
-		if p.Manifest.Kind == id || p.Manifest.ID == id {
+		if func() bool { _, ok := p.Manifest.PlatformEntryForKind(id); return ok }() || p.Manifest.ID == id {
 			return true
 		}
 	}

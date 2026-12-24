@@ -804,7 +804,6 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			"id":       plat.RouteAddress,
 			"label":    plat.Label,
 			"kind":     plat.Kind,
-			"region":   plat.Region,
 			"enabled":  serving > 0,
 			"state":    state,
 			"reason":   reason,

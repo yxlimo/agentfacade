@@ -232,7 +232,7 @@ func (s *service) loginPluginIDForRow(row store.ProviderRow) (string, bool) {
 		if inRow[id] {
 			score += 40
 		}
-		if rowKind != "" && (strings.EqualFold(id, rowKind) || strings.EqualFold(p.Manifest.Kind, rowKind)) {
+		if rowKind != "" && (strings.EqualFold(id, rowKind) || func() bool { _, ok := p.Manifest.PlatformEntryForKind(rowKind); return ok }()) {
 			score += 30
 		}
 		if rowPlatform != "" && strings.EqualFold(id, rowPlatform) {
@@ -975,7 +975,7 @@ func (s *service) LoginWithPassword(
 	pluginID, hasLogin := s.loginPluginIDForRow(row)
 	multi := s.loginMultiCaller()
 	manifest, hasManifest := s.loginPluginManifestOf(pluginID)
-	if !hasLogin || multi == nil || !hasManifest || manifest.Login != "password" {
+	if !hasLogin || multi == nil || !hasManifest || manifest.LoginForKind(row.Kind) != "password" {
 		return fail(fmt.Sprintf("这个账号不支持账号密码登录：%s", name))
 	}
 	loginCtx := loginContextOf(loginContextFields{

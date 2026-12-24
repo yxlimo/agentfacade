@@ -411,6 +411,7 @@ func sessionExpiresAtMs(ctx context.Context, st periodicStore, accountID string)
 // CLAIM_INTERVAL_MS) inside run().
 type pluginJob struct {
 	pluginID string
+	kind     string
 	hook     string
 	jobID    string
 }
@@ -435,7 +436,7 @@ func (p *periodicRunner) pluginJobsOf() []pluginJob {
 	seen := map[string]bool{}
 	for _, pl := range lister.List() {
 		id := pl.Manifest.ID
-		kind := pl.Manifest.Kind
+		kind := pl.Manifest.FirstKind()
 		if kind == "" {
 			kind = id
 		}
@@ -449,7 +450,7 @@ func (p *periodicRunner) pluginJobsOf() []pluginJob {
 			continue
 		}
 		seen[kind] = true
-		jobs = append(jobs, pluginJob{pluginID: kind, hook: "jobs.run", jobID: "claim"})
+		jobs = append(jobs, pluginJob{pluginID: id, kind: kind, hook: "jobs.run", jobID: "claim"})
 	}
 	return jobs
 }
@@ -478,7 +479,7 @@ func (p *periodicRunner) claimStep(ctx context.Context) error {
 	}
 	for _, job := range jobs {
 		for _, row := range rows {
-			if !row.Enabled || p.svc.kindWordOfRow(row) != job.pluginID {
+			if !row.Enabled || p.svc.kindWordOfRow(row) != job.kind {
 				continue
 			}
 			if _, err := caller.CallForAccount(ctx, job.pluginID, row.ID, job.hook, map[string]any{

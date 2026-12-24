@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
-	"time"
 
 	"connectrpc.com/connect"
 
@@ -143,8 +142,8 @@ func (s *service) pluginToProto(ctx context.Context, row store.PluginRow, platfo
 			if cand.Manifest.ID != row.ID {
 				continue
 			}
-			if cand.Manifest.Label != "" {
-				label = cand.Manifest.Label
+			if cand.Manifest.DisplayLabel() != "" {
+				label = cand.Manifest.DisplayLabel()
 			}
 			if st, ok := s.deps.Plugins.PluginStateOf(row.ID); ok {
 				// The registry word is the live one: a failed compile
@@ -176,15 +175,27 @@ func (s *service) pluginToProto(ctx context.Context, row store.PluginRow, platfo
 	// entry (plugin dir vanished, DB row outlived it).
 	if p.Label == "" {
 		var m struct {
-			Label string `json:"label"`
+			Label     string `json:"label"`
+			Platforms []struct {
+				Label string `json:"label"`
+			} `json:"platforms"`
 		}
-		if row.Manifest != "" && json.Unmarshal([]byte(row.Manifest), &m) == nil && m.Label != "" {
-			label = m.Label
+		if row.Manifest != "" && json.Unmarshal([]byte(row.Manifest), &m) == nil {
+			if m.Label != "" {
+				label = m.Label
+			} else {
+				for _, e := range m.Platforms {
+					if e.Label != "" {
+						label = e.Label
+						break
+					}
+				}
+			}
 		}
 	}
 	p.Label = label
 	for _, pr := range platforms {
-		if !slices.Contains(pr.PluginIDs, row.ID) {
+		if pr.PluginID != row.ID && !slices.Contains(pr.PluginIDs, row.ID) {
 			continue
 		}
 		p.Platforms = append(p.Platforms, &adminv1.PluginPlatform{
@@ -224,47 +235,6 @@ func (s *service) ListPlugins(
 	return connect.NewResponse(out), nil
 }
 
-// SeedPluginPlatforms plants a FORWARD plugin's platform row from its
-// manifest (design §2.3): id/label/kind/region come from the plugin itself,
-// so a plugin loaded from any source (local directory or git) seeds its own
-// platform without a host-side preset/kind table. A row that already exists
-// is claimed, never duplicated. Pure-quota plugins own no rows and callers
-// do not invoke this.
-func SeedPluginPlatforms(ctx context.Context, st PluginStore, m pluginrt.Manifest) error {
-	pluginID := strings.TrimSpace(m.ID)
-	if pluginID == "" {
-		return nil
-	}
-	row, found, err := st.GetPlatformFull(ctx, pluginID)
-	if err != nil {
-		return fmt.Errorf("admin: seed platform %s: %w", pluginID, err)
-	}
-	if found {
-		if !slices.Contains(row.PluginIDs, pluginID) {
-			if err := st.ClaimPlatformPlugin(ctx, pluginID, pluginID); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	label := strings.TrimSpace(m.Label)
-	if label == "" {
-		label = pluginID
-	}
-	region := ""
-	if len(m.Regions) > 0 {
-		region = strings.TrimSpace(m.Regions[0])
-	}
-	now := time.Now()
-	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		RouteAddress: pluginID, Label: label, BaseURL: "", Models: emptyModelsJSON(),
-		TraitsFromCommon: true, Kind: strings.TrimSpace(m.Kind), Region: region,
-		Headers: "[]", CreatedAt: now, UpdatedAt: now, PluginIDs: []string{pluginID},
-	}); err != nil {
-		return fmt.Errorf("admin: seed platform %s: %w", pluginID, err)
-	}
-	return nil
-}
 
 // SetPluginState is the one switch face (design §2.3):
 //   - ACTIVE: seed (FORWARD plugins only) -> flip the registry ->
@@ -331,27 +301,10 @@ func (s *service) SetPluginState(
 				Plugin:  s.pluginToProto(ctx, row, nil),
 			}), nil
 		}
-		hasForward := false
-		if s.deps.Plugins != nil {
-			for _, c := range s.deps.Plugins.CapabilitiesOf(id) {
-				if c == pluginrt.CapForward {
-					hasForward = true
-					break
-				}
-			}
-		}
-		if hasForward {
-			if manifest.ID == "" {
-				manifest.ID = id
-			}
-			if err := SeedPluginPlatforms(ctx, st, manifest); err != nil {
-				return connect.NewResponse(&adminv1.SetPluginStateResponse{
-					Ok:      false,
-					Message: err.Error(),
-					Plugin:  s.pluginToProto(ctx, row, nil),
-				}), nil
-			}
-		}
+		// Enabling a plugin never writes platform rows: rows are
+		// user-created against the plugin's platforms[] entries, and
+		// enablement only changes the ListPlatformKinds projection
+		// plus capability matching below.
 		if s.deps.Plugins != nil {
 			if err := s.deps.Plugins.SetPluginEnabled(ctx, id, true); err != nil {
 				return connect.NewResponse(&adminv1.SetPluginStateResponse{

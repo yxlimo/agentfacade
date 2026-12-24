@@ -264,7 +264,7 @@ func (s *service) refreshQuotaRows(
 						slog.Warn("vendor health probe failed; account skipped", "account", row.ID, "kind", kind, "error", err.Error())
 						return nil
 					}
-					derived := quotaProbeFromHealth(kind, value, platform.Region)
+					derived := quotaProbeFromHealth(kind, value, regionWordOfKind(kind))
 					if !partial.recordHealthRow(kind, row.ID, value, derived) {
 						partial.markMissed(row.ID)
 					}

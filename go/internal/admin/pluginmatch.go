@@ -85,16 +85,23 @@ func platformMatchesPlugin(row store.PlatformRow, m pluginrt.Manifest, caps []pl
 			}
 		}
 	}
-	// FORWARD 面：行 id 就是插件 id（插件按 manifest 播种的行），或地址命中插件
-	// 声明的 defaultBaseUrl（地址族匹配时仍要求 kind 与 manifest.kind 一致，
-	// manifest 是动态来源，不查宿主写死的 kind 表）。
+	// FORWARD 面：行 plugin_id 就是该插件（插件注册行），或行 kind 命中某
+	// platforms[] 条目且行地址命中该条目的 defaultBaseUrl。
 	if hasForward {
+		if row.PluginID != "" && row.PluginID == m.ID {
+			return true
+		}
 		if row.RouteAddress == m.ID {
 			return true
 		}
-		if m.Kind != "" && row.Kind == m.Kind &&
-			m.DefaultBaseURL != "" && baseURLMatches(row.BaseURL, m.DefaultBaseURL) {
-			return true
+		if entry, ok := m.PlatformEntryForKind(row.Kind); ok {
+			base := row.BaseURL
+			if res, err := store.ResolvePlatformProtocol(row, ""); err == nil && res.BaseURL != "" {
+				base = res.BaseURL
+			}
+			if entry.DefaultBaseURL != "" && baseURLMatches(base, entry.DefaultBaseURL) {
+				return true
+			}
 		}
 	}
 	return false
@@ -139,14 +146,16 @@ func backfillPlatformPluginIDs(ctx context.Context, st pluginStore, lister Plugi
 	}
 	for _, row := range rows {
 		matched := matchPlatformPlugins(lister, row)
-		if pluginOwnsPlatformID(lister, row.RouteAddress) {
-			// A plugin-owned row belongs to that plugin structurally, even when
-			// the plugin is OFF. Keep its owner id attached so plugin_ids never
-			// collapses to [] (which the panel reads as a user-created row and
-			// never hides); the OFF plugin's state hides the row instead.
+		ownerID := strings.TrimSpace(row.PluginID)
+		if ownerID != "" {
+			// A plugin-registered row belongs to its owner structurally,
+			// even when the plugin is OFF. Keep its owner id attached so
+			// plugin_ids never collapses to [] (which the panel reads as
+			// a user-created row and never hides); the OFF plugin's
+			// state hides the row instead.
 			ids := matched
-			if !slices.Contains(ids, row.RouteAddress) {
-				ids = append(append([]string{}, ids...), row.RouteAddress)
+			if !slices.Contains(ids, ownerID) {
+				ids = append(append([]string{}, ids...), ownerID)
 			}
 			if !sameStringList(row.PluginIDs, ids) {
 				if err := st.SetPlatformPluginIDs(ctx, row.RouteAddress, ids); err != nil {
