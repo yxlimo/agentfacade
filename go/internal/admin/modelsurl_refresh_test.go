@@ -30,7 +30,7 @@ func TestRefreshModelsAfterAddWithCustomURL(t *testing.T) {
 
 	// 面板建平台：models_url 与 base_url 一起进单。
 	if _, err := svc.AddPlatform(ctx, connect.NewRequest(&adminv1.AddPlatformRequest{
-		Id: "plat-addcustom", Label: "AddCustom", BaseUrl: srv.URL + "/v1", Kind: "openai",
+		Id: "plat-addcustom", Label: "AddCustom", Kind: "api", Bases: map[string]string{"chat": srv.URL + "/v1"}, DefaultProtocol: "chat",
 		ModelsUrl: srv.URL + "/custom/list",
 	})); err != nil {
 		t.Fatalf("AddPlatform(带 models_url): %v", err)
@@ -84,7 +84,7 @@ func TestRefreshModelsErrorShowsStatusAndURL(t *testing.T) {
 	ctx := context.Background()
 
 	if _, err := svc.AddPlatform(ctx, connect.NewRequest(&adminv1.AddPlatformRequest{
-		Id: "plat-errmsg", Label: "ErrMsg", BaseUrl: srv.URL + "/v1", Kind: "openai",
+		Id: "plat-errmsg", Label: "ErrMsg", Kind: "api", Bases: map[string]string{"chat": srv.URL + "/v1"}, DefaultProtocol: "chat",
 		ModelsUrl: srv.URL + "/custom/list",
 	})); err != nil {
 		t.Fatalf("AddPlatform(带 models_url): %v", err)

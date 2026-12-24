@@ -498,8 +498,7 @@ func TestTestAccountInferencePluginForwardUsesAccountSession(t *testing.T) {
 	plugDir := t.TempDir()
 	pluginSrc := `export const manifest = {
   id: "simtest", api: "^1", version: "1.0.0",
-  kind: "simtest", label: "Sim Test", inferWith: "session",
-  defaultBaseUrl: "http://127.0.0.1:9"
+  platforms: [{ kind: "simtest", label: "Sim Test", inferWith: "session", defaultBaseUrl: "http://127.0.0.1:9" }]
 };
 export async function forward(req, emit) {
   const session = await globalThis.host.store.get("session:provider:" + req.accountId);

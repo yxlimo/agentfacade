@@ -513,6 +513,9 @@ func (s *service) AddPlatform(
 				}
 			}
 		}
+		// Plugin rows pull catalogs through the plugin hook, so a stored
+		// models_url would promise an endpoint the gateway never dials.
+		modelsURLVal = ""
 		if err := checkModelsURL(modelsURLVal); err != nil {
 			return nil, err
 		}

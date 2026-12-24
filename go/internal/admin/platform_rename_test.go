@@ -303,7 +303,7 @@ func TestUpdatePlatformRenameRejectedForOrphanPluginRow(t *testing.T) {
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
 		RouteAddress: "synth-gone", Label: "Gone", BaseURL: "", Models: emptyModelsJSON(),
-		TraitsFromCommon: true, Kind: "", Headers: "[]",
+		TraitsFromCommon: true, Kind: "synthfwd", Headers: "[]",
 		CreatedAt: now, UpdatedAt: now,
 		PluginIDs: []string{"synth-gone"},
 	}); err != nil {

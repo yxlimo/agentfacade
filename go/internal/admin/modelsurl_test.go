@@ -254,14 +254,14 @@ func TestModelsURLValidation(t *testing.T) {
 		}
 	}
 	if _, err := svc.AddPlatform(ctx, connect.NewRequest(&adminv1.AddPlatformRequest{
-		Id: "plat-bad", Label: "Bad", BaseUrl: "https://example.com/v1", Kind: "openai",
+		Id: "plat-bad", Label: "Bad", Kind: "api", Bases: map[string]string{"chat": "https://example.com/v1"}, DefaultProtocol: "chat",
 		ModelsUrl: "ftp://x/list",
 	})); err == nil {
 		t.Fatalf("AddPlatform 非法 models_url 应被拒")
 	}
 	// 合法整段 URL 建行成功且回读一致。
 	resp, err := svc.AddPlatform(ctx, connect.NewRequest(&adminv1.AddPlatformRequest{
-		Id: "plat-good", Label: "Good", BaseUrl: "https://example.com/v1", Kind: "openai",
+		Id: "plat-good", Label: "Good", Kind: "api", Bases: map[string]string{"chat": "https://example.com/v1"}, DefaultProtocol: "chat",
 		ModelsUrl: "https://example.com/catalog",
 	}))
 	if err != nil {
@@ -295,7 +295,8 @@ func TestSimulatedIgnoresModelsURL(t *testing.T) {
 	if row.ModelsURL != "" {
 		t.Fatalf("模拟端应忽略 models_url（恒空），实 %q", row.ModelsURL)
 	}
-	if row.BaseURL != "" {
-		t.Fatalf("模拟端 base_url 恒空（既有口径），实 %q", row.BaseURL)
+	// base_url defaults from the matched entry (overridable per row).
+	if row.BaseURL != "https://synth-fwd.example/v1" {
+		t.Fatalf("plugin row base_url 应默认取条目 defaultBaseUrl，实 %q", row.BaseURL)
 	}
 }
