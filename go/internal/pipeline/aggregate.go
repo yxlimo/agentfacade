@@ -315,9 +315,10 @@ var stateRemedy = map[string]string{
 }
 
 func kindRegistered(kind string) bool {
-	// IsKnown accepts Go legacy platform rows (gemini/vendor/empty) while
-	// TS kindOf strictness lives in kinds.IsRegistered.
-	return kinds.IsKnown(kind)
+	// The kind taxonomy is open after the decoupling (the api kind plus
+	// manifest entry kinds), so every stored kind word is registered;
+	// concrete entry matching happens against loaded manifests instead.
+	return true
 }
 
 // OverrideLister is the platform_model_override read face used by routing:

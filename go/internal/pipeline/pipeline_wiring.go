@@ -200,6 +200,14 @@ type Target struct {
 	// PlatformKind is the platform row's kind word ("openai"/"qoder"/...)
 	// for usage_event.client (TS kindOf(template.kind)?.label ?? route.platform).
 	PlatformKind string
+	// AllowedHosts is the owning platform entry's fetch allowlist,
+	// stamped at target build so plugin calls narrow host.http.fetch
+	// to this row instead of the whole manifest union.
+	AllowedHosts []string
+	// PlatformDisabled marks a target whose platform row switch is off:
+	// routing never builds one for serving, and the plugin forward
+	// refuses it outright when a probe target reaches it.
+	PlatformDisabled bool
 	// Accounts are the platform's account candidates for a two-level
 	// aggregate target (root target -> platform account policy -> account).
 	Accounts []Target
@@ -326,28 +334,58 @@ func DefaultRoutingSelector() routing.Selector {
 	return routing.Selector{Order: routing.OrderFallback, Degrade: routing.RootDegradeAll, Affinity: routing.AffinityOff}
 }
 
-// dialectOfKind maps a platform kind word (store platform.kind,
-// plugin manifest kind/inferWith) onto a wire dialect. The TS
-// default kind "openai" is the chat shape; anything unrecognized is
-// chat-compatible by the same default.
-func dialectOfKind(kind string) dialect.Dialect {
-	k := strings.ToLower(kind)
-	switch {
-	case strings.Contains(k, "anthropic"), strings.Contains(k, "messages"), strings.Contains(k, "claude"):
-		return dialect.DialectAnthropic
-	case strings.Contains(k, "gemini"), strings.Contains(k, "google"):
-		return dialect.DialectGemini
-	case strings.Contains(k, "responses"):
-		return dialect.DialectResponses
-	default:
-		return dialect.DialectChat
+// platformRowOfProvider rebuilds the platform-row shape protocol
+// resolution reads from an account row's joined platform fields.
+func platformRowOfProvider(r store.ProviderRow) store.PlatformRow {
+	return store.PlatformRow{
+		RouteAddress:    r.Platform,
+		Kind:            r.Kind,
+		PluginID:        r.PluginID,
+		BaseURL:         r.BaseURL,
+		Bases:           r.Bases,
+		DefaultProtocol: r.DefaultProtocol,
+		Enabled:         r.PlatformEnabledOrDefault(),
 	}
 }
 
-// DialectOfKind exposes the platform kind -> wire dialect mapping so callers
-// outside pipeline (admin's inference probe) build targets with the same
-// dialect the request path uses.
-func DialectOfKind(kind string) dialect.Dialect { return dialectOfKind(kind) }
+// applyResolvedProtocol stamps one target's base URL and dialect from
+// the platform row's protocol resolution for modelID ("" resolves the
+// platform default). A resolution error keeps the legacy row fields so
+// a damaged bases map degrades to the pre-decoupling address instead
+// of stranding the target without an upstream.
+func applyResolvedProtocol(t *Target, plat store.PlatformRow, overrides []store.OverrideRow, modelID string) {
+	res, err := store.ResolvePlatformProtocolForModel(plat, overrides, modelID)
+	if err != nil {
+		t.BaseURL = plat.BaseURL
+		t.Dialect = dialect.Dialect(store.ProtocolDialect(plat.Kind))
+		return
+	}
+	t.BaseURL = res.BaseURL
+	t.Dialect = dialect.Dialect(res.Dialect)
+}
+
+// platformContextOf builds the pluginrt platform binding for one
+// target: the row identity the plugin sees through host.platform().
+func platformContextOf(t Target) *pluginrt.PlatformContext {
+	return &pluginrt.PlatformContext{
+		PlatformID:   t.PlatformID,
+		Kind:         t.PlatformKind,
+		Label:        t.PlatformLabel,
+		BaseURL:      t.BaseURL,
+		AllowedHosts: append([]string(nil), t.AllowedHosts...),
+		Enabled:      !t.PlatformDisabled,
+	}
+}
+
+// platformContextOfTarget reads the ctx-bound target's platform
+// context, or nil when the caller bound no target.
+func platformContextOfTarget(ctx context.Context) *pluginrt.PlatformContext {
+	tgt, ok := targetFromContext(ctx)
+	if !ok {
+		return nil
+	}
+	return platformContextOf(tgt)
+}
 
 // Catalog resolves a published name to routing candidates.
 // Precedence: Published[published] (exact, then the platform-prefix
@@ -951,6 +989,11 @@ func (r *aggResolver) directTarget(ctx context.Context, t store.AggregateTargetR
 		plat = store.PlatformRow{RouteAddress: group, Kind: kind}
 	}
 	provs := r.byPlatform[group]
+	if r.hasPlatforms && !plat.Enabled {
+		// The row switch is off: the platform serves nothing even
+		// though its accounts look usable.
+		return nil, &directDiag{platform: group, state: stateAccountsOff, unreachable: true}
+	}
 	avail := r.c.platformAvailabilityOf(ctx, platPtr, provs, r.cooldowns, r.now)
 	switch avail.state {
 	case stateReady, stateCooling, stateOutOfCredits:
@@ -981,7 +1024,7 @@ func (r *aggResolver) directTarget(ctx context.Context, t store.AggregateTargetR
 			}
 		} else {
 			var rerr error
-			root, rerr = r.c.aggregateRootTarget(ctx, label, group, t, avail)
+			root, rerr = r.c.aggregateRootTarget(ctx, label, group, t, avail, plat, overrides)
 			if rerr != nil {
 				// The caller turns a nil root plus this diag into the
 				// classified error via the unreachable path is wrong for
@@ -1014,7 +1057,7 @@ func rerrToModelError(err error) *ModelError {
 // fallback/expiry_first carry only usable accounts (enabled + ok credential +
 // not spent + not cooling); an all-unusable platform carries Unavailable so
 // the root route classifies the error without any upstream call.
-func (c *Catalog) aggregateRootTarget(ctx context.Context, name, group string, t store.AggregateTargetRow, avail platformAvailability) (*Target, error) {
+func (c *Catalog) aggregateRootTarget(ctx context.Context, name, group string, t store.AggregateTargetRow, avail platformAvailability, plat store.PlatformRow, overrides []store.OverrideRow) (*Target, error) {
 	policy, err := c.PlatformPolicyOf(ctx, group)
 	if err != nil {
 		if me, ok := err.(*ModelError); ok {
@@ -1073,6 +1116,9 @@ func (c *Catalog) aggregateRootTarget(ctx context.Context, name, group string, t
 	}
 	for i := range accounts {
 		accounts[i].UpstreamModel = t.UpstreamModel
+		// The upstream model is only known here, so the per-model
+		// protocol override resolves now instead of at target build.
+		applyResolvedProtocol(&accounts[i], plat, overrides, t.UpstreamModel)
 		accounts[i].Label = name
 	}
 	return &Target{
@@ -1179,15 +1225,25 @@ func (c *Catalog) TargetForProvider(ctx context.Context, r store.ProviderRow) Ta
 }
 
 func (c *Catalog) targetForProvider(ctx context.Context, r store.ProviderRow, custom []string) Target {
+	return c.targetForProviderWithOverrides(ctx, r, custom, nil)
+}
+
+// targetForProviderWithOverrides builds one provider's routing target.
+// overrides, when the caller already listed the platform's model
+// overrides, answers the per-model protocol lookup without a second
+// query; a nil overrides result lists them here.
+func (c *Catalog) targetForProviderWithOverrides(ctx context.Context, r store.ProviderRow, custom []string, overrides []store.OverrideRow) Target {
+	plat := platformRowOfProvider(r)
 	t := Target{
-		AccountRef:    r.ID,
-		AccountID:     r.ID,
-		PlatformID:    r.Platform,
-		PlatformKind:  r.Kind,
-		PlatformLabel: r.Label,
-		BaseURL:       r.BaseURL,
-		Dialect:       dialectOfKind(r.Kind),
-		Weight:        r.Weight,
+		AccountRef:       r.ID,
+		AccountID:        r.ID,
+		PlatformID:       r.Platform,
+		PlatformKind:     r.Kind,
+		PlatformLabel:    r.Label,
+		BaseURL:          r.BaseURL,
+		Weight:           r.Weight,
+		PlatformDisabled: !r.PlatformEnabledOrDefault(),
+		AllowedHosts:     c.allowedHostsOf(r),
 		// 平台行头模板（platform.headers JSON 列随行读出，TS
 		// template?.headers）：转发路径在组请求时渲染 {session-id}，
 		// 取不到会话整请求 400（TS resolveForwardedHeaders）。坏数据
@@ -1195,14 +1251,20 @@ func (c *Catalog) targetForProvider(ctx context.Context, r store.ProviderRow, cu
 		Headers:       ParseStoredHeaders(r.Headers),
 		SessionCustom: custom,
 	}
+	if overrides == nil {
+		if ol := c.overrideLister(); ol != nil {
+			if ov, err := ol.ListOverrides(ctx, r.Platform); err == nil {
+				overrides = ov
+			}
+		}
+	}
+	applyResolvedProtocol(&t, plat, overrides, "")
 	if t.PlatformLabel == "" {
 		// TS: template?.label ?? route.platform —— 平台行没填 label
 		// 时用平台 id 称呼平台（缺会话文案里报的就是这个名）。
 		t.PlatformLabel = r.Platform
 	}
-	if c != nil && c.Hooks != nil && c.Hooks.HasHook(r.Platform, "forward") {
-		t.PluginID = r.Platform
-	}
+	t.PluginID = c.pluginIDOf(r)
 	// The static path needs the account's real inference key:
 	// without it the direct forward sends no Authorization and
 	// the upstream answers 401/404. Read it the same way the
@@ -1213,6 +1275,57 @@ func (c *Catalog) targetForProvider(ctx context.Context, r store.ProviderRow, cu
 		}
 	}
 	return t
+}
+
+// pluginIDOf resolves the forward plugin for one account row: the
+// platform row's owning plugin first (one plugin can back several
+// rows through different entries), then the legacy platform-id-as-
+// plugin-id shape for rows built before plugin_id existed.
+func (c *Catalog) pluginIDOf(r store.ProviderRow) string {
+	if c == nil || c.Hooks == nil {
+		return ""
+	}
+	if r.PluginID != "" && c.Hooks.HasHook(r.PluginID, "forward") {
+		return r.PluginID
+	}
+	if c.Hooks.HasHook(r.Platform, "forward") {
+		return r.Platform
+	}
+	return ""
+}
+
+// allowedHostsOf stamps the owning entry's fetch allowlist onto a
+// target when the hook face can enumerate manifests; nil leaves the
+// manifest-union fallback to pluginrt.
+func (c *Catalog) allowedHostsOf(r store.ProviderRow) []string {
+	if c == nil || c.Hooks == nil {
+		return nil
+	}
+	lister, ok := c.Hooks.(interface {
+		Manifests() []pluginrt.Manifest
+	})
+	if !ok {
+		return nil
+	}
+	pluginID := r.PluginID
+	if pluginID == "" {
+		pluginID = r.Platform
+	}
+	for _, m := range lister.Manifests() {
+		if m.ID != pluginID {
+			continue
+		}
+		if e, found := m.PlatformEntryForKind(r.Kind); found && len(e.AllowedHosts) > 0 {
+			return append([]string(nil), e.AllowedHosts...)
+		}
+		for _, e := range m.Platforms {
+			if len(e.AllowedHosts) > 0 {
+				return append([]string(nil), e.AllowedHosts...)
+			}
+		}
+		return nil
+	}
+	return nil
 }
 
 func (c *Catalog) TargetsForProviders(ctx context.Context, rows []store.ProviderRow) []Target {
@@ -1232,13 +1345,19 @@ func (c *Catalog) TargetsForProviders(ctx context.Context, rows []store.Provider
 		}
 	}
 	var targets []Target
+	overridesByPlatform := map[string][]store.OverrideRow{}
 	for _, r := range rows {
 		if !r.Enabled {
 			continue
 		}
+		if !r.PlatformEnabledOrDefault() {
+			// A disabled platform row serves nothing, whatever its
+			// accounts' own switches say.
+			continue
+		}
 		kind := r.Kind
 		if strings.TrimSpace(kind) == "" {
-			kind = "openai"
+			kind = "api"
 		}
 		// Only currently usable accounts become routing targets: missing /
 		// expired / unreadable credentials, cooling and out-of-credits
@@ -1252,7 +1371,16 @@ func (c *Catalog) TargetsForProviders(ctx context.Context, rows []store.Provider
 		if quotaExhaustedProbe(readQuotaProbeOf(ctx, c.cacheReader(), r.ID)) {
 			continue
 		}
-		targets = append(targets, c.targetForProvider(ctx, r, custom))
+		overrides, cached := overridesByPlatform[r.Platform]
+		if !cached {
+			if ol := c.overrideLister(); ol != nil {
+				if ov, err := ol.ListOverrides(ctx, r.Platform); err == nil {
+					overrides = ov
+				}
+			}
+			overridesByPlatform[r.Platform] = overrides
+		}
+		targets = append(targets, c.targetForProviderWithOverrides(ctx, r, custom, overrides))
 	}
 	return targets
 }
@@ -1466,11 +1594,13 @@ func (p *Pipe) pluginUpstream(ctx context.Context, pluginID string) Upstream {
 		UpstreamModel: tgt.UpstreamModel,
 	}
 	if m := p.pluginManifest(pluginID); m != nil {
-		if up.Dialect == "" {
-			up.Dialect = dialectOfKind(firstNonEmpty(m.Kind, m.InferWith))
-		}
 		if up.Base == "" {
-			up.Base = m.DefaultBaseURL
+			for _, e := range m.Platforms {
+				if e.DefaultBaseURL != "" {
+					up.Base = e.DefaultBaseURL
+					break
+				}
+			}
 		}
 	}
 	if up.Base == "" {
@@ -1584,7 +1714,10 @@ func (p *Pipe) ForwardViaPlugin(ctx context.Context, clientDialect dialect.Diale
 	if err != nil {
 		return 0, nil, diags, err
 	}
-	callCtx := pluginrt.WithAccount(ctx, accountRef)
+	if tgt, ok := targetFromContext(ctx); ok && tgt.PlatformDisabled {
+		return 0, nil, diags, fmt.Errorf("pipeline: platform %q is disabled", tgt.PlatformID)
+	}
+	callCtx := pluginrt.WithCall(ctx, pluginrt.CallContext{Account: &pluginrt.AccountRef{ID: accountRef}, Platform: platformContextOfTarget(ctx)})
 	// GAP-1 forward-first: a plugin that exports forward owns the
 	// whole request (its own path/headers/session/system rewrite,
 	// fetched through host.http.fetch) — the plugin-face equivalent
@@ -1664,7 +1797,10 @@ func (p *Pipe) ForwardStreamViaPlugin(ctx context.Context, clientDialect dialect
 	if err != nil {
 		return 0, diags, err
 	}
-	callCtx := pluginrt.WithAccount(ctx, accountRef)
+	if tgt, ok := targetFromContext(ctx); ok && tgt.PlatformDisabled {
+		return 0, diags, fmt.Errorf("pipeline: platform %q is disabled", tgt.PlatformID)
+	}
+	callCtx := pluginrt.WithCall(ctx, pluginrt.CallContext{Account: &pluginrt.AccountRef{ID: accountRef}, Platform: platformContextOfTarget(ctx)})
 	// GAP-1 forward-first (streaming sibling of ForwardViaPlugin):
 	// a forward-exporting plugin self-fetches and emits events
 	// live; the synthesized KSearch (if any) still leads.
