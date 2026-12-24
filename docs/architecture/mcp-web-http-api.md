@@ -306,7 +306,7 @@ Mcp-Session-Id: <initialize 响应头里的值>
 以下情况属于工具执行失败，返回 `502`，`message` 是脱敏后的可读错误文本：
 
 ```json
-{"error":{"type":"api_error","message":"No configured search provider available. Set WEB_TOOLS_SEARCH_PROVIDERS to one or more of: ..."}}
+{"error":{"type":"api_error","message":"No configured search provider available. Enable a search provider in the panel (Web 工具) or register one; built-in providers: ..."}}
 ```
 
 - 没有非空查询（例如 `{"query":""}`、`{}`、`null`）：`No query provided...` / `No usable query...`
@@ -400,9 +400,7 @@ Mcp-Session-Id: <initialize 响应头里的值>
 | 键 | 缺省 | 作用 |
 | --- | --- | --- |
 | `REQUIRE_API_KEY` | `false` | 前门 key 开关；关闭时所有接口公开 |
-| `WEB_TOOLS_SEARCH_PROVIDERS` | 空 | 逗号分隔的搜索 provider 列表；决定搜索是否可用及参与顺序 |
 | `WEB_TOOLS_FETCH_PROVIDERS` | 空（等价 `http`） | 逗号分隔的抓取 provider 列表 |
-| `WEB_TOOLS_<ID>_AGGREGATE` | `true` | 单个搜索 provider 是否参与聚合搜索；`false` 时即使已启用也不调用 |
 | `WEB_TOOLS_MAX_RESULTS` | `5` | 搜索请求未指定 `numResults` 时的默认结果数 |
 | `WEB_TOOLS_SEARCH_TIMEOUT_MS` | `30000` | 普通搜索调用超时 |
 | `WEB_TOOLS_MODEL_SEARCH_TIMEOUT_MS` | `120000` | 模型内搜索 provider 的调用超时 |
@@ -413,6 +411,8 @@ Mcp-Session-Id: <initialize 响应头里的值>
 | `WEB_TOOLS_<ID>_BASE_URL` | provider 默认值 | 单个 provider 的 base URL 覆盖（`searxng` / `ollama` 另有旧键 `WEB_TOOLS_SEARXNG_URL` / `WEB_TOOLS_OLLAMA_URL`） |
 | `WEB_TOOLS_<ID>_MODEL` | provider 默认值 | 模型内搜索 provider 的模型覆盖 |
 | `MCP_WEB_FETCH_ENABLED` | — | 遗留兼容键，已不控制任何 Web 能力；Web 搜索/抓取独立于 MCP |
+
+搜索 provider 的启用、聚合参与和顺序不是配置键：状态持久化在 `web_tool_provider` 表中，通过面板或 `ListWebToolProviders` / `SetWebToolProviderState` / `SetWebToolProviderOrder` 管理。首次启动时默认启用 6 个无需凭据的内置源（`exa`、`parallel-mcp`、`keenable`、`anysearch`、`degoog`、`duckduckgo`），其余内置源和之后新增的插件 provider 默认禁用。
 
 插件搜索 provider 通过插件 manifest 的 `webSearch: {id, label}` 与导出 `webSearch.search(host, ctx)` 注册，参与同一套搜索配置与聚合流程；插件出站请求用 `host.http.fetch`，密钥由宿主按 manifest 的 `auth` 规则注入，插件不能直接读取 secret。
 
