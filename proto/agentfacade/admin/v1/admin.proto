@@ -439,6 +439,16 @@ message SetConfigResponse {
 // 已添加到网关的搜索源（web_tool_provider 表里的行），一行一个。
 // 模板目录里的 provider 不在表里就是「未添加」，只出现在添加弹窗里。
 // enabled / aggregate / order 描述这一行自身的状态；enabled=false 的行仍在列表里。
+message WebToolProviderConfigField {
+  string key = 1;
+  string label = 2;
+  // string / number / boolean
+  string type = 3;
+  bool secret = 4;
+  string fallback = 5;
+  string description = 6;
+}
+
 message WebToolProvider {
   string id = 1;
   string label = 2;
@@ -447,6 +457,8 @@ message WebToolProvider {
   bool aggregate = 5;
   // 1-based，仅在 enabled=true 时非零；0 表示停用
   int32 order = 6;
+  // 该搜索源自己的配置字段，值经 ListConfig / SetConfig 读写。
+  repeated WebToolProviderConfigField config_fields = 7;
 }
 
 // 一个可添加的搜索源模板（内置注册表 + 当前启用插件的 provider）。
@@ -455,6 +467,7 @@ message WebToolProviderTemplate {
   string id = 1;
   string label = 2;
   repeated string capabilities = 3;
+  repeated WebToolProviderConfigField config_fields = 4;
 }
 
 message ListWebToolProvidersRequest {}
@@ -512,6 +525,19 @@ message SetWebToolProviderOrderRequest {
 message SetWebToolProviderOrderResponse {
   bool ok = 1;
   string message = 2;
+}
+
+message TestWebToolProviderRequest {
+  string id = 1;
+  string query = 2;
+  int32 num_results = 3;
+}
+
+message TestWebToolProviderResponse {
+  bool ok = 1;
+  string message = 2;
+  // 与 web_search 同口径的文本结果；ok=false 时为空。
+  string result = 3;
 }
 
 // 网关前门的 API KEY：调用方在 Authorization: Bearer 或 x-api-key 里携带。
@@ -1845,6 +1871,7 @@ service AdminService {
   rpc RemoveWebToolProvider(RemoveWebToolProviderRequest) returns (RemoveWebToolProviderResponse);
   rpc SetWebToolProviderState(SetWebToolProviderStateRequest) returns (SetWebToolProviderStateResponse);
   rpc SetWebToolProviderOrder(SetWebToolProviderOrderRequest) returns (SetWebToolProviderOrderResponse);
+  rpc TestWebToolProvider(TestWebToolProviderRequest) returns (TestWebToolProviderResponse);
   rpc GetGatewayAPIKey(GetGatewayAPIKeyRequest) returns (GetGatewayAPIKeyResponse);
   rpc SetGatewayAPIKey(SetGatewayAPIKeyRequest) returns (SetGatewayAPIKeyResponse);
   rpc GenerateGatewayAPIKey(GenerateGatewayAPIKeyRequest) returns (GenerateGatewayAPIKeyResponse);

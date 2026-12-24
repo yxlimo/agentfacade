@@ -75,6 +75,9 @@ const (
 	// AdminServiceSetWebToolProviderOrderProcedure is the fully-qualified name of the AdminService's
 	// SetWebToolProviderOrder RPC.
 	AdminServiceSetWebToolProviderOrderProcedure = "/agentfacade.admin.v1.AdminService/SetWebToolProviderOrder"
+	// AdminServiceTestWebToolProviderProcedure is the fully-qualified name of the AdminService's
+	// TestWebToolProvider RPC.
+	AdminServiceTestWebToolProviderProcedure = "/agentfacade.admin.v1.AdminService/TestWebToolProvider"
 	// AdminServiceGetGatewayAPIKeyProcedure is the fully-qualified name of the AdminService's
 	// GetGatewayAPIKey RPC.
 	AdminServiceGetGatewayAPIKeyProcedure = "/agentfacade.admin.v1.AdminService/GetGatewayAPIKey"
@@ -230,6 +233,7 @@ type AdminServiceClient interface {
 	RemoveWebToolProvider(context.Context, *connect.Request[v1.RemoveWebToolProviderRequest]) (*connect.Response[v1.RemoveWebToolProviderResponse], error)
 	SetWebToolProviderState(context.Context, *connect.Request[v1.SetWebToolProviderStateRequest]) (*connect.Response[v1.SetWebToolProviderStateResponse], error)
 	SetWebToolProviderOrder(context.Context, *connect.Request[v1.SetWebToolProviderOrderRequest]) (*connect.Response[v1.SetWebToolProviderOrderResponse], error)
+	TestWebToolProvider(context.Context, *connect.Request[v1.TestWebToolProviderRequest]) (*connect.Response[v1.TestWebToolProviderResponse], error)
 	GetGatewayAPIKey(context.Context, *connect.Request[v1.GetGatewayAPIKeyRequest]) (*connect.Response[v1.GetGatewayAPIKeyResponse], error)
 	SetGatewayAPIKey(context.Context, *connect.Request[v1.SetGatewayAPIKeyRequest]) (*connect.Response[v1.SetGatewayAPIKeyResponse], error)
 	GenerateGatewayAPIKey(context.Context, *connect.Request[v1.GenerateGatewayAPIKeyRequest]) (*connect.Response[v1.GenerateGatewayAPIKeyResponse], error)
@@ -370,6 +374,12 @@ func NewAdminServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+AdminServiceSetWebToolProviderOrderProcedure,
 			connect.WithSchema(adminServiceMethods.ByName("SetWebToolProviderOrder")),
+			connect.WithClientOptions(opts...),
+		),
+		testWebToolProvider: connect.NewClient[v1.TestWebToolProviderRequest, v1.TestWebToolProviderResponse](
+			httpClient,
+			baseURL+AdminServiceTestWebToolProviderProcedure,
+			connect.WithSchema(adminServiceMethods.ByName("TestWebToolProvider")),
 			connect.WithClientOptions(opts...),
 		),
 		getGatewayAPIKey: connect.NewClient[v1.GetGatewayAPIKeyRequest, v1.GetGatewayAPIKeyResponse](
@@ -677,6 +687,7 @@ type adminServiceClient struct {
 	removeWebToolProvider        *connect.Client[v1.RemoveWebToolProviderRequest, v1.RemoveWebToolProviderResponse]
 	setWebToolProviderState      *connect.Client[v1.SetWebToolProviderStateRequest, v1.SetWebToolProviderStateResponse]
 	setWebToolProviderOrder      *connect.Client[v1.SetWebToolProviderOrderRequest, v1.SetWebToolProviderOrderResponse]
+	testWebToolProvider          *connect.Client[v1.TestWebToolProviderRequest, v1.TestWebToolProviderResponse]
 	getGatewayAPIKey             *connect.Client[v1.GetGatewayAPIKeyRequest, v1.GetGatewayAPIKeyResponse]
 	setGatewayAPIKey             *connect.Client[v1.SetGatewayAPIKeyRequest, v1.SetGatewayAPIKeyResponse]
 	generateGatewayAPIKey        *connect.Client[v1.GenerateGatewayAPIKeyRequest, v1.GenerateGatewayAPIKeyResponse]
@@ -786,6 +797,11 @@ func (c *adminServiceClient) SetWebToolProviderState(ctx context.Context, req *c
 // SetWebToolProviderOrder calls agentfacade.admin.v1.AdminService.SetWebToolProviderOrder.
 func (c *adminServiceClient) SetWebToolProviderOrder(ctx context.Context, req *connect.Request[v1.SetWebToolProviderOrderRequest]) (*connect.Response[v1.SetWebToolProviderOrderResponse], error) {
 	return c.setWebToolProviderOrder.CallUnary(ctx, req)
+}
+
+// TestWebToolProvider calls agentfacade.admin.v1.AdminService.TestWebToolProvider.
+func (c *adminServiceClient) TestWebToolProvider(ctx context.Context, req *connect.Request[v1.TestWebToolProviderRequest]) (*connect.Response[v1.TestWebToolProviderResponse], error) {
+	return c.testWebToolProvider.CallUnary(ctx, req)
 }
 
 // GetGatewayAPIKey calls agentfacade.admin.v1.AdminService.GetGatewayAPIKey.
@@ -1042,6 +1058,7 @@ type AdminServiceHandler interface {
 	RemoveWebToolProvider(context.Context, *connect.Request[v1.RemoveWebToolProviderRequest]) (*connect.Response[v1.RemoveWebToolProviderResponse], error)
 	SetWebToolProviderState(context.Context, *connect.Request[v1.SetWebToolProviderStateRequest]) (*connect.Response[v1.SetWebToolProviderStateResponse], error)
 	SetWebToolProviderOrder(context.Context, *connect.Request[v1.SetWebToolProviderOrderRequest]) (*connect.Response[v1.SetWebToolProviderOrderResponse], error)
+	TestWebToolProvider(context.Context, *connect.Request[v1.TestWebToolProviderRequest]) (*connect.Response[v1.TestWebToolProviderResponse], error)
 	GetGatewayAPIKey(context.Context, *connect.Request[v1.GetGatewayAPIKeyRequest]) (*connect.Response[v1.GetGatewayAPIKeyResponse], error)
 	SetGatewayAPIKey(context.Context, *connect.Request[v1.SetGatewayAPIKeyRequest]) (*connect.Response[v1.SetGatewayAPIKeyResponse], error)
 	GenerateGatewayAPIKey(context.Context, *connect.Request[v1.GenerateGatewayAPIKeyRequest]) (*connect.Response[v1.GenerateGatewayAPIKeyResponse], error)
@@ -1178,6 +1195,12 @@ func NewAdminServiceHandler(svc AdminServiceHandler, opts ...connect.HandlerOpti
 		AdminServiceSetWebToolProviderOrderProcedure,
 		svc.SetWebToolProviderOrder,
 		connect.WithSchema(adminServiceMethods.ByName("SetWebToolProviderOrder")),
+		connect.WithHandlerOptions(opts...),
+	)
+	adminServiceTestWebToolProviderHandler := connect.NewUnaryHandler(
+		AdminServiceTestWebToolProviderProcedure,
+		svc.TestWebToolProvider,
+		connect.WithSchema(adminServiceMethods.ByName("TestWebToolProvider")),
 		connect.WithHandlerOptions(opts...),
 	)
 	adminServiceGetGatewayAPIKeyHandler := connect.NewUnaryHandler(
@@ -1494,6 +1517,8 @@ func NewAdminServiceHandler(svc AdminServiceHandler, opts ...connect.HandlerOpti
 			adminServiceSetWebToolProviderStateHandler.ServeHTTP(w, r)
 		case AdminServiceSetWebToolProviderOrderProcedure:
 			adminServiceSetWebToolProviderOrderHandler.ServeHTTP(w, r)
+		case AdminServiceTestWebToolProviderProcedure:
+			adminServiceTestWebToolProviderHandler.ServeHTTP(w, r)
 		case AdminServiceGetGatewayAPIKeyProcedure:
 			adminServiceGetGatewayAPIKeyHandler.ServeHTTP(w, r)
 		case AdminServiceSetGatewayAPIKeyProcedure:
@@ -1645,6 +1670,10 @@ func (UnimplementedAdminServiceHandler) SetWebToolProviderState(context.Context,
 
 func (UnimplementedAdminServiceHandler) SetWebToolProviderOrder(context.Context, *connect.Request[v1.SetWebToolProviderOrderRequest]) (*connect.Response[v1.SetWebToolProviderOrderResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentfacade.admin.v1.AdminService.SetWebToolProviderOrder is not implemented"))
+}
+
+func (UnimplementedAdminServiceHandler) TestWebToolProvider(context.Context, *connect.Request[v1.TestWebToolProviderRequest]) (*connect.Response[v1.TestWebToolProviderResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentfacade.admin.v1.AdminService.TestWebToolProvider is not implemented"))
 }
 
 func (UnimplementedAdminServiceHandler) GetGatewayAPIKey(context.Context, *connect.Request[v1.GetGatewayAPIKeyRequest]) (*connect.Response[v1.GetGatewayAPIKeyResponse], error) {
