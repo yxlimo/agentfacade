@@ -9,6 +9,7 @@ package webaccess
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -116,21 +117,38 @@ func searchExaMCP(ctx context.Context, call ProviderCall, req SearchRequest) (Se
 	label := call.label()
 	configured, _ := call.Value(ctx, providerBaseURLConfig("exa"))
 	endpoint := resolveExaMCPEndpoint(configured)
-	arguments := map[string]any{"query": req.Query, "numResults": req.NumResults}
-	// The MCP tool accepts the same category and recency fields as the REST
-	// API, so a keyless call honours them instead of silently dropping them.
-	if category := gostrings.TrimSpace(req.Category); category != "" {
-		arguments["category"] = category
+	if exaWantsAdvanced(req) {
+		root, err := callExaMCPTool(ctx, call, label, endpoint, "web_search_advanced_exa", exaAdvancedArguments(call, req), req)
+		if err != nil {
+			// A rate limit or an aborted call will not fare better on the
+			// basic tool, so only other failures earn the fallback
+			if noExaFallback(err) || ctx.Err() != nil {
+				return SearchResponse{}, err
+			}
+			basicRoot, basicErr := callExaMCPTool(ctx, call, label, endpoint, "web_search_exa", exaBasicArguments(call, req), req)
+			if basicErr != nil {
+				return SearchResponse{}, basicErr
+			}
+			return parseExaMCPResult(basicRoot, req)
+		}
+		return parseExaMCPResult(root, req)
 	}
-	if days := recencyDays(normalizeRecency(req.RecencyFilter)); days > 0 {
-		arguments["startPublishedDate"] = call.Now().Add(-time.Duration(days) * 24 * time.Hour).UTC().Format(time.RFC3339)
+	root, err := callExaMCPTool(ctx, call, label, endpoint, "web_search_exa", exaBasicArguments(call, req), req)
+	if err != nil {
+		return SearchResponse{}, err
 	}
+	return parseExaMCPResult(root, req)
+}
+
+// callExaMCPTool performs one Exa MCP tools/call round trip, keeping the
+// agentfacade source header on both the basic and the advanced shapes
+func callExaMCPTool(ctx context.Context, call ProviderCall, label, endpoint, tool string, arguments map[string]any, req SearchRequest) (any, error) {
 	body := map[string]any{
 		"jsonrpc": "2.0",
 		"id":      1,
 		"method":  "tools/call",
 		"params": map[string]any{
-			"name":      "web_search_exa",
+			"name":      tool,
 			"arguments": arguments,
 		},
 	}
@@ -139,17 +157,322 @@ func searchExaMCP(ctx context.Context, call ProviderCall, req SearchRequest) (Se
 		"x-exa-source": "agentfacade",
 		"Content-Type": "application/json",
 	}
-	query := url.Values{"tools": {"web_search_exa"}}
+	query := url.Values{"tools": {tool}}
 	root, err := sendMCP(ctx, call, label, endpoint, query, headers, body, req.Query, "")
 	if err != nil {
-		return SearchResponse{}, err
+		return nil, err
 	}
 	if err := mcpFailure(label, root, req.Query, ""); err != nil {
-		return SearchResponse{}, err
+		return nil, err
 	}
-	text := mcpResultText(root)
-	hits, contents := parseTextBlocks(text)
-	return finishTextHits(label, hits, contents, req)
+	return root, nil
+}
+
+// exaWantsAdvanced reports whether the request asks for anything the basic
+// tool cannot express, which is what sends the call to the advanced tool
+func exaWantsAdvanced(req SearchRequest) bool {
+	if req.IncludeContent {
+		return true
+	}
+	if normalizeRecency(req.RecencyFilter) != "" {
+		return true
+	}
+	if gostrings.TrimSpace(req.Category) != "" {
+		return true
+	}
+	include, exclude := domainFilterLists(req.DomainFilter)
+	return len(include) > 0 || len(exclude) > 0
+}
+
+// exaBasicArguments is the basic tool shape: only a query and a count go
+// out, so every filter folds into the query text instead
+func exaBasicArguments(call ProviderCall, req SearchRequest) map[string]any {
+	return map[string]any{"query": foldExaBasicQuery(call, req), "numResults": req.NumResults}
+}
+
+// foldExaBasicQuery embeds domains, recency and category into the query
+// because the basic tool takes no structured filter fields
+func foldExaBasicQuery(call ProviderCall, req SearchRequest) string {
+	folded := buildDomainConstrainedQuery(req.Query, req.DomainFilter, "-")
+	if phrase := exaRecencyPhrase(call.Now(), normalizeRecency(req.RecencyFilter)); phrase != "" {
+		folded = gostrings.TrimSpace(folded + " " + phrase)
+	}
+	if category := gostrings.TrimSpace(req.Category); category != "" {
+		folded = gostrings.TrimSpace(folded + " " + category)
+	}
+	return folded
+}
+
+func exaRecencyPhrase(now time.Time, recency string) string {
+	switch recency {
+	case "day":
+		return "past 24 hours"
+	case "week":
+		return "past week"
+	case "month":
+		return now.Month().String() + " " + fmt.Sprint(now.Year())
+	case "year":
+		return fmt.Sprint(now.Year())
+	default:
+		return ""
+	}
+}
+
+// exaAdvancedArguments carries the filters as structured fields because the
+// advanced tool accepts them natively
+func exaAdvancedArguments(call ProviderCall, req SearchRequest) map[string]any {
+	textMaxCharacters := 3000
+	if req.IncludeContent {
+		textMaxCharacters = 50000
+	}
+	arguments := map[string]any{
+		"query":             req.Query,
+		"type":              "auto",
+		"numResults":        req.NumResults,
+		"enableHighlights":  true,
+		"textMaxCharacters": textMaxCharacters,
+	}
+	include, exclude := domainFilterLists(req.DomainFilter)
+	if len(include) > 0 {
+		arguments["includeDomains"] = include
+	}
+	if len(exclude) > 0 {
+		arguments["excludeDomains"] = exclude
+	}
+	if category := gostrings.TrimSpace(req.Category); category != "" {
+		arguments["category"] = category
+	}
+	if days := recencyDays(normalizeRecency(req.RecencyFilter)); days > 0 {
+		arguments["startPublishedDate"] = call.Now().Add(-time.Duration(days) * 24 * time.Hour).UTC().Format(time.RFC3339)
+	}
+	return arguments
+}
+
+// noExaFallback reports failures the basic tool must not retry after an
+// advanced call: a rate limit stays a rate limit, and an abort stays aborted
+func noExaFallback(err error) bool {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	pe := providerErrorOf(err)
+	return pe.Kind == ProviderErrorRateLimit || pe.Status == 429 || pe.Kind == ProviderErrorCancelled
+}
+
+// boundedEntry is one parsed hit before display shaping: Body feeds the
+// bounded answer, Inline is the full text kept only for includeContent,
+// and RawTitle stays empty when the upstream sent no title
+type boundedEntry struct {
+	RawTitle string
+	URL      string
+	Body     string
+	Inline   string
+	Snippet  string
+}
+
+// truncateBoundedEntries applies the same dedupe and cap normalizeDisplayHits
+// applies to hits, so answer and inline entries stay aligned with the
+// visible result rows
+func truncateBoundedEntries(entries []boundedEntry, numResults int) []boundedEntry {
+	out := make([]boundedEntry, 0, len(entries))
+	seen := map[string]bool{}
+	for _, entry := range entries {
+		entry.URL = gostrings.TrimSpace(entry.URL)
+		if entry.URL == "" || seen[entry.URL] {
+			continue
+		}
+		seen[entry.URL] = true
+		out = append(out, entry)
+		if len(out) >= numResults {
+			break
+		}
+	}
+	return out
+}
+
+// buildBoundedSourceAnswer renders the shared answer segment shape: one
+// collapsed, capped body per kept hit plus its source line, with empty
+// bodies skipped so a bare link never reads as evidence
+func buildBoundedSourceAnswer(entries []boundedEntry, fallbackLabel func(index int, entry boundedEntry) string) string {
+	parts := make([]string, 0, len(entries))
+	for i, entry := range entries {
+		body := boundedSnippet(entry.Body, 500)
+		if body == "" {
+			continue
+		}
+		label := gostrings.TrimSpace(entry.RawTitle)
+		if label == "" && fallbackLabel != nil {
+			label = fallbackLabel(i, entry)
+		}
+		if label == "" {
+			label = entry.URL
+		}
+		parts = append(parts, body+"\nSource: "+label+" ("+entry.URL+")")
+	}
+	return gostrings.Join(parts, "\n\n")
+}
+
+// finishBoundedEntries shapes parsed entries into a SearchResponse: the
+// caller supplies hits aligned with entries, the answer is built from the
+// entries that survive truncation, and inline content follows the same cut
+func finishBoundedEntries(entries []boundedEntry, hits []SearchHit, req SearchRequest, fallbackLabel func(index int, entry boundedEntry) string) SearchResponse {
+	resp := SearchResponse{Results: finishHits(hits, req)}
+	kept := truncateBoundedEntries(entries, req.NumResults)
+	resp.Answer = buildBoundedSourceAnswer(kept, fallbackLabel)
+	if req.IncludeContent {
+		contents := make([][2]string, 0, len(kept))
+		for _, entry := range kept {
+			contents = append(contents, [2]string{entry.URL, entry.Inline})
+		}
+		applyInline(&resp, contents, true)
+	}
+	return resp
+}
+
+func exaSourceLabel(_ int, entry boundedEntry) string {
+	if host := hostnameOf(entry.URL); host != "" {
+		return host
+	}
+	return entry.URL
+}
+
+// parseExaMCPResult reads every Exa MCP result shape pi accepts: a
+// structured results list, a JSON text payload, or labelled text blocks.
+// Structured results never carry a snippet because the answer segments
+// already carry the bounded body for each hit
+func parseExaMCPResult(root any, req SearchRequest) (SearchResponse, error) {
+	var entries []boundedEntry
+	if items := firstListAt(root, []string{"result.structuredContent.results"}); len(items) > 0 {
+		entries = exaEntriesFromJSONItems(items)
+	} else if text := mcpResultText(root); gostrings.HasPrefix(gostrings.TrimSpace(text), "{") {
+		var decoded any
+		if err := json.Unmarshal([]byte(text), &decoded); err == nil {
+			if items := firstListAt(decoded, []string{"results"}); len(items) > 0 {
+				entries = exaEntriesFromJSONItems(items)
+			}
+		}
+		if entries == nil {
+			entries = parseExaTextBlocks(text)
+		}
+	} else {
+		entries = parseExaTextBlocks(text)
+	}
+	hits := make([]SearchHit, 0, len(entries))
+	for _, entry := range entries {
+		hits = append(hits, SearchHit{Title: titleOrURL(entry.RawTitle, entry.URL), URL: entry.URL})
+	}
+	return finishBoundedEntries(entries, hits, req, exaSourceLabel), nil
+}
+
+// exaEntriesFromJSONItems maps the advanced tool JSON shape onto entries:
+// highlights are the answer body, text is the inline body, and neither
+// leaks into the result snippet
+func exaEntriesFromJSONItems(items []any) []boundedEntry {
+	entries := make([]boundedEntry, 0, len(items))
+	for _, item := range items {
+		u := gostrings.TrimSpace(firstStringAt(item, []string{"url"}))
+		if u == "" {
+			continue
+		}
+		highlights := gostrings.Join(stringListAt(item, "highlights"), " ")
+		text := gostrings.TrimSpace(firstStringAt(item, []string{"text"}))
+		body := highlights
+		if gostrings.TrimSpace(body) == "" {
+			body = truncateRunes(text, 1000)
+		}
+		inline := text
+		if inline == "" {
+			inline = highlights
+		}
+		entries = append(entries, boundedEntry{
+			RawTitle: firstStringAt(item, []string{"title"}),
+			URL:      u,
+			Body:     body,
+			Inline:   inline,
+		})
+	}
+	return entries
+}
+
+// parseExaTextBlocks splits the basic tool text at line-start Title:
+// markers, takes the body after the Text: or Highlights: marker, and
+// drops the trailing separator so the next block never bleeds in
+func parseExaTextBlocks(text string) []boundedEntry {
+	var entries []boundedEntry
+	var title, rawURL string
+	var bodyLines []string
+	inBody := false
+	seenBlock := false
+	flush := func() {
+		if !seenBlock {
+			return
+		}
+		u := cleanBlockURL(rawURL)
+		if u == "" {
+			return
+		}
+		body := gostrings.TrimSpace(gostrings.Join(bodyLines, "\n"))
+		body = gostrings.TrimSpace(gostrings.TrimSuffix(body, "---"))
+		entries = append(entries, boundedEntry{
+			RawTitle: gostrings.TrimSpace(title),
+			URL:      u,
+			Body:     body,
+			Inline:   body,
+		})
+	}
+	for _, rawLine := range gostrings.Split(text, "\n") {
+		line := gostrings.TrimRight(rawLine, "\r")
+		if gostrings.HasPrefix(line, "Title:") {
+			flush()
+			seenBlock = true
+			title = gostrings.TrimSpace(gostrings.TrimPrefix(line, "Title:"))
+			rawURL = ""
+			bodyLines = nil
+			inBody = false
+			continue
+		}
+		if !seenBlock {
+			continue
+		}
+		if !inBody && gostrings.HasPrefix(line, "URL:") {
+			rawURL = gostrings.TrimSpace(gostrings.TrimPrefix(line, "URL:"))
+			continue
+		}
+		if !inBody {
+			if _, rest, ok := exaBodyMarker(line); ok {
+				inBody = true
+				if gostrings.TrimSpace(rest) != "" {
+					bodyLines = append(bodyLines, rest)
+				}
+				continue
+			}
+			continue
+		}
+		bodyLines = append(bodyLines, line)
+	}
+	flush()
+	return entries
+}
+
+// exaBodyMarker recognises the Text: and Highlights: lines that start the
+// body of an Exa text block, returning any same-line remainder as body
+func exaBodyMarker(line string) (string, string, bool) {
+	for _, marker := range []string{"Text:", "Highlights:"} {
+		if line == marker {
+			return marker, "", true
+		}
+		if gostrings.HasPrefix(line, marker+" ") {
+			return marker, gostrings.TrimSpace(gostrings.TrimPrefix(line, marker)), true
+		}
+	}
+	return "", "", false
+}
+
+func cleanBlockURL(raw string) string {
+	fields := gostrings.Fields(raw)
+	if len(fields) == 0 {
+		return ""
+	}
+	return gostrings.Trim(fields[0], "()<>[]\"'")
 }
 
 func searchParallelMCP(ctx context.Context, call ProviderCall, req SearchRequest) (SearchResponse, error) {
@@ -194,38 +517,96 @@ func searchParallelMCP(ctx context.Context, call ProviderCall, req SearchRequest
 	return parseParallelMCPResult(label, root, req)
 }
 
+// parseParallelMCPResult reads the structured, JSON-text and labelled-text
+// shapes Parallel MCP can return. The upstream answer field is never the
+// final answer because it duplicates the excerpts at full length; the
+// answer is rebuilt from each kept hit instead
 func parseParallelMCPResult(label string, root any, req SearchRequest) (SearchResponse, error) {
-	resp := SearchResponse{}
+	var entries []boundedEntry
 	if structured, ok := lookupJSONPath(root, "result.structuredContent"); ok {
-		if answer := firstStringAt(structured, []string{"answer"}); answer != "" {
-			resp.Answer = answer
-		}
 		if items := firstListAt(structured, []string{"results"}); len(items) > 0 {
-			hits, contents := hitsFromItems(items, []string{"title"}, []string{"url"}, []string{"snippet", "excerpt", "excerpts", "content"}, []string{"excerpts", "excerpt", "content", "snippet"})
-			resp.Results = finishHits(hits, req)
-			applyInline(&resp, contents, req.IncludeContent)
-			return resp, nil
+			entries = parallelEntriesFromJSONItems(items)
 		}
 	}
-	text := mcpResultText(root)
-	if gostrings.HasPrefix(gostrings.TrimSpace(text), "{") {
-		var decoded any
-		if err := json.Unmarshal([]byte(text), &decoded); err == nil {
-			if answer := firstStringAt(decoded, []string{"answer"}); answer != "" {
-				resp.Answer = answer
-			}
-			if items := firstListAt(decoded, []string{"results"}); len(items) > 0 {
-				hits, contents := hitsFromItems(items, []string{"title"}, []string{"url"}, []string{"snippet", "excerpt", "excerpts", "content"}, []string{"excerpts", "excerpt", "content", "snippet"})
-				resp.Results = finishHits(hits, req)
-				applyInline(&resp, contents, req.IncludeContent)
-				return resp, nil
+	if entries == nil {
+		text := mcpResultText(root)
+		if gostrings.HasPrefix(gostrings.TrimSpace(text), "{") {
+			var decoded any
+			if err := json.Unmarshal([]byte(text), &decoded); err == nil {
+				if items := firstListAt(decoded, []string{"results"}); len(items) > 0 {
+					entries = parallelEntriesFromJSONItems(items)
+				}
 			}
 		}
+		if entries == nil {
+			entries = parallelEntriesFromTextBlocks(text)
+		}
 	}
-	hits, contents := parseTextBlocks(text)
-	resp.Results = finishHits(hits, req)
-	applyInline(&resp, contents, req.IncludeContent)
-	return resp, nil
+	hits := make([]SearchHit, 0, len(entries))
+	for _, entry := range entries {
+		hits = append(hits, SearchHit{
+			Title:   titleOrURL(entry.RawTitle, entry.URL),
+			URL:     entry.URL,
+			Snippet: entry.Snippet,
+		})
+	}
+	return finishBoundedEntries(entries, hits, req, parallelSourceLabel), nil
+}
+
+func parallelSourceLabel(index int, entry boundedEntry) string {
+	return fmt.Sprintf("Source %d", index+1)
+}
+
+// parallelEntriesFromJSONItems maps one Parallel result onto its three
+// text roles: the joined excerpts feed the answer, the first excerpt is
+// the snippet, and the full excerpts are the inline body
+func parallelEntriesFromJSONItems(items []any) []boundedEntry {
+	entries := make([]boundedEntry, 0, len(items))
+	for _, item := range items {
+		u := gostrings.TrimSpace(firstStringAt(item, []string{"url"}))
+		if u == "" {
+			continue
+		}
+		excerpts := stringListAt(item, "excerpts", "excerpt")
+		body := gostrings.Join(excerpts, " ")
+		snippet := ""
+		if len(excerpts) > 0 {
+			snippet = excerpts[0]
+		}
+		inline := gostrings.Join(excerpts, "\n\n")
+		if len(excerpts) == 0 {
+			fallback := firstStringAt(item, []string{"snippet", "content", "text"})
+			body = fallback
+			snippet = fallback
+			inline = fallback
+		}
+		entries = append(entries, boundedEntry{
+			RawTitle: firstStringAt(item, []string{"title", "name"}),
+			URL:      u,
+			Body:     body,
+			Inline:   inline,
+			Snippet:  boundedSnippet(snippet, 200),
+		})
+	}
+	return entries
+}
+
+// parallelEntriesFromTextBlocks maps labelled text blocks onto the same
+// entry shape, keeping the first body line as the snippet excerpt
+func parallelEntriesFromTextBlocks(text string) []boundedEntry {
+	blocks := parseLabelledBlocks(text)
+	entries := make([]boundedEntry, 0, len(blocks))
+	for _, block := range blocks {
+		body := gostrings.TrimSpace(block.Content)
+		entries = append(entries, boundedEntry{
+			RawTitle: block.Title,
+			URL:      block.URL,
+			Body:     body,
+			Inline:   body,
+			Snippet:  boundedSnippet(block.Snippet, 200),
+		})
+	}
+	return entries
 }
 
 func searchKeenable(ctx context.Context, call ProviderCall, req SearchRequest) (SearchResponse, error) {
@@ -279,10 +660,26 @@ func searchKeenable(ctx context.Context, call ProviderCall, req SearchRequest) (
 		return SearchResponse{}, newProviderError(ProviderErrorInvalidResponse, label+" response parse failed: "+err.Error())
 	}
 	items := firstListAt(root, []string{"results"})
-	hits, contents := hitsFromItems(items, []string{"title"}, []string{"url"}, []string{"snippet", "description"}, []string{"snippet", "description"})
-	resp := SearchResponse{Results: hits}
-	resp.Results = finishHits(resp.Results, req)
-	applyInline(&resp, contents, req.IncludeContent)
+	// Keenable snippets are already length-requested upstream, but the
+	// public endpoint does not guarantee the cap, so the collapse and
+	// bound apply here before the answer is rendered from them
+	hits := make([]SearchHit, 0, len(items))
+	for _, item := range items {
+		u := gostrings.TrimSpace(firstStringAt(item, []string{"url"}))
+		if u == "" {
+			continue
+		}
+		snippet := boundedSnippet(firstStringAt(item, []string{"snippet", "description"}), 500)
+		hits = append(hits, SearchHit{
+			Title:   titleOrURL(firstStringAt(item, []string{"title"}), u),
+			URL:     u,
+			Snippet: snippet,
+		})
+	}
+	hits = finishHits(hits, req)
+	// The answer is rendered here rather than left to the aggregator
+	// fallback so the snippet bound is decided by this provider
+	resp := SearchResponse{Results: hits, Answer: formatSearchResultsAnswer(hits)}
 	return resp, nil
 }
 
@@ -333,9 +730,24 @@ func searchAnySearch(ctx context.Context, call ProviderCall, req SearchRequest) 
 		return SearchResponse{}, newProviderError(kind, label+" API error: "+reason).withStatus(status)
 	}
 	items := firstListAt(root, []string{"data.results", "results"})
-	hits, contents := hitsFromItems(items, []string{"title"}, []string{"url"}, []string{"snippet", "content"}, []string{"content", "snippet"})
-	resp := SearchResponse{Results: hits}
-	resp.Results = finishHits(resp.Results, req)
+	// The snippet field is the only snippet source because the content
+	// field carries the full page, which belongs in inline content only
+	hits := make([]SearchHit, 0, len(items))
+	contents := make([][2]string, 0, len(items))
+	for _, item := range items {
+		u := gostrings.TrimSpace(firstStringAt(item, []string{"url"}))
+		if u == "" {
+			continue
+		}
+		hits = append(hits, SearchHit{
+			Title:   titleOrURL(firstStringAt(item, []string{"title"}), u),
+			URL:     u,
+			Snippet: boundedSnippet(firstStringAt(item, []string{"snippet"}), 500),
+		})
+		contents = append(contents, [2]string{u, gostrings.TrimSpace(firstStringAt(item, []string{"content"}))})
+	}
+	hits = finishHits(hits, req)
+	resp := SearchResponse{Results: hits, Answer: formatSearchResultsAnswer(hits)}
 	applyInline(&resp, contents, req.IncludeContent)
 	return resp, nil
 }
@@ -382,24 +794,30 @@ func searchDegoog(ctx context.Context, call ProviderCall, req SearchRequest) (Se
 		return SearchResponse{}, newProviderError(ProviderErrorInvalidResponse, label+" response parse failed: "+err.Error())
 	}
 	items := firstListAt(root, []string{"results"})
-	hits, contents := hitsFromItems(items, []string{"title"}, []string{"url"}, []string{"snippet", "content"}, []string{"content", "snippet"})
+	// Snippets and titles are whitespace-collapsed because Degoog echoes
+	// page-derived spacing that would otherwise bloat every assembled
+	// answer, and content only fills an absent snippet in collapsed form
+	hits := make([]SearchHit, 0, len(items))
+	for _, item := range items {
+		u := gostrings.TrimSpace(firstStringAt(item, []string{"url"}))
+		if u == "" {
+			continue
+		}
+		snippet := collapseWhitespace(firstStringAt(item, []string{"snippet"}))
+		if snippet == "" {
+			snippet = collapseWhitespace(firstStringAt(item, []string{"content"}))
+		}
+		hits = append(hits, SearchHit{
+			Title:   titleOrURL(collapseWhitespace(firstStringAt(item, []string{"title"})), u),
+			URL:     u,
+			Snippet: snippet,
+		})
+	}
 	// Degoog folds the domain restriction into the query, but local filtering
 	// before truncation keeps out-of-domain hits from crowding in-domain ones
 	hits = applyDomainFilter(hits, req.DomainFilter)
-	// contents stay aligned only when filtering kept every row; rebuild the
-	// inline set from the filtered hits so a dropped URL never leaks content
-	filteredContents := make([][2]string, 0, len(hits))
-	for _, hit := range hits {
-		for _, pair := range contents {
-			if pair[0] == hit.URL {
-				filteredContents = append(filteredContents, pair)
-				break
-			}
-		}
-	}
-	resp := SearchResponse{Results: hits}
-	applyInline(&resp, filteredContents, req.IncludeContent)
-	resp.Results = finishHits(resp.Results, req)
+	hits = finishHits(hits, req)
+	resp := SearchResponse{Results: hits, Answer: formatSearchResultsAnswer(hits)}
 	return resp, nil
 }
 
@@ -566,12 +984,31 @@ type textHit struct {
 	Content string
 }
 
-// parseTextBlocks reads Title:/URL:/Text:-style blocks that MCP text content
-// carries, tolerating extra labelled lines (dates, authors) between fields
-func parseTextBlocks(text string) ([]SearchHit, [][2]string) {
+// parseLabelledBlocks reads Title:/URL: blocks whose body starts at a
+// Text:, Excerpts:, Highlights:, Snippet:, Summary: or Content: label.
+// Lines before the first block and between fields are ignored, so an
+// introductory passage never becomes a hit and never breaks a block apart
+func parseLabelledBlocks(text string) []textHit {
 	var blocks []textHit
 	var current *textHit
-	mode := ""
+	inBody := false
+	appendBody := func(value string) {
+		clean := gostrings.TrimSpace(gostrings.TrimPrefix(value, "- "))
+		if clean == "" || current == nil {
+			return
+		}
+		// The first body segment is the snippet excerpt; later segments
+		// only extend the full content so the two never duplicate each
+		// other line by line
+		if current.Snippet == "" {
+			current.Snippet = clean
+		}
+		if current.Content != "" {
+			current.Content += "\n" + clean
+		} else {
+			current.Content = clean
+		}
+	}
 	for _, rawLine := range gostrings.Split(text, "\n") {
 		line := gostrings.TrimSpace(rawLine)
 		lower := gostrings.ToLower(line)
@@ -581,54 +1018,36 @@ func parseTextBlocks(text string) ([]SearchHit, [][2]string) {
 				blocks = append(blocks, *current)
 			}
 			current = &textHit{Title: gostrings.TrimSpace(line[len("Title:"):])}
-			mode = ""
+			inBody = false
 		case gostrings.HasPrefix(lower, "url:"):
 			if current == nil {
 				current = &textHit{}
 			}
-			u := gostrings.TrimSpace(line[len("URL:"):])
-			if fields := gostrings.Fields(u); len(fields) > 0 {
-				u = fields[0]
-			}
-			u = gostrings.Trim(u, "()<>[]\"'")
-			current.URL = u
-			mode = ""
+			current.URL = cleanBlockURL(gostrings.TrimSpace(line[len("URL:"):]))
+			inBody = false
 		case hasTextLabel(lower):
 			if current == nil {
 				current = &textHit{}
 			}
-			value := gostrings.TrimSpace(line[gostrings.Index(line, ":")+1:])
-			appendText(current, value)
-			mode = "text"
+			appendBody(gostrings.TrimSpace(line[gostrings.Index(line, ":")+1:]))
+			inBody = true
 		default:
-			if current != nil && mode == "text" && line != "" {
-				clean := gostrings.TrimSpace(gostrings.TrimPrefix(line, "- "))
-				appendText(current, clean)
+			if current != nil && inBody {
+				appendBody(line)
 			}
 		}
 	}
 	if current != nil {
 		blocks = append(blocks, *current)
 	}
-	hits := make([]SearchHit, 0, len(blocks))
-	contents := make([][2]string, 0, len(blocks))
+	hits := make([]textHit, 0, len(blocks))
 	for _, block := range blocks {
 		if gostrings.TrimSpace(block.URL) == "" {
 			continue
 		}
-		snippet := gostrings.TrimSpace(block.Snippet)
-		content := gostrings.TrimSpace(block.Content)
-		if content == "" {
-			content = snippet
-		}
-		hits = append(hits, SearchHit{
-			Title:   titleOrURL(block.Title, block.URL),
-			URL:     block.URL,
-			Snippet: snippet,
-		})
-		contents = append(contents, [2]string{block.URL, content})
+		hits = append(hits, block)
 	}
-	return hits, contents
+	return hits
 }
 
 func hasTextLabel(lower string) bool {
@@ -640,53 +1059,8 @@ func hasTextLabel(lower string) bool {
 	return false
 }
 
-func appendText(hit *textHit, value string) {
-	if gostrings.TrimSpace(value) == "" {
-		return
-	}
-	if hit.Snippet != "" {
-		hit.Snippet += "\n" + value
-	} else {
-		hit.Snippet = value
-	}
-	if hit.Content != "" {
-		hit.Content += "\n" + value
-	} else {
-		hit.Content = value
-	}
-}
-
-func hitsFromItems(items []any, titlePaths, urlPaths, snippetPaths, contentPaths []string) ([]SearchHit, [][2]string) {
-	hits := make([]SearchHit, 0, len(items))
-	contents := make([][2]string, 0, len(items))
-	for _, item := range items {
-		u := gostrings.TrimSpace(firstStringAt(item, urlPaths))
-		if u == "" {
-			continue
-		}
-		snippet := firstStringAt(item, snippetPaths)
-		content := firstStringAt(item, contentPaths)
-		if gostrings.TrimSpace(snippet) == "" {
-			snippet = content
-		}
-		hits = append(hits, SearchHit{
-			Title:   titleOrURL(firstStringAt(item, titlePaths), u),
-			URL:     u,
-			Snippet: gostrings.TrimSpace(snippet),
-		})
-		contents = append(contents, [2]string{u, gostrings.TrimSpace(content)})
-	}
-	return hits, contents
-}
-
 func finishHits(hits []SearchHit, req SearchRequest) []SearchHit {
 	return normalizeDisplayHits(hits, req.NumResults)
-}
-
-func finishTextHits(label string, hits []SearchHit, contents [][2]string, req SearchRequest) (SearchResponse, error) {
-	resp := SearchResponse{Results: finishHits(hits, req)}
-	applyInline(&resp, contents, req.IncludeContent)
-	return resp, nil
 }
 
 func applyInline(resp *SearchResponse, contents [][2]string, include bool) {

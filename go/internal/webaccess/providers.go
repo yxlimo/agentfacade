@@ -8,6 +8,7 @@ package webaccess
 import (
 	"context"
 	"errors"
+	"net/url"
 	"sort"
 	"strings"
 )
@@ -553,11 +554,77 @@ func normalizeSearchResultCount(value int) int {
 	return value
 }
 
+// collapseWhitespace folds every run of whitespace into one space because
+// upstream markdown bodies otherwise repeat their line breaks and indent
+// noise into the aggregated answer and the structured results alike
+func collapseWhitespace(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
+// truncateRunes cuts s at a rune boundary so a multibyte character is never
+// split by a length cap, unlike a byte slice
+func truncateRunes(s string, limit int) string {
+	if limit <= 0 {
+		return s
+	}
+	runes := []rune(s)
+	if len(runes) <= limit {
+		return s
+	}
+	return string(runes[:limit])
+}
+
+// boundedSnippet is the one snippet shape every provider converges on:
+// whitespace collapsed first so the cap spends its budget on visible text
+func boundedSnippet(s string, limit int) string {
+	return truncateRunes(collapseWhitespace(s), limit)
+}
+
+// hostnameOf extracts the display hostname from a result URL for source
+// labels, returning empty when the URL carries no host
+func hostnameOf(rawURL string) string {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return ""
+	}
+	return parsed.Hostname()
+}
+
+// stringListAt renders a JSON field that may be a string or a string array
+// as a list, so excerpt and highlight fields keep their item boundaries
+// instead of flattening into one newline-joined blob
+func stringListAt(root any, paths ...string) []string {
+	for _, path := range paths {
+		value, ok := lookupJSONPath(root, path)
+		if !ok {
+			continue
+		}
+		switch typed := value.(type) {
+		case string:
+			if strings.TrimSpace(typed) != "" {
+				return []string{typed}
+			}
+		case []any:
+			parts := make([]string, 0, len(typed))
+			for _, entry := range typed {
+				if text := flattenJSONText(entry); strings.TrimSpace(text) != "" {
+					parts = append(parts, text)
+				}
+			}
+			if len(parts) > 0 {
+				return parts
+			}
+		}
+	}
+	return nil
+}
+
 func formatSearchResultsAnswer(results []SearchHit) string {
 	parts := make([]string, 0, len(results))
 	for _, r := range results {
-		if r.Snippet != "" {
-			parts = append(parts, r.Snippet+"\nSource: "+r.Title+" ("+r.URL+")")
+		snippet := boundedSnippet(r.Snippet, 500)
+		if snippet != "" {
+			parts = append(parts, snippet+"\nSource: "+r.Title+" ("+r.URL+")")
 		} else {
 			parts = append(parts, "Source: "+r.Title+" ("+r.URL+")")
 		}

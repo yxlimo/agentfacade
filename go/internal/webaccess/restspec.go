@@ -481,10 +481,13 @@ func (spec restSpec) parse(root any, req SearchRequest) SearchResponse {
 		if strings.TrimSpace(snippet) == "" {
 			snippet = content
 		}
+		// A spec whose snippet path falls back to a full-text field must
+		// not swallow the whole page into the structured results, so
+		// every REST snippet converges on the same collapsed bound
 		hits = append(hits, SearchHit{
 			Title:   titleOrURL(firstStringAt(item, spec.Results.Title), url),
 			URL:     url,
-			Snippet: strings.TrimSpace(snippet),
+			Snippet: boundedSnippet(snippet, 500),
 		})
 		contents = append(contents, [2]string{url, strings.TrimSpace(content)})
 	}

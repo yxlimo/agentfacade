@@ -265,7 +265,7 @@ func searchDuckDuckGoHTML(ctx context.Context, call ProviderCall, req SearchRequ
 		resp.Results = append(resp.Results, SearchHit{
 			Title:   titleOrURL(title, linkURL),
 			URL:     linkURL,
-			Snippet: snippet,
+			Snippet: collapseWhitespace(snippet),
 		})
 	}
 	resp.Results = applyDomainFilter(resp.Results, req.DomainFilter)
@@ -273,6 +273,9 @@ func searchDuckDuckGoHTML(ctx context.Context, call ProviderCall, req SearchRequ
 	if len(resp.Results) == 0 {
 		return SearchResponse{}, newProviderError(ProviderErrorInvalidResponse, call.label()+" returned no results (the HTML endpoint may be rate limiting or blocking requests)")
 	}
+	// The answer is rendered here so a caller never sees the aggregator
+	// fallback rebuild it from unbounded snippets
+	resp.Answer = formatSearchResultsAnswer(resp.Results)
 	return resp, nil
 }
 

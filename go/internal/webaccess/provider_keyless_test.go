@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"unicode/utf8"
 )
 
 func keylessConfig(id, base string, extra MapConfig) MapConfig {
@@ -74,21 +75,27 @@ func TestExaWithoutKeyUsesFreeMCPJSON(t *testing.T) {
 	}
 	res := svc.Search(context.Background(), SearchParams{Query: "exa mcp query", NumResults: 2, IncludeContent: true})
 	hit := firstHit(t, res)
-	if hit.URL != "https://allowed.test/exa-mcp" || hit.Title != "Exa MCP Result" || !strings.Contains(hit.Snippet, "mcp snippet") {
+	// IncludeContent selects the advanced tool, whose structured hits
+	// carry no snippet: the bounded body lives in the answer instead and
+	// the full text only in inline content
+	if hit.URL != "https://allowed.test/exa-mcp" || hit.Title != "Exa MCP Result" || hit.Snippet != "" {
 		t.Fatalf("hit = %+v", hit)
+	}
+	if got := res.StructuredContent.Queries[0].Answer; !strings.Contains(got, "mcp snippet body\nSource: Exa MCP Result (https://allowed.test/exa-mcp)") {
+		t.Fatalf("answer = %q, want bounded body with its source line", got)
 	}
 	if !strings.Contains(contentText(res), "mcp snippet body") {
 		t.Fatalf("inline content missing: %q", contentText(res))
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if seenPath != "/mcp" || seenTools != "web_search_exa" || seenTool != "web_search_exa" {
+	if seenPath != "/mcp" || seenTools != "web_search_advanced_exa" || seenTool != "web_search_advanced_exa" {
 		t.Fatalf("path=%q tools=%q tool=%q", seenPath, seenTools, seenTool)
 	}
 	if !strings.Contains(seenAccept, "text/event-stream") || seenSource != "agentfacade" || seenCT != "application/json" {
 		t.Fatalf("headers accept=%q source=%q ct=%q", seenAccept, seenSource, seenCT)
 	}
-	if seenArgs["query"] != "exa mcp query" || seenArgs["numResults"].(float64) != 2 {
+	if seenArgs["query"] != "exa mcp query" || seenArgs["numResults"].(float64) != 2 || seenArgs["type"] != "auto" || seenArgs["enableHighlights"] != true || seenArgs["textMaxCharacters"].(float64) != 50000 {
 		t.Fatalf("args = %+v", seenArgs)
 	}
 }
@@ -107,8 +114,12 @@ func TestExaWithoutKeyUsesFreeMCPSSE(t *testing.T) {
 	svc := newTestService(t, keylessConfig("exa", srv.URL, nil), Options{})
 	res := svc.Search(context.Background(), SearchParams{Query: "q"})
 	hit := firstHit(t, res)
-	if hit.URL != "https://allowed.test/exa-sse" || !strings.Contains(hit.Snippet, "sse snippet") {
+	// The basic text shape carries its body in the answer, not the snippet
+	if hit.URL != "https://allowed.test/exa-sse" || hit.Snippet != "" {
 		t.Fatalf("hit = %+v", hit)
+	}
+	if got := res.StructuredContent.Queries[0].Answer; !strings.Contains(got, "sse snippet\nSource: SSE Result (https://allowed.test/exa-sse)") {
+		t.Fatalf("answer = %q, want the SSE body with its source line", got)
 	}
 }
 
@@ -195,11 +206,13 @@ func TestParallelMCPWithoutKeyStructuredAndText(t *testing.T) {
 		}
 		res := svc.Search(context.Background(), SearchParams{Query: "pm query", DomainFilter: []string{"allowed.test"}, RecencyFilter: "week", IncludeContent: true})
 		hit := firstHit(t, res)
-		if hit.URL != "https://allowed.test/pm" || !strings.Contains(hit.Snippet, "excerpt one") {
+		// The snippet is only the first excerpt, and the answer is rebuilt
+		// from the excerpts rather than copied from the upstream answer field
+		if hit.URL != "https://allowed.test/pm" || hit.Snippet != "excerpt one" {
 			t.Fatalf("hit = %+v", hit)
 		}
-		if got := res.StructuredContent.Queries[0].Answer; !strings.Contains(got, "pm answer") {
-			t.Fatalf("answer = %q, want structured answer", got)
+		if got := res.StructuredContent.Queries[0].Answer; got != "excerpt one excerpt two\nSource: PM Result (https://allowed.test/pm)" {
+			t.Fatalf("answer = %q, want excerpt-built answer without the upstream answer field", got)
 		}
 		if !strings.Contains(contentText(res), "excerpt one") {
 			t.Fatalf("inline content missing: %q", contentText(res))
@@ -720,5 +733,439 @@ func TestProviderClientFollowsRedirect(t *testing.T) {
 	}
 	if targetHits.Load() != 1 {
 		t.Fatalf("redirect target contacted %d times, want 1", targetHits.Load())
+	}
+}
+
+// runeCount is the test-side length measure because the caps under test
+// are rune based and byte length would hide a split multibyte character
+func runeCount(s string) int { return utf8.RuneCountInString(s) }
+
+func directProviderSearch(t *testing.T, svc *Service, id string, req SearchRequest) SearchResponse {
+	t.Helper()
+	p, ok := providerByID(id)
+	if !ok {
+		t.Fatalf("provider %q not registered", id)
+	}
+	resp, err := p.Search(context.Background(), svc.callFor(context.Background(), p), req)
+	if err != nil {
+		t.Fatalf("%s direct search: %v", id, err)
+	}
+	return resp
+}
+
+// firstAnswerSegment returns the body before the first source line of a
+// formatted answer segment, which is the part the caps promise to bound
+func firstAnswerSegment(answer string) string {
+	if cut := strings.Index(answer, "\nSource:"); cut >= 0 {
+		return answer[:cut]
+	}
+	return answer
+}
+
+func TestExaMCPTextBlockLongBodyBounded(t *testing.T) {
+	body := strings.Repeat("alpha beta gamma\n", 250) + "EXATAILMARKER"
+	text := "Title: Long Exa\nURL: https://long.test/exa\nText: " + body + "\n---\nTitle: Highlighted\nURL: https://long.test/hl\nHighlights:\n- highlighted first line\n- highlighted second line\n---\n"
+	var mu sync.Mutex
+	var tools []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reqBody := decodeBody(t, r)
+		mu.Lock()
+		if params, ok := reqBody["params"].(map[string]any); ok {
+			name, _ := params["name"].(string)
+			tools = append(tools, name)
+		}
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"jsonrpc": "2.0", "id": 1,
+			"result": map[string]any{"content": []any{map[string]any{"type": "text", "text": text}}},
+		})
+	}))
+	defer srv.Close()
+	svc := newTestService(t, keylessConfig("exa", srv.URL, nil), Options{})
+
+	res := svc.Search(context.Background(), SearchParams{Query: "long exa", NumResults: 2})
+	hit := firstHit(t, res)
+	if hit.Snippet != "" {
+		t.Fatalf("Exa MCP hit snippet = %q, want empty for text-block results", hit.Snippet)
+	}
+	answer := res.StructuredContent.Queries[0].Answer
+	if runeCount(firstAnswerSegment(answer)) != 500 {
+		t.Fatalf("first answer segment = %d runes, want the 500 rune cap: %q", runeCount(firstAnswerSegment(answer)), answer)
+	}
+	if !strings.Contains(answer, "Source: Long Exa (https://long.test/exa)") {
+		t.Fatalf("answer missing its source line: %q", answer)
+	}
+	if strings.Contains(answer, "EXATAILMARKER") || strings.Contains(contentText(res), "EXATAILMARKER") {
+		t.Fatalf("answer or text carried the full page tail past the cap")
+	}
+	if !strings.Contains(answer, "- highlighted first line - highlighted second line") {
+		t.Fatalf("answer missing the Highlights body: %q", answer)
+	}
+	if strings.Contains(answer, "---") {
+		t.Fatalf("answer kept the block separator: %q", answer)
+	}
+
+	resFull := svc.Search(context.Background(), SearchParams{Query: "long exa", NumResults: 2, IncludeContent: true})
+	answerFull := resFull.StructuredContent.Queries[0].Answer
+	if runeCount(firstAnswerSegment(answerFull)) != 500 || strings.Contains(answerFull, "EXATAILMARKER") {
+		t.Fatalf("includeContent answer escaped the cap: %q", answerFull)
+	}
+	if !strings.Contains(contentText(resFull), "EXATAILMARKER") {
+		t.Fatalf("includeContent inline content lost the full body tail")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(tools) != 2 || tools[0] != "web_search_exa" || tools[1] != "web_search_advanced_exa" {
+		t.Fatalf("tools = %v, want basic without filters and advanced with includeContent", tools)
+	}
+}
+
+func TestExaMCPJSONShapeBounded(t *testing.T) {
+	highlights := strings.Repeat("highlight word ", 200) + "HLTAILMARKER"
+	fullText := strings.Repeat("full text word ", 300) + "TEXTTAILMARKER"
+	payload, err := json.Marshal(map[string]any{"results": []any{
+		map[string]any{"title": "JSON Exa", "url": "https://long.test/json", "highlights": []any{highlights, "second hl"}, "text": fullText},
+		map[string]any{"title": "Text Only", "url": "https://long.test/textonly", "text": strings.Repeat("textonly word ", 200) + "TEXTONLYTAIL"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"jsonrpc": "2.0", "id": 1,
+			"result": map[string]any{"content": []any{map[string]any{"type": "text", "text": string(payload)}}},
+		})
+	}))
+	defer srv.Close()
+	svc := newTestService(t, keylessConfig("exa", srv.URL, nil), Options{})
+
+	res := svc.Search(context.Background(), SearchParams{Query: "json exa", NumResults: 2})
+	hit := firstHit(t, res)
+	if hit.Snippet != "" {
+		t.Fatalf("JSON Exa hit snippet = %q, want empty", hit.Snippet)
+	}
+	answer := res.StructuredContent.Queries[0].Answer
+	if runeCount(firstAnswerSegment(answer)) != 500 {
+		t.Fatalf("first answer segment = %d runes, want 500: %q", runeCount(firstAnswerSegment(answer)), answer)
+	}
+	if strings.Contains(answer, "HLTAILMARKER") || strings.Contains(answer, "TEXTONLYTAIL") {
+		t.Fatalf("JSON answer carried a body tail past the cap: %q", answer)
+	}
+	if !strings.Contains(answer, "Source: JSON Exa (https://long.test/json)") {
+		t.Fatalf("answer missing its source line: %q", answer)
+	}
+
+	resFull := svc.Search(context.Background(), SearchParams{Query: "json exa", NumResults: 2, IncludeContent: true})
+	if !strings.Contains(contentText(resFull), "TEXTTAILMARKER") {
+		t.Fatalf("includeContent inline content lost the JSON text tail")
+	}
+	if strings.Contains(resFull.StructuredContent.Queries[0].Answer, "HLTAILMARKER") {
+		t.Fatalf("includeContent answer escaped the cap")
+	}
+}
+
+func TestExaAdvancedFallbackRules(t *testing.T) {
+	run := func(t *testing.T, advancedStatus int) (SearchResult, []string, []map[string]any) {
+		var mu sync.Mutex
+		var tools []string
+		var allArgs []map[string]any
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body := decodeBody(t, r)
+			var name string
+			var args map[string]any
+			if params, ok := body["params"].(map[string]any); ok {
+				name, _ = params["name"].(string)
+				args, _ = params["arguments"].(map[string]any)
+			}
+			mu.Lock()
+			tools = append(tools, name)
+			allArgs = append(allArgs, args)
+			mu.Unlock()
+			if name == "web_search_advanced_exa" {
+				w.WriteHeader(advancedStatus)
+				_, _ = w.Write([]byte(`{"error":"advanced failed"}`))
+				return
+			}
+			text := "Title: Basic Fallback\nURL: https://allowed.test/basic\nText: basic fallback body"
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"jsonrpc": "2.0", "id": 1,
+				"result": map[string]any{"content": []any{map[string]any{"type": "text", "text": text}}},
+			})
+		}))
+		defer srv.Close()
+		svc := newTestService(t, keylessConfig("exa", srv.URL, nil), Options{})
+		res := svc.Search(context.Background(), SearchParams{
+			Query: "filtered exa", NumResults: 3,
+			DomainFilter:  []string{"allowed.test", "-blocked.test"},
+			RecencyFilter: "week", Category: "news",
+		})
+		mu.Lock()
+		defer mu.Unlock()
+		return res, tools, allArgs
+	}
+
+	t.Run("advanced 500 falls back to basic with folded query", func(t *testing.T) {
+		res, tools, allArgs := run(t, http.StatusInternalServerError)
+		hit := firstHit(t, res)
+		if hit.URL != "https://allowed.test/basic" {
+			t.Fatalf("hit = %+v, want the basic fallback hit", hit)
+		}
+		if len(tools) != 2 || tools[0] != "web_search_advanced_exa" || tools[1] != "web_search_exa" {
+			t.Fatalf("tools = %v, want advanced then basic", tools)
+		}
+		advanced := allArgs[0]
+		include, _ := advanced["includeDomains"].([]any)
+		exclude, _ := advanced["excludeDomains"].([]any)
+		if advanced["query"] != "filtered exa" || advanced["type"] != "auto" || advanced["category"] != "news" || advanced["enableHighlights"] != true || advanced["textMaxCharacters"].(float64) != 3000 || len(include) != 1 || include[0] != "allowed.test" || len(exclude) != 1 || exclude[0] != "blocked.test" {
+			t.Fatalf("advanced args = %+v", advanced)
+		}
+		if _, ok := advanced["startPublishedDate"]; !ok {
+			t.Fatalf("advanced args missing startPublishedDate: %+v", advanced)
+		}
+		basic := allArgs[1]
+		query, _ := basic["query"].(string)
+		if !strings.Contains(query, "site:allowed.test") || !strings.Contains(query, "-site:blocked.test") || !strings.Contains(query, "past week") || !strings.Contains(query, "news") {
+			t.Fatalf("basic query = %q, want domain, recency and category folded in", query)
+		}
+		if _, ok := basic["category"]; ok {
+			t.Fatalf("basic args carried a structured category: %+v", basic)
+		}
+	})
+
+	t.Run("advanced 429 does not fall back", func(t *testing.T) {
+		res, tools, _ := run(t, http.StatusTooManyRequests)
+		if !res.IsError {
+			t.Fatalf("advanced 429 must fail the search, got %+v", res.StructuredContent)
+		}
+		if len(tools) != 1 || tools[0] != "web_search_advanced_exa" {
+			t.Fatalf("tools = %v, want only the advanced attempt", tools)
+		}
+	})
+}
+
+func TestParallelLongExcerptsBounded(t *testing.T) {
+	excerpt := strings.Repeat("excerpt word ", 250) + "EXCERPTTAIL"
+	root := map[string]any{
+		"result": map[string]any{
+			"structuredContent": map[string]any{
+				"answer": strings.Repeat("upstream answer ", 200) + "UPSTREAMTAIL",
+				"results": []any{
+					map[string]any{"url": "https://p.test/long", "excerpts": []any{excerpt, "second excerpt"}},
+					map[string]any{"title": "Titled", "url": "https://p.test/two", "excerpts": []any{"short body"}},
+				},
+			},
+		},
+	}
+	resp, err := parseParallelMCPResult("Parallel", root, SearchRequest{Query: "q", NumResults: 2, IncludeContent: true})
+	if err != nil {
+		t.Fatalf("parseParallelMCPResult: %v", err)
+	}
+	if len(resp.Results) != 2 {
+		t.Fatalf("results = %+v, want both hits", resp.Results)
+	}
+	if got := runeCount(resp.Results[0].Snippet); got != 200 {
+		t.Fatalf("snippet = %d runes, want the 200 rune first-excerpt cap", got)
+	}
+	if strings.Contains(resp.Results[0].Snippet, "EXCERPTTAIL") {
+		t.Fatalf("snippet carried the excerpt tail")
+	}
+	if runeCount(firstAnswerSegment(resp.Answer)) != 500 {
+		t.Fatalf("answer segment = %d runes, want 500: %q", runeCount(firstAnswerSegment(resp.Answer)), resp.Answer)
+	}
+	if strings.Contains(resp.Answer, "EXCERPTTAIL") || strings.Contains(resp.Answer, "UPSTREAMTAIL") || strings.Contains(resp.Answer, "upstream answer") {
+		t.Fatalf("answer leaked the full excerpt or the upstream answer field: %q", resp.Answer)
+	}
+	if !strings.Contains(resp.Answer, "\nSource: Source 1 (https://p.test/long)") {
+		t.Fatalf("answer missing the Source N fallback label: %q", resp.Answer)
+	}
+	if len(resp.InlineContent) != 2 || !strings.Contains(resp.InlineContent[0].Content, "EXCERPTTAIL") || !strings.Contains(resp.InlineContent[0].Content, "second excerpt") {
+		t.Fatalf("inline content = %+v, want the full excerpts", resp.InlineContent)
+	}
+
+	truncated, err := parseParallelMCPResult("Parallel", root, SearchRequest{Query: "q", NumResults: 1, IncludeContent: true})
+	if err != nil {
+		t.Fatalf("parseParallelMCPResult truncated: %v", err)
+	}
+	if len(truncated.InlineContent) != 1 || strings.Contains(truncated.Answer, "Titled") {
+		t.Fatalf("truncated = %+v answer %q, want only the first hit everywhere", truncated.InlineContent, truncated.Answer)
+	}
+}
+
+func TestKeylessExplicitAnswersAreBounded(t *testing.T) {
+	t.Run("keenable", func(t *testing.T) {
+		snippet := strings.Repeat("keen   word\n", 200) + "KEENTAIL"
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			payload, _ := json.Marshal(map[string]any{"results": []any{
+				map[string]any{"title": "K Long", "url": "https://k.test/long", "snippet": snippet, "description": "desc"},
+			}})
+			_, _ = w.Write(payload)
+		}))
+		defer srv.Close()
+		svc := newTestService(t, keylessConfig("keenable", srv.URL, nil), Options{})
+		resp := directProviderSearch(t, svc, "keenable", SearchRequest{Query: "q", NumResults: 1, IncludeContent: true})
+		if runeCount(resp.Results[0].Snippet) > 500 || runeCount(resp.Results[0].Snippet) < 400 || strings.Contains(resp.Results[0].Snippet, "KEENTAIL") || strings.Contains(resp.Results[0].Snippet, "\n") {
+			t.Fatalf("keenable snippet escaped its bound: %q", resp.Results[0].Snippet)
+		}
+		if resp.Answer != resp.Results[0].Snippet+"\nSource: K Long (https://k.test/long)" {
+			t.Fatalf("keenable answer = %q, want the explicit formatted answer", resp.Answer)
+		}
+		if len(resp.InlineContent) != 0 {
+			t.Fatalf("keenable inline = %+v, want none even with includeContent", resp.InlineContent)
+		}
+	})
+
+	t.Run("anysearch", func(t *testing.T) {
+		content := strings.Repeat("content word ", 300) + "CONTENTTAIL"
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			payload, _ := json.Marshal(map[string]any{"code": 0, "data": map[string]any{"results": []any{
+				map[string]any{"title": "AS Long", "url": "https://as.test/long", "content": content},
+			}}})
+			_, _ = w.Write(payload)
+		}))
+		defer srv.Close()
+		svc := newTestService(t, keylessConfig("anysearch", srv.URL, nil), Options{})
+		resp := directProviderSearch(t, svc, "anysearch", SearchRequest{Query: "q", NumResults: 1, IncludeContent: true})
+		if resp.Results[0].Snippet != "" {
+			t.Fatalf("anysearch snippet = %q, want empty because content never fills it", resp.Results[0].Snippet)
+		}
+		if strings.Contains(resp.Answer, "CONTENTTAIL") || strings.Contains(resp.Answer, "content word") {
+			t.Fatalf("anysearch answer carried the full content: %q", resp.Answer)
+		}
+		if len(resp.InlineContent) != 1 || !strings.Contains(resp.InlineContent[0].Content, "CONTENTTAIL") {
+			t.Fatalf("anysearch inline = %+v, want the full content", resp.InlineContent)
+		}
+		respNoContent := directProviderSearch(t, svc, "anysearch", SearchRequest{Query: "q", NumResults: 1})
+		if len(respNoContent.InlineContent) != 0 {
+			t.Fatalf("anysearch inline without includeContent = %+v, want none", respNoContent.InlineContent)
+		}
+	})
+
+	t.Run("degoog", func(t *testing.T) {
+		content := strings.Repeat("degoog\n\tword  ", 200) + "DEGOOGTAIL"
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			payload, _ := json.Marshal(map[string]any{"results": []any{
+				map[string]any{"title": "DG   Spaced\nTitle", "url": "https://dg.test/long", "content": content},
+			}})
+			_, _ = w.Write(payload)
+		}))
+		defer srv.Close()
+		svc := newTestService(t, keylessConfig("degoog", srv.URL, nil), Options{})
+		resp := directProviderSearch(t, svc, "degoog", SearchRequest{Query: "q", NumResults: 1, IncludeContent: true})
+		wantSnippet := strings.Join(strings.Fields(content), " ")
+		if resp.Results[0].Snippet != wantSnippet {
+			t.Fatalf("degoog snippet = %q…, want the collapsed content fallback", resp.Results[0].Snippet[:40])
+		}
+		if resp.Results[0].Title != "DG Spaced Title" {
+			t.Fatalf("degoog title = %q, want collapsed whitespace", resp.Results[0].Title)
+		}
+		if runeCount(firstAnswerSegment(resp.Answer)) != 500 || strings.Contains(resp.Answer, "DEGOOGTAIL") {
+			t.Fatalf("degoog answer escaped its bound: %q", resp.Answer)
+		}
+		if len(resp.InlineContent) != 0 {
+			t.Fatalf("degoog inline = %+v, want none even with includeContent", resp.InlineContent)
+		}
+	})
+
+	t.Run("duckduckgo", func(t *testing.T) {
+		snippet := strings.Repeat("ddg   word\n", 200) + "DDGTAIL"
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprintf(w, `<html><body><a class="result__a" href="https://ddg.test/long">DDG Long</a><a class="result__snippet">%s</a></body></html>`, snippet)
+		}))
+		defer srv.Close()
+		svc := newTestService(t, keylessConfig("duckduckgo", srv.URL, nil), Options{})
+		resp := directProviderSearch(t, svc, "duckduckgo", SearchRequest{Query: "q", NumResults: 1})
+		if strings.Contains(resp.Results[0].Snippet, "\n") {
+			t.Fatalf("duckduckgo snippet kept raw whitespace: %q", resp.Results[0].Snippet)
+		}
+		if runeCount(firstAnswerSegment(resp.Answer)) != 500 || strings.Contains(resp.Answer, "DDGTAIL") {
+			t.Fatalf("duckduckgo answer escaped its bound: %q", resp.Answer)
+		}
+		if !strings.Contains(resp.Answer, "\nSource: DDG Long (https://ddg.test/long)") {
+			t.Fatalf("duckduckgo answer missing its source line: %q", resp.Answer)
+		}
+	})
+}
+
+func TestExaRESTLongTextSnippetBounded(t *testing.T) {
+	full := strings.Repeat("rest word\n", 300) + "RESTTAIL"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		payload, _ := json.Marshal(map[string]any{"results": []any{
+			map[string]any{"title": "REST Long", "url": "https://rest.test/long", "text": full},
+		}})
+		_, _ = w.Write(payload)
+	}))
+	defer srv.Close()
+	cfg := keylessConfig("exa", srv.URL, MapConfig{providerAPIKeyConfig("exa"): "exa-test-key"})
+	svc := newTestService(t, cfg, Options{})
+	hit := firstHit(t, svc.Search(context.Background(), SearchParams{Query: "q", NumResults: 1}))
+	if runeCount(hit.Snippet) > 500 || runeCount(hit.Snippet) < 400 || strings.Contains(hit.Snippet, "RESTTAIL") || strings.Contains(hit.Snippet, "\n") {
+		t.Fatalf("keyed Exa REST snippet escaped its bound: %q", hit.Snippet)
+	}
+}
+
+func TestFormatSearchResultsAnswerBoundsMultibyteSnippet(t *testing.T) {
+	snippet := strings.Repeat("界", 3000) + "TAIL"
+	answer := formatSearchResultsAnswer([]SearchHit{{Title: "MB", URL: "https://mb.test/1", Snippet: snippet}})
+	if !utf8.ValidString(answer) {
+		t.Fatalf("answer is not valid UTF-8")
+	}
+	if runeCount(firstAnswerSegment(answer)) != 500 || strings.Contains(answer, "TAIL") {
+		t.Fatalf("multibyte answer segment = %d runes, want the 500 rune cap without the tail", runeCount(firstAnswerSegment(answer)))
+	}
+}
+
+func TestAggregateSearchLongBodiesStayBounded(t *testing.T) {
+	longBody := func(marker string) string {
+		return strings.Repeat("aggregate word ", 350) + marker
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Query().Get("tools") == "web_search_exa":
+			text := "Title: Agg Exa\nURL: https://agg.test/exa\nText: " + longBody("EXAAGGTAIL")
+			_ = json.NewEncoder(w).Encode(map[string]any{"result": map[string]any{"content": []any{map[string]any{"type": "text", "text": text}}}})
+		case r.URL.Path == "/mcp":
+			payload, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "result": map[string]any{"structuredContent": map[string]any{"results": []any{
+				map[string]any{"title": "Agg PM", "url": "https://agg.test/pm", "excerpts": []any{longBody("PMAGGTAIL")}},
+			}}}})
+			_, _ = w.Write(payload)
+		case r.URL.Path == "/v1/search/public":
+			payload, _ := json.Marshal(map[string]any{"results": []any{
+				map[string]any{"title": "Agg K", "url": "https://agg.test/k", "snippet": longBody("KEENAGGTAIL")},
+			}})
+			_, _ = w.Write(payload)
+		default:
+			t.Errorf("unexpected aggregate request %s %s tools=%q", r.Method, r.URL.Path, r.URL.Query().Get("tools"))
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	cfg := MapConfig{
+		KeySearchProviders:                    "exa,parallel-mcp,keenable",
+		providerBaseURLConfig("exa"):          srv.URL,
+		providerBaseURLConfig("parallel-mcp"): srv.URL,
+		providerBaseURLConfig("keenable"):     srv.URL,
+	}
+	svc := newTestService(t, cfg, Options{})
+	res := svc.Search(context.Background(), SearchParams{Query: "agg long", NumResults: 5})
+	if res.IsError {
+		t.Fatalf("aggregate search failed: %s", res.Error)
+	}
+	q := res.StructuredContent.Queries[0]
+	if runeCount(q.Answer) >= 10000 {
+		t.Fatalf("aggregate answer = %d runes, want far below the raw bodies", runeCount(q.Answer))
+	}
+	for _, label := range []string{"## Exa", "## Parallel MCP", "## Keenable"} {
+		if !strings.Contains(q.Answer, label) {
+			t.Fatalf("aggregate answer missing section %q: %q", label, q.Answer)
+		}
+	}
+	for _, tail := range []string{"EXAAGGTAIL", "PMAGGTAIL", "KEENAGGTAIL"} {
+		if strings.Contains(q.Answer, tail) || strings.Contains(contentText(res), tail) {
+			t.Fatalf("aggregate output carried %s past the per-provider caps", tail)
+		}
+	}
+	if strings.Contains(contentText(res), "## Keenable\n\n## Keenable") {
+		t.Fatalf("aggregate output duplicated a provider section")
 	}
 }

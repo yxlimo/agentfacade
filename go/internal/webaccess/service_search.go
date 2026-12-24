@@ -435,10 +435,15 @@ func buildQueryAnswerText(query string, agg searchedAggregate, req SearchRequest
 }
 
 func truncateChars(s string, limit int) string {
-	if limit <= 0 || len(s) <= limit {
+	if limit <= 0 {
 		return s
 	}
-	return s[:limit] + "\n\n[Content truncated]"
+	// A byte slice can split a multibyte rune at the boundary, so the
+	// output cap cuts on runes instead
+	if runes := []rune(s); len(runes) > limit {
+		return string(runes[:limit]) + "\n\n[Content truncated]"
+	}
+	return s
 }
 
 func generateID() string {
