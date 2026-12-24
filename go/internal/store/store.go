@@ -808,10 +808,10 @@ type ProviderRow struct {
 	// PluginID/Bases/DefaultProtocol/PlatformEnabled ride the same
 	// platform join: protocol resolution and the row-level switch read
 	// them without a second query.
-	PluginID         string
-	Bases            map[string]string
-	DefaultProtocol  string
-	PlatformEnabled  bool
+	PluginID        string
+	Bases           map[string]string
+	DefaultProtocol string
+	PlatformEnabled bool
 	// IsMcp marks an account whose platform text names an mcp_server row
 	// instead of a model platform row; Kind reads 'mcp' for these rows
 	IsMcp bool
@@ -1133,12 +1133,12 @@ func (s *Store) DeleteCooldown(ctx context.Context, providerID string) error {
 // row via openPlatformOf(); kind/base_url ride along for the same join
 // ListProviders already does.
 type PlatformRowLite struct {
-	ID           int64
-	RouteAddress string
-	Label        string
-	Kind         string
-	BaseURL      string
-	PluginIDs    []string
+	ID              int64
+	RouteAddress    string
+	Label           string
+	Kind            string
+	BaseURL         string
+	PluginIDs       []string
 	ModelsURL       string
 	PluginID        string
 	Enabled         bool
@@ -1337,13 +1337,13 @@ type PlatformRow struct {
 	Kind             string
 	// PluginID is the owning plugin for a plugin-registered row; empty
 	// means a user-built api row. plugin_registered reads exactly this.
-	PluginID         string
-	Enabled          bool
-	Bases            map[string]string
-	DefaultProtocol  string
-	Headers          string
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	PluginID        string
+	Enabled         bool
+	Bases           map[string]string
+	DefaultProtocol string
+	Headers         string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 	// PluginIDs 是这行挂着的插件（JSON 数组落盘）：空 = 没有插件认领这行；
 	// 非空可多枚（dialect 与 quota 两面可同挂一行，设计 §2.1）。
 	PluginIDs []string

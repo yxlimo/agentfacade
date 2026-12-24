@@ -235,7 +235,6 @@ func (s *service) ListPlugins(
 	return connect.NewResponse(out), nil
 }
 
-
 // SetPluginState is the one switch face (design §2.3):
 //   - ACTIVE: seed (FORWARD plugins only) -> flip the registry ->
 //     write state=active. A failed compile answers ok=false with the

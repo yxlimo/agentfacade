@@ -66,7 +66,6 @@ type callHolder struct {
 
 func (c *callHolder) pluginID() string { return c.entry.plugin.Manifest.ID }
 
-
 // allowedHosts resolves the fetch allowlist for the current call: a
 // bound platform's hosts win when it declares any, otherwise the whole
 // manifest union applies.

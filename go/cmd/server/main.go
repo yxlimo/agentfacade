@@ -935,7 +935,6 @@ func pluginTableStates(ctx context.Context, st *store.Store) map[string]pluginrt
 	return out
 }
 
-
 // registerScannedPlugins writes one plugin row per scanned plugin
 // (step \u2460): new rows land state=off with the manifest JSON; existing
 // rows refresh source/manifest only (UpsertPluginRow never touches the
@@ -1134,7 +1133,6 @@ func pluginSourcePaths(ctx context.Context, dataDir string, st *store.Store, log
 	}
 	return paths
 }
-
 
 // pluginConfigGet builds host.config.get for the plugin host: env > DB
 // config table > unset (nil), matching TS readEnvValue/config resolve order

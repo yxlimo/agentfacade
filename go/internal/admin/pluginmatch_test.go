@@ -331,7 +331,7 @@ func TestMatchPlatformPluginsBothFaces(t *testing.T) {
 	lister := stubLister{
 		plugins: []pluginrt.Plugin{
 			{Manifest: pluginrt.Manifest{
-				ID: "synth-quota",
+				ID:    "synth-quota",
 				Quota: &pluginrt.QuotaManifest{ID: "synth-quota-console", BaseURLs: []string{synthQuotaBase}},
 			}},
 			{Manifest: pluginrt.Manifest{

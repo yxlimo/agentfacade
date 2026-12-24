@@ -113,7 +113,7 @@ func (h *probeFakePluginHost) List() []pluginrt.Plugin {
 	return []pluginrt.Plugin{{
 		State: pluginrt.StateActive,
 		Manifest: pluginrt.Manifest{
-			ID:             h.id,
+			ID: h.id,
 			Platforms: []pluginrt.PlatformEntry{{
 				Kind:           "openai",
 				DefaultBaseURL: "http://plugin-manifest.example/v1",

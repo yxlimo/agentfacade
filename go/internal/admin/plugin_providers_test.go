@@ -96,7 +96,7 @@ func synthSearchManifest(pluginID, providerID, label string) pluginrt.Manifest {
 		ID:           pluginID,
 		API:          "^1",
 		WebProviders: []pluginrt.WebSearchManifest{{ID: providerID, Label: label, AllowedHosts: []string{"api.example.com"}}},
-		
+
 		ConfigFields: []pluginrt.ConfigFieldManifest{
 			{Key: "SYNTH_API_KEY", Label: "API KEY", Type: "string", Secret: true},
 			{Key: "SYNTH_BASE_URL", Label: "Base URL", Type: "string"},

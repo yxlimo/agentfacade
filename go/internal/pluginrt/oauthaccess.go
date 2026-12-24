@@ -22,10 +22,10 @@ const oauthOp = "host.oauth"
 // guardedTransport validates every request — including each redirect hop, which
 // the client re-enters through this transport — and caps the response body.
 type guardedTransport struct {
-	host     *Host
-	hosts    []string
-	base     http.RoundTripper
-	capture  *metadataCapture
+	host    *Host
+	hosts   []string
+	base    http.RoundTripper
+	capture *metadataCapture
 }
 
 func (t *guardedTransport) RoundTrip(req *http.Request) (*http.Response, error) {

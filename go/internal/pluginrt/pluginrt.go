@@ -61,7 +61,7 @@ type Manifest struct {
 	ID  string `json:"id"`
 	API string `json:"api"`
 	// Version is the plugin's own release tag (manifest `version` key).
-	Version        string            `json:"version,omitempty"`
+	Version string `json:"version,omitempty"`
 	// Platforms is the platform registration surface: one entry per
 	// platform kind this plugin can back. A plugin without entries
 	// registers no platform at all (quota-only and search-only plugins
@@ -73,7 +73,7 @@ type Manifest struct {
 	// WebProviders is the web-search registration surface, one entry per
 	// provider id. Entry ids are globally unique across loaded plugins.
 	WebProviders []WebSearchManifest `json:"webProviders,omitempty"`
-	ConfigGroups   []json.RawMessage `json:"configGroups,omitempty"`
+	ConfigGroups []json.RawMessage   `json:"configGroups,omitempty"`
 	// Quota is the quota-plugin registration surface (plan §3): present
 	// only on open-platform quota plugins. Additive to the §5.1 shape.
 	Quota *QuotaManifest `json:"quota,omitempty"`
@@ -96,10 +96,10 @@ type Manifest struct {
 // QuotaManifest is Manifest.Quota: how the host matches a platform row to
 // this plugin's probe hook and which fields the panel shows.
 type QuotaManifest struct {
-	ID     string            `json:"id"`
+	ID       string            `json:"id"`
 	BaseURLs []string          `json:"baseUrls"`
-	Label  string            `json:"label"`
-	Fields []json.RawMessage `json:"fields,omitempty"`
+	Label    string            `json:"label"`
+	Fields   []json.RawMessage `json:"fields,omitempty"`
 	// InferWith optionally names the inference credential form for rows
 	// this quota plugin attaches to; quota-only plugins declare no
 	// platform entries to carry it.
@@ -542,7 +542,7 @@ type PlatformContext struct {
 	PlatformID   string
 	Kind         string
 	Label        string
-	BaseURL        string
+	BaseURL      string
 	AllowedHosts []string
 	Enabled      bool
 }
@@ -1025,6 +1025,7 @@ func (h *Host) Manifests() []Manifest {
 	}
 	return out
 }
+
 // List returns a snapshot of registered plugins sorted by id.
 func (h *Host) List() []Plugin {
 	h.mu.RLock()
@@ -1344,7 +1345,6 @@ func failedEntry(path string, isDir bool, m Manifest, err error) *entry {
 		plugin:  Plugin{Manifest: m, State: StateFailed, Err: err, Path: path},
 		srcPath: path,
 		isDir:   isDir,
-		
 	}
 }
 
@@ -1390,7 +1390,6 @@ func (h *Host) loadDirPlugin(ctx context.Context, dir string, others []Manifest)
 			plugin:  Plugin{Manifest: m, State: StatePending, Path: dir},
 			srcPath: dir,
 			isDir:   true,
-			
 		}
 	}
 	return h.loadEntry(ctx, dir, true, entryPath, manifestJSON, others)
@@ -1425,7 +1424,6 @@ func (h *Host) loadEntry(ctx context.Context, srcPath string, isDir bool, entryP
 		mod:     mod,
 		srcPath: srcPath,
 		isDir:   isDir,
-		
 	}
 	pr, err := h.newRuntime(loadCtx, e, "")
 	if err != nil {

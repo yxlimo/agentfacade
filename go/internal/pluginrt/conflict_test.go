@@ -21,7 +21,7 @@ func TestScanRejectsDuplicatePlatformKindInOneBatch(t *testing.T) {
 		src := `export const manifest = { id: "` + id + `", api: "^1", platforms: [{ kind: "dupkind", label: "Dup" }] };` + `
 export async function forward() { return { status: 200 }; }
 `
-	
+
 		if err := os.WriteFile(filepath.Join(dir, "index.js"), []byte(src), 0o644); err != nil {
 			t.Fatalf("write plugin: %v", err)
 		}
