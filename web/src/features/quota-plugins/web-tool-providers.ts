@@ -2,7 +2,10 @@ import { create } from '@bufbuild/protobuf'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
+  AddWebToolProviderRequestSchema,
+  ListWebToolProviderTemplatesRequestSchema,
   ListWebToolProvidersRequestSchema,
+  RemoveWebToolProviderRequestSchema,
   SetWebToolProviderOrderRequestSchema,
   SetWebToolProviderStateRequestSchema,
 } from '@/gen/agentfacade/admin/v1/admin_pb'
@@ -15,10 +18,10 @@ import i18n from '@/lib/i18n'
 export const webToolProviderKeys = queryKeys.webToolProviders
 
 /**
- * 全部已实现搜索源的启用、聚合与顺序（ListWebToolProviders）。
+ * 已添加的搜索源行（含停用的）：ListWebToolProviders。
  *
- * 服务端按「已启用在前（按配置顺序）、未启用在后（按目录顺序）」返回，
- * 面板照单渲染，不在前端再排一遍：排两遍迟早会不一致。
+ * 服务端按什么顺序返回面板就照什么顺序渲染，不在前端再排一遍：排两遍迟早会不一致。
+ * 停用只影响聚合与排序能不能动，行仍留在列表里，直到被移除。
  */
 export function useWebToolProviders(enabled = true) {
   const client = useAdminClient()
@@ -28,6 +31,73 @@ export function useWebToolProviders(enabled = true) {
     retry: false,
     queryFn: () =>
       client.listWebToolProviders(create(ListWebToolProvidersRequestSchema)),
+  })
+}
+
+/**
+ * 全部可添加的搜索源模板（ListWebToolProviderTemplates）。
+ *
+ * 模板不是已添加行：添加弹窗里的可选项要在面板侧再减掉已添加的 id，
+ * 减完的差集才是这一次能选的。
+ */
+export function useWebToolProviderTemplates(enabled = true) {
+  const client = useAdminClient()
+  return useQuery({
+    queryKey: queryKeys.webToolProviders.templates,
+    enabled,
+    retry: false,
+    queryFn: () =>
+      client.listWebToolProviderTemplates(
+        create(ListWebToolProviderTemplatesRequestSchema),
+      ),
+  })
+}
+
+/** 从模板目录添加一个搜索源：成功后以服务端刷新为准（新行 enabled 与 aggregate 为 true）。 */
+export function useAddWebToolProvider() {
+  const client = useAdminClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { id: string }) => {
+      const result = await client.addWebToolProvider(
+        create(AddWebToolProviderRequestSchema, { id: input.id }),
+      )
+      assertOk(result, i18n.t('quotaPlugins.webProviderAddFailed'))
+      return result
+    },
+    onError: (error) => {
+      toast.error(describeErrorText(error, i18n.t))
+    },
+    onSuccess: (result) => {
+      toast.success(result.message || i18n.t('quotaPlugins.webProviderSaved'))
+    },
+    onSettled: () => {
+      invalidateServerData(queryClient, 'webToolProviders')
+    },
+  })
+}
+
+/** 移除一个已添加的搜索源：成功后该行从主列表消失，并回到添加弹窗的可选模板。 */
+export function useRemoveWebToolProvider() {
+  const client = useAdminClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { id: string }) => {
+      const result = await client.removeWebToolProvider(
+        create(RemoveWebToolProviderRequestSchema, { id: input.id }),
+      )
+      assertOk(result, i18n.t('quotaPlugins.webProviderRemoveFailed'))
+      return result
+    },
+    onError: (error) => {
+      toast.error(describeErrorText(error, i18n.t))
+    },
+    onSuccess: (result) => {
+      toast.success(result.message || i18n.t('quotaPlugins.webProviderSaved'))
+    },
+    onSettled: () => {
+      invalidateServerData(queryClient, 'webToolProviders')
+    },
   })
 }
 

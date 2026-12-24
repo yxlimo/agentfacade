@@ -4,9 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
+  AddWebToolProviderResponseSchema,
   ConfigItemSchema,
+  ListWebToolProviderTemplatesResponseSchema,
   ListWebToolProvidersResponseSchema,
   PluginSchema,
+  RemoveWebToolProviderResponseSchema,
   SetWebToolProviderOrderResponseSchema,
   SetWebToolProviderStateResponseSchema,
   WebToolProviderSchema,
@@ -48,7 +51,12 @@ function writeFailedError(): ConnectError {
 }
 
 function setup(
-  options: { failState?: boolean; failStateNoCode?: boolean } = {},
+  options: {
+    failState?: boolean
+    failStateNoCode?: boolean
+    failAddAlreadyAdded?: boolean
+    failRemoveNotAdded?: boolean
+  } = {},
 ) {
   const state: ProviderState[] = [
     { id: 'tavily', label: 'Tavily', enabled: true, aggregate: true },
@@ -61,6 +69,14 @@ function setup(
     aggregate?: boolean
   }[] = []
   const orderInputs: { ids: string[] }[] = []
+  const addInputs: { id: string | undefined }[] = []
+  const removeInputs: { id: string | undefined }[] = []
+  const templates = [
+    { id: 'tavily', label: 'Tavily', capabilities: ['recency'] },
+    { id: 'brave', label: 'Brave', capabilities: ['recency'] },
+    { id: 'exa', label: 'Exa', capabilities: ['recency'] },
+    { id: 'duckduckgo', label: 'DuckDuckGo', capabilities: ['recency'] },
+  ]
   const renumber = () => {
     let order = 0
     for (const provider of state) {
@@ -87,6 +103,54 @@ function setup(
           })
         ),
       }),
+    ListWebToolProviderTemplates: () =>
+      create(ListWebToolProviderTemplatesResponseSchema, { templates }),
+    AddWebToolProvider: (input) => {
+      addInputs.push({ id: input.id })
+      if (options.failAddAlreadyAdded) {
+        throw new ConnectError('服务端事实句', Code.FailedPrecondition, {
+          'buddy-error': 'WEB_TOOL_PROVIDER_ALREADY_ADDED',
+        })
+      }
+      if (state.some((provider) => provider.id === input.id)) {
+        throw new ConnectError('服务端事实句', Code.FailedPrecondition, {
+          'buddy-error': 'WEB_TOOL_PROVIDER_ALREADY_ADDED',
+        })
+      }
+      const template = templates.find((item) => item.id === input.id)
+      if (!template) throw new ConnectError('服务端事实句', Code.NotFound)
+      state.push({
+        id: template.id,
+        label: template.label,
+        enabled: true,
+        aggregate: true,
+      })
+      renumber()
+      return create(AddWebToolProviderResponseSchema, {
+        ok: true,
+        message: '已保存',
+      })
+    },
+    RemoveWebToolProvider: (input) => {
+      removeInputs.push({ id: input.id })
+      if (options.failRemoveNotAdded) {
+        throw new ConnectError('服务端事实句', Code.FailedPrecondition, {
+          'buddy-error': 'WEB_TOOL_PROVIDER_NOT_ADDED',
+        })
+      }
+      const index = state.findIndex((provider) => provider.id === input.id)
+      if (index < 0) {
+        throw new ConnectError('服务端事实句', Code.FailedPrecondition, {
+          'buddy-error': 'WEB_TOOL_PROVIDER_NOT_ADDED',
+        })
+      }
+      state.splice(index, 1)
+      renumber()
+      return create(RemoveWebToolProviderResponseSchema, {
+        ok: true,
+        message: '已保存',
+      })
+    },
     SetWebToolProviderState: (input) => {
       stateInputs.push({
         id: input.id,
@@ -132,7 +196,7 @@ function setup(
       })
     },
   })
-  return { client, state, stateInputs, orderInputs }
+  return { client, state, stateInputs, orderInputs, addInputs, removeInputs }
 }
 
 
@@ -339,5 +403,103 @@ describe('Web 搜索源区域', () => {
     await waitFor(() => {
       expect(screen.queryByText('搜索源')).toBeNull()
     })
+  })
+
+  it('未添加模板不在设置区主列表，添加弹窗只列未添加模板，添加后行出现且不再可选', async () => {
+    const user = userEvent.setup()
+    const { client, addInputs } = setup()
+    renderWithClient({ client, children: <WebSearchSourcesSection /> })
+
+    await screen.findByRole('switch', { name: '启用 Tavily' })
+    expect(screen.queryByText('DuckDuckGo')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('switch', { name: '启用 DuckDuckGo' }),
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '添加搜索源' }))
+    await user.click(
+      await screen.findByRole('combobox', { name: '搜索源' }),
+    )
+    expect(
+      await screen.findByRole('option', { name: 'DuckDuckGo' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'Tavily' })).toBeNull()
+    expect(screen.queryByRole('option', { name: 'Exa' })).toBeNull()
+    await user.click(screen.getByRole('option', { name: 'DuckDuckGo' }))
+    await user.click(screen.getByRole('button', { name: '添加' }))
+
+    await waitFor(() => {
+      expect(addInputs).toEqual([{ id: 'duckduckgo' }])
+      expect(
+        screen.getByRole('switch', { name: '启用 DuckDuckGo' }),
+      ).toBeChecked()
+    })
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    await user.click(screen.getByRole('button', { name: '添加搜索源' }))
+    expect(
+      await screen.findByText('没有可添加的搜索源'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '添加' })).toBeDisabled()
+  })
+
+  it('移除已停用行要先确认，确认后行消失并回到添加弹窗可选模板', async () => {
+    const user = userEvent.setup()
+    const { client, removeInputs } = setup()
+    renderWithClient({ client, children: <WebSearchSourcesSection /> })
+
+    await screen.findByRole('switch', { name: '启用 Exa' })
+    await user.click(screen.getByRole('button', { name: '移除 Exa' }))
+    expect(
+      await screen.findByRole('heading', { name: '移除 Exa？' }),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '取消' }))
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull()
+    })
+    expect(removeInputs).toEqual([])
+    expect(
+      screen.getByRole('switch', { name: '启用 Exa' }),
+    ).not.toBeChecked()
+
+    await user.click(screen.getByRole('button', { name: '移除 Exa' }))
+    await screen.findByRole('heading', { name: '移除 Exa？' })
+    await user.click(screen.getByRole('button', { name: '移除' }))
+    await waitFor(() => {
+      expect(removeInputs).toEqual([{ id: 'exa' }])
+      expect(
+        screen.queryByRole('switch', { name: '启用 Exa' }),
+      ).not.toBeInTheDocument()
+    })
+
+    await user.click(screen.getByRole('button', { name: '添加搜索源' }))
+    await user.click(
+      await screen.findByRole('combobox', { name: '搜索源' }),
+    )
+    expect(
+      await screen.findByRole('option', { name: 'Exa' }),
+    ).toBeInTheDocument()
+  })
+
+  it('移除失败时 toast 报码表文案，行仍留在设置区', async () => {
+    const user = userEvent.setup()
+    const { client, removeInputs } = setup({ failRemoveNotAdded: true })
+    renderWithClient({ client, children: <WebSearchSourcesSection /> })
+
+    await screen.findByRole('switch', { name: '启用 Tavily' })
+    await user.click(screen.getByRole('button', { name: '移除 Tavily' }))
+    await screen.findByRole('heading', { name: '移除 Tavily？' })
+    await user.click(screen.getByRole('button', { name: '移除' }))
+
+    await waitFor(() => {
+      expect(removeInputs).toEqual([{ id: 'tavily' }])
+      expect(toastError).toHaveBeenCalledWith('这个搜索源还没有添加')
+    })
+    expect(toastSuccess).not.toHaveBeenCalled()
+    expect(
+      screen.getByRole('switch', { name: '启用 Tavily' }),
+    ).toBeChecked()
   })
 })

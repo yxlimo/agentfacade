@@ -1,11 +1,15 @@
 import { create } from '@bufbuild/protobuf'
+import { Code, ConnectError } from '@connectrpc/connect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import {
+  AddWebToolProviderResponseSchema,
+  ListWebToolProviderTemplatesResponseSchema,
   ListWebToolProvidersResponseSchema,
+  RemoveWebToolProviderResponseSchema,
   SetWebToolProviderOrderResponseSchema,
   SetWebToolProviderStateResponseSchema,
   WebToolProviderSchema,
@@ -36,7 +40,19 @@ type ProviderState = {
   aggregate: boolean
 }
 
-function setup(initial?: ProviderState[]) {
+function providerError(code: string): ConnectError {
+  return new ConnectError('服务端事实句', Code.FailedPrecondition, {
+    'buddy-error': code,
+  })
+}
+
+function setup(
+  initial?: ProviderState[],
+  options: {
+    failAddAlreadyAdded?: boolean
+    failRemoveNotAdded?: boolean
+  } = {},
+) {
   const state: ProviderState[] = initial ?? [
     {
       id: 'tavily',
@@ -66,6 +82,14 @@ function setup(initial?: ProviderState[]) {
     aggregate?: boolean
   }[] = []
   const orderInputs: { ids: string[] }[] = []
+  const addInputs: { id: string | undefined }[] = []
+  const removeInputs: { id: string | undefined }[] = []
+  const templates: Omit<ProviderState, 'enabled' | 'aggregate'>[] = [
+    { id: 'tavily', label: 'Tavily', capabilities: ['search', 'recency'] },
+    { id: 'brave', label: 'Brave', capabilities: ['search'] },
+    { id: 'exa', label: 'Exa', capabilities: [] },
+    { id: 'duckduckgo', label: 'DuckDuckGo', capabilities: ['search'] },
+  ]
 
   const orderOf = (provider: ProviderState) => {
     const enabled = state.filter((item) => item.enabled)
@@ -87,6 +111,39 @@ function setup(initial?: ProviderState[]) {
           }),
         ),
       }),
+    ListWebToolProviderTemplates: () =>
+      create(ListWebToolProviderTemplatesResponseSchema, {
+        templates,
+      }),
+    AddWebToolProvider: (input) => {
+      addInputs.push({ id: input.id })
+      if (options.failAddAlreadyAdded) {
+        throw providerError('WEB_TOOL_PROVIDER_ALREADY_ADDED')
+      }
+      if (state.some((provider) => provider.id === input.id)) {
+        throw providerError('WEB_TOOL_PROVIDER_ALREADY_ADDED')
+      }
+      const template = templates.find((item) => item.id === input.id)
+      if (!template) throw providerError('WEB_TOOL_PROVIDER_UNKNOWN')
+      state.push({ ...template, enabled: true, aggregate: true })
+      return create(AddWebToolProviderResponseSchema, {
+        ok: true,
+        message: '已保存',
+      })
+    },
+    RemoveWebToolProvider: (input) => {
+      removeInputs.push({ id: input.id })
+      if (options.failRemoveNotAdded) {
+        throw providerError('WEB_TOOL_PROVIDER_NOT_ADDED')
+      }
+      const index = state.findIndex((provider) => provider.id === input.id)
+      if (index < 0) throw providerError('WEB_TOOL_PROVIDER_NOT_ADDED')
+      state.splice(index, 1)
+      return create(RemoveWebToolProviderResponseSchema, {
+        ok: true,
+        message: '已保存',
+      })
+    },
     SetWebToolProviderState: (input) => {
       stateInputs.push({
         id: input.id,
@@ -126,7 +183,7 @@ function setup(initial?: ProviderState[]) {
       })
     },
   })
-  return { client, state, stateInputs, orderInputs }
+  return { client, state, stateInputs, orderInputs, addInputs, removeInputs }
 }
 
 type MockClient = ReturnType<typeof setup>['client']
@@ -192,6 +249,10 @@ describe('Web 工具页', () => {
 
     expect(await screen.findByText('还没有搜索源')).toBeInTheDocument()
     expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: '添加搜索源' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Tavily')).not.toBeInTheDocument()
   })
 
   it('启用只发 enabled 这一格，成功后以服务端刷新为准状态保持', async () => {
@@ -282,5 +343,149 @@ describe('Web 工具页', () => {
     })
     expect(screen.getByRole('button', { name: '上移 Tavily' })).toBeEnabled()
     expect(screen.getByRole('button', { name: '上移 Brave' })).toBeDisabled()
+  })
+
+  it('未添加模板不在主列表，添加弹窗只列未添加模板，添加后新行在末尾且默认启用聚合', async () => {
+    const user = userEvent.setup()
+    const { client, addInputs } = setup()
+    window.history.pushState({}, '', '/web-tools')
+    renderWebToolsPage(client)
+
+    await screen.findByRole('switch', { name: '启用 Tavily' })
+    expect(screen.queryByText('DuckDuckGo')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('switch', { name: '启用 DuckDuckGo' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: '添加搜索源' }),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '添加搜索源' }))
+    expect(
+      await screen.findByRole('heading', { name: '添加搜索源' }),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('combobox', { name: '搜索源' }))
+    expect(
+      await screen.findByRole('option', { name: 'DuckDuckGo' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'Tavily' })).toBeNull()
+    expect(screen.queryByRole('option', { name: 'Brave' })).toBeNull()
+    expect(screen.queryByRole('option', { name: 'Exa' })).toBeNull()
+    await user.click(screen.getByRole('option', { name: 'DuckDuckGo' }))
+
+    await user.click(screen.getByRole('button', { name: '添加' }))
+    await waitFor(() => {
+      expect(addInputs).toEqual([{ id: 'duckduckgo' }])
+      expect(
+        screen.getByRole('switch', { name: '启用 DuckDuckGo' }),
+      ).toBeChecked()
+    })
+    expect(
+      screen.getByRole('switch', { name: '参与聚合 DuckDuckGo' }),
+    ).toBeChecked()
+    expect(screen.getByText('3')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    // 已添加后弹窗不再可选：没有模板可选时显示提示并禁用添加
+    await user.click(screen.getByRole('button', { name: '添加搜索源' }))
+    expect(
+      await screen.findByText('没有可添加的搜索源'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '添加' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: '取消' }))
+  })
+
+  it('重复添加返回错误码时 toast 报已添加，行不进主列表', async () => {
+    const user = userEvent.setup()
+    const { client, addInputs } = setup(undefined, {
+      failAddAlreadyAdded: true,
+    })
+    window.history.pushState({}, '', '/web-tools')
+    renderWebToolsPage(client)
+
+    await screen.findByRole('switch', { name: '启用 Tavily' })
+    await user.click(screen.getByRole('button', { name: '添加搜索源' }))
+    await user.click(
+      await screen.findByRole('combobox', { name: '搜索源' }),
+    )
+    await user.click(
+      await screen.findByRole('option', { name: 'DuckDuckGo' }),
+    )
+    await user.click(screen.getByRole('button', { name: '添加' }))
+
+    await waitFor(() => {
+      expect(addInputs).toEqual([{ id: 'duckduckgo' }])
+      expect(toastError).toHaveBeenCalledWith('这个搜索源已经添加了')
+    })
+    expect(toastSuccess).not.toHaveBeenCalled()
+    expect(
+      screen.queryByRole('switch', { name: '启用 DuckDuckGo' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+
+  it('取消移除不发请求，确认移除后行消失并回到添加弹窗可选模板', async () => {
+    const user = userEvent.setup()
+    const { client, removeInputs } = setup()
+    window.history.pushState({}, '', '/web-tools')
+    renderWebToolsPage(client)
+
+    await screen.findByRole('switch', { name: '启用 Brave' })
+    await user.click(screen.getByRole('button', { name: '移除 Brave' }))
+    expect(
+      await screen.findByRole('heading', { name: '移除 Brave？' }),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '取消' }))
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull()
+    })
+    expect(removeInputs).toEqual([])
+    expect(screen.getByRole('switch', { name: '启用 Brave' })).toBeChecked()
+
+    await user.click(screen.getByRole('button', { name: '移除 Brave' }))
+    await screen.findByRole('heading', { name: '移除 Brave？' })
+    await user.click(screen.getByRole('button', { name: '移除' }))
+    await waitFor(() => {
+      expect(removeInputs).toEqual([{ id: 'brave' }])
+      expect(
+        screen.queryByRole('switch', { name: '启用 Brave' }),
+      ).not.toBeInTheDocument()
+    })
+    expect(screen.queryByText('Brave')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '添加搜索源' }))
+    await user.click(
+      await screen.findByRole('combobox', { name: '搜索源' }),
+    )
+    expect(
+      await screen.findByRole('option', { name: 'Brave' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('option', { name: 'DuckDuckGo' }),
+    ).toBeInTheDocument()
+  })
+
+  it('移除失败时 toast 报服务端错误，行仍留在主列表', async () => {
+    const user = userEvent.setup()
+    const { client, removeInputs } = setup(undefined, {
+      failRemoveNotAdded: true,
+    })
+    window.history.pushState({}, '', '/web-tools')
+    renderWebToolsPage(client)
+
+    await screen.findByRole('switch', { name: '启用 Exa' })
+    await user.click(screen.getByRole('button', { name: '移除 Exa' }))
+    await screen.findByRole('heading', { name: '移除 Exa？' })
+    await user.click(screen.getByRole('button', { name: '移除' }))
+
+    await waitFor(() => {
+      expect(removeInputs).toEqual([{ id: 'exa' }])
+      expect(toastError).toHaveBeenCalledWith('这个搜索源还没有添加')
+    })
+    expect(toastSuccess).not.toHaveBeenCalled()
+    expect(screen.getByRole('switch', { name: '启用 Exa' })).toBeInTheDocument()
+    expect(screen.getAllByText('未启用')).toHaveLength(1)
   })
 })

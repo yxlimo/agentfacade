@@ -107,6 +107,8 @@ export const queryKeys = {
   /** Web 搜索源的启用、聚合与顺序：web-tools 设置弹框里那一份。 */
   webToolProviders: {
     all: ['web-tool-providers'] as const,
+    /** 可添加的模板目录：与已添加列表同一摊，改完一起重取。 */
+    templates: ['web-tool-providers', 'templates'] as const,
   },
   /** 缓存保持的会话清单：服务端那一份保持集合与心跳状态。 */
   cacheKeep: {

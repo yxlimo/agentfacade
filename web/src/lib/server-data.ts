@@ -99,8 +99,11 @@ const readers: Record<ServerData, readonly (readonly unknown[])[]> = {
   plugins: [queryKeys.quotaPlugins.all, queryKeys.upstreams.all],
   // MCP 服务器清单只读这一份。
   mcpServers: [queryKeys.mcpServers.all],
-  // 搜索源开关改的是配置行本身：开关那份与配置项那份（Web 搜索源）一起重取
-  webToolProviders: [queryKeys.webToolProviders.all, queryKeys.config.all],
+  webToolProviders: [
+    queryKeys.webToolProviders.all,
+    queryKeys.webToolProviders.templates,
+    queryKeys.config.all,
+  ],
 }
 
 /**
