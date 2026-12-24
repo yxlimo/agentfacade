@@ -1,7 +1,7 @@
 package httpapi
 
 // health_seed_test.go — /health 验收：seed 平台+账号后 /health 的完整形状
-// （providers/upstreams/accounts 字段、无账号平台 state=no_account、
+// （upstreams/accounts 字段、无账号平台 state=no_account、
 // credential 只出掩码不出原值）。走真实 store + 真实 admin 读面
 // （admin.NewService 只装配 store，插件位空 → quotaFieldsOf 为 nil）。
 
@@ -196,21 +196,7 @@ func TestHealthSeededPlatformAndAccount(t *testing.T) {
 	if empty["state"] != "no_account" || empty["enabled"] != false {
 		t.Fatalf("empty platform state/enabled = %v/%v, want no_account/false", empty["state"], empty["enabled"])
 	}
-	providers, ok := m["providers"].([]any)
-	if !ok || len(providers) != 2 {
-		t.Fatalf("providers = %v, want both platforms listed", m["providers"])
-	}
-	p0, _ := providers[0].(map[string]any)
-	p1, _ := providers[1].(map[string]any)
-	for _, k := range []string{"id", "name", "kind", "enabled", "state", "accounts"} {
-		if _, ok := p0[k]; !ok {
-			t.Fatalf("providers[0] missing %q: %s", k, body)
-		}
-	}
-	if p0["id"] != "acme" || p0["accounts"] != float64(1) || p0["enabled"] != true || p0["state"] != "ready" {
-		t.Fatalf("providers[acme] = %v, want accounts 1 / enabled true / state ready", p0)
-	}
-	if p1["id"] != "empty" || p1["accounts"] != float64(0) || p1["enabled"] != false || p1["state"] != "no_account" {
-		t.Fatalf("providers[empty] = %v, want accounts 0 / enabled false / state no_account", p1)
+	if _, ok := m["providers"]; ok {
+		t.Fatalf("/health must not return providers: %s", body)
 	}
 }

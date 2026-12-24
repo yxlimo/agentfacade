@@ -638,7 +638,6 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	dialects := []string{"anthropic", "openai", "responses"}
 
 	upstreams := map[string]any{}
-	providerViews := make([]any, 0, len(platforms))
 	for _, plat := range platforms {
 		rows := providersByPlatform[plat.RouteAddress]
 		if rows == nil {
@@ -813,14 +812,6 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			"models":   modelCounts[plat.RouteAddress],
 			"accounts": accounts,
 		}
-		providerViews = append(providerViews, map[string]any{
-			"id":       plat.RouteAddress,
-			"name":     plat.Label,
-			"kind":     plat.Kind,
-			"enabled":  serving > 0,
-			"state":    state,
-			"accounts": len(rows),
-		})
 	}
 
 	// snapshot: the health snapshot round (admin's in-memory snapshot written
@@ -898,7 +889,6 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":    "ok",
 		"dialects":  dialects,
-		"providers": providerViews,
 		"upstreams": upstreams,
 		"snapshot":  snapshotMeta,
 		"auth":      auth,

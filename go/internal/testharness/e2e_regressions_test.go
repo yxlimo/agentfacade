@@ -732,13 +732,16 @@ func TestE2EHealthShapeAndCredentialSafety(t *testing.T) {
 		t.Fatalf("raw credential token leaked into /health body: %s", body)
 	}
 	m := decodeObj(t, body)
-	for _, k := range []string{"status", "dialects", "providers", "upstreams", "snapshot", "auth", "benefits"} {
+	for _, k := range []string{"status", "dialects", "upstreams", "snapshot", "auth", "benefits"} {
 		if _, ok := m[k]; !ok {
 			t.Fatalf("/health missing top-level key %q: %s", k, body)
 		}
 	}
-	if len(m) != 7 {
-		t.Fatalf("/health top-level keys = %d (%v), want exactly 7", len(m), m)
+	if _, ok := m["providers"]; ok {
+		t.Fatalf("/health must not return providers: %s", body)
+	}
+	if len(m) != 6 {
+		t.Fatalf("/health top-level keys = %d (%v), want exactly 6", len(m), m)
 	}
 	if m["auth"] != "public" {
 		t.Fatalf("/health auth = %v, want public (REQUIRE_API_KEY unset)", m["auth"])
@@ -754,18 +757,6 @@ func TestE2EHealthShapeAndCredentialSafety(t *testing.T) {
 		s, ok := lr.(string)
 		if !ok || !strings.Contains(s, "T") {
 			t.Fatalf("/health benefits.lastRunAt = %v, want null or ISO string", lr)
-		}
-	}
-	providers, ok := m["providers"].([]any)
-	if !ok || len(providers) != 2 {
-		t.Fatalf("/health providers = %v, want both platforms", m["providers"])
-	}
-	for _, pv := range providers {
-		p, _ := pv.(map[string]any)
-		for _, k := range []string{"id", "name", "kind", "enabled", "state", "accounts"} {
-			if _, ok := p[k]; !ok {
-				t.Fatalf("/health providers entry missing %q: %v", k, p)
-			}
 		}
 	}
 	upstreams, ok := m["upstreams"].(map[string]any)

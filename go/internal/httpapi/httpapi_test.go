@@ -108,7 +108,7 @@ func TestHealth(t *testing.T) {
 	if err := json.Unmarshal(body, &m); err != nil {
 		t.Fatalf("body not JSON: %v (%s)", err, body)
 	}
-	for _, k := range []string{"status", "dialects", "providers", "upstreams", "snapshot", "auth", "benefits"} {
+	for _, k := range []string{"status", "dialects", "upstreams", "snapshot", "auth", "benefits"} {
 		if _, ok := m[k]; !ok {
 			t.Fatalf("health body missing %q (TS /health shape): %s", k, body)
 		}
@@ -123,9 +123,8 @@ func TestHealth(t *testing.T) {
 	if m["auth"] != "public" {
 		t.Fatalf("auth = %v, want public (requireApiKey false)", m["auth"])
 	}
-	providers, ok := m["providers"].([]any)
-	if !ok || len(providers) != 0 {
-		t.Fatalf("providers = %v, want empty list (no store wired)", m["providers"])
+	if _, ok := m["providers"]; ok {
+		t.Fatalf("health body must not carry providers any more: %s", body)
 	}
 	upstreams, ok := m["upstreams"].(map[string]any)
 	if !ok || len(upstreams) != 0 {
