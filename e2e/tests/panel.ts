@@ -331,6 +331,15 @@ export interface UpstreamRow {
   headers?: Array<Record<string, unknown>>;
   models?: Array<Record<string, unknown>>;
   modelsFetchedAtMs?: string;
+  /** API 开放平台的协议 base（协议 key → URL）。 */
+  bases?: Record<string, string>;
+  defaultProtocol?: string;
+  /** 平台行级开关（与账号 enabled 是两格）。 */
+  platformEnabled?: boolean;
+  /** 挂在这行上的插件 id（插件平台行 = 注册它的插件）。 */
+  pluginIds?: string[];
+  pluginRegistered?: boolean;
+  primaryId?: string | number;
 }
 
 /** 服务端那一份平台清单。 */
@@ -411,6 +420,8 @@ export interface ModelOverrideRow {
   billingCacheReadPerMillion?: number;
   billingCacheRetentionPerMillion?: number;
   billingMultiplier?: number;
+  /** 模型强制协议（bases 的 key）；空/没给 = 跟随平台默认协议。 */
+  protocol?: string;
 }
 
 /** 按平台 + 模型 id 取那一条人工元数据；没有就是 undefined。 */
