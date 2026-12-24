@@ -62,18 +62,11 @@ importers:
         specifier: ^0.1.0
         version: link:../../tools/plugin-test-sdk
 
-  plugins/workbuddy-cn:
+  plugins/workbuddy:
     devDependencies:
       agentfacade-plugin-test-sdk:
         specifier: ^0.1.0
         version: link:../../tools/plugin-test-sdk
-
-  plugins/workbuddy-global:
-    devDependencies:
-      agentfacade-plugin-test-sdk:
-        specifier: ^0.1.0
-        version: link:../../tools/plugin-test-sdk
-
   plugins/xinghuo:
     devDependencies:
       agentfacade-plugin-test-sdk:
