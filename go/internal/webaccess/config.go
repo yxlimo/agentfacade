@@ -153,6 +153,12 @@ type Service struct {
 	// assembly while dispatches read it concurrently.
 	pluginMu sync.RWMutex
 	pluginFn func() []Provider
+
+	// searchMu/searchFlights collapse concurrent searches with identical
+	// conditions onto one upstream run, so a repeated query does not multiply
+	// outbound calls
+	searchMu      sync.Mutex
+	searchFlights map[string]*searchFlight
 }
 
 // NewService builds a Service. Nil dependencies fall back to process defaults.

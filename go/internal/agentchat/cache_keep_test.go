@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -637,9 +638,9 @@ func TestCacheKeepHeartbeatTimeoutReleasesSlot(t *testing.T) {
 }
 
 // TestCacheKeepListNeverDropsKeptBeyondLimit pins K2: with more sessions
-// than the plain list limit, an old kept session beyond the cut still
-// appears in GET with kept=true, so a panel replace built from the visible
-// kept set cannot silently cancel it.
+// Pagination never drops a kept row: total counts every candidate and
+// keptSessionIds carries the full kept set even when the kept row sits outside
+// the requested page, so a panel replace from keptSessionIds cannot cancel it
 func TestCacheKeepListNeverDropsKeptBeyondLimit(t *testing.T) {
 	dir := t.TempDir()
 	const total = 105
@@ -649,7 +650,8 @@ func TestCacheKeepListNeverDropsKeptBeyondLimit(t *testing.T) {
 	st := openCacheKeepStore(t)
 	nowMs := time.Now().UnixMilli()
 	// The oldest session is the kept one: it sits far beyond the first
-	// cacheKeepListLimit newest entries a plain truncation would return.
+	// The oldest session is the kept one: it sits outside every early page
+	// and must still count in total and keptSessionIds
 	if err := st.ReplaceChatCacheKeep(context.Background(), []string{"chat-many-000"}, nowMs, nowMs+60000); err != nil {
 		t.Fatalf("seed keep row: %v", err)
 	}
@@ -659,57 +661,58 @@ func TestCacheKeepListNeverDropsKeptBeyondLimit(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET status = %d, want 200 (%v)", code, payload)
 	}
+	if payload["total"] != float64(total) {
+		t.Fatalf("total = %v, want %d", payload["total"], total)
+	}
+	if got := payload["keptSessionIds"]; !reflect.DeepEqual(got, []any{"chat-many-000"}) {
+		t.Fatalf("keptSessionIds = %v, want [chat-many-000]", got)
+	}
 	entries := cacheKeepEntries(t, payload)
-	if len(entries) != cacheKeepListLimit+1 {
-		t.Fatalf("entries = %d, want %d (100 newest unkept cap plus the kept oldest)", len(entries), cacheKeepListLimit+1)
+	if len(entries) != defaultCacheKeepPageLimit {
+		t.Fatalf("default page = %d entries, want %d", len(entries), defaultCacheKeepPageLimit)
 	}
 	var oldest map[string]any
 	keptIDs := []string{}
-	prevUpdated := float64(1 << 62)
-	for _, entry := range entries {
-		if updated, ok := entry["updatedAt"].(float64); ok {
-			if updated > prevUpdated {
-				t.Fatalf("entries not sorted newest-first at %v: %v", entry["sessionId"], entry)
-			}
-			prevUpdated = updated
-		}
+	if len(keptIDs) != 0 {
+		t.Fatalf("first page kept ids = %v, want none (kept row is the oldest)", keptIDs)
+	}
+
+	// The last page reaches the kept oldest session; total and
+	// keptSessionIds stay identical across pages
+	code, payload = doCacheKeepPageRequest(t, svc, http.MethodGet, "limit=100&offset=100", "")
+	if code != http.StatusOK {
+		t.Fatalf("last page status = %d, want 200 (%v)", code, payload)
+	}
+	if payload["total"] != float64(total) || !reflect.DeepEqual(payload["keptSessionIds"], []any{"chat-many-000"}) {
+		t.Fatalf("last page total/keptSessionIds = %v/%v, want %d/[chat-many-000]", payload["total"], payload["keptSessionIds"], total)
+	}
+	oldest = map[string]any{}
+	for _, entry := range cacheKeepEntries(t, payload) {
 		if entry["sessionId"] == "chat-many-000" {
 			oldest = entry
 		}
-		if entry["kept"] == true {
-			keptIDs = append(keptIDs, entry["sessionId"].(string))
-		}
 	}
-	if oldest == nil || oldest["kept"] != true {
-		t.Fatalf("oldest kept session missing from GET or not kept: %v", oldest)
-	}
-	if len(keptIDs) != 1 || keptIDs[0] != "chat-many-000" {
-		t.Fatalf("visible kept ids = %v, want only chat-many-000", keptIDs)
+	if oldest["kept"] != true {
+		t.Fatalf("oldest kept session missing from last page or not kept: %v", oldest)
 	}
 
-	// Re-posting exactly the visible kept set (what the panel submits)
-	// must not cancel the kept session the truncation would have hidden.
-	body, err := json.Marshal(map[string]any{"sessionIds": keptIDs})
+	// Re-posting the complete server keptSessionIds (not just the visible
+	// page) preserves the kept session
+	body, err := json.Marshal(map[string]any{"sessionIds": payload["keptSessionIds"]})
 	if err != nil {
 		t.Fatalf("marshal replace body: %v", err)
 	}
 	code, payload = doCacheKeepRequest(t, svc, http.MethodPost, string(body))
 	if code != http.StatusOK {
-		t.Fatalf("POST visible kept set status = %d, want 200 (%v)", code, payload)
+		t.Fatalf("POST keptSessionIds status = %d, want 200 (%v)", code, payload)
 	}
 	row, ok, err := st.GetChatCacheKeep(context.Background(), "chat-many-000")
 	if err != nil || !ok {
-		t.Fatalf("oldest keep row after visible-set replace ok=%v err=%v, want preserved", ok, err)
+		t.Fatalf("oldest keep row after replace ok=%v err=%v, want preserved", ok, err)
 	}
 	_ = row
-	found := false
-	for _, entry := range cacheKeepEntries(t, payload) {
-		if entry["sessionId"] == "chat-many-000" && entry["kept"] == true {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("replace response no longer lists the oldest session as kept")
+	if !reflect.DeepEqual(payload["keptSessionIds"], []any{"chat-many-000"}) {
+		t.Fatalf("replace response keptSessionIds = %v, want [chat-many-000]", payload["keptSessionIds"])
 	}
 }
 

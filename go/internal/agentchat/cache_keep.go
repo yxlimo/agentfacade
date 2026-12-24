@@ -29,9 +29,10 @@ const (
 	// defaultCacheKeepInterval sits inside a five-minute upstream prompt
 	// cache TTL with margin to spare (90% of 300s would be 270s; staying
 	// 60s under the TTL absorbs scheduler and upstream latency).
-	defaultCacheKeepInterval = 240 * time.Second
-	minCacheKeepInterval     = 10 * time.Second
-	cacheKeepListLimit       = 100
+	defaultCacheKeepInterval  = 240 * time.Second
+	minCacheKeepInterval      = 10 * time.Second
+	defaultCacheKeepPageLimit = 20
+	maxCacheKeepPageLimit     = 100
 	// maxCacheKeepConcurrency bounds one tick's simultaneous heartbeats so a
 	// large kept set cannot amplify into a burst of upstream requests at once.
 	maxCacheKeepConcurrency = 4
@@ -176,7 +177,8 @@ func (s *Service) ServeCacheKeep(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) serveCacheKeepList(w http.ResponseWriter, r *http.Request) {
-	payload, err := s.cacheKeepListPayload(r.Context())
+	limit, offset := cacheKeepPageOf(r)
+	payload, err := s.cacheKeepListPayload(r.Context(), limit, offset)
 	if err != nil {
 		s.runLogger().Warn("agentchat cache keep list failed", "error", err.Error())
 		writeJSONError(w, http.StatusInternalServerError, "internal_error", "cannot list cache keep sessions")
@@ -185,13 +187,32 @@ func (s *Service) serveCacheKeepList(w http.ResponseWriter, r *http.Request) {
 	writeJSONResponse(w, http.StatusOK, payload)
 }
 
+// cacheKeepPageOf resolves limit/offset for the cache-keep list: 20 per page by
+// default, capped at 100, and offset 0 unless a positive offset is given
+func cacheKeepPageOf(r *http.Request) (limit, offset int) {
+	limit, offset = defaultCacheKeepPageLimit, 0
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			limit = n
+			if limit > maxCacheKeepPageLimit {
+				limit = maxCacheKeepPageLimit
+			}
+		}
+	}
+	if raw := strings.TrimSpace(r.URL.Query().Get("offset")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			offset = n
+		}
+	}
+	return limit, offset
+}
+
 // cacheKeepListPayload merges the active transcript list, recent external
 // harness snapshots and the persisted keep rows; sessions beyond the kept
 // set read kept=false with zero heartbeat fields so the panel can render one
-// uniform table. The plain truncation may only drop unkept sessions:
-// dropping a kept one would make the panel's full-list replace silently
-// cancel a session it could not even see in the list.
-func (s *Service) cacheKeepListPayload(ctx context.Context) (map[string]any, error) {
+// uniform table. Full candidate count and the complete kept id list travel
+// beside the requested page, so no kept row can be lost to pagination
+func (s *Service) cacheKeepListPayload(ctx context.Context, limit, offset int) (map[string]any, error) {
 	summaries, err := s.listActiveChatSessions()
 	if err != nil {
 		return nil, err
@@ -247,11 +268,8 @@ func (s *Service) cacheKeepListPayload(ctx context.Context) (map[string]any, err
 	})
 	entries := make([]chatCacheKeepEntry, 0, len(candidates))
 	included := make(map[string]bool, len(candidates))
-	for i, entry := range candidates {
+	for _, entry := range candidates {
 		row, kept := byID[entry.SessionID]
-		if i >= cacheKeepListLimit && !kept {
-			continue
-		}
 		if kept {
 			entry.Kept = true
 			entry.LastHeartbeatAt = row.LastHeartbeatAt
@@ -296,7 +314,24 @@ func (s *Service) cacheKeepListPayload(ctx context.Context) (map[string]any, err
 		}
 		return entries[i].SessionID < entries[j].SessionID
 	})
-	return map[string]any{"sessions": entries}, nil
+	total := len(entries)
+	keptSessionIDs := make([]string, 0, len(rows))
+	for _, row := range rows {
+		keptSessionIDs = append(keptSessionIDs, row.SessionID)
+	}
+	start := offset
+	if start > total {
+		start = total
+	}
+	end := start + limit
+	if end > total {
+		end = total
+	}
+	return map[string]any{
+		"sessions":       entries[start:end],
+		"total":          total,
+		"keptSessionIds": keptSessionIDs,
+	}, nil
 }
 
 func (s *Service) serveCacheKeepReplace(w http.ResponseWriter, r *http.Request) {
@@ -365,7 +400,8 @@ func (s *Service) serveCacheKeepReplace(w http.ResponseWriter, r *http.Request) 
 		writeJSONError(w, http.StatusInternalServerError, "internal_error", "cannot save cache keep sessions")
 		return
 	}
-	out, err := s.cacheKeepListPayload(r.Context())
+	limit, offset := cacheKeepPageOf(r)
+	out, err := s.cacheKeepListPayload(r.Context(), limit, offset)
 	if err != nil {
 		s.runLogger().Warn("agentchat cache keep list after replace failed", "error", err.Error())
 		writeJSONError(w, http.StatusInternalServerError, "internal_error", "cannot list cache keep sessions")

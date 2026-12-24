@@ -75,6 +75,38 @@ func providerCapabilities(d webaccess.ProviderDescriptor) []string {
 	return caps
 }
 
+// providerConfigFields projects one descriptor's Config in declared order from
+// the setting definitions ListConfig answers, so the provider dialog and the
+// settings tab cannot disagree on key, label, type, secret, fallback or
+// description
+func providerConfigFields(d webaccess.ProviderDescriptor, defsByKey map[string]settingDef) []*adminv1.WebToolProviderConfigField {
+	out := make([]*adminv1.WebToolProviderConfigField, 0, len(d.Config))
+	for _, f := range d.Config {
+		def, ok := defsByKey[f.Key]
+		if !ok {
+			continue
+		}
+		out = append(out, &adminv1.WebToolProviderConfigField{
+			Key:         def.Key,
+			Label:       def.Label,
+			Type:        def.Type,
+			Secret:      def.Secret || isSecretKey(def.Key),
+			Fallback:    def.Fallback,
+			Description: def.Description,
+		})
+	}
+	return out
+}
+
+func webToolConfigDefsByKey(s *service) map[string]settingDef {
+	defs := s.listConfigDefs()
+	out := make(map[string]settingDef, len(defs))
+	for _, def := range defs {
+		out[def.Key] = def
+	}
+	return out
+}
+
 // SeedWebToolProviderCatalogueAtStartup is retained as the cmd/server
 // startup hook after plugin scan and registration. It deliberately writes
 // nothing: the one-time added-rows migration (fresh defaults, placeholder
@@ -189,6 +221,7 @@ func (s *service) ListWebToolProviders(
 	if err != nil {
 		return nil, err
 	}
+	defsByKey := webToolConfigDefsByKey(s)
 	descriptorByID := make(map[string]webaccess.ProviderDescriptor, len(descriptors))
 	for _, d := range descriptors {
 		descriptorByID[d.ID] = d
@@ -206,6 +239,7 @@ func (s *service) ListWebToolProviders(
 			Enabled:      true,
 			Aggregate:    byID[id].Aggregate,
 			Order:        int32(i + 1),
+			ConfigFields: providerConfigFields(d, defsByKey),
 		})
 	}
 	disabled := make([]string, 0)
@@ -224,8 +258,9 @@ func (s *service) ListWebToolProviders(
 			Enabled:      false,
 			// A disabled provider never aggregates, whatever flag its
 			// stored row carries.
-			Aggregate: false,
-			Order:     0,
+			Aggregate:    false,
+			Order:        0,
+			ConfigFields: providerConfigFields(d, defsByKey),
 		})
 	}
 	return connect.NewResponse(out), nil
@@ -240,12 +275,14 @@ func (s *service) ListWebToolProviderTemplates(
 	req *connect.Request[adminv1.ListWebToolProviderTemplatesRequest],
 ) (*connect.Response[adminv1.ListWebToolProviderTemplatesResponse], error) {
 	descriptors := s.allSearchProviderDescriptors()
+	defsByKey := webToolConfigDefsByKey(s)
 	out := &adminv1.ListWebToolProviderTemplatesResponse{Templates: []*adminv1.WebToolProviderTemplate{}}
 	for _, d := range descriptors {
 		out.Templates = append(out.Templates, &adminv1.WebToolProviderTemplate{
 			Id:           d.ID,
 			Label:        d.Label,
 			Capabilities: providerCapabilities(d),
+			ConfigFields: providerConfigFields(d, defsByKey),
 		})
 	}
 	return connect.NewResponse(out), nil
@@ -413,4 +450,81 @@ func (s *service) SetWebToolProviderOrder(
 		return nil, err
 	}
 	return connect.NewResponse(&adminv1.SetWebToolProviderOrderResponse{Ok: true, Message: "已保存"}), nil
+}
+
+// webToolSecretValues gathers every stored secret config value so test search
+// messages and result text can be scrubbed of credentials before reaching the
+// panel
+func (s *service) webToolSecretValues(ctx context.Context) []string {
+	st := s.systemStoreOf()
+	if st == nil {
+		return nil
+	}
+	rows, err := st.ListConfigRows(ctx)
+	if err != nil {
+		return nil
+	}
+	defs := s.listConfigDefs()
+	secretKeys := make(map[string]bool, len(defs))
+	for _, def := range defs {
+		if def.Secret || isSecretKey(def.Key) {
+			secretKeys[def.Key] = true
+		}
+	}
+	var out []string
+	for _, row := range rows {
+		if secretKeys[row.Key] && strings.TrimSpace(row.Value) != "" {
+			out = append(out, row.Value)
+		}
+	}
+	return out
+}
+
+// TestWebToolProvider runs one registered provider directly, bypassing the
+// panel's enabled and aggregate switches so a configuration can be tested
+// before enabling it. Unknown ids, empty queries and provider failures are
+// reported as ok=false with a scrubbed message instead of a Connect error
+func (s *service) TestWebToolProvider(
+	ctx context.Context,
+	req *connect.Request[adminv1.TestWebToolProviderRequest],
+) (*connect.Response[adminv1.TestWebToolProviderResponse], error) {
+	id := strings.ToLower(strings.TrimSpace(req.Msg.GetId()))
+	if !knownWebToolProviderIDs(s.allSearchProviderDescriptors())[id] {
+		return connect.NewResponse(&adminv1.TestWebToolProviderResponse{
+			Ok:      false,
+			Message: "unknown web tool provider: " + id,
+		}), nil
+	}
+	query := strings.TrimSpace(req.Msg.GetQuery())
+	if query == "" {
+		return connect.NewResponse(&adminv1.TestWebToolProviderResponse{
+			Ok:      false,
+			Message: "No query provided",
+		}), nil
+	}
+	if s.deps.WebTools == nil {
+		return connect.NewResponse(&adminv1.TestWebToolProviderResponse{
+			Ok:      false,
+			Message: "web search service is not wired",
+		}), nil
+	}
+	values := s.webToolSecretValues(ctx)
+	res := s.deps.WebTools.SearchOneProvider(ctx, id, webaccess.SearchParams{
+		Query:      query,
+		NumResults: int(req.Msg.GetNumResults()),
+	})
+	if res.IsError {
+		return connect.NewResponse(&adminv1.TestWebToolProviderResponse{
+			Ok:      false,
+			Message: scrubCredentialText(res.Error, values),
+		}), nil
+	}
+	text := ""
+	if len(res.Content) > 0 {
+		text = res.Content[0].Text
+	}
+	return connect.NewResponse(&adminv1.TestWebToolProviderResponse{
+		Ok:     true,
+		Result: scrubCredentialText(text, values),
+	}), nil
 }

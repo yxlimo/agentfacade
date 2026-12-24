@@ -35,21 +35,23 @@ type providerFailure struct {
 	Err   string
 }
 
-// Search executes web_search across one or more queries. Query concurrency is
-// capped at 3; inside a query every enabled provider runs concurrently and a
-// failing source is recorded in its own error field without dragging down the
-// others.
-func (s *Service) Search(ctx context.Context, p SearchParams) SearchResult {
-	queries := normalizeQueryList(p)
-	if len(queries) == 0 {
-		return searchErrorResult(noQueryMessage(p))
-	}
-	providers, selectionErr := s.aggregateProviders(ctx)
+// searchUnshared executes the search itself after the single-flight layer has
+// deduplicated identical concurrent calls. Query concurrency is capped at 3;
+// inside a query every participating provider runs concurrently and a failing
+// source is recorded in its own error field without dragging down the others
+func (s *Service) searchUnshared(
+	ctx context.Context,
+	queries []string,
+	p SearchParams,
+	effectiveNumResults int,
+	snapshot providerStateSnapshot,
+) SearchResult {
+	providers, selectionErr := s.aggregateProvidersFromSnapshot(ctx, snapshot)
 	if selectionErr != nil {
 		return searchErrorResult(selectionErr.Error())
 	}
 	req := SearchRequest{
-		NumResults:     s.maxResults(ctx, p.NumResults),
+		NumResults:     effectiveNumResults,
 		IncludeContent: p.IncludeContent,
 		RecencyFilter:  normalizeRecency(p.RecencyFilter),
 		DomainFilter:   p.DomainFilter,
@@ -62,6 +64,9 @@ func (s *Service) Search(ctx context.Context, p SearchParams) SearchResult {
 		result     SearchQueryStructured
 		answerText string
 	}
+	// One dedup set spans every provider and query in this search, so answer
+	// text and structured results drop the same duplicate URLs
+	dedup := &searchURLDedup{results: map[string]bool{}, inline: map[string]bool{}}
 	outcomes := make([]queryOutcome, len(queries))
 	sem := make(chan struct{}, searchQueryConcurrency)
 	var wg sync.WaitGroup
@@ -80,7 +85,7 @@ func (s *Service) Search(ctx context.Context, p SearchParams) SearchResult {
 				outcomes[i] = queryOutcome{result: failedQueryResult(query, providers, errAborted.Error())}
 				return
 			}
-			agg, runErr := s.runAggregate(ctx, query, req, providers)
+			agg, runErr := s.runAggregate(ctx, query, req, providers, dedup)
 			if runErr != nil {
 				outcomes[i] = queryOutcome{result: failedQueryResult(query, providers, runErr.Error())}
 				return
@@ -124,8 +129,7 @@ func (s *Service) Search(ctx context.Context, p SearchParams) SearchResult {
 		structured.Queries = append(structured.Queries, outcome.result)
 		if outcome.result.Error != nil {
 			failures = append(failures, *outcome.result.Error)
-			text := "## Query: " + outcome.result.Query + "\n\nError: " + *outcome.result.Error
-			sections = append(sections, text)
+			sections = append(sections, "## Query: "+outcome.result.Query+"\n\nError: "+*outcome.result.Error)
 			continue
 		}
 		succeeded++
@@ -173,10 +177,12 @@ func normalizeQueryList(p SearchParams) []string {
 	if len(raw) == 0 && strings.TrimSpace(p.Query) != "" {
 		raw = expandQueryString(p.Query)
 	}
+	seen := make(map[string]bool, len(raw))
 	out := make([]string, 0, len(raw))
 	for _, q := range raw {
 		trimmed := strings.TrimSpace(q)
-		if trimmed != "" {
+		if trimmed != "" && !seen[trimmed] {
+			seen[trimmed] = true
 			out = append(out, trimmed)
 		}
 	}
@@ -213,9 +219,12 @@ func noQueryMessage(p SearchParams) string {
 // aggregateProviders resolves the concurrent provider set from configuration.
 // The enabled list decides the order and the membership; an unimplemented id is
 // skipped, an unusable one is skipped with its reason kept for the error that
-// fires when nothing at all can run.
+// fires when nothing at all can run
 func (s *Service) aggregateProviders(ctx context.Context) ([]*Provider, error) {
-	snapshot := s.providerStateSnapshot(ctx)
+	return s.aggregateProvidersFromSnapshot(ctx, s.providerStateSnapshot(ctx))
+}
+
+func (s *Service) aggregateProvidersFromSnapshot(ctx context.Context, snapshot providerStateSnapshot) ([]*Provider, error) {
 	enabled := snapshot.enabled
 	// Only providers the panel marked for aggregation take part in the
 	// concurrent call; an enabled provider with aggregation off stays
@@ -275,10 +284,46 @@ func (s *Service) providerContextFor(ctx context.Context, p *Provider) (context.
 	return s.providerContext(ctx)
 }
 
+// searchURLDedup claims result and inline URLs across every provider and
+// query in one search so answer text and structured results agree
+type searchURLDedup struct {
+	mu      sync.Mutex
+	results map[string]bool
+	inline  map[string]bool
+}
+
+func (d *searchURLDedup) claimResults(hits []SearchHit) []SearchHit {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := make([]SearchHit, 0, len(hits))
+	for _, hit := range hits {
+		if hit.URL == "" || d.results[hit.URL] {
+			continue
+		}
+		d.results[hit.URL] = true
+		out = append(out, hit)
+	}
+	return out
+}
+
+func (d *searchURLDedup) claimInline(inline []InlineContent) []InlineContent {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := make([]InlineContent, 0, len(inline))
+	for _, ic := range inline {
+		if ic.URL == "" || d.inline[ic.URL] {
+			continue
+		}
+		d.inline[ic.URL] = true
+		out = append(out, ic)
+	}
+	return out
+}
+
 // runAggregate calls every provider in the concurrent set for one query, merges
 // their results by URL, applies the domain filter and truncates to the requested
 // count. One failing provider never removes another provider's results.
-func (s *Service) runAggregate(ctx context.Context, query string, req SearchRequest, providers []*Provider) (searchedAggregate, error) {
+func (s *Service) runAggregate(ctx context.Context, query string, req SearchRequest, providers []*Provider, dedup *searchURLDedup) (searchedAggregate, error) {
 	req.Query = query
 	type slot struct {
 		provider *Provider
@@ -317,13 +362,11 @@ func (s *Service) runAggregate(ctx context.Context, query string, req SearchRequ
 	}
 
 	merged := make([]SearchHit, 0)
-	seenURLs := map[string]bool{}
 	inline := make([]InlineContent, 0)
-	seenInline := map[string]bool{}
 	providerIDs := make([]string, 0, len(successes))
 	answerSections := make([]string, 0, len(successes)+1)
 	// A single contributing provider reads as the plain answer; several are
-	// labelled so a caller can tell which source said what.
+	// labelled so a caller can tell which source said what
 	labelSections := len(successes) > 1 || len(failures) > 0
 	for _, sl := range successes {
 		providerIDs = append(providerIDs, sl.provider.Descriptor.ID)
@@ -331,10 +374,12 @@ func (s *Service) runAggregate(ctx context.Context, query string, req SearchRequ
 		if label == "" {
 			label = providerLabelOf(sl.provider.Descriptor.ID)
 		}
+		hits := dedup.claimResults(applyDomainFilter(sl.resp.Results, req.DomainFilter))
+		ic := dedup.claimInline(sl.resp.InlineContent)
 		answer := sl.resp.Answer
 		if strings.TrimSpace(answer) == "" {
-			if len(sl.resp.Results) > 0 {
-				answer = formatSearchResultsAnswer(sl.resp.Results)
+			if len(hits) > 0 {
+				answer = formatSearchResultsAnswer(hits)
 			} else {
 				answer = "(No answer text returned.)"
 			}
@@ -344,20 +389,8 @@ func (s *Service) runAggregate(ctx context.Context, query string, req SearchRequ
 		} else {
 			answerSections = append(answerSections, answer)
 		}
-		for _, hit := range applyDomainFilter(sl.resp.Results, req.DomainFilter) {
-			if hit.URL == "" || seenURLs[hit.URL] {
-				continue
-			}
-			seenURLs[hit.URL] = true
-			merged = append(merged, hit)
-		}
-		for _, ic := range sl.resp.InlineContent {
-			if ic.URL == "" || seenInline[ic.URL] {
-				continue
-			}
-			seenInline[ic.URL] = true
-			inline = append(inline, ic)
-		}
+		merged = append(merged, hits...)
+		inline = append(inline, ic...)
 	}
 	if len(failures) > 0 {
 		lines := make([]string, 0, len(failures))
