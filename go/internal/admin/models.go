@@ -286,7 +286,7 @@ func (s *service) pluginCatalogModels(ctx context.Context, kind string, row stor
 	if pluginID == "" {
 		return nil
 	}
-	raw, err := caller.CallForAccount(ctx, pluginID, row.ID, "models", map[string]any{
+	raw, err := caller.CallForAccount(s.callCtxForRow(ctx, row), pluginID, row.ID, "models", map[string]any{
 		"accountId": row.ID, "id": row.ID, "platform": row.Platform, "kind": kind,
 	})
 	if err != nil {

@@ -352,7 +352,7 @@ func (p *periodicRunner) refreshStep(ctx context.Context) {
 			}
 			continue
 		}
-		raw, err := caller.CallForAccount(ctx, pluginID, row.ID, "refreshSession", map[string]any{
+		raw, err := caller.CallForAccount(p.svc.callCtxForRow(ctx, row), pluginID, row.ID, "refreshSession", map[string]any{
 			"accountId": row.ID,
 			"id":        row.ID,
 			"platform":  row.Platform,
@@ -482,7 +482,7 @@ func (p *periodicRunner) claimStep(ctx context.Context) error {
 			if !row.Enabled || p.svc.kindWordOfRow(row) != job.kind {
 				continue
 			}
-			if _, err := caller.CallForAccount(ctx, job.pluginID, row.ID, job.hook, map[string]any{
+			if _, err := caller.CallForAccount(p.svc.callCtxForRow(ctx, row), job.pluginID, row.ID, job.hook, map[string]any{
 				"accountId": row.ID,
 				"id":        row.ID,
 				"platform":  row.Platform,

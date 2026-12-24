@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"strings"
 
 	"agentfacade/internal/pluginrt"
@@ -118,4 +119,39 @@ func (s *service) enabledPlatformEntry(kind string) (pluginrt.PlatformEntry, str
 		return entry, p.Manifest.ID, true
 	}
 	return pluginrt.PlatformEntry{}, "", false
+}
+
+// callCtxForRow binds one account row's call context (account +
+// platform) for plugin hooks: runtime pool bucketing, the narrowed
+// fetch allowlist and host.platform() all read it.
+func (s *service) callCtxForRow(ctx context.Context, row store.ProviderRow) context.Context {
+	base := row.BaseURL
+	if res, err := store.ResolvePlatformProtocol(row.PlatformRow(), ""); err == nil && res.BaseURL != "" {
+		base = res.BaseURL
+	}
+	pc := &pluginrt.PlatformContext{
+		PlatformID: row.Platform,
+		Kind:       row.Kind,
+		Label:      row.Label,
+		BaseURL:    base,
+		Enabled:    row.PlatformEnabledOrDefault(),
+	}
+	ownerID := strings.TrimSpace(row.PluginID)
+	if ownerID == "" && len(row.PluginIDs) > 0 {
+		ownerID = row.PluginIDs[0]
+	}
+	if ownerID != "" {
+		if m, ok := s.manifestForPluginID(ownerID); ok {
+			if e, found := m.PlatformEntryForKind(row.Kind); found {
+				pc.AllowedHosts = append([]string(nil), e.AllowedHosts...)
+				if pc.Label == "" {
+					pc.Label = e.Label
+				}
+			}
+		}
+	}
+	return pluginrt.WithCall(ctx, pluginrt.CallContext{
+		Account:  &pluginrt.AccountRef{ID: row.ID},
+		Platform: pc,
+	})
 }

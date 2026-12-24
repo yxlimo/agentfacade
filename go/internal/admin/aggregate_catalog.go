@@ -66,7 +66,7 @@ func (s *service) platformServing(ctx context.Context, p store.PlatformRow, prov
 	}
 	kind := p.Kind
 	if strings.TrimSpace(kind) == "" {
-		kind = "openai"
+		kind = openPlatformKindName
 	}
 	now := pipeline.NowMs()
 	for _, row := range provs {

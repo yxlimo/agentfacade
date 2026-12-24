@@ -827,6 +827,20 @@ func (r ProviderRow) PlatformEnabledOrDefault() bool {
 	return r.PlatformEnabled
 }
 
+// PlatformRow rebuilds the owning platform row's protocol fields from
+// this account row's join, for protocol resolution at admin call sites.
+func (r ProviderRow) PlatformRow() PlatformRow {
+	return PlatformRow{
+		RouteAddress:    r.Platform,
+		Kind:            r.Kind,
+		PluginID:        r.PluginID,
+		BaseURL:         r.BaseURL,
+		Bases:           r.Bases,
+		DefaultProtocol: r.DefaultProtocol,
+		Enabled:         r.PlatformEnabledOrDefault(),
+	}
+}
+
 // providerJoinCols is the shared provider SELECT list: model platforms join
 // platform(route_address), MCP accounts join mcp_server(route_address) and
 // surface kind='mcp' with the server label/url/headers/plugin_ids

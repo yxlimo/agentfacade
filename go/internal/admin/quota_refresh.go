@@ -258,7 +258,7 @@ func (s *service) refreshQuotaRows(
 							slog.Warn("vendor health probe panicked; account skipped", "account", row.ID, "kind", kind, "panic", fmt.Sprint(r))
 						}
 					}()
-					value, err := callVendorHealth(ctx, caller, healthPlugin, row, platform)
+					value, err := s.callVendorHealth(ctx, caller, healthPlugin, row, platform)
 					if err != nil {
 						partial.markMissed(row.ID)
 						slog.Warn("vendor health probe failed; account skipped", "account", row.ID, "kind", kind, "error", err.Error())
@@ -322,7 +322,7 @@ func (s *service) probeAccountQuota(
 		if !ok || !checker.HasHook(pid, "quotaProbe") {
 			continue
 		}
-		raw, err := caller.CallForAccount(ctx, pid, row.ID, "quotaProbe", map[string]any{
+		raw, err := caller.CallForAccount(s.callCtxForRow(ctx, row), pid, row.ID, "quotaProbe", map[string]any{
 			"accountId": row.ID,
 			"id":        row.ID,
 			"platform":  platform.RouteAddress,

@@ -575,7 +575,7 @@ func inferWithOf(kind string) string {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
 	case "minimax", "qoder", "workbuddy", "zcode":
 		return "session"
-	case "sensenova", "intern-ai", "tokenrhythm", "qiniu", "xinghuo", "openai", "anthropic", "responses", "mcp":
+	case "api", "sensenova", "intern-ai", "tokenrhythm", "qiniu", "xinghuo", "mcp":
 		return "api_key"
 	default:
 		return ""
@@ -819,8 +819,13 @@ type quotaFieldDecl struct {
 // yields no fields — the inference key stands alone, exactly as
 // openPlatformPlan does without a platform row.
 func (s *service) quotaFieldsOf(row store.ProviderRow) []quotaFieldDecl {
-	if s.deps.Plugins == nil || row.BaseURL == "" {
+	rowBase := row.BaseURL
+	if res, err := store.ResolvePlatformProtocol(row.PlatformRow(), ""); err == nil && res.BaseURL != "" {
+		rowBase = res.BaseURL
+	}
+	if s.deps.Plugins == nil || rowBase == "" {
 		return nil
+	}
 	}
 	for _, p := range s.deps.Plugins.List() {
 		q := p.Manifest.Quota
@@ -828,7 +833,7 @@ func (s *service) quotaFieldsOf(row store.ProviderRow) []quotaFieldDecl {
 			continue
 		}
 		for _, base := range q.BaseURLs {
-			if !baseURLMatches(row.BaseURL, base) {
+			if !baseURLMatches(rowBase, base) {
 				continue
 			}
 			var out []quotaFieldDecl
@@ -1231,7 +1236,7 @@ func (s *service) callPluginCredential(
 		"kind":      target.row.Kind,
 		"form":      target.form,
 	}
-	raw, err := caller.CallForAccount(ctx, pluginID, target.row.ID, "credential."+op, args)
+	raw, err := caller.CallForAccount(s.callCtxForRow(ctx, target.row), pluginID, target.row.ID, "credential."+op, args)
 	if err != nil {
 		return pluginCredentialResult{}, true, err
 	}
@@ -1357,7 +1362,7 @@ func (s *service) testQuotaCredential(
 	if pluginID == "" {
 		return false, "这个平台没有额度插件，这段凭据没有可以问的接口"
 	}
-	raw, err := caller.CallForAccount(ctx, pluginID, target.row.ID, "quotaProbe", map[string]any{
+	raw, err := caller.CallForAccount(s.callCtxForRow(ctx, target.row), pluginID, target.row.ID, "quotaProbe", map[string]any{
 		"accountId": target.row.ID,
 		"id":        target.row.ID,
 		"platform":  target.row.Platform,

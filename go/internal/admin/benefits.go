@@ -235,7 +235,7 @@ func (s *service) runOneBenefit(ctx context.Context, row store.ProviderRow) bene
 	if !ok || caller == nil || pluginID == "" {
 		return loadErr
 	}
-	raw, err := caller.CallForAccount(ctx, pluginID, row.ID, "benefits", map[string]any{
+	raw, err := caller.CallForAccount(s.callCtxForRow(ctx, row), pluginID, row.ID, "benefits", map[string]any{
 		"accountId": row.ID, "id": row.ID,
 	})
 	if err != nil {

@@ -236,9 +236,13 @@ func (s *service) ListUpstreams(
 					ModelsFetchedAtMs: models.FetchedAt,
 					TraitsFromCommon:  p.TraitsFromCommon,
 					PluginIds:         p.PluginIDs,
-					PluginRegistered:  s.isPluginKind(p.Kind),
+					PluginRegistered:  p.PluginID != "",
+					Bases:             p.Bases,
+					DefaultProtocol:   p.DefaultProtocol,
+					Enabled:           p.Enabled,
+					PlatformEnabled:   p.Enabled,
 				}
-				if !s.isPluginKind(p.Kind) {
+				if p.PluginID == "" {
 					for _, t := range parseStoredHeaders(p.Headers) {
 						up.Headers = append(up.Headers, &adminv1.HeaderTemplate{Name: t.Name, Value: t.Value})
 					}
@@ -270,10 +274,13 @@ func (s *service) ListUpstreams(
 				BaseUrl:          r.BaseURL,
 				ModelsUrl:        r.ModelsURL,
 				PluginIds:        r.PluginIDs,
-				PluginRegistered: s.isPluginKind(r.Kind),
+				PluginRegistered: r.PluginID != "",
+				Bases:            r.Bases,
+				DefaultProtocol:  r.DefaultProtocol,
+				PlatformEnabled:  r.PlatformEnabledOrDefault(),
 				TraitsFromCommon: r.TraitsFromCommon,
 			}
-			if !s.isPluginKind(r.Kind) {
+			if r.PluginID == "" {
 				for _, t := range parseStoredHeaders(r.Headers) {
 					up.Headers = append(up.Headers, &adminv1.HeaderTemplate{Name: t.Name, Value: t.Value})
 				}
@@ -326,7 +333,7 @@ func (s *service) ListUpstreams(
 			// 账号的 quotaProbe 写入 cache，这里统一合并成平台行摘要。
 			up.Quota = s.platformQuotaOf(ctx, bst, up.Id, accountsByPlatform[up.Id])
 		}
-		if !s.isPluginKind(up.Kind) {
+		if platformRowsByID[up.Id].PluginID == "" {
 			if q, ok := matchedQuotaPlugin(s.deps.Plugins, up.BaseUrl); ok {
 				up.QuotaPluginId = q.ID
 				up.QuotaPluginLabel = q.Label

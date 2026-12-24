@@ -549,7 +549,7 @@ func (s *service) BeginLogin(
 		// bound host object when the first arg is nil.
 		raw, callErr = multi.CallMulti(ctx, pluginID, row.ID, "loginFlow.begin", nil, loginCtx)
 	} else {
-		raw, callErr = caller.CallForAccount(ctx, pluginID, row.ID, "loginFlow.begin", loginCtx)
+		raw, callErr = caller.CallForAccount(s.callCtxForRow(ctx, row), pluginID, row.ID, "loginFlow.begin", loginCtx)
 	}
 	if callErr != nil {
 		return connect.NewResponse(&adminv1.BeginLoginResponse{
@@ -667,7 +667,6 @@ type loginContextFields struct {
 	accountID string
 	platform  string
 	kind      string
-	region    string
 	loginID   string
 	ticket    map[string]any
 	// serverURL is the upstream base URL of plugins that build metadata or
@@ -682,7 +681,7 @@ type loginContextFields struct {
 func loginContextOf(f loginContextFields) map[string]any {
 	ctx := map[string]any{
 		"accountId": f.accountID, "id": f.accountID,
-		"platform": f.platform, "kind": f.kind, "region": f.region,
+		"platform": f.platform, "kind": f.kind,
 	}
 	if f.loginID != "" {
 		ctx["loginId"] = f.loginID

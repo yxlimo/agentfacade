@@ -84,14 +84,14 @@ func findVendorHealthPlugin(lister PluginLister, row store.ProviderRow, kind str
 
 // callVendorHealth calls one vendor plugin's health hook for an account. The
 // returned object is the vendor-shaped snapshot row (unmodified).
-func callVendorHealth(
+func (s *service) callVendorHealth(
 	ctx context.Context,
 	caller pluginCaller,
 	pluginID string,
 	row store.ProviderRow,
 	platform store.PlatformRow,
 ) (map[string]any, error) {
-	raw, err := caller.CallForAccount(ctx, pluginID, row.ID, "health", map[string]any{
+	raw, err := caller.CallForAccount(s.callCtxForRow(ctx, row), pluginID, row.ID, "health", map[string]any{
 		"accountId": row.ID,
 		"id":        row.ID,
 		"platform":  platform.RouteAddress,
