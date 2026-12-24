@@ -18,6 +18,7 @@ identity.salt
 # 第三方 skill 自带的 docs（原先被 docs/ 那条一起带住了，保持原样）
 .agents/skills/**/docs/
 .cortexkit/
+.debug/
 problem.md
 
 
