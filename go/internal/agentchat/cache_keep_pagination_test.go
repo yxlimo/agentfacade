@@ -86,7 +86,7 @@ func TestCacheKeepPaginationDefaultsCapAndOutOfRange(t *testing.T) {
 	}
 
 	defaultIDs := make([]string, 0, 20)
-	for i := total - 1; i >= total-defaultCacheKeepPageLimit; i-- {
+	for i := total - 1; i >= total-20; i-- {
 		defaultIDs = append(defaultIDs, fmt.Sprintf("chat-page-%03d", i))
 	}
 	check("", defaultIDs)

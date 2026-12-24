@@ -136,8 +136,10 @@ func TestTestWebToolProviderErrorAndScrubbing(t *testing.T) {
 	if resp.Msg.GetOk() || resp.Msg.GetResult() != "" || resp.Msg.GetMessage() == "" {
 		t.Fatalf("provider error response = %+v, want ok=false with message and empty result", resp.Msg)
 	}
-	if strings.Contains(resp.Msg.GetMessage(), secret) {
-		t.Fatalf("message leaked credential: %q", resp.Msg.GetMessage())
+	for _, leaked := range []string{secret, otherSecret} {
+		if strings.Contains(resp.Msg.GetMessage(), leaked) {
+			t.Fatalf("message leaked credential: %q", resp.Msg.GetMessage())
+		}
 	}
 	if !strings.Contains(resp.Msg.GetMessage(), "401") {
 		t.Fatalf("message = %q, want the upstream status for diagnosis", resp.Msg.GetMessage())
