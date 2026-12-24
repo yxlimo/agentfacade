@@ -62,28 +62,21 @@ type Manifest struct {
 	API string `json:"api"`
 	// Version is the plugin's own release tag (manifest `version` key).
 	Version        string            `json:"version,omitempty"`
-	Kind           string            `json:"kind"`
-	Label          string            `json:"label"`
-	Login          string            `json:"login"`
-	InferWith      string            `json:"inferWith,omitempty"`
-	Regions        []string          `json:"regions,omitempty"`
-	Policies       []string          `json:"policies,omitempty"`
-	DefaultBaseURL string            `json:"defaultBaseUrl,omitempty"`
-	AllowedHosts   []string          `json:"allowedHosts,omitempty"`
+	// Platforms is the platform registration surface: one entry per
+	// platform kind this plugin can back. A plugin without entries
+	// registers no platform at all (quota-only and search-only plugins
+	// live entirely on their other surfaces).
+	Platforms []PlatformEntry `json:"platforms,omitempty"`
+	// Mcps is the MCP transform registration surface, one entry per
+	// transform id. Entry ids are globally unique across loaded plugins.
+	Mcps []McpEntry `json:"mcps,omitempty"`
+	// WebProviders is the web-search registration surface, one entry per
+	// provider id. Entry ids are globally unique across loaded plugins.
+	WebProviders []WebSearchManifest `json:"webProviders,omitempty"`
 	ConfigGroups   []json.RawMessage `json:"configGroups,omitempty"`
 	// Quota is the quota-plugin registration surface (plan §3): present
 	// only on open-platform quota plugins. Additive to the §5.1 shape.
 	Quota *QuotaManifest `json:"quota,omitempty"`
-	// McpTransform is the mcpTransform plugin registration surface (design
-	// §4.3): present exactly when the module exports a transform hook.
-	// §4.3): present exactly when the module exports a transform hook.
-	McpTransform *McpTransformManifest `json:"mcpTransform,omitempty"`
-	// WebSearch is the web-search provider registration surface: present
-	// exactly when the module exports webSearch.search. The host refuses
-	// that export without it and refuses the descriptor without the export,
-	// because the search directory and the panel both read this descriptor
-	// and a half-registered provider would be invisible or uncallable.
-	WebSearch *WebSearchManifest `json:"webSearch,omitempty"`
 	// ConfigFields declares the plugin-owned panel configuration items.
 	// A field marked Secret is write-only for the plugin: host.config.get
 	// never returns its value and host.http.fetch injects it via Auth.
@@ -103,25 +96,49 @@ type Manifest struct {
 // QuotaManifest is Manifest.Quota: how the host matches a platform row to
 // this plugin's probe hook and which fields the panel shows.
 type QuotaManifest struct {
-	ID       string            `json:"id"`
+	ID     string            `json:"id"`
 	BaseURLs []string          `json:"baseUrls"`
-	Label    string            `json:"label"`
-	Fields   []json.RawMessage `json:"fields,omitempty"`
+	Label  string            `json:"label"`
+	Fields []json.RawMessage `json:"fields,omitempty"`
+	// InferWith optionally names the inference credential form for rows
+	// this quota plugin attaches to; quota-only plugins declare no
+	// platform entries to carry it.
+	InferWith string `json:"inferWith,omitempty"`
+	// AllowedHosts carries the fetch allowlist for quota-only plugins,
+	// which declare no platform entries of their own.
+	AllowedHosts []string `json:"allowedHosts,omitempty"`
 }
 
-// McpTransformManifest is Manifest.McpTransform: the MCP transform hook
-// registration surface (design §4.3). The panel reads id and label.
-type McpTransformManifest struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
+// PlatformEntry is one manifest platform registration: a globally unique
+// kind plus everything a platform row defaults from. The host never
+// interprets a region off it because entries carry none.
+type PlatformEntry struct {
+	Kind           string   `json:"kind"`
+	Label          string   `json:"label"`
+	Login          string   `json:"login,omitempty"`
+	InferWith      string   `json:"inferWith,omitempty"`
+	Policies       []string `json:"policies,omitempty"`
+	DefaultBaseURL string   `json:"defaultBaseUrl,omitempty"`
+	AllowedHosts   []string `json:"allowedHosts,omitempty"`
 }
 
-// WebSearchManifest is Manifest.WebSearch: the search provider identity the
-// unified web_search directory registers. ID is the provider id callers
-// configure in WEB_TOOLS_SEARCH_PROVIDERS; Label is the panel text.
+// McpEntry is one MCP transform registration. ID is globally unique
+// across loaded plugins.
+type McpEntry struct {
+	ID           string   `json:"id"`
+	Label        string   `json:"label"`
+	AllowedHosts []string `json:"allowedHosts,omitempty"`
+}
+
+// WebSearchManifest is one web-search provider registration from
+// manifest.webProviders: the identity the unified directory registers.
+// ID is the provider id callers configure in
+// WEB_TOOLS_SEARCH_PROVIDERS; Label is the panel text; AllowedHosts is
+// the fetch allowlist the secret-injection surface requires.
 type WebSearchManifest struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
+	ID           string   `json:"id"`
+	Label        string   `json:"label"`
+	AllowedHosts []string `json:"allowedHosts,omitempty"`
 }
 
 // ConfigFieldManifest is one declared panel configuration item. Secret
@@ -153,6 +170,120 @@ type AuthRuleManifest struct {
 type ActionManifest struct {
 	ID    string `json:"id"`
 	Label string `json:"label,omitempty"`
+}
+
+// PlatformEntryForKind looks one registration entry up by kind word
+// (case-insensitive, trimmed: kind words are stored lowercased at load).
+func (m Manifest) PlatformEntryForKind(kind string) (PlatformEntry, bool) {
+	want := strings.ToLower(strings.TrimSpace(kind))
+	if want == "" {
+		return PlatformEntry{}, false
+	}
+	for _, e := range m.Platforms {
+		if strings.ToLower(strings.TrimSpace(e.Kind)) == want {
+			return e, true
+		}
+	}
+	return PlatformEntry{}, false
+}
+
+// Kinds lists the registered platform kind words in declaration order.
+func (m Manifest) Kinds() []string {
+	out := make([]string, 0, len(m.Platforms))
+	for _, e := range m.Platforms {
+		if k := strings.ToLower(strings.TrimSpace(e.Kind)); k != "" {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// FirstKind is the first registered platform kind, or "" when the plugin
+// registers no platform.
+func (m Manifest) FirstKind() string {
+	ks := m.Kinds()
+	if len(ks) == 0 {
+		return ""
+	}
+	return ks[0]
+}
+
+// DisplayLabel is the panel-facing plugin name: the first platform
+// entry's label, else the quota surface label, else empty (callers fall
+// back to the plugin id).
+func (m Manifest) DisplayLabel() string {
+	for _, e := range m.Platforms {
+		if label := strings.TrimSpace(e.Label); label != "" {
+			return label
+		}
+	}
+	if m.Quota != nil {
+		return strings.TrimSpace(m.Quota.Label)
+	}
+	return ""
+}
+
+// LoginForKind resolves the login method word for one platform kind; an
+// empty kind falls back to the first entry that declares one.
+func (m Manifest) LoginForKind(kind string) string {
+	if e, ok := m.PlatformEntryForKind(kind); ok {
+		return strings.TrimSpace(e.Login)
+	}
+	for _, e := range m.Platforms {
+		if login := strings.TrimSpace(e.Login); login != "" {
+			return login
+		}
+	}
+	return ""
+}
+
+// InferWithForKind resolves the inference credential form for one
+// platform kind, falling back to the quota surface and then to any
+// entry that declares one.
+func (m Manifest) InferWithForKind(kind string) string {
+	if e, ok := m.PlatformEntryForKind(kind); ok && strings.TrimSpace(e.InferWith) != "" {
+		return strings.TrimSpace(e.InferWith)
+	}
+	if m.Quota != nil && strings.TrimSpace(m.Quota.InferWith) != "" {
+		return strings.TrimSpace(m.Quota.InferWith)
+	}
+	for _, e := range m.Platforms {
+		if v := strings.TrimSpace(e.InferWith); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// AllowedHostList is the manifest-wide fetch allowlist: the union of
+// every registration entry's hosts plus the quota surface hosts. A call
+// bound to one platform narrows this to that entry's hosts instead (see
+// PlatformContext); calls without a platform context read this.
+func (m Manifest) AllowedHostList() []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(hosts []string) {
+		for _, h := range hosts {
+			h = strings.TrimSpace(h)
+			if h != "" && !seen[h] {
+				seen[h] = true
+				out = append(out, h)
+			}
+		}
+	}
+	for _, e := range m.Platforms {
+		add(e.AllowedHosts)
+	}
+	for _, e := range m.Mcps {
+		add(e.AllowedHosts)
+	}
+	for _, e := range m.WebProviders {
+		add(e.AllowedHosts)
+	}
+	if m.Quota != nil {
+		add(m.Quota.AllowedHosts)
+	}
+	return out
 }
 
 // isSecretConfigKey reports whether key names a value the plugin must never
@@ -395,25 +526,85 @@ var (
 	ErrHookPending = errors.New("pluginrt: hook returned a pending promise")
 )
 
-type ctxAccountKey struct{}
+type ctxCallKey struct{}
 
-// WithAccount binds an account id to ctx for Call: host.store is then
-// scoped to it. CallForAccount is the explicit form of the same binding.
-func WithAccount(ctx context.Context, accountID string) context.Context {
+// AccountRef names the account a plugin call runs for; host.store and
+// host.config scope to it for the call's duration.
+type AccountRef struct {
+	ID string
+}
+
+// PlatformContext is the platform row a plugin call runs against. The
+// host exposes platformId/kind/label/baseUrl/allowedHosts to the plugin
+// through host.platform(); Enabled stays host-side (a disabled row's
+// calls are refused before any hook runs).
+type PlatformContext struct {
+	PlatformID   string
+	Kind         string
+	Label        string
+	BaseURL        string
+	AllowedHosts []string
+	Enabled      bool
+}
+
+// CallContext is the single per-call binding every entry point reads:
+// the account for store/config scoping and the platform for runtime
+// pool bucketing, the fetch allowlist narrowing and host.platform().
+type CallContext struct {
+	Account  *AccountRef
+	Platform *PlatformContext
+}
+
+// WithCall binds a CallContext to ctx for Call/CallStream and friends.
+func WithCall(ctx context.Context, cc CallContext) context.Context {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return context.WithValue(ctx, ctxAccountKey{}, accountID)
+	return context.WithValue(ctx, ctxCallKey{}, cc)
+}
+
+// CallContextFromContext reads the bound CallContext, if any.
+func CallContextFromContext(ctx context.Context) (CallContext, bool) {
+	if ctx == nil {
+		return CallContext{}, false
+	}
+	cc, ok := ctx.Value(ctxCallKey{}).(CallContext)
+	return cc, ok
+}
+
+// WithAccount binds an account id to ctx for Call: host.store is then
+// scoped to it. It is WithCall with only the account leg set;
+// CallForAccount is the explicit form of the same binding.
+func WithAccount(ctx context.Context, accountID string) context.Context {
+	return WithCall(ctx, CallContext{Account: &AccountRef{ID: accountID}})
 }
 
 func accountFromContext(ctx context.Context) string {
-	if ctx == nil {
-		return ""
-	}
-	if v, ok := ctx.Value(ctxAccountKey{}).(string); ok {
-		return v
+	if cc, ok := CallContextFromContext(ctx); ok && cc.Account != nil {
+		return cc.Account.ID
 	}
 	return ""
+}
+
+func platformFromContext(ctx context.Context) *PlatformContext {
+	if cc, ok := CallContextFromContext(ctx); ok {
+		return cc.Platform
+	}
+	return nil
+}
+
+func accountIDOf(cc CallContext) string {
+	if cc.Account != nil {
+		return cc.Account.ID
+	}
+	return ""
+}
+
+func platformBucketOf(p *PlatformContext) string {
+	if p == nil {
+		return ""
+	}
+	return p.PlatformID
 }
 
 // Host is the plugin registry plus runtime pools.
@@ -442,7 +633,11 @@ type entry struct {
 	mod     *moejs.Module // nil unless compiled (StateActive or StateOff)
 	srcPath string        // directory or entry file (== plugin.Path)
 	isDir   bool
-	pool    chan *pooledRuntime
+	// pools buckets runtimes by platform id ("" = no platform bound):
+	// a runtime compiled for one platform row never serves a call bound
+	// to another row of the same plugin.
+	poolsMu sync.Mutex
+	pools   map[string]chan *pooledRuntime
 }
 
 // state is the entry's effective published state: a compiled plugin the
@@ -453,6 +648,23 @@ func (e *entry) state() State {
 		return StateOff
 	}
 	return e.plugin.State
+}
+
+// poolFor returns the runtime bucket for one platform id, creating it
+// on first use. Buckets are keyed by platform id alone because every
+// runtime in a bucket shares the entry (and so the plugin) already.
+func (e *entry) poolFor(platformID string) chan *pooledRuntime {
+	e.poolsMu.Lock()
+	defer e.poolsMu.Unlock()
+	if e.pools == nil {
+		e.pools = map[string]chan *pooledRuntime{}
+	}
+	ch, ok := e.pools[platformID]
+	if !ok {
+		ch = make(chan *pooledRuntime, 4)
+		e.pools[platformID] = ch
+	}
+	return ch
 }
 
 // pooledRuntime is one moejs runtime bound to one entry. Only the
@@ -684,7 +896,7 @@ type WebSearchPlugin struct {
 func (h *Host) ActiveWebSearchPlugins() []WebSearchPlugin {
 	var out []WebSearchPlugin
 	for _, p := range h.List() {
-		if p.State != StateActive || p.Manifest.WebSearch == nil {
+		if p.State != StateActive || len(p.Manifest.WebProviders) == 0 {
 			continue
 		}
 		has := false
@@ -697,14 +909,16 @@ func (h *Host) ActiveWebSearchPlugins() []WebSearchPlugin {
 		if !has {
 			continue
 		}
-		out = append(out, WebSearchPlugin{
-			PluginID:     p.Manifest.ID,
-			ProviderID:   p.Manifest.WebSearch.ID,
-			Label:        p.Manifest.WebSearch.Label,
-			ConfigFields: append([]ConfigFieldManifest(nil), p.Manifest.ConfigFields...),
-			Auth:         append([]AuthRuleManifest(nil), p.Manifest.Auth...),
-			AllowedHosts: append([]string(nil), p.Manifest.AllowedHosts...),
-		})
+		for _, ws := range p.Manifest.WebProviders {
+			out = append(out, WebSearchPlugin{
+				PluginID:     p.Manifest.ID,
+				ProviderID:   ws.ID,
+				Label:        ws.Label,
+				ConfigFields: append([]ConfigFieldManifest(nil), p.Manifest.ConfigFields...),
+				Auth:         append([]AuthRuleManifest(nil), p.Manifest.Auth...),
+				AllowedHosts: append([]string(nil), ws.AllowedHosts...),
+			})
+		}
 	}
 	return out
 }
@@ -802,15 +1016,20 @@ func (h *Host) List() []Plugin {
 		p := e.plugin
 		p.State = e.state()
 		m := p.Manifest
-		m.Regions = append([]string(nil), m.Regions...)
-		m.Policies = append([]string(nil), m.Policies...)
-		m.AllowedHosts = append([]string(nil), m.AllowedHosts...)
-		m.ConfigGroups = append([]json.RawMessage(nil), m.ConfigGroups...)
-		m.ConfigFields = append([]ConfigFieldManifest(nil), m.ConfigFields...)
-		m.Auth = append([]AuthRuleManifest(nil), m.Auth...)
-		if m.WebSearch != nil {
-			ws := *m.WebSearch
-			m.WebSearch = &ws
+		// Clone the registration surfaces so a snapshot mutation can
+		// never rewrite the registry's own manifest copies.
+		m.Platforms = append([]PlatformEntry(nil), m.Platforms...)
+		for i := range m.Platforms {
+			m.Platforms[i].Policies = append([]string(nil), m.Platforms[i].Policies...)
+			m.Platforms[i].AllowedHosts = append([]string(nil), m.Platforms[i].AllowedHosts...)
+		}
+		m.Mcps = append([]McpEntry(nil), m.Mcps...)
+		for i := range m.Mcps {
+			m.Mcps[i].AllowedHosts = append([]string(nil), m.Mcps[i].AllowedHosts...)
+		}
+		m.WebProviders = append([]WebSearchManifest(nil), m.WebProviders...)
+		for i := range m.WebProviders {
+			m.WebProviders[i].AllowedHosts = append([]string(nil), m.WebProviders[i].AllowedHosts...)
 		}
 		if m.Quota != nil {
 			q := *m.Quota
@@ -853,6 +1072,13 @@ func (h *Host) call(ctx context.Context, pluginID, accountID, hook string, args 
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	cc, _ := CallContextFromContext(ctx)
+	if accountID != "" {
+		cc.Account = &AccountRef{ID: accountID}
+	}
+	if cc.Platform != nil && !cc.Platform.Enabled {
+		return nil, fmt.Errorf("pluginrt: platform %q is disabled", cc.Platform.PlatformID)
+	}
 	h.mu.RLock()
 	e, ok := h.byID[pluginID]
 	h.mu.RUnlock()
@@ -881,17 +1107,19 @@ func (h *Host) call(ctx context.Context, pluginID, accountID, hook string, args 
 	callCtx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 
-	pr, err := h.checkout(callCtx, e)
+	pr, err := h.checkout(callCtx, e, platformBucketOf(cc.Platform))
 	if err != nil {
 		return nil, fmt.Errorf("pluginrt: plugin %q runtime: %w", pluginID, err)
 	}
 	// Bind per-call state on the pooled runtime, clear it on return so
 	// no account or context leaks into the next call on this runtime.
 	pr.holder.ctx = callCtx
-	pr.holder.accountID = accountID
+	pr.holder.accountID = accountIDOf(cc)
+	pr.holder.platform = cc.Platform
 	defer func() {
 		pr.holder.ctx = nil
 		pr.holder.accountID = ""
+		pr.holder.platform = nil
 	}()
 	// Bind the host object into the module once per runtime: IO-doing
 	// plugins (qiniu quotaProbe, minimax health…) take no host argument
@@ -961,17 +1189,18 @@ func (h *Host) call(ctx context.Context, pluginID, accountID, hook string, args 
 }
 
 // checkout takes a pooled runtime for e or builds one (load included).
-func (h *Host) checkout(ctx context.Context, e *entry) (*pooledRuntime, error) {
+func (h *Host) checkout(ctx context.Context, e *entry, platformID string) (*pooledRuntime, error) {
+	pool := e.poolFor(platformID)
 	for {
 		select {
-		case pr := <-e.pool:
+		case pr := <-pool:
 			if pr.holder.entry == e {
 				return pr, nil
 			}
 			// Stale runtime from a previous entry incarnation.
 			continue
 		default:
-			return h.newRuntime(ctx, e)
+			return h.newRuntime(ctx, e, platformID)
 		}
 	}
 }
@@ -1098,7 +1327,7 @@ func failedEntry(path string, isDir bool, m Manifest, err error) *entry {
 		plugin:  Plugin{Manifest: m, State: StateFailed, Err: err, Path: path},
 		srcPath: path,
 		isDir:   isDir,
-		pool:    make(chan *pooledRuntime, 4),
+		
 	}
 }
 
@@ -1130,7 +1359,7 @@ func (h *Host) loadDirPlugin(ctx context.Context, dir string) *entry {
 			plugin:  Plugin{Manifest: m, State: StatePending, Path: dir},
 			srcPath: dir,
 			isDir:   true,
-			pool:    make(chan *pooledRuntime, 4),
+			
 		}
 	}
 	return h.loadEntry(ctx, dir, true, entryPath, manifestJSON)
@@ -1165,14 +1394,14 @@ func (h *Host) loadEntry(ctx context.Context, srcPath string, isDir bool, entryP
 		mod:     mod,
 		srcPath: srcPath,
 		isDir:   isDir,
-		pool:    make(chan *pooledRuntime, 4),
+		
 	}
-	pr, err := h.newRuntime(loadCtx, e)
+	pr, err := h.newRuntime(loadCtx, e, "")
 	if err != nil {
 		return failedEntry(srcPath, isDir, Manifest{}, fmt.Errorf("pluginrt: load %s: %w", entryPath, err))
 	}
 	// The probe runtime doubles as the pool's first runtime.
-	e.pool <- pr
+	e.poolFor("") <- pr
 
 	m, found, err := readManifestExport(pr)
 	if err != nil {
@@ -1189,6 +1418,9 @@ func (h *Host) loadEntry(ctx context.Context, srcPath string, isDir bool, entryP
 	}
 	if err := checkManifest(&m, srcPath, isDir); err != nil {
 		return failedEntry(srcPath, isDir, m, err)
+	}
+	if conflict := h.RegistrationConflict(m); conflict != "" {
+		return failedEntry(srcPath, isDir, m, fmt.Errorf("pluginrt: %s: %s", srcPath, conflict))
 	}
 	if err := validateHookExports(pr, mod.Exports(), m); err != nil {
 		return failedEntry(srcPath, isDir, m, err)
@@ -1208,7 +1440,108 @@ func checkManifest(m *Manifest, srcPath string, isDir bool) error {
 	if err := checkAPIVersion(m.API); err != nil {
 		return err
 	}
+	if err := validateRegistrationEntries(m); err != nil {
+		return err
+	}
 	return validateWebSearchManifest(m)
+}
+
+// validateRegistrationEntries normalizes the array registration
+// surfaces in place (kind words lowercased) and rejects the shapes the
+// directory builders cannot register: an empty, api or duplicated
+// platform kind, and duplicated or empty mcp/web provider ids within
+// one manifest. Cross-plugin uniqueness is the host registry's job at
+// load time (registrationConflict).
+func validateRegistrationEntries(m *Manifest) error {
+	seenKinds := map[string]bool{}
+	for i := range m.Platforms {
+		kind := strings.ToLower(strings.TrimSpace(m.Platforms[i].Kind))
+		if kind == "" {
+			return fmt.Errorf("pluginrt: manifest platform entry requires a kind")
+		}
+		if kind == "api" {
+			return fmt.Errorf("pluginrt: manifest platform kind %q is reserved for the open api platform", kind)
+		}
+		if seenKinds[kind] {
+			return fmt.Errorf("pluginrt: manifest platform kind %q is duplicated", kind)
+		}
+		seenKinds[kind] = true
+		m.Platforms[i].Kind = kind
+	}
+	seenMcps := map[string]bool{}
+	for _, e := range m.Mcps {
+		if strings.TrimSpace(e.ID) == "" {
+			return fmt.Errorf("pluginrt: manifest mcp entry requires an id")
+		}
+		if seenMcps[e.ID] {
+			return fmt.Errorf("pluginrt: manifest mcp id %q is duplicated", e.ID)
+		}
+		seenMcps[e.ID] = true
+	}
+	seenWeb := map[string]bool{}
+	for _, e := range m.WebProviders {
+		if strings.TrimSpace(e.ID) == "" {
+			return fmt.Errorf("pluginrt: manifest webProviders entry requires an id")
+		}
+		if seenWeb[e.ID] {
+			return fmt.Errorf("pluginrt: manifest webProviders id %q is duplicated", e.ID)
+		}
+		seenWeb[e.ID] = true
+	}
+	return nil
+}
+
+// registrationConflict reports the first registration word m shares
+// with another loaded plugin's manifest, or "" when registration is
+// clean. The same plugin id is skipped so a reload never conflicts
+// with its own previous incarnation.
+func registrationConflict(m Manifest, others []Manifest) string {
+	kinds := map[string]bool{}
+	for _, k := range m.Kinds() {
+		kinds[k] = true
+	}
+	mcps := map[string]bool{}
+	for _, e := range m.Mcps {
+		mcps[e.ID] = true
+	}
+	web := map[string]bool{}
+	for _, e := range m.WebProviders {
+		web[e.ID] = true
+	}
+	for _, o := range others {
+		if o.ID == m.ID {
+			continue
+		}
+		for _, k := range o.Kinds() {
+			if kinds[k] {
+				return fmt.Sprintf("platform kind %q already registered by plugin %q", k, o.ID)
+			}
+		}
+		for _, e := range o.Mcps {
+			if mcps[e.ID] {
+				return fmt.Sprintf("mcp id %q already registered by plugin %q", e.ID, o.ID)
+			}
+		}
+		for _, e := range o.WebProviders {
+			if web[e.ID] {
+				return fmt.Sprintf("web provider id %q already registered by plugin %q", e.ID, o.ID)
+			}
+		}
+	}
+	return ""
+}
+
+// RegistrationConflict exposes registrationConflict against the host's
+// loaded manifests for admin-side registration checks.
+func (h *Host) RegistrationConflict(m Manifest) string {
+	if h == nil {
+		return ""
+	}
+	var others []Manifest
+	for _, p := range h.List() {
+		others = append(others, p.Manifest)
+	}
+	return registrationConflict(m, others)
 }
 
 // validateWebSearchManifest enforces the structural rules the search
@@ -1249,22 +1582,22 @@ func validateWebSearchManifest(m *Manifest) error {
 			return fmt.Errorf("pluginrt: manifest auth field %q requires a name", rule.Field)
 		}
 	}
-	if m.WebSearch != nil {
-		if !validWebSearchProviderID(m.WebSearch.ID) {
-			return fmt.Errorf("pluginrt: manifest webSearch id %q is invalid", m.WebSearch.ID)
+	for _, ws := range m.WebProviders {
+		if !validWebSearchProviderID(ws.ID) {
+			return fmt.Errorf("pluginrt: manifest webProviders id %q is invalid", ws.ID)
 		}
-		if strings.TrimSpace(m.WebSearch.Label) == "" {
-			return fmt.Errorf("pluginrt: manifest webSearch id %q requires a label", m.WebSearch.ID)
+		if strings.TrimSpace(ws.Label) == "" {
+			return fmt.Errorf("pluginrt: manifest webProviders id %q requires a label", ws.ID)
 		}
 		hasHost := false
-		for _, host := range m.AllowedHosts {
+		for _, host := range ws.AllowedHosts {
 			if strings.TrimSpace(host) != "" {
 				hasHost = true
 				break
 			}
 		}
 		if !hasHost {
-			return fmt.Errorf("pluginrt: manifest webSearch id %q requires allowedHosts", m.WebSearch.ID)
+			return fmt.Errorf("pluginrt: manifest webProviders id %q requires allowedHosts", ws.ID)
 		}
 	}
 	return nil
@@ -1348,8 +1681,8 @@ func validateHookExports(pr *pooledRuntime, exports []string, m Manifest) error 
 	if names["mcpTransformCatalog"] || names["mcpTransformRequest"] || names["mcpTransformResult"] || names["mcpTransformStreamFrame"] {
 		// An exported transform hook
 		// without a manifest descriptor would be invisible to the panel.
-		if m.McpTransform == nil || strings.TrimSpace(m.McpTransform.ID) == "" {
-			return fmt.Errorf("pluginrt: mcp transform hook requires manifest.mcpTransform with an id")
+		if len(m.Mcps) == 0 {
+			return fmt.Errorf("pluginrt: mcp transform hook requires manifest.mcps with an id")
 		}
 	}
 	if names["webSearch"] {
@@ -1364,11 +1697,11 @@ func validateHookExports(pr *pooledRuntime, exports []string, m Manifest) error 
 		if err != nil || sv.IsUndefined() || sv.IsNull() || !sv.IsObject() || !sv.AsObject().IsCallable() {
 			return fmt.Errorf("pluginrt: hook %q must be a function", "webSearch.search")
 		}
-		if m.WebSearch == nil {
-			return fmt.Errorf("pluginrt: hook %q requires manifest.webSearch with an id and label", "webSearch.search")
+		if len(m.WebProviders) == 0 {
+			return fmt.Errorf("pluginrt: hook %q requires manifest.webProviders with an id and label", "webSearch.search")
 		}
-	} else if m.WebSearch != nil {
-		return fmt.Errorf("pluginrt: manifest.webSearch requires the webSearch export")
+	} else if len(m.WebProviders) > 0 {
+		return fmt.Errorf("pluginrt: manifest.webProviders requires the webSearch export")
 	}
 	return nil
 }
@@ -1465,8 +1798,16 @@ func validateLoginFlow(pr *pooledRuntime, m Manifest) error {
 	if method == "" {
 		return fmt.Errorf("pluginrt: hook %q requires a string method", "loginFlow")
 	}
-	if declared := strings.TrimSpace(m.Login); declared != "" && declared != method {
-		return fmt.Errorf("pluginrt: manifest login %q does not match loginFlow.method %q", declared, method)
+	// Every platform entry that declares a login method must name this
+	// hook's method; an entry without one inherits the hook's word.
+	declaredLogins := map[string]bool{}
+	for _, e := range m.Platforms {
+		if login := strings.TrimSpace(e.Login); login != "" {
+			declaredLogins[login] = true
+		}
+	}
+	if len(declaredLogins) > 0 && !declaredLogins[method] {
+		return fmt.Errorf("pluginrt: manifest login %q does not match loginFlow.method %q", method, strings.Join(m.Kinds(), ","))
 	}
 	required := []string{"begin", "commit"}
 	switch method {
@@ -1602,7 +1943,7 @@ func resolveCandidates(cand string) []string {
 
 // newRuntime builds a runtime for e: installs the host global and loads
 // the module under a deadline. The loadCtx bounds the top level.
-func (h *Host) newRuntime(ctx context.Context, e *entry) (*pooledRuntime, error) {
+func (h *Host) newRuntime(ctx context.Context, e *entry, platformID string) (*pooledRuntime, error) {
 	rt := moejs.NewRuntime(moejs.Options{MemoryLimit: h.opts.MemLimit})
 	holder := &callHolder{host: h, entry: e, rt: rt}
 	if err := rt.SetGlobal("host", h.hostObject(holder)); err != nil {
@@ -1622,6 +1963,6 @@ func (h *Host) newRuntime(ctx context.Context, e *entry) (*pooledRuntime, error)
 		}
 		return nil, err
 	}
-	pr := &pooledRuntime{rt: rt, holder: holder, pool: e.pool}
+	pr := &pooledRuntime{rt: rt, holder: holder, pool: e.poolFor(platformID)}
 	return pr, nil
 }

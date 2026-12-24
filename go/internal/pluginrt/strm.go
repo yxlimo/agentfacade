@@ -102,6 +102,9 @@ func (h *Host) CallStream(ctx context.Context, pluginID string, reqJSON []byte, 
 	h.mu.RLock()
 	e, ok := h.byID[pluginID]
 	h.mu.RUnlock()
+	if p := platformFromContext(ctx); p != nil && !p.Enabled {
+		return fmt.Errorf("pluginrt: platform %q is disabled", p.PlatformID)
+	}
 	if !ok {
 		return fmt.Errorf("%w: %q", ErrPluginNotFound, pluginID)
 	}
@@ -120,7 +123,7 @@ func (h *Host) CallStream(ctx context.Context, pluginID string, reqJSON []byte, 
 	// streamFrame), so a long generation spanning many frames is not
 	// killed by one window. The holder carries only the caller's ctx,
 	// which host.store/host.config read during a frame.
-	pr, err := h.checkout(ctx, e)
+	pr, err := h.checkout(ctx, e, platformBucketOf(platformFromContext(ctx)))
 
 	if err != nil {
 		return fmt.Errorf("pluginrt: plugin %q runtime: %w", pluginID, err)
@@ -130,6 +133,7 @@ func (h *Host) CallStream(ctx context.Context, pluginID string, reqJSON []byte, 
 	accountID := accountFromContext(ctx)
 	pr.holder.ctx = ctx
 	pr.holder.accountID = accountID
+	pr.holder.platform = platformFromContext(ctx)
 
 	st := &streamState{pluginID: pluginID, sink: sink}
 	emitVal := pr.rt.Function("emit", 1, func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
@@ -306,6 +310,7 @@ func (h *Host) finishStream(pr *pooledRuntime, st *streamState, discard bool) {
 	}
 	pr.holder.ctx = nil
 	pr.holder.accountID = ""
+	pr.holder.platform = nil
 	h.returnRuntime(pr, discard)
 }
 
@@ -502,6 +507,9 @@ func (h *Host) CallForwardResult(ctx context.Context, pluginID string, reqJSON [
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	if p := platformFromContext(ctx); p != nil && !p.Enabled {
+		return ForwardResult{}, fmt.Errorf("pluginrt: platform %q is disabled", p.PlatformID)
+	}
 	h.mu.RLock()
 	e, ok := h.byID[pluginID]
 	h.mu.RUnlock()
@@ -522,12 +530,13 @@ func (h *Host) CallForwardResult(ctx context.Context, pluginID string, reqJSON [
 	callCtx, cancel := context.WithTimeout(ctx, h.callTimeout())
 	defer cancel()
 
-	pr, err := h.checkout(callCtx, e)
+	pr, err := h.checkout(callCtx, e, platformBucketOf(platformFromContext(ctx)))
 	if err != nil {
 		return ForwardResult{}, fmt.Errorf("pluginrt: plugin %q runtime: %w", pluginID, err)
 	}
 	pr.holder.ctx = callCtx
 	pr.holder.accountID = accountFromContext(ctx)
+	pr.holder.platform = platformFromContext(ctx)
 
 	st := &streamState{pluginID: pluginID, sink: sink}
 	emitVal := pr.rt.Function("emit", 1, func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {

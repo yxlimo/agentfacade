@@ -23,7 +23,7 @@ const oauthOp = "host.oauth"
 // the client re-enters through this transport — and caps the response body.
 type guardedTransport struct {
 	host     *Host
-	manifest Manifest
+	hosts    []string
 	base     http.RoundTripper
 	capture  *metadataCapture
 }
@@ -32,7 +32,7 @@ func (t *guardedTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	if req.URL == nil {
 		return nil, errors.New("host.oauth: request without url")
 	}
-	if err := t.host.checkURL(oauthOp, t.manifest, req.URL); err != nil {
+	if err := t.host.checkURL(oauthOp, t.hosts, req.URL); err != nil {
 		return nil, err
 	}
 	base := t.base
@@ -112,7 +112,7 @@ func (c *metadataCapture) raw() (body []byte, sourceURL string) {
 // exchange, refresh, registration) is never replayed to another origin, because
 // that body is where the client secret, the authorization code or the refresh
 // token live.
-func (h *Host) oauthClient(m Manifest) (*http.Client, *metadataCapture) {
+func (h *Host) oauthClient(hosts []string) (*http.Client, *metadataCapture) {
 	base := http.RoundTripper(http.DefaultTransport)
 	var timeout time.Duration
 	if h.client != nil {
@@ -124,7 +124,7 @@ func (h *Host) oauthClient(m Manifest) (*http.Client, *metadataCapture) {
 	capture := &metadataCapture{}
 	return &http.Client{
 		Timeout:   timeout,
-		Transport: &guardedTransport{host: h, manifest: m, base: base, capture: capture},
+		Transport: &guardedTransport{host: h, hosts: hosts, base: base, capture: capture},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= maxRedirects {
 				return fmt.Errorf("%s: too many redirects", oauthOp)

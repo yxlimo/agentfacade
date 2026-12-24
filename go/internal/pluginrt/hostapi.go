@@ -61,10 +61,21 @@ type callHolder struct {
 	rt        *moejs.Runtime
 	ctx       context.Context
 	accountID string
+	platform  *PlatformContext
 }
 
 func (c *callHolder) pluginID() string { return c.entry.plugin.Manifest.ID }
 
+
+// allowedHosts resolves the fetch allowlist for the current call: a
+// bound platform's hosts win when it declares any, otherwise the whole
+// manifest union applies.
+func (c *callHolder) allowedHosts() []string {
+	if c.platform != nil && len(c.platform.AllowedHosts) > 0 {
+		return c.platform.AllowedHosts
+	}
+	return c.entry.plugin.Manifest.AllowedHostList()
+}
 func (c *callHolder) callCtx() context.Context {
 	if c.ctx != nil {
 		return c.ctx
@@ -93,6 +104,20 @@ func (h *Host) hostObject(c *callHolder) map[string]any {
 		// OAuth flows call the SDKs' own HTTP; the client behind them applies
 		// the same allowlist/SSRF rules as host.http.fetch (see oauthaccess.go).
 		"oauth": c.oauthObject(),
+		// host.platform() answers the platform row this call is bound
+		// to, or null outside a platform-bound call.
+		"platform": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
+			if c.platform == nil {
+				return moejs.Null(), nil
+			}
+			return c.rt.FromGo(map[string]any{
+				"platformId":   c.platform.PlatformID,
+				"kind":         c.platform.Kind,
+				"label":        c.platform.Label,
+				"baseUrl":      c.platform.BaseURL,
+				"allowedHosts": append([]string(nil), c.platform.AllowedHosts...),
+			})
+		}),
 		"store": map[string]any{
 			"get": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
 				return c.storeGet(r, args)
@@ -399,7 +424,7 @@ func (c *callHolder) doFetch(ctx context.Context, m Manifest, rawURL string, opt
 		if err != nil {
 			return moejs.Null(), fmt.Errorf("host.http.fetch: bad url: %s", scrubSecretValues(err.Error(), scrubSet))
 		}
-		if err := c.host.checkURL("host.http.fetch", m, u); err != nil {
+		if err := c.host.checkURL("host.http.fetch", c.allowedHosts(), u); err != nil {
 			// checkURL errors quote the refused host, and a redirect
 			// Location can carry an injected credential into that host
 			// text, so the refusal takes the same scrubbing as every
@@ -421,7 +446,7 @@ func (c *callHolder) doFetch(ctx context.Context, m Manifest, rawURL string, opt
 		// allowlists: a request that merely passed checkURL through the
 		// AllowInternal loopback exception must not carry credentials to a
 		// host the plugin never declared.
-		if hostAllowed(m.AllowedHosts, u.Hostname()) {
+		if hostAllowed(c.allowedHosts(), u.Hostname()) {
 			hopBody := applyAuthInjection(m, req, opts.body, secrets)
 			if len(hopBody) > 0 {
 				req.Body = io.NopCloser(bytes.NewReader(hopBody))
@@ -632,7 +657,7 @@ func (c *callHolder) fetchErr(err error) error {
 // host in AllowedHosts (empty = deny all), literal IPs and resolved addresses
 // private/loopback/link-local denied unless AllowInternal. op prefixes the
 // message so a plugin can tell which host primitive refused the URL.
-func (h *Host) checkURL(op string, m Manifest, u *url.URL) error {
+func (h *Host) checkURL(op string, allowedHosts []string, u *url.URL) error {
 	if u.Scheme != "https" && u.Scheme != "http" {
 		return fmt.Errorf("%s: scheme %q refused", op, u.Scheme)
 	}
@@ -646,7 +671,7 @@ func (h *Host) checkURL(op string, m Manifest, u *url.URL) error {
 	// so local fake upstreams can stand in for vendor hosts. Non-local
 	// hosts still require the manifest allowlist.
 	local := isLoopbackName(host) || (ip != nil && isNonPublicIP(ip))
-	if !hostAllowed(m.AllowedHosts, host) && !(h.opts.AllowInternal && local) {
+	if !hostAllowed(allowedHosts, host) && !(h.opts.AllowInternal && local) {
 		return fmt.Errorf("%s: host %q not in manifest allowedHosts", op, host)
 	}
 	if ip != nil {
@@ -845,7 +870,7 @@ func (c *callHolder) configKeyReadableByPlugin(key string) bool {
 		}
 	} else if len(m.ConfigFields) > 0 {
 		return false
-	} else if m.WebSearch != nil || c.hasCapability(CapWebSearch) {
+	} else if len(m.WebProviders) > 0 || c.hasCapability(CapWebSearch) {
 		if len(m.ConfigGroups) == 0 || !m.configGroupsAllow(key) {
 			return false
 		}

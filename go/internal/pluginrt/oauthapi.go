@@ -19,7 +19,7 @@ import (
 // capture, so one plugin's OAuth traffic can never reuse another plugin's
 // sandbox state.
 func (c *callHolder) oauthService() (*oauth.Service, *metadataCapture) {
-	client, capture := c.host.oauthClient(c.entry.plugin.Manifest)
+	client, capture := c.host.oauthClient(c.allowedHosts())
 	return oauth.New(oauth.Options{
 		Client:      client,
 		Now:         c.host.now,
