@@ -550,17 +550,19 @@ test('无 region：API 行与 kinds 无 region 键，平台页与编辑弹窗不
   screen,
   browser,
 }) => {
-  const platform = 'e2e-noregion';
+  // id/label/URL 都不能带 region/区域字样：rowText 的「无区域显示」断言会把
+  // 自己的样本名也算成命中（假阳性）。断言对象是服务端键与面板字段，不是样本名。
+  const platform = 'e2e-noarea';
   await dropPlatform(platform).catch(() => {});
   try {
     await adminRpc('AddPlatform', {
       id: platform,
-      label: 'E2E 无区域站',
+      label: 'E2E 无区站',
       kind: 'api',
-      bases: { responses: 'https://e2e-noregion.example.com/v1' },
+      bases: { responses: 'https://e2e-noarea.example.com/v1' },
       defaultProtocol: 'responses',
     });
-    await addAccount(platform, '无区域探针');
+    await addAccount(platform, '无区探针');
 
     const raw = await platformRowRaw(platform);
     expect(raw).toBeTruthy();
@@ -571,12 +573,12 @@ test('无 region：API 行与 kinds 无 region 键，平台页与编辑弹窗不
 
     await app.open();
     await openPlatforms(screen, browser);
-    const row = rowOf(screen, 'E2E 无区域站');
+    const row = rowOf(screen, 'E2E 无区站');
     await expect(row).toBeVisible();
     const rowText = String((await row.textContent()) ?? '');
     expect(rowText).not.toMatch(/region|区域|中国区|国际区/);
     await row.getByRole('button', { name: '编辑' }).click();
-    const dialog = screen.getByRole('dialog', { name: '改平台 E2E 无区域站' });
+    const dialog = screen.getByRole('dialog', { name: '改平台 E2E 无区站' });
     await expect(dialog).toBeVisible();
     expect(await dialog.getByLabel(/区域|region/i).count()).toBe(0);
     expect(await dialog.getByText(/region/i).count()).toBe(0);

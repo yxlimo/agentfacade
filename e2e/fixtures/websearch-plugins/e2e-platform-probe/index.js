@@ -36,7 +36,16 @@ export const manifest = {
     { id: "e2e-probe-mcp-beta", label: "E2E 探针 MCP 乙" },
   ],
   webProviders: [
-    { id: "e2eprobealpha", label: "E2E Probe Alpha" },
-    { id: "e2eprobebeta", label: "E2E Probe Beta" },
+    // privacy:allow — 合成 example.com 值，只满足宿主对 allowedHosts 的必填校验；search 不真访问外网。
+    { id: "e2eprobealpha", label: "E2E Probe Alpha", allowedHosts: ["e2e-probe-alpha.example.com"] },
+    { id: "e2eprobebeta", label: "E2E Probe Beta", allowedHosts: ["e2e-probe-beta.example.com"] },
   ],
+};
+
+// manifest.webProviders 非空时宿主要求同名导出 webSearch 且带可调用的 search，
+// 缺它插件以 failed 登记、永不到 active，platforms[] kind 也不会出现。
+export const webSearch = {
+  async search() {
+    return { results: [] };
+  },
 };
