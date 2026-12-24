@@ -382,7 +382,7 @@ Mcp-Session-Id: <initialize 响应头里的值>
 
 - `mode` 不是 `readable`/`raw`，或 `raw` 与 `forceClone` 同时使用
 - 没有提供 URL
-- 目标地址被 SSRF 校验拦截（默认禁止私网/回环地址，除非 `WEB_TOOLS_ALLOW_PRIVATE_HOSTS=true`）
+- 目标地址被 SSRF 校验拦截（web_fetch 默认禁止私网/回环地址）
 - 没有配置抓取 provider，或配置了当前版本未实现的 provider
 - 所有 URL 都抓取失败
 
@@ -406,7 +406,6 @@ Mcp-Session-Id: <initialize 响应头里的值>
 | `WEB_TOOLS_MODEL_SEARCH_TIMEOUT_MS` | `120000` | 模型内搜索 provider 的调用超时 |
 | `WEB_TOOLS_FETCH_TIMEOUT_MS` | `30000` | 单 URL 抓取超时 |
 | `WEB_TOOLS_FETCH_MAX_BYTES` | `5242880` | 单 URL 抓取响应体上限（字节） |
-| `WEB_TOOLS_ALLOW_PRIVATE_HOSTS` | `false` | 是否允许搜索/抓取访问私网与回环地址（搜索 provider 的 base URL 与抓取目标都受此约束） |
 | `WEB_TOOLS_<ID>_API_KEY` | 空 | 单个内建搜索/抓取 provider 的 API key |
 | `WEB_TOOLS_<ID>_BASE_URL` | provider 默认值 | 单个 provider 的 base URL 覆盖（`searxng` / `ollama` 另有旧键 `WEB_TOOLS_SEARXNG_URL` / `WEB_TOOLS_OLLAMA_URL`） |
 | `WEB_TOOLS_<ID>_MODEL` | provider 默认值 | 模型内搜索 provider 的模型覆盖 |
