@@ -60,6 +60,15 @@ const (
 	// AdminServiceListWebToolProvidersProcedure is the fully-qualified name of the AdminService's
 	// ListWebToolProviders RPC.
 	AdminServiceListWebToolProvidersProcedure = "/agentfacade.admin.v1.AdminService/ListWebToolProviders"
+	// AdminServiceListWebToolProviderTemplatesProcedure is the fully-qualified name of the
+	// AdminService's ListWebToolProviderTemplates RPC.
+	AdminServiceListWebToolProviderTemplatesProcedure = "/agentfacade.admin.v1.AdminService/ListWebToolProviderTemplates"
+	// AdminServiceAddWebToolProviderProcedure is the fully-qualified name of the AdminService's
+	// AddWebToolProvider RPC.
+	AdminServiceAddWebToolProviderProcedure = "/agentfacade.admin.v1.AdminService/AddWebToolProvider"
+	// AdminServiceRemoveWebToolProviderProcedure is the fully-qualified name of the AdminService's
+	// RemoveWebToolProvider RPC.
+	AdminServiceRemoveWebToolProviderProcedure = "/agentfacade.admin.v1.AdminService/RemoveWebToolProvider"
 	// AdminServiceSetWebToolProviderStateProcedure is the fully-qualified name of the AdminService's
 	// SetWebToolProviderState RPC.
 	AdminServiceSetWebToolProviderStateProcedure = "/agentfacade.admin.v1.AdminService/SetWebToolProviderState"
@@ -216,6 +225,9 @@ type AdminServiceClient interface {
 	ListConfig(context.Context, *connect.Request[v1.ListConfigRequest]) (*connect.Response[v1.ListConfigResponse], error)
 	SetConfig(context.Context, *connect.Request[v1.SetConfigRequest]) (*connect.Response[v1.SetConfigResponse], error)
 	ListWebToolProviders(context.Context, *connect.Request[v1.ListWebToolProvidersRequest]) (*connect.Response[v1.ListWebToolProvidersResponse], error)
+	ListWebToolProviderTemplates(context.Context, *connect.Request[v1.ListWebToolProviderTemplatesRequest]) (*connect.Response[v1.ListWebToolProviderTemplatesResponse], error)
+	AddWebToolProvider(context.Context, *connect.Request[v1.AddWebToolProviderRequest]) (*connect.Response[v1.AddWebToolProviderResponse], error)
+	RemoveWebToolProvider(context.Context, *connect.Request[v1.RemoveWebToolProviderRequest]) (*connect.Response[v1.RemoveWebToolProviderResponse], error)
 	SetWebToolProviderState(context.Context, *connect.Request[v1.SetWebToolProviderStateRequest]) (*connect.Response[v1.SetWebToolProviderStateResponse], error)
 	SetWebToolProviderOrder(context.Context, *connect.Request[v1.SetWebToolProviderOrderRequest]) (*connect.Response[v1.SetWebToolProviderOrderResponse], error)
 	GetGatewayAPIKey(context.Context, *connect.Request[v1.GetGatewayAPIKeyRequest]) (*connect.Response[v1.GetGatewayAPIKeyResponse], error)
@@ -328,6 +340,24 @@ func NewAdminServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			httpClient,
 			baseURL+AdminServiceListWebToolProvidersProcedure,
 			connect.WithSchema(adminServiceMethods.ByName("ListWebToolProviders")),
+			connect.WithClientOptions(opts...),
+		),
+		listWebToolProviderTemplates: connect.NewClient[v1.ListWebToolProviderTemplatesRequest, v1.ListWebToolProviderTemplatesResponse](
+			httpClient,
+			baseURL+AdminServiceListWebToolProviderTemplatesProcedure,
+			connect.WithSchema(adminServiceMethods.ByName("ListWebToolProviderTemplates")),
+			connect.WithClientOptions(opts...),
+		),
+		addWebToolProvider: connect.NewClient[v1.AddWebToolProviderRequest, v1.AddWebToolProviderResponse](
+			httpClient,
+			baseURL+AdminServiceAddWebToolProviderProcedure,
+			connect.WithSchema(adminServiceMethods.ByName("AddWebToolProvider")),
+			connect.WithClientOptions(opts...),
+		),
+		removeWebToolProvider: connect.NewClient[v1.RemoveWebToolProviderRequest, v1.RemoveWebToolProviderResponse](
+			httpClient,
+			baseURL+AdminServiceRemoveWebToolProviderProcedure,
+			connect.WithSchema(adminServiceMethods.ByName("RemoveWebToolProvider")),
 			connect.WithClientOptions(opts...),
 		),
 		setWebToolProviderState: connect.NewClient[v1.SetWebToolProviderStateRequest, v1.SetWebToolProviderStateResponse](
@@ -635,63 +665,66 @@ func NewAdminServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 
 // adminServiceClient implements AdminServiceClient.
 type adminServiceClient struct {
-	getSystemStatus         *connect.Client[v1.GetSystemStatusRequest, v1.GetSystemStatusResponse]
-	restartSystem           *connect.Client[v1.RestartSystemRequest, v1.RestartSystemResponse]
-	listUpstreams           *connect.Client[v1.ListUpstreamsRequest, v1.ListUpstreamsResponse]
-	setAccountEnabled       *connect.Client[v1.SetAccountEnabledRequest, v1.SetAccountEnabledResponse]
-	listConfig              *connect.Client[v1.ListConfigRequest, v1.ListConfigResponse]
-	setConfig               *connect.Client[v1.SetConfigRequest, v1.SetConfigResponse]
-	listWebToolProviders    *connect.Client[v1.ListWebToolProvidersRequest, v1.ListWebToolProvidersResponse]
-	setWebToolProviderState *connect.Client[v1.SetWebToolProviderStateRequest, v1.SetWebToolProviderStateResponse]
-	setWebToolProviderOrder *connect.Client[v1.SetWebToolProviderOrderRequest, v1.SetWebToolProviderOrderResponse]
-	getGatewayAPIKey        *connect.Client[v1.GetGatewayAPIKeyRequest, v1.GetGatewayAPIKeyResponse]
-	setGatewayAPIKey        *connect.Client[v1.SetGatewayAPIKeyRequest, v1.SetGatewayAPIKeyResponse]
-	generateGatewayAPIKey   *connect.Client[v1.GenerateGatewayAPIKeyRequest, v1.GenerateGatewayAPIKeyResponse]
-	listAccounts            *connect.Client[v1.ListAccountsRequest, v1.ListAccountsResponse]
-	listCredentials         *connect.Client[v1.ListCredentialsRequest, v1.ListCredentialsResponse]
-	testCredential          *connect.Client[v1.TestCredentialRequest, v1.TestCredentialResponse]
-	testAccountInference    *connect.Client[v1.TestAccountInferenceRequest, v1.TestAccountInferenceResponse]
-	logoutAccount           *connect.Client[v1.LogoutAccountRequest, v1.LogoutAccountResponse]
-	refreshCredential       *connect.Client[v1.RefreshCredentialRequest, v1.RefreshCredentialResponse]
-	setProviderKeys         *connect.Client[v1.SetProviderKeysRequest, v1.SetProviderKeysResponse]
-	addAccount              *connect.Client[v1.AddAccountRequest, v1.AddAccountResponse]
-	updateProvider          *connect.Client[v1.UpdateProviderRequest, v1.UpdateProviderResponse]
-	setPlatformPolicy       *connect.Client[v1.SetPlatformPolicyRequest, v1.SetPlatformPolicyResponse]
-	deleteAccount           *connect.Client[v1.DeleteAccountRequest, v1.DeleteAccountResponse]
-	listProviderKinds       *connect.Client[v1.ListProviderKindsRequest, v1.ListProviderKindsResponse]
-	addPlatform             *connect.Client[v1.AddPlatformRequest, v1.AddPlatformResponse]
-	updatePlatform          *connect.Client[v1.UpdatePlatformRequest, v1.UpdatePlatformResponse]
-	deletePlatform          *connect.Client[v1.DeletePlatformRequest, v1.DeletePlatformResponse]
-	listMcpServers          *connect.Client[v1.ListMcpServersRequest, v1.ListMcpServersResponse]
-	addMcpServer            *connect.Client[v1.AddMcpServerRequest, v1.AddMcpServerResponse]
-	updateMcpServer         *connect.Client[v1.UpdateMcpServerRequest, v1.UpdateMcpServerResponse]
-	deleteMcpServer         *connect.Client[v1.DeleteMcpServerRequest, v1.DeleteMcpServerResponse]
-	refreshPlatformModels   *connect.Client[v1.RefreshPlatformModelsRequest, v1.RefreshPlatformModelsResponse]
-	listPlugins             *connect.Client[v1.ListPluginsRequest, v1.ListPluginsResponse]
-	setPluginState          *connect.Client[v1.SetPluginStateRequest, v1.SetPluginStateResponse]
-	setPluginCheckinEnabled *connect.Client[v1.SetPluginCheckinEnabledRequest, v1.SetPluginCheckinEnabledResponse]
-	listPlatformKinds       *connect.Client[v1.ListPlatformKindsRequest, v1.ListPlatformKindsResponse]
-	listModelOverrides      *connect.Client[v1.ListModelOverridesRequest, v1.ListModelOverridesResponse]
-	setModelOverrides       *connect.Client[v1.SetModelOverridesRequest, v1.SetModelOverridesResponse]
-	deleteModelOverride     *connect.Client[v1.DeleteModelOverrideRequest, v1.DeleteModelOverrideResponse]
-	getBalance              *connect.Client[v1.GetBalanceRequest, v1.GetBalanceResponse]
-	getUsageSummary         *connect.Client[v1.GetUsageSummaryRequest, v1.GetUsageSummaryResponse]
-	listUsageEvents         *connect.Client[v1.ListUsageEventsRequest, v1.ListUsageEventsResponse]
-	listUpstreamErrors      *connect.Client[v1.ListUpstreamErrorsRequest, v1.ListUpstreamErrorsResponse]
-	listPublishedModels     *connect.Client[v1.ListPublishedModelsRequest, v1.ListPublishedModelsResponse]
-	savePublishedModel      *connect.Client[v1.SavePublishedModelRequest, v1.SavePublishedModelResponse]
-	deletePublishedModel    *connect.Client[v1.DeletePublishedModelRequest, v1.DeletePublishedModelResponse]
-	getBenefitStatus        *connect.Client[v1.GetBenefitStatusRequest, v1.GetBenefitStatusResponse]
-	runBenefitNow           *connect.Client[v1.RunBenefitNowRequest, v1.RunBenefitNowResponse]
-	listModels              *connect.Client[v1.ListModelsRequest, v1.ListModelsResponse]
-	tailLog                 *connect.Client[v1.TailLogRequest, v1.TailLogResponse]
-	beginLogin              *connect.Client[v1.BeginLoginRequest, v1.BeginLoginResponse]
-	getLoginStatus          *connect.Client[v1.GetLoginStatusRequest, v1.GetLoginStatusResponse]
-	cancelLogin             *connect.Client[v1.CancelLoginRequest, v1.CancelLoginResponse]
-	loginWithPassword       *connect.Client[v1.LoginWithPasswordRequest, v1.LoginWithPasswordResponse]
-	exchangeLoginCode       *connect.Client[v1.ExchangeLoginCodeRequest, v1.ExchangeLoginCodeResponse]
-	importLoginToken        *connect.Client[v1.ImportLoginTokenRequest, v1.ImportLoginTokenResponse]
-	invokePluginAction      *connect.Client[v1.InvokePluginActionRequest, v1.InvokePluginActionResponse]
+	getSystemStatus              *connect.Client[v1.GetSystemStatusRequest, v1.GetSystemStatusResponse]
+	restartSystem                *connect.Client[v1.RestartSystemRequest, v1.RestartSystemResponse]
+	listUpstreams                *connect.Client[v1.ListUpstreamsRequest, v1.ListUpstreamsResponse]
+	setAccountEnabled            *connect.Client[v1.SetAccountEnabledRequest, v1.SetAccountEnabledResponse]
+	listConfig                   *connect.Client[v1.ListConfigRequest, v1.ListConfigResponse]
+	setConfig                    *connect.Client[v1.SetConfigRequest, v1.SetConfigResponse]
+	listWebToolProviders         *connect.Client[v1.ListWebToolProvidersRequest, v1.ListWebToolProvidersResponse]
+	listWebToolProviderTemplates *connect.Client[v1.ListWebToolProviderTemplatesRequest, v1.ListWebToolProviderTemplatesResponse]
+	addWebToolProvider           *connect.Client[v1.AddWebToolProviderRequest, v1.AddWebToolProviderResponse]
+	removeWebToolProvider        *connect.Client[v1.RemoveWebToolProviderRequest, v1.RemoveWebToolProviderResponse]
+	setWebToolProviderState      *connect.Client[v1.SetWebToolProviderStateRequest, v1.SetWebToolProviderStateResponse]
+	setWebToolProviderOrder      *connect.Client[v1.SetWebToolProviderOrderRequest, v1.SetWebToolProviderOrderResponse]
+	getGatewayAPIKey             *connect.Client[v1.GetGatewayAPIKeyRequest, v1.GetGatewayAPIKeyResponse]
+	setGatewayAPIKey             *connect.Client[v1.SetGatewayAPIKeyRequest, v1.SetGatewayAPIKeyResponse]
+	generateGatewayAPIKey        *connect.Client[v1.GenerateGatewayAPIKeyRequest, v1.GenerateGatewayAPIKeyResponse]
+	listAccounts                 *connect.Client[v1.ListAccountsRequest, v1.ListAccountsResponse]
+	listCredentials              *connect.Client[v1.ListCredentialsRequest, v1.ListCredentialsResponse]
+	testCredential               *connect.Client[v1.TestCredentialRequest, v1.TestCredentialResponse]
+	testAccountInference         *connect.Client[v1.TestAccountInferenceRequest, v1.TestAccountInferenceResponse]
+	logoutAccount                *connect.Client[v1.LogoutAccountRequest, v1.LogoutAccountResponse]
+	refreshCredential            *connect.Client[v1.RefreshCredentialRequest, v1.RefreshCredentialResponse]
+	setProviderKeys              *connect.Client[v1.SetProviderKeysRequest, v1.SetProviderKeysResponse]
+	addAccount                   *connect.Client[v1.AddAccountRequest, v1.AddAccountResponse]
+	updateProvider               *connect.Client[v1.UpdateProviderRequest, v1.UpdateProviderResponse]
+	setPlatformPolicy            *connect.Client[v1.SetPlatformPolicyRequest, v1.SetPlatformPolicyResponse]
+	deleteAccount                *connect.Client[v1.DeleteAccountRequest, v1.DeleteAccountResponse]
+	listProviderKinds            *connect.Client[v1.ListProviderKindsRequest, v1.ListProviderKindsResponse]
+	addPlatform                  *connect.Client[v1.AddPlatformRequest, v1.AddPlatformResponse]
+	updatePlatform               *connect.Client[v1.UpdatePlatformRequest, v1.UpdatePlatformResponse]
+	deletePlatform               *connect.Client[v1.DeletePlatformRequest, v1.DeletePlatformResponse]
+	listMcpServers               *connect.Client[v1.ListMcpServersRequest, v1.ListMcpServersResponse]
+	addMcpServer                 *connect.Client[v1.AddMcpServerRequest, v1.AddMcpServerResponse]
+	updateMcpServer              *connect.Client[v1.UpdateMcpServerRequest, v1.UpdateMcpServerResponse]
+	deleteMcpServer              *connect.Client[v1.DeleteMcpServerRequest, v1.DeleteMcpServerResponse]
+	refreshPlatformModels        *connect.Client[v1.RefreshPlatformModelsRequest, v1.RefreshPlatformModelsResponse]
+	listPlugins                  *connect.Client[v1.ListPluginsRequest, v1.ListPluginsResponse]
+	setPluginState               *connect.Client[v1.SetPluginStateRequest, v1.SetPluginStateResponse]
+	setPluginCheckinEnabled      *connect.Client[v1.SetPluginCheckinEnabledRequest, v1.SetPluginCheckinEnabledResponse]
+	listPlatformKinds            *connect.Client[v1.ListPlatformKindsRequest, v1.ListPlatformKindsResponse]
+	listModelOverrides           *connect.Client[v1.ListModelOverridesRequest, v1.ListModelOverridesResponse]
+	setModelOverrides            *connect.Client[v1.SetModelOverridesRequest, v1.SetModelOverridesResponse]
+	deleteModelOverride          *connect.Client[v1.DeleteModelOverrideRequest, v1.DeleteModelOverrideResponse]
+	getBalance                   *connect.Client[v1.GetBalanceRequest, v1.GetBalanceResponse]
+	getUsageSummary              *connect.Client[v1.GetUsageSummaryRequest, v1.GetUsageSummaryResponse]
+	listUsageEvents              *connect.Client[v1.ListUsageEventsRequest, v1.ListUsageEventsResponse]
+	listUpstreamErrors           *connect.Client[v1.ListUpstreamErrorsRequest, v1.ListUpstreamErrorsResponse]
+	listPublishedModels          *connect.Client[v1.ListPublishedModelsRequest, v1.ListPublishedModelsResponse]
+	savePublishedModel           *connect.Client[v1.SavePublishedModelRequest, v1.SavePublishedModelResponse]
+	deletePublishedModel         *connect.Client[v1.DeletePublishedModelRequest, v1.DeletePublishedModelResponse]
+	getBenefitStatus             *connect.Client[v1.GetBenefitStatusRequest, v1.GetBenefitStatusResponse]
+	runBenefitNow                *connect.Client[v1.RunBenefitNowRequest, v1.RunBenefitNowResponse]
+	listModels                   *connect.Client[v1.ListModelsRequest, v1.ListModelsResponse]
+	tailLog                      *connect.Client[v1.TailLogRequest, v1.TailLogResponse]
+	beginLogin                   *connect.Client[v1.BeginLoginRequest, v1.BeginLoginResponse]
+	getLoginStatus               *connect.Client[v1.GetLoginStatusRequest, v1.GetLoginStatusResponse]
+	cancelLogin                  *connect.Client[v1.CancelLoginRequest, v1.CancelLoginResponse]
+	loginWithPassword            *connect.Client[v1.LoginWithPasswordRequest, v1.LoginWithPasswordResponse]
+	exchangeLoginCode            *connect.Client[v1.ExchangeLoginCodeRequest, v1.ExchangeLoginCodeResponse]
+	importLoginToken             *connect.Client[v1.ImportLoginTokenRequest, v1.ImportLoginTokenResponse]
+	invokePluginAction           *connect.Client[v1.InvokePluginActionRequest, v1.InvokePluginActionResponse]
 }
 
 // GetSystemStatus calls agentfacade.admin.v1.AdminService.GetSystemStatus.
@@ -727,6 +760,22 @@ func (c *adminServiceClient) SetConfig(ctx context.Context, req *connect.Request
 // ListWebToolProviders calls agentfacade.admin.v1.AdminService.ListWebToolProviders.
 func (c *adminServiceClient) ListWebToolProviders(ctx context.Context, req *connect.Request[v1.ListWebToolProvidersRequest]) (*connect.Response[v1.ListWebToolProvidersResponse], error) {
 	return c.listWebToolProviders.CallUnary(ctx, req)
+}
+
+// ListWebToolProviderTemplates calls
+// agentfacade.admin.v1.AdminService.ListWebToolProviderTemplates.
+func (c *adminServiceClient) ListWebToolProviderTemplates(ctx context.Context, req *connect.Request[v1.ListWebToolProviderTemplatesRequest]) (*connect.Response[v1.ListWebToolProviderTemplatesResponse], error) {
+	return c.listWebToolProviderTemplates.CallUnary(ctx, req)
+}
+
+// AddWebToolProvider calls agentfacade.admin.v1.AdminService.AddWebToolProvider.
+func (c *adminServiceClient) AddWebToolProvider(ctx context.Context, req *connect.Request[v1.AddWebToolProviderRequest]) (*connect.Response[v1.AddWebToolProviderResponse], error) {
+	return c.addWebToolProvider.CallUnary(ctx, req)
+}
+
+// RemoveWebToolProvider calls agentfacade.admin.v1.AdminService.RemoveWebToolProvider.
+func (c *adminServiceClient) RemoveWebToolProvider(ctx context.Context, req *connect.Request[v1.RemoveWebToolProviderRequest]) (*connect.Response[v1.RemoveWebToolProviderResponse], error) {
+	return c.removeWebToolProvider.CallUnary(ctx, req)
 }
 
 // SetWebToolProviderState calls agentfacade.admin.v1.AdminService.SetWebToolProviderState.
@@ -988,6 +1037,9 @@ type AdminServiceHandler interface {
 	ListConfig(context.Context, *connect.Request[v1.ListConfigRequest]) (*connect.Response[v1.ListConfigResponse], error)
 	SetConfig(context.Context, *connect.Request[v1.SetConfigRequest]) (*connect.Response[v1.SetConfigResponse], error)
 	ListWebToolProviders(context.Context, *connect.Request[v1.ListWebToolProvidersRequest]) (*connect.Response[v1.ListWebToolProvidersResponse], error)
+	ListWebToolProviderTemplates(context.Context, *connect.Request[v1.ListWebToolProviderTemplatesRequest]) (*connect.Response[v1.ListWebToolProviderTemplatesResponse], error)
+	AddWebToolProvider(context.Context, *connect.Request[v1.AddWebToolProviderRequest]) (*connect.Response[v1.AddWebToolProviderResponse], error)
+	RemoveWebToolProvider(context.Context, *connect.Request[v1.RemoveWebToolProviderRequest]) (*connect.Response[v1.RemoveWebToolProviderResponse], error)
 	SetWebToolProviderState(context.Context, *connect.Request[v1.SetWebToolProviderStateRequest]) (*connect.Response[v1.SetWebToolProviderStateResponse], error)
 	SetWebToolProviderOrder(context.Context, *connect.Request[v1.SetWebToolProviderOrderRequest]) (*connect.Response[v1.SetWebToolProviderOrderResponse], error)
 	GetGatewayAPIKey(context.Context, *connect.Request[v1.GetGatewayAPIKeyRequest]) (*connect.Response[v1.GetGatewayAPIKeyResponse], error)
@@ -1096,6 +1148,24 @@ func NewAdminServiceHandler(svc AdminServiceHandler, opts ...connect.HandlerOpti
 		AdminServiceListWebToolProvidersProcedure,
 		svc.ListWebToolProviders,
 		connect.WithSchema(adminServiceMethods.ByName("ListWebToolProviders")),
+		connect.WithHandlerOptions(opts...),
+	)
+	adminServiceListWebToolProviderTemplatesHandler := connect.NewUnaryHandler(
+		AdminServiceListWebToolProviderTemplatesProcedure,
+		svc.ListWebToolProviderTemplates,
+		connect.WithSchema(adminServiceMethods.ByName("ListWebToolProviderTemplates")),
+		connect.WithHandlerOptions(opts...),
+	)
+	adminServiceAddWebToolProviderHandler := connect.NewUnaryHandler(
+		AdminServiceAddWebToolProviderProcedure,
+		svc.AddWebToolProvider,
+		connect.WithSchema(adminServiceMethods.ByName("AddWebToolProvider")),
+		connect.WithHandlerOptions(opts...),
+	)
+	adminServiceRemoveWebToolProviderHandler := connect.NewUnaryHandler(
+		AdminServiceRemoveWebToolProviderProcedure,
+		svc.RemoveWebToolProvider,
+		connect.WithSchema(adminServiceMethods.ByName("RemoveWebToolProvider")),
 		connect.WithHandlerOptions(opts...),
 	)
 	adminServiceSetWebToolProviderStateHandler := connect.NewUnaryHandler(
@@ -1414,6 +1484,12 @@ func NewAdminServiceHandler(svc AdminServiceHandler, opts ...connect.HandlerOpti
 			adminServiceSetConfigHandler.ServeHTTP(w, r)
 		case AdminServiceListWebToolProvidersProcedure:
 			adminServiceListWebToolProvidersHandler.ServeHTTP(w, r)
+		case AdminServiceListWebToolProviderTemplatesProcedure:
+			adminServiceListWebToolProviderTemplatesHandler.ServeHTTP(w, r)
+		case AdminServiceAddWebToolProviderProcedure:
+			adminServiceAddWebToolProviderHandler.ServeHTTP(w, r)
+		case AdminServiceRemoveWebToolProviderProcedure:
+			adminServiceRemoveWebToolProviderHandler.ServeHTTP(w, r)
 		case AdminServiceSetWebToolProviderStateProcedure:
 			adminServiceSetWebToolProviderStateHandler.ServeHTTP(w, r)
 		case AdminServiceSetWebToolProviderOrderProcedure:
@@ -1549,6 +1625,18 @@ func (UnimplementedAdminServiceHandler) SetConfig(context.Context, *connect.Requ
 
 func (UnimplementedAdminServiceHandler) ListWebToolProviders(context.Context, *connect.Request[v1.ListWebToolProvidersRequest]) (*connect.Response[v1.ListWebToolProvidersResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentfacade.admin.v1.AdminService.ListWebToolProviders is not implemented"))
+}
+
+func (UnimplementedAdminServiceHandler) ListWebToolProviderTemplates(context.Context, *connect.Request[v1.ListWebToolProviderTemplatesRequest]) (*connect.Response[v1.ListWebToolProviderTemplatesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentfacade.admin.v1.AdminService.ListWebToolProviderTemplates is not implemented"))
+}
+
+func (UnimplementedAdminServiceHandler) AddWebToolProvider(context.Context, *connect.Request[v1.AddWebToolProviderRequest]) (*connect.Response[v1.AddWebToolProviderResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentfacade.admin.v1.AdminService.AddWebToolProvider is not implemented"))
+}
+
+func (UnimplementedAdminServiceHandler) RemoveWebToolProvider(context.Context, *connect.Request[v1.RemoveWebToolProviderRequest]) (*connect.Response[v1.RemoveWebToolProviderResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentfacade.admin.v1.AdminService.RemoveWebToolProvider is not implemented"))
 }
 
 func (UnimplementedAdminServiceHandler) SetWebToolProviderState(context.Context, *connect.Request[v1.SetWebToolProviderStateRequest]) (*connect.Response[v1.SetWebToolProviderStateResponse], error) {

@@ -432,17 +432,25 @@ message SetConfigResponse {
 
 // ── Web 搜索源 ──────────────────────────────────────────────────────────────
 
-// 一个已实现的搜索 provider 在面板里的启用与聚合状态
-// enabled 与 order 以 WEB_TOOLS_SEARCH_PROVIDERS 为准
-// aggregate 以 WEB_TOOLS_<ID>_AGGREGATE 为准，未设置时已启用的 provider 默认参与聚合
+// 已添加到网关的搜索源（web_tool_provider 表里的行），一行一个。
+// 模板目录里的 provider 不在表里就是「未添加」，只出现在添加弹窗里。
+// enabled / aggregate / order 描述这一行自身的状态；enabled=false 的行仍在列表里。
 message WebToolProvider {
   string id = 1;
   string label = 2;
   repeated string capabilities = 3;
   bool enabled = 4;
   bool aggregate = 5;
-  // 1-based，仅在 enabled=true 时非零；0 表示未启用
+  // 1-based，仅在 enabled=true 时非零；0 表示停用
   int32 order = 6;
+}
+
+// 一个可添加的搜索源模板（内置注册表 + 当前启用插件的 provider）。
+// 模板不是数据：只有 AddWebToolProvider 之后才会成为 web_tool_provider 里的一行。
+message WebToolProviderTemplate {
+  string id = 1;
+  string label = 2;
+  repeated string capabilities = 3;
 }
 
 message ListWebToolProvidersRequest {}
@@ -451,7 +459,36 @@ message ListWebToolProvidersResponse {
   repeated WebToolProvider providers = 1;
 }
 
-// enabled 与 aggregate 只改带上的那一格
+message ListWebToolProviderTemplatesRequest {}
+
+message ListWebToolProviderTemplatesResponse {
+  repeated WebToolProviderTemplate templates = 1;
+}
+
+// 从模板目录添加一个搜索源：写入 enabled=true、aggregate=true、排在末尾。
+// 已添加的 id 再添加返回 WEB_TOOL_PROVIDER_ALREADY_ADDED。
+message AddWebToolProviderRequest {
+  string id = 1;
+}
+
+message AddWebToolProviderResponse {
+  bool ok = 1;
+  string message = 2;
+}
+
+// 从表里移除一个已添加的搜索源：行删掉，回到模板目录。未添加的 id
+// 返回 WEB_TOOL_PROVIDER_NOT_ADDED。
+message RemoveWebToolProviderRequest {
+  string id = 1;
+}
+
+message RemoveWebToolProviderResponse {
+  bool ok = 1;
+  string message = 2;
+}
+
+// enabled 与 aggregate 只改带上的那一格；只能改已添加的行，未添加返回
+// WEB_TOOL_PROVIDER_NOT_ADDED。
 // enabled=false 与 aggregate=true 同发时 disable 优先，aggregate 落 false
 message SetWebToolProviderStateRequest {
   string id = 1;
@@ -1785,6 +1822,9 @@ service AdminService {
   rpc ListConfig(ListConfigRequest) returns (ListConfigResponse);
   rpc SetConfig(SetConfigRequest) returns (SetConfigResponse);
   rpc ListWebToolProviders(ListWebToolProvidersRequest) returns (ListWebToolProvidersResponse);
+  rpc ListWebToolProviderTemplates(ListWebToolProviderTemplatesRequest) returns (ListWebToolProviderTemplatesResponse);
+  rpc AddWebToolProvider(AddWebToolProviderRequest) returns (AddWebToolProviderResponse);
+  rpc RemoveWebToolProvider(RemoveWebToolProviderRequest) returns (RemoveWebToolProviderResponse);
   rpc SetWebToolProviderState(SetWebToolProviderStateRequest) returns (SetWebToolProviderStateResponse);
   rpc SetWebToolProviderOrder(SetWebToolProviderOrderRequest) returns (SetWebToolProviderOrderResponse);
   rpc GetGatewayAPIKey(GetGatewayAPIKeyRequest) returns (GetGatewayAPIKeyResponse);
