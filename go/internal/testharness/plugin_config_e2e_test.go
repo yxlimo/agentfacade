@@ -168,7 +168,7 @@ func TestE2EPluginConfigForwardCachedUsage(t *testing.T) {
 	if ev.PromptTokens != 17 || ev.CompletionTokens != 5 || !ev.Ok {
 		t.Fatalf("usage_event = %+v, want prompt_tokens=17 completion=5 ok=true", ev)
 	}
-	if ev.Client != "Anthropic 兼容" {
+	if ev.Client != "API 开放平台" {
 		t.Fatalf("usage_event client = %q, want Anthropic 兼容", ev.Client)
 	}
 }

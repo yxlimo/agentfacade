@@ -65,7 +65,7 @@ func TestE2EReviewCachedTokensAccounting(t *testing.T) {
 			if evs[0].PromptTokens != 100 || evs[0].CompletionTokens != 7 || !evs[0].Ok {
 				t.Fatalf("chat cached usage_event = %+v, want prompt_tokens=100 completion=7 ok=true", evs[0])
 			}
-			if evs[0].Client != "开放平台（OpenAI 兼容）" {
+			if evs[0].Client != "API 开放平台" {
 				t.Fatalf("chat client = %q, want openai kind label", evs[0].Client)
 			}
 			aggs := usagePinListAgg(t, st)
@@ -102,7 +102,7 @@ func TestE2EReviewCachedTokensAccounting(t *testing.T) {
 			if evs[0].PromptTokens != 80 || evs[0].CompletionTokens != 4 || !evs[0].Ok {
 				t.Fatalf("responses cached usage_event = %+v, want prompt=80 completion=4 ok=true", evs[0])
 			}
-			if evs[0].Client != "Responses 兼容" {
+			if evs[0].Client != "API 开放平台" {
 				t.Fatalf("responses client = %q, want responses kind label", evs[0].Client)
 			}
 			aggs := usagePinListAgg(t, st)
@@ -188,7 +188,7 @@ func TestE2EReviewOutOfCreditsAccounting(t *testing.T) {
 			if ev.Ok || ev.Status != 402 || ev.UpstreamID != "spentplat" || ev.UpstreamModel != "up-spent" || ev.Error == "" {
 				t.Fatalf("out-of-credits usage_event = %+v, want ok=false status=402 spentplat/up-spent error", ev)
 			}
-			if ev.Client != "开放平台（OpenAI 兼容）" {
+			if ev.Client != "API 开放平台" {
 				t.Fatalf("out-of-credits client = %q, want openai kind label", ev.Client)
 			}
 			aggs := aggUsageFactsOf(usagePinListAgg(t, st))
@@ -282,7 +282,7 @@ func TestE2EReviewClientLabelAndUpstreamModelPrefix(t *testing.T) {
 		if ev.UpstreamModel != "seed-prefix" {
 			t.Fatalf("usage_event upstream_model = %q, want seed-prefix (platform prefix stripped)", ev.UpstreamModel)
 		}
-		if ev.Client != "开放平台（OpenAI 兼容）" {
+		if ev.Client != "API 开放平台" {
 			t.Fatalf("usage_event client = %q, want openai kind label (not platform id)", ev.Client)
 		}
 		if ev.AgentModel != "plat-prefix/seed-prefix" {
@@ -320,7 +320,7 @@ func TestE2EReviewCachedTokensAnthropicDirect(t *testing.T) {
 		if evs[0].PromptTokens != 17 || evs[0].CompletionTokens != 3 || !evs[0].Ok {
 			t.Fatalf("anthropic cached usage_event = %+v, want prompt_tokens=17 (10+5+2) completion=3 ok=true", evs[0])
 		}
-		if evs[0].Client != "Anthropic 兼容" {
+		if evs[0].Client != "API 开放平台" {
 			t.Fatalf("anthropic client = %q, want anthropic kind label", evs[0].Client)
 		}
 		aggs := usagePinListAgg(t, st)

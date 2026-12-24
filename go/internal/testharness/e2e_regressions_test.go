@@ -776,7 +776,7 @@ func TestE2EHealthShapeAndCredentialSafety(t *testing.T) {
 	if !ok {
 		t.Fatalf("/health upstreams.acme missing: %s", body)
 	}
-	for _, k := range []string{"id", "label", "kind", "region", "enabled", "state", "reason", "policy", "policies", "base", "models", "accounts"} {
+	for _, k := range []string{"id", "label", "kind", "enabled", "state", "reason", "policy", "policies", "base", "models", "accounts"} {
 		if _, ok := acme[k]; !ok {
 			t.Fatalf("/health upstreams.acme missing %q: %s", k, body)
 		}

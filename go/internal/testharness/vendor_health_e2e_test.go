@@ -24,7 +24,7 @@ import (
 
 const vendorHealthSynthSecret = "sk-synth-health-not-real-0123456789" // privacy:allow — 编造的样例
 
-const vendorHealthSynthPluginJS = `export const manifest = { id: "synthhealth", api: "^1", kind: "zcode", label: "Synth Health" };
+const vendorHealthSynthPluginJS = `export const manifest = { id: "synthhealth", api: "^1", platforms: [{ kind: "zcode", label: "Synth Health", login: "session" }] };
 export async function health(accountRef) {
   const base = await host.config.get("SYNTH_HEALTH_BASE");
   if (!base) throw new Error("missing SYNTH_HEALTH_BASE");
