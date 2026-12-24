@@ -213,51 +213,42 @@ const hasTokens = (raw) =>
   !!raw && typeof raw === "object" && Boolean(raw.accessToken) && Boolean(raw.refreshToken);
 
 // ---------------------------------------------------------------------------
-// cn 引导目录表（TS models.ts WORKBUDDY_CN_MODELS，源 cn-catalog.json 逐行平移）
+// cn 兜底表（直接同步上游 magpie workbuddy 的 CN_MODELS 元组 [id, name, context, efforts?, output?]，
+// 不自补字段：credits 恒 null、maxOutput 缺省 8192，真实字段以远程 /v3/config 为准。）
 // ---------------------------------------------------------------------------
 
 const CN_CATALOG_ROWS = [
-  { id: "balanced-model", name: "均衡", credits: 0.5, contextWindow: 300000, maxOutputTokens: 48000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: [], defaultEffort: "medium", canDisableThinking: null },
-  { id: "deep-model", name: "极致", credits: 1, contextWindow: 300000, maxOutputTokens: 48000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: [], defaultEffort: "medium", canDisableThinking: null },
-  { id: "deepseek-r1-0528", name: "deepseek-r1", credits: null, contextWindow: 96000, maxOutputTokens: 8192, vision: false, tools: false, reasoning: false, onlyReasoning: false, efforts: [], defaultEffort: "", canDisableThinking: null },
-  { id: "deepseek-v3-0324", name: "deepseek-v3", credits: null, contextWindow: 96000, maxOutputTokens: 8192, vision: false, tools: false, reasoning: false, onlyReasoning: false, efforts: [], defaultEffort: "", canDisableThinking: null },
-  { id: "deepseek-v3-1", name: "DeepSeek-V3.1", credits: 0.52, contextWindow: 96000, maxOutputTokens: 32000, vision: true, tools: true, reasoning: false, onlyReasoning: false, efforts: [], defaultEffort: "", canDisableThinking: null },
-  { id: "deepseek-v4-flash", name: "Deepseek-V4-Flash", credits: 0.17, contextWindow: 1000000, maxOutputTokens: 50000, vision: true, tools: true, reasoning: true, onlyReasoning: false, efforts: ["high", "xhigh"], defaultEffort: "high", canDisableThinking: true },
-  { id: "deepseek-v4-pro", name: "DeepSeek-V4-Pro", credits: 0.51, contextWindow: 1000000, maxOutputTokens: 128000, vision: true, tools: true, reasoning: true, onlyReasoning: false, efforts: ["high", "xhigh"], defaultEffort: "high", canDisableThinking: true },
-  { id: "deepseek-v4.1-flash", name: "DeepSeek-V4.1-Flash", credits: 0.11, contextWindow: 1000000, maxOutputTokens: 128000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: ["none", "low", "high", "max"], defaultEffort: "high", canDisableThinking: true },
-  { id: "fast-model", name: "快速", credits: 0.15, contextWindow: 300000, maxOutputTokens: 48000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: [], defaultEffort: "medium", canDisableThinking: null },
-  { id: "glm-4.6", name: "GLM-4.6", credits: 0.23, contextWindow: 168000, maxOutputTokens: 32000, vision: true, tools: true, reasoning: true, onlyReasoning: false, efforts: [], defaultEffort: "", canDisableThinking: null },
-  { id: "glm-4.6v", name: "GLM-4.6V", credits: 0.11, contextWindow: 128000, maxOutputTokens: 32000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: [], defaultEffort: "", canDisableThinking: null },
-  { id: "glm-5.0-turbo", name: "GLM-5.0-Turbo", credits: 0.95, contextWindow: 200000, maxOutputTokens: 48000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: [], defaultEffort: "medium", canDisableThinking: null },
-  { id: "glm-5.2", name: "GLM-5.2", credits: 0.79, contextWindow: 1000000, maxOutputTokens: 64000, vision: true, tools: true, reasoning: true, onlyReasoning: false, efforts: ["high", "xhigh"], defaultEffort: "high", canDisableThinking: true },
-  { id: "glm-5.3", name: "GLM-5.3", credits: 0.69, contextWindow: 1000000, maxOutputTokens: 64000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: ["low", "high", "max"], defaultEffort: "high", canDisableThinking: false },
-  { id: "glm-5.3-flash", name: "GLM-5.3-Flash", credits: 0.08, contextWindow: 1000000, maxOutputTokens: 131072, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: ["low", "high", "max"], defaultEffort: "high", canDisableThinking: false },
-  { id: "hunyuan-2.0-instruct", name: "Hunyuan-2.0-Instruct", credits: null, contextWindow: 128000, maxOutputTokens: 16000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: [], defaultEffort: "medium", canDisableThinking: null },
-  { id: "hunyuan-chat", name: "Hunyuan-Turbos", credits: null, contextWindow: 128000, maxOutputTokens: 8192, vision: true, tools: true, reasoning: false, onlyReasoning: false, efforts: [], defaultEffort: "", canDisableThinking: null },
-  { id: "hy3", name: "Hy3", credits: 0, contextWindow: 192000, maxOutputTokens: 64000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: ["low", "high"], defaultEffort: "high", canDisableThinking: false },
-  { id: "hy3-x", name: "Hy3", credits: 0.05, contextWindow: 192000, maxOutputTokens: 64000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: ["low", "high"], defaultEffort: "high", canDisableThinking: false },
-  { id: "hy4free", name: "Hy4", credits: 0, contextWindow: 960000, maxOutputTokens: 64000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: ["high"], defaultEffort: "high", canDisableThinking: false },
-  { id: "hy4std", name: "Hy4", credits: 0.29, contextWindow: 960000, maxOutputTokens: 64000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: ["high"], defaultEffort: "high", canDisableThinking: false },
-  { id: "kimi-k2-thinking", name: "Kimi-K2-Thinking", credits: 0.54, contextWindow: 256000, maxOutputTokens: 32000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: [], defaultEffort: "medium", canDisableThinking: null },
-  { id: "kimi-k2.5", name: "Kimi-K2.5", credits: 0.45, contextWindow: 256000, maxOutputTokens: 32000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: [], defaultEffort: "medium", canDisableThinking: null },
-  { id: "kimi-k2.8-preview", name: "Kimi-K2.8-Preview", credits: 0.77, contextWindow: 1000000, maxOutputTokens: 64000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: ["low", "high", "max"], defaultEffort: "high", canDisableThinking: true },
-  { id: "kimi-k3-1", name: "Kimi-K3", credits: 1.62, contextWindow: 1000000, maxOutputTokens: 32000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: ["low", "high", "xhigh"], defaultEffort: "high", canDisableThinking: true },
-  { id: "kimi-k3.1-pro", name: "Kimi-K3.1-Pro", credits: 0.97, contextWindow: 1000000, maxOutputTokens: 32000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: ["low", "high", "max"], defaultEffort: "high", canDisableThinking: false },
-  { id: "mimo-v2.6-pro", name: "Xiaomi MiMo-V2.6-Pro", credits: 0.13, contextWindow: 1000000, maxOutputTokens: 128000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: [], defaultEffort: "high", canDisableThinking: null },
-  { id: "minimax-m2.5", name: "MiniMax-M2.5", credits: 0.18, contextWindow: 200000, maxOutputTokens: 48000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: [], defaultEffort: "medium", canDisableThinking: null },
-  { id: "minimax-m2.7", name: "MiniMax-M2.7", credits: 0.26, contextWindow: 200000, maxOutputTokens: 48000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: [], defaultEffort: "medium", canDisableThinking: null },
-  { id: "minimax-m3.1-flash", name: "MiniMax-M3.1-Flash", credits: 0.08, contextWindow: 1000000, maxOutputTokens: 128000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "max", canDisableThinking: false },
-  { id: "space-bunny", name: "Space-Bunny", credits: 0.08, contextWindow: 1000000, maxOutputTokens: 128000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "max", canDisableThinking: false },
-  { id: "step-5-preview", name: "Step-5-Preview", credits: 0.33, contextWindow: 1000000, maxOutputTokens: 64000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: ["low", "medium", "high"], defaultEffort: "high", canDisableThinking: false },
-  { id: "auto", name: "Auto", credits: null, contextWindow: 168000, maxOutputTokens: 8192, vision: true, tools: true, reasoning: false, onlyReasoning: false, efforts: [], defaultEffort: "", canDisableThinking: null },
-  { id: "hy4-preview-f", name: "Hy4 preview", credits: null, contextWindow: 1000000, maxOutputTokens: 8192, vision: true, tools: true, reasoning: true, onlyReasoning: false, efforts: ["high"], defaultEffort: "high", canDisableThinking: null },
-  { id: "glm-5v-turbo", name: "GLM-5v-Turbo", credits: null, contextWindow: 200000, maxOutputTokens: 8192, vision: true, tools: true, reasoning: false, onlyReasoning: false, efforts: [], defaultEffort: "", canDisableThinking: null },
-  { id: "kimi-k3.1-pro-highspeed", name: "kimi-k3.1-pro-highspeed", credits: null, contextWindow: 1000000, maxOutputTokens: 32000, vision: true, tools: true, reasoning: true, onlyReasoning: false, efforts: ["low", "high", "max"], defaultEffort: "high", canDisableThinking: null },
-  { id: "kimi-k2.7", name: "Kimi-K2.7-Code", credits: null, contextWindow: 256000, maxOutputTokens: 8192, vision: true, tools: true, reasoning: false, onlyReasoning: false, efforts: [], defaultEffort: "", canDisableThinking: null },
-  { id: "kimi-k2.6", name: "Kimi-K2.6", credits: null, contextWindow: 256000, maxOutputTokens: 8192, vision: true, tools: true, reasoning: false, onlyReasoning: false, efforts: [], defaultEffort: "", canDisableThinking: null },
-  { id: "minimax-m3", name: "MiniMax-M3", credits: null, contextWindow: 512000, maxOutputTokens: 8192, vision: true, tools: true, reasoning: false, onlyReasoning: false, efforts: [], defaultEffort: "", canDisableThinking: null },
-  { id: "deepseek-v4.1-flash-sg", name: "deepseek-v4.1-flash-sg", credits: 0.03, contextWindow: 1000000, maxOutputTokens: 128000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: ["none", "low", "high", "max"], defaultEffort: "high", canDisableThinking: true },
-];
+  ["auto", "Auto", 168000],
+  ["hy4-preview-f", "Hy4 preview", 1000000, ["high"]],
+  ["hy3", "Hy3", 192000, ["low", "high"]],
+  ["hy3-x", "Hy3-X", 192000, ["low", "high"]],
+  ["deepseek-v4.1-flash", "Deepseek-V4.1-Flash", 1000000, ["none", "low", "high", "max"], 128000],
+  ["glm-5.3", "GLM-5.3", 1000000, ["low", "high", "max"]],
+  ["glm-5.3-flash", "GLM-5.3-Flash", 1000000, ["low", "high", "max"], 131072],
+  ["glm-5.2", "GLM-5.2", 1000000, ["high", "xhigh"]],
+  ["glm-5.1", "GLM-5.1", 200000],
+  ["glm-5v-turbo", "GLM-5v-Turbo", 200000],
+  ["minimax-m3", "MiniMax-M3", 512000],
+  ["kimi-k3.1-pro", "Kimi-K3.1-Pro", 1000000, ["low", "high", "max"], 32000],
+  ["kimi-k3.1-pro-highspeed", "Kimi-K3.1-Pro-Highspeed", 1000000, ["low", "high", "max"], 32000],
+  ["kimi-k3-1", "Kimi-K3", 1000000, ["low", "high", "xhigh"]],
+  ["kimi-k2.7", "Kimi-K2.7-Code", 256000],
+  ["kimi-k2.6", "Kimi-K2.6", 256000],
+  ["deepseek-v4-pro", "Deepseek-V4-Pro", 1000000, ["none", "high", "xhigh"], 128000],
+].map(([id, name, contextWindow, efforts, maxOutputTokens]) => ({
+  id,
+  name,
+  credits: null,
+  contextWindow,
+  maxOutputTokens: maxOutputTokens || 8192,
+  vision: true,
+  tools: true,
+  reasoning: Array.isArray(efforts) && efforts.length > 0,
+  onlyReasoning: false,
+  efforts: Array.isArray(efforts) ? [...efforts] : [],
+  defaultEffort: "",
+  canDisableThinking: null,
+}));
 
 // TS models.ts loadBundledCnCatalog 的行映射（读不到 cn-catalog.json 时回空表——
 // 插件面表是内嵌字面量，恒在）。
@@ -277,29 +268,29 @@ const CN_MODELS = CN_CATALOG_ROWS.map((row) => ({
 }));
 const CN_BY_ID = new Map(CN_MODELS.map((m) => [m.id, m]));
 
-// 国际区兜底表（上游 AI_MODELS 元组 [id, name, context, efforts?, maxOutput?]；
-// credits 按上游捕获的 /v3/config 回填，仅兜底，远程刷新会覆盖，未捕获置 null）。
+// 国际区兜底表（直接同步上游 AI_MODELS 元组 [id, name, context, efforts?, maxOutput?]，
+// 不自补 credits：恒 null，真实倍率以远程 /v3/config 为准。）
 const GLOBAL_MODELS = [
-  ["default-model", "Default", 176000, undefined, 24000, null],
-  ["fast-model", "Fast", 200000, undefined, 32000, 0.34],
-  ["balanced-model", "Balanced", 256000, undefined, undefined, null],
-  ["primary-model", "Primary", 272000, undefined, 72000, 3.31],
-  ["deep-model", "Deep", 176000, undefined, undefined, null],
-  ["gpt-5.5", "GPT-5.5", 1000000, undefined, undefined, null],
-  ["gpt-5.4", "GPT-5.4", 272000, undefined, undefined, null],
-  ["gpt-5.3-codex", "GPT-5.3-Codex", 272000, undefined, undefined, null],
-  ["gemini-3.1-pro", "Gemini-3.1-Pro", 400000, undefined, undefined, null],
-  ["gemini-3.5-flash", "Gemini-3.5-Flash", 1000000, undefined, 65536, 0.99],
-  ["glm-5.3", "GLM-5.3", 1000000, ["low", "high", "max"], undefined, null],
-  ["glm-5.2", "GLM-5.2", 1000000, ["high", "xhigh"], 48000, 0.79],
-  ["hy3", "Hy3", 192000, ["low", "high"], 64000, 0],
-  ["kimi-k3", "Kimi-K3", 1000000, undefined, 32000, 1.62],
-  ["kimi-k2.6", "Kimi-K2.6", 256000, undefined, undefined, null],
-  ["minimax-m3", "MiniMax-M3", 512000, undefined, undefined, null],
-].map(([id, name, context, efforts, maxOutput, credits]) => ({
+  ["default-model", "Default", 176000, undefined, 24000],
+  ["fast-model", "Fast", 200000, undefined, 32000],
+  ["balanced-model", "Balanced", 256000],
+  ["primary-model", "Primary", 272000, undefined, 72000],
+  ["deep-model", "Deep", 176000],
+  ["gpt-5.5", "GPT-5.5", 1000000],
+  ["gpt-5.4", "GPT-5.4", 272000],
+  ["gpt-5.3-codex", "GPT-5.3-Codex", 272000],
+  ["gemini-3.1-pro", "Gemini-3.1-Pro", 400000],
+  ["gemini-3.5-flash", "Gemini-3.5-Flash", 1000000, undefined, 65536],
+  ["glm-5.3", "GLM-5.3", 1000000, ["low", "high", "max"]],
+  ["glm-5.2", "GLM-5.2", 1000000, ["high", "xhigh"], 48000],
+  ["hy3", "Hy3", 192000, ["low", "high"], 64000],
+  ["kimi-k3", "Kimi-K3", 1000000, undefined, 32000],
+  ["kimi-k2.6", "Kimi-K2.6", 256000],
+  ["minimax-m3", "MiniMax-M3", 512000],
+].map(([id, name, context, efforts, maxOutput]) => ({
   id,
   display_name: name,
-  credits: typeof credits === "number" ? credits : null,
+  credits: null,
   context: context || 200000,
   maxOutput: maxOutput || 8192,
   // 国际区 glm-5.3/glm-5.2 实测吞图：vision 强制 false（与其 config supportsImages:true 相反，上游实测）。

@@ -60,7 +60,7 @@ AGENTFACADE_PLUGIN_TEST_BIN=/path/to/agentfacade-plugin-test npm test
 `WorkBuddy/<app>` 形；`custom:` / `custom-local:` 模型请求不带 `X-Private-Data` 与
 `X-Agent-Intent`。
 
-- `test/manifest.e2e.mjs`：manifest、allowlist（含企业通配域）、能力面、模型目录（cn 固定表 40 个）、
+- `test/manifest.e2e.mjs`：manifest、allowlist（含企业通配域）、能力面、模型目录（cn 固定表 17 个（同步上游 CN_MODELS，发布时滤除坏模型））、
   独立仓库根不跨插件 import 的静态守卫；
 - `test/login.e2e.mjs`：浏览器登录 `begin → poll pending（host.sleep）→ approved → commit`、
   `expired` / `failed` / 错误脱敏、默认超时回落、区域固定；

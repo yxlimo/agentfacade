@@ -17,14 +17,14 @@ const DOMAIN = "www.workbuddy.cn";
 const LEAK_SECRET = "wb-secret-value-123456";
 
 const OK_SSE =
-  'data: {"id":"chatcmpl-wb1","object":"chat.completion.chunk","model":"balanced-model","choices":[{"index":0,"delta":{"content":"wb-ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":2}}\n\ndata: [DONE]\n\n';
+  'data: {"id":"chatcmpl-wb1","object":"chat.completion.chunk","model":"deepseek-v4.1-flash","choices":[{"index":0,"delta":{"content":"wb-ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":2}}\n\ndata: [DONE]\n\n';
 const BUSINESS_ENVELOPE = '{"code":11128,"msg":"channel verification failed: 渠道校验未通过"}';
 
 const TOOL_SSE =
   [
-    'data: {"id":"chatcmpl-t1","object":"chat.completion.chunk","model":"balanced-model","choices":[{"index":0,"delta":{"reasoning_content":"think-1","content":"hi"},"finish_reason":null}]}',
-    'data: {"id":"chatcmpl-t1","object":"chat.completion.chunk","model":"balanced-model","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{\\"q\\":\\"x\\"}"}}]},"finish_reason":null}]}',
-    'data: {"id":"chatcmpl-t1","object":"chat.completion.chunk","model":"balanced-model","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":3,"completion_tokens":2}}',
+    'data: {"id":"chatcmpl-t1","object":"chat.completion.chunk","model":"deepseek-v4.1-flash","choices":[{"index":0,"delta":{"reasoning_content":"think-1","content":"hi"},"finish_reason":null}]}',
+    'data: {"id":"chatcmpl-t1","object":"chat.completion.chunk","model":"deepseek-v4.1-flash","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{\\"q\\":\\"x\\"}"}}]},"finish_reason":null}]}',
+    'data: {"id":"chatcmpl-t1","object":"chat.completion.chunk","model":"deepseek-v4.1-flash","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":3,"completion_tokens":2}}',
     "data: [DONE]",
   ].join("\n\n") + "\n\n";
 
@@ -78,14 +78,14 @@ test("forward: success sends WorkBuddy chat request and returns upstream status"
         const res = await session.call(
           "forward",
           {
-            model: "balanced-model",
+            model: "deepseek-v4.1-flash",
             stream: false,
             accountId: ACCOUNT,
             messages: [{ role: "user", content: "hi" }],
           },
           { accountId: ACCOUNT },
         );
-        assert.deepEqual(res, { status: 200, upstreamMaxTokens: 48000 });
+        assert.deepEqual(res, { status: 200, upstreamMaxTokens: 128000 });
 
         assert.equal(upstream.requests.length, 1);
         const req = upstream.requests[0];
@@ -130,20 +130,20 @@ test("forward: success sends WorkBuddy chat request and returns upstream status"
         assert.equal(header(req, "x-trace-id"), header(req, "x-b3-traceid"));
 
         assert.deepEqual(parseJsonBody(req), {
-          model: "balanced-model",
+          model: "deepseek-v4.1-flash",
           messages: [
             { role: "system", content: "You are CodeBuddy Code." },
             { role: "user", content: "hi" },
           ],
           stream: true,
           stream_options: { include_usage: true },
-          max_tokens: 48000,
+          max_tokens: 128000,
           reasoning_summary: "auto",
           verbosity: "high",
         });
 
         const logs = logsText(await session.logs());
-        assert.ok(logs.includes("[ROUTE] workbuddy model=balanced-model stream=false"));
+        assert.ok(logs.includes("[ROUTE] workbuddy model=deepseek-v4.1-flash stream=false"));
         assert.ok(!logs.includes(ACCESS_TOKEN));
         assert.ok(!logs.includes(REFRESH_TOKEN));
       },
@@ -163,10 +163,11 @@ test("forward: rewrites foreign identity, clamps effort and honors the tools gat
     await withPlugin(
       {
         nowMs: NOW,
-        store: { [ACCOUNT]: { [`session:provider:${ACCOUNT}`]: seedSession() } },
+        store: { [ACCOUNT]: { [`session:provider:${ACCOUNT}`]: seedSession(), "workbuddy:catalog:cn": { models: [{ id: "glm-5.3", display_name: "GLM-5.3", credits: null, context: 1000000, maxOutput: 8192, vision: true, tools: true, reasoning: true, onlyReasoning: false, efforts: ["low", "high", "max"] }, { id: "deepseek-r1-0528", display_name: "deepseek-r1", credits: null, context: 96000, maxOutput: 8192, vision: false, tools: false, reasoning: false, onlyReasoning: false, efforts: [] }], at: NOW } } },
         config: configFor(upstream),
       },
       async (session) => {
+        await session.call("startup.ensure", { accountId: ACCOUNT }, { accountId: ACCOUNT });
         const first = await session.call(
           "forward",
           {
@@ -234,7 +235,7 @@ test("forward: missing session rejects before calling upstream", async () => {
           session.call(
             "forward",
             {
-              model: "balanced-model",
+              model: "deepseek-v4.1-flash",
               stream: false,
               accountId: "ghost",
               messages: [{ role: "user", content: "hi" }],
@@ -268,7 +269,7 @@ test("forward: 401 rejects with scrubbed credential message and token-free logs"
             session.call(
               "forward",
               {
-                model: "balanced-model",
+                model: "deepseek-v4.1-flash",
                 stream: false,
                 accountId: ACCOUNT,
                 messages: [{ role: "user", content: "hi" }],
@@ -315,14 +316,14 @@ test("forward: 429 retries once through host.sleep then succeeds", async () => {
         const res = await session.call(
           "forward",
           {
-            model: "balanced-model",
+            model: "deepseek-v4.1-flash",
             stream: false,
             accountId: ACCOUNT,
             messages: [{ role: "user", content: "hi" }],
           },
           { accountId: ACCOUNT },
         );
-        assert.deepEqual(res, { status: 200, upstreamMaxTokens: 48000 });
+        assert.deepEqual(res, { status: 200, upstreamMaxTokens: 128000 });
         assert.equal(upstream.requests.length, 2);
       },
     );
@@ -348,14 +349,14 @@ test("forward: 500 after retries and 400 surface upstreamError with business cod
       },
       async (session) => {
         const req = {
-          model: "balanced-model",
+          model: "deepseek-v4.1-flash",
           stream: false,
           accountId: ACCOUNT,
           messages: [{ role: "user", content: "hi" }],
         };
         const failed500 = await session.call("forward", req, { accountId: ACCOUNT });
         assert.equal(failed500.status, 500);
-        assert.equal(failed500.upstreamMaxTokens, 48000);
+        assert.equal(failed500.upstreamMaxTokens, 128000);
         assert.equal(failed500.upstreamError.status, 500);
         assert.equal(failed500.upstreamError.businessCode, 50010);
         assert.equal(failed500.upstreamError.retryAfterMs, 10);
@@ -381,7 +382,7 @@ test("200 business envelope maps to a KError for non-stream fold and streaming f
     const folded = await session.callMulti("__translateResponseEvents", [
       BUSINESS_ENVELOPE,
       false,
-      "balanced-model",
+      "deepseek-v4.1-flash",
     ]);
     assert.deepEqual(folded, [
       { Kind: 12, Text: "channel verification failed: 渠道校验未通过", Code: "11128", Status: 200 },
@@ -390,15 +391,15 @@ test("200 business envelope maps to a KError for non-stream fold and streaming f
     const foldedStream = await session.callMulti("__translateResponseEvents", [
       `data: ${BUSINESS_ENVELOPE}\n\n`,
       true,
-      "balanced-model",
+      "deepseek-v4.1-flash",
     ]);
     assert.deepEqual(foldedStream, [
       { Kind: 12, Text: "channel verification failed: 渠道校验未通过", Code: "11128", Status: 200 },
     ]);
 
     const streamEvents = await session.callStream(
-      { model: "balanced-model", stream: true, accountId: ACCOUNT },
-      `data: ${BUSINESS_ENVELOPE}\n\ndata: {"id":"chatcmpl-x","model":"balanced-model","choices":[{"index":0,"delta":{"content":"must-not-leak"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n`,
+      { model: "deepseek-v4.1-flash", stream: true, accountId: ACCOUNT },
+      `data: ${BUSINESS_ENVELOPE}\n\ndata: {"id":"chatcmpl-x","model":"deepseek-v4.1-flash","choices":[{"index":0,"delta":{"content":"must-not-leak"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n`,
       { accountId: ACCOUNT },
     );
     assert.equal(streamEvents.length, 1, "later frames must not leak after the business envelope");
@@ -410,14 +411,14 @@ test("200 business envelope maps to a KError for non-stream fold and streaming f
     const errorFrame = await session.callMulti("__translateResponseEvents", [
       'data: {"error":{"message":"boom","code":"rate_limit"}}\n\n',
       true,
-      "balanced-model",
+      "deepseek-v4.1-flash",
     ]);
     assert.deepEqual(errorFrame, [{ Kind: 12, Text: "boom", Code: "rate_limit", Status: 200 }]);
 
     const scrubbed = await session.callMulti("__translateResponseEvents", [
       JSON.stringify({ code: 11128, msg: "rejected Bearer " + LEAK_SECRET }),
       false,
-      "balanced-model",
+      "deepseek-v4.1-flash",
     ]);
     assert.equal(scrubbed.length, 1);
     assert.equal(scrubbed[0].Kind, 12);
@@ -431,14 +432,14 @@ test("forwardStream/translate: thinking, tool calls, stop and usage frames", asy
     const folded = await session.callMulti("__translateResponseEvents", [
       OK_SSE,
       false,
-      "balanced-model",
+      "deepseek-v4.1-flash",
     ]);
     assert.deepEqual(
       folded.map((e) => e.Kind),
       [0, 1, 10, 11],
     );
     assert.equal(folded[0].MsgID, "chatcmpl-wb1");
-    assert.equal(folded[0].Model, "balanced-model");
+    assert.equal(folded[0].Model, "deepseek-v4.1-flash");
     assert.equal(folded[1].Text, "wb-ok");
     assert.equal(folded[2].Stop, "stop");
     assert.equal(folded[3].Usage.Input, 3);
@@ -447,7 +448,7 @@ test("forwardStream/translate: thinking, tool calls, stop and usage frames", asy
     const foldedTool = await session.callMulti("__translateResponseEvents", [
       TOOL_SSE,
       false,
-      "balanced-model",
+      "deepseek-v4.1-flash",
     ]);
     assert.deepEqual(
       foldedTool.map((e) => e.Kind),
@@ -465,7 +466,7 @@ test("forwardStream/translate: thinking, tool calls, stop and usage frames", asy
     assert.equal(foldedUsage.Output, 2);
 
     const streamed = await session.callStream(
-      { model: "balanced-model", stream: true, accountId: ACCOUNT },
+      { model: "deepseek-v4.1-flash", stream: true, accountId: ACCOUNT },
       TOOL_SSE,
       { accountId: ACCOUNT },
     );
@@ -475,7 +476,7 @@ test("forwardStream/translate: thinking, tool calls, stop and usage frames", asy
     );
     const start = streamed.find((e) => e.Kind === 0);
     assert.equal(start.MsgID, "chatcmpl-t1");
-    assert.equal(start.Model, "balanced-model");
+    assert.equal(start.Model, "deepseek-v4.1-flash");
     assert.equal(streamed.find((e) => e.Kind === 2).Text, "think-1");
     assert.equal(streamed.find((e) => e.Kind === 1).Text, "hi");
     const toolStart = streamed.find((e) => e.Kind === 6);

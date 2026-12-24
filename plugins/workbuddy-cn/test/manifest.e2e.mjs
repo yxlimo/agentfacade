@@ -44,13 +44,13 @@ test("standalone repo root: index.js imports no sibling plugin", async () => {
   assert.ok(!/from\s+["'][^"']*workbuddy-global/.test(src), "index.js must not import workbuddy-global");
 });
 
-test("models: China catalog is the 40-model fallback table even with region=global", async () => {
+test("models: China catalog is the 16-model upstream fallback table even with region=global", async () => {
   await withPlugin({ nowMs: NOW }, async (session) => {
     const models = await session.call("models", { region: "global" });
     assert.ok(Array.isArray(models));
-    assert.equal(models.length, 40);
+    assert.equal(models.length, 16);
     const ids = models.map((m) => m.id);
-    assert.ok(ids.includes("balanced-model"));
+    assert.ok(ids.includes("deepseek-v4.1-flash"));
     assert.ok(ids.includes("glm-5.3"));
     assert.ok(!ids.includes("glm-5.1"), "broken model must be filtered");
     assert.ok(!ids.includes("lite"), "non-chat alias must be filtered");
@@ -63,38 +63,35 @@ test("models: China catalog is the 40-model fallback table even with region=glob
       "kimi-k2.7",
       "kimi-k2.6",
       "minimax-m3",
-      "deepseek-v4.1-flash-sg",
     ]) {
       assert.ok(ids.includes(id), `cn fallback missing ${id}`);
     }
     assert.equal(models.find((m) => m.id === "auto").contextWindow, 168000);
     assert.equal(models.find((m) => m.id === "kimi-k3.1-pro-highspeed").maxOutputTokens, 32000);
     assert.deepEqual(models.find((m) => m.id === "kimi-k3.1-pro-highspeed").effortOptions, ["low", "high", "max"]);
-    assert.equal(models.find((m) => m.id === "deepseek-v4.1-flash-sg").credits, 0.03);
     assert.deepEqual(models.find((m) => m.id === "deepseek-v4.1-flash").effortOptions, ["none", "low", "high", "max"]);
 
     assert.deepEqual(models.find((m) => m.id === "glm-5.3"), {
       id: "glm-5.3",
-      displayName: "GLM-5.3 0.69×",
+      displayName: "GLM-5.3",
       reasoning: true,
       toolCall: true,
       contextWindow: 1000000,
-      maxOutputTokens: 64000,
+      maxOutputTokens: 8192,
       effortOptions: ["low", "high", "max"],
-      credits: 0.69,
     });
 
-    const r1 = models.find((m) => m.id === "deepseek-r1-0528");
-    assert.equal(r1.displayName, "deepseek-r1");
-    assert.equal(r1.credits, undefined, "null credits are omitted, not zero");
-    assert.equal(r1.reasoning, false);
-    assert.equal(r1.toolCall, false);
-    assert.equal(r1.contextWindow, 96000);
-    assert.equal(r1.maxOutputTokens, 8192);
-    assert.equal(r1.effortOptions, undefined);
+    const auto = models.find((m) => m.id === "auto");
+    assert.equal(auto.displayName, "Auto");
+    assert.equal(auto.credits, undefined, "null credits are omitted, not zero");
+    assert.equal(auto.reasoning, false);
+    assert.equal(auto.toolCall, true);
+    assert.equal(auto.contextWindow, 168000);
+    assert.equal(auto.maxOutputTokens, 8192);
+    assert.equal(auto.effortOptions, undefined);
 
     const hy3 = models.find((m) => m.id === "hy3");
-    assert.equal(hy3.displayName, "Hy3 免费");
-    assert.equal(hy3.credits, 0);
+    assert.equal(hy3.displayName, "Hy3");
+    assert.equal(hy3.credits, undefined);
   });
 });

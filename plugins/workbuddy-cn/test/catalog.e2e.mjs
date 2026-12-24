@@ -66,7 +66,7 @@ test("catalogRefresh: remote config updates known fields but cn publishes the fa
       async (session) => {
         const first = await session.call("catalogRefresh", { accountId: ACCOUNT }, { accountId: ACCOUNT });
         assert.ok(Array.isArray(first));
-        assert.equal(first.length, 41, "cn publishes 40 fallback models plus the fetched out-of-table new model");
+        assert.equal(first.length, 17, "cn publishes 16 fallback models plus the fetched out-of-table new model");
         assert.equal(first.at(-1).id, "new-model", "fetched out-of-table model is appended after the fallback table");
         assert.ok(!first.some((m) => m.id === "codewise-x"));
         assert.ok(!first.some((m) => m.id === "glm-5.1"));
@@ -74,7 +74,7 @@ test("catalogRefresh: remote config updates known fields but cn publishes the fa
         assert.equal(glm.displayName, "GLM-5.3 Remote 0.69×");
         assert.equal(glm.credits, 0.69);
         assert.equal(glm.contextWindow, 1000000);
-        assert.equal(glm.maxOutputTokens, 64000);
+        assert.equal(glm.maxOutputTokens, 8192);
         assert.deepEqual(glm.effortOptions, ["low", "high", "max"]);
 
         assert.equal(upstream.requests.length, 1);
@@ -91,12 +91,12 @@ test("catalogRefresh: remote config updates known fields but cn publishes the fa
 
         const stored = await session.storeGet("workbuddy:catalog:cn", ACCOUNT);
         assert.equal(stored.at, NOW);
-        assert.equal(stored.models.length, 41, "stored catalog keeps the curated remote extra");
+        assert.equal(stored.models.length, 17, "stored catalog keeps the curated remote extra");
         assert.ok(stored.models.some((m) => m.id === "new-model"));
 
         // A fresh stored catalog is reused without hitting upstream again.
         const cached = await session.call("catalogRefresh", { accountId: ACCOUNT }, { accountId: ACCOUNT });
-        assert.equal(cached.length, 41);
+        assert.equal(cached.length, 17);
         assert.equal(upstream.requests.length, 1);
 
         // force bypasses the TTL and fetches again.
@@ -105,12 +105,12 @@ test("catalogRefresh: remote config updates known fields but cn publishes the fa
           [{ accountId: ACCOUNT }, { force: true }],
           { accountId: ACCOUNT },
         );
-        assert.equal(forced.length, 41);
+        assert.equal(forced.length, 17);
         assert.equal(upstream.requests.length, 2);
 
         // models uses the plugin region, not the caller-supplied region.
         const models = await session.call("models", { region: "global" });
-        assert.equal(models.length, 41);
+        assert.equal(models.length, 17);
         assert.equal(models.find((m) => m.id === "glm-5.3").displayName, "GLM-5.3 Remote 0.69×");
       },
     );
@@ -158,7 +158,7 @@ test("startup.ensure: present session hydrates the stored catalog; describe repo
         const described = await session.call("startup.describe", { accountId: ACCOUNT }, { accountId: ACCOUNT });
         assert.equal(described, "expires in 60 min");
         const models = await session.call("models", { region: "global" });
-        assert.equal(models.length, 40);
+        assert.equal(models.length, 16);
         assert.equal(
           models.find((m) => m.id === "glm-5.3").displayName,
           "Stored GLM 0.69×",
