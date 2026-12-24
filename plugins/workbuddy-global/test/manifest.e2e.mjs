@@ -17,7 +17,14 @@ test("manifest/capabilities: Global WorkBuddy pins global region, endpoints and 
     assert.deepEqual(m.regions, ["global"]);
     assert.deepEqual(m.policies, ["single", "fallback"]);
     assert.equal(m.defaultBaseUrl, "https://www.workbuddy.ai");
-    for (const host of ["www.workbuddy.ai", "www.codebuddy.ai"]) {
+    for (const host of [
+      "copilot.tencent.com",
+      "*.copilot.qq.com",
+      "*.sso.copilot.tencent.com",
+      "*.sso.codebuddy.cn",
+      "www.workbuddy.ai",
+      "www.codebuddy.ai",
+    ]) {
       assert.ok(m.allowedHosts.includes(host), `allowedHosts missing ${host}`);
     }
     for (const host of ["www.workbuddy.cn", "www.codebuddy.cn"]) {
@@ -41,9 +48,39 @@ test("standalone repo root: index.js and impl.js import no sibling plugin", asyn
   assert.ok(/from\s+["']\.\/impl\.js["']/.test(index), "index.js must import ./impl.js");
 });
 
-test("models: global has no China fallback table and pins global even with region=cn", async () => {
+test("models: global publishes its own 16-model fallback table and pins global even with region=cn", async () => {
   await withPlugin({ nowMs: NOW }, async (session) => {
     const models = await session.call("models", { region: "cn" });
-    assert.deepEqual(models, [], "global must not publish the cn fallback table");
+    const expected = [
+      ["default-model", "Default", 176000, 24000, undefined],
+      ["fast-model", "Fast", 200000, 32000, 0.34],
+      ["balanced-model", "Balanced", 256000, 8192, undefined],
+      ["primary-model", "Primary", 272000, 72000, 3.31],
+      ["deep-model", "Deep", 176000, 8192, undefined],
+      ["gpt-5.5", "GPT-5.5", 1000000, 8192, undefined],
+      ["gpt-5.4", "GPT-5.4", 272000, 8192, undefined],
+      ["gpt-5.3-codex", "GPT-5.3-Codex", 272000, 8192, undefined],
+      ["gemini-3.1-pro", "Gemini-3.1-Pro", 400000, 8192, undefined],
+      ["gemini-3.5-flash", "Gemini-3.5-Flash", 1000000, 65536, 0.99],
+      ["glm-5.3", "GLM-5.3", 1000000, 8192, undefined],
+      ["glm-5.2", "GLM-5.2", 1000000, 48000, 0.79],
+      ["hy3", "Hy3", 192000, 64000, 0],
+      ["kimi-k3", "Kimi-K3", 1000000, 32000, 1.62],
+      ["kimi-k2.6", "Kimi-K2.6", 256000, 8192, undefined],
+      ["minimax-m3", "MiniMax-M3", 512000, 8192, undefined],
+    ];
+    assert.equal(models.length, 16);
+    for (const [id, name, contextWindow, maxOutputTokens, credits] of expected) {
+      const m = models.find((x) => x.id === id);
+      assert.ok(m, `global fallback missing ${id}`);
+      assert.ok(m.displayName.startsWith(name), `${id} displayName ${m.displayName} must start with ${name}`);
+      assert.equal(m.contextWindow, contextWindow, `${id} contextWindow`);
+      assert.equal(m.maxOutputTokens, maxOutputTokens, `${id} maxOutputTokens`);
+      assert.equal(m.credits, credits, `${id} credits`);
+    }
+    assert.deepEqual(models.find((m) => m.id === "glm-5.3").effortOptions, ["low", "high", "max"]);
+    assert.deepEqual(models.find((m) => m.id === "glm-5.2").effortOptions, ["high", "xhigh"]);
+    assert.deepEqual(models.find((m) => m.id === "hy3").effortOptions, ["low", "high"]);
+    assert.ok(!models.some((m) => m.id === "balanced-model" && m.contextWindow === 300000), "must not leak cn balanced row");
   });
 });

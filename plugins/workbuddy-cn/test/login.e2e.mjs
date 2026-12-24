@@ -77,7 +77,8 @@ test("loginFlow: begin → poll pending (host.sleep) → approved → commit wri
         );
         assert.equal(begin.method, "browser");
         assert.equal(begin.userCode, "");
-        assert.equal(begin.authorizationUrl, "https://login.example.test/wb?state=wb-state-1");
+        assert.ok(begin.authorizationUrl.startsWith("https://login.example.test/wb?state=wb-state-1&version=5.13.2&loginSessionId="), begin.authorizationUrl);
+        assert.match(new URL(begin.authorizationUrl).searchParams.get("loginSessionId"), /^[0-9a-f]{32}$/);
         // WORKBUDDY_LOGIN_TIMEOUT_MS unset falls back to the 10-minute default.
         assert.equal(begin.expiresAtMs, NOW + 10 * 60 * 1000);
         assert.match(begin.message, /请在浏览器中打开/);
@@ -87,7 +88,7 @@ test("loginFlow: begin → poll pending (host.sleep) → approved → commit wri
         const startReq = upstream.requests[0];
         assert.equal(startReq.method, "POST");
         assert.equal(startReq.url, "/v2/plugin/auth/state?platform=workbuddy");
-        assert.equal(header(startReq, "user-agent"), "WorkBuddy/5.8.3");
+        assert.equal(header(startReq, "user-agent"), "WorkBuddy/5.13.2");
         assert.equal(header(startReq, "x-no-authorization"), "true");
         assert.equal(header(startReq, "x-no-user-id"), "true");
         assert.equal(header(startReq, "x-no-enterprise-id"), "true");
@@ -136,6 +137,10 @@ test("loginFlow: begin → poll pending (host.sleep) → approved → commit wri
         assert.ok(profileReq.url.startsWith("/v2/plugin/login/account?"));
         assert.equal(header(profileReq, "authorization"), `Bearer ${ACCESS_TOKEN}`);
 
+        assert.equal(header(profileReq, "x-no-user-id"), "true");
+        assert.equal(header(profileReq, "x-no-enterprise-id"), "true");
+        assert.ok(header(profileReq, "x-domain").length > 0);
+        assert.equal(sess.enterpriseId, undefined, "personal login must not store enterpriseId");
         const logs = logsText(await session.logs());
         assert.ok(!logs.includes(ACCESS_TOKEN), "logs must not leak accessToken");
         assert.ok(!logs.includes(REFRESH_TOKEN), "logs must not leak refreshToken");
@@ -227,6 +232,120 @@ test("loginFlow: rejected poll returns failed state and empty timeout falls back
         assert.ok(!logs.includes(REFRESH_TOKEN));
       },
     );
+  } finally {
+    await upstream.close();
+  }
+});
+
+function enterpriseUpstream(who, accounts) {
+  return startFakeUpstream(async (req) => {
+    if (req.method === "POST" && req.url === "/v2/plugin/auth/state?platform=workbuddy") {
+      return { status: 200, body: { code: 0, data: { state: "wb-state-ent", authUrl: "https://login.example.test/wb?state=wb-state-ent" } } };
+    }
+    if (req.method === "GET" && req.url.startsWith("/v2/plugin/auth/token?")) {
+      return { status: 200, body: { code: 0, data: { accessToken: ACCESS_TOKEN, refreshToken: REFRESH_TOKEN, expiresAt: NOW + 7200_000 } } };
+    }
+    if (req.method === "GET" && req.url.startsWith("/v2/plugin/login/account?")) {
+      return { status: 200, body: { code: 0, data: who } };
+    }
+    if (req.method === "GET" && req.url.startsWith("/v2/plugin/accounts")) {
+      return { status: 200, body: { code: 0, data: accounts } };
+    }
+    if (req.method === "POST" && req.url === "/v2/chat/completions") {
+      return { status: 200, headers: { "content-type": "text/event-stream" }, body: 'data: {"id":"chatcmpl-ent","object":"chat.completion.chunk","model":"balanced-model","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}\n\ndata: [DONE]\n\n' };
+    }
+    return { status: 404, body: { error: "unexpected_path" } };
+  });
+}
+
+async function pollApproved(session) {
+  const begin = await session.callMulti("loginFlow.begin", [null, { accountId: ACCOUNT }], { accountId: ACCOUNT });
+  const got = await session.callMulti("loginFlow.poll", [null, { accountId: ACCOUNT }, begin], { accountId: ACCOUNT });
+  assert.equal(got.state, "approved");
+  return got.session;
+}
+
+test("loginFlow enterprise: accounts list sole-type picks ent-edu, commit stores it and forward sends enterprise headers", async () => {
+  const upstream = await enterpriseUpstream(
+    { uid: "u-wb-login", nickname: "Edu Tester", type: "enterprise" },
+    [
+      { uid: "u-wb-login", enterpriseId: "ent-edu", enterpriseName: "WorkBuddy 教育公益版", type: "enterprise" },
+      { uid: "someone-else", enterpriseId: "ent-other", enterpriseName: "Other Org", type: "enterprise" },
+    ],
+  );
+  try {
+    await withPlugin({ nowMs: NOW, config: loginConfig(upstream), store: { [ACCOUNT]: {} } }, async (session) => {
+      const sess = await pollApproved(session);
+      assert.equal(sess.enterpriseId, "ent-edu");
+      assert.equal(sess.enterpriseName, "WorkBuddy 教育公益版");
+      const accountsReq = upstream.requests.find((r) => r.url.startsWith("/v2/plugin/accounts"));
+      assert.ok(accountsReq, "accounts list must be called for enterprise login without enterpriseId in who");
+      assert.equal(header(accountsReq, "authorization"), `Bearer ${ACCESS_TOKEN}`);
+      assert.ok(header(accountsReq, "x-domain").length > 0);
+      const key = await session.callMulti("loginFlow.commit", [null, { accountId: ACCOUNT }, sess], { accountId: ACCOUNT });
+      assert.equal(key, `session:provider:${ACCOUNT}`);
+      const stored = await session.storeGet(`session:provider:${ACCOUNT}`, ACCOUNT);
+      assert.equal(stored.enterpriseId, "ent-edu");
+      assert.equal(stored.enterpriseName, "WorkBuddy 教育公益版");
+      await session.call("forward", { model: "balanced-model", stream: false, accountId: ACCOUNT, messages: [{ role: "user", content: "hi" }] }, { accountId: ACCOUNT });
+      const chatReq = upstream.requests.find((r) => r.url === "/v2/chat/completions");
+      assert.ok(chatReq, "forward must reach chat upstream");
+      assert.equal(header(chatReq, "x-enterprise-id"), "ent-edu");
+      assert.equal(header(chatReq, "x-tenant-id"), "ent-edu");
+    });
+  } finally {
+    await upstream.close();
+  }
+});
+
+test("loginFlow enterprise: who with enterpriseId+name skips accounts list", async () => {
+  const upstream = await enterpriseUpstream(
+    { uid: "u-wb-login", nickname: "Direct Tester", type: "enterprise", enterpriseId: "ent-direct", enterpriseName: "Direct Org" },
+    [],
+  );
+  try {
+    await withPlugin({ nowMs: NOW, config: loginConfig(upstream), store: { [ACCOUNT]: {} } }, async (session) => {
+      const sess = await pollApproved(session);
+      assert.equal(sess.enterpriseId, "ent-direct");
+      assert.equal(sess.enterpriseName, "Direct Org");
+      assert.ok(!upstream.requests.some((r) => r.url.startsWith("/v2/plugin/accounts")), "must not call accounts list when who already names the enterprise");
+    });
+  } finally {
+    await upstream.close();
+  }
+});
+
+test("loginFlow enterprise: no uid anywhere must not pick an enterprise from the accounts list", async () => {
+  const upstream = await enterpriseUpstream(
+    { nickname: "No Uid Tester", type: "enterprise" },
+    [{ enterpriseId: "ent-nouid", enterpriseName: "No Uid Org", type: "enterprise" }],
+  );
+  try {
+    await withPlugin({ nowMs: NOW, config: loginConfig(upstream), store: { [ACCOUNT]: {} } }, async (session) => {
+      const sess = await pollApproved(session);
+      assert.equal(sess.enterpriseId, undefined, "empty uid must never match accounts-list entries that also lack uid");
+    });
+  } finally {
+    await upstream.close();
+  }
+});
+test("loginFlow personal: no accounts list call and no enterprise headers on forward", async () => {
+  const upstream = await enterpriseUpstream(
+    { uid: "u-wb-login", nickname: "Personal Tester", type: "personal" },
+    [{ uid: "u-wb-login", enterpriseId: "ent-should-not-pick", enterpriseName: "Nope", type: "enterprise" }],
+  );
+  try {
+    await withPlugin({ nowMs: NOW, config: loginConfig(upstream), store: { [ACCOUNT]: {} } }, async (session) => {
+      const sess = await pollApproved(session);
+      assert.equal(sess.enterpriseId, undefined);
+      assert.ok(!upstream.requests.some((r) => r.url.startsWith("/v2/plugin/accounts")), "personal login must not call accounts list");
+      await session.callMulti("loginFlow.commit", [null, { accountId: ACCOUNT }, sess], { accountId: ACCOUNT });
+      await session.call("forward", { model: "balanced-model", stream: false, accountId: ACCOUNT, messages: [{ role: "user", content: "hi" }] }, { accountId: ACCOUNT });
+      const chatReq = upstream.requests.find((r) => r.url === "/v2/chat/completions");
+      assert.ok(chatReq);
+      assert.equal(header(chatReq, "x-enterprise-id"), "");
+      assert.equal(header(chatReq, "x-tenant-id"), "");
+    });
   } finally {
     await upstream.close();
   }

@@ -38,12 +38,12 @@ AGENTFACADE_PLUGIN_TEST_BIN=/path/to/agentfacade-plugin-test npm test
 
 | 键 | 默认 | 用途 |
 | --- | --- | --- |
-| `WORKBUDDY_GLOBAL_BASE` | `https://www.workbuddy.ai` | 国际区登录 / 刷新端点根 |
+| `WORKBUDDY_GLOBAL_BASE` | `https://www.workbuddy.ai` | 国际区登录 / 刷新 / 配置 / 聊天 / 账本端点根 |
 | `WORKBUDDY_GLOBAL_ORIGIN` | `https://www.codebuddy.ai` | 国际区 origin |
-| `WORKBUDDY_CN_BASE` | `https://www.workbuddy.cn` | 中国区端点根（global 插件不读） |
+| `WORKBUDDY_CN_BASE` | `https://copilot.tencent.com` | 中国区端点根（global 插件不读） |
 | `WORKBUDDY_CN_ORIGIN` | `https://www.codebuddy.cn` | 中国区 origin（global 插件不读） |
-| `WORKBUDDY_CHAT_BASE` | 空（走会话域名 / 区域默认域） | 聊天、账本、目录抓取的统一基址 |
-| `WORKBUDDY_VERSION` | `5.8.3` | 桌面端版本号（UA 与 `X-IDE-Version`） |
+| `WORKBUDDY_CHAT_BASE` | 空（企业云托管域走 `https://<domain>`，否则区域站点端点） | 聊天、账本、目录抓取、刷新、账号列表的统一基址（最高优先） |
+| `WORKBUDDY_VERSION` | 空（按区默认：global app `5.12.5` / CLI `2.181.0`；cn app `5.13.2` / CLI `2.185.0`，本插件只用 global 口径） | 桌面端版本号覆写（UA 与 `X-IDE-Version`），非法形回落本区默认 |
 | `WORKBUDDY_AUTH_PLATFORM` | `workbuddy` | 登录 start 的 `platform` 参数 |
 | `WORKBUDDY_LOGIN_POLL_MS` | `3000` | 每轮登录 poll 前的等待（真实 `host.sleep`） |
 | `WORKBUDDY_LOGIN_TIMEOUT_MS` | `600000` | 登录票据有效期（10 分钟） |
@@ -52,7 +52,16 @@ AGENTFACADE_PLUGIN_TEST_BIN=/path/to/agentfacade-plugin-test npm test
 
 `cfgNumber` 对空串/非法值回落代码默认值（不是 `Number("") === 0`）。测试文件包括：
 
-- `test/manifest.e2e.mjs`：manifest、allowlist、能力面、global 无中国区兜底表、独立仓库根
+企业账号（教育公益版等）：登录成功后按登录页所选账号经 `/v2/plugin/login/account` 与
+`/v2/plugin/accounts` 挑定企业，落库 `enterpriseId` / `enterpriseName`；聊天、账本、签到、
+目录抓取与刷新请求带同值 `X-Enterprise-Id` / `X-Tenant-Id`。会话 domain 命中企业云托管域
+（`*.sso.copilot.tencent.com` / `*.copilot.qq.com` / `*.sso.codebuddy.cn`，IOA 两域除外）时
+请求基址走 `https://<domain>`。企业额度在个人账本无 packages 时读企业用量接口。
+主 UA 为 CLI 全形 `WorkBuddy/<app> <appName>/<app> CLI/<cli>`，登录类请求保持
+`WorkBuddy/<app>` 形；`custom:` / `custom-local:` 模型请求不带 `X-Private-Data` 与
+`X-Agent-Intent`。国际区 glm-5.3 / glm-5.2 的 vision 在兜底表与远程解析后强制 false。
+
+- `test/manifest.e2e.mjs`：manifest、allowlist（含企业通配域）、能力面、global 兜底表 16 个模型、独立仓库根
   不跨插件 import 的静态守卫；
 - `test/login.e2e.mjs`：浏览器登录 `begin → poll pending（host.sleep）→ approved → commit`、
   `expired` / `failed` / 错误脱敏、默认超时回落、区域固定为 global；

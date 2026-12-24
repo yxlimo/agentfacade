@@ -275,3 +275,63 @@ test("quotaProbe: upstream 500 maps to unknown", async () => {
     await upstream.close();
   }
 });
+
+test("quotaProbe enterprise: summary without packages falls back to enterprise usage with enterprise headers", async () => {
+  const upstream = await startFakeUpstream(async (req) => {
+    if (req.method === "POST" && req.url === "/billing/meter/get-user-resource-summary") {
+      return { status: 200, body: { data: { TotalCredits: 0, SubscriptionPackageName: "", IsPaidUser: false, CreditGroups: [], Packages: [] } } };
+    }
+    if (req.method === "POST" && req.url === "/v2/billing/meter/get-enterprise-user-usage") {
+      return { status: 200, body: { data: { limitNum: 1000, credit: 250 } } };
+    }
+    return { status: 404, body: { error: "unexpected_path" } };
+  });
+  try {
+    await withPlugin(
+      {
+        nowMs: NOW,
+        store: { [ACCOUNT]: { [`session:provider:${ACCOUNT}`]: seedSession({ enterpriseId: "ent-edu", enterpriseName: "WorkBuddy 教育公益版" }) } },
+        config: { WORKBUDDY_CHAT_BASE: upstream.url },
+      },
+      async (session) => {
+        const health = await session.call("health", { accountId: ACCOUNT }, { accountId: ACCOUNT });
+        assert.equal(health.resources.state, "ok");
+        assert.equal(health.resources.value.total, 1000);
+        assert.deepEqual(health.resources.value.groups, [
+          { kind: "credits", name: "WorkBuddy 教育公益版", total: 1000, remaining: 750, used: 250, packages: 0 },
+        ]);
+        const entReq = upstream.requests.find((r) => r.url === "/v2/billing/meter/get-enterprise-user-usage");
+        assert.ok(entReq, "enterprise usage endpoint must be called when summary has no packages");
+        assert.equal(header(entReq, "x-enterprise-id"), "ent-edu");
+        assert.equal(header(entReq, "x-tenant-id"), "ent-edu");
+        const probe = await session.call("quotaProbe", { accountId: ACCOUNT }, { accountId: ACCOUNT });
+        assert.equal(probe.state, "ok");
+        assert.equal(probe.views[0].balance.total, 1000);
+        assert.equal(probe.views[0].balance.used, 250);
+      },
+    );
+  } finally {
+    await upstream.close();
+  }
+});
+
+test("quotaProbe personal: summary without packages does not call enterprise usage", async () => {
+  const upstream = await startFakeUpstream(async (req) => {
+    if (req.method === "POST" && req.url === "/billing/meter/get-user-resource-summary") {
+      return { status: 200, body: { data: { TotalCredits: 0, SubscriptionPackageName: "免费版", IsPaidUser: false, CreditGroups: [], Packages: [] } } };
+    }
+    return { status: 404, body: { error: "unexpected_path" } };
+  });
+  try {
+    await withPlugin(
+      { nowMs: NOW, store: { [ACCOUNT]: { [`session:provider:${ACCOUNT}`]: seedSession() } }, config: { WORKBUDDY_CHAT_BASE: upstream.url } },
+      async (session) => {
+        const probe = await session.call("quotaProbe", { accountId: ACCOUNT }, { accountId: ACCOUNT });
+        assert.equal(probe.state, "no_quota");
+        assert.ok(!upstream.requests.some((r) => r.url.includes("get-enterprise-user-usage")), "personal account must not call enterprise usage");
+      },
+    );
+  } finally {
+    await upstream.close();
+  }
+});

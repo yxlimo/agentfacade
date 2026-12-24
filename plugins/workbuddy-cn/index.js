@@ -53,8 +53,12 @@ export const manifest = {
   regions: ["cn"],
   // TS kind.ts policies。
   policies: ["single", "fallback"],
-  defaultBaseUrl: "https://www.workbuddy.cn",
+  defaultBaseUrl: "https://copilot.tencent.com",
   allowedHosts: [
+    "copilot.tencent.com",
+    "*.copilot.qq.com",
+    "*.sso.copilot.tencent.com",
+    "*.sso.codebuddy.cn",
     "www.workbuddy.cn",
     "www.codebuddy.cn",
   ],
@@ -153,7 +157,7 @@ export const manifest = {
 // ---------------------------------------------------------------------------
 
 const ENDPOINT_DEFAULTS = {
-  cn: { base: "https://www.workbuddy.cn", origin: "https://www.codebuddy.cn" },
+  cn: { base: "https://copilot.tencent.com", origin: "https://www.codebuddy.cn" },
   global: { base: "https://www.workbuddy.ai", origin: "https://www.codebuddy.ai" },
 };
 const AUTH_STATE_PATH = "/v2/plugin/auth/state"; // auth/endpoints.ts
@@ -167,7 +171,10 @@ const PACKAGES_PATH = "/billing/meter/get-user-resource-free-packages"; // resou
 const GROWTH = "/v2/activity/growth"; // api.ts GROWTH
 const LOGIN_PENDING = 11217; // auth/shared.ts
 const DEFAULT_AUTH_PLATFORM = "workbuddy"; // auth/shared.ts（WORKBUDDY_AUTH_PLATFORM）
-const DEFAULT_DESKTOP_VERSION = "5.8.3"; // auth/shared.ts DESKTOP_VERSION_CN（WORKBUDDY_VERSION）
+const APP_VERSIONS = { cn: "5.13.2", global: "5.12.5" }; // 上游最新协议（WORKBUDDY_VERSION 覆写优先）
+const CLI_VERSIONS = { cn: "2.185.0", global: "2.181.0" };
+const APP_NAMES = { cn: "WorkBuddy", global: "workbuddy-ai" };
+const DEFAULT_DESKTOP_VERSION = "5.13.2"; // 兼容旧引用名；按区取值见 APP_VERSIONS
 const DEFAULT_REFRESH_BUFFER_MS = 24 * 3600 * 1000; // auth/shared.ts（WORKBUDDY_REFRESH_BUFFER_MS）
 const DEFAULT_POLL_INTERVAL_MS = 3000; // auth/shared.ts POLL_INTERVAL_MS（WORKBUDDY_LOGIN_POLL_MS）
 const DEFAULT_LOGIN_TIMEOUT_MS = 10 * 60 * 1000; // auth/shared.ts（WORKBUDDY_LOGIN_TIMEOUT_MS）
@@ -217,7 +224,7 @@ const CN_CATALOG_ROWS = [
   { id: "deepseek-v3-1", name: "DeepSeek-V3.1", credits: 0.52, contextWindow: 96000, maxOutputTokens: 32000, vision: true, tools: true, reasoning: false, onlyReasoning: false, efforts: [], defaultEffort: "", canDisableThinking: null },
   { id: "deepseek-v4-flash", name: "Deepseek-V4-Flash", credits: 0.17, contextWindow: 1000000, maxOutputTokens: 50000, vision: true, tools: true, reasoning: true, onlyReasoning: false, efforts: ["high", "xhigh"], defaultEffort: "high", canDisableThinking: true },
   { id: "deepseek-v4-pro", name: "DeepSeek-V4-Pro", credits: 0.51, contextWindow: 1000000, maxOutputTokens: 128000, vision: true, tools: true, reasoning: true, onlyReasoning: false, efforts: ["high", "xhigh"], defaultEffort: "high", canDisableThinking: true },
-  { id: "deepseek-v4.1-flash", name: "DeepSeek-V4.1-Flash", credits: 0.11, contextWindow: 1000000, maxOutputTokens: 128000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: ["low", "high", "max"], defaultEffort: "high", canDisableThinking: true },
+  { id: "deepseek-v4.1-flash", name: "DeepSeek-V4.1-Flash", credits: 0.11, contextWindow: 1000000, maxOutputTokens: 128000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: ["none", "low", "high", "max"], defaultEffort: "high", canDisableThinking: true },
   { id: "fast-model", name: "快速", credits: 0.15, contextWindow: 300000, maxOutputTokens: 48000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: [], defaultEffort: "medium", canDisableThinking: null },
   { id: "glm-4.6", name: "GLM-4.6", credits: 0.23, contextWindow: 168000, maxOutputTokens: 32000, vision: true, tools: true, reasoning: true, onlyReasoning: false, efforts: [], defaultEffort: "", canDisableThinking: null },
   { id: "glm-4.6v", name: "GLM-4.6V", credits: 0.11, contextWindow: 128000, maxOutputTokens: 32000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: [], defaultEffort: "", canDisableThinking: null },
@@ -242,6 +249,14 @@ const CN_CATALOG_ROWS = [
   { id: "minimax-m3.1-flash", name: "MiniMax-M3.1-Flash", credits: 0.08, contextWindow: 1000000, maxOutputTokens: 128000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "max", canDisableThinking: false },
   { id: "space-bunny", name: "Space-Bunny", credits: 0.08, contextWindow: 1000000, maxOutputTokens: 128000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "max", canDisableThinking: false },
   { id: "step-5-preview", name: "Step-5-Preview", credits: 0.33, contextWindow: 1000000, maxOutputTokens: 64000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: ["low", "medium", "high"], defaultEffort: "high", canDisableThinking: false },
+  { id: "auto", name: "Auto", credits: null, contextWindow: 168000, maxOutputTokens: 8192, vision: true, tools: true, reasoning: false, onlyReasoning: false, efforts: [], defaultEffort: "", canDisableThinking: null },
+  { id: "hy4-preview-f", name: "Hy4 preview", credits: null, contextWindow: 1000000, maxOutputTokens: 8192, vision: true, tools: true, reasoning: true, onlyReasoning: false, efforts: ["high"], defaultEffort: "high", canDisableThinking: null },
+  { id: "glm-5v-turbo", name: "GLM-5v-Turbo", credits: null, contextWindow: 200000, maxOutputTokens: 8192, vision: true, tools: true, reasoning: false, onlyReasoning: false, efforts: [], defaultEffort: "", canDisableThinking: null },
+  { id: "kimi-k3.1-pro-highspeed", name: "kimi-k3.1-pro-highspeed", credits: null, contextWindow: 1000000, maxOutputTokens: 32000, vision: true, tools: true, reasoning: true, onlyReasoning: false, efforts: ["low", "high", "max"], defaultEffort: "high", canDisableThinking: null },
+  { id: "kimi-k2.7", name: "Kimi-K2.7-Code", credits: null, contextWindow: 256000, maxOutputTokens: 8192, vision: true, tools: true, reasoning: false, onlyReasoning: false, efforts: [], defaultEffort: "", canDisableThinking: null },
+  { id: "kimi-k2.6", name: "Kimi-K2.6", credits: null, contextWindow: 256000, maxOutputTokens: 8192, vision: true, tools: true, reasoning: false, onlyReasoning: false, efforts: [], defaultEffort: "", canDisableThinking: null },
+  { id: "minimax-m3", name: "MiniMax-M3", credits: null, contextWindow: 512000, maxOutputTokens: 8192, vision: true, tools: true, reasoning: false, onlyReasoning: false, efforts: [], defaultEffort: "", canDisableThinking: null },
+  { id: "deepseek-v4.1-flash-sg", name: "deepseek-v4.1-flash-sg", credits: 0.03, contextWindow: 1000000, maxOutputTokens: 128000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: ["none", "low", "high", "max"], defaultEffort: "high", canDisableThinking: true },
 ];
 
 // TS models.ts loadBundledCnCatalog 的行映射（读不到 cn-catalog.json 时回空表——
@@ -261,6 +276,41 @@ const CN_MODELS = CN_CATALOG_ROWS.map((row) => ({
   canDisableThinking: typeof row.canDisableThinking === "boolean" ? row.canDisableThinking : null,
 }));
 const CN_BY_ID = new Map(CN_MODELS.map((m) => [m.id, m]));
+
+// 国际区兜底表（上游 AI_MODELS 元组 [id, name, context, efforts?, maxOutput?]；
+// credits 按上游捕获的 /v3/config 回填，仅兜底，远程刷新会覆盖，未捕获置 null）。
+const GLOBAL_MODELS = [
+  ["default-model", "Default", 176000, undefined, 24000, null],
+  ["fast-model", "Fast", 200000, undefined, 32000, 0.34],
+  ["balanced-model", "Balanced", 256000, undefined, undefined, null],
+  ["primary-model", "Primary", 272000, undefined, 72000, 3.31],
+  ["deep-model", "Deep", 176000, undefined, undefined, null],
+  ["gpt-5.5", "GPT-5.5", 1000000, undefined, undefined, null],
+  ["gpt-5.4", "GPT-5.4", 272000, undefined, undefined, null],
+  ["gpt-5.3-codex", "GPT-5.3-Codex", 272000, undefined, undefined, null],
+  ["gemini-3.1-pro", "Gemini-3.1-Pro", 400000, undefined, undefined, null],
+  ["gemini-3.5-flash", "Gemini-3.5-Flash", 1000000, undefined, 65536, 0.99],
+  ["glm-5.3", "GLM-5.3", 1000000, ["low", "high", "max"], undefined, null],
+  ["glm-5.2", "GLM-5.2", 1000000, ["high", "xhigh"], 48000, 0.79],
+  ["hy3", "Hy3", 192000, ["low", "high"], 64000, 0],
+  ["kimi-k3", "Kimi-K3", 1000000, undefined, 32000, 1.62],
+  ["kimi-k2.6", "Kimi-K2.6", 256000, undefined, undefined, null],
+  ["minimax-m3", "MiniMax-M3", 512000, undefined, undefined, null],
+].map(([id, name, context, efforts, maxOutput, credits]) => ({
+  id,
+  display_name: name,
+  credits: typeof credits === "number" ? credits : null,
+  context: context || 200000,
+  maxOutput: maxOutput || 8192,
+  // 国际区 glm-5.3/glm-5.2 实测吞图：vision 强制 false（与其 config supportsImages:true 相反，上游实测）。
+  vision: id === "glm-5.3" || id === "glm-5.2" ? false : true,
+  tools: true,
+  reasoning: Array.isArray(efforts) && efforts.length > 0,
+  onlyReasoning: false,
+  efforts: Array.isArray(efforts) ? [...efforts] : [],
+  canDisableThinking: null,
+}));
+const GLOBAL_BY_ID = new Map(GLOBAL_MODELS.map((m) => [m.id, m]));
 
 // TS models.ts：非对话模型与已知坏模型（glm-5.1 实测恒拒 11133）。
 const NON_CHAT_PREFIXES = ["codewise-", "completion-"];
@@ -595,8 +645,42 @@ async function endpointsOf(host, region) {
     origin: bareHost(await cfgString(host, "WORKBUDDY_CN_ORIGIN", ENDPOINT_DEFAULTS.cn.origin)),
   };
 }
-async function desktopVersionOf(host) {
-  return cfgString(host, "WORKBUDDY_VERSION", DEFAULT_DESKTOP_VERSION);
+async function desktopVersionOf(host, region) {
+  const r = regionFrom(region ?? pluginRegion);
+  const override = (await cfgGet(host, "WORKBUDDY_VERSION")).trim();
+  // 覆写优先；非法形（空白/不可见形）回落本区默认，合法非空串照旧放行。
+  if (override && /^[0-9A-Za-z][0-9A-Za-z.\-+]*$/.test(override)) return override;
+  return APP_VERSIONS[r];
+}
+function cliVersionOf(region) {
+  return CLI_VERSIONS[regionFrom(region ?? pluginRegion)];
+}
+function appNameOf(region) {
+  return APP_NAMES[regionFrom(region ?? pluginRegion)];
+}
+// 主 UA（chat / 目录抓取 CLI 全形）：WorkBuddy/<app> <appName>/<app> CLI/<cli>
+async function mainUserAgentOf(host, region) {
+  const r = regionFrom(region ?? pluginRegion);
+  const app = await desktopVersionOf(host, r);
+  return `WorkBuddy/${app} ${appNameOf(r)}/${app} CLI/${cliVersionOf(r)}`;
+}
+function enterpriseHeadersOf(session) {
+  const id = String(session?.enterpriseId ?? "").trim();
+  return id ? { "X-Enterprise-Id": id, "X-Tenant-Id": id } : {};
+}
+// 企业云托管域 → https://<domain>；IOA 集排除（上游实测这两域不走企业路由）。
+const IOA_DOMAINS = new Set(["tencent.sso.copilot.tencent.com", "tencent.sso.codebuddy.cn"]);
+function endpointOfCloud(domain) {
+  const d = String(domain ?? "").trim().toLowerCase();
+  if (!d || IOA_DOMAINS.has(d)) return null;
+  if (
+    /^[a-z0-9-]+\.sso\.copilot\.tencent\.com$/.test(d) ||
+    /^[a-z0-9-]+\.copilot\.qq\.com$/.test(d) ||
+    /^[a-z0-9-]+\.sso\.codebuddy\.cn$/.test(d)
+  ) {
+    return `https://${d}`;
+  }
+  return null;
 }
 // host.http.fetch 的响应面：真宿主回 {status, headers, body}，既有插件桩回 {status, headers, bodyText}。
 // 两面都认（bodyText 优先——既有插件已按此读，真宿主侧由其桩/集成层对齐）。
@@ -816,6 +900,8 @@ function credentialOf(host, session) {
     refreshedAtMs: num(session.refreshedAtMs),
     uid: String(session.uid ?? ""),
     domain: String(session.domain ?? ""),
+    enterpriseId: String(session.enterpriseId ?? ""),
+    enterpriseName: String(session.enterpriseName ?? ""),
   };
 }
 // TS auth/session.ts loginHint（含 clearHint 的恢复路径；插件面文案见偏离条 16）。
@@ -927,8 +1013,8 @@ async function deriveDeviceIdOf(host, uid) {
 // ---------------------------------------------------------------------------
 // 身份头（TS auth/http.ts 的平移；头序与拼法照 TS，值面随机源走宿主）
 // ---------------------------------------------------------------------------
-async function authHeadersOf(host) {
-  const version = await desktopVersionOf(host);
+async function authHeadersOf(host, region) {
+  const version = await desktopVersionOf(host, region);
   return {
     "Content-Type": "application/json",
     Accept: "application/json, text/plain, */*",
@@ -956,6 +1042,7 @@ async function accountHeadersOf(host, session, opts = {}) {
     "X-User-Id": session.uid || "anonymous",
     "X-Domain": session.domain,
     ...(deviceId ? { "X-Device-Id": deviceId } : {}),
+    ...enterpriseHeadersOf(session),
   };
   return headers;
 }
@@ -970,7 +1057,8 @@ async function acpConnectionIdForOf(host, conversationId) {
 }
 // TS chatHeaders：桌面端重建后的全套头（buildVlmGatewayHeaders + applyGatewayHeaders + trace 家族）。
 async function chatHeadersOf(host, session, opts = {}) {
-  const version = await desktopVersionOf(host);
+  const region = regionFrom(opts.region ?? session?.region ?? pluginRegion);
+  const version = await desktopVersionOf(host, region);
   const trace = await randomHexOf(host, 16);
   const span = await randomHexOf(host, 8);
   const parentSpan = await randomHexOf(host, 8);
@@ -978,18 +1066,16 @@ async function chatHeadersOf(host, session, opts = {}) {
   const requestId = await uuidv4Of(host);
   const conversationId = opts.conversationId ?? (await uuidv7Of(host));
   const turnRequestId = opts.turnRequestId ?? (await uuidv7HexOf(host));
-  return {
+  const headers = {
     ...(session.uid ? { "X-User-Id": session.uid } : {}),
-    ...(session.enterpriseId
-      ? { "X-Enterprise-Id": session.enterpriseId, "X-Tenant-Id": session.enterpriseId }
-      : {}),
+    ...enterpriseHeadersOf(session),
     ...(session.domain ? { "X-Domain": session.domain } : {}),
     "X-Product": "SaaS",
     "X-IDE-Type": "WorkBuddy",
     "X-IDE-Name": "WorkBuddy",
     "X-IDE-Version": version,
     "X-Private-Data": "true",
-    "User-Agent": `WorkBuddy/${version} WorkBuddy/${version}`,
+    "User-Agent": await mainUserAgentOf(host, region),
     Accept: "application/json",
     "Content-Type": "application/json",
     "x-requested-with": "XMLHttpRequest",
@@ -1000,6 +1086,8 @@ async function chatHeadersOf(host, session, opts = {}) {
     "X-Request-ID": requestId,
     "X-Agent-Intent": "craft",
     "X-Agent-Purpose": "conversation",
+    "X-Agent-Type": "main",
+    "X-Agent-Runtime": "local-agent",
     "x-codebuddy-request": "1",
     traceparent: `00-${trace}-${span}-01`,
     b3: `${trace}-${span}-1-${await randomHexOf(host, 8)}`,
@@ -1011,22 +1099,30 @@ async function chatHeadersOf(host, session, opts = {}) {
     "Accept-Encoding": "identity",
     Authorization: `Bearer ${session.accessToken}`,
   };
+  const modelId = String(opts.model ?? opts.modelId ?? "");
+  if (modelId.startsWith("custom:") || modelId.startsWith("custom-local:")) {
+    delete headers["X-Private-Data"];
+    delete headers["X-Agent-Intent"];
+  }
+  return headers;
 }
 // TS auth/http.ts chatBase：WORKBUDDY_CHAT_BASE 覆写优先，否则会话域名（或区默认域）。
 async function chatBaseOf(host, session, region) {
   const override = bareHost(await cfgString(host, "WORKBUDDY_CHAT_BASE", ""));
   if (override) return override;
+  const cloud = endpointOfCloud(session?.domain);
+  if (cloud) return cloud;
   const eps = await endpointsOf(host, regionFrom(session?.region ?? region));
-  const hostPart = session?.domain || eps.base.replace(/^https?:\/\//, "");
-  return `https://${hostPart}`;
+  return eps.base;
 }
 // TS api.ts apiBase：账号自身 API 的根（覆写时 accountHost 为 null 不警告——插件面无此警告面）。
 async function apiBaseOf(host, session, region) {
   const override = bareHost(await cfgString(host, "WORKBUDDY_CHAT_BASE", ""));
   if (override) return override;
-  const hostPart =
-    session?.domain || (regionFrom(region) === "global" ? "www.workbuddy.ai" : "www.workbuddy.cn");
-  return `https://${hostPart}`;
+  const cloud = endpointOfCloud(session?.domain);
+  if (cloud) return cloud;
+  const eps = await endpointsOf(host, regionFrom(session?.region ?? region));
+  return eps.base;
 }
 
 // TS auth/http.ts requestJson：解析答复体，非 JSON 落 {raw: 前 300 字}。
@@ -1178,6 +1274,38 @@ async function fetchResourcesProbe(host, accountId, regionHint) {
       packagesData = null;
     }
   }
+  // 企业额度：个人 summary 无 packages 且是企业账号时，读企业用量接口（失败静默维持现状）。
+  if (!codes.length && String(session.enterpriseId ?? "").trim()) {
+    try {
+      const ent = await call("/v2/billing/meter/get-enterprise-user-usage", {});
+      if (ent && ent.status === 200) {
+        const ed = dataOf(ent.body);
+        if (ed && (ed.limitNum !== undefined || ed.credit !== undefined)) {
+          const limit = num(ed.limitNum);
+          const usedAmt = num(ed.credit);
+          const remainingAmt = Math.max(0, limit - usedAmt);
+          return vendorOk(host, {
+            total: limit,
+            plan: String(ed.SubscriptionPackageName ?? ed.enterpriseName ?? session.enterpriseName ?? ""),
+            paid: ed.IsPaidUser === true,
+            groups: [
+              {
+                kind: "credits",
+                name: String(session.enterpriseName ?? "") || "企业额度",
+                total: limit,
+                remaining: remainingAmt,
+                used: usedAmt,
+                packages: 0,
+              },
+            ],
+            lots: [],
+          });
+        }
+      }
+    } catch {
+      // 读不到则维持个人账本现状，不报错。
+    }
+  }
   return vendorOk(host, parseResourcesOf(data, packagesData));
 }
 // health 钩子（TS health.ts WorkBuddySnapshotEntry 的写入形 {credits, resources}）。
@@ -1280,6 +1408,15 @@ function isChatModel(id) {
 function workBuddyFallbackModels() {
   return CN_MODELS.filter((m) => isChatModel(m.id) && !BROKEN_MODELS.has(m.id));
 }
+function workbuddyGlobalFallbackModels() {
+  return GLOBAL_MODELS.filter((m) => isChatModel(m.id) && !BROKEN_MODELS.has(m.id));
+}
+function fallbackModelsOf(region) {
+  return regionFrom(region) === "global" ? workbuddyGlobalFallbackModels() : workBuddyFallbackModels();
+}
+function fallbackByIdOf(region) {
+  return regionFrom(region) === "global" ? GLOBAL_BY_ID : CN_BY_ID;
+}
 function workbuddyLabelOf(m) {
   if (m.credits === null) return m.display_name;
   const rate = m.credits === 0 ? "免费" : `${m.credits}×`;
@@ -1299,17 +1436,110 @@ function parseReasoningOf(reasoning) {
 }
 // TS models.ts parseCredits："x0.51 credits" → 0.51；空串是「没说」不是 0。
 function parseCreditsOf(raw) {
-  const text = String(raw ?? "")
-    .trim()
-    .replace(/^x/, "")
-    .replace(/\s*credits\s*$/, "")
-    .trim();
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : undefined;
+  let text = String(raw ?? "").trim();
+  if (!text) return undefined;
+  text = text.replace(/\s*credits\s*$/i, "").trim();
+  text = text.replace(/^x/i, "").replace(/x\s*$/i, "").trim();
   if (!text) return undefined;
   const n = Number(text);
   return Number.isFinite(n) ? n : undefined;
 }
+const creditsOf = parseCreditsOf;
+const REASONING_EFFORT_ORDER = ["low", "medium", "high", "xhigh", "max"];
+// 上游 OFF_TAKEN 实测：这两 id 即使 onlyReasoning 也带 none 档。
+const OFF_TAKEN_MODELS = new Set(["deepseek-v4.1-flash", "deepseek-v4.1-flash-sg"]);
+function effortsOf(item) {
+  const reasoning = item?.reasoning && typeof item.reasoning === "object" ? item.reasoning : {};
+  let base = [];
+  if (Array.isArray(reasoning.supportedEfforts) && reasoning.supportedEfforts.length) {
+    base = reasoning.supportedEfforts.map((v) => String(v).trim()).filter(Boolean);
+  } else if (item?.supportsReasoning === true) {
+    base = ["low", "high", "max"];
+    const fixed = typeof reasoning.effort === "string" ? reasoning.effort.trim().toLowerCase() : "";
+    if (fixed && REASONING_EFFORT_ORDER.includes(fixed) && !base.includes(fixed)) base.push(fixed);
+    base.sort((a, b) => REASONING_EFFORT_ORDER.indexOf(a) - REASONING_EFFORT_ORDER.indexOf(b));
+  }
+  const id = String(item?.id ?? "");
+  const canDisable = reasoning.canDisableThinking;
+  const noneWanted = (canDisable !== false && !item?.onlyReasoning && (base.length > 0 || item?.supportsReasoning === true)) || OFF_TAKEN_MODELS.has(id);
+  if (noneWanted && !base.includes("none")) {
+    base = ["none", ...base];
+  }
+  return base;
+}
+function modelMetaOf(item) {
+  const entry = {};
+  if (typeof item.name === "string" && item.name.trim()) entry.display_name = item.name;
+  const credits = creditsOf(item.credits);
+  if (credits !== undefined) entry.credits = credits;
+  const context = item.maxInputTokens ?? item.contextWindow?.defaultLength;
+  if (typeof context === "number") entry.context = context;
+  if (typeof item.maxOutputTokens === "number") entry.maxOutput = item.maxOutputTokens;
+  if (typeof item.supportsImages === "boolean") entry.vision = item.supportsImages;
+  // 国际区 glm-5.3/glm-5.2 vision 强制 false（上游实测国际区吞图）；国内不强制。
+  if (pluginRegion === "global" && (item.id === "glm-5.3" || item.id === "glm-5.2")) entry.vision = false;
+  if (typeof item.supportsToolCall === "boolean") entry.tools = item.supportsToolCall;
+  if (typeof item.supportsReasoning === "boolean") entry.reasoning = item.supportsReasoning;
+  if (typeof item.onlyReasoning === "boolean") entry.onlyReasoning = item.onlyReasoning;
+  const efforts = effortsOf(item);
+  if (efforts.length) entry.efforts = efforts;
+  const reasoning = item.reasoning && typeof item.reasoning === "object" ? item.reasoning : {};
+  const chosen = reasoning.defaultEffort ?? reasoning.effort;
+  if (typeof chosen === "string" && chosen.trim() && efforts.includes(chosen.trim())) {
+    entry.defaultEffort = chosen.trim();
+  }
+  if (typeof reasoning.canDisableThinking === "boolean") entry.canDisableThinking = reasoning.canDisableThinking;
+  if (typeof item.temperature === "number") entry.temperature = item.temperature;
+  const topP = item.topP ?? item.top_p;
+  if (typeof topP === "number") entry.topP = topP;
+  return entry;
+}
+// 上游 priceOf：折扣命中时整日折扣取折后价（rateWas=原价，只存内部行）；按小时折扣恒全价绝不免费。
+function applyPromotionsOf(meta, promotions, nowMs) {
+  if (!Array.isArray(promotions) || !promotions.length) return;
+  const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+  for (const [id, entry] of Object.entries(meta)) {
+    const base = entry.credits;
+    const hits = promotions.filter((p) => {
+      if (!p || typeof p !== "object") return false;
+      if (p.kind !== "discount") return false;
+      if (!Array.isArray(p.modelIds) || !p.modelIds.includes(id)) return false;
+      if (p.enabled === false) return false;
+      const sched = p.schedule && typeof p.schedule === "object" ? p.schedule : null;
+      const fromRaw = sched?.validFrom ?? p.validFrom;
+      const untilRaw = sched?.validUntil ?? p.validUntil;
+      const from = fromRaw !== undefined && fromRaw !== null ? Date.parse(fromRaw) : NaN;
+      const until = untilRaw !== undefined && untilRaw !== null ? Date.parse(untilRaw) : NaN;
+      if (Number.isFinite(from) && now < from) return false;
+      if (Number.isFinite(until) && now >= until) return false;
+      return true;
+    });
+    if (!hits.length) continue;
+    if (hits.some((p) => Array.isArray(p.schedule?.daily) && p.schedule.daily.length)) {
+      // 按小时折扣：价格=base（全价）；base 缺失则无价，不写 credits。
+      if (base === undefined) delete entry.credits;
+      continue;
+    }
+    let best;
+    for (const p of hits) {
+      let cand;
+      const discRaw = p.discount?.discountedCredits ?? p.discountedCredits;
+      if (discRaw !== undefined && discRaw !== null && String(discRaw).trim() !== "") {
+        cand = creditsOf(String(discRaw).replace(/x\s*$/i, ""));
+      }
+      const factorRaw = p.discount?.factor ?? p.factor;
+      if (cand === undefined && typeof factorRaw === "number" && base !== undefined) cand = factorRaw * base;
+      if (cand !== undefined && (best === undefined || cand < best)) best = cand;
+    }
+    if (best !== undefined) {
+      entry.credits = best;
+      if (base !== undefined && base > best) entry.rateWas = base;
+    }
+  }
+}
 // TS models.ts parseRemoteCatalog：ids 在 agents[].models 最长那一份，meta 全文 walk。
-function parseRemoteCatalogOf(payload) {
+function parseRemoteCatalogOf(payload, nowMs) {
   if (!payload || typeof payload !== "object") return null;
   const data = payload.data ?? payload;
   const agents = Array.isArray(data?.agents) ? data.agents : [];
@@ -1318,14 +1548,14 @@ function parseRemoteCatalogOf(payload) {
     .map((a) => a.models)
     .filter((l) => l.length);
   const best = [...lists].sort((a, b) => b.length - a.length)[0];
-  if (!best?.length) return null;
   const ids = [];
   const seen = new Set();
-  for (const id of best) {
+  for (const id of best ?? []) {
     if (typeof id !== "string" || seen.has(id)) continue;
     seen.add(id);
     ids.push(id);
   }
+  const hasCli = ids.length > 0;
   const meta = {};
   const walk = (node) => {
     if (Array.isArray(node)) {
@@ -1338,31 +1568,26 @@ function parseRemoteCatalogOf(payload) {
       for (const item of models) {
         const id = String(item.id ?? "").trim();
         if (!id) continue;
-        const entry = { ...(meta[id] ?? {}) };
-        if (typeof item.name === "string" && item.name.trim()) entry.display_name = item.name;
-        const credits = parseCreditsOf(item.credits);
-        if (credits !== undefined) entry.credits = credits;
-        const context = item.maxInputTokens ?? item.contextWindow?.defaultLength;
-        if (typeof context === "number") entry.context = context;
-        if (typeof item.maxOutputTokens === "number") entry.maxOutput = item.maxOutputTokens;
-        if (typeof item.supportsImages === "boolean") entry.vision = item.supportsImages;
-        if (typeof item.supportsToolCall === "boolean") entry.tools = item.supportsToolCall;
-        if (typeof item.supportsReasoning === "boolean") entry.reasoning = item.supportsReasoning;
-        if (typeof item.onlyReasoning === "boolean") entry.onlyReasoning = item.onlyReasoning;
-        const thinking = parseReasoningOf(item.reasoning);
-        if (thinking.efforts !== undefined) entry.efforts = thinking.efforts;
-        if (thinking.defaultEffort !== undefined) entry.defaultEffort = thinking.defaultEffort;
-        if (thinking.canDisableThinking !== undefined) entry.canDisableThinking = thinking.canDisableThinking;
-        if (typeof item.temperature === "number") entry.temperature = item.temperature;
-        const topP = item.topP ?? item.top_p;
-        if (typeof topP === "number") entry.topP = topP;
-        meta[id] = entry;
+        meta[id] = { ...(meta[id] ?? {}), ...modelMetaOf(item) };
       }
     }
     for (const value of Object.values(node)) walk(value);
   };
   walk(payload);
-  return { ids, meta };
+  applyPromotionsOf(meta, data?.modelPromotions ?? payload?.modelPromotions, Number.isFinite(nowMs) ? nowMs : Date.now());
+  // custom: 模型（/v3/config 顶层 models[] 对象里、不在 cli agent 列表者）追加在列表后。
+  const customIds = [];
+  const topModels = Array.isArray(data?.models) ? data.models : [];
+  for (const item of topModels) {
+    if (!item || typeof item !== "object") continue;
+    const id = String(item.id ?? "").trim();
+    if (!id.startsWith("custom:") || seen.has(id)) continue;
+    seen.add(id);
+    customIds.push(id);
+    ids.push(id);
+  }
+  if (!hasCli && !customIds.length) return null;
+  return { ids, meta, hasCli, customIds };
 }
 function withoutUndefinedOf(entry) {
   const out = {};
@@ -1372,16 +1597,18 @@ function withoutUndefinedOf(entry) {
   return out;
 }
 // TS models.ts mergeWorkBuddyCatalog：表里有的留全字段（上游只覆盖真说了的），没有的按缺省补。
-function mergeCatalogOf(ids, meta = {}) {
+function mergeCatalogOf(ids, meta = {}, region) {
+  const byId = fallbackByIdOf(region ?? pluginRegion);
+  const r = regionFrom(region ?? pluginRegion);
   const out = [];
   const seen = new Set();
   for (const id of ids) {
     if (!id || seen.has(id)) continue;
     seen.add(id);
-    const known = CN_BY_ID.get(id);
+    const known = byId.get(id);
     const extra = withoutUndefinedOf(meta[id] ?? {});
     if (!known) {
-      out.push({
+      const entry = {
         id,
         display_name: extra.display_name ?? id,
         credits: extra.credits ?? null,
@@ -1396,15 +1623,20 @@ function mergeCatalogOf(ids, meta = {}) {
         ...(extra.canDisableThinking !== undefined ? { canDisableThinking: extra.canDisableThinking } : {}),
         ...(extra.temperature !== undefined ? { temperature: extra.temperature } : {}),
         ...(extra.topP !== undefined ? { topP: extra.topP } : {}),
-      });
+        ...(extra.rateWas !== undefined ? { rateWas: extra.rateWas } : {}),
+      };
+      if (r === "global" && (id === "glm-5.3" || id === "glm-5.2")) entry.vision = false;
+      out.push(entry);
       continue;
     }
-    out.push({ ...known, ...extra, id, display_name: extra.display_name ?? known.display_name });
+    const merged = { ...known, ...extra, id, display_name: extra.display_name ?? known.display_name };
+    if (r === "global" && (id === "glm-5.3" || id === "glm-5.2")) merged.vision = false;
+    out.push(merged);
   }
   return out;
 }
 // TS models.ts curateCatalog：裁掉非对话/别名/坏模型，extra（实测能答的表内模型）同门进。
-function curateCatalogOf(remote, extra = []) {
+function curateCatalogOf(remote, extra = [], region) {
   const out = [];
   const seen = new Set();
   for (const id of [...remote.ids, ...extra]) {
@@ -1414,7 +1646,7 @@ function curateCatalogOf(remote, extra = []) {
     seen.add(id);
     out.push(id);
   }
-  return mergeCatalogOf(out, remote.meta);
+  return mergeCatalogOf(out, remote.meta, region);
 }
 // TS models.ts EFFORT_LEVELS + clampEffort（向下钳；无档位表时 xhigh/max 落 high）。
 const EFFORT_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"];
@@ -1424,6 +1656,7 @@ function clampEffort(requested, supported) {
   if (!supported.length) {
     return wanted === "max" || wanted === "xhigh" ? "high" : wanted;
   }
+  if (wanted === "none") return supported.includes("none") ? "none" : supported[0];
   const order = EFFORT_LEVELS;
   const index = order.indexOf(wanted);
   if (index < 0) return supported[0];
@@ -1432,20 +1665,26 @@ function clampEffort(requested, supported) {
   }
   return supported[0];
 }
-// 内存目录表，一区一份（TS models.ts workbuddyModelsByRegion）。
 const catalogByRegion = new Map();
 function workbuddyModelListOf(region) {
-  return catalogByRegion.get(region) ?? (region === "cn" ? workBuddyFallbackModels() : []);
+  return catalogByRegion.get(region) ?? fallbackModelsOf(region);
 }
 function setWorkbuddyModelListOf(models, region) {
   catalogByRegion.set(region, models);
 }
-// TS models.ts workbuddyPublishList：cn 以引导表为序（抓到的只纠字段），global 原样发布抓到的。
+// 发布序：cn 兜底表序优先、表外新模型按抓到序追加在其后（BROKEN/非 chat 仍裁）；global 抓到发布、抓不到回落兜底。
 function publishListOf(region) {
-  const fetched = workbuddyModelListOf(region);
-  if (region !== "cn") return fetched;
+  const r = regionFrom(region);
+  const fetched = workbuddyModelListOf(r);
+  const fallback = fallbackModelsOf(r);
+  if (r !== "cn") return fetched.length ? fetched : fallback;
   const fetchedById = new Map(fetched.map((model) => [model.id, model]));
-  return workBuddyFallbackModels().map((model) => fetchedById.get(model.id) ?? model);
+  const fallbackIds = new Set(fallback.map((m) => m.id));
+  const head = fallback.map((model) => fetchedById.get(model.id) ?? model);
+  const tail = fetched.filter(
+    (m) => !fallbackIds.has(m.id) && isChatModel(m.id) && !BROKEN_MODELS.has(m.id),
+  );
+  return [...head, ...tail];
 }
 // TS models.ts workbuddyCatalogModels → CatalogModel 形。
 function catalogModelsOf(models) {
@@ -1456,7 +1695,7 @@ function catalogModelsOf(models) {
     toolCall: m.tools,
     contextWindow: m.context,
     maxOutputTokens: m.maxOutput,
-    ...(m.efforts.length ? { effortOptions: [...m.efforts] } : {}),
+    ...(Array.isArray(m.efforts) && m.efforts.length ? { effortOptions: [...m.efforts] } : {}),
     ...(m.credits === null ? {} : { credits: m.credits }),
   }));
 }
@@ -1474,7 +1713,6 @@ async function writeStoredCatalogOf(host, models, region, at) {
   setWorkbuddyModelListOf(models, region);
   return { models, at: when };
 }
-// TS transport.ts fetchWorkBuddyCatalog：库里不旧直接用；抓不到回库里那份（旧不作废）。
 async function fetchCatalogOf(host, accountId, regionHint, opts = {}) {
   const region = regionFrom(regionHint);
   const stored = await readStoredCatalogOf(host, region);
@@ -1485,13 +1723,51 @@ async function fetchCatalogOf(host, accountId, regionHint, opts = {}) {
     if (!session) return stored?.models ?? null;
     const base = await chatBaseOf(host, session, region);
     const r = await host.http.fetch(`${base}${CONFIG_PATH}`, {
-      headers: { ...(await chatHeadersOf(host, session)), "Content-Type": "application/json" },
+      headers: { ...(await chatHeadersOf(host, session, { region })), "Content-Type": "application/json" },
     });
     if (!respOk(r)) return stored?.models ?? null;
-    const remote = parseRemoteCatalogOf(parseJson(respText(r)));
+    const remote = parseRemoteCatalogOf(parseJson(respText(r)), nowOf(host));
     if (!remote) return stored?.models ?? null;
-    const models = curateCatalogOf(remote, region === "cn" ? workBuddyFallbackModels().map((m) => m.id) : []);
+    let models;
+    if (!remote.hasCli) {
+      // 无 cli agent 模型但有 custom: 发布 = 本区兜底表 + custom。
+      const fbIds = fallbackModelsOf(region).map((m) => m.id);
+      models = mergeCatalogOf([...fbIds, ...remote.customIds], remote.meta, region).filter(
+        (m) => isChatModel(m.id) && !BROKEN_MODELS.has(m.id),
+      );
+    } else {
+      models = curateCatalogOf(remote, region === "cn" ? workBuddyFallbackModels().map((m) => m.id) : [], region);
+    }
     if (!models.length) return stored?.models ?? null;
+    // 企业账号再拉 console 企业模型表里的 custom:（失败静默保持计划模型）。
+    if (String(session.enterpriseId ?? "").trim()) {
+      try {
+        const entId = encodeURIComponent(String(session.enterpriseId));
+        const cr = await host.http.fetch(`${base}/console/enterprises/${entId}/config/models`, {
+          headers: { ...(await accountHeadersOf(host, session)), ...enterpriseHeadersOf(session) },
+        });
+        if (respOk(cr)) {
+          const cbody = parseJson(respText(cr));
+          const carr = Array.isArray(dataOf(cbody)) ? dataOf(cbody) : Array.isArray(cbody?.data?.models) ? cbody.data.models : [];
+          const cmeta = {};
+          const cids = [];
+          for (const item of carr) {
+            if (!item || typeof item !== "object") continue;
+            const cid = String(item.id ?? "").trim();
+            if (!cid.startsWith("custom:")) continue;
+            cmeta[cid] = modelMetaOf(item);
+            cids.push(cid);
+          }
+          const have = new Set(models.map((m) => m.id));
+          const extraModels = mergeCatalogOf(cids.filter((id) => !have.has(id)), cmeta, region).filter(
+            (m) => isChatModel(m.id) && !BROKEN_MODELS.has(m.id),
+          );
+          models = [...models, ...extraModels];
+        }
+      } catch {
+        // 静默：保持已计划模型。
+      }
+    }
     await writeStoredCatalogOf(host, models, region);
     return models;
   } catch {
@@ -2074,7 +2350,7 @@ export async function forward(req, emit) {
   const url = `${await chatBaseOf(host, session, region)}${CHAT_PATH}`;
   const bodyText = JSON.stringify(payload);
   for (let attempt = 1; ; attempt++) {
-    const headers = await chatHeadersOf(host, session, { conversationId });
+    const headers = await chatHeadersOf(host, session, { conversationId, region, model });
     let res;
     try {
       res = await host.http.fetch(url, { method: "POST", headers, body: bodyText });
@@ -2170,14 +2446,16 @@ export async function refreshSession(accountRef) {
   const bufferMs = await cfgNumber(host, "WORKBUDDY_REFRESH_BUFFER_MS", DEFAULT_REFRESH_BUFFER_MS);
   if (num(session.expiresAtMs) - nowOf(host) > bufferMs) return session;
   const region = regionFrom(session.region ?? regionHint);
-  const base = await endpointsOf(host, region);
-  const res = await requestJsonOf(host, `${base.base}${REFRESH_PATH}`, {
+  const eps = await endpointsOf(host, region);
+  const refreshBase = (await chatBaseOf(host, session, region)) || eps.base;
+  const res = await requestJsonOf(host, `${refreshBase}${REFRESH_PATH}`, {
     method: "POST",
     headers: {
-      ...(await authHeadersOf(host)),
+      ...(await authHeadersOf(host, region)),
       "X-Refresh-Token": String(session.refreshToken ?? ""),
       "X-Auth-Refresh-Source": "plugin",
-      "X-Domain": hostOf(base.base),
+      "X-Domain": hostOf(refreshBase),
+      ...enterpriseHeadersOf(session),
     },
     body: "{}",
   });
@@ -2214,7 +2492,7 @@ async function startLoginOf(host, accountId, region) {
   const platform = await cfgString(host, "WORKBUDDY_AUTH_PLATFORM", DEFAULT_AUTH_PLATFORM);
   const start = await requestJsonOf(host, `${eps.base}${AUTH_STATE_PATH}?platform=${platform}`, {
     method: "POST",
-    headers: await authHeadersOf(host),
+    headers: await authHeadersOf(host, region),
     body: "{}",
   });
   const state = start.body?.data?.state;
@@ -2227,7 +2505,52 @@ async function startLoginOf(host, accountId, region) {
     );
   }
   const timeoutMs = await cfgNumber(host, "WORKBUDDY_LOGIN_TIMEOUT_MS", DEFAULT_LOGIN_TIMEOUT_MS);
-  return { state: String(state), authUrl: String(authUrl), expiresAtMs: nowOf(host) + timeoutMs };
+  let finalAuthUrl = String(authUrl);
+  const appVersion = await desktopVersionOf(host, region);
+  const appendParam = (url, name, value) => `${url}${url.includes("?") ? "&" : "?"}${name}=${encodeURIComponent(value)}`;
+  if (!/[?&]version=/.test(finalAuthUrl)) finalAuthUrl = appendParam(finalAuthUrl, "version", appVersion);
+  if (!/[?&]loginSessionId=/.test(finalAuthUrl)) {
+    finalAuthUrl = appendParam(finalAuthUrl, "loginSessionId", await randomHexOf(host, 16));
+  }
+  return { state: String(state), authUrl: finalAuthUrl, expiresAtMs: nowOf(host) + timeoutMs };
+}
+// 企业账号挑拣（上游 enterpriseOf 逐字逻辑）：who 已带名直用；否则查账号列表按 own/type/lastLogin/mine sole 挑；失败回落 {id:own,name:""} 不挂登录。
+async function enterpriseOfWho(host, eps, token, domain, who, uidHint) {
+  const own = String(who?.enterpriseId ?? "").trim();
+  const type = String(who?.type ?? "").trim().toLowerCase();
+  if (!own && (!type || type === "personal")) return null;
+  if (own && who?.enterpriseName) return { id: own, name: String(who.enterpriseName) };
+  const fallback = own ? { id: own, name: "" } : null;
+  // UID 为空不进列表匹配：条目自身无 uid 时空串会全匹配，可能误挑他人企业。
+  const uid = String(uidHint ?? who?.uid ?? "");
+  if (!uid) return fallback;
+  try {
+    const listBase = endpointOfCloud(domain) ?? eps.base;
+    const res = await requestJsonOf(host, `${listBase}/v2/plugin/accounts`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${token}`, "X-Domain": domain },
+    });
+    if (res.status !== 200) return fallback;
+    const data = dataOf(res.body);
+    const list = Array.isArray(data) ? data : Array.isArray(data?.accounts) ? data.accounts : Array.isArray(data?.list) ? data.list : [];
+    const eye = (e) => String(e?.enterpriseId ?? "").trim();
+    const mine = list.filter((e) => e && String(e.uid ?? e.userId ?? "") && String(e.uid ?? e.userId ?? "") === uid && eye(e));
+    if (!mine.length) return fallback;
+    if (own) {
+      const hit = mine.find((e) => eye(e) === own);
+      return hit ? { id: own, name: String(hit.enterpriseName ?? "") } : fallback;
+    }
+    if (type) {
+      const sameType = mine.filter((e) => String(e.type ?? "").trim().toLowerCase() === type);
+      if (sameType.length === 1) return { id: eye(sameType[0]), name: String(sameType[0].enterpriseName ?? "") };
+    }
+    const lastLogin = mine.filter((e) => e.lastLogin === true);
+    if (lastLogin.length === 1) return { id: eye(lastLogin[0]), name: String(lastLogin[0].enterpriseName ?? "") };
+    if (mine.length === 1) return { id: eye(mine[0]), name: String(mine[0].enterpriseName ?? "") };
+    return null;
+  } catch {
+    return fallback;
+  }
 }
 // pollLoginOf 一次只做一轮：最多等一个 pollIntervalMs（真实 host.sleep），向上游问
 // 一轮，返回 {state:"pending"} / {state:"approved", session} / {state:"failed", message}
@@ -2243,7 +2566,7 @@ async function pollLoginOf(host, accountId, region, state, deadlineMs) {
   if (nowOf(host) >= deadline) return expired;
   const poll = await requestJsonOf(host, `${eps.base}${AUTH_TOKEN_PATH}?state=${encodeURIComponent(state)}`, {
     method: "GET",
-    headers: await authHeadersOf(host),
+    headers: await authHeadersOf(host, region),
   });
   const code = poll.body?.code;
   if (code === LOGIN_PENDING) {
@@ -2261,16 +2584,29 @@ async function pollLoginOf(host, accountId, region, state, deadlineMs) {
   let domain = eps.base.replace(/^https?:\/\//, "");
   let expiresAt = normalizeEpochMs(data.expiresAt);
   if (data.domain) domain = String(data.domain);
-  const uid = jwtUid(token);
   let nickname = "";
+  let who = {};
+  let enterprise = null;
   try {
     const profile = await requestJsonOf(host, `${eps.base}${LOGIN_ACCOUNT_PATH}?state=${encodeURIComponent(state)}`, {
       method: "GET",
-      headers: { ...(await authHeadersOf(host)), Authorization: `Bearer ${token}` },
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "X-Domain": domain,
+        "X-No-User-Id": "true",
+        "X-No-Enterprise-Id": "true",
+      },
     });
-    nickname = String(profile.body?.data?.nickname ?? "");
+    who = profile.body?.data ?? {};
+    nickname = String(who.nickname ?? "");
   } catch {
     // 资料是锦上添花，不是必需。
+  }
+  const uid = jwtUid(token) || String(who?.uid ?? "");
+  try {
+    enterprise = await enterpriseOfWho(host, eps, token, domain, who, uid);
+  } catch {
+    enterprise = null;
   }
   const now = nowOf(host);
   void accountId;
@@ -2288,6 +2624,8 @@ async function pollLoginOf(host, accountId, region, state, deadlineMs) {
       refreshExpiresAtMs: now + 30 * 24 * 3600 * 1000,
       loginAtMs: now,
       refreshedAtMs: now,
+      ...(enterprise?.id ? { enterpriseId: enterprise.id } : {}),
+      ...(enterprise?.name ? { enterpriseName: enterprise.name } : {}),
     },
   };
 }

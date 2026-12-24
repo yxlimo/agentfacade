@@ -177,12 +177,12 @@ test("startup.afterLogin: refreshes the catalog then runs benefits", async () =>
       },
       async (session) => {
         const out = await session.call("startup.afterLogin", { accountId: ACCOUNT }, { accountId: ACCOUNT });
-        assert.equal(out.catalogModels, 33);
+        assert.equal(out.catalogModels, 41);
         assert.equal(out.benefits.ok, true);
         assert.equal(out.benefits.credits, 2);
         const models = await session.call("models", { region: "global" });
-        assert.equal(models.length, 32);
-        assert.ok(!models.some((m) => m.id === "new-model"));
+        assert.equal(models.length, 41);
+        assert.ok(models.some((m) => m.id === "new-model"), "fetched out-of-table model is published at the tail");
       },
     );
   } finally {

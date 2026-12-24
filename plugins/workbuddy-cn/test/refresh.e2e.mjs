@@ -85,7 +85,7 @@ test("refreshSession: near-expiry session rotates tokens and persists generation
         assert.equal(header(req, "x-refresh-token"), REFRESH_TOKEN);
         assert.equal(header(req, "x-auth-refresh-source"), "plugin");
         assert.equal(header(req, "x-domain"), new URL(upstream.url).host);
-        assert.equal(header(req, "user-agent"), "WorkBuddy/5.8.3");
+        assert.equal(header(req, "user-agent"), "WorkBuddy/5.13.2");
         assert.equal(header(req, "x-no-authorization"), "true");
         assert.equal(req.body, "{}");
 

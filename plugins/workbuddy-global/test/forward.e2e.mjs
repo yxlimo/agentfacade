@@ -118,11 +118,13 @@ test("forward: success sends WorkBuddy chat request and returns upstream status"
         assert.equal(header(req, "x-product"), "SaaS");
         assert.equal(header(req, "x-ide-type"), "WorkBuddy");
         assert.equal(header(req, "x-ide-name"), "WorkBuddy");
-        assert.equal(header(req, "x-ide-version"), "5.8.3");
-        assert.equal(header(req, "user-agent"), "WorkBuddy/5.8.3 WorkBuddy/5.8.3");
+        assert.equal(header(req, "x-ide-version"), "5.12.5");
+        assert.equal(header(req, "user-agent"), "WorkBuddy/5.12.5 workbuddy-ai/5.12.5 CLI/2.181.0");
         assert.equal(header(req, "accept-encoding"), "identity");
         assert.equal(header(req, "x-agent-intent"), "craft");
         assert.equal(header(req, "x-agent-purpose"), "conversation");
+        assert.equal(header(req, "x-agent-type"), "main");
+        assert.equal(header(req, "x-agent-runtime"), "local-agent");
         assert.equal(header(req, "x-codebuddy-request"), "1");
         assert.equal(header(req, "x-requested-with"), "XMLHttpRequest");
         assert.equal(header(req, "accept"), "application/json");
@@ -516,4 +518,35 @@ test("forwardStream/translate: thinking, tool calls, stop and usage frames", asy
     assert.ok(!logs.includes(ACCESS_TOKEN));
     assert.ok(!logs.includes(REFRESH_TOKEN));
   });
+});
+
+test("forward: custom: and custom-local: requests drop X-Private-Data and X-Agent-Intent", async () => {
+  const upstream = await startFakeUpstream(async (req) => {
+    if (req.method === "POST" && req.url === "/v2/chat/completions") {
+      return { status: 200, headers: { "content-type": "text/event-stream" }, body: OK_SSE };
+    }
+    return { status: 404, body: { error: "unexpected_path" } };
+  });
+  try {
+    await withPlugin(
+      { nowMs: NOW, store: { [ACCOUNT]: { [`session:provider:${ACCOUNT}`]: seedSession() } }, config: configFor(upstream) },
+      async (session) => {
+        for (const model of ["custom:mine", "custom-local:mine"]) {
+          await session.call("forward", { model, stream: false, accountId: ACCOUNT, messages: [{ role: "user", content: "hi" }] }, { accountId: ACCOUNT });
+        }
+        const customReqs = upstream.requests.filter((r) => r.url === "/v2/chat/completions");
+        assert.equal(customReqs.length, 2);
+        for (const req of customReqs) {
+          assert.equal(header(req, "x-private-data"), "", `${req.body} must not carry X-Private-Data`);
+          assert.equal(header(req, "x-agent-intent"), "");
+          assert.equal(header(req, "x-agent-type"), "main");
+          assert.equal(header(req, "x-agent-runtime"), "local-agent");
+        }
+        assert.equal(parseJsonBody(customReqs[0]).model, "custom:mine");
+        assert.equal(parseJsonBody(customReqs[1]).model, "custom-local:mine");
+      },
+    );
+  } finally {
+    await upstream.close();
+  }
 });

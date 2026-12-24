@@ -19,6 +19,10 @@ export const manifest = {
   policies: ["single", "fallback"],
   defaultBaseUrl: "https://www.workbuddy.ai",
   allowedHosts: [
+    "copilot.tencent.com",
+    "*.copilot.qq.com",
+    "*.sso.copilot.tencent.com",
+    "*.sso.codebuddy.cn",
     "www.workbuddy.ai",
     "www.codebuddy.ai",
   ],
