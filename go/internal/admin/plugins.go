@@ -392,10 +392,9 @@ func (s *service) SetPluginState(
 			Plugin:  s.pluginToProto(ctx, row, nil),
 		}), nil
 	}
-	// The switch landed in the plugin table; sync the provider catalogue so
-	// a webSearch plugin's provider row exists (or stays stored-but-invisible
-	// when turned off) before the panel or dispatch reads it.
-	s.syncWebToolProvidersAfterPluginChange(ctx, id)
+	// Plugin state changes never write provider rows: a webSearch plugin's
+	// provider appears in the template catalogue only while the plugin is
+	// active, and any added row stays stored but invisible while it is off.
 	platforms, _ := st.ListPlatforms(ctx)
 	return connect.NewResponse(&adminv1.SetPluginStateResponse{
 		Ok:     true,

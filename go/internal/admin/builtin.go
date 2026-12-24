@@ -60,12 +60,11 @@ func SeedBuiltinWebTools(ctx context.Context, st BuiltinSeedStore) error {
 	if err := st.SetPluginRowState(ctx, WebToolsPluginID, "active"); err != nil {
 		return fmt.Errorf("admin: activate builtin plugin %s: %w", WebToolsPluginID, err)
 	}
-	// The provider catalogue sync deliberately does not run here: it must
-	// wait until the plugin scan has registered every plugin, otherwise a
-	// legacy enabled list naming only plugin providers would be filtered
-	// against the built-in catalogue and deleted before the plugin ids were
-	// known. cmd/server runs the deferred sync after registration instead
-	// (SeedWebToolProviderCatalogueAtStartup).
+	// Provider rows are not seeded here on purpose: the added-rows seed and
+	// the legacy migration ran once inside store.Migrate, and plugin
+	// registration never materialises catalogue rows. cmd/server still runs
+	// the retained startup hook (SeedWebToolProviderCatalogueAtStartup)
+	// after registration, which writes nothing.
 	// Legacy cleanup: older builds seeded a builtin MCP server row for the
 	// web tools. Web capabilities are not MCP servers, so delete those rows
 	// rather than letting them appear in any MCP listing.

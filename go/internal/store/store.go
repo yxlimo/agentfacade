@@ -31,7 +31,7 @@ var schemaSQL string
 // TS's schemaVersion/setSchemaVersion idiom (migrate-platforms.ts): the
 // version only ever moves up, and a second Migrate is a no-op for tables
 // (IF NOT EXISTS) and never rewrites an already-set version downwards.
-const SchemaVersion = 1
+const SchemaVersion = 2
 
 // Store wraps the single SQLite connection.
 type Store struct {
@@ -80,11 +80,8 @@ func (s *Store) Migrate(ctx context.Context) error {
 	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
 		return fmt.Errorf("store: read schema version: %w", err)
 	}
-	if v < SchemaVersion {
-		if _, err := s.db.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", SchemaVersion)); err != nil {
-			return fmt.Errorf("store: write schema version: %w", err)
-		}
-	}
+	// The version stamp lands after the v2 web-tool-provider migration at the
+	// end of this function, so a crash mid-migration re-runs it idempotently.
 	if err := s.migratePlatformPluginIDs(ctx); err != nil {
 		return fmt.Errorf("store: migrate platform plugin_ids column: %w", err)
 	}
@@ -107,6 +104,16 @@ func (s *Store) Migrate(ctx context.Context) error {
 	}
 	if err := s.ensureColumn(ctx, "aggregate_target", "target_model TEXT NOT NULL DEFAULT ''"); err != nil {
 		return fmt.Errorf("store: migrate aggregate_target target_model column: %w", err)
+	}
+	if v < 2 {
+		if err := s.migrateWebToolProviderRows(ctx, v == 0); err != nil {
+			return fmt.Errorf("store: migrate web_tool_provider added-rows v2: %w", err)
+		}
+	}
+	if v < SchemaVersion {
+		if _, err := s.db.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", SchemaVersion)); err != nil {
+			return fmt.Errorf("store: write schema version: %w", err)
+		}
 	}
 	return nil
 }

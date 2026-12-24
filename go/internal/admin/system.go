@@ -64,7 +64,8 @@ type systemStore interface {
 	// Web tool provider panel state lives in its own table; these are the
 	// only faces allowed to read and write enabled/aggregate/order.
 	ListWebToolProviders(ctx context.Context) ([]store.WebToolProviderRow, error)
-	SyncWebToolProviders(ctx context.Context, seeds []store.WebToolProviderSeed, legacyConfigKeys []string) ([]store.WebToolProviderRow, error)
+	InsertWebToolProvider(ctx context.Context, id string) (bool, error)
+	RemoveWebToolProvider(ctx context.Context, id string) (bool, error)
 	SetWebToolProviderStates(ctx context.Context, rows []store.WebToolProviderRow) error
 }
 

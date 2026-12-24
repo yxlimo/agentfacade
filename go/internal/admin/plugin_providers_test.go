@@ -143,12 +143,14 @@ func TestPluginSearchProviderDirectoryAndConfigProjection(t *testing.T) {
 	}
 	svc, _ := seedSearchPluginSvc(t, stub)
 
-	provider := webToolProviderByID(listWebToolProviders(t, svc), "synth-search")
-	if provider == nil {
-		t.Fatal("synth-search missing from ListWebToolProviders while its plugin is active")
+	// An active plugin provider is a template, not a row: it shows in the
+	// template catalogue with its label, but not in the added list until
+	// the user adds it.
+	if tpl := webToolProviderTemplateByID(listWebToolProviderTemplates(t, svc), "synth-search"); tpl == nil || tpl.GetLabel() != "Synth Search" {
+		t.Fatalf("synth-search template = %+v, want present with label Synth Search", tpl)
 	}
-	if provider.GetLabel() != "Synth Search" || provider.GetEnabled() {
-		t.Fatalf("synth-search provider = %+v, want label Synth Search disabled", provider)
+	if provider := webToolProviderByID(listWebToolProviders(t, svc), "synth-search"); provider != nil {
+		t.Fatalf("synth-search listed before being added: %+v", provider)
 	}
 
 	items := configByKey(listConfigItems(t, svc))
@@ -185,10 +187,10 @@ func TestPluginSearchProviderDirectoryAndConfigProjection(t *testing.T) {
 	}
 
 	// Enabling the provider through the directory works like a built-in.
-	setWebToolProviderState(t, svc, "synth-search", boolPtr(true), nil)
+	addWebToolProvider(t, svc, "synth-search")
 	enabled := webToolProviderByID(listWebToolProviders(t, svc), "synth-search")
 	if enabled == nil || !enabled.GetEnabled() || enabled.GetOrder() != 7 {
-		t.Fatalf("synth-search after enable = %+v, want enabled order 7 behind the six keyless defaults", enabled)
+		t.Fatalf("synth-search after add = %+v, want enabled order 7 behind the six keyless defaults", enabled)
 	}
 
 	// Active-only projection: flipping the registry state off (the row
@@ -200,6 +202,9 @@ func TestPluginSearchProviderDirectoryAndConfigProjection(t *testing.T) {
 	}
 	if p := webToolProviderByID(listWebToolProviders(t, svc), "synth-search"); p != nil {
 		t.Fatalf("synth-search still listed while the plugin is not active: %+v", p)
+	}
+	if tpl := webToolProviderTemplateByID(listWebToolProviderTemplates(t, svc), "synth-search"); tpl != nil {
+		t.Fatalf("synth-search still a template while the plugin is not active: %+v", tpl)
 	}
 	stub.active["synthplugin"] = true
 	if _, present := configByKey(listConfigItems(t, svc))["SYNTH_API_KEY"]; !present {
@@ -247,18 +252,18 @@ func TestSetPluginStateRejectsBuiltinProviderConflict(t *testing.T) {
 		t.Fatalf("WARN log missing plugin/provider ids: %q", logBuf.String())
 	}
 
-	providers := listWebToolProviders(t, svc)
+	templates := listWebToolProviderTemplates(t, svc)
 	count := 0
-	for _, p := range providers {
-		if p.GetId() == "tavily" {
+	for _, tpl := range templates {
+		if tpl.GetId() == "tavily" {
 			count++
-			if p.GetLabel() == "Fake Tavily" {
-				t.Fatalf("plugin provider overrode the built-in tavily row: %+v", p)
+			if tpl.GetLabel() == "Fake Tavily" {
+				t.Fatalf("plugin provider overrode the built-in tavily template: %+v", tpl)
 			}
 		}
 	}
 	if count != 1 {
-		t.Fatalf("tavily rows = %d, want exactly the built-in one", count)
+		t.Fatalf("tavily templates = %d, want exactly the built-in one", count)
 	}
 	builtinLabel := ""
 	for _, d := range webaccess.SearchProviderDescriptors() {
@@ -266,8 +271,11 @@ func TestSetPluginStateRejectsBuiltinProviderConflict(t *testing.T) {
 			builtinLabel = d.Label
 		}
 	}
-	if got := webToolProviderByID(providers, "tavily"); got == nil || got.GetLabel() != builtinLabel {
-		t.Fatalf("tavily label = %+v, want built-in label %q", got, builtinLabel)
+	if got := webToolProviderTemplateByID(templates, "tavily"); got == nil || got.GetLabel() != builtinLabel {
+		t.Fatalf("tavily template = %+v, want built-in label %q", got, builtinLabel)
+	}
+	if got := webToolProviderByID(listWebToolProviders(t, svc), "tavily"); got != nil {
+		t.Fatalf("tavily listed as added after the refused enable: %+v", got)
 	}
 }
 
@@ -305,17 +313,20 @@ func TestSetPluginStateRejectsPluginProviderConflict(t *testing.T) {
 	if err != nil || !found || row.State != "off" {
 		t.Fatalf("secondplugin row = %+v found=%v err=%v, want off", row, found, err)
 	}
-	providers := listWebToolProviders(t, svc)
+	templates := listWebToolProviderTemplates(t, svc)
 	count := 0
-	for _, p := range providers {
-		if p.GetId() == "synth-search" {
+	for _, tpl := range templates {
+		if tpl.GetId() == "synth-search" {
 			count++
-			if p.GetLabel() != "First Search" {
-				t.Fatalf("synth-search label = %q, want the first plugin's label", p.GetLabel())
+			if tpl.GetLabel() != "First Search" {
+				t.Fatalf("synth-search label = %q, want the first plugin's label", tpl.GetLabel())
 			}
 		}
 	}
 	if count != 1 {
-		t.Fatalf("synth-search rows = %d, want exactly one", count)
+		t.Fatalf("synth-search templates = %d, want exactly one", count)
+	}
+	if got := webToolProviderByID(listWebToolProviders(t, svc), "synth-search"); got != nil {
+		t.Fatalf("synth-search listed as added after the refused enable: %+v", got)
 	}
 }

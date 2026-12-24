@@ -249,14 +249,13 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 	// Published（平台 id + 每个完整模型名 → 该平台账号 Targets），
 	// 启动轮询再刷新。失败只打 WARN（SeedCatalogAtStartup 内部记）。
 	svc.SeedCatalogAtStartup(context.Background())
-	// First complete web-search provider catalogue sync: plugin scan and
-	// registration above are done, so the catalogue covers built-ins plus
-	// every registered plugin and legacy config state migrates by plugin
-	// id. A failure only logs here; dispatch then fails closed on the
-	// still-empty table instead of serving the offline defaults.
+	// Retained startup hook after plugin scan and registration. The
+	// one-time added-rows migration (fresh defaults, placeholder cleanup,
+	// legacy config) already ran inside Migrate above, so this writes no
+	// provider rows; it stays as the post-registration checkpoint.
 	if st != nil {
 		if err := svc.SeedWebToolProviderCatalogueAtStartup(context.Background()); err != nil {
-			log.Warn("web tool provider catalogue seed failed; search fails closed until a sync succeeds", "error", err.Error())
+			log.Warn("web tool provider startup hook failed", "error", err.Error())
 		}
 	}
 	adminPath, adminHandler := admin.NewServerForService(svc)
