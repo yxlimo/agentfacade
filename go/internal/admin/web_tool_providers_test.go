@@ -723,8 +723,8 @@ func TestWebToolProvidersEmptyEnvStillUsesTableDefaults(t *testing.T) {
 func TestSearchProvidersKeyAbsentAfterStartupSeed(t *testing.T) {
 	svc, st := seedConfigSvc(t)
 	ctx := context.Background()
-	if err := SeedBuiltinWebTools(ctx, st); err != nil {
-		t.Fatalf("SeedBuiltinWebTools: %v", err)
+	if err := CleanupLegacyBuiltinWebTools(ctx, st); err != nil {
+		t.Fatalf("CleanupLegacyBuiltinWebTools: %v", err)
 	}
 	// The retained startup hook runs after plugin scan and registration in
 	// cmd/server and writes no provider rows; drive it directly here.

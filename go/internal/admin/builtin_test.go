@@ -13,43 +13,33 @@ import (
 	"agentfacade/internal/store"
 )
 
-func TestSeedBuiltinWebToolsAndAdminGuards(t *testing.T) {
+// TestCleanupLegacyBuiltinWebToolsAndListPlugins pins that the retired
+// web-tools pseudo-plugin is removed from old installs and never reappears
+// in ListPlugins, while real plugins and MCP servers survive untouched
+func TestCleanupLegacyBuiltinWebToolsAndListPlugins(t *testing.T) {
 	svc, st := seedModelsURLService(t)
 	ctx := context.Background()
-	if err := SeedBuiltinWebTools(ctx, st); err != nil {
-		t.Fatalf("SeedBuiltinWebTools: %v", err)
-	}
-	// Idempotent across restarts: second seed keeps the plugin row and
-	// still creates no MCP server row, because web tools are not MCP.
-	if err := SeedBuiltinWebTools(ctx, st); err != nil {
-		t.Fatalf("SeedBuiltinWebTools second: %v", err)
-	}
-
-	pluginRow, found, err := st.GetPluginRow(ctx, WebToolsPluginID)
-	if err != nil || !found {
-		t.Fatalf("builtin plugin row missing: found=%v err=%v", found, err)
-	}
-	if pluginRow.Source != "builtin" || pluginRow.State != "active" {
-		t.Fatalf("builtin plugin row source/state = %q/%q", pluginRow.Source, pluginRow.State)
-	}
-	servers, err := st.ListMcpServers(ctx)
-	if err != nil {
-		t.Fatalf("ListMcpServers: %v", err)
-	}
-	if len(servers) != 0 {
-		t.Fatalf("seed must not create any MCP server row, got %+v", servers)
-	}
-
-	// A legacy builtin MCP row from an older build is deleted by the next
-	// seed while the plugin row and real user servers survive untouched.
 	now := time.Now().UTC()
+
+	if err := st.UpsertPluginRow(ctx, store.PluginRow{
+		ID: WebToolsPluginID, Source: "builtin", State: "active",
+		Manifest: `{"id":"web-tools"}`, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("insert legacy web-tools row: %v", err)
+	}
+	if err := st.UpsertPluginRow(ctx, store.PluginRow{
+		ID: "real-plugin", Source: "dir:real-plugin", State: "active",
+		Manifest: `{"id":"real-plugin"}`, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("insert real plugin row: %v", err)
+	}
 	if err := st.InsertMcpServer(ctx, store.McpServerRow{
 		ID: "web", Label: "Web 工具", URL: "http://builtin.local/mcp/web",
 		AuthMode: defaultMcpAuthMode, TimeoutMs: defaultMcpTimeoutMs,
 		MaxResponseBytes: defaultMcpMaxResponseBytes, Enabled: true, Builtin: true,
 		Headers: "[]", PluginIDs: []string{WebToolsPluginID}, CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
-		t.Fatalf("insert legacy builtin row: %v", err)
+		t.Fatalf("insert legacy builtin MCP row: %v", err)
 	}
 	if err := st.InsertMcpServer(ctx, store.McpServerRow{
 		ID: "real-mcp", Label: "Real", URL: "https://real.example/mcp",
@@ -57,51 +47,56 @@ func TestSeedBuiltinWebToolsAndAdminGuards(t *testing.T) {
 		MaxResponseBytes: defaultMcpMaxResponseBytes, Enabled: true,
 		Headers: "[]", CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
-		t.Fatalf("insert real row: %v", err)
+		t.Fatalf("insert real MCP row: %v", err)
 	}
-	if err := SeedBuiltinWebTools(ctx, st); err != nil {
-		t.Fatalf("SeedBuiltinWebTools cleanup: %v", err)
+
+	// Idempotent cleanup: no rows seeded, legacy rows deleted
+	for i := 0; i < 2; i++ {
+		if err := CleanupLegacyBuiltinWebTools(ctx, st); err != nil {
+			t.Fatalf("CleanupLegacyBuiltinWebTools #%d: %v", i+1, err)
+		}
 	}
-	if _, found, gerr := st.GetMcpServer(ctx, "web"); gerr != nil || found {
-		t.Fatalf("legacy builtin MCP row survived seed cleanup: found=%v err=%v", found, gerr)
+	if _, found, err := st.GetPluginRow(ctx, WebToolsPluginID); err != nil || found {
+		t.Fatalf("legacy web-tools plugin row survived cleanup: found=%v err=%v", found, err)
 	}
-	if _, found, gerr := st.GetMcpServer(ctx, "real-mcp"); gerr != nil || !found {
-		t.Fatalf("seed cleanup removed a real MCP server: found=%v err=%v", found, gerr)
+	if _, found, err := st.GetPluginRow(ctx, "real-plugin"); err != nil || !found {
+		t.Fatalf("cleanup removed a real plugin row: found=%v err=%v", found, err)
 	}
-	if _, found, gerr := st.GetPluginRow(ctx, WebToolsPluginID); gerr != nil || !found {
-		t.Fatalf("seed cleanup removed the web-tools plugin row: found=%v err=%v", found, gerr)
+	if _, found, err := st.GetMcpServer(ctx, "web"); err != nil || found {
+		t.Fatalf("legacy builtin MCP row survived cleanup: found=%v err=%v", found, err)
+	}
+	if _, found, err := st.GetMcpServer(ctx, "real-mcp"); err != nil || !found {
+		t.Fatalf("cleanup removed a real MCP server: found=%v err=%v", found, err)
 	}
 
 	listPlugins, err := svc.ListPlugins(ctx, connect.NewRequest(&adminv1.ListPluginsRequest{}))
 	if err != nil {
 		t.Fatalf("ListPlugins: %v", err)
 	}
-	var webPlugin *adminv1.Plugin
+	if len(listPlugins.Msg.GetPlugins()) != 1 || listPlugins.Msg.GetPlugins()[0].GetId() != "real-plugin" {
+		t.Fatalf("ListPlugins = %+v, want only real-plugin", listPlugins.Msg.GetPlugins())
+	}
 	for _, p := range listPlugins.Msg.GetPlugins() {
-		if p.GetId() == WebToolsPluginID {
-			webPlugin = p
-		} else if p.GetBuiltin() {
-			t.Fatalf("non-web-tools plugin marked builtin: %+v", p)
+		if p.GetBuiltin() {
+			t.Fatalf("ListPlugins marked a real plugin builtin: %+v", p)
 		}
 	}
-	if webPlugin == nil || !webPlugin.GetBuiltin() || webPlugin.GetState() != adminv1.PluginState_PLUGIN_STATE_ACTIVE {
-		t.Fatalf("ListPlugins web-tools = %+v", webPlugin)
-	}
 
-	// Built-in plugin cannot be switched off; state stays active.
-	offResp, err := svc.SetPluginState(ctx, connect.NewRequest(&adminv1.SetPluginStateRequest{
-		PluginId: WebToolsPluginID,
-		State:    adminv1.PluginState_PLUGIN_STATE_OFF,
-	}))
+	// Even before startup cleanup, ListPlugins hides a legacy builtin row
+	if err := st.UpsertPluginRow(ctx, store.PluginRow{
+		ID: WebToolsPluginID, Source: "builtin", State: "active",
+		Manifest: `{"id":"web-tools"}`, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("reinsert legacy web-tools row: %v", err)
+	}
+	listPlugins, err = svc.ListPlugins(ctx, connect.NewRequest(&adminv1.ListPluginsRequest{}))
 	if err != nil {
-		t.Fatalf("SetPluginState OFF: %v", err)
+		t.Fatalf("ListPlugins before cleanup: %v", err)
 	}
-	if offResp.Msg.GetOk() || strings.TrimSpace(offResp.Msg.GetMessage()) == "" {
-		t.Fatalf("SetPluginState OFF should be rejected with a message: %+v", offResp.Msg)
-	}
-	rowAfter, _, err := st.GetPluginRow(ctx, WebToolsPluginID)
-	if err != nil || rowAfter.State != "active" {
-		t.Fatalf("builtin plugin state changed: row=%+v err=%v", rowAfter, err)
+	for _, p := range listPlugins.Msg.GetPlugins() {
+		if p.GetId() == WebToolsPluginID || p.GetBuiltin() {
+			t.Fatalf("ListPlugins leaked the legacy builtin row: %+v", p)
+		}
 	}
 
 	// The id "web" is no longer reserved: a user may register a real MCP
@@ -126,10 +121,9 @@ func TestSeedBuiltinWebToolsAndAdminGuards(t *testing.T) {
 	if _, err := svc.DeleteMcpServer(ctx, connect.NewRequest(&adminv1.DeleteMcpServerRequest{Id: "web"})); err != nil {
 		t.Fatalf("DeleteMcpServer real web server: %v", err)
 	}
-	if _, found, gerr := st.GetMcpServer(ctx, "web"); gerr != nil || found {
-		t.Fatalf("real web server survived delete: found=%v err=%v", found, gerr)
+	if _, found, err := st.GetMcpServer(ctx, "web"); err != nil || found {
+		t.Fatalf("real web server survived delete: found=%v err=%v", found, err)
 	}
-	// The admin MCP listing now contains only the real server.
 	listResp, err := svc.ListMcpServers(ctx, connect.NewRequest(&adminv1.ListMcpServersRequest{}))
 	if err != nil {
 		t.Fatalf("ListMcpServers rpc: %v", err)
@@ -144,8 +138,8 @@ func TestSeedBuiltinWebToolsAndAdminGuards(t *testing.T) {
 func TestWebToolsConfigRegistrationAndSecretEcho(t *testing.T) {
 	svc, st := seedModelsURLService(t)
 	ctx := context.Background()
-	if err := SeedBuiltinWebTools(ctx, st); err != nil {
-		t.Fatalf("SeedBuiltinWebTools: %v", err)
+	if err := CleanupLegacyBuiltinWebTools(ctx, st); err != nil {
+		t.Fatalf("CleanupLegacyBuiltinWebTools: %v", err)
 	}
 	const secret = "web-tools-synthetic-secret-value" // privacy:allow — synthetic test fixture
 
@@ -165,8 +159,8 @@ func TestWebToolsConfigRegistrationAndSecretEcho(t *testing.T) {
 		if item == nil {
 			t.Fatalf("ListConfig missing %s", key)
 		}
-		if item.GetPluginId() != WebToolsPluginID || item.GetGroup() != "gateway" {
-			t.Fatalf("%s plugin/group = %q/%q", key, item.GetPluginId(), item.GetGroup())
+		if item.GetPluginId() != "" || item.GetGroup() != "gateway" {
+			t.Fatalf("%s plugin/group = %q/%q, want empty/gateway", key, item.GetPluginId(), item.GetGroup())
 		}
 		if strings.TrimSpace(item.GetLabel()) == "" {
 			t.Fatalf("%s label is empty", key)
@@ -225,8 +219,8 @@ func TestWebToolsConfigRegistrationAndSecretEcho(t *testing.T) {
 func TestWebToolsProjectedBaseURLRoundTripAndUnsupportedKeys(t *testing.T) {
 	svc, st := seedModelsURLService(t)
 	ctx := context.Background()
-	if err := SeedBuiltinWebTools(ctx, st); err != nil {
-		t.Fatalf("SeedBuiltinWebTools: %v", err)
+	if err := CleanupLegacyBuiltinWebTools(ctx, st); err != nil {
+		t.Fatalf("CleanupLegacyBuiltinWebTools: %v", err)
 	}
 	const (
 		exaKey          = "WEB_TOOLS_EXA_BASE_URL"

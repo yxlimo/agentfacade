@@ -214,8 +214,8 @@ func TestListConfigPluginDisableHidesItems(t *testing.T) {
 func TestListConfigProjectsWebToolsCatalog(t *testing.T) {
 	svc, st := seedModelsURLService(t)
 	ctx := context.Background()
-	if err := SeedBuiltinWebTools(ctx, st); err != nil {
-		t.Fatalf("SeedBuiltinWebTools: %v", err)
+	if err := CleanupLegacyBuiltinWebTools(ctx, st); err != nil {
+		t.Fatalf("CleanupLegacyBuiltinWebTools: %v", err)
 	}
 	items := listConfigItems(t, svc)
 	byKey := configByKey(items)
@@ -241,7 +241,7 @@ func TestListConfigProjectsWebToolsCatalog(t *testing.T) {
 			if !ok {
 				t.Fatalf("provider %s 声明的 %s 未出现在 ListConfig", d.ID, field.Key)
 			}
-			if item.GetPluginId() != WebToolsPluginID || item.GetGroup() != "gateway" {
+			if item.GetPluginId() != "" || item.GetGroup() != "gateway" {
 				t.Fatalf("%s plugin/group = %q/%q", field.Key, item.GetPluginId(), item.GetGroup())
 			}
 			if item.GetSecret() != (field.Secret || isSecretKey(field.Key)) {
@@ -272,7 +272,7 @@ func TestListConfigProjectsWebToolsCatalog(t *testing.T) {
 	if !ok {
 		t.Fatal("WEB_TOOLS_DUCKDUCKGO_API_KEY 兼容槽位丢了")
 	}
-	if ddg.GetPluginId() != WebToolsPluginID || ddg.GetGroup() != "gateway" || !ddg.GetSecret() {
+	if ddg.GetPluginId() != "" || ddg.GetGroup() != "gateway" || !ddg.GetSecret() {
 		t.Fatalf("duckduckgo 兼容槽位 = %+v", ddg)
 	}
 	// 并表不制造重名项
@@ -342,8 +342,8 @@ func TestWithWebToolsCatalogKeepsDescriptorFields(t *testing.T) {
 func TestListConfigNonAPIKeySecretFieldIsWriteOnly(t *testing.T) {
 	svc, st := seedModelsURLService(t)
 	ctx := context.Background()
-	if err := SeedBuiltinWebTools(ctx, st); err != nil {
-		t.Fatalf("SeedBuiltinWebTools: %v", err)
+	if err := CleanupLegacyBuiltinWebTools(ctx, st); err != nil {
+		t.Fatalf("CleanupLegacyBuiltinWebTools: %v", err)
 	}
 	origSettings, origByKey := userSettings, userSettingByKey
 	t.Cleanup(func() {
@@ -372,7 +372,7 @@ func TestListConfigNonAPIKeySecretFieldIsWriteOnly(t *testing.T) {
 	if !item.GetSecret() || !item.GetHasValue() || item.GetValue() != "" || item.GetOverrideValue() != "" {
 		t.Fatalf("非 _API_KEY 密钥字段在 ListConfig 回显了值：%+v", item)
 	}
-	if item.GetPluginId() != WebToolsPluginID || item.GetGroup() != "gateway" {
+	if item.GetPluginId() != "" || item.GetGroup() != "gateway" {
 		t.Fatalf("非 _API_KEY 密钥字段 plugin/group = %q/%q", item.GetPluginId(), item.GetGroup())
 	}
 	raw, err := json.Marshal(listConfigItems(t, svc))
@@ -391,15 +391,15 @@ func TestListConfigNonAPIKeySecretFieldIsWriteOnly(t *testing.T) {
 func TestListConfigProjectsModelSearchTimeout(t *testing.T) {
 	svc, st := seedModelsURLService(t)
 	ctx := context.Background()
-	if err := SeedBuiltinWebTools(ctx, st); err != nil {
-		t.Fatalf("SeedBuiltinWebTools: %v", err)
+	if err := CleanupLegacyBuiltinWebTools(ctx, st); err != nil {
+		t.Fatalf("CleanupLegacyBuiltinWebTools: %v", err)
 	}
 	const key = "WEB_TOOLS_MODEL_SEARCH_TIMEOUT_MS"
 	item := configByKey(listConfigItems(t, svc))[key]
 	if item == nil {
 		t.Fatalf("ListConfig 里没有 %s", key)
 	}
-	if item.GetPluginId() != WebToolsPluginID || item.GetGroup() != "gateway" {
+	if item.GetPluginId() != "" || item.GetGroup() != "gateway" {
 		t.Fatalf("%s plugin/group = %q/%q, want web-tools/gateway", key, item.GetPluginId(), item.GetGroup())
 	}
 	if item.GetFallback() != "120000" || item.GetValue() != "120000" {

@@ -220,7 +220,8 @@ func groupOfKey(key string) string {
 	switch {
 	case strings.HasPrefix(key, "ROUTER_"), strings.HasPrefix(key, "HEALTH_"),
 		strings.HasPrefix(key, "REQUIRE_"), strings.HasPrefix(key, "USAGE_"),
-		strings.HasPrefix(key, "PERIODIC_"), strings.HasPrefix(key, "RESPONSES_"):
+		strings.HasPrefix(key, "PERIODIC_"), strings.HasPrefix(key, "RESPONSES_"),
+		strings.HasPrefix(key, "WEB_TOOLS_"):
 		return "gateway"
 	default:
 		return "general"
@@ -237,9 +238,6 @@ type pluginConfigRule struct {
 }
 
 func configPluginIDsOf(key string) ([]string, bool) {
-	if strings.HasPrefix(key, "WEB_TOOLS_") {
-		return []string{WebToolsPluginID}, false
-	}
 	if strings.HasPrefix(key, "BENEFITS_") {
 		return nil, true
 	}
@@ -363,6 +361,19 @@ func streamLimitWasCapped(n int64) bool { return n > streamLimitMaxMs }
 
 // ── ListConfig ──
 
+// listConfigDefs is the single setting projection shared by ListConfig and the
+// web-tool provider config_fields face, so the two answers cannot drift on
+// labels, types, fallbacks or secret flags
+func (s *service) listConfigDefs() []settingDef {
+	defs := make([]settingDef, 0, len(userSettings))
+	defs = append(defs, userSettings...)
+	// Plugin-declared search fields join the same list with explicit
+	// ownership, so the panel renders them under their plugin instead of
+	// never seeing them at all
+	defs = append(defs, s.pluginSettingDefs()...)
+	return defs
+}
+
 func (s *service) ListConfig(
 	ctx context.Context,
 	req *connect.Request[adminv1.ListConfigRequest],
@@ -408,12 +419,7 @@ func (s *service) ListConfig(
 	}
 	benefitsOwner := configPluginIDForRules(true, capOf, func(id string) string { return pluginStates[id] }, pluginIDs)
 	out := &adminv1.ListConfigResponse{Items: []*adminv1.ConfigItem{}, PendingRestart: pendingRestartOf(ctx, st)}
-	defs := make([]settingDef, 0, len(userSettings))
-	defs = append(defs, userSettings...)
-	// Plugin-declared search fields join the same list with explicit
-	// ownership, so the panel renders them under their plugin instead of
-	// never seeing them at all.
-	defs = append(defs, s.pluginSettingDefs()...)
+	defs := s.listConfigDefs()
 	for _, def := range defs {
 		// 归属判定一处（configPluginIDOf）：声明归属项照表 state 过滤；
 		// BENEFITS_ 项归当前启用中的 BENEFITS 插件，没有则整组不回。
@@ -461,16 +467,6 @@ func (s *service) ListConfig(
 			shown = ""
 		}
 		group := groupOfKey(def.Key)
-		if ownerID != "" {
-			if ownerID == WebToolsPluginID {
-				// web-tools 是内置插件，其配置仍归网关固定组（阶段 5A 契约）
-				group = "gateway"
-			} else {
-				// 归插件的项 group 留空：固定组只有 general/gateway，
-				// 插件项进「插件」TAB 按 plugin_id 分组，不回 benefits/qoder。
-				group = ""
-			}
-		}
 		item := &adminv1.ConfigItem{
 			Key: def.Key, Label: def.Label, Value: shown, Source: source,
 			Fallback: def.Fallback, Group: group,

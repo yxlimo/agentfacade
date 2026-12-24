@@ -123,8 +123,8 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 		}
 	}
 	if st != nil {
-		if serr := admin.SeedBuiltinWebTools(context.Background(), st); serr != nil {
-			log.Warn("builtin web-tools seed failed", "error", serr.Error())
+		if serr := admin.CleanupLegacyBuiltinWebTools(context.Background(), st); serr != nil {
+			log.Warn("legacy builtin plugin cleanup failed", "error", serr.Error())
 		}
 	}
 	fallback := pipeline.Target{BaseURL: cfg.upstreamBase, Dialect: cfg.upstreamDialect, Path: cfg.upstreamPath, APIKey: cfg.upstreamAPIKey, Weight: 1}
@@ -242,6 +242,7 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 		Plugins:   host,
 		Catalog:   catalog,
 		MCPOAuth:  mcpOAuthSvc,
+		WebTools:  webTools,
 	})
 	// 发布目录播种（catalog_refresh.go）：库里已有的平台目录先挂上
 	// Published（平台 id + 每个完整模型名 → 该平台账号 Targets），

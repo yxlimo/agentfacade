@@ -1,73 +1,51 @@
 package admin
 
-// builtin.go owns the process-shipped web-tools plugin row. The plugin row
-// stays because the web-tools configuration catalog projects through it,
-// but there is no built-in MCP server any more: web_search and web_fetch
-// are independent gateway capabilities, not MCP tools, so MCP entries
-// exist only for real registered upstream servers. Any builtin MCP server
-// row seeded by an older build is deleted at startup instead of served.
+// builtin.go removes legacy built-in web-tools artifacts from older installs.
+// web_search and web_fetch are gateway capabilities, not a plugin or an MCP
+// server, so neither a web-tools plugin row nor a builtin MCP server row may
+// survive startup
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"time"
 
 	"agentfacade/internal/store"
 )
 
-// WebToolsPluginID is the reserved id of the built-in web-tools plugin
+// WebToolsPluginID is the retired id of the built-in web-tools plugin
 const WebToolsPluginID = "web-tools"
 
-// BuiltinSeedStore is the store face SeedBuiltinWebTools writes through.
-type BuiltinSeedStore interface {
+// BuiltinCleanupStore is the store face CleanupLegacyBuiltinWebTools writes through.
+type BuiltinCleanupStore interface {
 	PluginStore
+	DeletePluginRow(ctx context.Context, id string) error
 	ListMcpServers(ctx context.Context) ([]store.McpServerRow, error)
 	DeleteMcpServer(ctx context.Context, id string) (bool, error)
 }
 
-// IsBuiltinPluginRow reports whether a plugin row is shipped with the gateway.
+// IsBuiltinPluginRow reports whether a plugin row is a leftover built-in seed
 func IsBuiltinPluginRow(r store.PluginRow) bool {
 	return r.ID == WebToolsPluginID || r.Source == "builtin"
 }
 
-// SeedBuiltinWebTools ensures the built-in web-tools plugin row exists and
-// removes any legacy builtin MCP server rows. It is idempotent across restarts.
-func SeedBuiltinWebTools(ctx context.Context, st BuiltinSeedStore) error {
+// CleanupLegacyBuiltinWebTools deletes the retired built-in plugin row and any
+// builtin MCP server row seeded by older builds. It is idempotent across restarts
+func CleanupLegacyBuiltinWebTools(ctx context.Context, st BuiltinCleanupStore) error {
 	if st == nil {
 		return nil
 	}
-	now := time.Now().UTC()
-	manifest, err := json.Marshal(struct {
-		ID      string `json:"id"`
-		Label   string `json:"label"`
-		Version string `json:"version"`
-	}{ID: WebToolsPluginID, Label: "Web 工具", Version: "builtin"})
+	rows, err := st.ListPlugins(ctx)
 	if err != nil {
-		return fmt.Errorf("admin: seed builtin plugin manifest: %w", err)
+		return fmt.Errorf("admin: list plugins for builtin cleanup: %w", err)
 	}
-	if err := st.UpsertPluginRow(ctx, store.PluginRow{
-		ID:        WebToolsPluginID,
-		Source:    "builtin",
-		State:     "active",
-		Manifest:  string(manifest),
-		UpdatedAt: now,
-	}); err != nil {
-		return fmt.Errorf("admin: seed builtin plugin %s: %w", WebToolsPluginID, err)
+	for _, row := range rows {
+		if !IsBuiltinPluginRow(row) {
+			continue
+		}
+		if err := st.DeletePluginRow(ctx, row.ID); err != nil {
+			return fmt.Errorf("admin: delete legacy builtin plugin %s: %w", row.ID, err)
+		}
 	}
-	// UpsertPluginRow never touches state, so a stale row from an earlier
-	// run could sit at off; a built-in plugin is always active.
-	if err := st.SetPluginRowState(ctx, WebToolsPluginID, "active"); err != nil {
-		return fmt.Errorf("admin: activate builtin plugin %s: %w", WebToolsPluginID, err)
-	}
-	// Provider rows are not seeded here on purpose: the added-rows seed and
-	// the legacy migration ran once inside store.Migrate, and plugin
-	// registration never materialises catalogue rows. cmd/server still runs
-	// the retained startup hook (SeedWebToolProviderCatalogueAtStartup)
-	// after registration, which writes nothing.
-	// Legacy cleanup: older builds seeded a builtin MCP server row for the
-	// web tools. Web capabilities are not MCP servers, so delete those rows
-	// rather than letting them appear in any MCP listing.
 	servers, err := st.ListMcpServers(ctx)
 	if err != nil {
 		return fmt.Errorf("admin: list mcp servers for builtin cleanup: %w", err)
