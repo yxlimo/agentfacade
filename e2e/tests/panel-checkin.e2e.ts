@@ -1,7 +1,7 @@
 // tests/panel-checkin.e2e.ts — 签到详情的端到端：签到入口在「插件列表」页的插件行
 // 展开区（没有独立签到页）。带 BENEFITS 能力的插件行可展开，展开区是该插件名下
 // 平台的签到详情：摘要三态（今日已签到 / 今日尚未签到 / 今日签到状态未知）、默认
-// 收起点开看明细、立即签到与本次结果；总览的「每日签到」卡还在。
+// 收起点开看明细、立即签到与本次结果；总览已改为数量统计，不再有「每日签到」卡。
 //
 // 数据从哪来：行集合是平台清单（ListUpstreams），签到结论是真问回来的 ——
 // 网关的 GetBenefitStatus 读签到跑腿器上次的结果，RunBenefitNow 真的跑一遍。
@@ -250,7 +250,7 @@ test('摘要三态之「今日已签到」：假上游答今天签过，行摘�
   }
 });
 
-test('总览的每日签到卡还在（独立签到页与侧栏入口已移除）', async ({
+test('总览统计：已启用平台数、MCP 数、搜索源数量与服务端一致，且总览不再摆每日签到卡与平台签到面板', async ({
   app,
   screen,
   browser,
@@ -259,19 +259,47 @@ test('总览的每日签到卡还在（独立签到页与侧栏入口已移除�
   let account = '';
   const existed = await enableWorkBuddy();
   try {
-    // 总览的签到卡在「没有登记签到的账号」时整块不出现；铺一个签到账号让它
-    // 现身，再验它没被插件页分走 —— 这是回归保护，不是功能用例。
-    account = await seedWorkBuddyAccount('总览卡还在的那家');
+    // 即使真跑出一条签到结论，总览里也不该再出现签到卡或签到平台面板。
+    account = await seedWorkBuddyAccount('总览统计的那家');
     await runBenefitsOnce();
+
+    const upstreams = await adminRpc<{ upstreams?: Array<{ enabled?: boolean }> }>(
+      'ListUpstreams'
+    );
+    const enabledPlatforms = (upstreams.upstreams ?? []).filter(
+      (item) => item.enabled === true
+    ).length;
+    const mcp = await adminRpc<{ servers?: unknown[] }>('ListMcpServers');
+    const mcpCount = mcp.servers?.length ?? 0;
+    const providers = await adminRpc<{ providers?: unknown[] }>(
+      'ListWebToolProviders'
+    );
+    const providerCount = providers.providers?.length ?? 0;
 
     await app.open();
     await login(screen);
+    await expect(screen.getByRole('heading', { name: '总览' })).toBeVisible();
 
-    await expect(screen.getByText('每日签到')).toBeVisible();
+    const stats = await browser.evaluate<Record<string, string>>(`(() => {
+      const card = [...document.querySelectorAll('[data-slot="card"]')].find((c) =>
+        (c.querySelector('[data-slot="card-title"]')?.textContent ?? '').includes('数量'));
+      const out = {};
+      for (const cell of card ? card.querySelectorAll('[data-slot="card-content"] > div') : []) {
+        const ps = cell.querySelectorAll('p');
+        if (ps.length >= 2) out[ps[0].textContent.trim()] = ps[1].textContent.trim();
+      }
+      return out;
+    })()`);
+    expect(stats).toEqual({
+      '已启用平台': String(enabledPlatforms),
+      'MCP': String(mcpCount),
+      '搜索源': String(providerCount),
+    });
+    const text = await browser.evaluate<string>('document.body.innerText');
+    expect(text).not.toContain('每日签到');
+    expect(text).not.toContain('平台签到');
     await expect(screen.getByRole('link', { name: '签到', exact: true })).toHaveCount(0);
-    expect(await browser.evaluate<string>('location.pathname')).not.toContain(
-      '/checkin'
-    );
+    expect(await browser.evaluate<string>('location.pathname')).not.toContain('/checkin');
   } finally {
     workbuddyCheckinControl.reset();
     if (account) await adminRpc('DeleteAccount', { id: account }).catch(() => {});

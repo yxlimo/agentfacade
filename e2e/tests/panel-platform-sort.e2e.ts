@@ -17,6 +17,7 @@ import {
   openPlatforms,
   expectSamePage,
   seedPlatform,
+  setPluginState,
   QINIU_BASE_URL,
 } from './panel.ts';
 
@@ -369,34 +370,38 @@ test('跨页一致：改完次序，额度页的行次序跟着走（签到次�
   screen,
   browser,
 }) => {
-  await app.open();
-  await seedAll();
-  await openPlatforms(screen, browser);
-  await enterSortMode(screen);
+  await setPluginState('qiniu', 'PLUGIN_STATE_ACTIVE');
+  try {
+    await app.open();
+    await seedAll();
+    await openPlatforms(screen, browser);
+    await enterSortMode(screen);
 
-  const crossBefore = await sortOrder(browser);
-  await dragByPointer(browser, {
-    listLabel: '平台排序',
-    from: crossBefore.indexOf('sort-gamma'),
-    to: 0,
-  });
-  await finishDrag(browser);
-  const dragged = await sortOrder(browser);
-  const seededOrder = dragged.filter((id) => SEEDED_IDS.includes(id));
-  expect(seededOrder).toEqual(['sort-gamma', 'sort-alpha', 'sort-beta']);
-  await screen.getByRole('button', { name: '完成排序' }).click();
+    const crossBefore = await sortOrder(browser);
+    await dragByPointer(browser, {
+      listLabel: '平台排序',
+      from: crossBefore.indexOf('sort-gamma'),
+      to: 0,
+    });
+    await finishDrag(browser);
+    const dragged = await sortOrder(browser);
+    const seededOrder = dragged.filter((id) => SEEDED_IDS.includes(id));
+    expect(seededOrder).toEqual(['sort-gamma', 'sort-alpha', 'sort-beta']);
+    await screen.getByRole('button', { name: '完成排序' }).click();
 
-  // 额度页：铺的三家地址对上额度插件（QINIU_BASE_URL），都有额度能力、都成行。
-  await screen.getByRole('link', { name: '额度' }).click();
-  await expect(screen.getByRole('heading', { name: '额度' })).toBeVisible();
-  for (const id of SEEDED_IDS) {
-    await expect(screen.getByLabel(`${id} 额度行`, { exact: false })).toBeVisible();
+    // 额度页：铺的三家地址对上启用中的额度插件（QINIU_BASE_URL），都有额度能力、都成行。
+    await screen.getByRole('link', { name: '额度' }).click();
+    await expect(screen.getByRole('heading', { name: '额度' })).toBeVisible();
+    for (const id of SEEDED_IDS) {
+      await expect(screen.getByLabel(`${id} 额度行`, { exact: false })).toBeVisible();
+    }
+    // 行的 aria-label 是 `<平台id> 额度行`（读取中会再带后缀），取头一个词认 id。
+    const balanceOrder = await browser.evaluate<string[]>(
+      `[...document.querySelectorAll('ul[aria-label="平台额度"] > li')].map((li) => (li.getAttribute('aria-label') ?? '').split(' ')[0])`,
+    );
+    expect(balanceOrder.filter((id) => SEEDED_IDS.includes(id))).toEqual(seededOrder);
+  } finally {
+    await cleanupAll();
+    await setPluginState('qiniu', 'PLUGIN_STATE_OFF');
   }
-  // 行的 aria-label 是 `<平台id> 额度行`（读取中会再带后缀），取头一个词认 id。
-  const balanceOrder = await browser.evaluate<string[]>(
-    `[...document.querySelectorAll('ul[aria-label="平台额度"] > li')].map((li) => (li.getAttribute('aria-label') ?? '').split(' ')[0])`,
-  );
-  expect(balanceOrder.filter((id) => SEEDED_IDS.includes(id))).toEqual(seededOrder);
-
-  await cleanupAll();
 });

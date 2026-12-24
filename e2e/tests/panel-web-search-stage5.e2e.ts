@@ -84,12 +84,10 @@ const ALL_SECRETS = [
 async function resetStage5(): Promise<void> {
   await ensurePublicGateway();
   await clearStage5ConfigQuietly();
-  const row = await pluginRowById(WEB_TOOLS_PLUGIN_ID);
   // 规范基线必须是显式空行：clear 只恢复 fresh 默认 DuckDuckGo（启用且会真实外呼），
   // 本文件各源经 RPC 启用时不应让默认源参与聚合/外呼。
   await disableAllWebToolProviders();
-  expect(row).toBeDefined();
-  expect(row?.state).toBe('PLUGIN_STATE_ACTIVE');
+  expect(await pluginRowById(WEB_TOOLS_PLUGIN_ID)).toBeUndefined();
 }
 
 function providerById(
@@ -176,7 +174,7 @@ function expectConfigKey(
 ): NonNullable<Awaited<ReturnType<typeof configItemByKey>>> {
   expect(item).toBeDefined();
   const found = item as NonNullable<Awaited<ReturnType<typeof configItemByKey>>>;
-  expect(found.pluginId).toBe('web-tools');
+  expect(found.pluginId ?? '').toBe('');
   expect(found.group).toBe('gateway');
   expect(String(found.label ?? '').length).toBeGreaterThan(0);
   expect(found.key ?? key).toBe(key);
@@ -193,48 +191,29 @@ function aggregateSwitch(dialog: Locator, label: string): Locator {
   return dialog.getByRole('switch', { name: `参与聚合 ${label}` });
 }
 
-async function webToolsPluginLabel(): Promise<string> {
-  const row = await pluginRowById(WEB_TOOLS_PLUGIN_ID);
-  return row?.label || WEB_TOOLS_PLUGIN_ID;
-}
-
+/** 搜索源已迁到独立「Web 工具」页；返回页面主区（与旧弹框同形）。 */
 async function openWebToolsSettings(
   app: { open(): Promise<void> },
   screen: Screen,
   browser: Browser
 ): Promise<Locator> {
-  const label = await webToolsPluginLabel();
   await app.open();
   await openAdminPage(screen, browser, {
-    link: '插件列表',
-    heading: '插件列表',
-    url: '/admin/quota-plugins',
+    link: 'Web 工具',
+    heading: 'Web 工具',
+    url: '/admin/web-tools',
   });
-  const row = screen.getByRole('listitem', { name: `插件 ${label}` });
-  await expect(row).toBeVisible();
-  await row.getByRole('button', { name: `${label} 的插件设置` }).click();
-  const dialog = screen.getByRole('dialog', { name: `${label} 的插件设置` });
-  await expect(dialog).toBeVisible();
-  return dialog;
+  return screen.getByRole('main').last();
 }
 
-async function reopenWebToolsSettings(
-  screen: Screen,
-  browser: Browser
-): Promise<Locator> {
-  const label = await webToolsPluginLabel();
-  await expect(screen.getByRole('heading', { name: '插件列表' })).toBeVisible();
-  const row = screen.getByRole('listitem', { name: `插件 ${label}` });
-  await expect(row).toBeVisible();
-  await row.getByRole('button', { name: `${label} 的插件设置` }).click();
-  const dialog = screen.getByRole('dialog', { name: `${label} 的插件设置` });
-  await expect(dialog).toBeVisible();
-  return dialog;
+async function reopenWebToolsSettings(screen: Screen): Promise<Locator> {
+  await expect(screen.getByRole('heading', { name: 'Web 工具' })).toBeVisible();
+  return screen.getByRole('main').last();
 }
 
 async function enabledSwitchDomLabels(browser: Browser): Promise<string[]> {
   return browser.evaluate<string[]>(
-    `[...document.querySelectorAll('[role="dialog"] [role="switch"]')]
+    `[...document.querySelectorAll('main [role="switch"]')]
       .map((el) => el.getAttribute('aria-label') ?? '')
       .filter((name) => name.startsWith('启用 '))
       .map((name) => name.slice('启用 '.length))`
@@ -640,7 +619,7 @@ test('[WSE5-S8] ListConfig 投影模型搜索超时键', async () => {
     expect(matches.length).toBe(1);
     const item = matches[0];
     expect(item.fallback).toBe('120000');
-    expect(item.pluginId).toBe('web-tools');
+    expect(item.pluginId ?? '').toBe('');
     expect(item.group).toBe('gateway');
     expect(String(item.label ?? '').length).toBeGreaterThan(0);
     expect(item.secret).not.toBe(true);
@@ -756,7 +735,7 @@ test('[WSE5-S10] 面板目录含新 provider，开关经真实 UI 控制调度',
     expect(xaiLabel.length).toBeGreaterThan(0);
 
     const dialog = await openWebToolsSettings(app, screen, browser);
-    await expect(dialog.getByText('搜索源', { exact: true })).toBeVisible();
+    await expect(dialog.getByRole('columnheader', { name: '搜索源' })).toBeVisible();
     const domLabels = await enabledSwitchDomLabels(browser);
     expect(domLabels).toEqual(providers0.map((item) => String(item.label)));
     await expect(enableSwitch(dialog, xaiLabel)).toHaveAttribute('aria-checked', 'false');
@@ -807,7 +786,7 @@ test('[WSE5-S10] 面板目录含新 provider，开关经真实 UI 控制调度',
     expect(resultFullText(r2)).not.toContain('https://xai.example.com/one');
 
     await browser.reload();
-    const reopened = await reopenWebToolsSettings(screen, browser);
+    const reopened = await reopenWebToolsSettings(screen);
     await expect(enableSwitch(reopened, xaiLabel)).toHaveAttribute('aria-checked', 'true');
     await expect(aggregateSwitch(reopened, xaiLabel)).toHaveAttribute('aria-checked', 'false');
     await expect(enableSwitch(reopened, openaiLabel)).toHaveAttribute('aria-checked', 'true');

@@ -122,9 +122,9 @@ test('按会话不足 10 条：3 条全摆，没有那句说明', async ({ app, 
 
   const card = await readCard(browser, '按会话');
   expect(card.rows.map((r) => r.key)).toEqual([
-    'e2e-top e2etop3-s01',
-    'e2e-top e2etop3-s02',
-    'e2e-top e2etop3-s03',
+    'ses_e2etop3-s01',
+    'ses_e2etop3-s02',
+    'ses_e2etop3-s03',
   ]);
   expect(card.description).toBe('');
   expect(await consoleErrors(browser)).toEqual([]);
@@ -153,39 +153,39 @@ test('同一次播种里三块卡片的截断一致：12 个子代理，按会�
   await app.open();
   await openUsage(browser, screen, UPSTREAM_4);
 
-  // 按会话：12 桶。子代理的会话名带 agent 名（sessionLabel 优先用它），
-  // key 是「agent 名 · 短 id」。
+  // 按会话：12 桶。每桶取事件记下的 session_name（缺名回退完整会话 id）。
+  // 这里子代理带的是「wNN · e2e4-sNN」。
+
   const sessions = await readCard(browser, '按会话');
   expect(sessions.rows.map((r) => r.key)).toEqual(
     countUp().map((n) => `w${pad2(n)} · e2e4-s${pad2(n)}`).slice(0, 10),
   );
   expect(sessions.description).toBe('共 12 条，显示前 10');
 
-  // 按主会话：每个子代理各有自己的父会话，12 桶；主会话自己没发过请求，
-  // 这一档的名字是子代理带上去的那个（countName 记的是档内出现过的名字），
-  // key 是「agent 名 · 父会话短 id」。
+  // 按主会话：每个子代理各有自己的父会话，12 桶；父会话自己没发过请求、
+  // 也没记下名字，所以按缺名回退显示完整父会话 id。
   const parents = await readCard(browser, '按主会话');
   expect(parents.rows.map((r) => r.key)).toEqual(
-    countUp().map((n) => `w${pad2(n)} · e2e4-p${pad2(n)}`).slice(0, 10),
+    countUp().map((n) => `ses_e2e4-p${pad2(n)}`).slice(0, 10),
   );
   expect(parents.description).toBe('共 12 条，显示前 10');
 
-  // 按子代理：key 是「agent 名 @ 父会话」。
+  // 按子代理：按子代理自己的 session_name 展示。
   const subagents = await readCard(browser, '按子代理');
   expect(subagents.rows.map((r) => r.key)).toEqual(
-    countUp().map((n) => `w${pad2(n)} @ ses_e2e4-p${pad2(n)}`).slice(0, 10),
+    countUp().map((n) => `w${pad2(n)} · e2e4-s${pad2(n)}`).slice(0, 10),
   );
   expect(subagents.description).toBe('共 12 条，显示前 10');
 
   expect(await consoleErrors(browser)).toEqual([]);
 });
 
-// ── Harness 名：agentfacade-session-name 回退 + x-agent-name 优先 ─────────────
+// ── 会话名：agentfacade-session-name 进 session_name 并作为用量页会话标签 ────────
 //
-// 契约：真实网关入口的模型请求不带 x-agent-name、只带
-// `agentfacade-session-name: coder-main` 时，用量明细里 Harness 名（agentName）
-// 应记为 coder-main，GetUsageSummary 的 byAgentName 应有 coder-main 桶；
-// 同带 x-agent-name 时 x-agent-name 优先（压过 session-name）。
+// 契约：真实网关入口的模型请求带 `agentfacade-session-name` 时，用量事件把
+// 它记为 session_name；GetUsageSummary 的 bySession / byParentSession / bySubagent
+// 用这个名字作标签（缺名回退完整 session id）；byAgentName 恒空，且用量页
+// 不再画「按 Harness 名」卡片与明细「Harness 名」列。
 // 这里全程走真实入口（/v1/chat/completions → 已发布模型 → 测试进程内假上游），
 // 不用 seed-usage 直写库——直写库测不到请求头解析那一跳。
 
@@ -197,6 +197,7 @@ const HARNESS_X_NAME = 'e2e-harness-x-agent';
 
 interface UsageEventWire {
   sessionId?: string;
+  sessionName?: string;
   agentName?: string;
   agentModel?: string;
   model?: string;
@@ -215,24 +216,24 @@ async function listUsageEventsBySession(sessionId: string): Promise<UsageEventWi
   return found;
 }
 
-async function byAgentNameKeys(): Promise<string[]> {
-  const payload = await adminRpc<{ byAgentName?: Array<{ key?: string }> }>(
+async function sessionBucketKeys(): Promise<string[]> {
+  const payload = await adminRpc<{ bySession?: Array<{ key?: string }>; byAgentName?: Array<{ key?: string }> }>(
     'GetUsageSummary',
     { upstreamId: HARNESS_PLATFORM_ID },
   );
-  let keys = (payload.byAgentName ?? []).map((bucket) => String(bucket.key ?? ''));
-  if (!keys.includes('coder-main') && !keys.includes(HARNESS_X_NAME)) {
+  let keys = (payload.bySession ?? []).map((bucket) => String(bucket.key ?? ''));
+  if (!keys.includes('coder-main') && !keys.includes('coder-main-x-session')) {
     // upstream 维度对不上时不拿空桶冒充通过：退到全量聚合再找这两个专属名。
-    const all = await adminRpc<{ byAgentName?: Array<{ key?: string }> }>(
+    const all = await adminRpc<{ bySession?: Array<{ key?: string }> }>(
       'GetUsageSummary',
       {},
     );
-    keys = (all.byAgentName ?? []).map((bucket) => String(bucket.key ?? ''));
+    keys = (all.bySession ?? []).map((bucket) => String(bucket.key ?? ''));
   }
   return keys;
 }
 
-test('用量 Harness 名：只带 agentfacade-session-name 时记为 coder-main 且有聚合桶，x-agent-name 优先', async ({
+test('用量会话名：agentfacade-session-name 进 session_name 并成为按会话标签，Harness 卡片与列已移除', async ({
   app,
   screen,
   browser,
@@ -249,7 +250,7 @@ test('用量 Harness 名：只带 agentfacade-session-name 时记为 coder-main 
       upstreamBase: model.base,
     });
 
-    // 第一条：只有 agentfacade-session-name: coder-main，没有 x-agent-name。
+    // 第一条：只有 agentfacade-session-name: coder-main。
     const first = await gatewayRequest({
       path: '/v1/chat/completions',
       headers: {
@@ -265,7 +266,7 @@ test('用量 Harness 名：只带 agentfacade-session-name 时记为 coder-main 
     expect(first.status, `第一条模型请求应成功：${first.body.slice(0, 300)}`).toBe(200);
     expect(first.body).toContain('E2E Harness 回答');
 
-    // 第二条：x-agent-name 与 session-name 同带，x-agent-name 应压过后者。
+    // 第二条：x-agent-name 与 session-name 同带，两者各记各的字段。
     const second = await gatewayRequest({
       path: '/v1/chat/completions',
       headers: {
@@ -285,31 +286,34 @@ test('用量 Harness 名：只带 agentfacade-session-name 时记为 coder-main 
     expect(model.hits.length).toBeGreaterThanOrEqual(2);
     expect(model.hits[1]?.headers['x-agent-name']).toBe(HARNESS_X_NAME);
 
-    // 明细：服务端真的把两条记成了预期的 Harness 名（按会话 id 精确找到它们）。
+    // 明细：x-agent-name 仍记在 agent_name（session_name 只在 GetUsageSummary 里投影为标签）。
     await waitUntil(async () => (await listUsageEventsBySession(HARNESS_SESSION_A)) !== undefined);
     await waitUntil(async () => (await listUsageEventsBySession(HARNESS_SESSION_B)) !== undefined);
     const eventA = (await listUsageEventsBySession(HARNESS_SESSION_A))!;
     const eventB = (await listUsageEventsBySession(HARNESS_SESSION_B))!;
-    expect(eventA.agentName, '只带 session-name 时 Harness 名应回退为 coder-main').toBe('coder-main');
-    expect(eventB.agentName, '同带 x-agent-name 时它应压过 session-name').toBe(HARNESS_X_NAME);
-    expect(eventB.agentName).not.toBe('coder-main-x-session');
+    expect(eventA.agentName, '无 x-agent-name 时 agent_name 回退为 session-name').toBe('coder-main');
+    expect(eventB.agentName, 'x-agent-name 仍记在 agent_name').toBe(HARNESS_X_NAME);
 
-    // 聚合：byAgentName 里要有 coder-main 桶（以及优先名的桶），名是真聚合出来的。
-    await waitUntil(async () => (await byAgentNameKeys()).includes('coder-main'));
-    const keys = await byAgentNameKeys();
-    expect(keys, 'byAgentName 应有 coder-main 桶').toContain('coder-main');
-    expect(keys, 'byAgentName 应有 x-agent-name 桶').toContain(HARNESS_X_NAME);
+    // 聚合：bySession 用 session_name 作标签；byAgentName 恒空。
+    await waitUntil(async () => (await sessionBucketKeys()).includes('coder-main'));
+    const keys = await sessionBucketKeys();
+    expect(keys, 'bySession 应有 coder-main 桶').toContain('coder-main');
+    expect(keys, 'bySession 应有 coder-main-x-session 桶').toContain('coder-main-x-session');
+    const summary = await adminRpc<{ byAgentName?: unknown[] }>('GetUsageSummary', {
+      upstreamId: HARNESS_PLATFORM_ID,
+    });
+    expect(summary.byAgentName ?? []).toEqual([]);
 
-    // 页面：用量页明细表「Harness 名」列应显示这两条的名字（按本平台筛）。
+    // 页面：按会话卡片使用 session_name；按 Harness 名卡片与明细 Harness 名列都不存在。
     await app.open();
     await watchConsole(browser);
     await login(screen);
     await browser.goto(`/admin/usage?upstream=${HARNESS_PLATFORM_ID}`);
-    await expect(screen.getByRole('columnheader', { name: 'Harness 名' })).toBeVisible();
-    await expect(screen.getByRole('row').filter({ hasText: 'coder-main' }).first()).toBeVisible();
-    await expect(
-      screen.getByRole('row').filter({ hasText: HARNESS_X_NAME }).first(),
-    ).toBeVisible();
+    await expect(screen.getByText('按会话')).toBeVisible();
+    const sessions = await readCard(browser, '按会话');
+    expect(sessions.rows.map((row) => row.key)).toEqual(expect.arrayContaining(['coder-main', 'coder-main-x-session']));
+    expect(await screen.getByText('按 Harness 名', { exact: true }).count()).toBe(0);
+    expect(await screen.getByRole('columnheader', { name: 'Harness 名' }).count()).toBe(0);
     expect(await consoleErrors(browser)).toEqual([]);
   } finally {
     await dropChatModelQuietly(HARNESS_MODEL_ID).catch(() => {});

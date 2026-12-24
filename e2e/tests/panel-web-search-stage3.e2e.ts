@@ -89,10 +89,9 @@ async function resetStage3(): Promise<void> {
   // 规范基线必须是全禁用：clear 只恢复 fresh 默认六源（启用且占 order 1..6），
   // 会污染本文件全部序/集合断言；RPC 禁用全部后启停经 RPC 自然长出（且不复活）。
   await disableAllWebToolProviders();
-  // §1.2：web-tools 必须已启用（wire 上 PLUGIN_STATE_ACTIVE），否则环境未就绪直接红。
-  const row = await pluginRowById(WEB_TOOLS_PLUGIN_ID);
-  expect(row).toBeDefined();
-  expect(row?.state).toBe('PLUGIN_STATE_ACTIVE');
+  // web-tools 已不再是伪插件：环境就绪由搜索源模板目录与配置网关固定组证明。
+  expect(await pluginRowById(WEB_TOOLS_PLUGIN_ID)).toBeUndefined();
+  expect((await listWebToolProviderTemplates()).length).toBeGreaterThan(0);
 }
 
 function providerById(
@@ -174,81 +173,40 @@ function downButton(dialog: Locator, label: string): Locator {
   return dialog.getByRole('button', { name: `下移 ${label}` });
 }
 
-async function webToolsPluginLabel(): Promise<string> {
-  const row = await pluginRowById(WEB_TOOLS_PLUGIN_ID);
-  return row?.label || WEB_TOOLS_PLUGIN_ID;
-}
-
+/** 搜索源已迁到独立「Web 工具」页；这里的 Locator 是页面主区（与旧弹框同形）。 */
 async function openWebToolsSettings(
   app: { open(): Promise<void> },
   screen: Screen,
   browser: Browser
 ): Promise<Locator> {
-  const label = await webToolsPluginLabel();
   await app.open();
   await openAdminPage(screen, browser, {
-    link: '插件列表',
-    heading: '插件列表',
-    url: '/admin/quota-plugins',
+    link: 'Web 工具',
+    heading: 'Web 工具',
+    url: '/admin/web-tools',
   });
-  const row = screen.getByRole('listitem', { name: `插件 ${label}` });
-  await expect(row).toBeVisible();
-  await row.getByRole('button', { name: `${label} 的插件设置` }).click();
-  const dialog = screen.getByRole('dialog', { name: `${label} 的插件设置` });
-  await expect(dialog).toBeVisible();
-  return dialog;
+  return screen.getByRole('main').last();
 }
 
-/** 整页刷新后不重新登录（令牌留在浏览器里），只重新打开插件设置弹框。 */
+/** 整页刷新后不重新登录（令牌留在浏览器里），只回到 Web 工具页。 */
 async function reopenWebToolsSettings(
   screen: Screen,
   browser: Browser
 ): Promise<Locator> {
-  const label = await webToolsPluginLabel();
-  await expect(screen.getByRole('heading', { name: '插件列表' })).toBeVisible();
-  const row = screen.getByRole('listitem', { name: `插件 ${label}` });
-  await expect(row).toBeVisible();
-  await row.getByRole('button', { name: `${label} 的插件设置` }).click();
-  const dialog = screen.getByRole('dialog', { name: `${label} 的插件设置` });
-  await expect(dialog).toBeVisible();
-  return dialog;
+  await expect(screen.getByRole('heading', { name: 'Web 工具' })).toBeVisible();
+  return screen.getByRole('main').last();
 }
 
-/** 弹框 DOM 里「启用 *」开关出现的 label 顺序（行序的可观察面）。 */
+/** 页面 DOM 里「启用 *」开关出现的 label 顺序（行序的可观察面）。 */
 async function enabledSwitchDomLabels(browser: Browser): Promise<string[]> {
   return browser.evaluate<string[]>(
-    `[...document.querySelectorAll('[role="dialog"] [role="switch"]')]
+    `[...document.querySelectorAll('main [role="switch"]')]
       .map((el) => el.getAttribute('aria-label') ?? '')
       .filter((name) => name.startsWith('启用 '))
       .map((name) => name.slice('启用 '.length))`
   );
 }
 
-/** 插件设置弹框里某个配置项的那一行（按可见标题精确匹配，同阶段 5B 口径）。 */
-function configItemRow(dialog: Locator, screen: Screen, title: string): Locator {
-  return dialog
-    .getByRole('row')
-    .filter({ has: screen.getByText(title, { exact: true }) });
-}
-
-/** 通过配置表格的「改 → 弹框填值 → 保存」改一个文本项（同阶段 5B 的 saveTextConfigViaUi）。 */
-async function saveTextConfigViaUi(
-  screen: Screen,
-  settingsDialog: Locator,
-  title: string,
-  value: string
-): Promise<void> {
-  const row = configItemRow(settingsDialog, screen, title);
-  await expect(row).toBeVisible();
-  await row.getByRole('button', { name: '改' }).click();
-  const editDialog = screen.getByRole('dialog', { name: title });
-  await expect(editDialog).toBeVisible();
-  const field = editDialog.getByLabel('新值');
-  await expect(field).toBeVisible();
-  await field.fill(value);
-  await editDialog.getByRole('button', { name: '保存' }).click();
-  await expect(editDialog).toBeHidden();
-}
 
 async function labelByIdFromList(): Promise<Map<string, string>> {
   const providers = await listWebToolProviders();
@@ -671,7 +629,7 @@ test('[WSE3-S7] 面板「搜索源」区域呈现与禁用态', async ({ app, sc
     const providers = await listWebToolProviders();
     const dialog = await openWebToolsSettings(app, screen, browser);
 
-    await expect(dialog.getByText('搜索源', { exact: true })).toBeVisible();
+    await expect(dialog.getByRole('columnheader', { name: '搜索源' })).toBeVisible();
     const dialogText = (await dialog.textContent()) ?? '';
     expect(dialogText.indexOf('搜索源')).toBeGreaterThanOrEqual(0);
     // 已删的「Web 搜索源」配置行不再出现在弹框里（状态只在搜索源开关区）。
@@ -707,9 +665,9 @@ test('[WSE3-S7] 面板「搜索源」区域呈现与禁用态', async ({ app, sc
     // 空态文案已删的旧 hint 不得再出现（webTools.emptyHint 已删除）。
     expect((await dialog.textContent()) ?? '').not.toContain('已实现的搜索源会列在这里');
 
-    // 配置表格仍在（别的配置项照常带「改」按钮）；已删的启用列表键不在 ListConfig 里。
+    // 已删的启用列表键不在 ListConfig 里；provider 自己的配置由「配置」弹框承载，不占搜索源表。
     expect(await configItemByKey(LEGACY_SEARCH_PROVIDERS_KEY)).toBeUndefined();
-    await expect(configItemRow(dialog, screen, 'SearXNG 地址')).toBeVisible();
+    expect((await configItemByKey(KEY_SEARXNG_URL))?.group).toBe('gateway');
   } finally {
     await clearStage3ConfigQuietly();
   }

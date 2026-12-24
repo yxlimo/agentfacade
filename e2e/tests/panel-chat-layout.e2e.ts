@@ -6,7 +6,7 @@
 //   * 会话栏 `[data-testid="chat-session-bar"]`：`position: sticky` 吸附在全局 header
 //     （h-16）下方，页面滚动后会话标签 / 新对话按钮仍可见且不被聊天内容遮挡。
 //   * 右下角 resize handle `[data-testid="chat-window-resize-handle"]`（aria-label
-//     「拖动调整聊天窗口高度」）：真实指针向上拖增加卡片高度、向下拖减小，高度写
+//     「拖动调整聊天窗口高度」）：真实指针向下拖增加卡片高度、向上拖减小，高度写
 //     localStorage（重载后仍生效），最小约 320px。
 //   * 消息发送 / 标签切换行为不变（本文件至少钉住「布局调整后仍能发送并看到回答」）。
 //
@@ -320,12 +320,12 @@ test('聊天窗口布局：resize handle 真指针拖拽改高、重载后 local
       '拖动调整聊天窗口高度',
     );
 
-    // 向上拖 120px：卡片变高至少 40px（钳上限时也应明显增加），且方向是「变高」不是反着来。
-    await dragResizeHandle(browser, -120);
+    // 向下拖 120px：卡片变高至少 40px（钳上限时也应明显增加），且方向是「变高」不是反着来。
+    await dragResizeHandle(browser, 120);
     const draggedUp = await layoutMetrics(browser);
     expect(
       draggedUp.cardHeight - initial.cardHeight,
-      `向上拖后卡片应变高至少 40px：初始 ${initial.cardHeight}px，拖后 ${draggedUp.cardHeight}px`,
+      `向下拖后卡片应变高至少 40px：初始 ${initial.cardHeight}px，拖后 ${draggedUp.cardHeight}px`,
     ).toBeGreaterThanOrEqual(40);
     // 拉高之后 composer 仍在卡片内（消息区吸收新增高度，不是把输入框推出去）。
     expect(draggedUp.composerBottom, '拖高后 composer 应仍在卡片内').toBeLessThanOrEqual(
@@ -341,17 +341,17 @@ test('聊天窗口布局：resize handle 真指针拖拽改高、重载后 local
       `重载后卡片高度应恢复为拖后值 ${draggedUp.cardHeight}px，实际 ${afterReload.cardHeight}px（localStorage 未生效或被清）`,
     ).toBeLessThanOrEqual(6);
 
-    // 向下拖 80px：高度减小至少 40px。
-    await dragResizeHandle(browser, 80);
+    // 向上拖 80px：高度减小至少 40px。
+    await dragResizeHandle(browser, -80);
     const draggedDown = await layoutMetrics(browser);
     expect(
       afterReload.cardHeight - draggedDown.cardHeight,
-      `向下拖后卡片应变矮至少 40px：重载值 ${afterReload.cardHeight}px，拖后 ${draggedDown.cardHeight}px`,
+      `向上拖后卡片应变矮至少 40px：重载值 ${afterReload.cardHeight}px，拖后 ${draggedDown.cardHeight}px`,
     ).toBeGreaterThanOrEqual(40);
 
-    // 一路往下拖到底：应被最小高度（约 320px）钳住，而不是缩到输入框都露不出来。
+    // 一路往上拖到底：应被最小高度（约 320px）钳住，而不是缩到输入框都露不出来。
     for (let stroke = 0; stroke < 3; stroke += 1) {
-      await dragResizeHandle(browser, 300);
+      await dragResizeHandle(browser, -300);
     }
     const atMin = await layoutMetrics(browser);
     expect(
@@ -404,9 +404,23 @@ test('聊天窗口布局：会话栏 sticky 吸附在 header 下方，拖高卡�
     expect(before.barPosition, '会话栏应为 position: sticky').toBe('sticky');
     expect(before.headerBottom, '全局 header 应在页面上（h-16，底边约 64px）').toBeGreaterThan(0);
 
-    // 把卡片向上拖长到超过视口：页面变得可滚动，滚动后普通文档流里的会话栏会离场，
-    // sticky 的才该留着。用多步真指针拖 500px（起拖点在视口内，落点也在视口内）。
-    await dragResizeHandle(browser, -500);
+    // 把卡片向下拖长到超过视口：页面变得可滚动，滚动后普通文档流里的会话栏会离场，
+    // sticky 的才该留着。把手随卡片底边移动，必要时先滚到页面底部再继续拖。
+    for (let stroke = 0; stroke < 5; stroke += 1) {
+      const current = await layoutMetrics(browser);
+      if (
+        current.cardHeight > current.innerHeight + 80 &&
+        current.pageScrollHeight > current.innerHeight + 80
+      ) {
+        break;
+      }
+      if (current.handleY > current.innerHeight - 30) {
+        await browser.evaluate<null>(
+          'window.scrollTo(0, document.documentElement.scrollHeight)'
+        );
+      }
+      await dragResizeHandle(browser, 240);
+    }
     const tall = await layoutMetrics(browser);
     expect(
       tall.cardHeight,

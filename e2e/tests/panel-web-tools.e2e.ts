@@ -182,7 +182,8 @@ test('ListConfig：web-tools 配置项登记齐全、默认值/分组正确；�
     for (const key of WEB_TOOLS_CONFIG_KEYS) {
       const item = before.find((entry) => entry.key === key);
       expect(item).toBeDefined();
-      expect(item?.pluginId).toBe(WEB_TOOLS_PLUGIN_ID);
+      // web-tools 不再是伪插件：WEB_TOOLS_* 是网关固定组（pluginId 空、group=gateway）。
+      expect(item?.pluginId ?? '').toBe('');
       expect(item?.group).toBe('gateway');
       expect(String(item?.label ?? '').length).toBeGreaterThan(0);
     }
@@ -235,27 +236,29 @@ test('ListConfig：web-tools 配置项登记齐全、默认值/分组正确；�
   }
 });
 
-test('ListPlugins：web-tools 是内置启用插件，SetPluginState 关不掉', async () => {
+test('ListPlugins：不再返回内置 web-tools 伪插件，WEB_TOOLS_* 仍作为 gateway 固定组出现在配置页', async () => {
   const plugins = await listPluginRows();
-  const webTools = plugins.find((plugin) => plugin.id === WEB_TOOLS_PLUGIN_ID);
-  expect(webTools).toBeDefined();
-  expect(webTools?.builtin).toBe(true);
-  expect(webTools?.state).toBe('PLUGIN_STATE_ACTIVE');
+  expect(plugins.find((plugin) => plugin.id === WEB_TOOLS_PLUGIN_ID)).toBeUndefined();
   for (const plugin of plugins) {
-    if (plugin.id === WEB_TOOLS_PLUGIN_ID) continue;
     expect(plugin.builtin).not.toBe(true);
   }
 
+  // 伪插件不在注册表：SetPluginState 对它不再有意义，必须被拒。
   const rejected = await setPluginStateWire(
     WEB_TOOLS_PLUGIN_ID,
     'PLUGIN_STATE_OFF'
   );
   expect(rejected.ok).not.toBe(true);
   expect((rejected.message ?? '').length).toBeGreaterThan(0);
+  expect(await pluginRowById(WEB_TOOLS_PLUGIN_ID)).toBeUndefined();
 
-  const after = await pluginRowById(WEB_TOOLS_PLUGIN_ID);
-  expect(after?.state).toBe('PLUGIN_STATE_ACTIVE');
-  expect(after?.builtin).toBe(true);
+  const items = await listConfigItems();
+  for (const key of WEB_TOOLS_CONFIG_KEYS) {
+    const item = items.find((entry) => entry.key === key);
+    expect(item, `ListConfig 应保留 gateway 配置项 ${key}`).toBeDefined();
+    expect(item?.group).toBe('gateway');
+    expect(item?.pluginId ?? '').toBe('');
+  }
 });
 
 test('内置 web MCP 服务器已删除：无 id=web 行、无 builtin 行，/mcp/web 走缺失服务器 404', async () => {
@@ -691,85 +694,48 @@ test('网关 API KEY 门禁覆盖 /v1/web/*：无 key/错 key 与现有入口同
 });
 // ── 真实浏览器：状态语义与不泄漏（配置控件由阶段 5B UI 任务落地） ──────────────
 
-test('面板插件列表与配置页：web-tools 行启用且关不掉；主配置页不显示其配置项', async ({
+test('面板插件列表与配置页：插件列表不出现 web-tools 伪插件；主配置页网关组显示 WEB_TOOLS_* 且不回显密钥', async ({
   app,
   screen,
   browser,
 }) => {
   await clearWebToolsConfigQuietly();
   await setConfigValue(KEY_TAVILY_API_KEY, SEARCH_SECRET);
-  const plugins = await listPluginRows();
-  const webTools = plugins.find((plugin) => plugin.id === WEB_TOOLS_PLUGIN_ID);
-  expect(webTools).toBeDefined();
-  const label = webTools?.label || WEB_TOOLS_PLUGIN_ID;
+  try {
+    const plugins = await listPluginRows();
+    expect(plugins.find((plugin) => plugin.id === WEB_TOOLS_PLUGIN_ID)).toBeUndefined();
 
-  const items = await listConfigItems();
-  const webItems = items.filter(
-    (item) => item.pluginId === WEB_TOOLS_PLUGIN_ID
-  );
-  expect(webItems.length).toBeGreaterThan(0);
-  const otherLabels = new Set(
-    items
-      .filter((item) => item.pluginId !== WEB_TOOLS_PLUGIN_ID)
-      .map((item) => item.label ?? '')
-      .filter(Boolean)
-  );
-  const uniqueWebLabels = webItems
-    .map((item) => item.label ?? '')
-    .filter((text) => text.length > 0 && !otherLabels.has(text));
-  expect(uniqueWebLabels.length).toBeGreaterThan(0);
+    const items = await listConfigItems();
+    const webItems = items.filter((item) => item.group === 'gateway' && !item.pluginId);
+    const uniqueWebLabels = [...new Set(webItems.map((item) => item.label ?? '').filter(Boolean))];
+    expect(uniqueWebLabels.length).toBeGreaterThan(0);
 
-  await app.open();
-  await openAdminPage(screen, browser, {
-    link: '插件列表',
-    heading: '插件列表',
-    url: '/admin/quota-plugins',
-  });
-  const row = screen.getByRole('listitem', { name: `插件 ${label}` });
-  await expect(row).toBeVisible();
-  const toggle = row.getByRole('switch', { name: `${label} 的开关` });
-  await expect(toggle).toBeVisible();
-  await expect(toggle).toHaveAttribute('aria-checked', 'true');
-
-  if (await toggle.isEnabled()) {
-    let setStateBody = '';
-    const seen = new Promise<void>((resolve) => {
-      void browser.route('**/SetPluginState', async (route) => {
-        const response = await route.fetch();
-        setStateBody = await response.text();
-        await route.fulfill({
-          status: response.status,
-          headers: { ...response.headers },
-          body: setStateBody,
-        });
-        resolve();
-      });
+    await app.open();
+    await openAdminPage(screen, browser, {
+      link: '插件列表',
+      heading: '插件列表',
+      url: '/admin/quota-plugins',
     });
-    await toggle.click();
-    await seen;
-    const parsed = JSON.parse(setStateBody) as { ok?: boolean };
-    expect(parsed.ok).not.toBe(true);
-    await expect(toggle).toHaveAttribute('aria-checked', 'true');
-  }
-  expect((await pluginRowById(WEB_TOOLS_PLUGIN_ID))?.state).toBe(
-    'PLUGIN_STATE_ACTIVE'
-  );
-  // 面板页文本不回显密钥（配置/插件视图读面也不回显）。
-  expect(
-    await browser.evaluate<string>('document.body.innerText')
-  ).not.toContain(SEARCH_SECRET);
+    // 插件列表里不再有「内置」徽章与 web-tools 行（Web 工具已迁到独立页）。
+    expect((await screen.getByRole('main').last().textContent()) ?? '').not.toContain('内置');
+    expect(await pluginRowById(WEB_TOOLS_PLUGIN_ID)).toBeUndefined();
+    expect(
+      await browser.evaluate<string>('document.body.innerText')
+    ).not.toContain(SEARCH_SECRET);
 
-  // 主配置页不显示归 web-tools 的配置项（它们在插件设置弹框里）。
-  await screen.getByRole('link', { name: '配置' }).click();
-  await expect(screen.getByRole('heading', { name: '配置' })).toBeVisible();
-  await expect(screen.getByRole('tab').first()).toBeVisible();
-  for (const text of uniqueWebLabels) {
-    await expect(screen.getByText(text, { exact: true })).toHaveCount(0);
+    // 主配置页网关组照常列出 WEB_TOOLS_* 配置项（只写不读的密钥不回显真值）。
+    await screen.getByRole('link', { name: '配置' }).click();
+    await expect(screen.getByRole('heading', { name: '配置' })).toBeVisible();
+    await screen.getByRole('tab', { name: /网关/ }).click();
+    for (const text of uniqueWebLabels) {
+      await expect(screen.getByText(text, { exact: true }).first()).toBeVisible();
+    }
+    expect(
+      await browser.evaluate<string>('document.body.innerText')
+    ).not.toContain(SEARCH_SECRET);
+  } finally {
+    await clearConfigKey(KEY_TAVILY_API_KEY);
   }
-  expect(
-    await browser.evaluate<string>('document.body.innerText')
-  ).not.toContain(SEARCH_SECRET);
-  await clearConfigKey(KEY_TAVILY_API_KEY);
 });
 
 test('面板 MCP 页：没有内置 Web 工具服务器行（无 /mcp/web 接入地址）', async ({
@@ -804,76 +770,57 @@ test('面板插件设置：web-tools 行显示内置徽章且开关禁用；弹�
   await ensurePublicGateway();
   const fake = await startFakeSearxng([SEARCH_RESULT_A, SEARCH_RESULT_B]);
   try {
-    const plugins = await listPluginRows();
-    const webTools = plugins.find((plugin) => plugin.id === WEB_TOOLS_PLUGIN_ID);
-    expect(webTools).toBeDefined();
-    const label = webTools?.label || WEB_TOOLS_PLUGIN_ID;
-
+    // web-tools 不再是伪插件：搜索源在独立「Web 工具」页，配置项在每源的「配置」弹框里。
     await app.open();
     await openAdminPage(screen, browser, {
-      link: '插件列表',
-      heading: '插件列表',
-      url: '/admin/quota-plugins',
+      link: 'Web 工具',
+      heading: 'Web 工具',
+      url: '/admin/web-tools',
     });
-
-    const row = screen.getByRole('listitem', { name: `插件 ${label}` });
-    await expect(row).toBeVisible();
-    await expect(row.getByText('内置', { exact: true })).toBeVisible();
-    const toggle = row.getByRole('switch', { name: `${label} 的开关` });
-    await expect(toggle).toBeVisible();
-    await expect(toggle).toHaveAttribute('aria-checked', 'true');
-    await expect(toggle).toBeDisabled();
-
-    await row.getByRole('button', { name: `${label} 的插件设置` }).click();
-    const dialog = screen.getByRole('dialog', { name: `${label} 的插件设置` });
-    await expect(dialog).toBeVisible();
-    for (const title of ['SearXNG 地址']) {
-      await expect(configItemRow(dialog, screen, title)).toBeVisible();
-    }
-    // 已移除的私网开关键不再出现在插件设置弹框里。
+    const main = screen.getByRole('main');
+    await expect(main.getByText('POST /v1/web/search、POST /v1/web/fetch', { exact: true })).toBeVisible();
     await expect(screen.getByText('Web 工具允许私网搜索源', { exact: true })).toHaveCount(0);
     expect(await configItemByKey('WEB_TOOLS_ALLOW_PRIVATE_HOSTS')).toBeUndefined();
-    // 本轮只启用搜索；抓取是独立能力，默认就可用，不在本弹框里有开关。
 
-    // 通过 UI 开关区启用搜索源：先把默认六源逐个关掉，再开 SearXNG；假源地址（本地回环）走配置表格，无需任何私网开关即可用。
-    // 通过 UI 开关区启用搜索源：先把默认六源逐个关掉（停用行仍留在列表里），
-    // 再经「添加搜索源」弹窗把未添加的 SearXNG 模板加进来（Add 落 enabled+aggregate）；
-    // 假源地址（本地回环）走配置表格，无需任何私网开关即可用。
+    // 通过 UI 开关区把默认六源逐个关掉（停用行仍留在列表里），
+    // 再经「添加搜索源」弹窗把未添加的 SearXNG 模板加进来（Add 落 enabled+aggregate）。
     const labelById = new Map(
       (await listWebProviderRows()).map((provider) => [String(provider.id), String(provider.label)])
     );
     for (const id of DEFAULT_ENABLED_SEARCH_PROVIDER_IDS) {
       const label = labelById.get(id) as string;
-      const enable = dialog.getByRole('switch', { name: `启用 ${label}` });
+      const enable = main.getByRole('switch', { name: `启用 ${label}` });
       await expect(enable).toHaveAttribute('aria-checked', 'true');
       await enable.click();
       await expect(enable).toHaveAttribute('aria-checked', 'false');
     }
-    // 未添加模板不在主列表：没有 SearXNG 启用开关，只能从添加弹窗加。
     const searxngTemplate = (await listWebToolProviderTemplates()).find(
       (template) => template.id === 'searxng'
     );
     expect(searxngTemplate, '模板目录应含 searxng').toBeDefined();
     const searxngLabel = String(searxngTemplate?.label ?? '');
     expect(searxngLabel.length).toBeGreaterThan(0);
-    await expect(
-      dialog.getByRole('switch', { name: `启用 ${searxngLabel}` })
-    ).toHaveCount(0);
-    await dialog.getByRole('button', { name: '添加搜索源' }).click();
-    await expect(screen.getByRole('heading', { name: '添加搜索源' })).toBeVisible();
+    await expect(main.getByRole('switch', { name: `启用 ${searxngLabel}` })).toHaveCount(0);
+    await main.getByRole('button', { name: '添加搜索源' }).click();
+    const addDialog = screen.getByRole('dialog', { name: '添加搜索源' });
+    await expect(addDialog).toBeVisible();
+    // 添加弹窗展示所选模板的配置字段（配置项 + 默认值）。
+    await expect(addDialog.getByRole('columnheader', { name: '配置项' })).toBeVisible();
+    await expect(addDialog.getByRole('columnheader', { name: '默认值' })).toBeVisible();
     await screen.getByRole('combobox', { name: '搜索源' }).click();
     await screen.getByRole('option', { name: searxngLabel }).click();
     await screen.getByRole('button', { name: '添加' }).click();
-    await expect(screen.getByRole('heading', { name: '添加搜索源' })).toBeHidden();
-    const searxngEnable = dialog.getByRole('switch', { name: `启用 ${searxngLabel}` });
-    await expect(searxngEnable).toHaveAttribute('aria-checked', 'true');
+    await expect(addDialog).toBeHidden();
+    await expect(main.getByRole('switch', { name: `启用 ${searxngLabel}` })).toHaveAttribute('aria-checked', 'true');
+
+    // 已添加搜索源有「配置/测试/移除」操作；经「配置」弹框改 SearXNG 地址即时写进 ListConfig。
+    await main.getByRole('button', { name: `配置 ${searxngLabel}` }).click();
+    const dialog = screen.getByRole('dialog', { name: `${searxngLabel} 的配置` });
+    await expect(dialog).toBeVisible();
+    await expect(configItemRow(dialog, screen, 'SearXNG 地址')).toBeVisible();
     await saveTextConfigViaUi(screen, dialog, 'SearXNG 地址', fake.url);
+    await expect(configItemRow(dialog, screen, 'SearXNG 地址')).toContainText(fake.url);
 
-    await expect(configItemRow(dialog, screen, 'SearXNG 地址')).toContainText(
-      fake.url
-    );
-
-    // UI 保存真的写进了服务端配置。
     // UI 开关真的写进了服务端 provider 表（已删的启用列表键仍不在配置目录里）。
     expect(
       (await listWebProviderRows())
@@ -888,7 +835,7 @@ test('面板插件设置：web-tools 行显示内置徽章且开关禁用；弹�
     const enabledInit = await openLegacyMcpSession(DEFAULT_WEB_SERVER_ID);
     expect(await listToolNames(enabledInit.session)).toContain('web_search');
 
-    // 清回默认：配置表格已无启用列表项，改经 RPC 回到默认六源，工具目录随即恢复暴露 web_search
+    // 清回默认：改经 RPC 回到默认六源，工具目录随即恢复暴露 web_search
     // （只验目录不触发搜索，避免默认源基址未指到假源时真外呼）。
     await resetWebToolProvidersToDefaults();
     const defaultEnabled = (await listWebProviderRows())

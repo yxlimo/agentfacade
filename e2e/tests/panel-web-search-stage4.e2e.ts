@@ -103,10 +103,8 @@ async function resetStage4(): Promise<void> {
   // 本文件基线断言（全集未启用、插件源启用序 1）都建立在全禁用之上。
   await disableAllWebToolProviders();
   await restoreProbePluginOffQuietly();
-  // §S1 前置：web-tools 必须已启用，否则环境未就绪直接红。
-  const row = await pluginRowById(WEB_TOOLS_PLUGIN_ID);
-  expect(row).toBeDefined();
-  expect(row?.state).toBe('PLUGIN_STATE_ACTIVE');
+  // web-tools 不再是伪插件：模板目录与 gateway 配置组照常可用。
+  expect(await pluginRowById(WEB_TOOLS_PLUGIN_ID)).toBeUndefined();
 }
 
 async function requirePluginRow(pluginId: string): Promise<PluginWire> {
@@ -237,15 +235,30 @@ async function reopenPluginSettings(
   return dialog;
 }
 
-async function webToolsPluginLabel(): Promise<string> {
-  const row = await pluginRowById(WEB_TOOLS_PLUGIN_ID);
-  return row?.label || WEB_TOOLS_PLUGIN_ID;
+/** web-tools 已不是插件：搜索源在独立「Web 工具」页，主区与旧弹框同形。 */
+async function openWebToolsPage(
+  app: { open(): Promise<void> },
+  screen: Screen,
+  browser: Browser
+): Promise<Locator> {
+  await app.open();
+  await openAdminPage(screen, browser, {
+    link: 'Web 工具',
+    heading: 'Web 工具',
+    url: '/admin/web-tools',
+  });
+  return screen.getByRole('main').last();
 }
 
-/** 弹框 DOM 里「启用 *」开关出现的 label 顺序（行序的可观察面）。 */
+async function reopenWebToolsPage(screen: Screen): Promise<Locator> {
+  await expect(screen.getByRole('heading', { name: 'Web 工具' })).toBeVisible();
+  return screen.getByRole('main').last();
+}
+
+/** 页面 DOM 里「启用 *」开关出现的 label 顺序（行序的可观察面）。 */
 async function enabledSwitchDomLabels(browser: Browser): Promise<string[]> {
   return browser.evaluate<string[]>(
-    `[...document.querySelectorAll('[role="dialog"] [role="switch"]')]
+    `[...document.querySelectorAll('main [role="switch"]')]
       .map((el) => el.getAttribute('aria-label') ?? '')
       .filter((name) => name.startsWith('启用 '))
       .map((name) => name.slice('启用 '.length))`
@@ -397,9 +410,7 @@ test('[WSE4-S3] ListPlugins 报 PLUGIN_CAPABILITY_WEB_SEARCH 与启用', async (
     expect(capCount(probe as PluginWire, WEB_SEARCH_CAP)).toBe(1);
     expect(String(probe?.label ?? '').length).toBeGreaterThan(0);
 
-    const webTools = afterRows.find((row) => row.id === WEB_TOOLS_PLUGIN_ID);
-    expect(webTools).toBeDefined();
-    expect(capCount(webTools as PluginWire, WEB_SEARCH_CAP)).toBe(0);
+    expect(afterRows.find((row) => row.id === WEB_TOOLS_PLUGIN_ID)).toBeUndefined();
 
     // 除合成插件一行外，其他行的能力集合与启用前逐行一致。
     const beforeById = new Map(
@@ -773,9 +784,8 @@ test('[WSE4-S9] 面板「搜索源」：插件未添加只在模板、经弹窗�
     const providersBefore = await listWebToolProviders();
     expectDefaultRowsDisabled(providersBefore);
     expect(providersBefore.map((item) => item.id)).not.toContain(PLUGIN_PROVIDER_ID);
-    const webToolsLabel = await webToolsPluginLabel();
 
-    const dialog = await openPluginSettings(app, screen, browser, webToolsLabel);
+    const dialog = await openWebToolsPage(app, screen, browser);
     await markPage(browser);
 
     // 未添加时弹框主列表没有插件行与开关；DOM 行序与主列表（默认六行）一致。
@@ -810,7 +820,7 @@ test('[WSE4-S9] 面板「搜索源」：插件未添加只在模板、经弹窗�
 
     // 整页刷新后重开：状态在服务端。
     await browser.reload();
-    const reopened = await reopenPluginSettings(screen, browser, webToolsLabel);
+    const reopened = await reopenWebToolsPage(screen);
     await expect(enableSwitch(reopened, probeLabel)).toHaveAttribute('aria-checked', 'true');
     await expect(aggregateSwitch(reopened, probeLabel)).toHaveAttribute('aria-checked', 'true');
 
@@ -834,7 +844,7 @@ test('[WSE4-S9] 面板「搜索源」：插件未添加只在模板、经弹窗�
       '停用插件后其行应从主列表隐藏'
     ).not.toContain(PLUGIN_PROVIDER_ID);
     await browser.reload();
-    const afterOff = await reopenPluginSettings(screen, browser, webToolsLabel);
+    const afterOff = await reopenWebToolsPage(screen);
     const domLabelsAfterOff = await enabledSwitchDomLabels(browser);
     expect(domLabelsAfterOff).toEqual(providersBefore.map((item) => String(item.label)));
     expect(domLabelsAfterOff).not.toContain(probeLabel);

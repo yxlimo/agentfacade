@@ -76,9 +76,12 @@ function parseBody(hit: FakeRestHit): Record<string, unknown> {
 async function prepareStage2(): Promise<void> {
   await ensurePublicGateway();
   await clearStage2ConfigQuietly();
-  const row = await pluginRowById('web-tools');
-  expect(row).toBeTruthy();
-  expect(row?.state).toBe('PLUGIN_STATE_ACTIVE');
+  // web-tools 不再是伪插件：配置仍由网关固定组提供（group=gateway、pluginId 空）。
+  expect(await pluginRowById('web-tools')).toBeUndefined();
+  const config = await listConfigItems();
+  const gatewayItem = config.find((item) => item.key === 'WEB_TOOLS_SEARCH_TIMEOUT_MS');
+  expect(gatewayItem?.group).toBe('gateway');
+  expect(gatewayItem?.pluginId ?? '').toBe('');
 }
 
 function expectStringKind(item: ConfigItemWire): void {
@@ -134,7 +137,7 @@ test('[WSE2-S1] 目录投影全集与字段', async () => {
       ...PROJECTED_API_KEY_KEYS,
     ]) {
       const item = itemByKey(items, key);
-      expect(item.pluginId).toBe('web-tools');
+      expect(item.pluginId ?? '').toBe('');
       expect(item.group).toBe('gateway');
       expect(typeof item.label).toBe('string');
       expect(String(item.label ?? '').length).toBeGreaterThan(0);
@@ -185,7 +188,7 @@ test('[WSE2-S1] 目录投影全集与字段', async () => {
     );
     if (legacy) {
       expect(legacy.secret).toBe(true);
-      expect(legacy.pluginId).toBe('web-tools');
+      expect(legacy.pluginId ?? '').toBe('');
       expect(legacy.group).toBe('gateway');
       expect(String(legacy.label ?? '').length).toBeGreaterThan(0);
     }
@@ -194,7 +197,7 @@ test('[WSE2-S1] 目录投影全集与字段', async () => {
     expect(BASIC_CONFIG_KEYS.length).toBe(8);
     for (const key of BASIC_CONFIG_KEYS) {
       const item = itemByKey(items, key);
-      expect(item.pluginId).toBe('web-tools');
+      expect(item.pluginId ?? '').toBe('');
       expect(item.group).toBe('gateway');
       expect(String(item.label ?? '').length).toBeGreaterThan(0);
     }
@@ -202,7 +205,7 @@ test('[WSE2-S1] 目录投影全集与字段', async () => {
     // 四个 _MODEL 键同为 web-tools/gateway 投影、非 secret（阶段 5 descriptor 配置面）。
     for (const key of MODEL_CONFIG_KEYS) {
       const item = itemByKey(items, key);
-      expect(item.pluginId).toBe('web-tools');
+      expect(item.pluginId ?? '').toBe('');
       expect(item.group).toBe('gateway');
       expect(String(item.label ?? '').length).toBeGreaterThan(0);
       expect(item.secret).not.toBe(true);

@@ -28,6 +28,7 @@ function event(
   index: number,
   extra: {
     sessionId: string;
+    sessionName?: string;
     parentSessionId?: string;
     agentName?: string;
     agent?: string;
@@ -40,6 +41,7 @@ function event(
     agentModel: 'e2e-agent-model',
     agent: extra.agent ?? 'e2e-top',
     sessionId: extra.sessionId,
+    sessionName: extra.sessionName ?? '',
     parentSessionId: extra.parentSessionId ?? '',
     agentName: extra.agentName ?? '',
     client: '',
@@ -56,18 +58,26 @@ function event(
 let events: ReturnType<typeof event>[];
 switch (preset) {
   case 'sessions-12':
-    events = Array.from({ length: 12 }, (_, i) => event(i + 1, { sessionId: `ses_e2etop-s${pad(i + 1)}` }));
+    events = Array.from({ length: 12 }, (_, i) => event(i + 1, {
+      sessionId: `ses_e2etop-s${pad(i + 1)}`,
+      sessionName: `e2e-top e2etop-s${pad(i + 1)}`,
+    }));
     break;
   case 'sessions-3':
+    // 这一组故意不带 session_name：钉住「缺名回退完整会话 id」。
     events = Array.from({ length: 3 }, (_, i) => event(i + 1, { sessionId: `ses_e2etop3-s${pad(i + 1)}` }));
     break;
   case 'sessions-10':
-    events = Array.from({ length: 10 }, (_, i) => event(i + 1, { sessionId: `ses_e2etop10-s${pad(i + 1)}` }));
+    events = Array.from({ length: 10 }, (_, i) => event(i + 1, {
+      sessionId: `ses_e2etop10-s${pad(i + 1)}`,
+      sessionName: `e2e-top e2etop10-s${pad(i + 1)}`,
+    }));
     break;
   case 'subagents-12':
     events = Array.from({ length: 12 }, (_, i) =>
       event(i + 1, {
         sessionId: `ses_e2e4-s${pad(i + 1)}`,
+        sessionName: `w${pad(i + 1)} · e2e4-s${pad(i + 1)}`,
         parentSessionId: `ses_e2e4-p${pad(i + 1)}`,
         agentName: `w${pad(i + 1)}`,
         agent: 'e2e-sub',
@@ -84,7 +94,7 @@ const insert = db.prepare(
    (ts, day, hour, upstream_id, upstream_model, agent_model, agent, session_id,
     parent_session_id, session_name, agent_name, client, ok, status,
     prompt_tokens, completion_tokens, reasoning_tokens, latency_ms, error)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 );
 db.exec('BEGIN');
 try {
@@ -101,6 +111,7 @@ try {
       item.agent,
       item.sessionId,
       item.parentSessionId,
+      item.sessionName,
       item.agentName,
       item.client,
       item.ok,
