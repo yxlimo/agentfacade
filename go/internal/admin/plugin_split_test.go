@@ -119,21 +119,25 @@ func TestOffPluginPlatformRowKeepsOwnerAttachment(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListUpstreams: %v", err)
 	}
-	foundGlobal := false
+	offUp := (*adminv1.Upstream)(nil)
 	for _, up := range ups.Msg.GetUpstreams() {
 		if up.GetId() == "synth-region-global" {
-			foundGlobal = true
+			offUp = up
 		}
 	}
-	if foundGlobal {
-		t.Fatal("disabled synth-region platform must not appear in ListUpstreams")
+	if offUp == nil {
+		t.Fatal("disabled synth-region platform row must stay in ListUpstreams so it survives plugin disable")
+	}
+	if !offUp.GetPluginRegistered() || !slices.Equal(offUp.GetPluginIds(), []string{"synth-region"}) {
+		t.Fatalf("disabled synth-region platform facts = %v / registered=%v, want canonical [synth-region] registered=true",
+			offUp.GetPluginIds(), offUp.GetPluginRegistered())
 	}
 	setPluginActive(t, svc, "synth-region")
 	ups, err = svc.ListUpstreams(ctx, connect.NewRequest(&adminv1.ListUpstreamsRequest{}))
 	if err != nil {
 		t.Fatalf("ListUpstreams after enable: %v", err)
 	}
-	foundGlobal = false
+	foundGlobal := false
 	for _, up := range ups.Msg.GetUpstreams() {
 		if up.GetId() != "synth-region-global" {
 			continue

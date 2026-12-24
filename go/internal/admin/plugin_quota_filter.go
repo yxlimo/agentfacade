@@ -62,36 +62,3 @@ func pluginStateOf(lister PluginLister, id string) (pluginrt.State, bool) {
 	}
 	return "", false
 }
-
-// hasLoadedPlugin reports whether any stored plugin id resolves to a loaded
-// plugin, so platformRows with legacy plugin ids are marked registered
-func hasLoadedPlugin(lister PluginLister, ids []string) bool {
-	for _, id := range canonicalPluginIDs(lister, ids) {
-		if _, ok := pluginStateOf(lister, id); ok {
-			return true
-		}
-	}
-	return false
-}
-
-// disabledPluginOwned reports whether a platform belongs only to disabled
-// plugins. A platform owned by an active plugin or with no loaded plugin
-// attached (user-created open platform) is never hidden
-func disabledPluginOwned(lister PluginLister, pluginIDs []string, pluginID string) bool {
-	ids := canonicalPluginIDs(lister, pluginIDs)
-	if owner := canonicalPluginID(lister, pluginID); owner != "" && !slices.Contains(ids, owner) {
-		ids = append(ids, owner)
-	}
-	found := false
-	for _, id := range ids {
-		st, ok := pluginStateOf(lister, id)
-		if !ok {
-			continue
-		}
-		found = true
-		if st == pluginrt.StateActive {
-			return false
-		}
-	}
-	return found
-}

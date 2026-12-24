@@ -12,13 +12,13 @@ import (
 	"agentfacade/internal/store"
 )
 
-// TestDisabledMergedPluginPlatformsStayOutOfQuotaAndPlatformLists pins the
-// workbuddy merge root cause: old platform rows carry the retired plugin id
+// TestDisabledMergedPluginPlatformStaysCanonicalAndHidden pins the workbuddy
+// merge root cause: old platform rows carry the retired plugin id
 // ("workbuddy-global") in plugin_ids while the loaded manifest id is
-// "workbuddy". A disabled plugin's platform must not appear in ListUpstreams
-// (the quota and platform list source) or claim a quota plugin, and enabling
-// it brings the row back with canonical plugin_ids
-func TestDisabledMergedPluginPlatformsStayOutOfQuotaAndPlatformLists(t *testing.T) {
+// "workbuddy". ListUpstreams keeps the row (platform rows survive plugin
+// disable), canonicalizes plugin_ids, and marks plugin-registered rows so the
+// panel hides them while the plugin is OFF; open platform rows stay unregistered
+func TestDisabledMergedPluginPlatformStaysCanonicalAndHidden(t *testing.T) {
 	ctx := context.Background()
 	st, err := store.Open(t.TempDir())
 	if err != nil {
@@ -73,11 +73,20 @@ func TestDisabledMergedPluginPlatformsStayOutOfQuotaAndPlatformLists(t *testing.
 	for _, up := range upResp.Msg.GetUpstreams() {
 		byID[up.GetId()] = up
 	}
-	if _, ok := byID["workbuddy-intl"]; ok {
-		t.Fatal("disabled workbuddy international platform leaked into ListUpstreams")
+	wb, ok := byID["workbuddy-intl"]
+	if !ok {
+		t.Fatal("disabled workbuddy international platform must remain in ListUpstreams so the row survives plugin disable")
 	}
-	if _, ok := byID["open-row"]; !ok {
+	if len(wb.GetPluginIds()) != 1 || wb.GetPluginIds()[0] != "workbuddy" || !wb.GetPluginRegistered() {
+		t.Fatalf("disabled workbuddy plugin facts = %v / registered=%v, want canonical [workbuddy] registered=true (the panel hides it while the plugin is OFF)",
+			wb.GetPluginIds(), wb.GetPluginRegistered())
+	}
+	openRow, ok := byID["open-row"]
+	if !ok {
 		t.Fatal("user-created open platform must remain visible")
+	}
+	if openRow.GetPluginRegistered() {
+		t.Fatal("user-created open platform must not be marked plugin registered")
 	}
 	if q, ok := matchedQuotaPlugin(host, "https://www.workbuddy.ai"); ok {
 		t.Fatalf("disabled plugin still claims quota interface: %+v", q)

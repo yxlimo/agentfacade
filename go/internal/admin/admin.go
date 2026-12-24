@@ -227,9 +227,6 @@ func (s *service) ListUpstreams(
 	if bst != nil {
 		if plats, perr := bst.ListPlatforms(ctx); perr == nil {
 			for _, p := range plats {
-				if disabledPluginOwned(s.deps.Plugins, p.PluginIDs, p.PluginID) {
-					continue
-				}
 				platformRowsByID[p.RouteAddress] = p
 				models := parsePlatformModels(p.Models)
 				up := &adminv1.Upstream{
@@ -243,7 +240,7 @@ func (s *service) ListUpstreams(
 					ModelsFetchedAtMs: models.FetchedAt,
 					TraitsFromCommon:  p.TraitsFromCommon,
 					PluginIds:         canonicalPluginIDs(s.deps.Plugins, p.PluginIDs),
-					PluginRegistered:  p.PluginID != "" || hasLoadedPlugin(s.deps.Plugins, p.PluginIDs),
+					PluginRegistered:  p.PluginID != "" || s.isPluginKind(p.Kind),
 					Bases:             p.Bases,
 					DefaultProtocol:   p.DefaultProtocol,
 					Enabled:           p.Enabled,
@@ -263,7 +260,7 @@ func (s *service) ListUpstreams(
 		// MCP accounts hang off mcp_server rows, never model platforms:
 		// they must not aggregate into an Upstream here, or the panel
 		// platform list shows MCP servers as model platforms
-		if r.IsMcp || disabledPluginOwned(s.deps.Plugins, r.PluginIDs, r.PluginID) {
+		if r.IsMcp {
 			continue
 		}
 		up, ok := byPlatform[r.Platform]
@@ -281,7 +278,7 @@ func (s *service) ListUpstreams(
 				BaseUrl:          r.BaseURL,
 				ModelsUrl:        r.ModelsURL,
 				PluginIds:        canonicalPluginIDs(s.deps.Plugins, r.PluginIDs),
-				PluginRegistered: r.PluginID != "" || hasLoadedPlugin(s.deps.Plugins, r.PluginIDs),
+				PluginRegistered: r.PluginID != "" || s.isPluginKind(r.Kind),
 				Bases:            r.Bases,
 				DefaultProtocol:  r.DefaultProtocol,
 				PlatformEnabled:  r.PlatformEnabledOrDefault(),
