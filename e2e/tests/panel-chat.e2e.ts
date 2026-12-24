@@ -748,7 +748,6 @@ test('聊天工具注册表新契约：默认含 web_fetch、配好搜索源含 
     });
     await setEnabledWebToolProviders(['searxng']);
     await setConfigValue('WEB_TOOLS_SEARXNG_URL', searxng.url);
-    await setConfigValue('WEB_TOOLS_ALLOW_PRIVATE_HOSTS', 'true');
 
     const reply = await gatewayRequest({
       path: CHAT_PATH,

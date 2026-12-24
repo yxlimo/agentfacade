@@ -29,7 +29,6 @@ export const DEFAULT_ENABLED_SEARCH_PROVIDER_IDS = [
 ] as const;
 export const KEY_FETCH_PROVIDERS = 'WEB_TOOLS_FETCH_PROVIDERS';
 export const KEY_SEARXNG_URL = 'WEB_TOOLS_SEARXNG_URL';
-export const KEY_ALLOW_PRIVATE_HOSTS = 'WEB_TOOLS_ALLOW_PRIVATE_HOSTS';
 export const KEY_TAVILY_API_KEY = 'WEB_TOOLS_TAVILY_API_KEY';
 export const KEY_DUCKDUCKGO_API_KEY = 'WEB_TOOLS_DUCKDUCKGO_API_KEY';
 export const KEY_DUCKDUCKGO_BASE_URL = 'WEB_TOOLS_DUCKDUCKGO_BASE_URL';
@@ -39,7 +38,6 @@ export const KEY_BRAVE_API_KEY = 'WEB_TOOLS_BRAVE_API_KEY';
 export const WEB_TOOLS_CONFIG_KEYS = [
   KEY_FETCH_PROVIDERS,
   KEY_SEARXNG_URL,
-  KEY_ALLOW_PRIVATE_HOSTS,
   KEY_TAVILY_API_KEY,
   KEY_DUCKDUCKGO_API_KEY,
   KEY_BRAVE_API_KEY,
@@ -269,32 +267,6 @@ const WEB_FETCH_TOOL_SCHEMA = {
   },
 } as const;
 
-function isPrivateHostname(hostname: string): boolean {
-  const host = hostname.toLowerCase();
-  if (host === 'localhost' || host === '::1' || host === '0.0.0.0' || host.endsWith('.local')) {
-    return true;
-  }
-  const parts = host.split('.');
-  if (parts.length === 4 && parts.every((part) => /^\d+$/.test(part))) {
-    const [a, b] = parts.map((part) => Number(part));
-    if (a === 10 || a === 127) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
-  }
-  return false;
-}
-
-function providerBaseHostAllowed(rawUrl: string, allowPrivate: boolean): boolean {
-  try {
-    const host = new URL(rawUrl).hostname.toLowerCase().replace(/^\[|\]$/g, '');
-    if (!host) return false;
-    return allowPrivate || !isPrivateHostname(host);
-  } catch {
-    return false;
-  }
-}
 
 function configValueOf(items: ConfigItemWire[], key: string): string {
   return items.find((item) => item.key === key)?.value ?? '';
@@ -424,14 +396,15 @@ export function providerConfigKey(id: string, kind: 'baseUrl' | 'apiKey'): strin
   return kind === 'baseUrl' ? `${stem}_BASE_URL` : `${stem}_API_KEY`;
 }
 
-function searchProviderUsable(id: string, items: ConfigItemWire[], allowPrivate: boolean): boolean {
+// provider base URL 无任何私网/回环校验：配了地址即视为可用，本地假上游直接可用（web_fetch 的 SSRF 拦截不在此列）。
+function searchProviderUsable(id: string, items: ConfigItemWire[]): boolean {
   if (id === 'searxng') {
     const url = configValueOf(items, KEY_SEARXNG_URL);
-    return url.trim() !== '' && providerBaseHostAllowed(url, allowPrivate);
+    return url.trim() !== '';
   }
   if (id === 'ollama') {
     const url = configValueOf(items, 'WEB_TOOLS_OLLAMA_URL') || 'http://localhost:11434';
-    return providerBaseHostAllowed(url, allowPrivate);
+    return url.trim() !== '';
   }
   // 零配置源：duckduckgo 与四个新增源、以及走 MCP 的 exa，无密钥也可用。
   if (id === 'duckduckgo' || id === 'exa' || id === 'parallel-mcp' || id === 'keenable' || id === 'anysearch' || id === 'degoog') {
@@ -448,24 +421,22 @@ function searchProviderUsable(id: string, items: ConfigItemWire[], allowPrivate:
 async function webSearchAvailable(items: ConfigItemWire[]): Promise<boolean> {
   // 状态只在 web_tool_provider 表里（ListWebToolProviders），不再有启用列表配置键可读。
   const rows = await listWebProviderRows();
-  const allowPrivate = configValueOf(items, KEY_ALLOW_PRIVATE_HOSTS) === 'true';
   return rows.some((row) => {
     const id = String(row.id ?? '');
     if (!id || row.enabled !== true || row.aggregate !== true) return false;
-    return searchProviderUsable(id, items, allowPrivate);
+    return searchProviderUsable(id, items);
   });
 }
 
 function webFetchAvailable(items: ConfigItemWire[]): boolean {
   const ids = parseProviderList(configValueOf(items, KEY_FETCH_PROVIDERS));
   const list = ids.length > 0 ? ids : ['http'];
-  const allowPrivate = configValueOf(items, KEY_ALLOW_PRIVATE_HOSTS) === 'true';
   const keyProviders = new Set(['firecrawl', 'tinyfish', 'querit', 'kagi', 'parallel']);
   return list.some((id) => {
     if (id === 'http' || id === 'jina') return true;
     if (id === 'ollama') {
       const url = configValueOf(items, 'WEB_TOOLS_OLLAMA_URL') || 'http://localhost:11434';
-      return providerBaseHostAllowed(url, allowPrivate);
+      return url.trim() !== '';
     }
     if (keyProviders.has(id)) {
       return configHasValueOf(items, `WEB_TOOLS_${id.toUpperCase()}_API_KEY`);

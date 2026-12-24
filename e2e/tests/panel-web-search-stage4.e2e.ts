@@ -13,7 +13,6 @@ import type { Browser } from '@e2e-dev/web';
 import { expectSamePage, markPage, openAdminPage } from './panel.ts';
 import {
   ADMIN_ERROR_HEADER,
-  KEY_ALLOW_PRIVATE_HOSTS,
   LEGACY_SEARCH_PROVIDERS_KEY,
   KEY_SEARXNG_URL,
   KEY_TAVILY_API_KEY,
@@ -561,7 +560,6 @@ test('[WSE4-S7] 插件 provider 默认不参与调用，启停/聚合门控生�
     await ensureProbePluginActive();
     await writeProbeKeys(pluginFake);
     await setConfigValue(KEY_SEARXNG_URL, searxng.url);
-    await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
 
     await setWebToolProviderState('searxng', { enabled: true });
     let probe = providerById(await listWebToolProviders(), PLUGIN_PROVIDER_ID);
@@ -628,7 +626,6 @@ test('[WSE4-S8] 插件失败隔离与错误脱敏', async () => {
     await ensureProbePluginActive();
     await writeProbeKeys(pluginFake);
     await setConfigValue(KEY_SEARXNG_URL, searxng.url);
-    await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
 
     // 段 1：插件在 fetch 前抛错，聚合内有甲源 → 甲源结果不被拖垮。
     await setConfigValue(PLUGIN_MODE_KEY, 'fail');

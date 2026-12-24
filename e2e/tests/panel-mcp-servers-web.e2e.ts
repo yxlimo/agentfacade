@@ -25,7 +25,6 @@ import { expect } from 'e2e';
 import { test } from '@e2e-dev/web';
 import { waitUntil } from './panel.ts';
 import {
-  KEY_ALLOW_PRIVATE_HOSTS,
   disableAllWebToolProviders,
   setEnabledWebToolProviders,
   KEY_SEARXNG_URL,
@@ -137,7 +136,6 @@ async function configureFakeSearch(): Promise<FakeSearchSource> {
   const fake = await startFakeSearxngSource(SEARCH_RESULTS);
   await setConfigValue(KEY_SEARXNG_URL, fake.url);
   await setEnabledWebToolProviders(['searxng']);
-  await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
   return fake;
 }
 

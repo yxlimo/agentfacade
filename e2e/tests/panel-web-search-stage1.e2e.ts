@@ -18,7 +18,6 @@ import {
   setConfigValue,
 } from './panel-web-tools.ts';
 import {
-  KEY_ALLOW_PRIVATE_HOSTS,
   KEY_BRAVE_API_KEY,
   KEY_OLLAMA_URL,
   setEnabledWebToolProviders,
@@ -89,7 +88,6 @@ async function startTwoSources(): Promise<{
   ]);
   await setConfigValue(KEY_SEARXNG_URL, searxng.url);
   await setConfigValue(KEY_OLLAMA_URL, ollama.url);
-  await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
   return { searxng, ollama };
 }
 
@@ -496,7 +494,6 @@ test('[WSE1-S11] 密钥只写不读；响应/日志无密钥、无 query', async
   const searxng = await startFakeSearxngSource([A1, A2, A3]);
   try {
     await setConfigValue(KEY_SEARXNG_URL, searxng.url);
-    await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
     await setEnabledWebToolProviders(['searxng']);
     await setConfigValue(KEY_TAVILY_API_KEY, SECRET_TAVILY);
     await setConfigValue(KEY_BRAVE_API_KEY, SECRET_BRAVE);

@@ -3,7 +3,7 @@
 // 新契约（内置 web MCP server 已删除）下这里钉的是：
 //   * ListConfig 登记 WEB_TOOLS_FETCH_PROVIDERS /（已删的 WEB_TOOLS_SEARCH_PROVIDERS 不再登记，见负断言）
 //     WEB_TOOLS_SEARXNG_URL / WEB_TOOLS_<PROVIDER>_API_KEY /
-//     WEB_TOOLS_ALLOW_PRIVATE_HOSTS：归组 gateway、plugin_id=web-tools；密钥只写不读；
+//     WEB_TOOLS_SEARXNG_URL 等：归组 gateway、plugin_id=web-tools；密钥只写不读；
 //     已废弃的 MCP_WEB_FETCH_ENABLED 不再出现在配置目录里（本文件不再设置/断言它）；
 //   * ListPlugins 有内置 web-tools（builtin=true、ACTIVE），SetPluginState(OFF) 被拒；
 //   * ListMcpServers 没有 id=web 的行、没有任何 builtin 服务器行，/mcp/web 未注册时
@@ -13,8 +13,8 @@
 //     工具体系暴露 web_search；RPC 禁用全部才全禁用、不暴露且不复活。默认口径下
 //     web_fetch 恒可用（默认 provider=http，不受任何开关门控）；启用假 SearXNG 后
 //     web_search 聚合返回结果并按 URL 去重；全源失败返回工具错误（HTTP 502 信封）；
-//     http 抓取仍拒绝 loopback / 云元数据地址；WEB_TOOLS_ALLOW_PRIVATE_HOSTS 只放行
-//     搜索/抓取 provider 的基址，不放行 http 抓取的目标地址；
+//     http 抓取仍拒绝 loopback / 云元数据地址；已移除的 WEB_TOOLS_ALLOW_PRIVATE_HOSTS
+//     不在 ListConfig 且 SetConfig 被拒，provider 基址无私网门禁、本地假上游无需开关；
 //   * 网关 API KEY 门禁覆盖 /v1/web/*，与现有入口同形 401，正确 KEY 放行；
 //   * 面板插件列表可见且关不掉，主配置页不渲染 web-tools 配置项（插件设置里承载）；
 //     面板 MCP 页没有内置 web 行。
@@ -32,7 +32,6 @@ import { test } from '@e2e-dev/web';
 import { adminRpc, openAdminPage } from './panel.ts';
 import {
   DEFAULT_WEB_SERVER_ID,
-  KEY_ALLOW_PRIVATE_HOSTS,
   KEY_BRAVE_API_KEY,
   KEY_DUCKDUCKGO_API_KEY,
   KEY_DUCKDUCKGO_BASE_URL,
@@ -160,25 +159,6 @@ async function saveTextConfigViaUi(
   await expect(editDialog).toBeHidden();
 }
 
-/** 通过配置表格的「改 → 布尔下拉选开启/关闭 → 保存」改一个布尔项。 */
-async function saveBooleanConfigViaUi(
-  screen: Screen,
-  settingsDialog: Locator,
-  title: string,
-  option: '开启' | '关闭'
-): Promise<void> {
-  const row = configItemRow(settingsDialog, screen, title);
-  await expect(row).toBeVisible();
-  await row.getByRole('button', { name: '改' }).click();
-  const editDialog = screen.getByRole('dialog', { name: title });
-  await expect(editDialog).toBeVisible();
-  const trigger = editDialog.getByLabel('新值');
-  await expect(trigger).toBeVisible();
-  await trigger.click();
-  await screen.getByRole('option', { name: option, exact: true }).click();
-  await editDialog.getByRole('button', { name: '保存' }).click();
-  await expect(editDialog).toBeHidden();
-}
 
 /** 通过配置表格的「清回默认」把一个已改成数据库覆盖的项恢复成默认值。 */
 async function resetConfigItemViaUi(
@@ -207,16 +187,20 @@ test('ListConfig：web-tools 配置项登记齐全、默认值/分组正确；�
     }
 
     // 已删的启用列表键不在 ListConfig 里（状态只在 web_tool_provider 表）。
+    // 已删的启用列表键与已移除的私网开关键都不在 ListConfig 里（状态只在 web_tool_provider 表；provider 基址无私网门禁）。
     expect(before.some((entry) => entry.key === LEGACY_SEARCH_PROVIDERS_KEY)).toBe(false);
+    expect(before.some((entry) => entry.key === 'WEB_TOOLS_ALLOW_PRIVATE_HOSTS')).toBe(false);
+    const removedPrivate = await adminRpc<{ ok?: boolean; message?: string }>('SetConfig', {
+      key: 'WEB_TOOLS_ALLOW_PRIVATE_HOSTS',
+      value: 'true',
+      clear: false,
+    });
+    expect(removedPrivate.ok).not.toBe(true);
     const fetchProviders = before.find(
       (entry) => entry.key === KEY_FETCH_PROVIDERS
     );
-    const allowPrivate = before.find(
-      (entry) => entry.key === KEY_ALLOW_PRIVATE_HOSTS
-    );
     // fetch providers 空 = 默认 http；搜索源启用态不在配置面（见 provider 表用例）。
     expect(fetchProviders?.value ?? '').toBe('');
-    expect(allowPrivate?.value).toBe('false');
 
     for (const key of [
       KEY_TAVILY_API_KEY,
@@ -327,7 +311,6 @@ test('[DEFAULT-SearchProviders] fresh 默认启用六个零配置源：目录与
     // 触发真实搜索前必须把参与聚合的源收窄到假源：只启用 duckduckgo 并把基址指到进程内假源。
     await setEnabledWebToolProviders(['duckduckgo']);
     await setConfigValue(KEY_DUCKDUCKGO_BASE_URL, fake.url);
-    await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
     // 工具目录口径：默认启用 → web_search 在目录里；web_fetch 默认 http 恒在。
     const init = await openLegacyMcpSession(DEFAULT_WEB_SERVER_ID);
     const names = await listToolNames(init.session);
@@ -389,7 +372,6 @@ test('[KEYLESS-Degoog] 新增零配置源 degoog 无密钥经假上游可用：�
     // 只启用 degoog（默认六源之一）并把基址指到进程内假源；不配任何密钥。
     await setEnabledWebToolProviders(['degoog']);
     await setConfigValue('WEB_TOOLS_DEGOOG_BASE_URL', fake.url.replace(/\/search$/, ''));
-    await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
 
     const init = await openLegacyMcpSession(DEFAULT_WEB_SERVER_ID);
     expect(await listToolNames(init.session)).toContain('web_search');
@@ -421,7 +403,6 @@ test('web_search：启用假 SearXNG 后聚合返回结果并按 URL 去重；�
   try {
     await setConfigValue(KEY_SEARXNG_URL, fake.url);
     await setEnabledWebToolProviders(['searxng']);
-    await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
     await setConfigValue(KEY_TAVILY_API_KEY, SEARCH_SECRET);
 
     const init = await openLegacyMcpSession(DEFAULT_WEB_SERVER_ID);
@@ -504,7 +485,6 @@ test('web_search 失败路径：假 SearXNG 回 500 时返回 isError 工具错�
   try {
     await setConfigValue(KEY_SEARXNG_URL, fake.url);
     await setEnabledWebToolProviders(['searxng']);
-    await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
     await setConfigValue(KEY_TAVILY_API_KEY, SEARCH_SECRET);
 
     const init = await openLegacyMcpSession(DEFAULT_WEB_SERVER_ID);
@@ -568,10 +548,9 @@ test('web_fetch：默认可用（假提供方成功返回正文）；切回 http
     expect(target.hits.length).toBeGreaterThanOrEqual(1);
     expect(JSON.stringify(fetched)).not.toContain(FETCH_SECRET);
 
-    // 切回默认 http 提供方：即使打开私网开关，http 抓取仍不能访问
-    // loopback/元数据目标地址（SSRF 边界不随 ALLOW_PRIVATE_HOSTS 放宽）。
+    // 切回默认 http 提供方：http 抓取仍不能访问 loopback/元数据目标地址
+    // （web_fetch 自身的 SSRF 校验保持不变，不随 provider 基址无门禁而放宽）。
     await setConfigValue(KEY_FETCH_PROVIDERS, 'http');
-    await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
     const hitsBefore = target.hits.length;
 
     const loopback = await callTool(init.session, 'web_fetch', {
@@ -825,16 +804,15 @@ test('面板插件设置：web-tools 行显示内置徽章且开关禁用；弹�
     await row.getByRole('button', { name: `${label} 的插件设置` }).click();
     const dialog = screen.getByRole('dialog', { name: `${label} 的插件设置` });
     await expect(dialog).toBeVisible();
-    for (const title of [
-      
-      'SearXNG 地址',
-      'Web 工具允许私网搜索源',
-    ]) {
+    for (const title of ['SearXNG 地址']) {
       await expect(configItemRow(dialog, screen, title)).toBeVisible();
     }
+    // 已移除的私网开关键不再出现在插件设置弹框里。
+    await expect(screen.getByText('Web 工具允许私网搜索源', { exact: true })).toHaveCount(0);
+    expect(await configItemByKey('WEB_TOOLS_ALLOW_PRIVATE_HOSTS')).toBeUndefined();
     // 本轮只启用搜索；抓取是独立能力，默认就可用，不在本弹框里有开关。
 
-    // 通过 UI 开关区启用搜索源：先把默认六源逐个关掉，再开 SearXNG；假源地址与私网开关走配置表格。
+    // 通过 UI 开关区启用搜索源：先把默认六源逐个关掉，再开 SearXNG；假源地址（本地回环）走配置表格，无需任何私网开关即可用。
     const labelById = new Map(
       (await listWebProviderRows()).map((provider) => [String(provider.id), String(provider.label)])
     );
@@ -852,19 +830,10 @@ test('面板插件设置：web-tools 行显示内置徽章且开关禁用；弹�
     await searxngEnable.click();
     await expect(searxngEnable).toHaveAttribute('aria-checked', 'true');
     await saveTextConfigViaUi(screen, dialog, 'SearXNG 地址', fake.url);
-    await saveBooleanConfigViaUi(
-      screen,
-      dialog,
-      'Web 工具允许私网搜索源',
-      '开启'
-    );
 
     await expect(configItemRow(dialog, screen, 'SearXNG 地址')).toContainText(
       fake.url
     );
-    await expect(
-      configItemRow(dialog, screen, 'Web 工具允许私网搜索源')
-    ).toContainText('开启');
 
     // UI 保存真的写进了服务端配置。
     // UI 开关真的写进了服务端 provider 表（已删的启用列表键仍不在配置目录里）。
@@ -875,7 +844,7 @@ test('面板插件设置：web-tools 行显示内置徽章且开关禁用；弹�
     ).toEqual(['searxng']);
     expect(await configItemByKey(LEGACY_SEARCH_PROVIDERS_KEY)).toBeUndefined();
     expect((await configItemByKey(KEY_SEARXNG_URL))?.value).toBe(fake.url);
-    expect((await configItemByKey(KEY_ALLOW_PRIVATE_HOSTS))?.value).toBe('true');
+    expect(await configItemByKey('WEB_TOOLS_ALLOW_PRIVATE_HOSTS')).toBeUndefined();
 
     // 配置即时生效：/mcp/web 的工具目录里出现 web_search。
     const enabledInit = await openLegacyMcpSession(DEFAULT_WEB_SERVER_ID);
@@ -892,15 +861,12 @@ test('面板插件设置：web-tools 行显示内置徽章且开关禁用；弹�
     expect(await configItemByKey(LEGACY_SEARCH_PROVIDERS_KEY)).toBeUndefined();
     const defaultInit = await openLegacyMcpSession(DEFAULT_WEB_SERVER_ID);
     expect(await listToolNames(defaultInit.session)).toContain('web_search');
-    // 其余两项也通过 UI 清回默认，服务端不再留数据库覆盖。
+    // SearXNG 地址也通过 UI 清回默认，服务端不再留数据库覆盖。
     await resetConfigItemViaUi(screen, dialog, 'SearXNG 地址');
-    await resetConfigItemViaUi(screen, dialog, 'Web 工具允许私网搜索源');
     const clearedUrl = await configItemByKey(KEY_SEARXNG_URL);
     expect(clearedUrl?.value ?? '').toBe('');
     expect(clearedUrl?.source).toBe('default');
-    const clearedPrivate = await configItemByKey(KEY_ALLOW_PRIVATE_HOSTS);
-    expect(clearedPrivate?.value).toBe('false');
-    expect(clearedPrivate?.source).toBe('default');
+    expect(await configItemByKey('WEB_TOOLS_ALLOW_PRIVATE_HOSTS')).toBeUndefined();
   } finally {
     await clearWebToolsConfigQuietly();
     for (const [key, item] of previous) {

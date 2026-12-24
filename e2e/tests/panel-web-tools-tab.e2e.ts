@@ -20,7 +20,6 @@ import { test } from '@e2e-dev/web';
 import { openAdminPage, waitUntil } from './panel.ts';
 import { setConfigValue } from './panel-web-tools.ts';
 import {
-  KEY_ALLOW_PRIVATE_HOSTS,
   KEY_OLLAMA_URL,
   KEY_SEARXNG_URL,
   clearStage3ConfigQuietly,
@@ -101,10 +100,9 @@ test('[WEBTOOLS-TAB] 侧栏进 /admin/web-tools：启停/聚合/上下移即时�
   ]);
   const fakes: FakeSearchSource[] = [searxngFake, ollamaFake];
   try {
-    // 地址与私网开关走 SetConfig（与 stage3 同口径）；规范初态：两源启用、都参与聚合，序 searxng,ollama。
+    // 地址走 SetConfig（与 stage3 同口径，本地假上游无需私网开关）；规范初态：两源启用、都参与聚合，序 searxng,ollama。
     await setConfigValue(KEY_SEARXNG_URL, searxngFake.url);
     await setConfigValue(KEY_OLLAMA_URL, ollamaFake.url);
-    await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
     await setWebToolProviderState(ID_SEARXNG, { enabled: true });
     await setWebToolProviderState(ID_OLLAMA, { enabled: true });
 

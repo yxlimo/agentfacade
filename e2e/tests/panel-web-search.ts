@@ -25,7 +25,6 @@ export {
 } from './panel-web-tools.ts';
 export const KEY_SEARXNG_URL = 'WEB_TOOLS_SEARXNG_URL';
 export const KEY_OLLAMA_URL = 'WEB_TOOLS_OLLAMA_URL';
-export const KEY_ALLOW_PRIVATE_HOSTS = 'WEB_TOOLS_ALLOW_PRIVATE_HOSTS';
 export const KEY_TAVILY_API_KEY = 'WEB_TOOLS_TAVILY_API_KEY';
 export const KEY_BRAVE_API_KEY = 'WEB_TOOLS_BRAVE_API_KEY';
 export const KEY_SEARCH_TIMEOUT_MS = 'WEB_TOOLS_SEARCH_TIMEOUT_MS';
@@ -44,7 +43,6 @@ export async function clearWebSearchConfigQuietly(): Promise<void> {
   for (const key of [
     KEY_SEARXNG_URL,
     KEY_OLLAMA_URL,
-    KEY_ALLOW_PRIVATE_HOSTS,
     KEY_TAVILY_API_KEY,
     KEY_BRAVE_API_KEY,
     KEY_SEARCH_TIMEOUT_MS,
@@ -328,7 +326,7 @@ export const PROJECTED_BASE_URL_KEYS: readonly string[] =
 export const PROJECTED_API_KEY_KEYS: readonly string[] =
   PROVIDERS_WITH_API_KEY.map((id) => keyForProvider(id, 'apiKey'));
 
-/** 7 个仍带 WEB_TOOLS_ 前缀的基本项（不含 searxng/ollama 的 URL 键；已删的启用列表键不在内）。 */
+/** 6 个仍带 WEB_TOOLS_ 前缀的基本项（不含 searxng/ollama 的 URL 键；已删的启用列表键不在内）。 */
 export const BASIC_WEB_TOOLS_PREFIX_KEYS: readonly string[] = [
   KEY_FETCH_PROVIDERS,
   KEY_SEARCH_TIMEOUT_MS_S2,
@@ -336,10 +334,9 @@ export const BASIC_WEB_TOOLS_PREFIX_KEYS: readonly string[] = [
   KEY_FETCH_TIMEOUT_MS,
   KEY_MAX_RESULTS,
   KEY_FETCH_MAX_BYTES,
-  KEY_ALLOW_PRIVATE_HOSTS,
 ];
 
-/** 9 个基本配置项（废弃的 MCP_WEB_FETCH_ENABLED 与已删的 WEB_TOOLS_SEARCH_PROVIDERS 都不在登记）。 */
+/** 8 个基本配置项（废弃的 MCP_WEB_FETCH_ENABLED 与已删的 WEB_TOOLS_SEARCH_PROVIDERS 都不在登记）。 */
 export const BASIC_CONFIG_KEYS: readonly string[] = [
   KEY_FETCH_PROVIDERS,
   KEY_SEARCH_TIMEOUT_MS_S2,
@@ -349,7 +346,6 @@ export const BASIC_CONFIG_KEYS: readonly string[] = [
   KEY_FETCH_MAX_BYTES,
   KEY_SEARXNG_URL,
   KEY_OLLAMA_URL,
-  KEY_ALLOW_PRIVATE_HOSTS,
 ];
 
 export const EXPECTED_WEB_TOOLS_PREFIX_KEYS: readonly string[] = [

@@ -10,7 +10,6 @@ import type { Browser } from '@e2e-dev/web';
 import { expectSamePage, markPage, openAdminPage, waitUntil } from './panel.ts';
 import {
   ADMIN_ERROR_HEADER,
-  KEY_ALLOW_PRIVATE_HOSTS,
   LEGACY_SEARCH_PROVIDERS_KEY,
   KEY_SEARXNG_URL,
   KEY_TAVILY_API_KEY,
@@ -135,10 +134,9 @@ async function startTwoSources(): Promise<{
     startFakeSearxngSource([A1, A2, A3]),
     startFakeOllamaSource([B1, B2, B3]),
   ]);
-  // 地址与私网开关以 SetConfig 铺底（步骤口径见用例文档）；启停一律走本阶段 RPC。
+  // 地址以 SetConfig 铺底（本地假上游无需任何私网开关，provider 基址无门禁）；启停一律走本阶段 RPC。
   await setConfigValue(KEY_SEARXNG_URL, searxng.url);
   await setConfigValue(KEY_OLLAMA_URL, ollama.url);
-  await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
   return { searxng, ollama };
 }
 

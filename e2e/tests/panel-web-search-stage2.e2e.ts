@@ -24,7 +24,6 @@ import {
 import {
   BASIC_CONFIG_KEYS,
   EXPECTED_WEB_TOOLS_PREFIX_KEYS,
-  KEY_ALLOW_PRIVATE_HOSTS,
   KEY_BRAVE_API_KEY,
   KEY_DUCKDUCKGO_API_KEY_LEGACY,
   KEY_OLLAMA_URL,
@@ -115,17 +114,18 @@ test('[WSE2-S1] 目录投影全集与字段', async () => {
     // key 去重：任何 key 出现两次即红。
     expect(new Set(keys).size).toBe(keys.length);
 
-    // 全集：60 个期望键（本轮后：base 26 + api-key 23 + 基本前缀 7 + _MODEL 4）+ 至多一个历史遗留 duckduckgo API key（最多 61）；已删的 WEB_TOOLS_SEARCH_PROVIDERS 不在其中。
-    expect(keys.length).toBeGreaterThanOrEqual(60);
+    // 全集：59 个期望键（base 26 + api-key 23 + 基本前缀 6 + _MODEL 4）+ 至多一个历史遗留 duckduckgo API key（最多 60）；已删的 WEB_TOOLS_SEARCH_PROVIDERS 与已移除的 WEB_TOOLS_ALLOW_PRIVATE_HOSTS 都不在其中（provider 基址无私网校验门禁，本地假上游无需开关）。
+    expect(keys.length).toBeGreaterThanOrEqual(59);
     expect(keys).not.toContain(LEGACY_SEARCH_PROVIDERS_KEY);
-    expect(keys.length).toBeLessThanOrEqual(61);
+    expect(keys).not.toContain('WEB_TOOLS_ALLOW_PRIVATE_HOSTS');
+    expect(keys.length).toBeLessThanOrEqual(60);
     const withoutLegacy = keys.filter(
       (key) => key !== KEY_DUCKDUCKGO_API_KEY_LEGACY
     );
     expect([...withoutLegacy].sort()).toEqual(
       [...EXPECTED_WEB_TOOLS_PREFIX_KEYS].sort()
     );
-    expect(new Set(withoutLegacy).size).toBe(60);
+    expect(new Set(withoutLegacy).size).toBe(59);
     expect(PROJECTED_BASE_URL_KEYS.length).toBe(26);
     expect(PROJECTED_API_KEY_KEYS.length).toBe(23);
 
@@ -190,8 +190,8 @@ test('[WSE2-S1] 目录投影全集与字段', async () => {
       expect(String(legacy.label ?? '').length).toBeGreaterThan(0);
     }
 
-    // 10 个基本配置项仍在（废弃的 MCP_WEB_FETCH_ENABLED 已从面板配置目录删除；阶段 5 起含模型搜索超时键）。
-    expect(BASIC_CONFIG_KEYS.length).toBe(9);
+    // 8 个基本配置项仍在（废弃的 MCP_WEB_FETCH_ENABLED 与已移除的 WEB_TOOLS_ALLOW_PRIVATE_HOSTS 已从面板配置目录删除；阶段 5 起含模型搜索超时键）。
+    expect(BASIC_CONFIG_KEYS.length).toBe(8);
     for (const key of BASIC_CONFIG_KEYS) {
       const item = itemByKey(items, key);
       expect(item.pluginId).toBe('web-tools');
@@ -259,7 +259,6 @@ test('[WSE2-S3] tavily 经投影配置打到假上游（body 认证）', async (
   await prepareStage2();
   const fake = await startFakeTavilySource();
   try {
-    await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
     await setEnabledWebToolProviders(['tavily']);
     await setConfigValue(KEY_TAVILY_BASE_URL, fake.origin);
     await setConfigValue(KEY_TAVILY_API_KEY, SECRET_TAVILY);
@@ -324,7 +323,6 @@ test('[WSE2-S4] brave 经投影配置打到假上游（header 认证）', async 
   await prepareStage2();
   const fake = await startFakeBraveSource();
   try {
-    await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
     await setEnabledWebToolProviders(['brave']);
     await setConfigValue(KEY_BRAVE_BASE_URL, fake.origin);
     await setConfigValue(KEY_BRAVE_API_KEY, SECRET_BRAVE);
@@ -385,7 +383,6 @@ test('[WSE2-S5] exa 参数映射完整性', async () => {
   await prepareStage2();
   const fake = await startFakeExaSource();
   try {
-    await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
     await setEnabledWebToolProviders(['exa']);
     await setConfigValue(KEY_EXA_BASE_URL, fake.origin);
     await setConfigValue(KEY_EXA_API_KEY, SECRET_EXA);
@@ -450,7 +447,6 @@ test('[WSE2-S6] 清回默认后行为回退', async () => {
   await prepareStage2();
   const fake = await startFakeTavilySource();
   try {
-    await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
     await setEnabledWebToolProviders(['tavily']);
     await setConfigValue(KEY_TAVILY_BASE_URL, fake.origin);
     await setConfigValue(KEY_TAVILY_API_KEY, SECRET_TAVILY);
@@ -528,6 +524,9 @@ test('[WSE2-S7] 投影键可写、未投影键被拒', async () => {
     expect(legacyList.ok).not.toBe(true);
     const legacyAggregate = await rawSetConfig('WEB_TOOLS_TAVILY_AGGREGATE', 'false');
     expect(legacyAggregate.ok).not.toBe(true);
+    // 已移除的私网开关键同样不可再写（provider 基址不再有私网校验门禁）。
+    const removedPrivate = await rawSetConfig('WEB_TOOLS_ALLOW_PRIVATE_HOSTS', 'true');
+    expect(removedPrivate.ok).not.toBe(true);
 
     const projected = await rawSetConfig(
       KEY_TAVILY_BASE_URL,
@@ -567,7 +566,6 @@ test('[WSE2-S8] base URL 热更新（换假上游端口）', async () => {
     ],
   });
   try {
-    await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
     await setEnabledWebToolProviders(['tavily']);
     await setConfigValue(KEY_TAVILY_BASE_URL, fakeA.origin);
     await setConfigValue(KEY_TAVILY_API_KEY, SECRET_TAVILY);
@@ -608,7 +606,6 @@ test('[WSE2-S9] 迁移后单源失败隔离仍成立且错误不泄密', async (
   const brave = await startFakeBraveSource();
   try {
     tavily.setMode('http500');
-    await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
     await setEnabledWebToolProviders(['tavily', 'brave']);
     await setConfigValue(KEY_TAVILY_BASE_URL, tavily.origin);
     await setConfigValue(KEY_TAVILY_API_KEY, SECRET_TAVILY);

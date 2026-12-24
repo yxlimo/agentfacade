@@ -11,7 +11,6 @@ import { test } from '@e2e-dev/web';
 import type { Browser } from '@e2e-dev/web';
 import { openAdminPage } from './panel.ts';
 import {
-  KEY_ALLOW_PRIVATE_HOSTS,
 
   WEB_TOOLS_PLUGIN_ID,
   callTool,
@@ -147,7 +146,6 @@ async function enableModelProvider(
 ): Promise<void> {
   await setConfigValue(baseKey, origin);
   await setConfigValue(keyKey, secret);
-  await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
   await setWebToolProviderState(id, { enabled: true, aggregate: true });
 }
 
@@ -727,7 +725,6 @@ test('[WSE5-S10] 面板目录含新 provider，开关经真实 UI 控制调度',
     await setConfigValue(KEY_OPENAI_API_KEY, SECRET_OPENAI);
     await setConfigValue(KEY_XAI_BASE_URL, xaiFake.origin);
     await setConfigValue(KEY_XAI_API_KEY, SECRET_XAI);
-    await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
 
     const providers0 = await listWebToolProviders();
     const ids0 = providers0.map((item) => item.id);
@@ -861,7 +858,6 @@ test('[WSE5-S11] 聚合失败隔离与全面脱敏', async () => {
     await setConfigValue(KEY_SERPER_API_KEY, SECRET_SERPER);
     await setConfigValue(KEY_SERPAPI_BASE_URL, serpapiFake.origin);
     await setConfigValue(KEY_SERPAPI_API_KEY, SECRET_SERPAPI);
-    await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
     await setWebToolProviderState('openai', { enabled: true, aggregate: true });
     await setWebToolProviderState('mistral', { enabled: true, aggregate: true });
 
