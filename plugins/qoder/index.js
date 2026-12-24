@@ -51,24 +51,27 @@
 export const manifest = {
   id: "qoder",
   api: "^1",
-  version: "1.0.0",
-  // 全球区独立插件；中国区在 plugins/qoder-cn。kind/label 照 TS。
-  kind: "qoder",
-  label: "Qoder（全球区）",
-  // TS kind.ts login（device flow：本地挑战 + 轮询，auth/device.ts）。
-  login: "device",
-  // TS kind.ts inferWith：推理凭据即登录会话（dt- token 本身当 security_oauth_token）。
-  inferWith: "session",
-  regions: ["global"],
-  // TS kind.ts policies。
-  policies: ["single", "fallback"],
-  // 全球区 inferLegacy 默认值。
-  defaultBaseUrl: "https://api2.qoder.sh",
-  // 全球区实际请求域名；中国区域名在 qoder-cn。
-  allowedHosts: [
-    "qoder.com",
-    "openapi.qoder.sh",
-    "api2.qoder.sh",
+  version: "1.1.0",
+  platforms: [
+    {
+      // 全球区独立插件；中国区在 plugins/qoder-cn。kind/label 照 TS。
+      kind: "qoder",
+      label: "Qoder（全球区）",
+      // TS kind.ts login（device flow：本地挑战 + 轮询，auth/device.ts）。
+      login: "device",
+      // TS kind.ts inferWith：推理凭据即登录会话（dt- token 本身当 security_oauth_token）。
+      inferWith: "session",
+      // TS kind.ts policies。
+      policies: ["single", "fallback"],
+      // 全球区 inferLegacy 默认值。
+      defaultBaseUrl: "https://api2.qoder.sh",
+      // 全球区实际请求域名；中国区域名在 qoder-cn。
+      allowedHosts: [
+        "qoder.com",
+        "openapi.qoder.sh",
+        "api2.qoder.sh",
+      ],
+    },
   ],
   // 面板设置分段规则，原样平移（TS config-group.ts）。
   configGroups: [{ prefix: "QODER_", group: "qoder" }],
@@ -244,12 +247,35 @@ const num = (v) => {
 const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const strField = (o, k) => (o && typeof o[k] === "string" ? o[k] : "");
 const bareHost = (h) => String(h).replace(/\/+$/, "");
-// 每个区域插件实例固定一个区域；qoder-cn 包装入口调用 configureRegion("cn")。
-let pluginRegion = "global";
-export function configureRegion(region) {
-  pluginRegion = region === "cn" ? "cn" : "global";
+// 本插件只绑 manifest platforms[0] 一个平台行（全球区，defaultBaseUrl
+// https://api2.qoder.sh）。槽位判据只看平台面：host.platform() 的
+// baseUrl/platformId/label，其次调用方 ref 的同名字段；都没有时回落本条目
+// 的槽位。不再有模块级可变 region，也不读 ref.region / session.region
+// （历史会话里的 region 只是落盘标签，不参与路由）。
+const PLUGIN_SLOT = "global";
+function slotFromText(text) {
+  const t = String(text ?? "").trim().toLowerCase();
+  if (!t) return null;
+  if (t === "cn" || t.endsWith("-cn") || t.includes(".cn") || t.includes("china") || t.includes("中国")) return "cn";
+  if (t === "global" || t.includes("global") || t.includes("qoder.sh") || t.includes("qoder.com") || t.includes("全球")) return "global";
+  return null;
 }
-const regionKeyOf = (_region) => pluginRegion;
+function platformSlotOf(host, ref) {
+  try {
+    const p = host?.platform?.();
+    if (p && typeof p === "object") {
+      const s = slotFromText(p.baseUrl) ?? slotFromText(p.platformId) ?? slotFromText(p.label);
+      if (s) return s;
+    }
+  } catch {}
+  if (ref && typeof ref === "object") {
+    const s = slotFromText(ref.baseUrl) ?? slotFromText(ref.platformId) ?? slotFromText(ref.label);
+    if (s) return s;
+  }
+  return PLUGIN_SLOT;
+}
+// 只归一已算出的槽位字符串（"cn"/"global"），其余回落本插件槽位。
+const regionKeyOf = (v) => (v === "cn" || v === "global" ? v : PLUGIN_SLOT);
 
 function parseJson(text) {
   try {
@@ -634,7 +660,7 @@ function credentialOf(session) {
     expiresAtMs: num(session.expiresAtMs),
     remainingMs,
     status: remainingMs > 0 ? "authenticated" : "expired",
-    region: regionKeyOf(session.region),
+    region: PLUGIN_SLOT,
   };
 }
 function reloginHintText() {
@@ -668,7 +694,7 @@ async function requireUsableSession(host, accountId) {
 // qoderStatus 形状（TS auth/refresh.ts；kind.credential 的数据源，插件供 describe 与内部读）。
 async function qoderStatusOf(host, accountId) {
   const session = await loadSession(host, accountId);
-  const region = session ? regionKeyOf(session.region) : "global";
+  const region = PLUGIN_SLOT;
   if (!session) {
     return { region, source: sessionKey(accountId), status: "anonymous", error: "no session", hint: loginHintText(accountId, region), remainingSec: undefined };
   }
@@ -700,9 +726,8 @@ const vendorMissing = (host) => ({ state: "missing", at: nowOf(host) });
 // ---------------------------------------------------------------------------
 // regionOf：显式（req/accountRef/session 行的 region）> global。这是插件面可得的
 // 全部来源（TS 读平台行；宿主 Call 时账号行信息经 accountRef/req 带入）。
-function regionOfRef(ref, session) {
-  const r = ref?.region ?? session?.region;
-  return regionKeyOf(r);
+function regionOfRef(host, ref, _session) {
+  return platformSlotOf(host, ref);
 }
 async function endpointsOf(host, region) {
   const dflt = ENDPOINT_DEFAULTS[regionKeyOf(region)];
@@ -830,7 +855,7 @@ function parseGrant(host, body, previous) {
     : newMachineIdentityOf(host);
   return {
     schemaVersion: 1,
-    region: previous?.region ? regionKeyOf(previous.region) : "global",
+    region: PLUGIN_SLOT,
     clientId: CLIENT_ID,
     accessToken,
     refreshToken,
@@ -874,7 +899,7 @@ async function fetchQoderCredits(host, accountId) {
   } catch (e) {
     return vendorFailed(host, `问不到额度：${e instanceof Error ? e.message : String(e)}`);
   }
-  const region = regionKeyOf(session.region);
+  const region = PLUGIN_SLOT;
   const eps = await endpointsOf(host, region);
   const ua = await userAgentOf(host);
   let r;
@@ -914,7 +939,7 @@ async function fetchQoderCredits(host, accountId) {
 // credits.ts checkAccountHealth：GET /api/v3/user/status，whitelistStatus 四态解释。
 async function checkAccountHealth(host, accountId) {
   const session = await loadSession(host, accountId);
-  const region = session ? regionKeyOf(session.region) : "global";
+  const region = PLUGIN_SLOT;
   if (!session) {
     return { region, authorized: false, usable: false, reason: "no session", hint: loginHintText(accountId, region) };
   }
@@ -1001,7 +1026,7 @@ export async function health(accountRef) {
     account = await checkAccountHealth(host, accountId);
   } catch (e) {
     const session = await loadSession(host, accountId);
-    account = { region: session ? regionKeyOf(session.region) : "global", usable: false, reason: e instanceof Error ? e.message : String(e) };
+    account = { region: PLUGIN_SLOT, usable: false, reason: e instanceof Error ? e.message : String(e) };
   }
   const probe = await fetchQoderCredits(host, accountId);
   return {
@@ -1075,7 +1100,7 @@ export async function refreshSession(accountRef) {
   if (!session) throw new QoderError(loginHintText(accountId), "auth", 503);
   const bufferMs = await cfgNumber(host, "QODER_REFRESH_BUFFER_MS", REFRESH_BUFFER_MS_DEFAULT);
   if (num(session.expiresAtMs) - nowOf(host) > bufferMs) return session;
-  const region = regionKeyOf(session.region);
+  const region = PLUGIN_SLOT;
   const eps = await endpointsOf(host, region);
   const ua = await userAgentOf(host);
   const mf = await machineFieldsOf(host, accountId, session);
@@ -1121,7 +1146,7 @@ function qoderCreditsOf(multiplier) {
 }
 export function models(accountRef) {
   // region 只从 accountRef 的字面值取（同步面读不到 store；TS 从平台行取，形状同）。
-  const region = regionKeyOf(accountRef?.region);
+  const region = platformSlotOf(currentHost(), accountRef);
   return modelsForRegion(region).map((m) => ({
     id: m.id,
     displayName: m.name,
@@ -1727,7 +1752,7 @@ export async function forward(req, emit) {
   const emitFn = typeof emit === "function" ? emit : null;
   const accountId = accountIdOfReq(req);
   const session = await requireUsableSession(host, accountId);
-  const region = regionOfRef(req, session);
+  const region = regionOfRef(host, req, session);
   const eps = await endpointsOf(host, region);
   const modelId = String(req?.upstreamModel ?? req?.model ?? "");
   const effort = effortOfBody(isPlainObject(req?.body) ? { ...req.body, ...req } : req);
@@ -1868,7 +1893,7 @@ async function buildDeviceAuthorization(host, accountId, region) {
 // pollDeviceTokenOnce：只答这一问，等待节奏归调用方。404 = 还没扫码（设计内等待）。
 async function pollDeviceTokenOnce(host, auth, accountId) {
   const session = await loadSession(host, accountId);
-  const region = regionOfRef(null, session);
+  const region = regionOfRef(host, null, session);
   if (nowOf(host) >= num(auth.expiresAtMs)) {
     return { state: "expired", message: "授权超时，请重新发起登录。" };
   }
@@ -1918,7 +1943,7 @@ export const loginFlow = {
     if (!host?.http?.fetch) throw new QoderError("宿主未提供 host.http.fetch，无法发起设备登录", "config", 500);
     const accountId = String(ctx?.accountId ?? ctx?.id ?? "qoder");
     const session = await loadSession(host, accountId);
-    const region = regionOfRef(ctx, session);
+    const region = regionOfRef(host, ctx, session);
     const auth = await buildDeviceAuthorization(host, accountId, region);
     return {
       method: "device",
@@ -1961,7 +1986,7 @@ export const startup = {
     const accountId = String(typeof accountRef === "string" ? accountRef : accountRef?.accountId ?? accountRef?.id ?? "qoder");
     if ((await loadSession(host, accountId)) !== null) return "present";
     const session0 = await loadSession(host, accountId);
-    const region = regionOfRef(accountRef, session0);
+    const region = regionOfRef(host, accountRef, session0);
     const auth = await buildDeviceAuthorization(host, accountId, region);
     try {
       host.log?.info?.(
@@ -2103,7 +2128,7 @@ export async function benefits(accountRef) {
   if (!host?.http?.fetch) {
     return { upstream: providerId, ok: false, credits: 0, report: ["宿主未提供 host.http.fetch"], at: at() };
   }
-  const region = regionKeyOf(session.region);
+  const region = PLUGIN_SLOT;
   const report = [];
   let credits = 0;
   let signedIn = false;

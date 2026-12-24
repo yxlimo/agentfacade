@@ -1,7 +1,10 @@
-# AgentFacade 插件：WorkBuddy（中国区）
+# AgentFacade 插件：WorkBuddy（双平台）
 
-这是一个独立插件仓库根（`plugins/workbuddy-cn`），入口是 `index.js`。manifest 固定区域为
-`cn`（端点、会话 region、模型目录只走中国区，不读账号/请求里的 region）。
+这是一个独立插件仓库根（`plugins/workbuddy`），入口是 `index.js`。一个插件声明两个
+平台：`kind=workbuddy`（中国区，slot `cn`）与 `kind=workbuddy-ai`（国际区，slot
+`global`）。运行时用 `host.platform().kind` 区分平台并选端点表/版本口径；会话行
+`region` 字段仅作内部 slot 标签（`cn` / `global`），不读请求里的 region 决定平台。
+同一插件多平台行时状态只按当次调用的平台面解析，不用模块级可变变量串状态。
 
 ## 测试
 
@@ -13,14 +16,16 @@
 - 测试不 `import` 插件源码到 Node，也不手写 host 桩；插件所有 hook 都由运行器在 Go
   宿主进程里执行；
 - 所有上游请求打到 `127.0.0.1` 的本地假上游（测试模式打开 `AllowInternal`），
-  不访问外网。
+  不访问外网；
+- 同一套用例按两个平台 kind 参数化各跑一遍（`PLATFORMS` 表），假上游只接当前平台的
+  base 键、另一平台指向死地址，串区请求必然失败。
 
 运行：
 
 ```bash
 npm test                     # 等价于 node --test test/*.e2e.mjs
 # 或从宿主仓库根：
-node --test plugins/workbuddy-cn/test/*.e2e.mjs
+node --test plugins/workbuddy/test/*.e2e.mjs
 ```
 
 运行器查找顺序见 `docs/architecture/plugin-testing.md`：优先
@@ -39,10 +44,10 @@ AGENTFACADE_PLUGIN_TEST_BIN=/path/to/agentfacade-plugin-test npm test
 | --- | --- | --- |
 | `WORKBUDDY_CN_BASE` | `https://copilot.tencent.com` | 中国区登录 / 刷新 / 配置 / 聊天 / 账本端点根 |
 | `WORKBUDDY_CN_ORIGIN` | `https://www.codebuddy.cn` | 中国区 origin |
-| `WORKBUDDY_GLOBAL_BASE` | `https://www.workbuddy.ai` | 国际区端点根（cn 插件不读） |
-| `WORKBUDDY_GLOBAL_ORIGIN` | `https://www.codebuddy.ai` | 国际区 origin（cn 插件不读） |
+| `WORKBUDDY_GLOBAL_BASE` | `https://www.workbuddy.ai` | 国际区端点根 |
+| `WORKBUDDY_GLOBAL_ORIGIN` | `https://www.codebuddy.ai` | 国际区 origin |
 | `WORKBUDDY_CHAT_BASE` | 空（企业云托管域走 `https://<domain>`，否则区域站点端点） | 聊天、账本、目录抓取、刷新、账号列表的统一基址（最高优先） |
-| `WORKBUDDY_VERSION` | 空（按区默认：cn app `5.13.2` / CLI `2.185.0`；global app `5.12.5` / CLI `2.181.0`，本插件只用 cn 口径） | 桌面端版本号覆写（UA 与 `X-IDE-Version`），非法形回落本区默认 |
+| `WORKBUDDY_VERSION` | 空（按区默认：cn app `5.13.2` / CLI `2.185.0`；global app `5.12.5` / CLI `2.181.0`） | 桌面端版本号覆写（UA 与 `X-IDE-Version`），非法形回落当区默认 |
 | `WORKBUDDY_AUTH_PLATFORM` | `workbuddy` | 登录 start 的 `platform` 参数 |
 | `WORKBUDDY_LOGIN_POLL_MS` | `3000` | 每轮登录 poll 前的等待（真实 `host.sleep`） |
 | `WORKBUDDY_LOGIN_TIMEOUT_MS` | `600000` | 登录票据有效期（10 分钟） |
@@ -60,15 +65,16 @@ AGENTFACADE_PLUGIN_TEST_BIN=/path/to/agentfacade-plugin-test npm test
 `WorkBuddy/<app>` 形；`custom:` / `custom-local:` 模型请求不带 `X-Private-Data` 与
 `X-Agent-Intent`。
 
-- `test/manifest.e2e.mjs`：manifest、allowlist（含企业通配域）、能力面、模型目录（cn 固定表 17 个（同步上游 CN_MODELS，发布时滤除坏模型））、
-  独立仓库根不跨插件 import 的静态守卫；
+- `test/manifest.e2e.mjs`：manifest、双平台条目、allowlist（含企业通配域）、能力面、
+  模型目录（cn 固定表 17 个（同步上游 CN_MODELS，发布时滤除坏模型）；global 以抓到的
+  目录为准）、独立仓库根不跨插件 import 的静态守卫；
 - `test/login.e2e.mjs`：浏览器登录 `begin → poll pending（host.sleep）→ approved → commit`、
-  `expired` / `failed` / 错误脱敏、默认超时回落、区域固定；
+  `expired` / `failed` / 错误脱敏、默认超时回落、平台由 kind 面固定（历史 region 字段不压过 kind）；
 - `test/quota.e2e.mjs`：`health` / `quotaProbe` / `credential`（ok、missing、unauthorized、
-  no_quota、unknown）、日志不含 token；
+  no_quota、unknown）、日志不含 token、会话 slot 与当次 kind 不一致时以 kind 面为准；
 - `test/refresh.e2e.mjs`：`refreshSession`（新鲜跳过、轮换落库、401/500 拒绝、缺 token、
   无会话）、日志不含 token；
-- `test/catalog.e2e.mjs`：`catalogRefresh` 远程目录解析/裁剪/TTL/force、cn 发布表覆盖、
+- `test/catalog.e2e.mjs`：`catalogRefresh` 远程目录解析/裁剪/TTL/force、cn/global 发布表差异、
   `startup.ensure` 目录水合、`startup.describe`；
 - `test/benefits.e2e.mjs`：`benefits` 签到与成长中心、`startup.ensure` 浏览器登录落库、
   `startup.afterLogin`（目录刷新 + 签到）；

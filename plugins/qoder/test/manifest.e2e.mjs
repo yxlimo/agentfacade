@@ -2,22 +2,26 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { withPlugin } from "./harness.mjs";
 
-test("manifest/capabilities: global Qoder pins regions, endpoints and allowlist", async () => {
+test("manifest/capabilities: global Qoder pins kind, endpoints and allowlist (no regions)", async () => {
   await withPlugin({ nowMs: 1700000000000 }, async (session) => {
     assert.equal(session.plugin.id, "qoder");
     assert.equal(session.plugin.state, "active");
     const m = session.plugin.manifest;
-    assert.equal(m.kind, "qoder");
-    assert.equal(m.login, "device");
-    assert.equal(m.inferWith, "session");
-    assert.deepEqual(m.regions, ["global"]);
-    assert.deepEqual(m.policies, ["single", "fallback"]);
-    assert.equal(m.defaultBaseUrl, "https://api2.qoder.sh");
-    for (const host of ["qoder.com", "openapi.qoder.sh", "api2.qoder.sh"]) {
-      assert.ok(m.allowedHosts.includes(host), `allowedHosts missing ${host}`);
-    }
-    for (const host of ["qoder.cn", "openapi.qoder.com.cn", "gateway.qoder.com.cn"]) {
-      assert.ok(!m.allowedHosts.includes(host), `global plugin must not allow ${host}`);
+    // 注册面数组化：顶层单值字段与 regions 已删，全部在 platforms[0] 条目里
+    // （条目无 region 字段；宿主不从条目解读区域）。
+    assert.deepEqual(m.platforms, [
+      {
+        kind: "qoder",
+        label: "Qoder（全球区）",
+        login: "device",
+        inferWith: "session",
+        policies: ["single", "fallback"],
+        defaultBaseUrl: "https://api2.qoder.sh",
+        allowedHosts: ["qoder.com", "openapi.qoder.sh", "api2.qoder.sh"],
+      },
+    ]);
+    for (const key of ["kind", "label", "login", "inferWith", "regions", "policies", "defaultBaseUrl", "allowedHosts"]) {
+      assert.ok(m[key] === undefined || m[key] === "", `top-level ${key} must be absent`);
     }
     assert.deepEqual(m.configGroups, [{ prefix: "QODER_", group: "qoder" }]);
     for (const cap of ["forward", "quota", "credential", "login", "models", "benefits"]) {

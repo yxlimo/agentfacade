@@ -35,8 +35,9 @@ AGENTFACADE_PLUGIN_TEST_BIN=/tmp/agentfacade-plugin-test npm --prefix plugins/xi
 
 ## 覆盖
 
-- `test/manifest.e2e.mjs`：manifest 数据面（`id`/`api`/`version`/`label`/
-  `login=api_key`/`inferWith=api_key`/`defaultBaseUrl`/`allowedHosts`）、无自有
-  `kind`/`policies`/`quota`，宿主归一能力面为空，`loginFlow` / `quotaProbe` /
+- `test/manifest.e2e.mjs`：manifest 只含 `id`/`api`/`version`（无注册面：
+  不声明 `platforms[]`/`kind`/`policies`/`quota`，label/login/inferWith/
+  defaultBaseUrl/allowedHosts 在现行宿主结构里无顶层落点，TS 真值只留
+  index.js 文件头出处表），宿主归一能力面为空，`loginFlow` / `quotaProbe` /
   `forward` 未导出（分发报 hook not found）。
 - `fixtures/manifest.json`：manifest 期望值样本。

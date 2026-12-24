@@ -26,16 +26,10 @@
 export const manifest = {
   id: "qiniu",
   api: "^1",
-  version: "1.0.0",
-  // TS index.ts qiniuPlugin.id；label 取 quota label 同名口径（见 README 出处表）。
-  label: "七牛云",
-  // 登录链：TS 无 login 链（apply 只登记 quota），manifest 不声明 login。
-  // 推理凭据：api_key（openai kind 工厂 inferWith）。
-  inferWith: "api_key",
-  // 推理端点默认值：TS config.ts QINIU_INFER_BASE "https://api.qnaigc.com/v1"。
-  defaultBaseUrl: "https://api.qnaigc.com/v1",
-  // 实际请求的域：推理 api.qnaigc.com + 门户 portal.qiniu.com（TS config.ts 两地址）。
-  allowedHosts: ["api.qnaigc.com", "portal.qiniu.com"],
+  version: "1.1.0",
+  // 开放平台无自有 kind（缺省走 openai）：不声明 platforms[]（宿主契约：
+  // platforms 条目必带 kind，纯 quota 面插件不注册平台行）。inferWith 与
+  // allowedHosts 由 quota 面承载；无登录链。
   // §3 表：quota.probe 的声明面（id/baseUrls/label/fields）。
   quota: {
     // TS quota-plugin-id.ts QINIU_QUOTA_PLUGIN_ID（与平台 id 同字面，来源不同）。
@@ -46,6 +40,10 @@ export const manifest = {
     // TS fields（quota-plugin.ts:85）：门户 cookie 一段。name 是 store 键后缀
     // （account.ts QINIU_ACCOUNT_FIELD="account"），label 是面板名字。
     fields: [{ name: "account", label: "额度 Cookie", secret: true }],
+    // 推理凭据：api_key（openai kind 工厂 inferWith）。
+    inferWith: "api_key",
+    // 实际请求的域：推理 api.qnaigc.com + 门户 portal.qiniu.com（TS config.ts 两地址）。
+    allowedHosts: ["api.qnaigc.com", "portal.qiniu.com"],
   },
 };
 

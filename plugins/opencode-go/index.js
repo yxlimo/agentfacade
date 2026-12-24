@@ -42,14 +42,12 @@
 export const manifest = {
   id: "opencode-go",
   api: "^1",
-  version: "1.0.0",
-  label: "OpenCode Go",
-  // 设计 3.6：Device Grant（RFC 8628 同形）。
-  login: "device",
-  // 推理面不归本插件：平台行 kind=responses 直通推理（设计 3.1「不接 forward」），
-  // 推理凭据是平台行自己的 api_key 格，与 OAuth 会话互不相干。inferWith 按现行
-  // manifest 契约必填面填 "api_key"（tokenrhythm 先例同形，见文件头注释）。
-  inferWith: "api_key",
+  version: "1.1.0",
+  // 开放平台无自有 kind：不声明 platforms[]（宿主契约：platforms 条目必带
+  // kind，纯 quota 面插件不注册平台行）。推理面不归本插件（设计 3.1：平台行
+  // kind=responses 直通推理，凭据是平台行自己的 api_key 格，与 OAuth 会话互不
+  // 相干）；inferWith/allowedHosts 由 quota 面承载。login 方法词由 loginFlow
+  // 导出自带（method=device），不再经平台条目声明。
   quota: {
     // 设计 3.3：登记表里 quota 插件 id 是 opencode-go-console（quota.id），平台侧
     // plugin_ids 挂的是 manifest.id=opencode-go。两 id 别混。
@@ -61,9 +59,10 @@ export const manifest = {
     // 设计 3.1 定版：fields=[]，凭据走 OAuth 会话格（session:provider:<账号>），
     // 不另设格子。
     fields: [],
+    inferWith: "api_key",
+    // 设计 3.1：allowedHosts 仍只 opencode.ai（OAuth 与 go/status 同域）。
+    allowedHosts: ["opencode.ai"],
   },
-  // 设计 3.1：allowedHosts 仍只 opencode.ai（OAuth 与 go/status 同域）。
-  allowedHosts: ["opencode.ai"],
 };
 
 // ---------------------------------------------------------------------------

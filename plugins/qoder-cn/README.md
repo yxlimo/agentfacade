@@ -2,8 +2,9 @@
 
 这是一个独立插件仓库根（`plugins/qoder-cn`）。共享实现复制在本目录 `impl.js`（与
 `plugins/qoder` 的 `index.js` 同源），入口 `index.js` import `./impl.js` 不再跨插件
-相对 import；manifest 固定区域为 `cn`（端点、会话 region、模型目录只走中国区，
-忽略账号/请求里的 region）。
+相对 import。manifest 只声明一个平台条目（kind `qoder-cn`，与全球区 kind `qoder`
+全局唯一分开）；条目无 region 字段，端点与模型目录只走中国区，槽位由平台面字段
+（baseUrl/platformId/label）判定，不读请求里的 region 或历史会话 region。
 
 ## 测试
 

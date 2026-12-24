@@ -12,12 +12,10 @@ test("manifest 数据面与空能力面：只导出 manifest，不导出任何�
     assert.equal(m.id, expected.id);
     assert.equal(m.api, expected.api);
     assert.equal(m.version, expected.version);
-    assert.equal(m.label, expected.label);
-    assert.equal(m.login, expected.login);
-    assert.equal(m.inferWith, expected.inferWith);
-    assert.equal(m.defaultBaseUrl, expected.defaultBaseUrl);
-    assert.deepEqual(m.allowedHosts, expected.allowedHosts);
-    // 阶段2 空插件占位：不声明自有 kind / policies / quota。
+    // 无注册面：不声明 platforms[]（条目必带 kind，本占位无 kind）、无 quota 面；
+    // label/login/inferWith/defaultBaseUrl/allowedHosts 无顶层落点，不留死字段
+    // （TS 真值只在 index.js 文件头出处表）。不声明自有 kind / policies / quota。
+    assert.equal(m.platforms, undefined, "placeholder declares no platforms[]");
     assert.equal(m.kind ?? "", "");
     assert.equal(m.policies, undefined);
     assert.equal(m.quota, undefined);

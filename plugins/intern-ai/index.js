@@ -32,23 +32,10 @@
 export const manifest = {
   id: "intern-ai",
   api: "^1",
-  version: "1.0.0",
-  // TS index.ts internAiPlugin.id；label 取 login-flow label（见 README 出处表）。
-  label: "书生·端砚（Intern AI）",
-  // 登录链：token 回填（TS login-flow.ts:62）。
-  login: "token",
-  // 推理凭据：api_key（openai kind 工厂 inferWith；端砚的 Discovery key）。
-  inferWith: "api_key",
-  // 推理端点默认值：TS config.ts INTERN_AI_DISCOVERY_API_BASE 默认
-  // "https://discovery-api.intern-ai.org.cn/v1"。
-  defaultBaseUrl: "https://discovery-api.intern-ai.org.cn/v1",
-  // 实际请求的域：推理 discovery-api + 控制台 discovery + SSO sso.openxlab.org.cn
-  // （TS config.ts 三地址；SSO API 与 SSO 同域）。
-  allowedHosts: [
-    "discovery-api.intern-ai.org.cn",
-    "discovery.intern-ai.org.cn",
-    "sso.openxlab.org.cn",
-  ],
+  version: "1.1.0",
+  // 开放平台无自有 kind（缺省走 openai）：不声明 platforms[]（宿主契约：
+  // platforms 条目必带 kind，纯 quota 面插件不注册平台行）。推理凭据口径与
+  // 出站白名单改由 quota 面承载（QuotaManifest.InferWith/AllowedHosts）。
   // §3 表：quota.probe 的声明面（id/baseUrls/label/fields）。
   quota: {
     // TS quota-plugin-id.ts INTERN_AI_CREDITS_PLUGIN_ID。
@@ -58,6 +45,16 @@ export const manifest = {
     label: "书生·端砚墨点",
     // TS fields = []：查额度用登录会话，不另填凭据段（quota-plugin.ts:179）。
     fields: [],
+    // 推理凭据：api_key（openai kind 工厂 inferWith；端砚的 Discovery key）。
+    // 原 platforms 条目 inferWith，quota-only 后由 quota 面承载。
+    inferWith: "api_key",
+    // 实际请求的域：推理 discovery-api + 控制台 discovery + SSO sso.openxlab.org.cn
+    // （TS config.ts 三地址；SSO API 与 SSO 同域）。原 platforms 条目 allowedHosts。
+    allowedHosts: [
+      "discovery-api.intern-ai.org.cn",
+      "discovery.intern-ai.org.cn",
+      "sso.openxlab.org.cn",
+    ],
   },
   // 面板设置分段规则，原样平移（TS config-group.ts INTERN_AI_CONFIG_GROUPS）。
   configGroups: [{ prefix: "INTERN_AI_", group: "intern-ai" }],

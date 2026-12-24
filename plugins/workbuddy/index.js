@@ -40,27 +40,47 @@
 //                               （宿主已剥 data: 前缀，ginm.go streamFrameOf），逐帧译成 ir 事件 JSON emit。
 // 两面共用同一份 OpenAI chunk → ir 事件译法（与 go/internal/dialect/chat.go 的流式译法对齐）。
 export const manifest = {
-  id: "workbuddy-cn",
+  id: "workbuddy",
   api: "^1",
-  version: "1.0.0",
-  // WorkBuddy（中国区）独立插件；国际区在 plugins/workbuddy-global。
-  kind: "workbuddy",
-  label: "WorkBuddy（中国区）",
-  // TS kind.ts login（浏览器登录，auth/login.ts workbuddyLoginFlow.method）。
-  login: "browser",
-  // TS kind.ts inferWith：推理凭据即登录会话（access token 本身）。
-  inferWith: "session",
-  regions: ["cn"],
-  // TS kind.ts policies。
-  policies: ["single", "fallback"],
-  defaultBaseUrl: "https://copilot.tencent.com",
-  allowedHosts: [
-    "copilot.tencent.com",
-    "*.copilot.qq.com",
-    "*.sso.copilot.tencent.com",
-    "*.sso.codebuddy.cn",
-    "www.workbuddy.cn",
-    "www.codebuddy.cn",
+  version: "1.1.0",
+  // WorkBuddy 双平台：kind=workbuddy（中国区）与 kind=workbuddy-ai（国际区）
+  // 同属本插件，两条平台行各绑一行，运行时按 host.platform().kind 区分。
+  platforms: [
+    {
+      kind: "workbuddy",
+      label: "WorkBuddy（中国区）",
+      // TS kind.ts login（浏览器登录，auth/login.ts workbuddyLoginFlow.method）。
+      login: "browser",
+      // TS kind.ts inferWith：推理凭据即登录会话（access token 本身）。
+      inferWith: "session",
+      // TS kind.ts policies。
+      policies: ["single", "fallback"],
+      defaultBaseUrl: "https://copilot.tencent.com",
+      allowedHosts: [
+        "copilot.tencent.com",
+        "*.copilot.qq.com",
+        "*.sso.copilot.tencent.com",
+        "*.sso.codebuddy.cn",
+        "www.workbuddy.cn",
+        "www.codebuddy.cn",
+      ],
+    },
+    {
+      kind: "workbuddy-ai",
+      label: "WorkBuddy（国际区）",
+      login: "browser",
+      inferWith: "session",
+      policies: ["single", "fallback"],
+      defaultBaseUrl: "https://www.workbuddy.ai",
+      allowedHosts: [
+        "copilot.tencent.com",
+        "*.copilot.qq.com",
+        "*.sso.copilot.tencent.com",
+        "*.sso.codebuddy.cn",
+        "www.workbuddy.ai",
+        "www.codebuddy.ai",
+      ],
+    },
   ],
   // 面板设置分段规则，原样平移（TS config-group.ts:7）。
   configGroups: [{ prefix: "WORKBUDDY_", group: "workbuddy" }],
@@ -320,12 +340,57 @@ const num = (v) => {
 const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const strField = (o, k) => (o && typeof o[k] === "string" ? o[k] : "");
 const bareHost = (h) => String(h).replace(/\/+$/, "");
-// 每个区域插件实例固定一个区域；workbuddy-global 包装入口调用 configureRegion("global")。
-let pluginRegion = "cn";
-export function configureRegion(region) {
-  pluginRegion = region === "global" ? "global" : "cn";
+// 双平台槽位（内部端点表键 "cn"/"global"，同时是会话行里落盘的 region 标签）：
+// 判据链 host.platform() → ref 的平台面字段（kind/baseUrl/platformId/label/platform）
+// → 会话的 kind/region（登录时按平台面写入）→ ref 的历史 region → 默认 cn。
+// 没有模块级可变区域：同一运行时里两个平台的调用按各自来源对象派生槽位，互不串扰。
+function slotFromText(text) {
+  const t = String(text ?? "").trim().toLowerCase();
+  if (!t) return null;
+  if (
+    t === "workbuddy-ai" || t.includes("workbuddy-ai") || t === "global" || t.includes("workbuddy.ai") || t.includes("codebuddy.ai")
+  ) {
+    return "global";
+  }
+  if (
+    t === "workbuddy" || t === "cn" || t.includes("workbuddy-cn") || t.includes("copilot.tencent.com") ||
+    t.includes("codebuddy.cn") || t.includes("workbuddy.cn")
+  ) {
+    return "cn";
+  }
+  return null;
 }
-const regionFrom = (_region) => pluginRegion;
+function platformSlotOf(host, ref, session) {
+  try {
+    const p = host?.platform?.();
+    if (p && typeof p === "object") {
+      const s =
+        slotFromText(p.kind) ?? slotFromText(p.baseUrl) ?? slotFromText(p.label) ?? slotFromText(p.platformId);
+      if (s) return s;
+    }
+  } catch {}
+  if (typeof ref === "string") {
+    const s = slotFromText(ref);
+    if (s) return s;
+  }
+  if (ref && typeof ref === "object") {
+    const s =
+      slotFromText(ref.kind) ?? slotFromText(ref.baseUrl) ?? slotFromText(ref.platformId) ??
+      slotFromText(ref.platform) ?? slotFromText(ref.label);
+    if (s) return s;
+  }
+  if (session && typeof session === "object") {
+    const s = slotFromText(session.kind) ?? slotFromText(session.region);
+    if (s) return s;
+  }
+  if (ref && typeof ref === "object") {
+    const s = slotFromText(ref.region);
+    if (s) return s;
+  }
+  return "cn";
+}
+// 只归一已算出的槽位字符串（含历史 kind 名），认不出来回落 cn（既有缺省口径）。
+const regionFrom = (v) => slotFromText(v) ?? "cn";
 
 // TS identity.ts DEFAULT_SYSTEM：官方客户端的开场白逐字形。
 const DEFAULT_SYSTEM = "You are CodeBuddy Code.";
@@ -637,21 +702,21 @@ async function endpointsOf(host, region) {
   };
 }
 async function desktopVersionOf(host, region) {
-  const r = regionFrom(region ?? pluginRegion);
+  const r = regionFrom(region ?? "cn");
   const override = (await cfgGet(host, "WORKBUDDY_VERSION")).trim();
   // 覆写优先；非法形（空白/不可见形）回落本区默认，合法非空串照旧放行。
   if (override && /^[0-9A-Za-z][0-9A-Za-z.\-+]*$/.test(override)) return override;
   return APP_VERSIONS[r];
 }
 function cliVersionOf(region) {
-  return CLI_VERSIONS[regionFrom(region ?? pluginRegion)];
+  return CLI_VERSIONS[regionFrom(region ?? "cn")];
 }
 function appNameOf(region) {
-  return APP_NAMES[regionFrom(region ?? pluginRegion)];
+  return APP_NAMES[regionFrom(region ?? "cn")];
 }
 // 主 UA（chat / 目录抓取 CLI 全形）：WorkBuddy/<app> <appName>/<app> CLI/<cli>
 async function mainUserAgentOf(host, region) {
-  const r = regionFrom(region ?? pluginRegion);
+  const r = regionFrom(region ?? "cn");
   const app = await desktopVersionOf(host, r);
   return `WorkBuddy/${app} ${appNameOf(r)}/${app} CLI/${cliVersionOf(r)}`;
 }
@@ -863,12 +928,12 @@ async function saveSession(host, session, accountId, opts = {}) {
   await storeSet(host, sessionKey(accountId), session);
   return true;
 }
-async function loadSession(host, accountId, regionHint) {
+async function loadSession(host, accountId, ref) {
   const raw = await storeGet(host, sessionKey(accountId));
   if (hasTokens(raw)) return raw;
   // 旧行接管只给内置账号（TS loadSession 同款）。
   if (accountId === "workbuddy-cn") {
-    const legacy = await storeGet(host, legacySessionKey(regionFrom(regionHint)));
+    const legacy = await storeGet(host, legacySessionKey(platformSlotOf(host, ref, null)));
     if (hasTokens(legacy)) {
       await storeSet(host, sessionKey(accountId), legacy);
       return legacy;
@@ -885,7 +950,7 @@ function credentialOf(host, session) {
     expiresAtMs: num(session.expiresAtMs),
     remainingMs,
     status: remainingMs > 0 ? "authenticated" : "expired",
-    region: String(session.region ?? pluginRegion),
+    region: String(session.region ?? "cn"),
     loginAtMs: num(session.loginAtMs),
     refreshExpiresAtMs: num(session.refreshExpiresAtMs),
     refreshedAtMs: num(session.refreshedAtMs),
@@ -1048,7 +1113,7 @@ async function acpConnectionIdForOf(host, conversationId) {
 }
 // TS chatHeaders：桌面端重建后的全套头（buildVlmGatewayHeaders + applyGatewayHeaders + trace 家族）。
 async function chatHeadersOf(host, session, opts = {}) {
-  const region = regionFrom(opts.region ?? session?.region ?? pluginRegion);
+  const region = regionFrom(opts.region ?? session?.region ?? "cn");
   const version = await desktopVersionOf(host, region);
   const trace = await randomHexOf(host, 16);
   const span = await randomHexOf(host, 8);
@@ -1103,7 +1168,7 @@ async function chatBaseOf(host, session, region) {
   if (override) return override;
   const cloud = endpointOfCloud(session?.domain);
   if (cloud) return cloud;
-  const eps = await endpointsOf(host, regionFrom(session?.region ?? region));
+  const eps = await endpointsOf(host, regionFrom(region ?? session?.region));
   return eps.base;
 }
 // TS api.ts apiBase：账号自身 API 的根（覆写时 accountHost 为 null 不警告——插件面无此警告面）。
@@ -1112,7 +1177,7 @@ async function apiBaseOf(host, session, region) {
   if (override) return override;
   const cloud = endpointOfCloud(session?.domain);
   if (cloud) return cloud;
-  const eps = await endpointsOf(host, regionFrom(session?.region ?? region));
+  const eps = await endpointsOf(host, regionFrom(region ?? session?.region));
   return eps.base;
 }
 
@@ -1160,10 +1225,10 @@ async function clientTokenOf(host) {
 // ---------------------------------------------------------------------------
 // health（TS health.ts + credits.ts + resources.ts 的平移，顺序照 TS：签到状态 → 账本）
 // ---------------------------------------------------------------------------
-async function fetchCreditsProbe(host, accountId, regionHint) {
-  const session = await loadSession(host, accountId, regionHint);
+async function fetchCreditsProbe(host, accountId, ref) {
+  const session = await loadSession(host, accountId, ref);
   if (!session) return vendorMissing(host);
-  const region = regionFrom(session.region ?? regionHint);
+  const region = platformSlotOf(host, ref, session);
   try {
     const res = await workbuddyApiOf(host, session, region, "/v2/billing/meter/checkin-activity-status", "POST", undefined);
     if (res.status === 401 || res.status === 403) {
@@ -1235,10 +1300,10 @@ function parseResourcesOf(summaryData, packagesData = null) {
     lots: parseLotsOf(packagesData),
   };
 }
-async function fetchResourcesProbe(host, accountId, regionHint) {
-  const session = await loadSession(host, accountId, regionHint);
+async function fetchResourcesProbe(host, accountId, ref) {
+  const session = await loadSession(host, accountId, ref);
   if (!session) return vendorMissing(host);
-  const region = regionFrom(session.region ?? regionHint);
+  const region = platformSlotOf(host, ref, session);
   const call = (path, body) => workbuddyApiOf(host, session, region, path, "POST", body ?? {});
   let summary;
   try {
@@ -1310,7 +1375,7 @@ function makeProbe(state, message, extra = {}) {
 export async function health(accountRef) {
   const host = currentHost();
   const accountId = accountIdOf(accountRef);
-  const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef.region : undefined;
+  const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef : undefined;
   if (!host) return { credits: null, resources: vendorMissing({ now: () => Date.now() }) };
   try {
     const credits = await fetchCreditsProbe(host, accountId, regionHint);
@@ -1328,7 +1393,7 @@ export async function health(accountRef) {
 export async function quotaProbe(accountRef) {
   const host = currentHost();
   const accountId = accountIdOf(accountRef);
-  const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef.region : undefined;
+  const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef : undefined;
   if (!host) return makeProbe("unknown", "宿主未绑定 host，无法查询 WorkBuddy 额度");
   const resources = await fetchResourcesProbe(host, accountId, regionHint);
   if (resources.state === "missing") return makeProbe("missing", "还没有登录 WorkBuddy，无法查询额度");
@@ -1368,7 +1433,7 @@ export const credential = {
     const host = currentHost();
     if (!host) throw new WbError("宿主未绑定 host，无法读取签到状态", "config", 500);
     const accountId = accountIdOf(accountRef);
-    const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef.region : undefined;
+    const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef : undefined;
     const credits = await fetchCreditsProbe(host, accountId, regionHint);
     if (credits.state !== "ok") {
       return { ok: false, message: credits.state === "unauthorized" ? credits.message : "无法读取签到状态" };
@@ -1379,7 +1444,7 @@ export const credential = {
     const host = currentHost();
     if (!host) throw new WbError("宿主未绑定 host，无法读取会话", "config", 500);
     const accountId = accountIdOf(accountRef);
-    const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef.region : undefined;
+    const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef : undefined;
     const session = await loadSession(host, accountId, regionHint);
     if (!session) return { ok: false, message: "未登录，请在面板上登录一次", generation: 0 };
     return { ok: true, message: `会话由服务定时刷新（第 ${num(session.generation)} 代）`, generation: num(session.generation) };
@@ -1459,7 +1524,7 @@ function effortsOf(item) {
   }
   return base;
 }
-function modelMetaOf(item) {
+function modelMetaOf(item, region) {
   const entry = {};
   if (typeof item.name === "string" && item.name.trim()) entry.display_name = item.name;
   const credits = creditsOf(item.credits);
@@ -1469,7 +1534,7 @@ function modelMetaOf(item) {
   if (typeof item.maxOutputTokens === "number") entry.maxOutput = item.maxOutputTokens;
   if (typeof item.supportsImages === "boolean") entry.vision = item.supportsImages;
   // 国际区 glm-5.3/glm-5.2 vision 强制 false（上游实测国际区吞图）；国内不强制。
-  if (pluginRegion === "global" && (item.id === "glm-5.3" || item.id === "glm-5.2")) entry.vision = false;
+  if (regionFrom(region) === "global" && (item.id === "glm-5.3" || item.id === "glm-5.2")) entry.vision = false;
   if (typeof item.supportsToolCall === "boolean") entry.tools = item.supportsToolCall;
   if (typeof item.supportsReasoning === "boolean") entry.reasoning = item.supportsReasoning;
   if (typeof item.onlyReasoning === "boolean") entry.onlyReasoning = item.onlyReasoning;
@@ -1530,7 +1595,7 @@ function applyPromotionsOf(meta, promotions, nowMs) {
   }
 }
 // TS models.ts parseRemoteCatalog：ids 在 agents[].models 最长那一份，meta 全文 walk。
-function parseRemoteCatalogOf(payload, nowMs) {
+function parseRemoteCatalogOf(payload, nowMs, region) {
   if (!payload || typeof payload !== "object") return null;
   const data = payload.data ?? payload;
   const agents = Array.isArray(data?.agents) ? data.agents : [];
@@ -1559,7 +1624,7 @@ function parseRemoteCatalogOf(payload, nowMs) {
       for (const item of models) {
         const id = String(item.id ?? "").trim();
         if (!id) continue;
-        meta[id] = { ...(meta[id] ?? {}), ...modelMetaOf(item) };
+        meta[id] = { ...(meta[id] ?? {}), ...modelMetaOf(item, region) };
       }
     }
     for (const value of Object.values(node)) walk(value);
@@ -1589,8 +1654,8 @@ function withoutUndefinedOf(entry) {
 }
 // TS models.ts mergeWorkBuddyCatalog：表里有的留全字段（上游只覆盖真说了的），没有的按缺省补。
 function mergeCatalogOf(ids, meta = {}, region) {
-  const byId = fallbackByIdOf(region ?? pluginRegion);
-  const r = regionFrom(region ?? pluginRegion);
+  const byId = fallbackByIdOf(region ?? "cn");
+  const r = regionFrom(region ?? "cn");
   const out = [];
   const seen = new Set();
   for (const id of ids) {
@@ -1717,7 +1782,7 @@ async function fetchCatalogOf(host, accountId, regionHint, opts = {}) {
       headers: { ...(await chatHeadersOf(host, session, { region })), "Content-Type": "application/json" },
     });
     if (!respOk(r)) return stored?.models ?? null;
-    const remote = parseRemoteCatalogOf(parseJson(respText(r)), nowOf(host));
+    const remote = parseRemoteCatalogOf(parseJson(respText(r)), nowOf(host), region);
     if (!remote) return stored?.models ?? null;
     let models;
     if (!remote.hasCli) {
@@ -1746,7 +1811,7 @@ async function fetchCatalogOf(host, accountId, regionHint, opts = {}) {
             if (!item || typeof item !== "object") continue;
             const cid = String(item.id ?? "").trim();
             if (!cid.startsWith("custom:")) continue;
-            cmeta[cid] = modelMetaOf(item);
+            cmeta[cid] = modelMetaOf(item, region);
             cids.push(cid);
           }
           const have = new Set(models.map((m) => m.id));
@@ -1781,8 +1846,8 @@ export async function catalogRefresh(arg1, arg2) {
     force = arg2.force === true;
   }
   const accountId = accountIdOf(accountRef);
-  const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef.region : undefined;
-  const region = regionFrom(regionHint);
+  const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef : undefined;
+  const region = platformSlotOf(host, regionHint, null);
   const models = await fetchCatalogOf(host, accountId, region, { force });
   if (models && models.length) setWorkbuddyModelListOf(models, region);
   return catalogModelsOf(publishListOf(region));
@@ -1791,7 +1856,7 @@ export async function catalogRefresh(arg1, arg2) {
 // region 只从 accountRef.region 读，同步面读不到 store 水合，见偏离条 7）。
 export function models(accountRef) {
   const region =
-    typeof accountRef === "object" && accountRef !== null ? regionFrom(accountRef.region) : pluginRegion;
+    typeof accountRef === "object" && accountRef !== null ? platformSlotOf(currentHost(), accountRef, null) : "cn";
   return catalogModelsOf(publishListOf(region));
 }
 function catalogModelOf(region, modelId) {
@@ -2306,17 +2371,17 @@ export async function forward(req, emit) {
   if (!host?.http?.fetch) throw new WbError("宿主未提供 host.http.fetch，无法转发", "config", 500);
   const emitFn = typeof emit === "function" ? emit : null;
   const accountId = accountIdOfReq(req);
-  const regionHint = req?.region ?? req?.accountRef?.region;
+  const regionHint = req?.accountRef ?? req;
   const session = await loadSession(host, accountId, regionHint);
   if (!session) {
     throw new WbError(
       "no session",
-      loginHintText(session?.region ?? regionHint, accountId),
+      loginHintText(platformSlotOf(host, regionHint, null), accountId),
       503,
     );
   }
   const cred = credentialOf(host, session);
-  const region = regionFrom(session.region ?? regionHint ?? cred.region);
+  const region = platformSlotOf(host, regionHint, session);
   const { body, model } = buildOpenAiBody(req);
   let upstreamMaxTokens = null;
   if (typeof body.max_tokens !== "number") {
@@ -2429,14 +2494,14 @@ export async function refreshSession(accountRef) {
   const host = currentHost();
   if (!host?.http?.fetch) throw new WbError("宿主未提供 host.http.fetch，无法刷新会话", "config", 500);
   const accountId = accountIdOf(accountRef);
-  const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef.region : undefined;
+  const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef : undefined;
   const session = await loadSession(host, accountId, regionHint);
   if (!session) {
-    throw new WbError(loginHintText(regionHint, accountId), "auth", 503);
+    throw new WbError(loginHintText(platformSlotOf(host, regionHint, null), accountId), "auth", 503);
   }
   const bufferMs = await cfgNumber(host, "WORKBUDDY_REFRESH_BUFFER_MS", DEFAULT_REFRESH_BUFFER_MS);
   if (num(session.expiresAtMs) - nowOf(host) > bufferMs) return session;
-  const region = regionFrom(session.region ?? regionHint);
+  const region = platformSlotOf(host, regionHint, session);
   const eps = await endpointsOf(host, region);
   const refreshBase = (await chatBaseOf(host, session, region)) || eps.base;
   const res = await requestJsonOf(host, `${refreshBase}${REFRESH_PATH}`, {
@@ -2630,7 +2695,7 @@ export const loginFlow = {
     const host = resolveHostArg(hostArg);
     if (!host?.http?.fetch) throw new WbError("宿主未提供 host.http.fetch，无法发起登录", "config", 500);
     const accountId = accountIdOf(ctx);
-    const region = regionFrom(ctx?.region);
+    const region = platformSlotOf(host, ctx, null);
     const start = await startLoginOf(host, accountId, region);
     return {
       method: "browser",
@@ -2638,14 +2703,14 @@ export const loginFlow = {
       userCode: "",
       expiresAtMs: start.expiresAtMs,
       message: "请在浏览器中打开上方链接并完成登录，之后此处会自动显示为已登录。",
-      state: { state: start.state },
+      state: { state: start.state, region },
     };
   },
   async poll(hostArg, ctx, ticket) {
     const host = resolveHostArg(hostArg);
     if (!host?.http?.fetch) throw new WbError("宿主未提供 host.http.fetch，无法轮询登录", "config", 500);
     const accountId = accountIdOf(ctx);
-    const region = regionFrom(ctx?.region ?? ticket?.region);
+    const region = platformSlotOf(host, ctx, ticket?.state ?? ticket);
     const state = String(ticket?.state?.state ?? ticket?.state ?? "");
     if (!state) throw new WbError("登录票据里没有 state", "config", 500);
     return await pollLoginOf(host, accountId, region, state, ticket?.expiresAtMs);
@@ -2855,13 +2920,13 @@ async function lotteryOf(host, session, region, report) {
 export async function benefits(accountRef) {
   const host = currentHost();
   const accountId = accountIdOf(accountRef);
-  const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef.region : undefined;
+  const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef : undefined;
   const report = [];
   const at = () => new Date(nowOf(host ?? currentHost())).toISOString();
   if (!host) return { upstream: accountId, ok: false, credits: 0, report: ["未找到 WorkBuddy 登录态"], at: at() };
   const session = await loadSession(host, accountId, regionHint);
   if (!session) return { upstream: accountId, ok: false, credits: 0, report: ["未找到 WorkBuddy 登录态"], at: at() };
-  const region = regionFrom(session.region ?? regionHint);
+  const region = platformSlotOf(host, regionHint, session);
   let credits = 0;
   let signedIn;
   let statusUnavailable;
@@ -2893,8 +2958,8 @@ export const startup = {
     const host = currentHost();
     if (!host) throw new WbError("宿主未绑定 host，无法确保会话", "config", 500);
     const accountId = accountIdOf(accountRef);
-    const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef.region : undefined;
-    const region = regionFrom(regionHint);
+    const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef : undefined;
+    const region = platformSlotOf(host, regionHint, null);
     // 启动水合（TS initWorkBuddyCatalog 的对应面，偏离条 7）：库里那份先装进内存。
     try {
       const stored = await readStoredCatalogOf(host, region);
@@ -2928,9 +2993,9 @@ export const startup = {
     const host = currentHost();
     if (!host) throw new WbError("宿主未绑定 host，无法读取会话", "config", 500);
     const accountId = accountIdOf(accountRef);
-    const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef.region : undefined;
+    const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef : undefined;
     const session = await loadSession(host, accountId, regionHint);
-    if (!session) throw new WbError(loginHintText(regionHint, accountId), "auth", 401);
+    if (!session) throw new WbError(loginHintText(platformSlotOf(host, regionHint, null), accountId), "auth", 401);
     return `expires in ${Math.round((num(session.expiresAtMs) - nowOf(host)) / 60000)} min`;
   },
   // TS 组合根 inject.afterLogin（platform-modules.ts）：目录刷新(force) 后签到。
@@ -2938,8 +3003,8 @@ export const startup = {
   async afterLogin(accountRef) {
     const host = currentHost();
     const accountId = accountIdOf(accountRef);
-    const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef.region : undefined;
-    const region = regionFrom(regionHint);
+    const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef : undefined;
+    const region = platformSlotOf(host, regionHint, null);
     let catalogCount = 0;
     try {
       const models = await fetchCatalogOf(host, accountId, region, { force: true });

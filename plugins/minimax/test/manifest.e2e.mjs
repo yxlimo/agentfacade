@@ -10,28 +10,31 @@ test("manifest: identity, login method, hosts, quota declaration and capabilitie
     assert.equal(plugin.id, "minimax");
     assert.equal(plugin.state, "active");
     assert.equal(plugin.manifest.api, "^1");
-    assert.equal(plugin.manifest.kind, "minimax");
-    assert.equal(plugin.manifest.label, "MiniMax Code");
-    assert.equal(plugin.manifest.login, "device");
-    assert.equal(plugin.manifest.inferWith, "session");
-    assert.deepEqual(plugin.manifest.policies, ["single", "fallback"]);
-    assert.equal(
-      plugin.manifest.defaultBaseUrl,
-      "https://agent.minimax.cn/mavis/api/v1/llm/v1",
-    );
-    for (const host of [
-      "agent.minimax.cn",
-      "agent.minimax.io",
-      "agent.minimaxi.com",
-      "api.minimax.cn",
-      "api.minimaxi.com",
-      "account.minimax.cn",
-      "account.minimax.io",
-      "www.minimaxi.com",
-      "www.minimax.io",
-    ]) {
-      assert.ok(plugin.manifest.allowedHosts.includes(host), `allowedHosts includes ${host}`);
+    // 注册面数组化：顶层单值字段已删，全部在 platforms[0] 条目里。
+    for (const key of ["kind", "label", "login", "inferWith", "policies", "defaultBaseUrl", "allowedHosts"]) {
+      assert.ok(plugin.manifest[key] === undefined || plugin.manifest[key] === "", `top-level ${key} must be absent`);
     }
+    assert.deepEqual(plugin.manifest.platforms, [
+      {
+        kind: "minimax",
+        label: "MiniMax Code",
+        login: "device",
+        inferWith: "session",
+        policies: ["single", "fallback"],
+        defaultBaseUrl: "https://agent.minimax.cn/mavis/api/v1/llm/v1",
+        allowedHosts: [
+          "agent.minimax.cn",
+          "agent.minimax.io",
+          "agent.minimaxi.com",
+          "api.minimax.cn",
+          "api.minimaxi.com",
+          "account.minimax.cn",
+          "account.minimax.io",
+          "www.minimaxi.com",
+          "www.minimax.io",
+        ],
+      },
+    ]);
     assert.equal(plugin.manifest.configGroups[0].prefix, "MINIMAX_");
     assert.equal(plugin.manifest.configGroups[0].group, "minimax");
     assert.equal(plugin.manifest.quota, undefined, "minimax declares no quota-plugin block");

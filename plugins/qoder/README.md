@@ -1,7 +1,8 @@
 # AgentFacade 插件：Qoder（全球区）
 
-这是一个独立插件仓库根（`plugins/qoder`），入口是 `index.js`，manifest 固定区域为
-`global`（端点、会话 region、模型目录只走全球区）。
+这是一个独立插件仓库根（`plugins/qoder`），入口是 `index.js`。manifest 只声明一个
+平台条目（kind `qoder`，全球区）；条目无 region 字段，端点与模型目录只走全球区，
+槽位由平台面字段（baseUrl/platformId/label）判定，不读请求里的 region。
 
 ## 测试
 

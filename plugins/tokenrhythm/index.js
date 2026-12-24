@@ -29,19 +29,10 @@
 export const manifest = {
   id: "tokenrhythm",
   api: "^1",
-  version: "1.0.0",
-  label: "TokenRhythm",
-  // 登录链：账号密码（TS accounts.ts tokenRhythmLoginFlow.method）。
-  login: "password",
-  // 推理凭据：api_key（openai kind 工厂 inferWith，compatible-platform.ts）。
-  inferWith: "api_key",
-  // 面板占位 / 插件声明的推理地址：TS config.ts TOKENRHYTHM_API_BASE 默认值
-  // "https://tokenrhythm.studio" + "/v1"（INFER_BASE）；env 可覆写，宿主侧
-  // env 覆盖不在本步（插件只见默认）。
-  defaultBaseUrl: "https://tokenrhythm.studio/v1",
-  // 钱包接口实际请求的域：API_BASE 的 origin（config.ts 默认值）。
-  // env 覆写 API_BASE 时宿主 allowedHosts 也须跟着放行，那是宿主配置面。
-  allowedHosts: ["tokenrhythm.studio"],
+  version: "1.1.0",
+  // 开放平台无自有 kind（缺省走 openai）：不声明 platforms[]（宿主契约：
+  // platforms 条目必带 kind，纯 quota 面插件不注册平台行）。inferWith 与
+  // allowedHosts 由 quota 面承载；login 方法词由 loginFlow 导出自带。
   // §3 表：quota.probe 的声明面（id/baseUrls/label/fields）。
   quota: {
     // TS quota-plugin-id.ts：TOKENRHYTHM_WALLET_PLUGIN_ID。
@@ -52,6 +43,10 @@ export const manifest = {
     label: "TokenRhythm 钱包",
     // TS fields = []：查额度用登录会话，不另填凭据段。
     fields: [],
+    // 推理凭据：api_key（openai kind 工厂 inferWith，compatible-platform.ts）。
+    inferWith: "api_key",
+    // 钱包接口实际请求的域：API_BASE 的 origin（config.ts 默认值）。
+    allowedHosts: ["tokenrhythm.studio"],
   },
   // 面板设置分段规则，原样平移（TS config-group.ts TOKENRHYTHM_CONFIG_GROUPS）。
   configGroups: [

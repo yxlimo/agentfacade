@@ -6,11 +6,12 @@ test("manifest：宿主解码结果与 fixtures/manifest.json 一致，无 OAuth
   await withPlugin({}, async (session) => {
     const manifest = session.plugin.manifest;
     assert.deepEqual(manifest, fixtureJson("manifest.json"));
-    assert.equal(manifest.login, "");
-    assert.equal(manifest.inferWith, "api_key");
-    assert.ok(manifest.allowedHosts.includes("*.volces.com"));
-    assert.ok(manifest.allowedHosts.includes("*.volcengineapi.com"));
-    assert.ok(!manifest.allowedHosts.includes("signin.volcengine.com"));
+    // 无 platforms[] 注册面（quota-only）；inferWith/allowedHosts 在 quota 面。
+    assert.equal(manifest.platforms, undefined, "quota-only plugin declares no platforms[]");
+    assert.equal(manifest.quota.inferWith, "api_key");
+    assert.ok(manifest.quota.allowedHosts.includes("*.volces.com"));
+    assert.ok(manifest.quota.allowedHosts.includes("*.volcengineapi.com"));
+    assert.ok(!manifest.quota.allowedHosts.includes("signin.volcengine.com"));
     assert.deepEqual(
       manifest.quota.baseUrls,
       [

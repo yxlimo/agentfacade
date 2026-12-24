@@ -65,18 +65,18 @@ store/config/clock；插件在真实 Go `pluginrt` / moejs 运行时里执行，
 |---|---|---|
 | id | "tokenrhythm" | 旧 TS 版/lib/tokenrhythm/index.ts:11（PlatformPlugin.id） |
 | api | "^1" | 方案 §3 |
-| label | "TokenRhythm" | 方案 §3 |
-| login | "password" | 旧 TS 版/lib/tokenrhythm/accounts.ts:343（tokenRhythmLoginFlow.method） |
-| inferWith | "api_key" | 旧 TS 版/lib/kinds/compatible-platform.ts:168（开放平台工厂 inferWith） |
-| defaultBaseUrl | "https://tokenrhythm.studio/v1" | 旧 TS 版/lib/tokenrhythm/config.ts:20（INFER_BASE 默认值） |
-| allowedHosts | ["tokenrhythm.studio"] | config.ts:14（API_BASE 默认 origin；钱包接口实际请求域） |
+| quota.inferWith | "api_key" | 旧 TS 版/lib/kinds/compatible-platform.ts:168（开放平台工厂 inferWith；无自有 kind 的 quota-only 插件由 quota 面承载） |
+| quota.allowedHosts | ["tokenrhythm.studio"] | config.ts:14（API_BASE 默认 origin；钱包接口实际请求域） |
 | quota.id | "tokenrhythm-wallet" | 旧 TS 版/lib/tokenrhythm/quota-plugin-id.ts:7 |
 | quota.baseUrls | ["https://tokenrhythm.studio/v1"] | 旧 TS 版/lib/tokenrhythm/quota-plugin.ts:92 |
 | quota.label | "TokenRhythm 钱包" | quota-plugin.ts:91 |
 | quota.fields | [] | quota-plugin.ts:93（查额度用会话，不另填凭据段） |
 | configGroups | 同 TS config-group.ts | 旧 TS 版/lib/tokenrhythm/config-group.ts:11-15 |
 
-kind 不导出：开放平台四家无自有 kind（方案 §3），缺省走 openai。
+无自有 kind：开放平台无自有 kind（方案 §3），缺省走 openai；不声明
+`platforms[]`（宿主契约：条目必带 kind，纯 quota 面不注册平台行）。登录方法词
+`password`（tokenrhythm/accounts.ts:343）由 loginFlow 导出自带（method），
+不再经平台条目声明；推理默认地址在 quota.baseUrls（config.ts:20 INFER_BASE）。
 
 ## 钩子
 

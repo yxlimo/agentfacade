@@ -32,36 +32,40 @@
 export const manifest = {
   id: "minimax",
   api: "^1",
-  version: "1.0.0",
-  // TS kind.ts:143 kind、:144 label。
-  kind: "minimax",
-  label: "MiniMax Code",
-  // TS kind.ts:145 login（device flow，oauth/login.ts:47 method）。
-  login: "device",
-  // TS kind.ts:149 inferWith：推理凭据即登录会话，没有第二把 key。
-  inferWith: "session",
-  // TS kind.ts:146 policies。
-  policies: ["single", "fallback"],
-  // TS kind.ts:147 baseUrl() = MINIMAX_UPSTREAM 去掉 /messages 后缀；默认区 cn 的
-  // resolveHost 结果（transport.ts:43-45 INFER_HOSTS.cn、:79 MINIMAX_UPSTREAM）。
-  defaultBaseUrl: "https://agent.minimax.cn/mavis/api/v1/llm/v1",
-  // 本插件实际请求的全部域名（五张主机表并集，TS 出处逐行见下方地址表）：
-  //   推理网关 agent.minimax.cn/.io（transport.ts:44-45）
-  //   余额/套餐 api.minimax.cn / api.minimaxi.com（credits.ts:43-44）
-  //   OAuth   account.minimax.cn/.io（oauth/endpoints.ts:11-12）
-  //   积分矩阵 agent.minimax.cn/.io（points.ts:50-51，同推理网关域）
-  //   积分开关 www.minimaxi.com / www.minimax.io（points.ts:56-57）
-  //   签到网关 agent.minimaxi.com / agent.minimax.io（checkin.ts:40-41）
-  allowedHosts: [
-    "agent.minimax.cn",
-    "agent.minimax.io",
-    "agent.minimaxi.com",
-    "api.minimax.cn",
-    "api.minimaxi.com",
-    "account.minimax.cn",
-    "account.minimax.io",
-    "www.minimaxi.com",
-    "www.minimax.io",
+  version: "1.1.0",
+  platforms: [
+    {
+      // TS kind.ts:143 kind、:144 label。
+      kind: "minimax",
+      label: "MiniMax Code",
+      // TS kind.ts:145 login（device flow，oauth/login.ts:47 method）。
+      login: "device",
+      // TS kind.ts:149 inferWith：推理凭据即登录会话，没有第二把 key。
+      inferWith: "session",
+      // TS kind.ts:146 policies。
+      policies: ["single", "fallback"],
+      // TS kind.ts:147 baseUrl() = MINIMAX_UPSTREAM 去掉 /messages 后缀；默认区 cn 的
+      // resolveHost 结果（transport.ts:43-45 INFER_HOSTS.cn、:79 MINIMAX_UPSTREAM）。
+      defaultBaseUrl: "https://agent.minimax.cn/mavis/api/v1/llm/v1",
+      // 本插件实际请求的全部域名（五张主机表并集，TS 出处逐行见下方地址表）：
+      //   推理网关 agent.minimax.cn/.io（transport.ts:44-45）
+      //   余额/套餐 api.minimax.cn / api.minimaxi.com（credits.ts:43-44）
+      //   OAuth   account.minimax.cn/.io（oauth/endpoints.ts:11-12）
+      //   积分矩阵 agent.minimax.cn/.io（points.ts:50-51，同推理网关域）
+      //   积分开关 www.minimaxi.com / www.minimax.io（points.ts:56-57）
+      //   签到网关 agent.minimaxi.com / agent.minimax.io（checkin.ts:40-41）
+      allowedHosts: [
+        "agent.minimax.cn",
+        "agent.minimax.io",
+        "agent.minimaxi.com",
+        "api.minimax.cn",
+        "api.minimaxi.com",
+        "account.minimax.cn",
+        "account.minimax.io",
+        "www.minimaxi.com",
+        "www.minimax.io",
+      ],
+    },
   ],
   // 面板设置分段规则，原样平移（TS config-group.ts:7）。
   configGroups: [{ prefix: "MINIMAX_", group: "minimax" }],
@@ -370,6 +374,14 @@ async function resolveHost(host, { setting, shared, sharedPath, defaults, region
   return bareHost(defaults[regionKeyOf(region)]);
 }
 async function regionOf(host, explicit) {
+  // 平台面优先：host.platform().baseUrl 的域名决定 cn/en 地理（agent.minimax.cn
+  // vs .io / minimaxi.com）；宿主无 platform() 时回落既有链（会话 region → 配置）。
+  try {
+    const p = host?.platform?.();
+    const bu = String(p?.baseUrl ?? "").toLowerCase();
+    if (bu.includes("minimax.io") || bu.includes("minimaxi.com")) return "en";
+    if (bu.includes("minimax.cn")) return "cn";
+  } catch {}
   if (explicit) return regionKeyOf(explicit);
   return regionKeyOf(await cfgString(host, "MINIMAX_REGION", "cn"));
 }

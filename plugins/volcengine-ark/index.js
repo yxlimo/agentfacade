@@ -19,11 +19,10 @@
 export const manifest = {
   id: "volcengine-ark",
   api: "^1",
-  version: "1.1.0",
-  label: "火山方舟（Volcengine Ark）",
-  inferWith: "api_key",
-  defaultBaseUrl: "https://ark.cn-beijing.volces.com/api/v3",
-  allowedHosts: ["*.volces.com", "*.volcengineapi.com"],
+  version: "1.2.0",
+  // 开放平台无自有 kind（缺省走 openai）：不声明 platforms[]（宿主契约：
+  // platforms 条目必带 kind，纯 quota 面插件不注册平台行）。inferWith 与
+  // allowedHosts 由 quota 面承载。
   quota: {
     id: "volcengine-ark-plan",
     baseUrls: [
@@ -36,6 +35,8 @@ export const manifest = {
       { name: "access_key", label: "AccessKey ID", secret: false },
       { name: "secret_key", label: "SecretAccessKey", secret: true },
     ],
+    inferWith: "api_key",
+    allowedHosts: ["*.volces.com", "*.volcengineapi.com"],
   },
   configGroups: [{ prefix: "VOLCENGINE_ARK_", group: "volcengine-ark" }],
 };
@@ -413,6 +414,10 @@ async function volcAuthorization(host, ak, sk, region, action, bodyText, nowMs, 
 async function baseUrlOf(host, ref) {
   const fromRef = ref?.baseUrl ?? ref?.base_url ?? ref?.baseURL ?? ref?.base;
   if (typeof fromRef === "string" && fromRef.trim() !== "") return fromRef.trim();
+  try {
+    const pbu = host?.platform?.()?.baseUrl;
+    if (typeof pbu === "string" && pbu.trim() !== "") return pbu.trim();
+  } catch {}
   return cfgString(host, CFG_BASE_URL, MANIFEST_DEFAULT_BASE);
 }
 

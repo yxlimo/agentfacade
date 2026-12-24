@@ -1,27 +1,34 @@
 // plugins/qoder-cn/index.js — Qoder（中国区）独立插件。
 //
 // 与 plugins/qoder（全球区）源自同一份实现，复制为本目录 impl.js（独立仓库根，
-// 不再跨插件相对 import）；入口固定区域为 cn：端点表、会话 region、模型目录
-// 全部只走中国区，不读账号/请求里的区域。
-import * as impl from "./impl.js";
+// 不再跨插件相对 import）；本插件只绑 platforms[0] 中国区平台行：端点表、模型
+// 目录只走中国区，槽位由 host.platform()/ref 的平台面字段决定，不读 region。
 
-impl.configureRegion("cn");
+import * as impl from "./impl.js";
 
 export const manifest = {
   id: "qoder-cn",
   api: "^1",
-  version: "1.0.0",
-  kind: "qoder",
-  label: "Qoder（中国区）",
-  login: "device",
-  inferWith: "session",
-  regions: ["cn"],
-  policies: ["single", "fallback"],
-  defaultBaseUrl: "https://gateway.qoder.com.cn",
-  allowedHosts: [
-    "qoder.cn",
-    "openapi.qoder.com.cn",
-    "gateway.qoder.com.cn",
+  version: "1.1.0",
+  platforms: [
+    {
+      // kind 全局唯一（宿主注册面契约）：与全球区 plugins/qoder 的 kind=qoder
+      // 不能重名（同 manifest 内不得重复、跨插件注册冲突加载失败），故中国区
+      // 条目用 kind=qoder-cn。TS kind.ts 两区同 kind=qoder 是旧注册模型口径，
+      // 平台行 id 本就分 qoder / qoder-cn，此处与行 id 对齐。槽位判定只看
+      // baseUrl/platformId/label 文本（impl platformSlotOf），不依赖 kind 字面。
+      kind: "qoder-cn",
+      label: "Qoder（中国区）",
+      login: "device",
+      inferWith: "session",
+      policies: ["single", "fallback"],
+      defaultBaseUrl: "https://gateway.qoder.com.cn",
+      allowedHosts: [
+        "qoder.cn",
+        "openapi.qoder.com.cn",
+        "gateway.qoder.com.cn",
+      ],
+    },
   ],
   configGroups: [{ prefix: "QODER_", group: "qoder" }],
 };

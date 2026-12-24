@@ -37,24 +37,28 @@
 export const manifest = {
   id: "zcode",
   api: "^1",
-  version: "1.0.0",
-  // TS kind.ts:318 kind、:319 label。
-  kind: "zcode",
-  label: "ZCode",
-  // TS kind.ts:320 login（browser，auth.ts:309 method）。
-  login: "browser",
-  // TS kind.ts:324 inferWith：推理凭据即登录会话，没有第二把 key。
-  inferWith: "session",
-  // TS kind.ts:321 policies。
-  policies: ["single", "fallback"],
-  // TS kind.ts:322 baseUrl() = zcodeMessagesUrl() 去掉 /anthropic/v1/messages 后缀；
-  // 默认基址 https://zcode.z.ai（auth.ts:39 ZCODE_BASE_URL 默认）。
-  defaultBaseUrl: "https://zcode.z.ai",
-  // 本插件实际请求的全部域名（只有一个基址，全部路径拼其上）：
-  //   模型/额度/领取/投放/登录/客户端配置 —— 全部在 zcodeBase() 之下
-  //   （transport.ts:25-27、credits.ts:174、claim.ts 领取路径、marketing.ts:30、
-  //    auth.ts oauth 路径、claim-manual.ts:51）。
-  allowedHosts: ["zcode.z.ai"],
+  version: "1.1.0",
+  platforms: [
+    {
+      // TS kind.ts:318 kind、:319 label。
+      kind: "zcode",
+      label: "ZCode",
+      // TS kind.ts:320 login（browser，auth.ts:309 method）。
+      login: "browser",
+      // TS kind.ts:324 inferWith：推理凭据即登录会话，没有第二把 key。
+      inferWith: "session",
+      // TS kind.ts:321 policies。
+      policies: ["single", "fallback"],
+      // TS kind.ts:322 baseUrl() = zcodeMessagesUrl() 去掉 /anthropic/v1/messages 后缀；
+      // 默认基址 https://zcode.z.ai（auth.ts:39 ZCODE_BASE_URL 默认）。
+      defaultBaseUrl: "https://zcode.z.ai",
+      // 本插件实际请求的全部域名（只有一个基址，全部路径拼其上）：
+      //   模型/额度/领取/投放/登录/客户端配置 —— 全部在 zcodeBase() 之下
+      //   （transport.ts:25-27、credits.ts:174、claim.ts 领取路径、marketing.ts:30、
+      //    auth.ts oauth 路径、claim-manual.ts:51）。
+      allowedHosts: ["zcode.z.ai"],
+    },
+  ],
   // 面板设置分段规则，原样平移（TS config-group.ts:7）。
   configGroups: [{ prefix: "ZCODE_", group: "zcode" }],
   // Custom actions (host generic InvokePluginAction face): the panel lists

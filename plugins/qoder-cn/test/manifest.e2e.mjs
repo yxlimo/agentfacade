@@ -2,23 +2,26 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { withPlugin } from "./harness.mjs";
 
-test("manifest/capabilities: China Qoder pins cn regions, endpoints and allowlist", async () => {
+test("manifest/capabilities: China Qoder pins cn kind, endpoints and allowlist (no regions)", async () => {
   await withPlugin({ nowMs: 1700000000000 }, async (session) => {
     assert.equal(session.plugin.id, "qoder-cn");
     assert.equal(session.plugin.state, "active");
     const m = session.plugin.manifest;
-    assert.equal(m.kind, "qoder");
-    assert.equal(m.label, "Qoder（中国区）");
-    assert.equal(m.login, "device");
-    assert.equal(m.inferWith, "session");
-    assert.deepEqual(m.regions, ["cn"]);
-    assert.deepEqual(m.policies, ["single", "fallback"]);
-    assert.equal(m.defaultBaseUrl, "https://gateway.qoder.com.cn");
-    for (const host of ["qoder.cn", "openapi.qoder.com.cn", "gateway.qoder.com.cn"]) {
-      assert.ok(m.allowedHosts.includes(host), `allowedHosts missing ${host}`);
-    }
-    for (const host of ["qoder.com", "openapi.qoder.sh", "api2.qoder.sh"]) {
-      assert.ok(!m.allowedHosts.includes(host), `cn plugin must not allow ${host}`);
+    // 注册面数组化：顶层单值字段与 regions 已删，全部在 platforms[0] 条目里。
+    // kind=qoder-cn（全局唯一，与全球区 kind=qoder 分开；见 index.js 注释）。
+    assert.deepEqual(m.platforms, [
+      {
+        kind: "qoder-cn",
+        label: "Qoder（中国区）",
+        login: "device",
+        inferWith: "session",
+        policies: ["single", "fallback"],
+        defaultBaseUrl: "https://gateway.qoder.com.cn",
+        allowedHosts: ["qoder.cn", "openapi.qoder.com.cn", "gateway.qoder.com.cn"],
+      },
+    ]);
+    for (const key of ["kind", "label", "login", "inferWith", "regions", "policies", "defaultBaseUrl", "allowedHosts"]) {
+      assert.ok(m[key] === undefined || m[key] === "", `top-level ${key} must be absent`);
     }
     assert.deepEqual(m.configGroups, [{ prefix: "QODER_", group: "qoder" }]);
     for (const cap of ["forward", "quota", "credential", "login", "models", "benefits"]) {

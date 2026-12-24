@@ -27,18 +27,10 @@
 export const manifest = {
   id: "sensenova",
   api: "^1",
-  version: "1.0.0",
-  // TS index.ts sensenovaPlugin.id；label 取平台行名（见 README 出处表）。
-  label: "SenseNova",
-  // 登录链：账号密码（TS auth/flow.ts:31）。
-  login: "password",
-  // 推理凭据：api_key（openai kind 工厂 inferWith）。
-  inferWith: "api_key",
-  // 推理端点默认值：TS config.ts SENSENOVA_INFER_BASE 默认 "https://token.sensenova.cn/v1"。
-  defaultBaseUrl: "https://token.sensenova.cn/v1",
-  // 实际请求的域：推理 token.sensenova.cn + 控制台 platform.sensenova.cn
-  // + 身份服务 iam.sensecoreapi.cn（TS config.ts 三地址）。
-  allowedHosts: ["token.sensenova.cn", "platform.sensenova.cn", "iam.sensecoreapi.cn"],
+  version: "1.1.0",
+  // 开放平台无自有 kind（缺省走 openai）：不声明 platforms[]（宿主契约：
+  // platforms 条目必带 kind，纯 quota 面插件不注册平台行）。inferWith 与
+  // allowedHosts 由 quota 面承载；login 方法词由 loginFlow 导出自带。
   // §3 表：quota.probe 的声明面（id/baseUrls/label/fields）。
   quota: {
     // TS quota-plugin-id.ts SENSE_NOVA_POOLS_PLUGIN_ID。
@@ -48,6 +40,11 @@ export const manifest = {
     label: "SenseNova 资源池",
     // TS fields = []：查额度用登录会话，不另填凭据段（quota-plugin.ts:119）。
     fields: [],
+    // 推理凭据：api_key（openai kind 工厂 inferWith）。
+    inferWith: "api_key",
+    // 实际请求的域：推理 token.sensenova.cn + 控制台 platform.sensenova.cn
+    // + 身份服务 iam.sensecoreapi.cn（TS config.ts 三地址）。
+    allowedHosts: ["token.sensenova.cn", "platform.sensenova.cn", "iam.sensecoreapi.cn"],
   },
   // 面板设置分段规则，原样平移（TS config-group.ts SENSENOVA_CONFIG_GROUPS）。
   configGroups: [{ prefix: "SENSENOVA_", group: "sensenova" }],

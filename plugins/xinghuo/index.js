@@ -27,10 +27,11 @@
 export const manifest = {
   id: "xinghuo",
   api: "^1",
-  version: "1.0.0",
-  label: "讯飞星火",
-  login: "api_key",
-  inferWith: "api_key",
-  defaultBaseUrl: "https://maas-api.cn-huabei-1.xf-yun.com/v2",
-  allowedHosts: ["maas-api.cn-huabei-1.xf-yun.com"],
+  version: "1.1.0",
+  // 注册面数组化后：无自有 kind 的占位不声明任何注册面（见下）。
+  // 无自有 kind、无任何钩子：不声明 platforms[]（宿主契约：platforms 条目
+  // 必带 kind，无平台行可注册）、无 quota 面。label/login/inferWith/
+  // defaultBaseUrl/allowedHosts 在现行宿主 Manifest 结构里没有顶层落点
+  // （纯 quota 插件的 inferWith/allowedHosts 归 quota 面，本占位无 quota），
+  // 其 TS 真值只留文件头出处表，不再以死字段形式留在 manifest 里误导。
 };

@@ -1,10 +1,5 @@
 {
   "id": "xinghuo",
   "api": "^1",
-  "version": "1.0.0",
-  "label": "讯飞星火",
-  "login": "api_key",
-  "inferWith": "api_key",
-  "defaultBaseUrl": "https://maas-api.cn-huabei-1.xf-yun.com/v2",
-  "allowedHosts": ["maas-api.cn-huabei-1.xf-yun.com"]
+  "version": "1.1.0"
 }

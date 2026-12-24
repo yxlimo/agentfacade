@@ -9,12 +9,12 @@ test("manifest: identity, password login, hosts, quota declaration and capabilit
     assert.equal(plugin.id, "sensenova");
     assert.equal(plugin.state, "active");
     assert.equal(plugin.manifest.api, "^1");
-    assert.equal(plugin.manifest.label, "SenseNova");
-    assert.equal(plugin.manifest.login, "password");
-    assert.equal(plugin.manifest.inferWith, "api_key");
-    assert.equal(plugin.manifest.defaultBaseUrl, "https://token.sensenova.cn/v1");
+    // 无自有 kind：无 platforms[] 注册面；inferWith/allowedHosts 在 quota 面，
+    // login 方法词由 loginFlow 导出自带（password）。
+    assert.equal(plugin.manifest.platforms, undefined, "quota-only plugin declares no platforms[]");
+    assert.equal(plugin.manifest.quota.inferWith, "api_key");
     assert.deepEqual(
-      [...plugin.manifest.allowedHosts].sort(),
+      [...plugin.manifest.quota.allowedHosts].sort(),
       ["iam.sensecoreapi.cn", "platform.sensenova.cn", "token.sensenova.cn"],
     );
     assert.equal(plugin.manifest.quota.id, "sensenova-pools");

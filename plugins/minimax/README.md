@@ -57,8 +57,9 @@ store/config/clock；插件在真实 Go `pluginrt` / moejs 运行时里执行，
 
 ## 覆盖
 
-- `test/manifest.e2e.mjs`：manifest 面（`kind`/`login=device`/`inferWith=session`/
-  `policies`/`defaultBaseUrl`/`allowedHosts`/`configGroups`、不声明 `quota` 块）与
+- `test/manifest.e2e.mjs`：manifest 面（`platforms[0]` 条目的
+  `kind`/`login=device`/`inferWith=session`/`policies`/`defaultBaseUrl`/
+  `allowedHosts`、顶层无单值注册面、`configGroups`、不声明 `quota` 块）与
   能力面；`models` 静态目录（MiniMax-M3 / MiniMax-M3.1-Flash）。
 - `test/login.e2e.mjs`：设备码登录 `begin → poll pending → poll approved → commit`
   落库；`slow_down` 的单轮 `host.sleep` 语义；`denied`/`expired` 映射；上游拒绝

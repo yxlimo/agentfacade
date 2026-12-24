@@ -1,16 +1,7 @@
 {
   "id": "volcengine-ark",
   "api": "^1",
-  "version": "1.1.0",
-  "kind": "",
-  "label": "火山方舟（Volcengine Ark）",
-  "login": "",
-  "inferWith": "api_key",
-  "defaultBaseUrl": "https://ark.cn-beijing.volces.com/api/v3",
-  "allowedHosts": [
-    "*.volces.com",
-    "*.volcengineapi.com"
-  ],
+  "version": "1.2.0",
   "quota": {
     "id": "volcengine-ark-plan",
     "baseUrls": [
@@ -22,6 +13,11 @@
     "fields": [
       { "name": "access_key", "label": "AccessKey ID", "secret": false },
       { "name": "secret_key", "label": "SecretAccessKey", "secret": true }
+    ],
+    "inferWith": "api_key",
+    "allowedHosts": [
+      "*.volces.com",
+      "*.volcengineapi.com"
     ]
   },
   "configGroups": [
