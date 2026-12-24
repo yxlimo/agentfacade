@@ -568,20 +568,6 @@ type credentialSlot struct {
 	Inference bool
 }
 
-// inferWithOf resolves which form carries inference for a kind, from the
-// plugin manifests the host scanned (Manifest.InferWith). Preset kinds
-// whose plugins are not scanned fall back to the TS registry words.
-func inferWithOf(kind string) string {
-	switch strings.ToLower(strings.TrimSpace(kind)) {
-	case "minimax", "qoder", "workbuddy", "zcode":
-		return "session"
-	case "api", "sensenova", "intern-ai", "tokenrhythm", "qiniu", "xinghuo", "mcp":
-		return "api_key"
-	default:
-		return ""
-	}
-}
-
 // slotKey is the secrets-row suffix for a positional key field (TS
 // providerSecretId(accountId, suffix)): "" is the session row.
 func sessionSecretID(accountID string) string {
@@ -611,16 +597,14 @@ type credentialView struct {
 	UpdatedAt  int64
 }
 
-// accountCredentials reads every declared slot of one account. Without a
-// plugin registry on this face, the slot list is the fixed part of each
-// kind's CredentialPlan:
+// accountCredentials reads every declared slot of one account. The inference
+// slot's form comes from the scanned plugin manifests through
+// inferWithForRow (the same resolver pipeline uses for routing reachability):
 //
-//   - session kinds (minimax/qoder/workbuddy/zcode): the session row,
-//     always listed (sessionSlot alwaysList).
-//   - openai/anthropic/responses and the key-shaped open platforms
-//     (qiniu/sensenova/intern-ai/tokenrhythm): the inference key row
-//     (:key) plus one row per quota-plugin field the host registered for
-//     the platform's base_url (always listed, form "cookie").
+//   - session form: the session row, always listed (sessionSlot alwaysList).
+//   - api_key form: the inference key row (:key) plus one row per
+//     quota-plugin field the host registered for the platform's base_url
+//     (always listed, form "cookie").
 //
 // A slot with no stored value is skipped, except always-listed slots
 // (session rows, quota-plugin fields), matching TS credentialsOf.
@@ -632,11 +616,7 @@ type credentialView struct {
 // write path this RPC face owns; per-kind readers land with the
 // credential-view order.
 func (s *service) accountCredentials(ctx context.Context, st accountStore, row store.ProviderRow) ([]credentialView, error) {
-	kind := s.kindOfMergedRow(row.Platform, row.Kind)
 	infer := s.inferWithForRow(row)
-	if infer == "" {
-		infer = inferWithOf(kind)
-	}
 	// An oauth-mode MCP server's accounts authenticate with the core
 	// OAuth session only: projecting the api_key inference slot there
 	// would tell the panel (and the agent account view) that a key can
@@ -790,7 +770,7 @@ func (s *service) accountDetail(acc *adminv1.Account, creds, inference []credent
 			return "没有推理用的凭据（只有额度 Cookie）"
 		}
 	}
-	if inferWithOf(s.kindOfAccount(acc)) == "session" {
+	if s.inferWithOfKind(s.kindOfAccount(acc)) == "session" {
 		return "还没登录"
 	}
 	return "还没配推理 Key"
@@ -849,17 +829,6 @@ func (s *service) quotaFieldsOf(row store.ProviderRow) []quotaFieldDecl {
 	return nil
 }
 
-// noKeyKinds are the kinds whose CredentialPlan takes no key at all
-// (sessionOnlyPlan; fields() == []). minimax is the one with a noKeyNote
-// (credentials.ts: "只改 key 那几格" + shared.ts sessionOnlyPlan) — its
-// rejection names the reason; the others report the generic fact.
-var noKeyKinds = map[string]bool{
-	"minimax":   true,
-	"qoder":     true,
-	"workbuddy": true,
-	"zcode":     true,
-}
-
 // SetProviderKeys writes one account's key slots by position (TS
 // setProviderKeys, credentials.ts:99-168): slot 0 is the inference key,
 // slots 1..n are the platform's quota-plugin fields in manifest order.
@@ -906,7 +875,10 @@ func (s *service) SetProviderKeys(
 		} else if ok2 {
 			kind = strings.ToLower(strings.TrimSpace(prow.Kind))
 			platformID = prow.RouteAddress
+			row.Kind = kind
 			row.BaseURL = prow.BaseURL
+			row.PluginID = prow.PluginID
+			row.PluginIDs = prow.PluginIDs
 		} else if ml, ok3 := s.deps.Providers.(interface {
 			GetMcpServer(ctx context.Context, id string) (store.McpServerRow, bool, error)
 		}); ok3 {
@@ -922,7 +894,7 @@ func (s *service) SetProviderKeys(
 		}
 	}
 	if infer == "" {
-		infer = inferWithOf(kind)
+		infer = s.inferWithForRow(row)
 	}
 
 	// Dynamic-field kinds (open platforms: inference key + plugin
@@ -947,15 +919,8 @@ func (s *service) SetProviderKeys(
 		return connect.NewResponse(&adminv1.SetProviderKeysResponse{Count: int32(count)}), nil
 	}
 
-	if noKeyKinds[kind] || infer == "session" {
-		note := ""
-		if kind == "minimax" {
-			note = "it logs in, there is no key to write"
-		}
-		detail := fmt.Sprintf("account %s is %s: it has no api key to write", upstreamID, kind)
-		if note != "" {
-			detail = fmt.Sprintf("account %s is %s: %s", upstreamID, kind, note)
-		}
+	if infer == "session" {
+		detail := fmt.Sprintf("account %s is %s: it logs in, there is no key to write", upstreamID, kind)
 		return nil, adminErr(codeAccountTakesNoKey, connect.CodeFailedPrecondition, detail)
 	}
 	if !found {
@@ -1115,7 +1080,7 @@ func (s *service) testCredential(ctx context.Context, id string) (bool, string) 
 		return res.Ok, scrubCredentialText(res.Message, target.values())
 	}
 	// No kind hook: open-platform shape (inference key / quota field).
-	if target.row.Kind != "" && inferWithOf(target.row.Kind) == "api_key" {
+	if s.inferWithForRow(target.row) == "api_key" {
 		return s.testOpenPlatformCredential(ctx, st, target, id)
 	}
 	return false, fmt.Sprintf("这个账号不支持测试凭据：%s", target.row.ID)

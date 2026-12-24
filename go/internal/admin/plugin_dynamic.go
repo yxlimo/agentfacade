@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"agentfacade/internal/pipeline"
 	"agentfacade/internal/pluginrt"
 	"agentfacade/internal/store"
 )
@@ -56,21 +57,15 @@ func (s *service) kindOfMergedRow(platformID, rowKind string) string {
 
 // inferWithForRow resolves a row's credential source from its owning
 // plugin: the platform entry matching the row kind first, then the
-// manifest-level fallbacks. Empty when no plugin owns the row.
+// manifest-level fallbacks. Defaults to api_key when no manifest declares one.
 func (s *service) inferWithForRow(row store.ProviderRow) string {
-	ownerID := strings.TrimSpace(row.PluginID)
-	if ownerID == "" && len(row.PluginIDs) > 0 {
-		ownerID = row.PluginIDs[0]
-	}
-	if ownerID == "" {
-		ownerID = row.Platform
-	}
-	if m, ok := s.manifestForPluginID(ownerID); ok {
-		if v := strings.TrimSpace(m.InferWithForKind(row.Kind)); v != "" {
-			return strings.ToLower(v)
-		}
-	}
-	return ""
+	return pipeline.InferWithForRow(s.pluginManifests(), row)
+}
+
+// inferWithOfKind resolves the inference credential form for a bare kind word
+// from scanned manifests (used where no account row is at hand).
+func (s *service) inferWithOfKind(kind string) string {
+	return pipeline.InferWithOf(s.pluginManifests(), "", kind, "")
 }
 
 // isPluginKind reports whether a kind belongs to a loaded plugin

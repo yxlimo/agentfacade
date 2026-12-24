@@ -27,10 +27,10 @@ package admin
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"slices"
 	"strings"
 
+	"agentfacade/internal/pipeline"
 	"agentfacade/internal/pluginrt"
 	"agentfacade/internal/store"
 )
@@ -118,24 +118,7 @@ func platformMatchesPlugin(row store.PlatformRow, m pluginrt.Manifest, caps []pl
 // to verbatim string equality. This is the one address comparison for
 // both faces — no prefix matching, no host-only matching.
 func baseURLMatches(rowBase, declared string) bool {
-	a := strings.TrimSpace(rowBase)
-	b := strings.TrimSpace(declared)
-	if a == "" || b == "" {
-		return false
-	}
-	au, aerr := url.Parse(a)
-	bu, berr := url.Parse(b)
-	if aerr != nil || berr != nil || au.Scheme == "" || bu.Scheme == "" {
-		return a == b
-	}
-	norm := func(u *url.URL) string {
-		p := u.Path
-		if len(p) > 1 {
-			p = strings.TrimRight(p, "/")
-		}
-		return p
-	}
-	return au.Scheme+"://"+au.Host == bu.Scheme+"://"+bu.Host && norm(au) == norm(bu)
+	return pipeline.BaseURLMatches(rowBase, declared)
 }
 
 // backfillPlatformPluginIDs 是写时机②（倒挂）：插件加载/启用时扫一遍

@@ -64,16 +64,13 @@ func (s *service) platformServing(ctx context.Context, p store.PlatformRow, prov
 	if st, ok := s.deps.Providers.(accountStore); ok {
 		reader = st
 	}
-	kind := p.Kind
-	if strings.TrimSpace(kind) == "" {
-		kind = openPlatformKindName
-	}
+	manifests := s.pluginManifests()
 	now := pipeline.NowMs()
 	for _, row := range provs {
 		if !row.Enabled {
 			continue
 		}
-		v := pipeline.CredentialVerdictOf(ctx, reader, kind, row.ID, now)
+		v := pipeline.CredentialVerdictOf(ctx, reader, pipeline.InferWithForRow(manifests, row), row.ID, now)
 		if v == "ok" || v == "unknown" {
 			return true
 		}

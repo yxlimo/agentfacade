@@ -1267,9 +1267,9 @@ func (c *Catalog) targetForProviderWithOverrides(ctx context.Context, r store.Pr
 	t.PluginID = c.pluginIDOf(r)
 	// The static path needs the account's real inference key:
 	// without it the direct forward sends no Authorization and
-	// the upstream answers 401/404. Read it the same way the
-	// admin face does (the :key slot, JSON apiKey/value).
-	if c != nil && c.Keys != nil {
+	// the upstream answers 401/404. Session-form rows never read
+	// the key slot — their credentials ride in the session row.
+	if c != nil && c.Keys != nil && InferWithForRow(ManifestsOf(c.Hooks), r) == InferWithAPIKey {
 		if key, kerr := accountInferenceKey(ctx, c.Keys, r.ID); kerr == nil {
 			t.APIKey = key
 		}
@@ -1355,14 +1355,12 @@ func (c *Catalog) TargetsForProviders(ctx context.Context, rows []store.Provider
 			// accounts' own switches say.
 			continue
 		}
-		kind := r.Kind
-		if strings.TrimSpace(kind) == "" {
-			kind = "api"
-		}
+		// Credential form comes from the scanned plugin manifests, never
+		// from a hardcoded kind name table.
 		// Only currently usable accounts become routing targets: missing /
 		// expired / unreadable credentials, cooling and out-of-credits
 		// accounts must not be sent upstream (TS judged.usable).
-		if CredentialVerdictOf(ctx, c.Keys, kind, r.ID, now) != verdictOK {
+		if CredentialVerdictOf(ctx, c.Keys, InferWithForRow(ManifestsOf(c.Hooks), r), r.ID, now) != verdictOK {
 			continue
 		}
 		if until := cooldowns[r.ID]; until > now {

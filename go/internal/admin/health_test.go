@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"agentfacade/internal/pluginrt"
 	"agentfacade/internal/store"
 )
 
@@ -25,6 +26,41 @@ func openHealthTestStore(t *testing.T) (*store.Store, context.Context) {
 		t.Fatalf("migrate: %v", err)
 	}
 	return st, ctx
+}
+
+// sessionInferWithPlugins adds explicit inferWith declarations for the
+// session-form kinds used by /health credential tests.
+type sessionInferWithPlugins struct {
+	*pluginrt.Host
+	extra []pluginrt.Plugin
+}
+
+func (f sessionInferWithPlugins) List() []pluginrt.Plugin {
+	return append(f.Host.List(), f.extra...)
+}
+
+func (f sessionInferWithPlugins) Manifests() []pluginrt.Manifest {
+	out := f.Host.Manifests()
+	for _, p := range f.extra {
+		out = append(out, p.Manifest)
+	}
+	return out
+}
+
+func testSessionInferWithPlugins(t *testing.T) sessionInferWithPlugins {
+	t.Helper()
+	kinds := []string{"minimax", "qoder", "zcode"}
+	extra := make([]pluginrt.Plugin, 0, len(kinds))
+	for _, k := range kinds {
+		extra = append(extra, pluginrt.Plugin{
+			Manifest: pluginrt.Manifest{
+				ID:        "session-" + k,
+				Platforms: []pluginrt.PlatformEntry{{Kind: k, InferWith: "session"}},
+			},
+			State: pluginrt.StateActive,
+		})
+	}
+	return sessionInferWithPlugins{Host: syntheticPluginLister(t), extra: extra}
 }
 
 func seedHealthPlatform(t *testing.T, st *store.Store, ctx context.Context, platID, kind, providerID string, enabled bool, models string) {
@@ -150,7 +186,7 @@ func TestHealthCredentialOfAuthLogWarningAndExpiry(t *testing.T) {
 
 	st, ctx := openHealthTestStore(t)
 	seedHealthPlatform(t, st, ctx, "acme", "openai", "a1", true, "")
-	svc := NewService(Server{Providers: failingSecretStore{st}, Plugins: syntheticPluginLister(t)})
+	svc := NewService(Server{Providers: failingSecretStore{st}, Plugins: testSessionInferWithPlugins(t)})
 	cFail, ok := svc.HealthCredentialOf(ctx, store.ProviderRow{ID: "a1", Platform: "acme", Kind: "api"})
 	if ok {
 		t.Fatal("failed credential read must be ok=false (TS credentialVerdictOf unknown)")
@@ -176,7 +212,7 @@ func TestHealthCredentialOfAuthLogWarningAndExpiry(t *testing.T) {
 	if err := st2.SetSecret(ctx2, "session:provider:m1", "session", secretJSON); err != nil {
 		t.Fatalf("set session secret: %v", err)
 	}
-	svc2 := NewService(Server{Providers: st2, Plugins: syntheticPluginLister(t)})
+	svc2 := NewService(Server{Providers: st2, Plugins: testSessionInferWithPlugins(t)})
 	c, ok := svc2.HealthCredentialOf(ctx2, store.ProviderRow{ID: "m1", Platform: "minimax", Kind: "minimax"})
 	if !ok {
 		t.Fatal("wanted a readable credential")
@@ -219,7 +255,7 @@ func TestHealthCredentialOfAuthLogWarningAndExpiry(t *testing.T) {
 		fmt.Sprintf(`{"accessToken":"tok-test-not-real-qoder-0123456789","expiresAtMs":%d}`, past)); err != nil {
 		t.Fatalf("set qoder session: %v", err)
 	}
-	cQ, _ := NewService(Server{Providers: stQ, Plugins: syntheticPluginLister(t)}).HealthCredentialOf(ctxQ, store.ProviderRow{ID: "q1", Platform: "qoder", Kind: "qoder"})
+	cQ, _ := NewService(Server{Providers: stQ, Plugins: testSessionInferWithPlugins(t)}).HealthCredentialOf(ctxQ, store.ProviderRow{ID: "q1", Platform: "qoder", Kind: "qoder"})
 	if cQ.Status != 3 || !cQ.Warning {
 		t.Fatalf("qoder expired: status/warning = %d/%v, want 3/true", cQ.Status, cQ.Warning)
 	}
@@ -227,7 +263,7 @@ func TestHealthCredentialOfAuthLogWarningAndExpiry(t *testing.T) {
 	// qoder with no session row: anonymous → MISSING(2), error detail "no session".
 	stQ2, ctxQ2 := openHealthTestStore(t)
 	seedHealthPlatform(t, stQ2, ctxQ2, "qoder", "qoder", "q2", true, "")
-	cQ2, okQ2 := NewService(Server{Providers: stQ2, Plugins: syntheticPluginLister(t)}).HealthCredentialOf(ctxQ2, store.ProviderRow{ID: "q2", Platform: "qoder", Kind: "qoder"})
+	cQ2, okQ2 := NewService(Server{Providers: stQ2, Plugins: testSessionInferWithPlugins(t)}).HealthCredentialOf(ctxQ2, store.ProviderRow{ID: "q2", Platform: "qoder", Kind: "qoder"})
 	if !okQ2 || cQ2.Status != 2 || cQ2.Detail != "no session" {
 		t.Fatalf("qoder anonymous: ok/status/detail = %v/%d/%q, want true/2/no session", okQ2, cQ2.Status, cQ2.Detail)
 	}
@@ -239,7 +275,7 @@ func TestHealthCredentialOfAuthLogWarningAndExpiry(t *testing.T) {
 		`{"accessToken":"tok-test-not-real-zcode-0123456789"}`); err != nil {
 		t.Fatalf("set zcode session: %v", err)
 	}
-	cZ, _ := NewService(Server{Providers: stZ, Plugins: syntheticPluginLister(t)}).HealthCredentialOf(ctxZ, store.ProviderRow{ID: "z1", Platform: "zcode", Kind: "zcode"})
+	cZ, _ := NewService(Server{Providers: stZ, Plugins: testSessionInferWithPlugins(t)}).HealthCredentialOf(ctxZ, store.ProviderRow{ID: "z1", Platform: "zcode", Kind: "zcode"})
 	if cZ.Status != 1 || cZ.Warning {
 		t.Fatalf("zcode: status/warning = %d/%v, want 1/false", cZ.Status, cZ.Warning)
 	}
@@ -250,7 +286,7 @@ func TestHealthCredentialOfAuthLogWarningAndExpiry(t *testing.T) {
 	if err := stA.SetSecret(ctxA, "key:provider:o1:key", "api_key", `{"apiKey":"sk-test-not-real-open-0123456789"}`); err != nil { // privacy:allow — 编造的样例
 		t.Fatalf("set api key: %v", err)
 	}
-	cA, _ := NewService(Server{Providers: stA, Plugins: syntheticPluginLister(t)}).HealthCredentialOf(ctxA, store.ProviderRow{ID: "o1", Platform: "open", Kind: "api"})
+	cA, _ := NewService(Server{Providers: stA, Plugins: testSessionInferWithPlugins(t)}).HealthCredentialOf(ctxA, store.ProviderRow{ID: "o1", Platform: "open", Kind: "api"})
 	if cA.Status != 5 || cA.Warning {
 		t.Fatalf("api_key: status/warning = %d/%v, want 5/false", cA.Status, cA.Warning)
 	}

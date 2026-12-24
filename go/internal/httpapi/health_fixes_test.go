@@ -18,6 +18,7 @@ import (
 	"agentfacade/internal/admin"
 	"agentfacade/internal/dialect"
 	"agentfacade/internal/pipeline"
+	"agentfacade/internal/pluginrt"
 	"agentfacade/internal/store"
 )
 
@@ -106,6 +107,10 @@ func (a healthFixAdapter) HealthPlatformModels(ctx context.Context, platforms []
 
 func healthFixAdmin(st *store.Store) HealthAdmin {
 	return healthFixAdapter{svc: admin.NewService(admin.Server{Providers: st})}
+}
+
+func healthFixAdminWithPlugins(st *store.Store, plugins admin.PluginLister) HealthAdmin {
+	return healthFixAdapter{svc: admin.NewService(admin.Server{Providers: st, Plugins: plugins})}
 }
 
 func healthFixServer(st *store.Store, adm HealthAdmin) *Server {
@@ -201,7 +206,11 @@ func TestHealthStateBranches(t *testing.T) {
 			fmt.Sprintf(`{"accessToken":%q,"expiresAtMs":%d}`, sessionSecret, past)); err != nil {
 			t.Fatalf("set secret: %v", err)
 		}
-		_, m, body := healthFixGet(t, healthFixServer(st, healthFixAdmin(st)))
+		plugins := inferWithFakePlugins{manifests: []pluginrt.Manifest{{
+			ID:        "minimax",
+			Platforms: []pluginrt.PlatformEntry{{Kind: "minimax", InferWith: "session"}},
+		}}}
+		_, m, body := healthFixGet(t, healthFixServer(st, healthFixAdminWithPlugins(st, plugins)))
 		up := healthFixUpstream(t, m, "minimax")
 		if up["state"] != "credential_expired" {
 			t.Fatalf("state = %v, want credential_expired", up["state"])

@@ -14,6 +14,7 @@ import (
 	"agentfacade/internal/admin"
 	"agentfacade/internal/dialect"
 	"agentfacade/internal/pipeline"
+	"agentfacade/internal/pluginrt"
 	"agentfacade/internal/store"
 )
 
@@ -296,7 +297,12 @@ func TestAggregateRoutingErrorClassificationExpiredUnknownCredits(t *testing.T) 
 		ID: "expired-model", DisplayName: "expired-model", Enabled: true, Strategy: "single",
 		Targets: []store.AggregateTargetRow{{Group: "pexp", UpstreamModel: "m", Weight: 10, Enabled: true}},
 	})
-	gwExp := newAggregateGateway(t, stExp, up.URL())
+	gwExp := newAggregateGatewayWithHooks(t, stExp, up.URL(), inferWithFakePlugins{
+		manifests: []pluginrt.Manifest{{
+			ID:        "qoder",
+			Platforms: []pluginrt.PlatformEntry{{Kind: "qoder", InferWith: "session"}},
+		}},
+	})
 	status, _, body = doReq(t, http.MethodPost, gwExp.URL+"/v1/chat/completions",
 		`{"model":"expired-model","messages":[{"role":"user","content":"hi"}]}`, nil)
 	if status != http.StatusBadRequest || !strings.Contains(string(body), "expired credential") {

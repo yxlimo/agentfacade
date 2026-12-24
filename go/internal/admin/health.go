@@ -150,8 +150,8 @@ func credentialStateOfRaw(status string) int32 {
 // qoder/workbuddy only when expired or refused, zcode never — and detail
 // carries the session's error/hint words (with the 凭据即将到期 default when a
 // warning has no detail, exactly TS fromUpstreamStatus).
-func healthCredentialOfSlot(v credentialView, kind string, nowMs, warnMs int64, detail string, refused bool) HealthCredential {
-	session := inferWithOf(kind) == "session"
+func healthCredentialOfSlot(v credentialView, kind, infer string, nowMs, warnMs int64, detail string, refused bool) HealthCredential {
+	session := infer == "session"
 	rawStatus := "missing"
 	if session {
 		switch {
@@ -264,17 +264,18 @@ func (s *service) HealthCredentialOf(ctx context.Context, row store.ProviderRow)
 	if pick == nil {
 		return missingHealthCredential(), true
 	}
+	infer := s.inferWithForRow(row)
 	kind := s.credentialKindOf(row)
 	now := time.Now().UnixMilli()
 	detail, refused := "", false
-	if inferWithOf(kind) == "session" {
+	if infer == "session" {
 		detail, refused = healthSessionDetailOf(ctx, st, row)
 	}
 	var warnMs int64
 	if kind == "minimax" {
 		warnMs = s.credentialWarnMsOf(ctx)
 	}
-	return healthCredentialOfSlot(*pick, kind, now, warnMs, detail, refused), true
+	return healthCredentialOfSlot(*pick, kind, infer, now, warnMs, detail, refused), true
 }
 
 // authLog is TS authLog (lib/account/auth-log.ts): append one line to

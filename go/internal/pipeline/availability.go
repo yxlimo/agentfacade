@@ -28,18 +28,17 @@ func NowMs() int64 { return time.Now().UnixMilli() }
 // CredentialVerdictOf judges one account's inference credential the TS
 // credentialVerdictOf way: ok (usable), missing (no inference credential),
 // expired (stored session past expiresAtMs), unknown (the read itself failed —
-// a gateway fault, not an operator error). A nil reader counts as unknown.
-func CredentialVerdictOf(ctx context.Context, reader AccountKeyReader, kind, accountID string, now int64) string {
+// a gateway fault, not an operator error). inferWith is the credential form
+// resolved from scanned manifests (session or api_key), never a kind word.
+// A nil reader counts as unknown.
+func CredentialVerdictOf(ctx context.Context, reader AccountKeyReader, inferWith, accountID string, now int64) string {
 	if reader == nil {
 		return verdictUnknown
 	}
-	k := strings.ToLower(strings.TrimSpace(kind))
+	session := strings.EqualFold(strings.TrimSpace(inferWith), InferWithSession)
 	secretID := "key:provider:" + accountID + ":key"
-	session := false
-	switch k {
-	case "minimax", "qoder", "workbuddy", "zcode":
+	if session {
 		secretID = "session:provider:" + accountID
-		session = true
 	}
 	rec, found, err := reader.GetSecret(ctx, secretID)
 	if err != nil {
@@ -214,7 +213,7 @@ func (c *Catalog) platformAvailabilityOf(ctx context.Context, plat *store.Platfo
 		if !row.Enabled {
 			continue
 		}
-		j := accountJudgement{row: row, verdict: CredentialVerdictOf(ctx, c.Keys, plat.Kind, row.ID, now)}
+		j := accountJudgement{row: row, verdict: CredentialVerdictOf(ctx, c.Keys, InferWithForRow(ManifestsOf(c.Hooks), row), row.ID, now)}
 		j.coolingUntil = av.cooling[row.ID]
 		av.enabled = append(av.enabled, j)
 	}

@@ -90,8 +90,12 @@ func aggChatFake(t *testing.T, reply string) *fakeupstream.Server {
 }
 
 func newAggregateGateway(t *testing.T, st *store.Store, base string) *httptest.Server {
+	return newAggregateGatewayWithHooks(t, st, base, nil)
+}
+
+func newAggregateGatewayWithHooks(t *testing.T, st *store.Store, base string, hooks pipeline.PluginHookChecker) *httptest.Server {
 	t.Helper()
-	catalog := &pipeline.Catalog{Providers: st, Platforms: st, Aggregates: st, Keys: st}
+	catalog := &pipeline.Catalog{Providers: st, Platforms: st, Aggregates: st, Keys: st, Hooks: hooks}
 	upst := pipeline.Upstream{Base: base, Dialect: dialect.DialectChat}
 	svc := admin.NewService(admin.Server{Providers: st})
 	srv := &Server{
