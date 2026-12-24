@@ -31,7 +31,7 @@ var schemaSQL string
 // TS's schemaVersion/setSchemaVersion idiom (migrate-platforms.ts): the
 // version only ever moves up, and a second Migrate is a no-op for tables
 // (IF NOT EXISTS) and never rewrites an already-set version downwards.
-const SchemaVersion = 2
+const SchemaVersion = 3
 
 // Store wraps the single SQLite connection.
 type Store struct {
@@ -95,6 +95,9 @@ func (s *Store) Migrate(ctx context.Context) error {
 	// models_url / builtin) so the copy selects final columns on old rows
 	if err := s.migratePlatformSplit(ctx); err != nil {
 		return fmt.Errorf("store: migrate platform/mcp split: %w", err)
+	}
+	if err := s.migratePlatformKindProtocol(ctx); err != nil {
+		return fmt.Errorf("store: migrate platform kind/protocol columns: %w", err)
 	}
 	if err := s.migrateOAuthClientProfile(ctx); err != nil {
 		return fmt.Errorf("store: migrate mcp_server oauth_client_profile column: %w", err)
@@ -177,8 +180,11 @@ const platformNewTableSQL = `CREATE TABLE platform_new (
   models             TEXT NOT NULL DEFAULT '[]',
   models_auto        INTEGER NOT NULL DEFAULT 1,
   traits_from_common INTEGER NOT NULL DEFAULT 1,
-  kind               TEXT NOT NULL DEFAULT 'openai',
-  region             TEXT NOT NULL DEFAULT '',
+  kind               TEXT NOT NULL DEFAULT '',
+  plugin_id          TEXT NOT NULL DEFAULT '',
+  enabled            INTEGER NOT NULL DEFAULT 1,
+  bases              TEXT NOT NULL DEFAULT '{}',
+  default_protocol   TEXT NOT NULL DEFAULT '',
   headers            TEXT NOT NULL DEFAULT '[]',
   plugin_ids         TEXT NOT NULL DEFAULT '[]',
   models_url         TEXT NOT NULL DEFAULT '',
@@ -244,8 +250,8 @@ func (s *Store) migratePlatformSplit(ctx context.Context) error {
 		memSub = " AND " + memColumn + " NOT IN (SELECT route_address FROM mcp_server)"
 	}
 	if platOld {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO platform_new (route_address, label, base_url, models, models_auto, traits_from_common, kind, region, headers, plugin_ids, models_url, created_at, updated_at)
-			SELECT id, label, base_url, models, models_auto, traits_from_common, kind, region, headers, plugin_ids, models_url, created_at, updated_at FROM platform WHERE 1=1`+memSub); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO platform_new (route_address, label, base_url, models, models_auto, traits_from_common, kind, plugin_id, enabled, bases, default_protocol, headers, plugin_ids, models_url, created_at, updated_at)
+			SELECT id, label, base_url, models, models_auto, traits_from_common, kind, '', 1, '{}', '', headers, plugin_ids, models_url, created_at, updated_at FROM platform WHERE 1=1`+memSub); err != nil {
 			return err
 		}
 	}
@@ -434,13 +440,17 @@ func (s *Store) migratePlatformPluginIDs(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if !cols["plugin_ids"] {
-		if _, err := s.db.ExecContext(ctx,
-			"ALTER TABLE platform ADD COLUMN plugin_ids TEXT NOT NULL DEFAULT '[]'"); err != nil {
-			return err
-		}
-		cols["plugin_ids"] = true
+	if cols["plugin_ids"] {
+		// Already on the array shape: a plugin_id column here is the
+		// decoupled single-owner column, not the legacy single-value one
+		// this migration folds away, so both stay untouched.
+		return nil
 	}
+	if _, err := s.db.ExecContext(ctx,
+		"ALTER TABLE platform ADD COLUMN plugin_ids TEXT NOT NULL DEFAULT '[]'"); err != nil {
+		return err
+	}
+	cols["plugin_ids"] = true
 	if !cols["plugin_id"] {
 		return nil
 	}
@@ -480,6 +490,226 @@ func (s *Store) migratePlatformPluginIDs(ctx context.Context) error {
 	}
 	_, err = s.db.ExecContext(ctx, "ALTER TABLE platform DROP COLUMN plugin_id")
 	return err
+}
+
+// legacyDialectProtocol maps a pre-decoupling dialect kind word onto the
+// protocol its rows spoke: before kind and protocol were decoupled the
+// kind WAS the protocol, so an openai row spoke the chat surface, an
+// anthropic row spoke messages and a responses row spoke responses.
+func legacyDialectProtocol(kind string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "", "openai":
+		return "chat", true
+	case "anthropic":
+		return "messages", true
+	case "responses":
+		return "responses", true
+	case "gemini":
+		return "gemini", true
+	}
+	return "", false
+}
+
+// ProtocolDialect maps a protocol key (a bases key) onto the wire dialect
+// word the pipeline speaks. Unknown keys ride the chat surface, which is
+// the historical default for every unrecognized kind word.
+func ProtocolDialect(protocol string) string {
+	switch strings.ToLower(strings.TrimSpace(protocol)) {
+	case "responses":
+		return "responses"
+	case "messages", "anthropic":
+		return "anthropic"
+	case "gemini":
+		return "gemini"
+	default:
+		return "chat"
+	}
+}
+
+// marshalBases encodes the bases map for storage; nil reads '{}'.
+func marshalBases(bases map[string]string) (string, error) {
+	if bases == nil {
+		bases = map[string]string{}
+	}
+	raw, err := json.Marshal(bases)
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
+}
+
+// parseBases decodes the stored bases JSON; corrupt data reads empty so a
+// damaged row surfaces as "no bases" instead of a fabricated address.
+func parseBases(raw string) map[string]string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "null" {
+		return map[string]string{}
+	}
+	out := map[string]string{}
+	if err := json.Unmarshal([]byte(raw), &out); err != nil || out == nil {
+		return map[string]string{}
+	}
+	return out
+}
+
+// OverrideProtocolOf reads the protocol field out of one stored override
+// row's JSON data; absent or broken data reads as no override.
+func OverrideProtocolOf(data string) string {
+	var m map[string]any
+	if err := json.Unmarshal([]byte(data), &m); err != nil {
+		return ""
+	}
+	v, _ := m["protocol"].(string)
+	return strings.TrimSpace(v)
+}
+
+// ResolvedProtocol is one platform row's answer for a model: which
+// protocol serves it, at which base URL, in which wire dialect.
+type ResolvedProtocol struct {
+	Protocol string
+	BaseURL  string
+	Dialect  string
+}
+
+// ResolvePlatformProtocol is the single protocol-resolution entry point:
+// a model override protocol that exists in bases wins, a stale override
+// falls back to the platform default, and rows without bases keep their
+// legacy base_url + kind dialect so pre-decoupling rows keep serving.
+func ResolvePlatformProtocol(p PlatformRow, overrideProtocol string) (ResolvedProtocol, error) {
+	bases := p.Bases
+	if want := strings.TrimSpace(overrideProtocol); want != "" {
+		if url, ok := bases[want]; ok {
+			return ResolvedProtocol{Protocol: want, BaseURL: url, Dialect: ProtocolDialect(want)}, nil
+		}
+	}
+	if def := strings.TrimSpace(p.DefaultProtocol); def != "" {
+		if url, ok := bases[def]; ok {
+			return ResolvedProtocol{Protocol: def, BaseURL: url, Dialect: ProtocolDialect(def)}, nil
+		}
+		return ResolvedProtocol{}, fmt.Errorf("store: platform %q default_protocol %q is not in bases", p.RouteAddress, def)
+	}
+	if len(bases) == 1 {
+		for proto, url := range bases {
+			return ResolvedProtocol{Protocol: proto, BaseURL: url, Dialect: ProtocolDialect(proto)}, nil
+		}
+	}
+	if len(bases) > 0 {
+		return ResolvedProtocol{}, fmt.Errorf("store: platform %q has bases but no default_protocol", p.RouteAddress)
+	}
+	proto, legacy := legacyDialectProtocol(p.Kind)
+	if !legacy {
+		proto = "chat"
+	}
+	return ResolvedProtocol{Protocol: proto, BaseURL: p.BaseURL, Dialect: ProtocolDialect(proto)}, nil
+}
+
+// ResolvePlatformProtocolForModel resolves one model's protocol for a
+// platform, reading the model's platform_model_override protocol when the
+// override rows carry one.
+func ResolvePlatformProtocolForModel(p PlatformRow, overrides []OverrideRow, modelID string) (ResolvedProtocol, error) {
+	protocol := ""
+	for _, o := range overrides {
+		if o.ModelID == modelID {
+			protocol = OverrideProtocolOf(o.Data)
+			break
+		}
+	}
+	return ResolvePlatformProtocol(p, protocol)
+}
+
+// migratePlatformKindProtocol brings pre-decoupling platform rows onto
+// the kind/protocol shape: legacy dialect kinds become the api kind with
+// their base_url recorded as the matching protocol base, plugin rows
+// gain plugin_id from their first attached plugin, and the region
+// column is dropped because no reader remains. Idempotent: rows already
+// carrying bases or a non-legacy kind are left alone.
+func (s *Store) migratePlatformKindProtocol(ctx context.Context) error {
+	for _, decl := range []string{
+		"plugin_id TEXT NOT NULL DEFAULT ''",
+		"enabled INTEGER NOT NULL DEFAULT 1",
+		"bases TEXT NOT NULL DEFAULT '{}'",
+		"default_protocol TEXT NOT NULL DEFAULT ''",
+	} {
+		if err := s.ensureColumn(ctx, "platform", decl); err != nil {
+			return err
+		}
+	}
+	cols, err := s.platformColumns(ctx)
+	if err != nil {
+		return err
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT id, kind, base_url, plugin_ids, plugin_id, bases, default_protocol FROM platform ORDER BY id")
+	if err != nil {
+		return err
+	}
+	type legacyRow struct {
+		id                        int64
+		kind, baseURL, pluginIDs  string
+		pluginID, bases, defProto string
+	}
+	var legacy []legacyRow
+	for rows.Next() {
+		var r legacyRow
+		if err := rows.Scan(&r.id, &r.kind, &r.baseURL, &r.pluginIDs, &r.pluginID, &r.bases, &r.defProto); err != nil {
+			rows.Close()
+			return err
+		}
+		legacy = append(legacy, r)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, r := range legacy {
+		kind := strings.TrimSpace(r.kind)
+		bases := parseBases(r.bases)
+		defProto := strings.TrimSpace(r.defProto)
+		pluginID := strings.TrimSpace(r.pluginID)
+		changed := false
+		if proto, isLegacy := legacyDialectProtocol(kind); isLegacy {
+			kind = "api"
+			changed = true
+			if len(bases) == 0 && strings.TrimSpace(r.baseURL) != "" {
+				bases = map[string]string{proto: r.baseURL}
+			}
+			if defProto == "" {
+				if _, ok := bases[proto]; ok {
+					defProto = proto
+				}
+			}
+		} else if kind == "api" && len(bases) == 0 && strings.TrimSpace(r.baseURL) != "" {
+			bases = map[string]string{"chat": r.baseURL}
+			if defProto == "" {
+				defProto = "chat"
+			}
+			changed = true
+		}
+		if pluginID == "" && kind != "api" {
+			if ids := parsePluginIDs(r.pluginIDs); len(ids) > 0 {
+				pluginID = ids[0]
+				changed = true
+			}
+		}
+		if !changed && kind == strings.TrimSpace(r.kind) && pluginID == strings.TrimSpace(r.pluginID) {
+			continue
+		}
+		encoded, merr := marshalBases(bases)
+		if merr != nil {
+			return merr
+		}
+		if _, err := s.db.ExecContext(ctx,
+			"UPDATE platform SET kind = ?, plugin_id = ?, bases = ?, default_protocol = ? WHERE id = ?",
+			kind, pluginID, encoded, defProto, r.id); err != nil {
+			return err
+		}
+	}
+	if cols["region"] {
+		if _, err := s.db.ExecContext(ctx, "ALTER TABLE platform DROP COLUMN region"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // parsePluginIDs decodes the stored JSON array. Corrupt or legacy scalar
@@ -575,9 +805,26 @@ type ProviderRow struct {
 	PluginIDs []string
 	// ModelsURL 是该账号所属平台行的模型接口完整 URL（platform.models_url 随行读出）：空 = 走默认 base+/models。
 	ModelsURL string
+	// PluginID/Bases/DefaultProtocol/PlatformEnabled ride the same
+	// platform join: protocol resolution and the row-level switch read
+	// them without a second query.
+	PluginID         string
+	Bases            map[string]string
+	DefaultProtocol  string
+	PlatformEnabled  bool
 	// IsMcp marks an account whose platform text names an mcp_server row
 	// instead of a model platform row; Kind reads 'mcp' for these rows
 	IsMcp bool
+}
+
+// PlatformEnabledOrDefault reports the owning platform row's switch. A
+// hand-built row carrying none of the decoupled fields reads enabled,
+// matching the stored column default its builder never saw.
+func (r ProviderRow) PlatformEnabledOrDefault() bool {
+	if r.PluginID == "" && len(r.Bases) == 0 && r.DefaultProtocol == "" {
+		return true
+	}
+	return r.PlatformEnabled
 }
 
 // providerJoinCols is the shared provider SELECT list: model platforms join
@@ -591,7 +838,11 @@ const providerJoinCols = `p.id, p.platform, p.alias, p.enabled, p.weight, p.crea
 		       CASE WHEN m.route_address IS NOT NULL THEN m.label ELSE COALESCE(pl.label, '') END,
 		       CASE WHEN m.route_address IS NOT NULL THEN m.headers ELSE COALESCE(pl.headers, '') END,
 		       CASE WHEN m.route_address IS NOT NULL THEN 0 ELSE COALESCE(pl.traits_from_common, 0) END,
-		       CASE WHEN m.route_address IS NOT NULL THEN 1 ELSE 0 END`
+		       CASE WHEN m.route_address IS NOT NULL THEN 1 ELSE 0 END,
+		       CASE WHEN m.route_address IS NOT NULL THEN '' ELSE COALESCE(pl.plugin_id, '') END,
+		       CASE WHEN m.route_address IS NOT NULL THEN '{}' ELSE COALESCE(pl.bases, '{}') END,
+		       CASE WHEN m.route_address IS NOT NULL THEN '' ELSE COALESCE(pl.default_protocol, '') END,
+		       CASE WHEN m.route_address IS NOT NULL THEN 1 ELSE COALESCE(pl.enabled, 1) END`
 
 const providerJoinFrom = `FROM provider p LEFT JOIN platform pl ON pl.route_address = p.platform LEFT JOIN mcp_server m ON m.route_address = p.platform`
 
@@ -615,11 +866,15 @@ func (s *Store) ListProviders(ctx context.Context) ([]ProviderRow, error) {
 		var pluginIDsRaw string
 		var traits int64
 		var isMcp int64
-		if err := rows.Scan(&r.ID, &r.Platform, &r.Alias, &enabled, &r.Weight, &createdAt, &updatedAt, &r.Kind, &r.BaseURL, &pluginIDsRaw, &r.ModelsURL, &r.Label, &r.Headers, &traits, &isMcp); err != nil {
+		var basesRaw string
+		var platEnabled int64
+		if err := rows.Scan(&r.ID, &r.Platform, &r.Alias, &enabled, &r.Weight, &createdAt, &updatedAt, &r.Kind, &r.BaseURL, &pluginIDsRaw, &r.ModelsURL, &r.Label, &r.Headers, &traits, &isMcp, &r.PluginID, &basesRaw, &r.DefaultProtocol, &platEnabled); err != nil {
 			return nil, fmt.Errorf("store: scan provider: %w", err)
 		}
 		r.Enabled = enabled != 0
 		r.IsMcp = isMcp != 0
+		r.Bases = parseBases(basesRaw)
+		r.PlatformEnabled = platEnabled != 0
 		r.CreatedAt = time.UnixMilli(createdAt).UTC()
 		r.UpdatedAt = time.UnixMilli(updatedAt).UTC()
 		r.PluginIDs = parsePluginIDs(pluginIDsRaw)
@@ -765,10 +1020,11 @@ const getProviderQuery = `
 // false when no such row exists.
 func (s *Store) GetProvider(ctx context.Context, id string) (ProviderRow, bool, error) {
 	var r ProviderRow
-	var enabled, createdAt, updatedAt, traits, isMcp int64
+	var enabled, createdAt, updatedAt, traits, isMcp, platEnabled int64
+	var basesRaw string
 	var pluginIDsRaw string
 	err := s.db.QueryRowContext(ctx, getProviderQuery, id).Scan(
-		&r.ID, &r.Platform, &r.Alias, &enabled, &r.Weight, &createdAt, &updatedAt, &r.Kind, &r.BaseURL, &pluginIDsRaw, &r.ModelsURL, &r.Label, &r.Headers, &traits, &isMcp)
+		&r.ID, &r.Platform, &r.Alias, &enabled, &r.Weight, &createdAt, &updatedAt, &r.Kind, &r.BaseURL, &pluginIDsRaw, &r.ModelsURL, &r.Label, &r.Headers, &traits, &isMcp, &r.PluginID, &basesRaw, &r.DefaultProtocol, &platEnabled)
 	if err == sql.ErrNoRows {
 		return ProviderRow{}, false, nil
 	}
@@ -781,6 +1037,8 @@ func (s *Store) GetProvider(ctx context.Context, id string) (ProviderRow, bool, 
 	r.UpdatedAt = time.UnixMilli(updatedAt).UTC()
 	r.PluginIDs = parsePluginIDs(pluginIDsRaw)
 	r.TraitsFromCommon = traits != 0
+	r.Bases = parseBases(basesRaw)
+	r.PlatformEnabled = platEnabled != 0
 	return r, true, nil
 }
 
@@ -867,7 +1125,11 @@ type PlatformRowLite struct {
 	Kind         string
 	BaseURL      string
 	PluginIDs    []string
-	ModelsURL    string
+	ModelsURL       string
+	PluginID        string
+	Enabled         bool
+	Bases           map[string]string
+	DefaultProtocol string
 }
 
 // GetPlatform returns one open-platform row by route address (the text
@@ -876,9 +1138,11 @@ type PlatformRowLite struct {
 func (s *Store) GetPlatform(ctx context.Context, id string) (PlatformRowLite, bool, error) {
 	var r PlatformRowLite
 	var pluginIDsRaw string
+	var liteEnabled int64
+	var basesRaw string
 	err := s.db.QueryRowContext(ctx,
-		"SELECT id, route_address, label, kind, base_url, plugin_ids, models_url FROM platform WHERE route_address = ?", id).Scan(
-		&r.ID, &r.RouteAddress, &r.Label, &r.Kind, &r.BaseURL, &pluginIDsRaw, &r.ModelsURL)
+		"SELECT id, route_address, label, kind, base_url, plugin_ids, models_url, plugin_id, enabled, bases, default_protocol FROM platform WHERE route_address = ?", id).Scan(
+		&r.ID, &r.RouteAddress, &r.Label, &r.Kind, &r.BaseURL, &pluginIDsRaw, &r.ModelsURL, &r.PluginID, &liteEnabled, &basesRaw, &r.DefaultProtocol)
 	if err == sql.ErrNoRows {
 		return PlatformRowLite{}, false, nil
 	}
@@ -886,6 +1150,8 @@ func (s *Store) GetPlatform(ctx context.Context, id string) (PlatformRowLite, bo
 		return PlatformRowLite{}, false, fmt.Errorf("store: get platform %q: %w", id, err)
 	}
 	r.PluginIDs = parsePluginIDs(pluginIDsRaw)
+	r.Enabled = liteEnabled != 0
+	r.Bases = parseBases(basesRaw)
 	return r, true, nil
 }
 
@@ -1055,7 +1321,12 @@ type PlatformRow struct {
 	Models           string
 	TraitsFromCommon bool
 	Kind             string
-	Region           string
+	// PluginID is the owning plugin for a plugin-registered row; empty
+	// means a user-built api row. plugin_registered reads exactly this.
+	PluginID         string
+	Enabled          bool
+	Bases            map[string]string
+	DefaultProtocol  string
 	Headers          string
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
@@ -1067,17 +1338,21 @@ type PlatformRow struct {
 }
 
 // platformCols is the shared SELECT column list (TS listOpenPlatforms).
-const platformCols = `id, route_address, label, base_url, models, traits_from_common, kind, region, headers, created_at, updated_at, plugin_ids, models_url`
+const platformCols = `id, route_address, label, base_url, models, traits_from_common, kind, plugin_id, enabled, bases, default_protocol, headers, created_at, updated_at, plugin_ids, models_url`
 
 func scanPlatformRow(sc interface{ Scan(...any) error }) (PlatformRow, error) {
 	var r PlatformRow
 	var traits int64
 	var createdAt, updatedAt int64
 	var pluginIDsRaw string
-	if err := sc.Scan(&r.ID, &r.RouteAddress, &r.Label, &r.BaseURL, &r.Models, &traits, &r.Kind, &r.Region, &r.Headers, &createdAt, &updatedAt, &pluginIDsRaw, &r.ModelsURL); err != nil {
+	var enabled int64
+	var basesRaw string
+	if err := sc.Scan(&r.ID, &r.RouteAddress, &r.Label, &r.BaseURL, &r.Models, &traits, &r.Kind, &r.PluginID, &enabled, &basesRaw, &r.DefaultProtocol, &r.Headers, &createdAt, &updatedAt, &pluginIDsRaw, &r.ModelsURL); err != nil {
 		return PlatformRow{}, err
 	}
 	r.TraitsFromCommon = traits != 0
+	r.Enabled = enabled != 0
+	r.Bases = parseBases(basesRaw)
 	r.CreatedAt = time.UnixMilli(createdAt).UTC()
 	r.PluginIDs = parsePluginIDs(pluginIDsRaw)
 	r.UpdatedAt = time.UnixMilli(updatedAt).UTC()
@@ -1142,19 +1417,85 @@ func (s *Store) InsertPlatform(ctx context.Context, r PlatformRow) error {
 	if merr != nil {
 		return merr
 	}
+	r = normalizePlatformRow(r)
+	basesRaw, merr := marshalBases(r.Bases)
+	if merr != nil {
+		return merr
+	}
 	traits := int64(0)
 	if r.TraitsFromCommon {
 		traits = 1
 	}
+	enabled := int64(0)
+	if r.Enabled {
+		enabled = 1
+	}
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO platform (route_address, label, base_url, models, traits_from_common, kind, region, headers, created_at, updated_at, plugin_ids, models_url)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.RouteAddress, r.Label, r.BaseURL, r.Models, traits, r.Kind, r.Region, r.Headers,
+		INSERT INTO platform (route_address, label, base_url, models, traits_from_common, kind, plugin_id, enabled, bases, default_protocol, headers, created_at, updated_at, plugin_ids, models_url)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.RouteAddress, r.Label, r.BaseURL, r.Models, traits, r.Kind, r.PluginID, enabled, basesRaw, r.DefaultProtocol, r.Headers,
 		r.CreatedAt.UnixMilli(), r.UpdatedAt.UnixMilli(), pluginIDs, r.ModelsURL)
 	if err != nil {
 		return fmt.Errorf("store: insert platform %q: %w", r.RouteAddress, err)
 	}
 	return nil
+}
+
+// normalizePlatformRow folds a caller-built row onto the decoupled
+// shape: legacy dialect kind words become the api kind with their
+// base_url recorded as the matching protocol base, and a plugin row
+// without plugin_id inherits its first attached plugin. A row built in
+// the old zero-value shape (no plugin_id, no bases, no default) reads
+// as enabled, matching the column default its builders never saw; a
+// row stating any new field must state enabled itself.
+func normalizePlatformRow(r PlatformRow) PlatformRow {
+	legacyShape := r.PluginID == "" && len(r.Bases) == 0 && r.DefaultProtocol == ""
+	kind := strings.TrimSpace(r.Kind)
+	if proto, isLegacy := legacyDialectProtocol(kind); isLegacy {
+		r.Kind = "api"
+		if len(r.Bases) == 0 && strings.TrimSpace(r.BaseURL) != "" {
+			r.Bases = map[string]string{proto: r.BaseURL}
+		}
+		if r.DefaultProtocol == "" {
+			if _, ok := r.Bases[proto]; ok {
+				r.DefaultProtocol = proto
+			}
+		}
+	} else if kind == "api" {
+		r.Kind = "api"
+		if len(r.Bases) == 0 && strings.TrimSpace(r.BaseURL) != "" {
+			r.Bases = map[string]string{"chat": r.BaseURL}
+			if r.DefaultProtocol == "" {
+				r.DefaultProtocol = "chat"
+			}
+		}
+		if r.DefaultProtocol == "" && len(r.Bases) == 1 {
+			for proto := range r.Bases {
+				r.DefaultProtocol = proto
+			}
+		}
+	} else {
+		r.Kind = kind
+		if r.PluginID == "" && len(r.PluginIDs) > 0 {
+			r.PluginID = r.PluginIDs[0]
+		}
+	}
+	if legacyShape && !r.Enabled {
+		r.Enabled = true
+	}
+	return r
+}
+
+// fillStoredPlatformFields preserves the stored decoupled fields when a
+// legacy-shaped update carries none of them, so old callers that only
+// patch label/base_url/kind cannot silently wipe bases or plugin_id.
+func fillStoredPlatformFields(r *PlatformRow, curPluginID string, curEnabled bool, curBases map[string]string, curDefault string) {
+	if r.PluginID == "" && len(r.Bases) == 0 && r.DefaultProtocol == "" {
+		r.PluginID = curPluginID
+		r.Enabled = curEnabled
+		r.Bases = curBases
+		r.DefaultProtocol = curDefault
+	}
 }
 
 // ClaimPlatformPlugin 认领一行：把 pluginID 追加进 platform.plugin_ids
@@ -1309,14 +1650,39 @@ func (s *Store) SetPluginRowState(ctx context.Context, id, state string) error {
 // route_address deliberately stays put here: a route change goes through
 // RenamePlatform so every text reference cascades in the same transaction
 func (s *Store) UpdatePlatformRow(ctx context.Context, r PlatformRow) error {
+	basesRaw, merr := marshalBases(r.Bases)
+	if merr != nil {
+		return merr
+	}
+	if r.PluginID == "" && len(r.Bases) == 0 && r.DefaultProtocol == "" {
+		var curPluginID, curBases, curDefault string
+		var curEnabled int64
+		err := s.db.QueryRowContext(ctx,
+			"SELECT plugin_id, enabled, bases, default_protocol FROM platform WHERE id = ?", r.ID).
+			Scan(&curPluginID, &curEnabled, &curBases, &curDefault)
+		if err != nil {
+			return fmt.Errorf("store: update platform %d: %w", r.ID, err)
+		}
+		fillStoredPlatformFields(&r, curPluginID, curEnabled != 0, parseBases(curBases), curDefault)
+		basesRaw, merr = marshalBases(r.Bases)
+		if merr != nil {
+			return merr
+		}
+	}
 	traits := int64(0)
 	if r.TraitsFromCommon {
 		traits = 1
 	}
+	enabled := int64(0)
+	if r.Enabled {
+		enabled = 1
+	}
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE platform SET label = ?, base_url = ?, traits_from_common = ?,
-			kind = COALESCE(NULLIF(?, ''), kind), headers = ?, models_url = ?, updated_at = ? WHERE id = ?`,
-		r.Label, r.BaseURL, traits, r.Kind, r.Headers, r.ModelsURL, r.UpdatedAt.UnixMilli(), r.ID)
+			kind = COALESCE(NULLIF(?, ''), kind), plugin_id = COALESCE(NULLIF(?, ''), plugin_id),
+			enabled = ?, bases = ?, default_protocol = ?,
+			headers = ?, models_url = ?, updated_at = ? WHERE id = ?`,
+		r.Label, r.BaseURL, traits, r.Kind, r.PluginID, enabled, basesRaw, r.DefaultProtocol, r.Headers, r.ModelsURL, r.UpdatedAt.UnixMilli(), r.ID)
 	if err != nil {
 		return fmt.Errorf("store: update platform %d: %w", r.ID, err)
 	}
@@ -1345,17 +1711,30 @@ func (s *Store) RenamePlatform(ctx context.Context, primaryID int64, r PlatformR
 	}
 	defer tx.Rollback()
 	var oldRoute string
-	if err := tx.QueryRowContext(ctx, "SELECT route_address FROM platform WHERE id = ?", primaryID).Scan(&oldRoute); err != nil {
+	var curPluginID, curBases, curDefault string
+	var curEnabled int64
+	if err := tx.QueryRowContext(ctx, "SELECT route_address, plugin_id, enabled, bases, default_protocol FROM platform WHERE id = ?", primaryID).Scan(&oldRoute, &curPluginID, &curEnabled, &curBases, &curDefault); err != nil {
 		return fmt.Errorf("store: rename platform %d -> %q: %w", primaryID, r.RouteAddress, err)
+	}
+	fillStoredPlatformFields(&r, curPluginID, curEnabled != 0, parseBases(curBases), curDefault)
+	basesRaw, merr := marshalBases(r.Bases)
+	if merr != nil {
+		return fmt.Errorf("store: rename platform %d -> %q: %w", primaryID, r.RouteAddress, merr)
 	}
 	traits := int64(0)
 	if r.TraitsFromCommon {
 		traits = 1
 	}
+	enabled := int64(0)
+	if r.Enabled {
+		enabled = 1
+	}
 	res, err := tx.ExecContext(ctx, `
 		UPDATE platform SET route_address = ?, label = ?, base_url = ?, traits_from_common = ?,
-			kind = COALESCE(NULLIF(?, ''), kind), headers = ?, models_url = ?, updated_at = ? WHERE id = ?`,
-		r.RouteAddress, r.Label, r.BaseURL, traits, r.Kind, r.Headers, r.ModelsURL, r.UpdatedAt.UnixMilli(), primaryID)
+			kind = COALESCE(NULLIF(?, ''), kind), plugin_id = COALESCE(NULLIF(?, ''), plugin_id),
+			enabled = ?, bases = ?, default_protocol = ?,
+			headers = ?, models_url = ?, updated_at = ? WHERE id = ?`,
+		r.RouteAddress, r.Label, r.BaseURL, traits, r.Kind, r.PluginID, enabled, basesRaw, r.DefaultProtocol, r.Headers, r.ModelsURL, r.UpdatedAt.UnixMilli(), primaryID)
 	if err != nil {
 		return fmt.Errorf("store: rename platform %d -> %q: %w", primaryID, r.RouteAddress, err)
 	}
