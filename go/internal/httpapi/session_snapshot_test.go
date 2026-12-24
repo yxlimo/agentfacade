@@ -73,7 +73,7 @@ func TestExternalSessionSnapshotCapturedOnSuccessWithoutCredentials(t *testing.T
 			status, _, respBody := doReq(t, http.MethodPost, gw.URL+tc.path, tc.body, map[string]string{
 				"agentfacade-session-id":   tc.sessionID,
 				"agentfacade-session-name": "coder-main",
-				"Authorization":            "Bearer secret-gateway-key",
+				"Authorization":            "Bearer secret-gateway-key", // privacy:allow — 编造的样例
 				"Cookie":                   "session=secret-cookie-value",
 				"x-api-key":                "secret-api-key-value",
 			})
