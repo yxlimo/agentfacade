@@ -61,6 +61,7 @@ func TestListUpstreamsCarriesPlatformLabelAndHeaders(t *testing.T) {
 		}
 	}
 
+	setPluginActive(t, svc, "synth-fwd")
 	resp, err := svc.ListUpstreams(ctx, connect.NewRequest(&adminv1.ListUpstreamsRequest{}))
 	if err != nil {
 		t.Fatalf("ListUpstreams: %v", err)

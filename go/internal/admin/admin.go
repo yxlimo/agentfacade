@@ -42,6 +42,7 @@ import (
 	"agentfacade/internal/pluginrt"
 	"agentfacade/internal/store"
 	"agentfacade/internal/upstreamfailures"
+	"agentfacade/internal/webaccess"
 )
 
 // ProviderReader is the store read face ListUpstreams forwards
@@ -89,6 +90,9 @@ type Server struct {
 	// writes. Nil keeps those servers on the no-login-method answer
 	// rather than guessing a plugin to ask
 	MCPOAuth *mcpoauth.Service
+	// WebTools runs one registered search provider directly for the admin
+	// test dialog; nil keeps TestWebToolProvider answering an explicit error
+	WebTools *webaccess.Service
 }
 
 // ServiceVersion is the gateway version GetSystemStatus reports. TS
@@ -223,6 +227,9 @@ func (s *service) ListUpstreams(
 	if bst != nil {
 		if plats, perr := bst.ListPlatforms(ctx); perr == nil {
 			for _, p := range plats {
+				if disabledPluginOwned(s.deps.Plugins, p.PluginIDs, p.PluginID) {
+					continue
+				}
 				platformRowsByID[p.RouteAddress] = p
 				models := parsePlatformModels(p.Models)
 				up := &adminv1.Upstream{
@@ -235,8 +242,8 @@ func (s *service) ListUpstreams(
 					Models:            models.Items,
 					ModelsFetchedAtMs: models.FetchedAt,
 					TraitsFromCommon:  p.TraitsFromCommon,
-					PluginIds:         p.PluginIDs,
-					PluginRegistered:  p.PluginID != "",
+					PluginIds:         canonicalPluginIDs(s.deps.Plugins, p.PluginIDs),
+					PluginRegistered:  p.PluginID != "" || hasLoadedPlugin(s.deps.Plugins, p.PluginIDs),
 					Bases:             p.Bases,
 					DefaultProtocol:   p.DefaultProtocol,
 					Enabled:           p.Enabled,
@@ -256,7 +263,7 @@ func (s *service) ListUpstreams(
 		// MCP accounts hang off mcp_server rows, never model platforms:
 		// they must not aggregate into an Upstream here, or the panel
 		// platform list shows MCP servers as model platforms
-		if r.IsMcp {
+		if r.IsMcp || disabledPluginOwned(s.deps.Plugins, r.PluginIDs, r.PluginID) {
 			continue
 		}
 		up, ok := byPlatform[r.Platform]
@@ -273,8 +280,8 @@ func (s *service) ListUpstreams(
 				Kind:             r.Kind,
 				BaseUrl:          r.BaseURL,
 				ModelsUrl:        r.ModelsURL,
-				PluginIds:        r.PluginIDs,
-				PluginRegistered: r.PluginID != "",
+				PluginIds:        canonicalPluginIDs(s.deps.Plugins, r.PluginIDs),
+				PluginRegistered: r.PluginID != "" || hasLoadedPlugin(s.deps.Plugins, r.PluginIDs),
 				Bases:            r.Bases,
 				DefaultProtocol:  r.DefaultProtocol,
 				PlatformEnabled:  r.PlatformEnabledOrDefault(),

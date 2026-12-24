@@ -468,6 +468,10 @@ func matchedQuotaPlugin(lister PluginLister, baseURL string) (pluginrt.QuotaMani
 		return pluginrt.QuotaManifest{}, false
 	}
 	for _, p := range lister.List() {
+		// A disabled plugin's quota interface cannot serve any platform
+		if st, ok := pluginStateOf(lister, p.Manifest.ID); ok && st != pluginrt.StateActive {
+			continue
+		}
 		q := p.Manifest.Quota
 		if q == nil {
 			continue

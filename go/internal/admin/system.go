@@ -255,7 +255,7 @@ func configPluginIDsOf(key string) ([]string, bool) {
 var pluginConfigRules = []pluginConfigRule{
 	{Prefix: "MINIMAX_", PluginIDs: []string{"minimax"}},
 	{Prefix: "QODER_", PluginIDs: []string{"qoder", "qoder-cn"}},
-	{Prefix: "WORKBUDDY_", PluginIDs: []string{"workbuddy-cn", "workbuddy-global"}},
+	{Prefix: "WORKBUDDY_", PluginIDs: []string{"workbuddy"}},
 	{Prefix: "ZCODE_", PluginIDs: []string{"zcode"}},
 	{Prefix: "SENSENOVA_", PluginIDs: []string{"sensenova"}},
 	{Prefix: "INTERN_AI_", PluginIDs: []string{"intern-ai"}},
@@ -467,6 +467,10 @@ func (s *service) ListConfig(
 			shown = ""
 		}
 		group := groupOfKey(def.Key)
+		// Plugin-owned items belong to the plugin tab, not a fixed group
+		if ownerID != "" {
+			group = ""
+		}
 		item := &adminv1.ConfigItem{
 			Key: def.Key, Label: def.Label, Value: shown, Source: source,
 			Fallback: def.Fallback, Group: group,

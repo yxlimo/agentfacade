@@ -133,8 +133,8 @@ func backfillPlatformPluginIDs(ctx context.Context, st pluginStore, lister Plugi
 		return err
 	}
 	for _, row := range rows {
-		matched := matchPlatformPlugins(lister, row)
-		ownerID := strings.TrimSpace(row.PluginID)
+		matched := canonicalPluginIDs(lister, matchPlatformPlugins(lister, row))
+		ownerID := canonicalPluginID(lister, strings.TrimSpace(row.PluginID))
 		if ownerID != "" {
 			// A plugin-registered row belongs to its owner structurally,
 			// even when the plugin is OFF. Keep its owner id attached so
@@ -152,9 +152,18 @@ func backfillPlatformPluginIDs(ctx context.Context, st pluginStore, lister Plugi
 			}
 			continue
 		}
+		// Retired plugin ids from an older build are rewritten to the
+		// current manifest id so disabled merged plugins cannot slip past
+		// the plugin-state filter as unknown ids
+		ids := canonicalPluginIDs(lister, row.PluginIDs)
 		for _, pid := range matched {
-			if err := claimIfMissing(ctx, st, row, pid); err != nil {
-				return err
+			if !slices.Contains(ids, pid) {
+				ids = append(ids, pid)
+			}
+		}
+		if !sameStringList(row.PluginIDs, ids) {
+			if err := st.SetPlatformPluginIDs(ctx, row.RouteAddress, ids); err != nil {
+				return fmt.Errorf("admin: reconcile platform %s plugins: %w", row.RouteAddress, err)
 			}
 		}
 	}

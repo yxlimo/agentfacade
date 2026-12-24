@@ -36,6 +36,7 @@ func (s *service) pluginStatusOf(platformID, pluginID string) *adminv1.PluginSta
 	if wantID == "" {
 		wantID = platformID
 	}
+	wantID = canonicalPluginID(s.deps.Plugins, wantID)
 	var found *pluginrt.Plugin
 	for _, pl := range s.deps.Plugins.List() {
 		if pl.Manifest.ID == wantID {

@@ -121,6 +121,20 @@ func TestOffPluginPlatformRowKeepsOwnerAttachment(t *testing.T) {
 	}
 	foundGlobal := false
 	for _, up := range ups.Msg.GetUpstreams() {
+		if up.GetId() == "synth-region-global" {
+			foundGlobal = true
+		}
+	}
+	if foundGlobal {
+		t.Fatal("disabled synth-region platform must not appear in ListUpstreams")
+	}
+	setPluginActive(t, svc, "synth-region")
+	ups, err = svc.ListUpstreams(ctx, connect.NewRequest(&adminv1.ListUpstreamsRequest{}))
+	if err != nil {
+		t.Fatalf("ListUpstreams after enable: %v", err)
+	}
+	foundGlobal = false
+	for _, up := range ups.Msg.GetUpstreams() {
 		if up.GetId() != "synth-region-global" {
 			continue
 		}
@@ -133,7 +147,7 @@ func TestOffPluginPlatformRowKeepsOwnerAttachment(t *testing.T) {
 		t.Fatal("ListUpstreams 缺 synth-region-global 行")
 	}
 	plugins := listPlugins(t, svc)
-	if p := pluginByID(plugins, "synth-region"); p == nil || p.GetState() != adminv1.PluginState_PLUGIN_STATE_OFF {
-		t.Fatalf("synth-region 登记态应为 OFF，实 %v", p)
+	if p := pluginByID(plugins, "synth-region"); p == nil || p.GetState() != adminv1.PluginState_PLUGIN_STATE_ACTIVE {
+		t.Fatalf("synth-region 登记态应为 ACTIVE，实 %v", p)
 	}
 }

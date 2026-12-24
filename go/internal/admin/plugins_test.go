@@ -422,13 +422,15 @@ func TestSetPluginStateActiveDoesNotSeedAndSurvivesRestart(t *testing.T) {
 	if _, found, _ := st.GetPlatformFull(ctx, "synth-fwd"); !found {
 		t.Fatal("停用不删平台行：synth-fwd 行应仍在库里")
 	}
-	// 后端全量返回：ListUpstreams 仍能看到该行（带 plugin_ids）。
+	// OFF 插件名下平台行留在库里，但 ListUpstreams 不把它列进额度/平台列表
 	ups, err := svc.ListUpstreams(ctx, connect.NewRequest(&adminv1.ListUpstreamsRequest{}))
 	if err != nil {
 		t.Fatalf("ListUpstreams: %v", err)
 	}
-	if len(ups.Msg.GetUpstreams()) == 0 {
-		t.Fatal("ListUpstreams 应仍返回已播种的平台行")
+	for _, up := range ups.Msg.GetUpstreams() {
+		if up.GetId() == "synth-fwd" {
+			t.Fatal("OFF 插件的平台行仍出现在 ListUpstreams")
+		}
 	}
 }
 

@@ -66,8 +66,8 @@ func TestGetUsageSummarySubagentOnlyCountsParentTaggedSessions(t *testing.T) {
 		}
 		t.Fatalf("by_subagent = %v, want only parent-tagged session", keys)
 	}
-	if got := buckets[0].GetKey(); got != "reviewer @ ses-main" {
-		t.Fatalf("by_subagent key = %q, want reviewer @ ses-main", got)
+	if got := buckets[0].GetKey(); got != "ses-child" {
+		t.Fatalf("by_subagent key = %q, want ses-child", got)
 	}
 	if got := buckets[0].GetSummary().GetRequests(); got != 1 {
 		t.Fatalf("subagent requests = %d, want 1", got)

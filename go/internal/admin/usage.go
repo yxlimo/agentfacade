@@ -40,6 +40,12 @@ type usageStore interface {
 	ListProviders(ctx context.Context) ([]store.ProviderRow, error)
 }
 
+// sessionTitleStore is the optional face for recorded session titles used
+// when a usage event has no stored session_name
+type sessionTitleStore interface {
+	ListExternalSessionSnapshots(ctx context.Context, limit int) ([]store.ExternalSessionSnapshotRow, error)
+}
+
 func (s *service) usageStoreOf() usageStore {
 	st, ok := s.deps.Providers.(usageStore)
 	if !ok {
@@ -165,33 +171,19 @@ func topName(counter map[string]int) string {
 	return best
 }
 
-func shortSessionID(id string) string {
-	bare := strings.TrimPrefix(id, "ses_")
-	bare = strings.TrimPrefix(bare, "ses-")
-	if bare == id {
-		// not a ses_ id: only strip looked above; TS regex strips one
-		// leading ses[_-] — TrimPrefix of either matches.
-		bare = id
+// sessionLabelOf picks the stored session title for a bucket, falling back to
+// the full session id when no name was ever recorded
+func sessionLabelOf(id string, names map[string]int, titles map[string]string) string {
+	if id == "未知" {
+		return "未知"
 	}
-	if len(bare) <= 12 {
-		return bare
+	if named := topName(names); named != "" {
+		return named
 	}
-	return bare[:8]
-}
-
-func sessionLabel(id string, agents, agentNames map[string]int, isRoot bool) string {
-	shortID := shortSessionID(id)
-	if named := topName(agentNames); named != "" {
-		return named + " · " + shortID
+	if title := strings.TrimSpace(titles[id]); title != "" {
+		return title
 	}
-	agent := topName(agents)
-	if agent == "" {
-		agent = "未知"
-	}
-	if isRoot {
-		return agent + " 主会话 " + shortID
-	}
-	return agent + " " + shortID
+	return id
 }
 
 func withUniqueLabels(buckets []namedBucket) []*adminv1.UsageBucket {
@@ -241,8 +233,9 @@ func bucketsOf(m map[string]*usageTotals, byTokens bool) []*adminv1.UsageBucket 
 // ── GetUsageSummary ──
 
 // GetUsageSummary folds the window's events into total + eight
-// dimensions (TS usageSummary). Session/root labels are display names
-// (agent name + short id), buckets stay keyed by full id internally.
+// dimensions (TS usageSummary). Session, root-session and subagent buckets
+// display the stored session name or fall back to the session id; the harness
+// name dimension stays empty on the wire for older clients
 func (s *service) GetUsageSummary(
 	ctx context.Context,
 	req *connect.Request[adminv1.GetUsageSummaryRequest],
@@ -260,6 +253,16 @@ func (s *service) GetUsageSummary(
 	events, err := st.ListUsageEvents(ctx, upstreamID, "", 0, 0, since)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	sessionTitles := map[string]string{}
+	if titleStore, ok := st.(sessionTitleStore); ok {
+		if snaps, terr := titleStore.ListExternalSessionSnapshots(ctx, 500); terr == nil {
+			for _, snap := range snaps {
+				if title := strings.TrimSpace(snap.Title); title != "" {
+					sessionTitles[snap.SessionID] = title
+				}
+			}
+		}
 	}
 	parentOf := map[string]string{}
 	for _, e := range events {
@@ -285,12 +288,10 @@ func (s *service) GetUsageSummary(
 	agents := map[string]*usageTotals{}
 	sessions := map[string]*usageTotals{}
 	parentSessions := map[string]*usageTotals{}
-	agentNames := map[string]*usageTotals{}
 	subagents := map[string]*usageTotals{}
-	sessionAgents := map[string]map[string]int{}
-	sessionAgentNames := map[string]map[string]int{}
-	rootAgents := map[string]map[string]int{}
-	rootAgentNames := map[string]map[string]int{}
+	sessionNames := map[string]map[string]int{}
+	rootSessionNames := map[string]map[string]int{}
+	subagentNames := map[string]map[string]int{}
 	get := func(m map[string]*usageTotals, key string) *usageTotals {
 		t, ok := m[key]
 		if !ok {
@@ -314,65 +315,66 @@ func (s *service) GetUsageSummary(
 			sessionKey = "未知"
 		}
 		addToTotals(get(sessions, sessionKey), e)
-		countName(sessionAgents, sessionKey, e.Agent)
-		countName(sessionAgentNames, sessionKey, e.AgentName)
+		// Session labels come from the stored session_name (or a recorded
+		// session title), never from the harness/agent name
+		name := strings.TrimSpace(e.SessionName)
+		if name == "" {
+			name = strings.TrimSpace(sessionTitles[e.SessionID])
+		}
+		countName(sessionNames, sessionKey, name)
 		rootKey := "未知"
 		if e.SessionID != "" {
 			rootKey = rootSession(e.SessionID)
 		}
 		addToTotals(get(parentSessions, rootKey), e)
-		countName(rootAgents, rootKey, e.Agent)
-		countName(rootAgentNames, rootKey, e.AgentName)
-		agentKey := e.AgentName
-		if agentKey == "" {
-			agentKey = "未知"
+		// A root session's own name never comes from a subagent's name
+		if e.SessionID == rootKey {
+			countName(rootSessionNames, rootKey, name)
 		}
-		addToTotals(get(agentNames, agentKey), e)
-		// 子代理统计只认明确带了父会话标识的请求：没有父会话标记的
-		// 主代理/普通请求不算子代理。
+		// Subagent statistics only count requests carrying an explicit
+		// parent-session marker; their label is the subagent's session name
+		// or its session id
 		if e.ParentSessionID != "" {
-			name := e.AgentName
-			if name == "" {
-				name = "未知"
-			}
-			addToTotals(get(subagents, name+" @ "+e.ParentSessionID), e)
+			subKey := sessionKey
+			addToTotals(get(subagents, subKey), e)
+			countName(subagentNames, subKey, name)
 		}
+	}
+	sortTokensDesc := func(buckets []*adminv1.UsageBucket) {
+		sort.Slice(buckets, func(i, j int) bool {
+			at, bt := buckets[i].Summary, buckets[j].Summary
+			atTokens := at.GetPromptTokens() + at.GetCompletionTokens()
+			btTokens := bt.GetPromptTokens() + bt.GetCompletionTokens()
+			if btTokens != atTokens {
+				return atTokens > btTokens
+			}
+			return buckets[i].Key < buckets[j].Key
+		})
 	}
 	sessionBuckets := []namedBucket{}
 	for id, summary := range sessions {
-		label := "未知"
-		if id != "未知" {
-			label = sessionLabel(id, sessionAgents[id], sessionAgentNames[id], false)
-		}
-		sessionBuckets = append(sessionBuckets, namedBucket{ID: id, Label: label, Summary: summary})
+		sessionBuckets = append(sessionBuckets, namedBucket{
+			ID: id, Label: sessionLabelOf(id, sessionNames[id], sessionTitles), Summary: summary,
+		})
 	}
 	bySession := withUniqueLabels(sessionBuckets)
-	sort.Slice(bySession, func(i, j int) bool {
-		at, bt := bySession[i].Summary, bySession[j].Summary
-		atTokens := at.GetPromptTokens() + at.GetCompletionTokens()
-		btTokens := bt.GetPromptTokens() + bt.GetCompletionTokens()
-		if btTokens != atTokens {
-			return atTokens > btTokens
-		}
-		return bySession[i].Key < bySession[j].Key
-	})
+	sortTokensDesc(bySession)
 	parentBuckets := []namedBucket{}
 	for id, summary := range parentSessions {
-		label := "未知"
-		if id != "未知" {
-			label = sessionLabel(id, rootAgents[id], rootAgentNames[id], true)
-		}
-		parentBuckets = append(parentBuckets, namedBucket{ID: id, Label: label, Summary: summary})
+		parentBuckets = append(parentBuckets, namedBucket{
+			ID: id, Label: sessionLabelOf(id, rootSessionNames[id], sessionTitles), Summary: summary,
+		})
 	}
 	byParent := withUniqueLabels(parentBuckets)
-	sort.Slice(byParent, func(i, j int) bool {
-		atTokens := byParent[i].Summary.GetPromptTokens() + byParent[i].Summary.GetCompletionTokens()
-		btTokens := byParent[j].Summary.GetPromptTokens() + byParent[j].Summary.GetCompletionTokens()
-		if btTokens != atTokens {
-			return atTokens > btTokens
-		}
-		return byParent[i].Key < byParent[j].Key
-	})
+	sortTokensDesc(byParent)
+	subBuckets := []namedBucket{}
+	for id, summary := range subagents {
+		subBuckets = append(subBuckets, namedBucket{
+			ID: id, Label: sessionLabelOf(id, subagentNames[id], sessionTitles), Summary: summary,
+		})
+	}
+	bySubagent := withUniqueLabels(subBuckets)
+	sortTokensDesc(bySubagent)
 	return connect.NewResponse(&adminv1.GetUsageSummaryResponse{
 		Total:           total.toProto(),
 		ByUpstream:      bucketsOf(upstreams, true),
@@ -381,8 +383,8 @@ func (s *service) GetUsageSummary(
 		ByAgent:         bucketsOf(agents, true),
 		BySession:       bySession,
 		ByParentSession: byParent,
-		ByAgentName:     bucketsOf(agentNames, true),
-		BySubagent:      bucketsOf(subagents, true),
+		ByAgentName:     []*adminv1.UsageBucket{},
+		BySubagent:      bySubagent,
 	}), nil
 }
 
