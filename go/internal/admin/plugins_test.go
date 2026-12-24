@@ -32,6 +32,9 @@ type synthPluginSpec struct {
 	Policies       []string
 	AllowedHosts   []string
 	Quota          *pluginrt.QuotaManifest
+	// Platforms, when set, replaces the flat Kind-derived single entry
+	// (one plugin backing several platform rows, WorkBuddy-style).
+	Platforms []pluginrt.PlatformEntry
 	// Actions declares manifest.actions for InvokePluginAction fixtures.
 	Actions []pluginrt.ActionManifest
 	Body    string
@@ -62,6 +65,9 @@ func (s synthPluginSpec) source() string {
 			entry["allowedHosts"] = s.AllowedHosts
 		}
 		m["platforms"] = []any{entry}
+	}
+	if len(s.Platforms) > 0 {
+		m["platforms"] = s.Platforms
 	}
 	if s.Quota != nil {
 		m["quota"] = s.Quota
@@ -179,18 +185,26 @@ func synthQuotaSpec() synthPluginSpec {
 }
 
 func synthRegionalSpecs() []synthPluginSpec {
-	mk := func(id, kind, label, region, base string) synthPluginSpec {
-		return synthPluginSpec{
-			ID: id, Kind: kind, Label: label,
-			Regions: []string{region}, Policies: []string{"single", "fallback"},
-			DefaultBaseURL: base, Body: synthForwardBody,
+	// One plugin backs several platform rows (WorkBuddy-style): each
+	// entry kind is globally unique, regions are gone from the taxonomy.
+	mk := func(id string, entries []pluginrt.PlatformEntry) synthPluginSpec {
+		return synthPluginSpec{ID: id, Platforms: entries, Body: synthForwardBody}
+	}
+	entry := func(kind, label, base string) pluginrt.PlatformEntry {
+		return pluginrt.PlatformEntry{
+			Kind: kind, Label: label, DefaultBaseURL: base,
+			Policies: []string{"single", "fallback"},
 		}
 	}
 	return []synthPluginSpec{
-		mk("synth-region-global", "synthregion", "Synth Region", "global", "https://global.synth-region.example/v1"),
-		mk("synth-region-cn", "synthregion", "Synth Region CN", "cn", "https://cn.synth-region.example/v1"),
-		mk("synth-alt-global", "synthalt", "Synth Alt", "global", "https://global.synth-alt.example/v1"),
-		mk("synth-alt-cn", "synthalt", "Synth Alt CN", "cn", "https://cn.synth-alt.example/v1"),
+		mk("synth-region", []pluginrt.PlatformEntry{
+			entry("synthregion-global", "Synth Region", "https://global.synth-region.example/v1"),
+			entry("synthregion-cn", "Synth Region CN", "https://cn.synth-region.example/v1"),
+		}),
+		mk("synth-alt", []pluginrt.PlatformEntry{
+			entry("synthalt-global", "Synth Alt", "https://global.synth-alt.example/v1"),
+			entry("synthalt-cn", "Synth Alt CN", "https://cn.synth-alt.example/v1"),
+		}),
 	}
 }
 
@@ -335,9 +349,9 @@ func TestListPluginsColdStartAllOff(t *testing.T) {
 	}
 }
 
-// TestSetPluginStateActiveSeedsAndSurvivesRestart: ACTIVE 播种 platform 行
-// （plugin_ids 含插件 id）、重启后登记态从表恢复为 active。
-func TestSetPluginStateActiveSeedsAndSurvivesRestart(t *testing.T) {
+// TestSetPluginStateActiveDoesNotSeedAndSurvivesRestart: ACTIVE 不再播种
+// platform 行（行只由用户经 AddPlatform 建），重启后登记态从表恢复为 active。
+func TestSetPluginStateActiveDoesNotSeedAndSurvivesRestart(t *testing.T) {
 	svc, host, st := seedPluginTable(t)
 	ctx := context.Background()
 
@@ -350,13 +364,18 @@ func TestSetPluginStateActiveSeedsAndSurvivesRestart(t *testing.T) {
 	if !resp.Msg.GetOk() {
 		t.Fatalf("启用 synth-fwd 应 ok，message=%q", resp.Msg.GetMessage())
 	}
-	// 播种断言：platform 表 synth-fwd 行 plugin_ids 含插件 id。
+	// No seeding: enabling writes no platform row.
+	if _, found, err := st.GetPlatformFull(ctx, "synth-fwd"); err != nil || found {
+		t.Fatalf("启用不应播种平台行: found=%v err=%v", found, err)
+	}
+	// The user-created row lands with plugin_id + attachment.
+	addPluginRowViaAPI(t, svc, ctx, "synth-fwd", "synthfwd")
 	row, found, err := st.GetPlatformFull(ctx, "synth-fwd")
 	if err != nil || !found {
-		t.Fatalf("synth-fwd 平台行应已播种: found=%v err=%v", found, err)
+		t.Fatalf("synth-fwd 平台行应已建: found=%v err=%v", found, err)
 	}
-	if !slices.Contains(row.PluginIDs, "synth-fwd") {
-		t.Fatalf("播种行 plugin_ids 应含 synth-fwd，实 %v", row.PluginIDs)
+	if row.PluginID != "synth-fwd" || !slices.Contains(row.PluginIDs, "synth-fwd") {
+		t.Fatalf("建行 plugin_id/plugin_ids = %q/%v，应含 synth-fwd", row.PluginID, row.PluginIDs)
 	}
 	// 登记态同步：Host 已转 active，选路放行。
 	if state, _ := host.PluginStateOf("synth-fwd"); state != pluginrt.StateActive {
