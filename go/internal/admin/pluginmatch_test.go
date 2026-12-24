@@ -9,6 +9,7 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"testing"
 	"time"
@@ -356,5 +357,100 @@ func TestMatchPlatformPluginsBothFaces(t *testing.T) {
 	miss := store.PlatformRow{RouteAddress: "z", Kind: "synthdialect", BaseURL: "https://elsewhere.example/v1"}
 	if got := matchPlatformPlugins(lister, miss); len(got) != 0 {
 		t.Fatalf("地址不命中不应认领，实 %v", got)
+	}
+}
+
+// seedNoForwardPluginTable mirrors seedPluginTable for a plugin that
+// declares a platforms[] entry but exports neither forward nor quota
+// hooks (benefits only), mirroring a probe-style plugin registration
+func seedNoForwardPluginTable(t *testing.T) (*service, *pluginrt.Host, *store.Store) {
+	t.Helper()
+	ctx := context.Background()
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	spec := synthPluginSpec{
+		ID: "synth-probe", Kind: "synthprobe", Label: "Synth Probe", Login: "key",
+		Body: synthBenefitsBody,
+	}
+	host := newSynthHost(t, []synthPluginSpec{spec}, pluginrt.HostOptions{
+		PluginStates: map[string]pluginrt.State{},
+	})
+	now := time.Now()
+	for _, pl := range host.List() {
+		mb, _ := json.Marshal(pl.Manifest)
+		if err := st.UpsertPluginRow(ctx, store.PluginRow{
+			ID: pl.Manifest.ID, Source: "dir:" + pl.Manifest.ID,
+			State: "off", Manifest: string(mb), UpdatedAt: now,
+		}); err != nil {
+			t.Fatalf("register plugin %s: %v", pl.Manifest.ID, err)
+		}
+	}
+	svc := &service{deps: Server{Token: "test", Providers: st, Plugins: host}}
+	return svc, host, st
+}
+
+// An active plugin with neither forward nor quota capability still owns
+// rows created from its platforms[] kinds: AddPlatform must stamp the
+// owner into plugin_ids and ListUpstreams must report it, otherwise a
+// manifest-only platform row looks like a user-created open row
+func TestNoForwardPluginRowCarriesOwnerInPluginIDs(t *testing.T) {
+	svc, host, st := seedNoForwardPluginTable(t)
+	ctx := context.Background()
+
+	// Pin the fixture shape: no forward and no quota leg may match
+	for _, c := range host.CapabilitiesOf("synth-probe") {
+		if c == pluginrt.CapForward || c == pluginrt.CapQuota {
+			t.Fatalf("synth-probe fixture must export neither forward nor quota, caps=%v", host.CapabilitiesOf("synth-probe"))
+		}
+	}
+
+	setPluginActive(t, svc, "synth-probe")
+
+	resp, err := svc.AddPlatform(ctx, connect.NewRequest(&adminv1.AddPlatformRequest{
+		Id: "probe-row", Kind: "synthprobe",
+	}))
+	if err != nil {
+		t.Fatalf("AddPlatform(probe-row): %v", err)
+	}
+	plat := resp.Msg.GetPlatform()
+	if plat.GetId() != "probe-row" || plat.GetKind() != "synthprobe" {
+		t.Fatalf("AddPlatformResponse platform = %q/%q, want probe-row/synthprobe", plat.GetId(), plat.GetKind())
+	}
+	// OpenPlatform carries no plugin_ids field, so the stored row below
+	// (the same row the response was built from) is the AddPlatform-side
+	// owner evidence alongside ListUpstreams
+
+	row, found, err := st.GetPlatformFull(ctx, "probe-row")
+	if err != nil || !found {
+		t.Fatalf("probe-row should exist: found=%v err=%v", found, err)
+	}
+	if row.PluginID != "synth-probe" || !slices.Contains(row.PluginIDs, "synth-probe") {
+		t.Fatalf("stored probe-row plugin_id/plugin_ids = %q/%v, want synth-probe/[synth-probe]", row.PluginID, row.PluginIDs)
+	}
+	if got := matchPlatformPlugins(host, row); !slices.Contains(got, "synth-probe") {
+		t.Fatalf("matchPlatformPlugins should hit owner synth-probe without forward/quota caps, got %v", got)
+	}
+
+	ups, err := svc.ListUpstreams(ctx, connect.NewRequest(&adminv1.ListUpstreamsRequest{}))
+	if err != nil {
+		t.Fatalf("ListUpstreams: %v", err)
+	}
+	foundUp := false
+	for _, up := range ups.Msg.GetUpstreams() {
+		if up.GetId() == "probe-row" {
+			foundUp = true
+			if !slices.Contains(up.GetPluginIds(), "synth-probe") {
+				t.Fatalf("ListUpstreams probe-row plugin_ids = %v, want synth-probe", up.GetPluginIds())
+			}
+		}
+	}
+	if !foundUp {
+		t.Fatal("ListUpstreams should include probe-row")
 	}
 }

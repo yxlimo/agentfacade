@@ -68,6 +68,14 @@ func matchPlatformPlugins(lister PluginLister, row store.PlatformRow) []string {
 // backfill and the create-side auto-fill. Static-by-face: caps is the
 // plugin's normalized capability set (from CapabilitiesOf).
 func platformMatchesPlugin(row store.PlatformRow, m pluginrt.Manifest, caps []pluginrt.Capability) bool {
+	// Owner rows match unconditionally on capability: a plugin that
+	// only declares platforms[] (no forward or quota hook) still owns
+	// the rows created from its entries, so the owner id always lands
+	// in plugin_ids. The ACTIVE gate in matchPlatformPlugins still
+	// applies, and backfill keeps the owner for OFF plugins separately
+	if row.PluginID != "" && row.PluginID == m.ID {
+		return true
+	}
 	hasForward, hasQuota := false, false
 	for _, c := range caps {
 		switch c {
@@ -85,12 +93,9 @@ func platformMatchesPlugin(row store.PlatformRow, m pluginrt.Manifest, caps []pl
 			}
 		}
 	}
-	// FORWARD 面：行 plugin_id 就是该插件（插件注册行），或行 kind 命中某
-	// platforms[] 条目且行地址命中该条目的 defaultBaseUrl。
+	// FORWARD 面：行 kind 命中某 platforms[] 条目且行地址命中该条目的
+	// defaultBaseUrl；插件预置行 id 命中同样认领
 	if hasForward {
-		if row.PluginID != "" && row.PluginID == m.ID {
-			return true
-		}
 		if row.RouteAddress == m.ID {
 			return true
 		}
