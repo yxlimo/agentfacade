@@ -68,6 +68,9 @@ const QUERY = 'agentfacade e2e websearch stage4 合成查询';
 const SECRET_PLUGIN = 'sk-TESTONLY-WSEARCH-STAGE4-PLUGIN'; // privacy:allow — 编造的样例
 const SECRET_TAVILY = 'sk-TESTONLY-WSEARCH-STAGE4-TAVILY'; // privacy:allow — 编造的样例
 const WEB_SEARCH_CAP = 'PLUGIN_CAPABILITY_WEB_SEARCH';
+/** 同目录播种的平台探针插件（kind-protocol 用例的 fixture）：manifest 里也声明了 webProviders[]，故同样报 WEB_SEARCH 能力，S1 基线须把它一并算进「仅它们」。 */
+const PLATFORM_PROBE_PLUGIN_ID = 'e2e-platform-probe'; // privacy:allow — 合成 fixture 插件 id
+
 
 const P1 = PLUGIN_FAKE_BODY.results[0];
 const P2 = PLUGIN_FAKE_BODY.results[1];
@@ -251,7 +254,7 @@ async function enabledSwitchDomLabels(browser: Browser): Promise<string[]> {
 
 // ── S1–S2：Tier A 基线 ─────────────────────────────────────────────────────────
 
-test('[WSE4-S1] 基线：两播种插件 OFF，仅它们报 WEB_SEARCH，模板目录恰 26 家、主列表仅默认六行停用', async ({
+test('[WSE4-S1] 基线：三播种插件 OFF，仅它们报 WEB_SEARCH，模板目录恰 26 家、主列表仅默认六行停用', async ({
   app,
   screen,
   browser,
@@ -264,13 +267,20 @@ test('[WSE4-S1] 基线：两播种插件 OFF，仅它们报 WEB_SEARCH，模板�
     expect(collision.state).toBe('PLUGIN_STATE_OFF');
     expect(capCount(probe, WEB_SEARCH_CAP)).toBe(1);
     expect(capCount(collision, WEB_SEARCH_CAP)).toBe(1);
+    const platformProbe = await requirePluginRow(PLATFORM_PROBE_PLUGIN_ID);
+    expect(platformProbe.state).toBe('PLUGIN_STATE_OFF');
+    expect(capCount(platformProbe, WEB_SEARCH_CAP)).toBe(1);
 
     const rows = await listPluginRows();
     for (const row of rows) {
       const caps = Array.isArray(row.capabilities) ? row.capabilities : [];
       expect(Array.isArray(caps)).toBe(true);
       expect(new Set(caps).size).toBe(caps.length);
-      if (row.id !== PLUGIN_ID && row.id !== COLLISION_PLUGIN_ID) {
+      if (
+        row.id !== PLUGIN_ID &&
+        row.id !== COLLISION_PLUGIN_ID &&
+        row.id !== PLATFORM_PROBE_PLUGIN_ID
+      ) {
         expect(caps).not.toContain(WEB_SEARCH_CAP);
       }
     }

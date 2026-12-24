@@ -646,7 +646,7 @@ test('非 ZCode 插件行（Qoder 七牛）没有 ZCode 领取面板；Invoke �
     // 对照组先在：ZCode 行确实有领取入口（证明不是整页都没摆）。
     await expect(row.getByRole('button', { name: /领取/ }).first()).toBeVisible();
 
-    for (const label of ['Qoder（全球区）', '七牛云']) {
+    for (const label of ['Qoder（全球区）', '七牛云资源包']) {
       const other = screen.getByRole('listitem', { name: new RegExp(label) });
       await expect(other).toBeVisible();
       await expandIfPresent(other);

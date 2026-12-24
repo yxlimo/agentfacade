@@ -197,8 +197,9 @@ test('排序模式进出：点「排序」卡片换出排序列表，点「完�
   await adminRpc('AddPlatform', {
     id: PLATFORM_ID,
     label: PLATFORM_LABEL,
-    kind: 'openai',
-    baseUrl: 'https://probe.example/v1',
+    kind: 'api',
+    bases: { chat: 'https://probe.example/v1' },
+    defaultProtocol: 'chat',
   });
   try {
     await openAdminPage(screen, browser, {
@@ -257,8 +258,9 @@ test('拖动换位即权重：排序模式里拖第 3 个到第 1 位，退出�
   await adminRpc('AddPlatform', {
     id: PLATFORM_ID,
     label: PLATFORM_LABEL,
-    kind: 'openai',
-    baseUrl: 'https://probe.example/v1',
+    kind: 'api',
+    bases: { chat: 'https://probe.example/v1' },
+    defaultProtocol: 'chat',
   });
   try {
     await openAdminPage(screen, browser, {
@@ -312,8 +314,9 @@ test('键盘：排序模式里 Alt+方向键换位，换位即权重跟着变', 
   await adminRpc('AddPlatform', {
     id: PLATFORM_ID,
     label: PLATFORM_LABEL,
-    kind: 'openai',
-    baseUrl: 'https://probe.example/v1',
+    kind: 'api',
+    bases: { chat: 'https://probe.example/v1' },
+    defaultProtocol: 'chat',
   });
   try {
     await openAdminPage(screen, browser, {
@@ -355,8 +358,9 @@ test('没有上移 / 下移：卡片模式和排序模式里都搜不到这两�
   await adminRpc('AddPlatform', {
     id: PLATFORM_ID,
     label: PLATFORM_LABEL,
-    kind: 'openai',
-    baseUrl: 'https://probe.example/v1',
+    kind: 'api',
+    bases: { chat: 'https://probe.example/v1' },
+    defaultProtocol: 'chat',
   });
   try {
     await openAdminPage(screen, browser, {
@@ -398,8 +402,9 @@ test('进出排序模式不丢草稿：之前填的目标字段原样回来', as
   await adminRpc('AddPlatform', {
     id: PLATFORM_ID,
     label: PLATFORM_LABEL,
-    kind: 'openai',
-    baseUrl: 'https://probe.example/v1',
+    kind: 'api',
+    bases: { chat: 'https://probe.example/v1' },
+    defaultProtocol: 'chat',
   });
   try {
     await openAdminPage(screen, browser, {
@@ -447,8 +452,9 @@ test('让位动画有 DOM 证据：拖动进行中其余行带 transition-transf
   await adminRpc('AddPlatform', {
     id: PLATFORM_ID,
     label: PLATFORM_LABEL,
-    kind: 'openai',
-    baseUrl: 'https://probe.example/v1',
+    kind: 'api',
+    bases: { chat: 'https://probe.example/v1' },
+    defaultProtocol: 'chat',
   });
   try {
     await openAdminPage(screen, browser, {
@@ -504,8 +510,9 @@ test('删除目标：卡片模式里删掉中间一个后权重重新紧凑（2/
   await adminRpc('AddPlatform', {
     id: PLATFORM_ID,
     label: PLATFORM_LABEL,
-    kind: 'openai',
-    baseUrl: 'https://probe.example/v1',
+    kind: 'api',
+    bases: { chat: 'https://probe.example/v1' },
+    defaultProtocol: 'chat',
   });
   try {
     await openAdminPage(screen, browser, {
@@ -546,8 +553,9 @@ test('没有「启用这个目标」开关：目标行里没有任何开关，�
   await adminRpc('AddPlatform', {
     id: PLATFORM_ID,
     label: PLATFORM_LABEL,
-    kind: 'openai',
-    baseUrl: 'https://probe.example/v1',
+    kind: 'api',
+    bases: { chat: 'https://probe.example/v1' },
+    defaultProtocol: 'chat',
   });
   try {
     await openAdminPage(screen, browser, {

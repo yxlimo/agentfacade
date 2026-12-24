@@ -132,7 +132,7 @@ test('登录弹窗（MiniMax 设备流）：大字码与授权链接就是实录
   }
 });
 
-test('登录弹窗（WorkBuddy 浏览器流）：授权链接就是实录里的 authUrl，轮询答「还在等」，关掉之后账号上没有凭据', async ({
+test('登录弹窗（WorkBuddy 浏览器流）：授权链接以实录 authUrl 为前缀并补 version 与 loginSessionId，轮询答「还在等」，关掉之后账号上没有凭据', async ({
   app,
   screen,
   browser,
@@ -154,10 +154,24 @@ test('登录弹窗（WorkBuddy 浏览器流）：授权链接就是实录里的 
     const dialog = await startLogin(screen, '浏览器一号');
     await expect(screen.getByRole('dialog', { name: '登录 浏览器一号' })).toBeVisible();
 
-    // WorkBuddy 没有大字码，只有一条链接：链接与 state 都来自那份答复。
+    // WorkBuddy 没有大字码，只有一条链接：链接以实录的 authUrl 为前缀（platform 与
+    // 它自带的 state 原样），插件再补两格才摆出来——version 是中国区桌面版常量
+    // 5.13.2，loginSessionId 是每趟随机生成的 32 位十六进制（形状钉住，不钉值）。
     const link = dialog.getByRole('link');
     await expect(link).toHaveCount(1);
-    expect(await link.getAttribute('href')).toBe(fixture.data.authUrl);
+    const href = String((await link.getAttribute('href')) ?? '');
+    expect(href.startsWith(`${fixture.data.authUrl}&`)).toBe(true);
+    const params = new URLSearchParams(href.slice(href.indexOf('?') + 1));
+    expect([...params.keys()]).toEqual(['platform', 'state', 'version', 'loginSessionId']);
+    expect(params.getAll('platform')).toEqual(['workbuddy']);
+    expect(params.getAll('state')).toEqual([
+      new URLSearchParams(fixture.data.authUrl.slice(fixture.data.authUrl.indexOf('?') + 1)).get(
+        'state',
+      ),
+    ]);
+    expect(params.getAll('version')).toEqual(['5.13.2']);
+    expect(params.getAll('loginSessionId')).toHaveLength(1);
+    expect(params.get('loginSessionId') ?? '').toMatch(/^[0-9a-f]{32}$/);
     await expect(dialog.getByText('大字码')).toHaveCount(0);
 
     const start = upstream.hits.filter((hit) => hit.path === '/v2/plugin/auth/state');

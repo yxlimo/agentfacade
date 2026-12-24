@@ -39,10 +39,10 @@ import {
 /**
  * 四个额度插件在插件列表页上的名字。Go 面 ListPlugins 报顶层 manifest
  * label（plugins 下各 index.js 的 label），TS 面报 quota 子声明的 label
- * （七牛云资源包 / SenseNova 资源池等）——这是已知的 TS/Go 产品差异，
+ * （如七牛云资源包 / SenseNova 资源池等），
  * 这里按 Go 面现行口径断言，差异钉进报告，不改产品代码迁就。
  */
-const PLUGIN_LABELS = ['七牛云', 'SenseNova', '书生·端砚（Intern AI）', 'TokenRhythm'] as const;
+const PLUGIN_LABELS = ['七牛云资源包', 'SenseNova 资源池', '书生·端砚墨点', 'TokenRhythm 钱包'] as const;
 const QODER_LABEL = 'Qoder（全球区）';
 
 /** 弹窗里贴的两段值 —— 都是编造的样例。 */
@@ -176,10 +176,10 @@ test('插件列表页：四个额度插件都在；七牛没有签到与设置�
 
     // 七牛：匹配到有账号的平台，名字旁标「已生效」；只有额度能力，没有可展开的
     // 签到、也没有设置项（不摆齿轮）。
-    const qiniuRow = pluginRow(screen, '七牛云');
+    const qiniuRow = pluginRow(screen, '七牛云资源包');
     await expect(qiniuRow).toContainText('已生效');
     await expect(
-      screen.getByRole('button', { name: '展开 七牛云 的签到' }),
+      screen.getByRole('button', { name: '展开 七牛云资源包 的签到' }),
     ).toHaveCount(0);
     await expect(
       screen.getByRole('button', { name: '七牛云 的插件设置' }),

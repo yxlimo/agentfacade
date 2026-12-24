@@ -141,8 +141,9 @@ test('开放平台凭据：插件那一格叫「额度 Cookie」（插件声明�
   await adminRpc('AddPlatform', {
     id: platform,
     label,
-    kind: 'openai',
-    baseUrl: QINIU_BASE_URL,
+    kind: 'api',
+    bases: { chat: QINIU_BASE_URL },
+    defaultProtocol: 'chat',
   });
   const account = await addAccount(platform, '开放二号');
   try {

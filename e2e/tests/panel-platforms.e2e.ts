@@ -78,7 +78,7 @@ test('平台页：新库不自动建模拟客户端；按目录建出 qoder 后�
   }
 });
 
-test('新增平台弹窗：类型下拉只有三种方言；没有路由地址输入；建完列表立刻多一行', async ({
+test('新增平台弹窗：类型是 API 开放平台 + 插件 kind；按协议填 base，单 base 自动默认协议，建完列表立刻多一行', async ({
   app,
   screen,
   browser,
@@ -97,29 +97,35 @@ test('新增平台弹窗：类型下拉只有三种方言；没有路由地址�
     // 路由地址在新增弹窗里不摆输入框（由上游地址生成，建成后在编辑弹窗里改）。
     await expect(dialog.getByLabel('路由地址')).toHaveCount(0);
     await expect(dialog.getByLabel('额度插件')).toHaveCount(0);
-    await expect(dialog.getByLabel('地址')).toBeVisible();
+    // 地址这一格拆成两格协议 base（responses / messages），不再有单格「地址」。
+    await expect(dialog.getByLabel('地址')).toHaveCount(0);
+    const respBase = dialog.getByLabel('OpenAI 兼容地址（responses）');
+    const msgBase = dialog.getByLabel('Anthropic 兼容地址（messages）');
+    await expect(respBase).toBeVisible();
+    await expect(msgBase).toBeVisible();
 
-    // 类型下拉来自服务端 ListPlatformKinds：只有三种方言，没有厂商类型或模拟客户端预置。
+    // 类型下拉来自服务端 ListPlatformKinds：API 开放平台（kind=api）恒在，
+    // 插件平台 kind 来自启用插件的 manifest platforms[]；旧方言名不再是类型。
     await dialog.getByRole('combobox', { name: '类型' }).click();
-    for (const label of ['OpenAI 兼容', 'Anthropic 兼容', 'Responses 兼容']) {
-      await expect(screen.getByRole('option', { name: label })).toBeVisible();
+    await expect(screen.getByRole('option', { name: 'API 开放平台' })).toBeVisible();
+    for (const legacy of ['OpenAI 兼容', 'Anthropic 兼容', 'Responses 兼容']) {
+      await expect(screen.getByRole('option', { name: legacy, exact: true })).toHaveCount(0);
     }
-    await expect(screen.getByRole('option')).toHaveCount(3);
-    await expect(
-      screen.getByRole('option', { name: 'MiniMax Code' }),
-    ).toHaveCount(0);
-    await screen.getByRole('option', { name: 'Responses 兼容' }).click();
+    await screen.getByRole('option', { name: 'API 开放平台' }).click();
     await expect(dialog.getByRole('combobox', { name: '类型' })).toContainText(
-      'Responses 兼容',
+      'API 开放平台',
     );
 
     await dialog.getByLabel('名字').fill('E2E 探针站');
-    await dialog.getByLabel('地址').fill('https://e2e-dialog.example/v1');
+    await respBase.fill('https://e2e-dialog.example/v1');
+    // 只填一个 base：前端自动把它设为默认协议并明说，不要求用户再选。
+    await expect(dialog.getByText('只填了一个地址，自动设为默认协议：responses')).toBeVisible();
+    await expect(msgBase).toHaveValue('');
 
     // 记住「这一页没刷新过」：改完立刻生效的断言，不能靠刷新混过去。
     await markPage(browser);
     // 底部「加上」在 900px 视口外时走键盘提交（同回填用例）。
-    await dialog.getByLabel('地址').focus();
+    await respBase.focus();
     await submitDialogByKeyboard(browser, '加上');
     await expect(dialog).toBeHidden();
 
@@ -131,10 +137,13 @@ test('新增平台弹窗：类型下拉只有三种方言；没有路由地址�
     await expect(row).not.toContainText('e2e-dialog-example');
     await expectSamePage(browser);
 
-    // 库里真是选中的那一种，地址与名字也落下了。
+    // 库里真是新契约形状：kind=api、协议在 bases 里、默认协议落 responses，
+    // baseUrl 是默认协议的 base（服务端兼容口径）。只看列表画出来不算数。
     const created = await upstreamById('e2e-dialog');
-    expect(created?.kind).toBe('responses');
+    expect(created?.kind).toBe('api');
     expect(created?.label).toBe('E2E 探针站');
+    expect(created?.bases).toEqual({ responses: 'https://e2e-dialog.example/v1' });
+    expect(created?.defaultProtocol).toBe('responses');
     expect(created?.baseUrl).toBe('https://e2e-dialog.example/v1');
   } finally {
     await dropPlatform('e2e-dialog').catch(() => {});
@@ -356,8 +365,8 @@ test('分表隔离：带账号的 MCP 不进平台列表，改平台路由地址
     const addPlatform = screen.getByRole('dialog', { name: '新增平台' });
     await expect(addPlatform).toBeVisible();
     await addPlatform.getByLabel('名字').fill(modelLabel);
-    await addPlatform.getByLabel('地址').fill('https://e2e-split-model.example/v1');
-    await addPlatform.getByLabel('地址').focus();
+    await addPlatform.getByLabel('OpenAI 兼容地址（responses）').fill('https://e2e-split-model.example/v1');
+    await addPlatform.getByLabel('OpenAI 兼容地址（responses）').focus();
     await submitDialogByKeyboard(browser, '加上');
     await expect(addPlatform).toBeHidden();
     await expect(rowOf(screen, modelLabel)).toBeVisible();
@@ -482,7 +491,7 @@ test('新建平台重开编辑：名字与两条注入头都回填（刷新后�
     const add = screen.getByRole('dialog', { name: '新增平台' });
     await expect(add).toBeVisible();
     await add.getByLabel('名字').fill('E2E 重开站');
-    await add.getByLabel('地址').fill('https://e2e-reopen.example/v1');
+    await add.getByLabel('OpenAI 兼容地址（responses）').fill('https://e2e-reopen.example/v1');
     await add.getByRole('button', { name: '增加' }).click();
     await add.getByLabel('头名 1').fill('x-e2e-one');
     await add.getByLabel('头值 1').fill('{session-id}');
@@ -520,6 +529,9 @@ test('新建平台重开编辑：名字与两条注入头都回填（刷新后�
     // 服务端那一份也是这两条头、这个自动生成的 id。
     const saved = await upstreamById('e2e-reopen');
     expect(saved?.label).toBe('E2E 重开站');
+    expect(saved?.kind).toBe('api');
+    expect(saved?.bases).toEqual({ responses: 'https://e2e-reopen.example/v1' });
+    expect(saved?.defaultProtocol).toBe('responses');
     expect(saved?.headers).toEqual([
       { name: 'x-e2e-one', value: '{session-id}' },
       { name: 'x-e2e-two', value: 'second-value' },
@@ -544,7 +556,7 @@ test('模型接口 URL：填了重开在、不填重开为空、清掉重开为�
     const add = screen.getByRole('dialog', { name: '新增平台' });
     await expect(add).toBeVisible();
     await add.getByLabel('名字').fill('E2E 模型接口站');
-    await add.getByLabel('地址').fill('https://e2e-models-url.example/v1');
+    await add.getByLabel('OpenAI 兼容地址（responses）').fill('https://e2e-models-url.example/v1');
     await add.getByLabel('模型接口 URL').fill('https://e2e-models-url.example/custom-models');
     await add.getByLabel('模型接口 URL').focus();
     await submitDialogByKeyboard(browser, '加上');
@@ -588,7 +600,7 @@ test('模型接口 URL：填了重开在、不填重开为空、清掉重开为�
     const addEmpty = screen.getByRole('dialog', { name: '新增平台' });
     await expect(addEmpty).toBeVisible();
     await addEmpty.getByLabel('名字').fill('E2E 模型接口站');
-    await addEmpty.getByLabel('地址').fill('https://e2e-models-url.example/v1');
+    await addEmpty.getByLabel('OpenAI 兼容地址（responses）').fill('https://e2e-models-url.example/v1');
     await addEmpty.getByLabel('模型接口 URL').focus();
     await submitDialogByKeyboard(browser, '加上');
     await expect(addEmpty).toBeHidden();
@@ -683,10 +695,10 @@ test('刷新模型目录后 facts 行更新：模型数与更新时间都来自�
 
 /**
  * 报障钉子（插件不认领）：启用额度插件后，平台行要挂上它——额度不看方言，
- * kind=responses 的平台只要地址对上插件声明的地址就认领。认领结果（额度面
+ * api 平台（bases.responses、默认协议 responses）只要地址对上插件声明的地址就认领。认领结果（额度面
  * 出现在行上）与插件列表页挂上的平台都断言。
  */
-test('启用插件后平台认领：kind=responses 的平台在额度页与插件页都生效', async ({
+test('启用插件后平台认领：api 平台（responses 默认协议）在额度页与插件页都生效', async ({
   app,
   screen,
   browser,
@@ -698,8 +710,9 @@ test('启用插件后平台认领：kind=responses 的平台在额度页与插�
     await seedPlatform({
       id: platform,
       label: 'E2E responses 站',
-      kind: 'responses',
-      baseUrl: QINIU_BASE_URL,
+      kind: 'api',
+      bases: { responses: QINIU_BASE_URL },
+      defaultProtocol: 'responses',
     });
     const account = await addAccount(platform, 'responses 探针');
     await adminRpc('SetProviderKeys', {
@@ -724,7 +737,7 @@ test('启用插件后平台认领：kind=responses 的平台在额度页与插�
     // 插件列表页：这家插件匹配到的平台里有它且带账号 → 行上标「已生效」。
     await screen.getByRole('link', { name: '插件列表' }).click();
     await expect(screen.getByRole('heading', { name: '插件列表' })).toBeVisible();
-    await expect(screen.getByRole('listitem', { name: '插件 七牛云' })).toContainText(
+    await expect(screen.getByRole('listitem', { name: '插件 七牛云资源包' })).toContainText(
       '已生效',
     );
   } finally {

@@ -18,13 +18,14 @@ const ADMIN_ERROR_HEADER = 'buddy-error';
 const PLATFORM_ALREADY_EXISTS = 'PLATFORM_ALREADY_EXISTS';
 
 /** 六个插件注册平台的固定 id / 显示名 / kind，与 plugins/<id> 的 manifest 一致。 */
+/** 六个插件注册平台的固定 id / 显示名 / kind 与所属插件 id，与 plugins/<id> 的 manifest 一致。 */
 const PLUGIN_PLATFORMS = [
-  { id: 'minimax', label: 'MiniMax Code', kind: 'minimax' },
-  { id: 'qoder', label: 'Qoder（全球区）', kind: 'qoder' },
-  { id: 'qoder-cn', label: 'Qoder（中国区）', kind: 'qoder' },
-  { id: 'workbuddy-cn', label: 'WorkBuddy（中国区）', kind: 'workbuddy' },
-  { id: 'workbuddy-global', label: 'WorkBuddy（国际区）', kind: 'workbuddy' },
-  { id: 'zcode', label: 'ZCode', kind: 'zcode' },
+  { id: 'minimax', label: 'MiniMax Code', kind: 'minimax', pluginId: 'minimax' },
+  { id: 'qoder', label: 'Qoder（全球区）', kind: 'qoder', pluginId: 'qoder' },
+  { id: 'qoder-cn', label: 'Qoder（中国区）', kind: 'qoder-cn', pluginId: 'qoder-cn' },
+  { id: 'workbuddy-cn', label: 'WorkBuddy（中国区）', kind: 'workbuddy', pluginId: 'workbuddy' },
+  { id: 'workbuddy-global', label: 'WorkBuddy（国际区）', kind: 'workbuddy-ai', pluginId: 'workbuddy' },
+  { id: 'zcode', label: 'ZCode', kind: 'zcode', pluginId: 'zcode' },
 ] as const;
 /** 地址与数据目录的定义在 `paths.ts`；这里转出去，用例照旧从 `panel.ts` 拿。 */
 export { BASE, dataDir };
@@ -66,6 +67,9 @@ export async function adminRpc<T = Record<string, unknown>>(
 export async function ensurePlatform(id: string): Promise<void> {
   const preset = PLUGIN_PLATFORMS.find((item) => item.id === id);
   if (!preset) throw new Error(`ensurePlatform 只认插件注册平台：${id}`);
+  // 新契约：插件 kind 只有所属插件启用时可建（ListPlatformKinds 只给启用插件的
+  // platforms[]），先把插件切到 ACTIVE，再建行；建行被拒依然照实抛错。
+  await adminRpc('SetPluginState', { pluginId: preset.pluginId, state: 'PLUGIN_STATE_ACTIVE' });
   const res = await adminFetch('AddPlatform', {
     id: preset.id,
     label: preset.label,
@@ -94,13 +98,28 @@ export async function login(screen: Screen): Promise<void> {
   await expect(screen.getByRole('heading', { name: '总览' })).toBeVisible();
 }
 
-/** 铺一个开放平台（方言类），返回它的 id。名字留着给测试当锚点。 */
+/**
+ * 旧测试方言 kind → 新契约协议 key 的迁移表（只在 E2E helper 里转，生产代码
+ * 不再认旧 kind）：openai 的线缆方言是 chat/completions，所以进 bases 的键是
+ * `chat`；anthropic → `messages`；responses → `responses`。
+ */
+export const LEGACY_KIND_PROTOCOL: Record<string, string> = {
+  openai: 'chat',
+  anthropic: 'messages',
+  responses: 'responses',
+  chat: 'chat',
+  messages: 'messages',
+  gemini: 'gemini',
+};
+
+/** 铺一个开放平台（API 开放平台 kind='api'，协议在 bases 里），返回它的 id。 */
 export async function seedOpenPlatform(id: string, label: string): Promise<string> {
   await adminRpc('AddPlatform', {
     id,
     label,
-    baseUrl: 'https://probe.example/v1',
-    kind: 'openai',
+    kind: 'api',
+    bases: { chat: 'https://probe.example/v1' },
+    defaultProtocol: 'chat',
   });
   return id;
 }
@@ -108,27 +127,63 @@ export async function seedOpenPlatform(id: string, label: string): Promise<strin
 /**
  * 铺一个平台，任一类都行，返回它的 id。
  *
- * `kind` 决定的是两件事：路由按它分派，登录也按它分派（哪一页、要不要链接）。
- * 额度插件不是平台上选的：它按 `baseUrl` 对登记表里插件声明的地址自动匹配
- * （`lib/core/quota-plugin-registry.ts`）。要验「额度那几段凭据」的用例把地址填成
- * 某个插件声明的地址（比如七牛的 `https://api.qnaigc.com/v1`）—— 凭据栏里那
- * 几行由匹配结果说了算；对不上任何插件的平台就是没有额度接口。
+ * `kind` 可保留旧测试语义：`openai`/`anthropic`/`responses` 在这里转成新形状
+ * `kind:'api'` + `bases:{<协议>: baseUrl}` + `defaultProtocol:<协议>`；`api`
+ * 直接按 chat 默认协议建（或用 input.bases/defaultProtocol）；插件 kind
+ * （qoder/zcode/workbuddy/minimax 等）直传，服务端按启用插件的 manifest
+ * `platforms[]` 条目定行。
+ *
+ * 登录也按 kind 分派（哪一页、要不要链接）。额度插件不是平台上选的：它按
+ * `baseUrl`（api 行即默认协议的 base）对登记表里插件声明的地址自动匹配。
+ * 要验「额度那几段凭据」的用例把地址填成某个插件声明的地址（比如七牛的
+ * `https://api.qnaigc.com/v1`）—— 凭据栏里那几行由匹配结果说了算；对不上
+ * 任何插件的平台就是没有额度接口。
  */
 export async function seedPlatform(input: {
   id: string;
   label: string;
   kind: string;
   baseUrl?: string;
+  bases?: Record<string, string>;
+  defaultProtocol?: string;
 }): Promise<string> {
-  await adminRpc('AddPlatform', {
-    id: input.id,
-    label: input.label,
-    kind: input.kind,
-    baseUrl: input.baseUrl ?? 'https://probe.example/v1',
-  });
+  const baseUrl = input.baseUrl ?? 'https://probe.example/v1';
+  const legacyProtocol = LEGACY_KIND_PROTOCOL[input.kind];
+  if (input.bases) {
+    await adminRpc('AddPlatform', {
+      id: input.id,
+      label: input.label,
+      kind: legacyProtocol || input.kind === 'api' ? 'api' : input.kind,
+      baseUrl,
+      bases: input.bases,
+      defaultProtocol: input.defaultProtocol ?? Object.keys(input.bases)[0],
+    });
+  } else if (legacyProtocol) {
+    await adminRpc('AddPlatform', {
+      id: input.id,
+      label: input.label,
+      kind: 'api',
+      bases: { [legacyProtocol]: baseUrl },
+      defaultProtocol: input.defaultProtocol ?? legacyProtocol,
+    });
+  } else if (input.kind === 'api') {
+    await adminRpc('AddPlatform', {
+      id: input.id,
+      label: input.label,
+      kind: 'api',
+      bases: { chat: baseUrl },
+      defaultProtocol: input.defaultProtocol ?? 'chat',
+    });
+  } else {
+    await adminRpc('AddPlatform', {
+      id: input.id,
+      label: input.label,
+      kind: input.kind,
+      baseUrl,
+    });
+  }
   return input.id;
 }
-
 /** 七牛插件声明的规范推理地址：把平台地址填成它，额度插件就是七牛那一个。 */
 export const QINIU_BASE_URL = 'https://api.qnaigc.com/v1';
 
