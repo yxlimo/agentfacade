@@ -826,7 +826,6 @@ func (s *service) quotaFieldsOf(row store.ProviderRow) []quotaFieldDecl {
 	if s.deps.Plugins == nil || rowBase == "" {
 		return nil
 	}
-	}
 	for _, p := range s.deps.Plugins.List() {
 		q := p.Manifest.Quota
 		if q == nil {
