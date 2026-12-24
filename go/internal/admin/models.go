@@ -110,6 +110,8 @@ type catalogModel struct {
 	EffortOptions   []string
 	Credits         *float64
 	Billing         *billingShape
+	ModalitiesIn    []string
+	ModalitiesOut   []string
 }
 
 // billingShape is the loose billing carrier (TS ModelBilling): mode +
@@ -139,17 +141,18 @@ type billingShape struct {
 //
 // All backend faces (ListModels, ListUpstreams.models/modelCount, /health,
 // routing/seeding) must read THIS computed result, not raw platform row JSON.
-func (s *service) effectivePlatformCatalog(
+func (s *service) effectivePlatformCatalogMeta(
 	ctx context.Context,
 	st modelsStore,
 	plat store.PlatformRow,
 	accounts []store.ProviderRow,
-) ([]catalogModel, error) {
+) ([]catalogModel, int64, error) {
 	kind := strings.ToLower(strings.TrimSpace(plat.Kind))
 	if kind == "" && len(accounts) > 0 {
 		kind = s.credentialKindOf(accounts[0])
 	}
-	rowBase := dialectCatalogModels(parsePlatformModels(plat.Models))
+	parsed := parsePlatformModels(plat.Models)
+	rowBase := dialectCatalogModels(parsed)
 	base := rowBase
 	if kind != "" && s.isPluginKind(kind) && len(accounts) > 0 {
 		base = mergeModelCatalogs(rowBase, s.pluginCatalogModels(ctx, kind, accounts[0]))
@@ -164,10 +167,22 @@ func (s *service) effectivePlatformCatalog(
 		var err error
 		overrides, err = s.readOverrides(ctx, st, plat.RouteAddress)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 	}
-	return applyCatalogOverrides(base, overrides), nil
+	return applyCatalogOverrides(base, overrides), parsed.FetchedAt, nil
+}
+
+// effectivePlatformCatalog is effectivePlatformCatalogMeta without the
+// row fetched-at timestamp, for callers that only need the merged models
+func (s *service) effectivePlatformCatalog(
+	ctx context.Context,
+	st modelsStore,
+	plat store.PlatformRow,
+	accounts []store.ProviderRow,
+) ([]catalogModel, error) {
+	models, _, err := s.effectivePlatformCatalogMeta(ctx, st, plat, accounts)
+	return models, err
 }
 
 func catalogModelIDs(models []catalogModel) []string {
@@ -287,6 +302,8 @@ func (s *service) pluginCatalogModels(ctx context.Context, kind string, row stor
 		EffortOptions   []string      `json:"effortOptions"`
 		Billing         *billingShape `json:"billing"`
 		Credits         *float64      `json:"credits"`
+		ModalitiesIn    []string      `json:"modalitiesInput"`
+		ModalitiesOut   []string      `json:"modalitiesOutput"`
 	}
 	if err := json.Unmarshal(raw, &arr); err != nil {
 		return nil
@@ -305,6 +322,15 @@ func (s *service) pluginCatalogModels(ctx context.Context, kind string, row stor
 			MaxOutputTokens: m.MaxOutputTokens, Reasoning: m.Reasoning,
 			ToolCall: m.ToolCall, EffortOptions: append([]string(nil), m.EffortOptions...),
 			Billing: m.Billing, Credits: m.Credits,
+		}
+		if m.EffortOptions != nil && cm.EffortOptions == nil {
+			cm.EffortOptions = []string{}
+		}
+		if m.ModalitiesIn != nil {
+			cm.ModalitiesIn = append([]string{}, m.ModalitiesIn...)
+		}
+		if m.ModalitiesOut != nil {
+			cm.ModalitiesOut = append([]string{}, m.ModalitiesOut...)
 		}
 		out = append(out, cm)
 	}
@@ -348,11 +374,21 @@ func dialectCatalogModels(cat platformModelsJSON) []catalogModel {
 				m.ToolCall = &b
 			}
 			if v, ok := t["efforts"].([]any); ok {
+				// An empty list is a written trait, not an absent one: keep
+				// it non-nil so it still takes part in effort intersections
+				// instead of looking unreported
+				m.EffortOptions = []string{}
 				for _, e := range v {
 					if str, ok := e.(string); ok {
 						m.EffortOptions = append(m.EffortOptions, str)
 					}
 				}
+			}
+			if in, ok := traitListOf(t, "modalitiesInput"); ok {
+				m.ModalitiesIn = append([]string{}, in...)
+			}
+			if out, ok := traitListOf(t, "modalitiesOutput"); ok {
+				m.ModalitiesOut = append([]string{}, out...)
 			}
 			if v, ok := traitNumberVal(t["credits"]); ok {
 				f := v
@@ -649,7 +685,7 @@ func withOverrideCatalog(base catalogModel, o overrideFields) catalogModel {
 		m.ToolCall = &b
 	}
 	if arr, ok := o["effortOptions"].([]string); ok {
-		m.EffortOptions = append([]string(nil), arr...)
+		m.EffortOptions = append([]string{}, arr...)
 	}
 	if v, ok := o["credits"].(float64); ok {
 		f := v
@@ -684,7 +720,7 @@ func catalogFromOverride(o overrideFields, id string) catalogModel {
 		m.ToolCall = &b
 	}
 	if arr, ok := o["effortOptions"].([]string); ok {
-		m.EffortOptions = append([]string(nil), arr...)
+		m.EffortOptions = append([]string{}, arr...)
 	}
 	if v, ok := o["credits"].(float64); ok {
 		f := v

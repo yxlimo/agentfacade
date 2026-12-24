@@ -11,7 +11,9 @@
 // collapses it), modalities come whole from the first reporting target,
 // billing becomes the OpenAI cost shape and only an explicit token price is
 // emitted. Platform model overrides wrap the platform catalogue before the
-// merge (TS applyModelOverrides).
+// The effective catalog (effectivePlatformCatalogMeta) merges each target
+// platform's row traits, plugin models() hook, common traits and manual
+// overrides before the aggregate merge below reads them
 package admin
 
 import (
@@ -40,11 +42,6 @@ type AggregateCatalogEntry struct {
 	ModalitiesIn    []string
 	ModalitiesOut   []string
 	Cost            map[string]any // TS costOf(billing); nil = unknown/absent
-}
-
-// overrideLister is the optional store read face for platform_model_override.
-type overrideLister interface {
-	ListOverrides(ctx context.Context, platformID string) ([]store.OverrideRow, error)
 }
 
 // catalogKindRegistered mirrors TS kindOf(kind) registration: dialect kinds,
@@ -119,27 +116,35 @@ func (s *service) ListAggregateCatalog(ctx context.Context) []AggregateCatalogEn
 	for id, p := range platByID {
 		serving[id] = s.platformServing(ctx, p, byPlatformProvs[id])
 	}
-	overridesByPlat := map[string]map[string]overrideFields{}
-	if ol, ok := st.(overrideLister); ok {
-		for id := range platByID {
-			rows, oerr := ol.ListOverrides(ctx, id)
-			if oerr != nil {
-				slog.Warn("[CATALOG] 模型覆盖读不到（按平台不可用处理）", "platform", id, "error", oerr.Error())
-				serving[id] = false
-				continue
-			}
-			parsed := readOverrideRows(rows)
-			if len(parsed) == 0 {
-				continue
-			}
-			m := map[string]overrideFields{}
-			for _, o := range parsed {
-				if oid, _ := o["id"].(string); oid != "" {
-					m[strings.ToLower(oid)] = o
-				}
-			}
-			overridesByPlat[id] = m
+	// The merge reads each serving platform's effective catalog — the same
+	// computed result ListModels returns (row traits, plugin models() hook,
+	// common traits, then overrides) — so a plugin-kind platform with an
+	// empty row still contributes its hook traits instead of looking traitless
+	var ms modelsStore
+	if v, ok := st.(modelsStore); ok {
+		ms = v
+	}
+	catalogs := map[string][]catalogModel{}
+	fetchedAts := map[string]int64{}
+	for id, p := range platByID {
+		if !serving[id] {
+			continue
 		}
+		var acct []store.ProviderRow
+		for _, row := range byPlatformProvs[id] {
+			if row.Enabled {
+				acct = []store.ProviderRow{row}
+				break
+			}
+		}
+		computed, fetchedAt, cerr := s.effectivePlatformCatalogMeta(ctx, ms, p, acct)
+		if cerr != nil {
+			slog.Warn("[CATALOG] 模型覆盖读不到（按平台不可用处理）", "platform", id, "error", cerr.Error())
+			serving[id] = false
+			continue
+		}
+		catalogs[id] = computed
+		fetchedAts[id] = fetchedAt
 	}
 	graph := graphOf(models)
 	out := []AggregateCatalogEntry{}
@@ -147,32 +152,12 @@ func (s *service) ListAggregateCatalog(ctx context.Context) []AggregateCatalogEn
 		if !m.Enabled {
 			continue
 		}
-		if e, ok := aggregateEntryOf(m, serving, platByID, overridesByPlat, graph); ok {
+		if e, ok := aggregateEntryOf(m, serving, catalogs, fetchedAts, graph); ok {
 			out = append(out, e)
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
-}
-
-func traitsFor(traits map[string]modelTraits, model string) modelTraits {
-	if tr, ok := traits[model]; ok {
-		return tr
-	}
-	want := strings.ToLower(strings.TrimSpace(model))
-	for k, tr := range traits {
-		if strings.ToLower(strings.TrimSpace(k)) == want {
-			return tr
-		}
-	}
-	return nil
-}
-
-// overrideBillingOf keeps the aggregate-catalog seam on the same billing
-// conversion as the override surface: inferred modes and every price cell
-// (including cache retention) must agree between the two reads.
-func overrideBillingOf(o overrideFields) *billingShape {
-	return billingFromOverrideFields(o)
 }
 
 // costMapOf is TS costOf(billing): only token-priced billing with an explicit
@@ -202,10 +187,29 @@ func costMapOf(b *billingShape) map[string]any {
 	return map[string]any{"text": text}
 }
 
+// catalogModelFor finds one upstream model in a platform's effective
+// catalog: exact id first, then the trimmed case-folded match the loose
+// traits map used to get, so stored ids differing only in case still merge
+func catalogModelFor(models []catalogModel, upstream string) (catalogModel, bool) {
+	for _, cm := range models {
+		if cm.ID == upstream {
+			return cm, true
+		}
+	}
+	want := strings.ToLower(strings.TrimSpace(upstream))
+	for _, cm := range models {
+		if strings.ToLower(strings.TrimSpace(cm.ID)) == want {
+			return cm, true
+		}
+	}
+	return catalogModel{}, false
+}
+
 // aggregateEntryOf merges one model row over its reachable targets'
-// platform catalog traits (with platform_model_override merged in).
+// effective catalog facts (row traits, plugin models() hook, common
+// traits and overrides already merged by effectivePlatformCatalogMeta).
 // ok=false when no target is reachable (TS targets.length === 0).
-func aggregateEntryOf(m store.AggregateModelRow, serving map[string]bool, platByID map[string]store.PlatformRow, overridesByPlat map[string]map[string]overrideFields, graph map[string]store.AggregateModelRow) (AggregateCatalogEntry, bool) {
+func aggregateEntryOf(m store.AggregateModelRow, serving map[string]bool, catalogs map[string][]catalogModel, fetchedAts map[string]int64, graph map[string]store.AggregateModelRow) (AggregateCatalogEntry, bool) {
 	e := AggregateCatalogEntry{ID: m.ID, Display: m.DisplayName}
 	if e.Display == "" {
 		e.Display = m.ID
@@ -216,97 +220,57 @@ func aggregateEntryOf(m store.AggregateModelRow, serving map[string]bool, platBy
 	toolCallAll := true
 	modalitiesTaken := false
 	var billingChosen *billingShape
-	parsedCache := map[string]platformModelsJSON{}
 
 	for _, t := range leafTargetsOf(m, graph, map[string]bool{}) {
 		if !serving[t.Group] {
 			continue
 		}
-		plat, exists := platByID[t.Group]
-		if !exists {
-			continue
-		}
+		// OwnedBy and Created follow the first reachable target even when
+		// the effective catalog has no entry for its upstream model: the
+		// model still publishes, with the missing trait reading false
 		if e.OwnedBy == "" {
 			e.OwnedBy = t.Group
 		}
-		parsed, ok := parsedCache[t.Group]
-		if !ok {
-			parsed = parsePlatformModels(plat.Models)
-			parsedCache[t.Group] = parsed
-		}
 		if e.Created == 0 {
-			e.Created = parsed.FetchedAt / 1000
+			e.Created = fetchedAts[t.Group] / 1000
 		}
-		traits := traitsFor(parsed.Traits, t.UpstreamModel)
-		if traits != nil {
-			cp := modelTraits{}
-			for k, v := range traits {
-				cp[k] = v
-			}
-			traits = cp
-		} else {
-			traits = modelTraits{}
+		cm, found := catalogModelFor(catalogs[t.Group], t.UpstreamModel)
+		if !found {
+			toolCallAll = false
+			continue
 		}
-		if plat.TraitsFromCommon {
-			// 第 4 层共性表：只补前几层（行 traits/代码表）都没说的字段，
-			// 随后第 1 层人工 override 仍在下面最后覆盖。
-			applyCommonTraitsToTraits(traits, t.UpstreamModel)
+		if billingChosen == nil && cm.Billing != nil {
+			billingChosen = cm.Billing
 		}
-		var ov overrideFields
-		if om := overridesByPlat[t.Group]; om != nil {
-			ov = om[strings.ToLower(strings.TrimSpace(t.UpstreamModel))]
+		if cm.ContextWindow != nil && *cm.ContextWindow > 0 {
+			contexts = append(contexts, float64(*cm.ContextWindow))
 		}
-		if ov != nil {
-			for _, k := range []string{"contextWindow", "maxOutputTokens", "reasoning", "toolCall", "effortOptions"} {
-				if v, ok := ov[k]; ok {
-					if k == "effortOptions" {
-						traits["efforts"] = v
-					} else {
-						traits[k] = v
-					}
-				}
-			}
-			if ob := overrideBillingOf(ov); ob != nil && billingChosen == nil {
-				billingChosen = ob
-			}
+		if cm.MaxOutputTokens != nil && *cm.MaxOutputTokens > 0 {
+			outputs = append(outputs, float64(*cm.MaxOutputTokens))
 		}
-		if billingChosen == nil && traits["billing"] != nil {
-			if b := billingFromTraits(traits); b != nil {
-				billingChosen = b
-			}
-		}
-		if v, ok := traitNumOf(traits, "contextWindow"); ok && v > 0 {
-			contexts = append(contexts, v)
-		}
-		if v, ok := traitNumOf(traits, "maxOutputTokens"); ok && v > 0 {
-			outputs = append(outputs, v)
-		}
-		if v, ok := traitBoolOf(traits, "reasoning"); ok && v {
+		if cm.Reasoning != nil && *cm.Reasoning {
 			reasoningAny = true
 		}
 		// TS found.every(m => m.toolCall): a missing trait is falsy, so
 		// all-of only stays true when every reachable target reports it.
-		if v, ok := traitBoolOf(traits, "toolCall"); !ok || !v {
+		if cm.ToolCall == nil || !*cm.ToolCall {
 			toolCallAll = false
 		}
-		// TS efforts filter: any reporting target's list (including an empty
-		// list) takes part in the intersection.
-		if v, ok := traitListOf(traits, "efforts"); ok {
-			effortLists = append(effortLists, v)
+		// TS efforts filter: any reporting target's list (including an
+		// empty list) takes part in the intersection. A non-nil list is
+		// the effective catalog's "reported" marker here.
+		if cm.EffortOptions != nil {
+			effortLists = append(effortLists, cm.EffortOptions)
 		}
-		// TS modalities: the first target that reported a modalities object
-		// supplies the whole object.
-		if !modalitiesTaken {
-			in, hasIn := traitListOf(traits, "modalitiesInput")
-			out, hasOut := traitListOf(traits, "modalitiesOutput")
-			if hasIn || hasOut {
-				modalitiesTaken = true
-				if hasIn && len(in) > 0 {
-					e.ModalitiesIn = in
-				}
-				if hasOut && len(out) > 0 {
-					e.ModalitiesOut = out
-				}
+		// TS modalities: the first target that reported a modalities
+		// object supplies the whole object.
+		if !modalitiesTaken && (cm.ModalitiesIn != nil || cm.ModalitiesOut != nil) {
+			modalitiesTaken = true
+			if len(cm.ModalitiesIn) > 0 {
+				e.ModalitiesIn = cm.ModalitiesIn
+			}
+			if len(cm.ModalitiesOut) > 0 {
+				e.ModalitiesOut = cm.ModalitiesOut
 			}
 		}
 	}
@@ -337,23 +301,6 @@ func aggregateEntryOf(m store.AggregateModelRow, serving map[string]bool, platBy
 	}
 	e.Efforts = publishedEfforts(m.Reasoning, m.EffortOptions, commonEfforts(effortLists))
 	return e, true
-}
-
-func traitNumOf(t modelTraits, key string) (float64, bool) {
-	switch n := t[key].(type) {
-	case float64:
-		return n, true
-	case int64:
-		return float64(n), true
-	case int:
-		return float64(n), true
-	}
-	return 0, false
-}
-
-func traitBoolOf(t modelTraits, key string) (bool, bool) {
-	v, ok := t[key].(bool)
-	return v, ok
 }
 
 func traitListOf(t modelTraits, key string) ([]string, bool) {
