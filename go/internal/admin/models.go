@@ -49,24 +49,25 @@ import (
 // ── machine codes ──
 
 const (
-	codeModelNotGiven         = "MODEL_NOT_GIVEN"              // InvalidArgument
-	codeModelIDMissing        = "MODEL_ID_MISSING"             // InvalidArgument
-	codeModelIDDuplicate      = "MODEL_ID_DUPLICATE"           // InvalidArgument
-	codeModelHasNoTarget      = "MODEL_HAS_NO_TARGET"          // InvalidArgument
-	codeModelMissingUpstream  = "MODEL_MISSING_UPSTREAM"       // InvalidArgument
-	codeModelDuplicateTarget  = "MODEL_DUPLICATE_TARGET"       // InvalidArgument
-	codeModelNumberInvalid    = "MODEL_NUMBER_INVALID"         // InvalidArgument
-	codeModelNumberOutOfRange = "MODEL_NUMBER_OUT_OF_RANGE"    // InvalidArgument
-	codeModelCreditsInvalid   = "MODEL_CREDITS_INVALID"        // InvalidArgument
-	codeModelBillingInvalid   = "MODEL_BILLING_INVALID"        // InvalidArgument
-	codeOverrideListInvalid   = "MODEL_OVERRIDE_LIST_INVALID"  // InvalidArgument
-	codeOverrideEntryInvalid  = "MODEL_OVERRIDE_ENTRY_INVALID" // InvalidArgument
-	codeOverrideWriteFailed   = "MODEL_OVERRIDE_WRITE_FAILED"  // Internal
-	codeOverrideNotFound      = "MODEL_OVERRIDE_NOT_FOUND"     // NotFound
-	codeModelScheduleInvalid  = "MODEL_SCHEDULE_INVALID"       // InvalidArgument
-	codeModelNestedInvalid    = "MODEL_NESTED_INVALID"         // InvalidArgument
-	codeModelNestedCycle      = "MODEL_NESTED_CYCLE"           // InvalidArgument
-	codeModelNestedTooDeep    = "MODEL_NESTED_TOO_DEEP"        // InvalidArgument
+	codeModelNotGiven                = "MODEL_NOT_GIVEN"                 // InvalidArgument
+	codeModelIDMissing               = "MODEL_ID_MISSING"                // InvalidArgument
+	codeModelIDDuplicate             = "MODEL_ID_DUPLICATE"              // InvalidArgument
+	codeModelHasNoTarget             = "MODEL_HAS_NO_TARGET"             // InvalidArgument
+	codeModelMissingUpstream         = "MODEL_MISSING_UPSTREAM"          // InvalidArgument
+	codeModelDuplicateTarget         = "MODEL_DUPLICATE_TARGET"          // InvalidArgument
+	codeModelNumberInvalid           = "MODEL_NUMBER_INVALID"            // InvalidArgument
+	codeModelNumberOutOfRange        = "MODEL_NUMBER_OUT_OF_RANGE"       // InvalidArgument
+	codeModelCreditsInvalid          = "MODEL_CREDITS_INVALID"           // InvalidArgument
+	codeModelBillingInvalid          = "MODEL_BILLING_INVALID"           // InvalidArgument
+	codeOverrideListInvalid          = "MODEL_OVERRIDE_LIST_INVALID"     // InvalidArgument
+	codeOverrideEntryInvalid         = "MODEL_OVERRIDE_ENTRY_INVALID"    // InvalidArgument
+	codeModelOverrideProtocolInvalid = "MODEL_OVERRIDE_PROTOCOL_INVALID" // InvalidArgument
+	codeOverrideWriteFailed          = "MODEL_OVERRIDE_WRITE_FAILED"     // Internal
+	codeOverrideNotFound             = "MODEL_OVERRIDE_NOT_FOUND"        // NotFound
+	codeModelScheduleInvalid         = "MODEL_SCHEDULE_INVALID"          // InvalidArgument
+	codeModelNestedInvalid           = "MODEL_NESTED_INVALID"            // InvalidArgument
+	codeModelNestedCycle             = "MODEL_NESTED_CYCLE"              // InvalidArgument
+	codeModelNestedTooDeep           = "MODEL_NESTED_TOO_DEEP"           // InvalidArgument
 )
 
 const int32Max = 2147483647
@@ -503,6 +504,9 @@ func readOverrideRow(id, data string) overrideFields {
 	if v := text("displayName"); v != "" {
 		out["displayName"] = v
 	}
+	if v := text("protocol"); v != "" {
+		out["protocol"] = v
+	}
 	if has("contextWindow") {
 		if v, ok := raw["contextWindow"].(float64); ok {
 			out["contextWindow"] = v
@@ -559,6 +563,11 @@ func cleanOverrideRow(row overrideFields) overrideFields {
 	out := overrideFields{"id": row["id"]}
 	if v, ok := row["displayName"].(string); ok && strings.TrimSpace(v) != "" {
 		out["displayName"] = strings.TrimSpace(v)
+	}
+	// An empty or blank protocol means follow the platform default, so it
+	// must not be written into the row at all
+	if v, ok := row["protocol"].(string); ok && strings.TrimSpace(v) != "" {
+		out["protocol"] = strings.TrimSpace(v)
 	}
 	for _, k := range []string{"contextWindow", "maxOutputTokens", "reasoning", "toolCall", "effortOptions", "credits"} {
 		if v, ok := row[k]; ok {
@@ -776,7 +785,7 @@ func billingFromOverrideFields(o overrideFields) *billingShape {
 
 // ── checkRow validation (model-overrides.ts) ──
 
-func checkOverrideRow(position int, row overrideFields, seen map[string]int) (overrideFields, error) {
+func checkOverrideRow(position int, row overrideFields, seen map[string]int, bases map[string]string) (overrideFields, error) {
 	written, _ := row["id"].(string)
 	modelID := strings.TrimSpace(written)
 	if written == "" {
@@ -810,6 +819,26 @@ func checkOverrideRow(position int, row overrideFields, seen map[string]int) (ov
 		if !ok || f < 0 {
 			return nil, modelErr(codeModelCreditsInvalid, connect.CodeInvalidArgument,
 				fmt.Sprintf("entry %d credits is not a non-negative number: %v", position, v))
+		}
+	}
+	// A written protocol must name a base the platform actually serves,
+	// otherwise resolution would silently fall back to the platform
+	// default and the override would look applied while doing nothing
+	if v, present := row["protocol"]; present {
+		proto, isText := v.(string)
+		if !isText {
+			return nil, modelErr(codeModelOverrideProtocolInvalid, connect.CodeInvalidArgument,
+				fmt.Sprintf("entry %d protocol is not text: %v", position, v))
+		}
+		if proto = strings.TrimSpace(proto); proto != "" {
+			if len(bases) == 0 {
+				return nil, modelErr(codeModelOverrideProtocolInvalid, connect.CodeInvalidArgument,
+					fmt.Sprintf("entry %d protocol %q cannot be honored: the platform has no protocol bases", position, proto))
+			}
+			if _, ok := bases[proto]; !ok {
+				return nil, modelErr(codeModelOverrideProtocolInvalid, connect.CodeInvalidArgument,
+					fmt.Sprintf("entry %d protocol %q is not one of the platform bases", position, proto))
+			}
 		}
 	}
 	if problem := billingOverrideProblem(row); problem != "" {
@@ -906,6 +935,9 @@ func overrideMessageToRow(msg *adminv1.ModelOverride) overrideFields {
 	if msg.BillingMultiplier != nil {
 		row["billingMultiplier"] = *msg.BillingMultiplier
 	}
+	if msg.Protocol != nil {
+		row["protocol"] = *msg.Protocol
+	}
 	return row
 }
 
@@ -956,6 +988,9 @@ func overrideRowToMessage(row overrideFields) *adminv1.ModelOverride {
 	}
 	if v, ok := row["billingMultiplier"].(float64); ok {
 		out.BillingMultiplier = &v
+	}
+	if v, ok := row["protocol"].(string); ok {
+		out.Protocol = &v
 	}
 	return out
 }
@@ -2006,18 +2041,27 @@ func (s *service) SetModelOverrides(
 	if platformID == "" {
 		return nil, modelErr(codePlatformIDMissing, connect.CodeInvalidArgument, "platform id is empty")
 	}
-	if _, found, err := st.GetPlatformFull(ctx, platformID); err != nil {
+	plat, found, err := st.GetPlatformFull(ctx, platformID)
+	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
-	} else if !found {
+	}
+	if !found {
 		if _, ok := s.manifestForPlatform(platformID); !ok {
 			return nil, modelErr(codePlatformNotFound, connect.CodeNotFound,
 				fmt.Sprintf("no platform %s", platformID))
 		}
 	}
+	// A manifest platform has no platform row and therefore no bases, so a
+	// written protocol there is rejected by checkOverrideRow just like a
+	// platform row whose bases are empty
+	bases := map[string]string{}
+	for proto := range plat.Bases {
+		bases[strings.TrimSpace(proto)] = plat.Bases[proto]
+	}
 	seen := map[string]int{}
 	rows := make([]store.OverrideRow, 0, len(req.Msg.GetOverrides()))
 	for i, msg := range req.Msg.GetOverrides() {
-		cleaned, err := checkOverrideRow(i+1, overrideMessageToRow(msg), seen)
+		cleaned, err := checkOverrideRow(i+1, overrideMessageToRow(msg), seen, bases)
 		if err != nil {
 			return nil, err
 		}
