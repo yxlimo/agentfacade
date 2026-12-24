@@ -521,7 +521,11 @@ test('双 base 路由：模型覆盖决定协议/base，默认协议兜底；删
     const respBefore = respUp.hits.length;
     const msgBefore = msgUp.hits.length;
     await adminRpc('UpdatePlatform', { primaryId, label, enabled: false });
-    expect((await upstreamById(platform))?.platformEnabled).toBe(false);
+    const disabledRow = await upstreamById(platform);
+    expect(disabledRow).toBeTruthy();
+    // proto3 默认 false 在 adminRpc 原始 JSON 里会被省略：停用后字段为 undefined，
+    // 与显式 false 等价；行必须存在（toBeTruthy 在前），缺行不能靠 ?? false 假绿。
+    expect(disabledRow?.platformEnabled ?? false).toBe(false);
     const disabledAnswer = await clientChat({ model: 'e2e-proto-a', content: 'say ok' });
     expect(disabledAnswer.status).not.toBe(200);
     expect(respUp.hits.length).toBe(respBefore);

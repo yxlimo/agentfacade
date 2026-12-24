@@ -23,19 +23,18 @@
 `export const manifest` 至少包含：
 
 | 字段 | 说明 |
+| 字段 | 说明 |
 | --- | --- |
-| `id` | 插件唯一 id，与目录名/平台绑定一致 |
+| `id` | 插件唯一 id |
 | `api` | 插件 API 版本（当前 `^1`） |
 | `version` | 插件自己的版本号；缺失会加载失败 |
-| `label` | 面板显示名 |
-| `kind` | 方言/类型标识，可空；不要与别的插件重名 |
-| `login` | 登录方式：`device` / `browser` / `password` / `token` / `code` 等；无登录就不导出 `loginFlow` |
-| `regions` / `policies` | 可选；区域与策略（`single` / `fallback` / `expiry_first` / `balance`） |
-| `defaultBaseUrl` / `allowedHosts` | 默认基址与出站主机白名单 |
+| `label` | 插件显示名 |
+| `platforms` | 平台注册数组：每个条目 `{kind,label,login?,inferWith?,policies?,defaultBaseUrl?,allowedHosts?}`，一个条目注册一种可选平台 kind；`kind` 全局唯一、不得为保留的 `api`，条目没有 `region` 字段 |
+| `mcps` | MCP transform 注册数组：`{id,label,allowedHosts?}`，`id` 全局唯一 |
+| `webProviders` | 搜索 provider 注册数组：`{id,label,allowedHosts?}`，`id` 全局唯一；同时导出 `webSearch.search(host, ctx)` |
 | `configGroups` | 设置面板里的配置项分组 |
 | `configFields` | 插件自有配置项声明（`{key,label,type,secret,fallback?}`）；声明后 `host.config.get` 只放行其中非 secret 键，secret 字段仅由宿主按 `auth` 注入出站请求 |
 | `auth` | 出站密钥注入规则（`{field,in,name,prefix?}`）：`in=header|query|body`，`field` 必须是已声明的 secret `configField`，只对命中 `allowedHosts` 的请求生效 |
-| `webSearch` | 搜索 provider 身份 `{id,label}`；同时导出 `webSearch.search(host, ctx)` 时注册 `PLUGIN_CAPABILITY_WEB_SEARCH` |
 | `quota` | 开放平台额度插件登记：`{id, baseUrls, label, fields?}`；依赖本地推导额度的平台（如 minimax 类 `health`）不需要 |
 
 钩子按导出名发现：`forward` / `forwardStream`（FORWARD）、`quotaProbe` 或 `health`
@@ -55,6 +54,7 @@ host.oauth.pkce() / discoverProtectedResource(opts) / discoverAuthorizationServe
   / deviceAuthorize(opts) / deviceAccessToken(opts) -> Promise<...>
 host.store.get(key) / host.store.set(key, value) -> Promise<json|null|value>
 host.config.get(key) -> json|null
+host.platform() -> {platformId, kind, label, baseUrl, allowedHosts} | null
 host.log.debug/info/warn/error(msg, ...fields)
 host.now() -> epoch ms
 host.sleep(ms) -> Promise<void>   // 唯一等待原语，受当前调用 deadline 约束
@@ -102,7 +102,6 @@ host.crypto.randomBytes(n) -> base64url（n 字节）
   "id": "同 accountId",
   "platform": "平台行 platform",
   "kind": "平台 kind",
-  "region": "地区（无则空串）",
   "loginId": "本次登录的 LoginSession.login_id",
   "ticket": { "begin 返回的 state 映射": "..." }
 }
@@ -121,12 +120,18 @@ host.crypto.randomBytes(n) -> base64url（n 字节）
   输出 cookie、token、密码片段。
 ## 4.1 搜索 provider 钩子 `webSearch`
 
-声明 `manifest.webSearch: {id, label}` 并导出 `webSearch: { search(host, ctx) }` 的插件
+在 `manifest.webProviders` 中声明条目并导出 `webSearch: { search(host, ctx) }` 的插件
 注册为搜索 provider（能力 `PLUGIN_CAPABILITY_WEB_SEARCH`）。`host` 是宿主对象，`ctx` 为
 `{query, numResults, includeContent, recencyFilter, domainFilter, category, objective, model}`；
 返回值规范化为 `{answer?, results: [{title, url, snippet, content?}]}`。插件不直接读取自身
 secret 字段，出站请求的密钥由宿主按 `manifest.auth` 注入；`allowedHosts` 同时约束可请求主机
 与可注入主机。
+
+一个插件可以同时在 `platforms[]`、`mcps[]`、`webProviders[]` 各注册多项；平台行通过
+`plugin_id` 归属到插件，同一插件的不同平台行是独立行、独立启停、独立运行时池。平台相关
+钩子用 `host.platform()` 读取当前绑定行：`{platformId, kind, label, baseUrl, allowedHosts}`
+（未绑定平台时为 `null`）；`kind` 来自当前行所选 manifest `platforms[]` 条目，宿主不注入
+region 或账号类型语义。
 
 
 ## 5. `quotaProbe` 与额度视图
