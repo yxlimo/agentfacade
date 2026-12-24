@@ -313,7 +313,7 @@ type fakeModelsPlugins struct {
 
 func (f *fakeModelsPlugins) List() []pluginrt.Plugin {
 	return []pluginrt.Plugin{{
-		Manifest: pluginrt.Manifest{ID: "plat-1", Kind: "plat-1"},
+		Manifest: pluginrt.Manifest{ID: "plat-1", Platforms: []pluginrt.PlatformEntry{{Kind: "plat-1"}}},
 		State:    pluginrt.StateActive,
 	}}
 }

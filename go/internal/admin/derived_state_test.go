@@ -108,7 +108,7 @@ func TestLogoutDeleteClearDerivedCaches(t *testing.T) {
 
 func TestQuotaRefreshPerAccountPanicKeepsOthersCommit(t *testing.T) {
 	st, ctx := openHealthTestStore(t)
-	seedSnapPlatform(t, st, ctx, "snap", "openai", "https://snap.example/v1")
+	seedSnapPlatform(t, st, ctx, "snap", "api", "https://snap.example/v1")
 	addSnapAccount(t, st, ctx, "bad", "snap")
 	addSnapAccount(t, st, ctx, "good", "snap")
 	fake := &snapTestPlugins{id: "plug-panic", bases: []string{"https://snap.example/v1"}}
@@ -134,10 +134,10 @@ func TestQuotaRefreshPerAccountPanicKeepsOthersCommit(t *testing.T) {
 	})
 	svc.RefreshAllQuotas(ctx)
 
-	if _, ok := svc.HealthAccountSnapshot(ctx, "openai", "bad"); ok {
+	if _, ok := svc.HealthAccountSnapshot(ctx, "api", "bad"); ok {
 		t.Fatal("panicking account must be skipped (no snapshot row)")
 	}
-	if got := snapRowOf(t, svc, ctx, "openai", "good")["message"]; got != "r2-good" {
+	if got := snapRowOf(t, svc, ctx, "api", "good")["message"]; got != "r2-good" {
 		t.Fatalf("other account snapshot = %v, want r2-good", got)
 	}
 	if probe := quotaProbeOf(ctx, st, "bad"); probe != nil {
@@ -168,7 +168,7 @@ func (p *panicListPlatformsStore) ListPlatforms(ctx context.Context) ([]store.Pl
 
 func TestQuotaRefreshWholeRoundPanicKeepsSnapshotAndCache(t *testing.T) {
 	st, ctx := openHealthTestStore(t)
-	seedSnapPlatform(t, st, ctx, "snap", "openai", "https://snap.example/v1")
+	seedSnapPlatform(t, st, ctx, "snap", "api", "https://snap.example/v1")
 	addSnapAccount(t, st, ctx, "a1", "snap")
 	wrap := &panicListPlatformsStore{Store: st}
 	fake := &snapTestPlugins{id: "plug-round-panic", bases: []string{"https://snap.example/v1"}}
@@ -190,7 +190,7 @@ func TestQuotaRefreshWholeRoundPanicKeepsSnapshotAndCache(t *testing.T) {
 	wrap.panicList = true
 	svc.RefreshAllQuotas(ctx)
 
-	if got := snapRowOf(t, svc, ctx, "openai", "a1")["message"]; got != "r1-a1" {
+	if got := snapRowOf(t, svc, ctx, "api", "a1")["message"]; got != "r1-a1" {
 		t.Fatalf("after whole-round panic snapshot = %v, want r1-a1", got)
 	}
 	if probe := quotaProbeOf(ctx, st, "a1"); probe == nil || probe.Message != "r1-a1" {
@@ -207,7 +207,7 @@ func TestQuotaRefreshWholeRoundPanicKeepsSnapshotAndCache(t *testing.T) {
 
 func TestQuotaRefreshCacheWrittenOnlyAfterCommit(t *testing.T) {
 	st, ctx := openHealthTestStore(t)
-	seedSnapPlatform(t, st, ctx, "snap", "openai", "https://snap.example/v1")
+	seedSnapPlatform(t, st, ctx, "snap", "api", "https://snap.example/v1")
 	addSnapAccount(t, st, ctx, "fast", "snap")
 	addSnapAccount(t, st, ctx, "slow", "snap")
 	fake := &snapTestPlugins{id: "plug-atomic", bases: []string{"https://snap.example/v1"}}
@@ -243,7 +243,7 @@ func TestQuotaRefreshCacheWrittenOnlyAfterCommit(t *testing.T) {
 	// fast already answered while slow is still in flight: its new cache row
 	// must not be written until the whole round commits its snapshot.
 	time.Sleep(100 * time.Millisecond)
-	if got := snapRowOf(t, svc, ctx, "openai", "fast")["message"]; got != "r1-fast" {
+	if got := snapRowOf(t, svc, ctx, "api", "fast")["message"]; got != "r1-fast" {
 		t.Fatalf("in-flight snapshot fast = %v, want r1-fast", got)
 	}
 	if probe := quotaProbeOf(ctx, st, "fast"); probe == nil || probe.Message != "r1-fast" {
@@ -252,7 +252,7 @@ func TestQuotaRefreshCacheWrittenOnlyAfterCommit(t *testing.T) {
 	close(slowRelease)
 	waitSnapDone(t, done)
 	for _, id := range []string{"fast", "slow"} {
-		if got := snapRowOf(t, svc, ctx, "openai", id)["message"]; got != "r2-"+id {
+		if got := snapRowOf(t, svc, ctx, "api", id)["message"]; got != "r2-"+id {
 			t.Fatalf("after commit %s snapshot = %v, want r2-%s", id, got, id)
 		}
 		if probe := quotaProbeOf(ctx, st, id); probe == nil || probe.Message != "r2-"+id {

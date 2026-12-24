@@ -55,7 +55,7 @@ export async function quotaProbe(accountRef) {
   return {
     state: "ok",
     message: "资源包：1 项",
-    message: "资源包：1 项",
+    message: "资源包：1 项 base=" + lastBaseUrl,
     recoverAt: null,
     views: [
       {
@@ -157,7 +157,7 @@ func quotaRowOf(t *testing.T, quotas []*adminv1.UpstreamQuota, accountID string)
 }
 
 func TestQuotaRefreshWritesSnapshot(t *testing.T) {
-	svc, host, st := setupQuotaRefresh(t)
+	svc, _, st := setupQuotaRefresh(t)
 	ctx := context.Background()
 
 	svc.RefreshAllQuotas(ctx)
@@ -184,16 +184,11 @@ func TestQuotaRefreshWritesSnapshot(t *testing.T) {
 	if probe := quotaProbeOf(ctx, st, "acct-noplugin"); probe != nil {
 		t.Fatalf("对不上插件的账号不该有快照：%+v", probe)
 	}
-	raw, err := host.Call(ctx, "testquota", "lastBaseUrlValue", nil)
-	if err != nil {
-		t.Fatalf("lastBaseUrlValue: %v", err)
-	}
-	var gotBase string
-	if err := json.Unmarshal(raw, &gotBase); err != nil {
-		t.Fatalf("decode lastBaseUrlValue %q: %v", string(raw), err)
-	}
-	if gotBase != "https://testquota.example/v1" {
-		t.Fatalf("quotaProbe accountRef.baseUrl = %q, want platform base_url", gotBase)
+	// The probe reply carries the baseUrl the plugin was handed: module
+	// state no longer crosses pooled runtimes (platform-bucketed pools),
+	// so the reply is the only reliable witness.
+	if !strings.Contains(probe.Message, "base=https://testquota.example/v1") {
+		t.Fatalf("quotaProbe accountRef.baseUrl not in reply message: %q", probe.Message)
 	}
 }
 

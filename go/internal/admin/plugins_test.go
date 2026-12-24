@@ -40,28 +40,28 @@ type synthPluginSpec struct {
 func (s synthPluginSpec) source() string {
 	m := map[string]any{"id": s.ID, "api": "^1"}
 	if s.Kind != "" {
-		m["kind"] = s.Kind
-	}
-	if s.Label != "" {
-		m["label"] = s.Label
-	}
-	if s.Login != "" {
-		m["login"] = s.Login
-	}
-	if s.InferWith != "" {
-		m["inferWith"] = s.InferWith
-	}
-	if s.DefaultBaseURL != "" {
-		m["defaultBaseUrl"] = s.DefaultBaseURL
-	}
-	if len(s.Regions) > 0 {
-		m["regions"] = s.Regions
-	}
-	if len(s.Policies) > 0 {
-		m["policies"] = s.Policies
-	}
-	if len(s.AllowedHosts) > 0 {
-		m["allowedHosts"] = s.AllowedHosts
+		// The spec's flat kind/label/login fields now land on the single
+		// platform entry; regions left the taxonomy and are not emitted.
+		entry := map[string]any{"kind": s.Kind}
+		if s.Label != "" {
+			entry["label"] = s.Label
+		}
+		if s.Login != "" {
+			entry["login"] = s.Login
+		}
+		if s.InferWith != "" {
+			entry["inferWith"] = s.InferWith
+		}
+		if s.DefaultBaseURL != "" {
+			entry["defaultBaseUrl"] = s.DefaultBaseURL
+		}
+		if len(s.Policies) > 0 {
+			entry["policies"] = s.Policies
+		}
+		if len(s.AllowedHosts) > 0 {
+			entry["allowedHosts"] = s.AllowedHosts
+		}
+		m["platforms"] = []any{entry}
 	}
 	if s.Quota != nil {
 		m["quota"] = s.Quota

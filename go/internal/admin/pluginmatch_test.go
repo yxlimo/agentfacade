@@ -33,7 +33,7 @@ func insertOpenRow(t *testing.T, st *store.Store, id, baseURL string) store.Plat
 	now := time.Now()
 	row := store.PlatformRow{
 		RouteAddress: id, Label: id, BaseURL: baseURL, Models: emptyModelsJSON(),
-		TraitsFromCommon: true, Kind: "openai", Region: "",
+		TraitsFromCommon: true, Kind: "openai",
 		Headers: "[]", CreatedAt: now, UpdatedAt: now,
 	}
 	if err := st.InsertPlatform(context.Background(), row); err != nil {
@@ -301,11 +301,11 @@ func TestMatchPlatformPluginsBothFaces(t *testing.T) {
 	lister := stubLister{
 		plugins: []pluginrt.Plugin{
 			{Manifest: pluginrt.Manifest{
-				ID: "synth-quota", DefaultBaseURL: synthQuotaBase,
+				ID: "synth-quota",
 				Quota: &pluginrt.QuotaManifest{ID: "synth-quota-console", BaseURLs: []string{synthQuotaBase}},
 			}},
 			{Manifest: pluginrt.Manifest{
-				ID: "synth-dialect", Kind: "synthdialect", DefaultBaseURL: synthDialectBase,
+				ID: "synth-dialect", Platforms: []pluginrt.PlatformEntry{{Kind: "synthdialect", DefaultBaseURL: synthDialectBase}},
 			}},
 		},
 		caps: map[string][]pluginrt.Capability{

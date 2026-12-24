@@ -151,7 +151,7 @@ func TestHealthCredentialOfAuthLogWarningAndExpiry(t *testing.T) {
 	st, ctx := openHealthTestStore(t)
 	seedHealthPlatform(t, st, ctx, "acme", "openai", "a1", true, "")
 	svc := NewService(Server{Providers: failingSecretStore{st}, Plugins: syntheticPluginLister(t)})
-	cFail, ok := svc.HealthCredentialOf(ctx, store.ProviderRow{ID: "a1", Platform: "acme", Kind: "openai"})
+	cFail, ok := svc.HealthCredentialOf(ctx, store.ProviderRow{ID: "a1", Platform: "acme", Kind: "api"})
 	if ok {
 		t.Fatal("failed credential read must be ok=false (TS credentialVerdictOf unknown)")
 	}
@@ -250,7 +250,7 @@ func TestHealthCredentialOfAuthLogWarningAndExpiry(t *testing.T) {
 	if err := stA.SetSecret(ctxA, "key:provider:o1:key", "api_key", `{"apiKey":"sk-test-not-real-open-0123456789"}`); err != nil { // privacy:allow — 编造的样例
 		t.Fatalf("set api key: %v", err)
 	}
-	cA, _ := NewService(Server{Providers: stA, Plugins: syntheticPluginLister(t)}).HealthCredentialOf(ctxA, store.ProviderRow{ID: "o1", Platform: "open", Kind: "openai"})
+	cA, _ := NewService(Server{Providers: stA, Plugins: syntheticPluginLister(t)}).HealthCredentialOf(ctxA, store.ProviderRow{ID: "o1", Platform: "open", Kind: "api"})
 	if cA.Status != 5 || cA.Warning {
 		t.Fatalf("api_key: status/warning = %d/%v, want 5/false", cA.Status, cA.Warning)
 	}

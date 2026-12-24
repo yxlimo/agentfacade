@@ -142,7 +142,7 @@ func waitSnapDone(t *testing.T, done <-chan struct{}) {
 
 func TestHealthSnapshotFullRoundAtomicAndMissing(t *testing.T) {
 	st, ctx := openHealthTestStore(t)
-	seedSnapPlatform(t, st, ctx, "snap", "openai", "https://snap.example/v1")
+	seedSnapPlatform(t, st, ctx, "snap", "api", "https://snap.example/v1")
 	addSnapAccount(t, st, ctx, "a1", "snap")
 	addSnapAccount(t, st, ctx, "a2", "snap")
 	fake := &snapTestPlugins{id: "plug-snap", bases: []string{"https://snap.example/v1"}}
@@ -157,10 +157,10 @@ func TestHealthSnapshotFullRoundAtomicAndMissing(t *testing.T) {
 		return fmt.Sprintf(`{"state":"ok","message":"r1-%s","views":[]}`, id), nil
 	})
 	svc.RefreshAllQuotas(ctx)
-	if got := snapRowOf(t, svc, ctx, "openai", "a1")["message"]; got != "r1-a1" {
+	if got := snapRowOf(t, svc, ctx, "api", "a1")["message"]; got != "r1-a1" {
 		t.Fatalf("round1 a1 message = %v", got)
 	}
-	if got := snapRowOf(t, svc, ctx, "openai", "a2")["message"]; got != "r1-a2" {
+	if got := snapRowOf(t, svc, ctx, "api", "a2")["message"]; got != "r1-a2" {
 		t.Fatalf("round1 a2 message = %v", got)
 	}
 	at1, refreshing := svc.HealthSnapshotMeta(ctx)
@@ -197,10 +197,10 @@ func TestHealthSnapshotFullRoundAtomicAndMissing(t *testing.T) {
 	if atMid != at1 {
 		t.Fatalf("during full round at = %d, want previous round at %d", atMid, at1)
 	}
-	if got := snapRowOf(t, svc, ctx, "openai", "a1")["message"]; got != "r1-a1" {
+	if got := snapRowOf(t, svc, ctx, "api", "a1")["message"]; got != "r1-a1" {
 		t.Fatalf("during round2 a1 message = %v, want round1 value (no half-updated snapshot)", got)
 	}
-	if got := snapRowOf(t, svc, ctx, "openai", "a2")["message"]; got != "r1-a2" {
+	if got := snapRowOf(t, svc, ctx, "api", "a2")["message"]; got != "r1-a2" {
 		t.Fatalf("during round2 a2 message = %v, want round1 value (no premature null)", got)
 	}
 	close(release)
@@ -213,7 +213,7 @@ func TestHealthSnapshotFullRoundAtomicAndMissing(t *testing.T) {
 	if at2 <= at1 {
 		t.Fatalf("after round2 at = %d, want > %d", at2, at1)
 	}
-	if got := snapRowOf(t, svc, ctx, "openai", "a1")["message"]; got != "r2-a1" {
+	if got := snapRowOf(t, svc, ctx, "api", "a1")["message"]; got != "r2-a1" {
 		t.Fatalf("round2 a1 message = %v", got)
 	}
 
@@ -227,10 +227,10 @@ func TestHealthSnapshotFullRoundAtomicAndMissing(t *testing.T) {
 		return fmt.Sprintf(`{"state":"ok","message":"r3-%s","views":[]}`, id), nil
 	})
 	svc.RefreshAllQuotas(ctx)
-	if got := snapRowOf(t, svc, ctx, "openai", "a1")["message"]; got != "r3-a1" {
+	if got := snapRowOf(t, svc, ctx, "api", "a1")["message"]; got != "r3-a1" {
 		t.Fatalf("round3 a1 message = %v", got)
 	}
-	if _, ok := svc.HealthAccountSnapshot(ctx, "openai", "a2"); ok {
+	if _, ok := svc.HealthAccountSnapshot(ctx, "api", "a2"); ok {
 		t.Fatal("a2 must be absent after full round that did not get a row for it")
 	}
 	at3, _ := svc.HealthSnapshotMeta(ctx)
@@ -246,10 +246,10 @@ func TestHealthSnapshotFullRoundAtomicAndMissing(t *testing.T) {
 		return `{"state":"ok","message":"r4-a2","views":[]}`, nil
 	})
 	svc.RefreshAllQuotas(ctx)
-	if _, ok := svc.HealthAccountSnapshot(ctx, "openai", "a1"); ok {
+	if _, ok := svc.HealthAccountSnapshot(ctx, "api", "a1"); ok {
 		t.Fatal("after a1 probe panic, a1 must be absent (skipped account)")
 	}
-	if got := snapRowOf(t, svc, ctx, "openai", "a2")["message"]; got != "r4-a2" {
+	if got := snapRowOf(t, svc, ctx, "api", "a2")["message"]; got != "r4-a2" {
 		t.Fatalf("after a1 probe panic, a2 message = %v, want r4-a2 (other accounts still commit)", got)
 	}
 	at4, _ := svc.HealthSnapshotMeta(ctx)
@@ -260,8 +260,8 @@ func TestHealthSnapshotFullRoundAtomicAndMissing(t *testing.T) {
 
 func TestHealthSnapshotPartialRefreshKeepsOtherRows(t *testing.T) {
 	st, ctx := openHealthTestStore(t)
-	seedSnapPlatform(t, st, ctx, "p1", "openai", "https://p1.example/v1")
-	seedSnapPlatform(t, st, ctx, "p2", "openai", "https://p2.example/v1")
+	seedSnapPlatform(t, st, ctx, "p1", "api", "https://p1.example/v1")
+	seedSnapPlatform(t, st, ctx, "p2", "api", "https://p2.example/v1")
 	addSnapAccount(t, st, ctx, "a1", "p1")
 	addSnapAccount(t, st, ctx, "a1b", "p1")
 	addSnapAccount(t, st, ctx, "a2", "p2")
@@ -276,7 +276,7 @@ func TestHealthSnapshotPartialRefreshKeepsOtherRows(t *testing.T) {
 	})
 	svc.RefreshAllQuotas(ctx)
 	for _, id := range []string{"a1", "a1b", "a2"} {
-		if got := snapRowOf(t, svc, ctx, "openai", id)["message"]; got != "full-"+id {
+		if got := snapRowOf(t, svc, ctx, "api", id)["message"]; got != "full-"+id {
 			t.Fatalf("initial %s message = %v", id, got)
 		}
 	}
@@ -307,7 +307,7 @@ func TestHealthSnapshotPartialRefreshKeepsOtherRows(t *testing.T) {
 	if _, refreshing := svc.HealthSnapshotMeta(ctx); refreshing {
 		t.Fatal("during partial platform refresh refreshing = true, want false (TS healthRefreshing only full round)")
 	}
-	if got := snapRowOf(t, svc, ctx, "openai", "a1")["message"]; got != "full-a1" {
+	if got := snapRowOf(t, svc, ctx, "api", "a1")["message"]; got != "full-a1" {
 		t.Fatalf("during partial round a1 message = %v, want old full-a1", got)
 	}
 	close(release)
@@ -318,11 +318,11 @@ func TestHealthSnapshotPartialRefreshKeepsOtherRows(t *testing.T) {
 	}
 	// p1 rows updated; p2 (out of scope) keeps its previous round row.
 	for _, id := range []string{"a1", "a1b"} {
-		if got := snapRowOf(t, svc, ctx, "openai", id)["message"]; got != "part-"+id {
+		if got := snapRowOf(t, svc, ctx, "api", id)["message"]; got != "part-"+id {
 			t.Fatalf("after partial p1 %s message = %v", id, got)
 		}
 	}
-	if got := snapRowOf(t, svc, ctx, "openai", "a2")["message"]; got != "full-a2" {
+	if got := snapRowOf(t, svc, ctx, "api", "a2")["message"]; got != "full-a2" {
 		t.Fatalf("after partial p1, out-of-scope a2 message = %v, want full-a2 retained", got)
 	}
 
@@ -333,13 +333,13 @@ func TestHealthSnapshotPartialRefreshKeepsOtherRows(t *testing.T) {
 		return fmt.Sprintf(`{"state":"ok","message":"acct-%s","views":[]}`, id), nil
 	})
 	svc.quotaRefreshOf().refreshQuotas(ctx, svc, st, all, "a1b", true)
-	if got := snapRowOf(t, svc, ctx, "openai", "a1b")["message"]; got != "acct-a1b" {
+	if got := snapRowOf(t, svc, ctx, "api", "a1b")["message"]; got != "acct-a1b" {
 		t.Fatalf("after account partial a1b message = %v", got)
 	}
-	if got := snapRowOf(t, svc, ctx, "openai", "a1")["message"]; got != "part-a1" {
+	if got := snapRowOf(t, svc, ctx, "api", "a1")["message"]; got != "part-a1" {
 		t.Fatalf("after account partial, unprobed sibling a1 = %v, want part-a1 retained", got)
 	}
-	if got := snapRowOf(t, svc, ctx, "openai", "a2")["message"]; got != "full-a2" {
+	if got := snapRowOf(t, svc, ctx, "api", "a2")["message"]; got != "full-a2" {
 		t.Fatalf("after account partial, other platform a2 = %v, want full-a2 retained", got)
 	}
 }
@@ -390,7 +390,7 @@ func TestLogoutAndDeleteClearHealthSnapshot(t *testing.T) {
 
 func TestHealthSnapshotBucketsOpenVsVendor(t *testing.T) {
 	st, ctx := openHealthTestStore(t)
-	seedSnapPlatform(t, st, ctx, "openp", "openai", "https://bucket.example/v1")
+	seedSnapPlatform(t, st, ctx, "openp", "api", "https://bucket.example/v1")
 	addSnapAccount(t, st, ctx, "oa1", "openp")
 	seedSnapPlatform(t, st, ctx, "vendor", "qoder", "https://bucket.example/v1")
 	addSnapAccount(t, st, ctx, "vq1", "vendor")
@@ -405,7 +405,7 @@ func TestHealthSnapshotBucketsOpenVsVendor(t *testing.T) {
 	if _, ok := svc.HealthPluginSnapshot(ctx, "plug-bucket", "oa1"); !ok {
 		t.Fatal("open-platform row must land in plugins[pluginID][accountID]")
 	}
-	if _, ok := svc.HealthAccountSnapshot(ctx, "openai", "oa1"); !ok {
+	if _, ok := svc.HealthAccountSnapshot(ctx, "api", "oa1"); !ok {
 		t.Fatal("HealthAccountSnapshot(openai, oa1) must resolve the plugin bucket row")
 	}
 	// Vendor-kind row: platforms[kind][accountID]; it must not leak into the
@@ -419,7 +419,7 @@ func TestHealthSnapshotBucketsOpenVsVendor(t *testing.T) {
 
 	hs := svc.healthSnapshotOf()
 	hs.mu.Lock()
-	_, openInPlatforms := hs.platforms["openai"]["oa1"]
+	_, openInPlatforms := hs.platforms["api"]["oa1"]
 	_, vendorInPlatforms := hs.platforms["qoder"]["vq1"]
 	_, openInPlugins := hs.plugins["plug-bucket"]["oa1"]
 	_, vendorInPlugins := hs.plugins["plug-bucket"]["vq1"]

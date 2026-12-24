@@ -26,11 +26,11 @@ func TestListUpstreamsFillsPluginStatus(t *testing.T) {
 	lister := staticPluginLister{
 		plugins: []pluginrt.Plugin{
 			{
-				Manifest: pluginrt.Manifest{ID: "qiniu", Label: "七牛云"},
+				Manifest: pluginrt.Manifest{ID: "qiniu"},
 				State:    pluginrt.StateActive,
 			},
 			{
-				Manifest: pluginrt.Manifest{ID: "qoder", Kind: "qoder", Label: "Qoder", Login: "device"},
+				Manifest: pluginrt.Manifest{ID: "qoder", Platforms: []pluginrt.PlatformEntry{{Kind: "qoder", Label: "Qoder", Login: "device"}}},
 				State:    pluginrt.StateActive,
 			},
 		},

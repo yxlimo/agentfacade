@@ -63,6 +63,17 @@ func (c *inferenceCapture) count() int {
 	return len(c.reqs)
 }
 
+// manifestHasLoginEntry reports whether any platform entry of the
+// manifest declares a login flow.
+func manifestHasLoginEntry(m pluginrt.Manifest) bool {
+	for _, e := range m.Platforms {
+		if e.Login != "" {
+			return true
+		}
+	}
+	return false
+}
+
 type inferenceFakePlugins struct {
 	plugins []pluginrt.Plugin
 }
@@ -70,7 +81,7 @@ type inferenceFakePlugins struct {
 func (f *inferenceFakePlugins) List() []pluginrt.Plugin { return f.plugins }
 func (f *inferenceFakePlugins) CapabilitiesOf(id string) []pluginrt.Capability {
 	for _, p := range f.plugins {
-		if p.Manifest.ID == id && p.Manifest.Login != "" {
+		if p.Manifest.ID == id && manifestHasLoginEntry(p.Manifest) {
 			return []pluginrt.Capability{pluginrt.CapLogin}
 		}
 	}
@@ -122,7 +133,7 @@ func TestListCredentialsCarriesInferenceFlag(t *testing.T) {
 	fake := &inferenceFakePlugins{plugins: []pluginrt.Plugin{{
 		State: pluginrt.StateActive,
 		Manifest: pluginrt.Manifest{
-			ID: "quotaplat", Kind: "openai",
+			ID: "quotaplat", Platforms: []pluginrt.PlatformEntry{{Kind: "openai"}},
 			Quota: &pluginrt.QuotaManifest{
 				ID: "q", Label: "Q", BaseURLs: []string{base},
 				Fields: []json.RawMessage{json.RawMessage(`{"name":"ck","label":"额度 Cookie"}`)},
@@ -364,7 +375,7 @@ func TestTestAccountInferenceRejectsInvalidInputs(t *testing.T) {
 	fake := &inferenceFakePlugins{plugins: []pluginrt.Plugin{{
 		State: pluginrt.StateActive,
 		Manifest: pluginrt.Manifest{
-			ID: "rejplat", Kind: "openai", Login: "device",
+			ID: "rejplat", Platforms: []pluginrt.PlatformEntry{{Kind: "openai", Login: "device"}},
 			Quota: &pluginrt.QuotaManifest{
 				ID: "q", Label: "Q", BaseURLs: []string{base},
 				Fields: []json.RawMessage{json.RawMessage(`{"name":"ck","label":"额度 Cookie"}`)},

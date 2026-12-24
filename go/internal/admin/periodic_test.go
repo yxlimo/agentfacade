@@ -44,7 +44,7 @@ func newFakePeriodicPlugins(kind string) *fakePeriodicPlugins {
 
 func (f *fakePeriodicPlugins) List() []pluginrt.Plugin {
 	return []pluginrt.Plugin{{
-		Manifest: pluginrt.Manifest{ID: f.kind, Kind: f.kind},
+		Manifest: pluginrt.Manifest{ID: f.kind, Platforms: []pluginrt.PlatformEntry{{Kind: f.kind}}},
 		State:    pluginrt.StateActive,
 	}}
 }

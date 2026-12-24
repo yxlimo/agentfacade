@@ -71,18 +71,20 @@ func (s searchPluginStub) SetPluginEnabled(_ context.Context, id string, enabled
 func (s searchPluginStub) ActiveWebSearchPlugins() []pluginrt.WebSearchPlugin {
 	var out []pluginrt.WebSearchPlugin
 	for _, p := range s.List() {
-		if p.State != pluginrt.StateActive || p.Manifest.WebSearch == nil {
+		if p.State != pluginrt.StateActive || len(p.Manifest.WebProviders) == 0 {
 			continue
 		}
 		for _, c := range s.caps[p.Manifest.ID] {
 			if c == pluginrt.CapWebSearch {
-				out = append(out, pluginrt.WebSearchPlugin{
-					PluginID:     p.Manifest.ID,
-					ProviderID:   p.Manifest.WebSearch.ID,
-					Label:        p.Manifest.WebSearch.Label,
-					ConfigFields: p.Manifest.ConfigFields,
-					Auth:         p.Manifest.Auth,
-				})
+				for _, ws := range p.Manifest.WebProviders {
+					out = append(out, pluginrt.WebSearchPlugin{
+						PluginID:     p.Manifest.ID,
+						ProviderID:   ws.ID,
+						Label:        ws.Label,
+						ConfigFields: p.Manifest.ConfigFields,
+						Auth:         p.Manifest.Auth,
+					})
+				}
 			}
 		}
 	}
@@ -93,8 +95,8 @@ func synthSearchManifest(pluginID, providerID, label string) pluginrt.Manifest {
 	return pluginrt.Manifest{
 		ID:           pluginID,
 		API:          "^1",
-		AllowedHosts: []string{"api.example.com"},
-		WebSearch:    &pluginrt.WebSearchManifest{ID: providerID, Label: label},
+		WebProviders: []pluginrt.WebSearchManifest{{ID: providerID, Label: label, AllowedHosts: []string{"api.example.com"}}},
+		
 		ConfigFields: []pluginrt.ConfigFieldManifest{
 			{Key: "SYNTH_API_KEY", Label: "API KEY", Type: "string", Secret: true},
 			{Key: "SYNTH_BASE_URL", Label: "Base URL", Type: "string"},

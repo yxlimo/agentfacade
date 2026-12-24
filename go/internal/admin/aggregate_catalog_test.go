@@ -110,9 +110,9 @@ func TestAggregateCatalogPluginKindToolCall(t *testing.T) {
 
 	plugins := &aggFakePlugins{
 		manifests: []pluginrt.Plugin{
-			{Manifest: pluginrt.Manifest{ID: "workbuddy-cn", Kind: "workbuddy"}, State: pluginrt.StateActive},
-			{Manifest: pluginrt.Manifest{ID: "workbuddy-false", Kind: "workbuddy"}, State: pluginrt.StateActive},
-			{Manifest: pluginrt.Manifest{ID: "workbuddy-off", Kind: "workbuddy"}, State: pluginrt.StateActive},
+			{Manifest: pluginrt.Manifest{ID: "workbuddy-cn", Platforms: []pluginrt.PlatformEntry{{Kind: "workbuddy"}}}, State: pluginrt.StateActive},
+			{Manifest: pluginrt.Manifest{ID: "workbuddy-false", Platforms: []pluginrt.PlatformEntry{{Kind: "workbuddy"}}}, State: pluginrt.StateActive},
+			{Manifest: pluginrt.Manifest{ID: "workbuddy-off", Platforms: []pluginrt.PlatformEntry{{Kind: "workbuddy"}}}, State: pluginrt.StateActive},
 		},
 		replies: map[string]json.RawMessage{
 			"workbuddy-cn": json.RawMessage(`[
