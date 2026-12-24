@@ -15,7 +15,7 @@ export const manifest = {
   auth: [
     { field: "E2E_COLLISION_API_KEY", in: "header", name: "x-api-key", prefix: "" },
   ],
-  webSearch: { id: "tavily", label: "E2E Collision Search" },
+  webProviders: [{ id: "tavily", label: "E2E Collision Search", allowedHosts: ["127.0.0.1"] }],
 };
 
 export const webSearch = {

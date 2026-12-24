@@ -12,8 +12,8 @@ import { startFakeUpstream, startPluginTest } from "../index.mjs";
 
 const SYNTHETIC_PLUGIN = `
 export const manifest = {
-  id: "sdksyn", api: "^1", kind: "sdksyn", label: "SdkSyn", login: "key",
-  allowedHosts: [],
+  id: "sdksyn", api: "^1",
+  platforms: [{ kind: "sdksyn", label: "SdkSyn", login: "key", allowedHosts: [] }],
 };
 
 export function hello(args) {
@@ -133,7 +133,7 @@ test("SDK e2e: spawn -> load -> call/callMulti -> store/config -> clock -> logs 
     assert.equal(session.plugin.id, "sdksyn");
     assert.equal(session.plugin.state, "active");
     assert.equal(path.resolve(session.plugin.path), dir);
-    assert.equal(session.plugin.manifest.label, "SdkSyn");
+    assert.equal(session.plugin.manifest.platforms[0].label, "SdkSyn");
     assert.deepEqual(session.plugin.capabilities, ["forward"]);
 
     // call + injected clock

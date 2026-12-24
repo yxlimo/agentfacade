@@ -17,7 +17,7 @@ export const manifest = {
   auth: [
     { field: "E2E_WEBSEARCH_API_KEY", in: "header", name: "x-api-key", prefix: "" },
   ],
-  webSearch: { id: "e2eprobe", label: "E2E Probe Search" },
+  webProviders: [{ id: "e2eprobe", label: "E2E Probe Search", allowedHosts: ["127.0.0.1"] }],
 };
 
 export const webSearch = {

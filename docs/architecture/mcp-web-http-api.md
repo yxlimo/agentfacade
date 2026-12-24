@@ -413,7 +413,7 @@ Mcp-Session-Id: <initialize 响应头里的值>
 
 搜索 provider 的启用、聚合参与和顺序不是配置键：`web_tool_provider` 表只保存**已添加**的搜索源行（`enabled` / `aggregate` / `sort_order`），通过 `ListWebToolProviders` / `AddWebToolProvider` / `RemoveWebToolProvider` / `SetWebToolProviderState` / `SetWebToolProviderOrder` 管理。内置注册表与活动插件的 provider 组成模板目录（`ListWebToolProviderTemplates`），不在表里即未添加；新建库只把 6 个无需凭据的内置源（`exa`、`parallel-mcp`、`keenable`、`anysearch`、`degoog`、`duckduckgo`）作为默认已添加行。
 
-插件搜索 provider 通过插件 manifest 的 `webSearch: {id, label}` 与导出 `webSearch.search(host, ctx)` 注册，参与同一套搜索配置与聚合流程；插件出站请求用 `host.http.fetch`，密钥由宿主按 manifest 的 `auth` 规则注入，插件不能直接读取 secret。
+插件搜索 provider 通过插件 manifest 的 `webProviders: [{id, label, allowedHosts?}]` 与导出 `webSearch.search(host, ctx)` 注册，参与同一套搜索配置与聚合流程；插件出站请求用 `host.http.fetch`，密钥由宿主按 manifest 的 `auth` 规则注入，插件不能直接读取 secret。
 
 ## 7. 最小调用顺序
 
