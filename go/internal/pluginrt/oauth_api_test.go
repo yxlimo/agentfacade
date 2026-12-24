@@ -28,7 +28,7 @@ const oauthTestNowMs = 1_700_000_000_000
 // runtime global `host` instead of taking it as a parameter, because that is what
 // a real plugin does after __bindHost.
 const oauthProbePlugin = `
-export const manifest = { id: "oauthprobe", api: "^1", allowedHosts: ["*"] };
+export const manifest = { id: "oauthprobe", api: "^1", platforms: [{ kind: "oauthprobe", label: "OAuth Probe", allowedHosts: ["*"] }] };
 export async function run(ctx) {
   const out = {};
   // every member must hand back a thenable, not a plain value

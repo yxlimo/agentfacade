@@ -1,13 +1,14 @@
 package main
 
-// plugin_search_test.go — QuarantineConflicts is the startup assembly
-// that keeps a conflicting webSearch provider id out of the directory by
-// disabling the losing plugin outright. A plugin whose provider id
-// collides with a built-in, and the later of two plugins sharing one
-// provider id, must both land off with their ids returned; the winning
-// plugin stays active and stays the directory's only synth-search
-// provider. Deleting the quarantine logic must turn this red: the
-// conflicts would stay active and the returned list would be empty.
+// plugin_search_test.go — web provider id conflicts resolve in two
+// places after the manifest-array decoupling: a duplicate provider id
+// across two plugins fails the later plugin at load (registration
+// conflict), while a plugin colliding with a built-in provider id
+// loads active and QuarantineConflicts disables it at startup. The
+// winning plugin stays active and stays the directory's only
+// synth-search provider. Deleting the quarantine logic must turn this
+// red: the built-in conflict would stay active and the returned list
+// would be empty.
 
 import (
 	"bytes"
@@ -29,9 +30,9 @@ func writeSearchTestPlugin(t *testing.T, root, dirName, pluginID, providerID str
 	}
 	source := `
 export const manifest = {
-	id: "` + pluginID + `", api: "^1", label: "` + pluginID + `", login: "api_key",
+	id: "` + pluginID + `", api: "^1", label: "` + pluginID + `",
 	allowedHosts: ["api.example.com"],
-	webSearch: { id: "` + providerID + `", label: "Search ` + providerID + `" },
+	webProviders: [{ id: "` + providerID + `", label: "Search ` + providerID + `", allowedHosts: ["api.example.com"] }],
 	configFields: [
 		{ key: "SYNTH_API_KEY", label: "API KEY", type: "string", secret: true },
 	],
@@ -60,22 +61,27 @@ func TestQuarantineConflictsDisablesBuiltinAndDuplicateConflicts(t *testing.T) {
 	if err := host.Scan(ctx); err != nil {
 		t.Fatalf("scan: %v", err)
 	}
-	for _, id := range []string{"aaa-conflict", "bbb-good", "ccc-duplicate"} {
+	for _, id := range []string{"aaa-conflict", "bbb-good"} {
 		if st, ok := host.PluginStateOf(id); !ok || st != pluginrt.StateActive {
 			t.Fatalf("plugin %s state before quarantine = %v ok=%v, want active", id, st, ok)
 		}
 	}
-
+	// The later duplicate provider id never activates: load-time
+	// registration conflict leaves ccc failed before quarantine runs.
+	if st, ok := host.PluginStateOf("ccc-duplicate"); !ok || st != pluginrt.StateFailed {
+		t.Fatalf("duplicate plugin state at load = %v ok=%v, want failed", st, ok)
+	}
 	bridge := newPluginSearchBridge(host, log)
 	disabled := bridge.QuarantineConflicts(ctx)
 
-	if len(disabled) != 2 || disabled[0] != "aaa-conflict" || disabled[1] != "ccc-duplicate" {
-		t.Fatalf("QuarantineConflicts = %v, want [aaa-conflict ccc-duplicate]", disabled)
+	if len(disabled) != 1 || disabled[0] != "aaa-conflict" {
+		t.Fatalf("QuarantineConflicts = %v, want [aaa-conflict]", disabled)
 	}
-	for _, id := range []string{"aaa-conflict", "ccc-duplicate"} {
-		if st, ok := host.PluginStateOf(id); !ok || st != pluginrt.StateOff {
-			t.Fatalf("plugin %s state after quarantine = %v ok=%v, want off", id, st, ok)
-		}
+	if st, ok := host.PluginStateOf("aaa-conflict"); !ok || st != pluginrt.StateOff {
+		t.Fatalf("built-in-conflict plugin state after quarantine = %v ok=%v, want off", st, ok)
+	}
+	if st, ok := host.PluginStateOf("ccc-duplicate"); !ok || st != pluginrt.StateFailed {
+		t.Fatalf("duplicate plugin state after quarantine = %v ok=%v, want failed (unchanged)", st, ok)
 	}
 	if st, ok := host.PluginStateOf("bbb-good"); !ok || st != pluginrt.StateActive {
 		t.Fatalf("non-conflicting plugin state = %v ok=%v, want active", st, ok)
@@ -87,7 +93,7 @@ func TestQuarantineConflictsDisablesBuiltinAndDuplicateConflicts(t *testing.T) {
 	}
 
 	logText := logs.String()
-	for _, want := range []string{"quarantined", "aaa-conflict", "tavily", "ccc-duplicate", "synth-search"} {
+	for _, want := range []string{"quarantined", "aaa-conflict", "tavily"} {
 		if !strings.Contains(logText, want) {
 			t.Fatalf("quarantine log missing %q:\n%s", want, logText)
 		}

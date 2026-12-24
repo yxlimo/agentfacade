@@ -36,7 +36,7 @@ func configGateHost(t *testing.T) *pluginrt.Host {
 export const manifest = {
 	id: "probe", api: "^1", label: "Probe", login: "api_key",
 	allowedHosts: ["api.example.com"],
-	webSearch: { id: "probe-search", label: "Probe Search" },
+	webProviders: [{ id: "probe-search", label: "Probe Search", allowedHosts: ["api.example.com"] }],
 	configFields: [
 		{ key: "PROBE_API_KEY", label: "API KEY", type: "string", secret: true },
 		{ key: "PROBE_BASE_URL", label: "Base URL", type: "string" },
@@ -61,7 +61,7 @@ export const manifest = { id: "legacy", api: "^1", label: "Legacy", login: "brow
 export const manifest = {
 	id: "bare-search", api: "^1", label: "Bare", login: "api_key",
 	allowedHosts: ["api.example.com"],
-	webSearch: { id: "bare-search", label: "Bare Search" },
+	webProviders: [{ id: "bare-search", label: "Bare Search", allowedHosts: ["api.example.com"] }],
 };
 export const webSearch = { async search(host, ctx) { return { results: [] }; } };
 `)

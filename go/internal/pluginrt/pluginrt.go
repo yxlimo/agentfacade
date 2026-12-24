@@ -727,6 +727,10 @@ func (h *Host) Scan(ctx context.Context) error {
 func (h *Host) ScanWithPaths(ctx context.Context, extraPaths []string) error {
 	found := map[string]*entry{}
 	var errs []error
+	// loaded holds the manifests already admitted in this scan: the
+	// registry swap happens at the end, so load-time conflict checks
+	// must see this batch's earlier plugins, not the stale registry.
+	loaded := []Manifest{}
 	add := func(e *entry) {
 		if e == nil {
 			return
@@ -738,6 +742,9 @@ func (h *Host) ScanWithPaths(ctx context.Context, extraPaths []string) error {
 			return
 		}
 		found[id] = e
+		if e.plugin.State == StateActive || e.plugin.State == StatePending {
+			loaded = append(loaded, e.plugin.Manifest)
+		}
 	}
 	for _, dir := range h.dirs {
 		ents, err := os.ReadDir(dir)
@@ -748,9 +755,9 @@ func (h *Host) ScanWithPaths(ctx context.Context, extraPaths []string) error {
 		for _, ent := range ents {
 			path := filepath.Join(dir, ent.Name())
 			if ent.IsDir() {
-				add(h.loadDirPlugin(ctx, path))
+				add(h.loadDirPlugin(ctx, path, loaded))
 			} else if isJSFile(ent.Name()) {
-				add(h.loadFilePlugin(ctx, path))
+				add(h.loadFilePlugin(ctx, path, loaded))
 			}
 		}
 	}
@@ -761,9 +768,9 @@ func (h *Host) ScanWithPaths(ctx context.Context, extraPaths []string) error {
 			continue
 		}
 		if st.IsDir() {
-			add(h.loadDirPlugin(ctx, path))
+			add(h.loadDirPlugin(ctx, path, loaded))
 		} else if isJSFile(path) {
-			add(h.loadFilePlugin(ctx, path))
+			add(h.loadFilePlugin(ctx, path, loaded))
 		}
 	}
 	h.mu.Lock()
@@ -795,9 +802,9 @@ func (h *Host) Reload(ctx context.Context, id string) error {
 	}
 	var e *entry
 	if old.isDir {
-		e = h.loadDirPlugin(ctx, old.srcPath)
+		e = h.loadDirPlugin(ctx, old.srcPath, nil)
 	} else {
-		e = h.loadFilePlugin(ctx, old.srcPath)
+		e = h.loadFilePlugin(ctx, old.srcPath, nil)
 	}
 	if e == nil {
 		e = failedEntry(old.srcPath, old.isDir, old.plugin.Manifest,
@@ -988,9 +995,9 @@ func (h *Host) reloadEntry(ctx context.Context, id string) error {
 	}
 	var e *entry
 	if old.isDir {
-		e = h.loadDirPlugin(ctx, old.srcPath)
+		e = h.loadDirPlugin(ctx, old.srcPath, nil)
 	} else {
-		e = h.loadFilePlugin(ctx, old.srcPath)
+		e = h.loadFilePlugin(ctx, old.srcPath, nil)
 	}
 	if e == nil {
 		e = failedEntry(old.srcPath, old.isDir, old.plugin.Manifest,
@@ -1349,9 +1356,20 @@ func fallbackID(path string, isDir bool) string {
 	return strings.TrimSuffix(name, filepath.Ext(name))
 }
 
+// conflictFor runs the registration-conflict check against an explicit
+// manifest set when the caller supplies one (a scan batch, whose
+// registry swap has not happened yet), falling back to the live
+// registry otherwise (reload paths).
+func (h *Host) conflictFor(m Manifest, others []Manifest) string {
+	if others != nil {
+		return registrationConflict(m, others)
+	}
+	return h.RegistrationConflict(m)
+}
+
 // loadDirPlugin loads a plugin directory; nil means "not a plugin"
 // (no entry file and no manifest.json).
-func (h *Host) loadDirPlugin(ctx context.Context, dir string) *entry {
+func (h *Host) loadDirPlugin(ctx context.Context, dir string, others []Manifest) *entry {
 	manifestJSON := readFileBytes(filepath.Join(dir, "manifest.json"))
 	entryPath, hasEntry := entryFile(dir)
 	if !hasEntry {
@@ -1365,6 +1383,9 @@ func (h *Host) loadDirPlugin(ctx context.Context, dir string) *entry {
 		if err := checkManifest(&m, dir, true); err != nil {
 			return failedEntry(dir, true, m, err)
 		}
+		if conflict := h.conflictFor(m, others); conflict != "" {
+			return failedEntry(dir, true, m, fmt.Errorf("pluginrt: %s: %s", dir, conflict))
+		}
 		return &entry{
 			plugin:  Plugin{Manifest: m, State: StatePending, Path: dir},
 			srcPath: dir,
@@ -1372,12 +1393,12 @@ func (h *Host) loadDirPlugin(ctx context.Context, dir string) *entry {
 			
 		}
 	}
-	return h.loadEntry(ctx, dir, true, entryPath, manifestJSON)
+	return h.loadEntry(ctx, dir, true, entryPath, manifestJSON, others)
 }
 
 // loadFilePlugin loads a single-file plugin.
-func (h *Host) loadFilePlugin(ctx context.Context, file string) *entry {
-	return h.loadEntry(ctx, file, false, file, nil)
+func (h *Host) loadFilePlugin(ctx context.Context, file string, others []Manifest) *entry {
+	return h.loadEntry(ctx, file, false, file, nil, others)
 }
 
 func readFileBytes(path string) []byte {
@@ -1391,7 +1412,7 @@ func readFileBytes(path string) []byte {
 // loadEntry compiles one plugin entry, probes it in a fresh runtime to
 // read the manifest, and returns the registry entry (StateFailed on any
 // error, with the partial manifest kept for List).
-func (h *Host) loadEntry(ctx context.Context, srcPath string, isDir bool, entryPath string, manifestJSON []byte) *entry {
+func (h *Host) loadEntry(ctx context.Context, srcPath string, isDir bool, entryPath string, manifestJSON []byte, others []Manifest) *entry {
 	loadCtx, cancel := context.WithTimeout(ctx, h.callTimeout())
 	defer cancel()
 
@@ -1429,7 +1450,7 @@ func (h *Host) loadEntry(ctx context.Context, srcPath string, isDir bool, entryP
 	if err := checkManifest(&m, srcPath, isDir); err != nil {
 		return failedEntry(srcPath, isDir, m, err)
 	}
-	if conflict := h.RegistrationConflict(m); conflict != "" {
+	if conflict := h.conflictFor(m, others); conflict != "" {
 		return failedEntry(srcPath, isDir, m, fmt.Errorf("pluginrt: %s: %s", srcPath, conflict))
 	}
 	if err := validateHookExports(pr, mod.Exports(), m); err != nil {

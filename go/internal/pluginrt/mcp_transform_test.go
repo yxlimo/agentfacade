@@ -19,7 +19,7 @@ export async function mcpTransformCatalog(host, ctx, catalog) { return catalog; 
 	if list[0].State != StateFailed {
 		t.Fatalf("state = %s, want failed (err=%v)", list[0].State, list[0].Err)
 	}
-	if list[0].Err == nil || !strings.Contains(list[0].Err.Error(), "requires manifest.mcpTransform") {
+	if list[0].Err == nil || !strings.Contains(list[0].Err.Error(), "requires manifest.mcps with an id") {
 		t.Fatalf("err = %v, want mcpTransform requirement", list[0].Err)
 	}
 	for _, c := range h.CapabilitiesOf("probe") {
@@ -34,7 +34,7 @@ export async function mcpTransformCatalog(host, ctx, catalog) { return catalog; 
 
 func TestPluginMcpTransformCapabilityListedAndCallable(t *testing.T) {
 	src := `
-export const manifest = { id: "probe", api: "^1", mcpTransform: { id: "probe-transform", label: "Probe Transform" } };
+export const manifest = { id: "probe", api: "^1", mcps: [{ id: "probe-transform", label: "Probe Transform", allowedHosts: ["api.example.com"] }] };
 export async function mcpTransformCatalog(host, ctx, catalog) {
   return { tools: catalog.tools, method: ctx.method, seen: true };
 };

@@ -28,7 +28,7 @@ import (
 const webSearchValidManifest = `{
 	id: "probe", api: "^1",
 	allowedHosts: ["api.example.com"],
-	webSearch: { id: "probe-search", label: "Probe Search" },
+	webProviders: [{ id: "probe-search", label: "Probe Search", allowedHosts: ["api.example.com"] }],
 	configFields: [
 		{ key: "PROBE_API_KEY", label: "API KEY", type: "string", secret: true },
 		{ key: "PROBE_BASE_URL", label: "Base URL", type: "string" }
@@ -58,7 +58,7 @@ func TestWebSearchManifestValidation(t *testing.T) {
 			name: "manifest without webSearch but export present",
 			src: "export const manifest = { id: \"probe\", api: \"^1\" };\n" +
 				"export const webSearch = { async search() { return {}; } };\n",
-			wantErr: "requires manifest.webSearch",
+			wantErr: "requires manifest.webProviders with an id and label",
 		},
 		{
 			name:    "webSearch manifest without the export",
@@ -75,7 +75,7 @@ func TestWebSearchManifestValidation(t *testing.T) {
 			name: "provider id must be lowercase slug",
 			src: webSearchPluginSource(strings.Replace(webSearchValidManifest,
 				`id: "probe-search"`, `id: "Probe_Search"`, 1)),
-			wantErr: "webSearch id",
+			wantErr: "webProviders id",
 		},
 		{
 			name: "provider label is required",
@@ -86,7 +86,7 @@ func TestWebSearchManifestValidation(t *testing.T) {
 		{
 			name: "allowedHosts is required for injection surface",
 			src: webSearchPluginSource(strings.Replace(webSearchValidManifest,
-				`allowedHosts: ["api.example.com"],`, ``, 1)),
+				`, allowedHosts: ["api.example.com"] }]`, ` }]`, 1)),
 			wantErr: "requires allowedHosts",
 		},
 		{
@@ -183,7 +183,7 @@ func webSearchTestHost(t *testing.T, values map[string]string, allowedHosts []st
 	manifest := fmt.Sprintf(`{
 		id: "probe", api: "^1",
 		allowedHosts: %s,
-		webSearch: { id: "probe-search", label: "Probe Search" },
+		webProviders: [{ id: "probe-search", label: "Probe Search", allowedHosts: %s }],
 		configFields: [
 			{ key: "PROBE_API_KEY", label: "API KEY", type: "string", secret: true },
 			{ key: "PROBE_QUERY_KEY", label: "QUERY KEY", type: "string", secret: true },
@@ -195,7 +195,7 @@ func webSearchTestHost(t *testing.T, values map[string]string, allowedHosts []st
 			{ field: "PROBE_QUERY_KEY", in: "query", name: "api_key" },
 			{ field: "PROBE_BODY_KEY", in: "body", name: "api_key" }
 		]
-	}`, quoteJSONStringList(allowedHosts))
+	}`, quoteJSONStringList(allowedHosts), quoteJSONStringList(allowedHosts))
 	full := "export const manifest = " + manifest + ";\n" +
 		"let bound = null;\n" +
 		"export function __bindHost(h) { bound = h; }\n" +
@@ -272,7 +272,7 @@ func TestCallMultiHostArgProvidesHostObject(t *testing.T) {
 	source := `export const manifest = {
 		id: "probe", api: "^1",
 		allowedHosts: ["api.example.com"],
-		webSearch: { id: "probe-search", label: "Probe Search" },
+		webProviders: [{ id: "probe-search", label: "Probe Search", allowedHosts: ["api.example.com"] }],
 		configFields: [
 			{ key: "PROBE_BASE_URL", label: "Base URL", type: "string" },
 		],
