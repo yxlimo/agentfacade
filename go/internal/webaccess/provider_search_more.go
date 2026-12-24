@@ -130,7 +130,7 @@ func init() {
 			Snippet: []string{"snippet", "content"},
 			Content: []string{"content", "snippet"},
 		},
-	}, selfHostedAvailability("ollama"))
+	}, baseConfiguredAvailability("ollama"))
 
 	registerDataProvider(builtinSearchDescriptor("perplexity"), restSpec{
 		BaseURL: perplexityEndpoint,
@@ -187,7 +187,7 @@ func init() {
 			Snippet: []string{"content"},
 		},
 		FilterDomainsBeforeTruncate: true,
-	}, selfHostedAvailability("searxng"))
+	}, baseConfiguredAvailability("searxng"))
 
 	// The HTML endpoint cannot be described as a JSON mapping, so its search
 	// function is the shared HTML-SERP parser rather than a data description

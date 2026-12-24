@@ -21,10 +21,6 @@ func keylessConfig(id, base string, extra MapConfig) MapConfig {
 	cfg := MapConfig{
 		KeySearchProviders:        id,
 		providerBaseURLConfig(id): base,
-		// The configured base is a loopback test server; the keyless base
-		// gate needs the explicit allow-private switch for it, exactly like
-		// an operator pointing a provider at a local endpoint.
-		KeyAllowPrivateHosts: "true",
 	}
 	for k, v := range extra {
 		cfg[k] = v
@@ -492,7 +488,7 @@ func TestFreshDefaultsHitAllSixKeylessUpstreams(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	cfg := MapConfig{KeyAllowPrivateHosts: "true"}
+	cfg := MapConfig{}
 	for _, id := range DefaultEnabledSearchProviders {
 		cfg[providerBaseURLConfig(id)] = srv.URL
 	}
@@ -683,33 +679,33 @@ func TestParallelInlineContentDroppedWithTruncatedHit(t *testing.T) {
 	}
 }
 
-// A keyless provider whose configured base targets a private address is
-// refused before any request leaves, unless private hosts are allowed.
-func TestKeylessPrivateBaseBlocked(t *testing.T) {
+// A keyless provider whose configured base targets a loopback address works
+// with no extra switch: the fake loopback upstream must be contacted.
+func TestKeylessPrivateBaseWorksWithoutSwitch(t *testing.T) {
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
-		_, _ = w.Write([]byte(`{"results":[]}`))
+		_, _ = w.Write([]byte(`{"results":[{"title":"DG Private","url":"https://dg.test/private","snippet":"dg private snippet"}]}`))
 	}))
 	defer srv.Close()
-	cfg := keylessConfig("degoog", srv.URL, MapConfig{KeyAllowPrivateHosts: "false"})
-	svc := newTestService(t, cfg, Options{})
+	svc := newTestService(t, keylessConfig("degoog", srv.URL, nil), Options{})
 	res := svc.Search(context.Background(), SearchParams{Query: "q"})
-	if !res.IsError {
-		t.Fatalf("search against a private configured base must be refused, got %+v", res)
+	hit := firstHit(t, res)
+	if hit.URL != "https://dg.test/private" {
+		t.Fatalf("hit = %+v, want the loopback upstream hit", hit)
 	}
-	if hits.Load() != 0 {
-		t.Fatalf("private upstream contacted %d times despite the base gate", hits.Load())
+	if hits.Load() != 1 {
+		t.Fatalf("loopback upstream contacted %d times, want 1", hits.Load())
 	}
 }
 
-// The shared provider client never follows a redirect: a 302 to a second
-// host surfaces as a failure and the redirect target is never contacted.
-func TestProviderClientDoesNotFollowRedirect(t *testing.T) {
+// The shared provider client follows redirects like a plain http.Client:
+// a 302 to a second host is followed and its payload feeds the search.
+func TestProviderClientFollowsRedirect(t *testing.T) {
 	var targetHits atomic.Int32
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		targetHits.Add(1)
-		_, _ = w.Write([]byte(`{"results":[]}`))
+		_, _ = w.Write([]byte(`{"results":[{"title":"DG Redirect","url":"https://dg.test/redirect","snippet":"dg redirect snippet"}]}`))
 	}))
 	defer target.Close()
 	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -718,10 +714,11 @@ func TestProviderClientDoesNotFollowRedirect(t *testing.T) {
 	defer redirector.Close()
 	svc := newTestService(t, keylessConfig("degoog", redirector.URL, nil), Options{})
 	res := svc.Search(context.Background(), SearchParams{Query: "q"})
-	if !res.IsError {
-		t.Fatalf("a redirect-only upstream must fail, got %+v", res)
+	hit := firstHit(t, res)
+	if hit.URL != "https://dg.test/redirect" {
+		t.Fatalf("hit = %+v, want the redirect target hit", hit)
 	}
-	if targetHits.Load() != 0 {
-		t.Fatalf("redirect target contacted %d times; provider client must not follow redirects", targetHits.Load())
+	if targetHits.Load() != 1 {
+		t.Fatalf("redirect target contacted %d times, want 1", targetHits.Load())
 	}
 }

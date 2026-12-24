@@ -162,15 +162,6 @@ func (c ProviderCall) hasSecret(ctx context.Context, key string) bool {
 	return strings.TrimSpace(c.secretValue(ctx, key)) != ""
 }
 
-// baseHostAllowed applies the self-hosted endpoint policy to a configured
-// provider base URL.
-func (c ProviderCall) baseHostAllowed(ctx context.Context, base string) bool {
-	if c.svc == nil {
-		return false
-	}
-	return c.svc.providerBaseHostAllowed(ctx, base)
-}
-
 // applyAuth injects the descriptor's declared credentials into one outbound
 // request. A body rule only applies to a JSON object body; anything else is a
 // descriptor bug and fails loudly instead of sending an unauthenticated call.

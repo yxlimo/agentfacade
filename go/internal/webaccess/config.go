@@ -28,7 +28,6 @@ const (
 	KeyFetchMaxBytes        = "WEB_TOOLS_FETCH_MAX_BYTES"
 	KeySearxngURL           = "WEB_TOOLS_SEARXNG_URL"
 	KeyOllamaURL            = "WEB_TOOLS_OLLAMA_URL"
-	KeyAllowPrivateHosts    = "WEB_TOOLS_ALLOW_PRIVATE_HOSTS"
 	KeyFetchEnabled         = "MCP_WEB_FETCH_ENABLED"
 )
 
@@ -168,10 +167,7 @@ func NewService(opts Options) *Service {
 	}
 	client := opts.HTTPClient
 	if client == nil {
-		// Provider APIs answer directly; a redirect would bounce a possibly
-		// credentialed body to another host (possibly a private one), so the
-		// shared client never follows one and the 3xx surfaces as a failure.
-		client = &http.Client{CheckRedirect: noFollowRedirect}
+		client = &http.Client{}
 	}
 	s := &Service{
 		opts:     opts,
@@ -269,10 +265,6 @@ func (s *Service) fetchTimeout(ctx context.Context) time.Duration {
 
 func (s *Service) fetchMaxBytes(ctx context.Context) int64 {
 	return int64(s.configInt(ctx, KeyFetchMaxBytes, defaultFetchMaxBytes))
-}
-
-func (s *Service) allowPrivateHosts(ctx context.Context) bool {
-	return s.configBool(ctx, KeyAllowPrivateHosts, false)
 }
 
 func (s *Service) maxResults(ctx context.Context, requested int) int {

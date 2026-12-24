@@ -74,7 +74,7 @@ func blockedIP(ip net.IP) bool {
 
 // validateFetchURL enforces the web_fetch SSRF boundary: http/https only,
 // localhost names blocked, and every resolved address must be public. It never
-// has an allow-loopback switch; provider base URLs use a separate check.
+// localhost names blocked, and every resolved address must be public.
 func (s *Service) validateFetchURL(ctx context.Context, raw string) (*url.URL, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -113,23 +113,6 @@ func (s *Service) validateFetchURL(ctx context.Context, raw string) (*url.URL, e
 		}
 	}
 	return u, nil
-}
-
-// providerBaseHostAllowed gates self-hosted provider endpoints (searxng and
-// ollama): loopback/private targets need WEB_TOOLS_ALLOW_PRIVATE_HOSTS=true.
-func (s *Service) providerBaseHostAllowed(ctx context.Context, rawBase string) bool {
-	u, err := url.Parse(strings.TrimSpace(rawBase))
-	if err != nil || u.Hostname() == "" {
-		return false
-	}
-	host := normalizeHostname(u.Hostname())
-	if isInternalHostname(host) {
-		return s.allowPrivateHosts(ctx)
-	}
-	if ip := net.ParseIP(host); ip != nil && blockedIP(ip) {
-		return s.allowPrivateHosts(ctx)
-	}
-	return true
 }
 
 func joinURLPath(base, path string) string {

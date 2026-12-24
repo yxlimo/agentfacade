@@ -500,19 +500,16 @@ func keyRequiredAvailable(id string) func(ctx context.Context, s *Service) bool 
 	}
 }
 
-// selfHostedAvailability reports a provider as usable once its base URL is
-// configured and allowed. Loopback and private endpoints need the explicit
-// opt-in, so the reason points at that switch.
-func selfHostedAvailability(id string) AvailabilityCheck {
+// baseConfiguredAvailability reports a provider as usable once its base URL
+// is configured. Operators point self-hosted providers at loopback or
+// private addresses on purpose, so no host-range check gates them.
+func baseConfiguredAvailability(id string) AvailabilityCheck {
 	label := providerLabelOf(id)
 	baseKey := builtinSearchSeeds[id].baseURLKey
 	return func(ctx context.Context, call ProviderCall) Availability {
 		base := strings.TrimSpace(call.BaseURL(ctx, builtinSearchSeeds[id].baseURL))
 		if base == "" {
 			return Availability{Reason: label + " base URL is not configured: set " + baseKey}
-		}
-		if !call.baseHostAllowed(ctx, base) {
-			return Availability{Reason: label + " base URL " + base + " targets a private address; set " + KeyAllowPrivateHosts + "=true to allow self-hosted endpoints"}
 		}
 		return Availability{Available: true}
 	}
@@ -533,17 +530,6 @@ func (s *Service) requireKey(ctx context.Context, id, label string) (string, err
 		return "", newProviderError(ProviderErrorConfig, label+" API key not found: set "+providerAPIKeyConfig(id))
 	}
 	return key, nil
-}
-
-func (s *Service) requireSelfHostedBase(ctx context.Context, id, label, def string) (string, error) {
-	base := strings.TrimSpace(s.providerBaseURL(ctx, id, def))
-	if base == "" {
-		return "", newProviderError(ProviderErrorConfig, label+" base URL is not configured: set "+providerBaseURLConfig(id))
-	}
-	if !s.providerBaseHostAllowed(ctx, base) {
-		return "", newProviderError(ProviderErrorConfig, label+" base URL "+base+" targets a private address; set "+KeyAllowPrivateHosts+"=true to allow self-hosted endpoints")
-	}
-	return base, nil
 }
 
 var errAborted = errors.New("Aborted")

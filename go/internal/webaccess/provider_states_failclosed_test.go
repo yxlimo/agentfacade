@@ -42,7 +42,6 @@ func TestProviderStatesErrorFailsClosedAndNeverCallsUpstream(t *testing.T) {
 	srv := countingExaMCPServer(t, &hits)
 	cfg := MapConfig{
 		providerBaseURLConfig("exa"): srv.URL,
-		KeyAllowPrivateHosts:         "true",
 	}
 	svc := newTestService(t, cfg, Options{ProviderStates: errProviderStates{err: errors.New("table read boom")}})
 	ctx := context.Background()
@@ -63,7 +62,6 @@ func TestProviderStatesEmptyTableFailsClosedAndNeverCallsUpstream(t *testing.T) 
 	srv := countingExaMCPServer(t, &hits)
 	cfg := MapConfig{
 		providerBaseURLConfig("exa"): srv.URL,
-		KeyAllowPrivateHosts:         "true",
 	}
 	svc := newTestService(t, cfg, Options{ProviderStates: fakeProviderStates{}})
 	ctx := context.Background()
@@ -83,7 +81,6 @@ func TestProviderStatesNilListerKeepsZeroCredentialDefaults(t *testing.T) {
 	srv := countingExaMCPServer(t, &hits)
 	cfg := MapConfig{
 		providerBaseURLConfig("exa"): srv.URL,
-		KeyAllowPrivateHosts:         "true",
 	}
 	// No lister and no legacy state keys: the offline defaults apply. Only
 	// the resolution and availability are asserted here; a full Search would
@@ -120,7 +117,6 @@ func TestStaleEnabledRowForUnknownProviderNeverDispatches(t *testing.T) {
 	srv := countingExaMCPServer(t, &hits)
 	cfg := MapConfig{
 		providerBaseURLConfig("exa"): srv.URL,
-		KeyAllowPrivateHosts:         "true",
 	}
 	states := fakeProviderStates{
 		{ID: "ghost-search", Enabled: true, Aggregate: true, SortOrder: 1},

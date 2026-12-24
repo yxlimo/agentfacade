@@ -53,7 +53,7 @@ func init() {
 			if base == "" {
 				return false
 			}
-			return s.providerBaseHostAllowed(ctx, base)
+			return base != ""
 		},
 		Extract: fetchOllama,
 	})
@@ -322,9 +322,9 @@ func fetchParallel(ctx context.Context, s *Service, rawURL, mode string) (fetchP
 }
 
 func fetchOllama(ctx context.Context, s *Service, rawURL, mode string) (fetchPage, error) {
-	base, err := s.requireSelfHostedBase(ctx, "ollama", "Ollama", ollamaBaseDefault)
-	if err != nil {
-		return fetchPage{}, err
+	base := strings.TrimSpace(s.providerBaseURL(ctx, "ollama", ollamaBaseDefault))
+	if base == "" {
+		return fetchPage{}, newProviderError(ProviderErrorConfig, "Ollama base URL is not configured: set "+providerBaseURLConfig("ollama"))
 	}
 	format := "markdown"
 	if mode == "raw" {

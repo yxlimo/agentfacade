@@ -227,9 +227,8 @@ func TestSearchProviderRequestParseMatrix(t *testing.T) {
 			id: "ollama",
 			cfg: func(base string) MapConfig {
 				return MapConfig{
-					KeySearchProviders:   "ollama",
-					KeyOllamaURL:         base,
-					KeyAllowPrivateHosts: "true",
+					KeySearchProviders: "ollama",
+					KeyOllamaURL:       base,
 				}
 			},
 			serve: func(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -278,9 +277,8 @@ func TestSearchProviderRequestParseMatrix(t *testing.T) {
 			id: "searxng",
 			cfg: func(base string) MapConfig {
 				return MapConfig{
-					KeySearchProviders:   "searxng",
-					KeySearxngURL:        base,
-					KeyAllowPrivateHosts: "true",
+					KeySearchProviders: "searxng",
+					KeySearxngURL:      base,
 				}
 			},
 			serve: func(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -401,9 +399,9 @@ func TestSearchProviderErrorMappingMatrix(t *testing.T) {
 			var cfg MapConfig
 			switch id {
 			case "searxng":
-				cfg = MapConfig{KeySearchProviders: "searxng", KeySearxngURL: srv.URL, KeyAllowPrivateHosts: "true"}
+				cfg = MapConfig{KeySearchProviders: "searxng", KeySearxngURL: srv.URL}
 			case "ollama":
-				cfg = MapConfig{KeySearchProviders: "ollama", KeyOllamaURL: srv.URL, KeyAllowPrivateHosts: "true"}
+				cfg = MapConfig{KeySearchProviders: "ollama", KeyOllamaURL: srv.URL}
 			case "tavily":
 				cfg = matrixConfig("tavily", srv.URL, nil)
 			default:
@@ -541,9 +539,8 @@ func TestSearchBaselineFallbackAndEmptySemantics(t *testing.T) {
 	t.Run("searxng filters domains before truncating", func(t *testing.T) {
 		res := searchPayloadOnce(t, func(base string) MapConfig {
 			return MapConfig{
-				KeySearchProviders:   "searxng",
-				KeySearxngURL:        base,
-				KeyAllowPrivateHosts: "true",
+				KeySearchProviders: "searxng",
+				KeySearxngURL:      base,
 			}
 		}, `{"results":[
 			{"title":"Out 1","url":"https://out.test/1","content":"o1"},

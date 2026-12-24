@@ -130,7 +130,6 @@ var baseUserSettings = []settingDef{
 	{Key: "WEB_TOOLS_FETCH_MAX_BYTES", Type: "number", Fallback: "5242880", Label: "Web 抓取最大字节数", Description: "单次抓取响应允许的最大字节数", Hot: true},
 	{Key: "WEB_TOOLS_SEARXNG_URL", Type: "string", Fallback: "", Label: "SearXNG 地址", Description: "自建 SearXNG 的基础地址", Hot: true},
 	{Key: "WEB_TOOLS_OLLAMA_URL", Type: "string", Fallback: "", Label: "Ollama 地址", Description: "自建 Ollama 的基础地址", Hot: true},
-	{Key: "WEB_TOOLS_ALLOW_PRIVATE_HOSTS", Type: "boolean", Fallback: "false", Label: "Web 工具允许私网搜索源", Description: "允许自建搜索/抓取 provider 使用私网地址（不影响 web_fetch 的 SSRF 拦截）", Hot: true},
 }
 
 // webToolsCompatSettings keeps the one legacy slot old installs and the panel

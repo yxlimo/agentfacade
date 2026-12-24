@@ -20,7 +20,7 @@ func clearWebToolsEnv(t *testing.T) {
 	keys := []string{
 		KeySearchProviders, KeyFetchProviders, KeySearchTimeoutMS, KeyModelSearchTimeoutMS, KeyFetchTimeoutMS,
 		KeyMaxResults, KeyFetchMaxBytes, KeySearxngURL, KeyOllamaURL,
-		KeyAllowPrivateHosts, KeyFetchEnabled,
+		KeyFetchEnabled,
 	}
 	providerIDs := []string{
 		"tavily", "exa", "brave", "gemini", "openai", "parallel", "tinyfish",
@@ -396,24 +396,12 @@ func TestSearchProviderPoolAndAvailability(t *testing.T) {
 		t.Fatalf("duckduckgo needs no credential and must be available")
 	}
 
-	svcPrivate := newTestService(t, MapConfig{
+	svcLoopback := newTestService(t, MapConfig{
 		KeySearchProviders: "searxng",
 		KeySearxngURL:      "http://127.0.0.1:8888",
 	}, Options{})
-	if svcPrivate.SearchAvailable(ctx) {
-		t.Fatalf("searxng loopback must be blocked by default")
-	}
-	resPrivate := svcPrivate.Search(ctx, SearchParams{Query: "q"})
-	if !resPrivate.IsError || !strings.Contains(resPrivate.Error, KeyAllowPrivateHosts) {
-		t.Fatalf("expected allow-private hint, got isError=%v error=%q", resPrivate.IsError, resPrivate.Error)
-	}
-	svcPrivateAllowed := newTestService(t, MapConfig{
-		KeySearchProviders:   "searxng",
-		KeySearxngURL:        "http://127.0.0.1:8888",
-		KeyAllowPrivateHosts: "true",
-	}, Options{})
-	if !svcPrivateAllowed.SearchAvailable(ctx) {
-		t.Fatalf("searxng loopback should be available with allow private hosts")
+	if !svcLoopback.SearchAvailable(ctx) {
+		t.Fatalf("searxng loopback must be available with no private-host switch")
 	}
 }
 

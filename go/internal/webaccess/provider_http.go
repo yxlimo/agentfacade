@@ -10,20 +10,11 @@ import (
 
 const providerResponseLimit = 8 << 20
 
-// noFollowRedirect keeps every provider request on its configured host: a
-// redirect response is returned as-is and classified as a failure by the
-// executor instead of being followed to an arbitrary target.
-func noFollowRedirect(*http.Request, []*http.Request) error {
-	return http.ErrUseLastResponse
-}
-
-var restrictedProviderClient = &http.Client{CheckRedirect: noFollowRedirect}
-
 func (s *Service) providerHTTPClient() *http.Client {
 	if s != nil && s.client != nil {
 		return s.client
 	}
-	return restrictedProviderClient
+	return &http.Client{}
 }
 
 // doProviderRequest is the legacy wrapper the built-in search functions call;

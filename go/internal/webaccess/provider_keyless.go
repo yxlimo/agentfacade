@@ -413,22 +413,7 @@ func ensurePathSuffix(base, suffix string) string {
 	return joinURLPath(trimmed, suffix)
 }
 
-// keylessBaseGate applies the self-hosted endpoint policy to keyless
-// providers: their default public hosts always pass, while a configured
-// base pointing at a private or loopback address needs the explicit
-// allow-private switch, exactly like searxng and ollama. The endpoint value
-// itself is never echoed into the error.
-func keylessBaseGate(ctx context.Context, call ProviderCall, label, endpoint string) error {
-	if !call.baseHostAllowed(ctx, endpoint) {
-		return newProviderError(ProviderErrorConfig, label+" configured base URL targets a private address; set "+KeyAllowPrivateHosts+"=true to allow it")
-	}
-	return nil
-}
-
 func sendRawPost(ctx context.Context, call ProviderCall, label, endpoint string, headers map[string]string, body map[string]any, query, secret string) ([]byte, int, error) {
-	if err := keylessBaseGate(ctx, call, label, endpoint); err != nil {
-		return nil, 0, err
-	}
 	outbound := outboundRequest{
 		Label:  label,
 		Method: http.MethodPost,
@@ -446,9 +431,6 @@ func sendRawPost(ctx context.Context, call ProviderCall, label, endpoint string,
 }
 
 func sendMCP(ctx context.Context, call ProviderCall, label, endpoint string, query url.Values, headers map[string]string, body map[string]any, redactQuery, secret string) (any, error) {
-	if err := keylessBaseGate(ctx, call, label, endpoint); err != nil {
-		return nil, err
-	}
 	outbound := outboundRequest{
 		Label:  label,
 		Method: http.MethodPost,
