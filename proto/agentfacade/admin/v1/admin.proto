@@ -48,8 +48,8 @@ enum UpstreamState {
 //
 // 一个平台下面可以有多个账号（`accounts`），账号才是 provider 表里的行。
 message Upstream {
-  reserved 23, 24, 26, 29, 30;
-  reserved "is_open_platform", "from_row";
+  reserved 9, 23, 24, 26, 29, 30;
+  reserved "region", "is_open_platform", "from_row";
   reserved "models_auto", "models_source", "models_from_upstream";
   // 平台的 id，也是路径里那一段。
   string id = 1;
@@ -71,8 +71,6 @@ message Upstream {
   UpstreamQuota quota = 7;
   // 上游的地址。
   string base_url = 8;
-  // 区域：cn / global。
-  string region = 9;
   // 这个平台名下的多个账号怎么选。策略在平台这一层：一个账号自己没法
   // 决定要不要退到另一个账号。
   ProviderPolicy policy = 13;
@@ -151,6 +149,12 @@ message Upstream {
   // 数据库 platform 表的自增主键。模板平台（无表行）为 0；更新平台时
   // 用它定位行，与路由地址文本无关
   int64 primary_id = 48;
+  // 平台配置的协议 base（协议 key -> URL），如 responses / messages
+  map<string, string> bases = 49;
+  // 默认协议，必须是 bases 的 key
+  string default_protocol = 50;
+  // 平台行级开关
+  bool platform_enabled = 51;
 }
 
 // 一个平台插件的状态。插件是平台这一层的声明：登记了哪些能力、缺了哪些、
@@ -814,6 +818,12 @@ message OpenPlatform {
   repeated HeaderTemplate headers = 10;
   // 数据库 platform 表的自增主键（行定位）。0 = 无表行
   int64 primary_id = 11;
+  // API 开放平台的协议 base：协议 key -> URL，至少一个
+  map<string, string> bases = 12;
+  // API 开放平台的默认协议，必须是 bases 的 key
+  string default_protocol = 13;
+  // 平台行级开关
+  bool enabled = 14;
 }
 
 // 一个要注入的请求头。name 必须是 RFC 7230 的 token；value 里 {session-id}
@@ -829,23 +839,28 @@ message HeaderTemplateList {
   repeated HeaderTemplate items = 1;
 }
 
+// 平台协议 base 的集合，带 presence 的包装：没给 = 别动，给了空 map = 清空。
+message PlatformBases {
+  map<string, string> items = 1;
+}
+
 // 加一个开放平台。先建空平台，再加账号 —— 这里不接 key、不接模型清单。
 message AddPlatformRequest {
   string id = 1;
   string label = 2;
-  // 方言类的平台必须给；插件注册的平台类忽略这一格（地址不由调用方提供）。
+  // 插件平台注册项的默认地址；API 开放平台用 bases
   string base_url = 3;
-  // 哪一类。两种取值都收：
-  //
-  //   方言（openai / anthropic，空串当 openai）：id 与地址都由调用方填。
-  //   插件注册的平台（minimax / qoder / workbuddy 等）：id 只能是插件清单
-  //   声明的平台 id，地址与区域按注册信息生成。
+  // 平台 kind：api（API 开放平台）或启用插件 platforms[] 声明的平台 kind
   string kind = 4;
   // 建平台时就带的注入头（见 HeaderTemplate）。空 = 不注入。
   repeated HeaderTemplate headers = 6;
   // 模型接口的完整 URL（整段替换，不拼接）。空串 = 走默认行为：base_url + /models。
   // 非空时必须是 http/https 绝对 URL。插件注册的平台类忽略这一格（同 base_url 口径）。
   string models_url = 7;
+  // API 开放平台必填：至少一个协议 base；key 为协议名（如 responses / messages）
+  map<string, string> bases = 8;
+  // API 开放平台必填：默认协议，必须是 bases 中的一个 key
+  string default_protocol = 9;
   reserved 5;
   reserved "quota_plugin";
 }
@@ -895,6 +910,12 @@ message UpdatePlatformRequest {
   // 新的路由地址。没给 = 不改；给了空串或非法值 = 拒绝；与现值相同按不改
   // 处理。插件注册的平台不可改（PLATFORM_ID_FIXED）
   optional string route_address = 13;
+  // API 开放平台：改协议 base 集合。没给 = 别动；给了要满足至少一个 base 且不删被引用的 base
+  PlatformBases bases = 14;
+  // API 开放平台：改默认协议。没给 = 别动；必须是 bases 中的 key
+  optional string default_protocol = 15;
+  // 平台行级开关
+  optional bool enabled = 16;
 }
 
 message UpdatePlatformResponse {
@@ -1131,15 +1152,10 @@ message PlatformKind {
   string label = 2;
   // 建平台时给这个地址占位；用户可以改。
   string default_base_url = 3;
-  // 这一条是「方言」还是「插件注册的平台」。
-  // dialect = 用户自建的平台（选的是报文格式）；plugin = 插件清单注册的平台。
+  // open = API 开放平台；plugin = 插件 manifest platforms[] 注册的平台
   string category = 5;
-  // 插件注册平台建出来的 id（方言类为空串：id 由用户填）。
-  string preset_id = 6;
-  // 插件注册平台的区域（cn / global / 空串）。方言类为空串。
-  string region = 7;
-  reserved 8;
-  reserved "default_quota_plugin";
+  reserved 6, 7, 8;
+  reserved "preset_id", "region", "default_quota_plugin";
 }
 
 message ListPlatformKindsRequest {}
@@ -1607,6 +1623,8 @@ message ModelOverride {
   optional double billing_multiplier = 15;
   // 缓存维持单价（每百万 token），与上面几格可以同时填写。
   optional double billing_cache_retention_per_million = 16;
+  // 这个模型强制走哪个协议（bases 的 key）；空/没给 = 跟随平台默认协议
+  optional string protocol = 17;
 }
 
 // 看某个平台当前「人写的」那部分：哪些模型是人工加的、各自写了哪些字段。
