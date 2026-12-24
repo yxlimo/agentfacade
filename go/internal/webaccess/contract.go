@@ -80,6 +80,9 @@ type AuthRule struct {
 	In     AuthIn
 	Name   string
 	Prefix string
+	// Optional means a missing value skips injection instead of failing,
+	// for providers that also run anonymously with a keyless protocol shape
+	Optional bool
 }
 
 // ProviderDescriptor is everything the core and the config panel need to know

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"agentfacade/internal/store"
+	"agentfacade/internal/webaccess"
 )
 
 // WebToolsPluginID is the reserved id of the built-in web-tools plugin
@@ -59,6 +60,15 @@ func SeedBuiltinWebTools(ctx context.Context, st BuiltinSeedStore) error {
 	// run could sit at off; a built-in plugin is always active.
 	if err := st.SetPluginRowState(ctx, WebToolsPluginID, "active"); err != nil {
 		return fmt.Errorf("admin: activate builtin plugin %s: %w", WebToolsPluginID, err)
+	}
+	// Seed the provider state table from the built-in catalogue at startup
+	// so dispatch sees the fresh defaults (and any legacy config-key state
+	// migrates) before the panel is ever opened. Plugin providers join the
+	// same sync through the admin face once their plugin is active.
+	if syncStore, ok := st.(webToolProviderSyncStore); ok {
+		if _, err := syncWebToolProviderCatalogue(ctx, syncStore, webaccess.SearchProviderDescriptors()); err != nil {
+			return fmt.Errorf("admin: seed web tool provider state: %w", err)
+		}
 	}
 	// Legacy cleanup: older builds seeded a builtin MCP server row for the
 	// web tools. Web capabilities are not MCP servers, so delete those rows

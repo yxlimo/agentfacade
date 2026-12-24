@@ -20,7 +20,7 @@ var DefaultSearchProviders = [...]string{
 	"searchinfinity", "querit", "tavily", "firecrawl", "jina", "kagi",
 	"ollama", "perplexity", "gemini", "bocha", "duckduckgo",
 	"xai", "mistral",
-	"serper", "serpapi", "searchapi",
+	"serper", "serpapi", "searchapi", "parallel-mcp", "keenable", "anysearch", "degoog",
 }
 
 // DefaultFetchProviders is pi's DEFAULT_FETCH_PROVIDER_ORDER.
@@ -34,9 +34,9 @@ var DefaultFetchProviders = [...]string{
 // The table records what is known but missing, so later stages can migrate
 // entries deliberately instead of rediscovering them.
 var unsupportedSearchProviders = map[string]bool{
-	"kimi": true, "parallel-mcp": true, "degoog": true, "anysearch": true,
-	"you": true, "valyu": true, "baizhi": true,
-	"zai": true, "keenable": true, "ceramic": true, "deepseek": true,
+	"kimi": true,
+	"you":  true, "valyu": true, "baizhi": true,
+	"zai": true, "ceramic": true, "deepseek": true,
 	"linkup": true, "ninerouter": true, "cloudflare": true, "tabstack": true,
 	"gemini-web": true, "gemini-adc": true,
 	// autom, sofya and specstream stay unsupported because their public
@@ -152,12 +152,13 @@ func (s *Service) SearchAvailable(ctx context.Context) bool {
 		return false
 	}
 	lookup := s.searchProviderLookup()
-	for _, id := range s.enabledSearchProviders(ctx) {
+	snapshot := s.providerStateSnapshot(ctx)
+	for _, id := range snapshot.enabled {
 		p, ok := lookup[id]
 		if !ok {
 			continue
 		}
-		if s.aggregateEnabled(ctx, id) && p.available(ctx, s.callFor(ctx, p)).Available {
+		if snapshot.aggregate[id] && p.available(ctx, s.callFor(ctx, p)).Available {
 			return true
 		}
 	}
@@ -174,9 +175,12 @@ type builtinSearchSeed struct {
 	baseURL      string
 	baseURLKey   string
 	apiKey       bool
-	authIn       AuthIn
-	authName     string
-	authPrefix   string
+	// optionalKey marks a credential that only upgrades the request: the
+	// provider runs keyless without it instead of reporting unavailable
+	optionalKey bool
+	authIn      AuthIn
+	authName    string
+	authPrefix  string
 	// defaultModel, when set, declares a WEB_TOOLS_<ID>_MODEL config field
 	// whose fallback is the model the provider uses when neither the caller
 	// nor the configuration names one
@@ -204,6 +208,7 @@ var builtinSearchSeeds = map[string]builtinSearchSeed{
 		capabilities: Capabilities{CapabilityInlineContent, CapabilityRecency, CapabilityDomain, CapabilityCategory},
 		baseURL:      exaEndpoint,
 		apiKey:       true,
+		optionalKey:  true,
 		authIn:       AuthHeader,
 		authName:     "x-api-key",
 	},
@@ -363,6 +368,45 @@ var builtinSearchSeeds = map[string]builtinSearchSeed{
 		authIn:   AuthQuery,
 		authName: "api_key",
 	},
+	"parallel-mcp": {
+		label:        "Parallel MCP",
+		capabilities: Capabilities{CapabilityObjective, CapabilityRecency, CapabilityDomain},
+		baseURL:      parallelMCPEndpoint,
+		apiKey:       true,
+		optionalKey:  true,
+		authIn:       AuthHeader,
+		authName:     "Authorization",
+		authPrefix:   "Bearer ",
+	},
+	"keenable": {
+		label:        "Keenable",
+		capabilities: Capabilities{CapabilityRecency, CapabilityDomain, CapabilityObjective},
+		baseURL:      keenableEndpoint,
+		apiKey:       true,
+		optionalKey:  true,
+		authIn:       AuthHeader,
+		authName:     "X-API-Key",
+	},
+	"anysearch": {
+		label:        "AnySearch",
+		capabilities: Capabilities{CapabilityInlineContent, CapabilityDomain},
+		baseURL:      anysearchEndpoint,
+		apiKey:       true,
+		optionalKey:  true,
+		authIn:       AuthHeader,
+		authName:     "Authorization",
+		authPrefix:   "Bearer ",
+	},
+	"degoog": {
+		label:        "Degoog",
+		capabilities: Capabilities{CapabilityRecency, CapabilityDomain, CapabilityInlineContent},
+		baseURL:      degoogBaseDefault,
+		apiKey:       true,
+		optionalKey:  true,
+		authIn:       AuthHeader,
+		authName:     "Authorization",
+		authPrefix:   "Bearer ",
+	},
 }
 
 // builtinSearchDescriptor builds the declared description for one built-in
@@ -410,10 +454,11 @@ func builtinSearchDescriptor(id string) ProviderDescriptor {
 			Description: seed.label + " 服务的 API KEY（只写不读）",
 		})
 		descriptor.Auth = append(descriptor.Auth, AuthRule{
-			Field:  key,
-			In:     seed.authIn,
-			Name:   seed.authName,
-			Prefix: seed.authPrefix,
+			Field:    key,
+			In:       seed.authIn,
+			Name:     seed.authName,
+			Prefix:   seed.authPrefix,
+			Optional: seed.optionalKey,
 		})
 	}
 	return descriptor

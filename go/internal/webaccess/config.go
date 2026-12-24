@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,13 +16,10 @@ import (
 // Configuration keys, all WEB_TOOLS_* except the legacy MCP_WEB_FETCH_ENABLED
 // compatibility key, which no longer gates any web capability
 const (
-	KeySearchProviders = "WEB_TOOLS_SEARCH_PROVIDERS"
-	// DefaultSearchProvider is the zero-credential provider a fresh install
-	// runs without any configuration, so web_search works out of the box
-	// instead of answering that no search provider is available. An explicit
-	// empty configuration still means no provider at all — the default only
-	// fills the slot where nothing was ever configured
-	DefaultSearchProvider   = "duckduckgo"
+	// KeySearchProviders is kept only so the first-sync migration can find
+	// and delete rows written by the pre-table state. It no longer carries
+	// provider state: enabled/aggregate/order live in web_tool_provider.
+	KeySearchProviders      = "WEB_TOOLS_SEARCH_PROVIDERS"
 	KeyFetchProviders       = "WEB_TOOLS_FETCH_PROVIDERS"
 	KeySearchTimeoutMS      = "WEB_TOOLS_SEARCH_TIMEOUT_MS"
 	KeyModelSearchTimeoutMS = "WEB_TOOLS_MODEL_SEARCH_TIMEOUT_MS"
@@ -34,6 +32,83 @@ const (
 	KeyFetchEnabled         = "MCP_WEB_FETCH_ENABLED"
 )
 
+// DefaultEnabledSearchProviders is the zero-credential set seeded enabled
+// on a fresh install, so web_search works out of the box instead of
+// answering that no search provider is available. The seed only lands for
+// ids with no stored row yet; once a row exists the panel state wins, and
+// an all-disabled table stays all-disabled instead of resurrecting the defaults.
+var DefaultEnabledSearchProviders = []string{"exa", "parallel-mcp", "keenable", "anysearch", "degoog", "duckduckgo"}
+
+// DefaultEnabledSearchProvidersList is the default set as a fresh copy, so a
+// caller mutating the returned slice cannot corrupt the shared default
+func DefaultEnabledSearchProvidersList() []string {
+	return append([]string(nil), DefaultEnabledSearchProviders...)
+}
+
+// DefaultProviderStates builds the first-sync seed for a catalogue: the
+// zero-credential defaults enabled in their declared order with aggregate
+// participation, every other id disabled. Providers added later (including
+// plugin providers) therefore start disabled until the panel enables them.
+func DefaultProviderStates(catalogueIDs []string) []ProviderState {
+	orderOf := map[string]int{}
+	for i, id := range DefaultEnabledSearchProviders {
+		orderOf[id] = i + 1
+	}
+	out := make([]ProviderState, 0, len(catalogueIDs))
+	for _, id := range catalogueIDs {
+		if order, ok := orderOf[id]; ok {
+			out = append(out, ProviderState{ID: id, Enabled: true, Aggregate: true, SortOrder: order})
+			continue
+		}
+		// Seeded disabled rows carry Aggregate=true: it is the
+		// not-yet-configured participation default, kept distinct from an
+		// explicit opt-out (false) so a later enable without an aggregate
+		// choice participates, while a provider disabled through the panel
+		// (which clears the flag) stays opted out after re-enabling.
+		out = append(out, ProviderState{ID: id, Aggregate: true})
+	}
+	return out
+}
+
+// SeedProviderStates builds the first-sync seed for a catalogue, honouring
+// a legacy config-key state when one exists: the legacy enabled list (known
+// ids only, in legacy order) becomes the enabled set, and a legacy
+// per-provider aggregate flag overrides the default participation. With no
+// legacy list the zero-credential defaults apply; an explicitly empty
+// legacy list disables everything, preserving the old opt-out.
+func SeedProviderStates(catalogueIDs []string, legacyEnabled []string, legacyEnabledSet bool, legacyAggregate map[string]bool) []ProviderState {
+	known := map[string]bool{}
+	for _, id := range catalogueIDs {
+		known[id] = true
+	}
+	if !legacyEnabledSet {
+		return DefaultProviderStates(catalogueIDs)
+	}
+	orderOf := map[string]int{}
+	for _, id := range legacyEnabled {
+		if !known[id] {
+			continue
+		}
+		if _, dup := orderOf[id]; dup {
+			continue
+		}
+		orderOf[id] = len(orderOf) + 1
+	}
+	out := make([]ProviderState, 0, len(catalogueIDs))
+	for _, id := range catalogueIDs {
+		state := ProviderState{ID: id, Aggregate: true}
+		if legacy, present := legacyAggregate[id]; present {
+			state.Aggregate = legacy
+		}
+		if order, ok := orderOf[id]; ok {
+			state.Enabled = true
+			state.SortOrder = order
+		}
+		out = append(out, state)
+	}
+	return out
+}
+
 const (
 	defaultSearchTimeoutMS      = 30_000
 	defaultModelSearchTimeoutMS = 120_000
@@ -45,26 +120,26 @@ const (
 )
 
 func providerAPIKeyConfig(id string) string {
-	return "WEB_TOOLS_" + strings.ToUpper(id) + "_API_KEY"
+	return "WEB_TOOLS_" + strings.ToUpper(strings.ReplaceAll(id, "-", "_")) + "_API_KEY"
 }
 
 func providerBaseURLConfig(id string) string {
-	return "WEB_TOOLS_" + strings.ToUpper(id) + "_BASE_URL"
+	return "WEB_TOOLS_" + strings.ToUpper(strings.ReplaceAll(id, "-", "_")) + "_BASE_URL"
 }
 
 // providerModelConfigKey is the config key that overrides one model-search
 // provider's default model. The descriptor declares the same key so the panel
 // projection and the runtime lookup can never disagree.
 func providerModelConfigKey(id string) string {
-	return "WEB_TOOLS_" + strings.ToUpper(id) + "_MODEL"
+	return "WEB_TOOLS_" + strings.ToUpper(strings.ReplaceAll(id, "-", "_")) + "_MODEL"
 }
 
-// ProviderAggregateConfigKey is the config key that decides whether one
-// provider participates in the aggregated web_search call. The admin panel
-// writes it through the same key the dispatch reads, so the two faces can
-// never disagree about where the setting lives.
+// ProviderAggregateConfigKey is the pre-table config key that decided
+// whether one provider participates in the aggregated web_search call. It
+// is kept only so the first-sync migration can read and delete rows written
+// by the old state; new state lives in web_tool_provider.
 func ProviderAggregateConfigKey(id string) string {
-	return "WEB_TOOLS_" + strings.ToUpper(id) + "_AGGREGATE"
+	return "WEB_TOOLS_" + strings.ToUpper(strings.ReplaceAll(id, "-", "_")) + "_AGGREGATE"
 }
 
 // Service owns search provider dispatch and web_fetch execution.
@@ -228,40 +303,73 @@ func parseProviderList(raw string) []string {
 	return out
 }
 
-// enabledSearchProviders resolves the effective search provider list:
-// a non-empty env value wins, then a DB row when one exists (even an
-// empty one, which is the explicit opt-out that disables every
-// provider), and only when nothing was ever configured does the
-// zero-credential default apply. configLookup cannot express this
-// because it folds an empty DB value into "unset", which would resurrect
-// the default after a user explicitly disabled every provider
-func (s *Service) enabledSearchProviders(ctx context.Context) []string {
-	if s == nil {
-		return nil
-	}
-	if v, ok := os.LookupEnv(KeySearchProviders); ok && strings.TrimSpace(v) != "" {
-		return parseProviderList(v)
-	}
-	if s.opts.Config != nil {
-		v, found, err := s.opts.Config.GetConfigValue(ctx, KeySearchProviders)
-		if err != nil {
-			if s.logger != nil {
-				s.logger.Warn("web tools config read failed", "key", KeySearchProviders)
-			}
-			return []string{DefaultSearchProvider}
-		}
-		if found {
-			return parseProviderList(v)
-		}
-	}
-	return []string{DefaultSearchProvider}
+// providerStateSnapshot is one dispatch-time read of the stored provider
+// state: the enabled ids in dispatch order plus aggregate participation.
+type providerStateSnapshot struct {
+	enabled   []string
+	aggregate map[string]bool
 }
 
-// aggregateEnabled reports whether one enabled provider participates in the
-// aggregated web_search call. Unset means enabled providers participate, so
-// configurations written before the panel switch existed keep their meaning.
-func (s *Service) aggregateEnabled(ctx context.Context, id string) bool {
-	return s.configBool(ctx, ProviderAggregateConfigKey(id), true)
+// providerStates resolves the stored states, falling back to the
+// zero-credential defaults over the live catalogue when no store is wired,
+// when the table is still empty (startup before the first sync), or when
+// the read fails. A synced all-disabled table is not empty, so the explicit
+// opt-out never resurrects the defaults.
+func (s *Service) providerStates(ctx context.Context) []ProviderState {
+	if s != nil && s.opts.ProviderStates != nil {
+		states, err := s.opts.ProviderStates.ListProviderStates(ctx)
+		if err != nil {
+			if s.logger != nil {
+				s.logger.Warn("web tool provider state read failed", "error", err.Error())
+			}
+		} else if len(states) > 0 {
+			return states
+		}
+	}
+	if s == nil {
+		return DefaultProviderStates(DefaultEnabledSearchProvidersList())
+	}
+	lookup := s.searchProviderLookup()
+	ids := make([]string, 0, len(lookup))
+	for id := range lookup {
+		ids = append(ids, id)
+	}
+	return DefaultProviderStates(ids)
+}
+
+func (s *Service) providerStateSnapshot(ctx context.Context) providerStateSnapshot {
+	states := s.providerStates(ctx)
+	enabledStates := make([]ProviderState, 0, len(states))
+	for _, state := range states {
+		if state.Enabled {
+			enabledStates = append(enabledStates, state)
+		}
+	}
+	sort.SliceStable(enabledStates, func(i, j int) bool {
+		a, b := enabledStates[i].SortOrder, enabledStates[j].SortOrder
+		if a <= 0 {
+			a = 1 << 30
+		}
+		if b <= 0 {
+			b = 1 << 30
+		}
+		return a < b
+	})
+	snapshot := providerStateSnapshot{
+		enabled:   make([]string, 0, len(enabledStates)),
+		aggregate: map[string]bool{},
+	}
+	for _, state := range enabledStates {
+		snapshot.enabled = append(snapshot.enabled, state.ID)
+		snapshot.aggregate[state.ID] = state.Aggregate
+	}
+	return snapshot
+}
+
+// enabledSearchProviders is the enabled ids in dispatch order from one
+// stored-state snapshot.
+func (s *Service) enabledSearchProviders(ctx context.Context) []string {
+	return s.providerStateSnapshot(ctx).enabled
 }
 
 func (s *Service) enabledFetchProviders(ctx context.Context) []string {

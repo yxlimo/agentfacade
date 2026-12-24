@@ -18,6 +18,23 @@ type Config interface {
 	GetConfigValue(ctx context.Context, key string) (string, bool, error)
 }
 
+// ProviderState is one search provider's stored panel state. SortOrder is
+// 1..N over enabled providers in dispatch order and 0 for disabled ones.
+type ProviderState struct {
+	ID        string
+	Enabled   bool
+	Aggregate bool
+	SortOrder int
+}
+
+// ProviderStateLister is the stored-state read face the dispatch resolves
+// enabled providers and aggregate participation from. The web_tool_provider
+// table is the only source; neither the environment nor config keys carry
+// this state any more.
+type ProviderStateLister interface {
+	ListProviderStates(ctx context.Context) ([]ProviderState, error)
+}
+
 // Options injects all external dependencies so tests stay offline.
 type Options struct {
 	Config      Config
@@ -26,6 +43,10 @@ type Options struct {
 	LookupIP    func(ctx context.Context, host string) ([]net.IP, error)
 	DialContext func(ctx context.Context, network, addr string) (net.Conn, error)
 	Now         func() time.Time
+	// ProviderStates, when set, supplies the stored per-provider state on
+	// each dispatch. Nil means no store is wired (tests, offline runs) and
+	// the zero-credential defaults apply.
+	ProviderStates ProviderStateLister
 	// PluginProviders, when set, supplies plugin search providers on each
 	// dispatch. It is a function rather than a static list because plugins
 	// enable, disable and reload at runtime, and the directory must follow

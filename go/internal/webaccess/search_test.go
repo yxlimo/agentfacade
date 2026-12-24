@@ -27,7 +27,7 @@ func clearWebToolsEnv(t *testing.T) {
 		"searchinfinity", "querit", "firecrawl", "jina", "kagi", "ollama",
 		"perplexity", "bocha", "duckduckgo", "searxng",
 		"xai", "mistral",
-		"serper", "serpapi", "serpbase", "searchapi", "search1api", "serply",
+		"serper", "serpapi", "serpbase", "searchapi", "search1api", "serply", "parallel-mcp", "keenable", "anysearch", "degoog",
 		"cloro", "xcrawl", "serpdive", "outcrawl",
 		"crawl4ai", "brightdata",
 	}
@@ -45,10 +45,78 @@ func newTestService(t *testing.T, cfg MapConfig, opts Options) *Service {
 	if opts.Config == nil {
 		opts.Config = cfg
 	}
+	// Provider state no longer comes from config keys; translate the legacy
+	// MapConfig spellings the dispatch tests still use into stored states
+	// so the tests exercise the same table-backed resolution production uses.
+	if opts.ProviderStates == nil {
+		if states, ok := providerStatesFromMapConfig(cfg); ok {
+			opts.ProviderStates = fakeProviderStates(states)
+		}
+	}
 	if opts.Logger == nil {
 		opts.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	return NewService(opts)
+}
+
+type fakeProviderStates []ProviderState
+
+func (f fakeProviderStates) ListProviderStates(context.Context) ([]ProviderState, error) {
+	return []ProviderState(f), nil
+}
+
+// providerStatesFromMapConfig converts the legacy KeySearchProviders and
+// WEB_TOOLS_<ID>_AGGREGATE entries of a test MapConfig into stored states.
+// The bool reports whether any such entry was present at all; an explicitly
+// empty enabled list stays an explicit all-disabled state.
+func providerStatesFromMapConfig(cfg MapConfig) ([]ProviderState, bool) {
+	rawEnabled, enabledSet := cfg[KeySearchProviders]
+	aggregate := map[string]bool{}
+	present := enabledSet
+	for key, value := range cfg {
+		if !strings.HasPrefix(key, "WEB_TOOLS_") || !strings.HasSuffix(key, "_AGGREGATE") {
+			continue
+		}
+		id := strings.ToLower(strings.ReplaceAll(strings.TrimSuffix(strings.TrimPrefix(key, "WEB_TOOLS_"), "_AGGREGATE"), "_", "-"))
+		present = true
+		switch strings.ToLower(strings.TrimSpace(value)) {
+		case "1", "true", "yes", "on":
+			aggregate[id] = true
+		case "0", "false", "no", "off":
+			aggregate[id] = false
+		default:
+			aggregate[id] = true
+		}
+	}
+	if !present {
+		return nil, false
+	}
+	enabled := parseProviderList(rawEnabled)
+	if enabledSet && len(enabled) == 0 {
+		// A synced all-disabled table still has one row per provider; mirror
+		// that shape so the fake cannot be confused with an unsynced table.
+		states := []ProviderState{}
+		for _, d := range SearchProviderDescriptors() {
+			states = append(states, ProviderState{ID: d.ID})
+		}
+		return states, true
+	}
+	enabledSetMap := map[string]bool{}
+	states := []ProviderState{}
+	for i, id := range enabled {
+		enabledSetMap[id] = true
+		participates := true
+		if v, ok := aggregate[id]; ok {
+			participates = v
+		}
+		states = append(states, ProviderState{ID: id, Enabled: true, Aggregate: participates, SortOrder: i + 1})
+	}
+	for id, participates := range aggregate {
+		if !enabledSetMap[id] {
+			states = append(states, ProviderState{ID: id, Aggregate: participates})
+		}
+	}
+	return states, true
 }
 
 // registerTestSearchProvider adds one synthetic provider for the duration of a
@@ -278,14 +346,14 @@ func TestSearchParamsClampAndRecency(t *testing.T) {
 // when no provider at all can run.
 func TestSearchProviderPoolAndAvailability(t *testing.T) {
 	ctx := context.Background()
-	// A fresh install (no env, no DB row) defaults to the zero-credential
-	// duckduckgo provider instead of reporting no provider at all
+	// A fresh install (no env, no DB row) defaults to the six
+	// zero-credential providers instead of reporting no provider at all
 	fresh := newTestService(t, MapConfig{}, Options{})
 	if !fresh.SearchAvailable(ctx) {
-		t.Fatalf("fresh install should be available via the duckduckgo default")
+		t.Fatalf("fresh install should be available via the keyless defaults")
 	}
-	if got := fresh.enabledSearchProviders(ctx); len(got) != 1 || got[0] != "duckduckgo" {
-		t.Fatalf("fresh enabled providers = %v, want [duckduckgo]", got)
+	if got := fresh.enabledSearchProviders(ctx); !equalStrings(got, DefaultEnabledSearchProviders) {
+		t.Fatalf("fresh enabled providers = %v, want %v", got, DefaultEnabledSearchProviders)
 	}
 
 	// An explicit empty row is the opt-out: it disables every provider and
@@ -299,8 +367,8 @@ func TestSearchProviderPoolAndAvailability(t *testing.T) {
 		if !res.IsError || !strings.Contains(res.Error, "No configured search provider available") {
 			t.Fatalf("expected no-configured error, got error=%q", res.Error)
 		}
-		if !strings.Contains(res.Error, KeySearchProviders) {
-			t.Fatalf("no-configured error should name %s: %q", KeySearchProviders, res.Error)
+		if !strings.Contains(res.Error, "Web 工具") || strings.Contains(res.Error, KeySearchProviders) {
+			t.Fatalf("no-configured error should point at the panel and name no config key: %q", res.Error)
 		}
 	}
 
@@ -349,12 +417,10 @@ func TestSearchProviderPoolAndAvailability(t *testing.T) {
 	}
 }
 
-// A fresh install dispatches to duckduckgo without any configured
-// provider list: the fake upstream stands in for the HTML endpoint, so
-// reaching it proves the default feeds the real dispatch path and not
-// only the availability report. clearWebToolsEnv leaves the env var
-// present but empty, which must still count as unconfigured here
-func TestSearchFreshInstallDefaultsToDuckDuckGo(t *testing.T) {
+// An explicit duckduckgo list dispatching to the fake HTML upstream proves
+// the HTML endpoint feeds the real dispatch path. The fresh six-provider
+// default has its own test in provider_keyless_test.go
+func TestSearchExplicitDuckDuckGoDispatch(t *testing.T) {
 	var gotQuery string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotQuery = r.URL.Query().Get("q")
@@ -366,9 +432,9 @@ func TestSearchFreshInstallDefaultsToDuckDuckGo(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	// No KeySearchProviders row at all: only the base URL is configured,
-	// pointed at the fake upstream
+	// Explicit duckduckgo-only list pointed at the fake upstream
 	svc := newTestService(t, MapConfig{
+		KeySearchProviders:                  "duckduckgo",
 		providerBaseURLConfig("duckduckgo"): srv.URL,
 	}, Options{})
 	ctx := context.Background()

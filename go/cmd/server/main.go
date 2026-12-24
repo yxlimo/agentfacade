@@ -137,10 +137,13 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 	}
 
 	var webConfig webaccess.Config
+	webOpts := webaccess.Options{Logger: log}
 	if st != nil {
 		webConfig = st
+		webOpts.ProviderStates = webToolProviderStateLister{st: st}
 	}
-	webTools := webaccess.NewService(webaccess.Options{Config: webConfig, Logger: log})
+	webOpts.Config = webConfig
+	webTools := webaccess.NewService(webOpts)
 	// Plugin host startup assembly （设计 §2.3，顺序固定）:
 	//   ① 扫本地 plugins/ 登记 plugin 表（新行 source=dir:<目录名>、state=off、
 	//      manifest=清单原文；已有行只更新 source/manifest，不覆盖用户开关）
@@ -1229,6 +1232,29 @@ func seedActivePluginPlatforms(ctx context.Context, st *store.Store, host *plugi
 // Values are returned JSON-encoded strings (hostapi rt.ParseJSON expects a
 // JSON value) and resolved on each call, so env and DB changes are visible to
 // the next request.
+// webToolProviderStateLister adapts the store rows to the webaccess
+// dispatch read face. The table is the only state source: env and config
+// keys never override it.
+type webToolProviderStateLister struct {
+	st *store.Store
+}
+
+func (l webToolProviderStateLister) ListProviderStates(ctx context.Context) ([]webaccess.ProviderState, error) {
+	rows, err := l.st.ListWebToolProviders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]webaccess.ProviderState, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, webaccess.ProviderState{
+			ID:        r.ID,
+			Enabled:   r.Enabled,
+			Aggregate: r.Aggregate,
+			SortOrder: r.SortOrder,
+		})
+	}
+	return out, nil
+}
 func pluginConfigGet(st *store.Store, hostOf func() *pluginrt.Host) func(ctx context.Context, pluginID, key string) (json.RawMessage, error) {
 	return func(ctx context.Context, pluginID, key string) (json.RawMessage, error) {
 		if !pluginConfigKeyAllowed(hostOf(), pluginID, key) {

@@ -178,6 +178,9 @@ func (c ProviderCall) applyAuth(ctx context.Context, req *outboundRequest) error
 	for _, rule := range c.auth {
 		value := strings.TrimSpace(c.secretValue(ctx, rule.Field))
 		if value == "" {
+			if rule.Optional {
+				continue
+			}
 			return newProviderError(ProviderErrorConfig, rule.Field+" is not configured")
 		}
 		injected := rule.Prefix + value

@@ -2,24 +2,27 @@ package admin
 
 // web_tool_providers.go — the panel face for web_search providers: which
 // providers are enabled, whether they take part in the aggregated call and
-// in which order. The state lives in the same config rows the dispatch
-// reads (WEB_TOOLS_SEARCH_PROVIDERS and WEB_TOOLS_<ID>_AGGREGATE), so a
-// panel change is hot: the next web_search call already sees it, and the
-// Web 搜索源 config item shows the same list because it resolves the same
-// key.
+// in which order. All of that state lives in the web_tool_provider table;
+// neither an environment variable nor a config key can override it, so a
+// panel change is the change the next web_search call dispatches with.
+//
+// The catalogue is synced on every read and write: ids with no row yet get
+// their seed (the six zero-credential defaults enabled, everything else
+// disabled), and a legacy WEB_TOOLS_SEARCH_PROVIDERS /
+// WEB_TOOLS_<ID>_AGGREGATE config row found at sync time migrates into the
+// table and is deleted in the same transaction.
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
-	"os"
-	"strconv"
+	"sort"
 	"strings"
 
 	"connectrpc.com/connect"
 
 	adminv1 "agentfacade/gen/agentfacade/admin/v1"
+	"agentfacade/internal/store"
 	"agentfacade/internal/webaccess"
 )
 
@@ -31,35 +34,17 @@ const (
 	codeWebToolProviderWriteFailed  = "WEB_TOOL_PROVIDER_WRITE_FAILED"
 )
 
-// effectiveEnabledSearchProviderIDs resolves the enabled search
-// providers with the same precedence the dispatch uses: a non-empty env
-// value wins, then a DB row when one exists (even an empty one, the
-// explicit opt-out), and only when nothing was ever configured does the
-// zero-credential default apply. webToolProviderConfigValue folds an
-// absent row and an empty row into the same "", which would hide the
-// difference between "never configured" and "explicitly emptied"
-func effectiveEnabledSearchProviderIDs(overrides map[string]string) []string {
-	if v, ok := os.LookupEnv(webaccess.KeySearchProviders); ok && strings.TrimSpace(v) != "" {
-		return parseWebToolProviderList(v)
-	}
-	if v, found := overrides[webaccess.KeySearchProviders]; found {
-		return parseWebToolProviderList(v)
-	}
-	return []string{webaccess.DefaultSearchProvider}
+// webToolProviderSyncStore is the store face the catalogue sync and the
+// state writes go through. *store.Store satisfies it directly.
+type webToolProviderSyncStore interface {
+	ListConfigRows(ctx context.Context) ([]store.ConfigRow, error)
+	SyncWebToolProviders(ctx context.Context, seeds []store.WebToolProviderSeed, legacyConfigKeys []string) ([]store.WebToolProviderRow, error)
+	SetWebToolProviderStates(ctx context.Context, rows []store.WebToolProviderRow) error
 }
 
-// dispatch uses (env > DB > unset) so the list the panel shows is the list
-// web_search runs. Empty env counts as unset, matching webaccess.
-func webToolProviderConfigValue(key string, overrides map[string]string) string {
-	if v, ok := os.LookupEnv(key); ok && strings.TrimSpace(v) != "" {
-		return strings.TrimSpace(v)
-	}
-	return overrides[key]
-}
-
-// parseWebToolProviderList parses a comma-separated provider list the same
-// way the dispatch does: trimmed, lowercased, duplicates dropped.
-func parseWebToolProviderList(raw string) []string {
+// parseLegacyProviderList parses a legacy comma-separated provider list the
+// same way the old dispatch did: trimmed, lowercased, duplicates dropped.
+func parseLegacyProviderList(raw string) []string {
 	if strings.TrimSpace(raw) == "" {
 		return nil
 	}
@@ -76,38 +61,58 @@ func parseWebToolProviderList(raw string) []string {
 	return out
 }
 
-func webToolProviderAggregate(overrides map[string]string, id string, enabled bool) bool {
-	if !enabled {
-		return false
+// syncWebToolProviderCatalogue seeds rows for catalogue ids that have none
+// and migrates any legacy config-key state into the table, deleting the
+// legacy rows in the same transaction. Existing rows are never overwritten,
+// so a synced catalogue can be re-synced on every RPC safely.
+func syncWebToolProviderCatalogue(ctx context.Context, st webToolProviderSyncStore, descriptors []webaccess.ProviderDescriptor) ([]store.WebToolProviderRow, error) {
+	catalogueIDs := make([]string, 0, len(descriptors))
+	for _, d := range descriptors {
+		catalogueIDs = append(catalogueIDs, d.ID)
 	}
-	raw := webToolProviderConfigValue(webaccess.ProviderAggregateConfigKey(id), overrides)
-	if raw == "" {
-		// Unset means an enabled provider participates, so pre-panel
-		// configurations keep aggregating instead of going silent.
-		return true
-	}
-	if v, ok := parseBoolValue(raw); ok {
-		return v
-	}
-	return true
-}
-
-// webToolProviderOverrides loads the DB config rows once per RPC so every
-// decision in that RPC reads the same snapshot.
-func (s *service) webToolProviderOverrides(ctx context.Context) (systemStore, map[string]string, error) {
-	st := s.systemStoreOf()
-	if st == nil {
-		return nil, nil, connect.NewError(connect.CodeUnimplemented, errors.New("admin: system face not wired"))
-	}
-	rows, err := st.ListConfigRows(ctx)
+	legacyRows, err := st.ListConfigRows(ctx)
 	if err != nil {
-		return nil, nil, connect.NewError(connect.CodeInternal, err)
+		return nil, err
 	}
-	overrides := make(map[string]string, len(rows))
-	for _, r := range rows {
-		overrides[r.Key] = r.Value
+	legacyValues := make(map[string]string, len(legacyRows))
+	for _, r := range legacyRows {
+		legacyValues[r.Key] = r.Value
 	}
-	return st, overrides, nil
+	legacyEnabledSet := false
+	var legacyEnabled []string
+	legacyKeys := []string{}
+	if value, present := legacyValues[webaccess.KeySearchProviders]; present {
+		legacyEnabledSet = true
+		legacyEnabled = parseLegacyProviderList(value)
+		legacyKeys = append(legacyKeys, webaccess.KeySearchProviders)
+	}
+	legacyAggregate := map[string]bool{}
+	for _, id := range catalogueIDs {
+		key := webaccess.ProviderAggregateConfigKey(id)
+		value, present := legacyValues[key]
+		if !present {
+			continue
+		}
+		legacyKeys = append(legacyKeys, key)
+		if parsed, ok := parseBoolValue(value); ok {
+			legacyAggregate[id] = parsed
+		} else {
+			// An unparsable legacy flag meant "participates" under the old
+			// reading, so the migration keeps that meaning.
+			legacyAggregate[id] = true
+		}
+	}
+	seeds := webaccess.SeedProviderStates(catalogueIDs, legacyEnabled, legacyEnabledSet, legacyAggregate)
+	seedRows := make([]store.WebToolProviderSeed, 0, len(seeds))
+	for _, seed := range seeds {
+		seedRows = append(seedRows, store.WebToolProviderSeed{
+			ID:        seed.ID,
+			Enabled:   seed.Enabled,
+			Aggregate: seed.Aggregate,
+			SortOrder: seed.SortOrder,
+		})
+	}
+	return st.SyncWebToolProviders(ctx, seedRows, legacyKeys)
 }
 
 // knownWebToolProviderIDs is the catalog id set, the only ids any enabled
@@ -120,98 +125,117 @@ func knownWebToolProviderIDs(descriptors []webaccess.ProviderDescriptor) map[str
 	return known
 }
 
-// filterKnownWebToolProviders drops ids outside the catalog while keeping
-// order. Unknown ids come from hand-edited or legacy rows: they are never
-// returned as providers and must not consume an order slot, so every enabled
-// list passes through here before it is numbered or written back.
-func filterKnownWebToolProviders(ids []string, descriptors []webaccess.ProviderDescriptor) []string {
+func (s *service) webToolProviderStoreOf() (webToolProviderSyncStore, error) {
+	st := s.systemStoreOf()
+	if st == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("admin: system face not wired"))
+	}
+	return st, nil
+}
+
+// syncedWebToolProviders syncs the current catalogue (built-ins plus active
+// plugin providers) and returns the store, the synced rows and the
+// descriptors they belong to.
+func (s *service) syncedWebToolProviders(ctx context.Context) (webToolProviderSyncStore, []store.WebToolProviderRow, []webaccess.ProviderDescriptor, error) {
+	st, err := s.webToolProviderStoreOf()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	descriptors := s.allSearchProviderDescriptors()
+	rows, err := syncWebToolProviderCatalogue(ctx, st, descriptors)
+	if err != nil {
+		return nil, nil, nil, connect.NewError(connect.CodeInternal, err)
+	}
+	return st, rows, descriptors, nil
+}
+
+// webToolProviderStateByID indexes synced rows by id. Rows for ids outside
+// the current catalogue stay stored but are invisible here, matching the
+// dispatch lookup which can only call providers it knows.
+func webToolProviderStateByID(rows []store.WebToolProviderRow, descriptors []webaccess.ProviderDescriptor) map[string]store.WebToolProviderRow {
 	known := knownWebToolProviderIDs(descriptors)
-	out := make([]string, 0, len(ids))
-	for _, id := range ids {
-		if known[id] {
-			out = append(out, id)
+	byID := make(map[string]store.WebToolProviderRow, len(rows))
+	for _, r := range rows {
+		if known[r.ID] {
+			byID[r.ID] = r
 		}
+	}
+	return byID
+}
+
+// enabledWebToolProviderIDs returns the enabled ids in stored dispatch
+// order. A stored order of 0 sorts last so a hand-written row can never
+// jump the queue ahead of explicitly ordered providers.
+func enabledWebToolProviderIDs(byID map[string]store.WebToolProviderRow, descriptors []webaccess.ProviderDescriptor) []string {
+	enabled := []store.WebToolProviderRow{}
+	for _, d := range descriptors {
+		if r, ok := byID[d.ID]; ok && r.Enabled {
+			enabled = append(enabled, r)
+		}
+	}
+	sort.SliceStable(enabled, func(i, j int) bool {
+		a, b := enabled[i].SortOrder, enabled[j].SortOrder
+		if a <= 0 {
+			a = 1 << 30
+		}
+		if b <= 0 {
+			b = 1 << 30
+		}
+		return a < b
+	})
+	out := make([]string, 0, len(enabled))
+	for _, r := range enabled {
+		out = append(out, r.ID)
 	}
 	return out
 }
 
-// envPinnedWebToolProviderKey reports whether a key is fixed by a non-empty
-// environment value. Empty env counts as unset, matching the dispatch
-// precedence in webToolProviderConfigValue.
-func envPinnedWebToolProviderKey(key string) (string, bool) {
-	if v, ok := os.LookupEnv(key); ok && strings.TrimSpace(v) != "" {
-		return key, true
+// buildWebToolProviderRows materialises the full catalogue state for a
+// bulk write: enabled ids get contiguous orders 1..N in the given order,
+// disabled ids get order 0 and keep their stored aggregate flag unless the
+// caller already cleared it.
+func buildWebToolProviderRows(byID map[string]store.WebToolProviderRow, descriptors []webaccess.ProviderDescriptor, enabled []string) []store.WebToolProviderRow {
+	orderOf := map[string]int{}
+	for i, id := range enabled {
+		orderOf[id] = i + 1
 	}
-	return "", false
-}
-
-type webToolProviderConfigWrite struct {
-	key   string
-	value string
-}
-
-// writeWebToolProviderConfigs applies writes in order and rolls back the
-// earlier writes when a later one fails. Compensation restores the snapshot
-// value captured before the request, or deletes the row when the key was
-// absent, so a failed multi-key write never leaves its first write behind.
-// The config rows are plain provider ids and booleans, but rollback logging
-// still names only the key so no value can leak through this path.
-func (s *service) writeWebToolProviderConfigs(ctx context.Context, st systemStore, overrides map[string]string, writes []webToolProviderConfigWrite) error {
-	for i, w := range writes {
-		if err := st.SetConfigValue(ctx, w.key, w.value); err != nil {
-			for j := i - 1; j >= 0; j-- {
-				restoreKey := writes[j].key
-				if original, existed := overrides[restoreKey]; existed {
-					if rerr := st.SetConfigValue(ctx, restoreKey, original); rerr != nil {
-						slog.Warn("web tool provider config rollback failed", "key", restoreKey, "err", rerr)
-					}
-				} else if rerr := st.DeleteConfigValue(ctx, restoreKey); rerr != nil {
-					slog.Warn("web tool provider config rollback failed", "key", restoreKey, "err", rerr)
-				}
-			}
-			return adminErr(codeWebToolProviderWriteFailed, connect.CodeInternal, fmt.Sprintf("write %s failed: %v", w.key, err))
+	rows := make([]store.WebToolProviderRow, 0, len(descriptors))
+	for _, d := range descriptors {
+		r := byID[d.ID]
+		r.ID = d.ID
+		if order, ok := orderOf[d.ID]; ok {
+			r.Enabled = true
+			r.SortOrder = order
+		} else {
+			r.Enabled = false
+			r.SortOrder = 0
 		}
+		rows = append(rows, r)
+	}
+	return rows
+}
+
+func writeWebToolProviderStates(ctx context.Context, st webToolProviderSyncStore, rows []store.WebToolProviderRow) error {
+	if err := st.SetWebToolProviderStates(ctx, rows); err != nil {
+		return adminErr(codeWebToolProviderWriteFailed, connect.CodeInternal, fmt.Sprintf("write web tool provider state failed: %v", err))
 	}
 	return nil
 }
 
-// aggregateSettingDefForKey recognizes the per-provider aggregation keys
-// (WEB_TOOLS_<ID>_AGGREGATE) so SetConfig accepts and clears them even
-// though they are not projected into ListConfig: the panel owns those
-// flags through its switches, and anything that cleans up state through
-// SetConfig must be able to clear every one of them instead of failing
-// silently on an unknown key.
-func (s *service) aggregateSettingDefForKey(key string) (settingDef, bool) {
-	for _, d := range s.allSearchProviderDescriptors() {
-		if webaccess.ProviderAggregateConfigKey(d.ID) == key {
-			return settingDef{
-				Key:         key,
-				Type:        "boolean",
-				Fallback:    "true",
-				Label:       d.Label + " 参与聚合",
-				Description: d.Label + " 是否参与 web_search 聚合调用",
-				Hot:         true,
-			}, true
-		}
-	}
-	return settingDef{}, false
-}
-
-// ListWebToolProviders returns every implemented search provider: enabled
-// ones first in their configured order, then the rest in catalog order.
+// ListWebToolProviders returns every search provider in the current
+// catalogue: enabled ones first in their stored order, then the rest in
+// catalog order.
 func (s *service) ListWebToolProviders(
 	ctx context.Context,
 	req *connect.Request[adminv1.ListWebToolProvidersRequest],
 ) (*connect.Response[adminv1.ListWebToolProvidersResponse], error) {
-	_, overrides, err := s.webToolProviderOverrides(ctx)
+	_, rows, descriptors, err := s.syncedWebToolProviders(ctx)
 	if err != nil {
 		return nil, err
 	}
-	// Only catalog ids are numbered, so unknown ids in a stored list never
-	// leave a gap: enabled orders are exactly 1..N over known providers.
-	descriptors := s.allSearchProviderDescriptors()
-	enabled := filterKnownWebToolProviders(effectiveEnabledSearchProviderIDs(overrides), descriptors)
-	orderOf := make(map[string]int32, len(enabled))
+	byID := webToolProviderStateByID(rows, descriptors)
+	enabled := enabledWebToolProviderIDs(byID, descriptors)
+	orderOf := map[string]int32{}
 	for i, id := range enabled {
 		orderOf[id] = int32(i + 1)
 	}
@@ -219,6 +243,7 @@ func (s *service) ListWebToolProviders(
 	seen := map[string]bool{}
 	appendProvider := func(d webaccess.ProviderDescriptor) {
 		order, isEnabled := orderOf[d.ID]
+		state := byID[d.ID]
 		caps := make([]string, 0, len(d.Capabilities))
 		for _, c := range d.Capabilities {
 			caps = append(caps, string(c))
@@ -228,8 +253,10 @@ func (s *service) ListWebToolProviders(
 			Label:        d.Label,
 			Capabilities: caps,
 			Enabled:      isEnabled,
-			Aggregate:    webToolProviderAggregate(overrides, d.ID, isEnabled),
-			Order:        order,
+			// A disabled provider never aggregates, whatever flag a
+			// leftover row carries.
+			Aggregate: isEnabled && state.Aggregate,
+			Order:     order,
 		})
 		seen[d.ID] = true
 	}
@@ -253,12 +280,9 @@ func (s *service) ListWebToolProviders(
 // Disabling also removes the provider from the aggregation set, so a later
 // re-enable does not silently resume aggregating. Disabling wins over the
 // aggregate field in the same request: Enabled=false with Aggregate=true
-// still lands the aggregate flag at false.
-// The enabled list is rebuilt from catalog ids only, so a write-back also
-// drops unknown ids a hand-edited row may carry instead of preserving them.
-// When any key this request would write is fixed by the environment the
-// request is refused as a whole with ok=false and nothing is written,
-// because an env-fixed value would silently override the DB row anyway.
+// still lands the aggregate flag at false. The enabled list is rebuilt from
+// catalog ids only, and the whole catalogue state is written in one
+// transaction.
 func (s *service) SetWebToolProviderState(
 	ctx context.Context,
 	req *connect.Request[adminv1.SetWebToolProviderStateRequest],
@@ -267,11 +291,12 @@ func (s *service) SetWebToolProviderState(
 	if !knownWebToolProviderIDs(s.allSearchProviderDescriptors())[id] {
 		return nil, adminErr(codeWebToolProviderUnknown, connect.CodeInvalidArgument, fmt.Sprintf("unknown web tool provider %q", id))
 	}
-	st, overrides, err := s.webToolProviderOverrides(ctx)
+	st, rows, descriptors, err := s.syncedWebToolProviders(ctx)
 	if err != nil {
 		return nil, err
 	}
-	enabled := filterKnownWebToolProviders(effectiveEnabledSearchProviderIDs(overrides), s.allSearchProviderDescriptors())
+	byID := webToolProviderStateByID(rows, descriptors)
+	enabled := enabledWebToolProviderIDs(byID, descriptors)
 	contains := false
 	for _, e := range enabled {
 		if e == id {
@@ -279,42 +304,33 @@ func (s *service) SetWebToolProviderState(
 			break
 		}
 	}
-	aggKey := webaccess.ProviderAggregateConfigKey(id)
-	writes := make([]webToolProviderConfigWrite, 0, 2)
+	target := byID[id]
+	next := enabled
 	if req.Msg.Enabled != nil {
-		next := enabled
 		if *req.Msg.Enabled && !contains {
 			next = append(append([]string{}, enabled...), id)
 		}
-		if !*req.Msg.Enabled && contains {
-			filtered := make([]string, 0, len(enabled)-1)
-			for _, e := range enabled {
-				if e != id {
-					filtered = append(filtered, e)
-				}
-			}
-			next = filtered
-		}
-		writes = append(writes, webToolProviderConfigWrite{key: webaccess.KeySearchProviders, value: strings.Join(next, ",")})
 		if !*req.Msg.Enabled {
+			if contains {
+				filtered := make([]string, 0, len(enabled)-1)
+				for _, e := range enabled {
+					if e != id {
+						filtered = append(filtered, e)
+					}
+				}
+				next = filtered
+			}
 			// Disable priority: the aggregate flag falls to false even
 			// when the same request asked for Aggregate=true.
-			writes = append(writes, webToolProviderConfigWrite{key: aggKey, value: "false"})
+			target.Aggregate = false
 		} else if req.Msg.Aggregate != nil {
-			writes = append(writes, webToolProviderConfigWrite{key: aggKey, value: strconv.FormatBool(*req.Msg.Aggregate)})
+			target.Aggregate = *req.Msg.Aggregate
 		}
 	} else if req.Msg.Aggregate != nil {
-		writes = append(writes, webToolProviderConfigWrite{key: aggKey, value: strconv.FormatBool(*req.Msg.Aggregate)})
+		target.Aggregate = *req.Msg.Aggregate
 	}
-	for _, w := range writes {
-		if pinnedKey, pinned := envPinnedWebToolProviderKey(w.key); pinned {
-			return connect.NewResponse(&adminv1.SetWebToolProviderStateResponse{
-				Ok:      false,
-				Message: fmt.Sprintf("%s 被环境变量固定，无法修改", pinnedKey),
-			}), nil
-		}
-	}
-	if err := s.writeWebToolProviderConfigs(ctx, st, overrides, writes); err != nil {
+	byID[id] = target
+	if err := writeWebToolProviderStates(ctx, st, buildWebToolProviderRows(byID, descriptors, next)); err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(&adminv1.SetWebToolProviderStateResponse{Ok: true, Message: "已保存"}), nil
@@ -323,27 +339,17 @@ func (s *service) SetWebToolProviderState(
 // SetWebToolProviderOrder replaces the enabled order. The request must be
 // an exact permutation of the currently enabled providers: every deviation
 // (unknown, duplicate, missing, disabled or empty) is the same
-// WEB_TOOL_PROVIDER_ORDER_INVALID error so the panel shows one reason. The
-// current enabled set counts catalog ids only, so unknown ids in a stored
-// list never make a known-only permutation look incomplete, and the
-// write-back stores the canonical known-only string. When the providers
-// key is fixed by the environment the request writes nothing and returns
-// ok=false.
+// WEB_TOOL_PROVIDER_ORDER_INVALID error so the panel shows one reason.
 func (s *service) SetWebToolProviderOrder(
 	ctx context.Context,
 	req *connect.Request[adminv1.SetWebToolProviderOrderRequest],
 ) (*connect.Response[adminv1.SetWebToolProviderOrderResponse], error) {
-	st, overrides, err := s.webToolProviderOverrides(ctx)
+	st, rows, descriptors, err := s.syncedWebToolProviders(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if pinnedKey, pinned := envPinnedWebToolProviderKey(webaccess.KeySearchProviders); pinned {
-		return connect.NewResponse(&adminv1.SetWebToolProviderOrderResponse{
-			Ok:      false,
-			Message: fmt.Sprintf("%s 被环境变量固定，无法修改", pinnedKey),
-		}), nil
-	}
-	enabled := filterKnownWebToolProviders(effectiveEnabledSearchProviderIDs(overrides), s.allSearchProviderDescriptors())
+	byID := webToolProviderStateByID(rows, descriptors)
+	enabled := enabledWebToolProviderIDs(byID, descriptors)
 	ids := make([]string, 0, len(req.Msg.GetIds()))
 	for _, raw := range req.Msg.GetIds() {
 		ids = append(ids, strings.ToLower(strings.TrimSpace(raw)))
@@ -368,9 +374,7 @@ func (s *service) SetWebToolProviderOrder(
 		}
 		seen[id] = true
 	}
-	if err := s.writeWebToolProviderConfigs(ctx, st, overrides, []webToolProviderConfigWrite{
-		{key: webaccess.KeySearchProviders, value: strings.Join(ids, ",")},
-	}); err != nil {
+	if err := writeWebToolProviderStates(ctx, st, buildWebToolProviderRows(byID, descriptors, ids)); err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(&adminv1.SetWebToolProviderOrderResponse{Ok: true, Message: "已保存"}), nil

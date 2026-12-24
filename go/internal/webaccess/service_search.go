@@ -1,9 +1,9 @@
 package webaccess
 
 // service_search.go owns web_search dispatch. Which providers run, in what
-// order and whether they run concurrently is configuration
-// (WEB_TOOLS_SEARCH_PROVIDERS), never a call argument: the model sees one
-// aggregated tool and a normalized result list.
+// order and whether they run concurrently is stored panel state
+// (web_tool_provider), never a call argument: the model sees one aggregated
+// tool and a normalized result list.
 
 import (
 	"context"
@@ -215,13 +215,14 @@ func noQueryMessage(p SearchParams) string {
 // skipped, an unusable one is skipped with its reason kept for the error that
 // fires when nothing at all can run.
 func (s *Service) aggregateProviders(ctx context.Context) ([]*Provider, error) {
-	enabled := s.enabledSearchProviders(ctx)
+	snapshot := s.providerStateSnapshot(ctx)
+	enabled := snapshot.enabled
 	// Only providers the panel marked for aggregation take part in the
 	// concurrent call; an enabled provider with aggregation off stays
 	// configured but is not invoked by web_search.
 	participating := make([]string, 0, len(enabled))
 	for _, id := range enabled {
-		if s.aggregateEnabled(ctx, id) {
+		if snapshot.aggregate[id] {
 			participating = append(participating, id)
 		}
 	}
@@ -237,7 +238,7 @@ func (s *Service) aggregateProviders(ctx context.Context) ([]*Provider, error) {
 		}
 	}
 	if len(implemented) == 0 {
-		return nil, fmt.Errorf("No configured search provider available. Set %s to one or more of: %s", KeySearchProviders, strings.Join(DefaultSearchProviders[:], ", "))
+		return nil, fmt.Errorf("No configured search provider available. Enable a search provider in the panel (Web 工具) or register one; built-in providers: %s", strings.Join(DefaultSearchProviders[:], ", "))
 	}
 	usable := make([]*Provider, 0, len(implemented))
 	reasons := make([]string, 0, len(implemented))

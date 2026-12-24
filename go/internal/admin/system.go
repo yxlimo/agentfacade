@@ -61,6 +61,11 @@ type systemStore interface {
 	// ListPlugins 是 plugin 表登记态读面（与 SetPluginState 同源）：
 	// ListConfig 的 plugin_id 过滤只认这一份 state 列。
 	ListPlugins(ctx context.Context) ([]store.PluginRow, error)
+	// Web tool provider panel state lives in its own table; these are the
+	// only faces allowed to read and write enabled/aggregate/order.
+	ListWebToolProviders(ctx context.Context) ([]store.WebToolProviderRow, error)
+	SyncWebToolProviders(ctx context.Context, seeds []store.WebToolProviderSeed, legacyConfigKeys []string) ([]store.WebToolProviderRow, error)
+	SetWebToolProviderStates(ctx context.Context, rows []store.WebToolProviderRow) error
 }
 
 func (s *service) systemStoreOf() systemStore {
@@ -117,7 +122,6 @@ var baseUserSettings = []settingDef{
 	{Key: "UPSTREAM_BREAKER_ENABLED", Type: "boolean", Fallback: "false", Label: "上游级熔断", Description: "开着时某个上游连续失败几次就暂时不往它发请求，到点放一个探测进去"},
 	{Key: "SESSION_HEADER", Type: "string", Fallback: "", Label: "自定义会话头", Description: "balance 策略的自定义会话头名（可逗号分隔多个，按顺序试）。它是追加在内置头之后，不会覆盖内置头。空表示不用", Hot: true},
 	{Key: "RESPONSES_HISTORY_CACHE_ENABLED", Type: "boolean", Fallback: "false", Label: "Responses 续接缓存", Description: "开启后缓存 Responses 对话历史：跨方言续接会展开完整历史，跨账号或平台时从原上游拉回历史再展开；关闭时只透传 Responses 到 Responses 的 previous_response_id 并记录会话归属", Hot: true, Beta: true},
-	{Key: "WEB_TOOLS_SEARCH_PROVIDERS", Type: "string", Fallback: "duckduckgo", Label: "Web 搜索源", Description: "启用哪些搜索源，逗号分隔。未设置时默认 DuckDuckGo，空值表示不启用任何搜索源", Hot: true},
 	{Key: "WEB_TOOLS_FETCH_PROVIDERS", Type: "string", Fallback: "", Label: "Web 抓取源", Description: "启用哪些抓取源，逗号分隔。空表示默认使用内置 http 抓取", Hot: true},
 	{Key: "WEB_TOOLS_SEARCH_TIMEOUT_MS", Type: "number", Fallback: "30000", Label: "Web 搜索超时", Description: "单次搜索请求的超时时间（毫秒）", Hot: true},
 	{Key: "WEB_TOOLS_MODEL_SEARCH_TIMEOUT_MS", Type: "number", Fallback: "120000", Label: "Web 模型搜索超时", Description: "模型内搜索（OpenAI、Gemini、xAI、Mistral）单次请求的超时时间（毫秒），不受普通搜索超时限制", Hot: true},
@@ -513,11 +517,6 @@ func (s *service) SetConfig(
 		}), nil
 	}
 	def, known := userSettingByKey[key]
-	if !known {
-		// 聚合键归面板开关管、不进 ListConfig，但 SetConfig 必须能写能清：
-		// 清理路径写不进去会静默失败，留下一份看不见的旧状态
-		def, known = s.aggregateSettingDefForKey(key)
-	}
 	if !known {
 		def, known = s.pluginSettingDefForKey(key)
 	}

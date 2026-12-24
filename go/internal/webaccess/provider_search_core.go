@@ -50,26 +50,8 @@ func init() {
 		Answer: []string{"answer"},
 	}, keyRequiredAvailability("tavily"))
 
-	registerDataProvider(builtinSearchDescriptor("exa"), restSpec{
-		BaseURL: exaEndpoint,
-		Path:    "/search",
-		Body: []restParam{
-			{Name: "query", Source: restFromQuery},
-			{Name: "numResults", Source: restFromNumResults, Value: 5},
-			{Name: "category", Source: restFromCategory},
-			{Name: "startPublishedDate", Source: restFromRecencyDate},
-			{Name: "includeDomains", Source: restFromDomainFilter, Domains: restDomainInclude},
-			{Name: "excludeDomains", Source: restFromDomainFilter, Domains: restDomainExclude},
-			{Name: "contents", Source: restFromConstant, Value: map[string]any{"text": map[string]any{"maxCharacters": 2000}}, OnlyWhen: restFromIncludeContent},
-		},
-		Results: restResults{
-			List:    []string{"results"},
-			Title:   []string{"title"},
-			URL:     []string{"url"},
-			Snippet: []string{"highlights.0", "text", "summary"},
-			Content: []string{"text", "summary", "highlights"},
-		},
-	}, keyRequiredAvailability("exa"))
+	// Exa registers in provider_keyless.go because a missing key switches it
+	// from the REST description to the free MCP endpoint instead of failing
 
 	registerDataProvider(builtinSearchDescriptor("brave"), restSpec{
 		BaseURL: braveEndpoint,

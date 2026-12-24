@@ -231,3 +231,14 @@ CREATE TABLE IF NOT EXISTS external_session_snapshot (
   updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS external_session_snapshot_updated ON external_session_snapshot (updated_at);
+-- Web search provider panel state: one row per provider id, the single
+-- source for enabled/aggregate/order. sort_order is 1..N over enabled rows
+-- and 0 for disabled rows; rows keep ids the catalogue no longer offers so
+-- a temporarily absent plugin provider does not lose its row on sync.
+CREATE TABLE IF NOT EXISTS web_tool_provider (
+  id         TEXT PRIMARY KEY,
+  enabled    INTEGER NOT NULL DEFAULT 0,
+  aggregate  INTEGER NOT NULL DEFAULT 0,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);

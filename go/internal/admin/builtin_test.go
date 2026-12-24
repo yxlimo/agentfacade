@@ -158,7 +158,7 @@ func TestWebToolsConfigRegistrationAndSecretEcho(t *testing.T) {
 		byKey[item.GetKey()] = item
 	}
 	for _, key := range []string{
-		"WEB_TOOLS_SEARCH_PROVIDERS", "WEB_TOOLS_FETCH_PROVIDERS", "WEB_TOOLS_SEARXNG_URL",
+		"WEB_TOOLS_FETCH_PROVIDERS", "WEB_TOOLS_SEARXNG_URL",
 		"WEB_TOOLS_ALLOW_PRIVATE_HOSTS", "WEB_TOOLS_TAVILY_API_KEY",
 	} {
 		item := byKey[key]
@@ -172,8 +172,8 @@ func TestWebToolsConfigRegistrationAndSecretEcho(t *testing.T) {
 			t.Fatalf("%s label is empty", key)
 		}
 	}
-	if got := byKey["WEB_TOOLS_SEARCH_PROVIDERS"].GetValue(); got != "duckduckgo" {
-		t.Fatalf("search providers default = %q, want duckduckgo", got)
+	if byKey["WEB_TOOLS_SEARCH_PROVIDERS"] != nil {
+		t.Fatal("WEB_TOOLS_SEARCH_PROVIDERS must not be projected: provider state lives in the web_tool_provider table")
 	}
 	if got := byKey["WEB_TOOLS_FETCH_PROVIDERS"].GetValue(); got != "" {
 		t.Fatalf("fetch providers default = %q, want empty", got)
