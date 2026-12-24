@@ -82,7 +82,7 @@ func TestHealthSeededPlatformAndAccount(t *testing.T) {
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
 		RouteAddress: "acme", Label: "Acme 开放平台", BaseURL: "https://acme.example",
-		Kind: "openai", Region: "cn", CreatedAt: now, UpdatedAt: now,
+		Kind: "openai", CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("seed platform: %v", err)
 	}
@@ -132,7 +132,7 @@ func TestHealthSeededPlatformAndAccount(t *testing.T) {
 	if !ok {
 		t.Fatalf("upstreams.acme missing: %s", body)
 	}
-	for _, k := range []string{"id", "label", "kind", "region", "enabled", "state", "reason", "policy", "policies", "base", "models", "accounts"} {
+	for _, k := range []string{"id", "label", "kind", "enabled", "state", "reason", "policy", "policies", "base", "models", "accounts"} {
 		if _, ok := acme[k]; !ok {
 			t.Fatalf("upstreams.acme missing %q: %s", k, body)
 		}

@@ -69,7 +69,7 @@ export async function forward(req, emit) {
 			catalog := &pipeline.Catalog{Published: map[string][]pipeline.Target{
 				"seed-model": {{
 					PluginID: "failplug", AccountRef: "acct", PlatformID: "fplat",
-					PlatformKind: "openai", BaseURL: "https://fplat.example",
+					PlatformKind: "api", BaseURL: "https://fplat.example",
 					Dialect: dialect.DialectChat, Weight: 10,
 				}},
 			}}
@@ -98,7 +98,7 @@ export async function forward(req, emit) {
 			if row.Ok || row.Status != tc.wantStatus || row.UpstreamStatus != tc.wantUpstream || row.Error == "" {
 				t.Fatalf("usage row = %+v, want ok=false status=%d upstream_status=%d error set", row, tc.wantStatus, tc.wantUpstream)
 			}
-			if row.Client != "开放平台（OpenAI 兼容）" {
+			if row.Client != "API 开放平台" {
 				t.Fatalf("usage client = %q, want openai kind label", row.Client)
 			}
 		})

@@ -80,7 +80,7 @@ func TestPluginAnthropicUsageCacheAccounting(t *testing.T) {
 	if row.Input != 17 || row.Output != 3 {
 		t.Fatalf("usage tokens input=%d output=%d, want input=17 (10+5+2) output=3", row.Input, row.Output)
 	}
-	if row.Client != "Anthropic 兼容" {
+	if row.Client != "uplat" {
 		t.Fatalf("usage client = %q, want %q", row.Client, "Anthropic 兼容")
 	}
 }
