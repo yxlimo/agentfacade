@@ -20,7 +20,7 @@ func seedRenamePlatform(t *testing.T, s *Store, id string) time.Time {
 	if err := s.InsertPlatform(ctx, PlatformRow{
 		RouteAddress: id, Label: "旧名字", BaseURL: "https://old.example/v1",
 		Models:           `{"items":["m-old"],"traits":{},"fetchedAt":0}`,
-		TraitsFromCommon: true, Kind: "openai", Region: "cn",
+		TraitsFromCommon: true, Kind: "openai",
 		Headers: `[{"name":"X-A","value":"1"}]`, CreatedAt: created, UpdatedAt: created,
 		PluginIDs: []string{"plug-a"}, ModelsURL: "https://old.example/list",
 	}); err != nil {
@@ -110,7 +110,7 @@ func TestRenamePlatformCascades(t *testing.T) {
 		t.Fatalf("平台行未按提交字段更新: %+v", got)
 	}
 	if got.Models != `{"items":["m-old"],"traits":{},"fetchedAt":0}` ||
-		got.Kind != "openai" || got.Region != "cn" || !got.CreatedAt.Equal(created) ||
+		got.Kind != "api" || got.DefaultProtocol != "chat" || got.Bases["chat"] != "https://old.example/v1" || !got.CreatedAt.Equal(created) ||
 		len(got.PluginIDs) != 1 || got.PluginIDs[0] != "plug-a" {
 		t.Fatalf("不该动的列被改了: %+v", got)
 	}

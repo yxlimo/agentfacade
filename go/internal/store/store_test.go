@@ -131,6 +131,10 @@ func TestProviderRoundTrip(t *testing.T) {
 	}
 	// Order: platform asc; within plat1 weight desc (100s first, tie by
 	// created_at so p-a1 before p-a2, then -3); then plat2.
+	// 没有平台行时 join 的 enabled 回落 1（COALESCE(pl.enabled, 1)）。
+	for i := range rows {
+		rows[i].PlatformEnabled = true
+	}
 	wantOrder := []ProviderRow{rows[2], rows[1], rows[3], rows[0]}
 	if diff := cmp.Diff(wantOrder, got, cmpopts.EquateEmpty()); diff != "" {
 		t.Fatalf("ListProviders round-trip/order (-want +got):\n%s", diff)
@@ -156,6 +160,7 @@ func TestProviderRoundTrip(t *testing.T) {
 	wantRenamed := ProviderRow{
 		ID: "p-a1", Platform: "plat1", Alias: "A1-renamed", Enabled: false,
 		Weight: 10000, CreatedAt: base, UpdatedAt: base.Add(2 * time.Hour),
+		PlatformEnabled: true,
 	}
 	if diff := cmp.Diff(wantRenamed, renamed, cmpopts.EquateEmpty()); diff != "" {
 		t.Fatalf("updated row (-want +got):\n%s", diff)
