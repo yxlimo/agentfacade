@@ -10,11 +10,20 @@ import (
 
 const providerResponseLimit = 8 << 20
 
+// noFollowRedirect keeps every provider request on its configured host: a
+// redirect response is returned as-is and classified as a failure by the
+// executor instead of being followed to an arbitrary target.
+func noFollowRedirect(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
+}
+
+var restrictedProviderClient = &http.Client{CheckRedirect: noFollowRedirect}
+
 func (s *Service) providerHTTPClient() *http.Client {
 	if s != nil && s.client != nil {
 		return s.client
 	}
-	return http.DefaultClient
+	return restrictedProviderClient
 }
 
 // doProviderRequest is the legacy wrapper the built-in search functions call;
@@ -137,10 +146,14 @@ func inlineFromResults(results []SearchHit, contents [][2]string) []inlineConten
 		if u == "" || content == "" {
 			continue
 		}
-		title := ""
-		if hit, ok := byURL[u]; ok {
-			title = hit.Title
+		// Inline content for a hit that truncation or filtering already
+		// dropped must not survive: the caller only asked for the visible
+		// result set, so a dropped URL keeps neither its row nor its body.
+		hit, ok := byURL[u]
+		if !ok {
+			continue
 		}
+		title := hit.Title
 		out = append(out, inlineContent{URL: u, Title: title, Content: content})
 	}
 	return out

@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	gostrings "strings"
@@ -87,16 +88,50 @@ func searchExa(ctx context.Context, call ProviderCall, req SearchRequest) (Searc
 	return searchExaMCP(ctx, call, req)
 }
 
+// resolveExaMCPEndpoint decides where a keyless Exa call goes. The one
+// configured base URL serves both shapes, but a REST-shaped value such as
+// https://api.exa.ai must never be suffixed into https://api.exa.ai/mcp: the
+// free MCP endpoint lives on its own host. A configured base counts as an
+// MCP base only when it already names an MCP path, uses the default MCP
+// host, or targets a loopback/IP endpoint (a local MCP proxy or a test
+// server). Anything else falls back to the default MCP endpoint.
+func resolveExaMCPEndpoint(configured string) string {
+	trimmed := gostrings.TrimSpace(configured)
+	if trimmed == "" {
+		return exaMCPEndpoint
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil || parsed.Host == "" {
+		return exaMCPEndpoint
+	}
+	host := normalizeHostname(parsed.Hostname())
+	path := gostrings.TrimRight(parsed.Path, "/")
+	isLocal := net.ParseIP(parsed.Hostname()) != nil || host == "localhost" || gostrings.HasSuffix(host, ".localhost")
+	if host == "mcp.exa.ai" || gostrings.HasSuffix(path, "/mcp") || isLocal {
+		return ensurePathSuffix(trimmed, "/mcp")
+	}
+	return exaMCPEndpoint
+}
 func searchExaMCP(ctx context.Context, call ProviderCall, req SearchRequest) (SearchResponse, error) {
 	label := call.label()
-	endpoint := ensurePathSuffix(call.BaseURL(ctx, exaMCPEndpoint), "/mcp")
+	configured, _ := call.Value(ctx, providerBaseURLConfig("exa"))
+	endpoint := resolveExaMCPEndpoint(configured)
+	arguments := map[string]any{"query": req.Query, "numResults": req.NumResults}
+	// The MCP tool accepts the same category and recency fields as the REST
+	// API, so a keyless call honours them instead of silently dropping them.
+	if category := gostrings.TrimSpace(req.Category); category != "" {
+		arguments["category"] = category
+	}
+	if days := recencyDays(normalizeRecency(req.RecencyFilter)); days > 0 {
+		arguments["startPublishedDate"] = call.Now().Add(-time.Duration(days) * 24 * time.Hour).UTC().Format(time.RFC3339)
+	}
 	body := map[string]any{
 		"jsonrpc": "2.0",
 		"id":      1,
 		"method":  "tools/call",
 		"params": map[string]any{
 			"name":      "web_search_exa",
-			"arguments": map[string]any{"query": req.Query, "numResults": req.NumResults},
+			"arguments": arguments,
 		},
 	}
 	headers := map[string]string{
@@ -167,9 +202,8 @@ func parseParallelMCPResult(label string, root any, req SearchRequest) (SearchRe
 		}
 		if items := firstListAt(structured, []string{"results"}); len(items) > 0 {
 			hits, contents := hitsFromItems(items, []string{"title"}, []string{"url"}, []string{"snippet", "excerpt", "excerpts", "content"}, []string{"excerpts", "excerpt", "content", "snippet"})
-			resp.Results = hits
+			resp.Results = finishHits(hits, req)
 			applyInline(&resp, contents, req.IncludeContent)
-			resp.Results = finishHits(resp.Results, req)
 			return resp, nil
 		}
 	}
@@ -189,9 +223,8 @@ func parseParallelMCPResult(label string, root any, req SearchRequest) (SearchRe
 		}
 	}
 	hits, contents := parseTextBlocks(text)
-	resp.Results = hits
+	resp.Results = finishHits(hits, req)
 	applyInline(&resp, contents, req.IncludeContent)
-	resp.Results = finishHits(resp.Results, req)
 	return resp, nil
 }
 
@@ -248,8 +281,8 @@ func searchKeenable(ctx context.Context, call ProviderCall, req SearchRequest) (
 	items := firstListAt(root, []string{"results"})
 	hits, contents := hitsFromItems(items, []string{"title"}, []string{"url"}, []string{"snippet", "description"}, []string{"snippet", "description"})
 	resp := SearchResponse{Results: hits}
-	applyInline(&resp, contents, req.IncludeContent)
 	resp.Results = finishHits(resp.Results, req)
+	applyInline(&resp, contents, req.IncludeContent)
 	return resp, nil
 }
 
@@ -296,20 +329,21 @@ func searchAnySearch(ctx context.Context, call ProviderCall, req SearchRequest) 
 		if reason == "" {
 			reason = "upstream reported a failure"
 		}
-		return SearchResponse{}, newProviderError(ProviderErrorInvalidResponse, label+" API error: "+reason)
+		kind, status := upstreamCodeKind(code)
+		return SearchResponse{}, newProviderError(kind, label+" API error: "+reason).withStatus(status)
 	}
 	items := firstListAt(root, []string{"data.results", "results"})
 	hits, contents := hitsFromItems(items, []string{"title"}, []string{"url"}, []string{"snippet", "content"}, []string{"content", "snippet"})
 	resp := SearchResponse{Results: hits}
-	applyInline(&resp, contents, req.IncludeContent)
 	resp.Results = finishHits(resp.Results, req)
+	applyInline(&resp, contents, req.IncludeContent)
 	return resp, nil
 }
 
 func jsonTruthySuccessCode(code any) bool {
 	switch typed := code.(type) {
 	case float64:
-		return typed == 0
+		return typed == 0 || typed == 200
 	case string:
 		return typed == "0" || typed == "200"
 	case bool:
@@ -379,7 +413,22 @@ func ensurePathSuffix(base, suffix string) string {
 	return joinURLPath(trimmed, suffix)
 }
 
+// keylessBaseGate applies the self-hosted endpoint policy to keyless
+// providers: their default public hosts always pass, while a configured
+// base pointing at a private or loopback address needs the explicit
+// allow-private switch, exactly like searxng and ollama. The endpoint value
+// itself is never echoed into the error.
+func keylessBaseGate(ctx context.Context, call ProviderCall, label, endpoint string) error {
+	if !call.baseHostAllowed(ctx, endpoint) {
+		return newProviderError(ProviderErrorConfig, label+" configured base URL targets a private address; set "+KeyAllowPrivateHosts+"=true to allow it")
+	}
+	return nil
+}
+
 func sendRawPost(ctx context.Context, call ProviderCall, label, endpoint string, headers map[string]string, body map[string]any, query, secret string) ([]byte, int, error) {
+	if err := keylessBaseGate(ctx, call, label, endpoint); err != nil {
+		return nil, 0, err
+	}
 	outbound := outboundRequest{
 		Label:  label,
 		Method: http.MethodPost,
@@ -397,6 +446,9 @@ func sendRawPost(ctx context.Context, call ProviderCall, label, endpoint string,
 }
 
 func sendMCP(ctx context.Context, call ProviderCall, label, endpoint string, query url.Values, headers map[string]string, body map[string]any, redactQuery, secret string) (any, error) {
+	if err := keylessBaseGate(ctx, call, label, endpoint); err != nil {
+		return nil, err
+	}
 	outbound := outboundRequest{
 		Label:  label,
 		Method: http.MethodPost,
@@ -480,10 +532,21 @@ func mcpFailure(label string, root any, query, secret string) error {
 			}
 		}
 	}
+	// An HTTP-shaped code on either error surface classifies the failure the
+	// same way an HTTP status would, so a 401 or 429 inside a 200 envelope
+	// is not flattened to a generic invalid response. Tool content stays
+	// unread either way: it may carry a query or a credential fragment.
+	codeKind := func() (ProviderErrorKind, int) {
+		for _, path := range []string{"error.code", "result.error.code"} {
+			if code, present := lookupJSONPath(root, path); present {
+				return upstreamCodeKind(code)
+			}
+		}
+		return ProviderErrorInvalidResponse, 0
+	}
 	if isError, ok := lookupJSONPath(root, "result.isError"); ok && jsonTruthy(isError) {
-		_ = query
-		_ = secret
-		return newProviderError(ProviderErrorInvalidResponse, label+" tool returned an error")
+		kind, status := codeKind()
+		return newProviderError(kind, label+" tool returned an error").withStatus(status)
 	}
 	if rpcErr, ok := lookupJSONPath(root, "error"); ok && rpcErr != nil {
 		reason := firstStringAt(root, []string{"error.message", "error"})
@@ -491,7 +554,8 @@ func mcpFailure(label string, root any, query, secret string) error {
 		if reason == "" {
 			reason = "upstream reported a failure"
 		}
-		return newProviderError(ProviderErrorInvalidResponse, label+" API error: "+reason)
+		kind, status := codeKind()
+		return newProviderError(kind, label+" API error: "+reason).withStatus(status)
 	}
 	return nil
 }

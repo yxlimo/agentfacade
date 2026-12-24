@@ -610,6 +610,11 @@ func TestSearchProvidersKeyAbsentAfterStartupSeed(t *testing.T) {
 	if err := SeedBuiltinWebTools(ctx, st); err != nil {
 		t.Fatalf("SeedBuiltinWebTools: %v", err)
 	}
+	// The provider catalogue sync is deferred until after plugin scan and
+	// registration in cmd/server; drive that deferred step directly here.
+	if err := svc.SeedWebToolProviderCatalogueAtStartup(ctx); err != nil {
+		t.Fatalf("SeedWebToolProviderCatalogueAtStartup: %v", err)
+	}
 	if item := configByKey(listConfigItems(t, svc))[webaccess.KeySearchProviders]; item != nil {
 		t.Fatalf("WEB_TOOLS_SEARCH_PROVIDERS projected into ListConfig: %+v", item)
 	}

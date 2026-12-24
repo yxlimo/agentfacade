@@ -168,7 +168,10 @@ func NewService(opts Options) *Service {
 	}
 	client := opts.HTTPClient
 	if client == nil {
-		client = &http.Client{}
+		// Provider APIs answer directly; a redirect would bounce a possibly
+		// credentialed body to another host (possibly a private one), so the
+		// shared client never follows one and the 3xx surfaces as a failure.
+		client = &http.Client{CheckRedirect: noFollowRedirect}
 	}
 	s := &Service{
 		opts:     opts,
@@ -310,21 +313,24 @@ type providerStateSnapshot struct {
 	aggregate map[string]bool
 }
 
-// providerStates resolves the stored states, falling back to the
-// zero-credential defaults over the live catalogue when no store is wired,
-// when the table is still empty (startup before the first sync), or when
-// the read fails. A synced all-disabled table is not empty, so the explicit
-// opt-out never resurrects the defaults.
+// providerStates resolves the stored states. A wired lister is the only
+// source: a read failure or an empty table fails closed with no enabled
+// provider, so a broken or not-yet-seeded store can never silently dispatch
+// to the default providers. The zero-credential defaults apply only when no
+// lister is wired at all (offline runs and unit tests).
 func (s *Service) providerStates(ctx context.Context) []ProviderState {
 	if s != nil && s.opts.ProviderStates != nil {
 		states, err := s.opts.ProviderStates.ListProviderStates(ctx)
 		if err != nil {
 			if s.logger != nil {
-				s.logger.Warn("web tool provider state read failed", "error", err.Error())
+				s.logger.Warn("web tool provider state read failed; failing closed", "error", err.Error())
 			}
-		} else if len(states) > 0 {
-			return states
+			return nil
 		}
+		if states == nil {
+			return nil
+		}
+		return states
 	}
 	if s == nil {
 		return DefaultProviderStates(DefaultEnabledSearchProvidersList())

@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -20,6 +21,10 @@ func keylessConfig(id, base string, extra MapConfig) MapConfig {
 	cfg := MapConfig{
 		KeySearchProviders:        id,
 		providerBaseURLConfig(id): base,
+		// The configured base is a loopback test server; the keyless base
+		// gate needs the explicit allow-private switch for it, exactly like
+		// an operator pointing a provider at a local endpoint.
+		KeyAllowPrivateHosts: "true",
 	}
 	for k, v := range extra {
 		cfg[k] = v
@@ -487,7 +492,7 @@ func TestFreshDefaultsHitAllSixKeylessUpstreams(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	cfg := MapConfig{}
+	cfg := MapConfig{KeyAllowPrivateHosts: "true"}
 	for _, id := range DefaultEnabledSearchProviders {
 		cfg[providerBaseURLConfig(id)] = srv.URL
 	}
@@ -522,5 +527,201 @@ func TestFreshDefaultsHitAllSixKeylessUpstreams(t *testing.T) {
 	}, Options{})
 	if got := svcExplicit.enabledSearchProviders(ctx); !equalStrings(got, []string{"duckduckgo"}) {
 		t.Fatalf("explicit enabled = %v, want only duckduckgo", got)
+	}
+}
+
+// A REST-shaped configured base (the declared Exa REST default and its
+// variants) must never be suffixed into an MCP URL on the REST host: the
+// keyless shape belongs on the default MCP host. Bases that already name an
+// MCP endpoint, the MCP host itself, and loopback/IP endpoints are honoured.
+func TestResolveExaMCPEndpointIgnoresRESTBase(t *testing.T) {
+	cases := []struct {
+		name       string
+		configured string
+		want       string
+	}{
+		{"unset", "", exaMCPEndpoint},
+		{"rest host root", "https://api.exa.ai", exaMCPEndpoint},
+		{"rest host search path", "https://api.exa.ai/search", exaMCPEndpoint},
+		{"declared rest default", "https://api.exa.ai/search", exaMCPEndpoint},
+		{"mcp host root", "https://mcp.exa.ai", "https://mcp.exa.ai/mcp"},
+		{"mcp host full", "https://mcp.exa.ai/mcp", "https://mcp.exa.ai/mcp"},
+		{"custom mcp path", "https://proxy.example.com/mcp", "https://proxy.example.com/mcp"},
+		{"custom mcp root path", "https://proxy.example.com/mcp/", "https://proxy.example.com/mcp"},
+		{"loopback test server", "http://127.0.0.1:43117", "http://127.0.0.1:43117/mcp"},
+		{"localhost test server", "http://localhost:43117", "http://localhost:43117/mcp"},
+		{"unparsable", "://bad url", exaMCPEndpoint},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := resolveExaMCPEndpoint(tc.configured); got != tc.want {
+				t.Fatalf("resolveExaMCPEndpoint(%q) = %q, want %q", tc.configured, got, tc.want)
+			}
+		})
+	}
+}
+
+// The keyless Exa MCP call forwards the category and recency fields the MCP
+// tool accepts, and omits them entirely when the request did not set them.
+func TestExaWithoutKeyForwardsCategoryAndRecency(t *testing.T) {
+	var mu sync.Mutex
+	var seenArgs map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := decodeBody(t, r)
+		mu.Lock()
+		if params, ok := body["params"].(map[string]any); ok {
+			seenArgs, _ = params["arguments"].(map[string]any)
+		}
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"jsonrpc": "2.0", "id": 1,
+			"result": map[string]any{"content": []any{map[string]any{
+				"type": "text",
+				"text": "Title: T\nURL: https://allowed.test/x\nText: snippet",
+			}}},
+		})
+	}))
+	defer srv.Close()
+	svc := newTestService(t, keylessConfig("exa", srv.URL, nil), Options{})
+	res := svc.Search(context.Background(), SearchParams{
+		Query: "categorized", NumResults: 1, Category: "news", RecencyFilter: "week",
+	})
+	hit := firstHit(t, res)
+	if hit.URL != "https://allowed.test/x" {
+		t.Fatalf("hit = %+v", hit)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if seenArgs["category"] != "news" {
+		t.Fatalf("arguments = %v, want category news forwarded", seenArgs)
+	}
+	if _, ok := seenArgs["startPublishedDate"]; !ok {
+		t.Fatalf("arguments = %v, want startPublishedDate forwarded for week recency", seenArgs)
+	}
+}
+
+// Numeric success code 200 from AnySearch must be accepted like string "200".
+func TestAnySearchNumericSuccessCode200(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"code":200,"data":{"results":[{"title":"AS","url":"https://as.test/1","snippet":"as snippet"}]}}`))
+	}))
+	defer srv.Close()
+	svc := newTestService(t, keylessConfig("anysearch", srv.URL, nil), Options{})
+	res := svc.Search(context.Background(), SearchParams{Query: "q", NumResults: 1})
+	hit := firstHit(t, res)
+	if hit.URL != "https://as.test/1" {
+		t.Fatalf("hit = %+v, want the AnySearch result behind numeric code 200", hit)
+	}
+}
+
+func TestUpstreamCodeKindClassification(t *testing.T) {
+	cases := []struct {
+		code     any
+		wantKind ProviderErrorKind
+		wantCode int
+	}{
+		{float64(401), ProviderErrorAuth, 401},
+		{float64(403), ProviderErrorAuth, 403},
+		{float64(402), ProviderErrorQuota, 402},
+		{float64(429), ProviderErrorRateLimit, 429},
+		{float64(408), ProviderErrorTimeout, 408},
+		{float64(503), ProviderErrorTransient, 503},
+		{"401", ProviderErrorAuth, 401},
+		{"-32000", ProviderErrorInvalidResponse, 0},
+		{float64(-32000), ProviderErrorInvalidResponse, 0},
+		{float64(1001), ProviderErrorInvalidResponse, 0},
+		{"not-a-code", ProviderErrorInvalidResponse, 0},
+		{true, ProviderErrorInvalidResponse, 0},
+	}
+	for _, tc := range cases {
+		kind, status := upstreamCodeKind(tc.code)
+		if kind != tc.wantKind || status != tc.wantCode {
+			t.Fatalf("upstreamCodeKind(%v) = %s/%d, want %s/%d", tc.code, kind, status, tc.wantKind, tc.wantCode)
+		}
+	}
+}
+
+// An MCP JSON-RPC error carrying an HTTP-shaped code classifies by that
+// code instead of flattening to a generic invalid response.
+func TestMCPFailureClassifiesRPCErrorCode(t *testing.T) {
+	root := map[string]any{"error": map[string]any{"code": float64(401), "message": "bad credential"}}
+	err := mcpFailure("Exa", root, "query", "")
+	pe := providerErrorOf(err)
+	if pe.Kind != ProviderErrorAuth || pe.Status != 401 {
+		t.Fatalf("mcpFailure kind/status = %s/%d, want auth/401 (err=%v)", pe.Kind, pe.Status, err)
+	}
+	root = map[string]any{"error": map[string]any{"code": float64(429), "message": "slow down"}}
+	pe = providerErrorOf(mcpFailure("Parallel", root, "query", ""))
+	if pe.Kind != ProviderErrorRateLimit || pe.Status != 429 {
+		t.Fatalf("mcpFailure kind/status = %s/%d, want rate_limit/429", pe.Kind, pe.Status)
+	}
+}
+
+// Parallel inline content is generated after truncation: a hit dropped by
+// the result cap must not leave its inline body behind.
+func TestParallelInlineContentDroppedWithTruncatedHit(t *testing.T) {
+	root := map[string]any{
+		"result": map[string]any{
+			"structuredContent": map[string]any{
+				"results": []any{
+					map[string]any{"title": "One", "url": "https://p.test/1", "snippet": "s1", "excerpts": []any{"body one"}},
+					map[string]any{"title": "Two", "url": "https://p.test/2", "snippet": "s2", "excerpts": []any{"body two"}},
+					map[string]any{"title": "Three", "url": "https://p.test/3", "snippet": "s3", "excerpts": []any{"body three"}},
+				},
+			},
+		},
+	}
+	resp, err := parseParallelMCPResult("Parallel", root, SearchRequest{Query: "q", NumResults: 1, IncludeContent: true})
+	if err != nil {
+		t.Fatalf("parseParallelMCPResult: %v", err)
+	}
+	if len(resp.Results) != 1 || resp.Results[0].URL != "https://p.test/1" {
+		t.Fatalf("results = %+v, want only the first hit", resp.Results)
+	}
+	if len(resp.InlineContent) != 1 || resp.InlineContent[0].URL != "https://p.test/1" {
+		t.Fatalf("inline content = %+v, want only the surviving first hit", resp.InlineContent)
+	}
+}
+
+// A keyless provider whose configured base targets a private address is
+// refused before any request leaves, unless private hosts are allowed.
+func TestKeylessPrivateBaseBlocked(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		_, _ = w.Write([]byte(`{"results":[]}`))
+	}))
+	defer srv.Close()
+	cfg := keylessConfig("degoog", srv.URL, MapConfig{KeyAllowPrivateHosts: "false"})
+	svc := newTestService(t, cfg, Options{})
+	res := svc.Search(context.Background(), SearchParams{Query: "q"})
+	if !res.IsError {
+		t.Fatalf("search against a private configured base must be refused, got %+v", res)
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("private upstream contacted %d times despite the base gate", hits.Load())
+	}
+}
+
+// The shared provider client never follows a redirect: a 302 to a second
+// host surfaces as a failure and the redirect target is never contacted.
+func TestProviderClientDoesNotFollowRedirect(t *testing.T) {
+	var targetHits atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		targetHits.Add(1)
+		_, _ = w.Write([]byte(`{"results":[]}`))
+	}))
+	defer target.Close()
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/api/search", http.StatusFound)
+	}))
+	defer redirector.Close()
+	svc := newTestService(t, keylessConfig("degoog", redirector.URL, nil), Options{})
+	res := svc.Search(context.Background(), SearchParams{Query: "q"})
+	if !res.IsError {
+		t.Fatalf("a redirect-only upstream must fail, got %+v", res)
+	}
+	if targetHits.Load() != 0 {
+		t.Fatalf("redirect target contacted %d times; provider client must not follow redirects", targetHits.Load())
 	}
 }

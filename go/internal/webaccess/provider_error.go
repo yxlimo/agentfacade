@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -93,6 +94,35 @@ func classifyHTTPStatus(status int) ProviderErrorKind {
 		return ProviderErrorTransient
 	}
 	return ProviderErrorUnknown
+}
+
+// upstreamCodeKind maps a JSON error code carried inside a 200 response (an
+// MCP JSON-RPC error code, or AnySearch's business code) onto the same
+// failure classes HTTP statuses use, so a credential rejection or a rate
+// limit hiding in a success envelope is not flattened to a generic invalid
+// response. Only HTTP-shaped codes (100-599) classify this way; anything
+// else keeps the invalid-response class and reports no status.
+func upstreamCodeKind(code any) (ProviderErrorKind, int) {
+	var numeric int
+	switch typed := code.(type) {
+	case float64:
+		if typed != float64(int(typed)) {
+			return ProviderErrorInvalidResponse, 0
+		}
+		numeric = int(typed)
+	case string:
+		parsed, err := strconv.Atoi(strings.TrimSpace(typed))
+		if err != nil {
+			return ProviderErrorInvalidResponse, 0
+		}
+		numeric = parsed
+	default:
+		return ProviderErrorInvalidResponse, 0
+	}
+	if numeric < 100 || numeric > 599 {
+		return ProviderErrorInvalidResponse, 0
+	}
+	return classifyHTTPStatus(numeric), numeric
 }
 
 // classifyTransportError maps a request error onto timeout, cancelled or

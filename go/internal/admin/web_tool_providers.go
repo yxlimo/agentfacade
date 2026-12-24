@@ -11,17 +11,23 @@ package admin
 // disabled), and a legacy WEB_TOOLS_SEARCH_PROVIDERS /
 // WEB_TOOLS_<ID>_AGGREGATE config row found at sync time migrates into the
 // table and is deleted in the same transaction.
+// Every sync catalogue unions in the webSearch ids of all registered
+// plugin rows (active or off), so the legacy keys are only ever deleted by
+// a sync that saw every registered plugin.
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
 
 	"connectrpc.com/connect"
 
 	adminv1 "agentfacade/gen/agentfacade/admin/v1"
+	"agentfacade/internal/pluginrt"
 	"agentfacade/internal/store"
 	"agentfacade/internal/webaccess"
 )
@@ -38,6 +44,7 @@ const (
 // state writes go through. *store.Store satisfies it directly.
 type webToolProviderSyncStore interface {
 	ListConfigRows(ctx context.Context) ([]store.ConfigRow, error)
+	ListPlugins(ctx context.Context) ([]store.PluginRow, error)
 	SyncWebToolProviders(ctx context.Context, seeds []store.WebToolProviderSeed, legacyConfigKeys []string) ([]store.WebToolProviderRow, error)
 	SetWebToolProviderStates(ctx context.Context, rows []store.WebToolProviderRow) error
 }
@@ -69,6 +76,27 @@ func syncWebToolProviderCatalogue(ctx context.Context, st webToolProviderSyncSto
 	catalogueIDs := make([]string, 0, len(descriptors))
 	for _, d := range descriptors {
 		catalogueIDs = append(catalogueIDs, d.ID)
+	}
+	// The sync catalogue always unions in the webSearch provider ids of
+	// every registered plugin row, active or off. That completeness is what
+	// makes deleting the legacy config keys below safe: a legacy enabled
+	// list naming a plugin provider migrates by its plugin id instead of
+	// being filtered out as unknown and then deleted.
+	pluginRows, err := st.ListPlugins(ctx)
+	if err != nil {
+		return nil, err
+	}
+	known := knownWebToolProviderIDs(descriptors)
+	for _, row := range pluginRows {
+		var manifest pluginrt.Manifest
+		if err := json.Unmarshal([]byte(row.Manifest), &manifest); err != nil {
+			continue
+		}
+		if manifest.WebSearch == nil || manifest.WebSearch.ID == "" || known[manifest.WebSearch.ID] {
+			continue
+		}
+		known[manifest.WebSearch.ID] = true
+		catalogueIDs = append(catalogueIDs, manifest.WebSearch.ID)
 	}
 	legacyRows, err := st.ListConfigRows(ctx)
 	if err != nil {
@@ -147,6 +175,57 @@ func (s *service) syncedWebToolProviders(ctx context.Context) (webToolProviderSy
 		return nil, nil, nil, connect.NewError(connect.CodeInternal, err)
 	}
 	return st, rows, descriptors, nil
+}
+
+// syncCatalogueDescriptors is the full sync catalogue: built-ins, active
+// plugin providers, and every other compiled plugin that declares a
+// webSearch provider (off or failed included), so a first sync seeds rows
+// for registered plugins too instead of only the currently active ones.
+func (s *service) syncCatalogueDescriptors() []webaccess.ProviderDescriptor {
+	out := s.allSearchProviderDescriptors()
+	seen := make(map[string]bool, len(out))
+	for _, d := range out {
+		seen[d.ID] = true
+	}
+	if s.deps.Plugins != nil {
+		for _, p := range s.deps.Plugins.List() {
+			if p.Manifest.WebSearch == nil || p.Manifest.WebSearch.ID == "" || seen[p.Manifest.WebSearch.ID] {
+				continue
+			}
+			seen[p.Manifest.WebSearch.ID] = true
+			out = append(out, webaccess.ProviderDescriptor{ID: p.Manifest.WebSearch.ID, Label: p.Manifest.WebSearch.Label})
+		}
+	}
+	return out
+}
+
+// SeedWebToolProviderCatalogueAtStartup runs the first complete provider
+// catalogue sync. cmd/server calls it after the plugin scan and plugin-row
+// registration, before serving: until it lands, dispatch reads an empty or
+// legacy-only table and fails closed. Exported for cmd/server wiring; a
+// missing store leaves the unwired-defaults mode untouched.
+func (s *service) SeedWebToolProviderCatalogueAtStartup(ctx context.Context) error {
+	st, err := s.webToolProviderStoreOf()
+	if err != nil {
+		return nil
+	}
+	_, err = syncWebToolProviderCatalogue(ctx, st, s.syncCatalogueDescriptors())
+	return err
+}
+
+// syncWebToolProvidersAfterPluginChange re-syncs the catalogue after a
+// plugin switch so a newly active plugin provider gets its row (and any
+// not-yet-migrated legacy state) immediately, while a disabled plugin's row
+// stays stored but invisible. A sync failure only logs: the plugin switch
+// itself already landed and must not be reported as failed.
+func (s *service) syncWebToolProvidersAfterPluginChange(ctx context.Context, pluginID string) {
+	st, err := s.webToolProviderStoreOf()
+	if err != nil {
+		return
+	}
+	if _, err := syncWebToolProviderCatalogue(ctx, st, s.syncCatalogueDescriptors()); err != nil {
+		slog.Warn("web tool provider catalogue sync after plugin state change failed", "plugin", pluginID, "error", err.Error())
+	}
 }
 
 // webToolProviderStateByID indexes synced rows by id. Rows for ids outside
