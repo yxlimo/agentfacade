@@ -309,6 +309,31 @@ export async function listWebProviderRows(): Promise<WebProviderRowWire[]> {
   }));
 }
 
+export interface WebToolProviderTemplateWire {
+  label?: string;
+  id?: string;
+  capabilities?: string[];
+  [key: string]: unknown;
+}
+
+/**
+ * 模板目录（全部活动模板：内置 + 活动插件 provider）。
+ * 模板只是可添加的目录，不是表行：ListWebToolProviders 只返回已添加行，
+ * 未添加模板只在这里出现（前端「添加搜索源」弹窗的选项源头）。
+ */
+export async function listWebToolProviderTemplates(): Promise<WebToolProviderTemplateWire[]> {
+  const payload = await adminRpc<{ templates?: WebToolProviderTemplateWire[] }>(
+    'ListWebToolProviderTemplates'
+  );
+  if (!Array.isArray(payload.templates)) return [];
+  return payload.templates.map((raw) => ({
+    ...raw,
+    id: raw.id ?? '',
+    label: raw.label ?? '',
+    capabilities: raw.capabilities ?? [],
+  }));
+}
+
 export interface WebToolProviderRpcResult {
   ok?: boolean;
   message?: string;
@@ -342,19 +367,63 @@ export async function rpcSetWebToolProviderOrder(ids: string[]): Promise<WebTool
   return result;
 }
 
+/** 从模板目录添加一行：enabled=true、aggregate=true、排末尾。已添加/未知 id 由服务端报错。 */
+export async function rpcAddWebToolProvider(id: string): Promise<WebToolProviderRpcResult> {
+  const result = await adminRpc<WebToolProviderRpcResult>('AddWebToolProvider', { id });
+  if (result.ok !== true) {
+    throw new Error(
+      `AddWebToolProvider(${id}) 被拒绝：${result.message ?? JSON.stringify(result).slice(0, 200)}`
+    );
+  }
+  return result;
+}
+
+/** 删除已添加行并重排剩余 enabled；未添加 id 由服务端报错，模板不会被复活。 */
+export async function rpcRemoveWebToolProvider(id: string): Promise<WebToolProviderRpcResult> {
+  const result = await adminRpc<WebToolProviderRpcResult>('RemoveWebToolProvider', { id });
+  if (result.ok !== true) {
+    throw new Error(
+      `RemoveWebToolProvider(${id}) 被拒绝：${result.message ?? JSON.stringify(result).slice(0, 200)}`
+    );
+  }
+  return result;
+}
+
+/** 幂等地把一个模板变成已添加行（已添加则不动其启停/聚合/顺序状态）。 */
+export async function ensureWebToolProviderAdded(id: string): Promise<void> {
+  const rows = await listWebProviderRows();
+  if (rows.some((row) => String(row.id ?? '') === id)) return;
+  await rpcAddWebToolProvider(id);
+}
+
 /**
  * 把启用集合收敛到恰好 ids（按序），其余源全部禁用；每个启用源的已存聚合旗标先置 true，
  * 保证「启用即参与聚合」的规范基线（停用会清聚合旗标，分两次写才能把已存旗标置回）。
  * 状态全走 admin RPC 落 web_tool_provider 表，刷新/重启后仍以服务端为准。
  */
+/**
+ * 把启用集合收敛到恰好 ids（按序）。
+ * 新模型下先经 AddWebToolProvider 把未添加的目标变成行（Add 落 enabled+aggregate+末尾），
+ * 其余已添加行停用但仍留在列表里（停用会清聚合旗标，分两次写把已存旗标置回 true，
+ * 与「下次不带聚合字段重新启用即参与聚合」的旧基线口径一致；List 对停用行恒报 aggregate=false）。
+ * 未知/已停用插件的 id 在 Add 时由服务端报错，属预期红点。
+ */
 export async function setEnabledWebToolProviders(ids: readonly string[]): Promise<void> {
-  const want = new Set(ids);
-  const rows = await listWebProviderRows();
+  const wanted = [...new Set(ids.map((id) => id.trim().toLowerCase()).filter(Boolean))];
+  const want = new Set(wanted);
+  let rows = await listWebProviderRows();
+  const added = new Set(rows.map((row) => String(row.id ?? '')));
+  for (const id of wanted) {
+    if (!added.has(id)) await rpcAddWebToolProvider(id);
+  }
+  rows = await listWebProviderRows();
   for (const row of rows) {
     const id = String(row.id ?? '');
     if (!id) continue;
     if (want.has(id)) {
-      await rpcSetWebToolProviderState(id, { aggregate: true });
+      if (row.aggregate !== true) {
+        await rpcSetWebToolProviderState(id, { aggregate: true });
+      }
       if (row.enabled !== true) {
         await rpcSetWebToolProviderState(id, { enabled: true });
       }
@@ -362,24 +431,50 @@ export async function setEnabledWebToolProviders(ids: readonly string[]): Promis
       if (row.enabled === true) {
         await rpcSetWebToolProviderState(id, { enabled: false });
       }
-      // 停用已清掉已存聚合旗标；单独再置回 true，存量与 fresh 播种（禁用行 aggregate=true）同形，
-      // 下次不带聚合字段启用时即参与聚合。List 只在启用时显示该旗标，故行序断言不受影响。
       await rpcSetWebToolProviderState(id, { aggregate: true });
     }
   }
-  if (ids.length > 0) {
-    await rpcSetWebToolProviderOrder([...ids]);
+  if (wanted.length > 0) {
+    await rpcSetWebToolProviderOrder([...wanted]);
   }
 }
 
-/** 全禁用：表里有行之后保持全禁用，不因任何默认回落复活。 */
+/** 全禁用：已添加行全部停用（行仍留在列表里），不因任何默认回落复活。 */
 export async function disableAllWebToolProviders(): Promise<void> {
   await setEnabledWebToolProviders([]);
 }
 
-/** 回到 fresh 播种默认集合：六个零配置源启用、参与聚合、order 1..6。 */
+/**
+ * 回到 fresh 默认：恰好默认六个已添加行，enabled+aggregate、order 1..6。
+ * 多出来的已添加行（测试的假源/插件行）经 RemoveWebToolProvider 删除回模板，
+ * 缺失的默认行经 Add 补回——不留测试残留行给后续 fresh 断言。
+ */
 export async function resetWebToolProvidersToDefaults(): Promise<void> {
-  await setEnabledWebToolProviders(DEFAULT_ENABLED_SEARCH_PROVIDER_IDS);
+  const defaults: string[] = [...DEFAULT_ENABLED_SEARCH_PROVIDER_IDS];
+  const keep = new Set(defaults);
+  let rows = await listWebProviderRows();
+  for (const row of rows) {
+    const id = String(row.id ?? '');
+    if (id && !keep.has(id)) await rpcRemoveWebToolProvider(id);
+  }
+  rows = await listWebProviderRows();
+  const added = new Set(rows.map((row) => String(row.id ?? '')));
+  for (const id of defaults) {
+    if (!added.has(id)) await rpcAddWebToolProvider(id);
+  }
+  rows = await listWebProviderRows();
+  const byId = new Map(rows.map((row) => [String(row.id ?? ''), row]));
+  for (const id of defaults) {
+    const row = byId.get(id);
+    if (!row) throw new Error(`resetWebToolProvidersToDefaults：补加后仍缺默认源 ${id}`);
+    if (row.aggregate !== true) {
+      await rpcSetWebToolProviderState(id, { aggregate: true });
+    }
+    if (row.enabled !== true) {
+      await rpcSetWebToolProviderState(id, { enabled: true });
+    }
+  }
+  await rpcSetWebToolProviderOrder(defaults);
 }
 
 /** 需要在配置里有密钥才可用的内置搜索 provider（与 Go descriptor 的必选 apiKey 一致；

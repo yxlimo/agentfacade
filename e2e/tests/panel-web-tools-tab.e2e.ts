@@ -25,6 +25,9 @@ import {
   clearStage3ConfigQuietly,
   DEFAULT_ENABLED_SEARCH_PROVIDER_IDS,
   disableAllWebToolProviders,
+  listWebToolProviderTemplates,
+  ensureWebToolProviderAdded,
+  rpcRemoveWebToolProvider,
   listWebToolProviders,
   setWebToolProviderState,
   startFakeOllamaSource,
@@ -220,6 +223,126 @@ test('[WEBTOOLS-TAB] fresh 默认：Web 工具页显示 DuckDuckGo 已启用并�
     await expect(enableSwitch(screen, ddgLabel)).toBeVisible();
     await expect(enableSwitch(screen, ddgLabel)).toHaveAttribute('aria-checked', 'true');
     await expect(aggregateSwitch(screen, ddgLabel)).toHaveAttribute('aria-checked', 'true');
+  } finally {
+    await clearStage3ConfigQuietly().catch(() => {});
+  }
+});
+
+test('[WEBTOOLS-TAB] 添加/移除搜索源：空态、添加弹窗选模板成行、移除取消不删、确认移除回模板', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  await clearStage3ConfigQuietly();
+  try {
+    // 用 RPC Remove 删光全部已添加行 → 主列表空（模板仍在目录里）。
+    for (const row of await listWebToolProviders()) {
+      await rpcRemoveWebToolProvider(String(row.id));
+    }
+    expect(await listWebToolProviders()).toEqual([]);
+    const searxngTemplate = (await listWebToolProviderTemplates()).find(
+      (template) => template.id === 'searxng'
+    );
+    expect(searxngTemplate, '模板目录应含 searxng').toBeDefined();
+    const searxngLabel = String(searxngTemplate?.label ?? '');
+    expect(searxngLabel.length).toBeGreaterThan(0);
+
+    await app.open();
+    await openAdminPage(screen, browser, {
+      link: 'Web 工具',
+      heading: 'Web 工具',
+      url: '/admin/web-tools',
+    });
+    // 空态：旧 emptyHint 已删，只剩空态标题；未添加模板没有行与开关。
+    await expect(screen.getByText('还没有搜索源', { exact: true })).toBeVisible();
+    expect(screen.getByText('已实现的搜索源会列在这里', { exact: true })).toHaveCount(0);
+    await expect(enableSwitch(screen, searxngLabel)).toHaveCount(0);
+
+    // 添加弹窗取消：不开成行，服务端仍空。
+    await screen.getByRole('button', { name: '添加搜索源' }).click();
+    await expect(screen.getByRole('heading', { name: '添加搜索源' })).toBeVisible();
+    await screen.getByRole('button', { name: '取消' }).click();
+    await expect(screen.getByRole('heading', { name: '添加搜索源' })).toBeHidden();
+    expect(await listWebToolProviders()).toEqual([]);
+
+    // 经弹窗选模板添加：行出现且 enabled+aggregate（Add 语义），服务端可复读。
+    await screen.getByRole('button', { name: '添加搜索源' }).click();
+    await screen.getByRole('combobox', { name: '搜索源' }).click();
+    await screen.getByRole('option', { name: searxngLabel }).click();
+    await screen.getByRole('button', { name: '添加' }).click();
+    await expect(screen.getByRole('heading', { name: '添加搜索源' })).toBeHidden();
+    await waitUntil(async () =>
+      (await listWebToolProviders()).some((item) => item.id === 'searxng')
+    );
+    const added = providerById(await listWebToolProviders(), 'searxng');
+    expect(added.enabled).toBe(true);
+    expect(added.aggregate).toBe(true);
+    expect(added.order).toBe(1);
+    await expect(enableSwitch(screen, searxngLabel)).toHaveAttribute('aria-checked', 'true');
+    await expect(aggregateSwitch(screen, searxngLabel)).toHaveAttribute('aria-checked', 'true');
+    await expect(screen.getByText('还没有搜索源', { exact: true })).toBeHidden();
+
+    // 移除取消：确认弹框点「取消」不删行。
+    await screen.getByRole('button', { name: `移除 ${searxngLabel}` }).click();
+    const alert1 = screen.getByRole('alertdialog');
+    await expect(alert1.getByRole('heading', { name: `移除 ${searxngLabel}？` })).toBeVisible();
+    await alert1.getByRole('button', { name: '取消' }).click();
+    await expect(alert1).toBeHidden();
+    expect((await listWebToolProviders()).map((item) => item.id)).toContain('searxng');
+
+    // 移除确认：行消失并回空态，服务端复读为空。
+    await screen.getByRole('button', { name: `移除 ${searxngLabel}` }).click();
+    const alert2 = screen.getByRole('alertdialog');
+    await expect(alert2.getByRole('heading', { name: `移除 ${searxngLabel}？` })).toBeVisible();
+    await alert2.getByRole('button', { name: '移除' }).click();
+    await waitUntil(async () => (await listWebToolProviders()).length === 0);
+    await expect(screen.getByText('还没有搜索源', { exact: true })).toBeVisible();
+    await expect(enableSwitch(screen, searxngLabel)).toHaveCount(0);
+
+    // 移除后该模板在添加弹窗里重新可选（回到模板）。
+    await screen.getByRole('button', { name: '添加搜索源' }).click();
+    await screen.getByRole('combobox', { name: '搜索源' }).click();
+    await expect(screen.getByRole('option', { name: searxngLabel })).toBeVisible();
+    // 下拉开着时弹窗底部按钮不可达：先 Escape 收起下拉（同 catalog 用例的既有口径），再点取消。
+    await browser.keyboard.press('Escape');
+    await expect(screen.getByRole('option', { name: searxngLabel })).toBeHidden();
+    await screen.getByRole('button', { name: '取消' }).click();
+    await expect(screen.getByRole('heading', { name: '添加搜索源' })).toBeHidden();
+    expect(await listWebToolProviders()).toEqual([]);
+  } finally {
+    await clearStage3ConfigQuietly().catch(() => {});
+  }
+});
+
+test('[WEBTOOLS-TAB] 添加搜索源弹窗无可选时显示「没有可添加的搜索源」并禁用添加', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  await clearStage3ConfigQuietly();
+  try {
+    // 模板目录全量 Add 成行：弹窗的「模板 − 已添加」差集为空。
+    const templates = await listWebToolProviderTemplates();
+    expect(templates.length).toBeGreaterThan(0);
+    for (const template of templates) {
+      await ensureWebToolProviderAdded(String(template.id));
+    }
+    expect((await listWebToolProviders()).length).toBe(templates.length);
+
+    await app.open();
+    await openAdminPage(screen, browser, {
+      link: 'Web 工具',
+      heading: 'Web 工具',
+      url: '/admin/web-tools',
+    });
+    await screen.getByRole('button', { name: '添加搜索源' }).click();
+    await expect(screen.getByRole('heading', { name: '添加搜索源' })).toBeVisible();
+    await expect(screen.getByText('没有可添加的搜索源', { exact: true })).toBeVisible();
+    await expect(screen.getByRole('button', { name: '添加' })).toBeDisabled();
+    await screen.getByRole('button', { name: '取消' }).click();
+    await expect(screen.getByRole('heading', { name: '添加搜索源' })).toBeHidden();
+    // 取消只是关弹窗，不删任何行。
+    expect((await listWebToolProviders()).length).toBe(templates.length);
   } finally {
     await clearStage3ConfigQuietly().catch(() => {});
   }

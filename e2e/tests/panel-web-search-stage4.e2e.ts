@@ -45,11 +45,14 @@ import {
   PLUGIN_PROVIDER_LABEL,
   PLUGIN_SECRET_KEY,
   ALL_PROJECTED_PROVIDER_IDS,
+  DEFAULT_ENABLED_SEARCH_PROVIDER_IDS,
   clearStage4ConfigQuietly,
   disableAllWebToolProviders,
   ensureProbePluginActive,
   ensurePublicGateway,
   listWebToolProviders,
+  listWebToolProviderTemplates,
+  rpcAddWebToolProvider,
   restoreProbePluginOffQuietly,
   serverLogText,
   setWebToolProviderState,
@@ -122,13 +125,29 @@ function providerById(
   return found as WebToolProviderWire;
 }
 
-function expectAllBuiltins(providers: WebToolProviderWire[]): void {
-  expect(providers).toHaveLength(26);
-  const ids = providers.map((item) => item.id);
+/**
+ * 内置模板目录恰 26 家（两播种插件 OFF 时）：模板是活动目录，不进主列表。
+ * 调用方须自己先 listWebToolProviderTemplates() 再断言（插件 ON 时目录会多探针行）。
+ */
+function expectBuiltinTemplates(
+  templates: Awaited<ReturnType<typeof listWebToolProviderTemplates>>
+): void {
+  expect(templates).toHaveLength(26);
+  const ids = templates.map((item) => item.id);
   expect(new Set(ids).size).toBe(26);
   expect(new Set(ids)).toEqual(new Set<string>(ALL_PROJECTED_PROVIDER_IDS));
 }
 
+/** resetStage4 基线下的主列表：恰好默认六个已添加行、全部停用（见 resetStage4 尾部全禁用）。 */
+function expectDefaultRowsDisabled(providers: WebToolProviderWire[]): void {
+  expect(new Set(providers.map((item) => item.id))).toEqual(
+    new Set<string>([...DEFAULT_ENABLED_SEARCH_PROVIDER_IDS])
+  );
+  for (const item of providers) {
+    expect(item.enabled).toBe(false);
+    expect(item.order).toBe(0);
+  }
+}
 function capCount(row: PluginWire, cap: string): number {
   return (row.capabilities ?? []).filter((item) => item === cap).length;
 }
@@ -232,7 +251,7 @@ async function enabledSwitchDomLabels(browser: Browser): Promise<string[]> {
 
 // ── S1–S2：Tier A 基线 ─────────────────────────────────────────────────────────
 
-test('[WSE4-S1] 基线：两播种插件 OFF，仅它们报 WEB_SEARCH，目录恰 26 家', async ({
+test('[WSE4-S1] 基线：两播种插件 OFF，仅它们报 WEB_SEARCH，模板目录恰 26 家、主列表仅默认六行停用', async ({
   app,
   screen,
   browser,
@@ -260,13 +279,15 @@ test('[WSE4-S1] 基线：两播种插件 OFF，仅它们报 WEB_SEARCH，目录�
       rows.some((row) => (row.capabilities ?? []).length > 0)
     ).toBe(true);
 
+    // 新模型基线：模板目录恰 26 家内置（两播种插件 OFF 都不在目录里）；
+    // 主列表只有 resetStage4 留下的默认六个已添加行、全部停用，不含插件 provider。
+    expectBuiltinTemplates(await listWebToolProviderTemplates());
     const providers = await listWebToolProviders();
-    expectAllBuiltins(providers);
+    expectDefaultRowsDisabled(providers);
     expect(providers.map((item) => item.id)).not.toContain(PLUGIN_PROVIDER_ID);
-    for (const item of providers) {
-      expect(item.enabled).toBe(false);
-      expect(item.order).toBe(0);
-    }
+    expect((await listWebToolProviderTemplates()).map((item) => item.id)).not.toContain(
+      PLUGIN_PROVIDER_ID
+    );
 
     await app.open();
     await openAdminPage(screen, browser, {
@@ -320,7 +341,20 @@ test('[WSE4-S2] 基线：OFF 插件配置不投影、provider 不可启停', asy
     expect(reply.body).not.toContain('"ok":true');
     expect(reply.body).not.toContain('"ok": true');
 
-    expectAllBuiltins(await listWebToolProviders());
+    // 停用插件的 provider 不在模板目录里，对其 Add 必须报 UNKNOWN（不得添加出已停用插件的行）。
+    const addReply = await adminRawFetch('AddWebToolProvider', {
+      id: PLUGIN_PROVIDER_ID,
+    });
+    expect(addReply.status).toBeGreaterThanOrEqual(400);
+    expect(addReply.status).toBeLessThan(500);
+    expect(addReply.headers[ADMIN_ERROR_HEADER] ?? '').toContain(
+      'WEB_TOOL_PROVIDER_UNKNOWN'
+    );
+    expect(addReply.body).not.toContain('"ok":true');
+    expect(addReply.body).not.toContain('"ok": true');
+
+    expectBuiltinTemplates(await listWebToolProviderTemplates());
+    expectDefaultRowsDisabled(await listWebToolProviders());
     const afterKeys = new Set(
       (await listConfigItems()).map((item) => item.key)
     );
@@ -562,10 +596,23 @@ test('[WSE4-S7] 插件 provider 默认不参与调用，启停/聚合门控生�
     await setConfigValue(KEY_SEARXNG_URL, searxng.url);
 
     await setWebToolProviderState('searxng', { enabled: true });
-    let probe = providerById(await listWebToolProviders(), PLUGIN_PROVIDER_ID);
-    expect(probe.enabled).toBe(false);
-    expect(probe.order).toBe(0);
-
+    // 新模型：插件 ACTIVE 只让 provider 进模板目录；未 Add 时主列表没有它的行，
+    // 因此不可能参与调度（下面的首次搜索只应打到 searxng）。
+    expect((await listWebToolProviderTemplates()).map((item) => item.id)).toContain(
+      PLUGIN_PROVIDER_ID
+    );
+    expect(
+      (await listWebToolProviders()).map((item) => item.id),
+      '未添加的插件 provider 不得出现在主列表'
+    ).not.toContain(PLUGIN_PROVIDER_ID);
+    let probeAbsent = true;
+    try {
+      providerById(await listWebToolProviders(), PLUGIN_PROVIDER_ID);
+      probeAbsent = false;
+    } catch {
+      // providerById 对缺行抛错即本段要钉的「不在主列表」证据。
+    }
+    expect(probeAbsent).toBe(true);
     const init = await openLegacyMcpSession('web');
     const sessionId = init.session.sessionId;
     const search = (): ReturnType<typeof callTool> =>
@@ -579,8 +626,9 @@ test('[WSE4-S7] 插件 provider 默认不参与调用，启停/聚合门控生�
     expect(pluginFake.hits.length).toBe(p0);
     expect(urlsOf(first)).toContain(A1.url);
 
-    await setWebToolProviderState(PLUGIN_PROVIDER_ID, { enabled: true });
-    probe = providerById(await listWebToolProviders(), PLUGIN_PROVIDER_ID);
+    // 未添加不参与；显式 Add 后成行（enabled+aggregate、排 searxng 之后 order 2）才参与调度。
+    await rpcAddWebToolProvider(PLUGIN_PROVIDER_ID);
+    let probe = providerById(await listWebToolProviders(), PLUGIN_PROVIDER_ID);
     expect(probe.enabled).toBe(true);
     expect(probe.aggregate).toBe(true);
     expect(probe.order).toBe(2);
@@ -694,7 +742,7 @@ test('[WSE4-S8] 插件失败隔离与错误脱敏', async () => {
 
 // ── S9：面板搜索源含插件行 ─────────────────────────────────────────────────────
 
-test('[WSE4-S9] 面板「搜索源」含插件行，开关操作与刷新保持，停用插件回落 26 行', async ({
+test('[WSE4-S9] 面板「搜索源」：插件未添加只在模板、经弹窗添加成行启停、停用插件行隐藏保留且重启用恢复', async ({
   app,
   screen,
   browser,
@@ -705,48 +753,40 @@ test('[WSE4-S9] 面板「搜索源」含插件行，开关操作与刷新保持�
     await ensureProbePluginActive();
     await writeProbeKeys(pluginFake);
 
-    const providersBefore = await listWebToolProviders();
-    expect(providersBefore).toHaveLength(27);
-    const probeLabel = String(
-      providerById(providersBefore, PLUGIN_PROVIDER_ID).label
-    );
+    // 插件 ACTIVE 只把它放进模板目录：主列表仍是默认六行（全停用），没有插件行。
+    const templatesNow = await listWebToolProviderTemplates();
+    expect(templatesNow.map((item) => item.id)).toContain(PLUGIN_PROVIDER_ID);
+    const probeTemplate = templatesNow.find((item) => item.id === PLUGIN_PROVIDER_ID);
+    const probeLabel = String(probeTemplate?.label ?? '');
     expect(probeLabel).toBe(PLUGIN_PROVIDER_LABEL);
+
+    const providersBefore = await listWebToolProviders();
+    expectDefaultRowsDisabled(providersBefore);
+    expect(providersBefore.map((item) => item.id)).not.toContain(PLUGIN_PROVIDER_ID);
     const webToolsLabel = await webToolsPluginLabel();
 
     const dialog = await openPluginSettings(app, screen, browser, webToolsLabel);
     await markPage(browser);
 
-    await expect(
-      dialog.getByText(probeLabel, { exact: true }).first()
-    ).toBeVisible();
-    await expect(enableSwitch(dialog, probeLabel)).toBeVisible();
-    await expect(aggregateSwitch(dialog, probeLabel)).toBeVisible();
-    await expect(enableSwitch(dialog, probeLabel)).toHaveAttribute(
-      'aria-checked',
-      'false'
-    );
-    await expect(aggregateSwitch(dialog, probeLabel)).toHaveAttribute(
-      'aria-checked',
-      'false'
-    );
+    // 未添加时弹框主列表没有插件行与开关；DOM 行序与主列表（默认六行）一致。
+    await expect(enableSwitch(dialog, probeLabel)).toHaveCount(0);
+    const domLabelsBefore = await enabledSwitchDomLabels(browser);
+    expect(domLabelsBefore).toEqual(providersBefore.map((item) => String(item.label)));
+    expect(domLabelsBefore).not.toContain(probeLabel);
+
+    // 经「添加搜索源」弹窗把插件模板加进来：Add 落 enabled+aggregate，行立刻出现，无整页重载。
+    await dialog.getByRole('button', { name: '添加搜索源' }).click();
+    await expect(screen.getByRole('heading', { name: '添加搜索源' })).toBeVisible();
+    await screen.getByRole('combobox', { name: '搜索源' }).click();
+    await screen.getByRole('option', { name: probeLabel }).click();
+    await screen.getByRole('button', { name: '添加' }).click();
+    await expect(screen.getByRole('heading', { name: '添加搜索源' })).toBeHidden();
+    await expect(enableSwitch(dialog, probeLabel)).toHaveAttribute('aria-checked', 'true');
+    await expect(aggregateSwitch(dialog, probeLabel)).toHaveAttribute('aria-checked', 'true');
     await expect(upButton(dialog, probeLabel)).toBeDisabled();
     await expect(downButton(dialog, probeLabel)).toBeDisabled();
-    const domLabels = await enabledSwitchDomLabels(browser);
-    expect(domLabels).toHaveLength(27);
-    expect(domLabels).toEqual(
-      providersBefore.map((item) => String(item.label))
-    );
+    await expectSamePage(browser);
 
-    // 开启插件 provider：UI 变、服务端同步变、无整页重载。
-    await enableSwitch(dialog, probeLabel).click();
-    await expect(enableSwitch(dialog, probeLabel)).toHaveAttribute(
-      'aria-checked',
-      'true'
-    );
-    await expect(aggregateSwitch(dialog, probeLabel)).toHaveAttribute(
-      'aria-checked',
-      'true'
-    );
     let probe = providerById(await listWebToolProviders(), PLUGIN_PROVIDER_ID);
     expect(probe.enabled).toBe(true);
     expect(probe.order).toBe(1);
@@ -757,53 +797,53 @@ test('[WSE4-S9] 面板「搜索源」含插件行，开关操作与刷新保持�
         .map((item) => item.id)
     ).toEqual([PLUGIN_PROVIDER_ID]);
     expect(await configItemByKey(LEGACY_SEARCH_PROVIDERS_KEY)).toBeUndefined();
-    await expectSamePage(browser);
 
     // 整页刷新后重开：状态在服务端。
     await browser.reload();
     const reopened = await reopenPluginSettings(screen, browser, webToolsLabel);
-    await expect(enableSwitch(reopened, probeLabel)).toHaveAttribute(
-      'aria-checked',
-      'true'
-    );
-    await expect(aggregateSwitch(reopened, probeLabel)).toHaveAttribute(
-      'aria-checked',
-      'true'
-    );
+    await expect(enableSwitch(reopened, probeLabel)).toHaveAttribute('aria-checked', 'true');
+    await expect(aggregateSwitch(reopened, probeLabel)).toHaveAttribute('aria-checked', 'true');
 
-    // 关闭插件 provider。
+    // 关闭插件 provider：行仍留在列表里（停用态），只是退出启用集合。
     await enableSwitch(reopened, probeLabel).click();
-    await expect(enableSwitch(reopened, probeLabel)).toHaveAttribute(
-      'aria-checked',
-      'false'
-    );
+    await expect(enableSwitch(reopened, probeLabel)).toHaveAttribute('aria-checked', 'false');
     probe = providerById(await listWebToolProviders(), PLUGIN_PROVIDER_ID);
     expect(probe.enabled).toBe(false);
     expect(probe.order).toBe(0);
     expect(probe.aggregate).toBe(false);
+    expect((await enabledSwitchDomLabels(browser))).toContain(probeLabel);
     expect(
       (await listWebToolProviders()).filter((item) => item.enabled === true)
     ).toEqual([]);
 
-    // 停用插件：目录回落 26 家、弹框行消失。
+    // 停用插件：模板目录回落 26 家内置、主列表与弹框行消失（行在表里但不可见）。
     await setPluginStateWire(PLUGIN_ID, 'PLUGIN_STATE_OFF');
-    expectAllBuiltins(await listWebToolProviders());
+    expectBuiltinTemplates(await listWebToolProviderTemplates());
+    expect(
+      (await listWebToolProviders()).map((item) => item.id),
+      '停用插件后其行应从主列表隐藏'
+    ).not.toContain(PLUGIN_PROVIDER_ID);
     await browser.reload();
     const afterOff = await reopenPluginSettings(screen, browser, webToolsLabel);
     const domLabelsAfterOff = await enabledSwitchDomLabels(browser);
-    expect(domLabelsAfterOff).toHaveLength(26);
+    expect(domLabelsAfterOff).toEqual(providersBefore.map((item) => String(item.label)));
     expect(domLabelsAfterOff).not.toContain(probeLabel);
     expect((await afterOff.textContent()) ?? '').not.toContain(probeLabel);
 
-    // 插件已 OFF：其 provider 不在目录里，RPC 启用须被拒，不得再调度已停用插件的假上游。
-    let enableAfterOffError = '';
-    try {
-      await setWebToolProviderState(PLUGIN_PROVIDER_ID, { enabled: true });
-    } catch (error) {
-      enableAfterOffError = String(error);
-    }
-    expect(enableAfterOffError.length).toBeGreaterThan(0);
-    expectAllBuiltins(await listWebToolProviders());
+    // 插件已 OFF：其 provider 不在模板目录里，原始 RPC 启用须以 UNKNOWN 被拒、行不得复活，
+    // 不得再调度已停用插件的假上游。
+    const enableAfterOff = await adminRawFetch('SetWebToolProviderState', {
+      id: PLUGIN_PROVIDER_ID,
+      enabled: true,
+    });
+    expect(enableAfterOff.status).toBeGreaterThanOrEqual(400);
+    expect(enableAfterOff.status).toBeLessThan(500);
+    expect(enableAfterOff.headers[ADMIN_ERROR_HEADER] ?? '').toContain(
+      'WEB_TOOL_PROVIDER_UNKNOWN'
+    );
+    expect(
+      (await listWebToolProviders()).map((item) => item.id)
+    ).not.toContain(PLUGIN_PROVIDER_ID);
     const hitsBefore = pluginFake.hits.length;
     const init = await openLegacyMcpSession('web');
     if ((await listToolNames(init.session)).includes('web_search')) {
@@ -813,6 +853,17 @@ test('[WSE4-S9] 面板「搜索源」含插件行，开关操作与刷新保持�
       });
     }
     expect(pluginFake.hits.length).toBe(hitsBefore);
+
+    // 重新启用插件：此前停用的行恢复可见且状态原样（仍停用、order 0、aggregate false）。
+    const reenable = await setPluginStateWire(PLUGIN_ID, 'PLUGIN_STATE_ACTIVE');
+    expect(reenable.ok === true || reenable.plugin?.state === 'PLUGIN_STATE_ACTIVE').toBe(true);
+    expect((await listWebToolProviderTemplates()).map((item) => item.id)).toContain(
+      PLUGIN_PROVIDER_ID
+    );
+    probe = providerById(await listWebToolProviders(), PLUGIN_PROVIDER_ID);
+    expect(probe.enabled).toBe(false);
+    expect(probe.order).toBe(0);
+    expect(probe.aggregate).toBe(false);
   } finally {
     await clearStage4ConfigQuietly();
     await restoreProbePluginOffQuietly();
@@ -826,9 +877,15 @@ test('[WSE4-S10] provider id 与内置冲突时不注册、不覆盖', async () 
   await resetStage4();
   const tavilyFake = await startFakeTavilySource();
   try {
-    const builtinTavilyLabel = String(
-      providerById(await listWebToolProviders(), 'tavily').label
+    // 新模型：内置 tavily 未添加时只在模板目录里（取其 label 作基线），主列表没有 tavily 行。
+    const builtinTavilyTemplate = (await listWebToolProviderTemplates()).find(
+      (item) => item.id === 'tavily'
     );
+    expect(builtinTavilyTemplate, '模板目录应含内置 tavily').toBeDefined();
+    const builtinTavilyLabel = String(builtinTavilyTemplate?.label ?? '');
+    expect(
+      (await listWebToolProviders()).map((item) => item.id)
+    ).not.toContain('tavily');
 
     await setConfigValue(KEY_TAVILY_BASE_URL, tavilyFake.origin);
     await setConfigValue(KEY_TAVILY_API_KEY, SECRET_TAVILY);
@@ -851,11 +908,15 @@ test('[WSE4-S10] provider id 与内置冲突时不注册、不覆盖', async () 
     expect(message).toContain(COLLISION_PLUGIN_ID);
     expect(message).toContain('tavily');
 
-    const providers = await listWebToolProviders();
-    const tavilyRows = providers.filter((item) => item.id === 'tavily');
-    expect(tavilyRows).toHaveLength(1);
-    expect(tavilyRows[0].label).toBe(builtinTavilyLabel);
-    expectAllBuiltins(providers);
+    // 冲突插件被拒后：模板目录里 tavily 恰一行且仍是内置 label，主列表仍无 tavily 行（未被冲突插件冒充添加）。
+    const templates = await listWebToolProviderTemplates();
+    const tavilyTemplates = templates.filter((item) => item.id === 'tavily');
+    expect(tavilyTemplates).toHaveLength(1);
+    expect(tavilyTemplates[0].label).toBe(builtinTavilyLabel);
+    expectBuiltinTemplates(templates);
+    expect(
+      (await listWebToolProviders()).filter((item) => item.id === 'tavily')
+    ).toHaveLength(0);
 
     await setWebToolProviderState('tavily', { enabled: true });
     const tavily0 = tavilyFake.hits.length;
@@ -885,6 +946,10 @@ test('[WSE4-S10] provider id 与内置冲突时不注册、不覆盖', async () 
     await restoreProbePluginOffQuietly();
     await tavilyFake.close();
   }
-  // 收尾复原后再读一次：冲突残留不占行（此时假源已关，只读目录）。
-  expectAllBuiltins(await listWebToolProviders());
+  // 收尾复原后再读一次：模板回落恰 26 家内置；主列表恢复默认六行（clear 回默认，故为启用态，
+  // 这里只钉集合——冲突残留不占模板也不占行）。
+  expectBuiltinTemplates(await listWebToolProviderTemplates());
+  expect(new Set((await listWebToolProviders()).map((item) => item.id))).toEqual(
+    new Set<string>([...DEFAULT_ENABLED_SEARCH_PROVIDER_IDS])
+  );
 });

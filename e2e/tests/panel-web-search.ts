@@ -6,23 +6,37 @@ import { createServer } from 'node:http';
 import { adminRpc } from './panel.ts';
 import {
   clearConfigKey,
+  ensureWebToolProviderAdded,
+  listWebToolProviderTemplates,
   resetWebToolProvidersToDefaults,
+  rpcAddWebToolProvider,
+  rpcRemoveWebToolProvider,
   pluginRowById,
   serverLogText,
   setPluginStateWire,
   type PluginWire,
+  type WebToolProviderTemplateWire,
 } from './panel-web-tools.ts';
-
 export { serverLogText };
 
 export {
   DEFAULT_ENABLED_SEARCH_PROVIDER_IDS,
   LEGACY_SEARCH_PROVIDERS_KEY,
   disableAllWebToolProviders,
+  ensureWebToolProviderAdded,
+  listWebToolProviderTemplates,
   providerConfigKey,
   resetWebToolProvidersToDefaults,
+  rpcAddWebToolProvider,
+  rpcRemoveWebToolProvider,
   setEnabledWebToolProviders,
+  type WebToolProviderTemplateWire,
 } from './panel-web-tools.ts';
+
+/** AddWebToolProvider 的短名别名（与 rpcAddWebToolProvider 同一实现）。 */
+export const addWebToolProvider = rpcAddWebToolProvider;
+/** RemoveWebToolProvider 的短名别名（与 rpcRemoveWebToolProvider 同一实现）。 */
+export const removeWebToolProvider = rpcRemoveWebToolProvider;
 export const KEY_SEARXNG_URL = 'WEB_TOOLS_SEARXNG_URL';
 export const KEY_OLLAMA_URL = 'WEB_TOOLS_OLLAMA_URL';
 export const KEY_TAVILY_API_KEY = 'WEB_TOOLS_TAVILY_API_KEY';
@@ -537,19 +551,20 @@ export interface WebToolProviderWriteResult {
 }
 
 /**
- * 列出全部搜索 provider。wire 上 proto3 会省略 false/0 默认值，
+ * 列出已添加搜索 provider 行（停用行也在内；未添加模板只在模板目录里）。wire 上 proto3 会省略 false/0 默认值，
  * 这里统一归一化：enabled/aggregate 缺失即 false，order 缺失即 0。
  */
 export async function listWebToolProviders(): Promise<WebToolProviderWire[]> {
   const payload = await adminRpc<{ providers?: WebToolProviderWire[] }>(
     'ListWebToolProviders'
   );
-  if (!Array.isArray(payload.providers)) {
+  // 没有已添加行时 proto3 JSON 会整个省略 providers 字段（{}），按空列表读而不是报错。
+  if (payload.providers !== undefined && !Array.isArray(payload.providers)) {
     throw new Error(
       `ListWebToolProviders 没有 providers 数组：${JSON.stringify(payload).slice(0, 200)}`
     );
   }
-  return payload.providers.map((raw) => ({
+  return (payload.providers ?? []).map((raw) => ({
     ...raw,
     id: raw.id ?? '',
     label: raw.label ?? '',
@@ -560,11 +575,20 @@ export async function listWebToolProviders(): Promise<WebToolProviderWire[]> {
   }));
 }
 
-/** 只改 patch 里实际给了的字段（optional 语义：没给的字段不以 false 冒充）。 */
+/**
+ * 只改 patch 里实际给了的字段（optional 语义：没给的字段不以 false 冒充）。
+ * 测试铺底便利：patch.enabled===true 且该 id 还没有已添加行时，先经
+ * AddWebToolProvider 把模板变成行再改状态——旧用例「直接启用某模板」的写法
+ * 在新模型下等价于「先添加、后启用」。严格的 NOT_ADDED/UNKNOWN 契约断言
+ * 不走这里，走 adminRawFetch 的原始 RPC（见 stage3/stage4 的契约用例）。
+ */
 export async function setWebToolProviderState(
   id: string,
   patch: { enabled?: boolean; aggregate?: boolean }
 ): Promise<WebToolProviderWriteResult> {
+  if (patch.enabled === true) {
+    await ensureWebToolProviderAdded(id);
+  }
   const body: Record<string, unknown> = { id };
   if (patch.enabled !== undefined) body.enabled = patch.enabled;
   if (patch.aggregate !== undefined) body.aggregate = patch.aggregate;

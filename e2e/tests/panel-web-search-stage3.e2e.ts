@@ -28,11 +28,15 @@ import {
 import {
   KEY_OLLAMA_URL,
   ALL_PROJECTED_PROVIDER_IDS,
+  DEFAULT_ENABLED_SEARCH_PROVIDER_IDS,
   clearStage3ConfigQuietly,
   disableAllWebToolProviders,
   ensurePublicGateway,
   linkBarrier,
   listWebToolProviders,
+  listWebToolProviderTemplates,
+  rpcAddWebToolProvider,
+  rpcRemoveWebToolProvider,
   serverLogText,
   setWebToolProviderOrder,
   setWebToolProviderState,
@@ -253,20 +257,42 @@ async function labelByIdFromList(): Promise<Map<string, string>> {
   return map;
 }
 
+/** 模板目录的 label 索引：未添加模板的行不存在于主列表，UI 定位要用它的模板 label。 */
+async function labelByIdFromTemplates(): Promise<Map<string, string>> {
+  const templates = await listWebToolProviderTemplates();
+  const map = new Map<string, string>();
+  for (const item of templates) map.set(String(item.id), String(item.label));
+  return map;
+}
+
 // ── S1..S5：管理面 RPC ────────────────────────────────────────────────────────
 
-test('[WSE3-S1] ListWebToolProviders 全集与字段口径', async () => {
+test('[WSE3-S1] ListWebToolProviders 只回已添加行、模板目录回全集与字段口径', async () => {
   await resetStage3();
   try {
     const first = await listWebToolProviders();
     const second = await listWebToolProviders();
 
     expect(Array.isArray(first)).toBe(true);
-    expect(first).toHaveLength(26);
+    // resetStage3 基线：clear 回默认六行 + 全禁用 → 主列表恰好默认六个已添加行（全部停用），
+    // 不是全部 26 家模板；未添加模板（searxng/ollama/tavily 等）只在模板目录里。
     const ids = first.map((item) => item.id);
-    expect(new Set(ids).size).toBe(26);
-    expect(new Set(ids)).toEqual(new Set(ALL_PROJECTED_PROVIDER_IDS));
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(new Set(ids)).toEqual(new Set<string>([...DEFAULT_ENABLED_SEARCH_PROVIDER_IDS]));
     expect(ids).not.toContain('http');
+    expect(ids).not.toContain('searxng');
+    expectProviderInvariants(first);
+
+    const templates = await listWebToolProviderTemplates();
+    const templateIds = templates.map((item) => item.id);
+    expect(templateIds).toHaveLength(26);
+    expect(new Set(templateIds).size).toBe(26);
+    expect(new Set(templateIds)).toEqual(new Set(ALL_PROJECTED_PROVIDER_IDS));
+    expect(templateIds).not.toContain('http');
+    // 默认六行同时出现在模板目录（已添加的模板仍是可选模板全集的一员）。
+    for (const id of DEFAULT_ENABLED_SEARCH_PROVIDER_IDS) {
+      expect(templateIds).toContain(id);
+    }
 
     for (const item of first) {
       expect(String(item.label ?? '').length).toBeGreaterThan(0);
@@ -280,6 +306,16 @@ test('[WSE3-S1] ListWebToolProviders 全集与字段口径', async () => {
       expect(item.enabled).toBe(false);
       expect(item.aggregate).toBe(false);
       expect(item.order).toBe(0);
+    }
+    for (const item of templates) {
+      expect(String(item.label ?? '').length).toBeGreaterThan(0);
+      expect(Array.isArray(item.capabilities)).toBe(true);
+      const caps = item.capabilities ?? [];
+      expect(new Set(caps).size).toBe(caps.length);
+      // 模板不是状态行：不得携带 enabled/aggregate/order 语义字段的肯定值。
+      expect(item.enabled).not.toBe(true);
+      expect(item.aggregate).not.toBe(true);
+      expect(item.order ?? 0).toBe(0);
     }
 
     expect(second).toEqual(first);
@@ -399,6 +435,95 @@ test('[WSE3-S3] SetWebToolProviderState 未知/空 id 被拒', async () => {
       expect(after).toEqual(before);
       expect(await searchProvidersConfigValue()).toBe('searxng,ollama');
     }
+  } finally {
+    await clearStage3ConfigQuietly();
+  }
+});
+
+test('[WSE3-S15] Add/Remove/SetState 对未添加模板的契约：NOT_ADDED 不复活、重复 ADD 已添加、Remove 重排行', async () => {
+  await resetStage3();
+  try {
+    const expectRawError = async (
+      method: string,
+      body: Record<string, unknown>,
+      code: string
+    ): Promise<void> => {
+      const reply = await adminRawFetch(method, body);
+      expect(reply.status, `${method}(${JSON.stringify(body)}) 应 4xx：${reply.body.slice(0, 200)}`).toBeGreaterThanOrEqual(400);
+      expect(reply.status).toBeLessThan(500);
+      expect(reply.headers[ADMIN_ERROR_HEADER] ?? '').toContain(code);
+      expect(reply.body).not.toContain('"ok":true');
+      expect(reply.body).not.toContain('"ok": true');
+    };
+    const idsOf = async (): Promise<string[]> =>
+      (await listWebToolProviders()).map((item) => String(item.id));
+
+    // 基线：searxng/ollama 未添加，只在模板目录里。
+    expect(await idsOf()).not.toContain('searxng');
+    expect((await listWebToolProviderTemplates()).map((t) => t.id)).toContain('searxng');
+
+    // SetState 未添加模板 → NOT_ADDED，且不得复活出行。
+    await expectRawError('SetWebToolProviderState', { id: 'searxng', enabled: true }, 'WEB_TOOL_PROVIDER_NOT_ADDED');
+    expect(await idsOf()).not.toContain('searxng');
+    // Remove 未添加 → NOT_ADDED。
+    await expectRawError('RemoveWebToolProvider', { id: 'searxng' }, 'WEB_TOOL_PROVIDER_NOT_ADDED');
+    // Add 未知 id → UNKNOWN。
+    await expectRawError('AddWebToolProvider', { id: 'no-such-provider' }, 'WEB_TOOL_PROVIDER_UNKNOWN');
+
+    // Add 落行：enabled=true、aggregate=true、排末尾（基线全禁用 → order 1）。
+    const added = await rpcAddWebToolProvider('searxng');
+    expect(added.ok).toBe(true);
+    let providers = await listWebToolProviders();
+    expectProviderInvariants(providers);
+    let searxng = providerById(providers, 'searxng');
+    expect(searxng.enabled).toBe(true);
+    expect(searxng.aggregate).toBe(true);
+    expect(searxng.order).toBe(1);
+    expect(await searchProvidersConfigValue()).toBe('searxng');
+
+    // 重复 Add → ALREADY_ADDED，状态不变。
+    await expectRawError('AddWebToolProvider', { id: 'searxng' }, 'WEB_TOOL_PROVIDER_ALREADY_ADDED');
+    providers = await listWebToolProviders();
+    searxng = providerById(providers, 'searxng');
+    expect(searxng.enabled).toBe(true);
+    expect(searxng.order).toBe(1);
+
+    // 停用行仍留在列表里（disabled/order 0/aggregate false），不是被删回模板。
+    await setWebToolProviderState('searxng', { enabled: false });
+    providers = await listWebToolProviders();
+    expectProviderInvariants(providers);
+    searxng = providerById(providers, 'searxng');
+    expect(searxng.enabled).toBe(false);
+    expect(searxng.aggregate).toBe(false);
+    expect(searxng.order).toBe(0);
+    expect(await searchProvidersConfigValue()).toBe('');
+
+    // 再启 ollama（order 1）与 searxng（order 2），Remove searxng 后 ollama 重排为 1。
+    await setWebToolProviderState('ollama', { enabled: true });
+    await setWebToolProviderState('searxng', { enabled: true });
+    providers = await listWebToolProviders();
+    expect(providerById(providers, 'ollama').order).toBe(1);
+    expect(providerById(providers, 'searxng').order).toBe(2);
+    const removed = await rpcRemoveWebToolProvider('searxng');
+    expect(removed.ok).toBe(true);
+    providers = await listWebToolProviders();
+    expectProviderInvariants(providers);
+    expect(providers.map((item) => item.id)).not.toContain('searxng');
+    expect(providerById(providers, 'ollama').order).toBe(1);
+    expect(await searchProvidersConfigValue()).toBe('ollama');
+    // 移除后回到模板可选，但 SetState 再次 NOT_ADDED（不得复活）。
+    expect((await listWebToolProviderTemplates()).map((t) => t.id)).toContain('searxng');
+    await expectRawError('SetWebToolProviderState', { id: 'searxng', enabled: true }, 'WEB_TOOL_PROVIDER_NOT_ADDED');
+    expect(providers.map((item) => item.id)).not.toContain('searxng');
+
+    // 重新 Add 回到末尾：enabled+aggregate、order 2。
+    await rpcAddWebToolProvider('searxng');
+    providers = await listWebToolProviders();
+    searxng = providerById(providers, 'searxng');
+    expect(searxng.enabled).toBe(true);
+    expect(searxng.aggregate).toBe(true);
+    expect(searxng.order).toBe(2);
+    expect(await searchProvidersConfigValue()).toBe('ollama,searxng');
   } finally {
     await clearStage3ConfigQuietly();
   }
@@ -572,6 +697,16 @@ test('[WSE3-S7] 面板「搜索源」区域呈现与禁用态', async ({ app, sc
     const domLabels = await enabledSwitchDomLabels(browser);
     expect(domLabels).toEqual(providers.map((item) => String(item.label)));
 
+    // 未添加模板不在搜索源区主列表里：SearXNG 只在模板目录中，弹框里没有它的行与开关；
+    // 但「添加搜索源」按钮在区头，入口存在。
+    const searxngTemplateLabel = (await labelByIdFromTemplates()).get('searxng') as string;
+    expect(searxngTemplateLabel.length).toBeGreaterThan(0);
+    expect(domLabels).not.toContain(searxngTemplateLabel);
+    await expect(dialog.getByRole('switch', { name: `启用 ${searxngTemplateLabel}` })).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: '添加搜索源' })).toBeVisible();
+    // 空态文案已删的旧 hint 不得再出现（webTools.emptyHint 已删除）。
+    expect((await dialog.textContent()) ?? '').not.toContain('已实现的搜索源会列在这里');
+
     // 配置表格仍在（别的配置项照常带「改」按钮）；已删的启用列表键不在 ListConfig 里。
     expect(await configItemByKey(LEGACY_SEARCH_PROVIDERS_KEY)).toBeUndefined();
     await expect(configItemRow(dialog, screen, 'SearXNG 地址')).toBeVisible();
@@ -587,6 +722,11 @@ test('[WSE3-S8] 面板开关操作、刷新保持与配置项双向同步', asyn
 }) => {
   await resetStage3();
   try {
+    // 新模型：searxng/ollama 先经 Add 成行，再全禁用建「行在、开关关」初态，
+    // 之后启停一律走 UI 点击（聚合旗标由 disableAll 的两次写恢复，重新启用即参与聚合）。
+    await rpcAddWebToolProvider('searxng');
+    await rpcAddWebToolProvider('ollama');
+    await disableAllWebToolProviders();
     const labelById = await labelByIdFromList();
     const searxngLabel = labelById.get('searxng') as string;
     const ollamaLabel = labelById.get('ollama') as string;
@@ -778,6 +918,10 @@ test('[WSE3-S10] 面板 RPC 失败不伪造成功', async ({ app, screen, browse
   await resetStage3();
   let intercept = true;
   try {
+    // 新模型：两源先 Add 成行再全禁用，行在但开关关；被拦截的点击不得伪造成功。
+    await rpcAddWebToolProvider('searxng');
+    await rpcAddWebToolProvider('ollama');
+    await disableAllWebToolProviders();
     const labelById = await labelByIdFromList();
     const searxngLabel = labelById.get('searxng') as string;
     const ollamaLabel = labelById.get('ollama') as string;
@@ -995,6 +1139,8 @@ test('[WSE3-S14] 新 RPC 面与日志不泄漏合成密钥', async () => {
   await resetStage3();
   try {
     await setConfigValue(KEY_TAVILY_API_KEY, SECRET_TAVILY);
+    // 新模型：tavily 先 Add 成行（未添加时 SetState 是 NOT_ADDED，见 S15），再走原始 RPC 面验脱敏。
+    await rpcAddWebToolProvider('tavily');
 
     const replies = [
       await adminRawFetch('SetWebToolProviderState', {

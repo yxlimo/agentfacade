@@ -57,6 +57,7 @@ import {
   listConfigItems,
   listMcpServerRows,
   listWebProviderRows,
+  listWebToolProviderTemplates,
   listPluginRows,
   listToolNames,
   openLegacyMcpSession,
@@ -287,9 +288,31 @@ test('[DEFAULT-SearchProviders] fresh 默认启用六个零配置源：目录与
   await ensurePublicGateway();
   const fake = await startFakeDuckDuckGoSource([SEARCH_RESULT_A, SEARCH_RESULT_B]);
   try {
-    // clear 已经 RPC 回到 fresh 播种态：26 家目录、六个默认源启用+聚合、order 1..6，其余禁用。
+    // clear 已经 RPC 回到 fresh 播种态：主列表恰好六个已添加默认源（启用+聚合、order 1..6）；
+    // 其余模板（searxng/tavily/ollama 等）不在列表里，只在模板目录里。
     const providers = await listWebProviderRows();
-    expect(providers).toHaveLength(26);
+    expect(providers.map((provider) => provider.id)).toEqual([
+      ...DEFAULT_ENABLED_SEARCH_PROVIDER_IDS,
+    ]);
+    const templates = await listWebToolProviderTemplates();
+    const templateIds = templates.map((template) => template.id);
+    expect(new Set(templateIds).size).toBe(templateIds.length);
+    for (const id of [
+      ...DEFAULT_ENABLED_SEARCH_PROVIDER_IDS,
+      'searxng',
+      'ollama',
+      'tavily',
+      'brave',
+      'openai',
+    ]) {
+      expect(templateIds, `模板目录应含 ${id}`).toContain(id);
+    }
+    for (const id of ['searxng', 'ollama', 'tavily']) {
+      expect(
+        providers.map((provider) => provider.id),
+        `${id} 未添加时不得出现在主列表`
+      ).not.toContain(id);
+    }
     const enabled = providers
       .filter((provider) => provider.enabled === true)
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
@@ -813,6 +836,9 @@ test('面板插件设置：web-tools 行显示内置徽章且开关禁用；弹�
     // 本轮只启用搜索；抓取是独立能力，默认就可用，不在本弹框里有开关。
 
     // 通过 UI 开关区启用搜索源：先把默认六源逐个关掉，再开 SearXNG；假源地址（本地回环）走配置表格，无需任何私网开关即可用。
+    // 通过 UI 开关区启用搜索源：先把默认六源逐个关掉（停用行仍留在列表里），
+    // 再经「添加搜索源」弹窗把未添加的 SearXNG 模板加进来（Add 落 enabled+aggregate）；
+    // 假源地址（本地回环）走配置表格，无需任何私网开关即可用。
     const labelById = new Map(
       (await listWebProviderRows()).map((provider) => [String(provider.id), String(provider.label)])
     );
@@ -823,11 +849,23 @@ test('面板插件设置：web-tools 行显示内置徽章且开关禁用；弹�
       await enable.click();
       await expect(enable).toHaveAttribute('aria-checked', 'false');
     }
-    const searxngEnable = dialog.getByRole('switch', {
-      name: `启用 ${labelById.get('searxng') as string}`,
-    });
-    await expect(searxngEnable).toHaveAttribute('aria-checked', 'false');
-    await searxngEnable.click();
+    // 未添加模板不在主列表：没有 SearXNG 启用开关，只能从添加弹窗加。
+    const searxngTemplate = (await listWebToolProviderTemplates()).find(
+      (template) => template.id === 'searxng'
+    );
+    expect(searxngTemplate, '模板目录应含 searxng').toBeDefined();
+    const searxngLabel = String(searxngTemplate?.label ?? '');
+    expect(searxngLabel.length).toBeGreaterThan(0);
+    await expect(
+      dialog.getByRole('switch', { name: `启用 ${searxngLabel}` })
+    ).toHaveCount(0);
+    await dialog.getByRole('button', { name: '添加搜索源' }).click();
+    await expect(screen.getByRole('heading', { name: '添加搜索源' })).toBeVisible();
+    await screen.getByRole('combobox', { name: '搜索源' }).click();
+    await screen.getByRole('option', { name: searxngLabel }).click();
+    await screen.getByRole('button', { name: '添加' }).click();
+    await expect(screen.getByRole('heading', { name: '添加搜索源' })).toBeHidden();
+    const searxngEnable = dialog.getByRole('switch', { name: `启用 ${searxngLabel}` });
     await expect(searxngEnable).toHaveAttribute('aria-checked', 'true');
     await saveTextConfigViaUi(screen, dialog, 'SearXNG 地址', fake.url);
 

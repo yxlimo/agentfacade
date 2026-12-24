@@ -45,13 +45,15 @@ import {
   OPENAI_ANSWER_ONLY_BODY,
   OPENAI_EMPTY_BODY,
   OPENAI_RESPONSES_BODY,
-  SEARCH_PROVIDER_IDS,
   SERPAPI_FAKE_BODY,
   SERPER_FAKE_BODY,
   XAI_RESPONSES_BODY,
   clearStage5ConfigQuietly,
   ensurePublicGateway,
   listWebToolProviders,
+  listWebToolProviderTemplates,
+  rpcAddWebToolProvider,
+  ALL_PROJECTED_PROVIDER_IDS,
   serverLogText,
   setWebToolProviderState,
   startFakeModelSource,
@@ -726,17 +728,28 @@ test('[WSE5-S10] 面板目录含新 provider，开关经真实 UI 控制调度',
     await setConfigValue(KEY_XAI_BASE_URL, xaiFake.origin);
     await setConfigValue(KEY_XAI_API_KEY, SECRET_XAI);
 
+    // 新模型：全部 26 家只在模板目录里；model provider 的 answer 能力从模板读。
+    const templates0 = await listWebToolProviderTemplates();
+    const templateIds0 = templates0.map((item) => item.id);
+    expect(new Set(templateIds0).size).toBe(templateIds0.length);
+    for (const id of ALL_PROJECTED_PROVIDER_IDS) expect(templateIds0).toContain(id);
+    for (const id of ['openai', 'xai', 'gemini', 'mistral']) {
+      const row = templates0.find((item) => item.id === id);
+      expect(row, `模板应含 ${id}`).toBeDefined();
+      expect(row?.capabilities?.filter((c) => c === 'answer').length).toBe(1);
+    }
+
+    // 面板行须先 Add 成行：xai/openai 经 RPC 添加后再全禁用（行在、开关关），
+    // 之后启停走 UI 点击；其余未添加模板不进弹框主列表。
+    await rpcAddWebToolProvider('xai');
+    await rpcAddWebToolProvider('openai');
+    await disableAllWebToolProviders();
     const providers0 = await listWebToolProviders();
     const ids0 = providers0.map((item) => item.id);
     expect(new Set(ids0).size).toBe(ids0.length);
-    for (const id of SEARCH_PROVIDER_IDS) expect(ids0).toContain(id);
-    for (const id of ['openai', 'xai', 'gemini', 'mistral', 'serper', 'serpapi']) {
-      expect(ids0).toContain(id);
-    }
-    for (const id of ['openai', 'xai', 'gemini', 'mistral']) {
-      const row = providerById(providers0, id);
-      expect(row.capabilities?.filter((c) => c === 'answer').length).toBe(1);
-    }
+    expect(ids0).toContain('xai');
+    expect(ids0).toContain('openai');
+    expect(ids0).not.toContain('gemini');
     const openaiLabel = String(providerById(providers0, 'openai').label);
     const xaiLabel = String(providerById(providers0, 'xai').label);
     expect(openaiLabel.length).toBeGreaterThan(0);
