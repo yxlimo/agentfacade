@@ -184,6 +184,8 @@ export function PlatformModelsDialog({
   const list = rows ?? []
   /** 目录里现在这份（每次渲染现成的那份，不存副本）。 */
   const catalogModels = catalog.data?.models ?? []
+  /** 这个平台配了哪些协议 base：模型协议那一格只能从这里选（外加「跟随默认」）。 */
+  const protocolOptions = Object.keys(platform.bases ?? {})
   /**
    * 目录里那条模型报的档位。
    *
@@ -282,6 +284,14 @@ export function PlatformModelsDialog({
       ...target,
       toolCall: value,
       touched: touchField(target.touched, 'toolCall'),
+    }))
+
+  /** 改「协议」那一格：空串 = 跟随平台默认协议。 */
+  const patchProtocol = (value: string) =>
+    patch((target) => ({
+      ...target,
+      protocol: value,
+      touched: touchField(target.touched, 'protocol'),
     }))
 
   /**
@@ -525,6 +535,9 @@ export function PlatformModelsDialog({
                 problemId={(field) => problemIds.get(field)}
                 onChangeText={patchText}
                 onChangeToolCall={patchToolCall}
+                protocolOptions={protocolOptions}
+                platformDefaultProtocol={platform.defaultProtocol ?? ''}
+                onChangeProtocol={patchProtocol}
                 onChangeThinking={patchThinking}
                 onChangeEfforts={patchEfforts}
                 onChangeBillingCurrency={patchBillingCurrency}
@@ -577,8 +590,11 @@ function ModelFields({
   row,
   billing,
   problemId,
+  protocolOptions,
+  platformDefaultProtocol,
   onChangeText,
   onChangeToolCall,
+  onChangeProtocol,
   onChangeThinking,
   onChangeEfforts,
   onChangeBillingCurrency,
@@ -588,8 +604,13 @@ function ModelFields({
   billing: ModelBilling | undefined
   /** 这一格的错误在界面上的位置：传给 aria-describedby。 */
   problemId: (field: ProblemField) => string | undefined
+  /** 平台已配置的协议 key（来自平台 bases）：协议那一格的可选项。 */
+  protocolOptions: string[]
+  /** 平台默认协议名（摆「跟随平台默认」时带上它）；空 = 平台没报默认。 */
+  platformDefaultProtocol: string
   onChangeText: (field: EditableText, value: string) => void
   onChangeToolCall: (value: TriState) => void
+  onChangeProtocol: (value: string) => void
   onChangeThinking: (value: ThinkingMode) => void
   onChangeEfforts: (levels: string[]) => void
   onChangeBillingCurrency: (value: string) => void
@@ -716,6 +737,43 @@ function ModelFields({
               </SelectItem>
               <SelectItem value='yes'>{t('openPlatforms.yes')}</SelectItem>
               <SelectItem value='no'>{t('openPlatforms.no')}</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div className='grid gap-1'>
+          <Label htmlFor='model-protocol'>
+            {t('openPlatforms.protocolLabel')}
+          </Label>
+          <Select
+            value={row.protocol === '' ? '__default__' : row.protocol}
+            onValueChange={(value) =>
+              onChangeProtocol(value === '__default__' ? '' : value)
+            }
+          >
+            <SelectTrigger
+              id='model-protocol'
+              aria-label={t('openPlatforms.protocolLabel')}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value='__default__'>
+                {platformDefaultProtocol
+                  ? t('openPlatforms.protocolDefaultNamed', {
+                      protocol: platformDefaultProtocol,
+                    })
+                  : t('openPlatforms.protocolDefault')}
+              </SelectItem>
+              {protocolOptions.map((key) => (
+                <SelectItem key={key} value={key}>
+                  {key}
+                </SelectItem>
+              ))}
+              {row.protocol &&
+              row.protocol !== '' &&
+              !protocolOptions.includes(row.protocol) ? (
+                <SelectItem value={row.protocol}>{row.protocol}</SelectItem>
+              ) : null}
             </SelectContent>
           </Select>
         </div>

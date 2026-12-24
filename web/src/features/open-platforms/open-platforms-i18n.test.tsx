@@ -43,7 +43,7 @@ describe('新增平台弹窗（英文）', () => {
     expect(screen.getByText('Kind')).toBeInTheDocument()
     expect(screen.getByText('Search templates')).toBeInTheDocument()
     expect(screen.getByText('Name')).toBeInTheDocument()
-    expect(screen.getByText('Address')).toBeInTheDocument()
+    expect(screen.getByText('OpenAI-compatible base (responses)')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
     // 「Add」不只一个：请求头注入那一行也有一个，页脚的是最后一个。
     expect(screen.getAllByRole('button', { name: 'Add' }).at(-1)).toBeInTheDocument()

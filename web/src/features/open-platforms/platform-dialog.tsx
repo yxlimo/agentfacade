@@ -25,6 +25,7 @@ import { Switch } from '@/components/ui/switch'
 import { describeErrorText } from '@/lib/errors'
 import type { PlatformKind } from '@/gen/agentfacade/admin/v1/admin_pb'
 import {
+  isPluginPlatformKind,
   platformKindHint,
   platformKindPlaceholder,
   platformKindReadout,
@@ -36,14 +37,28 @@ import {
   type PlatformTemplate,
 } from './templates'
 import {
+  basesProblem,
+  filledBases,
   platformIdFromBaseUrl,
   platformProblems,
+  resolveDefaultProtocol,
   missingText,
+  type BasesDraft,
   type PlatformField,
+  type ProtocolKey,
 } from './platform-form'
 
 /** 必填标记：视觉上跟在 label 后面一个星号，不进可访问名（测试仍按原标签查）。 */
 const requiredLabel = "after:ms-0.5 after:text-destructive after:content-['*']"
+
+/** 两个协议 base 输入框：key 是协议名，labelKey 是界面上的名字。 */
+const PROTOCOL_FIELDS: {
+  key: ProtocolKey
+  labelKey: 'openPlatforms.basesResponsesLabel' | 'openPlatforms.basesMessagesLabel'
+}[] = [
+  { key: 'responses', labelKey: 'openPlatforms.basesResponsesLabel' },
+  { key: 'messages', labelKey: 'openPlatforms.basesMessagesLabel' },
+]
 
 export type PlatformSubmit = AddPlatformSubmit | UpdatePlatformSubmit
 
@@ -58,8 +73,15 @@ export type AddPlatformSubmit = {
   baseUrl: string
   /** 模型清单接口的完整地址：填了整段用它，空 = 后端取 baseUrl + /models。 */
   modelsUrl?: string
-  /** 用哪一类适配器（清单里的一个 kind）。 */
+  /** 平台 kind：API 开放平台是 api，插件平台是清单里的一条 kind。 */
   kind: string
+  /**
+   * API 开放平台的协议 base（协议 key -> URL）：至少一个。
+   * 插件平台行不带这一格。
+   */
+  bases?: Record<string, string>
+  /** API 开放平台的默认协议，必须是 bases 的 key；插件平台行不带这一格。 */
+  defaultProtocol?: string
   /** 转发时注入的头（有序）：开放平台每次携带完整列表，插件注册平台不提交该字段。 */
   headers?: HeaderField[]
   /** 选填 api_key：填了就在同一次保存里连建账号并写入（AddPlatform→AddAccount→SetProviderKeys）。 */
@@ -96,13 +118,25 @@ export type UpdatePlatformSubmit = {
    * 明确写了一遍）。关掉这一格要带 `false`，它与「没给」不是一回事。
    */
   traitsFromCommon?: boolean
-  /** 非插件开放平台改了方言才带：optional string，没改不带。 */
+  /** 非插件开放平台改了 kind 才带：optional string，没改不带。 */
   kind?: string
   /**
    * 转发时注入的头（有序）：开放平台每次保存都发完整列表（含空列表 = 清空）。
    * 插件注册平台不提交该字段。
    */
   headers?: HeaderField[]
+  /**
+   * API 开放平台改协议 base 时带上（协议 key -> URL）。
+   * 没动这一格就不带：没给 = 别动这一格。
+   */
+  bases?: Record<string, string>
+  /** API 开放平台改默认协议时带上：optional string，必须是 bases 的 key。 */
+  defaultProtocol?: string
+  /**
+   * 平台行级开关：只有用户动过这一格才带。
+   * 没给 = 别动这一格；关掉要带 false，与没给不是一回事。
+   */
+  enabled?: boolean
 }
 
 type Draft = {
@@ -117,16 +151,21 @@ type Draft = {
    * 置这个标志。
    */
   labelEdited: boolean
-  baseUrl: string
-  /** 模型清单接口草稿：空 = 走默认（baseUrl + /models）。 */
+  /** 协议 base 草稿：responses 是 OpenAI 兼容，messages 是 Anthropic 兼容，空 = 没填这一格。 */
+  bases: BasesDraft
+  /** 模型清单接口草稿：空 = 走默认（平台地址 + /models）。 */
   modelsUrl?: string
   /**
-   * 用户自己敲过地址吗。
-   *
-   * 面板按类型预填的地址不算：换一条类型时那一格要跟着新类型走。敲过的才算
-   * 用户的值：换类型时不覆盖它。
+   * 用户选的默认协议（bases 的 key）。
+   * 空串 = 没选：只填一个 base 时由 resolveDefaultProtocol 自动用那一个。
    */
-  baseUrlEdited: boolean
+  defaultProtocol: string
+  /** 用户动过 bases 那两格或默认协议吗。动过才在编辑时往请求里放 bases。 */
+  basesEdited: boolean
+  /** 平台行级开关现在开着没有。 */
+  enabled: boolean
+  /** 用户动过平台开关吗。动过才往请求里放 enabled。 */
+  enabledEdited: boolean
   /**
    * 选中的那一条（就是 PlatformKind 的 kind）。
    * 新增时清单到手后默认第一条；改平台时初始化成该平台当前的 kind。
@@ -156,15 +195,13 @@ export type KindOption = {
 }
 
 /**
- * 下拉条目：只来服务端登记的方言类型（ListPlatformKinds）。
+ * 下拉条目：服务端登记的全部类型（ListPlatformKinds），照服务端顺序。
  *
- * 插件注册的平台不在这里：它们是插件播种出来的行，不是建平台时能选的一类。
- * 编辑那些行仍按 `plugin_registered` 那一位隐藏字段（见下面的 preset）。
+ * API 开放平台是一条 category 为 open 的 kind（api）；插件平台是每个插件
+ * manifest platforms[] 条目的一条 kind。平台行由 kind 标识。
  */
 export function kindOptionsFrom(kinds: PlatformKind[]): KindOption[] {
-  return kinds
-    .filter((item) => !item.presetId)
-    .map((item) => ({ value: item.kind, label: item.label, kind: item }))
+  return kinds.map((item) => ({ value: item.kind, label: item.label, kind: item }))
 }
 /**
  * 新增或修改一个开放平台。
@@ -284,27 +321,31 @@ export function PlatformDialog({
     })
 
   const editing = platform !== undefined
-  // 下拉条目：kind 注册表（方言类）＋ 启用中插件的 platforms 条目，拼成一表。
-  // 下拉条目：只来服务端登记的方言类型。
+  // 下拉条目：服务端登记的全部类型（API 开放平台 api + 插件平台的每个 kind）。
   const kindOptions = useMemo(
     () => kindOptionsFrom(kinds.status === 'ready' ? kinds.kinds : []),
     [kinds]
   )
   const chosen = kindOptions.find((item) => item.value === draft.choice)
   const seeded = platform?.pluginRegistered === true
-  const preset =
-    platform && seeded
-      ? { presetId: platform.id, label: platform.label, kind: platform.kind }
-      : undefined
   // 插件注册的平台只展示插件提供的字段；判据来自后端的 plugin_registered。
-  const pluginPlatform = preset !== undefined
-  const fixedId = pluginPlatform ? (preset?.presetId || platform?.id || '') : ''
+  const pluginPlatform = seeded
+  // 新增时选到插件 kind：这一单建的是插件平台行，同样不摆 bases/头/api_key。
+  const pluginChosen =
+    !editing && chosen !== undefined && isPluginPlatformKind(chosen.kind)
+  const isPluginRow = pluginPlatform || pluginChosen
+  // 平台行由 kind 标识：插件行（含新增选到插件 kind）的路由地址就是这个 kind。
+  const fixedId = pluginPlatform
+    ? (platform?.id ?? '')
+    : pluginChosen
+      ? (chosen?.kind.kind ?? '')
+      : ''
   // 清单现在怎么了：三档各一句（加载中 / 取不到 / 一条也没有）。有得选的时候
   // 这一行不摆；占位符与这行从同一处取，两处说法一致。
   const kindOptionHint = platformKindHint(kinds)
   // 「类型：xxx」那一行（改的时候）：判据在 platform-kinds.ts，卡片用的是同一个。
   const readonlyKind = platform ? platformKindReadout(kinds, platform) : null
-  // 非插件开放平台编辑时方言可改：当前值不在清单里也要选中显示，不空着。
+  // 编辑时 kind 不可改：当前值不在清单里也要选中显示，不空着。
   const editableKind = editing && !pluginPlatform
   const selectedKind = editableKind
     ? draft.choice
@@ -315,7 +356,7 @@ export function PlatformDialog({
     editableKind &&
     draft.choice !== '' &&
     !kindOptions.some((item) => item.value === draft.choice)
-      ? readonlyKind ?? draft.choice
+      ? (readonlyKind ?? draft.choice)
       : null
 
   // id 重不重、是不是账号名：看表里现有的平台与它们名下的账号（两边共用一个
@@ -332,18 +373,35 @@ export function PlatformDialog({
       ),
     [existing]
   )
-  // 提交前就能说清的那几件错：id 空/格式/自用/被占，名字空，地址空/不是网址。
-  // 新增时 id 由地址生成（界面上不摆这一格）；改平台时 id 是用户填的那一格。
+  // API 开放平台填了的协议 base（插件平台没有这一格）。
+  const filled = filledBases(draft.bases)
+  const filledKeys = Object.keys(filled)
+  // 生效的默认协议：选了的、只填一个时的自动值；两个都填没选返回空串。
+  const effectiveDefaultProtocol = resolveDefaultProtocol(
+    filled,
+    draft.defaultProtocol
+  )
+  // 提交前就能说清的那几件错：id 空/格式/自用/被占，名字空。
+  // 新增时路由地址由填了的第一个 base 的域名生成（界面上不摆这一格）。
   const generatedId = editing
     ? ''
-    : platformIdFromBaseUrl(draft.baseUrl, takenIds, accountIds)
-  // 提交前就能说清的那几件错：id 空/格式/自用/被占，名字空，地址空/不是网址。
+    : platformIdFromBaseUrl(
+        (filled.responses ?? filled.messages ?? '') as string,
+        takenIds,
+        accountIds
+      )
   const problems = platformProblems({
-    // 插件注册平台的 id 由注册信息决定，同样不校验此字段。
-    id: pluginPlatform ? undefined : editing ? draft.id : generatedId,
+    // 插件注册平台的 id 由 kind 决定：新增时就是该 kind，照样不查格式、只查占用。
+    id: pluginPlatform
+      ? undefined
+      : editing
+        ? draft.id
+        : pluginChosen
+          ? fixedId
+          : generatedId,
     label: draft.label,
-    // 插件注册平台不提交地址字段，也不校验此字段。
-    baseUrl: pluginPlatform ? undefined : draft.baseUrl,
+    // 地址这一格改成两格协议 base，判据单独算（见下面的 basesCheck）。
+    baseUrl: undefined,
     takenIds,
     accountIds,
   })
@@ -361,17 +419,27 @@ export function PlatformDialog({
     if (!text || text === missingText(field)) return undefined
     return text
   }
+  // bases 判据：API 开放平台至少填一个合法地址，且默认协议要能定下来。
+  // 编辑已有平台且没动过 bases 时不拦 —— 只改名字的保存请求里不带 bases。
+  const basesApplicable =
+    !isPluginRow && (!editing || draft.basesEdited || filledKeys.length > 0)
+  const basesText = basesApplicable ? basesProblem(draft.bases) : null
+  const defaultMissing =
+    basesApplicable && basesText === null && effectiveDefaultProtocol === ''
   // 有一格不对就不发请求：那些错在保存前就看得见。
   // 注入头只做最轻的同步检查：name / value 非空。其余判据（token、换行、长度、
-  // 条数）交服务端，机器码由 describeErrorText 翻人话显示在弹窗里。插件注册平台
+  // 条数）交服务端，机器码由 describeErrorText 翻人话显示在弹窗里。插件平台
   // 不摆这一区，也不拿它的空值挡保存。
   const headersIncomplete =
-    !pluginPlatform &&
+    !isPluginRow &&
     draft.headers.some(
       (item) => item.name.trim() === '' || item.value.trim() === ''
     )
-  const blocked = Object.keys(problems).length > 0 || headersIncomplete
-
+  const blocked =
+    Object.keys(problems).length > 0 ||
+    headersIncomplete ||
+    basesText !== null ||
+    defaultMissing
   useEffect(() => {
     // 新增：清单到手后默认选第一条（顺序照服务端给的）。改的时候没有这一格。
     //
@@ -386,10 +454,12 @@ export function PlatformDialog({
         : {
             ...prev,
             choice: first.value,
-            // 地址是空的才用这一类的默认地址占位；填过的不动。
-            baseUrl: prev.baseUrlEdited
-              ? prev.baseUrl
-              : (first.kind.defaultBaseUrl ?? ''),
+            // 第一条就是插件平台时，名字跟着这一条走（用户敲过的名字不动）。
+            label: prev.labelEdited
+              ? prev.label
+              : isPluginPlatformKind(first.kind)
+                ? first.label
+                : prev.label,
           }
     )
   }, [open, editing, kindOptions])
@@ -397,12 +467,12 @@ export function PlatformDialog({
   /**
    * 换一条类型。
    *
-   * 地址为空时以该类型默认地址作为占位。名字没被用户改过时清掉：方言条目没有
-   * 预置名，留着上一条的名字（或模板名）跟现在选中的类型对不上。
+   * 名字没被用户改过时清掉：API 条目没有预置名，插件条目用它自己的名字，
+   * 留着上一条的名字跟现在选中的类型对不上。
    */
   const chooseKind = (value: string) => {
     if (editing) {
-      // 改平台只换方言草稿；名字、地址是那一行上用户的值，不跟着方言动。
+      // 改平台时 kind 不可改（下拉是禁用显示）：只更新草稿里的选中值。
       setDraft((prev) => ({ ...prev, choice: value }))
       return
     }
@@ -410,10 +480,12 @@ export function PlatformDialog({
     setDraft((prev) => ({
       ...prev,
       choice: value,
-      baseUrl: prev.baseUrlEdited
-        ? prev.baseUrl
-        : (option?.kind.defaultBaseUrl ?? ''),
-      label: prev.labelEdited ? prev.label : '',
+      label:
+        prev.labelEdited
+          ? prev.label
+          : option && isPluginPlatformKind(option.kind)
+            ? option.label
+            : '',
     }))
   }
   /**
@@ -430,7 +502,10 @@ export function PlatformDialog({
       label: template.label,
       // 模板给的名字是面板填的，不是用户敲的：换一条类型时该跟着换。
       labelEdited: false,
-      baseUrl: template.baseUrl,
+      // 模板的地址是 OpenAI 兼容口径：填进 responses 这一格，它自动成为默认协议。
+      bases: { responses: template.baseUrl, messages: '' },
+      defaultProtocol: '',
+      basesEdited: true,
       // 模板里的注入头一起预填（没有这一格的模板就是空）。模板只是起点，
       // 用户照旧能改能删 —— 删光保存会把这一格清空。
       headers: (template.headers ?? []).map((item) => ({
@@ -451,15 +526,16 @@ export function PlatformDialog({
           ? { routeAddress: draft.id.trim() }
           : {}),
       }
-      // 插件注册的平台不提交插件未提供的字段。
+      // 插件注册的平台不提交插件未提供的字段（普通字段与平台开关照常可改）。
       if (pluginPlatform) {
-        onSubmit(shared)
+        const update: UpdatePlatformSubmit = { ...shared }
+        if (draft.enabledEdited) update.enabled = draft.enabled
+        onSubmit(update)
         return
       }
       const update: UpdatePlatformSubmit = {
         ...shared,
-        baseUrl: draft.baseUrl.trim(),
-        // 模型接口每次都带当前值：空串 = 清空（回落默认 baseUrl + /models）。
+        // 模型接口每次都带当前值：空串 = 清空（回落默认：默认协议 base + /models）。
         modelsUrl: (draft.modelsUrl ?? (platform as { modelsUrl?: string }).modelsUrl ?? '').trim(),
         // 每次保存都发完整列表：用户删光所有行 = 空列表 = 清空服务端那一份。
         headers: draft.headers.map((item) => ({
@@ -472,32 +548,46 @@ export function PlatformDialog({
       if (draft.traitsFromCommonEdited) {
         update.traitsFromCommon = draft.traitsFromCommon
       }
-      // 只有用户把方言改成了不同的有效值才带：optional string，没改不带。
+      // 只有用户把 kind 改成了不同的有效值才带：optional string，没改不带。
       const nextKind = draft.choice.trim()
       if (nextKind !== '' && nextKind !== platform.kind) {
         update.kind = nextKind
       }
+      // 动过 bases（或默认协议）才发这一组：展平后的 items map + 生效的默认协议。
+      // 服务端删 base 的冲突错误原样显示在弹窗里（见 error 那一行）。
+      if (draft.basesEdited) {
+        update.bases = { ...filled }
+        update.defaultProtocol = effectiveDefaultProtocol
+      }
+      if (draft.enabledEdited) update.enabled = draft.enabled
       onSubmit(update)
       return
     }
-    // 新增：kind 走注册表条目，id 由地址生成（界面上不摆这一格）。
+    // 新增插件平台行：kind 标识这一行，路由地址就是 kind，地址走插件注册信息。
+    if (pluginChosen) {
+      onSubmit({
+        id: fixedId,
+        label: draft.label.trim(),
+        baseUrl: chosen?.kind.defaultBaseUrl ?? '',
+        kind: chosen?.kind.kind ?? '',
+      })
+      return
+    }
+    // 新增 API 开放平台：id 由填了的第一个 base 生成；bases 与默认协议必填。
     // api_key 选填并进这一单。
     const add: AddPlatformSubmit = {
-      id: pluginPlatform ? fixedId : generatedId,
+      id: generatedId,
       label: draft.label.trim(),
-      baseUrl: pluginPlatform ? '' : draft.baseUrl.trim(),
-      // 模型接口：填了整段用它，空 = 后端取 baseUrl + /models；插件注册平台不提交这一格。
-      ...(pluginPlatform ? {} : { modelsUrl: (draft.modelsUrl ?? '').trim() }),
+      // base_url 放默认协议的那个 base（服务端以 bases 为准，这一格只是兼容口径）。
+      baseUrl: (filled[effectiveDefaultProtocol as ProtocolKey] ?? '') as string,
+      modelsUrl: (draft.modelsUrl ?? '').trim(),
       kind: chosen?.kind.kind ?? '',
-      // 开放平台每次都发完整列表（空 = 没配）；插件注册平台不提交这一格。
-      ...(pluginPlatform
-        ? {}
-        : {
-            headers: draft.headers.map((item) => ({
-              name: item.name.trim(),
-              value: item.value.trim(),
-            })),
-          }),
+      bases: { ...filled },
+      defaultProtocol: effectiveDefaultProtocol,
+      headers: draft.headers.map((item) => ({
+        name: item.name.trim(),
+        value: item.value.trim(),
+      })),
       ...(draft.apiKey.trim() ? { apiKey: draft.apiKey.trim() } : {}),
     }
     onSubmit(add)
@@ -534,7 +624,7 @@ export function PlatformDialog({
             <>
               {/* 模板表里是第三方厂商的地址与名字：先填几格再改。插件注册平台的
                   id 与地址由预置定，用不上这一块。 */}
-              {editing || pluginPlatform ? null : (
+              {editing || isPluginRow ? null : (
                 <div className='grid gap-2'>
                   <Label htmlFor='platform-template-search'>
                     {t('openPlatforms.templateSearchLabel')}
@@ -585,7 +675,7 @@ export function PlatformDialog({
                 </Label>
                 <Select
                   value={selectedKind}
-                  disabled={kindOptions.length === 0}
+                  disabled={kindOptions.length === 0 || editing}
                   onValueChange={chooseKind}
                 >
                   <SelectTrigger
@@ -622,7 +712,7 @@ export function PlatformDialog({
           )}
 
 
-          {pluginPlatform ? (
+          {isPluginRow ? (
             <div className='grid gap-2'>
               <p className='text-sm font-medium'>
                 {t('openPlatforms.platformIdLabel')}
@@ -684,38 +774,80 @@ export function PlatformDialog({
             ) : null}
           </div>
 
-          {/* 地址：插件注册平台不展示该字段。 */}
-          {pluginPlatform ? null : (
+          {/* 协议地址：API 开放平台按协议填 base，至少一个。插件平台不展示这一格。 */}
+          {isPluginRow ? null : (
             <div className='grid gap-2'>
-              <Label htmlFor='platform-base-url' className={requiredLabel}>
-                {t('openPlatforms.addressLabel')}
-              </Label>
-              <Input
-                id='platform-base-url'
-                value={draft.baseUrl}
-                placeholder='https://api.example.com/v1'
-                aria-invalid={invalid('baseUrl') ? true : undefined}
-                aria-describedby={
-                  shown('baseUrl') ? 'platform-base-url-problem' : undefined
-                }
-                onChange={(event) => {
-
-                  // 敲过的地址是用户的值：换类型时不再拿默认值盖它。
-                  patch({ baseUrl: event.target.value, baseUrlEdited: true })
-                }}
-              />
-              {shown('baseUrl') ? (
-                <p
-                  id='platform-base-url-problem'
-                  className='text-xs text-destructive'
-                >
-                  {shown('baseUrl')}
+              {PROTOCOL_FIELDS.map(({ key, labelKey }) => (
+                <div key={key} className='grid gap-2'>
+                  <Label htmlFor={`platform-base-${key}`}>{t(labelKey)}</Label>
+                  <Input
+                    id={`platform-base-${key}`}
+                    value={draft.bases[key]}
+                    placeholder='https://api.example.com/v1'
+                    aria-invalid={
+                      basesApplicable && basesText !== null ? true : undefined
+                    }
+                    aria-describedby={
+                      basesApplicable && basesText !== null && draft.basesEdited
+                        ? 'platform-bases-problem'
+                        : undefined
+                    }
+                    onChange={(event) =>
+                      patch({
+                        bases: { ...draft.bases, [key]: event.target.value },
+                        basesEdited: true,
+                      })
+                    }
+                  />
+                </div>
+              ))}
+              {basesApplicable && basesText !== null && draft.basesEdited ? (
+                <p id='platform-bases-problem' className='text-xs text-destructive'>
+                  {basesText}
+                </p>
+              ) : null}
+              {filledKeys.length === 2 ? (
+                <div className='grid gap-2'>
+                  <Label htmlFor='platform-default-protocol' className={requiredLabel}>
+                    {t('openPlatforms.defaultProtocolLabel')}
+                  </Label>
+                  <Select
+                    value={draft.defaultProtocol}
+                    onValueChange={(value) =>
+                      patch({ defaultProtocol: value, basesEdited: true })
+                    }
+                  >
+                    <SelectTrigger
+                      id='platform-default-protocol'
+                      aria-label={t('openPlatforms.defaultProtocolLabel')}
+                    >
+                      <SelectValue placeholder={t('openPlatforms.defaultProtocolLabel')} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {PROTOCOL_FIELDS.map(({ key }) => (
+                        <SelectItem key={key} value={key}>
+                          {key}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {defaultMissing ? (
+                    <p className='text-xs text-destructive'>
+                      {t('openPlatforms.defaultProtocolRequired')}
+                    </p>
+                  ) : null}
+                </div>
+              ) : filledKeys.length === 1 ? (
+                <p className='text-xs text-muted-foreground'>
+                  {t('openPlatforms.defaultProtocolAuto', {
+                    protocol: effectiveDefaultProtocol,
+                  })}
                 </p>
               ) : null}
             </div>
           )}
           {/* 模型接口：可选整段地址；留空 = 默认（平台地址 + /models）。插件注册平台不提交该字段。 */}
-          {pluginPlatform ? null : (
+          {isPluginRow ? null : (
             <div className='grid gap-2'>
               <Label htmlFor='platform-models-url'>
                 {t('openPlatforms.modelsUrlLabel')}
@@ -730,7 +862,7 @@ export function PlatformDialog({
           )}
           {/* api_key 选填格（新增开放平台时）：不填只建平台行；填了在同一次
               保存里连建账号并写入这把 key（前端连调三步，无新 RPC）。 */}
-          {!editing && !pluginPlatform ? (
+          {!editing && !isPluginRow ? (
             <div className='grid gap-2'>
               <Label htmlFor='platform-api-key'>
                 {t('openPlatforms.apiKeyLabel')}
@@ -752,7 +884,7 @@ export function PlatformDialog({
           {/* 注入头：开放平台展示该区域，插件注册平台不展示。
               顺序就是发送顺序，上行按钮改顺序，末尾追加新行，删光保存 = 清空。
               只查 name/value 非空，其余交给服务端拒并把机器码翻人话。 */}
-          {pluginPlatform ? null : (
+          {isPluginRow ? null : (
             <div className='grid gap-2'>
               <Label>{t('openPlatforms.headersLabel')}</Label>
               <p className='text-xs text-muted-foreground'>
@@ -841,6 +973,25 @@ export function PlatformDialog({
                 </p>
               )}
 
+              {/* 平台行级开关：所有平台行都可改，动过才往请求里带 enabled。 */}
+              <div className='grid gap-2'>
+                <div className='flex items-center gap-2'>
+                  <Switch
+                    id='platform-enabled'
+                    checked={draft.enabled}
+                    onCheckedChange={(checked) =>
+                      patch({ enabled: checked, enabledEdited: true })
+                    }
+                  />
+                  <Label htmlFor='platform-enabled'>
+                    {t('openPlatforms.platformEnabledLabel')}
+                  </Label>
+                </div>
+                <p className='text-xs text-muted-foreground'>
+                  {t('openPlatforms.platformEnabledHint')}
+                </p>
+              </div>
+
               {/* 共性表：只有目录归上游的开放平台才有「平台没报的参数」这回事。
                   参数由插件注册信息提供，不展示该字段。 */}
               {pluginPlatform ? null : (
@@ -903,9 +1054,11 @@ function toDraft(platform?: Upstream): Draft {
       id: '',
       label: '',
       labelEdited: false,
-      baseUrl: '',
-      // 新增：地址是面板按类型预填的，用户没敲过。
-      baseUrlEdited: false,
+      bases: { responses: '', messages: '' },
+      defaultProtocol: '',
+      basesEdited: false,
+      enabled: true,
+      enabledEdited: false,
       // 空串：清单到手后由上面那个 effect 选第一条。
       choice: '',
       // 新增没有平台行，这一格没有意义（界面上也不摆）。
@@ -921,9 +1074,16 @@ function toDraft(platform?: Upstream): Draft {
     label: platform.label,
     // 平台上的名字是用户的值（改平台没有类型这一格，也没人换它）。
     labelEdited: true,
-    baseUrl: platform.baseUrl,
-    // 改平台时这一格是行上的值（用户自己存的那份）：当成敲过的。
-    baseUrlEdited: true,
+    bases: {
+      responses: platform.bases?.responses ?? '',
+      messages: platform.bases?.messages ?? '',
+    },
+    // 改平台时默认协议草稿从当前值起步：动过 bases 才往请求里带这一组。
+    defaultProtocol: platform.defaultProtocol ?? '',
+    basesEdited: false,
+    // 平台开关：服务端那一格直接摆，没动过不往请求里带。
+    enabled: platform.platformEnabled === true,
+    enabledEdited: false,
     // 改平台时方言草稿从当前值起步：没改就不往请求里带 kind。
     choice: platform.kind,
     // 还没动过：提交时不带这一格。

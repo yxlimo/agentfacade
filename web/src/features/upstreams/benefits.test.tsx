@@ -43,7 +43,6 @@ function platform(
     id,
     kind: id,
     label,
-    region: 'cn',
     state: UpstreamState.READY,
     policy: ProviderPolicy.SINGLE,
     policies: [ProviderPolicy.SINGLE],

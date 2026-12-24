@@ -54,7 +54,6 @@ function platform(
     primaryId: 3n,
     kind: 'minimax',
     label: 'MiniMax Code',
-    region: 'cn',
     state: UpstreamState.READY,
     policy: ProviderPolicy.SINGLE,
     policies: [ProviderPolicy.SINGLE],
@@ -85,7 +84,6 @@ function openPlatform(
     id: 'my-gateway',
     kind: 'openai',
     label: '我的中转站',
-    region: '',
     state: UpstreamState.READY,
     policy: ProviderPolicy.SINGLE,
     policies: [ProviderPolicy.SINGLE],
@@ -139,7 +137,6 @@ function platformKinds() {
     create(PlatformKindSchema, {
       kind: 'minimax',
       label: 'MiniMax Code',
-      presetId: 'minimax',
       category: 'plugin',
     }),
   ]
@@ -218,7 +215,6 @@ describe('上游页的平台列表', () => {
         id: 'qoder-cn',
         kind: 'qoder',
         label: 'Qoder（中国区）',
-        region: 'cn',
         accountCount: 2,
         accounts: [],
       }),
@@ -1158,7 +1154,7 @@ describe('上一次提交的失败不串到下一次打开', () => {
     // 自然没有服务端失败的 alert。先把必填填满，让请求真发出去，
     // 服务端才回「这个 id 已经有了」。
     await user.type(within(first).getByLabelText('名字'), '重名平台')
-    await user.type(within(first).getByLabelText('地址'), 'https://api.example.com/v1')
+    await user.type(within(first).getByLabelText('OpenAI 兼容地址（responses）'), 'https://api.example.com/v1')
     await user.click(within(first).getByRole('button', { name: '加上' }))
     expect(await within(first).findByRole('alert')).toHaveTextContent(
       '这个 id 已经有了'

@@ -188,3 +188,54 @@ export function platformProblems(input: {
   }
   return problems
 }
+
+/** API 开放平台支持的协议 key：responses 是 OpenAI 兼容，messages 是 Anthropic 兼容。 */
+export const PROTOCOL_KEYS = ['responses', 'messages'] as const
+
+export type ProtocolKey = (typeof PROTOCOL_KEYS)[number]
+
+/** 两个协议 base 输入框的草稿原文。 */
+export type BasesDraft = Record<ProtocolKey, string>
+
+/** 协议是否有效：只收已知的两个 key。 */
+export function isProtocolKey(value: string): value is ProtocolKey {
+  return (PROTOCOL_KEYS as readonly string[]).includes(value)
+}
+
+/** 草稿里填了的 base（去空白、丢掉空的那个 key）。 */
+export function filledBases(draft: BasesDraft): Partial<Record<ProtocolKey, string>> {
+  const out: Partial<Record<ProtocolKey, string>> = {}
+  for (const key of PROTOCOL_KEYS) {
+    const value = draft[key].trim()
+    if (value) out[key] = value
+  }
+  return out
+}
+
+/**
+ * 这份 bases 的默认协议。
+ *
+ * 选中的那个还在 bases 里就用选中的；只填了一个时自动用那一个；
+ * 两个都填了又没选、或者选中的那个已经被删掉，就返回空串（必须让用户选）。
+ */
+export function resolveDefaultProtocol(
+  bases: Partial<Record<ProtocolKey, string>>,
+  chosen: string
+): string {
+  const keys = Object.keys(bases)
+  if (chosen && keys.includes(chosen)) return chosen
+  if (keys.length === 1) return keys[0]
+  return ''
+}
+
+/** bases 那两格提交前有什么不对。都对返回 null。 */
+export function basesProblem(draft: BasesDraft): string | null {
+  const bases = filledBases(draft)
+  const keys = Object.keys(bases)
+  if (keys.length === 0) return i18n.t('openPlatforms.basesMissing')
+  for (const key of keys as ProtocolKey[]) {
+    const problem = baseUrlProblem(bases[key] ?? '')
+    if (problem) return problem
+  }
+  return null
+}

@@ -52,6 +52,11 @@ const PLATFORM = create(UpstreamSchema, {
   id: 'workbuddy-cn',
   kind: 'workbuddy',
   label: 'WorkBuddy 中国区',
+  bases: {
+    responses: 'https://api.example.com/v1',
+    messages: 'https://api.example.com/anthropic',
+  },
+  defaultProtocol: 'responses',
   state: UpstreamState.READY,
   accounts: [],
 })
@@ -1893,4 +1898,52 @@ describe('自定义模型弹窗：计费那一块', () => {
     ).toBeInTheDocument()
     expect(saveButton()).toBeDisabled()
   })
+
+describe('模型协议覆盖', () => {
+  it('已存的 protocol 回显，改选后保存带上新值', async () => {
+    const user = setup()
+    const sent: SaveInput[] = []
+    openDialog(
+      client({
+        overrides: [create(ModelOverrideSchema, { id: 'glm-4.6', protocol: 'messages' })],
+        sent,
+      })
+    )
+
+    await ready()
+    await chooseModel(user, 'glm-4.6')
+    // 人工条目里写着 messages：协议那一格直接显示它，不摆「跟随默认」。
+    expect(selectOf('协议')).toHaveTextContent('messages')
+
+    await user.click(selectOf('协议'))
+    await user.click(await screen.findByRole('option', { name: 'responses' }))
+    expect(selectOf('协议')).toHaveTextContent('responses')
+
+    await user.click(saveButton())
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sentOverride(sent[0])).toEqual({ id: 'glm-4.6', protocol: 'responses' })
+  })
+
+  it('没存过 protocol：摆「跟随平台默认（responses）」，没动就不带这一格', async () => {
+    const user = setup()
+    const sent: SaveInput[] = []
+    openDialog(client({ overrides: [], sent }))
+
+    await ready()
+    await chooseModel(user, 'glm-4.6')
+    expect(selectOf('协议')).toHaveTextContent('跟随平台默认（responses）')
+
+    // 只改显示名：发出去的那一条里没有 protocol。
+    const name = field('显示名')
+    await user.clear(name)
+    await user.type(name, '改过的名字')
+    await user.click(saveButton())
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sentOverride(sent[0])).toEqual({
+      id: 'glm-4.6',
+      displayName: '改过的名字',
+    })
+    expect(sent[0].overrides?.[0]).not.toHaveProperty('protocol')
+  })
+})
 })

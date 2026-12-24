@@ -6,6 +6,7 @@ import {
   AddAccountRequestSchema,
   AddPlatformRequestSchema,
   HeaderTemplateListSchema,
+  PlatformBasesSchema,
   HeaderTemplateSchema,
   DeletePlatformRequestSchema,
   DeleteModelOverrideRequestSchema,
@@ -148,6 +149,10 @@ export function useAddPlatform() {
       kind: string
       /** 转发时注入的头：每次都发完整列表（开放平台才有）。 */
       headers?: HeaderField[]
+      /** API 开放平台的协议 base（协议 key -> URL）：至少一个，插件平台不给。 */
+      bases?: Record<string, string>
+      /** API 开放平台的默认协议，必须是 bases 的 key。 */
+      defaultProtocol?: string
       /** 选填：填了就在同一次保存里连建账号并写入这把 api_key。 */
       apiKey?: string
     }) => {
@@ -159,6 +164,11 @@ export function useAddPlatform() {
         // 当「没给」处理、默认取 baseUrl + /models。所以没填也放这一格。
         modelsUrl: (input.modelsUrl ?? '').trim(),
         kind: input.kind,
+        // API 开放平台必填：bases 与 default_protocol 一起发（插件平台不给这两格）。
+        ...(input.bases !== undefined ? { bases: { ...input.bases } } : {}),
+        ...(input.defaultProtocol !== undefined
+          ? { defaultProtocol: input.defaultProtocol }
+          : {}),
         headers: (input.headers ?? []).map((header) =>
           create(HeaderTemplateSchema, {
             name: header.name,
@@ -231,6 +241,15 @@ export function useUpdatePlatform() {
        * 开放平台每次保存都带，插件注册平台不带。
        */
       headers?: HeaderField[]
+      /**
+       * 协议 base 集合（协议 key -> URL）：没给 = 别动这一格；
+       * 给了就发展平后的 items map（带 presence 包装 PlatformBases）。
+       */
+      bases?: Record<string, string>
+      /** 默认协议：optional string，没给 = 别动这一格。 */
+      defaultProtocol?: string
+      /** 平台行级开关：optional bool，没给 = 别动这一格。 */
+      enabled?: boolean
     }) => {
       const init: MessageInitShape<typeof UpdatePlatformRequestSchema> = {
         primaryId: input.primaryId,
@@ -250,6 +269,18 @@ export function useUpdatePlatform() {
       // optional bool：不放就是「别动这一格」。关掉时给的是 false，与不放不一样。
       if (input.traitsFromCommon !== undefined) {
         init.traitsFromCommon = input.traitsFromCommon
+      }
+      // PlatformBases 包一层：没给 = 别动这一格；给了就发协议 key -> URL 的 map。
+      if (input.bases !== undefined) {
+        init.bases = create(PlatformBasesSchema, { items: { ...input.bases } })
+      }
+      // optional string：不放就是「别动这一格」。
+      if (input.defaultProtocol !== undefined) {
+        init.defaultProtocol = input.defaultProtocol
+      }
+      // optional bool：不放就是「别动这一格」。关掉时给的是 false，与不放不一样。
+      if (input.enabled !== undefined) {
+        init.enabled = input.enabled
       }
       // HeaderTemplateList 包一层：没给 = 别动这一格；给了空列表 = 清空。
       if (input.headers !== undefined) {

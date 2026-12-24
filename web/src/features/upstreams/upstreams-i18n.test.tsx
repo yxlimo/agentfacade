@@ -36,7 +36,6 @@ const client = mockAdminClient({
           id: 'minimax',
           kind: 'minimax',
           label: 'MiniMax Code',
-          region: 'cn',
           pluginIds: ['minimax'],
           pluginRegistered: true,
           state: UpstreamState.READY,

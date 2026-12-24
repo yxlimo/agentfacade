@@ -36,6 +36,8 @@ export type OverrideField =
   | 'credits'
   /** 计费那一块：币种、四个单价、倍率是同一件事，一起写。 */
   | 'billing'
+  /** 这个模型强制走哪个协议（平台 bases 的 key）；空 = 跟随平台默认协议。 */
+  | 'protocol'
 
 /** 上面那几格，全部。 */
 const ALL_FIELDS: OverrideField[] = [
@@ -46,6 +48,7 @@ const ALL_FIELDS: OverrideField[] = [
   'toolCall',
   'credits',
   'billing',
+  'protocol',
 ]
 
 /** 要发上去的一条人工条目：除了 id，只带写着值的那几格。 */
@@ -74,6 +77,11 @@ export type OverrideInput = {
   /** 缓存维持单价（每百万 token）。与上面几格可以同时填。 */
   billingCacheRetentionPerMillion?: number
   billingMultiplier?: number
+  /**
+   * 这个模型强制走哪个协议（平台 bases 的 key，如 responses / messages）。
+   * 没给 = 跟随平台默认协议；要清除人工值时靠整条替换时不带这一格。
+   */
+  protocol?: string
 }
 
 /** 能选的币种。与契约里那一格的取值范围一致：CREDITS 是积分。 */
@@ -178,6 +186,11 @@ export interface ModelRow {
   /** 是否支持 thinking、能不能选档（见 `ThinkingMode`）。 */
   thinking: ThinkingMode
   toolCall: TriState
+  /**
+   * 这个模型强制走的协议（平台 bases 的 key）。
+   * 空串 = 跟随平台默认协议（人工条目里没给、或给的是空串，都按这个摆）。
+   */
+  protocol: string
   /** 计费那块填着的币种：CNY / USD / CREDITS（积分）。 */
   billingCurrency: string
   /** 这一轮改过哪几格。没改的格不写进人工条目。 */
@@ -248,6 +261,10 @@ export function toOverrideInput(item: ModelOverride): OverrideInput {
   if (item.billingMultiplier !== undefined) {
     input.billingMultiplier = item.billingMultiplier
   }
+  // protocol：空串与没给同义，都按「跟随平台默认」摆，不往人工条目里带空串。
+  if (item.protocol !== undefined && item.protocol !== '') {
+    input.protocol = item.protocol
+  }
   return input
 }
 
@@ -298,6 +315,7 @@ export function changedFields(
     out.push('credits')
   }
   if (row.toolCall !== pristine.toolCall) out.push('toolCall')
+  if (row.protocol !== pristine.protocol) out.push('protocol')
   if (billingChanged(row, pristine)) out.push('billing')
   // 档位那一格也归在 `thinking` 下：勾了哪几档、和不支持 thinking 是同一件事的
   // 两个说法。比的是分好的那几档：多打的逗号、空白不算改动。
@@ -375,6 +393,7 @@ export function newRow(): ModelRow {
     text: { ...emptyText(), effortOptions: 'low, medium, high' },
     thinking: 'levels',
     toolCall: 'yes',
+    protocol: '',
     billingCurrency: BILLING_CURRENCIES[0],
     touched: ['thinking', 'toolCall'],
   }
@@ -447,6 +466,8 @@ function rowOf(
     },
     thinking,
     toolCall: triState(saved?.toolCall, model?.toolCall),
+    // 人工那份写了协议就摆它；空串/没给都按「跟随平台默认」。
+    protocol: saved?.protocol ?? '',
     billingCurrency: saved?.billingCurrency ?? BILLING_CURRENCIES[0],
     touched: [],
     saved,
@@ -529,6 +550,9 @@ export function overridesFromRows(rows: ModelRow[]): OverrideInput[] {
       if (!row.touched.includes('thinking') && base.reasoning !== undefined) {
         entry.reasoning = base.reasoning
       }
+      if (!row.touched.includes('protocol') && base.protocol !== undefined) {
+        entry.protocol = base.protocol
+      }
       if (!row.touched.includes('toolCall') && base.toolCall !== undefined) {
         entry.toolCall = base.toolCall
       }
@@ -567,6 +591,10 @@ export function overridesFromRows(rows: ModelRow[]): OverrideInput[] {
         // 空的下不了（校验会拦），真到这一步也不拿空列表冒充「不能选档」。
         if (tiers.length) entry.effortOptions = { levels: tiers }
       }
+    }
+    // 协议：选了具体协议才写这一格；改回「跟随默认」靠整条替换时不带这一格。
+    if (row.touched.includes('protocol') && row.protocol !== '') {
+      entry.protocol = row.protocol
     }
     if (row.touched.includes('toolCall') && row.toolCall !== 'inherit') {
       entry.toolCall = row.toolCall === 'yes'

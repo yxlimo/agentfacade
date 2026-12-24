@@ -77,7 +77,6 @@ function platform(accounts: Account[]): Upstream {
     id: 'minimax',
     kind: 'minimax',
     label: 'MiniMax Code',
-    region: 'cn',
     state: UpstreamState.READY,
     policy: ProviderPolicy.SINGLE,
     policies: [ProviderPolicy.SINGLE],
