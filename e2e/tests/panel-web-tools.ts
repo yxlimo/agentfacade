@@ -16,7 +16,17 @@ export const DEFAULT_WEB_SERVER_ID = 'web';
 export const LEGACY_MCP_VERSION = '2025-06-18';
 export const MCP_ACCEPT = 'application/json, text/event-stream';
 
-export const KEY_SEARCH_PROVIDERS = 'WEB_TOOLS_SEARCH_PROVIDERS';
+/** 退役的旧配置键：仅用于「ListConfig 不再投影、SetConfig 拒绝」的负断言，禁止再用它写状态。 */
+export const LEGACY_SEARCH_PROVIDERS_KEY = 'WEB_TOOLS_SEARCH_PROVIDERS';
+/** fresh 播种时默认启用且参与聚合的六个零配置源（顺序即播种 order 1..6）。 */
+export const DEFAULT_ENABLED_SEARCH_PROVIDER_IDS = [
+  'exa',
+  'parallel-mcp',
+  'keenable',
+  'anysearch',
+  'degoog',
+  'duckduckgo',
+] as const;
 export const KEY_FETCH_PROVIDERS = 'WEB_TOOLS_FETCH_PROVIDERS';
 export const KEY_SEARXNG_URL = 'WEB_TOOLS_SEARXNG_URL';
 export const KEY_ALLOW_PRIVATE_HOSTS = 'WEB_TOOLS_ALLOW_PRIVATE_HOSTS';
@@ -27,7 +37,6 @@ export const KEY_BRAVE_API_KEY = 'WEB_TOOLS_BRAVE_API_KEY';
 
 /** 阶段 5A 承诺登记在 ListConfig 里的配置项（密钥项是写只读槽）。 */
 export const WEB_TOOLS_CONFIG_KEYS = [
-  KEY_SEARCH_PROVIDERS,
   KEY_FETCH_PROVIDERS,
   KEY_SEARXNG_URL,
   KEY_ALLOW_PRIVATE_HOSTS,
@@ -323,15 +332,97 @@ export async function listWebProviderRows(): Promise<WebProviderRowWire[]> {
     ...raw,
     enabled: raw.enabled === true,
     aggregate: raw.aggregate === true,
+    // proto3 省略 0 值：禁用行不带 order，归一化成 0 与另一份 helper 同口径。
+    order: raw.order ?? 0,
   }));
 }
 
-/** 需要在配置里有密钥才可用的内置搜索 provider（与 Go descriptor 的 apiKey 一致）。 */
+export interface WebToolProviderRpcResult {
+  ok?: boolean;
+  message?: string;
+  [key: string]: unknown;
+}
+
+/** 状态写入唯一入口（admin RPC，与面板开关等价）；ok!==true 即抛错。patch 只带给了的字段。 */
+export async function rpcSetWebToolProviderState(
+  id: string,
+  patch: { enabled?: boolean; aggregate?: boolean }
+): Promise<WebToolProviderRpcResult> {
+  const body: Record<string, unknown> = { id };
+  if (patch.enabled !== undefined) body.enabled = patch.enabled;
+  if (patch.aggregate !== undefined) body.aggregate = patch.aggregate;
+  const result = await adminRpc<WebToolProviderRpcResult>('SetWebToolProviderState', body);
+  if (result.ok !== true) {
+    throw new Error(
+      `SetWebToolProviderState(${id}) 被拒绝：${result.message ?? JSON.stringify(result).slice(0, 200)}`
+    );
+  }
+  return result;
+}
+
+export async function rpcSetWebToolProviderOrder(ids: string[]): Promise<WebToolProviderRpcResult> {
+  const result = await adminRpc<WebToolProviderRpcResult>('SetWebToolProviderOrder', { ids });
+  if (result.ok !== true) {
+    throw new Error(
+      `SetWebToolProviderOrder(${ids.join(',')}) 被拒绝：${result.message ?? JSON.stringify(result).slice(0, 200)}`
+    );
+  }
+  return result;
+}
+
+/**
+ * 把启用集合收敛到恰好 ids（按序），其余源全部禁用；每个启用源的已存聚合旗标先置 true，
+ * 保证「启用即参与聚合」的规范基线（停用会清聚合旗标，分两次写才能把已存旗标置回）。
+ * 状态全走 admin RPC 落 web_tool_provider 表，刷新/重启后仍以服务端为准。
+ */
+export async function setEnabledWebToolProviders(ids: readonly string[]): Promise<void> {
+  const want = new Set(ids);
+  const rows = await listWebProviderRows();
+  for (const row of rows) {
+    const id = String(row.id ?? '');
+    if (!id) continue;
+    if (want.has(id)) {
+      await rpcSetWebToolProviderState(id, { aggregate: true });
+      if (row.enabled !== true) {
+        await rpcSetWebToolProviderState(id, { enabled: true });
+      }
+    } else {
+      if (row.enabled === true) {
+        await rpcSetWebToolProviderState(id, { enabled: false });
+      }
+      // 停用已清掉已存聚合旗标；单独再置回 true，存量与 fresh 播种（禁用行 aggregate=true）同形，
+      // 下次不带聚合字段启用时即参与聚合。List 只在启用时显示该旗标，故行序断言不受影响。
+      await rpcSetWebToolProviderState(id, { aggregate: true });
+    }
+  }
+  if (ids.length > 0) {
+    await rpcSetWebToolProviderOrder([...ids]);
+  }
+}
+
+/** 全禁用：表里有行之后保持全禁用，不因任何默认回落复活。 */
+export async function disableAllWebToolProviders(): Promise<void> {
+  await setEnabledWebToolProviders([]);
+}
+
+/** 回到 fresh 播种默认集合：六个零配置源启用、参与聚合、order 1..6。 */
+export async function resetWebToolProvidersToDefaults(): Promise<void> {
+  await setEnabledWebToolProviders(DEFAULT_ENABLED_SEARCH_PROVIDER_IDS);
+}
+
+/** 需要在配置里有密钥才可用的内置搜索 provider（与 Go descriptor 的必选 apiKey 一致；
+ * exa 与四个新增源是可选密钥：无 key 也可用，不在此列）。 */
 const SEARCH_KEY_PROVIDER_IDS = new Set([
-  'openai', 'exa', 'brave', 'parallel', 'tinyfish', 'searchinfinity', 'querit',
+  'openai', 'brave', 'parallel', 'tinyfish', 'searchinfinity', 'querit',
   'tavily', 'firecrawl', 'jina', 'kagi', 'perplexity', 'gemini', 'bocha',
   'xai', 'mistral', 'serper', 'serpapi', 'searchapi',
 ]);
+
+/** provider 配置键口径与 Go 一致：id 先把 `-` 换成 `_` 再大写（parallel-mcp → PARALLEL_MCP）。 */
+export function providerConfigKey(id: string, kind: 'baseUrl' | 'apiKey'): string {
+  const stem = `WEB_TOOLS_${id.toUpperCase().replaceAll('-', '_')}`;
+  return kind === 'baseUrl' ? `${stem}_BASE_URL` : `${stem}_API_KEY`;
+}
 
 function searchProviderUsable(id: string, items: ConfigItemWire[], allowPrivate: boolean): boolean {
   if (id === 'searxng') {
@@ -342,23 +433,25 @@ function searchProviderUsable(id: string, items: ConfigItemWire[], allowPrivate:
     const url = configValueOf(items, 'WEB_TOOLS_OLLAMA_URL') || 'http://localhost:11434';
     return providerBaseHostAllowed(url, allowPrivate);
   }
-  if (id === 'duckduckgo') return true;
+  // 零配置源：duckduckgo 与四个新增源、以及走 MCP 的 exa，无密钥也可用。
+  if (id === 'duckduckgo' || id === 'exa' || id === 'parallel-mcp' || id === 'keenable' || id === 'anysearch' || id === 'degoog') {
+    return true;
+  }
   if (SEARCH_KEY_PROVIDER_IDS.has(id)) {
-    return configHasValueOf(items, `WEB_TOOLS_${id.toUpperCase()}_API_KEY`);
+    return configHasValueOf(items, providerConfigKey(id, 'apiKey'));
   }
   // 插件 provider：出现在 ListWebToolProviders 里即代表插件已激活并声明了自己，
-  // 可用性由插件定义，这里只认 enabled+aggregate（调用方已过滤）。
+  // 可用性由插件定义，这里只认 caller 已过滤的 enabled+aggregate。
   return true;
 }
 
 async function webSearchAvailable(items: ConfigItemWire[]): Promise<boolean> {
-  const ids = parseProviderList(configValueOf(items, KEY_SEARCH_PROVIDERS));
-  if (ids.length === 0) return false;
+  // 状态只在 web_tool_provider 表里（ListWebToolProviders），不再有启用列表配置键可读。
   const rows = await listWebProviderRows();
   const allowPrivate = configValueOf(items, KEY_ALLOW_PRIVATE_HOSTS) === 'true';
-  return ids.some((id) => {
-    const row = rows.find((entry) => entry.id === id);
-    if (!row || row.enabled !== true || row.aggregate !== true) return false;
+  return rows.some((row) => {
+    const id = String(row.id ?? '');
+    if (!id || row.enabled !== true || row.aggregate !== true) return false;
     return searchProviderUsable(id, items, allowPrivate);
   });
 }
@@ -987,14 +1080,14 @@ export async function clearConfigKey(key: string): Promise<void> {
   }
 }
 
-/** 收尾用：把阶段 5A 的配置项全部清回默认；本来就没设置的不算错。
- * 注意 WEB_TOOLS_SEARCH_PROVIDERS 的「默认」自零凭据默认契约起是 fallback
- * duckduckgo：clear 回到的是 fresh 默认启用 DuckDuckGo，不是全禁用。
- * 要表达全禁用必须 setConfigValue(KEY_SEARCH_PROVIDERS, '') 写显式空行。 */
+/** 收尾用：把阶段 5A 的配置项全部清回默认，并经 RPC 把 provider 状态回到 fresh 默认六源；
+ * 本来就没设置的不算错。注意：这不是全禁用——全禁用须 disableAllWebToolProviders()，
+ * 且回到默认后不要在未限制启用集合的情况下触发真实搜索调用。 */
 export async function clearWebToolsConfigQuietly(): Promise<void> {
   for (const key of WEB_TOOLS_CONFIG_KEYS) {
     await clearConfigKey(key).catch(() => {});
   }
+  await resetWebToolProvidersToDefaults().catch(() => {});
 }
 
 /** 恢复快照到 ListConfig 里的来源态（测试改全局开关前后用）。 */

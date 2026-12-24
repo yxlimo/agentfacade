@@ -25,10 +25,9 @@ import {
   listToolNames,
   openLegacyMcpSession,
   resultText,
-  clearConfigKey,
-  configItemByKey,
-  KEY_SEARCH_PROVIDERS,
-  restoreConfigItem,
+  listWebProviderRows,
+  resetWebToolProvidersToDefaults,
+  setEnabledWebToolProviders,
   LEGACY_MCP_VERSION,
   MCP_ACCEPT,
   type McpServerWire,
@@ -88,14 +87,14 @@ test('[AGENTFACADE-MCP-1] GET /v1/mcp/servers 公开包含 id=agentfacade 条目
 
 test('[AGENTFACADE-MCP-2] /mcp/agentfacade：无/错 key 被拒，对 key 可 initialize/tools/list，plugin_list 返回真实插件', async () => {
   const beforeGate = await snapshotRequireApiKey();
-  const beforeProviders = await configItemByKey(KEY_SEARCH_PROVIDERS);
+  const beforeProviders = await listWebProviderRows();
   try {
     const gatewayKey = await ensureGatewayKey();
     await setRequireApiKey(true);
 
     // fresh 默认：清掉 SEARCH_PROVIDERS override 建立无行态（恢复在 finally），
     // 默认 DuckDuckGo 应使 tools/list 含 web_search。
-    await clearConfigKey(KEY_SEARCH_PROVIDERS);
+    await resetWebToolProvidersToDefaults();
     // 无 key：initialize 在鉴权闸门就被拒，不进工具面。
     const noKey = await gatewayRequest({
       path: `/mcp/${AGENTFACADE_SERVER_ID}`,
@@ -142,7 +141,12 @@ test('[AGENTFACADE-MCP-2] /mcp/agentfacade：无/错 key 被拒，对 key 可 in
       `plugin_list 结果应含真实插件 id（ListPlugins 现有 ${plugins.map((p) => p.id).join(',')}），实际 ${rendered.slice(0, 300)}`,
     ).toBeDefined();
   } finally {
-    await restoreConfigItem(KEY_SEARCH_PROVIDERS, beforeProviders).catch(() => {});
+    await setEnabledWebToolProviders(
+      beforeProviders
+        .filter((row) => row.enabled === true)
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+        .map((row) => String(row.id))
+    ).catch(() => {});
     await restoreRequireApiKey(beforeGate);
   }
 });

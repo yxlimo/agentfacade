@@ -32,7 +32,7 @@ import {
   KEY_MISTRAL_API_KEY,
   KEY_MISTRAL_BASE_URL,
   KEY_SEARCH_TIMEOUT_MS,
-  KEY_SEARCH_PROVIDERS,
+  disableAllWebToolProviders,
   KEY_MODEL_SEARCH_TIMEOUT_MS,
   KEY_OPENAI_API_KEY,
   KEY_OPENAI_BASE_URL,
@@ -86,7 +86,7 @@ async function resetStage5(): Promise<void> {
   const row = await pluginRowById(WEB_TOOLS_PLUGIN_ID);
   // 规范基线必须是显式空行：clear 只恢复 fresh 默认 DuckDuckGo（启用且会真实外呼），
   // 本文件各源经 RPC 启用时不应让默认源参与聚合/外呼。
-  await setConfigValue(KEY_SEARCH_PROVIDERS, '');
+  await disableAllWebToolProviders();
   expect(row).toBeDefined();
   expect(row?.state).toBe('PLUGIN_STATE_ACTIVE');
 }

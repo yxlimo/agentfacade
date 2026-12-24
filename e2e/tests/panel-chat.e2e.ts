@@ -32,7 +32,7 @@ import type { Screen } from 'e2e';
 import { test } from '@e2e-dev/web';
 import { adminRpc, dataDir, dropQuietly, publishedModel, waitUntil } from './panel.ts';
 import { clearConfigKey, gatewayRequest, setConfigValue } from './panel-web-tools.ts';
-import { clearWebSearchConfigQuietly, startFakeSearxngSource } from './panel-web-search.ts';
+import { clearWebSearchConfigQuietly, setEnabledWebToolProviders, startFakeSearxngSource } from './panel-web-search.ts';
 import {
   CHAT_MCP_KEY,
   CHAT_MCP_SERVER,
@@ -746,7 +746,7 @@ test('聊天工具注册表新契约：默认含 web_fetch、配好搜索源含 
       effortOptions: ['low', 'high'],
       mcp: { serverId: CHAT_MCP_SERVER, url: mcp.url },
     });
-    await setConfigValue('WEB_TOOLS_SEARCH_PROVIDERS', 'searxng');
+    await setEnabledWebToolProviders(['searxng']);
     await setConfigValue('WEB_TOOLS_SEARXNG_URL', searxng.url);
     await setConfigValue('WEB_TOOLS_ALLOW_PRIVATE_HOSTS', 'true');
 

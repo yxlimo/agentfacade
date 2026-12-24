@@ -3,7 +3,7 @@
 // 契约：
 //   * 真实浏览器登录后侧栏点「Web 工具」进入 /admin/web-tools，能看到 provider 列表；
 //   * 点启用/停用开关、聚合开关、上移/下移后，ListWebToolProviders 与
-//     WEB_TOOLS_SEARCH_PROVIDERS（启用中的搜索源集合）同步变化，刷新页面后
+//     启用中的搜索源集合（状态落表，无配置行）同步变化，刷新页面后
 //     状态保持（以服务端为准，不是浏览器本地草稿）；
 //   * 停用后该源从启用搜索源集合移除，重新启用后回到集合（且按既有语义
 //     重新启用不自动恢复聚合，聚合要单独再开）。
@@ -18,12 +18,14 @@ import { expect } from 'e2e';
 import type { Screen } from 'e2e';
 import { test } from '@e2e-dev/web';
 import { openAdminPage, waitUntil } from './panel.ts';
-import { configItemByKey, setConfigValue } from './panel-web-tools.ts';
+import { setConfigValue } from './panel-web-tools.ts';
 import {
   KEY_ALLOW_PRIVATE_HOSTS,
   KEY_OLLAMA_URL,
   KEY_SEARXNG_URL,
   clearStage3ConfigQuietly,
+  DEFAULT_ENABLED_SEARCH_PROVIDER_IDS,
+  disableAllWebToolProviders,
   listWebToolProviders,
   setWebToolProviderState,
   startFakeOllamaSource,
@@ -56,10 +58,9 @@ function providerById(providers: WebToolProviderWire[], id: string): WebToolProv
   return found as WebToolProviderWire;
 }
 
+/** 启用集合的同形字符串（按 order）：状态只在表里，由 ListWebToolProviders 派生。 */
 async function searchProvidersConfigValue(): Promise<string> {
-  const item = await configItemByKey('WEB_TOOLS_SEARCH_PROVIDERS');
-  expect(item).toBeDefined();
-  return item?.value ?? '';
+  return (await enabledIds()).join(',');
 }
 
 async function enabledIds(): Promise<string[]> {
@@ -86,14 +87,14 @@ test('[WEBTOOLS-TAB] 侧栏进 /admin/web-tools：启停/聚合/上下移即时�
   browser,
 }) => {
   await clearStage3ConfigQuietly();
-  // fresh 默认钉住后再显式写空建立规范基线：无 override 时默认 DuckDuckGo 已启用
-  // 并占 order 1，会污染下方 searxng,ollama 的序断言；全禁用必须写显式空行（clear 只恢复默认）。
+  // fresh 默认钉住后再 RPC 禁用全部建立规范基线：clear 回到的默认六源已启用
+  // 并占 order 1..6，会污染下方 searxng,ollama 的序断言；全禁用须 RPC 禁用全部（clear 只恢复默认）。
   const freshDdg = providerById(await listWebToolProviders(), 'duckduckgo');
   expect(freshDdg.enabled).toBe(true);
   expect(freshDdg.aggregate).toBe(true);
-  expect(freshDdg.order).toBe(1);
-  expect(await searchProvidersConfigValue()).toBe('duckduckgo');
-  await setConfigValue('WEB_TOOLS_SEARCH_PROVIDERS', '');
+  expect(freshDdg.order).toBe(6);
+  expect(await searchProvidersConfigValue()).toBe(DEFAULT_ENABLED_SEARCH_PROVIDER_IDS.join(','));
+  await disableAllWebToolProviders();
   const [searxngFake, ollamaFake] = await Promise.all([
     startFakeSearxngSource(SEARXNG_RESULTS),
     startFakeOllamaSource(OLLAMA_RESULTS),
@@ -208,9 +209,9 @@ test('[WEBTOOLS-TAB] fresh 默认：Web 工具页显示 DuckDuckGo 已启用并�
     expect(ddgLabel.length).toBeGreaterThan(0);
     expect(ddg.enabled).toBe(true);
     expect(ddg.aggregate).toBe(true);
-    expect(ddg.order).toBe(1);
-    expect(await enabledIds()).toEqual(['duckduckgo']);
-    expect(await searchProvidersConfigValue()).toBe('duckduckgo');
+    expect(ddg.order).toBe(6);
+    expect(await enabledIds()).toEqual([...DEFAULT_ENABLED_SEARCH_PROVIDER_IDS]);
+    expect(await searchProvidersConfigValue()).toBe(DEFAULT_ENABLED_SEARCH_PROVIDER_IDS.join(','));
 
     await app.open();
     await openAdminPage(screen, browser, {

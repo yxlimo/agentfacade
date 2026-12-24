@@ -14,7 +14,7 @@ import { expectSamePage, markPage, openAdminPage } from './panel.ts';
 import {
   ADMIN_ERROR_HEADER,
   KEY_ALLOW_PRIVATE_HOSTS,
-  KEY_SEARCH_PROVIDERS,
+  LEGACY_SEARCH_PROVIDERS_KEY,
   KEY_SEARXNG_URL,
   KEY_TAVILY_API_KEY,
   WEB_TOOLS_PLUGIN_ID,
@@ -47,6 +47,7 @@ import {
   PLUGIN_SECRET_KEY,
   ALL_PROJECTED_PROVIDER_IDS,
   clearStage4ConfigQuietly,
+  disableAllWebToolProviders,
   ensureProbePluginActive,
   ensurePublicGateway,
   listWebToolProviders,
@@ -89,13 +90,13 @@ const A3 = {
 
 async function resetStage4(): Promise<void> {
   await ensurePublicGateway();
-  // 先置 ACTIVE 再清配置：插件 scoped 的键（含聚合键）只有在插件 active 时
-  // 才被 SetConfig 认作可清，否则上一轮 disable 写下的 aggregate=false 会残留。
+  // 先置 ACTIVE 再清配置：插件 scoped 的键只有在插件 active 时才被 SetConfig 认作可清；
+  // provider 状态重置（RPC）同样须在插件 provider 在目录时做。
   await ensureProbePluginActive().catch(() => {});
   await clearStage4ConfigQuietly();
-  // 规范基线必须是显式空行：clear 只恢复 fresh 默认 DuckDuckGo（启用占 order 1），
-  // 本文件基线断言（全集未启用、插件源启用序 1）都建立在空行之上。
-  await setConfigValue(KEY_SEARCH_PROVIDERS, '');
+  // 规范基线必须是全禁用：clear 只恢复 fresh 默认六源（启用占 order 1..6），
+  // 本文件基线断言（全集未启用、插件源启用序 1）都建立在全禁用之上。
+  await disableAllWebToolProviders();
   await restoreProbePluginOffQuietly();
   // §S1 前置：web-tools 必须已启用，否则环境未就绪直接红。
   const row = await pluginRowById(WEB_TOOLS_PLUGIN_ID);
@@ -123,9 +124,9 @@ function providerById(
 }
 
 function expectAllBuiltins(providers: WebToolProviderWire[]): void {
-  expect(providers).toHaveLength(22);
+  expect(providers).toHaveLength(26);
   const ids = providers.map((item) => item.id);
-  expect(new Set(ids).size).toBe(22);
+  expect(new Set(ids).size).toBe(26);
   expect(new Set(ids)).toEqual(new Set<string>(ALL_PROJECTED_PROVIDER_IDS));
 }
 
@@ -232,7 +233,7 @@ async function enabledSwitchDomLabels(browser: Browser): Promise<string[]> {
 
 // ── S1–S2：Tier A 基线 ─────────────────────────────────────────────────────────
 
-test('[WSE4-S1] 基线：两播种插件 OFF，仅它们报 WEB_SEARCH，目录恰 22 家', async ({
+test('[WSE4-S1] 基线：两播种插件 OFF，仅它们报 WEB_SEARCH，目录恰 26 家', async ({
   app,
   screen,
   browser,
@@ -696,7 +697,7 @@ test('[WSE4-S8] 插件失败隔离与错误脱敏', async () => {
 
 // ── S9：面板搜索源含插件行 ─────────────────────────────────────────────────────
 
-test('[WSE4-S9] 面板「搜索源」含插件行，开关操作与刷新保持，停用插件回落 22 行', async ({
+test('[WSE4-S9] 面板「搜索源」含插件行，开关操作与刷新保持，停用插件回落 26 行', async ({
   app,
   screen,
   browser,
@@ -708,7 +709,7 @@ test('[WSE4-S9] 面板「搜索源」含插件行，开关操作与刷新保持�
     await writeProbeKeys(pluginFake);
 
     const providersBefore = await listWebToolProviders();
-    expect(providersBefore).toHaveLength(23);
+    expect(providersBefore).toHaveLength(27);
     const probeLabel = String(
       providerById(providersBefore, PLUGIN_PROVIDER_ID).label
     );
@@ -734,7 +735,7 @@ test('[WSE4-S9] 面板「搜索源」含插件行，开关操作与刷新保持�
     await expect(upButton(dialog, probeLabel)).toBeDisabled();
     await expect(downButton(dialog, probeLabel)).toBeDisabled();
     const domLabels = await enabledSwitchDomLabels(browser);
-    expect(domLabels).toHaveLength(23);
+    expect(domLabels).toHaveLength(27);
     expect(domLabels).toEqual(
       providersBefore.map((item) => String(item.label))
     );
@@ -753,9 +754,12 @@ test('[WSE4-S9] 面板「搜索源」含插件行，开关操作与刷新保持�
     expect(probe.enabled).toBe(true);
     expect(probe.order).toBe(1);
     expect(probe.aggregate).toBe(true);
-    expect((await configItemByKey(KEY_SEARCH_PROVIDERS))?.value ?? '').toBe(
-      PLUGIN_PROVIDER_ID
-    );
+    expect(
+      (await listWebToolProviders())
+        .filter((item) => item.enabled === true)
+        .map((item) => item.id)
+    ).toEqual([PLUGIN_PROVIDER_ID]);
+    expect(await configItemByKey(LEGACY_SEARCH_PROVIDERS_KEY)).toBeUndefined();
     await expectSamePage(browser);
 
     // 整页刷新后重开：状态在服务端。
@@ -780,20 +784,29 @@ test('[WSE4-S9] 面板「搜索源」含插件行，开关操作与刷新保持�
     expect(probe.enabled).toBe(false);
     expect(probe.order).toBe(0);
     expect(probe.aggregate).toBe(false);
-    expect((await configItemByKey(KEY_SEARCH_PROVIDERS))?.value ?? '').toBe('');
+    expect(
+      (await listWebToolProviders()).filter((item) => item.enabled === true)
+    ).toEqual([]);
 
-    // 停用插件：目录回落 22 家、弹框行消失。
+    // 停用插件：目录回落 26 家、弹框行消失。
     await setPluginStateWire(PLUGIN_ID, 'PLUGIN_STATE_OFF');
     expectAllBuiltins(await listWebToolProviders());
     await browser.reload();
     const afterOff = await reopenPluginSettings(screen, browser, webToolsLabel);
     const domLabelsAfterOff = await enabledSwitchDomLabels(browser);
-    expect(domLabelsAfterOff).toHaveLength(22);
+    expect(domLabelsAfterOff).toHaveLength(26);
     expect(domLabelsAfterOff).not.toContain(probeLabel);
     expect((await afterOff.textContent()) ?? '').not.toContain(probeLabel);
 
-    // 残留启用串不得再调度已停用插件的假上游。
-    await setConfigValue(KEY_SEARCH_PROVIDERS, PLUGIN_PROVIDER_ID);
+    // 插件已 OFF：其 provider 不在目录里，RPC 启用须被拒，不得再调度已停用插件的假上游。
+    let enableAfterOffError = '';
+    try {
+      await setWebToolProviderState(PLUGIN_PROVIDER_ID, { enabled: true });
+    } catch (error) {
+      enableAfterOffError = String(error);
+    }
+    expect(enableAfterOffError.length).toBeGreaterThan(0);
+    expectAllBuiltins(await listWebToolProviders());
     const hitsBefore = pluginFake.hits.length;
     const init = await openLegacyMcpSession('web');
     if ((await listToolNames(init.session)).includes('web_search')) {

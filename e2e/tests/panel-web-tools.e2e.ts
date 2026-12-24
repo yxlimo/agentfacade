@@ -1,7 +1,7 @@
 // tests/panel-web-tools.e2e.ts — 内置 Web 工具（web-tools 配置目录与独立 web 端点）。
 //
 // 新契约（内置 web MCP server 已删除）下这里钉的是：
-//   * ListConfig 登记 WEB_TOOLS_SEARCH_PROVIDERS / WEB_TOOLS_FETCH_PROVIDERS /
+//   * ListConfig 登记 WEB_TOOLS_FETCH_PROVIDERS /（已删的 WEB_TOOLS_SEARCH_PROVIDERS 不再登记，见负断言）
 //     WEB_TOOLS_SEARXNG_URL / WEB_TOOLS_<PROVIDER>_API_KEY /
 //     WEB_TOOLS_ALLOW_PRIVATE_HOSTS：归组 gateway、plugin_id=web-tools；密钥只写不读；
 //     已废弃的 MCP_WEB_FETCH_ENABLED 不再出现在配置目录里（本文件不再设置/断言它）；
@@ -9,8 +9,8 @@
 //   * ListMcpServers 没有 id=web 的行、没有任何 builtin 服务器行，/mcp/web 未注册时
 //     走普通真实服务器缺失行为（404 unknown mcp server）；
 //   * web_search / web_fetch 是独立网关能力：POST /v1/web/search、POST /v1/web/fetch
-//     （网关 API KEY 门控）。未配置 WEB_TOOLS_SEARCH_PROVIDERS 时默认启用零凭据
-//     DuckDuckGo，工具体系暴露 web_search；只有显式空值才全禁用、不暴露。默认口径下
+//     （网关 API KEY 门控）。provider 状态落 web_tool_provider 表：fresh 默认启用六个零凭据源，
+//     工具体系暴露 web_search；RPC 禁用全部才全禁用、不暴露且不复活。默认口径下
 //     web_fetch 恒可用（默认 provider=http，不受任何开关门控）；启用假 SearXNG 后
 //     web_search 聚合返回结果并按 URL 去重；全源失败返回工具错误（HTTP 502 信封）；
 //     http 抓取仍拒绝 loopback / 云元数据地址；WEB_TOOLS_ALLOW_PRIVATE_HOSTS 只放行
@@ -37,7 +37,11 @@ import {
   KEY_DUCKDUCKGO_API_KEY,
   KEY_DUCKDUCKGO_BASE_URL,
   KEY_FETCH_PROVIDERS,
-  KEY_SEARCH_PROVIDERS,
+  LEGACY_SEARCH_PROVIDERS_KEY,
+  DEFAULT_ENABLED_SEARCH_PROVIDER_IDS,
+  disableAllWebToolProviders,
+  resetWebToolProvidersToDefaults,
+  setEnabledWebToolProviders,
   KEY_SEARXNG_URL,
   KEY_TAVILY_API_KEY,
   LEGACY_MCP_VERSION,
@@ -202,30 +206,17 @@ test('ListConfig：web-tools 配置项登记齐全、默认值/分组正确；�
       expect(String(item?.label ?? '').length).toBeGreaterThan(0);
     }
 
-    const searchProviders = before.find(
-      (entry) => entry.key === KEY_SEARCH_PROVIDERS
-    );
+    // 已删的启用列表键不在 ListConfig 里（状态只在 web_tool_provider 表）。
+    expect(before.some((entry) => entry.key === LEGACY_SEARCH_PROVIDERS_KEY)).toBe(false);
     const fetchProviders = before.find(
       (entry) => entry.key === KEY_FETCH_PROVIDERS
     );
     const allowPrivate = before.find(
       (entry) => entry.key === KEY_ALLOW_PRIVATE_HOSTS
     );
-    // 未配置搜索源时 fallback 默认 duckduckgo（无 override 时值即 fallback）；fetch providers 空 = 默认 http。
-    expect(searchProviders?.value).toBe('duckduckgo');
-    expect(searchProviders?.fallback).toBe('duckduckgo');
+    // fetch providers 空 = 默认 http；搜索源启用态不在配置面（见 provider 表用例）。
     expect(fetchProviders?.value ?? '').toBe('');
     expect(allowPrivate?.value).toBe('false');
-
-    // 显式空 override 与无 override 必须分开：写空 = 全禁用（值 ""），
-    // clear 清掉 override 后回到 fallback duckduckgo，而不是全禁用。
-    await setConfigValue(KEY_SEARCH_PROVIDERS, '');
-    const emptied = await configItemByKey(KEY_SEARCH_PROVIDERS);
-    expect(emptied?.value ?? '').toBe('');
-    await clearConfigKey(KEY_SEARCH_PROVIDERS);
-    const restoredProviders = await configItemByKey(KEY_SEARCH_PROVIDERS);
-    expect(restoredProviders?.value).toBe('duckduckgo');
-    expect(restoredProviders?.fallback).toBe('duckduckgo');
 
     for (const key of [
       KEY_TAVILY_API_KEY,
@@ -307,32 +298,36 @@ test('内置 web MCP 服务器已删除：无 id=web 行、无 builtin 行，/mc
 // ── 内置 /mcp/web 入口 ────────────────────────────────────────────────────────
 // ── 独立 web 端点入口 ─────────────────────────────────────────────────────────
 
-test('[DEFAULT-SearchProviders] fresh 默认启用零凭据 DuckDuckGo：无 SEARCH_PROVIDERS 行时真实搜索走假 DDG 源，显式空才全禁用', async () => {
+test('[DEFAULT-SearchProviders] fresh 默认启用六个零配置源：目录与播种序断言后收窄到假 DDG 源真实搜索，禁用全部不复活', async () => {
   await clearWebToolsConfigQuietly();
   await ensurePublicGateway();
   const fake = await startFakeDuckDuckGoSource([SEARCH_RESULT_A, SEARCH_RESULT_B]);
   try {
-    // 只把 DDG 基址指到进程内假源（并放行私网基址），故意不写
-    // WEB_TOOLS_SEARCH_PROVIDERS：保持无行，靠 fallback 默认启用。
+    // clear 已经 RPC 回到 fresh 播种态：26 家目录、六个默认源启用+聚合、order 1..6，其余禁用。
+    const providers = await listWebProviderRows();
+    expect(providers).toHaveLength(26);
+    const enabled = providers
+      .filter((provider) => provider.enabled === true)
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    expect(enabled.map((provider) => provider.id)).toEqual([
+      ...DEFAULT_ENABLED_SEARCH_PROVIDER_IDS,
+    ]);
+    expect(enabled.map((provider) => provider.order)).toEqual([1, 2, 3, 4, 5, 6]);
+    for (const provider of enabled) {
+      expect(provider.aggregate, `${provider.id} 默认须参与聚合`).toBe(true);
+    }
+    for (const provider of providers) {
+      if (provider.enabled === true) continue;
+      expect(provider.order, `禁用源 ${provider.id} order 须为 0`).toBe(0);
+      expect(provider.aggregate, `禁用源 ${provider.id} 不得显示聚合`).toBe(false);
+    }
+    // 已删的启用列表键不在配置目录里。
+    expect(await configItemByKey(LEGACY_SEARCH_PROVIDERS_KEY)).toBeUndefined();
+
+    // 触发真实搜索前必须把参与聚合的源收窄到假源：只启用 duckduckgo 并把基址指到进程内假源。
+    await setEnabledWebToolProviders(['duckduckgo']);
     await setConfigValue(KEY_DUCKDUCKGO_BASE_URL, fake.url);
     await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
-
-    const freshItem = await configItemByKey(KEY_SEARCH_PROVIDERS);
-    expect(freshItem?.value).toBe('duckduckgo');
-    expect(freshItem?.fallback).toBe('duckduckgo');
-    expect(freshItem?.overrideValue ?? '').toBe('');
-
-    const providers = await listWebProviderRows();
-    const ddg = providers.find((provider) => provider.id === 'duckduckgo');
-    expect(ddg, 'ListWebToolProviders 应有 duckduckgo 行').toBeDefined();
-    expect(ddg?.enabled).toBe(true);
-    expect(ddg?.aggregate).toBe(true);
-    expect(ddg?.order).toBe(1);
-    expect(
-      providers.filter((provider) => provider.enabled === true),
-      'fresh 时只有默认 DuckDuckGo 一个启用源'
-    ).toHaveLength(1);
-
     // 工具目录口径：默认启用 → web_search 在目录里；web_fetch 默认 http 恒在。
     const init = await openLegacyMcpSession(DEFAULT_WEB_SERVER_ID);
     const names = await listToolNames(init.session);
@@ -360,9 +355,12 @@ test('[DEFAULT-SearchProviders] fresh 默认启用零凭据 DuckDuckGo：无 SEA
       `假 DuckDuckGo 源应收到 q=AgentFacade gateway，实际 hits=${JSON.stringify(fake.hits)}`
     ).toBe(true);
 
-    // 显式空值才是全禁用：工具目录不再暴露 web_search，同一请求回到 502 且不再打假源。
-    await setConfigValue(KEY_SEARCH_PROVIDERS, '');
-    expect((await configItemByKey(KEY_SEARCH_PROVIDERS))?.value ?? '').toBe('');
+    // RPC 禁用全部才是全禁用：工具目录不再暴露 web_search，同一请求回到 502 且不再打假源；
+    // 再次复读仍全禁用（表里有行之后不复活，这与旧「无行才默认」的语义相对）。
+    await disableAllWebToolProviders();
+    expect(
+      (await listWebProviderRows()).filter((provider) => provider.enabled === true)
+    ).toEqual([]);
     const disabledInit = await openLegacyMcpSession(DEFAULT_WEB_SERVER_ID);
     expect(await listToolNames(disabledInit.session)).not.toContain('web_search');
     const hitsBefore = fake.hits.length;
@@ -380,6 +378,38 @@ test('[DEFAULT-SearchProviders] fresh 默认启用零凭据 DuckDuckGo：无 SEA
     await fake.close();
   }
 });
+
+test('[KEYLESS-Degoog] 新增零配置源 degoog 无密钥经假上游可用：请求路径与结果归一', async () => {
+  await clearWebToolsConfigQuietly();
+  await ensurePublicGateway();
+  const fake = await startFakeSearxng([
+    { title: 'E2E degoog-结果一', url: 'https://degoog.example.com/one', content: '合成摘要 degoog 一' },
+  ]);
+  try {
+    // 只启用 degoog（默认六源之一）并把基址指到进程内假源；不配任何密钥。
+    await setEnabledWebToolProviders(['degoog']);
+    await setConfigValue('WEB_TOOLS_DEGOOG_BASE_URL', fake.url.replace(/\/search$/, ''));
+    await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
+
+    const init = await openLegacyMcpSession(DEFAULT_WEB_SERVER_ID);
+    expect(await listToolNames(init.session)).toContain('web_search');
+    const result = await callTool(init.session, 'web_search', { query: 'e2e degoog keyless query', numResults: 3 });
+    expect(result.isError).not.toBe(true);
+    const structured = firstQueryResults(result);
+    expect((structured.results ?? []).map((entry) => entry.url)).toEqual(['https://degoog.example.com/one']);
+    expect(resultText(result)).toContain('E2E degoog-结果一');
+
+    // 假上游真的收到了无密钥的 POST /api/search，且请求与查询词对得上。
+    const hit = fake.hits.find((entry) => entry.path.endsWith('/api/search'));
+    expect(hit, `假 degoog 源应收到 /api/search 请求，实际 hits=${JSON.stringify(fake.hits)}`).toBeDefined();
+    expect(hit?.method).toBe('POST');
+    expect(hit?.body).toContain('e2e degoog keyless query');
+  } finally {
+    await clearWebToolsConfigQuietly();
+    await clearConfigKey('WEB_TOOLS_DEGOOG_BASE_URL').catch(() => {});
+    await fake.close();
+  }
+});
 test('web_search：启用假 SearXNG 后聚合返回结果并按 URL 去重；密钥只写不读且不进日志', async () => {
   await clearWebToolsConfigQuietly();
   await ensurePublicGateway();
@@ -390,7 +420,7 @@ test('web_search：启用假 SearXNG 后聚合返回结果并按 URL 去重；�
   ]);
   try {
     await setConfigValue(KEY_SEARXNG_URL, fake.url);
-    await setConfigValue(KEY_SEARCH_PROVIDERS, 'searxng');
+    await setEnabledWebToolProviders(['searxng']);
     await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
     await setConfigValue(KEY_TAVILY_API_KEY, SEARCH_SECRET);
 
@@ -473,7 +503,7 @@ test('web_search 失败路径：假 SearXNG 回 500 时返回 isError 工具错�
   const fake = await startFakeSearxng([SEARCH_RESULT_A]);
   try {
     await setConfigValue(KEY_SEARXNG_URL, fake.url);
-    await setConfigValue(KEY_SEARCH_PROVIDERS, 'searxng');
+    await setEnabledWebToolProviders(['searxng']);
     await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
     await setConfigValue(KEY_TAVILY_API_KEY, SEARCH_SECRET);
 
@@ -511,7 +541,7 @@ test('web_fetch：默认可用（假提供方成功返回正文）；切回 http
     await setConfigValue(KEY_TAVILY_API_KEY, FETCH_SECRET);
     // 本用例只钉抓取：显式空搜索源关掉 fresh 默认 DuckDuckGo，避免它在目录里干扰
     // 下方 web_fetch 的 notContain('web_search') 断言（clear 只会恢复默认启用）。
-    await setConfigValue(KEY_SEARCH_PROVIDERS, '');
+    await disableAllWebToolProviders();
 
     // 默认工具目录口径：没有任何抓取开关时 web_fetch 就在目录里，
     // 无搜索源时 web_search 不在。用假 Jina 提供方指到回环假目标：
@@ -583,7 +613,7 @@ test('网关 API KEY 门禁覆盖 /v1/web/*：无 key/错 key 与现有入口同
     await setConfigValue('REQUIRE_API_KEY', 'true');
 
     // 显式空搜索源：让正确 key 的搜索确定性回到 502，而不是走 fresh 默认的真实外网 DuckDuckGo。
-    await setConfigValue(KEY_SEARCH_PROVIDERS, '');
+    await disableAllWebToolProviders();
     const searchBody = JSON.stringify({ query: SEARCH_QUERY });
     const fetchBody = JSON.stringify({ url: 'http://127.0.0.1/e2e' });
 
@@ -757,7 +787,7 @@ test('面板 MCP 页：没有内置 Web 工具服务器行（无 /mcp/web 接入
 // ── 阶段 5B：内置旗标与插件设置弹框的真实浏览器行为 ───────────────────────────
 
 
-test('面板插件设置：web-tools 行显示内置徽章且开关禁用；弹框里改搜索配置即时生效，清回默认后回到默认 DuckDuckGo', async ({
+test('面板插件设置：web-tools 行显示内置徽章且开关禁用；弹框里改搜索配置即时生效，清回默认后回到默认六源', async ({
   app,
   screen,
   browser,
@@ -796,7 +826,7 @@ test('面板插件设置：web-tools 行显示内置徽章且开关禁用；弹�
     const dialog = screen.getByRole('dialog', { name: `${label} 的插件设置` });
     await expect(dialog).toBeVisible();
     for (const title of [
-      'Web 搜索源',
+      
       'SearXNG 地址',
       'Web 工具允许私网搜索源',
     ]) {
@@ -804,8 +834,23 @@ test('面板插件设置：web-tools 行显示内置徽章且开关禁用；弹�
     }
     // 本轮只启用搜索；抓取是独立能力，默认就可用，不在本弹框里有开关。
 
-    // 通过 UI 填搜索源与假 SearXNG 地址，并打开私网搜索源开关。
-    await saveTextConfigViaUi(screen, dialog, 'Web 搜索源', 'searxng');
+    // 通过 UI 开关区启用搜索源：先把默认六源逐个关掉，再开 SearXNG；假源地址与私网开关走配置表格。
+    const labelById = new Map(
+      (await listWebProviderRows()).map((provider) => [String(provider.id), String(provider.label)])
+    );
+    for (const id of DEFAULT_ENABLED_SEARCH_PROVIDER_IDS) {
+      const label = labelById.get(id) as string;
+      const enable = dialog.getByRole('switch', { name: `启用 ${label}` });
+      await expect(enable).toHaveAttribute('aria-checked', 'true');
+      await enable.click();
+      await expect(enable).toHaveAttribute('aria-checked', 'false');
+    }
+    const searxngEnable = dialog.getByRole('switch', {
+      name: `启用 ${labelById.get('searxng') as string}`,
+    });
+    await expect(searxngEnable).toHaveAttribute('aria-checked', 'false');
+    await searxngEnable.click();
+    await expect(searxngEnable).toHaveAttribute('aria-checked', 'true');
     await saveTextConfigViaUi(screen, dialog, 'SearXNG 地址', fake.url);
     await saveBooleanConfigViaUi(
       screen,
@@ -814,9 +859,6 @@ test('面板插件设置：web-tools 行显示内置徽章且开关禁用；弹�
       '开启'
     );
 
-    await expect(configItemRow(dialog, screen, 'Web 搜索源')).toContainText(
-      'searxng'
-    );
     await expect(configItemRow(dialog, screen, 'SearXNG 地址')).toContainText(
       fake.url
     );
@@ -825,9 +867,13 @@ test('面板插件设置：web-tools 行显示内置徽章且开关禁用；弹�
     ).toContainText('开启');
 
     // UI 保存真的写进了服务端配置。
-    expect((await configItemByKey(KEY_SEARCH_PROVIDERS))?.value).toBe(
-      'searxng'
-    );
+    // UI 开关真的写进了服务端 provider 表（已删的启用列表键仍不在配置目录里）。
+    expect(
+      (await listWebProviderRows())
+        .filter((provider) => provider.enabled === true)
+        .map((provider) => provider.id)
+    ).toEqual(['searxng']);
+    expect(await configItemByKey(LEGACY_SEARCH_PROVIDERS_KEY)).toBeUndefined();
     expect((await configItemByKey(KEY_SEARXNG_URL))?.value).toBe(fake.url);
     expect((await configItemByKey(KEY_ALLOW_PRIVATE_HOSTS))?.value).toBe('true');
 
@@ -835,18 +881,15 @@ test('面板插件设置：web-tools 行显示内置徽章且开关禁用；弹�
     const enabledInit = await openLegacyMcpSession(DEFAULT_WEB_SERVER_ID);
     expect(await listToolNames(enabledInit.session)).toContain('web_search');
 
-    // 再通过 UI 清回默认：搜索源清掉后工具目录立即不再暴露 web_search。
-    // 再通过 UI 清回默认：清掉的是 override，搜索源回到 fallback 默认 DuckDuckGo，
-    // 工具目录随即恢复暴露 web_search（新默认契约；全禁用须另行显式写空）。
-    await resetConfigItemViaUi(screen, dialog, 'Web 搜索源');
-    await expect(configItemRow(dialog, screen, 'Web 搜索源')).not.toContainText(
-      'searxng'
-    );
-    const clearedProviders = await configItemByKey(KEY_SEARCH_PROVIDERS);
-    expect(clearedProviders?.value).toBe('duckduckgo');
-    expect(clearedProviders?.fallback).toBe('duckduckgo');
-    expect(clearedProviders?.source).toBe('default');
-
+    // 清回默认：配置表格已无启用列表项，改经 RPC 回到默认六源，工具目录随即恢复暴露 web_search
+    // （只验目录不触发搜索，避免默认源基址未指到假源时真外呼）。
+    await resetWebToolProvidersToDefaults();
+    const defaultEnabled = (await listWebProviderRows())
+      .filter((provider) => provider.enabled === true)
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+      .map((provider) => provider.id);
+    expect(defaultEnabled).toEqual([...DEFAULT_ENABLED_SEARCH_PROVIDER_IDS]);
+    expect(await configItemByKey(LEGACY_SEARCH_PROVIDERS_KEY)).toBeUndefined();
     const defaultInit = await openLegacyMcpSession(DEFAULT_WEB_SERVER_ID);
     expect(await listToolNames(defaultInit.session)).toContain('web_search');
     // 其余两项也通过 UI 清回默认，服务端不再留数据库覆盖。

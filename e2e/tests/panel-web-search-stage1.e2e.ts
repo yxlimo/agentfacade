@@ -21,7 +21,8 @@ import {
   KEY_ALLOW_PRIVATE_HOSTS,
   KEY_BRAVE_API_KEY,
   KEY_OLLAMA_URL,
-  KEY_SEARCH_PROVIDERS,
+  setEnabledWebToolProviders,
+  disableAllWebToolProviders,
   KEY_SEARXNG_URL,
   KEY_TAVILY_API_KEY,
   clearWebSearchConfigQuietly,
@@ -97,7 +98,7 @@ async function configureBoth(): Promise<{
   ollama: FakeSearchSource;
 }> {
   const sources = await startTwoSources();
-  await setConfigValue(KEY_SEARCH_PROVIDERS, 'searxng,ollama');
+  await setEnabledWebToolProviders(['searxng', 'ollama']);
   return sources;
 }
 
@@ -123,11 +124,11 @@ test('[WSE1-S1] 无启用源时工具目录不含 web_search', async () => {
     });
     expect(mcpWebReply.status).toBe(404);
     expect(mcpWebReply.body).toContain('unknown mcp server');
-    // fresh 无行态（上面只 clear 不写空）：默认 DuckDuckGo 已启用，目录应含 web_search。
+    // clear 已经 RPC 回到 fresh 默认六源（零配置源启用且聚合），目录应含 web_search。
     const freshInit = await openLegacyMcpSession('web');
     expect(await listToolNames(freshInit.session)).toContain('web_search');
-    // 全禁用必须显式写空：写空行后 web_search 才从目录消失。
-    await setConfigValue(KEY_SEARCH_PROVIDERS, '');
+    // 全禁用走 RPC 禁用全部：表里有行之后保持全禁用，web_search 从目录消失且不复活。
+    await disableAllWebToolProviders();
     const init = await openLegacyMcpSession('web');
     const names = await listToolNames(init.session);
     expect(names).not.toContain('web_search');
@@ -399,7 +400,7 @@ test('[WSE1-S8] 启用源全部不可用时工具不可用', async () => {
   await ensurePublicGateway();
   await clearWebSearchConfigQuietly();
   try {
-    await setConfigValue(KEY_SEARCH_PROVIDERS, 'tavily,brave');
+    await setEnabledWebToolProviders(['tavily', 'brave']);
     const init = await openLegacyMcpSession('web');
     const names = await listToolNames(init.session);
     expect(names).not.toContain('web_search');
@@ -471,7 +472,7 @@ test('[WSE1-S10] 去重结果的确定性', async () => {
       expect(shared?.title).toBe(A2.title);
     }
 
-    await setConfigValue(KEY_SEARCH_PROVIDERS, 'ollama,searxng');
+    await setEnabledWebToolProviders(['ollama', 'searxng']);
     const reversed = await callTool(init.session, 'web_search', {
       query: QUERY,
       numResults: 5,
@@ -496,7 +497,7 @@ test('[WSE1-S11] 密钥只写不读；响应/日志无密钥、无 query', async
   try {
     await setConfigValue(KEY_SEARXNG_URL, searxng.url);
     await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
-    await setConfigValue(KEY_SEARCH_PROVIDERS, 'searxng');
+    await setEnabledWebToolProviders(['searxng']);
     await setConfigValue(KEY_TAVILY_API_KEY, SECRET_TAVILY);
     await setConfigValue(KEY_BRAVE_API_KEY, SECRET_BRAVE);
 
@@ -549,7 +550,7 @@ test('[WSE1-S12] 只启用一个源时另一个源零调用', async () => {
   await ensurePublicGateway();
   await clearWebSearchConfigQuietly();
   const { searxng, ollama } = await startTwoSources();
-  await setConfigValue(KEY_SEARCH_PROVIDERS, 'searxng');
+  await setEnabledWebToolProviders(['searxng']);
   try {
     const init = await openLegacyMcpSession('web');
     const result = await callTool(init.session, 'web_search', {
@@ -575,7 +576,7 @@ test('[WSE1-S13] 启用集热生效（改配置不重启）', async () => {
   await ensurePublicGateway();
   await clearWebSearchConfigQuietly();
   const { searxng, ollama } = await startTwoSources();
-  await setConfigValue(KEY_SEARCH_PROVIDERS, 'searxng');
+  await setEnabledWebToolProviders(['searxng']);
   try {
     const init = await openLegacyMcpSession('web');
     const first = await callTool(init.session, 'web_search', {
@@ -588,7 +589,7 @@ test('[WSE1-S13] 启用集热生效（改配置不重启）', async () => {
     expect(a0).toBeGreaterThanOrEqual(1);
     expect(b0).toBe(0);
 
-    await setConfigValue(KEY_SEARCH_PROVIDERS, 'searxng,ollama');
+    await setEnabledWebToolProviders(['searxng', 'ollama']);
     const second = await callTool(init.session, 'web_search', {
       query: QUERY,
       numResults: 5,
@@ -598,7 +599,7 @@ test('[WSE1-S13] 启用集热生效（改配置不重启）', async () => {
     expect(ollama.hits.length).toBeGreaterThan(b0);
     expect(searxng.hits.length).toBeGreaterThan(a0);
 
-    await setConfigValue(KEY_SEARCH_PROVIDERS, 'ollama');
+    await setEnabledWebToolProviders(['ollama']);
     const beforeA = searxng.hits.length;
     const beforeB = ollama.hits.length;
     const third = await callTool(init.session, 'web_search', {

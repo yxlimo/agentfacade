@@ -26,7 +26,8 @@ import { test } from '@e2e-dev/web';
 import { waitUntil } from './panel.ts';
 import {
   KEY_ALLOW_PRIVATE_HOSTS,
-  KEY_SEARCH_PROVIDERS,
+  disableAllWebToolProviders,
+  setEnabledWebToolProviders,
   KEY_SEARXNG_URL,
   startFakeSearxngSource,
   type FakeSearchSource,
@@ -135,7 +136,7 @@ const SEARCH_RESULTS = [
 async function configureFakeSearch(): Promise<FakeSearchSource> {
   const fake = await startFakeSearxngSource(SEARCH_RESULTS);
   await setConfigValue(KEY_SEARXNG_URL, fake.url);
-  await setConfigValue(KEY_SEARCH_PROVIDERS, 'searxng');
+  await setEnabledWebToolProviders(['searxng']);
   await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
   return fake;
 }
@@ -410,7 +411,7 @@ test('[WEB-4] IsError 返回 502 标准错误信封：search 无可用 provider�
     await setRequireApiKey(false);
     // 搜索侧：显式空搜索源 = 没有可用 provider（只 clear 会恢复默认 DuckDuckGo，
     // 那会真的外呼默认源，所以这里必须写显式空行）。
-    await setConfigValue(KEY_SEARCH_PROVIDERS, '');
+    await disableAllWebToolProviders();
     const s = await postWebEndpoint('/v1/web/search', { query: SEARCH_QUERY });
     expect(s.reply.status, `无 provider 搜索应 502：${s.reply.body.slice(0, 300)}`).toBe(502);
     const sErr = expectErrorEnvelope(s.body, s.reply);

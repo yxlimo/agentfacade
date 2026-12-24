@@ -28,7 +28,10 @@ import {
   KEY_BRAVE_API_KEY,
   KEY_DUCKDUCKGO_API_KEY_LEGACY,
   KEY_OLLAMA_URL,
-  KEY_SEARCH_PROVIDERS,
+  LEGACY_SEARCH_PROVIDERS_KEY,
+  disableAllWebToolProviders,
+  resetWebToolProvidersToDefaults,
+  setEnabledWebToolProviders,
   KEY_SEARXNG_URL,
   KEY_TAVILY_API_KEY,
   MODEL_CONFIG_KEYS,
@@ -112,18 +115,19 @@ test('[WSE2-S1] 目录投影全集与字段', async () => {
     // key 去重：任何 key 出现两次即红。
     expect(new Set(keys).size).toBe(keys.length);
 
-    // 全集：53 个期望键（阶段 5 后：base 22 + api-key 19 + 基本前缀 8 + _MODEL 4）+ 至多一个历史遗留 duckduckgo API key（最多 54）。
-    expect(keys.length).toBeGreaterThanOrEqual(53);
-    expect(keys.length).toBeLessThanOrEqual(54);
+    // 全集：60 个期望键（本轮后：base 26 + api-key 23 + 基本前缀 7 + _MODEL 4）+ 至多一个历史遗留 duckduckgo API key（最多 61）；已删的 WEB_TOOLS_SEARCH_PROVIDERS 不在其中。
+    expect(keys.length).toBeGreaterThanOrEqual(60);
+    expect(keys).not.toContain(LEGACY_SEARCH_PROVIDERS_KEY);
+    expect(keys.length).toBeLessThanOrEqual(61);
     const withoutLegacy = keys.filter(
       (key) => key !== KEY_DUCKDUCKGO_API_KEY_LEGACY
     );
     expect([...withoutLegacy].sort()).toEqual(
       [...EXPECTED_WEB_TOOLS_PREFIX_KEYS].sort()
     );
-    expect(new Set(withoutLegacy).size).toBe(53);
-    expect(PROJECTED_BASE_URL_KEYS.length).toBe(22);
-    expect(PROJECTED_API_KEY_KEYS.length).toBe(19);
+    expect(new Set(withoutLegacy).size).toBe(60);
+    expect(PROJECTED_BASE_URL_KEYS.length).toBe(26);
+    expect(PROJECTED_API_KEY_KEYS.length).toBe(23);
 
     for (const key of [
       ...PROJECTED_BASE_URL_KEYS,
@@ -187,14 +191,14 @@ test('[WSE2-S1] 目录投影全集与字段', async () => {
     }
 
     // 10 个基本配置项仍在（废弃的 MCP_WEB_FETCH_ENABLED 已从面板配置目录删除；阶段 5 起含模型搜索超时键）。
-    expect(BASIC_CONFIG_KEYS.length).toBe(10);
+    expect(BASIC_CONFIG_KEYS.length).toBe(9);
     for (const key of BASIC_CONFIG_KEYS) {
       const item = itemByKey(items, key);
       expect(item.pluginId).toBe('web-tools');
       expect(item.group).toBe('gateway');
       expect(String(item.label ?? '').length).toBeGreaterThan(0);
     }
-    expect(itemByKey(items, KEY_SEARCH_PROVIDERS).label).toBe('Web 搜索源');
+    expect(items.some((item) => item.key === LEGACY_SEARCH_PROVIDERS_KEY)).toBe(false);
     // 四个 _MODEL 键同为 web-tools/gateway 投影、非 secret（阶段 5 descriptor 配置面）。
     for (const key of MODEL_CONFIG_KEYS) {
       const item = itemByKey(items, key);
@@ -256,7 +260,7 @@ test('[WSE2-S3] tavily 经投影配置打到假上游（body 认证）', async (
   const fake = await startFakeTavilySource();
   try {
     await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
-    await setConfigValue(KEY_SEARCH_PROVIDERS, 'tavily');
+    await setEnabledWebToolProviders(['tavily']);
     await setConfigValue(KEY_TAVILY_BASE_URL, fake.origin);
     await setConfigValue(KEY_TAVILY_API_KEY, SECRET_TAVILY);
 
@@ -321,7 +325,7 @@ test('[WSE2-S4] brave 经投影配置打到假上游（header 认证）', async 
   const fake = await startFakeBraveSource();
   try {
     await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
-    await setConfigValue(KEY_SEARCH_PROVIDERS, 'brave');
+    await setEnabledWebToolProviders(['brave']);
     await setConfigValue(KEY_BRAVE_BASE_URL, fake.origin);
     await setConfigValue(KEY_BRAVE_API_KEY, SECRET_BRAVE);
 
@@ -382,7 +386,7 @@ test('[WSE2-S5] exa 参数映射完整性', async () => {
   const fake = await startFakeExaSource();
   try {
     await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
-    await setConfigValue(KEY_SEARCH_PROVIDERS, 'exa');
+    await setEnabledWebToolProviders(['exa']);
     await setConfigValue(KEY_EXA_BASE_URL, fake.origin);
     await setConfigValue(KEY_EXA_API_KEY, SECRET_EXA);
 
@@ -447,7 +451,7 @@ test('[WSE2-S6] 清回默认后行为回退', async () => {
   const fake = await startFakeTavilySource();
   try {
     await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
-    await setConfigValue(KEY_SEARCH_PROVIDERS, 'tavily');
+    await setEnabledWebToolProviders(['tavily']);
     await setConfigValue(KEY_TAVILY_BASE_URL, fake.origin);
     await setConfigValue(KEY_TAVILY_API_KEY, SECRET_TAVILY);
 
@@ -492,20 +496,19 @@ test('[WSE2-S6] 清回默认后行为回退', async () => {
     expect(resultText(unavailable)).toMatch(/not available|no search provider|no enabled search provider/i);
     expect(fake.hits.length).toBe(h0);
 
-    await clearConfigKey(KEY_SEARCH_PROVIDERS);
+    await resetWebToolProvidersToDefaults();
     expect(init.session.sessionId).toBe(sessionId);
-    // clear 清掉的是 override：回到 fallback 默认 DuckDuckGo（值即 fallback），
-    // web_search 重新出现；tavily 假源不再被打（列表里已无 tavily、key 已清）。
-    expect(
-      itemByKey(await listConfigItems(), KEY_SEARCH_PROVIDERS).value
-    ).toBe('duckduckgo');
-    const namesAfterProvidersClear = await listToolNames(init.session);
-    expect(namesAfterProvidersClear).toContain('web_search');
+    // RPC 回到默认六源后 web_search 重新出现在目录里；但本用例不触发搜索调用
+    // （默认源基址未全指到假源，触发会真外呼），只钉目录与假 tavily 源零新增命中。
+    const namesAfterDefaultsReset = await listToolNames(init.session);
+    expect(namesAfterDefaultsReset).toContain('web_search');
     expect(fake.hits.length).toBe(h0);
-    // 只有显式空值能全禁用：写空后 web_search 再次消失，假源仍不被打。
-    await setConfigValue(KEY_SEARCH_PROVIDERS, '');
-    const namesAfterExplicitEmpty = await listToolNames(init.session);
-    expect(namesAfterExplicitEmpty).not.toContain('web_search');
+    // 全禁用只能经 RPC 禁用全部：禁用后 web_search 再次消失且不复活，假源仍不被打。
+    await disableAllWebToolProviders();
+    const namesAfterDisableAll = await listToolNames(init.session);
+    expect(namesAfterDisableAll).not.toContain('web_search');
+    const namesAfterDisableAllAgain = await listToolNames(init.session);
+    expect(namesAfterDisableAllAgain).not.toContain('web_search');
     expect(fake.hits.length).toBe(h0);
   } finally {
     await clearStage2ConfigQuietly();
@@ -519,6 +522,12 @@ test('[WSE2-S7] 投影键可写、未投影键被拒', async () => {
     const unknown = await rawSetConfig('WEB_TOOLS_NOPE_API_KEY', SECRET_NOPE);
     expect(unknown.ok).not.toBe(true);
     expect(String(unknown.message ?? '')).toContain('无法识别的配置项');
+
+    // 已删的启用列表键与聚合键同样不可再写（状态只在 web_tool_provider 表）。
+    const legacyList = await rawSetConfig(LEGACY_SEARCH_PROVIDERS_KEY, 'tavily');
+    expect(legacyList.ok).not.toBe(true);
+    const legacyAggregate = await rawSetConfig('WEB_TOOLS_TAVILY_AGGREGATE', 'false');
+    expect(legacyAggregate.ok).not.toBe(true);
 
     const projected = await rawSetConfig(
       KEY_TAVILY_BASE_URL,
@@ -559,7 +568,7 @@ test('[WSE2-S8] base URL 热更新（换假上游端口）', async () => {
   });
   try {
     await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
-    await setConfigValue(KEY_SEARCH_PROVIDERS, 'tavily');
+    await setEnabledWebToolProviders(['tavily']);
     await setConfigValue(KEY_TAVILY_BASE_URL, fakeA.origin);
     await setConfigValue(KEY_TAVILY_API_KEY, SECRET_TAVILY);
 
@@ -600,7 +609,7 @@ test('[WSE2-S9] 迁移后单源失败隔离仍成立且错误不泄密', async (
   try {
     tavily.setMode('http500');
     await setConfigValue(KEY_ALLOW_PRIVATE_HOSTS, 'true');
-    await setConfigValue(KEY_SEARCH_PROVIDERS, 'tavily,brave');
+    await setEnabledWebToolProviders(['tavily', 'brave']);
     await setConfigValue(KEY_TAVILY_BASE_URL, tavily.origin);
     await setConfigValue(KEY_TAVILY_API_KEY, SECRET_TAVILY);
     await setConfigValue(KEY_BRAVE_BASE_URL, brave.origin);

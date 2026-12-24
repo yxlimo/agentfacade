@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import { adminRpc } from './panel.ts';
 import {
   clearConfigKey,
+  resetWebToolProvidersToDefaults,
   pluginRowById,
   serverLogText,
   setPluginStateWire,
@@ -14,7 +15,14 @@ import {
 
 export { serverLogText };
 
-export const KEY_SEARCH_PROVIDERS = 'WEB_TOOLS_SEARCH_PROVIDERS';
+export {
+  DEFAULT_ENABLED_SEARCH_PROVIDER_IDS,
+  LEGACY_SEARCH_PROVIDERS_KEY,
+  disableAllWebToolProviders,
+  providerConfigKey,
+  resetWebToolProvidersToDefaults,
+  setEnabledWebToolProviders,
+} from './panel-web-tools.ts';
 export const KEY_SEARXNG_URL = 'WEB_TOOLS_SEARXNG_URL';
 export const KEY_OLLAMA_URL = 'WEB_TOOLS_OLLAMA_URL';
 export const KEY_ALLOW_PRIVATE_HOSTS = 'WEB_TOOLS_ALLOW_PRIVATE_HOSTS';
@@ -30,11 +38,10 @@ export async function ensurePublicGateway(): Promise<void> {
   });
 }
 
-/** 收尾清场一律用 clear：SEARCH_PROVIDERS 回到 fresh 默认（fallback duckduckgo），
- * 不是全禁用；要全禁用须显式写空行，且不要把空行留在清场里（会让后续 fresh 用例误判）。 */
+/** 收尾清场：清配置键并经 RPC 回到 fresh 默认六源（不是全禁用；
+ * 全禁用须 disableAllWebToolProviders()，且不要把全禁用留给后续 fresh 用例）。 */
 export async function clearWebSearchConfigQuietly(): Promise<void> {
   for (const key of [
-    KEY_SEARCH_PROVIDERS,
     KEY_SEARXNG_URL,
     KEY_OLLAMA_URL,
     KEY_ALLOW_PRIVATE_HOSTS,
@@ -44,8 +51,8 @@ export async function clearWebSearchConfigQuietly(): Promise<void> {
   ]) {
     await clearConfigKey(key).catch(() => {});
   }
+  await resetWebToolProvidersToDefaults().catch(() => {});
 }
-
 export interface FakeSearchHit {
   method: string;
   path: string;
@@ -262,12 +269,20 @@ export const STAGE5_NEW_PROVIDER_IDS = [
   'searchapi',
 ] as const;
 
-/** 全部 22 家有 base/key 投影的搜索 provider（17 家既有 + 阶段 5 新增 5 家）。 */
+/** 本轮新增的四家零配置源（可选密钥：各有 base URL 与可选 API key 投影）。 */
+export const KEYLESS_NEW_PROVIDER_IDS = [
+  'parallel-mcp',
+  'keenable',
+  'anysearch',
+  'degoog',
+] as const;
+
+/** 全部 26 家有 base 投影的搜索 provider（22 家既有 + 新增 4 家零配置源）。 */
 export const ALL_PROJECTED_PROVIDER_IDS: readonly string[] = [
   ...SEARCH_PROVIDER_IDS,
   ...STAGE5_NEW_PROVIDER_IDS,
+  ...KEYLESS_NEW_PROVIDER_IDS,
 ];
-
 /** 四家模型搜索 provider 的默认模型覆盖键（descriptor 声明，阶段 5 起投影）。 */
 export const MODEL_CONFIG_KEYS: readonly string[] = [
   'WEB_TOOLS_OPENAI_MODEL',
@@ -292,6 +307,7 @@ const PROVIDERS_WITH_API_KEY: readonly string[] = [
   'gemini',
   'bocha',
   ...STAGE5_NEW_PROVIDER_IDS,
+  ...KEYLESS_NEW_PROVIDER_IDS,
 ];
 
 export function keyForProvider(
@@ -301,9 +317,9 @@ export function keyForProvider(
   if (kind === 'baseUrl') {
     if (id === 'searxng') return KEY_SEARXNG_URL;
     if (id === 'ollama') return KEY_OLLAMA_URL;
-    return `WEB_TOOLS_${id.toUpperCase()}_BASE_URL`;
+    return `WEB_TOOLS_${id.toUpperCase().replaceAll('-', '_')}_BASE_URL`;
   }
-  return `WEB_TOOLS_${id.toUpperCase()}_API_KEY`;
+  return `WEB_TOOLS_${id.toUpperCase().replaceAll('-', '_')}_API_KEY`;
 }
 
 export const PROJECTED_BASE_URL_KEYS: readonly string[] =
@@ -312,9 +328,8 @@ export const PROJECTED_BASE_URL_KEYS: readonly string[] =
 export const PROJECTED_API_KEY_KEYS: readonly string[] =
   PROVIDERS_WITH_API_KEY.map((id) => keyForProvider(id, 'apiKey'));
 
-/** 8 个仍带 WEB_TOOLS_ 前缀的基本项（不含 searxng/ollama 的 URL 键；阶段 5 起含模型搜索超时键，字面值与 KEY_MODEL_SEARCH_TIMEOUT_MS 同值）。 */
+/** 7 个仍带 WEB_TOOLS_ 前缀的基本项（不含 searxng/ollama 的 URL 键；已删的启用列表键不在内）。 */
 export const BASIC_WEB_TOOLS_PREFIX_KEYS: readonly string[] = [
-  KEY_SEARCH_PROVIDERS,
   KEY_FETCH_PROVIDERS,
   KEY_SEARCH_TIMEOUT_MS_S2,
   'WEB_TOOLS_MODEL_SEARCH_TIMEOUT_MS',
@@ -324,9 +339,8 @@ export const BASIC_WEB_TOOLS_PREFIX_KEYS: readonly string[] = [
   KEY_ALLOW_PRIVATE_HOSTS,
 ];
 
-/** 10 个基本配置项（废弃的 MCP_WEB_FETCH_ENABLED 已从面板配置目录删除，不再登记）。 */
+/** 9 个基本配置项（废弃的 MCP_WEB_FETCH_ENABLED 与已删的 WEB_TOOLS_SEARCH_PROVIDERS 都不在登记）。 */
 export const BASIC_CONFIG_KEYS: readonly string[] = [
-  KEY_SEARCH_PROVIDERS,
   KEY_FETCH_PROVIDERS,
   KEY_SEARCH_TIMEOUT_MS_S2,
   'WEB_TOOLS_MODEL_SEARCH_TIMEOUT_MS',
@@ -353,6 +367,7 @@ export async function clearStage2ConfigQuietly(): Promise<void> {
   for (const key of keys) {
     await clearConfigKey(key).catch(() => {});
   }
+  await resetWebToolProvidersToDefaults().catch(() => {});
 }
 
 export interface FakeRestHit {
@@ -584,16 +599,9 @@ export async function setWebToolProviderOrder(
   return result;
 }
 
-export function aggregateKeyForProvider(id: string): string {
-  return `WEB_TOOLS_${id.toUpperCase()}_AGGREGATE`;
-}
-
-/** 清回阶段 3 全部键：阶段 2 的投影/基本键 + 17 个 provider 的聚合键。 */
+/** 清回阶段 3 全部键：阶段 2 的投影/基本键（聚合状态已落表，重置到默认六源一并在此）。 */
 export async function clearStage3ConfigQuietly(): Promise<void> {
   await clearStage2ConfigQuietly();
-  for (const id of SEARCH_PROVIDER_IDS) {
-    await clearConfigKey(aggregateKeyForProvider(id)).catch(() => {});
-  }
 }
 
 // ── 阶段 4：合成插件播种件的键、清理与启用/还原 ────────────────────────────────
@@ -640,7 +648,6 @@ export async function clearStage4ConfigQuietly(): Promise<void> {
     COLLISION_SECRET_KEY,
     COLLISION_BASE_KEY,
     COLLISION_MODE_KEY,
-    aggregateKeyForProvider(PLUGIN_PROVIDER_ID),
     KEY_TAVILY_BASE_URL,
     KEY_TAVILY_API_KEY,
   ]) {
@@ -678,9 +685,8 @@ export async function ensureProbePluginActive(): Promise<PluginWire> {
   return after;
 }
 
-/** 收尾专用：只把探针与冲突插件回 OFF，全部 catch。配置清理由 clearStage4ConfigQuietly 负责；
- * 不要在这里调 SetWebToolProviderState({enabled:false})，否则会在清配置之后再写
- * WEB_TOOLS_E2EPROBE_AGGREGATE=false，污染下一轮默认聚合态。 */
+/** 收尾专用：只把探针与冲突插件回 OFF，全部 catch。配置与 provider 状态清理由
+ * clearStage4ConfigQuietly 负责（其 RPC 重置须在插件仍 ACTIVE 时做，故顺序由调用方保证）。 */
 export async function restoreProbePluginOffQuietly(): Promise<void> {
   await setPluginStateWire(PLUGIN_ID, 'PLUGIN_STATE_OFF').catch(() => {});
   await setPluginStateWire(COLLISION_PLUGIN_ID, 'PLUGIN_STATE_OFF').catch(
@@ -908,7 +914,7 @@ export async function startFakeModelSource(opts: {
   return source;
 }
 
-/** clearStage4 之上再清阶段 5 新键（xai/mistral/serper/serpapi base/key/aggregate + 模型搜索超时键），全部 catch。 */
+/** clearStage4 之上再清阶段 5 新键（xai/mistral/serper/serpapi base/key + 模型搜索超时键），全部 catch。 */
 export async function clearStage5ConfigQuietly(): Promise<void> {
   await clearStage4ConfigQuietly();
   for (const key of [
@@ -921,10 +927,6 @@ export async function clearStage5ConfigQuietly(): Promise<void> {
     KEY_SERPER_API_KEY,
     KEY_SERPAPI_BASE_URL,
     KEY_SERPAPI_API_KEY,
-    aggregateKeyForProvider('xai'),
-    aggregateKeyForProvider('mistral'),
-    aggregateKeyForProvider('serper'),
-    aggregateKeyForProvider('serpapi'),
   ]) {
     await clearConfigKey(key).catch(() => {});
   }

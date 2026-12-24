@@ -11,7 +11,7 @@ import { expectSamePage, markPage, openAdminPage, waitUntil } from './panel.ts';
 import {
   ADMIN_ERROR_HEADER,
   KEY_ALLOW_PRIVATE_HOSTS,
-  KEY_SEARCH_PROVIDERS,
+  LEGACY_SEARCH_PROVIDERS_KEY,
   KEY_SEARXNG_URL,
   KEY_TAVILY_API_KEY,
   WEB_TOOLS_PLUGIN_ID,
@@ -30,6 +30,7 @@ import {
   KEY_OLLAMA_URL,
   ALL_PROJECTED_PROVIDER_IDS,
   clearStage3ConfigQuietly,
+  disableAllWebToolProviders,
   ensurePublicGateway,
   linkBarrier,
   listWebToolProviders,
@@ -82,9 +83,9 @@ const B3 = {
 async function resetStage3(): Promise<void> {
   await ensurePublicGateway();
   await clearStage3ConfigQuietly();
-  // 规范基线必须是显式空行：clear 只恢复 fresh 默认 DuckDuckGo（启用且占 order 1），
-  // 会污染本文件全部序/集合断言；显式空后启停经 RPC 在空行上自然长出。
-  await setConfigValue(KEY_SEARCH_PROVIDERS, '');
+  // 规范基线必须是全禁用：clear 只恢复 fresh 默认六源（启用且占 order 1..6），
+  // 会污染本文件全部序/集合断言；RPC 禁用全部后启停经 RPC 自然长出（且不复活）。
+  await disableAllWebToolProviders();
   // §1.2：web-tools 必须已启用（wire 上 PLUGIN_STATE_ACTIVE），否则环境未就绪直接红。
   const row = await pluginRowById(WEB_TOOLS_PLUGIN_ID);
   expect(row).toBeDefined();
@@ -116,10 +117,14 @@ function expectProviderInvariants(providers: WebToolProviderWire[]): void {
   }
 }
 
+/** 启用中的搜索源集合（按 order）：状态只在表里，这里由 ListWebToolProviders 派生同形字符串。 */
 async function searchProvidersConfigValue(): Promise<string> {
-  const item = await configItemByKey(KEY_SEARCH_PROVIDERS);
-  expect(item).toBeDefined();
-  return item?.value ?? '';
+  const providers = await listWebToolProviders();
+  return providers
+    .filter((item) => item.enabled === true)
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    .map((item) => String(item.id))
+    .join(',');
 }
 
 async function startTwoSources(): Promise<{
@@ -259,9 +264,9 @@ test('[WSE3-S1] ListWebToolProviders 全集与字段口径', async () => {
     const second = await listWebToolProviders();
 
     expect(Array.isArray(first)).toBe(true);
-    expect(first).toHaveLength(22);
+    expect(first).toHaveLength(26);
     const ids = first.map((item) => item.id);
-    expect(new Set(ids).size).toBe(22);
+    expect(new Set(ids).size).toBe(26);
     expect(new Set(ids)).toEqual(new Set(ALL_PROJECTED_PROVIDER_IDS));
     expect(ids).not.toContain('http');
 
@@ -546,9 +551,8 @@ test('[WSE3-S7] 面板「搜索源」区域呈现与禁用态', async ({ app, sc
     await expect(dialog.getByText('搜索源', { exact: true })).toBeVisible();
     const dialogText = (await dialog.textContent()) ?? '';
     expect(dialogText.indexOf('搜索源')).toBeGreaterThanOrEqual(0);
-    expect(dialogText.indexOf('搜索源')).toBeLessThan(
-      dialogText.indexOf('Web 搜索源')
-    );
+    // 已删的「Web 搜索源」配置行不再出现在弹框里（状态只在搜索源开关区）。
+    expect(dialogText).not.toContain('Web 搜索源');
 
     for (const item of providers) {
       const label = String(item.label);
@@ -570,10 +574,8 @@ test('[WSE3-S7] 面板「搜索源」区域呈现与禁用态', async ({ app, sc
     const domLabels = await enabledSwitchDomLabels(browser);
     expect(domLabels).toEqual(providers.map((item) => String(item.label)));
 
-    // 配置表格仍在，带「改」按钮。
-    const webSearchRow = configItemRow(dialog, screen, 'Web 搜索源');
-    await expect(webSearchRow).toBeVisible();
-    await expect(webSearchRow.getByRole('button', { name: '改' })).toBeVisible();
+    // 配置表格仍在（别的配置项照常带「改」按钮）；已删的启用列表键不在 ListConfig 里。
+    expect(await configItemByKey(LEGACY_SEARCH_PROVIDERS_KEY)).toBeUndefined();
     await expect(configItemRow(dialog, screen, 'SearXNG 地址')).toBeVisible();
   } finally {
     await clearStage3ConfigQuietly();
@@ -605,9 +607,6 @@ test('[WSE3-S8] 面板开关操作、刷新保持与配置项双向同步', asyn
     expect(searxng.order).toBe(1);
     expect(searxng.aggregate).toBe(true);
     expect(await searchProvidersConfigValue()).toBe('searxng');
-    await expect(configItemRow(dialog, screen, 'Web 搜索源')).toContainText(
-      'searxng'
-    );
     await expectSamePage(browser);
 
     await enableSwitch(dialog, ollamaLabel).click();
@@ -620,9 +619,6 @@ test('[WSE3-S8] 面板开关操作、刷新保持与配置项双向同步', asyn
     expect(ollamaOn.enabled).toBe(true);
     expect(ollamaOn.order).toBe(2);
     expect(await searchProvidersConfigValue()).toBe('searxng,ollama');
-    await expect(configItemRow(dialog, screen, 'Web 搜索源')).toContainText(
-      'ollama'
-    );
 
     await expect(aggregateSwitch(dialog, ollamaLabel)).toHaveAttribute(
       'aria-checked',
@@ -675,8 +671,8 @@ test('[WSE3-S8] 面板开关操作、刷新保持与配置项双向同步', asyn
       true
     );
 
-    // 反向同步：用配置表格把 Web 搜索源改成仅 ollama。
-    await saveTextConfigViaUi(screen, reopened, 'Web 搜索源', 'ollama');
+    // 反向同步：配置表格已无启用列表项，改走 RPC 把启用集改成仅 ollama，面板刷新后须如实反映。
+    await setWebToolProviderState('searxng', { enabled: false });
     await browser.reload();
     const reversed = await reopenWebToolsSettings(screen, browser);
     providers = await listWebToolProviders();
@@ -750,10 +746,6 @@ test('[WSE3-S9] 面板排序按钮操作与刷新保持', async ({ app, screen, 
     expect(providerById(providers, 'ollama').order).toBe(1);
     expect(providerById(providers, 'searxng').order).toBe(2);
     expect(await searchProvidersConfigValue()).toBe('ollama,searxng');
-    const rowText =
-      (await configItemRow(dialog, screen, 'Web 搜索源').textContent()) ?? '';
-    expect(rowText.indexOf('ollama')).toBeGreaterThanOrEqual(0);
-    expect(rowText.indexOf('ollama')).toBeLessThan(rowText.indexOf('searxng'));
     await expect(upButton(dialog, ollamaLabel)).toBeDisabled();
     await expect(downButton(dialog, ollamaLabel)).toBeEnabled();
     await expect(downButton(dialog, searxngLabel)).toBeDisabled();
