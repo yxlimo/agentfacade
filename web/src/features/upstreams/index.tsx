@@ -489,8 +489,6 @@ export function UpstreamsPage() {
                             >
                               <Plus />
                             </Button>
-                            {/* 删平台之前要先扫主路由模型：指向它的那些
-                                模型会跟着一起删，这事得在弹框里说清楚。 */}
                             <DeletePlatformButton platform={upstream} />
                           </div>
                         </TableStickyCell>

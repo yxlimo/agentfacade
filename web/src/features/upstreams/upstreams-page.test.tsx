@@ -1206,7 +1206,8 @@ describe('上一次提交的失败不串到下一次打开', () => {
   })
 })
 
-describe('删平台之前先扫主路由引用', () => {  beforeEach(() => {
+describe('删平台：提示引用模型但不删模型', () => {
+  beforeEach(() => {
     toastSuccess.mockClear()
     toastError.mockClear()
     window.history.replaceState(null, '', '/')
@@ -1256,7 +1257,7 @@ describe('删平台之前先扫主路由引用', () => {  beforeEach(() => {
     })
   })
 
-  it('有模型指向它：弹框里列出来，确认后先删模型再删平台', async () => {
+  it('有模型指向它：弹框列出模型，确认后只发 DeletePlatform', async () => {
     const user = userEvent.setup({ delay: null })
     const sent: string[] = []
     const client = clientWith([openPlatform()], {
@@ -1284,23 +1285,26 @@ describe('删平台之前先扫主路由引用', () => {  beforeEach(() => {
     await waitFor(() => expect(deleteButton()).toBeEnabled())
     await user.click(deleteButton())
 
-    // 弹框里把那个模型列出来：id 与显示名。
+    // 弹框里把那个模型列出来：id 与显示名，但不说要删它。
     const confirm = await screen.findByRole('alertdialog')
     expect(within(confirm).getByText('gpt-4o')).toBeInTheDocument()
     expect(within(confirm).getByText(/GPT-4o/)).toBeInTheDocument()
     expect(
-      within(confirm).getByText(/以下主路由模型将一并删除/)
+      within(confirm).getByText(/以下主路由模型配置了该平台/)
     ).toBeInTheDocument()
+    expect(
+      within(confirm).queryByText(/将一并删除/)
+    ).not.toBeInTheDocument()
 
     await user.click(within(confirm).getByRole('button', { name: '删除' }))
 
     await waitFor(() => {
-      // 顺序：先删模型，再删平台。
-      expect(sent).toEqual(['model:gpt-4o', 'platform:my-gateway'])
+      // 只删平台，不碰主路由模型。
+      expect(sent).toEqual(['platform:my-gateway'])
     })
   })
 
-  it('有两个模型指向它：两个都删掉，再删平台', async () => {
+  it('有两个模型指向它：两个都列出来，确认后只发 DeletePlatform', async () => {
     const user = userEvent.setup({ delay: null })
     const sent: string[] = []
     const client = clientWith([openPlatform()], {
@@ -1338,11 +1342,7 @@ describe('删平台之前先扫主路由引用', () => {  beforeEach(() => {
     await user.click(within(confirm).getByRole('button', { name: '删除' }))
 
     await waitFor(() => {
-      expect(sent).toEqual([
-        'model:gpt-4o',
-        'model:claude-3',
-        'platform:my-gateway',
-      ])
+      expect(sent).toEqual(['platform:my-gateway'])
     })
   })
 
@@ -1381,187 +1381,6 @@ describe('删平台之前先扫主路由引用', () => {  beforeEach(() => {
       expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     })
     expect(sent).toEqual([])
-  })
-
-  it('模型删失败：停在半路，不删平台，失败显示出来', async () => {
-    const user = userEvent.setup({ delay: null })
-    const sent: string[] = []
-    const client = clientWith([openPlatform()], {
-      ListPublishedModels: () =>
-        create(ListPublishedModelsResponseSchema, {
-          models: [publishedModel('gpt-4o', 'my-gateway', 'GPT-4o')],
-        }),
-      DeletePublishedModel: (input) => {
-        sent.push(`model:${input.id ?? ''}`)
-        return create(DeletePublishedModelResponseSchema, {
-          ok: false,
-          message: '这个模型正被别的路由用着',
-        })
-      },
-      DeletePlatform: (input) => {
-        sent.push(`platform:${input.id ?? ''}`)
-        return create(DeletePlatformResponseSchema)
-      },
-    })
-
-    renderWithClient({ client, children: <UpstreamsPage /> })
-
-    await screen.findByText('我的中转站')
-    // 扫描还没回来之前删除入口是禁用的：等它开。
-    await waitFor(() => expect(deleteButton()).toBeEnabled())
-    await user.click(deleteButton())
-
-    const confirm = await screen.findByRole('alertdialog')
-    await user.click(within(confirm).getByRole('button', { name: '删除' }))
-
-    // 失败显示出来。
-    expect(
-      await within(confirm).findByText(/这个模型正被别的路由用着/)
-    ).toBeInTheDocument()
-    // 平台没删。
-    expect(sent).toEqual(['model:gpt-4o'])
-  })
-
-  it('删到一半失败：已经删掉的不再重试，剩下的是下一个', async () => {
-    const user = userEvent.setup({ delay: null })
-    const sent: string[] = []
-    // claude-3 第一次删不掉，gpt-4o 删得掉。
-    let claudeFails = true
-    const client = clientWith([openPlatform()], {
-      ListPublishedModels: () =>
-        create(ListPublishedModelsResponseSchema, {
-          models: [
-            publishedModel('gpt-4o', 'my-gateway', 'GPT-4o'),
-            publishedModel('claude-3', 'my-gateway', 'Claude 3'),
-          ],
-        }),
-      DeletePublishedModel: (input) => {
-        sent.push(`model:${input.id ?? ''}`)
-        if ((input.id ?? '') === 'claude-3' && claudeFails) {
-          claudeFails = false
-          return create(DeletePublishedModelResponseSchema, {
-            ok: false,
-            message: '这个模型正被别的路由用着',
-          })
-        }
-        return create(DeletePublishedModelResponseSchema, {
-          ok: true,
-          message: '已删除',
-        })
-      },
-      DeletePlatform: (input) => {
-        sent.push(`platform:${input.id ?? ''}`)
-        return create(DeletePlatformResponseSchema)
-      },
-    })
-
-    renderWithClient({ client, children: <UpstreamsPage /> })
-
-    await screen.findByText('我的中转站')
-    await waitFor(() => expect(deleteButton()).toBeEnabled())
-    await user.click(deleteButton())
-
-    const confirm = await screen.findByRole('alertdialog')
-    await user.click(within(confirm).getByRole('button', { name: '删除' }))
-
-    // 第一个删掉了，第二个失败：平台没删。
-    await waitFor(() => {
-      expect(sent).toEqual(['model:gpt-4o', 'model:claude-3'])
-    })
-    expect(
-      await within(confirm).findByText(/这个模型正被别的路由用着/)
-    ).toBeInTheDocument()
-
-    // 再试一次：只删还没删掉的那一个（gpt-4o 已经没了，不再动它）。
-    await user.click(within(confirm).getByRole('button', { name: '删除' }))
-
-    await waitFor(() => {
-      expect(sent).toEqual([
-        'model:gpt-4o',
-        'model:claude-3',
-        'model:claude-3',
-        'platform:my-gateway',
-      ])
-    })
-  })
-
-  it('删到一半失败：取消后重开，只删还没删掉的那个', async () => {
-    const user = userEvent.setup({ delay: null })
-    const sent: string[] = []
-    // claude-3 第一次删不掉（第二次能删掉），gpt-4o 删得掉。
-    let claudeFails = true
-    const client = clientWith([openPlatform()], {
-      // 名单一直带着 gpt-4o：模拟模型删掉之后、重取回来之前的那段时间
-      // （面板手上还是旧名单）。
-      ListPublishedModels: () =>
-        create(ListPublishedModelsResponseSchema, {
-          models: [
-            publishedModel('gpt-4o', 'my-gateway', 'GPT-4o'),
-            publishedModel('claude-3', 'my-gateway', 'Claude 3'),
-          ],
-        }),
-      DeletePublishedModel: (input) => {
-        sent.push(`model:${input.id ?? ''}`)
-        if ((input.id ?? '') === 'claude-3' && claudeFails) {
-          claudeFails = false
-          return create(DeletePublishedModelResponseSchema, {
-            ok: false,
-            message: '这个模型正被别的路由用着',
-          })
-        }
-        return create(DeletePublishedModelResponseSchema, {
-          ok: true,
-          message: '已删除',
-        })
-      },
-      DeletePlatform: (input) => {
-        sent.push(`platform:${input.id ?? ''}`)
-        return create(DeletePlatformResponseSchema)
-      },
-    })
-
-    renderWithClient({ client, children: <UpstreamsPage /> })
-
-    await screen.findByText('我的中转站')
-    await waitFor(() => expect(deleteButton()).toBeEnabled())
-    await user.click(deleteButton())
-
-    const confirm = await screen.findByRole('alertdialog')
-    await user.click(within(confirm).getByRole('button', { name: '删除' }))
-
-    // 第一个删掉了，第二个失败：弹框留着。
-    await waitFor(() => {
-      expect(sent).toEqual(['model:gpt-4o', 'model:claude-3'])
-    })
-    expect(
-      await within(confirm).findByText(/这个模型正被别的路由用着/)
-    ).toBeInTheDocument()
-
-    // 取消，再点开：已经删掉的那个不该再回到队列里。
-    await user.click(within(confirm).getByRole('button', { name: '取消' }))
-    await waitFor(() => {
-      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    })
-    await user.click(deleteButton())
-
-    const again = await screen.findByRole('alertdialog')
-    // 弹框里列的应该只有还没删掉的那几个（确认之后弹框就关了，先记下来）。
-    const listed = within(again)
-      .queryAllByText(/^(gpt-4o|claude-3)$/)
-      .map((node) => node.textContent)
-
-    await user.click(within(again).getByRole('button', { name: '删除' }))
-
-    // 只发还没删掉的那个：gpt-4o 不再发一遍。
-    await waitFor(() => {
-      expect(sent).toEqual([
-        'model:gpt-4o',
-        'model:claude-3',
-        'model:claude-3',
-        'platform:my-gateway',
-      ])
-    })
-    expect(listed).toEqual(['claude-3'])
   })
 
   it('主路由模型列表还在查：删除入口不可用', async () => {

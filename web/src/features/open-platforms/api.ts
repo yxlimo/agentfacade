@@ -311,8 +311,8 @@ export function useUpdatePlatform() {
 /**
  * 删一个开放平台。
  *
- * 服务端连它名下的账号、凭据、额度、冷却一起删。被主路由模型引用时服务端会
- * 拒绝（一次 Connect 错误）并说明引用了哪些 —— 面板照那句话显示。
+ * 服务端连它名下的账号、凭据、额度、冷却一起删。主路由模型不跟着删，
+ * 错误照服务端返回的话显示。
  */
 export function useDeletePlatform() {
   const client = useAdminClient()
@@ -330,8 +330,7 @@ export function useDeletePlatform() {
       toast.success(i18n.t('openPlatforms.toastDeleted'))
     },
     onSettled: () => {
-      // 服务端连它名下的账号、凭据、额度一起删了。失败也可能是删了一半
-      // （先删指着它的主路由模型），所以同样让这几摊失效。
+      // 服务端连它名下的账号、凭据、额度一起删；失败也重取一次，看清服务端那份真值。
       invalidateServerData(queryClient, 'platforms', 'accounts')
     },
   })

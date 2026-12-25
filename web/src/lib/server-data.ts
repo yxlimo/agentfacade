@@ -109,8 +109,8 @@ const readers: Record<ServerData, readonly (readonly unknown[])[]> = {
 /**
  * 改完之后让读这些数据的查询重新取数。
  *
- * 在 mutation 的 onSettled 里调：有的失败里服务端已经改了一半（删平台是先删
- * 指着它的模型再删平台），所以失败也重取一次，看见的就还是服务端那份真值。
+ * 在 mutation 的 onSettled 里调：失败里服务端也可能已经改了一半，所以失败
+ * 也重取一次，看见的就还是服务端那份真值。
  */
 export function invalidateServerData(
   queryClient: QueryClient,
