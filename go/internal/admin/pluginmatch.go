@@ -19,7 +19,7 @@ package admin
 //
 // 地址条件删掉、用例②须变红（变异点在 platformMatchesPlugin 的地址腿）。
 //
-// 能力面由 Host 的 CapabilitiesOf 归一（导出名 → CapForward/CapQuota），
+// 能力面由 Host 的 CapabilitiesOf 归一（导出名 → CapHandle/CapQuota），
 // 本文件不另行判面。插件未登记在 Host（编译失败的插件仍在 Host.List 里、
 // State=failed，manifest 字段可读）时同样参与匹配——匹配写的是关系落盘，
 // 不是启停裁决；UsePlugin 的 StateOff 拒绝读登记态不变（派单第 6 条）。
@@ -79,7 +79,7 @@ func platformMatchesPlugin(row store.PlatformRow, m pluginrt.Manifest, caps []pl
 	hasForward, hasQuota := false, false
 	for _, c := range caps {
 		switch c {
-		case pluginrt.CapForward:
+		case pluginrt.CapHandle:
 			hasForward = true
 		case pluginrt.CapQuota:
 			hasQuota = true

@@ -113,7 +113,7 @@ func TestModelOverrideProtocolRoundTripTrimClearResolve(t *testing.T) {
 // not serve is refused with InvalidArgument and a dedicated machine code,
 // whether the protocol is unknown to a bases-carrying platform, the
 // platform row carries no bases, or the platform exists only as a plugin
-// manifest. A manifest platform without a protocol still accepts overrides.
+// manifest. A bases-less plugin platform instead accepts known dialect keys, and a manifest platform without a protocol still accepts overrides.
 func TestModelOverrideProtocolInvalidRejected(t *testing.T) {
 	st := setupProtocolStore(t)
 	svc := &service{deps: Server{Token: "test", Providers: st}}
@@ -143,8 +143,8 @@ func TestModelOverrideProtocolInvalidRejected(t *testing.T) {
 	manifestSvc := &service{deps: Server{Token: "test", Providers: st, Plugins: stubLister{
 		plugins: []pluginrt.Plugin{{Manifest: pluginrt.Manifest{ID: "manifest-plat"}}},
 	}}}
-	assertRejected("manifest platform has no bases", manifestSvc, "manifest-plat",
-		&adminv1.ModelOverride{Id: "m-bad", Protocol: strPtr("chat")})
+	assertRejected("manifest platform unknown dialect", manifestSvc, "manifest-plat",
+		&adminv1.ModelOverride{Id: "m-bad", Protocol: strPtr("carrier-pigeon")})
 
 	// The refused writes above must not have stored anything.
 	list, err := svc.ListModelOverrides(context.Background(), connect.NewRequest(&adminv1.ListModelOverridesRequest{PlatformId: "plat-proto"}))
@@ -157,6 +157,8 @@ func TestModelOverrideProtocolInvalidRejected(t *testing.T) {
 
 	// The manifest path itself stays open for protocol-free overrides.
 	setOneOverride(t, manifestSvc, "manifest-plat", &adminv1.ModelOverride{Id: "m-ok"})
+	// A known dialect key is honored on a bases-less plugin platform.
+	setOneOverride(t, manifestSvc, "manifest-plat", &adminv1.ModelOverride{Id: "m-dialect", Protocol: strPtr("responses")})
 }
 
 // TestModelOverrideProtocolBlocksBaseRemoval pins the UpdatePlatform side
@@ -206,5 +208,44 @@ func TestModelOverrideProtocolBlocksBaseRemoval(t *testing.T) {
 	}
 	if _, ok := after.Bases["responses"]; ok {
 		t.Fatalf("responses base should be gone after release: %v", after.Bases)
+	}
+}
+
+// TestPluginPlatformDialectKeyResolution pins the bases-less plugin path:
+// a plugin row (PluginID set, no bases) resolves its default dialect key
+// and per-model dialect-key overrides at the row base, while an api row
+// with a stray default key still errors as not-in-bases.
+func TestPluginPlatformDialectKeyResolution(t *testing.T) {
+	now := time.Now()
+	pluginRow := store.PlatformRow{
+		RouteAddress: "plat-plugin", Label: "Plug", Kind: "plugkind",
+		PluginID: "plug-a", BaseURL: "https://plug.example/v1",
+		DefaultProtocol: "anthropic",
+		CreatedAt:       now, UpdatedAt: now,
+	}
+	res, err := store.ResolvePlatformProtocol(pluginRow, "")
+	if err != nil {
+		t.Fatalf("plugin default dialect resolve: %v", err)
+	}
+	if res.Dialect != "anthropic" || res.BaseURL != "https://plug.example/v1" {
+		t.Fatalf("plugin default resolve = %+v, want anthropic at row base", res)
+	}
+	res, err = store.ResolvePlatformProtocol(pluginRow, "gemini")
+	if err != nil {
+		t.Fatalf("plugin override dialect resolve: %v", err)
+	}
+	if res.Dialect != "gemini" {
+		t.Fatalf("plugin override resolve dialect = %q, want gemini", res.Dialect)
+	}
+	if _, err := store.ResolvePlatformProtocol(pluginRow, "carrier-pigeon"); err != nil {
+		t.Fatalf("unknown dialect key must fall back to default, got err %v", err)
+	} else if res2, _ := store.ResolvePlatformProtocol(pluginRow, "carrier-pigeon"); res2.Dialect != "anthropic" {
+		t.Fatalf("unknown dialect key resolve = %+v, want anthropic default", res2)
+	}
+	apiRow := pluginRow
+	apiRow.RouteAddress = "plat-api"
+	apiRow.PluginID = ""
+	if _, err := store.ResolvePlatformProtocol(apiRow, ""); err == nil {
+		t.Fatal("api row default key outside bases must error")
 	}
 }

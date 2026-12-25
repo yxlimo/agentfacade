@@ -139,9 +139,8 @@ func synthRootOfHost(t *testing.T, host *pluginrt.Host) string {
 	return filepath.Dir(list[0].Path)
 }
 
-const synthForwardBody = `export async function forward(req, emit) {
-  emit({ Kind: 1, Text: "synth-fwd" });
-  return { status: 200 };
+const synthForwardBody = `export async function handle(ctx, call) {
+  return new Response(JSON.stringify({ text: "synth-fwd" }), { status: 200 });
 }
 `
 
@@ -328,7 +327,7 @@ func TestListPluginsColdStartAllOff(t *testing.T) {
 		t.Fatal("缺 synth-fwd")
 	}
 	if !hasCap(fwd, adminv1.PluginCapability_PLUGIN_CAPABILITY_FORWARD) {
-		t.Fatal("synth-fwd 应含 FORWARD（导出 forward）")
+		t.Fatal("synth-fwd 应含 FORWARD（导出 handle）")
 	}
 	// 合成额度插件导出 quotaProbe + loginFlow：QUOTA+LOGIN，无 FORWARD。
 	q := pluginByID(plugins, "synth-quota")
@@ -342,12 +341,12 @@ func TestListPluginsColdStartAllOff(t *testing.T) {
 		t.Fatal("synth-quota 应含 LOGIN（loginFlow 导出）")
 	}
 	if hasCap(q, adminv1.PluginCapability_PLUGIN_CAPABILITY_FORWARD) {
-		t.Fatal("synth-quota 不应含 FORWARD（未导出 forward/forwardStream）")
+		t.Fatal("synth-quota 不应含 FORWARD（未导出 handle）")
 	}
 	if st, ok := host.PluginStateOf("synth-fwd"); !ok || st != pluginrt.StateOff {
 		t.Fatalf("Host 登记态应为 off，实 %q", st)
 	}
-	if !host.HasHook("synth-fwd", "forward") {
+	if !host.HasHook("synth-fwd", "handle") {
 		t.Fatal("off 插件的导出面仍可读（能力面）——HasHook 应为真")
 	}
 	// 选路拒绝：off 的 forward 插件不走插件路。

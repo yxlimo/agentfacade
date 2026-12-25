@@ -55,7 +55,7 @@ func seedConfigSvc(t *testing.T) (*service, *store.Store) {
 		plugins: plugins,
 		caps: map[string][]pluginrt.Capability{
 			"fakebenefits": {pluginrt.CapBenefits},
-			"qoder":        {pluginrt.CapForward, pluginrt.CapBenefits},
+			"qoder":        {pluginrt.CapHandle, pluginrt.CapBenefits},
 			"tokenrhythm":  {pluginrt.CapQuota},
 		},
 		active: map[string]bool{},

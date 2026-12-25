@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"strings"
 	"testing"
 
 	"agentfacade/internal/dialect"
@@ -11,17 +12,18 @@ import (
 	"agentfacade/internal/pluginrt"
 )
 
-// plugin_catalog_injection_test.go — before calling plugin forward /
-// forwardStream the host resolves the current model in its own catalogue and
-// injects catalogModel and catalogMaxOutput into the request payload
+// The handle contract replaced the old reqJSON payload (which carried
+// host-injected catalogModel/catalogMaxOutput extras): call.body is the
+// standard dialect request object, and call.modelId always equals
+// body.model. These tests pin that shape at the pipeline seam.
 
 type catalogCaptureHost struct {
-	id      string
-	reqJSON []byte
+	id   string
+	call pluginrt.HandleCall
 }
 
 func (h *catalogCaptureHost) HasHook(pluginID, hook string) bool {
-	return pluginID == h.id && (hook == "forward" || hook == "forwardStream")
+	return pluginID == h.id && hook == "handle"
 }
 
 func (h *catalogCaptureHost) List() []pluginrt.Plugin {
@@ -33,93 +35,90 @@ func (h *catalogCaptureHost) List() []pluginrt.Plugin {
 	}}
 }
 
-func (h *catalogCaptureHost) CallStream(_ context.Context, _ string, reqJSON []byte, _ io.Reader, _ func(ir.Event) error) error {
-	h.reqJSON = reqJSON
-	return nil
+func (h *catalogCaptureHost) CallHandle(_ context.Context, _ string, call pluginrt.HandleCall) (*pluginrt.HandleResult, error) {
+	h.call = call
+	return &pluginrt.HandleResult{
+		Status:  200,
+		Headers: map[string]string{},
+		Kind:    pluginrt.BodyObject,
+		Body:    io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":"ok"}}]}`)),
+	}, nil
 }
 
-func (h *catalogCaptureHost) CallForward(ctx context.Context, pluginID string, reqJSON []byte, sink func(ir.Event) error) (int, error) {
-	res, err := h.CallForwardResult(ctx, pluginID, reqJSON, sink)
-	return res.Status, err
-}
-
-func (h *catalogCaptureHost) CallForwardResult(_ context.Context, _ string, reqJSON []byte, _ func(ir.Event) error) (pluginrt.ForwardResult, error) {
-	h.reqJSON = reqJSON
-	return pluginrt.ForwardResult{Status: 200}, nil
-}
-
-const injectedCatalogModel = `{"id":"host-a","displayName":"Host A","contextWindow":200000,"maxOutputTokens":65536,"reasoning":true,"toolCall":true,"credits":1.5,"billing":{"mode":"multiplier","credits":1.5},"modalitiesInput":["text","image"],"modalitiesOutput":["text"]}`
-
-func TestPluginForwardInjectsHostCatalogModelAndMaxOutput(t *testing.T) {
+func TestPluginHandleCallBodyIsStandardDialectWithModelStamp(t *testing.T) {
 	host := &catalogCaptureHost{id: "host-plugin"}
-	var seenModel string
 	pipe := &Pipe{
 		Host:     host,
 		Upstream: Upstream{Base: "http://plugin-upstream.example/v1", Dialect: dialect.DialectChat},
-		CatalogModel: func(_ context.Context, pluginID, accountRef, model string) (json.RawMessage, *int64) {
-			seenModel = model
-			if pluginID != "host-plugin" || accountRef != "host-acct" || model != "host-a" {
-				t.Fatalf("resolver args = %q/%q/%q, want host-plugin/host-acct/host-a", pluginID, accountRef, model)
-			}
-			maxOut := int64(65536)
-			return json.RawMessage(injectedCatalogModel), &maxOut
-		},
 	}
 	body := []byte(`{"model":"host-a","messages":[{"role":"user","content":"hi"}]}`)
 
-	status, _, _, err := pipe.ForwardViaPlugin(context.Background(), dialect.DialectChat, body, "host-plugin", "host-acct")
-	if err != nil || status != 200 {
-		t.Fatalf("ForwardViaPlugin = %d err=%v", status, err)
+	_, evs, _, err := pipe.ForwardViaPlugin(context.Background(), dialect.DialectChat, body, "host-plugin", "host-acct")
+	if err != nil {
+		t.Fatalf("ForwardViaPlugin: %v", err)
 	}
-	if seenModel != "host-a" {
-		t.Fatalf("resolver saw model %q, want host-a", seenModel)
+	if host.call.ModelID != "host-a" {
+		t.Fatalf("call.modelId = %q, want host-a", host.call.ModelID)
 	}
-	var got struct {
-		CatalogModel     map[string]any `json:"catalogModel"`
-		CatalogMaxOutput *int64         `json:"catalogMaxOutput"`
+	if host.call.Dialect != "chat" {
+		t.Fatalf("call.dialect = %q, want chat", host.call.Dialect)
 	}
-	if err := json.Unmarshal(host.reqJSON, &got); err != nil {
-		t.Fatalf("unmarshal forward reqJSON: %v", err)
+	var wire struct {
+		Model    string `json:"model"`
+		Messages []struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"messages"`
 	}
-	if got.CatalogMaxOutput == nil || *got.CatalogMaxOutput != 65536 {
-		t.Fatalf("catalogMaxOutput = %v, want 65536 (payload %s)", got.CatalogMaxOutput, host.reqJSON)
+	if err := json.Unmarshal(host.call.Body, &wire); err != nil {
+		t.Fatalf("call.body is not the standard chat object: %v (body %s)", err, host.call.Body)
 	}
-	if got.CatalogModel["id"] != "host-a" || got.CatalogModel["displayName"] != "Host A" ||
-		got.CatalogModel["maxOutputTokens"] != float64(65536) || got.CatalogModel["credits"] != 1.5 {
-		t.Fatalf("catalogModel = %+v, want full injected catalogue entry", got.CatalogModel)
+	if wire.Model != host.call.ModelID {
+		t.Fatalf("body.model = %q, call.modelId = %q, want equal", wire.Model, host.call.ModelID)
 	}
+	if len(wire.Messages) != 1 || wire.Messages[0].Content != "hi" {
+		t.Fatalf("body.messages = %+v, want the client's user turn", wire.Messages)
+	}
+	// The old payload extras are gone from the standard body.
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(host.call.Body, &raw); err != nil {
+		t.Fatal(err)
+	}
+	for _, extra := range []string{"catalogModel", "catalogMaxOutput", "accountRef", "input"} {
+		if _, ok := raw[extra]; ok {
+			t.Fatalf("call.body carries legacy extra %q: %s", extra, host.call.Body)
+		}
+	}
+	foundText := false
+	for _, ev := range evs {
+		if ev.Text == "ok" {
+			foundText = true
+		}
+	}
+	if !foundText {
+		t.Fatalf("events = %+v, want the decoded ok text", evs)
+	}
+}
 
-	// Streaming path injects the same fields through pluginRequestJSON
-	_, _, err = pipe.ForwardStreamViaPlugin(context.Background(), dialect.DialectChat, body, "host-plugin", "host-acct", func(ir.Event) error { return nil })
+func TestPluginHandleStreamAlsoStampsModel(t *testing.T) {
+	host := &catalogCaptureHost{id: "host-plugin"}
+	pipe := &Pipe{
+		Host:     host,
+		Upstream: Upstream{Base: "http://plugin-upstream.example/v1", Dialect: dialect.DialectChat},
+	}
+	body := []byte(`{"model":"host-a","messages":[{"role":"user","content":"hi"}],"stream":true}`)
+
+	_, _, err := pipe.ForwardStreamViaPlugin(context.Background(), dialect.DialectChat, body, "host-plugin", "host-acct", func(ir.Event) error { return nil })
 	if err != nil {
 		t.Fatalf("ForwardStreamViaPlugin: %v", err)
 	}
-	if err := json.Unmarshal(host.reqJSON, &got); err != nil {
-		t.Fatalf("unmarshal stream reqJSON: %v", err)
+	var wire struct {
+		Model string `json:"model"`
 	}
-	if got.CatalogMaxOutput == nil || *got.CatalogMaxOutput != 65536 || got.CatalogModel["id"] != "host-a" {
-		t.Fatalf("stream injection = %+v, want catalogModel and catalogMaxOutput", got)
+	if err := json.Unmarshal(host.call.Body, &wire); err != nil {
+		t.Fatalf("call.body: %v", err)
 	}
-}
-
-func TestPluginForwardWithoutResolverKeepsLegacyPayload(t *testing.T) {
-	host := &catalogCaptureHost{id: "host-plugin"}
-	pipe := &Pipe{
-		Host:     host,
-		Upstream: Upstream{Base: "http://plugin-upstream.example/v1", Dialect: dialect.DialectChat},
-	}
-	body := []byte(`{"model":"host-a","messages":[{"role":"user","content":"hi"}]}`)
-	if _, _, _, err := pipe.ForwardViaPlugin(context.Background(), dialect.DialectChat, body, "host-plugin", "host-acct"); err != nil {
-		t.Fatalf("ForwardViaPlugin: %v", err)
-	}
-	var got map[string]any
-	if err := json.Unmarshal(host.reqJSON, &got); err != nil {
-		t.Fatalf("unmarshal reqJSON: %v", err)
-	}
-	if _, ok := got["catalogModel"]; ok {
-		t.Fatalf("unwanted catalogModel in legacy payload: %s", host.reqJSON)
-	}
-	if _, ok := got["catalogMaxOutput"]; ok {
-		t.Fatalf("unwanted catalogMaxOutput in legacy payload: %s", host.reqJSON)
+	if wire.Model != "host-a" || host.call.ModelID != "host-a" {
+		t.Fatalf("model stamp = body %q / call %q, want host-a/host-a", wire.Model, host.call.ModelID)
 	}
 }

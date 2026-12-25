@@ -36,7 +36,7 @@ func TestListUpstreamsFillsPluginStatus(t *testing.T) {
 		},
 		caps: map[string][]pluginrt.Capability{
 			"qiniu": {pluginrt.CapQuota},
-			"qoder": {pluginrt.CapForward, pluginrt.CapQuota, pluginrt.CapLogin},
+			"qoder": {pluginrt.CapHandle, pluginrt.CapQuota, pluginrt.CapLogin},
 		},
 	}
 	for _, id := range []string{"qiniu", "qoder"} {

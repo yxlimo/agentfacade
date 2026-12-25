@@ -127,8 +127,10 @@ func TestHostSleepResolvesWithinDeadline(t *testing.T) {
 	if m["hasSleep"] != true {
 		t.Fatalf("sleepEcho hasSleep = %v, want true", m["hasSleep"])
 	}
-	if m["hasSetTimeout"] != false || m["hasSetInterval"] != false {
-		t.Fatalf("sleepEcho globals setTimeout=%v setInterval=%v, want both absent", m["hasSetTimeout"], m["hasSetInterval"])
+	// The event loop installs the Node timer globals by design (fetch and
+	// timers settle there); host.sleep stays the bounded wait primitive.
+	if m["hasSetTimeout"] != true || m["hasSetInterval"] != true {
+		t.Fatalf("sleepEcho globals setTimeout=%v setInterval=%v, want both present (event loop timers)", m["hasSetTimeout"], m["hasSetInterval"])
 	}
 	if elapsed < 25*time.Millisecond {
 		t.Fatalf("sleepEcho returned in %v, want >=25ms (real host.sleep wait)", elapsed)

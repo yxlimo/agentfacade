@@ -86,7 +86,7 @@ func pluginCheckinEnabledOf(ctx context.Context, st any, pluginID string) bool {
 // pluginrt (capabilitiesOf); unknown words are dropped.
 func capabilityToProto(c pluginrt.Capability) (adminv1.PluginCapability, bool) {
 	switch c {
-	case pluginrt.CapForward:
+	case pluginrt.CapHandle:
 		return adminv1.PluginCapability_PLUGIN_CAPABILITY_FORWARD, true
 	case pluginrt.CapQuota:
 		return adminv1.PluginCapability_PLUGIN_CAPABILITY_QUOTA, true

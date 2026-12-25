@@ -60,28 +60,25 @@ export async function sleepNow(args) {
 }
 
 export async function fetchUrl(args) {
-  const resp = await host.http.fetch(args.url, {
+  const resp = await fetch(args.url, {
     method: "POST",
     headers: { "x-syn": "1" },
     body: args.body,
   });
-  return { status: resp.status, body: resp.body };
+  return { status: resp.status, body: await resp.text() };
 }
 
 export function fail() {
   throw new Error("syncli boom");
 }
 
-const streamState = new WeakMap();
-export function forwardStream(req, frame, emit) {
-  let s = streamState.get(req);
-  if (!s) { s = { held: "" }; streamState.set(req, s); }
-  if (frame === "hold") { s.held = "tail"; return; }
-  emit({ Kind: 1, Text: frame });
-}
-export function onStreamEnd(req, emit) {
-  const s = streamState.get(req);
-  if (s && s.held) emit({ Kind: 1, Text: s.held });
+export async function handle(ctx, call) {
+  return new Response(
+    'data: {"choices":[{"delta":{"content":"hello"}}]}\n\n' +
+    'data: {"choices":[{"delta":{"content":" world"}}]}\n\n' +
+    'data: [DONE]\n\n',
+    { status: 200, headers: { "content-type": "text/event-stream" } },
+  );
 }
 `
 
@@ -223,8 +220,9 @@ func TestPluginTestCLIProtocol(t *testing.T) {
 		map[string]any{"id": 20, "method": "call", "params": map[string]any{
 			"hook": "fetchUrl", "args": map[string]any{"url": upstream.URL + "/probe", "body": "payload-1"},
 		}},
-		map[string]any{"id": 21, "method": "callStream", "params": map[string]any{
-			"req": map[string]any{"model": "syn-model"}, "body": "hold\nhello\ndata: world\n\n",
+		map[string]any{"id": 21, "method": "callHandle", "params": map[string]any{
+			"modelId": "syn-model", "dialect": "chat",
+			"req": map[string]any{"model": "syn-model", "messages": []any{map[string]any{"role": "user", "content": "hi"}}},
 		}},
 		map[string]any{"id": 22, "method": "call", "params": map[string]any{"hook": "fail"}},
 		map[string]any{"id": 23, "method": "no.such.method"},
@@ -246,8 +244,8 @@ func TestPluginTestCLIProtocol(t *testing.T) {
 		t.Fatalf("load plugin path = %v, want %s", plugin["path"], pluginDir)
 	}
 	caps, _ := plugin["capabilities"].([]any)
-	if len(caps) != 1 || caps[0] != "forward" {
-		t.Fatalf("capabilities = %v, want [forward]", plugin["capabilities"])
+	if len(caps) != 1 || caps[0] != "handle" {
+		t.Fatalf("capabilities = %v, want [handle]", plugin["capabilities"])
 	}
 	manifest := plugin["manifest"].(map[string]any)
 	if manifest["id"] != "syncli" {
@@ -370,23 +368,15 @@ func TestPluginTestCLIProtocol(t *testing.T) {
 		t.Fatalf("fetchUrl body = %q, want upstream echo", bodyText)
 	}
 
-	// callStream: forwardStream frames + onStreamEnd flush become ir.Events.
-	streamRes := decodeMap(t, mustOK(t, responses, "21"), "callStream")
-	events, _ := streamRes["events"].([]any)
-	var texts []string
-	for _, raw := range events {
-		ev, _ := raw.(map[string]any)
-		if ev == nil {
-			continue
-		}
-		if ev["Kind"] != float64(1) {
-			t.Fatalf("stream event Kind = %v, want 1 (KText)", ev["Kind"])
-		}
-		s, _ := ev["Text"].(string)
-		texts = append(texts, s)
+	// callHandle: the plugin's standard Response comes back as
+	// status + headers + raw body text (SSE bytes here).
+	streamRes := decodeMap(t, mustOK(t, responses, "21"), "callHandle")
+	if streamRes["status"] != float64(200) {
+		t.Fatalf("callHandle status = %v, want 200", streamRes["status"])
 	}
-	if strings.Join(texts, ",") != "hello,world,tail" {
-		t.Fatalf("stream events texts = %v, want [hello world tail] (onStreamEnd flushed tail)", texts)
+	handleBody, _ := streamRes["body"].(string)
+	if !strings.Contains(handleBody, `"content":"hello"`) || !strings.Contains(handleBody, `"content":" world"`) {
+		t.Fatalf("callHandle body = %q, want the plugin SSE reply verbatim", handleBody)
 	}
 
 	// hook error -> ok:false with clear message.

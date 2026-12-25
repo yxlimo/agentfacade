@@ -47,7 +47,6 @@ import (
 	"agentfacade/internal/ir"
 	"agentfacade/internal/toolsearch"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -115,7 +114,7 @@ type Upstream struct {
 type Pipe struct {
 	Upstream Upstream
 	// Host, when set, enables ForwardViaPlugin/ForwardStreamViaPlugin
-	// (pluginrt.CallStream). Nil leaves the plugin paths erroring
+	// (pluginrt.CallHandle). Nil leaves the plugin paths erroring
 	// loudly; the static Forward paths are unaffected.
 	Host PluginHost
 	// Search, when set, enables the hosted-tool intercept path
@@ -127,18 +126,11 @@ type Pipe struct {
 	// smoke/e2e placeholder; a real vendor adapter replaces it when
 	// the vendor choice lands.
 	Search toolsearch.Searcher
-	// CatalogModel, when set, resolves the host-owned catalogue entry for the
-	// model a plugin forward sends, so the plugin does not need its own memory
-	CatalogModel HostCatalogModel
 	// RetrySleep, when set, replaces the real backoff wait between transient
 	// upstream retries so tests never wait in real time. Nil means a real
 	// context-aware timer.
 	RetrySleep func(time.Duration)
 }
-
-// HostCatalogModel returns the full CatalogModel JSON and maxOutputTokens
-// for one plugin forward request
-type HostCatalogModel func(ctx context.Context, pluginID, accountRef, model string) (json.RawMessage, *int64)
 
 // UpstreamError is a non-2xx upstream reply, carried verbatim: the status
 // and the raw body both survive into the error chain (errors.As recovers

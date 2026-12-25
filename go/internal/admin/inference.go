@@ -204,11 +204,11 @@ func (s *service) inferenceTarget(ctx context.Context, row store.ProviderRow, cr
 		t.Dialect = dialectOfRow(row, kind)
 	}
 	// Plugin forward selection: Catalog.TargetForProvider already sets
-	// PluginID from the Hooks forward probe; fill it from the plugin
+	// PluginID from the Hooks handle probe; fill it from the plugin
 	// registry when the catalog face was not wired (tests / embedded runs).
 	if t.PluginID == "" && s.deps.Plugins != nil {
 		if hooks, ok := s.deps.Plugins.(pipeline.PluginHookChecker); ok {
-			if pid := resolvePluginID(s.deps.Plugins, row, kind); pid != "" && hooks.HasHook(pid, "forward") {
+			if pid := resolvePluginID(s.deps.Plugins, row, kind); pid != "" && hooks.HasHook(pid, "handle") {
 				t.PluginID = pid
 			}
 		}

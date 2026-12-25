@@ -1,7 +1,6 @@
 // Host primitives installed into every plugin runtime (plan §4). The
 // single global is `host`:
 //
-//	host.http.fetch(url, opts) -> Promise<{status, headers, body}>
 //	host.oauth.pkce() / discoverProtectedResource(opts) / ... -> Promise<...>
 //	host.store.get(key) / host.store.set(key, value)     -> Promise<json|null>
 //	host.config.get(key)                                 -> json|null
@@ -11,13 +10,19 @@
 //
 // host.oauth is the OAuth surface (see oauthapi.go): the protocol work is done by
 // the OAuth SDKs in internal/oauth, and every request obeys the same allowlist
-// and SSRF rules as host.http.fetch.
+// and SSRF rules as the global fetch transport below.
 //
-// http.fetch and store are promise-returning; the IO runs on the JS
-// goroutine and the promise is settled before the host function returns
-// (moejs v0.1.1 settlers are bound to the runtime's goroutine — see the
-// note on promise()). store.get of a missing key resolves null;
-// store.set resolves the value written.
+// Outbound HTTP is the standard global fetch (moejs webapi on the event
+// loop), routed through the host's controlled transport: every request
+// and redirect hop passes the allowlist/SSRF checks, declared auth
+// secrets are injected host-side, and injected secrets are scrubbed back
+// out of whatever returns to plugin code. There is no host.http.fetch
+// wrapper returning {status, headers, body} anymore.
+// store is promise-returning; the IO runs on the JS goroutine and the
+// promise is settled before the host function returns (moejs v0.1.1
+// settlers are bound to the runtime's goroutine — see the note on
+// promise()). store.get of a missing key resolves null; store.set
+// resolves the value written.
 //
 // The account for store is bound by the host per call (callHolder): the
 // JS surface takes only a key, so a plugin cannot address another
@@ -35,6 +40,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -62,6 +68,14 @@ type callHolder struct {
 	ctx       context.Context
 	accountID string
 	platform  *PlatformContext
+	// scrubForms is the per-call secret snapshot the controlled fetch
+	// transport scrubs with: resolved auth secret values plus their
+	// URL-escaped spellings (and prefixed injection forms), longest
+	// first. It is bound at call start and cleared with the rest of the
+	// per-call state, so one call's secrets never filter another's
+	// traffic on a pooled runtime.
+	scrubForms []string
+	scrubMax   int
 }
 
 func (c *callHolder) pluginID() string { return c.entry.plugin.Manifest.ID }
@@ -82,6 +96,62 @@ func (c *callHolder) callCtx() context.Context {
 	return context.Background()
 }
 
+// bindCall installs one call's context/account/platform plus the fetch
+// scrub snapshot on this holder. The snapshot widens the resolved auth
+// secrets with their prefixed injection forms and URL-escaped spellings:
+// an upstream that echoes back the exact header or query value it
+// received (prefix or escaping included) must not re-enter plugin code.
+func (c *callHolder) bindCall(ctx context.Context, cc CallContext, h *Host) {
+	c.ctx = ctx
+	c.accountID = accountIDOf(cc)
+	c.platform = cc.Platform
+	c.scrubForms = nil
+	c.scrubMax = 0
+	if h == nil || c.entry == nil {
+		return
+	}
+	m := c.entry.plugin.Manifest
+	secrets := c.authSecretValues(ctx, m)
+	if len(secrets) == 0 {
+		return
+	}
+	seen := map[string]bool{}
+	add := func(s string) {
+		if s == "" || seen[s] {
+			return
+		}
+		seen[s] = true
+		c.scrubForms = append(c.scrubForms, s)
+		if len(s) > c.scrubMax {
+			c.scrubMax = len(s)
+		}
+	}
+	for _, secret := range secrets {
+		add(secret)
+		add(url.QueryEscape(secret))
+		add(url.PathEscape(secret))
+	}
+	for _, rule := range m.Auth {
+		if secret, ok := secrets[rule.Field]; ok && secret != "" && rule.Prefix != "" {
+			prefixed := rule.Prefix + secret
+			add(prefixed)
+			add(url.QueryEscape(prefixed))
+			add(url.PathEscape(prefixed))
+		}
+	}
+	sort.Slice(c.scrubForms, func(i, j int) bool { return len(c.scrubForms[i]) > len(c.scrubForms[j]) })
+}
+
+// clearCall drops every per-call binding so the next checkout starts
+// clean; the scrub snapshot goes with them.
+func (c *callHolder) clearCall() {
+	c.ctx = nil
+	c.accountID = ""
+	c.platform = nil
+	c.scrubForms = nil
+	c.scrubMax = 0
+}
+
 // now returns the host clock: HostOptions.Now when injected, else wall clock.
 func (h *Host) now() time.Time {
 	if h.opts.Now != nil {
@@ -95,13 +165,8 @@ func (h *Host) hostObject(c *callHolder) map[string]any {
 	nf := func(name string, fn moejs.NativeFunc) moejs.NativeFunc { return fn }
 	_ = nf
 	return map[string]any{
-		"http": map[string]any{
-			"fetch": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
-				return c.fetch(r, args)
-			}),
-		},
 		// OAuth flows call the SDKs' own HTTP; the client behind them applies
-		// the same allowlist/SSRF rules as host.http.fetch (see oauthaccess.go).
+		// the same allowlist/SSRF rules as the global fetch transport (see oauthaccess.go).
 		"oauth": c.oauthObject(),
 		// host.platform() answers the platform row this call is bound
 		// to, or null outside a platform-bound call.
@@ -323,184 +388,220 @@ func (c *callHolder) sleep(r *moejs.Realm, args []moejs.Value) (moejs.Value, err
 	})
 }
 
-// --- host.http.fetch ---
+// --- controlled fetch transport ---
 
-func (c *callHolder) fetch(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) {
-	rawURL := ""
-	if a := moejs.Arg(args, 0); a.IsString() {
-		rawURL = a.AsString().GoString()
-	}
-	if rawURL == "" {
-		return moejs.Null(), errors.New("host.http.fetch: url required")
-	}
-	opts := fetchOpts{}
-	if o := moejs.Arg(args, 1); o.IsObject() {
-		opts = readFetchOpts(c.rt, o)
-	}
-	return c.promise(r, func() (moejs.Value, error) {
-		return c.doFetch(c.callCtx(), c.entry.plugin.Manifest, rawURL, opts)
-	})
+// controlledTransport is the host side of the plugin's global fetch: the
+// last mile before the wire. It scrubs injected secrets back out of
+// everything that returns toward plugin code — response headers, the
+// response body stream, and transport error text — using the snapshot
+// bound for the current call. Plugins without configured auth secrets
+// pass through untouched, streamed byte for byte.
+type controlledTransport struct {
+	host   *Host
+	holder *callHolder
 }
 
-type fetchOpts struct {
-	method  string
-	headers map[string]string
-	body    []byte
-	// manualRedirect stops doFetch at the first 3xx and returns that
-	// response (status/headers/body) instead of following Location.
-	manualRedirect bool
-}
-
-func readFetchOpts(rt *moejs.Runtime, o moejs.Value) fetchOpts {
-	opts := fetchOpts{method: http.MethodGet, headers: map[string]string{}}
-	if v, err := rt.Get(o, "method"); err == nil && v.IsString() {
-		if m := strings.ToUpper(v.AsString().GoString()); m != "" {
-			opts.method = m
-		}
+func (t *controlledTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	base := t.host.client.Transport
+	if base == nil {
+		base = http.DefaultTransport
 	}
-	if v, err := rt.Get(o, "headers"); err == nil && v.IsObject() {
-		opts.headers = readStringMap(rt, v)
-	}
-	if v, err := rt.Get(o, "body"); err == nil {
-		switch {
-		case v.IsString():
-			opts.body = []byte(v.AsString().GoString())
-		case v.IsNull() || v.IsUndefined():
-		default:
-			if b, err := rt.AppendJSON(nil, v); err == nil {
-				opts.body = b
-			}
-		}
-	}
-	if v, err := rt.Get(o, "redirect"); err == nil && v.IsString() && v.AsString().GoString() == "manual" {
-		opts.manualRedirect = true
-	}
-	return opts
-}
-
-func readStringMap(rt *moejs.Runtime, o moejs.Value) map[string]string {
-	out := map[string]string{}
-	gv, err := rt.ToGo(o)
+	resp, err := base.RoundTrip(req)
 	if err != nil {
-		return out
+		// Context failures keep their identity so callers can still
+		// classify cancellation; other errors cross into JS as the
+		// fetch rejection cause, so they take the same scrubbing as
+		// every other surface — a URL can carry an injected query
+		// secret into the error text.
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			return nil, err
+		}
+		if len(t.holder.scrubForms) > 0 {
+			return nil, errors.New(t.holder.scrubText(err.Error()))
+		}
+		return nil, err
 	}
-	m, ok := gv.(map[string]any)
-	if !ok {
-		return out
-	}
-	for k, v := range m {
-		if s, ok := v.(string); ok {
-			out[k] = s
+	if len(t.holder.scrubForms) > 0 {
+		for key, values := range resp.Header {
+			for i := range values {
+				// Location keeps following redirects inside the HTTP
+				// client, so its replacement must stay a valid host
+				// spelling: "[redacted]" would make the client fail
+				// parsing the header and quote the original request
+				// URL (which can carry a query-injected secret) in the
+				// error instead. The Allow hook still refuses the
+				// scrubbed host before anything is sent.
+				if strings.EqualFold(key, "Location") {
+					values[i] = t.holder.scrubTextAs(values[i], "redacted")
+				} else {
+					values[i] = t.holder.scrubText(values[i])
+				}
+			}
+		}
+		resp.Body = &scrubReadCloser{
+			Reader: &scrubReader{inner: resp.Body, forms: t.holder.scrubForms, maxLen: t.holder.scrubMax},
+			closer: resp.Body,
 		}
 	}
-	return out
+	return resp, nil
 }
 
-// doFetch performs the request with manual redirect hops, validating
-// every URL against the plugin allowlist and the SSRF rules.
-func (c *callHolder) doFetch(ctx context.Context, m Manifest, rawURL string, opts fetchOpts) (moejs.Value, error) {
-	if len(opts.body) > maxFetchReqBody {
-		return moejs.Null(), fmt.Errorf("host.http.fetch: request body too large (%d > %d bytes)", len(opts.body), maxFetchReqBody)
+// allowFetch is the webapi Allow hook: it approves every fetch request
+// (and every redirect hop) against the current call's allowlist and SSRF
+// rules, then applies the manifest's auth injection host-side. It runs
+// on the request goroutine, which is safe because the holder's per-call
+// binding is stable for the whole call.
+func (c *callHolder) allowFetch(req *http.Request) error {
+	if req.URL == nil {
+		return errors.New("fetch: request without url")
 	}
-	secrets := c.authSecretValues(ctx, m)
-	// The scrub set widens the resolved values with their prefixed
-	// injection forms: an upstream that echoes back the exact header or
-	// query value it received (prefix included) must not re-enter plugin
-	// code, so every surface below — errors, headers, body — scrubs
-	// against this set, never the bare secrets alone.
-	scrubSet := make(map[string]string, len(secrets)*2)
-	for field, secret := range secrets {
-		scrubSet[field] = secret
+	if err := c.host.checkURL("fetch", c.allowedHosts(), req.URL); err != nil {
+		// checkURL quotes the refused host, and a redirect Location
+		// can carry an injected credential into that host text.
+		return errors.New(c.scrubText(err.Error()))
 	}
+	m := c.entry.plugin.Manifest
+	// Auth injection is host-side only and only for hosts the manifest
+	// allowlists: a request that merely passed checkURL through the
+	// AllowInternal loopback exception must not carry credentials to a
+	// host the plugin never declared.
+	if !hostAllowed(c.allowedHosts(), req.URL.Hostname()) {
+		return nil
+	}
+	secrets := c.authSecretValues(c.callCtx(), m)
+	if len(secrets) == 0 {
+		return nil
+	}
+	hasBodyRule := false
 	for _, rule := range m.Auth {
-		if secret, ok := secrets[rule.Field]; ok && secret != "" && rule.Prefix != "" {
-			scrubSet[rule.Field+"#prefixed"] = rule.Prefix + secret
+		if rule.In == "body" {
+			hasBodyRule = true
+			break
 		}
 	}
-	urlStr := rawURL
-	for hop := 0; ; hop++ {
-		u, err := url.Parse(urlStr)
+	var body []byte
+	readBody := false
+	if hasBodyRule && req.Body != nil && req.Body != http.NoBody {
+		data, err := io.ReadAll(io.LimitReader(req.Body, maxFetchReqBody+1))
+		_ = req.Body.Close()
 		if err != nil {
-			return moejs.Null(), fmt.Errorf("host.http.fetch: bad url: %s", scrubSecretValues(err.Error(), scrubSet))
+			return errors.New(c.scrubText(err.Error()))
 		}
-		if err := c.host.checkURL("host.http.fetch", c.allowedHosts(), u); err != nil {
-			// checkURL errors quote the refused host, and a redirect
-			// Location can carry an injected credential into that host
-			// text, so the refusal takes the same scrubbing as every
-			// other error leaving this primitive.
-			return moejs.Null(), fmt.Errorf("%s", scrubSecretValues(err.Error(), scrubSet))
+		if len(data) > maxFetchReqBody {
+			return fmt.Errorf("fetch: request body too large (>%d bytes)", maxFetchReqBody)
 		}
-		var body io.Reader
-		if len(opts.body) > 0 {
-			body = bytes.NewReader(opts.body)
+		body = data
+		readBody = true
+	}
+	newBody := applyAuthInjection(m, req, body, secrets)
+	if readBody {
+		req.Body = io.NopCloser(bytes.NewReader(newBody))
+		req.GetBody = func() (io.ReadCloser, error) {
+			return io.NopCloser(bytes.NewReader(newBody)), nil
 		}
-		req, err := http.NewRequestWithContext(ctx, opts.method, urlStr, body)
+		req.ContentLength = int64(len(newBody))
+	}
+	return nil
+}
+
+// scrubText replaces every snapshotted secret form in text.
+func (c *callHolder) scrubText(s string) string {
+	for _, form := range c.scrubForms {
+		if form != "" {
+			s = strings.ReplaceAll(s, form, "[redacted]")
+		}
+	}
+	return s
+}
+
+// scrubTextAs is scrubText with a caller-chosen replacement (the
+// transport's Location handling needs a host-safe spelling).
+func (c *callHolder) scrubTextAs(s, replacement string) string {
+	for _, form := range c.scrubForms {
+		if form != "" {
+			s = strings.ReplaceAll(s, form, replacement)
+		}
+	}
+	return s
+}
+
+// scrubReadCloser pairs a scrubReader with the body it wraps so Close
+// still reaches the wire body.
+type scrubReadCloser struct {
+	io.Reader
+	closer io.Closer
+}
+
+func (s *scrubReadCloser) Close() error { return s.closer.Close() }
+
+// scrubReader scrubs secret forms out of a streamed body without
+// buffering it whole: it holds back a tail of maxLen-1 unscrubbed bytes
+// so a secret split across chunk boundaries is still caught whole in
+// the next round, and emits only the safely-scrubbed prefix. The first
+// chunk therefore still arrives as soon as it clears one secret length.
+type scrubReader struct {
+	inner    io.Reader
+	forms    []string
+	maxLen   int
+	buf      []byte
+	pending  []byte
+	innerErr error
+}
+
+func (r *scrubReader) Read(p []byte) (int, error) {
+	for len(r.pending) == 0 {
+		if r.innerErr != nil {
+			if len(r.buf) == 0 {
+				return 0, r.innerErr
+			}
+			out, _ := scrubWithCut(r.buf, r.forms, len(r.buf))
+			r.pending = out
+			r.buf = nil
+			break
+		}
+		tmp := make([]byte, 32<<10)
+		n, err := r.inner.Read(tmp)
+		if n > 0 {
+			r.buf = append(r.buf, tmp[:n]...)
+		}
 		if err != nil {
-			return moejs.Null(), fmt.Errorf("host.http.fetch: %s", scrubSecretValues(err.Error(), scrubSet))
-		}
-		for k, v := range opts.headers {
-			req.Header.Set(k, v)
-		}
-		// Auth injection is host-side only and only for hosts the manifest
-		// allowlists: a request that merely passed checkURL through the
-		// AllowInternal loopback exception must not carry credentials to a
-		// host the plugin never declared.
-		if hostAllowed(c.allowedHosts(), u.Hostname()) {
-			hopBody := applyAuthInjection(m, req, opts.body, secrets)
-			if len(hopBody) > 0 {
-				req.Body = io.NopCloser(bytes.NewReader(hopBody))
-				req.GetBody = func() (io.ReadCloser, error) {
-					return io.NopCloser(bytes.NewReader(hopBody)), nil
-				}
-				req.ContentLength = int64(len(hopBody))
-			} else {
-				req.Body = nil
-				req.ContentLength = 0
-			}
-		}
-		resp, err := c.host.client.Do(req)
-		if err != nil {
-			return moejs.Null(), c.fetchErrScrubbed(err, scrubSet)
-		}
-		if isRedirect(resp.StatusCode) && !opts.manualRedirect {
-			loc := resp.Header.Get("Location")
-			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
-			resp.Body.Close()
-			if loc == "" || hop >= maxRedirects {
-				return moejs.Null(), fmt.Errorf("host.http.fetch: too many redirects")
-			}
-			next, err := u.Parse(loc)
-			if err != nil {
-				return moejs.Null(), fmt.Errorf("host.http.fetch: bad redirect: %s", scrubSecretValues(err.Error(), scrubSet))
-			}
-			urlStr = next.String()
-			if resp.StatusCode == http.StatusSeeOther || resp.StatusCode == http.StatusFound || resp.StatusCode == http.StatusMovedPermanently {
-				// 303 and legacy 301/302 POSTs become GET with no body.
-				if opts.method != http.MethodGet && opts.method != http.MethodHead {
-					opts.method = http.MethodGet
-					opts.body = nil
-				}
-			}
+			r.innerErr = err
 			continue
 		}
-		defer func() { resp.Body.Close() }()
-		data, err := io.ReadAll(io.LimitReader(resp.Body, maxFetchBody+1))
-		if err != nil {
-			return moejs.Null(), c.fetchErrScrubbed(err, scrubSet)
+		if len(r.buf) <= r.maxLen {
+			continue
 		}
-		if len(data) > maxFetchBody {
-			return moejs.Null(), fmt.Errorf("host.http.fetch: response body too large (>%d bytes)", maxFetchBody)
-		}
-		// The upstream can echo the injected credential back in its body:
-		// scrub before the text crosses into plugin code.
-		bodyText := scrubSecretValues(string(data), scrubSet)
-		return c.rt.FromGo(map[string]any{
-			"status":   resp.StatusCode,
-			"headers":  headerMapScrubbed(resp.Header, scrubSet),
-			"body":     bodyText,
-			"bodyText": bodyText,
-		})
+		cut := len(r.buf) - (r.maxLen - 1)
+		out, consumed := scrubWithCut(r.buf, r.forms, cut)
+		r.pending = out
+		r.buf = r.buf[consumed:]
 	}
+	n := copy(p, r.pending)
+	r.pending = r.pending[n:]
+	return n, nil
+}
+
+// scrubWithCut scrubs buf up to raw offset cutRaw (a secret starting
+// before the cut is guaranteed whole inside buf when the caller keeps a
+// maxLen-1 holdback) and reports how many raw bytes it consumed.
+func scrubWithCut(buf []byte, forms []string, cutRaw int) (out []byte, consumed int) {
+	for consumed < cutRaw && consumed < len(buf) {
+		matched := ""
+		for _, form := range forms {
+			if form != "" && len(buf)-consumed >= len(form) && string(buf[consumed:consumed+len(form)]) == form {
+				matched = form
+				break
+			}
+		}
+		if matched != "" {
+			out = append(out, "[redacted]"...)
+			consumed += len(matched)
+		} else {
+			out = append(out, buf[consumed])
+			consumed++
+		}
+	}
+	return out, consumed
 }
 
 // authSecretValues resolves the configured value of every distinct auth

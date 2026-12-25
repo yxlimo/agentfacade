@@ -743,7 +743,7 @@ func billingFromOverrideFields(o overrideFields) *billingShape {
 
 // ── checkRow validation (model-overrides.ts) ──
 
-func checkOverrideRow(position int, row overrideFields, seen map[string]int, bases map[string]string) (overrideFields, error) {
+func checkOverrideRow(position int, row overrideFields, seen map[string]int, bases map[string]string, pluginDialects map[string]bool) (overrideFields, error) {
 	written, _ := row["id"].(string)
 	modelID := strings.TrimSpace(written)
 	if written == "" {
@@ -789,11 +789,18 @@ func checkOverrideRow(position int, row overrideFields, seen map[string]int, bas
 				fmt.Sprintf("entry %d protocol is not text: %v", position, v))
 		}
 		if proto = strings.TrimSpace(proto); proto != "" {
-			if len(bases) == 0 {
+			if len(bases) == 0 && len(pluginDialects) > 0 {
+				// A plugin platform without bases addresses dialects
+				// by key: any known dialect key is honored, unknown
+				// words are refused instead of silently falling back.
+				if !pluginDialects[strings.ToLower(proto)] {
+					return nil, modelErr(codeModelOverrideProtocolInvalid, connect.CodeInvalidArgument,
+						fmt.Sprintf("entry %d protocol %q is not a known dialect", position, proto))
+				}
+			} else if len(bases) == 0 {
 				return nil, modelErr(codeModelOverrideProtocolInvalid, connect.CodeInvalidArgument,
 					fmt.Sprintf("entry %d protocol %q cannot be honored: the platform has no protocol bases", position, proto))
-			}
-			if _, ok := bases[proto]; !ok {
+			} else if _, ok := bases[proto]; !ok {
 				return nil, modelErr(codeModelOverrideProtocolInvalid, connect.CodeInvalidArgument,
 					fmt.Sprintf("entry %d protocol %q is not one of the platform bases", position, proto))
 			}
@@ -2003,23 +2010,29 @@ func (s *service) SetModelOverrides(
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	if !found {
-		if _, ok := s.manifestForPlatform(platformID); !ok {
-			return nil, modelErr(codePlatformNotFound, connect.CodeNotFound,
-				fmt.Sprintf("no platform %s", platformID))
-		}
+	_, manifestFound := s.manifestForPlatform(platformID)
+	if !found && !manifestFound {
+		return nil, modelErr(codePlatformNotFound, connect.CodeNotFound,
+			fmt.Sprintf("no platform %s", platformID))
 	}
-	// A manifest platform has no platform row and therefore no bases, so a
-	// written protocol there is rejected by checkOverrideRow just like a
-	// platform row whose bases are empty
 	bases := map[string]string{}
 	for proto := range plat.Bases {
 		bases[strings.TrimSpace(proto)] = plat.Bases[proto]
 	}
+	// A plugin platform without bases (a manifest-only platform or a
+	// plugin row carrying none) addresses dialects by key: a written
+	// protocol naming a known dialect is honored instead of refused,
+	// while a platform with bases still requires the bases hit below.
+	var pluginDialects map[string]bool
+	if len(bases) == 0 && (plat.PluginID != "" || manifestFound) {
+		pluginDialects = map[string]bool{
+			"responses": true, "chat": true, "anthropic": true, "messages": true, "gemini": true,
+		}
+	}
 	seen := map[string]int{}
 	rows := make([]store.OverrideRow, 0, len(req.Msg.GetOverrides()))
 	for i, msg := range req.Msg.GetOverrides() {
-		cleaned, err := checkOverrideRow(i+1, overrideMessageToRow(msg), seen, bases)
+		cleaned, err := checkOverrideRow(i+1, overrideMessageToRow(msg), seen, bases, pluginDialects)
 		if err != nil {
 			return nil, err
 		}

@@ -84,7 +84,8 @@ export async function run(ctx) {
 const hostUnboundPlugin = `
 export const manifest = { id: "primitivesprobe", api: "^1", allowedHosts: ["127.0.0.1", "localhost"], configFields: [{ key: "CFG_KEY", label: "Cfg", type: "string" }] };
 export async function run(ctx) {
-  const fetched = await host.http.fetch(ctx.url);
+  const resp = await fetch(ctx.url);
+  const fetched = { status: resp.status, body: await resp.text() };
   await host.store.set("k", { v: 1 });
   const stored = await host.store.get("k");
   const cfg = host.config.get("CFG_KEY");

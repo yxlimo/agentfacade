@@ -500,26 +500,26 @@ func TestTestAccountInferencePluginForwardUsesAccountSession(t *testing.T) {
   id: "simtest", api: "^1", version: "1.0.0",
   platforms: [{ kind: "simtest", label: "Sim Test", inferWith: "session", defaultBaseUrl: "http://127.0.0.1:9" }]
 };
-export async function forward(req, emit) {
-  const session = await globalThis.host.store.get("session:provider:" + req.accountId);
+export async function handle(ctx, call) {
+  const accountId = ctx.account && ctx.account.id;
+  const session = await globalThis.host.store.get("session:provider:" + accountId);
   if (!session || session.accessToken !== "session-token-acct-a") {
-    throw new Error("wrong account/session for " + req.accountId);
+    throw new Error("wrong account/session for " + accountId);
   }
-  if (req.model === "sim-fail") {
+  if (call.modelId === "sim-fail") {
     throw new Error("upstream rejected accessToken=session-token-acct-a refresh_token=refresh-token-acct-a");
   }
-  if (req.model !== "sim-model") throw new Error("wrong model " + req.model);
-  if (req.maxTokens > 64) throw new Error("maxTokens too big " + req.maxTokens);
-  const text = req.input && req.input[0] && req.input[0].Parts && req.input[0].Parts[0] && req.input[0].Parts[0].Text;
-  if (text !== "hello sim") throw new Error("wrong prompt " + text);
-  const chat = req.messages && req.messages[0];
+  if (call.modelId !== "sim-model") throw new Error("wrong model " + call.modelId);
+  const body = call.body || {};
+  if ((body.max_tokens || 0) > 64) throw new Error("maxTokens too big " + body.max_tokens);
+  const chat = body.messages && body.messages[0];
   if (!chat || chat.role !== "user" || chat.content !== "hello sim") {
-    throw new Error("missing chat messages " + JSON.stringify(req.messages));
+    throw new Error("missing chat messages " + JSON.stringify(body.messages));
   }
-  emit({ Kind: 1, Text: "sim-pong" });
-  emit({ Kind: 11, Usage: { Input: 5, Output: 2 } });
-  emit({ Kind: 10, Stop: "stop" });
-  return { status: 200 };
+  return new Response(JSON.stringify({
+    choices: [{ message: { role: "assistant", content: "sim-pong" } }],
+    usage: { prompt_tokens: 5, completion_tokens: 2 },
+  }), { status: 200, headers: { "content-type": "application/json" } });
 }
 `
 	if err := os.WriteFile(filepath.Join(plugDir, "index.js"), []byte(pluginSrc), 0o644); err != nil {

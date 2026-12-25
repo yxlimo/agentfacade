@@ -64,7 +64,7 @@ func (s *service) pluginStatusOf(platformID, pluginID string) *adminv1.PluginSta
 	}
 	for _, c := range s.deps.Plugins.CapabilitiesOf(wantID) {
 		switch c {
-		case pluginrt.CapForward:
+		case pluginrt.CapHandle:
 			got["forward"] = true
 		case pluginrt.CapQuota:
 			got["quota"] = true

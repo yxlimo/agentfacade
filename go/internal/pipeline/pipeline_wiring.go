@@ -4,14 +4,13 @@
 // Two additions on top of the static Forward/ForwardStream slice:
 //
 //  1. ForwardViaPlugin / ForwardStreamViaPlugin: decode the client body
-//     to ir.Request, build a plugin request JSON (model / input /
-//     stream / tools / accountRef ...), POST the request re-encoded
-//     for the plugin's upstream dialect to the upstream base the
-//     manifest/target describes, then feed the upstream response body
-//     through pluginrt.CallStream. The plugin's forwardStream hook
-//     translates frames to ir.Events; the host sink here collects them
-//     (non-stream) or passes them through (stream). Non-2xx upstream
-//     replies stay *UpstreamError verbatim, never plugin-fed.
+//     to ir.Request, re-encode it as the plugin dialect's standard
+//     request object, and call the plugin's handle(ctx, call). The
+//     plugin answers with a standard Response; the host decodes its
+//     body by call.dialect (object, event-object stream, or raw byte
+//     stream) into ir.Events for the sink. Declarative queue/upstream
+//     failures ride response headers and normalize through
+//     pluginReplyFailure exactly as the old forward reply did.
 //
 //  2. Catalog: published name -> []routing.Candidate resolved from,
 //     in precedence order, an explicit Published map, enabled store
@@ -24,15 +23,15 @@
 // TS correspondence: TS aggregate routing resolves a published model
 // to (platform, account) targets and calls the platform's forward
 // hook; the Go shapes here are the §5.1 Candidate/Selector engine
-// applied at that same seam. The plugin reqJSON field names
-// (model/input/stream/tools/accountRef) are this slice's forward
-// plugin contract (pluginrt strm.go documents req as "plain JSON
-// data"); no forward plugin exists in plugins/ yet, so the first
-// real one is written against this shape.
+// applied at that same seam. The plugin call body is the standard
+// dialect request object for call.dialect (pluginrt handle.go documents
+// the call shape); no in-tree plugin exports handle yet, so the first
+// migrated one is written against this shape.
 
 package pipeline
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -106,16 +105,12 @@ func (p *Pipe) execSearch(ctx context.Context, req *ir.Request) (ir.Event, error
 // PluginHost is the slice of *pluginrt.Host the plugin forward path
 // needs. *pluginrt.Host satisfies it directly.
 type PluginHost interface {
-	CallStream(ctx context.Context, pluginID string, reqJSON []byte, body io.Reader, sink func(ir.Event) error) error
-	// CallForward runs the plugin's whole-request forward surface
-	// (the plugin fetches upstream itself); ErrHookMissing when
-	// the plugin exports no forward.
-	CallForward(ctx context.Context, pluginID string, reqJSON []byte, sink func(ir.Event) error) (int, error)
-	// CallForwardResult is CallForward plus the complete return reply
-	// (status, queued, upstreamError facts).
-	CallForwardResult(ctx context.Context, pluginID string, reqJSON []byte, sink func(ir.Event) error) (pluginrt.ForwardResult, error)
+	// CallHandle runs the plugin's handle(ctx, call) hook and returns its
+	// standard Response in host-decoded body form; ErrHookMissing when
+	// the plugin exports no handle.
+	CallHandle(ctx context.Context, pluginID string, call pluginrt.HandleCall) (*pluginrt.HandleResult, error)
 	// HasHook probes a plugin's static export list without
-	// running anything (forward-existence decides UsePlugin).
+	// running anything (handle-existence decides UsePlugin).
 	HasHook(pluginID, hook string) bool
 	List() []pluginrt.Plugin
 }
@@ -226,24 +221,23 @@ type Target struct {
 // UsePlugin reports whether this target should take the plugin
 // path with the given host: a named plugin, a host to run it, the
 // plugin actually registered on that host, AND the plugin exports
-// the forward hook. A platform row whose PluginID has no registered
+// the handle hook. A platform row whose PluginID has no registered
 // plugin (a no-plugin platform) must NOT take the plugin path — it
 // would fail plugin-not-found where the static forward could serve
 // it (GAP-1). Registration is probe-only (host.List), so this stays
 // cheap enough to ask per attempt.
 //
-// The forward-hook leg is what keeps a QUOTA-only plugin (one that
-// exports quotaProbe/loginFlow but never forward — e.g. opencode-go)
-// from taking over inference requests: ForwardViaPlugin would fetch
-// the upstream through the plugin face against a path the plugin
-// never rewrites, and the upstream's 404 passes through verbatim.
-// Only a plugin that owns whole requests (the forward export) may
+// The handle-hook leg is what keeps a QUOTA-only plugin (one that
+// exports quotaProbe/loginFlow but never handle — e.g. opencode-go)
+// from taking over inference requests: ForwardViaPlugin would invoke
+// a quota-only plugin as if it owned whole requests.
+// Only a plugin that owns whole requests (the handle export) may
 // sit in front of an inference request; a quota plugin's job ends at
 // the probe surface.
 //
 // A registered-but-off plugin is not selected either (design §2.5):
 // the selector skips the target outright instead of picking it and
-// failing inside CallForward. The registry state is the same answer
+// failing inside CallHandle. The registry state is the same answer
 // the plugin table gives (Host construction and SetPluginState keep
 // them in step), so one check serves both.
 func (t Target) UsePlugin(host PluginHost) bool {
@@ -252,7 +246,7 @@ func (t Target) UsePlugin(host PluginHost) bool {
 	}
 	for _, pl := range host.List() {
 		if pl.Manifest.ID == t.PluginID {
-			return pl.State != pluginrt.StateOff && host.HasHook(t.PluginID, "forward")
+			return pl.State != pluginrt.StateOff && host.HasHook(t.PluginID, "handle")
 		}
 	}
 	return false
@@ -1330,7 +1324,7 @@ func (c *Catalog) targetForProviderWithOverrides(ctx context.Context, r store.Pr
 	return t
 }
 
-// pluginIDOf resolves the forward plugin for one account row: the
+// pluginIDOf resolves the handle plugin for one account row: the
 // platform row's owning plugin first (one plugin can back several
 // rows through different entries), then the legacy platform-id-as-
 // plugin-id shape for rows built before plugin_id existed.
@@ -1338,10 +1332,10 @@ func (c *Catalog) pluginIDOf(r store.ProviderRow) string {
 	if c == nil || c.Hooks == nil {
 		return ""
 	}
-	if r.PluginID != "" && c.Hooks.HasHook(r.PluginID, "forward") {
+	if r.PluginID != "" && c.Hooks.HasHook(r.PluginID, "handle") {
 		return r.PluginID
 	}
-	if c.Hooks.HasHook(r.Platform, "forward") {
+	if c.Hooks.HasHook(r.Platform, "handle") {
 		return r.Platform
 	}
 	return ""
@@ -1558,88 +1552,39 @@ func (p *Pipe) pluginManifest(pluginID string) *pluginrt.Manifest {
 	return nil
 }
 
-// pluginRequestJSON is the req handed to forwardStream on every
-// frame: plain JSON data per pluginrt's contract. model/input/
-// stream/tools/accountRef are the fixed keys; the rest rides along
-// for plugins that need it.
-func pluginRequestJSON(ctx context.Context, req *ir.Request, clientDialect, upstreamDialect dialect.Dialect, pluginID, accountRef string, resolver HostCatalogModel) ([]byte, error) {
-	payload := map[string]any{
-		"model":           req.Model,
-		"input":           req.Messages,
-		"stream":          req.Stream,
-		"tools":           req.Tools,
-		"accountRef":      accountRef,
-		"accountId":       accountRef,
-		"pluginID":        pluginID,
-		"system":          req.System,
-		"maxTokens":       req.MaxTokens,
-		"clientDialect":   string(clientDialect),
-		"upstreamDialect": string(upstreamDialect),
-	}
-	if resolver != nil {
-		raw, maxOutput := resolver(ctx, pluginID, accountRef, req.Model)
-		if len(raw) > 0 {
-			payload["catalogModel"] = raw
-		}
-		if maxOutput != nil {
-			payload["catalogMaxOutput"] = *maxOutput
-		}
-	}
-	// messages is the chat-normalized wire shape for plugins whose forward
-	// builders expect messages/tools rather than the IR input cell (minimax,
-	// qoder, zcode, workbuddy all consume req.messages). System stays in the
-	// top-level "system" key — Anthropic-style messages only allow user and
-	// assistant roles, and each plugin adds its own system segment.
-	if messages, err := pluginChatMessages(req); err == nil && len(messages) > 0 && string(messages) != "null" {
-		payload["messages"] = messages
-	}
-	if req.Temp != nil {
-		payload["temperature"] = *req.Temp
-	}
-	if req.TopP != nil {
-		payload["topP"] = *req.TopP
-	}
-	if len(req.Stop) > 0 {
-		payload["stop"] = req.Stop
-	}
-	b, err := json.Marshal(payload)
+// buildPluginCallBody renders req in the plugin dialect's standard
+// request shape and stamps modelID into body.model, so call.modelId and
+// call.body.model always agree — both are the platform-registered model
+// id (after the target's UpstreamModel rewrite when the target carries
+// one). The client dialect's own body is decoded to ir.Request by the
+// caller and re-encoded here, so a chat client can drive a responses
+// plugin and vice versa.
+func buildPluginCallBody(req *ir.Request, callDialect dialect.Dialect, modelID string) ([]byte, error) {
+	enc := dialect.NewEncoder(callDialect)
+	raw, _, err := enc.EncodeRequest(req)
 	if err != nil {
-		return nil, fmt.Errorf("pipeline: plugin %q request: %w", pluginID, err)
+		return nil, fmt.Errorf("pipeline: encode %s plugin request: %w", callDialect, err)
 	}
-	return b, nil
+	if modelID == "" {
+		return raw, nil
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
+		return nil, fmt.Errorf("pipeline: encode %s plugin request: body is not a JSON object", callDialect)
+	}
+	modelRaw, err := json.Marshal(modelID)
+	if err != nil {
+		return nil, fmt.Errorf("pipeline: encode %s plugin request: model: %w", callDialect, err)
+	}
+	obj["model"] = modelRaw
+	out, err := json.Marshal(obj)
+	if err != nil {
+		return nil, fmt.Errorf("pipeline: encode %s plugin request: %w", callDialect, err)
+	}
+	return out, nil
 }
 
-// pluginChatMessages renders the request messages through the chat encoder
-// and returns the wire messages array (without system/developer turns; the
-// caller carries system separately).
-func pluginChatMessages(req *ir.Request) (json.RawMessage, error) {
-	cp := *req
-	cp.System = ""
-	cp.Messages = nil
-	for _, m := range req.Messages {
-		role := strings.ToLower(strings.TrimSpace(m.Role))
-		if role == "system" || role == "developer" {
-			continue
-		}
-		cp.Messages = append(cp.Messages, m)
-	}
-	if len(cp.Messages) == 0 {
-		return nil, nil
-	}
-	body, _, err := dialect.NewEncoder(dialect.DialectChat).EncodeRequest(&cp)
-	if err != nil {
-		return nil, err
-	}
-	var parsed struct {
-		Messages json.RawMessage `json:"messages"`
-	}
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		return nil, err
-	}
-	return parsed.Messages, nil
-}
-
-// pluginUpstream resolves the host-side fetch target for one plugin
+// pluginUpstream resolves the host-side routing facts for one plugin
 // call: ctx target first, then the manifest (kind -> dialect,
 // defaultBaseUrl -> base), then Pipe.Upstream's base as the env
 // fallback. Dialect defaults to chat (the openai-compat default).
@@ -1662,6 +1607,11 @@ func (p *Pipe) pluginUpstream(ctx context.Context, pluginID string) Upstream {
 				}
 			}
 		}
+		if up.Dialect == "" {
+			if d := m.DialectForKind(tgt.PlatformKind); d != "" {
+				up.Dialect = dialect.Dialect(d)
+			}
+		}
 	}
 	if up.Base == "" {
 		up.Base = p.Upstream.Base
@@ -1681,38 +1631,121 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
-// pluginFetch builds and sends the host-side upstream request for
-// one plugin call, returning the live response. Non-2xx stays
-// *UpstreamError verbatim (the plugin never sees error bodies as
-// frames — same discipline as Forward).
-func (p *Pipe) pluginFetch(ctx context.Context, req *ir.Request, up Upstream, pluginID string) (*http.Response, error) {
-	enc := dialect.NewEncoder(up.Dialect)
-	upBody, _, err := enc.EncodeRequest(req)
-	if err != nil {
-		return nil, fmt.Errorf("pipeline: plugin %q encode %s request: %w", pluginID, up.Dialect, err)
+// errHandleDecode marks a handle reply body that could not be decoded
+// in call.dialect, so the forward paths can preserve a non-2xx reply
+// status as *UpstreamError instead of a bare decode failure. Sink
+// errors (client gone) never carry the mark.
+var errHandleDecode = errors.New("pipeline: handle reply decode")
+
+// decodeHandleResult pumps one handle reply's body into events by kind
+// and dialects, then applies the declarative-failure classification
+// (pluginReplyFailure) exactly where the old forward reply put it:
+// after the plugin's own events.
+func decodeHandleResult(res *pluginrt.HandleResult, callDialect dialect.Dialect, sink func(ir.Event) error) ([]ir.ConversionDiagnostic, error) {
+	var diags []ir.ConversionDiagnostic
+	dec := dialect.NewDecoder(callDialect)
+	switch res.Kind {
+	case pluginrt.BodyEmpty:
+		// No body, no events. The declarative-failure tail below can
+		// still classify a queued/upstreamError reply.
+	case pluginrt.BodyObject:
+		data, err := io.ReadAll(res.Body)
+		if err != nil {
+			return diags, fmt.Errorf("%w: %v", errHandleDecode, err)
+		}
+		if len(bytes.TrimSpace(data)) > 0 {
+			evs, dg, derr := dec.DecodeResponse(data)
+			diags = append(diags, dg...)
+			if derr != nil {
+				return diags, fmt.Errorf("%w: %v", errHandleDecode, derr)
+			}
+			for _, ev := range evs {
+				if err := sink(ev); err != nil {
+					return diags, err
+				}
+			}
+		}
+	case pluginrt.BodyBytes:
+		// A byte body whose first non-space byte opens a JSON value is
+		// a whole response object that arrived as text (Response.json
+		// and JSON.stringify replies take this shape); anything else
+		// is a raw dialect stream (SSE) decoded chunk by chunk. The
+		// peek preserves the stream path's first-chunk latency.
+		br := bufio.NewReader(res.Body)
+		first := byte(0)
+		for {
+			peek, perr := br.Peek(1)
+			if perr != nil || len(peek) == 0 {
+				break
+			}
+			if peek[0] == ' ' || peek[0] == '\t' || peek[0] == '\r' || peek[0] == '\n' {
+				_, _ = br.Discard(1)
+				continue
+			}
+			first = peek[0]
+			break
+		}
+		if first == '{' || first == '[' {
+			data, err := io.ReadAll(br)
+			if err != nil {
+				return diags, fmt.Errorf("%w: %v", errHandleDecode, err)
+			}
+			if len(bytes.TrimSpace(data)) > 0 {
+				evs, dg, derr := dec.DecodeResponse(data)
+				diags = append(diags, dg...)
+				if derr != nil {
+					return diags, fmt.Errorf("%w: %v", errHandleDecode, derr)
+				}
+				for _, ev := range evs {
+					if err := sink(ev); err != nil {
+						return diags, err
+					}
+				}
+			}
+			break
+		}
+		var sinkErr error
+		err := dec.DecodeStream(br, func(ev ir.Event) error {
+			if err := sink(ev); err != nil {
+				sinkErr = err
+				return err
+			}
+			return nil
+		})
+		if err != nil {
+			if sinkErr != nil {
+				return diags, sinkErr
+			}
+			return diags, fmt.Errorf("%w: %v", errHandleDecode, err)
+		}
+	case pluginrt.BodyEvents:
+		scanner := bufio.NewScanner(res.Body)
+		scanner.Buffer(make([]byte, 0, 64<<10), 8<<20)
+		for scanner.Scan() {
+			line := bytes.TrimSpace(scanner.Bytes())
+			if len(line) == 0 {
+				continue
+			}
+			var ev ir.Event
+			if err := json.Unmarshal(line, &ev); err != nil {
+				return diags, fmt.Errorf("%w: event object: %v", errHandleDecode, err)
+			}
+			if err := sink(ev); err != nil {
+				return diags, err
+			}
+		}
+		if err := scanner.Err(); err != nil {
+			return diags, fmt.Errorf("%w: %v", errHandleDecode, err)
+		}
+	default:
+		return diags, fmt.Errorf("%w: unknown body kind %q", errHandleDecode, res.Kind)
 	}
-	url, err := up.targetURL(ctx, req.Stream)
-	if err != nil {
-		return nil, fmt.Errorf("pipeline: plugin %q: %w", pluginID, err)
+	if ev, failed := pluginReplyFailure(res.Forward); failed {
+		if err := sink(ev); err != nil {
+			return diags, err
+		}
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(string(upBody)))
-	if err != nil {
-		return nil, fmt.Errorf("pipeline: plugin %q build upstream request: %w", pluginID, err)
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Accept", "application/json")
-	if up.APIKey != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+up.APIKey)
-	}
-	resp, err := p.doUpstream(ctx, up, httpReq)
-	if err != nil {
-		return nil, fmt.Errorf("pipeline: plugin %q POST %s: %w", pluginID, up.Dialect, err)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		defer resp.Body.Close()
-		return nil, readUpstreamError(resp)
-	}
-	return resp, nil
+	return diags, nil
 }
 
 // pluginReplyFailure turns a forward hook's declarative failure reply into
@@ -1734,12 +1767,11 @@ func pluginReplyFailure(res pluginrt.ForwardResult) (ir.Event, bool) {
 	return ir.Event{}, false
 }
 
-// ForwardViaPlugin is the non-streaming plugin path: decode ->
-// plugin reqJSON -> a forward-exporting plugin self-fetches the
-// whole request (GAP-1); without a forward export the host
-// fetches the upstream body and CallStream translates frames to
-// events (collected). status is the upstream HTTP status (200 on
-// success); a non-2xx fetch is *UpstreamError.
+// ForwardViaPlugin is the non-streaming plugin path: decode the client
+// body, re-encode it in the plugin dialect, call handle(ctx, call), and
+// decode the standard Response body back to events (collected). status
+// is the plugin reply's HTTP status; a non-2xx reply whose body does
+// not decode in call.dialect stays *UpstreamError with that status.
 func (p *Pipe) ForwardViaPlugin(ctx context.Context, clientDialect dialect.Dialect, body []byte, pluginID string, accountRef string) (status int, events []ir.Event, diags []ir.ConversionDiagnostic, err error) {
 	if p.Host == nil {
 		return 0, nil, nil, fmt.Errorf("pipeline: no plugin host configured (plugin %q)", pluginID)
@@ -1756,12 +1788,9 @@ func (p *Pipe) ForwardViaPlugin(ctx context.Context, clientDialect dialect.Diale
 	if up.UpstreamModel != "" && req != nil {
 		req.Model = up.UpstreamModel
 	}
-	if strings.TrimSpace(up.Base) == "" {
-		return 0, nil, diags, fmt.Errorf("pipeline: plugin %q: %w (manifest defaultBaseUrl, routing target and FACADE_UPSTREAM_BASE all empty)", pluginID, errNoUpstream)
-	}
 	// Hosted-tool intercept (same seam as the static path): a hit runs
-	// Exec, splices the result into the req handed to the plugin fetch,
-	// and merges the synthesized KSearch ahead of the plugin events.
+	// Exec, splices the result into the req handed to the plugin, and
+	// merges the synthesized KSearch ahead of the plugin events.
 	if p.searcher() != nil && toolsearch.ShouldIntercept(req, toolsearch.TargetCap{NativeHosted: nativeHostedOf(up.Dialect)}) {
 		synth, serr := p.execSearch(ctx, req)
 		if serr != nil {
@@ -1770,55 +1799,44 @@ func (p *Pipe) ForwardViaPlugin(ctx context.Context, clientDialect dialect.Diale
 		req = spliceSearchResult(req, synth)
 		events = append(events, synth)
 	}
-	reqJSON, err := pluginRequestJSON(ctx, req, clientDialect, up.Dialect, pluginID, accountRef, p.CatalogModel)
-	if err != nil {
-		return 0, nil, diags, err
-	}
 	if tgt, ok := targetFromContext(ctx); ok && tgt.PlatformDisabled {
 		return 0, nil, diags, fmt.Errorf("pipeline: platform %q is disabled", tgt.PlatformID)
 	}
-	callCtx := pluginrt.WithCall(ctx, pluginrt.CallContext{Account: &pluginrt.AccountRef{ID: accountRef}, Platform: platformContextOfTarget(ctx)})
-	// GAP-1 forward-first: a plugin that exports forward owns the
-	// whole request (its own path/headers/session/system rewrite,
-	// fetched through host.http.fetch) — the plugin-face equivalent
-	// of TS calling the platform's forward hook. Host-fetch +
-	// forwardStream frames only run for plugins with no forward
-	// export; ErrHookMissing from CallForward is the same verdict
-	// reached by execution, kept as the race-free fallback.
-	if p.Host.HasHook(pluginID, "forward") {
-		fwdSink := func(ev ir.Event) error { events = append(events, ev); return nil }
-		fres, ferr := p.Host.CallForwardResult(callCtx, pluginID, reqJSON, fwdSink)
-		if ferr == nil {
-			if ev, failed := pluginReplyFailure(fres); failed {
-				events = append(events, ev)
-			}
-			return fres.Status, events, diags, nil
-		}
-		if !errors.Is(ferr, pluginrt.ErrHookMissing) {
-			return fres.Status, nil, diags, fmt.Errorf("pipeline: plugin %q forward: %w", pluginID, ferr)
-		}
-		// Export vanished between probe and call (reload): fall
-		// through to the frame surface below.
-	}
-	resp, err := p.pluginFetch(ctx, req, up, pluginID)
+	callBody, err := buildPluginCallBody(req, up.Dialect, req.Model)
 	if err != nil {
-		if cue, ok := errors.AsType[*UpstreamError](err); ok {
-			return cue.Status, nil, diags, err
-		}
-		return 0, nil, diags, err
+		return 0, nil, diags, fmt.Errorf("pipeline: plugin %q: %w", pluginID, err)
 	}
-	defer resp.Body.Close()
+	callCtx := pluginrt.WithCall(ctx, pluginrt.CallContext{Account: &pluginrt.AccountRef{ID: accountRef}, Platform: platformContextOfTarget(ctx)})
+	res, herr := p.Host.CallHandle(callCtx, pluginID, pluginrt.HandleCall{
+		ModelID: req.Model,
+		Dialect: string(up.Dialect),
+		Body:    callBody,
+	})
+	if herr != nil {
+		return 0, nil, diags, fmt.Errorf("pipeline: plugin %q handle: %w", pluginID, herr)
+	}
+	defer func() { _ = res.Close() }()
 	sink := func(ev ir.Event) error { events = append(events, ev); return nil }
-	if err := p.Host.CallStream(callCtx, pluginID, reqJSON, resp.Body, sink); err != nil {
-		return resp.StatusCode, nil, diags, fmt.Errorf("pipeline: plugin %q forward: %w", pluginID, err)
+	d2, derr := decodeHandleResult(res, up.Dialect, sink)
+	diags = append(diags, d2...)
+	if derr != nil {
+		if errors.Is(derr, errHandleDecode) {
+			if res.Status >= 300 {
+				return res.Status, nil, diags, &UpstreamError{Status: res.Status}
+			}
+			return res.Status, nil, diags, fmt.Errorf("pipeline: plugin %q handle: %w", pluginID, derr)
+		}
+		return res.Status, nil, diags, derr
 	}
-	return resp.StatusCode, events, diags, nil
+	return res.Status, events, diags, nil
 }
 
-// ForwardStreamViaPlugin is the streaming plugin path: same fetch
-// as ForwardViaPlugin, but the plugin's emitted events go straight
-// to sink as they arrive. A sink error stops the stream and is
-// returned verbatim (via pluginrt's fatal recording).
+// ForwardStreamViaPlugin is the streaming plugin path: same handle
+// call as ForwardViaPlugin, but the plugin's decoded events go
+// straight to sink as they arrive (the host pumps the reply body
+// pull-style, so the first chunk reaches sink as early as the plugin
+// produces it). A sink error stops the stream and is returned
+// verbatim.
 func (p *Pipe) ForwardStreamViaPlugin(ctx context.Context, clientDialect dialect.Dialect, body []byte, pluginID string, accountRef string, sink func(ir.Event) error) (status int, diags []ir.ConversionDiagnostic, err error) {
 	if sink == nil {
 		return 0, nil, fmt.Errorf("pipeline: nil sink")
@@ -1838,12 +1856,9 @@ func (p *Pipe) ForwardStreamViaPlugin(ctx context.Context, clientDialect dialect
 	if up.UpstreamModel != "" && req != nil {
 		req.Model = up.UpstreamModel
 	}
-	if strings.TrimSpace(up.Base) == "" {
-		return 0, diags, fmt.Errorf("pipeline: plugin %q: %w (manifest defaultBaseUrl, routing target and FACADE_UPSTREAM_BASE all empty)", pluginID, errNoUpstream)
-	}
 	// Hosted-tool intercept (same seam as the static path): a hit runs
 	// Exec and sinks the synthesized KSearch before the plugin's own
-	// events; the spliced req rides pluginFetch.
+	// events; the spliced req rides the handle call body.
 	var synth *ir.Event
 	if p.searcher() != nil && toolsearch.ShouldIntercept(req, toolsearch.TargetCap{NativeHosted: nativeHostedOf(up.Dialect)}) {
 		ev, serr := p.execSearch(ctx, req)
@@ -1853,57 +1868,40 @@ func (p *Pipe) ForwardStreamViaPlugin(ctx context.Context, clientDialect dialect
 		synth = &ev
 		req = spliceSearchResult(req, ev)
 	}
-	reqJSON, err := pluginRequestJSON(ctx, req, clientDialect, up.Dialect, pluginID, accountRef, p.CatalogModel)
-	if err != nil {
-		return 0, diags, err
-	}
 	if tgt, ok := targetFromContext(ctx); ok && tgt.PlatformDisabled {
 		return 0, diags, fmt.Errorf("pipeline: platform %q is disabled", tgt.PlatformID)
 	}
-	callCtx := pluginrt.WithCall(ctx, pluginrt.CallContext{Account: &pluginrt.AccountRef{ID: accountRef}, Platform: platformContextOfTarget(ctx)})
-	// GAP-1 forward-first (streaming sibling of ForwardViaPlugin):
-	// a forward-exporting plugin self-fetches and emits events
-	// live; the synthesized KSearch (if any) still leads.
-	if p.Host.HasHook(pluginID, "forward") {
-		if synth != nil {
-			if err := sink(*synth); err != nil {
-				return 0, diags, err
-			}
-		}
-		fres, ferr := p.Host.CallForwardResult(callCtx, pluginID, reqJSON, sink)
-		if ferr == nil {
-			if ev, failed := pluginReplyFailure(fres); failed {
-				if serr := sink(ev); serr != nil {
-					return fres.Status, diags, serr
-				}
-			}
-			return fres.Status, diags, nil
-		}
-		if !errors.Is(ferr, pluginrt.ErrHookMissing) {
-			return fres.Status, diags, fmt.Errorf("pipeline: plugin %q forward: %w", pluginID, ferr)
-		}
-		// Export vanished between probe and call (reload): fall
-		// through to the frame surface below. The synth was
-		// already sunk above; do not sink it twice.
-		synth = nil
-	}
-	resp, err := p.pluginFetch(ctx, req, up, pluginID)
+	callBody, err := buildPluginCallBody(req, up.Dialect, req.Model)
 	if err != nil {
-		if cue, ok := errors.AsType[*UpstreamError](err); ok {
-			return cue.Status, diags, err
-		}
-		return 0, diags, err
+		return 0, diags, fmt.Errorf("pipeline: plugin %q: %w", pluginID, err)
 	}
-	defer resp.Body.Close()
+	callCtx := pluginrt.WithCall(ctx, pluginrt.CallContext{Account: &pluginrt.AccountRef{ID: accountRef}, Platform: platformContextOfTarget(ctx)})
+	res, herr := p.Host.CallHandle(callCtx, pluginID, pluginrt.HandleCall{
+		ModelID: req.Model,
+		Dialect: string(up.Dialect),
+		Body:    callBody,
+	})
+	if herr != nil {
+		return 0, diags, fmt.Errorf("pipeline: plugin %q handle: %w", pluginID, herr)
+	}
+	defer func() { _ = res.Close() }()
 	if synth != nil {
 		if err := sink(*synth); err != nil {
-			return resp.StatusCode, diags, err
+			return res.Status, diags, err
 		}
 	}
-	if err := p.Host.CallStream(callCtx, pluginID, reqJSON, resp.Body, sink); err != nil {
-		return resp.StatusCode, diags, fmt.Errorf("pipeline: plugin %q forwardStream: %w", pluginID, err)
+	d2, derr := decodeHandleResult(res, up.Dialect, sink)
+	diags = append(diags, d2...)
+	if derr != nil {
+		if errors.Is(derr, errHandleDecode) {
+			if res.Status >= 300 {
+				return res.Status, diags, &UpstreamError{Status: res.Status}
+			}
+			return res.Status, diags, fmt.Errorf("pipeline: plugin %q handle: %w", pluginID, derr)
+		}
+		return res.Status, diags, derr
 	}
-	return resp.StatusCode, diags, nil
+	return res.Status, diags, nil
 }
 
 // ── Hosted-tool interception wiring (plan §5.1 dual mode) ────────────

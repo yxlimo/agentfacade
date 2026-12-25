@@ -41,7 +41,6 @@ import (
 	"sync"
 	"time"
 
-	"agentfacade/internal/ir"
 	"agentfacade/internal/pluginrt"
 )
 
@@ -193,8 +192,8 @@ func (s *session) dispatch(method string, params json.RawMessage) (any, *rpcErro
 		return s.load(params)
 	case "call":
 		return s.call(params)
-	case "callStream":
-		return s.callStream(params)
+	case "callHandle":
+		return s.callHandle(params)
 	case "store.get":
 		return s.storeGet(params)
 	case "store.set":
@@ -447,22 +446,30 @@ func rawArg(raw json.RawMessage) any {
 	return raw
 }
 
-type callStreamParams struct {
+type callHandleParams struct {
 	PluginID  string          `json:"pluginId"`
 	AccountID string          `json:"accountId"`
 	Platform  *platformWire   `json:"platform"`
+	ModelID   string          `json:"modelId"`
+	Dialect   string          `json:"dialect"`
 	Req       json.RawMessage `json:"req"`
-	Body      string          `json:"body"`
 }
 
-type callStreamResult struct {
-	Events []ir.Event `json:"events"`
+type callHandleResult struct {
+	Status  int               `json:"status"`
+	Headers map[string]string `json:"headers"`
+	Body    string            `json:"body"`
 }
 
-func (s *session) callStream(raw json.RawMessage) (any, *rpcError) {
-	var p callStreamParams
+// callHandle drives the plugin's handle(ctx, call) hook. req is the call
+// body (the standard dialect request object; a JSON string form is
+// unwrapped the way the old callStream req accepted one). The reply is
+// returned as status + headers + body text — dialect decoding stays the
+// caller's job, exactly as the pipeline does it in production.
+func (s *session) callHandle(raw json.RawMessage) (any, *rpcError) {
+	var p callHandleParams
 	if err := decodeParams(raw, &p); err != nil {
-		return nil, invalidParams("callStream: %v", err)
+		return nil, invalidParams("callHandle: %v", err)
 	}
 	pluginID, rerr := s.resolvePlugin(p.PluginID)
 	if rerr != nil {
@@ -474,15 +481,28 @@ func (s *session) callStream(raw json.RawMessage) (any, *rpcError) {
 		if trimmedReq[0] == '"' {
 			var inner string
 			if jerr := json.Unmarshal(trimmedReq, &inner); jerr != nil {
-				return nil, invalidParams("callStream: params.req string: %v", jerr)
+				return nil, invalidParams("callHandle: params.req string: %v", jerr)
 			}
 			reqBytes = []byte(inner)
 		} else {
 			reqBytes = trimmedReq
 		}
 		if len(reqBytes) > 0 && !json.Valid(reqBytes) {
-			return nil, invalidParams("callStream: params.req is not valid JSON")
+			return nil, invalidParams("callHandle: params.req is not valid JSON")
 		}
+	}
+	modelID := p.ModelID
+	if modelID == "" && len(reqBytes) > 0 {
+		var obj struct {
+			Model string `json:"model"`
+		}
+		if err := json.Unmarshal(reqBytes, &obj); err == nil {
+			modelID = obj.Model
+		}
+	}
+	dialectName := p.Dialect
+	if dialectName == "" {
+		dialectName = "chat"
 	}
 	ctx := context.Background()
 	if pc := p.Platform.platformContext(); pc != nil {
@@ -494,15 +514,20 @@ func (s *session) callStream(raw json.RawMessage) (any, *rpcError) {
 	} else if p.AccountID != "" {
 		ctx = pluginrt.WithAccount(ctx, p.AccountID)
 	}
-	events := []ir.Event{}
-	err := s.host.CallStream(ctx, pluginID, reqBytes, strings.NewReader(p.Body), func(ev ir.Event) error {
-		events = append(events, ev)
-		return nil
+	res, err := s.host.CallHandle(ctx, pluginID, pluginrt.HandleCall{
+		ModelID: modelID,
+		Dialect: dialectName,
+		Body:    reqBytes,
 	})
 	if err != nil {
-		return nil, &rpcError{Code: "stream_error", Message: err.Error()}
+		return nil, &rpcError{Code: "handle_error", Message: err.Error()}
 	}
-	return callStreamResult{Events: events}, nil
+	defer func() { _ = res.Close() }()
+	bodyBytes, rerr2 := io.ReadAll(res.Body)
+	if rerr2 != nil {
+		return nil, &rpcError{Code: "handle_error", Message: rerr2.Error()}
+	}
+	return callHandleResult{Status: res.Status, Headers: res.Headers, Body: string(bodyBytes)}, nil
 }
 
 // --- store / config / clock / logs ---

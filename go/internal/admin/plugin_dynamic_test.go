@@ -66,7 +66,7 @@ func newDynamicTestService(t *testing.T) (*service, *store.Store, staticPluginLi
 			State: pluginrt.StateActive,
 		}},
 		caps: map[string][]pluginrt.Capability{
-			"git-demo": {pluginrt.CapForward, pluginrt.CapLogin},
+			"git-demo": {pluginrt.CapHandle, pluginrt.CapLogin},
 		},
 	}
 	return &service{deps: Server{Providers: st, Plugins: lister}}, st, lister

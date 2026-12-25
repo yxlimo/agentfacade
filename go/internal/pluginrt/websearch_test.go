@@ -374,9 +374,11 @@ func TestHostHTTPFetchInjectsDeclaredAuthReal(t *testing.T) {
 	src := strings.Replace(`
 		export async function probe() {
 			const base = "http://127.0.0.1:__PORT__";
-			const found = await bound.http.fetch(base + "/echo?q=1", { method: "GET", headers: { "x-api-key": "plugin-wrong", "x-keep": "yes" } });
-			const posted = await bound.http.fetch(base + "/submit?mode=x", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ q: 1, api_key: "plugin-wrong" }) });
-			return { echoBody: found.body, submitBody: posted.body };
+			const foundResp = await fetch(base + "/echo?q=1", { method: "GET", headers: { "x-api-key": "plugin-wrong", "x-keep": "yes" } });
+			const foundBody = await foundResp.text();
+			const postedResp = await fetch(base + "/submit?mode=x", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ q: 1, api_key: "plugin-wrong" }) });
+			const postedBody = await postedResp.text();
+			return { echoBody: foundBody, submitBody: postedBody };
 		}
 	`, "__PORT__", port, 1)
 	h := webSearchTestHost(t, map[string]string{
@@ -447,8 +449,8 @@ func TestHostHTTPFetchNoInjectionOutsideAllowedHosts(t *testing.T) {
 	headerSecret := "sk-header-TESTONLY" // privacy:allow synthetic test secret
 	src := strings.Replace(`
 		export async function probe() {
-			const found = await bound.http.fetch("http://127.0.0.1:__PORT__/echo", { method: "GET", headers: { "x-api-key": "plugin-own" } });
-			return { body: found.body };
+			const foundResp = await fetch("http://127.0.0.1:__PORT__/echo", { method: "GET", headers: { "x-api-key": "plugin-own" } });
+			return { body: await foundResp.text() };
 		}
 	`, "__PORT__", port, 1)
 	// allowedHosts deliberately excludes 127.0.0.1: SSRF still permits the

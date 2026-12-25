@@ -555,6 +555,20 @@ func legacyDialectProtocol(kind string) (string, bool) {
 	return "", false
 }
 
+// dialectKeyOf reports whether word names a wire dialect key (a bases
+// key or a manifest platform dialect), normalized to lowercase with the
+// "messages" spelling folded onto its protocol word. Plugin platforms
+// without bases address dialects by these keys directly.
+func dialectKeyOf(word string) (string, bool) {
+	switch w := strings.ToLower(strings.TrimSpace(word)); w {
+	case "chat", "responses", "anthropic", "gemini":
+		return w, true
+	case "messages":
+		return "messages", true
+	}
+	return "", false
+}
+
 // ProtocolDialect maps a protocol key (a bases key) onto the wire dialect
 // word the pipeline speaks. Unknown keys ride the chat surface, which is
 // the historical default for every unrecognized kind word.
@@ -620,16 +634,35 @@ type ResolvedProtocol struct {
 // a model override protocol that exists in bases wins, a stale override
 // falls back to the platform default, and rows without bases keep their
 // legacy base_url + kind dialect so pre-decoupling rows keep serving.
+// Plugin rows (PluginID set) without bases are the exception: a known
+// dialect key in the override or the default resolves directly at the
+// row base, because manifest platforms declare dialects, not bases.
 func ResolvePlatformProtocol(p PlatformRow, overrideProtocol string) (ResolvedProtocol, error) {
 	bases := p.Bases
 	if want := strings.TrimSpace(overrideProtocol); want != "" {
 		if url, ok := bases[want]; ok {
 			return ResolvedProtocol{Protocol: want, BaseURL: url, Dialect: ProtocolDialect(want)}, nil
 		}
+		// A plugin platform without bases addresses dialects by key: a
+		// known dialect key override resolves at the row base instead
+		// of falling through to the platform default.
+		if len(bases) == 0 && p.PluginID != "" {
+			if key, known := dialectKeyOf(want); known {
+				return ResolvedProtocol{Protocol: key, BaseURL: p.BaseURL, Dialect: ProtocolDialect(key)}, nil
+			}
+		}
 	}
 	if def := strings.TrimSpace(p.DefaultProtocol); def != "" {
 		if url, ok := bases[def]; ok {
 			return ResolvedProtocol{Protocol: def, BaseURL: url, Dialect: ProtocolDialect(def)}, nil
+		}
+		// Same dialect-key path for the platform default: a plugin row
+		// stamped with its manifest dialect (no bases) resolves by key
+		// instead of erroring as not-in-bases.
+		if len(bases) == 0 && p.PluginID != "" {
+			if key, known := dialectKeyOf(def); known {
+				return ResolvedProtocol{Protocol: key, BaseURL: p.BaseURL, Dialect: ProtocolDialect(key)}, nil
+			}
 		}
 		return ResolvedProtocol{}, fmt.Errorf("store: platform %q default_protocol %q is not in bases", p.RouteAddress, def)
 	}

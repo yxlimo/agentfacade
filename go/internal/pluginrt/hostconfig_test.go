@@ -183,7 +183,7 @@ func TestHostConfigGetManifestWhitelist(t *testing.T) {
 }
 
 // TestHostFetchScrubsHeadersErrorsAndEscapedSecrets drives the real
-// host.http.fetch against a fake upstream that echoes the injected
+// the controlled global fetch against a fake upstream that echoes the injected
 // credential back raw and URL-encoded in response headers and body, and
 // redirects to a disallowed host whose name carries the credential. None
 // of those surfaces may hand plugin code a spelling of the secret.
@@ -217,15 +217,17 @@ func TestHostFetchScrubsHeadersErrorsAndEscapedSecrets(t *testing.T) {
 	src := strings.Replace(`
 		export async function probe() {
 			const base = "http://127.0.0.1:__PORT__";
-			const withHeaders = await bound.http.fetch(base + "/headers", { method: "GET" });
-			const escaped = await bound.http.fetch(base + "/echo-escaped", { method: "GET" });
+			const r1 = await fetch(base + "/headers", { method: "GET" });
+			const respHeaders = {}; r1.headers.forEach((v, k) => { respHeaders[k] = v; });
+			const escapedResp = await fetch(base + "/echo-escaped", { method: "GET" });
+			const escapedBody = await escapedResp.text();
 			let redirectError = "";
 			try {
-				await bound.http.fetch(base + "/redirect-secret", { method: "GET" });
+				await fetch(base + "/redirect-secret", { method: "GET" });
 			} catch (err) {
-				redirectError = String((err && err.message) || err);
+				redirectError = String((err && err.cause && err.cause.message) || (err && err.message) || err);
 			}
-			return { headers: withHeaders.headers, body: escaped.body, redirectError };
+			return { headers: respHeaders, body: escapedBody, redirectError };
 		}
 	`, "__PORT__", port, 1)
 
@@ -275,7 +277,7 @@ func TestHostFetchScrubsHeadersErrorsAndEscapedSecrets(t *testing.T) {
 	if !strings.Contains(out.Headers["x-echo-raw"], "[redacted]") {
 		t.Fatalf("x-echo-raw header = %q, want redaction marker", out.Headers["x-echo-raw"])
 	}
-	if !strings.Contains(out.RedirectError, "[redacted].evil.example") {
-		t.Fatalf("redirect error = %q, want the secret hostname scrubbed to [redacted].evil.example", out.RedirectError)
+	if !strings.Contains(out.RedirectError, "redacted.evil.example") {
+		t.Fatalf("redirect error = %q, want the secret hostname scrubbed to redacted.evil.example", out.RedirectError)
 	}
 }

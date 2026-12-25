@@ -341,7 +341,7 @@ func TestMatchPlatformPluginsBothFaces(t *testing.T) {
 		},
 		caps: map[string][]pluginrt.Capability{
 			"synth-quota":   {pluginrt.CapQuota},
-			"synth-dialect": {pluginrt.CapForward},
+			"synth-dialect": {pluginrt.CapHandle},
 		},
 		active: map[string]bool{"synth-quota": true, "synth-dialect": true},
 	}
@@ -405,7 +405,7 @@ func TestNoForwardPluginRowCarriesOwnerInPluginIDs(t *testing.T) {
 
 	// Pin the fixture shape: no forward and no quota leg may match
 	for _, c := range host.CapabilitiesOf("synth-probe") {
-		if c == pluginrt.CapForward || c == pluginrt.CapQuota {
+		if c == pluginrt.CapHandle || c == pluginrt.CapQuota {
 			t.Fatalf("synth-probe fixture must export neither forward nor quota, caps=%v", host.CapabilitiesOf("synth-probe"))
 		}
 	}

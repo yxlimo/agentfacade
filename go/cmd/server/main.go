@@ -244,7 +244,6 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 		MCPOAuth:  mcpOAuthSvc,
 		WebTools:  webTools,
 	})
-	pipe.CatalogModel = svc.HostCatalogModelOf
 	// 发布目录播种（catalog_refresh.go）：库里已有的平台目录先挂上
 	// Published（平台 id + 每个完整模型名 → 该平台账号 Targets），
 	// 启动轮询再刷新。失败只打 WARN（SeedCatalogAtStartup 内部记）。

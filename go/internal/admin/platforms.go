@@ -516,6 +516,17 @@ func (s *service) AddPlatform(
 				}
 			}
 		}
+		// A plugin platform without bases declares its default dialect
+		// on the manifest entry: stamp it as the row default so protocol
+		// resolution answers by dialect key instead of the legacy kind
+		// fallback. An explicit default (or any bases-carrying row)
+		// keeps its own word untouched.
+		if len(bases) == 0 && defaultProtocol == "" {
+			switch d := strings.ToLower(strings.TrimSpace(entry.Dialect)); d {
+			case "responses", "chat", "anthropic", "gemini", "messages":
+				defaultProtocol = d
+			}
+		}
 		// Plugin rows pull catalogs through the plugin hook, so a stored
 		// models_url would promise an endpoint the gateway never dials.
 		modelsURLVal = ""

@@ -9,16 +9,21 @@
 // SIGILL on rc.50). This package does not set the tag itself — the build
 // side owns it.
 //
-// Runtime discipline (magpie): runtimes install no fetch/process/require/
-// Bun/Deno/navigator globals. The only global is `host` with the primitives
-// http.fetch, store.get/set, config.get, log.*, now, sleep and uuid (see
-// hostapi.go). host.sleep(ms) is the single wait primitive: it rejects
-// invalid arguments and waits no longer than the current hook call's
-// remaining time limit (context cancellation/deadline rejects); no
-// global setTimeout/setInterval is installed. Intrinsics stay moejs's shared deeply-frozen copies
-// (Options.MemLimit is the only isolation knob; MutableIntrinsics is never
-// set). Trusted-plugin boundary only (plan D4): this stops accidents
-// (infinite loops, runaway allocation), it is not a security sandbox.
+// Runtime discipline (magpie): runtimes install no process/require/Bun/Deno/
+// navigator globals. The `host` global carries the store/config/log/crypto
+// primitives plus the OAuth surface (see hostapi.go); the web globals
+// (fetch, URL, Request/Response, streams, AbortController) come from the
+// moejs webapi package running on an event loop, with fetch routed through
+// the host's controlled transport under the current call's context. There
+// is no host.http.fetch wrapper anymore: plugins speak standard
+// fetch/Response. host.sleep(ms) is the single wait primitive besides the
+// event loop's timers: it rejects invalid arguments and waits no longer
+// than the current hook call's remaining time limit (context
+// cancellation/deadline rejects). Intrinsics stay moejs's shared
+// deeply-frozen copies (Options.MemLimit is the only isolation knob;
+// MutableIntrinsics is never set). Trusted-plugin boundary only (plan D4):
+// this stops accidents (infinite loops, runaway allocation), it is not a
+// security sandbox.
 //
 // Every Call runs under a deadline: context.AfterFunc interrupts the
 // moejs runtime (rt.Interrupt(context.Cause)) so a hook that loops forever
@@ -26,16 +31,10 @@
 // interrupted (or hit the memory limit, or panicked) is discarded, never
 // returned to the pool; later calls compile a fresh runtime and succeed.
 //
-// Streaming forward hooks are exposed through CallStream (strm.go,
-// plan §4 A-path): the host reads the upstream body frame by frame
-// and feeds forwardStream(req, frame, emit); events the plugin emits
-// (emit arg or host.stream.emit) come back to the host as ir.Events.
-// At body EOF the host additionally calls the plugin's optional
-// onStreamEnd(req, emit) export — the stream-finish signal a stateful
-// plugin (e.g. zcode's hold-back rewriter) flushes its held tail
-// through; plugins without the export are unaffected.
-// Forward hooks remain reachable through Call like any other hook,
-// returning their first result value as JSON.
+// Whole-request hooks are exposed through CallHandle (handle.go): the
+// plugin exports handle(ctx, call) and returns a standard Response whose
+// body the host pumps out pull-style (object, event-object stream, or raw
+// byte stream) for the pipeline to decode by call.dialect.
 package pluginrt
 
 import (
@@ -53,6 +52,8 @@ import (
 	"time"
 
 	"github.com/MoeForge/moejs"
+	"github.com/MoeForge/moejs/eventloop"
+	"github.com/MoeForge/moejs/webapi"
 )
 
 // Manifest is a plugin's exported `manifest` object (plan §3). It is the
@@ -116,7 +117,12 @@ type QuotaManifest struct {
 // kind plus everything a platform row defaults from. The host never
 // interprets a region off it because entries carry none.
 type PlatformEntry struct {
-	Kind           string   `json:"kind"`
+	Kind string `json:"kind"`
+	// Dialect is the wire dialect this platform entry speaks (responses,
+	// chat, anthropic, gemini; "messages" normalizes to anthropic). It is
+	// the default plugin dialect for rows backed by this entry when the
+	// platform carries no bases/default protocol of its own.
+	Dialect        string   `json:"dialect,omitempty"`
 	Login          string   `json:"login,omitempty"`
 	InferWith      string   `json:"inferWith,omitempty"`
 	Policies       []string `json:"policies,omitempty"`
@@ -258,6 +264,17 @@ func (m Manifest) InferWithForKind(kind string) string {
 		if v := strings.TrimSpace(e.InferWith); v != "" {
 			return v
 		}
+	}
+	return ""
+}
+
+// DialectForKind resolves the declared dialect word for one platform
+// kind from its manifest entry; an empty kind or an entry without a
+// dialect reads "". The word is normalized at load time (lowercase,
+// "messages" folded to "anthropic").
+func (m Manifest) DialectForKind(kind string) string {
+	if e, ok := m.PlatformEntryForKind(kind); ok {
+		return strings.TrimSpace(e.Dialect)
 	}
 	return ""
 }
@@ -412,7 +429,7 @@ const (
 type Capability string
 
 const (
-	CapForward    Capability = "forward"    // exports forward / forwardStream
+	CapHandle     Capability = "handle"     // exports handle(ctx, call)
 	CapQuota      Capability = "quota"      // exports quotaProbe
 	CapCredential Capability = "credential" // exports credential
 	CapLogin      Capability = "login"      // exports loginFlow
@@ -446,7 +463,7 @@ func capabilitiesOf(exports []string) []Capability {
 			}
 		}
 	}
-	add(CapForward, "forward", "forwardStream")
+	add(CapHandle, "handle")
 	add(CapQuota, "quotaProbe")
 	add(CapCredential, "credential")
 	add(CapLogin, "loginFlow")
@@ -677,9 +694,12 @@ func (e *entry) poolFor(platformID string) chan *pooledRuntime {
 // pooledRuntime is one moejs runtime bound to one entry. Only the
 // goroutine that checked it out may use it (Interrupt excepted).
 type pooledRuntime struct {
-	rt     *moejs.Runtime
-	holder *callHolder
-	pool   chan *pooledRuntime // pool captured at checkout
+	rt      *moejs.Runtime
+	loop    *eventloop.Loop
+	api     *webapi.API
+	helpers jsHelpers
+	holder  *callHolder
+	pool    chan *pooledRuntime // pool captured at checkout
 	// hostBound records that __bindHost(host) ran on this runtime: IO-doing
 	// plugins read the host through that hook (they take no host argument),
 	// and binding is once per runtime — the holder's account is read at
@@ -1138,50 +1158,40 @@ func (h *Host) call(ctx context.Context, pluginID, accountID, hook string, args 
 	}
 	// Bind per-call state on the pooled runtime, clear it on return so
 	// no account or context leaks into the next call on this runtime.
-	pr.holder.ctx = callCtx
-	pr.holder.accountID = accountIDOf(cc)
-	pr.holder.platform = cc.Platform
-	defer func() {
-		pr.holder.ctx = nil
-		pr.holder.accountID = ""
-		pr.holder.platform = nil
-	}()
-	// Bind the host object into the module once per runtime: IO-doing
-	// plugins (qiniu quotaProbe, minimax health…) take no host argument
-	// and read it through the __bindHost hook the module exports. The
-	// global `host` stays for plugins that read it directly. A bind
-	// failure is not fatal: the hook still runs, its IO-free paths
-	// answer, and the next call retries the bind.
-	if !pr.hostBound {
-		pr.hostBound = true
-		if hv, err := pr.rt.FromGo(h.hostObject(pr.holder)); err == nil {
-			if hk, herr := pr.rt.Module().Hook("__bindHost"); herr == nil {
-				if _, err := pr.rt.Call(hk, hv); err != nil {
-					pr.hostBound = false
-					h.logger.WarnContext(callCtx, "pluginrt: __bindHost failed; plugin runs unbound",
-						"plugin", pluginID, "error", err.Error())
-				}
-			}
-		} else {
-			h.logger.WarnContext(callCtx, "pluginrt: host object conversion failed; plugin runs unbound",
-				"plugin", pluginID, "error", err.Error())
-		}
-	}
+	pr.holder.bindCall(callCtx, cc, h)
+	defer pr.holder.clearCall()
+	// Bind the host object into the module once per runtime (see
+	// callScope.bindHostOnce); failures stay non-fatal there.
+	scoped := &callScope{h: h, pr: pr, e: e, pluginID: pluginID}
+	pr.api.SetContext(callCtx)
+	_ = scoped.bindHostOnce(callCtx)
 
 	argVals, err := pr.rtArgs(args)
 	if err != nil {
 		h.returnRuntime(pr, true)
 		return nil, fmt.Errorf("pluginrt: plugin %q hook %q args: %w", pluginID, hook, err)
 	}
-
-	stop := context.AfterFunc(callCtx, func() { pr.rt.Interrupt(callCtx.Err()) })
-	res, err := pr.rt.Call(hk, argVals...)
+	// Run the hook on the runtime's event loop: timers, fetch and promise
+	// jobs settle there, and the loop ends the run when nothing keeps it
+	// alive — a promise still pending at that point is ErrHookPending
+	// below. The interrupt targets the loop, not just the runtime,
+	// because Runtime.Interrupt alone never wakes a sleeping loop.
+	stop := context.AfterFunc(callCtx, func() { pr.loop.Interrupt(callCtx.Err()) })
+	var res moejs.Value
+	var callErr error
+	runErr := pr.loop.Run(func(rt *moejs.Runtime) error {
+		res, callErr = rt.Call(hk, argVals...)
+		return nil
+	})
 	stop()
-	if err != nil {
+	if callErr == nil && runErr != nil {
+		callErr = runErr
+	}
+	if callErr != nil {
 		// Interrupted/memory/internal errors poison the runtime;
 		// ordinary JS exceptions leave it reusable.
-		h.returnRuntime(pr, discardAfter(err))
-		return nil, fmt.Errorf("pluginrt: plugin %q hook %q: %w", pluginID, hook, err)
+		h.returnRuntime(pr, discardAfter(callErr))
+		return nil, fmt.Errorf("pluginrt: plugin %q hook %q: %w", pluginID, hook, callErr)
 	}
 
 	// Await a promise the hook returned, as far as moejs's job drain
@@ -1230,9 +1240,12 @@ func (h *Host) checkout(ctx context.Context, e *entry, platformID string) (*pool
 	}
 }
 
-// returnRuntime puts pr back in its pool unless discard is set.
+// returnRuntime puts pr back in its pool unless discard is set; a
+// discarded runtime's loop is terminated so its timers and fetches die
+// with it instead of lingering in the pool.
 func (h *Host) returnRuntime(pr *pooledRuntime, discard bool) {
 	if discard {
+		pr.terminate()
 		return
 	}
 	pr.rt.ClearInterrupt()
@@ -1503,6 +1516,16 @@ func validateRegistrationEntries(m *Manifest) error {
 		}
 		seenKinds[kind] = true
 		m.Platforms[i].Kind = kind
+		switch d := strings.ToLower(strings.TrimSpace(m.Platforms[i].Dialect)); d {
+		case "":
+			m.Platforms[i].Dialect = ""
+		case "responses", "chat", "anthropic", "gemini":
+			m.Platforms[i].Dialect = d
+		case "messages":
+			m.Platforms[i].Dialect = "anthropic"
+		default:
+			return fmt.Errorf("pluginrt: manifest platform kind %q dialect %q is not a known dialect", kind, m.Platforms[i].Dialect)
+		}
 		if m.Platforms[i].ModelRefreshIntervalMs < 0 {
 			return fmt.Errorf("pluginrt: manifest platform kind %q modelRefreshIntervalMs must be a positive integer", kind)
 		}
@@ -1670,9 +1693,9 @@ func validateHookExports(pr *pooledRuntime, exports []string, m Manifest) error 
 		names[n] = true
 	}
 	functionHooks := []string{
-		"forward", "forwardStream", "onStreamEnd", "quotaProbe", "health",
+		"handle", "quotaProbe", "health",
 		"models", "benefits", "refreshSession", "catalogRefresh",
-		"__bindHost", "__translateFrame", "conversationIdFor", "buildChatBody",
+		"__bindHost", "conversationIdFor", "buildChatBody",
 		"mcpTransformCatalog", "mcpTransformRequest", "mcpTransformResult", "mcpTransformStreamFrame",
 	}
 	for _, name := range functionHooks {
@@ -1980,28 +2003,68 @@ func resolveCandidates(cand string) []string {
 	return out
 }
 
-// newRuntime builds a runtime for e: installs the host global and loads
-// the module under a deadline. The loadCtx bounds the top level.
+// newRuntime builds a runtime for e on its own event loop: installs the
+// host global, the webapi globals (fetch through the host's controlled
+// transport), and the JS helper bridges, then loads the module under a
+// deadline. The loadCtx bounds the top level.
 func (h *Host) newRuntime(ctx context.Context, e *entry, platformID string) (*pooledRuntime, error) {
 	rt := moejs.NewRuntime(moejs.Options{MemoryLimit: h.opts.MemLimit})
 	holder := &callHolder{host: h, entry: e, rt: rt}
+	loop, err := eventloop.New(rt, eventloop.Options{})
+	if err != nil {
+		return nil, err
+	}
+	fail := func(err error) (*pooledRuntime, error) {
+		loop.Terminate()
+		return nil, err
+	}
 	if err := rt.SetGlobal("host", h.hostObject(holder)); err != nil {
-		return nil, err
+		return fail(err)
 	}
-	if err := installWebGlobals(rt); err != nil {
-		return nil, err
+	// The web client mirrors the host fetch client's transport and timeout
+	// but keeps standard redirect following: webapi runs the Allow hook on
+	// every hop (including redirects), which is where the allowlist/SSRF
+	// discipline lives now. The sabotaged CheckRedirect on h.client only
+	// existed for the old manual-hop fetch.
+	webClient := &http.Client{Timeout: h.client.Timeout}
+	if h.client != nil {
+		webClient.Transport = &controlledTransport{host: h, holder: holder}
 	}
+	api, err := webapi.Install(loop, webapi.Options{
+		Client:  webClient,
+		Allow:   holder.allowFetch,
+		Context: context.Background(),
+	})
+	if err != nil {
+		return fail(err)
+	}
+	helpers, err := installJSHelpers(rt)
+	if err != nil {
+		api.Close()
+		return fail(err)
+	}
+	pr := &pooledRuntime{rt: rt, loop: loop, api: api, helpers: helpers, holder: holder, pool: e.poolFor(platformID)}
 	loadCtx, cancel := context.WithTimeout(ctx, h.callTimeout())
 	defer cancel()
-	stop := context.AfterFunc(loadCtx, func() { rt.Interrupt(loadCtx.Err()) })
-	err := rt.Load(e.mod)
+	stop := context.AfterFunc(loadCtx, func() { loop.Interrupt(loadCtx.Err()) })
+	err = loop.Run(func(rt *moejs.Runtime) error { return rt.Load(e.mod) })
 	stop()
 	if err != nil {
+		pr.terminate()
 		if errors.Is(err, moejs.ErrModulePending) {
 			return nil, fmt.Errorf("pluginrt: top-level await is not supported: %w", err)
 		}
 		return nil, err
 	}
-	pr := &pooledRuntime{rt: rt, holder: holder, pool: e.poolFor(platformID)}
 	return pr, nil
+}
+
+// terminate tears down a discarded runtime's loop and webapi surface.
+func (pr *pooledRuntime) terminate() {
+	if pr.loop != nil {
+		pr.loop.Terminate()
+	}
+	if pr.api != nil {
+		pr.api.Close()
+	}
 }
