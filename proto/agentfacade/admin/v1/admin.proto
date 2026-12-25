@@ -1301,6 +1301,10 @@ message UsageEvent {
   string parent_session_id = 15;
   // 子代理的 agent 名（be-match、reviewer……）。不是子代理就是空的。
   string agent_name = 16;
+  // 当前解析出来的会话名（session_name 表优先，其次事件快照，最后空）。
+  string session_name = 17;
+  // 父会话当前解析出来的会话名。
+  string parent_session_name = 18;
 }
 
 message ListUsageEventsResponse {

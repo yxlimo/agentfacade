@@ -8307,9 +8307,13 @@ type UsageEvent struct {
 	// 父会话。只有子代理有；空的是主代理。
 	ParentSessionId string `protobuf:"bytes,15,opt,name=parent_session_id,json=parentSessionId,proto3" json:"parent_session_id,omitempty"`
 	// 子代理的 agent 名（be-match、reviewer……）。不是子代理就是空的。
-	AgentName     string `protobuf:"bytes,16,opt,name=agent_name,json=agentName,proto3" json:"agent_name,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	AgentName string `protobuf:"bytes,16,opt,name=agent_name,json=agentName,proto3" json:"agent_name,omitempty"`
+	// 当前解析出来的会话名（session_name 表优先，其次事件快照，最后空）。
+	SessionName string `protobuf:"bytes,17,opt,name=session_name,json=sessionName,proto3" json:"session_name,omitempty"`
+	// 父会话当前解析出来的会话名。
+	ParentSessionName string `protobuf:"bytes,18,opt,name=parent_session_name,json=parentSessionName,proto3" json:"parent_session_name,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *UsageEvent) Reset() {
@@ -8450,6 +8454,20 @@ func (x *UsageEvent) GetParentSessionId() string {
 func (x *UsageEvent) GetAgentName() string {
 	if x != nil {
 		return x.AgentName
+	}
+	return ""
+}
+
+func (x *UsageEvent) GetSessionName() string {
+	if x != nil {
+		return x.SessionName
+	}
+	return ""
+}
+
+func (x *UsageEvent) GetParentSessionName() string {
+	if x != nil {
+		return x.ParentSessionName
 	}
 	return ""
 }
@@ -12365,7 +12383,7 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"upstreamId\x12\x14\n" +
 	"\x05model\x18\x03 \x01(\tR\x05model\x12\x1b\n" +
 	"\tbefore_id\x18\x04 \x01(\x03R\bbeforeId\x12\x16\n" +
-	"\x06window\x18\x05 \x01(\tR\x06window\"\xe6\x03\n" +
+	"\x06window\x18\x05 \x01(\tR\x06window\"\xb9\x04\n" +
 	"\n" +
 	"UsageEvent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x0e\n" +
@@ -12389,7 +12407,9 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"session_id\x18\x0e \x01(\tR\tsessionId\x12*\n" +
 	"\x11parent_session_id\x18\x0f \x01(\tR\x0fparentSessionId\x12\x1d\n" +
 	"\n" +
-	"agent_name\x18\x10 \x01(\tR\tagentName\"S\n" +
+	"agent_name\x18\x10 \x01(\tR\tagentName\x12!\n" +
+	"\fsession_name\x18\x11 \x01(\tR\vsessionName\x12.\n" +
+	"\x13parent_session_name\x18\x12 \x01(\tR\x11parentSessionName\"S\n" +
 	"\x17ListUsageEventsResponse\x128\n" +
 	"\x06events\x18\x01 \x03(\v2 .agentfacade.admin.v1.UsageEventR\x06events\"\xe4\x01\n" +
 	"\x12UpstreamErrorGroup\x12\x1f\n" +
