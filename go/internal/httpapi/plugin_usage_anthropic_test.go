@@ -20,11 +20,16 @@ import (
 // cache_creation=2) on the forward path. The host must account
 // prompt_tokens = 10 + 5 + 2 = 17 for an Anthropic-dialect target.
 const usageSynthPluginJS = `export const manifest = { id: "usageplug", api: "^1", kind: "anthropic", label: "Usage Plug", login: "key" };
-export async function forward(req, emit) {
-  emit({ Kind: 1, Text: "plg-ok" });
-  emit({ Kind: 11, Usage: { Input: 10, Output: 3, CacheRead: 5, CacheWrite: 2, InputExcludesCache: true } });
-  emit({ Kind: 10, Stop: "stop" });
-  return { status: 200 };
+export async function handle(ctx, call) {
+  return Response.json({
+    id: "msg_usage",
+    type: "message",
+    role: "assistant",
+    model: call.modelId,
+    content: [{ type: "text", text: "plg-ok" }],
+    stop_reason: "end_turn",
+    usage: { input_tokens: 10, output_tokens: 3, cache_read_input_tokens: 5, cache_creation_input_tokens: 2 },
+  }, { status: 200 });
 }
 `
 
@@ -45,15 +50,15 @@ func TestPluginAnthropicUsageCacheAccounting(t *testing.T) {
 	if err := host.Scan(ctx); err != nil {
 		t.Fatalf("scan usage plugin: %v", err)
 	}
-	if !host.HasHook("usageplug", "forward") {
-		t.Fatal("usageplug must export forward")
+	if !host.HasHook("usageplug", "handle") {
+		t.Fatal("usageplug must export handle")
 	}
 
 	catalog := &pipeline.Catalog{Published: map[string][]pipeline.Target{
 		"seed-model": {{
 			PluginID: "usageplug", AccountRef: "uacct", PlatformID: "uplat",
 			PlatformKind: "acme-chat", BaseURL: "https://uplat.example",
-			Dialect: dialect.DialectChat, Weight: 10,
+			Dialect: dialect.DialectAnthropic, Weight: 10,
 		}},
 	}}
 	usage := &captureUsage{}

@@ -9,8 +9,8 @@
 //                    人机校验三值、importToken 回填、JWT ssoUid/exp 读取
 //   login-flow.ts    method=token、begin 链接、submit 三段、commit 只交凭据 id、
 //                    exchangeCode / importToken 两条旁路
-// IO 只经宿主原语：host.http.fetch / host.store / host.log / host.now / host.uuid。
-// 本模块不碰 fetch/process/require 全局，不直接发 HTTP、不 direct 连库。
+// IO 只经宿主原语：fetch（返回标准 Response）/ host.store / host.log / host.now / host.uuid。
+// 本模块不碰 process/require 全局，不直接连库。
 //
 // 插件契约（方案 §3）：manifest + 钩子。开放平台无自有 kind（缺省走
 // openai），本插件只填 login/quota 数据面；kind 字段不导出（缺省即没有）。
@@ -428,7 +428,7 @@ function consoleRoot(endpointBase, discoveryBase) {
 async function consoleApi(host, base, path, session, token, init = {}) {
   const method = init.method ?? "GET";
   const url = withQuery(`${base}${path}`, init.query);
-  const r = await host.http.fetch(url, {
+  const r = await fetch(url, {
     method,
     headers: {
       Accept: "application/json",
@@ -438,7 +438,7 @@ async function consoleApi(host, base, path, session, token, init = {}) {
     },
     body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
   });
-  const text = String(r.bodyText ?? "");
+  const text = await r.text();
   const body = parseJsonBody(text);
   const status = Number(r.status ?? 0);
 
@@ -696,8 +696,8 @@ function stateOfError(host, error) {
 // 登录（TS auth/sso.ts + auth/login.ts 的平移）
 // ---------------------------------------------------------------------------
 
-function readJsonFrom(r) {
-  const text = String(r.bodyText ?? "");
+async function readJsonFrom(r) {
+  const text = await r.text();
   if (!text) return null;
   try {
     return JSON.parse(text);
@@ -763,12 +763,12 @@ function encryptSecret(host, pubKeyPem, account, secret) {
 // 拿登录用的 RSA 公钥（TS auth/sso.ts ssoPublicKey）。
 async function ssoPublicKey(host) {
   const ssoApiBase = await ssoApiBaseOf(host);
-  const r = await host.http.fetch(`${ssoApiBase}/api/v1/cipher/getPubKey`, {
+  const r = await fetch(`${ssoApiBase}/api/v1/cipher/getPubKey`, {
     method: "POST",
     headers: { "content-type": "application/json", Accept: "application/json", "User-Agent": USER_AGENT },
     body: JSON.stringify({ type: "login", from: "browser" }),
   });
-  const body = readJsonFrom(r);
+  const body = await readJsonFrom(r);
   const raw = jsonObjectOf(jsonObjectOf(body)?.data)?.pubKey;
   if (!isOkStatus(r) || !raw) {
     throw classify(Number(r?.status ?? 0), body, "取登录公钥失败");
@@ -782,7 +782,7 @@ async function ssoLogin(host, account, password, captcha) {
   const ssoApiBase = await ssoApiBaseOf(host);
   const pubKey = await ssoPublicKey(host);
   const encrypted = encryptSecret(host, pubKey, account, password);
-  const r = await host.http.fetch(`${ssoApiBase}/api/v1/login/byAccount`, {
+  const r = await fetch(`${ssoApiBase}/api/v1/login/byAccount`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -794,7 +794,7 @@ async function ssoLogin(host, account, password, captcha) {
     },
     body: JSON.stringify(ssoLoginBody(account, encrypted)),
   });
-  const body = readJsonFrom(r);
+  const body = await readJsonFrom(r);
   const record = jsonObjectOf(body);
   if (!isOkStatus(r) || record?.success === false || !record?.success) {
     throw classify(Number(r?.status ?? 0), body, "登录失败");
@@ -810,7 +810,7 @@ async function ssoLogin(host, account, password, captcha) {
 async function ssoAuthorizationCode(host, cookie, clientId) {
   const ssoBase = await ssoBaseOf(host);
   const ssoApiBase = await ssoApiBaseOf(host);
-  const r = await host.http.fetch(`${ssoApiBase}/api/v1/internal/auth`, {
+  const r = await fetch(`${ssoApiBase}/api/v1/internal/auth`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -822,7 +822,7 @@ async function ssoAuthorizationCode(host, cookie, clientId) {
     },
     body: JSON.stringify({ clientId }),
   });
-  const body = readJsonFrom(r);
+  const body = await readJsonFrom(r);
   const record = jsonObjectOf(body);
   const code = jsonObjectOf(record?.data)?.code ?? record?.code;
   if (!isOkStatus(r) || !code || code === 0) {
@@ -836,7 +836,7 @@ const DISCOVERY_AUTH_PATH = "/api/user-center/v1/users/auth";
 // 授权码换 Discovery 子站的 token（TS auth/login.ts exchangeCode）。
 async function exchangeCode(host, code) {
   const discoveryBase = await discoveryBaseOf(host);
-  const r = await host.http.fetch(`${discoveryBase}${DISCOVERY_AUTH_PATH}`, {
+  const r = await fetch(`${discoveryBase}${DISCOVERY_AUTH_PATH}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -847,7 +847,7 @@ async function exchangeCode(host, code) {
     },
     body: JSON.stringify({ code }),
   });
-  const body = readJsonFrom(r);
+  const body = await readJsonFrom(r);
   const token = jsonObjectOf(jsonObjectOf(body)?.data)?.token;
   if (!isOkStatus(r) || !token) {
     throw classify(Number(r?.status ?? 0), body, "Discovery 子站换 token 失败");

@@ -19,6 +19,7 @@ test("manifest/capabilities: 双平台条目数组化，顶层无单值注册面
       m.platforms,
       PLATFORMS.map((p) => ({
         kind: p.kind,
+        dialect: "chat",
         login: "browser",
         inferWith: "session",
         policies: ["single", "fallback"],
@@ -28,7 +29,7 @@ test("manifest/capabilities: 双平台条目数组化，顶层无单值注册面
       })),
     );
     assert.deepEqual(m.configGroups, [{ prefix: "WORKBUDDY_", group: "workbuddy" }]);
-    for (const cap of ["forward", "quota", "credential", "login", "benefits"]) {
+    for (const cap of ["handle", "quota", "credential", "login", "benefits"]) {
       assert.ok(session.plugin.capabilities.includes(cap), `missing capability ${cap}`);
     }
     assert.ok(session.plugin.path.endsWith("plugins/workbuddy"));

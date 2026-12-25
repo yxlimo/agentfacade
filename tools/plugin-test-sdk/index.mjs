@@ -325,18 +325,34 @@ export async function startPluginTest(options = {}) {
         if (!Array.isArray(argsArray)) {
           throw new TypeError("callMulti(hook, argsArray, opts?): argsArray must be an array");
         }
+        if (hook === "handle") {
+          const ctx = argsArray[0] && typeof argsArray[0] === "object" ? argsArray[0] : {};
+          const call = argsArray[1] && typeof argsArray[1] === "object" ? argsArray[1] : {};
+          const params = {
+            modelId: call.modelId ?? call.body?.model ?? "",
+            dialect: call.dialect ?? "chat",
+            req: call.body ?? {},
+          };
+          const accountId = opts?.accountId ?? ctx?.account?.accountId ?? ctx?.account?.id ?? ctx?.accountId;
+          if (accountId !== undefined) params.accountId = accountId;
+          let platform = opts?.platform;
+          if (platform === undefined) {
+            if (ctx.platform && typeof ctx.platform === "object") platform = ctx.platform;
+            else if (ctx.kind || ctx.platform || ctx.platformId || ctx.baseUrl) {
+              platform = {
+                platformId: ctx.platformId ?? (typeof ctx.platform === "string" ? ctx.platform : ""),
+                kind: ctx.kind ?? "",
+                label: ctx.label ?? "",
+                baseUrl: ctx.baseUrl ?? "",
+                allowedHosts: ctx.allowedHosts ?? [],
+              };
+            }
+          }
+          if (platform !== undefined) params.platform = platform;
+          return request("callHandle", params);
+        }
         const params = { hook, multiArgs: argsArray };
         return request("call", putOpts(params, opts));
-      },
-      async callStream(req, body, opts) {
-        let bodyText = "";
-        if (typeof body === "string") bodyText = body;
-        else if (Buffer.isBuffer(body)) bodyText = body.toString("utf8");
-        else if (body !== undefined && body !== null) bodyText = String(body);
-        const params = { req, body: bodyText };
-        return request("callStream", putOpts(params, opts)).then((result) =>
-          Array.isArray(result && result.events) ? result.events : [],
-        );
       },
       async storeGet(key, accountId) {
         if (typeof key !== "string" || key === "") {

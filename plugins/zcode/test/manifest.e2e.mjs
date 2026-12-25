@@ -21,9 +21,9 @@ test("manifest 数据面与能力面", async () => {
     assert.deepEqual(m.configGroups, expected.configGroups);
     assert.deepEqual(m.actions, expected.actions);
 
-    // forward/forwardStream → forward；quotaProbe → quota；credential → credential；loginFlow → login；catalogRefresh → models；actions → actions。
+    // handle → handle；quotaProbe → quota；credential → credential；loginFlow → login；catalogRefresh → models；actions → actions。
     const caps = session.plugin.capabilities.filter((c) => c !== "models" && c !== "catalogRefresh");
-    assert.deepEqual(caps, ["forward", "quota", "credential", "login", "actions"]);
+    assert.deepEqual(caps, ["handle", "quota", "credential", "login", "actions"]);
   });
 });
 

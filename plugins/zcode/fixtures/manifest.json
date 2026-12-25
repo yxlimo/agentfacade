@@ -6,6 +6,7 @@
   "platforms": [
     {
       "kind": "zcode",
+      "dialect": "anthropic",
       "login": "browser",
       "inferWith": "session",
       "policies": ["single", "fallback"],

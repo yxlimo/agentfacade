@@ -18,6 +18,7 @@ test("manifest: identity, login method, hosts, quota declaration and capabilitie
     assert.deepEqual(plugin.manifest.platforms, [
       {
         kind: "minimax",
+        dialect: "anthropic",
         login: "device",
         inferWith: "session",
         policies: ["single", "fallback"],
@@ -40,7 +41,7 @@ test("manifest: identity, login method, hosts, quota declaration and capabilitie
     assert.equal(plugin.manifest.configGroups[0].prefix, "MINIMAX_");
     assert.equal(plugin.manifest.configGroups[0].group, "minimax");
     assert.equal(plugin.manifest.quota, undefined, "minimax declares no quota-plugin block");
-    for (const cap of ["forward", "quota", "credential", "login", "benefits"]) {
+    for (const cap of ["handle", "quota", "credential", "login", "benefits"]) {
       assert.ok(plugin.capabilities.includes(cap), `capabilities include ${cap}`);
     }
   });

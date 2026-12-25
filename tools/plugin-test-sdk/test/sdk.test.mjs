@@ -54,15 +54,15 @@ export function writeLog(args) {
 }
 
 export async function fetchUrl(args) {
-  const resp = await host.http.fetch(args.url, {
+  const resp = await fetch(args.url, {
     method: args.method || "GET",
     headers: args.headers || {},
     body: args.body,
   });
   return {
     status: resp.status,
-    body: resp.body,
-    contentType: resp.headers && resp.headers["content-type"],
+    body: await resp.text(),
+    contentType: resp.headers.get("content-type"),
   };
 }
 
@@ -70,16 +70,8 @@ export function fail() {
   throw new Error("sdk boom");
 }
 
-const streamState = new WeakMap();
-export function forwardStream(req, frame, emit) {
-  let s = streamState.get(req);
-  if (!s) { s = { held: "" }; streamState.set(req, s); }
-  if (frame === "hold") { s.held = "tail"; return; }
-  emit({ Kind: 1, Text: frame });
-}
-export function onStreamEnd(req, emit) {
-  const s = streamState.get(req);
-  if (s && s.held) emit({ Kind: 1, Text: s.held });
+export async function handle(ctx, call) {
+  return Response.json({ modelId: call.modelId, dialect: call.dialect, body: call.body, now: host.now() }, { status: 200 });
 }
 `;
 
@@ -135,7 +127,7 @@ test("SDK e2e: spawn -> load -> call/callMulti -> store/config -> clock -> logs 
     assert.equal(session.plugin.state, "active");
     assert.equal(path.resolve(session.plugin.path), dir);
     assert.equal(session.plugin.manifest.label, "SdkSyn");
-    assert.deepEqual(session.plugin.capabilities, ["forward"]);
+    assert.deepEqual(session.plugin.capabilities, ["handle"]);
 
     // call + injected clock
     const hello = await session.call("hello", { x: 1 });
@@ -227,24 +219,17 @@ test("SDK e2e: spawn -> load -> call/callMulti -> store/config -> clock -> logs 
     assert.equal(seenRequests, 3);
     assert.equal(upstream.requests[2].method, "GET");
 
-    // callStream: forwardStream frames + onStreamEnd flush -> ir.Events
-    const events = await session.callStream(
-      { model: "sdk-model" },
-      "hold\nhello\ndata: world\n\n",
+    // handle via callMulti: ctx + call become one callHandle RPC reply
+    const handled = await session.callMulti(
+      "handle",
+      [{ platform: { platformId: "sdkplat", kind: "sdksyn", baseUrl: "https://sdk.example" }, account: { accountId: "acctA" } }, { modelId: "sdk-model", dialect: "chat", body: { model: "sdk-model", messages: [] } }],
       { accountId: "acctA" },
     );
-    assert.deepEqual(
-      events.map((ev) => ev.Text),
-      ["hello", "world", "tail"],
-    );
-    assert.ok(events.every((ev) => ev.Kind === 1));
-
-    // req may also be given as a JSON string
-    const stringReqEvents = await session.callStream('{"model":"sdk-model-2"}', "solo\n");
-    assert.deepEqual(
-      stringReqEvents.map((ev) => ev.Text),
-      ["solo"],
-    );
+    assert.equal(handled.status, 200);
+    const handledBody = JSON.parse(handled.body);
+    assert.equal(handledBody.modelId, "sdk-model");
+    assert.equal(handledBody.dialect, "chat");
+    assert.equal(handledBody.body.model, "sdk-model");
 
     // CLI/hook errors reject with clear messages and codes
     await assert.rejects(session.call("fail"), (err) => {

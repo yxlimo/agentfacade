@@ -17,11 +17,9 @@ func TestRealPluginManifestsResolveInferWith(t *testing.T) {
 	for _, tc := range []struct {
 		kind, want string
 	}{
-		{"qoder-cn", InferWithSession},
 		{"workbuddy-ai", InferWithSession},
 		{"workbuddy", InferWithSession},
 		{"minimax", InferWithSession},
-		{"qoder", InferWithSession},
 		{"zcode", InferWithSession},
 		{"responses", InferWithAPIKey},
 	} {

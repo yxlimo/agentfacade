@@ -9,8 +9,8 @@
 //     OAuth / SSO 会话，也不接受推理 API Key。因此本插件不导出 loginFlow
 //     与 credential：额度只凭平台行上的 AccessKey ID / SecretAccessKey 查询。
 //
-// IO 只经宿主原语：host.http.fetch / host.store / host.config / host.log /
-// host.now / host.crypto（sha256、hmacSha256）。本模块不碰 fetch/process/
+// IO 只经宿主原语：fetch（返回标准 Response）/ host.store / host.config / host.log /
+// host.now / host.crypto（sha256、hmacSha256）。本模块不碰 process/
 // require/Node 标准库/定时器。
 //
 // 插件契约：manifest + quotaProbe。开放平台不导出 forward：推理走宿主通用
@@ -118,15 +118,9 @@ function parseJson(text) {
   }
 }
 
-function respStatus(res) {
-  const n = Number(res?.status ?? 0);
-  return Number.isFinite(n) ? n : 0;
-}
-function respText(res) {
-  if (!res) return "";
-  if (typeof res.body === "string") return res.body;
-  if (typeof res.bodyText === "string") return res.bodyText;
-  return "";
+// 标准 Response 面：状态读 res.status、正文经 text() 一次读出（body 只能消费一次）。
+async function readBodyText(res) {
+  return res ? await res.text() : "";
 }
 function headerGet(headers, name) {
   if (!headers) return null;
@@ -634,7 +628,7 @@ export async function quotaProbe(accountRef) {
         openapi.host,
       );
       const url = `${trimSlash(openapi.base)}/?${signed.query}`;
-      const res = await host.http.fetch(url, {
+      const res = await fetch(url, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -645,8 +639,8 @@ export async function quotaProbe(accountRef) {
         },
         body: bodyText,
       });
-      const status = respStatus(res);
-      const text = respText(res);
+      const status = res.status;
+      const text = await readBodyText(res);
       const parsed = parseJson(text);
       if (status === 429) {
         const retryMs = retryAfterMs(res?.headers);

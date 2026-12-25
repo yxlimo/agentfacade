@@ -32,8 +32,8 @@
 //   4. orgId 缺失 → unknown（设计 3.6：「org_id 缺失时探测不可达（回 unknown 写明）」）。
 //      go/status 的 x-org-id 头取会话格的 orgId；会话里没有 orgId 就不发请求。
 //
-// IO 只经宿主原语：host.http.fetch / host.store / host.log / host.now / host.uuid。
-// 本模块不碰 fetch/process/require 全局，不直接读 env。
+// IO 只经宿主原语：fetch（返回标准 Response）/ host.store / host.log / host.now / host.uuid。
+// 本模块不碰 process/require 全局，不直接读 env。
 //
 // 插件契约（§3 表）：manifest + quotaProbe + loginFlow。capabilities 由宿主按导出面
 // 归一（go/internal/pluginrt capabilitiesOf：导出 quotaProbe → quota、loginFlow →
@@ -141,20 +141,9 @@ function parseAtMs(v) {
   return Number.isFinite(t) ? t : 0;
 }
 
-// host.http.fetch 的响应面：真宿主回 {status, headers, body}，既有插件桩回
-// {status, headers, bodyText}。两面都认（bodyText 优先，同 minimax/tokenrhythm 先例）。
-function respText(r) {
-  return String(r?.bodyText ?? r?.body ?? "");
-}
-
-function respStatus(r) {
-  return Number(r?.status ?? 0);
-}
-
-function respOk(r) {
-  if (typeof r?.ok === "boolean") return r.ok;
-  const s = respStatus(r);
-  return s >= 200 && s < 300;
+// 标准 Response 面：状态读 res.status、正文经 text() 一次读出（body 只能消费一次）。
+async function readBodyText(r) {
+  return r ? await r.text() : "";
 }
 
 function headerGet(headers, name) {
@@ -421,7 +410,7 @@ export const loginFlow = {
   pollIntervalMs: DEFAULT_POLL_INTERVAL_MS,
   async begin(hostArg, _ctx) {
     const host = resolveHostArg(hostArg);
-    if (!host?.http?.fetch) throw new Error("宿主未提供 host.http.fetch，无法发起设备登录");
+    if (typeof fetch !== "function") throw new Error("宿主未提供 fetch，无法发起设备登录");
     const auth = await startDeviceAuthorization(host);
     return {
       method: "device",
@@ -435,7 +424,7 @@ export const loginFlow = {
   },
   async poll(hostArg, _ctx, ticket) {
     const host = resolveHostArg(hostArg);
-    if (!host?.http?.fetch) throw new Error("宿主未提供 host.http.fetch，无法轮询设备登录");
+    if (typeof fetch !== "function") throw new Error("宿主未提供 fetch，无法轮询设备登录");
     const auth = ticket?.state?.auth;
     if (!auth || typeof auth !== "object") throw new Error("登录票据里没有 device 授权状态");
     const r = await pollDeviceTokenOnce(host, auth);
@@ -561,7 +550,7 @@ export async function quotaProbe(accountRef) {
 
     // 设计 3.5/3.6：GET /console/api/go/status，带 Authorization: Bearer <access>
     // 与 x-org-id: <orgId>；UA 发 "opencode/cli"（3.6 版本无关形）。
-    const r = await host.http.fetch(await goStatusUrlOf(host), {
+    const r = await fetch(await goStatusUrlOf(host), {
       method: "GET",
       headers: {
         Accept: "application/json",
@@ -570,8 +559,8 @@ export async function quotaProbe(accountRef) {
         "User-Agent": USER_AGENT,
       },
     });
-    const status = respStatus(r);
-    const text = respText(r);
+    const status = r.status;
+    const text = await readBodyText(r);
 
     if (status === 401) {
       return makeProbe("unauthorized", `Console 会话被拒绝（HTTP 401）。${RELOGIN_HINT}`);
@@ -591,7 +580,7 @@ export async function quotaProbe(accountRef) {
         recoverAt: retryMs == null ? null : nowOf(host) + retryMs,
       });
     }
-    if (status === 503 || !respOk(r)) {
+    if (status === 503 || !r.ok) {
       return makeProbe("unknown", `额度接口答了 HTTP ${status}，拿不到三窗用量。`);
     }
 

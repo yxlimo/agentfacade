@@ -36,18 +36,19 @@
 | `configFields` | 插件自有配置项声明（`{key,label,type,secret,fallback?,description?,unit?}`，`unit: "milliseconds"` 时面板按毫秒显示）；声明什么就展示什么，`host.config.get` 也只放行其中非 secret 键，其余未声明键返回 `null`；secret 字段仅由宿主按 `auth` 注入出站请求 |
 | `quota` | 开放平台额度插件登记：`{id, baseUrls, label, fields?}`；依赖本地推导额度的平台不需要 |
 
-钩子按导出名发现：`forward` / `forwardStream`（FORWARD）、`quotaProbe`
+钩子按导出名发现：`handle`（REQUEST）、`quotaProbe`
 （QUOTA）、`credential`（CREDENTIAL）、`loginFlow`（LOGIN）、`catalogRefresh`（模型目录刷新）、
 `benefits`（BENEFITS）、`jobs`、`webSearch`（WEB_SEARCH）等。导出后由加载器校验形状，不合法直接加载失败。
 
 ## 3. 运行时与宿主原语
 
-插件运行在受信任的 moejs 运行时里，全局只有 `host`；**没有** Node 的
-`fetch` / `process` / `require` / Buffer / 定时器等全局，也没有定时器线程。
-`URL` 与 `URLSearchParams` 是宿主注入的最小 WHATWG 实现。所有 IO 与等待必须走：
+插件运行在受信任的 moejs 运行时里，全局有标准 Web 原语 `fetch` /
+`Request` / `Response` / `Headers` / `ReadableStream` / `AbortSignal` / `URL` /
+`URLSearchParams` 以及宿主对象 `host`；**没有** Node 的 `process` / `require` /
+Buffer / 定时器线程。IO 与等待必须走：
 
 ```text
-host.http.fetch(url, opts) -> Promise<{status, headers, body}>
+fetch(input, init) -> Promise<Response>   // 标准 Web fetch，受 manifest allowedHosts 约束
 host.oauth.pkce() / discoverProtectedResource(opts) / discoverAuthorizationServer(opts)
   / registerClient(opts) / authorizationUrl(opts) / exchangeCode(opts) / refresh(opts)
   / deviceAuthorize(opts) / deviceAccessToken(opts) -> Promise<...>
@@ -69,11 +70,11 @@ host.crypto.randomBytes(n) -> base64url（n 字节）
   NaN/Infinity 或参数个数不对都会拒绝。不要伪造 `setTimeout`，轮询逻辑一次调用只等
   一轮并把等待交给宿主继续轮询。
 - `host.store` 的账号作用域由宿主按调用绑定，JS 只传 `key`，不能访问别的账号。
-- `host.config.get(key)`：只放行 manifest `configFields` 中声明的非 secret 键；secret 字段与未声明键（包括 `configGroups` 前缀命中的键）一律返回 `null`。`manifest.auth` 的密钥值只在宿主侧注入 `host.http.fetch`，插件拿不到原文；响应体、响应头与错误文本中的密钥回显会被脱敏。
-- 生产环境的 `host.http.fetch` 只允许 https 且受 manifest `allowedHosts` 约束，支持
+- `host.config.get(key)`：只放行 manifest `configFields` 中声明的非 secret 键；secret 字段与未声明键（包括 `configGroups` 前缀命中的键）一律返回 `null`。`manifest.auth` 的密钥值只在宿主侧注入出站请求，插件拿不到原文；响应体、响应头与错误文本中的密钥回显会被脱敏。
+- 生产环境的 `fetch` 只允许 https 且受 manifest `allowedHosts` 约束，支持
   `redirect: "manual"`；测试运行器打开 `AllowInternal` 以访问本地 `127.0.0.1` 假上游。
 - `host.oauth` 是 OAuth 协议的宿主原语，内部用 `modelcontextprotocol/go-sdk`
-  的 `oauthex`/`auth` 与 `golang.org/x/oauth2`，与 `host.http.fetch` 共用同一套
+  的 `oauthex`/`auth` 与 `golang.org/x/oauth2`，与 `fetch` 共用同一套
   manifest `allowedHosts`、私网/loopback 拒绝、重定向与响应体上限。带请求体的
   令牌/注册请求不会跟随跨源重定向。`discoverAuthorizationServer` 除标准字段外
   元数据文档同源时），供无法直连回调的部署轮询完成登录。
@@ -148,9 +149,20 @@ region 或账号类型语义。
 - 自动刷新间隔由 manifest 平台条目的 `modelRefreshIntervalMs` 覆盖（缺省 30 分钟）；
   手动刷新按钮是否出现由 `manualModelRefreshDisabled` 控制，声明为 true 时宿主拒绝
   手动 `RefreshPlatformModels`，自动刷新仍可进行。
-- 宿主调用 `forward` / `forwardStream` 前会从目录缓存解析当前模型并注入
-  `req.catalogModel` 与 `req.catalogMaxOutput`；插件转发时读取这两个字段，不要再查
-  自己的内存目录。
+- 宿主不再向请求入口注入目录字段（`catalogModel` / `catalogMaxOutput`）；`handle(ctx, call)` 只给
+  `modelId` 与方言标准 `body`，模型档位由插件自己掌握。
+
+## 4.3 请求入口 `handle(ctx, call)`
+
+- 签名：`handle(ctx, call)`，`ctx` 在前；`ctx` 带 `{platform, account}`，`call` 带
+  `{modelId, dialect, body, signal}`。`body` 是宿主已按目标方言转换好的标准请求对象，
+  `call.modelId` 与 `body.model` 一致（平台注册的 model id）。
+- 返回值必须是标准 `Response`（`Response.json(...)` / `new Response(stream, {status, headers})` /
+  直接返回上游 `Response`）。宿主读 `status`、`headers`、`body`，并按 `call.dialect` 解码成
+  IR 再编码成客户端方言；不是原样透传。`body` 若是原始字节流，其内容仍须是该方言的标准
+  JSON / SSE。失败通过 `Response` 状态码或 `throw` 表达，错误归类与重试由宿主处理。
+- 插件在请求路径自己用全局 `fetch` 访问上游、自己读 `host.config` / `host.store`；
+  不再有 `forward` / `forwardStream` / `onStreamEnd` 钩子与 `host.http.fetch` 包装。
 
 
 
@@ -203,11 +215,12 @@ region 或账号类型语义。
 
 - 运行器：`agentfacade-plugin-test`（`go/cmd/agentfacade-plugin-test`），用生产同一个
   `pluginrt.Host` 加载插件，测试模式只额外打开临时数据目录与 `AllowInternal`。
-- 测试包：`agentfacade-plugin-test-sdk`（宿主仓库内位于 `tools/plugin-test-sdk`）的 `startPluginTest` / `callMulti` / `callStream` /
+- 测试包：`agentfacade-plugin-test-sdk`（宿主仓库内位于 `tools/plugin-test-sdk`）的 `startPluginTest` / `callMulti` /
   `startFakeUpstream` / `storeGet` / `configSet` / `clockAdvance` 等；`callMulti` 的
-  第二个参数按位置展开给钩子，第三个参数是测试账号上下文（`{accountId}`），模拟
-  并发登录时把 `loginId`/`ticket` 放进给钩子的 `ctx` 参数。
-- 假上游只监听 `127.0.0.1`，用 `host.http.fetch` 真实打到本地上游；插件的上游地址
+  第二个参数按位置展开给钩子，第三个参数是测试账号上下文（`{accountId}`）。调用
+  `callMulti("handle", [ctx, call], opts)` 时走 `callHandle`，返回 `{status, headers, body}`；
+  模拟并发登录时把 `loginId`/`ticket` 放进给钩子的 `ctx` 参数。
+- 假上游只监听 `127.0.0.1`，插件用全局 `fetch` 真实打到本地上游；插件的上游地址
   应可通过 `host.config` 覆盖，避免 e2e 依赖外网。
 - 每个插件目录自带 `package.json`（`npm test` 跑 `node --test test/*.e2e.mjs`），
   测试夹具里的上游响应必须是编造的样例，不得包含真实账号数据。

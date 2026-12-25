@@ -4,9 +4,9 @@
 //
 // GAP-1/2/3 三条缺口已修复（2026-12-15），对应断言已改到目标口径：
 //
-//	GAP-1 pipeline ForwardViaPlugin 先试插件 forward 自取面
-//	      （HasHook 探针，ErrHookMissing 回退 forwardStream）；
-//	      无插件登记的平台行不走 plugin 路（UsePlugin 按注册表判）。
+//	GAP-1 pipeline ForwardViaPlugin calls the plugin handle(ctx, call)
+//	      hook and decodes its standard Response; plugins without a
+//	      handle export do not take the plugin path.
 //	GAP-2 binary 按 platform_policy 含 expiry_first 装配
 //	      OrderExpiry Selector，KeyProvider 读 quota:<accountId>
 //	      快照的 balance.nextExpiryAt（读不到=unknown 排最后）。
@@ -334,21 +334,31 @@ export async function quotaProbe(accountRef) {
 	}
 }
 
-// forwardStream 帧契约（宿主 CallStream 喂帧面）：SSE data: 前缀由宿主
-// 剥掉、空行与 event: 字段跳过、其余行原样作为帧；EOF 调 onStreamEnd 冲出
-// 尾巴。用临时目录合成插件钉住通用契约，不加载真实插件目录。
-func TestSmokeForwardStreamFrameContract(t *testing.T) {
+// Handle event-stream contract: the plugin parses each raw frame itself
+// (JSON text frames unwrap to their text, plain frames pass through) and
+// enqueues ir.Event objects on a ReadableStream; the host delivers them
+// as NDJSON event lines through CallHandle. The closing stop event is
+// enqueued by the plugin before close, which replaces the old
+// onStreamEnd flush. Uses a temp-dir synthetic plugin, never real plugins.
+func TestSmokeHandleEventStreamContract(t *testing.T) {
 	const pluginJS = `export const manifest = { id: "streamplug", api: "^1", label: "Stream Plug" };
-export function forwardStream(req, frame, emit) {
-  let text = frame;
-  try {
-    const obj = JSON.parse(frame);
-    if (obj && typeof obj.text === "string") text = obj.text;
-  } catch (e) {}
-  emit({ Kind: 1, Text: text });
-}
-export function onStreamEnd(req, emit) {
-  emit({ Kind: 10, Stop: "stop" });
+export async function handle(ctx, call) {
+  const frames = ['{"text":"one"}', '{"text":"two"}', "plain-frame"];
+  const stream = new ReadableStream({
+    start(c) {
+      for (const frame of frames) {
+        let text = frame;
+        try {
+          const obj = JSON.parse(frame);
+          if (obj && typeof obj.text === "string") text = obj.text;
+        } catch (e) {}
+        c.enqueue({ Kind: 1, Text: text });
+      }
+      c.enqueue({ Kind: 10, Stop: "stop" });
+      c.close();
+    },
+  });
+  return new Response(stream, { status: 200 });
 }
 `
 	dir := t.TempDir()
@@ -357,18 +367,39 @@ export function onStreamEnd(req, emit) {
 	if err := host.Scan(context.Background()); err != nil {
 		t.Fatalf("scan stream plugin: %v", err)
 	}
-	if !host.HasHook("streamplug", "forwardStream") {
-		t.Fatal("streamplug must export forwardStream")
+	if !host.HasHook("streamplug", "handle") {
+		t.Fatal("streamplug must export handle")
 	}
-	body := "data: {\"text\":\"one\"}\n\nevent: ignored\ndata: {\"text\":\"two\"}\n\nplain-frame\n"
-	var events []ir.Event
-	err := host.CallStream(context.Background(), "streamplug", []byte(`{"model":"m"}`),
-		strings.NewReader(body), func(ev ir.Event) error { events = append(events, ev); return nil })
+	res, err := host.CallHandle(context.Background(), "streamplug", pluginrt.HandleCall{
+		ModelID: "m", Dialect: "chat", Body: json.RawMessage(`{"model":"m"}`),
+	})
 	if err != nil {
-		t.Fatalf("CallStream: %v", err)
+		t.Fatalf("CallHandle: %v", err)
+	}
+	defer func() { _ = res.Close() }()
+	if res.Status != 200 {
+		t.Fatalf("handle status = %d, want 200", res.Status)
+	}
+	if res.Kind != pluginrt.BodyEvents {
+		t.Fatalf("handle body kind = %q, want events", res.Kind)
+	}
+	raw, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatalf("read handle body: %v", err)
+	}
+	var events []ir.Event
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var ev ir.Event
+		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			t.Fatalf("event line %q not JSON: %v", line, err)
+		}
+		events = append(events, ev)
 	}
 	if len(events) != 4 {
-		t.Fatalf("events = %+v, want 3 text events + 1 stop from onStreamEnd", events)
+		t.Fatalf("events = %+v, want 3 text events + 1 stop", events)
 	}
 	wantTexts := []string{"one", "two", "plain-frame"}
 	for i, want := range wantTexts {
@@ -377,7 +408,7 @@ export function onStreamEnd(req, emit) {
 		}
 	}
 	if events[3].Kind != ir.KStop || events[3].Stop != "stop" {
-		t.Errorf("last event = %+v, want KStop stop from onStreamEnd", events[3])
+		t.Errorf("last event = %+v, want KStop stop", events[3])
 	}
 }
 
@@ -529,18 +560,18 @@ func seedGatewayStore(t *testing.T, dir string, seed func(ctx context.Context, s
 	seed(ctx, st)
 }
 
-// GAP-1 forward 优先：导出 forward 的插件行走 plugin 路时宿主调
-// 插件 forward 自取面（插件自组请求、自己 emit 事件），宿主静态
-// 转发面不被打中。判据：回复文本来自插件 emit、且 fake 上游零请求。
-// 变异（改回只调 forwardStream）：该插件无 forwardStream 导出 →
-// CallStream 报错 → 非 200，本条必红。
-func TestSmokePluginForwardSelfFetch(t *testing.T) {
+// GAP-1 handle priority: a plugin row whose plugin exports handle takes
+// the plugin path, and the host decodes the standard Response the plugin
+// returns itself; the static upstream is never touched. The reply text
+// must come from the plugin Response and the fake upstream must stay at
+// zero requests.
+// Mutation check: renaming handle back to a non-handle export makes
+// CallHandle fail with ErrHookMissing, so this case goes red.
+func TestSmokePluginHandleSelfFetch(t *testing.T) {
 	plugDir := t.TempDir()
 	plugSrc := "export const manifest = { id: \"gap1fake\", api: \"^1\", label: \"GAP1 fake\" };\n" +
-		"export async function forward(req, emit) {\n" +
-		"  emit({ Kind: 1, Text: \"gap1-forward-ok\" });\n" +
-		"  emit({ Kind: 3, Stop: \"stop\" });\n" +
-		"  return { status: 200 };\n" +
+		"export async function handle(ctx, call) {\n" +
+		"  return Response.json({ id: \"gap1\", object: \"chat.completion\", model: \"m\", choices: [{ index: 0, message: { role: \"assistant\", content: \"gap1-handle-ok\" }, finish_reason: \"stop\" }], usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 } }, { status: 200 });\n" +
 		"}\n"
 	if err := os.WriteFile(filepath.Join(plugDir, "index.js"), []byte(plugSrc), 0o644); err != nil {
 		t.Fatalf("write fake plugin: %v", err)
@@ -586,7 +617,7 @@ func TestSmokePluginForwardSelfFetch(t *testing.T) {
 	if status != 200 {
 		t.Fatalf("POST chat via plugin forward = %d (%s), want 200 from plugin self-fetch", status, body)
 	}
-	if !strings.Contains(string(body), "gap1-forward-ok") {
+	if !strings.Contains(string(body), "gap1-handle-ok") {
 		t.Fatalf("reply = %s, want plugin-forward emitted text", body)
 	}
 	if n := len(up.Requests()); n != 0 {

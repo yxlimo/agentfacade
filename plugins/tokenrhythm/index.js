@@ -7,8 +7,8 @@
 //   wallet.ts        钱包与赠金批次的读取与字段映射
 //   quota-plugin.ts  钱包视图、recoverAt、probe 的状态归约
 //   upstream/status.ts 429 的 Retry-After 解析（头优先，正文兜底）
-// IO 只经宿主原语：host.http.fetch / host.store / host.log / host.now / host.uuid。
-// 本模块不碰 fetch/process/require 全局，不直接发 HTTP、不 direct 连库。
+// IO 只经宿主原语：fetch（返回标准 Response）/ host.store / host.log / host.now / host.uuid。
+// 本模块不碰 process/require 全局，不直接连库。
 //
 // 插件契约（方案 §3）：manifest + 钩子。开放平台四家无自有 kind（kind 缺省走
 // openai），本插件只填 login/quota 数据面；kind 字段不导出（缺省即没有）。
@@ -225,7 +225,7 @@ function retryAfterMs(host, headers, body) {
 }
 
 // ---------------------------------------------------------------------------
-// 平台信封（TS platform.ts platformApi 的平移；只经 host.http.fetch）
+// 平台信封（TS platform.ts platformApi 的平移；只经 fetch）
 // ---------------------------------------------------------------------------
 
 const SESSION_TTL_MS = 30 * 24 * 3600 * 1000;
@@ -255,14 +255,14 @@ async function platformGet(host, path, session) {
   const url = requestUrl(apiBase, undefined, path);
   let r;
   try {
-    r = await host.http.fetch(url, {
+    r = await fetch(url, {
       method: "GET",
       headers: { Cookie: session.cookie, Accept: "application/json" },
     });
   } catch (e) {
     throw e;
   }
-  const text = String(r.bodyText ?? r.body ?? "");
+  const text = await r.text();
   let body = null;
   try {
     body = text ? JSON.parse(text) : null;
@@ -368,24 +368,29 @@ async function saveCredential(host, accountId, patch) {
 }
 
 // TS accounts.ts requestLogin：POST /api/auth/login，cookie 在 Set-Cookie 里，
-// 正文给的是这个账号是谁。Set-Cookie 经宿主原语回传（headers 形由宿主定死，
-// 这里按数组 ["set-cookie"] 读；宿主桩与真宿主都须保住多值头）。
+// 正文给的是这个账号是谁。Set-Cookie 在标准 Response.headers 里
+// （getSetCookie() 多值优先，单值头兜底）。
 async function requestLogin(host, accountId, account, password) {
   const apiBase = await apiBaseOf(host);
-  const r = await host.http.fetch(`${apiBase}/api/auth/login`, {
+  const r = await fetch(`${apiBase}/api/auth/login`, {
     method: "POST",
     headers: { "content-type": "application/json", Accept: "application/json" },
     body: JSON.stringify({ account, password }),
   });
-  const text = String(r.bodyText ?? r.body ?? "");
+  const text = await r.text();
   const status = Number(r.status ?? 0);
   if (status < 200 || status >= 300) {
     throw new PlatformFailure(`登录失败（HTTP ${status}）：${text.slice(0, 200)}`);
   }
   let jar = [];
-  if (Array.isArray(r.headers?.["set-cookie"])) jar = r.headers["set-cookie"];
-  else if (Array.isArray(r.setCookie)) jar = r.setCookie;
-  else {
+  if (typeof r.headers?.getSetCookie === "function") {
+    try {
+      jar = r.headers.getSetCookie().map((c) => String(c));
+    } catch {
+      jar = [];
+    }
+  }
+  if (!jar.length) {
     const single = headerGet(r.headers, "set-cookie");
     if (single) jar = [single];
   }

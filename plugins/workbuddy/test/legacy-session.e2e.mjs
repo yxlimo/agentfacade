@@ -102,9 +102,20 @@ for (const P of PLATFORMS) {
           );
           await assert.rejects(
             () =>
-              session.call(
-                "forward",
-                { ...ctx, model: P.chatModel, stream: false, messages: [{ role: "user", content: "hi" }] },
+              session.callMulti(
+                "handle",
+                [
+                  {
+                    ...ctx,
+                    platform: { kind: P.kind, platformId: P.platformId, baseUrl: P.defaultBaseUrl },
+                    account: { accountId: ACCOUNT, id: ACCOUNT },
+                  },
+                  {
+                    modelId: P.chatModel,
+                    dialect: "openai",
+                    body: { model: P.chatModel, stream: false, messages: [{ role: "user", content: "hi" }] },
+                  },
+                ],
                 { accountId: ACCOUNT },
               ),
             /还没有登录 WorkBuddy/,

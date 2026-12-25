@@ -30,15 +30,13 @@
 //                     publishList（cn 以表为准、global 以抓到为准）
 //   目录无状态：catalogRefresh 直接拉 /v3/config 返回完整目录，宿主缓存
 //   afterLogin 只保留 benefits.runOnce
-// IO 只经宿主原语：host.http.fetch / host.store / host.config / host.log / host.now / host.uuid。
-// 本模块不碰 fetch/process/require 全局做 IO（等待只用宿主原语 host.sleep，见偏离条 8）。
+// IO 只经宿主原语：fetch（返回标准 Response）/ host.store / host.config / host.log / host.now / host.uuid。
+// 本模块不碰 process/require 全局做 IO（等待只用宿主原语 host.sleep，见偏离条 8）。
 //
-// 插件契约（方案 §3 + §4 走法 A）：manifest + 钩子；forward 走法 A 两面——
-//   forward(req, emit)          整请求级自取：组 OpenAI 请求体与桌面端头，经 host.http.fetch
-//                               发出，响应事件经 emit 回宿主（非流走 aggregateStream 折叠口径）。
-//   forwardStream(req, frame, emit) 宿主 CallStream 逐帧喂已取到的上游 SSE 帧文本
-//                               （宿主已剥 data: 前缀，ginm.go streamFrameOf），逐帧译成 ir 事件 JSON emit。
-// 两面共用同一份 OpenAI chunk → ir 事件译法（与 go/internal/dialect/chat.go 的流式译法对齐）。
+// 插件契约：manifest + 钩子。请求入口 handle(ctx, call)（ctx 在前、call 在后）：
+// 插件组 OpenAI 请求体与桌面端头经 fetch 发出，上游标准 Response 原样返回宿主，
+// 方言译回（客户端方言 ↔ 本插件声明的 openai）归宿主。call.body 为宿主已转好的
+// OpenAI 方言整包，call.modelId 与 call.body.model 同。
 export const manifest = {
   id: "workbuddy",
   api: "^1",
@@ -50,6 +48,9 @@ export const manifest = {
   platforms: [
     {
       kind: "workbuddy",
+      // 本插件上游方言：OpenAI Chat Completions（handle 的 call.body 已是此方言、返回的
+      // Response 若为原始上游字节流也按此方言译回）。
+      dialect: "chat",
       // TS kind.ts login（浏览器登录，auth/login.ts workbuddyLoginFlow.method）。
       login: "browser",
       // TS kind.ts inferWith：推理凭据即登录会话（access token 本身）。
@@ -71,6 +72,7 @@ export const manifest = {
     },
     {
       kind: "workbuddy-ai",
+      dialect: "chat",
       login: "browser",
       inferWith: "session",
       policies: ["single", "fallback"],
@@ -113,10 +115,9 @@ export const manifest = {
 //    req.body 若已是目标面整包则在其上覆盖。转换层在宿主（pipeline/dialect）。
 //    扩展：req.input 为 IR 形（Role/Parts 大写键）或 tools 为 IR 形（Name/Schema）时做最小
 //    映射再进重写（仅 Parts/大写键触发，常规 chat 形原样透传；minimax 无此扩展，端到端可达性优先）。
-// 2. 超时与 signal 不进插件：host.http.fetch 无 timeout/signal 面。TS 的 TIMEOUT_MS(300s)、
+// 2. 超时归宿主：fetch 的超时由宿主上限承担，call.signal 透传；TS 的 TIMEOUT_MS(300s)、
 //    CATALOG_TIMEOUT_MS(30s)、requestJson 30s 与 workbuddyChat 的 AbortSignal.any([客户端走了,
-//    超时])、aggregateStream 的 signal 检查、deliver 的 runUnderClientGone 与 settlement/
-//    underPolicy 冷却结算一律归宿主（CallStream 的 ctx 取消停喂帧、fetch 上限宿主控）。
+//    超时])、deliver 的 runUnderClientGone 与 settlement/underPolicy 冷却结算一律归宿主。
 //    TS transport 的 AbortError 塑形（abortError/isAbortShape）不平移。
 // 3. 重试节奏：backoff 用 sleepOf(host.sleep) 等（受调用时限约束，见偏离条 8）。
 //    MAX_ATTEMPTS=2、429 读 retry-after 头作退避秒数，两点照 TS。
@@ -148,19 +149,11 @@ export const manifest = {
 //    同 TS scrubForLog 的长度面）；logCredentialRejection 的 auth.log 文件面砍掉（无 fs 原语），
 //    改 host.log.error 一行（provider + 正文，宿主落盘前脱敏）；logUpstreamPayload 的调试文件
 //    面砍掉，FACADE_DEBUG_UPSTREAM 在插件配置作用域（仅 WORKBUDDY_ 前缀）外读不到，整面不平移。
-// 10. 错误面：TS transport 抛 AuthError 并用 withUpstreamAnswer/withBusinessCode/
-//     withCooldownUntil 把上游状态/正文/业务码/冷却时刻挂在错上给路由层。插件照 minimax 前例：
-//     401/403 抛 WbError（internal 串带代次、user 串带上游原话截断、status 503，错上另挂
-//     upstreamStatus/bodyText），其余平台拒绝不抛——emit KError 并在返回值 upstreamError 里
-//     留痕 {status, message, businessCode, retryAfterMs, bodyText}，由宿主结算面读它。
+// 10. 错误面：401/403 抛 WbError（internal 串带代次、user 串带上游原话截断、status 503，错上
+//     另挂 upstreamStatus/bodyText）；其余上游状态把上游 Response 原样交回宿主（正文先抹洗留痕）。
 //     scrubForClient 的字段级抹洗在插件面简化为 Bearer/JWT 形态替换 + 截断；终审脱敏在宿主。
-// 11. 帧面：宿主 CallStream 已剥 data: 前缀且丢弃 event:/注释行（pluginrt ginm.go
-//     streamFrameOf），所以 SSE 的 event:error 事件名进不了 forwardStream，靠 data 内的
-//     error 字段识别（TS readOpenAIChunks 的 event 面在缓冲 forward 的 splitSseFrames 里同样
-//     只认 error 字段）。多行 data 续行拼接与 parseLooseJson 的字符串内裸控制字符修复照
-//     core/sse-stream.ts 平移（缓冲面）；200 业务错误信封（isBusinessErrorEnvelope）
-//     照 aggregateStream 口径统领流式面（TS 流式 deliverOpenAIStream 路径不单独查信封——
-//     统一成 KError 防空 200，有意偏离见交付报告）。
+// 11. 帧面：上游 SSE 不再在插件内译帧，原始字节流随标准 Response 直通宿主按声明 dialect
+//     译回；200 业务错误信封的识别归宿主方言层。
 // 12. health 返回 TS 快照桶形 {credits, resources}（照 health.ts 的写入形：credits 只在
 //     ok 时给值否则 null，resources 是四态 probe 原样），不产出 §5.1 后置的三格统一视图——
 //     TS kind.quotas 正是从 resources 读出视图的（total=resources.total、used=Σgroups.used、
@@ -172,10 +165,9 @@ export const manifest = {
 //     workbuddy 的 panel credential.refresh 在 TS 本就不触网、只报状态，照旧）。workbuddyStatus
 //     的 deadSession（平台拒过这份会话）分支无宿主原语对应，不平移——credentialOf 不带
 //     refused 格，面板侧「令牌被拒绝」结论改由 health 的 unauthorized probe 给出。
-// 15. ctx.profile 的 catalogMaxOutput/catalogModel 注入面：TS deliver 经它查目录。插件面
-//    只用宿主注入的 req.catalogMaxOutput / req.catalogModel，都查不到时 max_tokens 落 64000
-//    （TS deliver 的 ?? 64000 原样一格）、wbModel 落 null（buildChatBody 跳过模型分支，
-//    照 TS model 为空时的行为）；插件不自己读内存目录表。
+// 15. 目录模型元信息：旧契约由宿主注入 req.catalogMaxOutput / req.catalogModel；新契约
+//     call 不带此面，max_tokens 查不到落 64000（TS deliver 的 ?? 64000 原样一格）、wbModel
+//     落 null（buildChatBody 跳过模型分支，照 TS model 为空时的行为）；插件不自己读内存目录表。
 // 16. region 来源：TS regionOf 读 provider 行的 region 字段（行都没有也按默认区答）。
 //     插件面 accountRef.region 优先、次会话 region、次 cn（regionFrom 字面 global 才 global，
 //     大小写敏感照 TS）。loginHint 里 clearHint 的 CLI 清除命令是 TS 网关的运维面，Go 宿主
@@ -216,11 +208,6 @@ const MAX_ATTEMPTS = 2; // transport.ts
 const DEFAULT_MAX_TOKENS = 64000; // deliver.ts 的 ?? 64000
 const ACTIVITY_START = "2026-06-17"; // benefits.ts pickMissedDays
 
-// ir.Event Kind 序号（go/internal/ir/ir.go EventKind iota）。
-const K = {
-  Start: 0, Text: 1, Think: 2, ThinkStart: 3, Sig: 4, Sealed: 5,
-  ToolStart: 6, ToolArgs: 7, Search: 8, Advice: 9, Stop: 10, Usage: 11, Error: 12, Alive: 13,
-};
 
 class WbError extends Error {
   constructor(message, kind = "config", status = 500) {
@@ -371,7 +358,6 @@ function slotFromText(text) {
   return null;
 }
 function platformSlotOf(host, ref, session) {
-  void ref;
   try {
     const p = host?.platform?.();
     if (p && typeof p === "object") {
@@ -380,6 +366,16 @@ function platformSlotOf(host, ref, session) {
       if (s) return s;
     }
   } catch {}
+  // 新契约 ctx.platform（或旧 accountRef 上的平台面字段）次优先于会话行。
+  if (ref && typeof ref === "object") {
+    const s =
+      slotFromText(ref.kind) ??
+      slotFromText(ref.baseUrl) ??
+      slotFromText(ref.platformId) ??
+      slotFromText(ref.platform) ??
+      slotFromText(ref.label);
+    if (s) return s;
+  }
   if (session && typeof session === "object") {
     const s = slotFromText(session.kind) ?? slotFromText(session.region);
     if (s) return s;
@@ -735,18 +731,9 @@ function endpointOfCloud(domain) {
   }
   return null;
 }
-// host.http.fetch 的响应面：真宿主回 {status, headers, body}，既有插件桩回 {status, headers, bodyText}。
-// 两面都认（bodyText 优先——既有插件已按此读，真宿主侧由其桩/集成层对齐）。
-function respText(r) {
-  return String(r?.bodyText ?? r?.body ?? "");
-}
-function respStatus(r) {
-  return Number(r?.status ?? 0);
-}
-function respOk(r) {
-  if (typeof r?.ok === "boolean") return r.ok;
-  const s = respStatus(r);
-  return s >= 200 && s < 300;
+// 标准 Response 面：状态读 res.status、正文经 text() 一次读出（body 只能消费一次）。
+async function readBodyText(r) {
+  return r ? await r.text() : "";
 }
 function headerGet(headers, name) {
   if (!headers) return null;
@@ -787,111 +774,6 @@ function logError(host, msg) {
   } catch {}
 }
 
-// TS upstream/status.ts retryAfterMs 的完整平移：头优先（秒数或 HTTP 日期），
-// 正文兜底带分句边界与重试语义门、一分钟上限。
-const MAX_BODY_RETRY_MS = 60_000;
-const BODY_RETRY_PATTERNS = [
-  {
-    source:
-      "\\b(?:after|in|within|wait(?:ing)?(?:\\s+for)?|retry(?:\\s+again)?(?:\\s+(?:after|in))?|try\\s+again(?:\\s+in)?)\\s*(\\d+(?:\\.\\d+)?)\\s*(milliseconds?|ms|seconds?|secs?|s|minutes?|mins?|m)\\b",
-    flags: "gi",
-  },
-  {
-    source: "(\\d+(?:\\.\\d+)?)\\s*(秒钟|秒|分钟)(?:之后|以后|后)",
-    flags: "g",
-  },
-];
-const RETRY_SEMANTIC = /\b(?:retry|retries|retried|retrying|try\s+again|waits?|waiting|resets?|restored|restore)\b|重试|等待|恢复/i;
-const CLAUSE_BREAKS = new Set([",", ";", ".", "!", "?", "，", "。", "；", "！", "？", "\r", "\n"]);
-function clauseAround(text, index) {
-  let start = 0;
-  for (let i = index - 1; i >= 0; i--) {
-    if (CLAUSE_BREAKS.has(text[i])) {
-      start = i + 1;
-      break;
-    }
-  }
-  let end = text.length;
-  for (let i = index; i < text.length; i++) {
-    if (CLAUSE_BREAKS.has(text[i])) {
-      end = i;
-      break;
-    }
-  }
-  return { start, end };
-}
-function hasRetrySemantic(text, start, end) {
-  if (RETRY_SEMANTIC.test(text.slice(start, end))) return true;
-  const clause = clauseAround(text, start);
-  return RETRY_SEMANTIC.test(text.slice(clause.start, clause.end));
-}
-function unitToMs(rawN, unit) {
-  const n = Number(rawN);
-  if (!Number.isFinite(n)) return null;
-  const u = String(unit).toLowerCase();
-  if (u.startsWith("ms") || u.startsWith("millisecond")) return Math.round(n);
-  if (u.startsWith("s") || u === "秒" || u === "秒钟") return Math.round(n * 1000);
-  if (u.startsWith("m") || u === "分钟") return Math.round(n * 60_000);
-  return null;
-}
-function retryAfterFromBody(body) {
-  const text = String(body ?? "");
-  if (!text) return null;
-  for (const pattern of BODY_RETRY_PATTERNS) {
-    const re = new RegExp(pattern.source, pattern.flags);
-    for (;;) {
-      const found = re.exec(text);
-      if (found === null) break;
-      if (found[0].length === 0) {
-        re.lastIndex += 1;
-        continue;
-      }
-      const start = found.index;
-      const end = start + found[0].length;
-      if (!hasRetrySemantic(text, start, end)) continue;
-      const ms = unitToMs(found[1], found[2]);
-      if (ms === null) continue;
-      if (ms > MAX_BODY_RETRY_MS) continue;
-      return ms;
-    }
-  }
-  return null;
-}
-function retryAfterMsOf(headers, bodyText) {
-  const raw = headerGet(headers, "retry-after");
-  if (raw) {
-    const t = String(raw).trim();
-    if (t) {
-      const sec = Number(t);
-      if (Number.isFinite(sec)) return Math.max(0, Math.round(sec * 1000));
-      const at = Date.parse(t);
-      if (Number.isFinite(at)) return Math.max(0, at - Date.now());
-    }
-  }
-  return retryAfterFromBody(bodyText);
-}
-// TS upstream/status.ts businessCodeOfPayload/businessCodeOfBody/isBusinessErrorEnvelope。
-function businessCodeOfPayload(payload) {
-  if (!isPlainObject(payload)) return null;
-  for (const value of [payload.error?.code, payload.code]) {
-    if (typeof value === "string") {
-      const text = value.trim();
-      if (text && text !== "0") return text;
-      continue;
-    }
-    if (typeof value === "number" && Number.isFinite(value) && value !== 0) return value;
-  }
-  return null;
-}
-function businessCodeOfBody(text) {
-  const parsed = parseJson(String(text ?? ""));
-  return parsed === null ? null : businessCodeOfPayload(parsed);
-}
-function isBusinessErrorEnvelope(payload) {
-  if (!isPlainObject(payload)) return false;
-  if (payload.choices || payload.object || payload.data !== undefined) return false;
-  return businessCodeOfPayload(payload) !== null;
-}
 
 // ---------------------------------------------------------------------------
 // 会话与凭据（TS auth/session.ts + auth/refresh.ts 的插件面）
@@ -1172,15 +1054,15 @@ async function apiBaseOf(host, session, region) {
 // TS auth/http.ts requestJson：解析答复体，非 JSON 落 {raw: 前 300 字}。
 // 30s 超时不可强制（偏离条 2），由宿主 fetch 上限承担。
 async function requestJsonOf(host, url, init = {}) {
-  const r = await host.http.fetch(url, {
+  const r = await fetch(url, {
     method: init.method ?? "GET",
     headers: init.headers,
     body: init.body,
   });
-  const text = respText(r);
+  const text = await readBodyText(r);
   let body = parseJson(text);
   if (body === null) body = text ? { raw: text.slice(0, 300) } : null;
-  return { status: respStatus(r), body };
+  return { status: r.status, body };
 }
 // TS api.ts workbuddyApi：账号自身 API 的统一调用（UA 立 WorkBuddy）。
 // 网络失败不抛：status 0 + {msg}（TS 同款，调用方按「没答上来」处理）。
@@ -1188,16 +1070,16 @@ async function workbuddyApiOf(host, session, region, path, method, payload) {
   try {
     const base = await apiBaseOf(host, session, region);
     const headers = { ...(await accountHeadersOf(host, session)), "User-Agent": "WorkBuddy" };
-    const r = await host.http.fetch(`${base}${path}`, {
+    const r = await fetch(`${base}${path}`, {
       method,
       headers,
       body: method === "POST" ? JSON.stringify(payload ?? {}) : undefined,
     });
-    const text = respText(r);
+    const text = await readBodyText(r);
     let body = parseJson(text);
     if (body === null) body = text ? { raw: text.slice(0, 300) } : { raw: "" };
     if (!text) body = null;
-    return { status: respStatus(r), body };
+    return { status: r.status, body };
   } catch (e) {
     return { status: 0, body: { msg: e instanceof Error ? e.message : String(e) } };
   }
@@ -1747,11 +1629,11 @@ async function fetchCatalogOf(host, accountId, regionHint) {
     const session = await loadSession(host, accountId);
     if (!session) return fallback;
     const base = await chatBaseOf(host, session, region);
-    const r = await host.http.fetch(`${base}${CONFIG_PATH}`, {
+    const r = await fetch(`${base}${CONFIG_PATH}`, {
       headers: { ...(await chatHeadersOf(host, session, { region })), "Content-Type": "application/json" },
     });
-    if (!respOk(r)) return fallback;
-    const remote = parseRemoteCatalogOf(parseJson(respText(r)), nowOf(host), region);
+    if (!r.ok) return fallback;
+    const remote = parseRemoteCatalogOf(parseJson(await readBodyText(r)), nowOf(host), region);
     if (!remote) return fallback;
     let models;
     if (!remote.hasCli) {
@@ -1768,11 +1650,11 @@ async function fetchCatalogOf(host, accountId, regionHint) {
     if (String(session.enterpriseId ?? "").trim()) {
       try {
         const entId = encodeURIComponent(String(session.enterpriseId));
-        const cr = await host.http.fetch(`${base}/console/enterprises/${entId}/config/models`, {
+        const cr = await fetch(`${base}/console/enterprises/${entId}/config/models`, {
           headers: { ...(await accountHeadersOf(host, session)), ...enterpriseHeadersOf(session) },
         });
-        if (respOk(cr)) {
-          const cbody = parseJson(respText(cr));
+        if (cr.ok) {
+          const cbody = parseJson(await readBodyText(cr));
           const carr = Array.isArray(dataOf(cbody)) ? dataOf(cbody) : Array.isArray(cbody?.data?.models) ? cbody.data.models : [];
           const cmeta = {};
           const cids = [];
@@ -1811,325 +1693,6 @@ export async function catalogRefresh(accountRef, opts) {
   return catalogModelsOf(publishListOf(region, models));
 }
 
-// ---------------------------------------------------------------------------
-// 帧修复与翻译（TS core/sse-stream.ts 的缓冲面平移 + OpenAI chunk → ir 事件）
-// ---------------------------------------------------------------------------
-// TS parseLooseJson：字符串内的裸控制字符转义后重试（末帧带用量，严格 parse 会丢帧）。
-function parseLooseJson(text) {
-  try {
-    return JSON.parse(text);
-  } catch {
-    // 落宽松面。
-  }
-  let out = "";
-  let inString = false;
-  let escaped = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (escaped) {
-      out += ch;
-      escaped = false;
-      continue;
-    }
-    if (inString) {
-      if (ch === "\\") {
-        out += ch;
-        escaped = true;
-        continue;
-      }
-      if (ch === '"') {
-        inString = false;
-        out += ch;
-        continue;
-      }
-      const code = ch.charCodeAt(0);
-      if (code < 0x20) {
-        out += code === 10 ? "\\n" : code === 13 ? "\\r" : code === 9 ? "\\t" : "\\u" + code.toString(16).padStart(4, "0");
-        continue;
-      }
-      out += ch;
-      continue;
-    }
-    if (ch === '"') inString = true;
-    out += ch;
-  }
-  return JSON.parse(out);
-}
-// 缓冲正文按 TS readSseEvents 的规矩切帧：多行 data 续行拼接、空行派发、注释丢弃；
-// 无 data: 前缀的裸行（NDJSON）当独立帧。事件名保留在帧上（译法只认 error 字段，见偏离条 11）。
-function splitSseFrames(text) {
-  const frames = [];
-  let dataLines = [];
-  let event = undefined;
-  const take = () => {
-    if (!dataLines.length) {
-      event = undefined;
-      return;
-    }
-    const payload = dataLines.join("\n");
-    dataLines = [];
-    const ev = event;
-    event = undefined;
-    frames.push(ev ? { event: ev, data: payload } : { data: payload });
-  };
-  for (const rawLine of String(text ?? "").split("\n")) {
-    const line = rawLine.replace(/\r$/, "");
-    if (line === "") {
-      take();
-      continue;
-    }
-    if (line.startsWith(":")) continue;
-    if (line.startsWith("event:")) {
-      event = line.slice(6).trim();
-      continue;
-    }
-    if (line.startsWith("data:")) {
-      dataLines.push(line.slice(5).replace(/^ /, ""));
-      continue;
-    }
-    if (line.startsWith("id:") || line.startsWith("retry:")) continue;
-    if (dataLines.length) dataLines.push(line);
-    else frames.push({ data: line });
-  }
-  take();
-  return frames;
-}
-// go dialect/chat.go decodeChatUsage 的同款平移。
-function decodeChatUsage(u) {
-  const o = isPlainObject(u) ? u : {};
-  const usage = {
-    Input: num(o.prompt_tokens),
-    Output: num(o.completion_tokens),
-    CacheRead: 0,
-    CacheWrite: num(o.cache_creation_input_tokens),
-    Reasoning: 0,
-  };
-  for (const v of [
-    num(o.prompt_tokens_details?.cached_tokens),
-    num(o.prompt_cache_hit_tokens),
-    num(o.cache_read_input_tokens),
-  ]) {
-    if (v > 0) {
-      usage.CacheRead = v;
-      break;
-    }
-  }
-  usage.Reasoning = num(o.completion_tokens_details?.reasoning_tokens);
-  if (usage.Reasoning === 0) usage.Reasoning = num(o.prompt_tokens_details?.reasoning_tokens);
-  return usage;
-}
-// go dialect normalizeChatFinish 的同款平移。
-function normalizeChatFinish(finish) {
-  switch (finish) {
-    case "tool_calls":
-      return "tool";
-    case "content_filter":
-      return "filter";
-    case "length":
-      return "length";
-    case "stop":
-    case "":
-      return "stop";
-    default:
-      return finish;
-  }
-}
-function responsesErrorText(err) {
-  if (typeof err === "string") return err;
-  if (isPlainObject(err)) return String(err.message ?? err.error ?? JSON.stringify(err));
-  return err == null ? "" : String(err);
-}
-function responsesErrorCode(err) {
-  if (isPlainObject(err)) return String(err.code ?? err.type ?? "");
-  return "";
-}
-function newStreamState() {
-  return {
-    started: false,
-    usageSent: false,
-    stopped: false,
-    errorInfo: null,
-    tools: new Map(), // index → {id, name, type, arguments, started}
-    agg: { content: [], reasoning: [], usage: null, id: "", finish: "stop" },
-  };
-}
-// 译一帧上游文本为 0..n 个 ir 事件，经 emit(evJson) 逐个回宿主；同时累计 agg（非流折叠面用，
-// 累计逻辑照 TS aggregateStream：content/reasoning 拼接、tool name/arguments 按 index 续接）。
-function translateFrame(host, state, frameText, emit) {
-  if (state.errorInfo) return;
-  let payload = String(frameText ?? "").trim();
-  if (!payload || payload === "[DONE]") return;
-  if (payload.startsWith("data:")) payload = payload.slice(5).replace(/^ /, "").trim();
-  if (!payload || payload === "[DONE]") return;
-  let m;
-  try {
-    m = parseLooseJson(payload);
-  } catch {
-    logWarn(host ?? currentHost(), `[workbuddy] 上游帧不是 JSON，跳过：${payload.slice(0, 80)}`);
-    return;
-  }
-  if (!isPlainObject(m)) {
-    logWarn(host ?? currentHost(), `[workbuddy] 上游帧不是 JSON 对象，跳过：${payload.slice(0, 80)}`);
-    return;
-  }
-  // 200 里带 error 的帧：TS aggregateStream 抛错、readOpenAIChunks 也抛——插件面译成 KError 收尾。
-  if (m.error) {
-    state.errorInfo = {
-      text: scrubForClient(
-        typeof m.error?.message === "string" ? m.error.message : JSON.stringify(m.error),
-        300,
-      ),
-      code: responsesErrorCode(m.error),
-      status: 200,
-    };
-    emit({ Kind: K.Error, Text: state.errorInfo.text, Code: state.errorInfo.code || "api_error", Status: 200 });
-    return;
-  }
-  // 200 业务错误信封（渠道校验 11128 那类）：只有业务码、没有答复（偏离条 11）。
-  if (isBusinessErrorEnvelope(m)) {
-    const code = businessCodeOfPayload(m) ?? 0;
-    const said = typeof m.msg === "string" ? m.msg : typeof m.message === "string" ? m.message : "";
-    state.errorInfo = {
-      text: scrubForClient(said, 300) || "upstream rejected the request",
-      code: String(code),
-      status: 200,
-    };
-    emit({ Kind: K.Error, Text: state.errorInfo.text, Code: state.errorInfo.code, Status: 200 });
-    return;
-  }
-  if (!state.started) {
-    emit({ Kind: K.Start, MsgID: strField(m, "id"), Model: strField(m, "model") });
-    state.started = true;
-  }
-  if (m.id) state.agg.id = String(m.id);
-  if (isPlainObject(m.usage)) state.agg.usage = m.usage;
-  const choices = Array.isArray(m.choices) ? m.choices : [];
-  for (const choice of choices) {
-    if (!isPlainObject(choice)) continue;
-    const delta = isPlainObject(choice.delta) ? choice.delta : isPlainObject(choice.message) ? choice.message : {};
-    const reasoning = strField(delta, "reasoning_content") || strField(delta, "reasoning");
-    if (reasoning) {
-      state.agg.reasoning.push(reasoning);
-      emit({ Kind: K.Think, Text: reasoning });
-    }
-    const content = strField(delta, "content");
-    if (content) {
-      state.agg.content.push(content);
-      emit({ Kind: K.Text, Text: content });
-    }
-    const calls = Array.isArray(delta.tool_calls) ? delta.tool_calls : [];
-    for (const call of calls) {
-      if (!isPlainObject(call)) continue;
-      const index = typeof call.index === "number" ? call.index : state.tools.size;
-      let entry = state.tools.get(index);
-      if (!entry) {
-        entry = { id: "", type: "function", name: "", arguments: "", started: false };
-        state.tools.set(index, entry);
-      }
-      if (call.id) entry.id = String(call.id);
-      if (call.type) entry.type = String(call.type);
-      const fn = isPlainObject(call.function) ? call.function : {};
-      if (fn.name) entry.name += String(fn.name);
-      if (!entry.started && (entry.id || entry.name)) {
-        emit({ Kind: K.ToolStart, ID: entry.id, Name: entry.name });
-        entry.started = true;
-      }
-      const argsFrag = typeof fn.arguments === "string" ? fn.arguments : fn.arguments != null ? JSON.stringify(fn.arguments) : "";
-      if (argsFrag) {
-        entry.arguments += argsFrag;
-        emit({ Kind: K.ToolArgs, ID: entry.id, Name: entry.name, Text: argsFrag });
-      }
-    }
-    const fr = strField(choice, "finish_reason");
-    if (fr) {
-      state.agg.finish = fr;
-      if (!state.stopped) {
-        logInfo(host ?? currentHost(), `[WORKBUDDY] finish_reason=${fr}`);
-        emit({ Kind: K.Stop, Stop: normalizeChatFinish(fr) });
-        state.stopped = true;
-      }
-    }
-  }
-  if (
-    isPlainObject(m.usage) &&
-    !state.usageSent &&
-    ("prompt_tokens" in m.usage || "input_tokens" in m.usage || "total_tokens" in m.usage)
-  ) {
-    emit({ Kind: K.Usage, Usage: decodeChatUsage(m.usage) });
-    state.usageSent = true;
-  }
-}
-// 非流折叠面（TS aggregateStream 的返回形 → 事件序列）：内容拼齐后一次性发出。
-function emitAggregate(state, model, emit) {
-  const agg = state.agg;
-  emit({ Kind: K.Start, MsgID: agg.id || `chatcmpl-${model}`, Model: model });
-  const reasoning = agg.reasoning.join("");
-  if (reasoning) emit({ Kind: K.Think, Text: reasoning });
-  const content = agg.content.join("");
-  if (content) emit({ Kind: K.Text, Text: content });
-  const calls = [...state.tools.values()];
-  for (const entry of calls) {
-    emit({ Kind: K.ToolStart, ID: entry.id, Name: entry.name });
-    if (entry.arguments) emit({ Kind: K.ToolArgs, ID: entry.id, Name: entry.name, Text: entry.arguments });
-  }
-  emit({ Kind: K.Stop, Stop: calls.length ? "tool" : normalizeChatFinish(agg.finish) });
-  if (agg.usage) emit({ Kind: K.Usage, Usage: decodeChatUsage(agg.usage) });
-}
-
-// 整段响应文本 → ir 事件（forward 的事件面：流式逐帧译、非流式折叠聚合）。
-// forward 与测试辅助共用这一入口，行为完全一致。
-function emitResponseEvents(host, text, stream, model, emit) {
-  const state = newStreamState();
-  const frames = splitSseFrames(text);
-  if (stream) {
-    for (const fr of frames) translateFrame(host, state, fr.data, emit);
-    // translateFrame 已发 KError 收尾，这里不重复。
-    return;
-  }
-  const discard = () => {};
-  for (const fr of frames) translateFrame(host, state, fr.data, discard);
-  if (state.errorInfo) {
-    emit({
-      Kind: K.Error,
-      Text: state.errorInfo.text,
-      Code: state.errorInfo.code || "api_error",
-      Status: state.errorInfo.status,
-    });
-  } else {
-    emitAggregate(state, model, emit);
-  }
-}
-// 测试/离线辅助：以全新状态把整段响应文本译成事件数组（与 forward 同源）。
-export function __translateResponseEvents(text, stream, model) {
-  const events = [];
-  emitResponseEvents(currentHost(), String(text ?? ""), Boolean(stream), model, (ev) => events.push(ev));
-  return events;
-}
-// forwardStream(req, frame, emit)：宿主逐帧喂同一 req（ginm.go：同 req 值每帧复用引用）。
-// 译法状态按 req 对象身份存（WeakMap）；req 不是对象时用模块单例回退（单流串行调用下等价）。
-const streamStates = new WeakMap();
-let fallbackStreamState = null;
-export function forwardStream(req, frame, emit) {
-  const host = currentHost();
-  const emitFn = typeof emit === "function" ? emit : host?.stream?.emit;
-  if (typeof emitFn !== "function") throw new WbError("forwardStream 缺 emit 面", "config", 500);
-  let state;
-  if (req && typeof req === "object") {
-    state = streamStates.get(req);
-    if (!state) {
-      state = newStreamState();
-      streamStates.set(req, state);
-    }
-  } else {
-    if (!fallbackStreamState) fallbackStreamState = newStreamState();
-    state = fallbackStreamState;
-  }
-  translateFrame(host, state, frame, emitFn);
-}
-// 测试/单帧调用辅助：以全新状态译一帧（宿主桩与离线对照用，不在热路径）。
-export function __translateFrame(frameText, emit) {
-  translateFrame(currentHost(), newStreamState(), frameText, emit);
-}
 
 // ---------------------------------------------------------------------------
 // 请求组装（TS transport.buildChatBody + deliver 的重写面）
@@ -2350,18 +1913,15 @@ function logUpstreamBodyOf(host, status, detail) {
   logInfo(host, `[WORKBUDDY] upstream HTTP ${status}: ${text || "(空正文)"}`);
 }
 
-// forward(req, emit)：整请求级交付（纯数据面）。
-// req: {model, upstreamModel?, stream, messages/input/inputItems, tools?, accountId/accountRef,
-//       region?, body?（已是 openai 目标面时透传基底）, catalogMaxOutput?, catalogModel?}
-// 行为：组体 → 读会话 → 发上游（两发重试同 TS）→ 译响应事件经 emit；401/403 抛错（请求路径
-// 不换令牌）；其余平台拒绝 emit KError 并以 upstreamError 留痕后返回（偏离条 10）。
-// 返回 {status, upstreamMaxTokens, upstreamError?}。
-export async function forward(req, emit) {
+// handle(ctx, call)：新宿主契约请求入口（ctx 在前、call 在后）。
+// ctx: {platform, account}；call: {modelId, dialect, body, signal}，body 为宿主已转好的
+// OpenAI 方言整包（call.modelId 与 call.body.model 同）。行为：组体（buildChatBody 重写）
+// → 读会话 → fetch 发上游（两发重试同 TS）→ 上游标准 Response 原样返回（状态/头/body 由
+// 宿主按 manifest 声明的 dialect 译回客户端方言）；401/403 抛错（请求路径不换令牌）。
+export async function handle(ctx, call) {
   const host = currentHost();
-  if (!host?.http?.fetch) throw new WbError("宿主未提供 host.http.fetch，无法转发", "config", 500);
-  const emitFn = typeof emit === "function" ? emit : null;
-  const accountId = accountIdOfReq(req);
-  const regionHint = req?.accountRef ?? req;
+  const accountId = accountIdOfReq({ account: ctx?.account, accountRef: ctx?.account });
+  const regionHint = ctx?.platform ?? ctx?.account;
   const session = await loadSession(host, accountId);
   if (!session) {
     throw new WbError(
@@ -2370,33 +1930,36 @@ export async function forward(req, emit) {
       503,
     );
   }
-  const cred = credentialOf(host, session);
+  if (typeof fetch !== "function") throw new WbError("宿主未提供 fetch，无法转发", "config", 500);
   const region = platformSlotOf(host, regionHint, session);
+  const modelId = String(call?.modelId ?? call?.body?.model ?? "");
+  const req = {
+    model: modelId,
+    upstreamModel: modelId,
+    stream: Boolean(call?.body?.stream),
+    body: isPlainObject(call?.body) ? call.body : undefined,
+  };
   const { body, model } = buildOpenAiBody(req);
-  let upstreamMaxTokens = null;
   if (typeof body.max_tokens !== "number") {
-    const fromReq = typeof req?.catalogMaxOutput === "number" ? req.catalogMaxOutput : undefined;
-    body.max_tokens = fromReq ?? DEFAULT_MAX_TOKENS;
-    upstreamMaxTokens = body.max_tokens;
-  } else {
-    upstreamMaxTokens = body.max_tokens;
+    body.max_tokens = DEFAULT_MAX_TOKENS;
   }
   if (host?.log?.info) {
     // TS deliver 的 [ROUTE] 行在 logRoute 开时打；插件面恒打一行同形日志由宿主级别控。
     try {
-      host.log.info(`[ROUTE] workbuddy model=${model} stream=${Boolean(req?.stream)}`);
+      host.log.info(`[ROUTE] workbuddy model=${model} stream=${Boolean(req.stream)}`);
     } catch {}
   }
   const conversationId = await conversationIdFor(host, body.messages, body.conversation_id);
-  const wbModel = isPlainObject(req?.catalogModel) ? req.catalogModel : null;
-  const payload = buildChatBody(body, wbModel);
+  // 目录模型元信息（effort 钳制等）：插件自己的兜底表按 region 查模型档位。
+  const modelMeta = fallbackByIdOf(region).get(modelId) ?? null;
+  const payload = buildChatBody(body, modelMeta);
   const url = `${await chatBaseOf(host, session, region)}${CHAT_PATH}`;
   const bodyText = JSON.stringify(payload);
   for (let attempt = 1; ; attempt++) {
     const headers = await chatHeadersOf(host, session, { conversationId, region, model });
     let res;
     try {
-      res = await host.http.fetch(url, { method: "POST", headers, body: bodyText });
+      res = await fetch(url, { method: "POST", headers, body: bodyText, signal: call?.signal });
     } catch (e) {
       if (attempt < MAX_ATTEMPTS) {
         await backoffOf(host, attempt);
@@ -2408,10 +1971,9 @@ export async function forward(req, emit) {
         502,
       );
     }
-    const status = respStatus(res);
+    const status = res.status;
     if (status === 401 || status === 403) {
-      const detail = respText(res);
-      // TS 走凭据日志（auth.log）；插件面无文件原语，host.log 一行（偏离条 9）。
+      const detail = await readBodyText(res);
       logError(host, `[workbuddy] upstream rejected credential HTTP ${status} provider=${accountId} 正文：${scrubForClient(detail, 500)}`);
       const err = new WbError(
         `upstream rejected the credential (HTTP ${status})`,
@@ -2423,54 +1985,21 @@ export async function forward(req, emit) {
       throw err;
     }
     if (status === 429 || status >= 500) {
-      const detail = respText(res);
-      const retryAfterSec = Number(headerGet(res?.headers, "retry-after") ?? 0);
       if (attempt < MAX_ATTEMPTS) {
+        const retryAfterSec = Number(headerGet(res?.headers, "retry-after") ?? 0);
         await backoffOf(host, attempt, Number.isFinite(retryAfterSec) ? retryAfterSec : 0);
         continue;
       }
+      const detail = await readBodyText(res);
       logUpstreamBodyOf(host, status, detail);
-      const wait = retryAfterMsOf(res?.headers, detail);
-      const rejection = {
-        status,
-        message: scrubForClient(detail, 300) || `WorkBuddy 返回了 HTTP ${status}`,
-        businessCode: businessCodeOfBody(detail),
-        retryAfterMs: wait,
-        bodyText: detail,
-      };
-      if (emitFn) {
-        emitFn({
-          Kind: K.Error,
-          Text: rejection.message,
-          Code: rejection.businessCode !== null ? String(rejection.businessCode) : rejection.status === 429 ? "rate_limit" : "api_error",
-          Status: status,
-        });
-      }
-      return { status, upstreamMaxTokens, upstreamError: rejection };
+      return new Response(detail, { status, headers: res.headers });
     }
     if (status >= 400) {
-      const detail = respText(res);
+      const detail = await readBodyText(res);
       logUpstreamBodyOf(host, status, detail);
-      const rejection = {
-        status,
-        message: scrubForClient(detail, 300) || `WorkBuddy 返回了 HTTP ${status}`,
-        businessCode: businessCodeOfBody(detail),
-        retryAfterMs: retryAfterMsOf(res?.headers, detail),
-        bodyText: detail,
-      };
-      if (emitFn) {
-        emitFn({
-          Kind: K.Error,
-          Text: rejection.message,
-          Code: rejection.businessCode !== null ? String(rejection.businessCode) : "api_error",
-          Status: status,
-        });
-      }
-      return { status, upstreamMaxTokens, upstreamError: rejection };
+      return new Response(detail, { status, headers: res.headers });
     }
-    const text = respText(res);
-    if (emitFn) emitResponseEvents(host, text, Boolean(req?.stream), model, emitFn);
-    return { status, upstreamMaxTokens };
+    return res;
   }
 }
 
@@ -2479,7 +2008,7 @@ export async function forward(req, emit) {
 // ---------------------------------------------------------------------------
 export async function refreshSession(accountRef) {
   const host = currentHost();
-  if (!host?.http?.fetch) throw new WbError("宿主未提供 host.http.fetch，无法刷新会话", "config", 500);
+  if (typeof fetch !== "function") throw new WbError("宿主未提供 fetch，无法刷新会话", "config", 500);
   const accountId = accountIdOf(accountRef);
   const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef : undefined;
   const session = await loadSession(host, accountId);
@@ -2680,7 +2209,7 @@ export const loginFlow = {
   timeoutMs: DEFAULT_LOGIN_TIMEOUT_MS,
   async begin(hostArg, ctx) {
     const host = resolveHostArg(hostArg);
-    if (!host?.http?.fetch) throw new WbError("宿主未提供 host.http.fetch，无法发起登录", "config", 500);
+    if (typeof fetch !== "function") throw new WbError("宿主未提供 fetch，无法发起登录", "config", 500);
     const accountId = accountIdOf(ctx);
     const region = platformSlotOf(host, ctx, null);
     const start = await startLoginOf(host, accountId, region);
@@ -2695,7 +2224,7 @@ export const loginFlow = {
   },
   async poll(hostArg, ctx, ticket) {
     const host = resolveHostArg(hostArg);
-    if (!host?.http?.fetch) throw new WbError("宿主未提供 host.http.fetch，无法轮询登录", "config", 500);
+    if (typeof fetch !== "function") throw new WbError("宿主未提供 fetch，无法轮询登录", "config", 500);
     const accountId = accountIdOf(ctx);
     const region = platformSlotOf(host, ctx, ticket?.state ?? ticket);
     const state = String(ticket?.state?.state ?? ticket?.state ?? "");

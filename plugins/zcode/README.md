@@ -66,13 +66,12 @@ e2e 用 `ZCODE_BASE_URL` 指向 `127.0.0.1` 假上游；未设置或空串时落
 - `test/quota.e2e.mjs`：`quotaProbe` 额度桶视图与出站头、5 分钟缓存过期、
   `missing`、空桶未生效计划 `no_quota + recoverAt`、空桶 `no_quota` + 领取快照
   说明、401/403/500/业务码/坏 JSON、fetch 异常、`health` 两格。
-- `test/forward.e2e.mjs`：非流式 `forward` 请求体（模型小写、默认
+- `test/forward.e2e.mjs`：非流式 `handle(ctx, call)` 请求体（模型小写、默认
   `max_tokens`、三段 system、工具提示、thinking/output_config、metadata
-  user_id、session 映射）、anthropic 直通与关思考写法、非 2xx/200 业务码
-  `upstreamError`、401 重登与无会话提示、日志脱敏。
-- `test/stream.e2e.mjs`：`::code-comment` 尾巴的 flush-held 六种收尾帧（含宿主
-  `onStreamEnd` 的 EOF 收尾）、tool_use/thinking/signature/web_search/error/
-  200 业务码帧与坏帧日志。
+  user_id、session 映射）、anthropic 直通与关思考写法、非 2xx 原样返回、
+  200 业务码改状态码返回、401 重登与无会话提示、日志脱敏。
+- `test/stream.e2e.mjs`：流式 `handle` 的 SSE 原始字节流直通（状态/头/正文原样）；
+  非流式整包面的 `::code-comment` 答复重写为 blockquote。
 - `test/claims.e2e.mjs`：`jobs.run` 定时领取（投放 → 领取 → 快照、
   `claimedKeys` 防重、最高 priority 选择、`ZCODE_AUTO_CLAIM=false`、无会话、
   缺设备标识）、`actions.claimStatus`（无会话/投放与验证码配置/已领标记/401）、

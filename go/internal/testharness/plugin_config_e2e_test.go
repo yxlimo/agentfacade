@@ -87,25 +87,29 @@ func pluginCfgUsageEvent(t *testing.T, dataDir string) store.UsageEventRow {
 }
 
 const pluginCfgForwardJS = `export const manifest = { id: "synthcfg", api: "^1", kind: "anthropic", label: "Synth Cfg", login: "key", configFields: [{ key: "SYNTH_API_BASE", label: "API Base", type: "string" }] };
-export async function forward(req, emit) {
+export async function handle(ctx, call) {
   const base = await host.config.get("SYNTH_API_BASE");
   if (!base) throw new Error("missing SYNTH_API_BASE");
-  const accountId = String(req?.accountId ?? req?.accountRef ?? "");
+  const accountId = String(ctx?.account?.id ?? "");
   const session = await host.store.get("session:provider:" + accountId);
   const token = session?.token ?? session?.accessToken ?? "";
-  const res = await host.http.fetch(base + "/synth/forward", {
+  const res = await fetch(base + "/synth/forward", {
     method: "POST",
     headers: { "content-type": "application/json", "authorization": "Bearer " + token },
-    body: JSON.stringify({ model: req?.model ?? "", messages: req?.messages ?? [] }),
+    body: JSON.stringify({ model: call?.modelId ?? "", messages: call?.body?.messages ?? [] }),
   });
   if (res.status !== 200) {
-    emit({ Kind: 12, Text: "upstream failed", Code: "api_error", Status: res.status });
-    return { status: res.status };
+    return Response.json({ type: "error", error: { type: "api_error", message: "upstream failed" } }, { status: res.status });
   }
-  emit({ Kind: 1, Text: "cfg-ok" });
-  emit({ Kind: 11, Usage: { Input: 10, Output: 5, CacheRead: 5, CacheWrite: 2 } });
-  emit({ Kind: 10, Stop: "stop" });
-  return { status: 200 };
+  return Response.json({
+    id: "msg_synth",
+    type: "message",
+    role: "assistant",
+    model: call?.modelId ?? "",
+    content: [{ type: "text", text: "cfg-ok" }],
+    stop_reason: "end_turn",
+    usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 5, cache_creation_input_tokens: 2 },
+  }, { status: 200 });
 }
 `
 

@@ -93,7 +93,6 @@ function bindPlatformFromCtx(ctx) {
 function wrapSession(session) {
   const origCall = session.call.bind(session);
   const origCallMulti = session.callMulti.bind(session);
-  const origCallStream = session.callStream.bind(session);
   const withPlatform = (opts, ctx) => {
     if (opts?.platform !== undefined) return opts;
     const platform = bindPlatformFromCtx(ctx);
@@ -104,7 +103,6 @@ function wrapSession(session) {
     const ctx = argsArray?.find((a) => a && typeof a === "object" && ("kind" in a || "platform" in a || "baseUrl" in a || "label" in a));
     return origCallMulti(hook, argsArray, withPlatform(opts, ctx));
   };
-  session.callStream = (req, body, opts) => origCallStream(req, body, withPlatform(opts, req));
   return session;
 }
 

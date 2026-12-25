@@ -176,7 +176,8 @@ const jsHelpersSource = `(() => {
   const abortSignal = () => { if (currentController) currentController.abort(); };
   const makeCtx = (platform, account, signal) => ({platform: platform, account: account, signal: signal});
   const makeCall = (modelId, dialect, body, signal) => ({modelId: modelId, dialect: dialect, body: body, signal: signal});
-  return {headersToObject, pumpNext, pumpCancel, beginSignal, abortSignal, makeCtx, makeCall};
+  const watchSettle = (promise, cb) => { promise.then((v) => cb(true, v), (e) => cb(false, e)); };
+  return {headersToObject, pumpNext, pumpCancel, beginSignal, abortSignal, makeCtx, makeCall, watchSettle};
 })()`
 
 // jsHelpers is the evaluated helper table for one runtime.
@@ -188,6 +189,7 @@ type jsHelpers struct {
 	abortSignal     moejs.Value
 	makeCtx         moejs.Value
 	makeCall        moejs.Value
+	watchSettle     moejs.Value
 }
 
 func installJSHelpers(rt *moejs.Runtime) (jsHelpers, error) {
@@ -211,6 +213,7 @@ func installJSHelpers(rt *moejs.Runtime) (jsHelpers, error) {
 	out.abortSignal = get("abortSignal")
 	out.makeCtx = get("makeCtx")
 	out.makeCall = get("makeCall")
+	out.watchSettle = get("watchSettle")
 	return out, nil
 }
 
@@ -307,57 +310,97 @@ type pumpChunk struct {
 // loop until the read settles. The peek and every later pull go through
 // here so first-chunk latency and steady-state chunks share one path.
 
-// errAbortWake is the loop.Interrupt value the cancel watcher uses to
-// wake a timer-parked loop.Run so the queued abort task can run. It is
-// a wakeup, not a failure: pumpNextOnce retries its Run once on it.
-var errAbortWake = errors.New("pluginrt: abort wake")
+// errPromiseSettled stops the loop as soon as the promise the host is
+// waiting for settles. Pending fetches and timers keep their holds for
+// the next Run (the stream pump), so first-chunk latency does not wait
+// for a producer blocked on an upstream request.
+var errPromiseSettled = errors.New("pluginrt: promise settled")
 
-// runWithAbortWake runs fn on the loop, retrying fn once when the
-// cancel watcher wakes the run with errAbortWake. For pumpNext the
-// retry is a fresh read: the read the interrupt orphaned may still
-// settle JS-side and its chunk is dropped, which is acceptable on the
-// cancel path because a well-behaved producer stops there anyway.
-func (pr *pooledRuntime) runWithAbortWake(fn func(*moejs.Runtime) error) error {
-	err := pr.loop.Run(fn)
-	var ie *moejs.InterruptedError
-	if errors.As(err, &ie) && ie.Value == errAbortWake {
-		pr.rt.ClearInterrupt()
-		return pr.loop.Run(fn)
+// callAndAwait runs fn on the loop and waits only until its returned
+// value is ready (a plain value, or a promise that fulfills/rejects).
+// Unlike loop.Run waiting for idle, pending fetches or timers started
+// by the hook stay parked for the next Run instead of blocking this one.
+func (pr *pooledRuntime) callAndAwait(fn func(*moejs.Runtime) (moejs.Value, error)) (moejs.Value, bool, moejs.Value, error) {
+	var value, reason moejs.Value = moejs.Undefined(), moejs.Undefined()
+	var rejected, settled bool
+	run := func(fn func(*moejs.Runtime) (moejs.Value, error)) error {
+		return pr.loop.Run(func(rt *moejs.Runtime) error {
+			if fn == nil {
+				return nil
+			}
+			res, err := fn(rt)
+			if err != nil {
+				return err
+			}
+			state, result, isPromise := moejs.PromiseResult(res)
+			if !isPromise {
+				value, settled = res, true
+				pr.loop.Interrupt(errPromiseSettled)
+				return nil
+			}
+			switch state {
+			case moejs.PromiseFulfilled:
+				value, settled = result, true
+				pr.loop.Interrupt(errPromiseSettled)
+				return nil
+			case moejs.PromiseRejected:
+				reason, rejected, settled = result, true, true
+				pr.loop.Interrupt(errPromiseSettled)
+				return nil
+			}
+			cb := rt.Function("__settle", 2, func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
+				ok := false
+				if len(args) > 0 && args[0].IsBool() {
+					ok = args[0].AsBool()
+				}
+				if len(args) > 1 {
+					if ok {
+						value = args[1]
+					} else {
+						reason = args[1]
+					}
+				}
+				rejected, settled = !ok, true
+				pr.loop.Interrupt(errPromiseSettled)
+				return moejs.Undefined(), nil
+			})
+			_, werr := rt.CallFunction(pr.helpers.watchSettle, moejs.Undefined(), res, cb)
+			return werr
+		})
 	}
-	return err
-}
-func (pr *pooledRuntime) pumpNextOnce(reader moejs.Value) (pumpChunk, error) {
-	var promise moejs.Value
-	var callErr error
-	runErr := pr.runWithAbortWake(func(rt *moejs.Runtime) error {
-		promise, callErr = rt.CallFunction(pr.helpers.pumpNext, moejs.Undefined(), reader)
-		return nil
-	})
-	if callErr != nil {
-		return pumpChunk{}, callErr
-	}
-	if runErr != nil {
-		return pumpChunk{}, runErr
-	}
-	state, result, isPromise := moejs.PromiseResult(promise)
-	if isPromise && state == moejs.PromisePending {
-		// One more idle run: pending timers/immediates the producer is
-		// waiting on get their turn before we call the read stuck.
-		if rerr := pr.runWithAbortWake(nil); rerr == nil {
-			state, result, isPromise = moejs.PromiseResult(promise)
+	runErr := run(fn)
+	for runErr != nil {
+		var ie *moejs.InterruptedError
+		if errors.As(runErr, &ie) && ie.Value == errPromiseSettled && settled {
+			pr.rt.ClearInterrupt()
+			runErr = nil
+			break
 		}
+		return moejs.Undefined(), false, moejs.Undefined(), runErr
 	}
-	if !isPromise {
+	if !settled {
+		return moejs.Undefined(), false, moejs.Undefined(), ErrHookPending
+	}
+	return value, rejected, reason, nil
+}
+
+// pumpNextOnce pulls one chunk from a JS stream reader by running the
+// loop until the read settles. The peek and every later pull go through
+// here so first-chunk latency and steady-state chunks share one path.
+func (pr *pooledRuntime) pumpNextOnce(reader moejs.Value) (pumpChunk, error) {
+	value, rejected, reason, err := pr.callAndAwait(func(rt *moejs.Runtime) (moejs.Value, error) {
+		return rt.CallFunction(pr.helpers.pumpNext, moejs.Undefined(), reader)
+	})
+	if err != nil {
+		return pumpChunk{}, err
+	}
+	if rejected {
+		return pumpChunk{}, fmt.Errorf("pluginrt: handle stream read rejected: %s", rejectReason(pr.rt, reason))
+	}
+	if value.IsUndefined() {
 		return pumpChunk{}, fmt.Errorf("%w: stream read did not return a promise", ErrBadHandleBody)
 	}
-	switch state {
-	case moejs.PromiseFulfilled:
-		return pr.chunkFromValue(result)
-	case moejs.PromiseRejected:
-		return pumpChunk{}, fmt.Errorf("pluginrt: handle stream read rejected: %s", rejectReason(pr.rt, result))
-	default:
-		return pumpChunk{}, fmt.Errorf("%w: %w", ErrBadHandleBody, ErrHookPending)
-	}
+	return pr.chunkFromValue(value)
 }
 
 func (pr *pooledRuntime) chunkFromValue(result moejs.Value) (pumpChunk, error) {
@@ -488,15 +531,12 @@ func (h *Host) CallHandle(ctx context.Context, pluginID string, call HandleCall)
 	abortOnCancel := func(cctx context.Context) (stop func() bool) {
 		return context.AfterFunc(cctx, func() {
 			// abort() must run on the loop; the JS-side registry owns
-			// the controller, so the task only invokes the helper. The
-			// interrupt wakes a loop.Run that is parked waiting on
-			// timers (posted tasks alone do not preempt that wait);
-			// pumpNextOnce retries its Run on the wake sentinel, at
-			// which point the queued abort task runs first.
+			// the controller, so the task only invokes the helper.
+			// RunOnLoop wakes a loop.Run parked on a timer and keeps a
+			// non-running loop's Run alive until the task has run.
 			pr.loop.RunOnLoop(func(rt *moejs.Runtime) {
 				_, _ = rt.CallFunction(pr.helpers.abortSignal, moejs.Undefined())
 			})
-			pr.loop.Interrupt(errAbortWake)
 		})
 	}
 	stopAbort := abortOnCancel(callCtx)
@@ -559,36 +599,24 @@ func (h *Host) CallHandle(ctx context.Context, pluginID string, call HandleCall)
 			return nil, fmt.Errorf("pluginrt: plugin %q handle call: %w", pluginID, aerr)
 		}
 	}
-
-	pr.api.SetContext(callCtx)
+	// The webapi fetch context must outlive the hook call: a stream's
+	// producer may still be inside a fetch when handle returns its
+	// Response. The hook timeout still bounds JS through the interrupt
+	// above; the pump resets the context to its own derived ctx.
+	pr.api.SetContext(ctx)
 	stop := context.AfterFunc(callCtx, func() { pr.loop.Interrupt(callCtx.Err()) })
-	var res moejs.Value
-	var callErr error
-	runErr := pr.loop.Run(func(rt *moejs.Runtime) error {
-		res, callErr = rt.Call(hk, ctxVal, callVal)
-		return nil
+	res, rejected, reason, runErr := pr.callAndAwait(func(rt *moejs.Runtime) (moejs.Value, error) {
+		return rt.Call(hk, ctxVal, callVal)
 	})
 	stop()
-	if callErr != nil {
-		finish(discardAfter(callErr))
-		return nil, fmt.Errorf("pluginrt: plugin %q hook %q: %w", pluginID, "handle", callErr)
-	}
 	if runErr != nil {
 		finish(discardAfter(runErr))
 		return nil, fmt.Errorf("pluginrt: plugin %q hook %q: %w", pluginID, "handle", runErr)
 	}
-	if state, result, isPromise := moejs.PromiseResult(res); isPromise {
-		switch state {
-		case moejs.PromiseFulfilled:
-			res = result
-		case moejs.PromiseRejected:
-			finish(false)
-			return nil, fmt.Errorf("pluginrt: plugin %q hook %q rejected: %s",
-				pluginID, "handle", rejectReason(pr.rt, result))
-		default:
-			finish(true)
-			return nil, fmt.Errorf("pluginrt: plugin %q hook %q: %w", pluginID, "handle", ErrHookPending)
-		}
+	if rejected {
+		finish(false)
+		return nil, fmt.Errorf("pluginrt: plugin %q hook %q rejected: %s",
+			pluginID, "handle", rejectReason(pr.rt, reason))
 	}
 	return scoped.finishResponse(ctx, res, finish, abortOnCancel)
 }

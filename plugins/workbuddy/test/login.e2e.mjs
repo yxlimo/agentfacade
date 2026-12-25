@@ -294,7 +294,10 @@ for (const P of PLATFORMS) {
         const stored = await session.storeGet(`session:provider:${ACCOUNT}`, ACCOUNT);
         assert.equal(stored.enterpriseId, "ent-edu");
         assert.equal(stored.enterpriseName, "WorkBuddy 教育公益版");
-        await session.call("forward", { ...platformCtx(P, ACCOUNT), model: "balanced-model", stream: false, messages: [{ role: "user", content: "hi" }] }, { accountId: ACCOUNT });
+        await session.callMulti("handle", [
+          { ...platformCtx(P, ACCOUNT), platform: { kind: P.kind, platformId: P.platformId, baseUrl: P.defaultBaseUrl }, account: { accountId: ACCOUNT, id: ACCOUNT } },
+          { modelId: "balanced-model", dialect: "openai", body: { model: "balanced-model", stream: false, messages: [{ role: "user", content: "hi" }] } },
+        ], { accountId: ACCOUNT });
         const chatReq = upstream.requests.find((r) => r.url === "/v2/chat/completions");
         assert.ok(chatReq, "forward must reach chat upstream");
         assert.equal(header(chatReq, "x-enterprise-id"), "ent-edu");
@@ -348,7 +351,10 @@ for (const P of PLATFORMS) {
         assert.equal(sess.enterpriseId, undefined);
         assert.ok(!upstream.requests.some((r) => r.url.startsWith("/v2/plugin/accounts")), "personal login must not call accounts list");
         await session.callMulti("loginFlow.commit", [null, platformCtx(P, ACCOUNT), sess], { accountId: ACCOUNT });
-        await session.call("forward", { ...platformCtx(P, ACCOUNT), model: "balanced-model", stream: false, messages: [{ role: "user", content: "hi" }] }, { accountId: ACCOUNT });
+        await session.callMulti("handle", [
+          { ...platformCtx(P, ACCOUNT), platform: { kind: P.kind, platformId: P.platformId, baseUrl: P.defaultBaseUrl }, account: { accountId: ACCOUNT, id: ACCOUNT } },
+          { modelId: "balanced-model", dialect: "openai", body: { model: "balanced-model", stream: false, messages: [{ role: "user", content: "hi" }] } },
+        ], { accountId: ACCOUNT });
         const chatReq = upstream.requests.find((r) => r.url === "/v2/chat/completions");
         assert.ok(chatReq);
         assert.equal(header(chatReq, "x-enterprise-id"), "");

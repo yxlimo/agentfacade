@@ -49,7 +49,7 @@ test("capabilities: quota + login only; forward/credential/models/benefits are n
     );
     assert.equal(begin.method, "token");
 
-    for (const hook of ["forward", "forwardStream", "credential", "models", "benefits"]) {
+    for (const hook of ["handle", "forward", "forwardStream", "credential", "models", "benefits"]) {
       await assert.rejects(
         () => session.call(hook, { accountId: "ia-cap" }, { accountId: "ia-cap" }),
         /hook not found/,

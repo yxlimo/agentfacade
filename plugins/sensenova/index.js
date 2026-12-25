@@ -6,8 +6,8 @@
 //   quota.ts         pool-usage 的解析（池、窗口、活动积分）
 //   platform.ts      控制台信封与失败分类、401 清会话、429 Retry-After
 //   auth/*           会话键、错误分类、四步 OAuth2 登录链、PKCE、refresh
-// IO 只经宿主原语：host.http.fetch / host.store / host.log / host.now / host.uuid。
-// 本模块不碰 fetch/process/require 全局，不直接发 HTTP、不 direct 连库。
+// IO 只经宿主原语：fetch（返回标准 Response）/ host.store / host.log / host.now / host.uuid。
+// 本模块不碰 process/require 全局，不直接连库。
 //
 // 插件契约（方案 §3）：manifest + 钩子。开放平台无自有 kind（缺省走
 // openai），本插件只填 login/quota 数据面；kind 字段不导出（缺省即没有）。
@@ -393,7 +393,7 @@ function normalizeCredential(raw) {
 }
 
 // ---------------------------------------------------------------------------
-// 控制台信封（TS platform.ts requestJson / consoleApi 的平移；只经 host.http.fetch）
+// 控制台信封（TS platform.ts requestJson / consoleApi 的平移；只经 fetch）
 // ---------------------------------------------------------------------------
 
 function parseJsonBody(text) {
@@ -427,12 +427,12 @@ async function requestJson(host, url, session, init = {}) {
     Authorization: `Bearer ${session.accessToken}`,
     ...(init.body !== undefined ? { "content-type": "application/json" } : {}),
   };
-  const r = await host.http.fetch(url, {
+  const r = await fetch(url, {
     method,
     headers,
     body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
   });
-  const text = String(r.bodyText ?? "");
+  const text = await r.text();
   const body = parseJsonBody(text);
   const status = Number(r.status ?? 0);
   if (status < 200 || status >= 300) {
@@ -703,7 +703,7 @@ async function authorizationUrlFor(host, platformBase, codeChallenge, state) {
 
 // 发一个请求，把跳转发成「不自动跟」（TS auth/http.ts hop）。
 async function hop(host, url, init = {}) {
-  return host.http.fetch(url, {
+  return fetch(url, {
     method: init.method ?? "GET",
     headers: {
       Accept: "application/json, text/html",
@@ -714,8 +714,8 @@ async function hop(host, url, init = {}) {
   });
 }
 
-function readJsonFrom(r) {
-  const text = String(r.bodyText ?? "");
+async function readJsonFrom(r) {
+  const text = await r.text();
   if (!text) return null;
   try {
     return JSON.parse(text);
@@ -819,7 +819,7 @@ async function loginSession(host, user, password, accountId, remember = true) {
   }
 
   // 第 2 步：账号密码换一个「继续登录」的地址。
-  const r2 = await host.http.fetch(`${iamBase}/iam/authn/v1/auth/nova/login`, {
+  const r2 = await fetch(`${iamBase}/iam/authn/v1/auth/nova/login`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -827,7 +827,7 @@ async function loginSession(host, user, password, accountId, remember = true) {
     },
     body: JSON.stringify(loginBody(creds.user, creds.password, challenge)),
   });
-  const body2 = readJsonFrom(r2);
+  const body2 = await readJsonFrom(r2);
   const status2 = Number(r2.status ?? 0);
   const record = jsonObjectOf(body2);
   if (status2 < 200 || status2 >= 300) {

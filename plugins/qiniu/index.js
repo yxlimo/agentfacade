@@ -5,8 +5,8 @@
 //   quota-plugin.ts  资源包视图、probe 的状态归约（missing/unauthorized/…）
 //   quota.ts         门户信封解析、资源包字段映射、失败归类（不抛）
 //   account.ts       门户 cookie 的 store 键（pluginFieldOf 的行）
-// IO 只经宿主原语：host.http.fetch / host.store / host.log / host.now / host.uuid。
-// 本模块不碰 fetch/process/require 全局，不直接发 HTTP、不 direct 连库。
+// IO 只经宿主原语：fetch（返回标准 Response）/ host.store / host.log / host.now / host.uuid。
+// 本模块不碰 process/require 全局，不直接连库。
 //
 // 插件契约（方案 §3）：manifest + 钩子。开放平台无自有 kind（缺省走
 // openai），本插件只填 quota 数据面；kind 字段不导出（缺省即没有）。
@@ -171,7 +171,7 @@ async function fetchQiniuQuota(host, cookie, endpointBase = PORTAL_BASE) {
   }
   const url = new URL(`${RESPACK_PATH}?page=1&page_size=10`, endpointBase).toString();
   try {
-    const res = await host.http.fetch(url, {
+    const res = await fetch(url, {
       headers: {
         Cookie: credential,
         Accept: "*/*",
@@ -194,7 +194,7 @@ async function fetchQiniuQuota(host, cookie, endpointBase = PORTAL_BASE) {
       }
       return { ok: false, reason: "unknown", status, message: `门户返回 HTTP ${status}`, retryAfterMs: null };
     }
-    const text = String(res.bodyText ?? "");
+    const text = await res.text();
     let body = null;
     try {
       body = text ? JSON.parse(text) : null;

@@ -118,8 +118,7 @@ CGO_ENABLED=0 go build -o bin/agentfacade-plugin-test ./cmd/agentfacade-plugin-t
 | `plugin` | `{ id, state, err, path, manifest, capabilities }`。加载失败（state failed / 非 active）时 `startPluginTest` 直接 reject。 |
 | `pid` | 运行器子进程 pid（便于确认退出）。 |
 | `call(hook, args?, opts?)` | 调用单参数 hook；`args` 省略时不传参数，`null` 会作为 JS `null` 传入。`opts.accountId` 走 `CallForAccount`；`opts.pluginId` 可选。 |
-| `callMulti(hook, argsArray, opts?)` | 按位置展开参数（`argsArray` 必须为数组，`null` 保留为 JS `null`），走 `Host.CallMulti`。 |
-| `callStream(req, body, opts?)` | 走生产 `Host.CallStream`，返回 `ir.Event[]`。`req` 可以是 JSON 值或 JSON 字符串；`body` 是上游响应正文字符串（SSE/逐行分帧由宿主负责）。 |
+| `callMulti(hook, argsArray, opts?)` | 按位置展开参数（`argsArray` 必须为数组，`null` 保留为 JS `null`），走 `Host.CallMulti`；`hook === "handle"` 时按 `handle(ctx, call)` 契约走 `callHandle`，返回 `{status, headers, body}`。 |
 | `storeGet(key, accountId?)` | 读内存 store，缺失返回 `null`。 |
 | `storeSet(key, value, accountId?)` | 写内存 store，返回写入的 JSON 值。 |
 | `configGet(key)` / `configSet(key, value)` | 读/写注入配置。 |
@@ -157,7 +156,7 @@ node --test tools/plugin-test-sdk/test/sdk.test.mjs
 ```
 
 测试用临时目录里的合成插件走完 spawn → load → call/callMulti →
-store/config → clock → logs → callStream/fake upstream → close，并确认没有
+store/config → clock → logs → handle/fake upstream → close，并确认没有
 残留子进程。
 
 更完整的插件作者文档见 `docs/architecture/plugin-testing.md`。

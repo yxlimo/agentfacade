@@ -378,15 +378,12 @@ func TestPluginForwardQueuedHealthAndUsage(t *testing.T) {
 	var queued atomic.Bool
 	queued.Store(true)
 	const pluginJS = `export const manifest = { id: "qplug", api: "^1", kind: "openai", label: "Queued Plug", login: "key", configFields: [{ key: "SYNTH_QUEUED", label: "Queued", type: "boolean" }] };
-export async function forward(req, emit) {
+export async function handle(ctx, call) {
   const isQueued = await host.config.get("SYNTH_QUEUED");
   if (isQueued === true) {
-    emit({ Kind: 12, Text: "模型排队中，请稍后重试", Code: "queued", Status: 429 });
-    return { status: 429 };
+    return new Response(null, { status: 429, headers: { "x-agentfacade-queued": "1", "x-agentfacade-upstream-message": "model queued" } });
   }
-  emit({ Kind: 1, Text: "qd-ok" });
-  emit({ Kind: 10, Stop: "stop" });
-  return { status: 200 };
+  return Response.json({ id: "qd", object: "chat.completion", model: call.modelId, choices: [{ index: 0, message: { role: "assistant", content: "qd-ok" }, finish_reason: "stop" }] }, { status: 200 });
 }
 `
 	dir := t.TempDir()
@@ -413,8 +410,8 @@ export async function forward(req, emit) {
 	if err := host.Scan(ctx); err != nil {
 		t.Fatalf("scan plugin: %v", err)
 	}
-	if !host.HasHook("qplug", "forward") {
-		t.Fatal("plugin must export forward")
+	if !host.HasHook("qplug", "handle") {
+		t.Fatal("plugin must export handle")
 	}
 
 	st, hctx := newHealthFixStore(t)
@@ -440,7 +437,7 @@ export async function forward(req, emit) {
 		return status, string(body)
 	}
 	status, body := post()
-	if status != http.StatusTooManyRequests || !strings.Contains(body, "排队") {
+	if status != http.StatusTooManyRequests || !strings.Contains(body, "model queued") {
 		t.Fatalf("queued request = %d (%s), want 429 failure with queue text", status, body)
 	}
 	if len(usage.rows) != 1 {
@@ -451,7 +448,7 @@ export async function forward(req, emit) {
 		t.Fatalf("first queued usage row = %+v, want failed status 429/upstream 429/error", first)
 	}
 	status, body = post()
-	if status != http.StatusTooManyRequests || !strings.Contains(body, "排队") {
+	if status != http.StatusTooManyRequests || !strings.Contains(body, "model queued") {
 		t.Fatalf("second queued request = %d (%s), want 429 queue reply", status, body)
 	}
 	if len(usage.rows) != 2 {

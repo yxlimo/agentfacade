@@ -5,9 +5,10 @@
 `global`）。运行时用 `host.platform().kind` 区分平台并选端点表/版本口径；会话行
 `region` 字段仅作内部 slot 标签（`cn` / `global`），不读请求里的 region 决定平台。
 同一插件多平台行时状态只按当次调用的平台面解析，不用模块级可变变量串状态。
-模型目录由无状态 `catalogRefresh(accountRef, opts)` 直接请求 `/v3/config` 并返回完整
-CatalogModel 数组（失败按本区兜底表），插件不缓存目录、不写目录 store；`forward` 只使用
-宿主注入的 `req.catalogModel` / `req.catalogMaxOutput`。
+CatalogModel 数组（失败按本区兜底表），插件不缓存目录、不写目录 store；请求入口
+`handle(ctx, call)`（ctx 在前、call 在后）经全局 `fetch` 发上游并把标准 `Response`
+原样交回宿主，manifest 两个平台条目均声明上游方言 `dialect: "openai"`；新契约
+`call` 不带目录注入面，`max_tokens` 查不到落默认 64000、模型分支重写跳过。
 
 ## 测试
 
@@ -80,6 +81,6 @@ AGENTFACADE_PLUGIN_TEST_BIN=/path/to/agentfacade-plugin-test npm test
   cn/global 发布表差异、远程失败回落兜底表、`startup.ensure` 只看会话与 `startup.describe`；
 - `test/benefits.e2e.mjs`：`benefits` 签到与成长中心、`startup.ensure` 浏览器登录落库、
   `startup.afterLogin` 只跑签到不拉目录；
-- `test/forward.e2e.mjs`：`forward` 成功请求形状、身份重写、effort 钳制、工具门、
-  重试/错误、200 业务信封（非流折叠与流式首帧 `KError`）、`forwardStream` 思考/工具/usage
-  帧、日志脱敏。
+- `test/forward.e2e.mjs`：`handle(ctx, call)` 成功请求形状（双平台出站头与请求体）、
+  身份重写、effort 钳制、上游 `Response` 直通（状态/头/SSE 字节）、429 重试、
+  401 凭据拒绝脱敏、500/400 直通、企业头随登录落库、reasoning-only 历史归一。

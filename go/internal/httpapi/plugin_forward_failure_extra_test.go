@@ -32,7 +32,7 @@ func TestPluginForwardFailureHTTPStatus(t *testing.T) {
 		wantUpstream int
 		wantBody     string
 	}{
-		{name: "queued 429", code: "queued", kerrStatus: 429, text: "模型排队中", retStatus: 429, wantStatus: 429, wantUpstream: 429, wantBody: "排队"},
+		{name: "queued 429", code: "queued", kerrStatus: 429, text: "model queued", retStatus: 429, wantStatus: 429, wantUpstream: 429, wantBody: "model queued"},
 		{name: "403", code: "permission_error", kerrStatus: 403, text: "denied by upstream", retStatus: 200, wantStatus: 403, wantUpstream: 403, wantBody: "denied by upstream"},
 		{name: "429", code: "rate_limit_error", kerrStatus: 429, text: "too many requests", retStatus: 200, wantStatus: 429, wantUpstream: 429, wantBody: "too many requests"},
 		{name: "402", code: "no_balance", kerrStatus: 402, text: "insufficient balance", retStatus: 200, wantStatus: 402, wantUpstream: 402, wantBody: "insufficient balance"},
@@ -49,13 +49,18 @@ func TestPluginForwardFailureHTTPStatus(t *testing.T) {
 				t.Fatal(err)
 			}
 			src := `export const manifest = { id: "failplug", api: "^1", kind: "failplug", label: "FailPlug", login: "key" };
-export async function forward(req, emit) {
+export async function handle(ctx, call) {
+  const h = {};
 `
 			if !tc.noKError {
-				src += fmt.Sprintf("  emit({ Kind: 12, Text: %s, Code: %s, Status: %d });\n",
-					strconv.Quote(tc.text), strconv.Quote(tc.code), tc.kerrStatus)
+				src += fmt.Sprintf("  h[\"x-agentfacade-upstream-status\"] = %s;\n", strconv.Quote(strconv.Itoa(tc.kerrStatus)))
+				src += fmt.Sprintf("  h[\"x-agentfacade-upstream-code\"] = %s;\n", strconv.Quote(tc.code))
+				src += fmt.Sprintf("  h[\"x-agentfacade-upstream-message\"] = %s;\n", strconv.Quote(tc.text))
+				if tc.code == "queued" {
+					src += "  h[\"x-agentfacade-queued\"] = \"1\";\n"
+				}
 			}
-			src += fmt.Sprintf("  return { status: %d };\n}\n", tc.retStatus)
+			src += fmt.Sprintf("  return new Response(null, { status: %d, headers: h });\n}\n", tc.retStatus)
 			if err := os.WriteFile(filepath.Join(pdir, "index.js"), []byte(src), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -63,8 +68,8 @@ export async function forward(req, emit) {
 			if err := host.Scan(context.Background()); err != nil {
 				t.Fatalf("scan plugin: %v", err)
 			}
-			if !host.HasHook("failplug", "forward") {
-				t.Fatal("failplug must export forward")
+			if !host.HasHook("failplug", "handle") {
+				t.Fatal("failplug must export handle")
 			}
 			catalog := &pipeline.Catalog{Published: map[string][]pipeline.Target{
 				"seed-model": {{

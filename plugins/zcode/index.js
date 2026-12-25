@@ -23,17 +23,12 @@
 //   claim-manual.ts  面板手动领取（带浏览器验证码参数）：先问投放确认仍在、只记领成过的
 //   jobs.ts          claim job 登记（id=claim，间隔 30 分钟）
 //
-// IO 只经宿主原语：host.http.fetch / host.store / host.config / host.log / host.now / host.uuid。
-// 本模块不碰 fetch/process/require 全局做 IO。
+// IO 只经宿主原语：fetch（返回标准 Response）/ host.store / host.config / host.log / host.now / host.uuid。
+// 本模块不碰 process/require 全局做 IO。
 //
-// 插件契约（照 minimax 已定形）：manifest + 钩子；forward 两面共用同一份 Anthropic 帧 → ir 事件译法：
-//   forwardStream(req, frame, emit)  宿主逐帧喂已取到的上游 SSE 帧文本，插件逐帧译成 ir 事件 JSON emit。
-//   forward(req, emit)               整请求级自取：插件自己组 Anthropic 请求体与归因头，经
-//                                    host.http.fetch 发出，缓冲响应整段译成 ir 事件经 emit 回宿主。
-// emit 的事件形状 = ir.Event 的 JSON 线形：{Kind:<序号>, Text/Usage/Stop/...}
-// （Kind 序号以 go/internal/ir/ir.go EventKind iota 为准：KStart=0 KText=1 KThink=2
-//  KThinkStart=3 KSig=4 KSealed=5 KToolStart=6 KToolArgs=7 KSearch=8 KAdvice=9
-//  KStop=10 KUsage=11 KError=12 KAlive=13。）
+// 插件契约：manifest + 钩子。请求入口 handle(ctx, call)（ctx 在前、call 在后）：
+// 插件组 Anthropic 请求体经 fetch 发出，上游标准 Response 交回宿主按 manifest 声明的
+// dialect 译回客户端方言。非流式整包面保留答复重写与业务码 peek；流式响应整段直通。
 export const manifest = {
   id: "zcode",
   api: "^1",
@@ -43,6 +38,9 @@ export const manifest = {
     {
       // TS kind.ts:318 kind；label 已移到 manifest 顶层。
       kind: "zcode",
+      // 本插件上游方言：Anthropic Messages（handle 的 call.body 已是此方言、返回的
+      // Response 若为原始上游字节流也按此方言译回）。
+      dialect: "anthropic",
       // TS kind.ts:320 login（browser，auth.ts:309 method）。
       login: "browser",
       // TS kind.ts:324 inferWith：推理凭据即登录会话，没有第二把 key。
@@ -116,15 +114,13 @@ export const manifest = {
 //    收进导出的 actions 对象（claimStatus / claimManual），不再有裸导出；
 //    面板经宿主 InvokePluginAction 按账号调用。手动侧「只记领成过的」记忆存
 //    host.store 的 claimOk 键，与定时侧 claimedKeys 分开记（同 TS 两套记忆）。
-// 9. forward() 走 host.http.fetch 的缓冲响应：响应整段内容译完才 emit，无逐帧背压；
-//    流式主路是宿主 CallStream 逐帧喂 forwardStream。两面共用译法（同 minimax 先例条10）。
-// 10. 上游拒绝文案的客户端抹洗（TS scrubForClient）：插件无抹洗原语，KError.Text 放上游原文
-//     并截断 300 字（security 面同 TS 业务码口径）；宿主落盘/回客户端前须经其 log-scrub 面处理。
-// 11. 200 内业务码 peek 的流式面：TS transport 在 forward 前 peek 首帧/首对象认业务码。
-//     插件面：整请求级 forward 对缓冲响应整包认（body.code 非 0 → KError + 返回 upstreamError）；
-//     forwardStream 面（宿主已取到响应头逐帧喂）对每帧认 code 非 0 形状并译成 KError。
-// 12. AbortSignal.timeout 不装：host.http.fetch 的超时归宿主；插件只按 TS 的等待秒数
-//     在文案与轮询间隔里保留口径，不自设 deadline。
+// 9. handle() 经 fetch 发上游后把标准 Response 交回宿主：流式响应整段（原始 SSE 字节流）
+//    直通，宿主按声明 dialect 译回客户端方言；非流式整包面保留业务码 peek 与答复重写。
+// 10. 上游拒绝不再经插件翻译：handle 把上游 Response 原样交回（业务码 peek 命中的
+//     改状态码），拒绝文案的抹洗与截断归宿主的 log-scrub 面。
+// 11. 200 内业务码 peek 只做整包面：非流式响应读整包认业务码（code 非 0 → 按业务码
+//     改状态码返回）；流式响应整段直通，不再逐帧 peek。
+// 12. AbortSignal.timeout 不装：fetch 的超时归宿主（call.signal 透传）；插件只按 TS 的等待秒数
 // 13. thinking 关口径：TS deliver 的 effortOf 在「关思考」写法（thinking.type=disabled 或
 //     off/disabled/none 拼法）时返回 undefined，zcodeBody 再按模型档位表落 enabled/disabled。
 //     本插件 effortOf 平移此口径（见 effortOfReq）；模型无档位、客户端关思考 → disabled。
@@ -166,11 +162,6 @@ const CLAIM_TERMINAL_CODES = new Set([1001, 1002, 1003, 1004, 1005]);
 const CAPTCHA_CODE = 3007;
 const CAPTCHA_TEXT = "验证码校验失败";
 
-// ir.Event Kind 序号（go/internal/ir/ir.go EventKind iota）。
-const K = {
-  Start: 0, Text: 1, Think: 2, ThinkStart: 3, Sig: 4, Sealed: 5,
-  ToolStart: 6, ToolArgs: 7, Search: 8, Advice: 9, Stop: 10, Usage: 11, Error: 12, Alive: 13,
-};
 
 // 模型目录（models.ts ZCODE_MODELS 三条；对外 id 大小写原样，发上游才转小写）。
 const ZCODE_MODELS = [
@@ -213,16 +204,9 @@ function parseJson(text) {
     return null;
   }
 }
-function respText(r) {
-  return String(r?.bodyText ?? r?.body ?? "");
-}
-function respStatus(r) {
-  return Number(r?.status ?? 0);
-}
-function respOk(r) {
-  if (typeof r?.ok === "boolean") return r.ok;
-  const s = respStatus(r);
-  return s >= 200 && s < 300;
+// 标准 Response 面：状态读 res.status、正文经 text() 一次读出（body 只能消费一次）。
+async function readBodyText(r) {
+  return r ? await r.text() : "";
 }
 function headerGet(headers, name) {
   if (!headers) return null;
@@ -1086,84 +1070,6 @@ function rewriteCodeComments(text) {
   }
   return out;
 }
-function tailPrefixOf(text) {
-  for (let k = Math.min(text.length, OPEN.length - 1); k > 0; k--) {
-    if (text.endsWith(OPEN.slice(0, k))) return k;
-  }
-  return 0;
-}
-// 流式重写器（rewrite.ts plainRewriter 平移）：只扣可能成为指令的尾巴与未完指令。
-function plainRewriterNew() {
-  let pending = "";
-  let inDirective = false;
-  let afterBlock = false;
-  const drain = (final) => {
-    let out = "";
-    for (;;) {
-      if (inDirective) {
-        const directive = parseDirective(pending, OPEN.length, final);
-        if (directive.kind === "open") return out;
-        if (directive.kind === "bad") {
-          out += pending.slice(0, OPEN.length);
-          pending = pending.slice(OPEN.length);
-          inDirective = false;
-          afterBlock = false;
-          if (pending.length === 0) return out;
-          continue;
-        }
-        out += renderComment(directive.attrs);
-        pending = pending.slice(directive.end);
-        inDirective = false;
-        afterBlock = true;
-        if (pending.length === 0) return out;
-        continue;
-      }
-      const at = findDirectiveIn(pending, 0);
-      if (at >= 0) {
-        const gap = pending.slice(0, at);
-        out += afterBlock && isWhitespaceText(gap) && gap.length <= MAX_GAP ? "\n\n" : gap;
-        pending = pending.slice(at);
-        inDirective = true;
-        continue;
-      }
-      const stop = pending.length - tailPrefixOf(pending);
-      const plain = pending.slice(0, stop);
-      if (!final && (stop === 0 || (afterBlock && isWhitespaceText(plain)))) return out;
-      if (final && stop === 0) {
-        out += pending;
-        pending = "";
-        return out;
-      }
-      out += plain;
-      if (!isWhitespaceText(plain)) afterBlock = false;
-      pending = pending.slice(stop);
-      if (pending.length === 0) return out;
-    }
-  };
-  return {
-    push: (text, code) => {
-      if (code) {
-        const held = pending;
-        pending = "";
-        inDirective = false;
-        afterBlock = false;
-        return held + text;
-      }
-      pending += text;
-      return drain(false);
-    },
-    flush: () => drain(true),
-  };
-}
-function codeCommentStreamNew() {
-  const gate = fenceGate();
-  const plain = plainRewriterNew();
-  const through = (segments) => segments.map(({ text, code }) => plain.push(text, code)).join("");
-  return {
-    push: (chunk) => through(gate.push(chunk)),
-    flush: () => through(gate.flush()) + plain.flush(),
-  };
-}
 // 整包答复重写（rewrite-answer.ts rewriteAnswerBody 平移）：只动 text 块。
 function rewriteAnswerBody(json) {
   const content = json?.content;
@@ -1181,50 +1087,8 @@ function rewriteAnswerBody(json) {
 }
 
 // ---------------------------------------------------------------------------
-// Anthropic 帧 → ir 事件译法（forwardStream 与 forward 共用；与 minimax 插件同口径）
-// text_delta 先过 code-comment 流式重写器（rewrite-answer.ts 的流式面）：
-// held 尾巴必须在该块 content_block_stop 之前以 text_delta 形式出（顺序同 TS）。
+// 非流式整包面：业务码 peek 与答复重写在 handle 内做；流式响应整段直通宿主。
 // ---------------------------------------------------------------------------
-function decodeAnthropicUsage(u) {
-  const o = isPlainObject(u) ? u : {};
-  const usage = {
-    Input: num(o.input_tokens),
-    Output: num(o.output_tokens),
-    CacheRead: num(o.cache_read_input_tokens),
-    CacheWrite: num(o.cache_creation_input_tokens),
-    InputExcludesCache: true,
-  };
-  if (isPlainObject(o.cache_creation)) {
-    usage.CacheWrite1h = num(o.cache_creation.ephemeral_1h_input_tokens);
-    if (usage.CacheWrite === 0) {
-      usage.CacheWrite = num(o.cache_creation.ephemeral_5m_input_tokens) + usage.CacheWrite1h;
-    }
-  }
-  return usage;
-}
-function anthropicStopOf(verbatim, hasToolUse) {
-  switch (verbatim) {
-    case "end_turn": return "stop";
-    case "max_tokens": return "length";
-    case "tool_use": return "tool";
-    case "stop_sequence": return "stop";
-    case "refusal": return "filter";
-    case "": return hasToolUse ? "tool" : "stop";
-    default: return "stop";
-  }
-}
-function responsesErrorText(err) {
-  if (typeof err === "string") return err;
-  if (isPlainObject(err)) return String(err.message ?? err.error ?? JSON.stringify(err));
-  return err == null ? "" : String(err);
-}
-function responsesErrorCode(err) {
-  if (isPlainObject(err)) return String(err.code ?? err.type ?? "");
-  return "";
-}
-function newStreamState() {
-  return { blocks: new Map(), usageSent: false, rewriter: codeCommentStreamNew(), textIndex: -1 };
-}
 // 业务码 peek（transport.ts businessFailure）：200 答复的 JSON 对象里 code 非 0 就是拒绝。
 // 返回 {code, message} 或 null。流式面只对完整 JSON 对象帧认（偏离条11）。
 function businessFailureOf(frameText) {
@@ -1243,199 +1107,6 @@ function businessEvents(failure) {
     return { Text: `ZCode 的套餐额度用尽了：${failure.message.slice(0, 300)}`, Code: "1005", Status: 402 };
   }
   return { Text: `ZCode 上游报了错误（${failure.code}）：${failure.message.slice(0, 300)}`, Code: String(failure.code), Status: 502 };
-}
-function flushHeldBlock(state, emit) {
-  const held = state.rewriter.flush();
-  if (held && state.textIndex >= 0) emit({ Kind: K.Text, Text: held });
-}
-
-function translateFrame(host, state, frameText, emit) {
-  const payload = String(frameText ?? "").trim();
-  if (!payload || payload === "[DONE]") return;
-  const m = parseJson(payload);
-  if (!isPlainObject(m)) {
-    host?.log?.warn?.(`[zcode] 上游帧不是 JSON 对象，跳过：${payload.slice(0, 80)}`);
-    return;
-  }
-  const typ = strField(m, "type");
-  // 业务拒绝帧（200 内错误信封）：正常 Anthropic 帧无顶层 code。
-  if (!typ && "code" in m) {
-    // 业务拒绝帧前先把 held 尾巴出掉，再走业务拒绝面（同 content_block_stop 三触发口径）。
-    flushHeldBlock(state, emit);
-    const failure = businessFailureOf(payload);
-    if (failure) {
-      host?.log?.warn?.(`[zcode] 上游业务拒绝帧 code=${failure.code}：${payload.slice(0, 80)}`);
-      const ev = businessEvents(failure);
-      emit({ Kind: K.Error, Text: ev.Text, Code: ev.Code, Status: ev.Status });
-    }
-    return;
-  }
-  switch (typ) {
-    case "message_start": {
-      const msg = isPlainObject(m.message) ? m.message : {};
-      emit({ Kind: K.Start, MsgID: strField(msg, "id"), Model: strField(msg, "model") });
-      break;
-    }
-    case "content_block_start": {
-      const idx = num(m.index);
-      const cb = isPlainObject(m.content_block) ? m.content_block : {};
-      const bt = strField(cb, "type");
-      const block = { type: bt, id: strField(cb, "id"), name: strField(cb, "name"), searchQuery: "" };
-      state.blocks.set(idx, block);
-      if (bt === "thinking") {
-        emit({ Kind: K.ThinkStart, ID: block.id });
-        if (strField(cb, "thinking")) emit({ Kind: K.Think, Text: strField(cb, "thinking") });
-      } else if (bt === "redacted_thinking") {
-        emit({ Kind: K.Sealed, Text: JSON.stringify(cb), Name: "anthropic" });
-      } else if (bt === "text") {
-        if (strField(cb, "text")) emit({ Kind: K.Text, Text: strField(cb, "text") });
-      } else if (bt === "tool_use") {
-        if (block.name === "web_search") {
-          block.type = "server_tool_use";
-        } else {
-          emit({ Kind: K.ToolStart, ID: block.id, Name: block.name });
-          if (cb.input !== undefined && cb.input !== null && !(isPlainObject(cb.input) && Object.keys(cb.input).length === 0)) {
-            emit({ Kind: K.ToolArgs, ID: block.id, Name: block.name, Text: JSON.stringify(cb.input) });
-          }
-        }
-      }
-      break;
-    }
-    case "content_block_delta": {
-      const idx = num(m.index);
-      const delta = isPlainObject(m.delta) ? m.delta : {};
-      const dt = strField(delta, "type");
-      const block = state.blocks.get(idx);
-      if (dt === "text_delta") {
-        state.textIndex = idx;
-        const rewritten = state.rewriter.push(strField(delta, "text"));
-        if (rewritten) emit({ Kind: K.Text, Text: rewritten });
-      } else if (dt === "thinking_delta") {
-        emit({ Kind: K.Think, Text: strField(delta, "thinking") });
-      } else if (dt === "signature_delta") {
-        emit({ Kind: K.Sig, Text: strField(delta, "signature"), Name: "anthropic" });
-      } else if (dt === "input_json_delta") {
-        const frag = strField(delta, "partial_json");
-        if (block?.type === "server_tool_use") {
-          block.searchQuery += frag;
-        } else {
-          emit({ Kind: K.ToolArgs, ID: block?.id ?? "", Name: block?.name ?? "", Text: frag });
-        }
-      }
-      break;
-    }
-    case "content_block_stop": {
-      const idx = num(m.index);
-      const block = state.blocks.get(idx);
-      // held 尾巴先于 stop 出（rewrite-answer.ts flushHeld 顺序）。
-      flushHeldBlock(state, emit);
-      if (block?.type === "server_tool_use") {
-        const parsed = parseJson(block.searchQuery);
-        const q = isPlainObject(parsed) ? strField(parsed, "query") : "";
-        emit({ Kind: K.Search, ID: block.id, Text: q });
-      }
-      break;
-    }
-    case "message_delta": {
-      const delta = isPlainObject(m.delta) ? m.delta : {};
-      const verbatim = strField(delta, "stop_reason");
-      const hasToolUse = [...state.blocks.values()].some((b) => b.type === "tool_use");
-      flushHeldBlock(state, emit);
-      emit({ Kind: K.Stop, Stop: anthropicStopOf(verbatim, hasToolUse), AnthropicStop: verbatim });
-      if (isPlainObject(m.usage) && !state.usageSent) {
-        emit({ Kind: K.Usage, Usage: decodeAnthropicUsage(m.usage) });
-        state.usageSent = true;
-      }
-      break;
-    }
-    case "message_stop":
-      flushHeldBlock(state, emit);
-      break;
-    case "ping":
-      break; // 上游心跳：静默（KAlive 由宿主管道产）
-    case "error": {
-      flushHeldBlock(state, emit);
-      emit({ Kind: K.Error, Text: responsesErrorText(m.error), Code: responsesErrorCode(m.error) });
-      break;
-    }
-    default:
-      break;
-  }
-}
-// 非流式整包（Anthropic message JSON）→ 事件序列；先过整包重写再译（rewriteAnswerBody）。
-function translateJsonMessage(host, state, message, emit) {
-  if (!isPlainObject(message)) {
-    emit({ Kind: K.Error, Text: "上游答复不是 JSON 对象", Code: "api_error" });
-    return;
-  }
-  const body = rewriteAnswerBody(message);
-  if (strField(body, "id") || strField(body, "model")) {
-    emit({ Kind: K.Start, MsgID: strField(body, "id"), Model: strField(body, "model") });
-  }
-  const content = Array.isArray(body.content) ? body.content : [];
-  content.forEach((b, i) => {
-    if (!isPlainObject(b)) return;
-    const bt = strField(b, "type");
-    const id = strField(b, "id");
-    const name = strField(b, "name");
-    state.blocks.set(i, { type: bt, id, name, searchQuery: "" });
-    if (bt === "text") {
-      if (strField(b, "text")) emit({ Kind: K.Text, Text: strField(b, "text") });
-    } else if (bt === "thinking") {
-      emit({ Kind: K.ThinkStart, ID: id });
-      if (strField(b, "thinking")) emit({ Kind: K.Think, Text: strField(b, "thinking") });
-    } else if (bt === "redacted_thinking") {
-      emit({ Kind: K.Sealed, Text: JSON.stringify(b), Name: "anthropic" });
-    } else if (bt === "tool_use") {
-      emit({ Kind: K.ToolStart, ID: id, Name: name });
-      if (b.input !== undefined && b.input !== null) {
-        emit({ Kind: K.ToolArgs, ID: id, Name: name, Text: JSON.stringify(b.input) });
-      }
-    }
-  });
-  const verbatim = strField(body, "stop_reason");
-  const hasToolUse = [...state.blocks.values()].some((b) => b.type === "tool_use");
-  emit({ Kind: K.Stop, Stop: anthropicStopOf(verbatim, hasToolUse), AnthropicStop: verbatim });
-  if (isPlainObject(body.usage)) {
-    emit({ Kind: K.Usage, Usage: decodeAnthropicUsage(body.usage) });
-    state.usageSent = true;
-  }
-}
-
-// forwardStream(req, frame, emit)：宿主逐帧喂同一 req。
-const streamStates = new WeakMap();
-let fallbackStreamState = null;
-function streamStateFor(req) {
-  if (req && typeof req === "object") {
-    let state = streamStates.get(req);
-    if (!state) {
-      state = newStreamState();
-      streamStates.set(req, state);
-    }
-    return state;
-  }
-  if (!fallbackStreamState) fallbackStreamState = newStreamState();
-  return fallbackStreamState;
-}
-export function forwardStream(req, frame, emit) {
-  const host = currentHost();
-  const emitFn = typeof emit === "function" ? emit : host?.stream?.emit;
-  if (typeof emitFn !== "function") throw new ZcodeError("forwardStream 缺 emit 面", "config", 500);
-  translateFrame(host, streamStateFor(req), frame, emitFn);
-}
-// 流结束收尾面（宿主 CallStream 约定，见 go/internal/pluginrt/strm.go）：
-// 上游 body 读完 EOF 时宿主若插件导出了 onStreamEnd，就调 onStreamEnd(req, emit)
-// 把该流的 held 尾巴补出（对齐 rewrite-answer.ts finish 的 emit 后 flush）。
-// 约定签名与 forwardStream 同形：req 定位流状态、emit 为本流 emit 面。
-export function onStreamEnd(req, emit) {
-  const host = currentHost();
-  const emitFn = typeof emit === "function" ? emit : host?.stream?.emit;
-  if (typeof emitFn !== "function") throw new ZcodeError("onStreamEnd 缺 emit 面", "config", 500);
-  flushHeldBlock(streamStateFor(req), emitFn);
-}
-// 测试专用，生产插件面不得依赖：以全新状态译一帧（宿主桩与离线对照用，不在热路径）。
-export function __translateFrame(frameText, emit) {
-  translateFrame(currentHost(), newStreamState(), frameText, emit);
 }
 
 // ---------------------------------------------------------------------------
@@ -1476,124 +1147,71 @@ async function upstreamSessionIdOf(host, clientSessionId) {
 }
 const sessionMapCache = new Map();
 
-// deliver 的 rejection 翻译（transport.ts 非 2xx 面）：上游原文进 Text（截断 300，偏离条10）。
-function rejectionOf(status, headers, text) {
-  const retry = retryAfterMsOf(headers, text);
-  return {
-    status,
-    message: String(text ?? "").slice(0, 300),
-    retryAfterMs: retry,
-    businessCode: null,
-    bodyText: String(text ?? ""),
-  };
-}
-function classificationOf(status) {
-  if (status === 401) return "authentication_error";
-  if (status === 403) return "permission_error";
-  if (status === 404) return "not_found_error";
-  if (status === 400) return "invalid_request_error";
-  if (status === 429) return "rate_limit_error";
-  return "api_error";
-}
 
-// forward(req, emit)：整请求级交付（纯数据面）。
-// req: {model, upstreamModel?, dialect?, stream, messages/inputItems, tools?, effort?,
-//       accountId/accountRef, clientSessionId?, body?（已是 anthropic 目标面时透传基底）}
-// 行为：组体 → 读会话令牌 → 发上游 → 译响应事件经 emit；401 抛错（JWT 无刷新通道，只能重登）；
-// 其余平台拒绝/200 内业务码不抛、译成 KError 事件并在返回值里留痕。
-// 返回 {status, upstreamMaxTokens, upstreamError?}。
-export async function forward(req, emit) {
+// handle(ctx, call)：新宿主契约请求入口（ctx 在前、call 在后）。
+// ctx: {platform, account}；call: {modelId, dialect, body, signal}，body 为宿主已转好的
+// Anthropic 方言整包（call.modelId 与 call.body.model 同）。行为：组体（model 转小写、
+// stream 透传、max_tokens 目录默认）→ 读会话令牌 → fetch 发上游 → 标准 Response 交回宿主
+// （宿主按 manifest 声明的 dialect 译回客户端方言）。401 抛错（JWT 无刷新通道，只能重登）；
+// 非流式整包面保留业务码 peek 与答复重写（rewriteAnswerBody）；流式响应整段直通。
+export async function handle(ctx, call) {
   const host = currentHost();
-  if (!host?.http?.fetch) throw new ZcodeError("宿主未提供 host.http.fetch，无法转发", "config", 500);
-  const emitFn = typeof emit === "function" ? emit : null;
-  const accountId = accountIdOfReq(req);
+  const accountId = accountIdOfReq({ account: ctx?.account, accountRef: ctx?.account });
   const session = await loadSession(host, accountId);
   if (!session) throw new ZcodeError(loginHintText(accountId), "auth", 401);
+  if (typeof fetch !== "function") throw new ZcodeError("宿主未提供 fetch，无法转发", "config", 500);
 
-  const model = String(req?.upstreamModel ?? req?.model ?? "");
-  let body;
-  if (isPlainObject(req?.body)) {
-    body = { ...req.body };
-  } else {
-    body = {};
-    const pass = ["messages", "system", "tools", "tool_choice", "temperature", "top_p", "top_k", "stop_sequences", "metadata", "thinking", "service_tier"];
-    for (const key of pass) {
-      if (req[key] !== undefined) body[key] = req[key];
-    }
-    if (body.messages === undefined) {
-      body.messages = req?.inputItems ?? req?.items ?? req?.input ?? [];
-    }
-    if (req?.max_tokens !== undefined) body.max_tokens = req.max_tokens;
-    else if (req?.maxTokens !== undefined) body.max_tokens = req.maxTokens;
-    else if (req?.max_output_tokens !== undefined) body.max_tokens = req.max_output_tokens;
-  }
+  const model = String(call?.modelId ?? call?.body?.model ?? "");
+  const body = isPlainObject(call?.body) ? { ...call.body } : {};
   // deliver.ts：客户端方言非 anthropic（枢轴要补默认上限）时查目录；anthropic 直通不查。
-  let upstreamMaxTokens = null;
-  if (typeof body.max_tokens === "number") {
-    upstreamMaxTokens = body.max_tokens;
-  } else if (req?.dialect !== "anthropic") {
-    upstreamMaxTokens = maxOutputOf(model);
-    if (upstreamMaxTokens > 0) body.max_tokens = upstreamMaxTokens;
+  if (typeof body.max_tokens !== "number" && call?.dialect !== "anthropic") {
+    const catalogMax = maxOutputOf(model);
+    if (catalogMax > 0) body.max_tokens = catalogMax;
   }
   // 发上游的模型名转小写（deliver.ts:32；发 GLM-5.3 回 405/3012）。
   body.model = model.toLowerCase();
-  body.stream = Boolean(req?.stream);
-  const sessionId = await upstreamSessionIdOf(host, req?.clientSessionId ?? "");
-  const effort = req?.effort !== undefined ? req?.effort : effortOfReq(body);
+  const streaming = Boolean(body.stream);
+  body.stream = streaming;
+  const sessionId = await upstreamSessionIdOf(host, call?.clientSessionId ?? body?.metadata?.user_id ?? "");
+  const effort = effortOfReq(body);
   const thinkingOff =
     asksThinkingOff(body) ||
     ["off", "disabled", "none"].includes(String(effort ?? "").trim().toLowerCase());
   const finalBody = buildZcodeBody(body, session, { effort, model: body.model, sessionId, thinkingOff });
 
   const headers = await modelHeaders(host, session, sessionId);
-  headers.accept = body.stream ? "text/event-stream" : "application/json";
+  headers.accept = streaming ? "text/event-stream" : "application/json";
   const url = await messagesUrlOf(host);
-  const res = await host.http.fetch(url, { method: "POST", headers, body: JSON.stringify(finalBody) });
-  const status = respStatus(res);
-  const text = respText(res);
-  if (status === 401) {
+  const res = await fetch(url, { method: "POST", headers, body: JSON.stringify(finalBody), signal: call?.signal });
+  if (res.status === 401) {
+    const text = await readBodyText(res);
     host.log?.warn?.(`[zcode] 上游 401 model=${body.model}：${text.slice(0, 500)}`);
     throw new ZcodeError(reloginHintText(), "auth", 401);
   }
-  if (!respOk(res)) {
-    const rejection = rejectionOf(status, res.headers, text);
-    host.log?.warn?.(`[zcode] 上游 ${status} model=${body.model}：${text.slice(0, 500)}`);
-    if (emitFn) {
-      emitFn({
-        Kind: K.Error,
-        Text: rejection.message,
-        Code: String(status),
-        Status: status,
-      });
-    }
-    return { status, upstreamMaxTokens, upstreamError: rejection };
+  if (streaming) return res;
+  const text = await readBodyText(res);
+  if (!res.ok) {
+    host.log?.warn?.(`[zcode] 上游 ${res.status} model=${body.model}：${text.slice(0, 500)}`);
+    return new Response(text, { status: res.status, headers: res.headers });
   }
   // 200 内业务码（transport.ts peekBusinessFailure 的整包面）。
-  const failure = body.stream ? null : businessFailureOf(text);
+  const failure = businessFailureOf(text);
   if (failure) {
     host.log?.warn?.(`[zcode] 上游 200 业务错误 model=${body.model} code=${failure.code}：${failure.message.slice(0, 500)}`);
     const ev = businessEvents(failure);
-    if (emitFn) emitFn({ Kind: K.Error, Text: ev.Text, Code: ev.Code, Status: ev.Status });
-    return {
-      status,
-      upstreamMaxTokens,
-      upstreamError: { status: ev.Status, message: ev.Text, businessCode: failure.code, retryAfterMs: null, bodyText: text },
-    };
+    return new Response(text, { status: ev.Status, headers: res.headers });
   }
-  if (emitFn) {
-    const state = newStreamState();
-    if (body.stream) {
-      for (const line of text.split(/\r?\n/)) {
-        const frame = line.startsWith("data:") ? line.slice(5).replace(/^ /, "") : line.startsWith("event:") ? "" : line;
-        if (frame) translateFrame(host, state, frame, emitFn);
-      }
-      // 整包面收尾（rewrite-answer.ts finish 语义）：逐行喂完后把 held 尾巴补出再返回。
-      flushHeldBlock(state, emitFn);
-    } else {
-      translateJsonMessage(host, state, parseJson(text), emitFn);
+  const parsed = parseJson(text);
+  if (isPlainObject(parsed)) {
+    const rewritten = rewriteAnswerBody(parsed);
+    if (rewritten !== parsed) {
+      return new Response(JSON.stringify(rewritten), {
+        status: res.status,
+        headers: { "content-type": "application/json" },
+      });
     }
   }
-  return { status, upstreamMaxTokens };
+  return new Response(text, { status: res.status, headers: res.headers });
 }
 
 // ---------------------------------------------------------------------------
@@ -1643,16 +1261,16 @@ async function fetchQuota(host, accountId) {
   headers.accept = "application/json";
   let r;
   try {
-    r = await host.http.fetch(`${base}${BALANCE_PATH}?app_version=${encodeURIComponent(version)}`, { headers });
+    r = await fetch(`${base}${BALANCE_PATH}?app_version=${encodeURIComponent(version)}`, { headers });
   } catch (e) {
     return vendorFailed(host, `问不到额度：${e instanceof Error ? e.message : String(e)}`);
   }
-  const status = respStatus(r);
+  const status = r.status;
   if (status === 401 || status === 403) {
     return vendorUnauthorized(host, `上游拒绝了这把令牌（HTTP ${status}）`);
   }
-  if (!respOk(r)) return vendorFailed(host, `上游答了 HTTP ${status}`);
-  const body = parseJson(respText(r));
+  if (!r.ok) return vendorFailed(host, `上游答了 HTTP ${status}`);
+  const body = parseJson(await readBodyText(r));
   if (!body) return vendorFailed(host, "上游的答复不是 JSON");
   if (body?.code !== 0) {
     return vendorFailed(host, `上游报了业务错误 ${body?.code ?? "?"}：${String(body?.msg ?? "")}`);
@@ -1936,16 +1554,16 @@ async function fetchTouch(host, accountId) {
   headers.accept = "application/json";
   let r;
   try {
-    r = await host.http.fetch(`${base}${TOUCH_PATH}?seq=${nextTouchSeq()}`, { headers });
+    r = await fetch(`${base}${TOUCH_PATH}?seq=${nextTouchSeq()}`, { headers });
   } catch (e) {
     return { state: "failed", at: nowOf(host), message: `问不到投放：${e instanceof Error ? e.message : String(e)}` };
   }
-  const status = respStatus(r);
+  const status = r.status;
   if (status === 401 || status === 403) {
     return { state: "unauthorized", at: nowOf(host), message: `上游拒绝了这把令牌（HTTP ${status}）` };
   }
-  if (!respOk(r)) return { state: "failed", at: nowOf(host), message: `上游答了 HTTP ${status}` };
-  const body = parseJson(respText(r));
+  if (!r.ok) return { state: "failed", at: nowOf(host), message: `上游答了 HTTP ${status}` };
+  const body = parseJson(await readBodyText(r));
   if (!body) return { state: "failed", at: nowOf(host), message: "上游的答复不是 JSON" };
   if (body?.code !== 0) {
     return { state: "failed", at: nowOf(host), message: `上游报了业务错误 ${body?.code ?? "?"}：${String(body?.msg ?? "")}` };
@@ -2026,7 +1644,7 @@ async function claimPlan(host, accountId, planId, options = {}) {
   });
   let r;
   try {
-    r = await host.http.fetch(`${base}${CLAIM_PATH}`, {
+    r = await fetch(`${base}${CLAIM_PATH}`, {
       method: "POST",
       headers,
       body: JSON.stringify({ plan_id: planId }),
@@ -2034,14 +1652,14 @@ async function claimPlan(host, accountId, planId, options = {}) {
   } catch (e) {
     return { state: "failed", at: nowOf(host), code: null, message: `领不到：${e instanceof Error ? e.message : String(e)}` };
   }
-  const status = respStatus(r);
+  const status = r.status;
   if (status === 401 || status === 403) {
     return { state: "unauthorized", at: nowOf(host), message: `上游拒绝了这把令牌（HTTP ${status}）` };
   }
-  if (!respOk(r)) {
+  if (!r.ok) {
     return { state: "failed", at: nowOf(host), code: null, message: `上游答了 HTTP ${status}` };
   }
-  const body = parseJson(respText(r));
+  const body = parseJson(await readBodyText(r));
   if (!body) return { state: "failed", at: nowOf(host), code: null, message: "上游的答复不是 JSON" };
   const code = Number.isFinite(Number(body?.code)) ? Number(body?.code) : null;
   if (code === 0) {
@@ -2261,16 +1879,16 @@ async function fetchCaptchaConfig(hostArg, accountRef) {
   headers.accept = "application/json";
   let r;
   try {
-    r = await host.http.fetch(url, { headers });
+    r = await fetch(url, { headers });
   } catch (e) {
     return { state: "failed", at: nowOf(host), message: `问不到客户端配置：${e instanceof Error ? e.message : String(e)}` };
   }
-  const status = respStatus(r);
+  const status = r.status;
   if (status === 401 || status === 403) {
     return { state: "unauthorized", at: nowOf(host), message: `上游拒绝了这把令牌（HTTP ${status}）` };
   }
-  if (!respOk(r)) return { state: "failed", at: nowOf(host), message: `上游答了 HTTP ${status}` };
-  const body = parseJson(respText(r));
+  if (!r.ok) return { state: "failed", at: nowOf(host), message: `上游答了 HTTP ${status}` };
+  const body = parseJson(await readBodyText(r));
   if (!body) return { state: "failed", at: nowOf(host), message: "上游的答复不是 JSON" };
   if (body?.code !== undefined && body?.code !== null && Number(body.code) !== 0) {
     return { state: "failed", at: nowOf(host), message: `上游报了业务错误 ${body?.code ?? "?"}：${String(body?.msg ?? "")}` };
@@ -2320,7 +1938,7 @@ function logManualClaim(host, fields) {
 // 手动领取面（claim-manual.ts claimZcodePlanManually 平移）。
 // Internal manual-claim core: reachable only through actions.claimManual, never as a bare export
 async function claimManualWithHost(host, providerId, spec) {
-  if (!host?.http?.fetch) throw new ZcodeError("宿主未提供 host.http.fetch，无法手动领取", "config", 500);
+  if (typeof fetch !== "function") throw new ZcodeError("宿主未提供 fetch，无法手动领取", "config", 500);
   const startedAt = nowOf(host);
   const planId = String(spec?.planId ?? "").trim();
   const campaignId = String(spec?.campaignId ?? "").trim();
@@ -2543,14 +2161,14 @@ async function beginLogin(host, platform) {
     throw new ZcodeError("宿主未提供随机源（host.crypto.randomBytes / host.uuid），无法生成 poll token", "config", 500);
   }
   const base = await baseOf(host);
-  const r = await host.http.fetch(`${base}${OAUTH_INIT_PATH}`, {
+  const r = await fetch(`${base}${OAUTH_INIT_PATH}`, {
     method: "POST",
     headers: await oauthInitHeaders(host, pollToken),
     body: JSON.stringify({ provider: platform }),
   });
-  const text = respText(r);
-  if (!respOk(r)) {
-    throw new ZcodeError(`ZCode 登录发起失败（HTTP ${respStatus(r)}）：${text.slice(0, 200)}`, "upstream", 502);
+  const text = await readBodyText(r);
+  if (!r.ok) {
+    throw new ZcodeError(`ZCode 登录发起失败（HTTP ${r.status}）：${text.slice(0, 200)}`, "upstream", 502);
   }
   const body = parseJson(text) ?? {};
   const data = body?.data ?? {};
@@ -2573,10 +2191,10 @@ function expiresAtMsOf(raw, host) {
 }
 async function pollLoginOnce(host, login, accountId) {
   const base = await baseOf(host);
-  const r = await host.http.fetch(`${base}${OAUTH_POLL_PATH}/${encodeURIComponent(login.flowId)}`, {
+  const r = await fetch(`${base}${OAUTH_POLL_PATH}/${encodeURIComponent(login.flowId)}`, {
     headers: await oauthPollHeaders(host, login.pollToken),
   });
-  const body = parseJson(respText(r)) ?? {};
+  const body = parseJson(await readBodyText(r)) ?? {};
   const data = body?.data ?? {};
   const status = String(data.status ?? "").toLowerCase();
   if (status === "ready" || status === "success") {
@@ -2611,7 +2229,7 @@ export const loginFlow = {
   pollIntervalMs: POLL_INTERVAL_MS,
   async begin(hostArg, ctx) {
     const host = resolveHostArg(hostArg);
-    if (!host?.http?.fetch) throw new ZcodeError("宿主未提供 host.http.fetch，无法发起浏览器登录", "config", 500);
+    if (typeof fetch !== "function") throw new ZcodeError("宿主未提供 fetch，无法发起浏览器登录", "config", 500);
     const platform = await cfgString(host, "ZCODE_PROVIDER", DEFAULT_PROVIDER);
     const accountId = String(ctx?.accountId ?? ctx?.id ?? "zcode");
     const login = await beginLogin(host, platform);
@@ -2626,7 +2244,7 @@ export const loginFlow = {
   },
   async poll(hostArg, ctx, ticket) {
     const host = resolveHostArg(hostArg);
-    if (!host?.http?.fetch) throw new ZcodeError("宿主未提供 host.http.fetch，无法轮询浏览器登录", "config", 500);
+    if (typeof fetch !== "function") throw new ZcodeError("宿主未提供 fetch，无法轮询浏览器登录", "config", 500);
     const login = ticket?.state?.login;
     if (!login || typeof login !== "object") throw new ZcodeError("登录票据里没有登录状态", "config", 500);
     const accountId = String(ctx?.accountId ?? ctx?.id ?? "zcode");

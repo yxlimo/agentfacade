@@ -18,8 +18,8 @@ import (
 func TestStreamFirstKErrorNonWorkbuddy(t *testing.T) {
 	const chatStream = `{"model":"seed-model","stream":true,"messages":[{"role":"user","content":"hi"}]}`
 	const anthropicStream = `{"model":"seed-model","max_tokens":16,"stream":true,"messages":[{"role":"user","content":"hi"}]}`
-	const envelopeForward = `  return { status: 200, upstreamError: { status: 200, message: "business rejected", businessCode: 11128 } };`
-	const queuedForward = `  return { status: 200, queued: true };`
+	const envelopeForward = `  return new Response(null, { status: 200, headers: { "x-agentfacade-upstream-status": "200", "x-agentfacade-upstream-message": "business rejected", "x-agentfacade-upstream-code": "11128" } });`
+	const queuedForward = `  return new Response(null, { status: 200, headers: { "x-agentfacade-queued": "1" } });`
 	cases := []struct {
 		name         string
 		pluginID     string
@@ -85,9 +85,7 @@ func TestStreamFirstKErrorNonWorkbuddy(t *testing.T) {
 // has been emitted first, a later KError still travels on the committed
 // HTTP 200 SSE stream.
 func TestStreamMidKErrorKeepsSSE(t *testing.T) {
-	host := newReplyPluginHost(t, "smid", `  emit({ Kind: 1, Text: "hello" });
-  emit({ Kind: 12, Text: "late failure", Code: "11128", Status: 200 });
-  return { status: 200 };`)
+	host := newReplyPluginHost(t, "smid", `  return Response.json({ id: "mid", object: "chat.completion", model: call.modelId, choices: [{ index: 0, message: { role: "assistant", content: "hello" }, finish_reason: "stop" }] }, { status: 200, headers: { "x-agentfacade-upstream-status": "200", "x-agentfacade-upstream-message": "late failure", "x-agentfacade-upstream-code": "11128" } });`)
 	usage := &captureUsage{}
 	s := &Server{
 		Pipe:     &pipeline.Pipe{Host: host},
