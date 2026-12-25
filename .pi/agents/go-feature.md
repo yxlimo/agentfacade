@@ -24,6 +24,7 @@ extend:
       - web/dist
       - web/node_modules
       - .e2e
+      - docs/architecture/**
       - mise.toml
       - .pi/worklogs
     budgets:
