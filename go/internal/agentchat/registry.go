@@ -252,9 +252,20 @@ func panelOriginOf(r *http.Request) string {
 	return proto + "://" + host
 }
 
+// registryOptions selects internal variations of the frozen tool snapshot
+type registryOptions struct {
+	// skipExternalMCPTools avoids loading registered MCP server tools for
+	// the built-in /mcp/agentfacade server, which only exposes gateway tools
+	skipExternalMCPTools bool
+}
+
 // buildRegistry freezes the tool snapshot for one run: web availability and
 // MCP tool catalogs are captured now; later config changes do not alter it.
 func (s *Service) buildRegistry(ctx context.Context, r *http.Request, out *outputStore, scrub func(string) string) (*Registry, *mcpClient, error) {
+	return s.buildRegistryWith(ctx, r, out, scrub, registryOptions{})
+}
+
+func (s *Service) buildRegistryWith(ctx context.Context, r *http.Request, out *outputStore, scrub func(string) string, opts registryOptions) (*Registry, *mcpClient, error) {
 	reg := newRegistry()
 	reg.add(Tool{
 		Name:        "read_output_file",
@@ -301,49 +312,51 @@ func (s *Service) buildRegistry(ctx context.Context, r *http.Request, out *outpu
 		if err != nil {
 			return nil, nil, err
 		}
-		servers, err := s.Store.ListMcpServers(ctx)
-		if err != nil {
-			return nil, nil, fmt.Errorf("list mcp servers: %w", err)
-		}
-		for _, srv := range servers {
-			if !srv.Enabled {
-				continue
+		if !opts.skipExternalMCPTools {
+			servers, err := s.Store.ListMcpServers(ctx)
+			if err != nil {
+				return nil, nil, fmt.Errorf("list mcp servers: %w", err)
 			}
-			listCtx, cancel := context.WithTimeout(ctx, mcpServerTimeout(srv))
-			tools, listErr := client.listTools(listCtx, srv)
-			cancel()
-			if listErr != nil {
-				if s.Logger != nil {
-					s.Logger.Warn("agentchat: mcp tools/list failed; skipping server", "server", srv.ID, "error", scrub(listErr.Error()))
-				}
-				continue
-			}
-			serverRow := srv
-			for _, mt := range tools {
-				if strings.TrimSpace(mt.Name) == "" {
+			for _, srv := range servers {
+				if !srv.Enabled {
 					continue
 				}
-				internal := reg.assignMCPName(serverRow.ID, mt.Name)
-				if reg.usedNames[internal] {
+				listCtx, cancel := context.WithTimeout(ctx, mcpServerTimeout(srv))
+				tools, listErr := client.listTools(listCtx, srv)
+				cancel()
+				if listErr != nil {
+					if s.Logger != nil {
+						s.Logger.Warn("agentchat: mcp tools/list failed; skipping server", "server", srv.ID, "error", scrub(listErr.Error()))
+					}
 					continue
 				}
-				remote := mt.Name
-				reg.add(Tool{
-					Name:        internal,
-					Description: mt.Description,
-					Schema:      mt.InputSchema,
-					Kind:        "mcp",
-					LimitKind:   "mcp",
-					ServerID:    serverRow.ID,
-					RemoteName:  remote,
-					execute: func(tctx context.Context, args json.RawMessage) (string, bool) {
-						res, callErr := client.callTool(tctx, serverRow, remote, args, mt.params)
-						if callErr != nil {
-							return callErr.Error(), true
-						}
-						return res.Text, res.IsError
-					},
-				})
+				serverRow := srv
+				for _, mt := range tools {
+					if strings.TrimSpace(mt.Name) == "" {
+						continue
+					}
+					internal := reg.assignMCPName(serverRow.ID, mt.Name)
+					if reg.usedNames[internal] {
+						continue
+					}
+					remote := mt.Name
+					reg.add(Tool{
+						Name:        internal,
+						Description: mt.Description,
+						Schema:      mt.InputSchema,
+						Kind:        "mcp",
+						LimitKind:   "mcp",
+						ServerID:    serverRow.ID,
+						RemoteName:  remote,
+						execute: func(tctx context.Context, args json.RawMessage) (string, bool) {
+							res, callErr := client.callTool(tctx, serverRow, remote, args, mt.params)
+							if callErr != nil {
+								return callErr.Error(), true
+							}
+							return res.Text, res.IsError
+						},
+					})
+				}
 			}
 		}
 		s.registerMCPResourceTools(reg, client)

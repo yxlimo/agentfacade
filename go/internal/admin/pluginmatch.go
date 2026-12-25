@@ -152,9 +152,8 @@ func backfillPlatformPluginIDs(ctx context.Context, st pluginStore, lister Plugi
 			}
 			continue
 		}
-		// Retired plugin ids from an older build are rewritten to the
-		// current manifest id so disabled merged plugins cannot slip past
-		// the plugin-state filter as unknown ids
+		// Keep stored ids trimmed and deduplicated so explicit plugin ids stay
+		// attached when the owning plugin is OFF
 		ids := canonicalPluginIDs(lister, row.PluginIDs)
 		for _, pid := range matched {
 			if !slices.Contains(ids, pid) {

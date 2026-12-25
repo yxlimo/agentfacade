@@ -7,38 +7,16 @@ import (
 	"agentfacade/internal/pluginrt"
 )
 
-// retiredPluginAliases maps plugin ids retired by a manifest merge onto the
-// current manifest id. Old platform rows keep the retired ids in plugin_ids,
-// so without canonicalizing them a disabled merged plugin's rows look like
-// user-created rows to both the backend and the panel
-var retiredPluginAliases = map[string]string{
-	"workbuddy-cn":     "workbuddy",
-	"workbuddy-global": "workbuddy",
+// canonicalPluginID trims a stored plugin id without rewriting retired ids
+func canonicalPluginID(_ PluginLister, id string) string {
+	return strings.TrimSpace(id)
 }
 
-// canonicalPluginID resolves a stored plugin id to the loaded manifest id
-func canonicalPluginID(lister PluginLister, id string) string {
-	id = strings.TrimSpace(id)
-	if next, ok := retiredPluginAliases[id]; ok {
-		id = next
-	}
-	if lister == nil || id == "" {
-		return id
-	}
-	for _, p := range lister.List() {
-		if p.Manifest.ID == id {
-			return id
-		}
-	}
-	return id
-}
-
-// canonicalPluginIDs rewrites retired aliases and drops duplicates while
-// preserving stored order
-func canonicalPluginIDs(lister PluginLister, ids []string) []string {
+// canonicalPluginIDs drops empty and duplicate ids while preserving stored order
+func canonicalPluginIDs(_ PluginLister, ids []string) []string {
 	out := make([]string, 0, len(ids))
 	for _, id := range ids {
-		canonical := canonicalPluginID(lister, id)
+		canonical := canonicalPluginID(nil, id)
 		if canonical == "" || slices.Contains(out, canonical) {
 			continue
 		}

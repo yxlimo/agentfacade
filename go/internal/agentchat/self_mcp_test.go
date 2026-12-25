@@ -3,9 +3,11 @@ package agentchat
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"agentfacade/internal/mcp"
@@ -311,26 +313,17 @@ func TestSelfMCPModernValidationPingAndUnknownMethod(t *testing.T) {
 	}
 }
 
-func TestSelfMCPIncludesEnabledUpstreamTools(t *testing.T) {
-	// Fake gateway MCP upstream: the registry client speaks the modern
-	// protocol to it for tools/list and tools/call, exactly like chat does.
+func TestSelfMCPExcludesExternalUpstreamTools(t *testing.T) {
+	// Fake gateway MCP upstream: self MCP must never load its tool catalog or
+	// proxy tools/call to it, even when the server is enabled
+	var upstreamCalls atomic.Int64
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamCalls.Add(1)
 		var probe struct {
 			ID     json.RawMessage `json:"id"`
 			Method string          `json:"method"`
-			Params struct {
-				Name string `json:"name"`
-			} `json:"params"`
 		}
-		body := make([]byte, 0, 4096)
-		buf := make([]byte, 4096)
-		for {
-			n, err := r.Body.Read(buf)
-			body = append(body, buf[:n]...)
-			if err != nil {
-				break
-			}
-		}
+		body, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(body, &probe)
 		w.Header().Set("Content-Type", "application/json")
 		switch probe.Method {
@@ -353,13 +346,33 @@ func TestSelfMCPIncludesEnabledUpstreamTools(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body=%s", rr.Code, rr.Body.String())
 	}
-	if names := selfMCPToolNames(t, rr); !names["mcp__gh__echo"] {
-		t.Fatalf("tools/list missing upstream tool mcp__gh__echo: %v", names)
+	names := selfMCPToolNames(t, rr)
+	if names["mcp__gh__echo"] {
+		t.Fatalf("tools/list leaked external MCP tool mcp__gh__echo: %v", names)
+	}
+	for _, want := range []string{
+		"web_search", "web_fetch",
+		"mcp_list_servers", "plugin_list",
+		"list_mcp_resources", "read_mcp_resource",
+	} {
+		if !names[want] {
+			t.Fatalf("tools/list missing gateway tool %s: %v", want, names)
+		}
+	}
+	if names["read_output_file"] {
+		t.Fatalf("tools/list exposed chat-only read_output_file: %v", names)
+	}
+	if got := upstreamCalls.Load(); got != 0 {
+		t.Fatalf("external upstream calls during self MCP tools/list = %d, want 0", got)
 	}
 
 	params := `{"name":"mcp__gh__echo","arguments":{"text":"hi"},` + selfMCPModernMeta() + `}`
 	rr = selfMCPModern(t, handler, "tools/call", params)
-	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"text":"echoed"`) {
-		t.Fatalf("upstream call = %d %s, want echoed text", rr.Code, rr.Body.String())
+	env := decodeSelfMCP(t, rr)
+	if env.Error == nil || env.Error.Code != -32602 {
+		t.Fatalf("external tool call error = %+v, want JSON-RPC -32602; body=%s", env.Error, rr.Body.String())
+	}
+	if got := upstreamCalls.Load(); got != 0 {
+		t.Fatalf("external upstream calls after self MCP tools/call = %d, want 0", got)
 	}
 }

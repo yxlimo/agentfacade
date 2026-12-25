@@ -482,26 +482,29 @@ func (s *Service) lookupSelfMCPSession(id string) bool {
 	return true
 }
 
-// selfMCPRegistry builds the same frozen snapshot a chat run starts from.
-// The output store stays nil because read_output_file is chat-run state and
-// is filtered out of every self-MCP answer below.
+// selfMCPRegistry builds the built-in server's own tool snapshot. It skips
+// external MCP tool catalogs so tools/list never calls out to registered
+// upstream servers; the output store stays nil because read_output_file is
+// chat-run state and is filtered out of every self-MCP answer below.
 func (s *Service) selfMCPRegistry(ctx context.Context, r *http.Request) (*Registry, func(string) string, error) {
 	values := []string{}
 	if s.CredentialValues != nil {
 		values = s.CredentialValues(ctx)
 	}
 	scrub := s.defaultScrubber(values)
-	reg, _, err := s.buildRegistry(ctx, r, nil, scrub)
+	reg, _, err := s.buildRegistryWith(ctx, r, nil, scrub, registryOptions{skipExternalMCPTools: true})
 	if err != nil {
 		return nil, scrub, err
 	}
 	return reg, scrub, nil
 }
 
-func selfMCPExternalTools(reg *Registry) []Tool {
+// selfMCPTools returns the gateway's own tools: chat-run state and tools from
+// registered external MCP servers never belong to /mcp/agentfacade
+func selfMCPTools(reg *Registry) []Tool {
 	tools := make([]Tool, 0, len(reg.tools))
 	for _, t := range reg.tools {
-		if t.Name == "read_output_file" {
+		if t.Name == "read_output_file" || t.Kind == "mcp" {
 			continue
 		}
 		tools = append(tools, t)
@@ -517,7 +520,7 @@ func (s *Service) serveSelfMCPToolsList(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	tools := []map[string]any{}
-	for _, t := range selfMCPExternalTools(reg) {
+	for _, t := range selfMCPTools(reg) {
 		schema := t.Schema
 		if len(bytes.TrimSpace(schema)) == 0 || !json.Valid(schema) {
 			schema = json.RawMessage(`{"type":"object","properties":{}}`)
@@ -554,7 +557,7 @@ func (s *Service) serveSelfMCPToolsCall(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	tool, ok := reg.byName[name]
-	if !ok || name == "read_output_file" || tool.execute == nil {
+	if !ok || name == "read_output_file" || tool.Kind == "mcp" || tool.execute == nil {
 		selfMCPInvalidParams("unknown tool: "+name).write(w, req.id)
 		return
 	}

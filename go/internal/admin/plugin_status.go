@@ -1,6 +1,8 @@
 package admin
 
 import (
+	"strings"
+
 	adminv1 "agentfacade/gen/agentfacade/admin/v1"
 	"agentfacade/internal/pluginrt"
 )
@@ -36,7 +38,7 @@ func (s *service) pluginStatusOf(platformID, pluginID string) *adminv1.PluginSta
 	if wantID == "" {
 		wantID = platformID
 	}
-	wantID = canonicalPluginID(s.deps.Plugins, wantID)
+	wantID = strings.TrimSpace(wantID)
 	var found *pluginrt.Plugin
 	for _, pl := range s.deps.Plugins.List() {
 		if pl.Manifest.ID == wantID {

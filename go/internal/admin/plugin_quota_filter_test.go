@@ -12,13 +12,11 @@ import (
 	"agentfacade/internal/store"
 )
 
-// TestDisabledMergedPluginPlatformStaysCanonicalAndHidden pins the workbuddy
-// merge root cause: old platform rows carry the retired plugin id
-// ("workbuddy-global") in plugin_ids while the loaded manifest id is
-// "workbuddy". ListUpstreams keeps the row (platform rows survive plugin
-// disable), canonicalizes plugin_ids, and marks plugin-registered rows so the
-// panel hides them while the plugin is OFF; open platform rows stay unregistered
-func TestDisabledMergedPluginPlatformStaysCanonicalAndHidden(t *testing.T) {
+// TestDisabledPluginPlatformStaysRegisteredAndHidden pins that disabling a
+// plugin keeps its platform rows in ListUpstreams with plugin_registered=true
+// so the panel can hide them instead of treating them as user-created rows;
+// open platform rows stay unregistered
+func TestDisabledPluginPlatformStaysRegisteredAndHidden(t *testing.T) {
 	ctx := context.Background()
 	st, err := store.Open(t.TempDir())
 	if err != nil {
@@ -39,14 +37,14 @@ func TestDisabledMergedPluginPlatformStaysCanonicalAndHidden(t *testing.T) {
 	}}, pluginrt.HostOptions{PluginStates: states})
 	now := time.Now().UTC()
 
-	// Legacy row: retired plugin id in plugin_ids, decoupling-era empty plugin_id
+	// Platform row owned by the disabled plugin via explicit plugin_id
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
 		RouteAddress: "workbuddy-intl", Label: "WorkBuddy（国际区）",
 		BaseURL: "https://www.workbuddy.ai", Kind: "workbuddy-ai",
-		Models: "[]", PluginIDs: []string{"workbuddy-global"},
+		Models: "[]", PluginID: "workbuddy", PluginIDs: []string{"workbuddy"},
 		CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
-		t.Fatalf("insert legacy platform: %v", err)
+		t.Fatalf("insert workbuddy platform: %v", err)
 	}
 	if err := st.UpsertProvider(ctx, store.ProviderRow{
 		ID: "wb-intl-acc", Platform: "workbuddy-intl", Kind: "workbuddy-ai",
@@ -78,7 +76,7 @@ func TestDisabledMergedPluginPlatformStaysCanonicalAndHidden(t *testing.T) {
 		t.Fatal("disabled workbuddy international platform must remain in ListUpstreams so the row survives plugin disable")
 	}
 	if len(wb.GetPluginIds()) != 1 || wb.GetPluginIds()[0] != "workbuddy" || !wb.GetPluginRegistered() {
-		t.Fatalf("disabled workbuddy plugin facts = %v / registered=%v, want canonical [workbuddy] registered=true (the panel hides it while the plugin is OFF)",
+		t.Fatalf("disabled workbuddy plugin facts = %v / registered=%v, want [workbuddy] registered=true (the panel hides it while the plugin is OFF)",
 			wb.GetPluginIds(), wb.GetPluginRegistered())
 	}
 	openRow, ok := byID["open-row"]
@@ -87,6 +85,9 @@ func TestDisabledMergedPluginPlatformStaysCanonicalAndHidden(t *testing.T) {
 	}
 	if openRow.GetPluginRegistered() {
 		t.Fatal("user-created open platform must not be marked plugin registered")
+	}
+	if len(openRow.GetPluginIds()) != 0 {
+		t.Fatalf("user-created open platform plugin_ids = %v, want empty", openRow.GetPluginIds())
 	}
 	if q, ok := matchedQuotaPlugin(host, "https://www.workbuddy.ai"); ok {
 		t.Fatalf("disabled plugin still claims quota interface: %+v", q)
@@ -110,7 +111,7 @@ func TestDisabledMergedPluginPlatformStaysCanonicalAndHidden(t *testing.T) {
 		}
 	}
 
-	// Startup backfill rewrites the retired id rather than leaving it unknown
+	// Startup backfill keeps the explicit owner id on the disabled row
 	if err := BackfillPlatformPluginIDs(ctx, st, host); err != nil {
 		t.Fatalf("BackfillPlatformPluginIDs: %v", err)
 	}
