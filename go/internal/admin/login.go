@@ -547,9 +547,9 @@ func (s *service) BeginLogin(
 		// loginFlow.begin(host, ctx): positional args carry ctx (qoder's
 		// begin reads ctx.accountId); the module host resolves from its
 		// bound host object when the first arg is nil.
-		raw, callErr = multi.CallMulti(ctx, pluginID, row.ID, "loginFlow.begin", nil, loginCtx)
+		raw, callErr = multi.CallMulti(s.loginCallCtx(ctx, st, row.ID, row), pluginID, row.ID, "loginFlow.begin", nil, loginCtx)
 	} else {
-		raw, callErr = caller.CallForAccount(s.callCtxForRow(ctx, row), pluginID, row.ID, "loginFlow.begin", loginCtx)
+		raw, callErr = caller.CallForAccount(s.loginCallCtx(ctx, st, row.ID, row), pluginID, row.ID, "loginFlow.begin", loginCtx)
 	}
 	if callErr != nil {
 		return connect.NewResponse(&adminv1.BeginLoginResponse{
@@ -653,6 +653,42 @@ func (s *service) loginMultiCaller() loginHookMultiCaller {
 	}
 	m, _ := s.deps.Plugins.(loginHookMultiCaller)
 	return m
+}
+
+// loginPlatformReader is the optional platform-existence face of the login
+// store; *store.Store satisfies it
+type loginPlatformReader interface {
+	GetPlatform(ctx context.Context, id string) (store.PlatformRowLite, bool, error)
+}
+
+// loginCallCtx binds one login call to the account row's platform so plugin
+// hooks see it through host.platform(). Callers pass the row they already
+// resolved; when only an account id is known the joined row is read from the
+// store. Rows without a backing account or platform keep ctx untouched so
+// host.platform() stays null as before
+func (s *service) loginCallCtx(ctx context.Context, st loginStore, accountID string, row store.ProviderRow) context.Context {
+	if row.ID == "" && accountID != "" && st != nil {
+		if r, found, err := st.GetProvider(ctx, accountID); err == nil && found {
+			row = r
+		}
+	}
+	if row.ID == "" || row.Platform == "" {
+		return ctx
+	}
+	if reader, ok := st.(loginPlatformReader); ok {
+		if _, found, err := reader.GetPlatform(ctx, row.Platform); err == nil && !found {
+			return ctx
+		}
+	}
+	callCtx := s.callCtxForRow(ctx, row)
+	// Login hooks were never gated by the platform row's enabled switch before
+	// they carried a platform context, so keep that panel behavior unchanged
+	if cc, ok := pluginrt.CallContextFromContext(callCtx); ok && cc.Platform != nil {
+		pc := *cc.Platform
+		pc.Enabled = true
+		return pluginrt.WithCall(callCtx, pluginrt.CallContext{Account: cc.Account, Platform: &pc})
+	}
+	return callCtx
 }
 
 // loginContextOf is the context passed to every loginFlow hook.
@@ -810,7 +846,7 @@ func (s *service) pollLoginOnce(ctx context.Context, st loginStore, sess *stored
 		"message":          sess.Message,
 		"state":            state,
 	}
-	raw, err := multi.CallMulti(ctx, pluginID, sess.AccountID, "loginFlow.poll",
+	raw, err := multi.CallMulti(s.loginCallCtx(ctx, st, sess.AccountID, store.ProviderRow{}), pluginID, sess.AccountID, "loginFlow.poll",
 		nil, loginContextOf(loginContextFields{
 			accountID: sess.AccountID, platform: sess.UpstreamID, kind: pluginID,
 			loginID: sess.LoginID, ticket: loginTicketOf(sess),
@@ -853,7 +889,7 @@ func (s *service) commitLogin(ctx context.Context, st loginStore, multi loginHoo
 	if len(session) == 0 || string(session) == "null" {
 		return s.finishLogin(ctx, st, sess, "failed", "登录未成功。", "")
 	}
-	raw, err := multi.CallMulti(ctx, pluginID, sess.AccountID, "loginFlow.commit",
+	raw, err := multi.CallMulti(s.loginCallCtx(ctx, st, sess.AccountID, store.ProviderRow{}), pluginID, sess.AccountID, "loginFlow.commit",
 		nil, loginContextOf(loginContextFields{
 			accountID: sess.AccountID, platform: sess.UpstreamID, kind: pluginID,
 			loginID: sess.LoginID, ticket: loginTicketOf(sess),
@@ -996,11 +1032,12 @@ func (s *service) LoginWithPassword(
 		"password": req.Msg.GetPassword(),
 		"extra":    extra,
 	}
-	submitted, err := multi.CallMulti(ctx, pluginID, row.ID, "loginFlow.submit", nil, loginCtx, submitInput)
+	callCtx := s.loginCallCtx(ctx, st, row.ID, row)
+	submitted, err := multi.CallMulti(callCtx, pluginID, row.ID, "loginFlow.submit", nil, loginCtx, submitInput)
 	if err != nil {
 		return fail(loginErrorTextOf(err))
 	}
-	rawCred, err := multi.CallMulti(ctx, pluginID, row.ID, "loginFlow.commit", nil, loginCtx, submitted)
+	rawCred, err := multi.CallMulti(callCtx, pluginID, row.ID, "loginFlow.commit", nil, loginCtx, submitted)
 	if err != nil {
 		return fail(loginErrorTextOf(err))
 	}
@@ -1116,7 +1153,7 @@ func (s *service) ExchangeLoginCode(
 		ctxLoginID = sess.LoginID
 		ticket = loginTicketOf(sess)
 	}
-	raw, err := multi.CallMulti(ctx, pluginID, acctID, "loginFlow.exchangeCode",
+	raw, err := multi.CallMulti(s.loginCallCtx(ctx, st, acctID, row), pluginID, acctID, "loginFlow.exchangeCode",
 		nil, loginContextOf(loginContextFields{
 			accountID: acctID, platform: upstreamID, kind: ctxKind,
 			loginID: ctxLoginID, ticket: ticket,
@@ -1174,7 +1211,7 @@ func (s *service) ImportLoginToken(
 		acctID = row.ID
 		ctxKind = s.kindWordOfRow(row)
 	}
-	raw, err := multi.CallMulti(ctx, pluginID, acctID, "loginFlow.importToken",
+	raw, err := multi.CallMulti(s.loginCallCtx(ctx, st, acctID, row), pluginID, acctID, "loginFlow.importToken",
 		nil, loginContextOf(loginContextFields{
 			accountID: acctID, platform: upstreamID, kind: ctxKind,
 		}), token)
