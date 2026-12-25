@@ -347,7 +347,7 @@ function slotFromText(text) {
   const t = String(text ?? "").trim().toLowerCase();
   if (!t) return null;
   if (
-    t === "workbuddy-ai" || t.includes("workbuddy-ai") || t === "global" || t.includes("workbuddy.ai") || t.includes("codebuddy.ai")
+    t === "workbuddy-ai" || t.includes("workbuddy-ai") || t.includes("workbuddy-global") || t === "global" || t.includes("workbuddy.ai") || t.includes("codebuddy.ai")
   ) {
     return "global";
   }
@@ -359,12 +359,19 @@ function slotFromText(text) {
   }
   return null;
 }
+// 同组字段投票：任一字段明确指向 global 则取 global。裸 kind="workbuddy" 同时是插件 id 与
+// 国内 kind，宿主在账号行 Kind 为空时还拿它兜底（FirstKind），不能让它短路压过 platform/serverUrl
+// 里的国际区标记（登录 begin 的真实 ctx 形态）。
+function slotFromFields(texts) {
+  const slots = texts.map((t) => slotFromText(t));
+  if (slots.includes("global")) return "global";
+  return slots.find((s) => s !== null) ?? null;
+}
 function platformSlotOf(host, ref, session) {
   try {
     const p = host?.platform?.();
     if (p && typeof p === "object") {
-      const s =
-        slotFromText(p.kind) ?? slotFromText(p.baseUrl) ?? slotFromText(p.label) ?? slotFromText(p.platformId);
+      const s = slotFromFields([p.kind, p.baseUrl, p.label, p.platformId]);
       if (s) return s;
     }
   } catch {}
@@ -373,9 +380,7 @@ function platformSlotOf(host, ref, session) {
     if (s) return s;
   }
   if (ref && typeof ref === "object") {
-    const s =
-      slotFromText(ref.kind) ?? slotFromText(ref.baseUrl) ?? slotFromText(ref.platformId) ??
-      slotFromText(ref.platform) ?? slotFromText(ref.label);
+    const s = slotFromFields([ref.kind, ref.baseUrl, ref.serverUrl, ref.platformId, ref.platform, ref.label]);
     if (s) return s;
   }
   if (session && typeof session === "object") {

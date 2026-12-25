@@ -359,3 +359,21 @@ for (const P of PLATFORMS) {
     }
   });
 }
+
+// 国际区登录的真实 ctx 形态：kindWordOfRow 在账号行 Kind 为空时回落 FirstKind()=workbuddy，
+// 平台面只剩 platform/serverUrl 带国际区信息。此时 begin 必须走国际区端点，不得被裸 kind=workbuddy 短路到 cn。
+test("loginFlow global ambiguous ctx: kind=workbuddy but platform/serverUrl say workbuddy-ai -> global endpoints", async () => {
+  const P = PLATFORMS.find((x) => x.slot === "global");
+  const upstream = await loginUpstream(P, { mode: "pending" });
+  try {
+    await withPlugin({ nowMs: NOW, config: loginConfig(P, upstream), store: { [ACCOUNT]: {} } }, async (session) => {
+      const ctx = { accountId: ACCOUNT, id: ACCOUNT, kind: "workbuddy", platform: "workbuddy-ai", serverUrl: "https://www.workbuddy.ai" };
+      const begin = await session.callMulti("loginFlow.begin", [null, ctx], { accountId: ACCOUNT });
+      assert.equal(begin.state.region, "global", "ticket region must be global");
+      assert.ok(begin.authorizationUrl.includes(`version=${P.appVersion}`), begin.authorizationUrl);
+      assert.equal(upstream.requests.length, 1, "auth/state hit the global fake upstream, not the dead cn address");
+    });
+  } finally {
+    await upstream.close();
+  }
+});
