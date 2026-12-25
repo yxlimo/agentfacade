@@ -541,3 +541,79 @@ test("200 business envelope maps to a KError for non-stream fold and streaming f
     assert.ok(!JSON.stringify(scrubbed).includes(LEAK_SECRET));
   });
 });
+
+for (const P of PLATFORMS) {
+  test(`forward [kind=${P.kind}]: reasoning-only assistant history goes upstream as reasoning field, empty assistant dropped`, async () => {
+    const upstream = await startFakeUpstream(async (req) => {
+      if (req.method === "POST" && req.url === "/v2/chat/completions") {
+        return {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+          body: 'data: {"id":"chatcmpl-wb2","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+        };
+      }
+      return { status: 404, body: { error: "unexpected_path" } };
+    });
+    try {
+      await withPlugin(
+        { nowMs: NOW, store: seedStore(P), config: platformConfig(P, upstream.url) },
+        async (session) => {
+          // 透传形：assistant 只带 reasoning_content + 空 content（第一轮只回 thinking 时客户端存下的历史）。
+          const res1 = await session.call(
+            "forward",
+            {
+              ...platformCtx(P, ACCOUNT),
+              model: P.chatModel,
+              stream: false,
+              catalogMaxOutput: P.chatModelMax,
+              catalogModel: HOST_MODEL,
+              messages: [
+                { role: "user", content: "hi" },
+                { role: "assistant", content: "", reasoning_content: "想了一会儿" },
+                { role: "assistant", content: "" },
+                { role: "user", content: "继续" },
+              ],
+            },
+            { accountId: ACCOUNT },
+          );
+          assert.equal(res1.status, 200);
+          const body1 = parseJsonBody(upstream.requests[0]);
+          assert.deepEqual(body1.messages, [
+            { role: "system", content: "You are CodeBuddy Code." },
+            { role: "user", content: "hi" },
+            { role: "assistant", reasoning: "想了一会儿" },
+            { role: "user", content: "继续" },
+          ]);
+
+          // IR 形：assistant 只有 think 段，同样不得发成空消息。
+          const res2 = await session.call(
+            "forward",
+            {
+              ...platformCtx(P, ACCOUNT),
+              model: P.chatModel,
+              stream: false,
+              catalogMaxOutput: P.chatModelMax,
+              catalogModel: HOST_MODEL,
+              messages: [
+                { Role: "user", Parts: [{ Kind: "text", Text: "hi" }] },
+                { Role: "assistant", Parts: [{ Kind: "think", Text: "思考中" }] },
+                { Role: "user", Parts: [{ Kind: "text", Text: "继续" }] },
+              ],
+            },
+            { accountId: ACCOUNT },
+          );
+          assert.equal(res2.status, 200);
+          const body2 = parseJsonBody(upstream.requests[1]);
+          assert.deepEqual(body2.messages, [
+            { role: "system", content: "You are CodeBuddy Code." },
+            { role: "user", content: "hi" },
+            { role: "assistant", reasoning: "思考中" },
+            { role: "user", content: "继续" },
+          ]);
+        },
+      );
+    } finally {
+      await upstream.close();
+    }
+  });
+}

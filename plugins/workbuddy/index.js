@@ -2007,7 +2007,7 @@ function translateFrame(host, state, frameText, emit) {
   for (const choice of choices) {
     if (!isPlainObject(choice)) continue;
     const delta = isPlainObject(choice.delta) ? choice.delta : isPlainObject(choice.message) ? choice.message : {};
-    const reasoning = strField(delta, "reasoning_content");
+    const reasoning = strField(delta, "reasoning_content") || strField(delta, "reasoning");
     if (reasoning) {
       state.agg.reasoning.push(reasoning);
       emit({ Kind: K.Think, Text: reasoning });
@@ -2148,6 +2148,43 @@ export async function conversationIdFor(hostArg, messages, given) {
   const id = `${hex.slice(0, 12)}${version}${hex.slice(13, 16)}${variant}${hex.slice(17, 32)}`;
   return `${id.slice(0, 8)}-${id.slice(8, 12)}-${id.slice(12, 16)}-${id.slice(16, 20)}-${id.slice(20)}`;
 }
+// assistant 历史归一（上游 magpie asReasoning 实测行：上游丢弃 reasoning_content，
+// 认 `reasoning` 字段）：reasoning_content/reasoning_details 的文本转 reasoning 并删原字段；
+// 只剩空 content 且无 tool_calls 的 assistant 消息若带 reasoning 则删 content 只留 reasoning
+// （上游对空 content 的消息直接 11151），两者皆无则整条丢弃。
+function normalizeAssistantHistory(messages) {
+  const out = [];
+  for (const m of messages) {
+    if (!isPlainObject(m) || m.role !== "assistant") {
+      out.push(m);
+      continue;
+    }
+    const nm = { ...m };
+    let reasoning = typeof nm.reasoning === "string" ? nm.reasoning : "";
+    if (!reasoning && typeof nm.reasoning_content === "string") reasoning = nm.reasoning_content;
+    if (!reasoning && Array.isArray(nm.reasoning_details)) {
+      reasoning = nm.reasoning_details
+        .map((d) => (typeof d?.text === "string" ? d.text : typeof d?.summary === "string" ? d.summary : ""))
+        .join("");
+    }
+    delete nm.reasoning_content;
+    delete nm.reasoning_details;
+    if (reasoning) nm.reasoning = reasoning;
+    const hasCalls = Array.isArray(nm.tool_calls) && nm.tool_calls.length > 0;
+    const c = nm.content;
+    const emptyContent =
+      c === undefined || c === null || c === "" || (Array.isArray(c) && c.every((p) => !p?.text));
+    if (emptyContent && !hasCalls) {
+      if (reasoning) {
+        delete nm.content;
+        out.push(nm);
+      }
+      continue;
+    }
+    out.push(nm);
+  }
+  return out;
+}
 // TS buildChatBody：同步纯函数（model 对象由调用方查好传入）。
 export function buildChatBody(body, model) {
   const out = { ...body };
@@ -2161,6 +2198,7 @@ export function buildChatBody(body, model) {
     }
     out.messages = messages;
   }
+  out.messages = normalizeAssistantHistory(out.messages);
   out.stream = true;
   if (!out.stream_options) out.stream_options = { include_usage: true };
   for (const key of ["metadata", "conversation_id", "previous_response_id"]) delete out[key];
@@ -2198,6 +2236,7 @@ function irMessageToChat(m) {
   const role = String(m.Role ?? m.role ?? "user");
   const parts = Array.isArray(m.Parts) ? m.Parts : [];
   const contentParts = [];
+  const reasoningParts = [];
   const toolCalls = [];
   const out = { role };
   let hasText = false;
@@ -2209,6 +2248,8 @@ function irMessageToChat(m) {
         contentParts.push({ type: "text", text: String(p.Text) });
         hasText = true;
       }
+    } else if (kind === "think") {
+      if (p.Text) reasoningParts.push(String(p.Text));
     } else if (kind === "tool_call") {
       const args = p.Args != null ? (typeof p.Args === "string" ? p.Args : JSON.stringify(p.Args)) : "";
       toolCalls.push({
@@ -2237,6 +2278,7 @@ function irMessageToChat(m) {
     }
   }
   delete out.__toolResults;
+  if (reasoningParts.length) out.reasoning = reasoningParts.join("");
   if (toolCalls.length) out.tool_calls = toolCalls;
   if (hasText && contentParts.length === 1 && !toolCalls.length) out.content = contentParts[0].text;
   else if (contentParts.length) out.content = contentParts;
