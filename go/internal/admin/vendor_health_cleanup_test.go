@@ -77,6 +77,30 @@ func TestVendorHealthProbeHasNoCannedMessage(t *testing.T) {
 			wantState: "ok", wantAvail: 10,
 		},
 		{
+			name: "qoder-cn-ok", kind: "qoder-cn",
+			health: map[string]any{
+				"quota": map[string]any{"state": "ok"},
+				"credits": map[string]any{
+					"plan": map[string]any{"remaining": 5.0, "total": 10.0, "used": 5.0},
+				},
+			},
+			wantState: "ok", wantAvail: 5,
+		},
+		{
+			name: "workbuddy-ai-ok", kind: "workbuddy-ai",
+			health: map[string]any{"resources": map[string]any{
+				"state": "ok",
+				"value": map[string]any{
+					"total": 7.0,
+					"lots": []any{map[string]any{
+						"id": "l1", "name": "L", "remaining": 7.0, "expiresAt": 123.0, "active": true,
+					}},
+					"groups": []any{},
+				},
+			}},
+			wantState: "ok", wantAvail: 7,
+		},
+		{
 			name: "zcode-missing", kind: vendorKindZcode,
 			health:    map[string]any{"quota": map[string]any{"state": "missing"}},
 			wantState: "missing",
@@ -112,5 +136,18 @@ func TestVendorHealthProbeHasNoCannedMessage(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestVendorHealthKindCoversMultiPlatformFamilies(t *testing.T) {
+	for _, kind := range []string{"qoder", "qoder-cn", "workbuddy", "workbuddy-ai"} {
+		if !isVendorHealthKind(kind) {
+			t.Fatalf("isVendorHealthKind(%q) = false, want true", kind)
+		}
+	}
+	for _, kind := range []string{"api", "openai", "minimax-extra", "qoderx"} {
+		if isVendorHealthKind(kind) {
+			t.Fatalf("isVendorHealthKind(%q) = true, want false", kind)
+		}
 	}
 }

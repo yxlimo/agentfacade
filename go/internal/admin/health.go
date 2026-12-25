@@ -185,7 +185,7 @@ func healthCredentialOfSlot(v credentialView, kind, infer string, nowMs, warnMs 
 		// kind.credential refusal overrides: minimax/qoder/workbuddy answer
 		// ERROR, zcode answers EXPIRED, all with the relogin detail.
 		detail = "令牌被上游拒绝，需重新登录"
-		if kind == "zcode" {
+		if vendorHealthFamily(kind) == vendorKindZcode {
 			out.Status = credentialEnumExpired
 		} else {
 			out.Status = credentialEnumError
@@ -205,20 +205,20 @@ func healthCredentialOfSlot(v credentialView, kind, infer string, nowMs, warnMs 
 		detail = "no session"
 	}
 	out.Detail = detail
-	switch {
-	case session && kind == "minimax":
-		out.Warning = v.ExpiresAt > 0 && v.ExpiresAt-nowMs < warnMs
-	case session && (kind == "qoder" || kind == "workbuddy"):
+	switch vendorHealthFamily(kind) {
+	case vendorKindMinimax:
+		out.Warning = session && v.ExpiresAt > 0 && v.ExpiresAt-nowMs < warnMs
+	case vendorKindQoder, vendorKindWorkbuddy:
 		// TS: warning means "nobody can fix this" — the token is gone and the
 		// refresh did not replace it. A token merely near expiry is normal.
-		out.Warning = v.ExpiresAt > 0 && v.ExpiresAt-nowMs <= 0
-	case kind == "zcode":
+		out.Warning = session && v.ExpiresAt > 0 && v.ExpiresAt-nowMs <= 0
+	case vendorKindZcode:
 		out.Warning = false
 	default:
 		out.Warning = false
 	}
 	if session && refused {
-		out.Warning = kind != "zcode"
+		out.Warning = vendorHealthFamily(kind) != vendorKindZcode
 	}
 	if out.Warning && out.Detail == "" {
 		out.Detail = "凭据即将到期"
@@ -272,7 +272,7 @@ func (s *service) HealthCredentialOf(ctx context.Context, row store.ProviderRow)
 		detail, refused = healthSessionDetailOf(ctx, st, row)
 	}
 	var warnMs int64
-	if kind == "minimax" {
+	if vendorHealthFamily(kind) == vendorKindMinimax {
 		warnMs = s.credentialWarnMsOf(ctx)
 	}
 	return healthCredentialOfSlot(*pick, kind, infer, now, warnMs, detail, refused), true

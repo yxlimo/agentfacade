@@ -228,6 +228,137 @@ func TestPeriodicRefreshStepCallsHookOnlyNearExpiry(t *testing.T) {
 	}
 }
 
+// TestPeriodicRefreshStepCoversMultiPlatformKinds pins that plugin
+// kinds introduced by multi-platform manifests (qoder-cn, workbuddy-ai)
+// inherit their plugin family's refresh buffer and refreshSession hook.
+func TestPeriodicRefreshStepCoversMultiPlatformKinds(t *testing.T) {
+	for _, kind := range []string{"qoder-cn", "workbuddy-ai"} {
+		t.Run(kind, func(t *testing.T) {
+			fake := newFakePeriodicPlugins(kind)
+			svc, st := setupPeriodicService(t, fake)
+			ctx := context.Background()
+			now := time.Now().UnixMilli()
+			addProvider(t, st, "acct-"+kind, kind, kind)
+			setSessionSecret(t, st, "acct-"+kind, now+int64(time.Hour/time.Millisecond))
+			p := newPeriodicRunner(svc, periodicOptions{
+				benefitsInterval: time.Hour,
+				claimInterval:    time.Hour,
+				scanInterval:     time.Hour,
+				cooldownInterval: time.Hour,
+			})
+			p.tick(ctx)
+			if got := fake.count("refreshSession"); got != 1 {
+				t.Fatalf("%s 临期账号应触发 refreshSession 一次，实 %d 次", kind, got)
+			}
+			sec, found, err := st.GetSecret(ctx, sessionSecretID("acct-"+kind))
+			if err != nil || !found || !strings.Contains(sec.Data, "new-access") {
+				t.Fatalf("%s 会话应被刷新答复替换，found=%v err=%v data=%q", kind, found, err, sec.Data)
+			}
+		})
+	}
+}
+
+func TestPeriodicRefreshBufferEnvInheritedByMultiPlatformKinds(t *testing.T) {
+	cases := []struct {
+		kind, env string
+	}{
+		{kind: "qoder-cn", env: "QODER_REFRESH_BUFFER_MS"},
+		{kind: "workbuddy-ai", env: "WORKBUDDY_REFRESH_BUFFER_MS"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.kind, func(t *testing.T) {
+			t.Setenv(tc.env, "7200000") // 2h
+			fake := newFakePeriodicPlugins(tc.kind)
+			svc, st := setupPeriodicService(t, fake)
+			ctx := context.Background()
+			now := time.Now().UnixMilli()
+			addProvider(t, st, "acct-"+tc.kind, tc.kind, tc.kind)
+			// 3h left: outside the 2h family buffer, inside the 24h default.
+			setSessionSecret(t, st, "acct-"+tc.kind, now+int64(3*time.Hour/time.Millisecond))
+			p := newPeriodicRunner(svc, periodicOptions{
+				benefitsInterval: time.Hour,
+				claimInterval:    time.Hour,
+				scanInterval:     time.Hour,
+				cooldownInterval: time.Hour,
+			})
+			p.tick(ctx)
+			if got := fake.count("refreshSession"); got != 0 {
+				t.Fatalf("%s 应继承 %s=2h，3h 未临期不应刷新，实刷新 %d 次", tc.kind, tc.env, got)
+			}
+		})
+	}
+}
+
+type multiKindJobPlugins struct {
+	calls map[string]int
+}
+
+func (f *multiKindJobPlugins) List() []pluginrt.Plugin {
+	return []pluginrt.Plugin{{
+		Manifest: pluginrt.Manifest{
+			ID: "multijob",
+			Platforms: []pluginrt.PlatformEntry{
+				{Kind: "multijob-a"},
+				{Kind: "multijob-b"},
+			},
+		},
+		State: pluginrt.StateActive,
+	}}
+}
+func (f *multiKindJobPlugins) CapabilitiesOf(string) []pluginrt.Capability { return nil }
+func (f *multiKindJobPlugins) PluginStateOf(string) (pluginrt.State, bool) {
+	return pluginrt.StateActive, true
+}
+func (f *multiKindJobPlugins) SetPluginEnabled(context.Context, string, bool) error { return nil }
+func (f *multiKindJobPlugins) HasHook(pluginID, hook string) bool {
+	return pluginID == "multijob" && hook == "jobs"
+}
+func (f *multiKindJobPlugins) CallForAccount(_ context.Context, pluginID, accountID, hook string, _ any) (json.RawMessage, error) {
+	if pluginID == "multijob" && hook == "jobs.run" {
+		f.calls[accountID]++
+	}
+	return json.RawMessage(`null`), nil
+}
+
+func TestPeriodicClaimStepCoversEveryPlatformOfMultiPlatformPlugin(t *testing.T) {
+	fake := &multiKindJobPlugins{calls: map[string]int{}}
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	ctx := context.Background()
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	now := time.Now()
+	if err := st.InsertPlatform(ctx, store.PlatformRow{
+		RouteAddress: "multijob-a", Label: "A", Kind: "multijob-a", PluginID: "multijob",
+		PluginIDs: []string{"multijob"}, Enabled: true, Models: "[]", CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("insert platform a: %v", err)
+	}
+	if err := st.InsertPlatform(ctx, store.PlatformRow{
+		RouteAddress: "multijob-b", Label: "B", Kind: "multijob-b", PluginID: "multijob",
+		PluginIDs: []string{"multijob"}, Enabled: true, Models: "[]", CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("insert platform b: %v", err)
+	}
+	addProvider(t, st, "acct-a", "multijob-a", "multijob-a")
+	addProvider(t, st, "acct-b", "multijob-b", "multijob-b")
+	svc := &service{deps: Server{Token: "test", Providers: st, Plugins: fake}}
+	p := newPeriodicRunner(svc, periodicOptions{
+		benefitsInterval: time.Hour,
+		claimInterval:    time.Hour,
+		scanInterval:     time.Hour,
+		cooldownInterval: time.Hour,
+	})
+	p.tick(ctx)
+	if fake.calls["acct-a"] != 1 || fake.calls["acct-b"] != 1 {
+		t.Fatalf("多平台插件两个平台行的账号都应跑 jobs.run，实 %v", fake.calls)
+	}
+}
+
 // TestPeriodicPinStepPinsEarliestExpiring covers step 4's pin half:
 // two accounts with different balance expiries; after a scan tick the
 // pin points at the earliest-expiring one, and the routing read face

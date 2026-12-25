@@ -40,12 +40,27 @@ const (
 
 // isVendorHealthKind reports whether kind has a vendor-specific health row
 // shape (the four simulated-client kinds).
-func isVendorHealthKind(kind string) bool {
-	switch kind {
-	case vendorKindMinimax, vendorKindQoder, vendorKindWorkbuddy, vendorKindZcode:
-		return true
+// vendorHealthFamily maps a platform kind to its vendor health shape
+// family. Multi-platform plugins register several kinds (qoder-cn,
+// workbuddy-ai, ...), so the family match accepts the kind word and its
+// dash-separated variants rather than only the legacy base kind.
+func vendorHealthFamily(kind string) string {
+	k := strings.ToLower(strings.TrimSpace(kind))
+	switch {
+	case k == vendorKindMinimax:
+		return vendorKindMinimax
+	case k == vendorKindQoder || strings.HasPrefix(k, vendorKindQoder+"-"):
+		return vendorKindQoder
+	case k == vendorKindWorkbuddy || strings.HasPrefix(k, vendorKindWorkbuddy+"-"):
+		return vendorKindWorkbuddy
+	case k == vendorKindZcode:
+		return vendorKindZcode
 	}
-	return false
+	return ""
+}
+
+func isVendorHealthKind(kind string) bool {
+	return vendorHealthFamily(kind) != ""
 }
 
 // findVendorHealthPlugin returns the active plugin registered for kind that
@@ -133,7 +148,7 @@ func regionWordOfKind(kind string) string {
 	return ""
 }
 func quotaProbeFromHealth(kind string, value map[string]any, region string) *quotaProbeRow {
-	switch kind {
+	switch vendorHealthFamily(kind) {
 	case vendorKindMinimax:
 		return quotaProbeFromMinimaxHealth(value, region)
 	case vendorKindQoder:

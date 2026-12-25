@@ -74,6 +74,26 @@ func (s *service) pluginStatusOf(platformID, pluginID string) *adminv1.PluginSta
 			got["login"] = true
 		}
 	}
+	if hc, ok := s.deps.Plugins.(hookChecker); ok {
+		if hc.HasHook(wantID, "catalogRefresh") {
+			got["catalogRefresh"] = true
+		}
+		if hc.HasHook(wantID, "health") {
+			got["health"] = true
+		}
+		if hc.HasHook(wantID, "jobs") {
+			got["job"] = true
+		}
+		if hpc, ok := s.deps.Plugins.(interface {
+			HasHookPath(pluginID, path string) bool
+		}); ok {
+			if hpc.HasHookPath(wantID, "startup.ensure") {
+				got["startup"] = true
+			}
+		} else if hc.HasHook(wantID, "startup") {
+			got["startup"] = true
+		}
+	}
 
 	state := found.State
 	if st, ok := s.deps.Plugins.PluginStateOf(wantID); ok {

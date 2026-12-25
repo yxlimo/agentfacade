@@ -49,7 +49,7 @@ func (f sessionInferWithPlugins) Manifests() []pluginrt.Manifest {
 
 func testSessionInferWithPlugins(t *testing.T) sessionInferWithPlugins {
 	t.Helper()
-	kinds := []string{"minimax", "qoder", "zcode"}
+	kinds := []string{"minimax", "qoder", "qoder-cn", "workbuddy-ai", "zcode"}
 	extra := make([]pluginrt.Plugin, 0, len(kinds))
 	for _, k := range kinds {
 		extra = append(extra, pluginrt.Plugin{
@@ -258,6 +258,36 @@ func TestHealthCredentialOfAuthLogWarningAndExpiry(t *testing.T) {
 	cQ, _ := NewService(Server{Providers: stQ, Plugins: testSessionInferWithPlugins(t)}).HealthCredentialOf(ctxQ, store.ProviderRow{ID: "q1", Platform: "qoder", Kind: "qoder"})
 	if cQ.Status != 3 || !cQ.Warning {
 		t.Fatalf("qoder expired: status/warning = %d/%v, want 3/true", cQ.Status, cQ.Warning)
+	}
+
+	// Multi-platform plugin kinds inherit the vendor family's warning rule.
+	for _, tc := range []struct {
+		kind, id string
+		near     bool
+	}{
+		{kind: "qoder-cn", id: "qcn1"},
+		{kind: "workbuddy-ai", id: "wba1", near: true},
+	} {
+		stM, ctxM := openHealthTestStore(t)
+		seedHealthPlatform(t, stM, ctxM, tc.kind, tc.kind, tc.id, true, "")
+		expM := past
+		if tc.near {
+			expM = time.Now().Add(time.Hour).UnixMilli()
+		}
+		if err := stM.SetSecret(ctxM, "session:provider:"+tc.id, "session",
+			fmt.Sprintf(`{"accessToken":"tok-test-not-real-multi-0123456789","expiresAtMs":%d}`, expM)); err != nil {
+			t.Fatalf("set %s session: %v", tc.kind, err)
+		}
+		cM, _ := NewService(Server{Providers: stM, Plugins: testSessionInferWithPlugins(t)}).HealthCredentialOf(ctxM, store.ProviderRow{ID: tc.id, Platform: tc.kind, Kind: tc.kind})
+		if tc.near {
+			if cM.Status != 1 || cM.Warning {
+				t.Fatalf("%s near expiry: status/warning = %d/%v, want 1/false", tc.kind, cM.Status, cM.Warning)
+			}
+			continue
+		}
+		if cM.Status != 3 || !cM.Warning {
+			t.Fatalf("%s expired: status/warning = %d/%v, want 3/true", tc.kind, cM.Status, cM.Warning)
+		}
 	}
 
 	// qoder with no session row: anonymous → MISSING(2), error detail "no session".

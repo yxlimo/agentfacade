@@ -74,6 +74,65 @@ func TestListUpstreamsFillsPluginStatus(t *testing.T) {
 	}
 }
 
+type hookStatusPluginLister struct {
+	staticPluginLister
+	hooks map[string]map[string]bool
+	paths map[string]map[string]bool
+}
+
+func (l hookStatusPluginLister) HasHook(pluginID, hook string) bool {
+	return l.hooks[pluginID][hook]
+}
+func (l hookStatusPluginLister) HasHookPath(pluginID, path string) bool {
+	return l.paths[pluginID][path]
+}
+
+func TestListUpstreamsPluginStatusReportsHookCapabilities(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	lister := hookStatusPluginLister{
+		staticPluginLister: staticPluginLister{
+			plugins: []pluginrt.Plugin{{
+				Manifest: pluginrt.Manifest{ID: "hooked", Platforms: []pluginrt.PlatformEntry{{Kind: "hooked"}}},
+				State:    pluginrt.StateActive,
+			}},
+		},
+		hooks: map[string]map[string]bool{
+			"hooked": {"catalogRefresh": true, "health": true, "jobs": true},
+		},
+		paths: map[string]map[string]bool{
+			"hooked": {"startup.ensure": true},
+		},
+	}
+	if err := st.InsertPlatform(ctx, store.PlatformRow{
+		RouteAddress: "hooked", Label: "Hooked", Kind: "hooked", PluginID: "hooked",
+		PluginIDs: []string{"hooked"}, Enabled: true, Models: emptyModelsJSON(), Headers: "[]",
+	}); err != nil {
+		t.Fatalf("insert platform: %v", err)
+	}
+	svc := NewService(Server{Providers: st, Plugins: lister})
+	up := listUpstreamByID(t, svc, ctx, "hooked")
+	status := up.GetPlugin()
+	if status == nil {
+		t.Fatal("hooked platform missing plugin status")
+	}
+	for _, name := range []string{"catalogRefresh", "health", "job", "startup"} {
+		if !slices.Contains(status.GetRegistered(), name) {
+			t.Fatalf("registered = %v, want %q", status.GetRegistered(), name)
+		}
+		if slices.Contains(status.GetMissing(), name) {
+			t.Fatalf("missing = %v, must not include %q", status.GetMissing(), name)
+		}
+	}
+}
+
 func TestListUpstreamsReportsQueuedState(t *testing.T) {
 	t.Cleanup(upstreamfailures.Reset)
 	svc, _, ctx := platformCoolingTestStore(t, "queue-platform", "queue-platform-a1")

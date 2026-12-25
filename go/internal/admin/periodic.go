@@ -95,10 +95,19 @@ var refreshBufferByKind = map[string]struct {
 
 // refreshBufferOf resolves one kind's buffer: env > default.
 func refreshBufferOf(kind string) (time.Duration, bool) {
-	entry, ok := refreshBufferByKind[strings.ToLower(strings.TrimSpace(kind))]
-	if !ok {
+	k := strings.ToLower(strings.TrimSpace(kind))
+	family := ""
+	switch {
+	case k == "minimax":
+		family = "minimax"
+	case k == "qoder" || strings.HasPrefix(k, "qoder-"):
+		family = "qoder"
+	case k == "workbuddy" || strings.HasPrefix(k, "workbuddy-"):
+		family = "workbuddy"
+	default:
 		return 0, false
 	}
+	entry := refreshBufferByKind[family]
 	for _, key := range entry.envKeys {
 		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 			if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
@@ -325,9 +334,16 @@ func (p *periodicRunner) refreshStep(ctx context.Context) {
 			continue
 		}
 		kind := p.svc.kindWordOfRow(row)
-		buffer, ok := refreshBufferOf(kind)
-		if !ok {
-			continue // kind carries no refresh capability
+		pluginID := resolvePluginID(p.svc.deps.Plugins, row, kind)
+		caller, isCaller := p.svc.deps.Plugins.(pluginCaller)
+		checker, isChecker := p.svc.deps.Plugins.(hookChecker)
+		hasRefreshHook := isCaller && caller != nil && isChecker && checker.HasHook(pluginID, "refreshSession")
+		buffer, hasBuffer := refreshBufferOf(kind)
+		if !hasRefreshHook && !hasBuffer {
+			continue // neither a refresh hook nor a known buffer
+		}
+		if !hasBuffer {
+			buffer = 24 * time.Hour
 		}
 		expiresAtMs, hasSession, serr := sessionExpiresAtMs(ctx, st, row.ID)
 		if serr != nil {
@@ -341,10 +357,7 @@ func (p *periodicRunner) refreshStep(ctx context.Context) {
 			continue // 没到临期不换：令牌是一次性的
 		}
 		// 临期：能换的换（钩子面存在时），不能换的只记缺口。
-		pluginID := resolvePluginID(p.svc.deps.Plugins, row, kind)
-		caller, isCaller := p.svc.deps.Plugins.(pluginCaller)
-		checker, isChecker := p.svc.deps.Plugins.(hookChecker)
-		if !isCaller || caller == nil || !isChecker || !checker.HasHook(pluginID, "refreshSession") {
+		if !hasRefreshHook {
 			if note, gap := refreshGapNotes[kind]; gap {
 				p.noteFailure(row.ID+":refresh", note)
 			} else {
@@ -411,7 +424,6 @@ func sessionExpiresAtMs(ctx context.Context, st periodicStore, accountID string)
 // CLAIM_INTERVAL_MS) inside run().
 type pluginJob struct {
 	pluginID string
-	kind     string
 	hook     string
 	jobID    string
 }
@@ -436,21 +448,17 @@ func (p *periodicRunner) pluginJobsOf() []pluginJob {
 	seen := map[string]bool{}
 	for _, pl := range lister.List() {
 		id := pl.Manifest.ID
-		kind := pl.Manifest.FirstKind()
-		if kind == "" {
-			kind = id
-		}
-		if seen[kind] {
+		if id == "" || seen[id] {
 			continue
 		}
 		// The claim job is zcode-shaped (TS: only zcode registers a
 		// periodic job today). Dispatch is by the plugin's own jobs
 		// export, not by a host-side branch naming the platform.
-		if !checker.HasHook(id, "jobs") && !checker.HasHook(kind, "jobs") {
+		if !checker.HasHook(id, "jobs") {
 			continue
 		}
-		seen[kind] = true
-		jobs = append(jobs, pluginJob{pluginID: id, kind: kind, hook: "jobs.run", jobID: "claim"})
+		seen[id] = true
+		jobs = append(jobs, pluginJob{pluginID: id, hook: "jobs.run", jobID: "claim"})
 	}
 	return jobs
 }
@@ -479,7 +487,7 @@ func (p *periodicRunner) claimStep(ctx context.Context) error {
 	}
 	for _, job := range jobs {
 		for _, row := range rows {
-			if !row.Enabled || p.svc.kindWordOfRow(row) != job.kind {
+			if !row.Enabled || resolvePluginID(p.svc.deps.Plugins, row, p.svc.kindWordOfRow(row)) != job.pluginID {
 				continue
 			}
 			if _, err := caller.CallForAccount(p.svc.callCtxForRow(ctx, row), job.pluginID, row.ID, job.hook, map[string]any{
