@@ -25,6 +25,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { formatDateTime } from '@/lib/format'
+import { sessionTitleLabel } from '@/lib/session-label'
 import {
   CACHE_KEEP_DEFAULT_PAGE_SIZE,
   useCacheKeepSessions,
@@ -252,7 +253,11 @@ function CacheKeepRow({
   onToggle: (checked: boolean) => void
 }) {
   const { t } = useTranslation()
-  const title = session.title.trim() || t('cacheKeep.untitled')
+  const title = sessionTitleLabel(
+    session.sessionId,
+    session.title,
+    t('cacheKeep.untitled')
+  )
   return (
     <TableRow>
       <TableCell>

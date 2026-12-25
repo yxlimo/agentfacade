@@ -313,4 +313,40 @@ describe('缓存保持页', () => {
     expect(screen.queryByText('还没有会话')).not.toBeInTheDocument()
   })
 
+  it('后端 title 就等于 session id 时主标题显示未命名会话，id 只留副行', async () => {
+    const longId = 'ses-long-id-1234567890abcdef'
+    stubFetch(() =>
+      jsonResponse({
+        sessions: [{ ...OTHER_SESSION, sessionId: longId, title: longId }],
+      })
+    )
+    window.history.pushState({}, '', '/cache-keep')
+    renderCacheKeepPage()
+
+    expect(
+      await screen.findByRole('checkbox', { name: '保持缓存 未命名会话' })
+    ).toBeInTheDocument()
+    expect(screen.getByText('未命名会话')).toBeInTheDocument()
+    // id 还在副行，不抢主标题
+    expect(screen.getByText(longId)).toBeInTheDocument()
+  })
+
+  it('带中文空格和标点的会话名原样显示为主标题', async () => {
+    stubFetch(() =>
+      jsonResponse({
+        sessions: [
+          { ...OTHER_SESSION, title: '修复 登录：缓存（测试）' },
+        ],
+      })
+    )
+    window.history.pushState({}, '', '/cache-keep')
+    renderCacheKeepPage()
+
+    expect(
+      await screen.findByRole('checkbox', {
+        name: '保持缓存 修复 登录：缓存（测试）',
+      })
+    ).toBeInTheDocument()
+    expect(screen.getByText('修复 登录：缓存（测试）')).toBeInTheDocument()
+  })
 })
