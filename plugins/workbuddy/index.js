@@ -43,6 +43,8 @@ export const manifest = {
   id: "workbuddy",
   api: "^1",
   version: "1.1.0",
+  // 插件级显示名（跨两条平台行共用）：面板插件名取此值，不应取首条平台行 label。
+  label: "WorkBuddy",
   // WorkBuddy 双平台：kind=workbuddy（中国区）与 kind=workbuddy-ai（国际区）
   // 同属本插件，两条平台行各绑一行，运行时按 host.platform().kind 区分。
   platforms: [

@@ -11,7 +11,9 @@ test("manifest/capabilities: 双平台条目数组化，顶层无单值注册面
     assert.equal(m.api, "^1");
     assert.equal(m.version, "1.1.0");
     // 顶层单值注册面已删（全部搬进 platforms[] 条目）。
-    for (const key of ["kind", "label", "login", "inferWith", "regions", "policies", "defaultBaseUrl", "allowedHosts"]) {
+    // 插件级显示名声明在源码 manifest 顶层；宿主 DisplayLabel 支持前经宿主回读为 undefined（见宿主 issue）。
+    assert.match(fs.readFileSync(new URL("../index.js", import.meta.url), "utf8"), /export const manifest = \{[^}]*label: "WorkBuddy"/s);
+    for (const key of ["kind", "login", "inferWith", "regions", "policies", "defaultBaseUrl", "allowedHosts"]) {
       assert.ok(m[key] === undefined || m[key] === "", `top-level ${key} must be absent, got ${JSON.stringify(m[key])}`);
     }
     assert.deepEqual(
