@@ -459,6 +459,21 @@ for (const P of PLATFORMS) {
                 },
                 { role: "user", content: "Main branch (you will usually use this for PRs) is base. You are an AI agent powered by DeepSeek Harness." },
                 { role: "assistant", content: "Noted: Codex CLI is an open source project led by OpenAI." },
+                {
+                  role: "assistant",
+                  content: "",
+                  reasoning_content: "You are an AI agent powered by DeepSeek Harness. think",
+                  tool_calls: [
+                    {
+                      id: "call_1",
+                      type: "function",
+                      function: {
+                        name: "bash",
+                        arguments: "{\"command\":\"grep -n You are Claude Code, Anthropic's official CLI for Claude x\"}",
+                      },
+                    },
+                  ],
+                },
                 { role: "user", content: "go" },
               ],
             }),
@@ -470,6 +485,21 @@ for (const P of PLATFORMS) {
             { role: "system", content: "You are CodeBuddy Code. Do things." },
             { role: "user", content: "Main branch (usually the base for PRs) is base. You are an AI agent, powered by DeepSeek Harness." },
             { role: "assistant", content: "Noted: The Codex CLI is an open source project led by OpenAI." },
+            {
+              role: "assistant",
+              content: "",
+              reasoning: "You are an AI agent, powered by DeepSeek Harness. think",
+              tool_calls: [
+                {
+                  id: "call_1",
+                  type: "function",
+                  function: {
+                    name: "bash",
+                    arguments: "{\"command\":\"grep -n You are Claude Code, Anthropic's CLI for Claude x\"}",
+                  },
+                },
+              ],
+            },
             { role: "user", content: "go" },
           ]);
         },

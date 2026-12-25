@@ -1773,16 +1773,15 @@ function unflagMessages(messages) {
       out.push(m);
       continue;
     }
+    let next = m;
+    let dropped = false;
     if (typeof m.content === "string") {
       const t = unflaggedText(m.content);
-      if (t === m.content) {
-        out.push(m);
-      } else if (t.trim() || m.role !== "system") {
-        out.push({ ...m, content: t });
+      if (t !== m.content) {
+        if (!t.trim() && m.role === "system") dropped = true;
+        else next = { ...next, content: t };
       }
-      continue;
-    }
-    if (Array.isArray(m.content)) {
+    } else if (Array.isArray(m.content)) {
       const parts = [];
       let changed = false;
       for (const p of m.content) {
@@ -1794,14 +1793,32 @@ function unflagMessages(messages) {
         changed = true;
         if (t.trim()) parts.push({ ...p, text: t });
       }
-      if (!changed) {
-        out.push(m);
-      } else if (parts.length || m.role !== "system") {
-        out.push({ ...m, content: parts });
+      if (changed) {
+        if (!parts.length && m.role === "system") dropped = true;
+        else next = { ...next, content: parts };
       }
-      continue;
     }
-    out.push(m);
+    if (dropped) continue;
+    // 工具调用参数与推理文本同样可能原样引用被拒原句（历史里模型/客户端写过的
+    // 查找命令、引用文本），与正文同一处理。
+    if (Array.isArray(next.tool_calls)) {
+      let callsChanged = false;
+      const toolCalls = next.tool_calls.map((tc) => {
+        if (!isPlainObject(tc) || !isPlainObject(tc.function) || typeof tc.function.arguments !== "string") return tc;
+        const a = unflaggedText(tc.function.arguments);
+        if (a === tc.function.arguments) return tc;
+        callsChanged = true;
+        return { ...tc, function: { ...tc.function, arguments: a } };
+      });
+      if (callsChanged) next = { ...next, tool_calls: toolCalls };
+    }
+    for (const field of ["reasoning_content", "reasoning"]) {
+      if (typeof next[field] === "string") {
+        const t = unflaggedText(next[field]);
+        if (t !== next[field]) next = { ...next, [field]: t };
+      }
+    }
+    out.push(next);
   }
   return out;
 }
