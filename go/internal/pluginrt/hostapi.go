@@ -844,10 +844,11 @@ func (c *callHolder) configGet(r *moejs.Realm, args []moejs.Value) (moejs.Value,
 // configKeyReadableByPlugin decides whether this plugin may read key
 // through host.config.get at all. The manifest is the whitelist:
 //
-//   - a plugin declaring configFields may read only its declared
-//     non-secret fields; undeclared keys answer null. Its declared
-//     secrets are already refused by isSecretConfigKey above, and the
-//     host still resolves them host-side for auth injection.
+//   - a plugin declaring configFields may read its declared non-secret
+//     fields plus any key its configGroups whitelist names; other
+//     undeclared keys answer null. Its declared secrets are already
+//     refused by isSecretConfigKey above, and the host still resolves
+//     them host-side for auth injection.
 //   - a webSearch plugin without configFields may read only what its
 //     configGroups whitelist names; with neither declaration it reads
 //     nothing, so a search plugin can never fall into the legacy
@@ -868,7 +869,9 @@ func (c *callHolder) configKeyReadableByPlugin(key string) bool {
 			return false
 		}
 	} else if len(m.ConfigFields) > 0 {
-		return false
+		if len(m.ConfigGroups) == 0 || !m.configGroupsAllow(key) {
+			return false
+		}
 	} else if len(m.WebProviders) > 0 || c.hasCapability(CapWebSearch) {
 		if len(m.ConfigGroups) == 0 || !m.configGroupsAllow(key) {
 			return false

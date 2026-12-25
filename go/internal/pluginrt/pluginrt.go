@@ -94,6 +94,10 @@ type Manifest struct {
 	// never lists an action it cannot invoke, nor invokes one it cannot
 	// list. Panel calls go through the generic InvokePluginAction RPC.
 	Actions []ActionManifest `json:"actions,omitempty"`
+	// HealthShape names the vendor health snapshot row shape a plugin's
+	// health hook returns (minimax/qoder/workbuddy/zcode). The host parses
+	// rows by this declared shape instead of switching on platform kind.
+	HealthShape string `json:"healthShape,omitempty"`
 }
 
 // QuotaManifest is Manifest.Quota: how the host matches a platform row to
@@ -153,6 +157,7 @@ type ConfigFieldManifest struct {
 	Secret      bool   `json:"secret,omitempty"`
 	Fallback    string `json:"fallback,omitempty"`
 	Description string `json:"description,omitempty"`
+	Unit        string `json:"unit,omitempty"`
 }
 
 // AuthRuleManifest binds one secret config field to one outbound request

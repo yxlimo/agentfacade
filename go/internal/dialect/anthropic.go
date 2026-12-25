@@ -838,10 +838,11 @@ func anthropicWireStop(stop, verbatim string) string {
 
 func decodeAnthropicUsage(u map[string]any) ir.Usage {
 	usage := ir.Usage{
-		Input:      intField(u, "input_tokens"),
-		Output:     intField(u, "output_tokens"),
-		CacheRead:  intField(u, "cache_read_input_tokens"),
-		CacheWrite: intField(u, "cache_creation_input_tokens"),
+		Input:              intField(u, "input_tokens"),
+		Output:             intField(u, "output_tokens"),
+		CacheRead:          intField(u, "cache_read_input_tokens"),
+		CacheWrite:         intField(u, "cache_creation_input_tokens"),
+		InputExcludesCache: true,
 	}
 	if cc := mapField(u, "cache_creation"); cc != nil {
 		usage.CacheWrite1h = intField(cc, "ephemeral_1h_input_tokens")

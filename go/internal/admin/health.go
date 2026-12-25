@@ -150,7 +150,7 @@ func credentialStateOfRaw(status string) int32 {
 // qoder/workbuddy only when expired or refused, zcode never — and detail
 // carries the session's error/hint words (with the 凭据即将到期 default when a
 // warning has no detail, exactly TS fromUpstreamStatus).
-func healthCredentialOfSlot(v credentialView, kind, infer string, nowMs, warnMs int64, detail string, refused bool) HealthCredential {
+func healthCredentialOfSlot(v credentialView, shape, infer string, nowMs, warnMs int64, detail string, refused bool) HealthCredential {
 	session := infer == "session"
 	rawStatus := "missing"
 	if session {
@@ -185,7 +185,7 @@ func healthCredentialOfSlot(v credentialView, kind, infer string, nowMs, warnMs 
 		// kind.credential refusal overrides: minimax/qoder/workbuddy answer
 		// ERROR, zcode answers EXPIRED, all with the relogin detail.
 		detail = "令牌被上游拒绝，需重新登录"
-		if vendorHealthFamily(kind) == vendorKindZcode {
+		if shape == healthShapeZcode {
 			out.Status = credentialEnumExpired
 		} else {
 			out.Status = credentialEnumError
@@ -205,20 +205,20 @@ func healthCredentialOfSlot(v credentialView, kind, infer string, nowMs, warnMs 
 		detail = "no session"
 	}
 	out.Detail = detail
-	switch vendorHealthFamily(kind) {
-	case vendorKindMinimax:
+	switch shape {
+	case healthShapeMinimax:
 		out.Warning = session && v.ExpiresAt > 0 && v.ExpiresAt-nowMs < warnMs
-	case vendorKindQoder, vendorKindWorkbuddy:
+	case healthShapeQoder, healthShapeWorkbuddy:
 		// TS: warning means "nobody can fix this" — the token is gone and the
 		// refresh did not replace it. A token merely near expiry is normal.
 		out.Warning = session && v.ExpiresAt > 0 && v.ExpiresAt-nowMs <= 0
-	case vendorKindZcode:
+	case healthShapeZcode:
 		out.Warning = false
 	default:
 		out.Warning = false
 	}
 	if session && refused {
-		out.Warning = vendorHealthFamily(kind) != vendorKindZcode
+		out.Warning = shape != healthShapeZcode
 	}
 	if out.Warning && out.Detail == "" {
 		out.Detail = "凭据即将到期"
@@ -272,10 +272,11 @@ func (s *service) HealthCredentialOf(ctx context.Context, row store.ProviderRow)
 		detail, refused = healthSessionDetailOf(ctx, st, row)
 	}
 	var warnMs int64
-	if vendorHealthFamily(kind) == vendorKindMinimax {
+	shape := healthShapeOfKind(s.deps.Plugins, kind)
+	if shape == healthShapeMinimax {
 		warnMs = s.credentialWarnMsOf(ctx)
 	}
-	return healthCredentialOfSlot(*pick, kind, infer, now, warnMs, detail, refused), true
+	return healthCredentialOfSlot(*pick, shape, infer, now, warnMs, detail, refused), true
 }
 
 // authLog is TS authLog (lib/account/auth-log.ts): append one line to

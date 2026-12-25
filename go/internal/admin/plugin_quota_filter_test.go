@@ -30,7 +30,8 @@ func TestDisabledPluginPlatformStaysRegisteredAndHidden(t *testing.T) {
 	states := map[string]pluginrt.State{"workbuddy": pluginrt.StateOff}
 	host := newSynthHost(t, []synthPluginSpec{{
 		ID: "workbuddy", Kind: "workbuddy-ai", Label: "WorkBuddy（国际区）",
-		Body: synthQuotaBody,
+		Body:         synthQuotaBody,
+		ConfigGroups: []map[string]string{{"prefix": "WORKBUDDY_", "group": "workbuddy"}},
 		Quota: &pluginrt.QuotaManifest{
 			ID: "workbuddy", Label: "WorkBuddy", BaseURLs: []string{"https://www.workbuddy.ai"},
 		},
@@ -147,7 +148,7 @@ func TestDisabledPluginPlatformStaysRegisteredAndHidden(t *testing.T) {
 	if up.GetPlugin().GetId() != "workbuddy" || up.GetQuota().GetBalance().GetAvailable() != 42 {
 		t.Fatalf("enabled platform plugin/quota facts = %q / %+v", up.GetPlugin().GetId(), up.GetQuota())
 	}
-	owners, gatewayFixed := configPluginIDsOf("WORKBUDDY_REFRESH_BUFFER_MS")
+	owners, gatewayFixed := configPluginIDsOf(host, "WORKBUDDY_REFRESH_BUFFER_MS")
 	if gatewayFixed || len(owners) != 1 || owners[0] != "workbuddy" {
 		t.Fatalf("WORKBUDDY_ config owners = %v / gatewayFixed=%v, want [workbuddy]/false", owners, gatewayFixed)
 	}

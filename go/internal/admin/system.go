@@ -31,6 +31,7 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -96,11 +97,12 @@ type settingDef struct {
 	// fields carry the flag from their descriptor; a key-name suffix is only
 	// the fallback for entries declared here
 	Secret bool
-	// PluginID pins ownership to the declaring plugin for fields projected
-	// from a plugin manifest. Empty means ownership resolves from the key
-	// rules as before.
-	PluginID string
-	Beta     bool
+	// PluginIDs pins ownership to the declaring plugin(s) for fields projected
+	// from a plugin manifest. Empty means ownership resolves from configGroups
+	// or the gateway's own prefixes.
+	PluginIDs []string
+	Unit      string
+	Beta      bool
 }
 
 // baseUserSettings is USER_FACING in TS order with its labels/descriptions.
@@ -118,8 +120,6 @@ var baseUserSettings = []settingDef{
 	{Key: "HEALTH_CACHE_MS", Type: "number", Fallback: "300000", Label: "快照刷新间隔", Description: "额度与状态快照多久刷新（秒）"},
 	{Key: "BENEFITS_DISABLED", Type: "boolean", Fallback: "false", Label: "关闭签到与领奖", Description: "关闭每日签到与领奖。关闭后积分不会自动到账", Hot: true},
 	{Key: "BENEFITS_INTERVAL_MS", Type: "number", Fallback: "3600000", Label: "签到间隔", Description: "签到任务多久跑一次（秒）"},
-	{Key: "QODER_LEGACY_RETRY_MS", Type: "number", Fallback: "10000", Label: "排队重试间隔", Description: "Qoder 旧协议排队后隔多久重试（秒）"},
-	{Key: "QODER_SKIP_QUEUE_WAIT", Type: "boolean", Fallback: "false", Label: "排队时不等待", Description: "开着时排队不等待，直接交给下一个目标。关着时先等一次再放弃", Hot: true},
 	{Key: "UPSTREAM_BREAKER_ENABLED", Type: "boolean", Fallback: "false", Label: "上游级熔断", Description: "开着时某个上游连续失败几次就暂时不往它发请求，到点放一个探测进去"},
 	{Key: "SESSION_HEADER", Type: "string", Fallback: "", Label: "自定义会话头", Description: "balance 策略的自定义会话头名（可逗号分隔多个，按顺序试）。它是追加在内置头之后，不会覆盖内置头。空表示不用", Hot: true},
 	{Key: "RESPONSES_HISTORY_CACHE_ENABLED", Type: "boolean", Fallback: "false", Label: "Responses 续接缓存", Description: "开启后缓存 Responses 对话历史：跨方言续接会展开完整历史，跨账号或平台时从原上游拉回历史再展开；关闭时只透传 Responses 到 Responses 的 previous_response_id 并记录会话归属", Hot: true, Beta: true},
@@ -192,7 +192,7 @@ var userSettingByKey = func() map[string]settingDef {
 var millisecondUnits = map[string]bool{
 	"ROUTER_FIRST_FRAME_MS": true, "ROUTER_STREAM_IDLE_MS": true,
 	"ROUTER_RETRY_BUDGET_MS": true, "HEALTH_CACHE_MS": true,
-	"BENEFITS_INTERVAL_MS": true, "QODER_LEGACY_RETRY_MS": true,
+	"BENEFITS_INTERVAL_MS":        true,
 	"WEB_TOOLS_SEARCH_TIMEOUT_MS": true, "WEB_TOOLS_MODEL_SEARCH_TIMEOUT_MS": true, "WEB_TOOLS_FETCH_TIMEOUT_MS": true,
 }
 
@@ -228,39 +228,73 @@ func groupOfKey(key string) string {
 	}
 }
 
-// pluginConfigRule 是插件 manifest configGroups 里的一条前缀规则
-// （TS ConfigGroupRule 的 Go 形：只留 prefix 一腿；exact-key 腿在
-// 现行声明里只有 TOKENRHYTHM 一条，而本面 16 项无人命中，
-// 落点见交付报告「未落地的形状预留」）。
+// pluginConfigRule is one configGroups declaration projected from a loaded
+// plugin manifest. The host no longer keeps its own copy of the prefix table:
+// adding or renaming a plugin config group is a manifest edit only.
 type pluginConfigRule struct {
 	Prefix    string
+	Key       string
 	PluginIDs []string
 }
 
-func configPluginIDsOf(key string) ([]string, bool) {
+func pluginConfigRulesOf(lister PluginLister) []pluginConfigRule {
+	if lister == nil {
+		return nil
+	}
+	var out []pluginConfigRule
+	for _, p := range lister.List() {
+		pid := strings.TrimSpace(p.Manifest.ID)
+		if pid == "" {
+			continue
+		}
+		for _, raw := range p.Manifest.ConfigGroups {
+			var g struct {
+				Prefix string `json:"prefix"`
+				Key    string `json:"key"`
+			}
+			if json.Unmarshal(raw, &g) != nil || (g.Prefix == "" && g.Key == "") {
+				continue
+			}
+			idx := -1
+			for i := range out {
+				if out[i].Prefix == g.Prefix && out[i].Key == g.Key {
+					idx = i
+					break
+				}
+			}
+			if idx < 0 {
+				out = append(out, pluginConfigRule{Prefix: g.Prefix, Key: g.Key, PluginIDs: []string{pid}})
+				continue
+			}
+			dup := false
+			for _, id := range out[idx].PluginIDs {
+				if id == pid {
+					dup = true
+					break
+				}
+			}
+			if !dup {
+				out[idx].PluginIDs = append(out[idx].PluginIDs, pid)
+			}
+		}
+	}
+	return out
+}
+
+func configPluginIDsOfRules(rules []pluginConfigRule, key string) ([]string, bool) {
 	if strings.HasPrefix(key, "BENEFITS_") {
 		return nil, true
 	}
-	for _, r := range pluginConfigRules {
-		if strings.HasPrefix(key, r.Prefix) {
+	for _, r := range rules {
+		if (r.Prefix != "" && strings.HasPrefix(key, r.Prefix)) || (r.Key != "" && key == r.Key) {
 			return r.PluginIDs, false
 		}
 	}
 	return nil, false
 }
 
-// pluginConfigRules 抄现行插件 manifest 的 configGroups 前缀声明
-// （TS lib/<kind>/config-group.ts 原样平移，plugins/*/index.js 同源）。
-// 区域拆分的插件共享同一个前缀规则，归任一所属插件启用时即显示。
-var pluginConfigRules = []pluginConfigRule{
-	{Prefix: "MINIMAX_", PluginIDs: []string{"minimax"}},
-	{Prefix: "QODER_", PluginIDs: []string{"qoder", "qoder-cn"}},
-	{Prefix: "WORKBUDDY_", PluginIDs: []string{"workbuddy"}},
-	{Prefix: "ZCODE_", PluginIDs: []string{"zcode"}},
-	{Prefix: "SENSENOVA_", PluginIDs: []string{"sensenova"}},
-	{Prefix: "INTERN_AI_", PluginIDs: []string{"intern-ai"}},
-	{Prefix: "TOKENRHYTHM_", PluginIDs: []string{"tokenrhythm"}},
-	{Prefix: "TOKEN_RHYTHM_", PluginIDs: []string{"tokenrhythm"}},
+func configPluginIDsOf(lister PluginLister, key string) ([]string, bool) {
+	return configPluginIDsOfRules(pluginConfigRulesOf(lister), key)
 }
 
 // configPluginIDForRules 在登记态快照上解出 BENEFITS_ 项的归属：
@@ -418,6 +452,7 @@ func (s *service) ListConfig(
 		return false
 	}
 	benefitsOwner := configPluginIDForRules(true, capOf, func(id string) string { return pluginStates[id] }, pluginIDs)
+	configRules := pluginConfigRulesOf(s.deps.Plugins)
 	out := &adminv1.ListConfigResponse{Items: []*adminv1.ConfigItem{}, PendingRestart: pendingRestartOf(ctx, st)}
 	defs := s.listConfigDefs()
 	for _, def := range defs {
@@ -425,9 +460,9 @@ func (s *service) ListConfig(
 		// BENEFITS_ 项归当前启用中的 BENEFITS 插件，没有则整组不回。
 		// 平台固定项（pluginID 空且非 BENEFITS）照回。过滤条件即验收
 		// 变异点：删掉下面这段 → 冷启动全回、停用不消失（①③ 红）。
-		ownerIDs, needsBenefits := configPluginIDsOf(def.Key)
-		if def.PluginID != "" {
-			ownerIDs = []string{def.PluginID}
+		ownerIDs, needsBenefits := configPluginIDsOfRules(configRules, def.Key)
+		if len(def.PluginIDs) > 0 {
+			ownerIDs = def.PluginIDs
 			needsBenefits = false
 		}
 		if needsBenefits {
@@ -485,7 +520,7 @@ func (s *service) ListConfig(
 		default:
 			item.Kind = adminv1.ConfigKind_CONFIG_KIND_STRING
 		}
-		if millisecondUnits[def.Key] {
+		if def.Unit == "milliseconds" || (def.Unit == "" && millisecondUnits[def.Key]) {
 			item.Unit = adminv1.ConfigUnit_CONFIG_UNIT_MILLISECONDS
 		}
 		if isStreamLimitKey(def.Key) {

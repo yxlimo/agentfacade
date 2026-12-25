@@ -69,6 +69,7 @@ export const manifest = {
   ],
   // 面板设置分段规则，原样平移（TS config-group.ts:7）。
   configGroups: [{ prefix: "MINIMAX_", group: "minimax" }],
+  healthShape: "minimax",
 };
 
 // ---------------------------------------------------------------------------
@@ -925,6 +926,7 @@ function decodeAnthropicUsage(u) {
     Output: num(o.output_tokens),
     CacheRead: num(o.cache_read_input_tokens),
     CacheWrite: num(o.cache_creation_input_tokens),
+    InputExcludesCache: true,
   };
   if (isPlainObject(o.cache_creation)) {
     usage.CacheWrite1h = num(o.cache_creation.ephemeral_1h_input_tokens);

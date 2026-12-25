@@ -43,7 +43,16 @@ func seedConfigSvc(t *testing.T) (*service, *store.Store) {
 			t.Fatalf("登记 %s: %v", id, err)
 		}
 	}
+	plugins := []pluginrt.Plugin{
+		{Manifest: pluginrt.Manifest{ID: "fakebenefits", API: "^1"}},
+		{Manifest: pluginrt.Manifest{ID: "qoder", API: "^1", ConfigFields: []pluginrt.ConfigFieldManifest{
+			{Key: "QODER_LEGACY_RETRY_MS", Label: "排队重试间隔", Type: "number", Fallback: "10000", Unit: "milliseconds"},
+			{Key: "QODER_SKIP_QUEUE_WAIT", Label: "排队时不等待", Type: "boolean", Fallback: "false"},
+		}}},
+		{Manifest: pluginrt.Manifest{ID: "tokenrhythm", API: "^1"}},
+	}
 	lister := stubLister{
+		plugins: plugins,
 		caps: map[string][]pluginrt.Capability{
 			"fakebenefits": {pluginrt.CapBenefits},
 			"qoder":        {pluginrt.CapForward, pluginrt.CapBenefits},
@@ -52,8 +61,9 @@ func seedConfigSvc(t *testing.T) (*service, *store.Store) {
 		active: map[string]bool{},
 	}
 	svc := &service{deps: Server{Token: "test", Providers: st, Plugins: stubLister{
-		caps:   lister.caps,
-		active: lister.active,
+		plugins: lister.plugins,
+		caps:    lister.caps,
+		active:  lister.active,
 	}}}
 	return svc, st
 }

@@ -49,13 +49,15 @@ func (f sessionInferWithPlugins) Manifests() []pluginrt.Manifest {
 
 func testSessionInferWithPlugins(t *testing.T) sessionInferWithPlugins {
 	t.Helper()
+	shapeOf := map[string]string{"minimax": "minimax", "qoder": "qoder", "qoder-cn": "qoder", "workbuddy-ai": "workbuddy", "zcode": "zcode"}
 	kinds := []string{"minimax", "qoder", "qoder-cn", "workbuddy-ai", "zcode"}
 	extra := make([]pluginrt.Plugin, 0, len(kinds))
 	for _, k := range kinds {
 		extra = append(extra, pluginrt.Plugin{
 			Manifest: pluginrt.Manifest{
-				ID:        "session-" + k,
-				Platforms: []pluginrt.PlatformEntry{{Kind: k, InferWith: "session"}},
+				ID:          "session-" + k,
+				HealthShape: shapeOf[k],
+				Platforms:   []pluginrt.PlatformEntry{{Kind: k, InferWith: "session"}},
 			},
 			State: pluginrt.StateActive,
 		})

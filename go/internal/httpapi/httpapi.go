@@ -1625,7 +1625,7 @@ func (s *Server) forwardOpt(clientDialect dialect.Dialect, opt forwardOpt) http.
 						}
 						if len(evs) > 0 || (plan != nil && plan.mintedResponseID != "") {
 							events = clientEvents
-							tokens = tokensOfEventsFor(evs, anthropicUsage(at.PluginID, at.PlatformKind, at.Dialect))
+							tokens = tokensOfEventsFor(evs, isAnthropicDialect(at.Dialect))
 						}
 						s.recordResponsesAttempt(ctx, plan, evs)
 						return nil
@@ -1753,7 +1753,7 @@ func (s *Server) forwardStream(w http.ResponseWriter, r *http.Request, clientDia
 					} else if at.Group != "" {
 						lastPlatform = at.Group
 					}
-					tokens = tokenTotals{anthropic: anthropicUsage(at.PluginID, at.PlatformKind, at.Dialect)}
+					tokens = tokenTotals{anthropic: isAnthropicDialect(at.Dialect)}
 					upAt := at.Upstream(up)
 					plan, planErr := s.responsesAttemptPlan(ctx, clientDialect, body, at, upAt)
 					if planErr != nil {

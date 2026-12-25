@@ -32,35 +32,29 @@ import (
 )
 
 const (
-	vendorKindMinimax   = "minimax"
-	vendorKindQoder     = "qoder"
-	vendorKindWorkbuddy = "workbuddy"
-	vendorKindZcode     = "zcode"
+	healthShapeMinimax   = "minimax"
+	healthShapeQoder     = "qoder"
+	healthShapeWorkbuddy = "workbuddy"
+	healthShapeZcode     = "zcode"
 )
 
-// isVendorHealthKind reports whether kind has a vendor-specific health row
-// shape (the four simulated-client kinds).
-// vendorHealthFamily maps a platform kind to its vendor health shape
-// family. Multi-platform plugins register several kinds (qoder-cn,
-// workbuddy-ai, ...), so the family match accepts the kind word and its
-// dash-separated variants rather than only the legacy base kind.
-func vendorHealthFamily(kind string) string {
-	k := strings.ToLower(strings.TrimSpace(kind))
-	switch {
-	case k == vendorKindMinimax:
-		return vendorKindMinimax
-	case k == vendorKindQoder || strings.HasPrefix(k, vendorKindQoder+"-"):
-		return vendorKindQoder
-	case k == vendorKindWorkbuddy || strings.HasPrefix(k, vendorKindWorkbuddy+"-"):
-		return vendorKindWorkbuddy
-	case k == vendorKindZcode:
-		return vendorKindZcode
+// healthShapeOfKind resolves the vendor health row shape declared by the
+// plugin manifest that registers this platform kind. The host keeps no
+// kind→vendor table: adding or renaming a plugin platform is a manifest edit.
+func healthShapeOfKind(lister PluginLister, kind string) string {
+	if lister == nil {
+		return ""
+	}
+	for _, p := range lister.List() {
+		shape := strings.ToLower(strings.TrimSpace(p.Manifest.HealthShape))
+		if shape == "" {
+			continue
+		}
+		if _, ok := p.Manifest.PlatformEntryForKind(kind); ok {
+			return shape
+		}
 	}
 	return ""
-}
-
-func isVendorHealthKind(kind string) bool {
-	return vendorHealthFamily(kind) != ""
 }
 
 // findVendorHealthPlugin returns the active plugin registered for kind that
@@ -147,15 +141,15 @@ func regionWordOfKind(kind string) string {
 	}
 	return ""
 }
-func quotaProbeFromHealth(kind string, value map[string]any, region string) *quotaProbeRow {
-	switch vendorHealthFamily(kind) {
-	case vendorKindMinimax:
+func quotaProbeFromHealth(shape string, value map[string]any, region string) *quotaProbeRow {
+	switch shape {
+	case healthShapeMinimax:
 		return quotaProbeFromMinimaxHealth(value, region)
-	case vendorKindQoder:
+	case healthShapeQoder:
 		return quotaProbeFromQoderHealth(value, region)
-	case vendorKindWorkbuddy:
+	case healthShapeWorkbuddy:
 		return quotaProbeFromWorkbuddyHealth(value, region)
-	case vendorKindZcode:
+	case healthShapeZcode:
 		return quotaProbeFromZcodeHealth(value, region)
 	}
 	return &quotaProbeRow{State: "unknown"}

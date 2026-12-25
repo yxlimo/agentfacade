@@ -32,9 +32,9 @@
 | `platforms` | 平台注册数组：每个条目 `{kind,login?,inferWith?,policies?,defaultBaseUrl?,allowedHosts?}`，一个条目注册一种可选平台 kind；`kind` 全局唯一、不得为保留的 `api`，条目没有 `label` 与 `region` 字段；平台显示名取插件顶层 `label` |
 | `mcps` | MCP transform 注册数组：`{id,label,allowedHosts?}`，`id` 全局唯一 |
 | `webProviders` | 搜索 provider 注册数组：`{id,label,allowedHosts?}`，`id` 全局唯一；同时导出 `webSearch.search(host, ctx)` |
-| `configGroups` | 设置面板里的配置项分组 |
-| `configFields` | 插件自有配置项声明（`{key,label,type,secret,fallback?}`）；声明后 `host.config.get` 只放行其中非 secret 键，secret 字段仅由宿主按 `auth` 注入出站请求 |
-| `auth` | 出站密钥注入规则（`{field,in,name,prefix?}`）：`in=header|query|body`，`field` 必须是已声明的 secret `configField`，只对命中 `allowedHosts` 的请求生效 |
+| `configGroups` | 设置面板里的配置项分组，同时作为 `host.config.get` 的前缀/精确键白名单 |
+| `configFields` | 插件自有配置项声明（`{key,label,type,secret,fallback?,description?,unit?}`，`unit: "milliseconds"` 时面板按毫秒显示）；声明后 `host.config.get` 放行其中非 secret 键以及 `configGroups` 命中的键，其余返回 `null`；secret 字段仅由宿主按 `auth` 注入出站请求 |
+| `healthShape` | 插件 `health` 钩子返回的额度快照形状（`minimax` / `qoder` / `workbuddy` / `zcode`）；宿主按该声明解析，不再按平台 kind 判断 |
 | `quota` | 开放平台额度插件登记：`{id, baseUrls, label, fields?}`；依赖本地推导额度的平台（如 minimax 类 `health`）不需要 |
 
 钩子按导出名发现：`forward` / `forwardStream`（FORWARD）、`quotaProbe` 或 `health`
@@ -70,7 +70,7 @@ host.crypto.randomBytes(n) -> base64url（n 字节）
   NaN/Infinity 或参数个数不对都会拒绝。不要伪造 `setTimeout`，轮询逻辑一次调用只等
   一轮并把等待交给宿主继续轮询。
 - `host.store` 的账号作用域由宿主按调用绑定，JS 只传 `key`，不能访问别的账号。
-- `host.config.get(key)`：manifest 声明 `configFields` 时只放行其中非 secret 字段，secret 字段与未声明键返回 `null`（无 `configFields` 的旧插件按 `configGroups` 白名单；声明 `webSearch` 的插件无白名单时不放行任意配置）。`manifest.auth` 的密钥值只在宿主侧注入 `host.http.fetch`，插件拿不到原文；响应体、响应头与错误文本中的密钥回显会被脱敏。
+- `host.config.get(key)`：manifest 声明 `configFields` 时放行其中非 secret 字段以及 `configGroups` 白名单命中的键，secret 字段与其余未声明键返回 `null`（无 `configFields` 的旧插件按 `configGroups` 白名单；声明 `webSearch` 的插件无白名单时不放行任意配置）。`manifest.auth` 的密钥值只在宿主侧注入 `host.http.fetch`，插件拿不到原文；响应体、响应头与错误文本中的密钥回显会被脱敏。
 - 生产环境的 `host.http.fetch` 只允许 https 且受 manifest `allowedHosts` 约束，支持
   `redirect: "manual"`；测试运行器打开 `AllowInternal` 以访问本地 `127.0.0.1` 假上游。
 - `host.oauth` 是 OAuth 协议的宿主原语，内部用 `modelcontextprotocol/go-sdk`

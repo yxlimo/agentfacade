@@ -31,6 +31,24 @@ export const manifest = {
     },
   ],
   configGroups: [{ prefix: "QODER_", group: "qoder" }],
+  healthShape: "qoder",
+  configFields: [
+    {
+      key: "QODER_LEGACY_RETRY_MS",
+      label: "排队重试间隔",
+      type: "number",
+      fallback: "10000",
+      description: "Qoder 旧协议排队后隔多久重试（秒）",
+      unit: "milliseconds",
+    },
+    {
+      key: "QODER_SKIP_QUEUE_WAIT",
+      label: "排队时不等待",
+      type: "boolean",
+      fallback: "false",
+      description: "开着时排队不等待，直接交给下一个目标。关着时先等一次再放弃",
+    },
+  ],
 };
 
 export const __bindHost = impl.__bindHost;

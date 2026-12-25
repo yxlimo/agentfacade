@@ -84,6 +84,7 @@ export const manifest = {
   ],
   // 面板设置分段规则，原样平移（TS config-group.ts:7）。
   configGroups: [{ prefix: "WORKBUDDY_", group: "workbuddy" }],
+  healthShape: "workbuddy",
 };
 
 // ---------------------------------------------------------------------------

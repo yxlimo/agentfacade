@@ -7,6 +7,8 @@ package admin
 // real pluginrt.Host contributes its active search plugins here.
 
 import (
+	"strings"
+
 	"agentfacade/internal/pluginrt"
 	"agentfacade/internal/webaccess"
 )
@@ -101,69 +103,77 @@ func (s *service) webSearchProviderConflict(pluginID string, manifest pluginrt.M
 	return providerID, false
 }
 
-// pluginSettingDefForKey resolves one plugin-declared config field into
-// the setting shape ListConfig and SetConfig share. The explicit
-// PluginID pins ownership to the declaring plugin instead of guessing
-// from key prefixes, because plugin keys carry no vendor prefix rule.
-func (s *service) pluginSettingDefForKey(key string) (settingDef, bool) {
-	for _, wp := range s.pluginWebSearchProviders() {
-		for _, field := range wp.ConfigFields {
-			if field.Key != key {
+// pluginSettingDefs projects every plugin-declared config field that the
+// static catalogue does not already own, for ListConfig. Every loaded plugin
+// manifest participates (not just web-search providers), and duplicate keys
+// across plugins keep every declaring plugin as an owner, so a shared prefix
+// (qoder / qoder-cn) shows while either owner is active. A key a built-in
+// already declares stays with the built-in entry.
+func (s *service) pluginSettingDefs() []settingDef {
+	if s == nil || s.deps.Plugins == nil {
+		return nil
+	}
+	var out []settingDef
+	index := map[string]int{}
+	for _, pl := range s.deps.Plugins.List() {
+		pid := strings.TrimSpace(pl.Manifest.ID)
+		if pid == "" {
+			continue
+		}
+		if pl.State != "" && pl.State != pluginrt.StateActive {
+			continue
+		}
+		for _, field := range pl.Manifest.ConfigFields {
+			key := field.Key
+			if key == "" {
+				continue
+			}
+			if _, taken := userSettingByKey[key]; taken {
+				continue
+			}
+			if idx, ok := index[key]; ok {
+				found := false
+				for _, id := range out[idx].PluginIDs {
+					if id == pid {
+						found = true
+						break
+					}
+				}
+				if !found {
+					out[idx].PluginIDs = append(out[idx].PluginIDs, pid)
+				}
 				continue
 			}
 			label := field.Label
 			if label == "" {
-				label = field.Key
+				label = key
 			}
 			fieldType := field.Type
 			if fieldType == "" {
 				fieldType = "string"
 			}
-			return settingDef{
-				Key:         field.Key,
+			index[key] = len(out)
+			out = append(out, settingDef{
+				Key:         key,
 				Type:        fieldType,
 				Fallback:    field.Fallback,
 				Label:       label,
 				Description: field.Description,
 				Hot:         true,
 				Secret:      field.Secret,
-				PluginID:    wp.PluginID,
-			}, true
-		}
-	}
-	return settingDef{}, false
-}
-
-// pluginSettingDefs projects every plugin-declared config field that the
-// static catalogue does not already own, for ListConfig. A key a built-in
-// already declares stays with the built-in entry, mirroring the static
-// fold, so plugin fields never duplicate a gateway-owned row.
-func (s *service) pluginSettingDefs() []settingDef {
-	var out []settingDef
-	for _, wp := range s.pluginWebSearchProviders() {
-		for _, field := range wp.ConfigFields {
-			if field.Key == "" {
-				continue
-			}
-			if _, taken := userSettingByKey[field.Key]; taken {
-				continue
-			}
-			duplicate := false
-			for _, existing := range out {
-				if existing.Key == field.Key {
-					duplicate = true
-					break
-				}
-			}
-			if duplicate {
-				continue
-			}
-			def, ok := s.pluginSettingDefForKey(field.Key)
-			if !ok {
-				continue
-			}
-			out = append(out, def)
+				PluginIDs:   []string{pid},
+				Unit:        field.Unit,
+			})
 		}
 	}
 	return out
+}
+
+func (s *service) pluginSettingDefForKey(key string) (settingDef, bool) {
+	for _, def := range s.pluginSettingDefs() {
+		if def.Key == key {
+			return def, true
+		}
+	}
+	return settingDef{}, false
 }

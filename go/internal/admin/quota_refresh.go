@@ -248,7 +248,8 @@ func (s *service) refreshQuotaRows(
 			continue
 		}
 		kind := snapshotKindOf(platform, row)
-		if isVendorHealthKind(kind) {
+		shape := healthShapeOfKind(lister, kind)
+		if shape != "" {
 			if healthPlugin := findVendorHealthPlugin(lister, row, kind); healthPlugin != "" {
 				scopeRows = append(scopeRows, healthScopeRow{kind: kind, accountID: row.ID})
 				g.Go(func() error {
@@ -264,7 +265,7 @@ func (s *service) refreshQuotaRows(
 						slog.Warn("vendor health probe failed; account skipped", "account", row.ID, "kind", kind, "error", err.Error())
 						return nil
 					}
-					derived := quotaProbeFromHealth(kind, value, regionWordOfKind(kind))
+					derived := quotaProbeFromHealth(shape, value, regionWordOfKind(kind))
 					if !partial.recordHealthRow(kind, row.ID, value, derived) {
 						partial.markMissed(row.ID)
 					}

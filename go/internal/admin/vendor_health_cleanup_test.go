@@ -2,6 +2,8 @@ package admin
 
 import (
 	"testing"
+
+	"agentfacade/internal/pluginrt"
 )
 
 // vendor_health_cleanup_test.go — vendor health → quotaProbe 行只保留结构化
@@ -11,14 +13,14 @@ import (
 func TestVendorHealthProbeHasNoCannedMessage(t *testing.T) {
 	cases := []struct {
 		name      string
-		kind      string
+		shape     string
 		health    map[string]any
 		wantState string
 		wantMsg   string
 		wantAvail float64
 	}{
 		{
-			name: "minimax-missing", kind: vendorKindMinimax,
+			name: "minimax-missing", shape: healthShapeMinimax,
 			health: map[string]any{
 				"balanceProbe":   map[string]any{"state": "missing"},
 				"tokenPlanProbe": map[string]any{"state": "missing"},
@@ -26,7 +28,7 @@ func TestVendorHealthProbeHasNoCannedMessage(t *testing.T) {
 			wantState: "missing",
 		},
 		{
-			name: "minimax-ok", kind: vendorKindMinimax,
+			name: "minimax-ok", shape: healthShapeMinimax,
 			health: map[string]any{
 				"balanceProbe":          map[string]any{"state": "ok"},
 				"tokenPlanProbe":        map[string]any{"state": "ok"},
@@ -37,12 +39,12 @@ func TestVendorHealthProbeHasNoCannedMessage(t *testing.T) {
 			wantState: "ok", wantAvail: 12.5,
 		},
 		{
-			name: "qoder-missing", kind: vendorKindQoder,
+			name: "qoder-missing", shape: healthShapeQoder,
 			health:    map[string]any{"quota": map[string]any{"state": "missing"}},
 			wantState: "missing",
 		},
 		{
-			name: "qoder-ok", kind: vendorKindQoder,
+			name: "qoder-ok", shape: healthShapeQoder,
 			health: map[string]any{
 				"quota": map[string]any{"state": "ok"},
 				"credits": map[string]any{
@@ -53,17 +55,17 @@ func TestVendorHealthProbeHasNoCannedMessage(t *testing.T) {
 			wantState: "ok", wantAvail: 7,
 		},
 		{
-			name: "qoder-failed-keeps-plugin-message", kind: vendorKindQoder,
+			name: "qoder-failed-keeps-plugin-message", shape: healthShapeQoder,
 			health:    map[string]any{"quota": map[string]any{"state": "failed", "message": "upstream boom"}},
 			wantState: "unknown", wantMsg: "upstream boom",
 		},
 		{
-			name: "workbuddy-missing", kind: vendorKindWorkbuddy,
+			name: "workbuddy-missing", shape: healthShapeWorkbuddy,
 			health:    map[string]any{"resources": map[string]any{"state": "missing"}},
 			wantState: "missing",
 		},
 		{
-			name: "workbuddy-ok", kind: vendorKindWorkbuddy,
+			name: "workbuddy-ok", shape: healthShapeWorkbuddy,
 			health: map[string]any{"resources": map[string]any{
 				"state": "ok",
 				"value": map[string]any{
@@ -77,36 +79,12 @@ func TestVendorHealthProbeHasNoCannedMessage(t *testing.T) {
 			wantState: "ok", wantAvail: 10,
 		},
 		{
-			name: "qoder-cn-ok", kind: "qoder-cn",
-			health: map[string]any{
-				"quota": map[string]any{"state": "ok"},
-				"credits": map[string]any{
-					"plan": map[string]any{"remaining": 5.0, "total": 10.0, "used": 5.0},
-				},
-			},
-			wantState: "ok", wantAvail: 5,
-		},
-		{
-			name: "workbuddy-ai-ok", kind: "workbuddy-ai",
-			health: map[string]any{"resources": map[string]any{
-				"state": "ok",
-				"value": map[string]any{
-					"total": 7.0,
-					"lots": []any{map[string]any{
-						"id": "l1", "name": "L", "remaining": 7.0, "expiresAt": 123.0, "active": true,
-					}},
-					"groups": []any{},
-				},
-			}},
-			wantState: "ok", wantAvail: 7,
-		},
-		{
-			name: "zcode-missing", kind: vendorKindZcode,
+			name: "zcode-missing", shape: healthShapeZcode,
 			health:    map[string]any{"quota": map[string]any{"state": "missing"}},
 			wantState: "missing",
 		},
 		{
-			name: "zcode-ok", kind: vendorKindZcode,
+			name: "zcode-ok", shape: healthShapeZcode,
 			health: map[string]any{"quota": map[string]any{
 				"state": "ok",
 				"value": map[string]any{"buckets": []any{map[string]any{
@@ -116,14 +94,14 @@ func TestVendorHealthProbeHasNoCannedMessage(t *testing.T) {
 			wantState: "ok", wantAvail: 42,
 		},
 		{
-			name: "zcode-failed-keeps-plugin-message", kind: vendorKindZcode,
+			name: "zcode-failed-keeps-plugin-message", shape: healthShapeZcode,
 			health:    map[string]any{"quota": map[string]any{"state": "failed", "message": "upstream err"}},
 			wantState: "unknown", wantMsg: "upstream err",
 		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			row := quotaProbeFromHealth(c.kind, c.health, "")
+			row := quotaProbeFromHealth(c.shape, c.health, "")
 			if row.State != c.wantState {
 				t.Fatalf("state = %q，想要 %q", row.State, c.wantState)
 			}
@@ -139,15 +117,33 @@ func TestVendorHealthProbeHasNoCannedMessage(t *testing.T) {
 	}
 }
 
-func TestVendorHealthKindCoversMultiPlatformFamilies(t *testing.T) {
-	for _, kind := range []string{"qoder", "qoder-cn", "workbuddy", "workbuddy-ai"} {
-		if !isVendorHealthKind(kind) {
-			t.Fatalf("isVendorHealthKind(%q) = false, want true", kind)
-		}
-	}
-	for _, kind := range []string{"api", "openai", "minimax-extra", "qoderx"} {
-		if isVendorHealthKind(kind) {
-			t.Fatalf("isVendorHealthKind(%q) = true, want false", kind)
+func TestHealthShapeComesFromManifestNotKindName(t *testing.T) {
+	lister := stubLister{plugins: []pluginrt.Plugin{
+		{Manifest: pluginrt.Manifest{
+			ID: "qoder", HealthShape: "qoder",
+			Platforms: []pluginrt.PlatformEntry{{Kind: "qoder"}},
+		}},
+		{Manifest: pluginrt.Manifest{
+			ID: "qoder-cn", HealthShape: "qoder",
+			Platforms: []pluginrt.PlatformEntry{{Kind: "qoder-cn"}},
+		}},
+		{Manifest: pluginrt.Manifest{
+			ID: "acme", HealthShape: "workbuddy",
+			Platforms: []pluginrt.PlatformEntry{{Kind: "acme-chat"}},
+		}},
+		{Manifest: pluginrt.Manifest{
+			ID: "plain", Platforms: []pluginrt.PlatformEntry{{Kind: "plain-kind"}},
+		}},
+	}}
+	for kind, want := range map[string]string{
+		"qoder":      "qoder",
+		"qoder-cn":   "qoder",
+		"acme-chat":  "workbuddy",
+		"plain-kind": "",
+		"unknown":    "",
+	} {
+		if got := healthShapeOfKind(lister, kind); got != want {
+			t.Fatalf("healthShapeOfKind(%q) = %q, want %q", kind, got, want)
 		}
 	}
 }

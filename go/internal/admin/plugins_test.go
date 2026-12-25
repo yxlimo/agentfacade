@@ -36,8 +36,9 @@ type synthPluginSpec struct {
 	// (one plugin backing several platform rows, WorkBuddy-style).
 	Platforms []pluginrt.PlatformEntry
 	// Actions declares manifest.actions for InvokePluginAction fixtures.
-	Actions []pluginrt.ActionManifest
-	Body    string
+	Actions      []pluginrt.ActionManifest
+	ConfigGroups []map[string]string
+	Body         string
 }
 
 func (s synthPluginSpec) source() string {
@@ -71,6 +72,9 @@ func (s synthPluginSpec) source() string {
 	}
 	if s.Quota != nil {
 		m["quota"] = s.Quota
+	}
+	if len(s.ConfigGroups) > 0 {
+		m["configGroups"] = s.ConfigGroups
 	}
 	if len(s.Actions) > 0 {
 		m["actions"] = s.Actions

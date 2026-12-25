@@ -70,34 +70,21 @@ func isAnthropicDialect(d dialect.Dialect) bool {
 	return d == dialect.DialectAnthropic
 }
 
-// anthropicUsage selects the input-token口径 by the upstream's real usage
-// shape, not just the wire dialect: Anthropic's input_tokens EXCLUDES
-// cache_read/cache_creation input, while OpenAI/Responses/Gemini prompt
-// totals already INCLUDE the cached subset. The wire dialect alone misses
-// simulated-client plugins: minimax and zcode decode their Anthropic-shaped
-// upstream usage (input_tokens + cache_read_input_tokens +
-// cache_creation_input_tokens) while the pipeline maps their target to
-// DialectChat; qoder/workbuddy decode OpenAI prompt_tokens (cached subset
-// included) and stay on the total口径. PluginID/PlatformKind are checked
-// alongside the dialect so both routed plugin targets and direct ones agree.
-func anthropicUsage(pluginID, platformKind string, d dialect.Dialect) bool {
-	if isAnthropicDialect(d) {
-		return true
-	}
-	for _, id := range []string{pluginID, platformKind} {
-		switch strings.ToLower(strings.TrimSpace(id)) {
-		case "minimax", "zcode":
-			return true
-		}
-	}
-	return false
-}
+// The input-token口径 follows the upstream usage shape, not plugin or
+// platform names: an event decoded from Anthropic's input_tokens marks
+// Usage.InputExcludesCache, while the wire dialect catches direct Anthropic
+// targets. Both reach tokenTotals.observe, so a plugin that maps an
+// Anthropic-shaped upstream onto DialectChat still accounts correctly without
+// the host keeping a vendor list.
 
 func (t *tokenTotals) observe(ev ir.Event) {
 	if ev.Kind != ir.KUsage {
 		return
 	}
 	u := ev.Usage
+	if u.InputExcludesCache {
+		t.anthropic = true
+	}
 	prompt := u.Input
 	if t.anthropic {
 		// Anthropic input_tokens excludes cache; only then add the cache cells
