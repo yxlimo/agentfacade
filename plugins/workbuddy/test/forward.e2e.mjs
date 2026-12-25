@@ -577,6 +577,14 @@ for (const P of PLATFORMS) {
             { accountId: ACCOUNT },
           );
           assert.equal(res1.status, 200);
+          assert.equal(res1.status, 200);
+          // 上游流结束原因必须留痕（与 forward 同源译码）：只有 thinking 的一轮先看 finish 是 stop 还是 length。
+          await session.callMulti("__translateResponseEvents", [
+            'data: {"id":"x","choices":[{"index":0,"delta":{"reasoning_content":"t"},"finish_reason":"length"}]}\n\n',
+            true,
+            P.chatModel,
+          ]);
+          assert.ok(logsText(await session.logs()).includes("[WORKBUDDY] finish_reason=length"));
           const body1 = parseJsonBody(upstream.requests[0]);
           assert.deepEqual(body1.messages, [
             { role: "system", content: "You are CodeBuddy Code." },

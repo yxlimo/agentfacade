@@ -2044,6 +2044,7 @@ function translateFrame(host, state, frameText, emit) {
     if (fr) {
       state.agg.finish = fr;
       if (!state.stopped) {
+        logInfo(host ?? currentHost(), `[WORKBUDDY] finish_reason=${fr}`);
         emit({ Kind: K.Stop, Stop: normalizeChatFinish(fr) });
         state.stopped = true;
       }
