@@ -28,8 +28,8 @@
 //   benefits.ts       签到 + 成长中心（旅行/任务/连签/盲盒），顺序平移
 //   models.ts         cn 引导表（cn-catalog.json）+ 远程目录 parse/curate/merge + clampEffort +
 //                     publishList（cn 以表为准、global 以抓到为准）
-//   catalog-store.ts  目录行键 workbuddy:catalog:<region>，旧不作废
-//   platform-modules.ts（组合根 inject）afterLogin = 目录刷新(force) 后 benefits.runOnce
+//   目录无状态：catalogRefresh 直接拉 /v3/config 返回完整目录，宿主缓存
+//   afterLogin 只保留 benefits.runOnce
 // IO 只经宿主原语：host.http.fetch / host.store / host.config / host.log / host.now / host.uuid。
 // 本模块不碰 fetch/process/require 全局做 IO（等待只用宿主原语 host.sleep，见偏离条 8）。
 //
@@ -57,6 +57,9 @@ export const manifest = {
       // TS kind.ts policies。
       policies: ["single", "fallback"],
       defaultBaseUrl: "https://copilot.tencent.com",
+      // 沿用旧目录缓存 TTL 48 小时；/v3/config 目录允许手动刷新。
+      modelRefreshIntervalMs: 172800000,
+      manualModelRefreshDisabled: false,
       allowedHosts: [
         "copilot.tencent.com",
         "*.copilot.qq.com",
@@ -72,6 +75,9 @@ export const manifest = {
       inferWith: "session",
       policies: ["single", "fallback"],
       defaultBaseUrl: "https://www.workbuddy.ai",
+      // 沿用旧目录缓存 TTL 48 小时；/v3/config 目录允许手动刷新。
+      modelRefreshIntervalMs: 172800000,
+      manualModelRefreshDisabled: false,
       allowedHosts: [
         "copilot.tencent.com",
         "*.copilot.qq.com",
@@ -86,7 +92,6 @@ export const manifest = {
   configGroups: [{ prefix: "WORKBUDDY_", group: "workbuddy" }],
   configFields: [
     { key: "WORKBUDDY_AUTH_PLATFORM", label: "认证平台", type: "string" },
-    { key: "WORKBUDDY_CATALOG_TTL_MS", label: "目录缓存时长", type: "number", unit: "milliseconds" },
     { key: "WORKBUDDY_CHAT_BASE", label: "聊天地址", type: "string" },
     { key: "WORKBUDDY_CN_BASE", label: "中国区地址", type: "string" },
     { key: "WORKBUDDY_CN_ORIGIN", label: "中国区 Origin", type: "string" },
@@ -127,11 +132,10 @@ export const manifest = {
 //    实现（冒烟时与 node:crypto 对拍）。随机字节优先 host.crypto.randomBytes，其次 host.uuid
 //    拼 hex，最后 Math.random 兜底（仅桩/无宿主环境；真宿主的 uuid 是 crypto/rand 出的）。
 //    uuidv7 形状复刻 core/ids.ts 的正则面（12 时间 + '7' + 3 随机 + 变体 + 15 随机）。
-// 7. 目录存储：TS catalog-store 把行写在 cache 表（行形 {data:{models,at}, at}）。插件面值形
-//    就是插件自写自读的约定：workbuddy:catalog:<region> → {models, at}。models() 是同步钩子，
-//    读不到 store；内存目录表靠 startup.ensure / catalogRefresh 启动时从 store 水合
-//    （对应 TS initWorkBuddyCatalog 启动读库那一步），水合时机见偏离条 13。
-//    cn 引导表 32 行内嵌（cn-catalog.json → models.ts loadBundledCnCatalog 的逐行平移，
+// 7. 目录无状态：插件不持有模块级目录缓存、不读写 workbuddy:catalog:<region>。
+//    catalogRefresh(accountRef, opts) 每次按平台上下文/账号会话直接拉 /v3/config 并返回完整
+//    CatalogModel 数组；宿主缓存与定时刷新由 manifest.platforms[].modelRefreshIntervalMs 驱动。
+//    cn 引导表 16 行内嵌（cn-catalog.json → models.ts loadBundledCnCatalog 的逐行平移，
 //    加载逻辑同：context 缺省 200000、maxOutput 缺省 8192、defaultEffort 空串不写、
 //    canDisableThinking 非布尔落 null）。
 // 8. 等待类节奏：backoff 与 poll 间隔等待统一用宿主原语 host.sleep（受当前 hook 调用
@@ -161,19 +165,17 @@ export const manifest = {
 //     ok 时给值否则 null，resources 是四态 probe 原样），不产出 §5.1 后置的三格统一视图——
 //     TS kind.quotas 正是从 resources 读出视图的（total=resources.total、used=Σgroups.used、
 //     lots 映射、note 一句话摘要，kind.ts:52-98），视图归一留宿主。
-// 13. startup.afterLogin：TS 的对应面是组合根 inject（platform-modules.ts：目录刷新 force
-//     双区 + benefits.runOnce）。插件面归宿主注入的 afterLogin(accountRef) 只做本账号这一区：
-//     catalogRefresh(force) 本区 + benefits 本账号；双区遍历（refreshWorkBuddyCatalog 按
-//     平台行分组逐区问各自账号，catalog-routes.ts:46-69）与 runOnce 调度归宿主。
+// 13. startup.afterLogin：只保留 benefits 等非目录职责；目录刷新统一由宿主调 catalogRefresh，
+//    startup.ensure 也只保留会话/登录行为，不再水合目录（见偏离条 7）。
 // 14. kind.refresh（定时器换令牌）由宿主调度层承担（§4：只有定时 refresh 换，请求路径不换）；
 //     refreshSession 原子操作照 TS 导出给宿主调度（见偏离条 3 的同款安排，minimax 无此导出，
 //     workbuddy 的 panel credential.refresh 在 TS 本就不触网、只报状态，照旧）。workbuddyStatus
 //     的 deadSession（平台拒过这份会话）分支无宿主原语对应，不平移——credentialOf 不带
 //     refused 格，面板侧「令牌被拒绝」结论改由 health 的 unauthorized probe 给出。
 // 15. ctx.profile 的 catalogMaxOutput/catalogModel 注入面：TS deliver 经它查目录。插件面
-//     由 req.catalogMaxOutput / req.catalogModel 可选字段优先，其次本插件内存目录表（本区），
-//     都查不到时 max_tokens 落 64000（TS deliver 的 ?? 64000 原样一格）、wbModel 落 null
-//     （buildChatBody 跳过模型分支，照 TS model 为空时的行为）。
+//    只用宿主注入的 req.catalogMaxOutput / req.catalogModel，都查不到时 max_tokens 落 64000
+//    （TS deliver 的 ?? 64000 原样一格）、wbModel 落 null（buildChatBody 跳过模型分支，
+//    照 TS model 为空时的行为）；插件不自己读内存目录表。
 // 16. region 来源：TS regionOf 读 provider 行的 region 字段（行都没有也按默认区答）。
 //     插件面 accountRef.region 优先、次会话 region、次 cn（regionFrom 字面 global 才 global，
 //     大小写敏感照 TS）。loginHint 里 clearHint 的 CLI 清除命令是 TS 网关的运维面，Go 宿主
@@ -210,7 +212,6 @@ const DEFAULT_DESKTOP_VERSION = "5.13.2"; // 兼容旧引用名；按区取值�
 const DEFAULT_REFRESH_BUFFER_MS = 24 * 3600 * 1000; // auth/shared.ts（WORKBUDDY_REFRESH_BUFFER_MS）
 const DEFAULT_POLL_INTERVAL_MS = 3000; // auth/shared.ts POLL_INTERVAL_MS（WORKBUDDY_LOGIN_POLL_MS）
 const DEFAULT_LOGIN_TIMEOUT_MS = 10 * 60 * 1000; // auth/shared.ts（WORKBUDDY_LOGIN_TIMEOUT_MS）
-const DEFAULT_CATALOG_TTL_MS = 48 * 60 * 1000; // catalog-store.ts（WORKBUDDY_CATALOG_TTL_MS）
 const MAX_ATTEMPTS = 2; // transport.ts
 const DEFAULT_MAX_TOKENS = 64000; // deliver.ts 的 ?? 64000
 const ACTIVITY_START = "2026-06-17"; // benefits.ts pickMissedDays
@@ -234,8 +235,6 @@ class WbError extends Error {
 
 // TS core/credential-ids.ts providerSecretId：会话行键。
 const sessionKey = (accountId) => `session:provider:${accountId}`;
-// TS catalog-store.ts catalogId：目录行键，一区一行。
-const catalogKey = (region) => `workbuddy:catalog:${region}`;
 // TS device-identity.ts SALT_ID。
 const SALT_KEY = "salt:device";
 
@@ -1710,17 +1709,9 @@ function clampEffort(requested, supported) {
   }
   return supported[0];
 }
-const catalogByRegion = new Map();
-function workbuddyModelListOf(region) {
-  return catalogByRegion.get(region) ?? fallbackModelsOf(region);
-}
-function setWorkbuddyModelListOf(models, region) {
-  catalogByRegion.set(region, models);
-}
 // 发布序：cn 兜底表序优先、表外新模型按抓到序追加在其后（BROKEN/非 chat 仍裁）；global 抓到发布、抓不到回落兜底。
-function publishListOf(region) {
+function publishListOf(region, fetched) {
   const r = regionFrom(region);
-  const fetched = workbuddyModelListOf(r);
   const fallback = fallbackModelsOf(r);
   if (r !== "cn") return fetched.length ? fetched : fallback;
   const fetchedById = new Map(fetched.map((model) => [model.id, model]));
@@ -1748,35 +1739,20 @@ function catalogModelsOf(models) {
     modalitiesOutput: ["text"],
   }));
 }
-// TS catalog-store.ts readStoredCatalog/writeStoredCatalog（值形见偏离条 7）。
-async function readStoredCatalogOf(host, region) {
-  const row = await storeGet(host, catalogKey(region));
-  if (!row || typeof row !== "object") return null;
-  const models = Array.isArray(row.models) ? row.models : Array.isArray(row.data?.models) ? row.data.models : null;
-  if (!models || !models.length) return null;
-  return { models, at: Number(row.at ?? row.data?.at ?? 0) };
-}
-async function writeStoredCatalogOf(host, models, region, at) {
-  const when = at ?? nowOf(host);
-  await storeSet(host, catalogKey(region), { models, at: when });
-  setWorkbuddyModelListOf(models, region);
-  return { models, at: when };
-}
-async function fetchCatalogOf(host, accountId, regionHint, opts = {}) {
+// 无状态远程目录拉取：失败/无会话按本区兜底表语义返回，不落 store、不写模块缓存。
+async function fetchCatalogOf(host, accountId, regionHint) {
   const region = regionFrom(regionHint);
-  const stored = await readStoredCatalogOf(host, region);
-  const ttlMs = await cfgNumber(host, "WORKBUDDY_CATALOG_TTL_MS", DEFAULT_CATALOG_TTL_MS);
-  if (stored && !opts.force && nowOf(host) - stored.at < ttlMs) return stored.models;
+  const fallback = fallbackModelsOf(region);
   try {
     const session = await loadSession(host, accountId);
-    if (!session) return stored?.models ?? null;
+    if (!session) return fallback;
     const base = await chatBaseOf(host, session, region);
     const r = await host.http.fetch(`${base}${CONFIG_PATH}`, {
       headers: { ...(await chatHeadersOf(host, session, { region })), "Content-Type": "application/json" },
     });
-    if (!respOk(r)) return stored?.models ?? null;
+    if (!respOk(r)) return fallback;
     const remote = parseRemoteCatalogOf(parseJson(respText(r)), nowOf(host), region);
-    if (!remote) return stored?.models ?? null;
+    if (!remote) return fallback;
     let models;
     if (!remote.hasCli) {
       // 无 cli agent 模型但有 custom: 发布 = 本区兜底表 + custom。
@@ -1787,7 +1763,7 @@ async function fetchCatalogOf(host, accountId, regionHint, opts = {}) {
     } else {
       models = curateCatalogOf(remote, region === "cn" ? workBuddyFallbackModels().map((m) => m.id) : [], region);
     }
-    if (!models.length) return stored?.models ?? null;
+    if (!models.length) return fallback;
     // 企业账号再拉 console 企业模型表里的 custom:（失败静默保持计划模型）。
     if (String(session.enterpriseId ?? "").trim()) {
       try {
@@ -1817,45 +1793,22 @@ async function fetchCatalogOf(host, accountId, regionHint, opts = {}) {
         // 静默：保持已计划模型。
       }
     }
-    await writeStoredCatalogOf(host, models, region);
     return models;
   } catch {
-    return stored?.models ?? null;
+    return fallback;
   }
 }
-// §3 catalogRefresh 面：TS refreshWorkBuddyCatalog(force) 的插件面（单账号区，见偏离条 13）。
-// 入参两形都认：catalogRefresh(forceBool) 或 catalogRefresh(accountRef, forceBool|{force})。
-export async function catalogRefresh(arg1, arg2) {
+// 无状态 catalogRefresh(accountRef, opts)：每次按平台上下文/账号会话请求 /v3/config，
+// 返回完整 CatalogModel 数组；宿主负责缓存与 ListModels 使用。
+export async function catalogRefresh(accountRef, opts) {
+  void opts; // 无状态：没有本地缓存需要 force 绕过
   const host = currentHost();
   if (!host) throw new WbError("宿主未绑定 host，无法刷新目录", "config", 500);
-  let accountRef = arg1;
-  let force = false;
-  if (typeof arg1 === "boolean") {
-    force = arg1;
-    accountRef = undefined;
-  } else if (typeof arg2 === "boolean") {
-    force = arg2;
-  } else if (isPlainObject(arg2)) {
-    force = arg2.force === true;
-  }
   const accountId = accountIdOf(accountRef);
-  const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef : undefined;
+  const regionHint = isPlainObject(accountRef) ? accountRef : undefined;
   const region = platformSlotOf(host, regionHint, null);
-  const models = await fetchCatalogOf(host, accountId, region, { force });
-  if (models && models.length) setWorkbuddyModelListOf(models, region);
-  return catalogModelsOf(publishListOf(region));
-}
-// models 钩子（TS kind.ts models 的平移：publishList 按区 → CatalogModel 形；
-// models 钩子（TS kind.ts models 的平移：publishList 按区 → CatalogModel 形；
-// 区只认 host.platform() 绑定，同步面读不到 store 水合，见偏离条 7）。
-export function models(accountRef) {
-  void accountRef;
-  const region = platformSlotOf(currentHost(), null, null);
-  return catalogModelsOf(publishListOf(region));
-}
-function catalogModelOf(region, modelId) {
-  if (!modelId) return null;
-  return workbuddyModelListOf(region).find((m) => m.id === modelId) ?? null;
+  const models = await fetchCatalogOf(host, accountId, region);
+  return catalogModelsOf(publishListOf(region, models));
 }
 
 // ---------------------------------------------------------------------------
@@ -2380,8 +2333,7 @@ export async function forward(req, emit) {
   let upstreamMaxTokens = null;
   if (typeof body.max_tokens !== "number") {
     const fromReq = typeof req?.catalogMaxOutput === "number" ? req.catalogMaxOutput : undefined;
-    const fromCatalog = catalogModelOf(region, model)?.maxOutput;
-    body.max_tokens = fromReq ?? fromCatalog ?? DEFAULT_MAX_TOKENS;
+    body.max_tokens = fromReq ?? DEFAULT_MAX_TOKENS;
     upstreamMaxTokens = body.max_tokens;
   } else {
     upstreamMaxTokens = body.max_tokens;
@@ -2393,9 +2345,7 @@ export async function forward(req, emit) {
     } catch {}
   }
   const conversationId = await conversationIdFor(host, body.messages, body.conversation_id);
-  const wbModel = isPlainObject(req?.catalogModel)
-    ? req.catalogModel
-    : catalogModelOf(region, model);
+  const wbModel = isPlainObject(req?.catalogModel) ? req.catalogModel : null;
   const payload = buildChatBody(body, wbModel);
   const url = `${await chatBaseOf(host, session, region)}${CHAT_PATH}`;
   const bodyText = JSON.stringify(payload);
@@ -2954,13 +2904,6 @@ export const startup = {
     const accountId = accountIdOf(accountRef);
     const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef : undefined;
     const region = platformSlotOf(host, regionHint, null);
-    // 启动水合（TS initWorkBuddyCatalog 的对应面，偏离条 7）：库里那份先装进内存。
-    try {
-      const stored = await readStoredCatalogOf(host, region);
-      if (stored) setWorkbuddyModelListOf(stored.models, region);
-    } catch {
-      // 水合失败不拦登录；引导表/抓取面各有兜底。
-    }
     if ((await loadSession(host, accountId)) !== null) return "present";
     const start = await startLoginOf(host, accountId, region);
     const eps = await endpointsOf(host, region);
@@ -2992,31 +2935,16 @@ export const startup = {
     if (!session) throw new WbError(loginHintText(platformSlotOf(host, regionHint, null), accountId), "auth", 401);
     return `expires in ${Math.round((num(session.expiresAtMs) - nowOf(host)) / 60000)} min`;
   },
-  // TS 组合根 inject.afterLogin（platform-modules.ts）：目录刷新(force) 后签到。
-  // 插件面只做本账号区（偏离条 13）。两步各自兜错，失败只记日志不抛。
+  // 只保留 benefits 等非目录职责；目录刷新统一由宿主调 catalogRefresh（偏离条 13）。
   async afterLogin(accountRef) {
-    const host = currentHost();
-    const accountId = accountIdOf(accountRef);
-    const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef : undefined;
-    const region = platformSlotOf(host, regionHint, null);
-    let catalogCount = 0;
-    try {
-      const models = await fetchCatalogOf(host, accountId, region, { force: true });
-      if (models && models.length) {
-        setWorkbuddyModelListOf(models, region);
-        catalogCount = models.length;
-        logInfo(host, `  [WORKBUDDY] ${region} catalogue: ${models.length} models`);
-      }
-    } catch (e) {
-      logWarn(host, `[workbuddy] ${region} catalogue refresh failed: ${e instanceof Error ? e.message : String(e)}`);
-    }
     let benefit = null;
     try {
       benefit = await benefits(accountRef);
     } catch (e) {
+      const host = currentHost();
       logWarn(host, `[workbuddy] benefits after login failed: ${e instanceof Error ? e.message : String(e)}`);
     }
-    return { catalogModels: catalogCount, benefits: benefit };
+    return { benefits: benefit };
   },
 };
 

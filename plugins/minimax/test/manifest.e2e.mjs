@@ -1,6 +1,7 @@
 // plugins/minimax/test/manifest.e2e.mjs — manifest / capability surface and
-// the static models hook, asserted through the production plugin runtime.
+import fs from "node:fs";
 import assert from "node:assert/strict";
+// the stateless catalogRefresh hook, asserted through the production plugin runtime.
 import { test } from "node:test";
 import { withPlugin } from "./harness.mjs";
 
@@ -38,18 +39,29 @@ test("manifest: identity, login method, hosts, quota declaration and capabilitie
     assert.equal(plugin.manifest.configGroups[0].prefix, "MINIMAX_");
     assert.equal(plugin.manifest.configGroups[0].group, "minimax");
     assert.equal(plugin.manifest.quota, undefined, "minimax declares no quota-plugin block");
-    for (const cap of ["forward", "quota", "credential", "login", "models", "benefits"]) {
+    for (const cap of ["forward", "quota", "credential", "login", "benefits"]) {
       assert.ok(plugin.capabilities.includes(cap), `capabilities include ${cap}`);
     }
+    // 宿主当前 Manifest 结构未透传新增平台字段时，至少钉住插件自己声明了它们。
+    const src = fs.readFileSync(new URL("../index.js", import.meta.url), "utf8");
+    assert.match(src, /modelRefreshIntervalMs:\s*1800000/);
+    assert.match(src, /manualModelRefreshDisabled:\s*true/);
   });
 });
 
-test("models: static catalogue returned by the real hook", async () => {
+test("catalogRefresh: stateless static catalogue repeatable with full fields", async () => {
   await withPlugin({}, async (session) => {
-    const models = await session.call("models", { accountId: "mm-acct" });
-    assert.ok(Array.isArray(models));
-    assert.equal(models.length, 2);
-    const m3 = models.find((m) => m.id === "MiniMax-M3");
+    const first = await session.call("catalogRefresh", { accountId: "mm-acct" }, { accountId: "mm-acct" });
+    const second = await session.callMulti(
+      "catalogRefresh",
+      [{ accountId: "other-acct" }, { force: true }],
+      { accountId: "other-acct" },
+    );
+    assert.deepEqual(second, first, "stateless hook returns the same catalogue across accounts and opts");
+    assert.ok(Array.isArray(first));
+    assert.equal(first.length, 2);
+    assert.equal(await session.storeGet("models:minimax", "mm-acct"), null, "no catalogue written to store");
+    const m3 = first.find((m) => m.id === "MiniMax-M3");
     assert.ok(m3, "MiniMax-M3 listed");
     assert.equal(m3.displayName, "MiniMax-M3");
     assert.equal(m3.reasoning, true);
@@ -57,7 +69,9 @@ test("models: static catalogue returned by the real hook", async () => {
     assert.equal(m3.contextWindow, 1000000);
     assert.equal(m3.maxOutputTokens, 128000);
     assert.ok(m3.effortOptions.includes("xhigh"));
-    const flash = models.find((m) => m.id === "MiniMax-M3.1-Flash");
+    assert.deepEqual(m3.modalitiesInput, ["text"]);
+    assert.deepEqual(m3.modalitiesOutput, ["text"]);
+    const flash = first.find((m) => m.id === "MiniMax-M3.1-Flash");
     assert.ok(flash, "MiniMax-M3.1-Flash listed");
   });
 });

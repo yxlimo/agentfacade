@@ -23,13 +23,19 @@ function storeWith(session) {
   return { [ACCOUNT]: { [SESSION_KEY]: session } };
 }
 
-test("models：默认公布三条目录（对外 id 大小写原样）", async () => {
+test("catalogRefresh：无会话时公布默认三条目录（可重复调用、无落盘）", async () => {
   await withPlugin({}, async (session) => {
     const models = await session.call(
-      "models",
+      "catalogRefresh",
       { accountId: ACCOUNT },
       { accountId: ACCOUNT },
     );
+    const again = await session.callMulti(
+      "catalogRefresh",
+      [{ accountId: ACCOUNT }, { force: true }],
+      { accountId: ACCOUNT },
+    );
+    assert.deepEqual(again, models);
     assert.deepEqual(models, [
       {
         id: "GLM-5.3",
@@ -39,6 +45,8 @@ test("models：默认公布三条目录（对外 id 大小写原样）", async (
         contextWindow: 1_000_000,
         maxOutputTokens: 128_000,
         effortOptions: ["low", "high", "max"],
+        modalitiesInput: ["text"],
+        modalitiesOutput: ["text"],
       },
       {
         id: "GLM-5.3-Flash",
@@ -48,6 +56,8 @@ test("models：默认公布三条目录（对外 id 大小写原样）", async (
         contextWindow: 1_000_000,
         maxOutputTokens: 128_000,
         effortOptions: ["low", "high", "max"],
+        modalitiesInput: ["text"],
+        modalitiesOutput: ["text"],
       },
       {
         id: "GLM-5.4",
@@ -56,12 +66,15 @@ test("models：默认公布三条目录（对外 id 大小写原样）", async (
         toolCall: true,
         contextWindow: 1_000_000,
         maxOutputTokens: 131_072,
+        modalitiesInput: ["text"],
+        modalitiesOutput: ["text"],
       },
     ]);
+    assert.equal(await session.storeGet("models:zcode", ACCOUNT), null);
   });
 });
 
-test("models：额度桶 capabilities 记下权益集后按它过滤", async () => {
+test("catalogRefresh：按账号额度桶 capabilities 过滤且跨账号不串权益", async () => {
   const upstream = await startFakeUpstream(async () => ({
     status: 200,
     body: {
@@ -95,7 +108,7 @@ test("models：额度桶 capabilities 记下权益集后按它过滤", async () 
         );
         assert.equal(probe.state, "ok");
         const models = await session.call(
-          "models",
+          "catalogRefresh",
           { accountId: ACCOUNT },
           { accountId: ACCOUNT },
         );
@@ -103,6 +116,19 @@ test("models：额度桶 capabilities 记下权益集后按它过滤", async () 
           models.map((m) => m.id),
           ["GLM-5.3", "GLM-5.4"],
         );
+        const others = await session.call(
+          "catalogRefresh",
+          { accountId: "other-acct" },
+          { accountId: "other-acct" },
+        );
+        assert.equal(others.length, 3, "stateless hook does not leak the other account's entitlements");
+        const again = await session.call(
+          "catalogRefresh",
+          { accountId: ACCOUNT },
+          { accountId: ACCOUNT },
+        );
+        assert.deepEqual(again, models, "repeated calls return the same filtered catalogue");
+        assert.ok(upstream.requests.length >= 2, "catalogRefresh asks upstream for the account's balance");
       },
     );
   } finally {

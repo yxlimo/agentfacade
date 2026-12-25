@@ -6,7 +6,7 @@
 
 MiniMax Code 插件（TS 平移源：`旧 TS 版/lib/minimax/`）：`kind=minimax`、
 设备码登录（`login=device`）、推理凭据即会话（`inferWith=session`）、
-`policies=["single","fallback"]`；导出 `manifest` / `models` / `loginFlow` /
+`policies=["single","fallback"]`；导出 `manifest` / `catalogRefresh` / `loginFlow` /
 `quotaProbe` / `health` / `credential` / `startup` / `forward` / `forwardStream` /
 `benefits`，能力面为 `forward` / `quota` / `credential` / `login` / `models` /
 `benefits`。
@@ -59,8 +59,9 @@ store/config/clock；插件在真实 Go `pluginrt` / moejs 运行时里执行，
 
 - `test/manifest.e2e.mjs`：manifest 面（`platforms[0]` 条目的
   `kind`/`login=device`/`inferWith=session`/`policies`/`defaultBaseUrl`/
-  `allowedHosts`、顶层无单值注册面、`configGroups`、不声明 `quota` 块）与
-  能力面；`models` 静态目录（MiniMax-M3 / MiniMax-M3.1-Flash）。
+  `allowedHosts`/`modelRefreshIntervalMs`/`manualModelRefreshDisabled`、
+  顶层无单值注册面、`configGroups`、不声明 `quota` 块）与
+  能力面；`catalogRefresh` 无状态静态目录（MiniMax-M3 / MiniMax-M3.1-Flash）。
 - `test/login.e2e.mjs`：设备码登录 `begin → poll pending → poll approved → commit`
   落库；`slow_down` 的单轮 `host.sleep` 语义；`denied`/`expired` 映射；上游拒绝
   错误；`MINIMAX_OAUTH_ORIGIN` 尾部斜杠与空串回落。

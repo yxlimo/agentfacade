@@ -5,6 +5,9 @@
 `global`）。运行时用 `host.platform().kind` 区分平台并选端点表/版本口径；会话行
 `region` 字段仅作内部 slot 标签（`cn` / `global`），不读请求里的 region 决定平台。
 同一插件多平台行时状态只按当次调用的平台面解析，不用模块级可变变量串状态。
+模型目录由无状态 `catalogRefresh(accountRef, opts)` 直接请求 `/v3/config` 并返回完整
+CatalogModel 数组（失败按本区兜底表），插件不缓存目录、不写目录 store；`forward` 只使用
+宿主注入的 `req.catalogModel` / `req.catalogMaxOutput`。
 
 ## 测试
 
@@ -52,7 +55,6 @@ AGENTFACADE_PLUGIN_TEST_BIN=/path/to/agentfacade-plugin-test npm test
 | `WORKBUDDY_LOGIN_POLL_MS` | `3000` | 每轮登录 poll 前的等待（真实 `host.sleep`） |
 | `WORKBUDDY_LOGIN_TIMEOUT_MS` | `600000` | 登录票据有效期（10 分钟） |
 | `WORKBUDDY_REFRESH_BUFFER_MS` | `86400000` | 距过期多久内触发刷新（24 小时） |
-| `WORKBUDDY_CATALOG_TTL_MS` | `172800000` | 目录缓存 TTL（48 小时） |
 
 `cfgNumber` 对空串/非法值回落代码默认值（不是 `Number("") === 0`）。测试文件包括：
 
@@ -65,19 +67,19 @@ AGENTFACADE_PLUGIN_TEST_BIN=/path/to/agentfacade-plugin-test npm test
 `WorkBuddy/<app>` 形；`custom:` / `custom-local:` 模型请求不带 `X-Private-Data` 与
 `X-Agent-Intent`。
 
-- `test/manifest.e2e.mjs`：manifest、双平台条目、allowlist（含企业通配域）、能力面、
-  模型目录（cn 固定表 17 个（同步上游 CN_MODELS，发布时滤除坏模型）；global 以抓到的
-  目录为准）、独立仓库根不跨插件 import 的静态守卫；
+- `test/manifest.e2e.mjs`：manifest、双平台条目（`modelRefreshIntervalMs` / `manualModelRefreshDisabled`）、
+  allowlist（含企业通配域）、能力面、无状态 `catalogRefresh` 兜底目录（cn 16 个同步上游 CN_MODELS
+  发布时滤除坏模型；global 独立兜底表）、独立仓库根不跨插件 import 的静态守卫；
 - `test/login.e2e.mjs`：浏览器登录 `begin → poll pending（host.sleep）→ approved → commit`、
   `expired` / `failed` / 错误脱敏、默认超时回落、平台由 kind 面固定（历史 region 字段不压过 kind）；
 - `test/quota.e2e.mjs`：`health` / `quotaProbe` / `credential`（ok、missing、unauthorized、
   no_quota、unknown）、日志不含 token、会话 slot 与当次 kind 不一致时以 kind 面为准；
 - `test/refresh.e2e.mjs`：`refreshSession`（新鲜跳过、轮换落库、401/500 拒绝、缺 token、
   无会话）、日志不含 token；
-- `test/catalog.e2e.mjs`：`catalogRefresh` 远程目录解析/裁剪/TTL/force、cn/global 发布表差异、
-  `startup.ensure` 目录水合、`startup.describe`；
+- `test/catalog.e2e.mjs`：`catalogRefresh` 无状态远程目录解析/裁剪/重复调用真实再打上游、
+  cn/global 发布表差异、远程失败回落兜底表、`startup.ensure` 只看会话与 `startup.describe`；
 - `test/benefits.e2e.mjs`：`benefits` 签到与成长中心、`startup.ensure` 浏览器登录落库、
-  `startup.afterLogin`（目录刷新 + 签到）；
+  `startup.afterLogin` 只跑签到不拉目录；
 - `test/forward.e2e.mjs`：`forward` 成功请求形状、身份重写、effort 钳制、工具门、
   重试/错误、200 业务信封（非流折叠与流式首帧 `KError`）、`forwardStream` 思考/工具/usage
   帧、日志脱敏。

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NOW, PLATFORMS, logsText, otherPlatform, platformConfig, platformCtx, startFakeUpstream, tokenWithClaims, withPlugin } from "./harness.mjs";
+import { NOW, PLATFORMS, logsText, platformConfig, platformCtx, startFakeUpstream, tokenWithClaims, withPlugin } from "./harness.mjs";
 
 const ACCOUNT = "wb-benefits-acct";
 const LOGIN_ACCESS_TOKEN = tokenWithClaims({ sub: "u-wb-login", exp: Math.floor((NOW + 7200_000) / 1000) });
@@ -163,8 +163,7 @@ for (const P of PLATFORMS) {
     }
   });
 
-  test(`startup.afterLogin [kind=${P.kind}]: refreshes the catalog then runs benefits`, async () => {
-    const other = otherPlatform(P);
+  test(`startup.afterLogin [kind=${P.kind}]: runs benefits only, no catalog fetch`, async () => {
     const upstream = await handler(P);
     try {
       await withPlugin(
@@ -175,23 +174,10 @@ for (const P of PLATFORMS) {
         },
         async (session) => {
           const out = await session.call("startup.afterLogin", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
-          if (P.slot === "cn") {
-            assert.equal(out.catalogModels, 17);
-          } else {
-            assert.equal(out.catalogModels, 2);
-          }
+          assert.equal(out.catalogModels, undefined, "afterLogin no longer pulls the catalog");
           assert.equal(out.benefits.ok, true);
           assert.equal(out.benefits.credits, 2);
-          const models = await session.call("models", { ...platformCtx(P, ACCOUNT), region: other.slot });
-          if (P.slot === "cn") {
-            assert.equal(models.length, 17);
-            assert.ok(models.some((m) => m.id === "new-model"), "fetched out-of-table model is published at the tail");
-          } else {
-            assert.deepEqual(
-              models.map((m) => m.id),
-              ["glm-5.3", "new-model"],
-            );
-          }
+          assert.ok(!upstream.requests.some((r) => r.url === "/v3/config"), "no /v3/config request from afterLogin");
         },
       );
     } finally {

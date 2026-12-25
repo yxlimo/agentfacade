@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { test } from "node:test";
 import { withPlugin } from "./harness.mjs";
 
@@ -24,18 +25,23 @@ test("manifest/capabilities: China Qoder pins cn kind, endpoints and allowlist (
       assert.ok(m[key] === undefined || m[key] === "", `top-level ${key} must be absent`);
     }
     assert.deepEqual(m.configGroups, [{ prefix: "QODER_", group: "qoder" }]);
-    for (const cap of ["forward", "quota", "credential", "login", "models", "benefits"]) {
+    for (const cap of ["forward", "quota", "credential", "login", "benefits"]) {
       assert.ok(session.plugin.capabilities.includes(cap), `missing capability ${cap}`);
     }
+    const src = fs.readFileSync(new URL("../index.js", import.meta.url), "utf8");
+    assert.match(src, /modelRefreshIntervalMs:\s*1800000/);
+    assert.match(src, /manualModelRefreshDisabled:\s*true/);
     // The standalone repo root ships its own impl.js and never imports a sibling plugin.
     const path = session.plugin.path;
     assert.ok(path.endsWith("plugins/qoder-cn"), `unexpected plugin path ${path}`);
   });
 });
 
-test("models: China catalog drops deepseek-flash even with region=global", async () => {
+test("catalogRefresh: stateless China catalog drops deepseek-flash and repeats", async () => {
   await withPlugin({ nowMs: 1700000000000 }, async (session) => {
-    const models = await session.call("models", { region: "global" });
+    const models = await session.call("catalogRefresh", { region: "global" });
+    const again = await session.callMulti("catalogRefresh", [{ accountId: "acct-b" }, { force: true }], { accountId: "acct-b" });
+    assert.deepEqual(again, models, "stateless hook returns the same catalogue");
     assert.ok(Array.isArray(models));
     assert.equal(models.length, 12);
     const ids = models.map((m) => m.id);
@@ -43,6 +49,8 @@ test("models: China catalog drops deepseek-flash even with region=global", async
     const auto = models.find((m) => m.id === "auto");
     assert.deepEqual(auto.effortOptions, ["low", "medium", "high", "max"]);
     assert.equal(auto.credits, 0.5);
+    assert.deepEqual(auto.billing, { mode: "multiplier", credits: 0.5 });
+    assert.deepEqual(auto.modalitiesInput, ["text"]);
     assert.equal(models.find((m) => m.id === "qwen3.7-plus").credits, 0.1);
   });
 });

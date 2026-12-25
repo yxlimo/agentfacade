@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { test } from "node:test";
 import { withPlugin } from "./harness.mjs";
 
@@ -24,15 +25,20 @@ test("manifest/capabilities: global Qoder pins kind, endpoints and allowlist (no
       assert.ok(m[key] === undefined || m[key] === "", `top-level ${key} must be absent`);
     }
     assert.deepEqual(m.configGroups, [{ prefix: "QODER_", group: "qoder" }]);
-    for (const cap of ["forward", "quota", "credential", "login", "models", "benefits"]) {
+    for (const cap of ["forward", "quota", "credential", "login", "benefits"]) {
       assert.ok(session.plugin.capabilities.includes(cap), `missing capability ${cap}`);
     }
+    const src = fs.readFileSync(new URL("../index.js", import.meta.url), "utf8");
+    assert.match(src, /modelRefreshIntervalMs:\s*1800000/);
+    assert.match(src, /manualModelRefreshDisabled:\s*true/);
   });
 });
 
-test("models: global catalog keeps deepseek-flash even with region=cn", async () => {
+test("catalogRefresh: stateless global catalog keeps deepseek-flash and repeats", async () => {
   await withPlugin({ nowMs: 1700000000000 }, async (session) => {
-    const models = await session.call("models", { region: "cn" });
+    const models = await session.call("catalogRefresh", { region: "cn" });
+    const again = await session.callMulti("catalogRefresh", [{ accountId: "acct-b" }, { force: true }], { accountId: "acct-b" });
+    assert.deepEqual(again, models, "stateless hook returns the same catalogue");
     assert.ok(Array.isArray(models));
     assert.equal(models.length, 13);
     const ids = models.map((m) => m.id);
@@ -40,6 +46,8 @@ test("models: global catalog keeps deepseek-flash even with region=cn", async ()
     const auto = models.find((m) => m.id === "auto");
     assert.deepEqual(auto.effortOptions, ["low", "medium", "high", "max"]);
     assert.equal(auto.credits, 0.5);
+    assert.deepEqual(auto.billing, { mode: "multiplier", credits: 0.5 });
+    assert.deepEqual(auto.modalitiesInput, ["text"]);
     assert.equal(auto.maxOutputTokens, 65536);
     const qwen = models.find((m) => m.id === "qwen3.7-plus");
     assert.equal(qwen.reasoning, false);

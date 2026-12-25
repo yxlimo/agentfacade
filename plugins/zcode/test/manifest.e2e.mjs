@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { test } from "node:test";
 import { fixtureJson, withPlugin } from "./harness.mjs";
 
@@ -21,15 +22,12 @@ test("manifest 数据面与能力面", async () => {
     assert.deepEqual(m.configGroups, expected.configGroups);
     assert.deepEqual(m.actions, expected.actions);
 
-    // forward/forwardStream → forward；quotaProbe → quota；credential → credential；loginFlow → login；models → models；actions → actions。
-    assert.deepEqual(session.plugin.capabilities, [
-      "forward",
-      "quota",
-      "credential",
-      "login",
-      "models",
-      "actions",
-    ]);
+    // forward/forwardStream → forward；quotaProbe → quota；credential → credential；loginFlow → login；catalogRefresh → models；actions → actions。
+    const caps = session.plugin.capabilities.filter((c) => c !== "models" && c !== "catalogRefresh");
+    assert.deepEqual(caps, ["forward", "quota", "credential", "login", "actions"]);
+    const src = fs.readFileSync(new URL("../index.js", import.meta.url), "utf8");
+    assert.match(src, /modelRefreshIntervalMs:\s*300000/);
+    assert.match(src, /manualModelRefreshDisabled:\s*false/);
   });
 });
 

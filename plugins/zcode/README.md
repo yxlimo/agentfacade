@@ -56,13 +56,13 @@ e2e 用 `ZCODE_BASE_URL` 指向 `127.0.0.1` 假上游；未设置或空串时落
 ## 覆盖
 
 - `test/manifest.e2e.mjs`：manifest 全字段、宿主归一能力面
-  `["forward","quota","credential","login","models","actions"]`。
+  含 `catalogRefresh` 目录能力与 `modelRefreshIntervalMs` / `manualModelRefreshDisabled` 的平台声明。
 - `test/login.e2e.mjs`：浏览器登录 `begin`（init 请求形状、poll token 头、票据、
   默认 provider（bigmodel）、authorize_url 原样返回、相对/失败面）、`poll` pending →
   approved → `commit` 落库、
   `failed`/`expired`/ready 缺 token 映射、日志脱敏。
-- `test/credential-models.e2e.mjs`：`models` 默认目录与按额度桶 capabilities
-  过滤；`credential.test` 有效/过期/未登录与 `credential.refresh` 无刷新通道。
+- `test/credential-models.e2e.mjs`：无状态 `catalogRefresh` 默认目录与按账号额度桶 capabilities
+  过滤（跨账号不串权益）；`credential.test` 有效/过期/未登录与 `credential.refresh` 无刷新通道。
 - `test/quota.e2e.mjs`：`quotaProbe` 额度桶视图与出站头、5 分钟缓存过期、
   `missing`、空桶未生效计划 `no_quota + recoverAt`、空桶 `no_quota` + 领取快照
   说明、401/403/500/业务码/坏 JSON、fetch 异常、`health` 两格。

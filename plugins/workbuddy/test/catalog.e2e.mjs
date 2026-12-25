@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NOW, PLATFORMS, header, otherPlatform, platformConfig, platformCtx, startFakeUpstream, withPlugin } from "./harness.mjs";
+import { NOW, PLATFORMS, header, platformConfig, platformCtx, startFakeUpstream, withPlugin } from "./harness.mjs";
 
 const ACCOUNT = "wb-catalog-acct";
 
@@ -48,10 +48,9 @@ const REMOTE_CONFIG = {
 };
 
 for (const P of PLATFORMS) {
-  const other = otherPlatform(P);
   const isCn = P.slot === "cn";
 
-  test(`catalogRefresh [kind=${P.kind}]: remote config updates known fields; publish shape follows the slot`, async () => {
+  test(`catalogRefresh [kind=${P.kind}]: stateless remote config, full fields, repeat hits upstream`, async () => {
     const upstream = await startFakeUpstream(async (req) => {
       if (req.method === "GET" && req.url === "/v3/config") {
         return { status: 200, body: REMOTE_CONFIG };
@@ -84,6 +83,7 @@ for (const P of PLATFORMS) {
           if (isCn) {
             assert.equal(glm.displayName, "GLM-5.3 Remote 0.69×");
             assert.equal(glm.credits, 0.69);
+            assert.deepEqual(glm.billing, { mode: "multiplier", credits: 0.69 });
             assert.equal(glm.contextWindow, 1000000);
             assert.equal(glm.maxOutputTokens, 8192);
             assert.deepEqual(glm.effortOptions, ["low", "high", "max"]);
@@ -129,48 +129,16 @@ for (const P of PLATFORMS) {
           assert.ok(header(req, "x-conversation-id").length > 0);
           assert.ok(header(req, "acp-connection-id").length > 0);
 
-          const stored = await session.storeGet(P.catalogKey, ACCOUNT);
-          assert.equal(stored.at, NOW);
-          if (isCn) {
-            assert.equal(stored.models.length, 17, "stored catalog keeps the curated remote extra");
-            assert.ok(stored.models.some((m) => m.id === "new-model"));
-          } else {
-            assert.equal(stored.models.length, 2);
-            assert.equal(stored.models.find((m) => m.id === "glm-5.3").vision, false, "global glm-5.3 vision forced false in the internal row");
-          }
-
-          // A fresh stored catalog is reused without hitting upstream again.
-          const cached = await session.call("catalogRefresh", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
-          if (isCn) {
-            assert.equal(cached.length, 17);
-          } else {
-            assert.deepEqual(
-              cached.map((m) => m.id),
-              ["glm-5.3", "new-model"],
-            );
-          }
-          assert.equal(upstream.requests.length, 1);
-
-          // force bypasses the TTL and fetches again.
-          const forced = await session.callMulti(
+          // 无状态：第二次调用真实再打上游，且返回同一份目录；store 不落目录。
+          const second = await session.callMulti(
             "catalogRefresh",
             [platformCtx(P, ACCOUNT), { force: true }],
             { accountId: ACCOUNT },
           );
-          assert.equal(forced.length, isCn ? 17 : 2);
+          assert.deepEqual(second, first);
           assert.equal(upstream.requests.length, 2);
-
-          // models follows the platform face (kind), not a caller-supplied legacy region.
-          const models = await session.call("models", { ...platformCtx(P, ACCOUNT), region: other.slot });
-          if (isCn) {
-            assert.equal(models.length, 17);
-            assert.equal(models.find((m) => m.id === "glm-5.3").displayName, "GLM-5.3 Remote 0.69×");
-          } else {
-            assert.deepEqual(
-              models.map((m) => m.id),
-              ["glm-5.3", "new-model"],
-            );
-          }
+          assert.equal(await session.storeGet("workbuddy:catalog:cn", ACCOUNT), null);
+          assert.equal(await session.storeGet("workbuddy:catalog:global", ACCOUNT), null);
         },
       );
     } finally {
@@ -178,7 +146,7 @@ for (const P of PLATFORMS) {
     }
   });
 
-  test(`startup.ensure [kind=${P.kind}]: present session hydrates the stored catalog; describe reports expiry`, async () => {
+  test(`startup.ensure [kind=${P.kind}]: session only, catalog store ignored; describe reports expiry`, async () => {
     const storedModels = [
       {
         id: "glm-5.3",
@@ -196,7 +164,7 @@ for (const P of PLATFORMS) {
     let calls = 0;
     const upstream = await startFakeUpstream(async () => {
       calls += 1;
-      return { status: 200, body: {} };
+      return { status: 500, body: { error: "unavailable" } };
     });
     try {
       await withPlugin(
@@ -205,7 +173,7 @@ for (const P of PLATFORMS) {
           store: {
             [ACCOUNT]: {
               [`session:provider:${ACCOUNT}`]: seedSession(P),
-              [P.catalogKey]: { models: storedModels, at: NOW },
+              [P.slot === "cn" ? "workbuddy:catalog:cn" : "workbuddy:catalog:global"]: { models: storedModels, at: NOW },
             },
           },
           config: platformConfig(P, upstream.url),
@@ -216,18 +184,12 @@ for (const P of PLATFORMS) {
           assert.equal(calls, 0);
           const described = await session.call("startup.describe", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
           assert.equal(described, "expires in 60 min");
-          const models = await session.call("models", { ...platformCtx(P, ACCOUNT), region: other.slot });
-          if (isCn) {
-            assert.equal(models.length, 16);
-            assert.equal(
-              models.find((m) => m.id === "glm-5.3").displayName,
-              "Stored GLM 0.69×",
-              "stored catalog hydrated the published fallback entry",
-            );
-          } else {
-            assert.equal(models.length, 1);
-            assert.equal(models[0].displayName, "Stored GLM 0.69×", "stored catalog hydrated the published entry");
-          }
+          // 旧 store 目录行不参与发布；远程失败按兜底表返回（credits 为空）。
+          const models = await session.call("catalogRefresh", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          assert.equal(models.length, 16);
+          assert.ok(!models.some((m) => m.displayName === "Stored GLM 0.69×"));
+          assert.ok(models.every((m) => m.credits === undefined));
+          assert.equal(calls, 1);
           await assert.rejects(
             () => session.call("startup.describe", platformCtx(P, "nobody"), { accountId: "nobody" }),
             new RegExp(`还没有登录 WorkBuddy（${P.slot} 区域）`),
@@ -281,8 +243,6 @@ for (const P of PLATFORMS) {
           assert.equal(byId.get("custom:mine").credits, 0.25);
           assert.equal(byId.get("custom:mine").contextWindow, 64000);
           assert.ok(published.map((m) => m.id).indexOf("custom:mine") > published.map((m) => m.id).indexOf("promo-day"), "custom: appended after cli models");
-          const stored = await session.storeGet(P.catalogKey, ACCOUNT);
-          assert.equal(stored.models.find((m) => m.id === "promo-day").rateWas, 0.5, "internal row keeps rateWas at the pre-discount price");
           assert.ok(!upstream.requests.some((r) => r.url.startsWith("/console/")), "personal account must not call the enterprise console models endpoint");
         },
       );
@@ -319,8 +279,7 @@ for (const P of PLATFORMS) {
           assert.equal(header(consoleReq, "x-enterprise-id"), "ent-edu");
           assert.equal(header(consoleReq, "x-tenant-id"), "ent-edu");
           if (!isCn) {
-            const stored = await session.storeGet(P.catalogKey, ACCOUNT);
-            assert.equal(stored.models.find((m) => m.id === "glm-5.3").vision, false, "global glm-5.3 vision forced false despite supportsImages:true");
+            assert.deepEqual(published.find((m) => m.id === "glm-5.3").modalitiesInput, ["text"], "global glm-5.3 vision forced false despite supportsImages:true");
           }
         },
       );
@@ -328,7 +287,8 @@ for (const P of PLATFORMS) {
       await upstream.close();
     }
   });
-  test(`models [kind=${P.kind}]: remote credits publish billing and modalities; null-credit rows omit both`, async () => {
+
+  test(`catalogRefresh [kind=${P.kind}]: remote credits publish billing and modalities; null-credit rows omit both`, async () => {
     const upstream = await startFakeUpstream(async (req) => {
       if (req.method === "GET" && req.url === "/v3/config") {
         return {
@@ -355,10 +315,7 @@ for (const P of PLATFORMS) {
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
-          const refreshed = await session.call("catalogRefresh", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
-          const models = await session.call("models", { ...platformCtx(P, ACCOUNT), region: other.slot });
-          assert.deepEqual(models, refreshed, "models publishes the refreshed catalog verbatim");
-
+          const models = await session.call("catalogRefresh", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
           const byId = new Map(models.map((m) => [m.id, m]));
           const glm = byId.get("glm-5.3");
           assert.equal(glm.credits, 0.69);
@@ -384,5 +341,4 @@ for (const P of PLATFORMS) {
       await upstream.close();
     }
   });
-
 }

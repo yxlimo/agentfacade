@@ -1149,7 +1149,7 @@ export async function refreshSession(accountRef) {
 }
 
 // ---------------------------------------------------------------------------
-// 模型目录（TS models.ts 的平移，§3 models 面；同步面，与 minimax 同形）
+// 模型目录（TS models.ts 的平移，无状态 catalogRefresh 钩子）
 // ---------------------------------------------------------------------------
 function modelsForRegion(region) {
   if (regionKeyOf(region) === "cn") return QODER_MODELS.filter((m) => !CN_UNAVAILABLE.has(m.id));
@@ -1160,8 +1160,9 @@ function qoderCreditsOf(multiplier) {
   const n = Number(String(multiplier).replace(/[×x]/g, "").trim());
   return Number.isFinite(n) ? n : 0;
 }
-export function models(accountRef) {
-  // region 只从 accountRef 的字面值取（同步面读不到 store；TS 从平台行取，形状同）。
+// 无状态 catalogRefresh：静态代码目录，按平台上下文返回完整 CatalogModel 数组。
+export async function catalogRefresh(accountRef, opts) {
+  void opts;
   const region = platformSlotOf(currentHost(), accountRef);
   return modelsForRegion(region).map((m) => ({
     id: m.id,
@@ -1173,6 +1174,11 @@ export function models(accountRef) {
     ...(m.kind === "tier" ? { effortOptions: [...QODER_EFFORTS] } : {}),
     ...(m.backend ? { backend: m.backend } : {}),
     credits: qoderCreditsOf(m.multiplier),
+    ...(qoderCreditsOf(m.multiplier) > 0
+      ? { billing: { mode: "multiplier", credits: qoderCreditsOf(m.multiplier) } }
+      : {}),
+    modalitiesInput: ["text"],
+    modalitiesOutput: ["text"],
   }));
 }
 // effort→tier 映射（models.ts effortTiers：配置覆写逐对合并；cn 一律 auto）。

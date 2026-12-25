@@ -23,6 +23,9 @@ export const manifest = {
       inferWith: "session",
       policies: ["single", "fallback"],
       defaultBaseUrl: "https://gateway.qoder.com.cn",
+      // 静态代码目录：宿主按此间隔调用 catalogRefresh；面板不显示手动刷新按钮。
+      modelRefreshIntervalMs: 1800000,
+      manualModelRefreshDisabled: true,
       allowedHosts: [
         "qoder.cn",
         "openapi.qoder.com.cn",
@@ -66,7 +69,7 @@ export const health = impl.health;
 export const quotaProbe = impl.quotaProbe;
 export const credential = impl.credential;
 export const refreshSession = impl.refreshSession;
-export const models = impl.models;
+export const catalogRefresh = impl.catalogRefresh;
 export const forwardStream = impl.forwardStream;
 export const __translateFrame = impl.__translateFrame;
 export const forward = impl.forward;

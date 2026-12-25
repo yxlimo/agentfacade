@@ -52,6 +52,9 @@ export const manifest = {
       // TS kind.ts:322 baseUrl() = zcodeMessagesUrl() 去掉 /anthropic/v1/messages 后缀；
       // 默认基址 https://zcode.z.ai（auth.ts:39 ZCODE_BASE_URL 默认）。
       defaultBaseUrl: "https://zcode.z.ai",
+      // catalogRefresh 按账号额度桶权益集过滤，沿用额度 5 分钟缓存节奏；允许手动刷新。
+      modelRefreshIntervalMs: 300000,
+      manualModelRefreshDisabled: false,
       // 本插件实际请求的全部域名（只有一个基址，全部路径拼其上）：
       //   模型/额度/领取/投放/登录/客户端配置 —— 全部在 zcodeBase() 之下
       //   （transport.ts:25-27、credits.ts:174、claim.ts 领取路径、marketing.ts:30、
@@ -527,21 +530,16 @@ function effortFor(id, wanted) {
   }
   return best;
 }
-// capabilities 过滤（models.ts setZcodeCapabilities/zcodeModelsInUse）。
-// 额度结论里的桶带 capabilities 时记下小写权益集；公布目录按它过滤，
-// 一个对不上就公布全目录（不公布空目录）。权益集只活在进程内（同 TS 模块级 entitled）。
-let entitledCaps = null;
-function noteCapabilities(caps) {
+// capabilities 过滤（无状态）：catalogRefresh 每次按该账号额度桶里的 model: 权益集过滤，
+// 一个对不上就公布全目录（不公布空目录），不落模块级目录状态。
+function modelsWithCaps(caps) {
   const names = (Array.isArray(caps) ? caps : [])
     .map((c) => String(c ?? "").trim())
     .filter((c) => c.toLowerCase().startsWith("model:"))
     .map((c) => c.slice("model:".length).trim().toLowerCase())
     .filter(Boolean);
-  if (!names.length) return;
-  entitledCaps = new Set(names);
-}
-function modelsInUse() {
-  if (!entitledCaps) return [...ZCODE_MODELS];
+  if (!names.length) return [...ZCODE_MODELS];
+  const entitledCaps = new Set(names);
   const usable = ZCODE_MODELS.filter((m) => entitledCaps.has(m.id.toLowerCase()));
   return usable.length ? usable : [...ZCODE_MODELS];
 }
@@ -1601,9 +1599,20 @@ export async function forward(req, emit) {
 // ---------------------------------------------------------------------------
 // 模型目录（models.ts zcodeCatalogModels 的平移，§3 models 面）
 // ---------------------------------------------------------------------------
-export function models(accountRef) {
-  void accountRef; // 公布面按权益集过滤（module 级，与 TS setZcodeCapabilities 同口径）
-  return modelsInUse().map((m) => ({
+// 模型目录（无状态 catalogRefresh：每次按该账号额度桶权益集过滤，不落模块缓存）
+// ---------------------------------------------------------------------------
+export async function catalogRefresh(accountRef, opts) {
+  const host = currentHost();
+  void opts;
+  const accountId = String(accountRef?.accountId ?? accountRef?.id ?? "zcode");
+  let caps = [];
+  if (host) {
+    const quota = await fetchQuota(host, accountId);
+    if (quota.state === "ok" && Array.isArray(quota.value?.buckets)) {
+      caps = quota.value.buckets.flatMap((b) => b.capabilities ?? []);
+    }
+  }
+  return modelsWithCaps(caps).map((m) => ({
     id: m.id,
     displayName: m.displayName,
     reasoning: m.reasoning,
@@ -1611,11 +1620,13 @@ export function models(accountRef) {
     contextWindow: m.context,
     maxOutputTokens: m.output,
     ...(m.efforts.length ? { effortOptions: [...m.efforts] } : {}),
+    modalitiesInput: ["text"],
+    modalitiesOutput: ["text"],
   }));
 }
 
 // ---------------------------------------------------------------------------
-// 额度（credits.ts 平移）：四态结论 + 桶/计划解析 + capabilities 记账
+// 额度（credits.ts 平移）：四态结论 + 桶/计划解析
 // ---------------------------------------------------------------------------
 function isoFromSeconds(value) {
   const seconds = num(value);
@@ -1676,7 +1687,6 @@ async function fetchQuota(host, accountId) {
         effectiveAt: isoFromSeconds(e?.effective_at),
       })),
     }));
-    noteCapabilities(buckets.flatMap((b) => b.capabilities));
     const rawServerTime = data?.server_time;
     const serverTime = isoFromSeconds(rawServerTime) ?? (typeof rawServerTime === "string" && rawServerTime ? rawServerTime : null);
     return vendorOk(host, { buckets, plans, serverTime });

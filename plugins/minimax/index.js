@@ -47,6 +47,9 @@ export const manifest = {
       // TS kind.ts:147 baseUrl() = MINIMAX_UPSTREAM 去掉 /messages 后缀；默认区 cn 的
       // resolveHost 结果（transport.ts:43-45 INFER_HOSTS.cn、:79 MINIMAX_UPSTREAM）。
       defaultBaseUrl: "https://agent.minimax.cn/mavis/api/v1/llm/v1",
+      // 静态代码目录：宿主按此间隔调用 catalogRefresh；目录不随上游变，面板不显示手动刷新按钮。
+      modelRefreshIntervalMs: 1800000,
+      manualModelRefreshDisabled: true,
       // 本插件实际请求的全部域名（五张主机表并集，TS 出处逐行见下方地址表）：
       //   推理网关 agent.minimax.cn/.io（transport.ts:44-45）
       //   余额/套餐 api.minimax.cn / api.minimaxi.com（credits.ts:43-44）
@@ -1315,10 +1318,12 @@ export async function forward(req, emit) {
 }
 
 // ---------------------------------------------------------------------------
-// 模型目录（models.ts minimaxCatalogModels 的平移，§3 models 面）
 // ---------------------------------------------------------------------------
-export function models(accountRef) {
-  void accountRef; // 目录归代码、不因账号而异（TS kind.models 恒回同一份静态表）
+// 模型目录（无状态 catalogRefresh：代码常量，每次调用返回完整目录，不落 store）
+// ---------------------------------------------------------------------------
+export async function catalogRefresh(accountRef, opts) {
+  void accountRef; // 目录归代码、不因账号而异
+  void opts;
   return MINIMAX_MODELS.map((m) => ({
     id: m.id,
     displayName: m.display_name,
@@ -1327,9 +1332,10 @@ export function models(accountRef) {
     contextWindow: m.context,
     maxOutputTokens: m.output,
     effortOptions: [...m.effortOptions],
+    modalitiesInput: ["text"],
+    modalitiesOutput: ["text"],
   }));
 }
-
 // ---------------------------------------------------------------------------
 // 设备登录（oauth/device.ts + shared.ts + login.ts 的平移）
 // ---------------------------------------------------------------------------

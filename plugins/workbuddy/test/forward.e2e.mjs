@@ -17,11 +17,6 @@ const ACCOUNT = "wb-forward-acct";
 const LEAK_SECRET = "wb-secret-value-123456";
 const BUSINESS_ENVELOPE = '{"code":11128,"msg":"channel verification failed: 渠道校验未通过"}';
 
-const GLOBAL_CATALOG = [
-  { id: "balanced-model", display_name: "均衡", credits: 0.5, context: 300000, maxOutput: 48000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: [], defaultEffort: "medium", canDisableThinking: null },
-  { id: "deepseek-r1-0528", display_name: "deepseek-r1", credits: null, context: 96000, maxOutput: 8192, vision: false, tools: false, reasoning: false, onlyReasoning: false, efforts: [], canDisableThinking: null },
-  { id: "glm-5.3", display_name: "GLM-5.3", credits: 0.69, context: 1000000, maxOutput: 64000, vision: true, tools: true, reasoning: true, onlyReasoning: true, efforts: ["low", "high", "max"], defaultEffort: "high", canDisableThinking: false },
-];
 
 function seedSession(P, overrides = {}) {
   return {
@@ -41,18 +36,10 @@ function seedSession(P, overrides = {}) {
   };
 }
 
-// CN publishes a fallback table without hydration; global needs its stored catalog hydrated.
+// 宿主注入的目录条目与默认最大输出（插件自己不读目录缓存）
+const HOST_MODEL = { efforts: [], reasoning: true, tools: true };
 function seedStore(P) {
-  const account = { [`session:provider:${ACCOUNT}`]: seedSession(P) };
-  if (P.slot === "global") {
-    account["workbuddy:catalog:global"] = { models: GLOBAL_CATALOG, at: NOW };
-  }
-  return { [ACCOUNT]: account };
-}
-
-async function hydrate(session, P) {
-  const result = await session.call("startup.ensure", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
-  assert.equal(result, "present");
+  return { [ACCOUNT]: { [`session:provider:${ACCOUNT}`]: seedSession(P) } };
 }
 
 function uuidFromDigest(digest) {
@@ -94,13 +81,14 @@ for (const P of PLATFORMS) {
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
-          await hydrate(session, P);
           const res = await session.call(
             "forward",
             {
               ...platformCtx(P, ACCOUNT),
               model: CHAT_MODEL,
               stream: false,
+              catalogMaxOutput: CHAT_MAX,
+              catalogModel: HOST_MODEL,
               messages: [{ role: "user", content: "hi" }],
             },
             { accountId: ACCOUNT },
@@ -181,9 +169,6 @@ for (const P of PLATFORMS) {
     }));
     try {
       const store = seedStore(P);
-      if (P.slot === "cn") {
-        store[ACCOUNT]["workbuddy:catalog:cn"] = { models: [{ id: "glm-5.3", display_name: "GLM-5.3", credits: null, context: 1000000, maxOutput: 8192, vision: true, tools: true, reasoning: true, onlyReasoning: false, efforts: ["low", "high", "max"] }, { id: "deepseek-r1-0528", display_name: "deepseek-r1", credits: null, context: 96000, maxOutput: 8192, vision: false, tools: false, reasoning: false, onlyReasoning: false, efforts: [] }], at: NOW };
-      }
       await withPlugin(
         {
           nowMs: NOW,
@@ -191,7 +176,6 @@ for (const P of PLATFORMS) {
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
-          await hydrate(session, P);
           const first = await session.call(
             "forward",
             {
@@ -201,6 +185,7 @@ for (const P of PLATFORMS) {
               reasoning_effort: "xhigh",
               temperature: 0.3,
               max_tokens: 1234,
+              catalogModel: { efforts: ["low", "high", "max"], reasoning: true, tools: true },
               messages: [
                 { role: "system", content: "You are Claude Code. Follow rules." },
                 { role: "user", content: "hi" },
@@ -226,6 +211,8 @@ for (const P of PLATFORMS) {
               stream: false,
               tools: [{ type: "function", function: { name: "lookup", parameters: { type: "object" } } }],
               tool_choice: "auto",
+              catalogMaxOutput: 8192,
+              catalogModel: { efforts: [], reasoning: false, tools: false },
               messages: [{ role: "user", content: "hi" }],
             },
             { accountId: ACCOUNT },
@@ -288,7 +275,6 @@ for (const P of PLATFORMS) {
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
-          await hydrate(session, P);
           await assert.rejects(
             () =>
               session.call(
@@ -297,6 +283,7 @@ for (const P of PLATFORMS) {
                   ...platformCtx(P, ACCOUNT),
                   model: CHAT_MODEL,
                   stream: false,
+                  catalogMaxOutput: CHAT_MAX,
                   messages: [{ role: "user", content: "hi" }],
                 },
                 { accountId: ACCOUNT },
@@ -338,13 +325,13 @@ for (const P of PLATFORMS) {
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
-          await hydrate(session, P);
           const res = await session.call(
             "forward",
             {
               ...platformCtx(P, ACCOUNT),
               model: CHAT_MODEL,
               stream: false,
+              catalogMaxOutput: CHAT_MAX,
               messages: [{ role: "user", content: "hi" }],
             },
             { accountId: ACCOUNT },
@@ -374,11 +361,11 @@ for (const P of PLATFORMS) {
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
-          await hydrate(session, P);
           const req = {
             ...platformCtx(P, ACCOUNT),
             model: CHAT_MODEL,
             stream: false,
+            catalogMaxOutput: CHAT_MAX,
             messages: [{ role: "user", content: "hi" }],
           };
           const failed500 = await session.call("forward", req, { accountId: ACCOUNT });
@@ -415,7 +402,6 @@ for (const P of PLATFORMS) {
       await withPlugin(
         { nowMs: NOW, store: seedStore(P), config: platformConfig(P, upstream.url) },
         async (session) => {
-          await hydrate(session, P);
           for (const model of ["custom:mine", "custom-local:mine"]) {
             await session.call("forward", { ...platformCtx(P, ACCOUNT), model, stream: false, messages: [{ role: "user", content: "hi" }] }, { accountId: ACCOUNT });
           }

@@ -44,7 +44,7 @@ AGENTFACADE_PLUGIN_TEST_BIN=/path/to/agentfacade-plugin-test npm test
 其它测试用节奏键（生产已有）：`QODER_POLL_TIMEOUT_MS`、`QODER_SKIP_QUEUE_WAIT`、
 `QODER_LEGACY_RETRY_MS`。测试文件包括：
 
-- `test/manifest.e2e.mjs`：manifest、allowlist、能力面、模型目录；
+- `test/manifest.e2e.mjs`：manifest、allowlist、能力面、无状态 `catalogRefresh` 静态模型目录；
 - `test/login.e2e.mjs`：设备登录 `begin → poll → commit`、cfgNumber 默认值；
 - `test/quota.e2e.mjs`：`health` / `quotaProbe` / `credential`、缺失与 401 路径；
 - `test/forward.e2e.mjs`：`forward` 与 `forwardStream`（排队、无额度、错误、脱敏）。

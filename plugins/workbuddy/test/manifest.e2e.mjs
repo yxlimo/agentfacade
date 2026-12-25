@@ -27,9 +27,12 @@ test("manifest/capabilities: 双平台条目数组化，顶层无单值注册面
       })),
     );
     assert.deepEqual(m.configGroups, [{ prefix: "WORKBUDDY_", group: "workbuddy" }]);
-    for (const cap of ["forward", "quota", "credential", "login", "models", "benefits"]) {
+    for (const cap of ["forward", "quota", "credential", "login", "benefits"]) {
       assert.ok(session.plugin.capabilities.includes(cap), `missing capability ${cap}`);
     }
+    const src = fs.readFileSync(new URL("../index.js", import.meta.url), "utf8");
+    assert.equal((src.match(/modelRefreshIntervalMs:\s*172800000/g) ?? []).length, 2);
+    assert.equal((src.match(/manualModelRefreshDisabled:\s*false/g) ?? []).length, 2);
     assert.ok(session.plugin.path.endsWith("plugins/workbuddy"));
   });
 });
@@ -43,9 +46,17 @@ test("standalone repo root: index.js imports no sibling plugin and needs no impl
 
 for (const p of PLATFORMS) {
   const other = otherPlatform(p);
-  test(`models: kind=${p.kind} publishes its own fallback table even when ref carries the other slot`, async () => {
+  test(`catalogRefresh [kind=${p.kind}]: stateless fallback table even when ref carries the other slot`, async () => {
     await withPlugin({ nowMs: NOW }, async (session) => {
-      const models = await session.call("models", { ...platformCtx(p, "wb-acct"), region: other.slot });
+      const models = await session.call("catalogRefresh", { ...platformCtx(p, "wb-acct"), region: other.slot }, { accountId: "wb-acct" });
+      const again = await session.callMulti(
+        "catalogRefresh",
+        [{ ...platformCtx(p, "wb-acct"), region: other.slot }, { force: true }],
+        { accountId: "wb-acct" },
+      );
+      assert.deepEqual(again, models, "stateless hook repeats identically");
+      assert.equal(await session.storeGet("workbuddy:catalog:cn", "wb-acct"), null);
+      assert.equal(await session.storeGet("workbuddy:catalog:global", "wb-acct"), null);
       assert.ok(Array.isArray(models));
       assert.equal(models.length, 16, `${p.kind} fallback table has 16 published models`);
       const ids = models.map((m) => m.id);
