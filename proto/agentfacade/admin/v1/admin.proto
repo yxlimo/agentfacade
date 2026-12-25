@@ -1257,6 +1257,8 @@ message GetUsageSummaryResponse {
   repeated UsageBucket by_agent_name = 8;
   // 按「父会话 + agent 名」分组。agent 名跨项目可能重名，父会话是项目内的。
   repeated UsageBucket by_subagent = 9;
+  // 按主路由模型分组：客户端请求的模型 id（主路由 alias）。
+  repeated UsageBucket by_primary_route = 10;
 }
 
 message UsageBucket {

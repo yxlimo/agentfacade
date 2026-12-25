@@ -8045,9 +8045,11 @@ type GetUsageSummaryResponse struct {
 	// 运行都不同，这一维才是跨运行能比的。
 	ByAgentName []*UsageBucket `protobuf:"bytes,8,rep,name=by_agent_name,json=byAgentName,proto3" json:"by_agent_name,omitempty"`
 	// 按「父会话 + agent 名」分组。agent 名跨项目可能重名，父会话是项目内的。
-	BySubagent    []*UsageBucket `protobuf:"bytes,9,rep,name=by_subagent,json=bySubagent,proto3" json:"by_subagent,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	BySubagent []*UsageBucket `protobuf:"bytes,9,rep,name=by_subagent,json=bySubagent,proto3" json:"by_subagent,omitempty"`
+	// 按主路由模型分组：客户端请求的模型 id（主路由 alias）。
+	ByPrimaryRoute []*UsageBucket `protobuf:"bytes,10,rep,name=by_primary_route,json=byPrimaryRoute,proto3" json:"by_primary_route,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *GetUsageSummaryResponse) Reset() {
@@ -8139,6 +8141,13 @@ func (x *GetUsageSummaryResponse) GetByAgentName() []*UsageBucket {
 func (x *GetUsageSummaryResponse) GetBySubagent() []*UsageBucket {
 	if x != nil {
 		return x.BySubagent
+	}
+	return nil
+}
+
+func (x *GetUsageSummaryResponse) GetByPrimaryRoute() []*UsageBucket {
+	if x != nil {
+		return x.ByPrimaryRoute
 	}
 	return nil
 }
@@ -12331,7 +12340,7 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\x16GetUsageSummaryRequest\x12\x1f\n" +
 	"\vupstream_id\x18\x01 \x01(\tR\n" +
 	"upstreamId\x12\x16\n" +
-	"\x06window\x18\x02 \x01(\tR\x06window\"\xe9\x04\n" +
+	"\x06window\x18\x02 \x01(\tR\x06window\"\xb6\x05\n" +
 	"\x17GetUsageSummaryResponse\x128\n" +
 	"\x05total\x18\x01 \x01(\v2\".agentfacade.admin.v1.UsageSummaryR\x05total\x12B\n" +
 	"\vby_upstream\x18\x02 \x03(\v2!.agentfacade.admin.v1.UsageBucketR\n" +
@@ -12344,7 +12353,9 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\x11by_parent_session\x18\a \x03(\v2!.agentfacade.admin.v1.UsageBucketR\x0fbyParentSession\x12E\n" +
 	"\rby_agent_name\x18\b \x03(\v2!.agentfacade.admin.v1.UsageBucketR\vbyAgentName\x12B\n" +
 	"\vby_subagent\x18\t \x03(\v2!.agentfacade.admin.v1.UsageBucketR\n" +
-	"bySubagent\"]\n" +
+	"bySubagent\x12K\n" +
+	"\x10by_primary_route\x18\n" +
+	" \x03(\v2!.agentfacade.admin.v1.UsageBucketR\x0ebyPrimaryRoute\"]\n" +
 	"\vUsageBucket\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12<\n" +
 	"\asummary\x18\x02 \x01(\v2\".agentfacade.admin.v1.UsageSummaryR\asummary\"\x9a\x01\n" +
@@ -13089,160 +13100,161 @@ var file_agentfacade_admin_v1_admin_proto_depIdxs = []int32{
 	121, // 66: agentfacade.admin.v1.GetUsageSummaryResponse.by_parent_session:type_name -> agentfacade.admin.v1.UsageBucket
 	121, // 67: agentfacade.admin.v1.GetUsageSummaryResponse.by_agent_name:type_name -> agentfacade.admin.v1.UsageBucket
 	121, // 68: agentfacade.admin.v1.GetUsageSummaryResponse.by_subagent:type_name -> agentfacade.admin.v1.UsageBucket
-	118, // 69: agentfacade.admin.v1.UsageBucket.summary:type_name -> agentfacade.admin.v1.UsageSummary
-	123, // 70: agentfacade.admin.v1.ListUsageEventsResponse.events:type_name -> agentfacade.admin.v1.UsageEvent
-	125, // 71: agentfacade.admin.v1.ListUpstreamErrorsResponse.groups:type_name -> agentfacade.admin.v1.UpstreamErrorGroup
-	126, // 72: agentfacade.admin.v1.ListUpstreamErrorsResponse.by_status:type_name -> agentfacade.admin.v1.UpstreamErrorStatusTotal
-	7,   // 73: agentfacade.admin.v1.PublishedModel.unpublished_reason:type_name -> agentfacade.admin.v1.UnpublishedReason
-	131, // 74: agentfacade.admin.v1.PublishedModel.targets:type_name -> agentfacade.admin.v1.PublishedTarget
-	130, // 75: agentfacade.admin.v1.PublishedModel.effective:type_name -> agentfacade.admin.v1.ModelMetadata
-	132, // 76: agentfacade.admin.v1.PublishedModel.schedule_rules:type_name -> agentfacade.admin.v1.ScheduleRule
-	131, // 77: agentfacade.admin.v1.PublishedModel.schedule_fallback:type_name -> agentfacade.admin.v1.PublishedTarget
-	8,   // 78: agentfacade.admin.v1.PublishedTarget.blocker:type_name -> agentfacade.admin.v1.TargetBlocker
-	131, // 79: agentfacade.admin.v1.ScheduleRule.target:type_name -> agentfacade.admin.v1.PublishedTarget
-	129, // 80: agentfacade.admin.v1.ListPublishedModelsResponse.models:type_name -> agentfacade.admin.v1.PublishedModel
-	129, // 81: agentfacade.admin.v1.SavePublishedModelRequest.model:type_name -> agentfacade.admin.v1.PublishedModel
-	9,   // 82: agentfacade.admin.v1.BenefitStatus.checkin_state:type_name -> agentfacade.admin.v1.CheckinState
-	140, // 83: agentfacade.admin.v1.GetBenefitStatusResponse.benefits:type_name -> agentfacade.admin.v1.BenefitStatus
-	145, // 84: agentfacade.admin.v1.CatalogModel.billing:type_name -> agentfacade.admin.v1.ModelBilling
-	146, // 85: agentfacade.admin.v1.ListModelsResponse.models:type_name -> agentfacade.admin.v1.CatalogModel
-	148, // 86: agentfacade.admin.v1.ModelOverride.effort_options:type_name -> agentfacade.admin.v1.EffortList
-	149, // 87: agentfacade.admin.v1.ListModelOverridesResponse.overrides:type_name -> agentfacade.admin.v1.ModelOverride
-	149, // 88: agentfacade.admin.v1.SetModelOverridesRequest.overrides:type_name -> agentfacade.admin.v1.ModelOverride
-	12,  // 89: agentfacade.admin.v1.LoginSession.credential:type_name -> agentfacade.admin.v1.CredentialStatus
-	158, // 90: agentfacade.admin.v1.BeginLoginResponse.session:type_name -> agentfacade.admin.v1.LoginSession
-	158, // 91: agentfacade.admin.v1.GetLoginStatusResponse.session:type_name -> agentfacade.admin.v1.LoginSession
-	54,  // 92: agentfacade.admin.v1.LoginWithPasswordResponse.account:type_name -> agentfacade.admin.v1.Account
-	57,  // 93: agentfacade.admin.v1.LoginWithPasswordResponse.credential:type_name -> agentfacade.admin.v1.Credential
-	57,  // 94: agentfacade.admin.v1.ExchangeLoginCodeResponse.credential:type_name -> agentfacade.admin.v1.Credential
-	57,  // 95: agentfacade.admin.v1.ImportLoginTokenResponse.credential:type_name -> agentfacade.admin.v1.Credential
-	18,  // 96: agentfacade.admin.v1.AdminService.GetSystemStatus:input_type -> agentfacade.admin.v1.GetSystemStatusRequest
-	20,  // 97: agentfacade.admin.v1.AdminService.RestartSystem:input_type -> agentfacade.admin.v1.RestartSystemRequest
-	22,  // 98: agentfacade.admin.v1.AdminService.ListUpstreams:input_type -> agentfacade.admin.v1.ListUpstreamsRequest
-	24,  // 99: agentfacade.admin.v1.AdminService.SetAccountEnabled:input_type -> agentfacade.admin.v1.SetAccountEnabledRequest
-	26,  // 100: agentfacade.admin.v1.AdminService.ListConfig:input_type -> agentfacade.admin.v1.ListConfigRequest
-	29,  // 101: agentfacade.admin.v1.AdminService.SetConfig:input_type -> agentfacade.admin.v1.SetConfigRequest
-	34,  // 102: agentfacade.admin.v1.AdminService.ListWebToolProviders:input_type -> agentfacade.admin.v1.ListWebToolProvidersRequest
-	36,  // 103: agentfacade.admin.v1.AdminService.ListWebToolProviderTemplates:input_type -> agentfacade.admin.v1.ListWebToolProviderTemplatesRequest
-	38,  // 104: agentfacade.admin.v1.AdminService.AddWebToolProvider:input_type -> agentfacade.admin.v1.AddWebToolProviderRequest
-	40,  // 105: agentfacade.admin.v1.AdminService.RemoveWebToolProvider:input_type -> agentfacade.admin.v1.RemoveWebToolProviderRequest
-	42,  // 106: agentfacade.admin.v1.AdminService.SetWebToolProviderState:input_type -> agentfacade.admin.v1.SetWebToolProviderStateRequest
-	44,  // 107: agentfacade.admin.v1.AdminService.SetWebToolProviderOrder:input_type -> agentfacade.admin.v1.SetWebToolProviderOrderRequest
-	46,  // 108: agentfacade.admin.v1.AdminService.TestWebToolProvider:input_type -> agentfacade.admin.v1.TestWebToolProviderRequest
-	48,  // 109: agentfacade.admin.v1.AdminService.GetGatewayAPIKey:input_type -> agentfacade.admin.v1.GetGatewayAPIKeyRequest
-	50,  // 110: agentfacade.admin.v1.AdminService.SetGatewayAPIKey:input_type -> agentfacade.admin.v1.SetGatewayAPIKeyRequest
-	52,  // 111: agentfacade.admin.v1.AdminService.GenerateGatewayAPIKey:input_type -> agentfacade.admin.v1.GenerateGatewayAPIKeyRequest
-	55,  // 112: agentfacade.admin.v1.AdminService.ListAccounts:input_type -> agentfacade.admin.v1.ListAccountsRequest
-	58,  // 113: agentfacade.admin.v1.AdminService.ListCredentials:input_type -> agentfacade.admin.v1.ListCredentialsRequest
-	60,  // 114: agentfacade.admin.v1.AdminService.TestCredential:input_type -> agentfacade.admin.v1.TestCredentialRequest
-	62,  // 115: agentfacade.admin.v1.AdminService.TestAccountInference:input_type -> agentfacade.admin.v1.TestAccountInferenceRequest
-	75,  // 116: agentfacade.admin.v1.AdminService.LogoutAccount:input_type -> agentfacade.admin.v1.LogoutAccountRequest
-	64,  // 117: agentfacade.admin.v1.AdminService.RefreshCredential:input_type -> agentfacade.admin.v1.RefreshCredentialRequest
-	66,  // 118: agentfacade.admin.v1.AdminService.SetProviderKeys:input_type -> agentfacade.admin.v1.SetProviderKeysRequest
-	69,  // 119: agentfacade.admin.v1.AdminService.AddAccount:input_type -> agentfacade.admin.v1.AddAccountRequest
-	71,  // 120: agentfacade.admin.v1.AdminService.UpdateProvider:input_type -> agentfacade.admin.v1.UpdateProviderRequest
-	72,  // 121: agentfacade.admin.v1.AdminService.SetPlatformPolicy:input_type -> agentfacade.admin.v1.SetPlatformPolicyRequest
-	77,  // 122: agentfacade.admin.v1.AdminService.DeleteAccount:input_type -> agentfacade.admin.v1.DeleteAccountRequest
-	68,  // 123: agentfacade.admin.v1.AdminService.ListProviderKinds:input_type -> agentfacade.admin.v1.ListProviderKindsRequest
-	86,  // 124: agentfacade.admin.v1.AdminService.AddPlatform:input_type -> agentfacade.admin.v1.AddPlatformRequest
-	88,  // 125: agentfacade.admin.v1.AdminService.UpdatePlatform:input_type -> agentfacade.admin.v1.UpdatePlatformRequest
-	90,  // 126: agentfacade.admin.v1.AdminService.DeletePlatform:input_type -> agentfacade.admin.v1.DeletePlatformRequest
-	93,  // 127: agentfacade.admin.v1.AdminService.ListMcpServers:input_type -> agentfacade.admin.v1.ListMcpServersRequest
-	95,  // 128: agentfacade.admin.v1.AdminService.AddMcpServer:input_type -> agentfacade.admin.v1.AddMcpServerRequest
-	97,  // 129: agentfacade.admin.v1.AdminService.UpdateMcpServer:input_type -> agentfacade.admin.v1.UpdateMcpServerRequest
-	99,  // 130: agentfacade.admin.v1.AdminService.DeleteMcpServer:input_type -> agentfacade.admin.v1.DeleteMcpServerRequest
-	101, // 131: agentfacade.admin.v1.AdminService.RefreshPlatformModels:input_type -> agentfacade.admin.v1.RefreshPlatformModelsRequest
-	107, // 132: agentfacade.admin.v1.AdminService.ListPlugins:input_type -> agentfacade.admin.v1.ListPluginsRequest
-	109, // 133: agentfacade.admin.v1.AdminService.SetPluginState:input_type -> agentfacade.admin.v1.SetPluginStateRequest
-	111, // 134: agentfacade.admin.v1.AdminService.SetPluginCheckinEnabled:input_type -> agentfacade.admin.v1.SetPluginCheckinEnabledRequest
-	114, // 135: agentfacade.admin.v1.AdminService.ListPlatformKinds:input_type -> agentfacade.admin.v1.ListPlatformKindsRequest
-	150, // 136: agentfacade.admin.v1.AdminService.ListModelOverrides:input_type -> agentfacade.admin.v1.ListModelOverridesRequest
-	152, // 137: agentfacade.admin.v1.AdminService.SetModelOverrides:input_type -> agentfacade.admin.v1.SetModelOverridesRequest
-	154, // 138: agentfacade.admin.v1.AdminService.DeleteModelOverride:input_type -> agentfacade.admin.v1.DeleteModelOverrideRequest
-	116, // 139: agentfacade.admin.v1.AdminService.GetBalance:input_type -> agentfacade.admin.v1.GetBalanceRequest
-	119, // 140: agentfacade.admin.v1.AdminService.GetUsageSummary:input_type -> agentfacade.admin.v1.GetUsageSummaryRequest
-	122, // 141: agentfacade.admin.v1.AdminService.ListUsageEvents:input_type -> agentfacade.admin.v1.ListUsageEventsRequest
-	127, // 142: agentfacade.admin.v1.AdminService.ListUpstreamErrors:input_type -> agentfacade.admin.v1.ListUpstreamErrorsRequest
-	133, // 143: agentfacade.admin.v1.AdminService.ListPublishedModels:input_type -> agentfacade.admin.v1.ListPublishedModelsRequest
-	135, // 144: agentfacade.admin.v1.AdminService.SavePublishedModel:input_type -> agentfacade.admin.v1.SavePublishedModelRequest
-	137, // 145: agentfacade.admin.v1.AdminService.DeletePublishedModel:input_type -> agentfacade.admin.v1.DeletePublishedModelRequest
-	139, // 146: agentfacade.admin.v1.AdminService.GetBenefitStatus:input_type -> agentfacade.admin.v1.GetBenefitStatusRequest
-	142, // 147: agentfacade.admin.v1.AdminService.RunBenefitNow:input_type -> agentfacade.admin.v1.RunBenefitNowRequest
-	144, // 148: agentfacade.admin.v1.AdminService.ListModels:input_type -> agentfacade.admin.v1.ListModelsRequest
-	156, // 149: agentfacade.admin.v1.AdminService.TailLog:input_type -> agentfacade.admin.v1.TailLogRequest
-	159, // 150: agentfacade.admin.v1.AdminService.BeginLogin:input_type -> agentfacade.admin.v1.BeginLoginRequest
-	161, // 151: agentfacade.admin.v1.AdminService.GetLoginStatus:input_type -> agentfacade.admin.v1.GetLoginStatusRequest
-	163, // 152: agentfacade.admin.v1.AdminService.CancelLogin:input_type -> agentfacade.admin.v1.CancelLoginRequest
-	165, // 153: agentfacade.admin.v1.AdminService.LoginWithPassword:input_type -> agentfacade.admin.v1.LoginWithPasswordRequest
-	167, // 154: agentfacade.admin.v1.AdminService.ExchangeLoginCode:input_type -> agentfacade.admin.v1.ExchangeLoginCodeRequest
-	169, // 155: agentfacade.admin.v1.AdminService.ImportLoginToken:input_type -> agentfacade.admin.v1.ImportLoginTokenRequest
-	171, // 156: agentfacade.admin.v1.AdminService.InvokePluginAction:input_type -> agentfacade.admin.v1.InvokePluginActionRequest
-	19,  // 157: agentfacade.admin.v1.AdminService.GetSystemStatus:output_type -> agentfacade.admin.v1.GetSystemStatusResponse
-	21,  // 158: agentfacade.admin.v1.AdminService.RestartSystem:output_type -> agentfacade.admin.v1.RestartSystemResponse
-	23,  // 159: agentfacade.admin.v1.AdminService.ListUpstreams:output_type -> agentfacade.admin.v1.ListUpstreamsResponse
-	25,  // 160: agentfacade.admin.v1.AdminService.SetAccountEnabled:output_type -> agentfacade.admin.v1.SetAccountEnabledResponse
-	28,  // 161: agentfacade.admin.v1.AdminService.ListConfig:output_type -> agentfacade.admin.v1.ListConfigResponse
-	30,  // 162: agentfacade.admin.v1.AdminService.SetConfig:output_type -> agentfacade.admin.v1.SetConfigResponse
-	35,  // 163: agentfacade.admin.v1.AdminService.ListWebToolProviders:output_type -> agentfacade.admin.v1.ListWebToolProvidersResponse
-	37,  // 164: agentfacade.admin.v1.AdminService.ListWebToolProviderTemplates:output_type -> agentfacade.admin.v1.ListWebToolProviderTemplatesResponse
-	39,  // 165: agentfacade.admin.v1.AdminService.AddWebToolProvider:output_type -> agentfacade.admin.v1.AddWebToolProviderResponse
-	41,  // 166: agentfacade.admin.v1.AdminService.RemoveWebToolProvider:output_type -> agentfacade.admin.v1.RemoveWebToolProviderResponse
-	43,  // 167: agentfacade.admin.v1.AdminService.SetWebToolProviderState:output_type -> agentfacade.admin.v1.SetWebToolProviderStateResponse
-	45,  // 168: agentfacade.admin.v1.AdminService.SetWebToolProviderOrder:output_type -> agentfacade.admin.v1.SetWebToolProviderOrderResponse
-	47,  // 169: agentfacade.admin.v1.AdminService.TestWebToolProvider:output_type -> agentfacade.admin.v1.TestWebToolProviderResponse
-	49,  // 170: agentfacade.admin.v1.AdminService.GetGatewayAPIKey:output_type -> agentfacade.admin.v1.GetGatewayAPIKeyResponse
-	51,  // 171: agentfacade.admin.v1.AdminService.SetGatewayAPIKey:output_type -> agentfacade.admin.v1.SetGatewayAPIKeyResponse
-	53,  // 172: agentfacade.admin.v1.AdminService.GenerateGatewayAPIKey:output_type -> agentfacade.admin.v1.GenerateGatewayAPIKeyResponse
-	56,  // 173: agentfacade.admin.v1.AdminService.ListAccounts:output_type -> agentfacade.admin.v1.ListAccountsResponse
-	59,  // 174: agentfacade.admin.v1.AdminService.ListCredentials:output_type -> agentfacade.admin.v1.ListCredentialsResponse
-	61,  // 175: agentfacade.admin.v1.AdminService.TestCredential:output_type -> agentfacade.admin.v1.TestCredentialResponse
-	63,  // 176: agentfacade.admin.v1.AdminService.TestAccountInference:output_type -> agentfacade.admin.v1.TestAccountInferenceResponse
-	76,  // 177: agentfacade.admin.v1.AdminService.LogoutAccount:output_type -> agentfacade.admin.v1.LogoutAccountResponse
-	65,  // 178: agentfacade.admin.v1.AdminService.RefreshCredential:output_type -> agentfacade.admin.v1.RefreshCredentialResponse
-	67,  // 179: agentfacade.admin.v1.AdminService.SetProviderKeys:output_type -> agentfacade.admin.v1.SetProviderKeysResponse
-	70,  // 180: agentfacade.admin.v1.AdminService.AddAccount:output_type -> agentfacade.admin.v1.AddAccountResponse
-	74,  // 181: agentfacade.admin.v1.AdminService.UpdateProvider:output_type -> agentfacade.admin.v1.UpdateProviderResponse
-	73,  // 182: agentfacade.admin.v1.AdminService.SetPlatformPolicy:output_type -> agentfacade.admin.v1.SetPlatformPolicyResponse
-	78,  // 183: agentfacade.admin.v1.AdminService.DeleteAccount:output_type -> agentfacade.admin.v1.DeleteAccountResponse
-	81,  // 184: agentfacade.admin.v1.AdminService.ListProviderKinds:output_type -> agentfacade.admin.v1.ListProviderKindsResponse
-	87,  // 185: agentfacade.admin.v1.AdminService.AddPlatform:output_type -> agentfacade.admin.v1.AddPlatformResponse
-	89,  // 186: agentfacade.admin.v1.AdminService.UpdatePlatform:output_type -> agentfacade.admin.v1.UpdatePlatformResponse
-	91,  // 187: agentfacade.admin.v1.AdminService.DeletePlatform:output_type -> agentfacade.admin.v1.DeletePlatformResponse
-	94,  // 188: agentfacade.admin.v1.AdminService.ListMcpServers:output_type -> agentfacade.admin.v1.ListMcpServersResponse
-	96,  // 189: agentfacade.admin.v1.AdminService.AddMcpServer:output_type -> agentfacade.admin.v1.AddMcpServerResponse
-	98,  // 190: agentfacade.admin.v1.AdminService.UpdateMcpServer:output_type -> agentfacade.admin.v1.UpdateMcpServerResponse
-	100, // 191: agentfacade.admin.v1.AdminService.DeleteMcpServer:output_type -> agentfacade.admin.v1.DeleteMcpServerResponse
-	102, // 192: agentfacade.admin.v1.AdminService.RefreshPlatformModels:output_type -> agentfacade.admin.v1.RefreshPlatformModelsResponse
-	108, // 193: agentfacade.admin.v1.AdminService.ListPlugins:output_type -> agentfacade.admin.v1.ListPluginsResponse
-	110, // 194: agentfacade.admin.v1.AdminService.SetPluginState:output_type -> agentfacade.admin.v1.SetPluginStateResponse
-	112, // 195: agentfacade.admin.v1.AdminService.SetPluginCheckinEnabled:output_type -> agentfacade.admin.v1.SetPluginCheckinEnabledResponse
-	115, // 196: agentfacade.admin.v1.AdminService.ListPlatformKinds:output_type -> agentfacade.admin.v1.ListPlatformKindsResponse
-	151, // 197: agentfacade.admin.v1.AdminService.ListModelOverrides:output_type -> agentfacade.admin.v1.ListModelOverridesResponse
-	153, // 198: agentfacade.admin.v1.AdminService.SetModelOverrides:output_type -> agentfacade.admin.v1.SetModelOverridesResponse
-	155, // 199: agentfacade.admin.v1.AdminService.DeleteModelOverride:output_type -> agentfacade.admin.v1.DeleteModelOverrideResponse
-	117, // 200: agentfacade.admin.v1.AdminService.GetBalance:output_type -> agentfacade.admin.v1.GetBalanceResponse
-	120, // 201: agentfacade.admin.v1.AdminService.GetUsageSummary:output_type -> agentfacade.admin.v1.GetUsageSummaryResponse
-	124, // 202: agentfacade.admin.v1.AdminService.ListUsageEvents:output_type -> agentfacade.admin.v1.ListUsageEventsResponse
-	128, // 203: agentfacade.admin.v1.AdminService.ListUpstreamErrors:output_type -> agentfacade.admin.v1.ListUpstreamErrorsResponse
-	134, // 204: agentfacade.admin.v1.AdminService.ListPublishedModels:output_type -> agentfacade.admin.v1.ListPublishedModelsResponse
-	136, // 205: agentfacade.admin.v1.AdminService.SavePublishedModel:output_type -> agentfacade.admin.v1.SavePublishedModelResponse
-	138, // 206: agentfacade.admin.v1.AdminService.DeletePublishedModel:output_type -> agentfacade.admin.v1.DeletePublishedModelResponse
-	141, // 207: agentfacade.admin.v1.AdminService.GetBenefitStatus:output_type -> agentfacade.admin.v1.GetBenefitStatusResponse
-	143, // 208: agentfacade.admin.v1.AdminService.RunBenefitNow:output_type -> agentfacade.admin.v1.RunBenefitNowResponse
-	147, // 209: agentfacade.admin.v1.AdminService.ListModels:output_type -> agentfacade.admin.v1.ListModelsResponse
-	157, // 210: agentfacade.admin.v1.AdminService.TailLog:output_type -> agentfacade.admin.v1.TailLogResponse
-	160, // 211: agentfacade.admin.v1.AdminService.BeginLogin:output_type -> agentfacade.admin.v1.BeginLoginResponse
-	162, // 212: agentfacade.admin.v1.AdminService.GetLoginStatus:output_type -> agentfacade.admin.v1.GetLoginStatusResponse
-	164, // 213: agentfacade.admin.v1.AdminService.CancelLogin:output_type -> agentfacade.admin.v1.CancelLoginResponse
-	166, // 214: agentfacade.admin.v1.AdminService.LoginWithPassword:output_type -> agentfacade.admin.v1.LoginWithPasswordResponse
-	168, // 215: agentfacade.admin.v1.AdminService.ExchangeLoginCode:output_type -> agentfacade.admin.v1.ExchangeLoginCodeResponse
-	170, // 216: agentfacade.admin.v1.AdminService.ImportLoginToken:output_type -> agentfacade.admin.v1.ImportLoginTokenResponse
-	172, // 217: agentfacade.admin.v1.AdminService.InvokePluginAction:output_type -> agentfacade.admin.v1.InvokePluginActionResponse
-	157, // [157:218] is the sub-list for method output_type
-	96,  // [96:157] is the sub-list for method input_type
-	96,  // [96:96] is the sub-list for extension type_name
-	96,  // [96:96] is the sub-list for extension extendee
-	0,   // [0:96] is the sub-list for field type_name
+	121, // 69: agentfacade.admin.v1.GetUsageSummaryResponse.by_primary_route:type_name -> agentfacade.admin.v1.UsageBucket
+	118, // 70: agentfacade.admin.v1.UsageBucket.summary:type_name -> agentfacade.admin.v1.UsageSummary
+	123, // 71: agentfacade.admin.v1.ListUsageEventsResponse.events:type_name -> agentfacade.admin.v1.UsageEvent
+	125, // 72: agentfacade.admin.v1.ListUpstreamErrorsResponse.groups:type_name -> agentfacade.admin.v1.UpstreamErrorGroup
+	126, // 73: agentfacade.admin.v1.ListUpstreamErrorsResponse.by_status:type_name -> agentfacade.admin.v1.UpstreamErrorStatusTotal
+	7,   // 74: agentfacade.admin.v1.PublishedModel.unpublished_reason:type_name -> agentfacade.admin.v1.UnpublishedReason
+	131, // 75: agentfacade.admin.v1.PublishedModel.targets:type_name -> agentfacade.admin.v1.PublishedTarget
+	130, // 76: agentfacade.admin.v1.PublishedModel.effective:type_name -> agentfacade.admin.v1.ModelMetadata
+	132, // 77: agentfacade.admin.v1.PublishedModel.schedule_rules:type_name -> agentfacade.admin.v1.ScheduleRule
+	131, // 78: agentfacade.admin.v1.PublishedModel.schedule_fallback:type_name -> agentfacade.admin.v1.PublishedTarget
+	8,   // 79: agentfacade.admin.v1.PublishedTarget.blocker:type_name -> agentfacade.admin.v1.TargetBlocker
+	131, // 80: agentfacade.admin.v1.ScheduleRule.target:type_name -> agentfacade.admin.v1.PublishedTarget
+	129, // 81: agentfacade.admin.v1.ListPublishedModelsResponse.models:type_name -> agentfacade.admin.v1.PublishedModel
+	129, // 82: agentfacade.admin.v1.SavePublishedModelRequest.model:type_name -> agentfacade.admin.v1.PublishedModel
+	9,   // 83: agentfacade.admin.v1.BenefitStatus.checkin_state:type_name -> agentfacade.admin.v1.CheckinState
+	140, // 84: agentfacade.admin.v1.GetBenefitStatusResponse.benefits:type_name -> agentfacade.admin.v1.BenefitStatus
+	145, // 85: agentfacade.admin.v1.CatalogModel.billing:type_name -> agentfacade.admin.v1.ModelBilling
+	146, // 86: agentfacade.admin.v1.ListModelsResponse.models:type_name -> agentfacade.admin.v1.CatalogModel
+	148, // 87: agentfacade.admin.v1.ModelOverride.effort_options:type_name -> agentfacade.admin.v1.EffortList
+	149, // 88: agentfacade.admin.v1.ListModelOverridesResponse.overrides:type_name -> agentfacade.admin.v1.ModelOverride
+	149, // 89: agentfacade.admin.v1.SetModelOverridesRequest.overrides:type_name -> agentfacade.admin.v1.ModelOverride
+	12,  // 90: agentfacade.admin.v1.LoginSession.credential:type_name -> agentfacade.admin.v1.CredentialStatus
+	158, // 91: agentfacade.admin.v1.BeginLoginResponse.session:type_name -> agentfacade.admin.v1.LoginSession
+	158, // 92: agentfacade.admin.v1.GetLoginStatusResponse.session:type_name -> agentfacade.admin.v1.LoginSession
+	54,  // 93: agentfacade.admin.v1.LoginWithPasswordResponse.account:type_name -> agentfacade.admin.v1.Account
+	57,  // 94: agentfacade.admin.v1.LoginWithPasswordResponse.credential:type_name -> agentfacade.admin.v1.Credential
+	57,  // 95: agentfacade.admin.v1.ExchangeLoginCodeResponse.credential:type_name -> agentfacade.admin.v1.Credential
+	57,  // 96: agentfacade.admin.v1.ImportLoginTokenResponse.credential:type_name -> agentfacade.admin.v1.Credential
+	18,  // 97: agentfacade.admin.v1.AdminService.GetSystemStatus:input_type -> agentfacade.admin.v1.GetSystemStatusRequest
+	20,  // 98: agentfacade.admin.v1.AdminService.RestartSystem:input_type -> agentfacade.admin.v1.RestartSystemRequest
+	22,  // 99: agentfacade.admin.v1.AdminService.ListUpstreams:input_type -> agentfacade.admin.v1.ListUpstreamsRequest
+	24,  // 100: agentfacade.admin.v1.AdminService.SetAccountEnabled:input_type -> agentfacade.admin.v1.SetAccountEnabledRequest
+	26,  // 101: agentfacade.admin.v1.AdminService.ListConfig:input_type -> agentfacade.admin.v1.ListConfigRequest
+	29,  // 102: agentfacade.admin.v1.AdminService.SetConfig:input_type -> agentfacade.admin.v1.SetConfigRequest
+	34,  // 103: agentfacade.admin.v1.AdminService.ListWebToolProviders:input_type -> agentfacade.admin.v1.ListWebToolProvidersRequest
+	36,  // 104: agentfacade.admin.v1.AdminService.ListWebToolProviderTemplates:input_type -> agentfacade.admin.v1.ListWebToolProviderTemplatesRequest
+	38,  // 105: agentfacade.admin.v1.AdminService.AddWebToolProvider:input_type -> agentfacade.admin.v1.AddWebToolProviderRequest
+	40,  // 106: agentfacade.admin.v1.AdminService.RemoveWebToolProvider:input_type -> agentfacade.admin.v1.RemoveWebToolProviderRequest
+	42,  // 107: agentfacade.admin.v1.AdminService.SetWebToolProviderState:input_type -> agentfacade.admin.v1.SetWebToolProviderStateRequest
+	44,  // 108: agentfacade.admin.v1.AdminService.SetWebToolProviderOrder:input_type -> agentfacade.admin.v1.SetWebToolProviderOrderRequest
+	46,  // 109: agentfacade.admin.v1.AdminService.TestWebToolProvider:input_type -> agentfacade.admin.v1.TestWebToolProviderRequest
+	48,  // 110: agentfacade.admin.v1.AdminService.GetGatewayAPIKey:input_type -> agentfacade.admin.v1.GetGatewayAPIKeyRequest
+	50,  // 111: agentfacade.admin.v1.AdminService.SetGatewayAPIKey:input_type -> agentfacade.admin.v1.SetGatewayAPIKeyRequest
+	52,  // 112: agentfacade.admin.v1.AdminService.GenerateGatewayAPIKey:input_type -> agentfacade.admin.v1.GenerateGatewayAPIKeyRequest
+	55,  // 113: agentfacade.admin.v1.AdminService.ListAccounts:input_type -> agentfacade.admin.v1.ListAccountsRequest
+	58,  // 114: agentfacade.admin.v1.AdminService.ListCredentials:input_type -> agentfacade.admin.v1.ListCredentialsRequest
+	60,  // 115: agentfacade.admin.v1.AdminService.TestCredential:input_type -> agentfacade.admin.v1.TestCredentialRequest
+	62,  // 116: agentfacade.admin.v1.AdminService.TestAccountInference:input_type -> agentfacade.admin.v1.TestAccountInferenceRequest
+	75,  // 117: agentfacade.admin.v1.AdminService.LogoutAccount:input_type -> agentfacade.admin.v1.LogoutAccountRequest
+	64,  // 118: agentfacade.admin.v1.AdminService.RefreshCredential:input_type -> agentfacade.admin.v1.RefreshCredentialRequest
+	66,  // 119: agentfacade.admin.v1.AdminService.SetProviderKeys:input_type -> agentfacade.admin.v1.SetProviderKeysRequest
+	69,  // 120: agentfacade.admin.v1.AdminService.AddAccount:input_type -> agentfacade.admin.v1.AddAccountRequest
+	71,  // 121: agentfacade.admin.v1.AdminService.UpdateProvider:input_type -> agentfacade.admin.v1.UpdateProviderRequest
+	72,  // 122: agentfacade.admin.v1.AdminService.SetPlatformPolicy:input_type -> agentfacade.admin.v1.SetPlatformPolicyRequest
+	77,  // 123: agentfacade.admin.v1.AdminService.DeleteAccount:input_type -> agentfacade.admin.v1.DeleteAccountRequest
+	68,  // 124: agentfacade.admin.v1.AdminService.ListProviderKinds:input_type -> agentfacade.admin.v1.ListProviderKindsRequest
+	86,  // 125: agentfacade.admin.v1.AdminService.AddPlatform:input_type -> agentfacade.admin.v1.AddPlatformRequest
+	88,  // 126: agentfacade.admin.v1.AdminService.UpdatePlatform:input_type -> agentfacade.admin.v1.UpdatePlatformRequest
+	90,  // 127: agentfacade.admin.v1.AdminService.DeletePlatform:input_type -> agentfacade.admin.v1.DeletePlatformRequest
+	93,  // 128: agentfacade.admin.v1.AdminService.ListMcpServers:input_type -> agentfacade.admin.v1.ListMcpServersRequest
+	95,  // 129: agentfacade.admin.v1.AdminService.AddMcpServer:input_type -> agentfacade.admin.v1.AddMcpServerRequest
+	97,  // 130: agentfacade.admin.v1.AdminService.UpdateMcpServer:input_type -> agentfacade.admin.v1.UpdateMcpServerRequest
+	99,  // 131: agentfacade.admin.v1.AdminService.DeleteMcpServer:input_type -> agentfacade.admin.v1.DeleteMcpServerRequest
+	101, // 132: agentfacade.admin.v1.AdminService.RefreshPlatformModels:input_type -> agentfacade.admin.v1.RefreshPlatformModelsRequest
+	107, // 133: agentfacade.admin.v1.AdminService.ListPlugins:input_type -> agentfacade.admin.v1.ListPluginsRequest
+	109, // 134: agentfacade.admin.v1.AdminService.SetPluginState:input_type -> agentfacade.admin.v1.SetPluginStateRequest
+	111, // 135: agentfacade.admin.v1.AdminService.SetPluginCheckinEnabled:input_type -> agentfacade.admin.v1.SetPluginCheckinEnabledRequest
+	114, // 136: agentfacade.admin.v1.AdminService.ListPlatformKinds:input_type -> agentfacade.admin.v1.ListPlatformKindsRequest
+	150, // 137: agentfacade.admin.v1.AdminService.ListModelOverrides:input_type -> agentfacade.admin.v1.ListModelOverridesRequest
+	152, // 138: agentfacade.admin.v1.AdminService.SetModelOverrides:input_type -> agentfacade.admin.v1.SetModelOverridesRequest
+	154, // 139: agentfacade.admin.v1.AdminService.DeleteModelOverride:input_type -> agentfacade.admin.v1.DeleteModelOverrideRequest
+	116, // 140: agentfacade.admin.v1.AdminService.GetBalance:input_type -> agentfacade.admin.v1.GetBalanceRequest
+	119, // 141: agentfacade.admin.v1.AdminService.GetUsageSummary:input_type -> agentfacade.admin.v1.GetUsageSummaryRequest
+	122, // 142: agentfacade.admin.v1.AdminService.ListUsageEvents:input_type -> agentfacade.admin.v1.ListUsageEventsRequest
+	127, // 143: agentfacade.admin.v1.AdminService.ListUpstreamErrors:input_type -> agentfacade.admin.v1.ListUpstreamErrorsRequest
+	133, // 144: agentfacade.admin.v1.AdminService.ListPublishedModels:input_type -> agentfacade.admin.v1.ListPublishedModelsRequest
+	135, // 145: agentfacade.admin.v1.AdminService.SavePublishedModel:input_type -> agentfacade.admin.v1.SavePublishedModelRequest
+	137, // 146: agentfacade.admin.v1.AdminService.DeletePublishedModel:input_type -> agentfacade.admin.v1.DeletePublishedModelRequest
+	139, // 147: agentfacade.admin.v1.AdminService.GetBenefitStatus:input_type -> agentfacade.admin.v1.GetBenefitStatusRequest
+	142, // 148: agentfacade.admin.v1.AdminService.RunBenefitNow:input_type -> agentfacade.admin.v1.RunBenefitNowRequest
+	144, // 149: agentfacade.admin.v1.AdminService.ListModels:input_type -> agentfacade.admin.v1.ListModelsRequest
+	156, // 150: agentfacade.admin.v1.AdminService.TailLog:input_type -> agentfacade.admin.v1.TailLogRequest
+	159, // 151: agentfacade.admin.v1.AdminService.BeginLogin:input_type -> agentfacade.admin.v1.BeginLoginRequest
+	161, // 152: agentfacade.admin.v1.AdminService.GetLoginStatus:input_type -> agentfacade.admin.v1.GetLoginStatusRequest
+	163, // 153: agentfacade.admin.v1.AdminService.CancelLogin:input_type -> agentfacade.admin.v1.CancelLoginRequest
+	165, // 154: agentfacade.admin.v1.AdminService.LoginWithPassword:input_type -> agentfacade.admin.v1.LoginWithPasswordRequest
+	167, // 155: agentfacade.admin.v1.AdminService.ExchangeLoginCode:input_type -> agentfacade.admin.v1.ExchangeLoginCodeRequest
+	169, // 156: agentfacade.admin.v1.AdminService.ImportLoginToken:input_type -> agentfacade.admin.v1.ImportLoginTokenRequest
+	171, // 157: agentfacade.admin.v1.AdminService.InvokePluginAction:input_type -> agentfacade.admin.v1.InvokePluginActionRequest
+	19,  // 158: agentfacade.admin.v1.AdminService.GetSystemStatus:output_type -> agentfacade.admin.v1.GetSystemStatusResponse
+	21,  // 159: agentfacade.admin.v1.AdminService.RestartSystem:output_type -> agentfacade.admin.v1.RestartSystemResponse
+	23,  // 160: agentfacade.admin.v1.AdminService.ListUpstreams:output_type -> agentfacade.admin.v1.ListUpstreamsResponse
+	25,  // 161: agentfacade.admin.v1.AdminService.SetAccountEnabled:output_type -> agentfacade.admin.v1.SetAccountEnabledResponse
+	28,  // 162: agentfacade.admin.v1.AdminService.ListConfig:output_type -> agentfacade.admin.v1.ListConfigResponse
+	30,  // 163: agentfacade.admin.v1.AdminService.SetConfig:output_type -> agentfacade.admin.v1.SetConfigResponse
+	35,  // 164: agentfacade.admin.v1.AdminService.ListWebToolProviders:output_type -> agentfacade.admin.v1.ListWebToolProvidersResponse
+	37,  // 165: agentfacade.admin.v1.AdminService.ListWebToolProviderTemplates:output_type -> agentfacade.admin.v1.ListWebToolProviderTemplatesResponse
+	39,  // 166: agentfacade.admin.v1.AdminService.AddWebToolProvider:output_type -> agentfacade.admin.v1.AddWebToolProviderResponse
+	41,  // 167: agentfacade.admin.v1.AdminService.RemoveWebToolProvider:output_type -> agentfacade.admin.v1.RemoveWebToolProviderResponse
+	43,  // 168: agentfacade.admin.v1.AdminService.SetWebToolProviderState:output_type -> agentfacade.admin.v1.SetWebToolProviderStateResponse
+	45,  // 169: agentfacade.admin.v1.AdminService.SetWebToolProviderOrder:output_type -> agentfacade.admin.v1.SetWebToolProviderOrderResponse
+	47,  // 170: agentfacade.admin.v1.AdminService.TestWebToolProvider:output_type -> agentfacade.admin.v1.TestWebToolProviderResponse
+	49,  // 171: agentfacade.admin.v1.AdminService.GetGatewayAPIKey:output_type -> agentfacade.admin.v1.GetGatewayAPIKeyResponse
+	51,  // 172: agentfacade.admin.v1.AdminService.SetGatewayAPIKey:output_type -> agentfacade.admin.v1.SetGatewayAPIKeyResponse
+	53,  // 173: agentfacade.admin.v1.AdminService.GenerateGatewayAPIKey:output_type -> agentfacade.admin.v1.GenerateGatewayAPIKeyResponse
+	56,  // 174: agentfacade.admin.v1.AdminService.ListAccounts:output_type -> agentfacade.admin.v1.ListAccountsResponse
+	59,  // 175: agentfacade.admin.v1.AdminService.ListCredentials:output_type -> agentfacade.admin.v1.ListCredentialsResponse
+	61,  // 176: agentfacade.admin.v1.AdminService.TestCredential:output_type -> agentfacade.admin.v1.TestCredentialResponse
+	63,  // 177: agentfacade.admin.v1.AdminService.TestAccountInference:output_type -> agentfacade.admin.v1.TestAccountInferenceResponse
+	76,  // 178: agentfacade.admin.v1.AdminService.LogoutAccount:output_type -> agentfacade.admin.v1.LogoutAccountResponse
+	65,  // 179: agentfacade.admin.v1.AdminService.RefreshCredential:output_type -> agentfacade.admin.v1.RefreshCredentialResponse
+	67,  // 180: agentfacade.admin.v1.AdminService.SetProviderKeys:output_type -> agentfacade.admin.v1.SetProviderKeysResponse
+	70,  // 181: agentfacade.admin.v1.AdminService.AddAccount:output_type -> agentfacade.admin.v1.AddAccountResponse
+	74,  // 182: agentfacade.admin.v1.AdminService.UpdateProvider:output_type -> agentfacade.admin.v1.UpdateProviderResponse
+	73,  // 183: agentfacade.admin.v1.AdminService.SetPlatformPolicy:output_type -> agentfacade.admin.v1.SetPlatformPolicyResponse
+	78,  // 184: agentfacade.admin.v1.AdminService.DeleteAccount:output_type -> agentfacade.admin.v1.DeleteAccountResponse
+	81,  // 185: agentfacade.admin.v1.AdminService.ListProviderKinds:output_type -> agentfacade.admin.v1.ListProviderKindsResponse
+	87,  // 186: agentfacade.admin.v1.AdminService.AddPlatform:output_type -> agentfacade.admin.v1.AddPlatformResponse
+	89,  // 187: agentfacade.admin.v1.AdminService.UpdatePlatform:output_type -> agentfacade.admin.v1.UpdatePlatformResponse
+	91,  // 188: agentfacade.admin.v1.AdminService.DeletePlatform:output_type -> agentfacade.admin.v1.DeletePlatformResponse
+	94,  // 189: agentfacade.admin.v1.AdminService.ListMcpServers:output_type -> agentfacade.admin.v1.ListMcpServersResponse
+	96,  // 190: agentfacade.admin.v1.AdminService.AddMcpServer:output_type -> agentfacade.admin.v1.AddMcpServerResponse
+	98,  // 191: agentfacade.admin.v1.AdminService.UpdateMcpServer:output_type -> agentfacade.admin.v1.UpdateMcpServerResponse
+	100, // 192: agentfacade.admin.v1.AdminService.DeleteMcpServer:output_type -> agentfacade.admin.v1.DeleteMcpServerResponse
+	102, // 193: agentfacade.admin.v1.AdminService.RefreshPlatformModels:output_type -> agentfacade.admin.v1.RefreshPlatformModelsResponse
+	108, // 194: agentfacade.admin.v1.AdminService.ListPlugins:output_type -> agentfacade.admin.v1.ListPluginsResponse
+	110, // 195: agentfacade.admin.v1.AdminService.SetPluginState:output_type -> agentfacade.admin.v1.SetPluginStateResponse
+	112, // 196: agentfacade.admin.v1.AdminService.SetPluginCheckinEnabled:output_type -> agentfacade.admin.v1.SetPluginCheckinEnabledResponse
+	115, // 197: agentfacade.admin.v1.AdminService.ListPlatformKinds:output_type -> agentfacade.admin.v1.ListPlatformKindsResponse
+	151, // 198: agentfacade.admin.v1.AdminService.ListModelOverrides:output_type -> agentfacade.admin.v1.ListModelOverridesResponse
+	153, // 199: agentfacade.admin.v1.AdminService.SetModelOverrides:output_type -> agentfacade.admin.v1.SetModelOverridesResponse
+	155, // 200: agentfacade.admin.v1.AdminService.DeleteModelOverride:output_type -> agentfacade.admin.v1.DeleteModelOverrideResponse
+	117, // 201: agentfacade.admin.v1.AdminService.GetBalance:output_type -> agentfacade.admin.v1.GetBalanceResponse
+	120, // 202: agentfacade.admin.v1.AdminService.GetUsageSummary:output_type -> agentfacade.admin.v1.GetUsageSummaryResponse
+	124, // 203: agentfacade.admin.v1.AdminService.ListUsageEvents:output_type -> agentfacade.admin.v1.ListUsageEventsResponse
+	128, // 204: agentfacade.admin.v1.AdminService.ListUpstreamErrors:output_type -> agentfacade.admin.v1.ListUpstreamErrorsResponse
+	134, // 205: agentfacade.admin.v1.AdminService.ListPublishedModels:output_type -> agentfacade.admin.v1.ListPublishedModelsResponse
+	136, // 206: agentfacade.admin.v1.AdminService.SavePublishedModel:output_type -> agentfacade.admin.v1.SavePublishedModelResponse
+	138, // 207: agentfacade.admin.v1.AdminService.DeletePublishedModel:output_type -> agentfacade.admin.v1.DeletePublishedModelResponse
+	141, // 208: agentfacade.admin.v1.AdminService.GetBenefitStatus:output_type -> agentfacade.admin.v1.GetBenefitStatusResponse
+	143, // 209: agentfacade.admin.v1.AdminService.RunBenefitNow:output_type -> agentfacade.admin.v1.RunBenefitNowResponse
+	147, // 210: agentfacade.admin.v1.AdminService.ListModels:output_type -> agentfacade.admin.v1.ListModelsResponse
+	157, // 211: agentfacade.admin.v1.AdminService.TailLog:output_type -> agentfacade.admin.v1.TailLogResponse
+	160, // 212: agentfacade.admin.v1.AdminService.BeginLogin:output_type -> agentfacade.admin.v1.BeginLoginResponse
+	162, // 213: agentfacade.admin.v1.AdminService.GetLoginStatus:output_type -> agentfacade.admin.v1.GetLoginStatusResponse
+	164, // 214: agentfacade.admin.v1.AdminService.CancelLogin:output_type -> agentfacade.admin.v1.CancelLoginResponse
+	166, // 215: agentfacade.admin.v1.AdminService.LoginWithPassword:output_type -> agentfacade.admin.v1.LoginWithPasswordResponse
+	168, // 216: agentfacade.admin.v1.AdminService.ExchangeLoginCode:output_type -> agentfacade.admin.v1.ExchangeLoginCodeResponse
+	170, // 217: agentfacade.admin.v1.AdminService.ImportLoginToken:output_type -> agentfacade.admin.v1.ImportLoginTokenResponse
+	172, // 218: agentfacade.admin.v1.AdminService.InvokePluginAction:output_type -> agentfacade.admin.v1.InvokePluginActionResponse
+	158, // [158:219] is the sub-list for method output_type
+	97,  // [97:158] is the sub-list for method input_type
+	97,  // [97:97] is the sub-list for extension type_name
+	97,  // [97:97] is the sub-list for extension extendee
+	0,   // [0:97] is the sub-list for field type_name
 }
 
 func init() { file_agentfacade_admin_v1_admin_proto_init() }
