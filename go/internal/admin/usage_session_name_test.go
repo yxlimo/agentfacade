@@ -30,8 +30,7 @@ func bucketKeys(buckets []*adminv1.UsageBucket) []string {
 
 // TestGetUsageSummarySessionLabelsUseSessionName pins the session-name
 // replacement for the retired harness dimension: session, root-session and
-// subagent buckets display the stored session_name (or recorded session
-// title) and fall back to the session id, never to agent_name
+// subagent buckets display the subagent role and fall back to the session id, never to agent_name
 func TestGetUsageSummarySessionLabelsUseSessionName(t *testing.T) {
 	st := newUsageTestStore(t)
 	ctx := context.Background()
@@ -97,11 +96,14 @@ func TestGetUsageSummarySessionLabelsUseSessionName(t *testing.T) {
 	if len(sub) != 2 {
 		t.Fatalf("by_subagent = %v, want the two parent-tagged child sessions", bucketKeys(sub))
 	}
-	if got := bucketByKey(sub, "子任务标题"); got == nil || got.GetSummary().GetPromptTokens() != 20 {
-		t.Fatalf("subagent named bucket = %+v, want 子任务标题 / 20 tokens", got)
+	if got := bucketByKey(sub, "reviewer"); got == nil || got.GetSummary().GetPromptTokens() != 20 {
+		t.Fatalf("subagent role bucket = %+v, want reviewer / 20 tokens", got)
 	}
-	if got := bucketByKey(sub, "ses-child-2"); got == nil || got.GetSummary().GetPromptTokens() != 10 {
-		t.Fatalf("subagent id fallback = %+v, want ses-child-2 / 10 tokens", got)
+	if bucketByKey(sub, "子任务标题") != nil {
+		t.Fatalf("by_subagent must not display the session name, got %v", bucketKeys(sub))
+	}
+	if got := bucketByKey(sub, "coder-sub"); got == nil || got.GetSummary().GetPromptTokens() != 10 {
+		t.Fatalf("subagent id fallback = %+v, want coder-sub / 10 tokens", got)
 	}
 
 	// The detail proto field stays intact for protocol compatibility

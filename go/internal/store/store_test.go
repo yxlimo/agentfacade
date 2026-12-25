@@ -63,10 +63,10 @@ func TestMigrateIdempotentAndSchema(t *testing.T) {
 	wantTables := []string{
 		"aggregate_model", "aggregate_target", "aggregate_usage", "cache", "chat_cache_keep",
 		"config", "cooldown", "external_session_snapshot", "locks", "mcp_server", "platform", "platform_model_override", "platform_pin", "platform_policy",
-		"plugin", "provider", "response_session", "secrets", "session_map", "usage_event", "web_tool_provider",
+		"plugin", "provider", "response_session", "secrets", "session_map", "session_name", "usage_event", "web_tool_provider",
 	}
 	if diff := cmp.Diff(wantTables, tables); diff != "" {
-		t.Fatalf("tables (-want +got), want 21:\n%s", diff)
+		t.Fatalf("tables (-want +got), want 22:\n%s", diff)
 	}
 
 	var v int

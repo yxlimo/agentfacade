@@ -116,6 +116,9 @@ func (s *Store) Migrate(ctx context.Context) error {
 			return fmt.Errorf("store: migrate web_tool_provider added-rows v2: %w", err)
 		}
 	}
+	if err := s.backfillSessionNames(ctx); err != nil {
+		return fmt.Errorf("store: migrate session_name backfill: %w", err)
+	}
 	if v < SchemaVersion {
 		if _, err := s.db.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", SchemaVersion)); err != nil {
 			return fmt.Errorf("store: write schema version: %w", err)

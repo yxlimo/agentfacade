@@ -119,13 +119,23 @@ func tokensOfEventsFor(events []ir.Event, anthropic bool) tokenTotals {
 }
 
 // usageMetaOf snapshots who sent this request and which model they asked
-// for (TS detectAgent/detectSession from request headers, body.model as
-// agent_model).
+// for (TS detectAgent/detectSession + the client-requested model).
 //
 // Header names are the ones the agentfacade extension really sends — all
 // hyphenated (agentfacade-session-id / -parent-session-id / -session-name;
 // see the extension's core/session-headers.ts). SessionID reuses the shared
 // pipeline chain so attribution and routing cannot pick different sessions.
+//
+// The session name prefers agentfacade-session-name and only falls back to
+// x-agent-name, the opencode session-name spelling, then the legacy bare
+// session_name. Values are percent-decoded UTF-8 (extensions encode titles
+// into headers), control-stripped and clipped to 128 runes. The subagent
+// role is a separate fact: it prefers agentfacade-subagent-role and falls
+// back to x-agent-name, and the session-name header never doubles as a
+// role because a root session's name would otherwise masquerade as its
+// children's role. The request path only snapshots these values onto the
+// usage event; it never upserts the session_name table, which is fed by
+// POST /v1/session-meta so a rename needs no history rewrite.
 func usageMetaOf(r *http.Request, requestedModel string) usageMeta {
 	h := r.Header
 	first := func(names ...string) string {
@@ -136,18 +146,23 @@ func usageMetaOf(r *http.Request, requestedModel string) usageMeta {
 		}
 		return ""
 	}
+	cleanFirst := func(names ...string) string {
+		for _, name := range names {
+			if v := store.SanitizeSessionNameHeader(h.Get(name)); v != "" {
+				return v
+			}
+		}
+		return ""
+	}
 	parent := first("agentfacade-parent-session-id", "x-parent-session-id", "x-opencode-parent-session-id", "parent_session_id", "agentfacade_parent_session_id")
-	// Harness/agent name prefers the neutral x-agent-name header and falls
-	// back to agentfacade-session-name, which the extension sends as the
-	// subagent agent name (e.g. coder-main) when no x-agent-name is present
-	agentName := first("x-agent-name", "agentfacade-session-name")
-	sessionName := first("session_name", "agentfacade-session-name")
+	sessionName := cleanFirst("agentfacade-session-name", "x-agent-name", "x-opencode-session-name", "session_name")
+	agentName := cleanFirst("agentfacade-subagent-role", "x-agent-name")
 	return usageMeta{
 		Agent:           detectAgentName(h),
 		SessionID:       clipRunes(first(pipeline.SessionHeaders...), 128),
 		ParentSessionID: clipRunes(parent, 128),
-		SessionName:     clipRunes(sessionName, 64),
-		AgentName:       clipRunes(agentName, 64),
+		SessionName:     sessionName,
+		AgentName:       agentName,
 		RequestedModel:  requestedModel,
 	}
 }

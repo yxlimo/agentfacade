@@ -49,8 +49,9 @@ func TestUsageSessionNameHeaderChain(t *testing.T) {
 		headers map[string]string
 		want    string
 	}{
-		{"hyphen prefix header", map[string]string{"agentfacade-session-name": "hyphen-name"}, "hyphen-name"},
-		{"bare name wins over prefix", map[string]string{"session_name": "bare-name", "agentfacade-session-name": "hyphen-name"}, "bare-name"},
+		{"session-name header wins over x-agent-name and bare name", map[string]string{"session_name": "bare-name", "x-agent-name": "agent-name", "agentfacade-session-name": "hyphen-name"}, "hyphen-name"},
+		{"x-agent-name fills the session name when no session-name header", map[string]string{"x-agent-name": "agent-name"}, "agent-name"},
+		{"bare name is only the last fallback", map[string]string{"session_name": "bare-name"}, "bare-name"},
 		{"underscore prefix is not a fallback", map[string]string{"agentfacade_session_name": "underscore-name"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -110,7 +111,7 @@ func TestUsageExtensionSessionIdentity(t *testing.T) {
 				"x-session-id":       "parent-session",
 				"x-session-affinity": "parent-session",
 			},
-			want: want{session: "child-session", parent: "parent-session", agentName: "coder-main", sessionName: "coder-main"},
+			want: want{session: "child-session", parent: "parent-session", agentName: "", sessionName: "coder-main"},
 		},
 		{
 			name:    "x-agent-name sets AgentName while agentfacade-session-name stays SessionName",

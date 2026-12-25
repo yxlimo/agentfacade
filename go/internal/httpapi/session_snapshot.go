@@ -36,6 +36,7 @@ var safeSnapshotHeaderNames = func() map[string]bool {
 		"agentfacade-parent-session-id": true,
 		"agentfacade_parent_session_id": true,
 		"x-agent-name":                  true,
+		"agentfacade-subagent-role":     true,
 		"x-parent-session-id":           true,
 		"x-opencode-parent-session-id":  true,
 		"parent_session_id":             true,
@@ -93,7 +94,18 @@ func (s *Server) recordExternalSessionSnapshot(ctx context.Context, r *http.Requ
 	if model == "" {
 		model = strings.TrimSpace(decoded.Model)
 	}
-	title := strings.TrimSpace(meta.SessionName)
+	// A name already synced through POST /v1/session-meta outranks this
+	// request's header snapshot, so a nameless later request cannot
+	// overwrite the current title with a placeholder.
+	title := ""
+	if names := s.sessionMetaStore(); names != nil {
+		if current, ok, err := names.GetSessionName(ctx, sessionID); err == nil && ok {
+			title = current
+		}
+	}
+	if title == "" {
+		title = strings.TrimSpace(meta.SessionName)
+	}
 	if title == "" {
 		title = strings.TrimSpace(meta.AgentName)
 	}

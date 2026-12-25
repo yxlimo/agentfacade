@@ -237,6 +237,14 @@ CREATE TABLE IF NOT EXISTS external_session_snapshot (
   updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS external_session_snapshot_updated ON external_session_snapshot (updated_at);
+-- Current session names (one row per session): the read-time truth for usage
+-- labels and cache keep titles, upserted by POST /v1/session-meta and seeded
+-- once from usage_event/snapshot history by backfillSessionNames.
+CREATE TABLE IF NOT EXISTS session_name (
+  session_id TEXT PRIMARY KEY,
+  name       TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
 -- Web search provider added rows: one row per added provider only. A
 -- template-catalogue provider with no row here is simply not added;
 -- enabled/aggregate/order describe the row itself. sort_order is 1..N over

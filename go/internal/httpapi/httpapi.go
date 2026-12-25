@@ -130,6 +130,9 @@ type Server struct {
 	// each external harness session for cache keep. Nil falls back to Store
 	// when it satisfies ExternalSessionRecorder.
 	ExternalSessions ExternalSessionRecorder
+	// SessionNames, when set, receives POST /v1/session-meta upserts. Nil
+	// falls back to Store when it satisfies SessionMetaStore.
+	SessionNames SessionMetaStore
 	// ResponseSessions persists Responses previous_response_id sessions
 	// (phase 1: upstream response id → platform/account/dialect). Optional;
 	// nil falls back to Store when it satisfies ResponseSessionStore.
@@ -291,6 +294,8 @@ func (s *Server) Handler() http.Handler {
 	r.Handle("/v1/mcp/servers", http.HandlerFunc(s.handleMcpServers))
 	r.Post("/v1/web/search", s.requireGatewayAPIKey(s.handleWebSearch))
 	r.Post("/v1/web/fetch", s.requireGatewayAPIKey(s.handleWebFetch))
+	// Session-meta sync: same gateway API key gate as the model entries, never the admin token.
+	r.Post("/v1/session-meta", s.requireGatewayAPIKey(s.handleSessionMeta))
 	r.Post("/v1/chat/completions", s.requireGatewayAPIKey(s.forward(dialect.DialectChat)))
 	r.Post("/v1/responses", s.requireGatewayAPIKey(s.forward(dialect.DialectResponses)))
 	// Family-prefixed bases (opencode inference API shape,

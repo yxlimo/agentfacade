@@ -46,6 +46,13 @@ type sessionTitleStore interface {
 	ListExternalSessionSnapshots(ctx context.Context, limit int) ([]store.ExternalSessionSnapshotRow, error)
 }
 
+// sessionNameStore is the optional face for current session names (the
+// session_name table fed by POST /v1/session-meta); table values outrank
+// the per-event snapshot so a rename needs no history rewrite
+type sessionNameStore interface {
+	ListSessionNames(ctx context.Context) (map[string]string, error)
+}
+
 // publishedModelDisplayStore is the optional face for published-model
 // display names used as primary-route bucket labels
 type publishedModelDisplayStore interface {
@@ -287,6 +294,12 @@ func (s *service) GetUsageSummary(
 			}
 		}
 	}
+	sessionNamesCurrent := map[string]string{}
+	if nameStore, ok := st.(sessionNameStore); ok {
+		if current, nerr := nameStore.ListSessionNames(ctx); nerr == nil {
+			sessionNamesCurrent = current
+		}
+	}
 	parentOf := map[string]string{}
 	for _, e := range events {
 		if e.SessionID != "" && e.ParentSessionID != "" {
@@ -349,7 +362,10 @@ func (s *service) GetUsageSummary(
 		addToTotals(get(sessions, sessionKey), e)
 		// Session labels come from the stored session_name (or a recorded
 		// session title), never from the harness/agent name
-		name := strings.TrimSpace(e.SessionName)
+		name := strings.TrimSpace(sessionNamesCurrent[e.SessionID])
+		if name == "" {
+			name = strings.TrimSpace(e.SessionName)
+		}
 		if name == "" {
 			name = strings.TrimSpace(sessionTitles[e.SessionID])
 		}
@@ -364,12 +380,13 @@ func (s *service) GetUsageSummary(
 			countName(rootSessionNames, rootKey, name)
 		}
 		// Subagent statistics only count requests carrying an explicit
-		// parent-session marker; their label is the subagent's session name
+		// parent-session marker; their label is the subagent role
 		// or its session id
 		if e.ParentSessionID != "" {
 			subKey := sessionKey
 			addToTotals(get(subagents, subKey), e)
-			countName(subagentNames, subKey, name)
+			// The subagent label is the role (agent_name snapshot), never the session name
+			countName(subagentNames, subKey, strings.TrimSpace(e.AgentName))
 		}
 	}
 	sortTokensDesc := func(buckets []*adminv1.UsageBucket) {
@@ -402,7 +419,7 @@ func (s *service) GetUsageSummary(
 	subBuckets := []namedBucket{}
 	for id, summary := range subagents {
 		subBuckets = append(subBuckets, namedBucket{
-			ID: id, Label: sessionLabelOf(id, subagentNames[id], sessionTitles), Summary: summary,
+			ID: id, Label: sessionLabelOf(id, subagentNames[id], nil), Summary: summary,
 		})
 	}
 	bySubagent := withUniqueLabels(subBuckets)
@@ -437,7 +454,7 @@ func (s *service) GetUsageSummary(
 
 // ── ListUsageEvents ──
 
-func usageEventToProto(e store.UsageEventRow) *adminv1.UsageEvent {
+func usageEventToProto(e store.UsageEventRow, sessionName, parentSessionName string) *adminv1.UsageEvent {
 	status := itoa(int(e.Status))
 	return &adminv1.UsageEvent{
 		Id: e.ID, Ts: e.Ts, UpstreamId: e.UpstreamID, Model: e.UpstreamModel,
@@ -446,6 +463,7 @@ func usageEventToProto(e store.UsageEventRow) *adminv1.UsageEvent {
 		ReasoningTokens: e.ReasoningTokens, LatencyMs: e.LatencyMs,
 		Status: status, Error: e.Error, SessionId: e.SessionID,
 		ParentSessionId: e.ParentSessionID, AgentName: e.AgentName,
+		SessionName: sessionName, ParentSessionName: parentSessionName,
 	}
 }
 
@@ -467,9 +485,40 @@ func (s *service) ListUsageEvents(
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
+	// Resolve display names at read time: the current session_name table
+	// wins, then the recorded snapshot title, then the event's own
+	// snapshot. Resolution failures degrade to the snapshot instead of
+	// sinking the listing, like the summary labels.
+	current := map[string]string{}
+	if nameStore, ok := st.(sessionNameStore); ok {
+		if names, nerr := nameStore.ListSessionNames(ctx); nerr == nil {
+			current = names
+		}
+	}
+	titles := map[string]string{}
+	if titleStore, ok := st.(sessionTitleStore); ok {
+		if snaps, terr := titleStore.ListExternalSessionSnapshots(ctx, 500); terr == nil {
+			for _, snap := range snaps {
+				if title := strings.TrimSpace(snap.Title); title != "" {
+					titles[snap.SessionID] = title
+				}
+			}
+		}
+	}
+	resolve := func(sessionID, snapshot string) string {
+		if name := strings.TrimSpace(current[sessionID]); name != "" {
+			return name
+		}
+		if name := strings.TrimSpace(titles[sessionID]); name != "" {
+			return name
+		}
+		return strings.TrimSpace(snapshot)
+	}
 	out := &adminv1.ListUsageEventsResponse{Events: []*adminv1.UsageEvent{}}
 	for _, e := range events {
-		out.Events = append(out.Events, usageEventToProto(e))
+		out.Events = append(out.Events, usageEventToProto(e,
+			resolve(e.SessionID, e.SessionName),
+			resolve(e.ParentSessionID, "")))
 	}
 	return connect.NewResponse(out), nil
 }
