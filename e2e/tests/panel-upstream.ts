@@ -40,6 +40,7 @@
 import { createServer, type Server } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { UPSTREAM_BASE, UPSTREAM_PORT } from './paths.ts';
+import { handleCatalogProbe } from './catalog-probe-server.ts';
 const CUSTOM_ALPHABET = '_doRTgHZBKcGVjlvpC,@aFSx#DPuNJme&i*MzLOEn)sUrthbf%Y^w.(kIQyXqWA!';
 const STD_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const FROM_CUSTOM = new Map<string, string>();
@@ -282,6 +283,9 @@ async function handle(
     res.end(JSON.stringify(payload));
   };
 
+  // ── 合成目录探针插件（e2e-catalog-*）的钩子记录与应答 ────────────────────
+  // 这些路径只由合成 fixture 插件的 host.http.fetch 打到，不碰任何真实上游。
+  if (await handleCatalogProbe(req, res, raw)) return;
   // ── MiniMax Code：设备流 ─────────────────────────────────────────────
   if (method === 'POST' && path === '/oauth2/device/code') {
     answerFixture(FIXTURE.minimaxDeviceCode);

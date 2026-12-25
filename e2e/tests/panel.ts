@@ -394,6 +394,8 @@ export interface UpstreamRow {
   /** 挂在这行上的插件 id（插件平台行 = 注册它的插件）。 */
   pluginIds?: string[];
   pluginRegistered?: boolean;
+  /** 插件 manifest 声明禁止手动刷新，或宿主标记不可手动刷新。 */
+  manualRefreshDisabled?: boolean;
   primaryId?: string | number;
 }
 
@@ -568,6 +570,7 @@ export async function clientChat(options: {
   model: string;
   content?: string;
   headers?: Record<string, string>;
+  stream?: boolean;
 }): Promise<Response> {
   return await fetch(`${BASE}/v1/chat/completions`, {
     method: 'POST',
@@ -575,6 +578,7 @@ export async function clientChat(options: {
     body: JSON.stringify({
       model: options.model,
       messages: [{ role: 'user', content: options.content ?? 'hi' }],
+      ...(options.stream ? { stream: true } : {}),
     }),
   });
 }
