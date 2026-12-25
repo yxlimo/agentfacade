@@ -1,0 +1,258 @@
+name: Extensions Publish
+
+# 扩展 npm 包发布：只在扩展目录有 diff 时才重打受影响宿主包。
+#
+# 触发：push 扩展 tag `extensions-v<版本>`（与主仓库镜像的 `v*` tag 分开，
+# 避免主仓库发版时误触发 npm 发布）。
+#
+# detect 用上一个扩展 tag 到当前 tag 的 diff 计算哪些 host 变了：
+#   - 只有 hosts/<host>/ 变化：只打包/发布该 host
+#   - core/、根 package.json/lockfile/tsconfig 或打包脚本变化：全部 host
+#   - 只有文档等无关文件变化：没有任何包需要发布，后续 job 全部跳过
+#
+# 其余判据与原来一致：verify 只打一次包并产出摘要；attest 只给产物签证明；
+# publish 复用校验过的字节并用 OIDC 发布；release 用同一批产物建 release。
+
+on:
+  push:
+    tags: ["extensions-v*"]
+
+concurrency:
+  group: npm-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  detect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      has_changes: ${{ steps.changed.outputs.has_changes }}
+      hosts: ${{ steps.changed.outputs.hosts }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+
+      - name: Detect changed extension hosts
+        id: changed
+        shell: bash
+        run: |
+          set -euo pipefail
+          prev=$(git tag --merged "${GITHUB_SHA}^" --list 'extensions-v*' --sort=-version:refname | head -n 1 || true)
+          if [ -n "$prev" ]; then
+            echo "previous extension tag: $prev"
+            (cd extensions && node scripts/release.mjs changed --base "$prev")
+          else
+            echo "no previous extension tag; every host package is a candidate"
+            (cd extensions && node scripts/release.mjs changed)
+          fi
+
+  verify:
+    needs: detect
+    if: needs.detect.outputs.has_changes == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          # 祖先检查需要 main 的引用，所以要完整历史。
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: 12
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install extension dependencies
+        working-directory: extensions
+        run: pnpm install --frozen-lockfile
+
+      - name: Install host dependencies
+        working-directory: extensions/hosts/pi
+        run: pnpm install --frozen-lockfile
+
+      - name: Type check
+        working-directory: extensions
+        run: pnpm run typecheck
+
+      - name: Tests
+        working-directory: extensions
+        run: pnpm test
+
+      - name: Fetch main for the ancestry check
+        run: git fetch origin main:refs/remotes/origin/main
+
+      - name: Preflight (tag vs package versions, tag commit on main)
+        working-directory: extensions
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          HOSTS: ${{ needs.detect.outputs.hosts }}
+        run: node scripts/release.mjs preflight --tag "$RELEASE_TAG" --hosts "$HOSTS"
+
+      - name: Pack once and describe the exact bytes
+        working-directory: extensions
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          HOSTS: ${{ needs.detect.outputs.hosts }}
+        run: node scripts/release.mjs verify --tag "$RELEASE_TAG" --hosts "$HOSTS"
+
+      # yamllint disable-line rule:line-length
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: npm-release-${{ github.run_id }}
+          path: extensions/.build/
+          if-no-files-found: error
+          # 产物目录本身以点开头；upload-artifact 默认跳过隐藏路径，
+          # 不开这个开关就是「verify 全过、artifact 空」，下游 job 拿到空目录。
+          include-hidden-files: true
+          retention-days: 30
+
+  attest:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      # 没有 checkout、没有包脚本、没有 npm 凭据：只给产出的字节签证明。
+      # yamllint disable-line rule:line-length
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: npm-release-${{ github.run_id }}
+          path: ${{ runner.temp }}/npm-release/
+
+      # yamllint disable-line rule:line-length
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a
+        with:
+          subject-path: ${{ runner.temp }}/npm-release/*.tgz
+
+  publish:
+    needs: attest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: npm
+    permissions:
+      id-token: write
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      # yamllint disable-line rule:line-length
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: npm-release-${{ github.run_id }}
+          path: ${{ runner.temp }}/npm-release/
+
+      - name: Assert toolchain and refuse to overwrite a published version
+        id: candidate
+        working-directory: extensions
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          HOSTS: ${{ needs.detect.outputs.hosts }}
+        run: >-
+          node scripts/release.mjs publish-check
+          --tag "$RELEASE_TAG"
+          --hosts "$HOSTS"
+          --artifact-dir "$RUNNER_TEMP/npm-release"
+
+      - name: Verify the tarballs' provenance at this tag and commit
+        if: steps.candidate.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_LIST: ${{ steps.candidate.outputs.publish-list }}
+          ARTIFACT_DIR: ${{ runner.temp }}/npm-release
+        run: |
+          set -euo pipefail
+          for tarball in ${PUBLISH_LIST//,/ }; do
+            gh attestation verify "$ARTIFACT_DIR/$tarball" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow \
+                "$GITHUB_REPOSITORY/.github/workflows/extensions-publish.yml" \
+              --source-ref "$GITHUB_REF" \
+              --source-digest "$GITHUB_SHA" \
+              --deny-self-hosted-runners
+          done
+
+      - name: Publish the verified tarballs with OIDC
+        if: steps.candidate.outputs.publish == 'true'
+        env:
+          PUBLISH_LIST: ${{ steps.candidate.outputs.publish-list }}
+          ARTIFACT_DIR: ${{ runner.temp }}/npm-release
+        run: |
+          set -euo pipefail
+          for tarball in ${PUBLISH_LIST//,/ }; do
+            npm publish "$ARTIFACT_DIR/$tarball" \
+              --access public --provenance
+          done
+
+      - name: Verify registry integrity, signatures and provenance
+        if: steps.candidate.outputs.publish == 'true'
+        working-directory: extensions
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          HOSTS: ${{ needs.detect.outputs.hosts }}
+        run: >-
+          node scripts/release.mjs registry-check
+          --tag "$RELEASE_TAG"
+          --hosts "$HOSTS"
+          --artifact-dir "$RUNNER_TEMP/npm-release"
+
+  release:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      # yamllint disable-line rule:line-length
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: npm-release-${{ github.run_id }}
+          path: ${{ runner.temp }}/npm-release/
+
+      - name: Create the release from the verified artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          ARTIFACT_DIR: ${{ runner.temp }}/npm-release
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "release $RELEASE_TAG 已存在，跳过"
+            exit 0
+          fi
+          gh release create "$RELEASE_TAG" --verify-tag \
+            --title "$RELEASE_TAG" \
+            --notes "Verified npm publication." \
+            "$ARTIFACT_DIR"/*.tgz \
+            "$ARTIFACT_DIR/SHA256SUMS" \
+            "$ARTIFACT_DIR/identity.json" \
+            "$ARTIFACT_DIR/manifest.json"

@@ -141,6 +141,18 @@ run = "node --experimental-strip-types tools/verify-image.ts"
 description = "Panel frontend, no browser (web/src)"
 depends = ["web:typecheck", "web:test"]
 
+
+[tasks."extensions:install"]
+description = "Install the agentfacade extension workspace and pi host dependencies"
+run = '''
+set -eu
+pnpm --dir extensions install --frozen-lockfile
+pnpm --dir extensions/hosts/pi install --frozen-lockfile
+'''
+
+[tasks."check:extensions"]
+description = "Type-check and test the agentfacade extensions"
+run = "cd extensions && pnpm run typecheck && pnpm test"
 [tasks."check:panel"]
 description = "面板全量端到端（CI 跑；本地禁止全量，本地用定向 test:panel:e2e）"
 depends = ["test:panel:e2e:typecheck", "test:panel:e2e"]
@@ -213,4 +225,4 @@ depends = ["test:plugins", "test:plugin:sdk", "test:plugins:wiring"]
 
 [tasks.check]
 description = "Type-check and run every test (run this before committing; while developing, run only the check:<group> that covers what you changed)"
-depends = ["web:typecheck", "test:panel:e2e:typecheck", "check:go", "check:plugins", "check:misc", "web:test"]
+depends = ["web:typecheck", "test:panel:e2e:typecheck", "check:go", "check:extensions", "check:plugins", "check:misc", "web:test"]

@@ -74,6 +74,11 @@ jobs:
         with:
           path: ${{ steps.pnpm-store.outputs.dir }}
           key: pnpm-${{ runner.os }}-web-${{ hashFiles('web/pnpm-lock.yaml') }}
+      - name: Cache the pnpm store (the extensions lockfiles)
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-store.outputs.dir }}
+          key: pnpm-${{ runner.os }}-extensions-${{ hashFiles('extensions/pnpm-lock.yaml', 'extensions/hosts/pi/pnpm-lock.yaml') }}
 
       - name: Install the e2e dependencies
         run: mise exec -- pnpm --dir e2e install
@@ -81,6 +86,8 @@ jobs:
       - name: Install the panel's dependencies
         run: mise run web:install
 
+      - name: Install the extension dependencies
+        run: mise run extensions:install
       # The panel's build output is not committed (web/dist is in .gitignore),
       # but the e2e tests read it: the panel's static hosting check needs
       # the files on disk. So the panel is built before the gate runs.

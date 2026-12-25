@@ -40,6 +40,11 @@ const RULES: Rule[] = [
     patterns: [glob("go/**")],
   },
   {
+    id: "extensions",
+    tasks: ["check:extensions"],
+    patterns: [glob("extensions/**")],
+  },
+  {
     id: "plugins",
     tasks: ["check:plugins"],
     patterns: [glob("plugins/**"), glob("tools/plugin-test-sdk/**")],
@@ -95,6 +100,7 @@ const ORDER = [
   "privacy",
   "proto",
   "check:go",
+  "check:extensions",
   "check:plugins",
   "check:misc",
   "check:web",
