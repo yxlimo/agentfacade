@@ -193,7 +193,7 @@ func (s *service) pullCatalogRound(ctx context.Context, st platformStore, row st
 				slog.Warn("[OPEN-PLATFORM] 模型目录没写回", "platform", id, "error", err.Error())
 				return catalogOutcome{ok: false, message: fmt.Sprintf("模型目录没写回：%s", err.Error())}
 			}
-			models = dialectCatalogModels(next)
+			models = dialectCatalogModels(parsePlatformModels(string(raw)))
 		}
 	}
 	if !ok {
