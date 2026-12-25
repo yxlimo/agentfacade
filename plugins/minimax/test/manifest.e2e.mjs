@@ -1,5 +1,4 @@
 // plugins/minimax/test/manifest.e2e.mjs — manifest / capability surface and
-import fs from "node:fs";
 import assert from "node:assert/strict";
 // the stateless catalogRefresh hook, asserted through the production plugin runtime.
 import { test } from "node:test";
@@ -22,6 +21,8 @@ test("manifest: identity, login method, hosts, quota declaration and capabilitie
         login: "device",
         inferWith: "session",
         policies: ["single", "fallback"],
+        modelRefreshIntervalMs: 1800000,
+        manualModelRefreshDisabled: true,
         defaultBaseUrl: "https://agent.minimax.cn/mavis/api/v1/llm/v1",
         allowedHosts: [
           "agent.minimax.cn",
@@ -42,10 +43,6 @@ test("manifest: identity, login method, hosts, quota declaration and capabilitie
     for (const cap of ["forward", "quota", "credential", "login", "benefits"]) {
       assert.ok(plugin.capabilities.includes(cap), `capabilities include ${cap}`);
     }
-    // 宿主当前 Manifest 结构未透传新增平台字段时，至少钉住插件自己声明了它们。
-    const src = fs.readFileSync(new URL("../index.js", import.meta.url), "utf8");
-    assert.match(src, /modelRefreshIntervalMs:\s*1800000/);
-    assert.match(src, /manualModelRefreshDisabled:\s*true/);
   });
 });
 

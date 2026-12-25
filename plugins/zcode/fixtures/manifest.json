@@ -9,6 +9,7 @@
       "login": "browser",
       "inferWith": "session",
       "policies": ["single", "fallback"],
+      "modelRefreshIntervalMs": 300000,
       "defaultBaseUrl": "https://zcode.z.ai",
       "allowedHosts": ["zcode.z.ai"]
     }

@@ -22,6 +22,7 @@ test("manifest/capabilities: 双平台条目数组化，顶层无单值注册面
         login: "browser",
         inferWith: "session",
         policies: ["single", "fallback"],
+        modelRefreshIntervalMs: 172800000,
         defaultBaseUrl: p.defaultBaseUrl,
         allowedHosts: p.allowedHosts,
       })),
@@ -30,9 +31,6 @@ test("manifest/capabilities: 双平台条目数组化，顶层无单值注册面
     for (const cap of ["forward", "quota", "credential", "login", "benefits"]) {
       assert.ok(session.plugin.capabilities.includes(cap), `missing capability ${cap}`);
     }
-    const src = fs.readFileSync(new URL("../index.js", import.meta.url), "utf8");
-    assert.equal((src.match(/modelRefreshIntervalMs:\s*172800000/g) ?? []).length, 2);
-    assert.equal((src.match(/manualModelRefreshDisabled:\s*false/g) ?? []).length, 2);
     assert.ok(session.plugin.path.endsWith("plugins/workbuddy"));
   });
 });

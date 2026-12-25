@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import { test } from "node:test";
 import { withPlugin } from "./harness.mjs";
 
@@ -17,6 +16,8 @@ test("manifest/capabilities: global Qoder pins kind, endpoints and allowlist (no
         login: "device",
         inferWith: "session",
         policies: ["single", "fallback"],
+        modelRefreshIntervalMs: 1800000,
+        manualModelRefreshDisabled: true,
         defaultBaseUrl: "https://api2.qoder.sh",
         allowedHosts: ["qoder.com", "openapi.qoder.sh", "api2.qoder.sh"],
       },
@@ -28,9 +29,6 @@ test("manifest/capabilities: global Qoder pins kind, endpoints and allowlist (no
     for (const cap of ["forward", "quota", "credential", "login", "benefits"]) {
       assert.ok(session.plugin.capabilities.includes(cap), `missing capability ${cap}`);
     }
-    const src = fs.readFileSync(new URL("../index.js", import.meta.url), "utf8");
-    assert.match(src, /modelRefreshIntervalMs:\s*1800000/);
-    assert.match(src, /manualModelRefreshDisabled:\s*true/);
   });
 });
 
