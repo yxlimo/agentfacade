@@ -891,6 +891,9 @@ func (s *service) RefreshPlatformModels(
 			Ok: false, Message: fmt.Sprintf("没有这个平台：%s", id), Models: []string{},
 		}), nil
 	}
+	if row.PluginID != "" || s.isPluginKind(row.Kind) {
+		return s.refreshPluginPlatformModels(ctx, st, row)
+	}
 	out := s.pullPlatformCatalog(ctx, st, row, true)
 	if !out.ok {
 		cur := parsePlatformModels(row.Models)

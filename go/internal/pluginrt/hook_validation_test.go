@@ -135,3 +135,35 @@ export async function mcpAuthRefresh() { return { state: "ready", headers: {} };
 		t.Fatalf("caps = %v, want none from the retired mcp auth exports", caps)
 	}
 }
+
+func TestHasHookPathDistinguishesNestedMembers(t *testing.T) {
+	src := `
+export const manifest = { id: "probe", api: "^1" };
+export async function catalogRefresh() { return true; }
+export const startup = {
+  async ensure() { return "present"; },
+  describe: "not a function"
+};
+`
+	h := scanInlineHost(t, src)
+	for _, tc := range []struct {
+		hook string
+		want bool
+	}{
+		{"catalogRefresh", true},
+		{"startup", true},
+		{"startup.ensure", true},
+		{"startup.afterLogin", false},
+		{"startup.describe", false},
+		{"missing", false},
+		{"missing.ensure", false},
+		{"startup.ensure.extra", false},
+	} {
+		if got := h.HasHookPath("probe", tc.hook); got != tc.want {
+			t.Errorf("HasHookPath(%q) = %v, want %v", tc.hook, got, tc.want)
+		}
+	}
+	if h.HasHookPath("unknown", "startup.ensure") {
+		t.Error("HasHookPath(unknown) = true, want false")
+	}
+}

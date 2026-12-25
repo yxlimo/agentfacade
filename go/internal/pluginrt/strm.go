@@ -429,10 +429,8 @@ var ErrHookMissing = errors.New("pluginrt: hook not exported")
 // readable while disabled — ListPlugins shows it). Unknown, failed, or
 // pending plugins report false: their exports are not trustworthy.
 func (h *Host) HasHook(pluginID, hook string) bool {
-	h.mu.RLock()
-	e, ok := h.byID[pluginID]
-	h.mu.RUnlock()
-	if !ok || e.mod == nil || e.plugin.State == StateFailed || e.plugin.State == StatePending {
+	e := h.compiledModuleOf(pluginID)
+	if e == nil {
 		return false
 	}
 	for _, name := range e.mod.Exports() {
@@ -441,6 +439,67 @@ func (h *Host) HasHook(pluginID, hook string) bool {
 		}
 	}
 	return false
+}
+
+// HasHookPath reports whether pluginID exports a possibly nested hook such
+// as "startup.ensure" or "startup.afterLogin". A top-level name is checked
+// against the compiled module's static export list; nested members need a
+// pooled runtime to inspect the export object, because Module.Hook only
+// records a path and does not verify that a nested member exists. No hook is
+// executed. Unknown, failed, or pending plugins report false.
+func (h *Host) HasHookPath(pluginID, hook string) bool {
+	e := h.compiledModuleOf(pluginID)
+	if e == nil {
+		return false
+	}
+	parts := strings.Split(hook, ".")
+	for _, p := range parts {
+		if p == "" {
+			return false
+		}
+	}
+	root := false
+	for _, name := range e.mod.Exports() {
+		if name == parts[0] {
+			root = true
+			break
+		}
+	}
+	if !root {
+		return false
+	}
+	if len(parts) == 1 {
+		return true
+	}
+	pr, err := h.checkout(context.Background(), e, "")
+	if err != nil {
+		return false
+	}
+	defer h.returnRuntime(pr, false)
+	v, ok := pr.rt.Export(parts[0])
+	if !ok || !v.IsObject() {
+		return false
+	}
+	for _, member := range parts[1:] {
+		nv, err := pr.rt.Get(v, member)
+		if err != nil || !nv.IsObject() {
+			return false
+		}
+		v = nv
+	}
+	return v.AsObject().IsCallable()
+}
+
+// compiledModuleOf returns the trustworthy compiled entry for pluginID, or
+// nil when the plugin is unknown, uncompiled, failed, or pending.
+func (h *Host) compiledModuleOf(pluginID string) *entry {
+	h.mu.RLock()
+	e, ok := h.byID[pluginID]
+	h.mu.RUnlock()
+	if !ok || e.mod == nil || e.plugin.State == StateFailed || e.plugin.State == StatePending {
+		return nil
+	}
+	return e
 }
 
 // CallForward runs a plugin's whole-request forward hook — the

@@ -333,6 +333,11 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+
+	// Plugin lifecycle startup sweep (TS bootstrap): plugin registration and
+	// catalog seeding are complete; hydrate each active plugin's enabled
+	// accounts in the background so ListenAndServe is never blocked.
+	svc.StartPluginLifecycles(ctx)
 	defer stop()
 
 	// Periodic quota snapshot sweeper (TS periodic's snapshot step): one

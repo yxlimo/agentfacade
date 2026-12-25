@@ -907,6 +907,7 @@ func (s *service) commitLogin(ctx context.Context, st loginStore, multi loginHoo
 			return nil, err
 		}
 	}
+	s.afterLoginForAccount(ctx, st, pluginID, sess.AccountID, store.ProviderRow{})
 	return s.finishLogin(ctx, st, sess, "approved", "登录完成。", credentialID)
 }
 
@@ -1047,6 +1048,7 @@ func (s *service) LoginWithPassword(
 	}
 	credentialID = strings.TrimSpace(credentialID)
 	s.closePendingLogins(ctx, st, row.ID, true, "登录完成。", credentialID)
+	s.afterLoginForAccount(ctx, st, pluginID, row.ID, row)
 	return connect.NewResponse(&adminv1.LoginWithPasswordResponse{
 		Ok: true, Message: "登录完成。",
 		Account:    accountToProto(row),
@@ -1171,6 +1173,7 @@ func (s *service) ExchangeLoginCode(
 	if acctID != "" {
 		if out.Ok {
 			s.closePendingLogins(ctx, st, acctID, true, "登录完成。", out.CredentialID)
+			s.afterLoginForAccount(ctx, st, pluginID, acctID, row)
 		} else {
 			s.closePendingLogins(ctx, st, acctID, false, out.Message, "")
 		}
@@ -1228,6 +1231,7 @@ func (s *service) ImportLoginToken(
 	if acctID != "" {
 		if out.Ok {
 			s.closePendingLogins(ctx, st, acctID, true, "登录完成。", out.CredentialID)
+			s.afterLoginForAccount(ctx, st, pluginID, acctID, row)
 		} else {
 			s.closePendingLogins(ctx, st, acctID, false, out.Message, "")
 		}
