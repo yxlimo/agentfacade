@@ -105,8 +105,7 @@ export const manifest = {
 // 4. 会话存储：行键 session:provider:<账号>（core/credential-ids.ts providerSecretId）与 TS 同。
 //    TS account/session.ts 的 writeSession 戳守卫（loginAtMs 先比、generation 后比，
 //    非 force 不覆盖更新的会话）在插件面复刻为 saveSession 的 stamp 比较；login commit 与
-//    startup 登录走 force 直写（TS commit 本就 force:true）。旧行 session:workbuddy:<region>
-//    一次接管保留（仅内置账号 workbuddy-cn，照 TS loadSession）。
+//    startup 登录走 force 直写（TS commit 本就 force:true）。
 // 5. 设备身份：TS deriveDeviceIdentity(uid, deviceSalt(dataDir))，盐在 DB salt:device 或
 //    数据目录 identity.salt 文件。插件无 fs，只认 host.store 的 salt:device；缺失时经宿主随机
 //    源生成并落 store。HMAC-SHA256 优先 host.crypto.hmacSha256（若有），否则本文件纯 JS
@@ -226,8 +225,6 @@ const sessionKey = (accountId) => `session:provider:${accountId}`;
 const catalogKey = (region) => `workbuddy:catalog:${region}`;
 // TS device-identity.ts SALT_ID。
 const SALT_KEY = "salt:device";
-// TS auth/session.ts legacySessionId（旧行，一区一份，只被内置账号接管）。
-const legacySessionKey = (region) => `session:workbuddy:${region}`;
 
 const hasTokens = (raw) =>
   !!raw && typeof raw === "object" && Boolean(raw.accessToken) && Boolean(raw.refreshToken);
@@ -928,18 +925,9 @@ async function saveSession(host, session, accountId, opts = {}) {
   await storeSet(host, sessionKey(accountId), session);
   return true;
 }
-async function loadSession(host, accountId, ref) {
+async function loadSession(host, accountId) {
   const raw = await storeGet(host, sessionKey(accountId));
-  if (hasTokens(raw)) return raw;
-  // 旧行接管只给内置账号（TS loadSession 同款）。
-  if (accountId === "workbuddy-cn") {
-    const legacy = await storeGet(host, legacySessionKey(platformSlotOf(host, ref, null)));
-    if (hasTokens(legacy)) {
-      await storeSet(host, sessionKey(accountId), legacy);
-      return legacy;
-    }
-  }
-  return null;
+  return hasTokens(raw) ? raw : null;
 }
 function credentialOf(host, session) {
   const now = nowOf(host);
@@ -1226,7 +1214,7 @@ async function clientTokenOf(host) {
 // health（TS health.ts + credits.ts + resources.ts 的平移，顺序照 TS：签到状态 → 账本）
 // ---------------------------------------------------------------------------
 async function fetchCreditsProbe(host, accountId, ref) {
-  const session = await loadSession(host, accountId, ref);
+  const session = await loadSession(host, accountId);
   if (!session) return vendorMissing(host);
   const region = platformSlotOf(host, ref, session);
   try {
@@ -1301,7 +1289,7 @@ function parseResourcesOf(summaryData, packagesData = null) {
   };
 }
 async function fetchResourcesProbe(host, accountId, ref) {
-  const session = await loadSession(host, accountId, ref);
+  const session = await loadSession(host, accountId);
   if (!session) return vendorMissing(host);
   const region = platformSlotOf(host, ref, session);
   const call = (path, body) => workbuddyApiOf(host, session, region, path, "POST", body ?? {});
@@ -1445,7 +1433,7 @@ export const credential = {
     if (!host) throw new WbError("宿主未绑定 host，无法读取会话", "config", 500);
     const accountId = accountIdOf(accountRef);
     const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef : undefined;
-    const session = await loadSession(host, accountId, regionHint);
+    const session = await loadSession(host, accountId);
     if (!session) return { ok: false, message: "未登录，请在面板上登录一次", generation: 0 };
     return { ok: true, message: `会话由服务定时刷新（第 ${num(session.generation)} 代）`, generation: num(session.generation) };
   },
@@ -1775,7 +1763,7 @@ async function fetchCatalogOf(host, accountId, regionHint, opts = {}) {
   const ttlMs = await cfgNumber(host, "WORKBUDDY_CATALOG_TTL_MS", DEFAULT_CATALOG_TTL_MS);
   if (stored && !opts.force && nowOf(host) - stored.at < ttlMs) return stored.models;
   try {
-    const session = await loadSession(host, accountId, regionHint);
+    const session = await loadSession(host, accountId);
     if (!session) return stored?.models ?? null;
     const base = await chatBaseOf(host, session, region);
     const r = await host.http.fetch(`${base}${CONFIG_PATH}`, {
@@ -2372,7 +2360,7 @@ export async function forward(req, emit) {
   const emitFn = typeof emit === "function" ? emit : null;
   const accountId = accountIdOfReq(req);
   const regionHint = req?.accountRef ?? req;
-  const session = await loadSession(host, accountId, regionHint);
+  const session = await loadSession(host, accountId);
   if (!session) {
     throw new WbError(
       "no session",
@@ -2495,7 +2483,7 @@ export async function refreshSession(accountRef) {
   if (!host?.http?.fetch) throw new WbError("宿主未提供 host.http.fetch，无法刷新会话", "config", 500);
   const accountId = accountIdOf(accountRef);
   const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef : undefined;
-  const session = await loadSession(host, accountId, regionHint);
+  const session = await loadSession(host, accountId);
   if (!session) {
     throw new WbError(loginHintText(platformSlotOf(host, regionHint, null), accountId), "auth", 503);
   }
@@ -2924,7 +2912,7 @@ export async function benefits(accountRef) {
   const report = [];
   const at = () => new Date(nowOf(host ?? currentHost())).toISOString();
   if (!host) return { upstream: accountId, ok: false, credits: 0, report: ["未找到 WorkBuddy 登录态"], at: at() };
-  const session = await loadSession(host, accountId, regionHint);
+  const session = await loadSession(host, accountId);
   if (!session) return { upstream: accountId, ok: false, credits: 0, report: ["未找到 WorkBuddy 登录态"], at: at() };
   const region = platformSlotOf(host, regionHint, session);
   let credits = 0;
@@ -2967,7 +2955,7 @@ export const startup = {
     } catch {
       // 水合失败不拦登录；引导表/抓取面各有兜底。
     }
-    if ((await loadSession(host, accountId, regionHint)) !== null) return "present";
+    if ((await loadSession(host, accountId)) !== null) return "present";
     const start = await startLoginOf(host, accountId, region);
     const eps = await endpointsOf(host, region);
     logInfo(host, "");
@@ -2994,7 +2982,7 @@ export const startup = {
     if (!host) throw new WbError("宿主未绑定 host，无法读取会话", "config", 500);
     const accountId = accountIdOf(accountRef);
     const regionHint = typeof accountRef === "object" && accountRef !== null ? accountRef : undefined;
-    const session = await loadSession(host, accountId, regionHint);
+    const session = await loadSession(host, accountId);
     if (!session) throw new WbError(loginHintText(platformSlotOf(host, regionHint, null), accountId), "auth", 401);
     return `expires in ${Math.round((num(session.expiresAtMs) - nowOf(host)) / 60000)} min`;
   },
