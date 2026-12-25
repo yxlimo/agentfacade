@@ -482,34 +482,26 @@ func (s *Service) lookupSelfMCPSession(id string) bool {
 	return true
 }
 
-// selfMCPRegistry builds the built-in server's own tool snapshot. It skips
-// external MCP tool catalogs so tools/list never calls out to registered
-// upstream servers; the output store stays nil because read_output_file is
-// chat-run state and is filtered out of every self-MCP answer below.
+// selfMCPRegistry builds only the gateway's own tools for /mcp/agentfacade.
+// It never goes through the chat loop's aggregate registry, so registered
+// external MCP servers are neither listed nor called from this entry.
 func (s *Service) selfMCPRegistry(ctx context.Context, r *http.Request) (*Registry, func(string) string, error) {
 	values := []string{}
 	if s.CredentialValues != nil {
 		values = s.CredentialValues(ctx)
 	}
 	scrub := s.defaultScrubber(values)
-	reg, _, err := s.buildRegistryWith(ctx, r, nil, scrub, registryOptions{skipExternalMCPTools: true})
-	if err != nil {
-		return nil, scrub, err
-	}
-	return reg, scrub, nil
-}
-
-// selfMCPTools returns the gateway's own tools: chat-run state and tools from
-// registered external MCP servers never belong to /mcp/agentfacade
-func selfMCPTools(reg *Registry) []Tool {
-	tools := make([]Tool, 0, len(reg.tools))
-	for _, t := range reg.tools {
-		if t.Name == "read_output_file" || t.Kind == "mcp" {
-			continue
+	reg := newRegistry()
+	s.registerWebTools(ctx, reg)
+	if s.Store != nil {
+		client, err := s.buildMCPClient(r, scrub)
+		if err != nil {
+			return nil, scrub, err
 		}
-		tools = append(tools, t)
+		s.registerMCPResourceTools(reg, client)
 	}
-	return tools
+	s.registerGatewayControlTools(reg, r)
+	return reg, scrub, nil
 }
 
 func (s *Service) serveSelfMCPToolsList(w http.ResponseWriter, r *http.Request, req selfMCPRPC) {
@@ -520,7 +512,7 @@ func (s *Service) serveSelfMCPToolsList(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	tools := []map[string]any{}
-	for _, t := range selfMCPTools(reg) {
+	for _, t := range reg.tools {
 		schema := t.Schema
 		if len(bytes.TrimSpace(schema)) == 0 || !json.Valid(schema) {
 			schema = json.RawMessage(`{"type":"object","properties":{}}`)
@@ -557,7 +549,7 @@ func (s *Service) serveSelfMCPToolsCall(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	tool, ok := reg.byName[name]
-	if !ok || name == "read_output_file" || tool.Kind == "mcp" || tool.execute == nil {
+	if !ok || tool.execute == nil {
 		selfMCPInvalidParams("unknown tool: "+name).write(w, req.id)
 		return
 	}

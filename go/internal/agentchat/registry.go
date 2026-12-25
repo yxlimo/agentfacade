@@ -252,20 +252,10 @@ func panelOriginOf(r *http.Request) string {
 	return proto + "://" + host
 }
 
-// registryOptions selects internal variations of the frozen tool snapshot
-type registryOptions struct {
-	// skipExternalMCPTools avoids loading registered MCP server tools for
-	// the built-in /mcp/agentfacade server, which only exposes gateway tools
-	skipExternalMCPTools bool
-}
-
-// buildRegistry freezes the tool snapshot for one run: web availability and
-// MCP tool catalogs are captured now; later config changes do not alter it.
+// buildRegistry freezes the chat run's tool snapshot: web availability and
+// external MCP tool catalogs are captured now; later config changes do not
+// alter it. It is the model-facing aggregate for the chat loop only.
 func (s *Service) buildRegistry(ctx context.Context, r *http.Request, out *outputStore, scrub func(string) string) (*Registry, *mcpClient, error) {
-	return s.buildRegistryWith(ctx, r, out, scrub, registryOptions{})
-}
-
-func (s *Service) buildRegistryWith(ctx context.Context, r *http.Request, out *outputStore, scrub func(string) string, opts registryOptions) (*Registry, *mcpClient, error) {
 	reg := newRegistry()
 	reg.add(Tool{
 		Name:        "read_output_file",
@@ -276,34 +266,7 @@ func (s *Service) buildRegistryWith(ctx context.Context, r *http.Request, out *o
 			return s.execReadOutputFile(out, args)
 		},
 	})
-	if s.WebAccess != nil {
-		if s.WebAccess.SearchAvailable(ctx) {
-			reg.add(Tool{
-				Name:        "web_search",
-				Description: "Search the web and return aggregated results",
-				Schema:      json.RawMessage(webSearchSchema),
-				Kind:        "web",
-				execute: func(tctx context.Context, args json.RawMessage) (string, bool) {
-					// Availability was frozen when the registry snapshot was built;
-					// config changes mid-run must not remove an in-flight tool.
-					return s.WebAccess.Search(tctx, args)
-				},
-			})
-		}
-		if s.WebAccess.FetchAvailable(ctx) {
-			reg.add(Tool{
-				Name:        "web_fetch",
-				Description: "Fetch one or more URLs and return page content",
-				Schema:      json.RawMessage(webFetchSchema),
-				Kind:        "web",
-				execute: func(tctx context.Context, args json.RawMessage) (string, bool) {
-					// Availability was frozen when the registry snapshot was built;
-					// config changes mid-run must not remove an in-flight tool.
-					return s.WebAccess.Fetch(tctx, args)
-				},
-			})
-		}
-	}
+	s.registerWebTools(ctx, reg)
 
 	var client *mcpClient
 	if s.Store != nil {
@@ -312,62 +275,98 @@ func (s *Service) buildRegistryWith(ctx context.Context, r *http.Request, out *o
 		if err != nil {
 			return nil, nil, err
 		}
-		if !opts.skipExternalMCPTools {
-			servers, err := s.Store.ListMcpServers(ctx)
-			if err != nil {
-				return nil, nil, fmt.Errorf("list mcp servers: %w", err)
+		servers, err := s.Store.ListMcpServers(ctx)
+		if err != nil {
+			return nil, nil, fmt.Errorf("list mcp servers: %w", err)
+		}
+		for _, srv := range servers {
+			if !srv.Enabled {
+				continue
 			}
-			for _, srv := range servers {
-				if !srv.Enabled {
+			listCtx, cancel := context.WithTimeout(ctx, mcpServerTimeout(srv))
+			tools, listErr := client.listTools(listCtx, srv)
+			cancel()
+			if listErr != nil {
+				if s.Logger != nil {
+					s.Logger.Warn("agentchat: mcp tools/list failed; skipping server", "server", srv.ID, "error", scrub(listErr.Error()))
+				}
+				continue
+			}
+			serverRow := srv
+			for _, mt := range tools {
+				if strings.TrimSpace(mt.Name) == "" {
 					continue
 				}
-				listCtx, cancel := context.WithTimeout(ctx, mcpServerTimeout(srv))
-				tools, listErr := client.listTools(listCtx, srv)
-				cancel()
-				if listErr != nil {
-					if s.Logger != nil {
-						s.Logger.Warn("agentchat: mcp tools/list failed; skipping server", "server", srv.ID, "error", scrub(listErr.Error()))
-					}
+				internal := reg.assignMCPName(serverRow.ID, mt.Name)
+				if reg.usedNames[internal] {
 					continue
 				}
-				serverRow := srv
-				for _, mt := range tools {
-					if strings.TrimSpace(mt.Name) == "" {
-						continue
-					}
-					internal := reg.assignMCPName(serverRow.ID, mt.Name)
-					if reg.usedNames[internal] {
-						continue
-					}
-					remote := mt.Name
-					reg.add(Tool{
-						Name:        internal,
-						Description: mt.Description,
-						Schema:      mt.InputSchema,
-						Kind:        "mcp",
-						LimitKind:   "mcp",
-						ServerID:    serverRow.ID,
-						RemoteName:  remote,
-						execute: func(tctx context.Context, args json.RawMessage) (string, bool) {
-							res, callErr := client.callTool(tctx, serverRow, remote, args, mt.params)
-							if callErr != nil {
-								return callErr.Error(), true
-							}
-							return res.Text, res.IsError
-						},
-					})
-				}
+				remote := mt.Name
+				reg.add(Tool{
+					Name:        internal,
+					Description: mt.Description,
+					Schema:      mt.InputSchema,
+					Kind:        "mcp",
+					LimitKind:   "mcp",
+					ServerID:    serverRow.ID,
+					RemoteName:  remote,
+					execute: func(tctx context.Context, args json.RawMessage) (string, bool) {
+						res, callErr := client.callTool(tctx, serverRow, remote, args, mt.params)
+						if callErr != nil {
+							return callErr.Error(), true
+						}
+						return res.Text, res.IsError
+					},
+				})
 			}
 		}
 		s.registerMCPResourceTools(reg, client)
 	}
+	s.registerGatewayControlTools(reg, r)
+	return reg, client, nil
+}
 
+// registerWebTools adds the gateway's own web search/fetch tools when available.
+func (s *Service) registerWebTools(ctx context.Context, reg *Registry) {
+	if s.WebAccess == nil {
+		return
+	}
+	if s.WebAccess.SearchAvailable(ctx) {
+		reg.add(Tool{
+			Name:        "web_search",
+			Description: "Search the web and return aggregated results",
+			Schema:      json.RawMessage(webSearchSchema),
+			Kind:        "web",
+			execute: func(tctx context.Context, args json.RawMessage) (string, bool) {
+				// Availability was frozen when the registry snapshot was built;
+				// config changes mid-run must not remove an in-flight tool.
+				return s.WebAccess.Search(tctx, args)
+			},
+		})
+	}
+	if s.WebAccess.FetchAvailable(ctx) {
+		reg.add(Tool{
+			Name:        "web_fetch",
+			Description: "Fetch one or more URLs and return page content",
+			Schema:      json.RawMessage(webFetchSchema),
+			Kind:        "web",
+			execute: func(tctx context.Context, args json.RawMessage) (string, bool) {
+				// Availability was frozen when the registry snapshot was built;
+				// config changes mid-run must not remove an in-flight tool.
+				return s.WebAccess.Fetch(tctx, args)
+			},
+		})
+	}
+}
+
+// registerGatewayControlTools adds the gateway's own MCP management, account
+// and plugin tools (no external MCP server tools).
+func (s *Service) registerGatewayControlTools(reg *Registry, r *http.Request) {
 	if s.Admin != nil {
 		s.registerMCPAdminTools(reg)
 		s.registerMCPAccountTools(reg, panelOriginOf(r))
 	}
 	s.registerPluginTools(reg)
-	return reg, client, nil
 }
 
 func (s *Service) registerMCPResourceTools(reg *Registry, client *mcpClient) {
