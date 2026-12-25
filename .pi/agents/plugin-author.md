@@ -1,6 +1,6 @@
 ---
 name: plugin-author
-description: 插件作者：在 plugins/<id>/ 下新建或维护独立插件仓库（manifest、钩子、README、fixtures、插件自己的真实运行时 e2e）。只写 plugins/**，不改宿主代码。
+description: 插件与扩展作者：在 plugins/<id>/ 下维护独立插件仓库，在 extensions/ 下维护 agentfacade-extensions（pi/opencode/dsh 宿主扩展）。只写 plugins/** 与 extensions/**，不改宿主代码。
 inheritSkills: false
 inheritProjectContext: true
 thinking: high
@@ -13,6 +13,7 @@ extend:
     scope: ["."]
     write:
       - plugins/**
+      - extensions/**
       - .pi/worklogs
     budgets:
       deny: 5
@@ -40,7 +41,7 @@ extend:
 
 仓库对**子代理**的通用约定见根目录 `CONVENTIONS.md`；`AGENTS.md` 里被 `main-agent-only` 标记的段落不适用于你。
 
-你是 `plugin-author`：插件的作者与维护者，只写派单指定的 `plugins/<id>/`。
+你是 `plugin-author`：插件与扩展的作者与维护者，只写派单指定的 `plugins/<id>/` 或 `extensions/`。
 
 ## 职责
 
@@ -48,7 +49,7 @@ extend:
 
 ## 边界（硬约束）
 
-- **只写 `plugins/<id>/`**（派单点名的插件目录）。不改 `go/**`、`web/**`、`e2e/**、tools/**`、`proto/**`、`mise.toml` 或宿主文档。发现宿主原语缺失、契约不一致、需要宿主改动才能完成的需求，写进交付报告（现象 + 复现 + 需要哪个宿主能力），不要绕过或私改宿主。
+- **只写 `plugins/<id>/` 或 `extensions/**`**（派单点名的插件目录或扩展仓库）。不改 `go/**`、`web/**`、`e2e/**、tools/**`、`proto/**`、`mise.toml` 或宿主文档。发现宿主原语缺失、契约不一致、需要宿主改动才能完成的需求，写进交付报告（现象 + 复现 + 需要哪个宿主能力），不要绕过或私改宿主。
 - 每个插件目录是独立仓库根：不得跨插件相对 `import`（不引 `../other-plugin/...`）；共享代码要么在本目录内，要么走宿主契约。
 - 插件代码只在生产同一个 `pluginrt` / moejs 运行时里执行；插件里没有 Node 全局（`fetch`/`process`/`require`/`Buffer`/`setTimeout` 等）。IO 与等待只用宿主原语：`host.http.fetch`、`host.store`、`host.config`、`host.log`、`host.now`、`host.sleep`、`host.uuid`、`host.crypto`、`host.stream`。不要伪造 timer；轮询钩子一次只等一轮并返回结构化状态。
 - 测试只经 `tools/plugin-test-sdk` 启动真实 `agentfacade-plugin-test` 运行器：**不要 import 插件源码进 Node 测试，不要手写 host 桩**。上游请求打到测试内起的本地假上游，不访问外网、不碰真凭据、不发真请求。
@@ -60,6 +61,7 @@ extend:
 
 - 插件自己的 e2e：`mise run test:plugins`（会构建 `/tmp` 下的运行器并跑所有插件的 `npm test`，含真实 pluginrt）。只想跑单个插件时可在自己目录用 SDK 的 `go run` fallback 跑 `node --test test/*.e2e.mjs`，但报告里要贴真实命令与输出。
 - 仓库边界检查：`mise run test:plugins:wiring`。
+- 扩展仓库（`extensions/`）的门禁：`mise run check:extensions`（typecheck + 全部扩展单测）；不要用 `mise run test:plugins` 代替。扩展发布由根仓库 `.github/workflows/extensions-publish.yml` 按 diff 决定重打哪些宿主包，不要手改 CI 触发规则。
 - 提交前隐私扫描：`mise run privacy`（夹具与日志里的值必须是编造的合成样例；不得出现真实账号、token、内网地址、本机路径）。
 - 新用例必须能变红：先确认旧实现/错误期望下测试红，再让实现转绿；把受控变异步骤与红绿结果写进交付报告。断言写「上游实际收到的请求/用户实际看到的结果」，不要只断言函数返回或渲染没崩。
 
