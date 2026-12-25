@@ -552,7 +552,7 @@ export async function withPluginState(id: string, fn: () => Promise<void>): Prom
  * 「平台本来在不在」之类的判断留在用例里 —— 这里只负责把脚本跑起来。
  */
 export function runSeed(
-  script: 'seed-session' | 'seed-usage' | 'seed-credentials',
+  script: 'seed-usage' | 'seed-credentials',
   args: string[],
 ): void {
   execFileSync(process.execPath, ['--experimental-strip-types', `tests/${script}.ts`, ...args], {

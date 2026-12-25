@@ -38,60 +38,6 @@ export ROUTER_PORT
 # 缓存保持心跳：E2E 需在数秒内看到一次真实心跳（后端下限 10s，默认 240s）
 export FACADE_CHAT_CACHE_KEEP_INTERVAL_MS="${FACADE_CHAT_CACHE_KEEP_INTERVAL_MS:-10000}"
 
-# ── 上游地址：**这一批用例走到的**上游指到本机的假上游 ────────────────────
-#
-# 面板 e2e 里有几件事只能由上游回答：排队（Qoder 把模型停进队列）、登录的
-# 「发起」那一步（设备码与授权链接）、开放平台的模型目录、以及推理请求本身
-# （WorkBuddy 与 MiniMax Code 那两条）。答复都是录下来的实录
-# （`fixtures/panel-e2e/`），由 `tests/panel-upstream.ts` 在
-# 127.0.0.1:6820 上按路径回放；路径对不上的，它答 404。
-#
-# 范围说清楚，别把这句话读成「整套 e2e 一条真请求都没有」：**只有下面这几格
-# 被改指** —— 这套用例实际走到的上游。上游地址只要在设置层（`lib/config.ts` 的
-# 三层：环境 → 库 → 默认）里，都能用同一个办法指到本机，不需要为它单独做点什么；
-# 没列出来的是这套用例走不到，所以没给。签到那台主机（`lib/minimax/checkin.ts`
-# 的 `publicGatewayOrigin()`）底下没有自己的一行：它的解析顺序是「自己的设置
-# `MINIMAX_PUBLIC_GATEWAY` → 共享的 `MINIMAX_API_BASE` → 按区域默认」，自己的
-# 没设就落到共享那一层，于是跟着下面的 `MINIMAX_API_BASE` 一起指到假上游。
-# 哪天需要「只把签到挪走、其余几台照旧」，才用得着给 `MINIMAX_PUBLIC_GATEWAY`
-# 单独一行。
-#
-# 这些设置都得在网关起来之前给：多数是启动时读一次（`lib/config.ts`；
-# `MINIMAX_BASE_URL` 是 `lib/minimax/transport.ts` 的模块级常量，
-# `WORKBUDDY_CHAT_BASE` 是第一次用到时读、之后缓存）。按调用读的那种（签到那台
-# 主机）也躲不开同一条：环境变量本身只在进程启动时进得来 —— 测试进程起来的时候
-# 网关已经在跑了，所以只能在这儿给。
-# 注释里是原来的值 —— 漏掉一格，那就是一条发往真上游的请求。
-: "${PANEL_E2E_UPSTREAM_PORT:?需要 PANEL_E2E_UPSTREAM_PORT（e2e.config.ts 从 tests/paths.ts 传）}"
-UPSTREAM="http://127.0.0.1:${PANEL_E2E_UPSTREAM_PORT}"
-
-# MiniMax Code：设备流的 origin（原值 https://account.minimax.cn），
-# 以及额度那几个查询的基址（原值 https://api.minimax.cn / https://agent.minimax.cn），
-# 和推理那一条（Anthropic 方言，原值 https://agent.minimax.cn/mavis/api/v1/llm/v1；
-# 全球区是 https://agent.minimax.io/…）。读推理基址的是
-# `lib/minimax/transport.ts:29-34` 的 `BASE_URL` / `UPSTREAM`。
-export MINIMAX_OAUTH_ORIGIN="$UPSTREAM"
-export MINIMAX_API_BASE="$UPSTREAM"
-export MINIMAX_BASE_URL="$UPSTREAM"
-
-# WorkBuddy（中国区）：登录的基址与 origin（原值 https://www.workbuddy.cn / https://www.codebuddy.cn）。
-export WORKBUDDY_CN_BASE="$UPSTREAM"
-export WORKBUDDY_CN_ORIGIN="$UPSTREAM"
-
-# WorkBuddy：账号自己那套 API 的基址 —— 推理请求（`lib/workbuddy/auth.ts` 的
-# `chatBase`，被 `lib/workbuddy/transport.ts:219` 用去发推理）与权益、积分
-# （`lib/workbuddy/api.ts:12` 的 `apiBase`）都读它。原值不是一格设置：是账号自己的
-# 域名，中国区 https://www.workbuddy.cn、全球区 https://www.workbuddy.ai /
-# https://www.codebuddy.ai —— 后两个这一批走不到。
-export WORKBUDDY_CHAT_BASE="$UPSTREAM"
-
-# ZCode（原值 https://zcode.z.ai）。
-export ZCODE_BASE_URL="$UPSTREAM"
-
-# Qoder（中国区）：登录轮询与额度（原值 https://openapi.qoder.com.cn），
-# 推理那条老协议（原值 https://gateway.qoder.com.cn）。
-export QODER_CN_OPENAPI_BASE="$UPSTREAM"
-export QODER_CN_INFER_BASE="$UPSTREAM"
 
 APP_PID=""
 WATCHER_PID=""

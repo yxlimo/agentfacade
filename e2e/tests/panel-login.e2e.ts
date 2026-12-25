@@ -8,7 +8,7 @@
 // BeginLogin 仍会对无登录插件的平台回那句话，但面板不会再发出这个请求）。
 //
 // 这一套只碰面板与面板接口：上游一律关着，一次真请求都不发。设备码 /
-// 浏览器流的真实登录由 tests/panel-login-flows.e2e.ts 对着假上游覆盖。
+// 浏览器流 / 设备流的登录逻辑由各插件的 test/ 覆盖。
 
 import { expect } from 'e2e';
 import { test } from '@e2e-dev/web';

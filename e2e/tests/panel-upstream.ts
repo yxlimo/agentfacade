@@ -1,41 +1,21 @@
 // tests/panel-upstream.ts — 面板 e2e 的假上游：按录下来的答复回话，并把收到的请求记下来。
 //
-// 为什么要有它：面板上有三件事只能由上游回答，而它们都不能现编（编出来的形状
-// 就是猜）—— 排队（Qoder 把模型停进队列）、登录的「发起」那一步（设备码与授权
-// 链接）、开放平台的模型目录。三件事的答复都在 `fixtures/panel-e2e/` 里，
-// 是**录下来的实录**、只读：这个文件只读它们，不改。
+// 为什么要有它：开放平台的模型目录等几件事只能由上游回答，答复都在
+// `fixtures/panel-e2e/` 里（实录或标注过的合成形状），只读：这个文件只读它们。
 //
-// 它监听一个**固定的**本机端口（`PANEL_E2E_UPSTREAM_PORT`，默认 6820），因为
-// 指过去的那些设置是网关启动时读的（`panel-e2e-app.sh` 里 export 的那几
-// 个 *_BASE / *_ORIGIN），测试进程没有第二次机会改。全部落在 127.0.0.1：这个
-// 文件里没有一条出机器的请求，被指过来的网关也没有。
+// 它监听一个**固定的**本机端口（`PANEL_E2E_UPSTREAM_PORT`，默认 6820）。全部落在
+// 127.0.0.1：这个文件里没有一条出机器的请求，被指过来的网关也没有。
 //
 // 一个已知的时序缺口（目前不影响，将来会）：这个假上游起在**测试进程**里，而
 // 网关是 `app.command` 先拉起来的 —— 两者之间存在没人监听的窗口（网关就绪到
 // listen 之间，以及测试文件之间假上游随上一个进程/上下文退掉的那一段）。落在
 // 这段窗口里的请求会 ECONNREFUSED，而且**不会进 `hits`** —— 断言就在看不见的
-// 地方少了一条。实跑一轮能在这个窗口里看到两行（一次登录轮询的尾巴）：
-// `[AUTH] 1 登录失败 connect ECONNREFUSED 127.0.0.1:6820`。它落在回环上，所以
-// 永远不会变成一条真请求，只是没被记账。
+// 地方少了一条。它落在回环上，所以永远不会变成一条真请求，只是没被记账。
 //
 // 目前不影响：`PERIODIC_ENABLED=false`，且这一套里每个发往上游的请求都是用例
-// 自己驱动出来的（用例都先 `await startPanelUpstream()` 再动面板）。将来要是在
-// `panel-e2e-app.sh` 里打开后台请求，得先把假上游挑到网关前面去（比如在
-// app 命令里先起它，再把端口告诉测试进程）。
+// 自己驱动出来的（用例都先 `await startPanelUpstream()` 再动面板）。
 //
-// 除了六份实录，还有两条**没有录过**的答复（各家的「还在等」）：
-//
-//   MiniMax   POST /oauth2/token                  → {"status":"pending"}
-//   WorkBuddy GET  /v2/plugin/auth/token?state=…  → {"code":11217,…}
-//   ZCode     GET  /api/v1/oauth/cli/poll/<flow>  → {"data":{"status":"pending"}}
-//
-// 它们不是从上游录来的，是后台轮询在那几家代码里的**约定**（面板的
-// 「正在等你同意」那一屏）。没有它们，登录弹窗会在发起之后几秒内翻成失败，
-// 断言就测不到「还在等」。这里明确标注：这三条是约定的形状，不是实录。
-//
-// 别的路径一律 404 并记下来（例：额度查询 /api/v2/quota/usage —— 面板打开时
-// 健康快照会顺路问它，没录过，就答「没有」）。记下来是为了让断言能说清
-// 「这一趟打过哪些上游地址」。
+// 别的路径一律 404 并记下来。记下来是为了让断言能说清「这一趟打过哪些上游地址」。
 
 import { createServer, type Server } from 'node:http';
 import { readFileSync } from 'node:fs';
@@ -74,13 +54,8 @@ interface Fixture {
   body: string;
 }
 
-/** 六份实录的文件名（`fixtures/panel-e2e/` 下面的，没有扩展名）。 */
+/** 实录与合成目录的文件名（`fixtures/panel-e2e/` 下面的，没有扩展名）。 */
 export const FIXTURE = {
-  queue: 'qoder-queue-frame',
-  minimaxDeviceCode: 'minimax-device-code',
-  qoderPoll: 'qoder-login-poll-pending',
-  workbuddyLogin: 'workbuddy-login-start',
-  zcodeLogin: 'zcode-login-start',
   catalog: 'catalog-models',
   /** 带档位的那份目录：**不是实录**，见下面 `/efforts/v1/models` 那一段。 */
   effortsCatalog: 'catalog-models-efforts',
@@ -134,49 +109,6 @@ export interface FakeUpstream {
   close(): Promise<void>;
 }
 
-/**
- * Qoder 额度那两条查询（`/api/v3/user/status` 与 `/api/v2/quota/usage`）的开关。
- *
- * 默认关着，这两个路径照旧 404 —— 其余用例（排队、登录那些）都是照着
- * 「没问到额度」的世界写的，不能让默认行为悄悄变掉。要验额度页的用例自己
- * 打开它、摆好每个账号剩多少（按 Authorization 的 token 认账号），收尾 reset。
- */
-export const qoderQuotaControl = {
-  /** 开了才有这两个路径的答复；没开就落到下面的 404。 */
-  enabled: false,
-  /** ok：照常给数；error：500（额度服务挂了）。 */
-  mode: 'ok' as 'ok' | 'error',
-  /** 答复前拖多少毫秒：拖着，面板那一条查询就停在「正在读取」。 */
-  delayMs: 0,
-  /** 哪把 token 剩多少点（plan 池）；没登记的账号按 100 算。 */
-  remaining: new Map<string, number>(),
-  /** 回到「没开」：模式、延迟与每个账号的数都忘掉。 */
-  reset(): void {
-    this.enabled = false;
-    this.mode = 'ok';
-    this.delayMs = 0;
-    this.remaining.clear();
-  },
-};
-
-/**
- * WorkBuddy 签到状态那一条（`/v2/billing/meter/checkin-activity-status`）的开关。
- *
- * 默认关着照旧 404：其余用例都是照着「没问到签到状态」的世界写的。要验签到页
- * 「立即签到」的用例自己打开它 —— 假上游照这份固定正文答，还会先拖
- * `delayMs`：拖着，「立即签到」那个按钮就能稳定停在「签到中…」。
- */
-export const workbuddyCheckinControl = {
-  /** 开了才有这条路径的答复；没开就落到下面的 404。 */
-  enabled: false,
-  /** 答复前拖多少毫秒。 */
-  delayMs: 0,
-  /** 回到「没开」：开关与延迟都忘掉。 */
-  reset(): void {
-    this.enabled = false;
-    this.delayMs = 0;
-  },
-};
 
 /**
  * 开放平台推理请求（`/v1/chat/completions`）的一个开关：照给定状态码与正文答。
@@ -286,92 +218,6 @@ async function handle(
   // ── 合成目录探针插件（e2e-catalog-*）的钩子记录与应答 ────────────────────
   // 这些路径只由合成 fixture 插件的 host.http.fetch 打到，不碰任何真实上游。
   if (await handleCatalogProbe(req, res, raw)) return;
-  // ── MiniMax Code：设备流 ─────────────────────────────────────────────
-  if (method === 'POST' && path === '/oauth2/device/code') {
-    answerFixture(FIXTURE.minimaxDeviceCode);
-    return;
-  }
-  // 轮询：约定的形状（没录过），见文件开头。
-  if (method === 'POST' && path === '/oauth2/token') {
-    answerJson(200, { status: 'pending' });
-    return;
-  }
-
-  // ── WorkBuddy：浏览器流 ──────────────────────────────────────────────
-  if (method === 'POST' && path === '/v2/plugin/auth/state') {
-    answerFixture(FIXTURE.workbuddyLogin);
-    return;
-  }
-  if (method === 'GET' && path === '/v2/plugin/auth/token') {
-    // `code: 11217` 就是它说的「还没同意」（lib/workbuddy/auth.ts 的 LOGIN_PENDING）。
-    answerJson(200, { code: 11217, msg: '还在等用户同意' });
-    return;
-  }
-
-  // ── ZCode：浏览器 OAuth ──────────────────────────────────────────────
-  if (method === 'POST' && path === '/api/v1/oauth/cli/init') {
-    answerFixture(FIXTURE.zcodeLogin);
-    return;
-  }
-  if (method === 'GET' && path.startsWith('/api/v1/oauth/cli/poll/')) {
-    answerJson(200, { code: 0, msg: '', data: { status: 'pending' } });
-    return;
-  }
-
-  // ── Qoder：登录轮询（404 = 还在等，实录）与老协议推理 ─────────────────
-  if (method === 'GET' && path === '/api/v1/deviceToken/poll') {
-    answerFixture(FIXTURE.qoderPoll);
-    return;
-  }
-  if (method === 'POST' && path === '/algo/api/v2/service/pro/sse/agent_chat_generation') {
-    answerFixture(FIXTURE.queue);
-    return;
-  }
-
-  // ── Qoder：账号状态与额度（额度页的用例打开；默认关着，见上） ──────────
-  // 注：七牛的门户资源包那一条曾在假上游上（额度插件的探测照平台行的 baseUrl
-  // 问）。插件改成按地址认之后，门户地址是插件自己声明的那台
-  // （portal.qiniu.com），不再跟平台行走 —— 假上游拦不到它了，那一段连着
-  // 开关一起退场；额度结论的 e2e 走「没填凭据」这条不碰网络的确定路径。
-  if (qoderQuotaControl.enabled) {
-    if (method === 'GET' && path === '/api/v3/user/status') {
-      // checkAccountHealth 只认 id 与 whitelistStatus：PASS 就是账号能用。
-      answerJson(200, { id: 'e2e-e2e-e2e', whitelistStatus: 'PASS', userType: 'e2e' });
-      return;
-    }
-    if (method === 'GET' && path === '/api/v2/quota/usage') {
-      const answer = (): void => {
-        if (qoderQuotaControl.mode === 'error') {
-          answerJson(500, { errorCode: 'E2E_QUOTA_DOWN', message: 'quota service down' });
-          return;
-        }
-        // lib/qoder/credits.ts 认的形状：两个池各报 total/used/remaining，
-        // isQuotaExceeded 是平台自己的「用光了」。
-        const remaining = qoderQuotaControl.remaining.get(hit.authorization.replace(/^Bearer\s+/i, '')) ?? 100;
-        answerJson(200, {
-          userQuota: { total: remaining, used: 0, remaining },
-          addOnQuota: { total: 0, used: 0, remaining: 0 },
-          isQuotaExceeded: remaining <= 0,
-          expiresAt: Date.now() + 3600_000,
-        });
-      };
-      // 拖着再答：答复没回来之前，面板那一条查询一直停在「正在读取」。
-      if (qoderQuotaControl.delayMs > 0) setTimeout(answer, qoderQuotaControl.delayMs);
-      else answer();
-      return;
-    }
-  }
-
-  // ── WorkBuddy：签到状态（签到页的用例打开；默认关着，见上） ─────────────
-  if (workbuddyCheckinControl.enabled && method === 'POST' && path === '/v2/billing/meter/checkin-activity-status') {
-    const answer = (): void => {
-      // lib/workbuddy/benefits.ts 的 workbuddyCheckin 认的形状：今天已签、连签 3 天。
-      answerJson(200, { code: 0, msg: 'ok', data: { today_checked_in: true, streak_days: 3 } });
-    };
-    if (workbuddyCheckinControl.delayMs > 0) setTimeout(answer, workbuddyCheckinControl.delayMs);
-    else answer();
-    return;
-  }
 
   // ── 开放平台：推理失败（报错页的用例打开；默认关着，见上） ─────────────
   if (openRegionErrorControl.enabled && method === 'POST' && path.endsWith('/chat/completions')) {

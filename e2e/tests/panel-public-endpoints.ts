@@ -4,7 +4,7 @@
 // 真实网关前门用 node:http 直打（精确控制头），复用 panel-web-tools.ts 的 gatewayRequest；
 // 凭据过滤前置数据走真实 admin RPC（AddMcpServer / AddAccount / SetProviderKeys /
 // SetAccountEnabled / UpdateMcpServer），OAuth 会话行走 seed-oauth-session.ts 种子脚本，
-// 与既有 seed-session.ts 同一形态。假上游一律是测试进程内 http server，不访问外网。
+// 与 seed-oauth-session.ts 同一形态。假上游一律是测试进程内 http server，不访问外网。
 import { execFileSync } from 'node:child_process';
 import { expect } from 'e2e';
 import { addAccount, adminRpc, setAccountKey } from './panel.ts';
@@ -203,7 +203,7 @@ export async function setAccountEnabled(accountId: string, enabled: boolean): Pr
   await adminRpc('SetAccountEnabled', { accountId, enabled });
 }
 
-/** 给账号写一份 oauth 会话行（fresh/expired），走与 seed-session.ts 同一路径。 */
+/** 给账号写一份 oauth 会话行（fresh/expired），走 seed-oauth-session.ts。 */
 export function seedOauthSession(accountId: string, mode: 'fresh' | 'expired'): void {
   execFileSync(
     process.execPath,

@@ -1,5 +1,5 @@
 // tests/panel-platform-sort.e2e.ts — 平台页的排序模式：拖拽、键盘、localStorage
-// 持久化、坏数据容错，以及额度页跟着同一份次序走（签到次序在 panel-checkin）。
+// 持久化、坏数据容错，以及额度页跟着同一份次序走。
 //
 // 次序只存浏览器（`localStorage['buddy.panel.platformOrder']`），不传后端：
 // 所以断言的真相有两处 —— 存着的那份 JSON，和页面上行的先后。
@@ -365,7 +365,7 @@ test('容错：localStorage 里混着不存在的平台 id，页面不炸、坏 
   await cleanupAll();
 });
 
-test('跨页一致：改完次序，额度页的行次序跟着走（签到次序在 panel-checkin）', async ({
+test('跨页一致：改完次序，额度页的行次序跟着走', async ({
   app,
   screen,
   browser,
