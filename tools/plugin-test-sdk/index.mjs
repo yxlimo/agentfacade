@@ -303,6 +303,7 @@ export async function startPluginTest(options = {}) {
       if (opts && typeof opts === "object") {
         if (opts.accountId !== undefined) params.accountId = opts.accountId;
         if (opts.pluginId !== undefined) params.pluginId = opts.pluginId;
+        if (opts.platform !== undefined) params.platform = opts.platform;
       }
       return params;
     }

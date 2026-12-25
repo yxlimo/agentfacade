@@ -347,10 +347,36 @@ func containsPath(paths []string, dir string) bool {
 
 // --- call / callStream ---
 
+// platformWire is the optional per-call platform binding (params.platform):
+// tests bind it to exercise the same host.platform() surface production
+// callers get from callCtxForRow / loginCallCtx.
+type platformWire struct {
+	PlatformID   string   `json:"platformId"`
+	Kind         string   `json:"kind"`
+	Label        string   `json:"label"`
+	BaseURL      string   `json:"baseUrl"`
+	AllowedHosts []string `json:"allowedHosts"`
+}
+
+func (p *platformWire) platformContext() *pluginrt.PlatformContext {
+	if p == nil {
+		return nil
+	}
+	return &pluginrt.PlatformContext{
+		PlatformID:   p.PlatformID,
+		Kind:         p.Kind,
+		Label:        p.Label,
+		BaseURL:      p.BaseURL,
+		AllowedHosts: append([]string(nil), p.AllowedHosts...),
+		Enabled:      true,
+	}
+}
+
 type callParams struct {
 	PluginID  string          `json:"pluginId"`
 	Hook      string          `json:"hook"`
 	AccountID string          `json:"accountId"`
+	Platform  *platformWire   `json:"platform"`
 	Args      json.RawMessage `json:"args"`
 	MultiArgs json.RawMessage `json:"multiArgs"`
 }
@@ -381,6 +407,9 @@ func (s *session) call(raw json.RawMessage) (any, *rpcError) {
 		return nil, rerr
 	}
 	ctx := context.Background()
+	if pc := p.Platform.platformContext(); pc != nil {
+		ctx = pluginrt.WithCall(ctx, pluginrt.CallContext{Platform: pc})
+	}
 	var out json.RawMessage
 	var err error
 
@@ -421,6 +450,7 @@ func rawArg(raw json.RawMessage) any {
 type callStreamParams struct {
 	PluginID  string          `json:"pluginId"`
 	AccountID string          `json:"accountId"`
+	Platform  *platformWire   `json:"platform"`
 	Req       json.RawMessage `json:"req"`
 	Body      string          `json:"body"`
 }
@@ -455,7 +485,13 @@ func (s *session) callStream(raw json.RawMessage) (any, *rpcError) {
 		}
 	}
 	ctx := context.Background()
-	if p.AccountID != "" {
+	if pc := p.Platform.platformContext(); pc != nil {
+		cc := pluginrt.CallContext{Platform: pc}
+		if p.AccountID != "" {
+			cc.Account = &pluginrt.AccountRef{ID: p.AccountID}
+		}
+		ctx = pluginrt.WithCall(ctx, cc)
+	} else if p.AccountID != "" {
 		ctx = pluginrt.WithAccount(ctx, p.AccountID)
 	}
 	events := []ir.Event{}

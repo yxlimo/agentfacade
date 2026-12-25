@@ -78,12 +78,44 @@ export function platformConfig(p, upstreamUrl) {
 
 export { startPluginTest, startFakeUpstream };
 
+// 把 ctx 里的平台面字段翻译成测试宿主的 platform 绑定（对齐生产 callCtxForRow/loginCallCtx）：
+// 插件只认 host.platform()，ctx 参数不再承担判槽位职责。
+function bindPlatformFromCtx(ctx) {
+  if (!ctx || typeof ctx !== "object") return undefined;
+  if (!("kind" in ctx) && !("platform" in ctx) && !("platformId" in ctx) && !("baseUrl" in ctx) && !("label" in ctx)) return undefined;
+  return {
+    platformId: String(ctx.platform ?? ctx.platformId ?? ""),
+    kind: String(ctx.kind ?? ""),
+    label: String(ctx.label ?? ""),
+    baseUrl: String(ctx.baseUrl ?? ""),
+    allowedHosts: [],
+  };
+}
+
+function wrapSession(session) {
+  const origCall = session.call.bind(session);
+  const origCallMulti = session.callMulti.bind(session);
+  const origCallStream = session.callStream.bind(session);
+  const withPlatform = (opts, ctx) => {
+    if (opts?.platform !== undefined) return opts;
+    const platform = bindPlatformFromCtx(ctx);
+    return platform ? { ...opts, platform } : opts;
+  };
+  session.call = (hook, args, opts) => origCall(hook, args, withPlatform(opts, args));
+  session.callMulti = (hook, argsArray, opts) => {
+    const ctx = argsArray?.find((a) => a && typeof a === "object" && ("kind" in a || "platform" in a || "baseUrl" in a || "label" in a));
+    return origCallMulti(hook, argsArray, withPlatform(opts, ctx));
+  };
+  session.callStream = (req, body, opts) => origCallStream(req, body, withPlatform(opts, req));
+  return session;
+}
+
 export async function withPlugin(options, fn) {
-  const session = await startPluginTest({
+  const session = wrapSession(await startPluginTest({
     dir: PLUGIN_DIR,
     callTimeoutMs: 15000,
     ...options,
-  });
+  }));
   try {
     return await fn(session);
   } finally {

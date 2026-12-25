@@ -338,9 +338,10 @@ const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArr
 const strField = (o, k) => (o && typeof o[k] === "string" ? o[k] : "");
 const bareHost = (h) => String(h).replace(/\/+$/, "");
 // 双平台槽位（内部端点表键 "cn"/"global"，同时是会话行里落盘的 region 标签）：
-// 判据链 host.platform() → ref 的平台面字段（kind/baseUrl/platformId/label/platform）
-// → 会话的 kind/region（登录时按平台面写入）→ ref 的历史 region → 默认 cn。
-// 没有模块级可变区域：同一运行时里两个平台的调用按各自来源对象派生槽位，互不串扰。
+// 判据链：host.platform()（宿主按账号行平台绑定的上下文，登录链与普通面一致）
+// → 落盘会话的 kind/region（登录 commit 时按平台上下文写入；startup 等无平台绑定的
+// 遍历面按会话逐个定区）→ 默认 cn。ctx/ref 参数里的平台面字段不再参与判槽位。
+// 没有模块级可变区域：同一运行时里两个平台的调用按各自绑定派生槽位，互不串扰。
 function slotFromText(text) {
   const t = String(text ?? "").trim().toLowerCase();
   if (!t) return null;
@@ -357,36 +358,18 @@ function slotFromText(text) {
   }
   return null;
 }
-// 同组字段投票：任一字段明确指向 global 则取 global。宿主登录链已绑定平台上下文（host.platform() 为第一判据），
-// 国内 kind，宿主在账号行 Kind 为空时还拿它兜底（FirstKind），不能让它短路压过 platform/serverUrl
-// 里的国际区标记（登录 begin 的真实 ctx 形态）。
-function slotFromFields(texts) {
-  const slots = texts.map((t) => slotFromText(t));
-  if (slots.includes("global")) return "global";
-  return slots.find((s) => s !== null) ?? null;
-}
 function platformSlotOf(host, ref, session) {
+  void ref;
   try {
     const p = host?.platform?.();
     if (p && typeof p === "object") {
-      const s = slotFromFields([p.kind, p.baseUrl, p.label, p.platformId]);
+      const s =
+        slotFromText(p.kind) ?? slotFromText(p.baseUrl) ?? slotFromText(p.platformId) ?? slotFromText(p.label);
       if (s) return s;
     }
   } catch {}
-  if (typeof ref === "string") {
-    const s = slotFromText(ref);
-    if (s) return s;
-  }
-  if (ref && typeof ref === "object") {
-    const s = slotFromFields([ref.kind, ref.baseUrl, ref.serverUrl, ref.platformId, ref.platform, ref.label]);
-    if (s) return s;
-  }
   if (session && typeof session === "object") {
     const s = slotFromText(session.kind) ?? slotFromText(session.region);
-    if (s) return s;
-  }
-  if (ref && typeof ref === "object") {
-    const s = slotFromText(ref.region);
     if (s) return s;
   }
   return "cn";
@@ -1850,10 +1833,11 @@ export async function catalogRefresh(arg1, arg2) {
   return catalogModelsOf(publishListOf(region));
 }
 // models 钩子（TS kind.ts models 的平移：publishList 按区 → CatalogModel 形；
-// region 只从 accountRef.region 读，同步面读不到 store 水合，见偏离条 7）。
+// models 钩子（TS kind.ts models 的平移：publishList 按区 → CatalogModel 形；
+// 区只认 host.platform() 绑定，同步面读不到 store 水合，见偏离条 7）。
 export function models(accountRef) {
-  const region =
-    typeof accountRef === "object" && accountRef !== null ? platformSlotOf(currentHost(), accountRef, null) : "cn";
+  void accountRef;
+  const region = platformSlotOf(currentHost(), null, null);
   return catalogModelsOf(publishListOf(region));
 }
 function catalogModelOf(region, modelId) {

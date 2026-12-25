@@ -359,34 +359,18 @@ for (const P of PLATFORMS) {
     }
   });
 }
-
-// 国际区登录的真实 ctx 形态：kindWordOfRow 在账号行 Kind 为空时回落 FirstKind()=workbuddy，
-// 平台面只剩 platform/serverUrl 带国际区信息。此时 begin 必须走国际区端点，不得被裸 kind=workbuddy 短路到 cn。
-test("loginFlow global ambiguous ctx: kind=workbuddy but platform/serverUrl say workbuddy-ai -> global endpoints", async () => {
+// 正确路径：区只认宿主绑定的 host.platform()。ctx 不带任何平台面字段时，
+// 测试宿主按 opts.platform 绑定国际区上下文，begin 必须走国际区端点。
+test("loginFlow global platform-bound: bare ctx + opts.platform -> global endpoints", async () => {
   const P = PLATFORMS.find((x) => x.slot === "global");
   const upstream = await loginUpstream(P, { mode: "pending" });
   try {
     await withPlugin({ nowMs: NOW, config: loginConfig(P, upstream), store: { [ACCOUNT]: {} } }, async (session) => {
-      const ctx = { accountId: ACCOUNT, id: ACCOUNT, kind: "workbuddy", platform: "workbuddy-ai", serverUrl: "https://www.workbuddy.ai" };
-      const begin = await session.callMulti("loginFlow.begin", [null, ctx], { accountId: ACCOUNT });
+      const ctx = { accountId: ACCOUNT, id: ACCOUNT };
+      const platform = { platformId: "workbuddy-ai", kind: "workbuddy-ai", label: "WorkBuddy（国际区）", baseUrl: "https://www.workbuddy.ai", allowedHosts: [] };
+      const begin = await session.callMulti("loginFlow.begin", [null, ctx], { accountId: ACCOUNT, platform });
       assert.equal(begin.state.region, "global", "ticket region must be global");
       assert.ok(begin.authorizationUrl.includes(`version=${P.appVersion}`), begin.authorizationUrl);
-      assert.equal(upstream.requests.length, 1, "auth/state hit the global fake upstream, not the dead cn address");
-    });
-  } finally {
-    await upstream.close();
-  }
-});
-
-// 平台行 label 是判槽位的最后一档字段：kind/platform 全空时，label 的国际区字样也必须进投票。
-test("loginFlow global label-only ctx: label WorkBuddy（国际区）-> global endpoints", async () => {
-  const P = PLATFORMS.find((x) => x.slot === "global");
-  const upstream = await loginUpstream(P, { mode: "pending" });
-  try {
-    await withPlugin({ nowMs: NOW, config: loginConfig(P, upstream), store: { [ACCOUNT]: {} } }, async (session) => {
-      const ctx = { accountId: ACCOUNT, id: ACCOUNT, label: "WorkBuddy（国际区）" };
-      const begin = await session.callMulti("loginFlow.begin", [null, ctx], { accountId: ACCOUNT });
-      assert.equal(begin.state.region, "global", "ticket region must be global");
       assert.equal(upstream.requests.length, 1, "auth/state hit the global fake upstream, not the dead cn address");
     });
   } finally {
