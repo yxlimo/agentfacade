@@ -345,19 +345,19 @@ function slotFromText(text) {
   const t = String(text ?? "").trim().toLowerCase();
   if (!t) return null;
   if (
-    t === "workbuddy-ai" || t.includes("workbuddy-ai") || t.includes("workbuddy-global") || t === "global" || t.includes("workbuddy.ai") || t.includes("codebuddy.ai")
+    t === "workbuddy-ai" || t.includes("workbuddy-ai") || t.includes("workbuddy-global") || t === "global" || t.includes("workbuddy.ai") || t.includes("codebuddy.ai") || t.includes("国际区")
   ) {
     return "global";
   }
   if (
     t === "workbuddy" || t === "cn" || t.includes("workbuddy-cn") || t.includes("copilot.tencent.com") ||
-    t.includes("codebuddy.cn") || t.includes("workbuddy.cn")
+    t.includes("codebuddy.cn") || t.includes("workbuddy.cn") || t.includes("中国区")
   ) {
     return "cn";
   }
   return null;
 }
-// 同组字段投票：任一字段明确指向 global 则取 global。裸 kind="workbuddy" 同时是插件 id 与
+// 同组字段投票：任一字段明确指向 global 则取 global。宿主登录链已绑定平台上下文（host.platform() 为第一判据），
 // 国内 kind，宿主在账号行 Kind 为空时还拿它兜底（FirstKind），不能让它短路压过 platform/serverUrl
 // 里的国际区标记（登录 begin 的真实 ctx 形态）。
 function slotFromFields(texts) {

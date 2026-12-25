@@ -377,3 +377,19 @@ test("loginFlow global ambiguous ctx: kind=workbuddy but platform/serverUrl say 
     await upstream.close();
   }
 });
+
+// 平台行 label 是判槽位的最后一档字段：kind/platform 全空时，label 的国际区字样也必须进投票。
+test("loginFlow global label-only ctx: label WorkBuddy（国际区）-> global endpoints", async () => {
+  const P = PLATFORMS.find((x) => x.slot === "global");
+  const upstream = await loginUpstream(P, { mode: "pending" });
+  try {
+    await withPlugin({ nowMs: NOW, config: loginConfig(P, upstream), store: { [ACCOUNT]: {} } }, async (session) => {
+      const ctx = { accountId: ACCOUNT, id: ACCOUNT, label: "WorkBuddy（国际区）" };
+      const begin = await session.callMulti("loginFlow.begin", [null, ctx], { accountId: ACCOUNT });
+      assert.equal(begin.state.region, "global", "ticket region must be global");
+      assert.equal(upstream.requests.length, 1, "auth/state hit the global fake upstream, not the dead cn address");
+    });
+  } finally {
+    await upstream.close();
+  }
+});
