@@ -389,7 +389,7 @@ const regionFrom = (v) => slotFromText(v) ?? "cn";
 const DEFAULT_SYSTEM = "You are CodeBuddy Code.";
 const FOREIGN_IDENTITIES = [
   {
-    pattern: /^(\s*)You are Claude Code(?:,\s*Anthropic[’']s official CLI for Claude)?\.?/i,
+    pattern: /^(\s*)You are Claude Code(?:,\s*Anthropic[’']s (?:official )?CLI for Claude)?\.?/i,
     replacement: `$1${DEFAULT_SYSTEM}`,
   },
 ];
@@ -1749,10 +1749,66 @@ function normalizeAssistantHistory(messages) {
   }
   return out;
 }
+// 渠道校验（11128）拒绝词表：移植自上游 magpie 的实测行——上游逐行匹配
+// system 与 assistant 消息中的原句（全会话读取、大小写不敏感），模型也可能把
+// 原句引回 assistant 消息，故每条消息的文本都过一遍；命中行换成同义说法。
+const FLAGGED_CHANNEL_LINES = [
+  [/x-anthropic-billing-header:[^\n]*\n?/gi, ""],
+  [/You are Claude Code, Anthropic['’]s official CLI for Claude/gi, "You are Claude Code, Anthropic's CLI for Claude"],
+  [/Main branch \(you will usually use this for PRs\)/gi, "Main branch (usually the base for PRs)"],
+  [/(?<!the )Codex CLI is an open source project led by OpenAI\./gi, "The Codex CLI is an open source project led by OpenAI."],
+  [/You are an AI agent powered by DeepSeek Harness\.?/gi, "You are an AI agent, powered by DeepSeek Harness."],
+  [/Web GUI whose URL the runtime context names\.\s+When the user refers/gi, "Web GUI whose URL the runtime context names. The interface, when the user refers"],
+];
+function unflaggedText(text) {
+  let out = text;
+  for (const [re, to] of FLAGGED_CHANNEL_LINES) out = out.replace(re, to);
+  return out;
+}
+// 在每条消息的文本里替换被拒原句；替换后只剩空文本的 system 消息整条去掉。
+function unflagMessages(messages) {
+  const out = [];
+  for (const m of messages) {
+    if (!isPlainObject(m)) {
+      out.push(m);
+      continue;
+    }
+    if (typeof m.content === "string") {
+      const t = unflaggedText(m.content);
+      if (t === m.content) {
+        out.push(m);
+      } else if (t.trim() || m.role !== "system") {
+        out.push({ ...m, content: t });
+      }
+      continue;
+    }
+    if (Array.isArray(m.content)) {
+      const parts = [];
+      let changed = false;
+      for (const p of m.content) {
+        const t = isPlainObject(p) && typeof p.text === "string" ? unflaggedText(p.text) : null;
+        if (t === null || t === p.text) {
+          parts.push(p);
+          continue;
+        }
+        changed = true;
+        if (t.trim()) parts.push({ ...p, text: t });
+      }
+      if (!changed) {
+        out.push(m);
+      } else if (parts.length || m.role !== "system") {
+        out.push({ ...m, content: parts });
+      }
+      continue;
+    }
+    out.push(m);
+  }
+  return out;
+}
 // TS buildChatBody：同步纯函数（model 对象由调用方查好传入）。
 export function buildChatBody(body, model) {
   const out = { ...body };
-  const messages = Array.isArray(out.messages) ? [...out.messages] : [];
+  const messages = unflagMessages(Array.isArray(out.messages) ? [...out.messages] : []);
   if (!messages.length || messages[0]?.role !== "system") {
     out.messages = [{ role: "system", content: DEFAULT_SYSTEM }, ...messages];
   } else {

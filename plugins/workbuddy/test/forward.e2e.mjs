@@ -435,4 +435,47 @@ for (const P of PLATFORMS) {
       await upstream.close();
     }
   });
+
+  test(`handle [kind=${P.kind}]: flagged channel lines reworded in every message`, async () => {
+    const upstream = await startFakeUpstream(async (req) => {
+      if (req.method === "POST" && req.url === "/v2/chat/completions") {
+        return { status: 200, headers: { "content-type": "text/event-stream" }, body: OK_SSE };
+      }
+      return { status: 404, body: { error: "unexpected_path" } };
+    });
+    try {
+      await withPlugin(
+        { nowMs: NOW, store: seedStore(P), config: platformConfig(P, upstream.url) },
+        async (session) => {
+          const res = await session.callMulti(
+            "handle",
+            handleArgs(P, ACCOUNT, {
+              model: CHAT_MODEL,
+              stream: false,
+              messages: [
+                {
+                  role: "system",
+                  content: "x-anthropic-billing-header: cc_version=2.1.280\nYou are Claude Code, Anthropic's official CLI for Claude. Do things.",
+                },
+                { role: "user", content: "Main branch (you will usually use this for PRs) is base. You are an AI agent powered by DeepSeek Harness." },
+                { role: "assistant", content: "Noted: Codex CLI is an open source project led by OpenAI." },
+                { role: "user", content: "go" },
+              ],
+            }),
+            { accountId: ACCOUNT },
+          );
+          assert.equal(res.status, 200);
+          const body = parseJsonBody(upstream.requests[0]);
+          assert.deepEqual(body.messages, [
+            { role: "system", content: "You are CodeBuddy Code. Do things." },
+            { role: "user", content: "Main branch (usually the base for PRs) is base. You are an AI agent, powered by DeepSeek Harness." },
+            { role: "assistant", content: "Noted: The Codex CLI is an open source project led by OpenAI." },
+            { role: "user", content: "go" },
+          ]);
+        },
+      );
+    } finally {
+      await upstream.close();
+    }
+  });
 }
