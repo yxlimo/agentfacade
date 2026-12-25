@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"agentfacade/internal/fakeupstream"
@@ -113,47 +112,6 @@ func TestE2EReviewCachedTokensAccounting(t *testing.T) {
 	})
 }
 
-func TestE2EReviewAggregateNonStreamHealthQueued(t *testing.T) {
-	var queued atomic.Bool
-	queued.Store(true)
-	const queuedBody = `{"code":"10605","message":"{\"isQueued\":true,\"retryAfterSeconds\":30}"}`
-	up := fakeupstream.StartWithHandler(t, func(req fakeupstream.CapturedRequest) *fakeupstream.Response {
-		if queued.Load() {
-			return &fakeupstream.Response{Status: 403, Body: queuedBody}
-		}
-		return &fakeupstream.Response{Status: 200, Body: usageChatBody("up-q", "ok-now", 5, 2)}
-	})
-	dataDir := t.TempDir()
-	e2eSeedPlatforms(t, dataDir, []e2ePlatform{
-		{id: "qplat", baseURL: up.URL(), models: `{"items":["seed-model"]}`},
-	}, func(ctx context.Context, st *store.Store) {
-		e2eSaveAggregate(t, ctx, st, "alias-q", "Alias Q", "single", []store.AggregateTargetRow{
-			{Group: "qplat", UpstreamModel: "up-q", Weight: 10, Enabled: true},
-		})
-	})
-	gw := e2eGateway(t, dataDir, map[string]string{})
-	req := usageChatReq("alias-q")
-	if state := e2eHealthState(t, gw.Base, "qplat"); state != "ready" {
-		t.Fatalf("baseline health state = %q, want ready", state)
-	}
-	for i := 0; i < 2; i++ {
-		status, _, body := doJSON(t, http.MethodPost, gw.Base+"/v1/chat/completions", req, nil)
-		if status != http.StatusForbidden {
-			t.Fatalf("queued aggregate request %d = %d (%s), want 403", i+1, status, body)
-		}
-	}
-	if state := e2eHealthState(t, gw.Base, "qplat"); state != "queued" {
-		t.Fatalf("aggregate non-stream health state after two queued = %q, want queued", state)
-	}
-	queued.Store(false)
-	status, _, body := doJSON(t, http.MethodPost, gw.Base+"/v1/chat/completions", req, nil)
-	if status != http.StatusOK {
-		t.Fatalf("aggregate success after queued = %d (%s), want 200", status, body)
-	}
-	if state := e2eHealthState(t, gw.Base, "qplat"); state != "ready" {
-		t.Fatalf("health state after success = %q, want ready", state)
-	}
-}
 
 func TestE2EReviewOutOfCreditsAccounting(t *testing.T) {
 	t.Run("all targets out_of_credits", func(t *testing.T) {

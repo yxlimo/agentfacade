@@ -103,12 +103,19 @@ func TestPluginConfigGetWhitelistAndHostInjection(t *testing.T) {
 	host := configGateHost(t)
 	get := pluginConfigGet(st, func() *pluginrt.Host { return host })
 
-	t.Setenv("PROBE_API_KEY", "sk-probe-TESTONLY") // privacy:allow synthetic test secret
-	t.Setenv("PROBE_BASE_URL", "https://example.com")
-	t.Setenv("OTHER_PLUGIN_SECRET", "sk-other-TESTONLY")          // privacy:allow synthetic test secret
-	t.Setenv("WEB_TOOLS_TAVILY_API_KEY", "tvly-builtin-TESTONLY") // privacy:allow synthetic test secret
-	t.Setenv("MCP_OAUTH_CLIENT_ID", "oauth-client-id")
-	t.Setenv("SOME_UNDECLARED_KEY", "undeclared-value")
+	for key, value := range map[string]string{
+		"PROBE_API_KEY":            "sk-probe-TESTONLY", // privacy:allow — 编造的样例
+		"PROBE_BASE_URL":           "https://example.com",
+		"OTHER_PLUGIN_SECRET":      "sk-other-TESTONLY",     // privacy:allow — 编造的样例
+		"WEB_TOOLS_TAVILY_API_KEY": "tvly-builtin-TESTONLY", // privacy:allow — 编造的样例
+		"MCP_OAUTH_CLIENT_ID":      "oauth-client-id",
+		"SOME_UNDECLARED_KEY":      "undeclared-value",
+	} {
+		if err := st.SetConfigValue(ctx, key, value); err != nil {
+			t.Fatalf("set config %s: %v", key, err)
+		}
+	}
+	t.Setenv("PROBE_BASE_URL", "env-must-not-win")
 
 	cases := []struct {
 		pluginID string
@@ -122,7 +129,7 @@ func TestPluginConfigGetWhitelistAndHostInjection(t *testing.T) {
 		{"probe", "OTHER_PLUGIN_SECRET", "", "another plugin's secret refused"},
 		{"probe", "WEB_TOOLS_TAVILY_API_KEY", "", "built-in gateway key refused"},
 		{"squatter", "WEB_TOOLS_TAVILY_API_KEY", "", "a plugin cannot claim a built-in gateway secret key as its own"},
-		{"legacy", "MCP_OAUTH_CLIENT_ID", `"oauth-client-id"`, "legacy plugin keeps its unrestricted reads"},
+		{"legacy", "MCP_OAUTH_CLIENT_ID", "", "legacy plugin without configFields reads nothing"},
 		{"legacy", "OTHER_PLUGIN_SECRET", "", "legacy plugin cannot read another plugin's secret"},
 		{"legacy", "WEB_TOOLS_TAVILY_API_KEY", "", "legacy plugin cannot read a built-in gateway key"},
 		{"bare-search", "MCP_OAUTH_CLIENT_ID", "", "webSearch plugin without declarations reads nothing"},

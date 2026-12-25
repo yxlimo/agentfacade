@@ -22,5 +22,13 @@
   },
   "configGroups": [
     { "prefix": "VOLCENGINE_ARK_", "group": "volcengine-ark" }
+  ],
+  "configFields": [
+    { "key": "VOLCENGINE_ARK_BASE_URL", "label": "推理地址", "type": "string" },
+    { "key": "VOLCENGINE_ARK_OPENAPI_URL", "label": "OpenAPI 地址", "type": "string" },
+    { "key": "VOLCENGINE_ARK_OPENAPI_HOST", "label": "OpenAPI Host", "type": "string" },
+    { "key": "VOLCENGINE_ARK_REGION", "label": "区域", "type": "string" },
+    { "key": "VOLCENGINE_ARK_ACCESS_KEY", "label": "AccessKey ID", "type": "string", "secret": true },
+    { "key": "VOLCENGINE_ARK_SECRET_KEY", "label": "SecretAccessKey", "type": "string", "secret": true }
   ]
 }

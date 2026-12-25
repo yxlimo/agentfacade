@@ -108,44 +108,8 @@ func TestHealth(t *testing.T) {
 	if err := json.Unmarshal(body, &m); err != nil {
 		t.Fatalf("body not JSON: %v (%s)", err, body)
 	}
-	for _, k := range []string{"status", "dialects", "upstreams", "snapshot", "auth", "benefits"} {
-		if _, ok := m[k]; !ok {
-			t.Fatalf("health body missing %q (TS /health shape): %s", k, body)
-		}
-	}
-	if m["status"] != "ok" {
-		t.Fatalf("status = %v, want ok (body %s)", m["status"], body)
-	}
-	dialects, ok := m["dialects"].([]any)
-	if !ok || len(dialects) != 3 || dialects[0] != "anthropic" || dialects[1] != "openai" || dialects[2] != "responses" {
-		t.Fatalf("dialects = %v, want [anthropic openai responses] (TS CATALOG_DIALECTS)", m["dialects"])
-	}
-	if m["auth"] != "public" {
-		t.Fatalf("auth = %v, want public (requireApiKey false)", m["auth"])
-	}
-	if _, ok := m["providers"]; ok {
-		t.Fatalf("health body must not carry providers any more: %s", body)
-	}
-	upstreams, ok := m["upstreams"].(map[string]any)
-	if !ok || len(upstreams) != 0 {
-		t.Fatalf("upstreams = %v, want empty map (no store wired)", m["upstreams"])
-	}
-	snap, ok := m["snapshot"].(map[string]any)
-	if !ok {
-		t.Fatalf("snapshot missing/malformed: %s", body)
-	}
-	if snap["at"] != nil || snap["stale"] != true || snap["refreshing"] != false || snap["maxAgeMs"] != float64(300000) {
-		t.Fatalf("snapshot = %v, want at:null stale:true refreshing:false maxAgeMs:300000", snap)
-	}
-	ben, ok := m["benefits"].(map[string]any)
-	if !ok {
-		t.Fatalf("benefits missing/malformed: %s", body)
-	}
-	if ben["enabled"] != false || ben["running"] != false || ben["lastRunAt"] != nil || ben["lastOutcome"] != nil {
-		t.Fatalf("benefits = %v, want honest zeros/nulls (nothing run)", ben)
-	}
-	if ben["intervalMs"] != float64(3600000) {
-		t.Fatalf("benefits.intervalMs = %v, want 3600000 (TS BENEFITS_INTERVAL_MS default)", ben["intervalMs"])
+	if len(m) != 2 || m["status"] != "ok" || m["auth"] != "public" {
+		t.Fatalf("health body = %s, want {status:ok, auth:public}", body)
 	}
 }
 

@@ -153,46 +153,6 @@ func (b *healthRoundBuilder) recordQuota(pluginBucket bool, bucket, accountID st
 	return true
 }
 
-// recordHealthRow stages one vendor-kind account's health snapshot row: the
-// vendor-shaped object the plugin's health hook returned lands verbatim in
-// platforms[kind][accountID], and the quotaProbeRow derived from it becomes
-// the quota:<accountId> cache value. Nothing becomes visible until commit.
-func (b *healthRoundBuilder) recordHealthRow(kind, accountID string, value map[string]any, cache *quotaProbeRow) bool {
-	if kind == "" || accountID == "" || value == nil {
-		return false
-	}
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return false
-	}
-	var normalized map[string]any
-	if err := json.Unmarshal(raw, &normalized); err != nil || normalized == nil {
-		return false
-	}
-	var cacheRaw []byte
-	if cache != nil {
-		cacheRaw, err = json.Marshal(cache)
-		if err != nil {
-			return false
-		}
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	table := b.platforms[kind]
-	if table == nil {
-		table = map[string]any{}
-		b.platforms[kind] = table
-	}
-	table[accountID] = normalized
-	if cacheRaw != nil {
-		b.cacheRows[accountID] = string(cacheRaw)
-	} else {
-		delete(b.cacheRows, accountID)
-	}
-	delete(b.missed, accountID)
-	return true
-}
-
 // markMissed records that an in-scope account was probed but produced no
 // usable answer (probe panic or an unrecognized state): the account gets no
 // new snapshot row and its quota cache row is cleared at flush time, without

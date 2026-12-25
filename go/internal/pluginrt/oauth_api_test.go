@@ -82,7 +82,7 @@ export async function run(ctx) {
 // hostUnboundPlugin exercises the primitives a namespace addition must not
 // disturb, next to the new one.
 const hostUnboundPlugin = `
-export const manifest = { id: "primitivesprobe", api: "^1", allowedHosts: ["127.0.0.1", "localhost"] };
+export const manifest = { id: "primitivesprobe", api: "^1", allowedHosts: ["127.0.0.1", "localhost"], configFields: [{ key: "CFG_KEY", label: "Cfg", type: "string" }] };
 export async function run(ctx) {
   const fetched = await host.http.fetch(ctx.url);
   await host.store.set("k", { v: 1 });

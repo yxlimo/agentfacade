@@ -14,6 +14,7 @@ const SYNTHETIC_PLUGIN = `
 export const manifest = {
   id: "sdksyn", api: "^1", label: "SdkSyn",
   platforms: [{ kind: "sdksyn", login: "key", allowedHosts: [] }],
+  configFields: [{ key: "greeting", label: "Greeting", type: "string" }],
 };
 
 export function hello(args) {

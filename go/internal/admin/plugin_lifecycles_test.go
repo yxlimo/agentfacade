@@ -247,6 +247,14 @@ func lifecycleFixture(t *testing.T, body string) (*store.Store, context.Context,
 		DefaultBaseURL: "https://synth-lc.example",
 		AllowedHosts:   []string{"synth-lc.example"},
 		Body:           body,
+		ConfigFields: []pluginrt.ConfigFieldManifest{
+			{Key: "SYNTH_ENSURE_MODE", Label: "Ensure Mode", Type: "string"},
+			{Key: "SYNTH_DESCRIBE_MODE", Label: "Describe Mode", Type: "string"},
+			{Key: "SYNTH_AFTERLOGIN_MODE", Label: "AfterLogin Mode", Type: "string"},
+			{Key: "SYNTH_POLL_MODE", Label: "Poll Mode", Type: "string"},
+			{Key: "SYNTH_REFRESH_FAIL", Label: "Refresh Fail", Type: "string"},
+			{Key: "SYNTH_REFRESH_FAIL_ALL", Label: "Refresh Fail All", Type: "string"},
+		},
 	}}, pluginrt.HostOptions{Store: hostStore, ConfigGet: modes.configGet})
 	svc := NewService(Server{Providers: st, Plugins: host})
 	return st, ctx, host, hostStore, svc, modes

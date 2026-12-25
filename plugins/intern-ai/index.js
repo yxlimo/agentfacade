@@ -58,6 +58,11 @@ export const manifest = {
   },
   // 面板设置分段规则，原样平移（TS config-group.ts INTERN_AI_CONFIG_GROUPS）。
   configGroups: [{ prefix: "INTERN_AI_", group: "intern-ai" }],
+  configFields: [
+    { key: "INTERN_AI_SSO_BASE", label: "SSO 地址", type: "string" },
+    { key: "INTERN_AI_SSO_API_BASE", label: "SSO API 地址", type: "string" },
+    { key: "INTERN_AI_DISCOVERY_BASE", label: "Discovery 地址", type: "string" },
+  ],
 };
 
 // ---------------------------------------------------------------------------

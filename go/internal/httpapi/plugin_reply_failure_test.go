@@ -9,12 +9,48 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"agentfacade/internal/dialect"
 	"agentfacade/internal/pipeline"
 	"agentfacade/internal/pluginrt"
+	"agentfacade/internal/store"
 	"agentfacade/internal/upstreamfailures"
 )
+
+func newHealthFixStore(t *testing.T) (*store.Store, context.Context) {
+	t.Helper()
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("store open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	ctx := context.Background()
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	return st, ctx
+}
+
+func seedHealthFix(t *testing.T, st *store.Store, ctx context.Context, platID, kind, provID string, enabled bool, models string) {
+	t.Helper()
+	now := time.Now()
+	if models == "" {
+		models = "[]"
+	}
+	if err := st.InsertPlatform(ctx, store.PlatformRow{
+		RouteAddress: platID, Label: platID, BaseURL: "https://" + platID + ".example",
+		Kind: kind, Models: models, CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("insert platform: %v", err)
+	}
+	if err := st.UpsertProvider(ctx, store.ProviderRow{
+		ID: provID, Platform: platID, Alias: provID, Enabled: enabled, Weight: 1,
+		CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("upsert provider: %v", err)
+	}
+}
 
 func newReplyPluginHost(t *testing.T, pluginID, forwardBody string) *pluginrt.Host {
 	t.Helper()
@@ -74,8 +110,6 @@ func TestPluginForwardQueuedReplyHTTP(t *testing.T) {
 		Routing:             replyPluginCatalog("queuedplug", "qplat"),
 		Usage:               usage,
 		Store:               st,
-		Admin:               healthFixAdmin(st),
-		HealthCacheMaxAgeMs: 300000,
 	}
 	gw := httptest.NewServer(s.Handler())
 	defer gw.Close()
@@ -94,9 +128,6 @@ func TestPluginForwardQueuedReplyHTTP(t *testing.T) {
 		if row.Ok || row.Status != 429 || row.UpstreamStatus != 429 || row.Error == "" {
 			t.Fatalf("usage row %d = %+v, want ok=false status=429 upstream_status=429 error set", i, row)
 		}
-	}
-	if state, reason, _ := healthStateOf(t, gw.URL, "qplat"); state != "queued" {
-		t.Fatalf("/health state = %q (reason %q), want queued", state, reason)
 	}
 }
 

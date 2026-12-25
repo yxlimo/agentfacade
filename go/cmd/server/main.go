@@ -292,21 +292,14 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 		ResponseSessions:           responseSessionStoreOf(st),
 		Logger:                     log,
 		ResponseHistoryEnabledOf:   func(context.Context) bool { return responsesHistoryCacheEnabledOf(st) },
-		// /health wiring: store rows feed the platform/account tables;
-		// admin's runtime-equivalent read face (benefits lastRun, quota
-		// probes, credential slots, snapshot round state) comes through
-		// the adapter; auth mirrors TS requireApiKey(). Nil Store/Admin
-		// answer honest empties.
-		Store:           st,
-		Admin:           healthAdminOf(svc),
-		RequireAPIKeyOf: func(context.Context) bool { return requireAPIKeyOf(st) },
+		Store:                      st,
+		RequireAPIKeyOf:            func(context.Context) bool { return requireAPIKeyOf(st) },
 		GatewayAPIKeysOf: func(ctx context.Context) []string {
 			if st == nil {
 				return nil
 			}
 			return admin.GatewayAPIKeys(ctx, st)
 		},
-		HealthCacheMaxAgeMs: healthCacheIntervalOf(st).Milliseconds(),
 		// Routing injection point: catalog candidates + Selector
 		// resolve per request in httpapi; the static Upstream above
 		// stays as the no-catalog/no-candidate fallback.
@@ -1140,14 +1133,12 @@ func pluginSourcePaths(ctx context.Context, dataDir string, st *store.Store, log
 	return paths
 }
 
-// pluginConfigGet builds host.config.get for the plugin host: env > DB
-// config table > unset (nil), matching TS readEnvValue/config resolve order
-// (empty env counts as unset; a DB row wins over nothing). Keys are scoped
-// to the plugin's own vendor section, mirroring each plugin manifest's
-// configGroups declaration: a plugin never reads another vendor's settings.
-// Values are returned JSON-encoded strings (hostapi rt.ParseJSON expects a
-// JSON value) and resolved on each call, so env and DB changes are visible to
-// the next request.
+// pluginConfigGet builds host.config.get for the plugin host: DB config
+// table > unset (nil). Keys are scoped to the plugin's own vendor section,
+// mirroring each plugin manifest's configGroups declaration: a plugin never
+// reads another vendor's settings. Values are returned JSON-encoded strings
+// (hostapi rt.ParseJSON expects a JSON value) and resolved on each call, so
+// config changes are visible to the next request.
 // webToolProviderStateLister adapts the store rows to the webaccess
 // dispatch read face. The table is the only state source: env and config
 // keys never override it.
@@ -1175,13 +1166,6 @@ func pluginConfigGet(st *store.Store, hostOf func() *pluginrt.Host) func(ctx con
 	return func(ctx context.Context, pluginID, key string) (json.RawMessage, error) {
 		if !pluginConfigKeyAllowed(hostOf(), pluginID, key) {
 			return nil, nil
-		}
-		if v, ok := os.LookupEnv(key); ok && v != "" {
-			b, err := json.Marshal(v)
-			if err != nil {
-				return nil, err
-			}
-			return json.RawMessage(b), nil
 		}
 		if st != nil {
 			v, found, err := st.GetConfigValue(ctx, key)
@@ -1221,16 +1205,8 @@ func manifestOfHost(host *pluginrt.Host, pluginID string) pluginrt.Manifest {
 // plugin's own declared fields through here is what keeps injection
 // working without handing the value to plugin code.
 //
-// The whitelist itself mirrors the pluginrt manifest rules:
-//
-//   - a plugin declaring configFields resolves only its declared fields
-//     (injection needs the secret ones; undeclared keys never resolve).
-//   - a webSearch plugin without configFields resolves only its
-//     configGroups whitelist, and with neither declaration resolves
-//     nothing — it must never fall into the legacy unrestricted branch.
-//   - any other plugin with configGroups keeps that whitelist; a plugin
-//     with neither declaration keeps the legacy unrestricted default,
-//     which older plugins with no declarations at all rely on.
+// Only keys declared in the plugin's configFields resolve (injection needs
+// the secret ones; undeclared keys never resolve).
 //
 // Past the plugin's own whitelist, the host-wide secret registry still
 // applies: a key another loaded plugin declares secret, or a built-in
@@ -1244,22 +1220,14 @@ func pluginConfigKeyAllowed(host *pluginrt.Host, pluginID, key string) bool {
 		return false
 	}
 	manifest := manifestOfHost(host, pluginID)
-	if len(manifest.ConfigFields) > 0 {
-		declared := false
-		for _, field := range manifest.ConfigFields {
-			if field.Key == key {
-				declared = true
-				break
-			}
+	declared := false
+	for _, field := range manifest.ConfigFields {
+		if field.Key == key {
+			declared = true
+			break
 		}
-		if !declared {
-			return false
-		}
-	} else if len(manifest.WebProviders) > 0 {
-		if len(manifest.ConfigGroups) == 0 || !configGroupsAllow(manifest, key) {
-			return false
-		}
-	} else if len(manifest.ConfigGroups) > 0 && !configGroupsAllow(manifest, key) {
+	}
+	if !declared {
 		return false
 	}
 	// Global secret registry: other plugins' declared secrets and the
@@ -1288,27 +1256,4 @@ func pluginConfigKeyAllowed(host *pluginrt.Host, pluginID, key string) bool {
 		}
 	}
 	return true
-}
-
-// configGroupsAllow applies one manifest's configGroups prefix/key
-// whitelist. It is the main-package twin of the pluginrt gate: both
-// layers enforce the same manifest declaration so neither a direct
-// ConfigGet caller nor the JS surface can widen it.
-func configGroupsAllow(manifest pluginrt.Manifest, key string) bool {
-	for _, raw := range manifest.ConfigGroups {
-		var rule struct {
-			Prefix string `json:"prefix"`
-			Key    string `json:"key"`
-		}
-		if json.Unmarshal(raw, &rule) != nil {
-			continue
-		}
-		if rule.Prefix != "" && strings.HasPrefix(key, rule.Prefix) {
-			return true
-		}
-		if rule.Key != "" && key == rule.Key {
-			return true
-		}
-	}
-	return false
 }

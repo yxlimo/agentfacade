@@ -32,30 +32,6 @@ import (
 // 钉住共享表本身，并验证 httpapi 的 fallback 计数对表内每个 kind 都一致：
 // 新增 TS simulated / open-platform kind 时只改 kinds 包就不会再漂移。
 
-func TestPlatformModelCountFallbackMatchesKindRegistry(t *testing.T) {
-	// api kind and every legacy-known kind word (plugin kinds included)
-	// take the fallback count; empty/unknown kinds stay unrecognized.
-	for _, k := range []string{"api", "workbuddy", "qiniu", "minimax"} {
-		plat := store.PlatformRow{RouteAddress: "p", Kind: k, Models: `{"items":["a","b"]}`}
-		if got := platformModelCountFallback(plat, []string{"c"}); got != 3 {
-			t.Fatalf("kind %q fallback models = %d, want 3 (2 stored + 1 declared)", k, got)
-		}
-		plat.Kind = "  " + strings.ToUpper(k) + " "
-		if got := platformModelCountFallback(plat, nil); got != 2 {
-			t.Fatalf("kind %q (uppercase) fallback models = %d, want 2", k, got)
-		}
-	}
-	// The kind taxonomy is open: any non-empty kind word counts as
-	// known, so an unregistered plugin kind still gets the fallback
-	// count; only the empty kind stays unrecognized with zero models.
-	if got := platformModelCountFallback(store.PlatformRow{Kind: "not-a-kind", Models: `{"items":["a"]}`}, nil); got != 1 {
-		t.Fatalf("non-empty kind fallback models = %d, want 1", got)
-	}
-	if got := platformModelCountFallback(store.PlatformRow{Kind: "", Models: `{"items":["a"]}`}, nil); got != 0 {
-		t.Fatalf("empty kind fallback models = %d, want 0", got)
-	}
-}
-
 func TestKindRegistryInvariants(t *testing.T) {
 	// Exactly one open kind word: api. Protocols are a separate axis:
 	// chat/messages/responses with their dialects, never kinds.
@@ -401,7 +377,7 @@ func TestPluginForwardQueuedHealthAndUsage(t *testing.T) {
 
 	var queued atomic.Bool
 	queued.Store(true)
-	const pluginJS = `export const manifest = { id: "qplug", api: "^1", kind: "openai", label: "Queued Plug", login: "key" };
+	const pluginJS = `export const manifest = { id: "qplug", api: "^1", kind: "openai", label: "Queued Plug", login: "key", configFields: [{ key: "SYNTH_QUEUED", label: "Queued", type: "boolean" }] };
 export async function forward(req, emit) {
   const isQueued = await host.config.get("SYNTH_QUEUED");
   if (isQueued === true) {
@@ -449,13 +425,11 @@ export async function forward(req, emit) {
 	}
 	usage := &captureUsage{}
 	s := &Server{
-		Pipe:                &pipeline.Pipe{Host: host},
-		Upstream:            pipeline.Upstream{Base: "https://fplat.example", Dialect: dialect.DialectChat},
-		Routing:             replyPluginCatalog("qplug", "qplat"),
-		Store:               st,
-		Admin:               healthFixAdmin(st),
-		Usage:               usage,
-		HealthCacheMaxAgeMs: 300000,
+		Pipe:     &pipeline.Pipe{Host: host},
+		Upstream: pipeline.Upstream{Base: "https://fplat.example", Dialect: dialect.DialectChat},
+		Routing:  replyPluginCatalog("qplug", "qplat"),
+		Store:    st,
+		Usage:    usage,
 	}
 	gw := httptest.NewServer(s.Handler())
 	defer gw.Close()
@@ -464,9 +438,6 @@ export async function forward(req, emit) {
 	post := func() (int, string) {
 		status, _, body := doReq(t, http.MethodPost, gw.URL+"/v1/chat/completions", reqBody, nil)
 		return status, string(body)
-	}
-	if state, _, _ := healthStateOf(t, gw.URL, "qplat"); state != "ready" {
-		t.Fatalf("baseline state = %q, want ready", state)
 	}
 	status, body := post()
 	if status != http.StatusTooManyRequests || !strings.Contains(body, "排队") {
@@ -493,9 +464,6 @@ export async function forward(req, emit) {
 	if last.Client != "qplat" || last.ProviderID != "qplat" || last.Model != "seed-model" {
 		t.Fatalf("queued usage attribution = client %q provider %q model %q, want openai/qplat/seed-model", last.Client, last.ProviderID, last.Model)
 	}
-	if state, _, _ := healthStateOf(t, gw.URL, "qplat"); state != "queued" {
-		t.Fatalf("state after two queued requests = %q, want queued", state)
-	}
 	queued.Store(false)
 	status, body = post()
 	if status != http.StatusOK || !strings.Contains(body, "qd-ok") {
@@ -504,8 +472,5 @@ export async function forward(req, emit) {
 	last = usage.rows[len(usage.rows)-1]
 	if !last.Ok || last.Status != 200 {
 		t.Fatalf("success usage row = %+v, want ok/200", last)
-	}
-	if state, _, _ := healthStateOf(t, gw.URL, "qplat"); state != "ready" {
-		t.Fatalf("state after success = %q, want ready", state)
 	}
 }

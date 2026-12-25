@@ -842,41 +842,16 @@ func (c *callHolder) configGet(r *moejs.Realm, args []moejs.Value) (moejs.Value,
 }
 
 // configKeyReadableByPlugin decides whether this plugin may read key
-// through host.config.get at all. The manifest is the whitelist:
-//
-//   - a plugin declaring configFields may read its declared non-secret
-//     fields plus any key its configGroups whitelist names; other
-//     undeclared keys answer null. Its declared secrets are already
-//     refused by isSecretConfigKey above, and the host still resolves
-//     them host-side for auth injection.
-//   - a webSearch plugin without configFields may read only what its
-//     configGroups whitelist names; with neither declaration it reads
-//     nothing, so a search plugin can never fall into the legacy
-//     unrestricted branch and pull a gateway or another plugin's key.
-//   - any other plugin with configGroups keeps that prefix/key
-//     whitelist, and a plugin with neither declaration keeps the legacy
-//     unrestricted default older plugins with no declarations rely on.
-//
-// Every branch then passes the host-wide secret registry: a key any
-// loaded plugin declares secret (or the host registers as a built-in
-// gateway secret) answers null even when a whitelist would have allowed
-// it, because config storage is keyed by name only and the same row
-// would otherwise hand one plugin's credential to another.
+// through host.config.get. Only keys the manifest declares in configFields
+// are config items: a declared non-secret field is readable, declared
+// secrets and undeclared keys answer null. The host-wide secret registry
+// still applies: a key any loaded plugin declares secret (or the host
+// registers as a built-in gateway secret) answers null even when a plugin
+// declares it itself.
 func (c *callHolder) configKeyReadableByPlugin(key string) bool {
 	m := c.entry.plugin.Manifest
-	if field, declared := m.declaredConfigField(key); declared {
-		if field.Secret {
-			return false
-		}
-	} else if len(m.ConfigFields) > 0 {
-		if len(m.ConfigGroups) == 0 || !m.configGroupsAllow(key) {
-			return false
-		}
-	} else if len(m.WebProviders) > 0 || c.hasCapability(CapWebSearch) {
-		if len(m.ConfigGroups) == 0 || !m.configGroupsAllow(key) {
-			return false
-		}
-	} else if len(m.ConfigGroups) > 0 && !m.configGroupsAllow(key) {
+	field, declared := m.declaredConfigField(key)
+	if !declared || field.Secret {
 		return false
 	}
 	if c.host.globalSecretConfigKeys()[key] {

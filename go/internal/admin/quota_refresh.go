@@ -248,32 +248,6 @@ func (s *service) refreshQuotaRows(
 			continue
 		}
 		kind := snapshotKindOf(platform, row)
-		shape := healthShapeOfKind(lister, kind)
-		if shape != "" {
-			if healthPlugin := findVendorHealthPlugin(lister, row, kind); healthPlugin != "" {
-				scopeRows = append(scopeRows, healthScopeRow{kind: kind, accountID: row.ID})
-				g.Go(func() error {
-					defer func() {
-						if r := recover(); r != nil {
-							partial.markMissed(row.ID)
-							slog.Warn("vendor health probe panicked; account skipped", "account", row.ID, "kind", kind, "panic", fmt.Sprint(r))
-						}
-					}()
-					value, err := s.callVendorHealth(ctx, caller, healthPlugin, row, platform)
-					if err != nil {
-						partial.markMissed(row.ID)
-						slog.Warn("vendor health probe failed; account skipped", "account", row.ID, "kind", kind, "error", err.Error())
-						return nil
-					}
-					derived := quotaProbeFromHealth(shape, value, regionWordOfKind(kind))
-					if !partial.recordHealthRow(kind, row.ID, value, derived) {
-						partial.markMissed(row.ID)
-					}
-					return nil
-				})
-				continue
-			}
-		}
 		pluginBucket := kind == openPlatformKindName
 		scopeRows = append(scopeRows, healthScopeRow{
 			kind:         kind,

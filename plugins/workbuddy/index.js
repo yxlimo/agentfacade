@@ -84,7 +84,19 @@ export const manifest = {
   ],
   // 面板设置分段规则，原样平移（TS config-group.ts:7）。
   configGroups: [{ prefix: "WORKBUDDY_", group: "workbuddy" }],
-  healthShape: "workbuddy",
+  configFields: [
+    { key: "WORKBUDDY_AUTH_PLATFORM", label: "认证平台", type: "string" },
+    { key: "WORKBUDDY_CATALOG_TTL_MS", label: "目录缓存时长", type: "number", unit: "milliseconds" },
+    { key: "WORKBUDDY_CHAT_BASE", label: "聊天地址", type: "string" },
+    { key: "WORKBUDDY_CN_BASE", label: "中国区地址", type: "string" },
+    { key: "WORKBUDDY_CN_ORIGIN", label: "中国区 Origin", type: "string" },
+    { key: "WORKBUDDY_GLOBAL_BASE", label: "全球区地址", type: "string" },
+    { key: "WORKBUDDY_GLOBAL_ORIGIN", label: "全球区 Origin", type: "string" },
+    { key: "WORKBUDDY_LOGIN_POLL_MS", label: "登录轮询间隔", type: "number", unit: "milliseconds" },
+    { key: "WORKBUDDY_LOGIN_TIMEOUT_MS", label: "登录超时", type: "number", unit: "milliseconds" },
+    { key: "WORKBUDDY_REFRESH_BUFFER_MS", label: "会话刷新提前量", type: "number", unit: "milliseconds" },
+    { key: "WORKBUDDY_VERSION", label: "版本", type: "string" },
+  ],
 };
 
 // ---------------------------------------------------------------------------

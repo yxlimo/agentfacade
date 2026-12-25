@@ -53,7 +53,10 @@ func TestPluginSourcePathsLoadsGithubAndPrunesStaleDirRow(t *testing.T) {
   label: "Git Demo",
   login: "api_key",
   inferWith: "api_key",
-  configGroups: [{ prefix: "GIT_DEMO_" }, { key: "GIT_DEMO_FLAG" }],
+  configFields: [
+    { key: "GIT_DEMO_FEATURE", label: "Feature", type: "string" },
+    { key: "GIT_DEMO_FLAG", label: "Flag", type: "string" },
+  ],
 };
 export async function credential() { return null; }
 `
@@ -127,8 +130,8 @@ export async function credential() { return null; }
 	if loaded == nil || loaded.State == pluginrt.StateFailed || loaded.Err != nil {
 		t.Fatalf("git-sourced plugin failed to load: %+v", loaded)
 	}
-	if len(loaded.Manifest.ConfigGroups) != 2 {
-		t.Fatalf("git plugin configGroups = %d, want 2 from its manifest", len(loaded.Manifest.ConfigGroups))
+	if len(loaded.Manifest.ConfigFields) != 2 {
+		t.Fatalf("git plugin configFields = %d, want 2 from its manifest", len(loaded.Manifest.ConfigFields))
 	}
 
 	registerScannedPlugins(ctx, st, host, []string{emptyRoot}, dataDir, log)
@@ -148,17 +151,28 @@ export async function credential() { return null; }
 	// Config scoping comes from the loaded manifest, not a hardcoded prefix table.
 	hostOf := func() *pluginrt.Host { return host }
 	get := pluginConfigGet(st, hostOf)
-	t.Setenv("GIT_DEMO_FEATURE", "on")
+	if err := st.SetConfigValue(ctx, "GIT_DEMO_FEATURE", "on"); err != nil {
+		t.Fatalf("set feature: %v", err)
+	}
 	v, err := get(ctx, "git-demo", "GIT_DEMO_FEATURE")
 	if err != nil || string(v) != `"on"` {
 		t.Fatalf("manifest configGroups prefix read = %s, %v", v, err)
 	}
-	t.Setenv("GIT_DEMO_FLAG", "yes")
+	if err := st.SetConfigValue(ctx, "GIT_DEMO_FLAG", "yes"); err != nil {
+		t.Fatalf("set flag: %v", err)
+	}
 	v, err = get(ctx, "git-demo", "GIT_DEMO_FLAG")
 	if err != nil || string(v) != `"yes"` {
 		t.Fatalf("manifest configGroups exact read = %s, %v", v, err)
 	}
-	t.Setenv("UNRELATED_KEY", "leak")
+	t.Setenv("GIT_DEMO_FLAG", "env-must-not-win")
+	v, err = get(ctx, "git-demo", "GIT_DEMO_FLAG")
+	if err != nil || string(v) != `"yes"` {
+		t.Fatalf("env must not override config: %s, %v", v, err)
+	}
+	if err := st.SetConfigValue(ctx, "UNRELATED_KEY", "leak"); err != nil {
+		t.Fatalf("set unrelated: %v", err)
+	}
 	v, err = get(ctx, "git-demo", "UNRELATED_KEY")
 	if err != nil {
 		t.Fatalf("unrelated key error: %v", err)

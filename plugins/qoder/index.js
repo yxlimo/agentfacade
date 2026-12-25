@@ -75,7 +75,6 @@ export const manifest = {
   ],
   // 面板设置分段规则，原样平移（TS config-group.ts）。
   configGroups: [{ prefix: "QODER_", group: "qoder" }],
-  healthShape: "qoder",
   configFields: [
     {
       key: "QODER_LEGACY_RETRY_MS",
@@ -92,6 +91,17 @@ export const manifest = {
       fallback: "false",
       description: "开着时排队不等待，直接交给下一个目标。关着时先等一次再放弃",
     },
+    { key: "QODER_CN_OPENAPI_BASE", label: "中国区 OpenAPI 地址", type: "string" },
+    { key: "QODER_GLOBAL_OPENAPI_BASE", label: "全球区 OpenAPI 地址", type: "string" },
+    { key: "QODER_CN_INFER_BASE", label: "中国区推理地址", type: "string" },
+    { key: "QODER_GLOBAL_LEGACY_BASE", label: "全球区推理地址", type: "string" },
+    { key: "QODER_USER_AGENT", label: "User-Agent", type: "string" },
+    { key: "QODER_REFRESH_BUFFER_MS", label: "会话刷新提前量", type: "number", fallback: "86400000", unit: "milliseconds" },
+    { key: "QODER_EFFORT_TIERS", label: "思考档位", type: "string" },
+    { key: "QODER_ACCOUNT_NAME", label: "账号名", type: "string" },
+    { key: "QODER_USER_TYPE", label: "用户类型", type: "string", fallback: "personal_professional_trial" },
+    { key: "QODER_POLL_INTERVAL_MS", label: "轮询间隔", type: "number", fallback: "1000", unit: "milliseconds" },
+    { key: "QODER_POLL_TIMEOUT_MS", label: "轮询超时", type: "number", fallback: "300000", unit: "milliseconds" },
   ],
 };
 

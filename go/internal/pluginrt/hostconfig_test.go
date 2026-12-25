@@ -167,7 +167,7 @@ func TestHostConfigGetManifestWhitelist(t *testing.T) {
 	expectConfigRead(t, "probe", "declared non-secret", probe["probeBase"], "https://example.com")
 
 	legacy := callConfigProbe(t, h, "legacy")
-	expectConfigRead(t, "legacy", "own MCP_OAUTH key (legacy default)", legacy["oauthId"], "oauth-client-id")
+	expectConfigRead(t, "legacy", "own MCP_OAUTH key without configFields", legacy["oauthId"], nil)
 	expectConfigRead(t, "legacy", "other plugin secret", legacy["othersecret"], nil)
 	expectConfigRead(t, "legacy", "builtin gateway key", legacy["builtinKey"], nil)
 
@@ -177,7 +177,7 @@ func TestHostConfigGetManifestWhitelist(t *testing.T) {
 	expectConfigRead(t, "bare-search", "builtin gateway key", bare["builtinKey"], nil)
 
 	groups := callConfigProbe(t, h, "groups")
-	expectConfigRead(t, "groups", "prefix-matched key", groups["grpOk"], "grp-value")
+	expectConfigRead(t, "groups", "prefix-matched key without configFields", groups["grpOk"], nil)
 	expectConfigRead(t, "groups", "key outside configGroups", groups["oauthId"], nil)
 	expectConfigRead(t, "groups", "secret behind a matching prefix", groups["othersecret"], nil)
 }

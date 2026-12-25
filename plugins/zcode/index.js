@@ -61,7 +61,14 @@ export const manifest = {
   ],
   // 面板设置分段规则，原样平移（TS config-group.ts:7）。
   configGroups: [{ prefix: "ZCODE_", group: "zcode" }],
-  healthShape: "zcode",
+  configFields: [
+    { key: "ZCODE_AUTO_CLAIM", label: "自动领取", type: "boolean" },
+    { key: "ZCODE_BASE_URL", label: "Base URL", type: "string" },
+    { key: "ZCODE_CLAIM_APP_VERSION", label: "领取 App Version", type: "string" },
+    { key: "ZCODE_CLIENT_LANGUAGE", label: "客户端语言", type: "string" },
+    { key: "ZCODE_PROVIDER", label: "Provider", type: "string" },
+    { key: "ZCODE_VERSION", label: "版本", type: "string" },
+  ],
   // Custom actions (host generic InvokePluginAction face): the panel lists
   // these from the manifest and invokes them per account; the exported
   // `actions` object below must carry exactly these members.

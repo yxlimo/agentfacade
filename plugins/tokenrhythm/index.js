@@ -54,6 +54,9 @@ export const manifest = {
     { prefix: "TOKEN_RHYTHM_", group: "tokenrhythm" },
     { key: "TOKENRHYTHM", group: "tokenrhythm" },
   ],
+  configFields: [
+    { key: "TOKENRHYTHM_API_BASE", label: "API 地址", type: "string" },
+  ],
 };
 
 // ---------------------------------------------------------------------------

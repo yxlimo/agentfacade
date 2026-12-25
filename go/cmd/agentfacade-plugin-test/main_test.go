@@ -21,6 +21,7 @@ import (
 const synCLISource = `
 export const manifest = {
   id: "syncli", api: "^1", kind: "syncli", label: "SynCli", login: "key",
+  configFields: [{ key: "greeting", label: "Greeting", type: "string" }],
   allowedHosts: [],
 };
 

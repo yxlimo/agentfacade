@@ -18,7 +18,6 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -28,94 +27,6 @@ import (
 
 // ── 1) benefits 非空 ISO lastRunAt（真实 periodic 运行路径） ────────────────
 
-func TestE2EBenefitsLastRunAtISO(t *testing.T) {
-	const pluginJS = `export const manifest = { id: "synthben", api: "^1", kind: "openai", label: "Synth Benefits" };
-export async function benefits(accountRef) {
-  return { upstream: String(accountRef?.accountId ?? ""), ok: true, signedIn: true, credits: 3, report: ["签到 +3 点"] };
-}
-`
-	root := t.TempDir()
-	writeSynthPlugin(t, root, "synthben", pluginJS)
-	dataDir := t.TempDir()
-	e2eSeedPlatforms(t, dataDir, []e2ePlatform{
-		{
-			id:       "synthben",
-			label:    "Synth Benefits",
-			kind:     "openai",
-			baseURL:  "http://127.0.0.1:1",
-			models:   `{"items":["m"]}`,
-			noCred:   true,
-			disabled: false,
-		},
-	}, func(ctx context.Context, st *store.Store) {
-		// 启用合成插件（temp dir）：benefits 钩子由插件导出，周期第一步就会跑。
-		pluginCfgSeedActivePlugin(t, ctx, st, "synthben", "openai")
-	})
-	gw := e2eGateway(t, dataDir, map[string]string{
-		"FACADE_PLUGINS_DIR": root,
-		"PERIODIC_ENABLED":   "true",
-		"BENEFITS_DISABLED":  "false",
-	})
-
-	// periodic 第一轮立即跑（StartPeriodic 源码 run() 首跳），benefits 首次 due。
-	// 轮询 /health 等 lastRunAt 从 null 变成非空 ISO；不用 DB 假时间戳。
-	deadline := time.Now().Add(10 * time.Second)
-	var benefits map[string]any
-	var lastBody []byte
-	var lastRunAt string
-	for {
-		status, _, body := doJSON(t, http.MethodGet, gw.Base+"/health", nil, nil)
-		lastBody = body
-		if status == http.StatusOK {
-			m := decodeObj(t, body)
-			if b, ok := m["benefits"].(map[string]any); ok {
-				benefits = b
-				if s, ok := b["lastRunAt"].(string); ok && strings.TrimSpace(s) != "" {
-					lastRunAt = s
-					break
-				}
-			}
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("/health benefits.lastRunAt still null/empty after 10s; last body: %s\n--- child log ---\n%s", lastBody, gw.Log())
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-
-	if benefits["enabled"] != true {
-		t.Fatalf("/health benefits.enabled = %v, want true while periodic/benefits are enabled (body %s)", benefits["enabled"], lastBody)
-	}
-	parsed, err := time.Parse(time.RFC3339, lastRunAt)
-	if err != nil {
-		t.Fatalf("benefits.lastRunAt = %q, want parseable ISO 8601/RFC3339: %v", lastRunAt, err)
-	}
-	if !strings.HasSuffix(lastRunAt, "Z") || !strings.Contains(lastRunAt, "T") {
-		t.Fatalf("benefits.lastRunAt = %q, want ISO UTC string (T...Z)", lastRunAt)
-	}
-	if parsed.IsZero() {
-		t.Fatalf("benefits.lastRunAt parsed to zero time: %q", lastRunAt)
-	}
-
-	outcomes, ok := benefits["lastOutcome"].([]any)
-	if !ok || len(outcomes) == 0 {
-		t.Fatalf("/health benefits.lastOutcome = %v, want at least one outcome from the synthetic benefits round (body %s)", benefits["lastOutcome"], lastBody)
-	}
-	found := false
-	for _, raw := range outcomes {
-		o, _ := raw.(map[string]any)
-		if o["upstream"] == "synthben-acct" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("/health benefits.lastOutcome = %v, want an entry for synthben-acct", outcomes)
-	}
-
-	// 后台周期不能拖住退出：SIGTERM 后进程应正常收敛。
-	if err := gw.StopAndWait(); err != nil {
-		t.Fatalf("StopAndWait after periodic-enabled run: %v", err)
-	}
-}
 
 // ── 2) gemini / anthropic base + 路径直接拼接（真二进制 + 平台行 base） ─────────
 

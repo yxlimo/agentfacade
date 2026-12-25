@@ -74,7 +74,6 @@ export const manifest = {
   ],
   // 面板设置分段规则，原样平移（TS config-group.ts）。
   configGroups: [{ prefix: "QODER_", group: "qoder" }],
-  healthShape: "qoder",
   configFields: [
     {
       key: "QODER_LEGACY_RETRY_MS",

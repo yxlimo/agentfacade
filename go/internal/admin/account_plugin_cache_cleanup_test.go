@@ -18,6 +18,42 @@ import (
 	"agentfacade/internal/store"
 )
 
+func openHealthTestStore(t *testing.T) (*store.Store, context.Context) {
+	t.Helper()
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("store open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	ctx := context.Background()
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	return st, ctx
+}
+
+func seedSnapPlatform(t *testing.T, st *store.Store, ctx context.Context, platID, kind, baseURL string) {
+	t.Helper()
+	now := time.Now()
+	if err := st.InsertPlatform(ctx, store.PlatformRow{
+		RouteAddress: platID, Label: platID, BaseURL: baseURL, Kind: kind, Models: "[]",
+		CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("insert platform %s: %v", platID, err)
+	}
+}
+
+func addSnapAccount(t *testing.T, st *store.Store, ctx context.Context, accountID, platID string) {
+	t.Helper()
+	now := time.Now()
+	if err := st.UpsertProvider(ctx, store.ProviderRow{
+		ID: accountID, Platform: platID, Alias: accountID, Enabled: true, Weight: 1,
+		CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("upsert provider %s: %v", accountID, err)
+	}
+}
+
 func seedPluginAccountState(t *testing.T, st *store.Store, ctx context.Context, accountID string) {
 	t.Helper()
 	session := fmt.Sprintf(`{"accessToken":"tok-test-%s","expiresAtMs":%d}`, accountID, time.Now().Add(time.Hour).UnixMilli())

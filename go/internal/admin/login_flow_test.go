@@ -148,7 +148,8 @@ export const loginFlow = {
 `
 
 func synthDeviceLoginSpec() synthPluginSpec {
-	return synthPluginSpec{ID: "synth-device", Kind: "synthdevice", Label: "Synth Device", Login: "device", Body: synthDeviceLoginBody}
+	return synthPluginSpec{ID: "synth-device", Kind: "synthdevice", Label: "Synth Device", Login: "device", Body: synthDeviceLoginBody,
+		ConfigFields: []pluginrt.ConfigFieldManifest{{Key: "SYNTH_POLL_MODE", Label: "Poll Mode", Type: "string"}}}
 }
 
 func synthPasswordLoginSpec() synthPluginSpec {

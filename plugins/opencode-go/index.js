@@ -63,6 +63,11 @@ export const manifest = {
     // 设计 3.1：allowedHosts 仍只 opencode.ai（OAuth 与 go/status 同域）。
     allowedHosts: ["opencode.ai"],
   },
+  configFields: [
+    { key: "OPENCODE_GO_DEVICE_CODE_URL", label: "Device Code 地址", type: "string" },
+    { key: "OPENCODE_GO_DEVICE_TOKEN_URL", label: "Device Token 地址", type: "string" },
+    { key: "OPENCODE_GO_STATUS_URL", label: "Status 地址", type: "string" },
+  ],
 };
 
 // ---------------------------------------------------------------------------

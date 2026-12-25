@@ -48,6 +48,10 @@ export const manifest = {
   },
   // 面板设置分段规则，原样平移（TS config-group.ts SENSENOVA_CONFIG_GROUPS）。
   configGroups: [{ prefix: "SENSENOVA_", group: "sensenova" }],
+  configFields: [
+    { key: "SENSENOVA_PLATFORM_BASE", label: "控制台地址", type: "string" },
+    { key: "SENSENOVA_IAM_BASE", label: "IAM 地址", type: "string" },
+  ],
 };
 
 // ---------------------------------------------------------------------------

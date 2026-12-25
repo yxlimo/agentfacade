@@ -136,6 +136,9 @@ func dualLoginFixture(t *testing.T) (*store.Store, context.Context, *pluginrt.Ho
 				DefaultBaseURL: "https://www.workbuddy.ai", AllowedHosts: []string{"www.workbuddy.ai"}},
 		},
 		Body: synthDualLoginBody,
+		ConfigFields: []pluginrt.ConfigFieldManifest{
+			{Key: "SYNTH_POLL_MODE", Label: "Poll Mode", Type: "string"},
+		},
 	}}, pluginrt.HostOptions{Store: hostStore, ConfigGet: loginModeConfig(mode)})
 	return st, ctx, host, hostStore, NewService(Server{Providers: st, Plugins: host}), mode
 }
@@ -261,6 +264,9 @@ func TestLoginHooksStayNullWithoutAccountOrPlatformRow(t *testing.T) {
 		Label: "Synth Null",
 		Login: "password",
 		Body:  synthDualLoginBody,
+		ConfigFields: []pluginrt.ConfigFieldManifest{
+			{Key: "SYNTH_POLL_MODE", Label: "Poll Mode", Type: "string"},
+		},
 	}}, pluginrt.HostOptions{Store: hostStore})
 	svc := NewService(Server{Providers: st, Plugins: host})
 

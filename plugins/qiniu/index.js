@@ -45,6 +45,9 @@ export const manifest = {
     // 实际请求的域：推理 api.qnaigc.com + 门户 portal.qiniu.com（TS config.ts 两地址）。
     allowedHosts: ["api.qnaigc.com", "portal.qiniu.com"],
   },
+  configFields: [
+    { key: "QINIU_PORTAL_BASE", label: "门户地址", type: "string" },
+  ],
 };
 
 // ---------------------------------------------------------------------------

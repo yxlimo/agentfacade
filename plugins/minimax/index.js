@@ -69,7 +69,23 @@ export const manifest = {
   ],
   // 面板设置分段规则，原样平移（TS config-group.ts:7）。
   configGroups: [{ prefix: "MINIMAX_", group: "minimax" }],
-  healthShape: "minimax",
+  configFields: [
+    { key: "MINIMAX_ANTHROPIC_VERSION", label: "Anthropic Version", type: "string" },
+    { key: "MINIMAX_APP_VERSION", label: "App Version", type: "string" },
+    { key: "MINIMAX_ATTRIBUTION_HEADERS", label: "归属请求头", type: "boolean" },
+    { key: "MINIMAX_AUDIENCE", label: "Audience", type: "string" },
+    { key: "MINIMAX_CLIENT_ID", label: "Client ID", type: "string" },
+    { key: "MINIMAX_OS_NAME", label: "OS 名称", type: "string" },
+    { key: "MINIMAX_REGION", label: "区域", type: "string" },
+    { key: "MINIMAX_SCOPES", label: "Scopes", type: "string" },
+    { key: "MINIMAX_USER_AGENT", label: "User-Agent", type: "string" },
+    { key: "MINIMAX_AGENT_BASE", label: "Agent 地址", type: "string" },
+    { key: "MINIMAX_API_BASE", label: "API 地址", type: "string" },
+    { key: "MINIMAX_BASE_URL", label: "Base URL", type: "string" },
+    { key: "MINIMAX_OAUTH_ORIGIN", label: "OAuth Origin", type: "string" },
+    { key: "MINIMAX_PUBLIC_GATEWAY", label: "公共网关", type: "string" },
+    { key: "MINIMAX_WEB_BASE", label: "Web 地址", type: "string" },
+  ],
 };
 
 // ---------------------------------------------------------------------------

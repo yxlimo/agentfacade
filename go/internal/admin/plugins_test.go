@@ -38,6 +38,7 @@ type synthPluginSpec struct {
 	// Actions declares manifest.actions for InvokePluginAction fixtures.
 	Actions      []pluginrt.ActionManifest
 	ConfigGroups []map[string]string
+	ConfigFields []pluginrt.ConfigFieldManifest
 	Body         string
 }
 
@@ -75,6 +76,9 @@ func (s synthPluginSpec) source() string {
 	}
 	if len(s.ConfigGroups) > 0 {
 		m["configGroups"] = s.ConfigGroups
+	}
+	if len(s.ConfigFields) > 0 {
+		m["configFields"] = s.ConfigFields
 	}
 	if len(s.Actions) > 0 {
 		m["actions"] = s.Actions
