@@ -49,6 +49,12 @@ describe('用量页', () => {
               summary: create(UsageSummarySchema, { requests: 3n }),
             }),
           ],
+          byPrimaryRoute: [
+            create(UsageBucketSchema, {
+              key: 'my-main-route',
+              summary: create(UsageSummarySchema, { requests: 3n }),
+            }),
+          ],
         }),
       ListUsageEvents: (input) => {
         requests.push({
@@ -70,6 +76,8 @@ describe('用量页', () => {
     expect(await screen.findByText(MODEL_KEY)).toBeInTheDocument()
     // 界面上的 agent 改为 Harness。
     expect(screen.getByText('按 Harness')).toBeInTheDocument()
+    expect(screen.getByText('按主路由')).toBeInTheDocument()
+    expect(screen.getByText('my-main-route')).toBeInTheDocument()
     expect(screen.queryByText('按 Harness 名')).not.toBeInTheDocument()
     expect(screen.getByText('按会话')).toBeInTheDocument()
     expect(screen.getByText('按主会话')).toBeInTheDocument()

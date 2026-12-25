@@ -304,9 +304,19 @@ describe('平台弹窗交出去的那一单', () => {
     )
 
     expect(screen.getByText('请求的地址，修改后旧地址失效。')).toBeInTheDocument()
+    expect(screen.getAllByText('路由地址')).toHaveLength(1)
+    expect(
+      screen.getByText(`${window.location.origin}/my-gateway/v1`)
+    ).toBeInTheDocument()
     const routing = screen.getByLabelText('路由地址')
     await user.clear(routing)
     await user.type(routing, 'renamed-gateway')
+    expect(
+      screen.getByText(`${window.location.origin}/renamed-gateway/v1`)
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText(`${window.location.origin}/my-gateway/v1`)
+    ).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '保存' }))
 
     expect(submitted).toEqual([

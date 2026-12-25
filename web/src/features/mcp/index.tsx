@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { RouteAddressField } from '@/components/route-address-field'
 import {
   Select,
   SelectContent,
@@ -470,16 +471,14 @@ function McpServerDialog({
             })
           }}
         >
-          <div className='grid gap-2'>
-            <Label htmlFor='mcp-server-id'>{t('mcp.idLabel')}</Label>
-            <Label htmlFor='mcp-server-id'>{t('mcp.idLabel')}</Label>
-            <Input
-              id='mcp-server-id'
-              value={draft.id}
-              placeholder={t('mcp.idPlaceholder')}
-              onChange={(event) => patch({ id: event.target.value })}
-            />
-          </div>
+          <RouteAddressField
+            id='mcp-server-id'
+            label={t('mcp.idLabel')}
+            value={draft.id}
+            template='{origin}/mcp/{route}'
+            placeholder={t('mcp.idPlaceholder')}
+            onChange={(value) => patch({ id: value })}
+          />
           <div className='grid gap-2'>
             <Label htmlFor='mcp-server-label'>{t('mcp.labelLabel')}</Label>
             <Input

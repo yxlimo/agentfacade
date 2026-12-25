@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { RouteAddressField } from '@/components/route-address-field'
 import {
   Select,
   SelectContent,
@@ -720,32 +721,18 @@ export function PlatformDialog({
               <p className='font-mono text-sm'>{fixedId}</p>
             </div>
           ) : editing ? (
-            <div className='grid gap-2'>
-              <Label htmlFor='platform-id' className={requiredLabel}>
-                {t('openPlatforms.platformIdLabel')}
-              </Label>
-              <Input
-                id='platform-id'
-                value={draft.id}
-                placeholder={t('openPlatforms.platformIdPlaceholder')}
-                aria-invalid={invalid('id') ? true : undefined}
-                aria-describedby={
-                  shown('id') ? 'platform-id-problem' : undefined
-                }
-                onChange={(event) => patch({ id: event.target.value })}
-              />
-              {shown('id') ? (
-                <p
-                  id='platform-id-problem'
-                  className='text-xs text-destructive'
-                >
-                  {shown('id')}
-                </p>
-              ) : null}
-              <p className='text-xs text-muted-foreground'>
-                {t('openPlatforms.platformIdEditHint')}
-              </p>
-            </div>
+            <RouteAddressField
+              id='platform-id'
+              label={t('openPlatforms.platformIdLabel')}
+              labelClassName={requiredLabel}
+              value={draft.id}
+              template='{origin}/{route}/v1'
+              placeholder={t('openPlatforms.platformIdPlaceholder')}
+              invalid={invalid('id')}
+              error={shown('id')}
+              editHint={t('openPlatforms.platformIdEditHint')}
+              onChange={(value) => patch({ id: value })}
+            />
           ) : null}
 
           <div className='grid gap-2'>

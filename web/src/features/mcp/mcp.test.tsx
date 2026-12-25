@@ -126,7 +126,7 @@ describe('McpPage', () => {
     expect(screen.getByText('OAuth')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '新增 MCP 服务器' }))
-    await user.type(screen.getByLabelText('服务器 id'), 'linear')
+    await user.type(screen.getByLabelText('路由地址'), 'linear')
     await user.type(screen.getByLabelText('名字'), 'Linear MCP')
     await user.type(screen.getByLabelText('地址'), 'https://linear.example/mcp')
     await user.click(screen.getByRole('button', { name: '保存' }))
@@ -146,7 +146,7 @@ describe('McpPage', () => {
 
     const linearRow = screen.getByText('Linear MCP').closest('tr')!
     await user.click(within(linearRow).getByRole('button', { name: '编辑' }))
-    const idInput = screen.getByLabelText('服务器 id')
+    const idInput = screen.getByLabelText('路由地址')
     expect(idInput).not.toHaveAttribute('readonly')
     await user.clear(idInput)
     await user.type(idInput, 'linear-renamed')
@@ -228,7 +228,7 @@ describe('McpPage', () => {
     expect(
       within(dialog).queryByText('服务器 id 不能修改；其余字段保存后即时生效。')
     ).toBeNull()
-    const idInput = screen.getByLabelText('服务器 id')
+    const idInput = screen.getByLabelText('路由地址')
     expect(idInput).not.toHaveAttribute('readonly')
     expect(screen.getByLabelText('地址')).toBeDisabled()
     expect(screen.getByLabelText('认证方式')).toBeDisabled()
@@ -469,7 +469,7 @@ it('OAuth 客户端档案仅在 OAuth 模式显示，切换模式保留选择，
   ).not.toBeInTheDocument()
   await user.click(screen.getByRole('combobox', { name: '认证方式' }))
   await user.click(await screen.findByRole('option', { name: 'OAuth' }))
-  await user.type(screen.getByLabelText('服务器 id'), 'notion')
+  await user.type(screen.getByLabelText('路由地址'), 'notion')
   await user.type(screen.getByLabelText('名字'), 'Notion')
   await user.type(screen.getByLabelText('地址'), 'https://notion.example/mcp')
   expect(
@@ -635,4 +635,27 @@ it('点行展开详情：字段齐全，单行展开，点操作按钮不展开'
   // 再点已展开行收起
   await user.click(within(secondRow).getByText('Second'))
   expect(screen.queryByRole('region', { name: '展开 second 的详情' })).toBeNull()
+})
+
+it('路由地址只有一个标签，完整地址预览随输入更新', async () => {
+  const user = userEvent.setup()
+  const client = mockAdminClient({
+    ListMcpServers: () =>
+      create(ListMcpServersResponseSchema, { servers: [serverOf()] }),
+  })
+  renderWithClient({ client, children: <McpPage /> })
+  expect(await screen.findByText('GitHub')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: '新增 MCP 服务器' }))
+  const dialog = screen.getByRole('dialog', { name: '新增 MCP 服务器' })
+  expect(within(dialog).getAllByText('路由地址')).toHaveLength(1)
+  expect(
+    within(dialog).getByText(`${window.location.origin}/mcp/{route}`)
+  ).toBeInTheDocument()
+  await user.type(screen.getByLabelText('路由地址'), 'linear')
+  expect(
+    within(dialog).getByText(`${window.location.origin}/mcp/linear`)
+  ).toBeInTheDocument()
+  expect(
+    within(dialog).queryByText(`${window.location.origin}/mcp/{route}`)
+  ).not.toBeInTheDocument()
 })

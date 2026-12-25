@@ -139,7 +139,7 @@ export function UsagePage() {
             />
           </div>
 
-          <div className='grid gap-4 lg:grid-cols-2'>
+          <div className='grid gap-4 lg:grid-cols-3'>
             <BreakdownCard
               title={t('usage.byPlatform')}
               buckets={summary.data?.byUpstream ?? []}
@@ -147,6 +147,10 @@ export function UsagePage() {
             <BreakdownCard
               title={t('usage.byModel')}
               buckets={summary.data?.byModel ?? []}
+            />
+            <BreakdownCard
+              title={t('usage.byPrimaryRoute')}
+              buckets={summary.data?.byPrimaryRoute ?? []}
             />
           </div>
 
