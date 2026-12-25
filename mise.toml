@@ -90,7 +90,7 @@ description = "Run the panel's tests"
 run = "cd web && pnpm test"
 
 [tasks."test:panel:e2e"]
-description = "面板的 e2e 套件（真浏览器 + 本地网关，不发真请求）"
+description = "面板的 e2e 套件（真浏览器 + 本地网关）；本地必须带 --grep 或测试文件过滤，全量仅 CI 跑"
 quiet = true
 depends = ["web:build"]
 run = "node --experimental-strip-types tools/run-panel-e2e.ts"
@@ -142,7 +142,7 @@ description = "Panel frontend, no browser (web/src)"
 depends = ["web:typecheck", "web:test"]
 
 [tasks."check:panel"]
-description = "Panel end-to-end suite in a real browser (needs system chromium)"
+description = "面板全量端到端（CI 跑；本地禁止全量，本地用定向 test:panel:e2e）"
 depends = ["test:panel:e2e:typecheck", "test:panel:e2e"]
 
 [tasks."test:go"]

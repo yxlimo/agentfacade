@@ -10,6 +10,27 @@ const e2eDir = join(root, 'e2e')
 const reportPath = join(e2eDir, '.e2e', 'report.json')
 const extraArgs = process.argv.slice(2)
 
+// 本地禁止全量跑：几百条串行要二十分钟，只跑受影响的定向用例；全量交给 CI。
+// 过滤条件：--grep（含 --grep=）或一个位置参数（测试文件）。
+const hasFilter = (() => {
+  for (let i = 0; i < extraArgs.length; i += 1) {
+    const arg = extraArgs[i]!
+    if (arg === '--grep' || arg.startsWith('--grep=')) return true
+    if (arg === '--') return i + 1 < extraArgs.length
+    if (!arg.startsWith('-')) return true
+    if (arg === '--reporter' || arg === '--output') i += 1
+  }
+  return false
+})()
+if (!hasFilter && process.env.CI !== 'true') {
+  console.error(
+    '禁止本地跑全量面板 E2E：请带测试文件或 --grep 只跑受影响的定向用例，全量交给 CI。\n' +
+      '例：mise run test:panel:e2e -- tests/panel-models.e2e.ts\n' +
+      '    mise run test:panel:e2e -- --grep "模型"',
+  )
+  process.exit(1)
+}
+
 type Summary = {
   discovered?: number
   selected?: number

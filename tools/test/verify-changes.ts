@@ -14,7 +14,10 @@ function same(actual: string[], expected: string[]): boolean {
 console.log("门禁选择器：");
 
 check("go/** → 只跑 check:go", same(planTasks(["go/internal/admin/api_key.go"]), ["check:go"]));
-check("web/** → check:web + check:panel", same(planTasks(["web/src/features/balance/quota.tsx"]), ["check:web", "check:panel"]));
+check(
+  "web/** → check:web + panel-e2e typecheck（全量 E2E 留给 CI）",
+  same(planTasks(["web/src/features/balance/quota.tsx"]), ["check:web", "test:panel:e2e:typecheck"])
+);
 check(
   "plugins/** → check:plugins",
   same(planTasks(["plugins/zcode/index.js"]), ["check:plugins"])
@@ -32,7 +35,7 @@ check(
     "check:go",
     "check:plugins",
     "check:web",
-    "check:panel",
+    "test:panel:e2e:typecheck",
   ])
 );
 check("e2e/** → panel-e2e typecheck", same(planTasks(["e2e/tests/panel-models.e2e.ts"]), ["test:panel:e2e:typecheck"]));

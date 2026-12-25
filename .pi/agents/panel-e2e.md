@@ -56,7 +56,7 @@ extend:
 - 不访问外网、不调真实上游；假上游用测试内 HTTP server 或 e2e 现有 helper，所有样例凭据用 `sk-TESTONLY...` / `example.com` 并标 `privacy:allow`。
 - 断言「应该发生什么」：请求经过真实入口、上游收到什么、面板显示什么、服务端状态什么；不要只断言元素存在或进程没崩。
 - 测试包括关键失败路径与变异可红的判据；你只负责写测试，若因实现尚未合入而红灯，记录红在哪条，不要改实现让它绿。
-- 阶段完成交付前至少跑 `mise run test:panel:e2e:typecheck`；能合入实现后跑目标 `--grep` 用例验证。
+- 阶段完成交付前至少跑 `mise run test:panel:e2e:typecheck`；能合入实现后只跑目标 `--grep` 或指定测试文件的定向用例验证。**禁止本地跑全量面板 E2E**（不带过滤的 `mise run test:panel:e2e` / `mise run check:panel`），全量由 CI 跑。
 
 ## 交付
 

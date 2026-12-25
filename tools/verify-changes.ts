@@ -31,7 +31,7 @@ const RULES: Rule[] = [
   },
   {
     id: "web",
-    tasks: ["check:web", "check:panel"],
+    tasks: ["check:web", "test:panel:e2e:typecheck"],
     patterns: [glob("web/**")],
   },
   {
@@ -99,7 +99,6 @@ const ORDER = [
   "check:misc",
   "check:web",
   "test:panel:e2e:typecheck",
-  "check:panel",
   "check",
 ];
 

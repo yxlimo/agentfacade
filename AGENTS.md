@@ -33,7 +33,7 @@ LLM 代理网关。对外提供 OpenAI 与 Anthropic 方言接口；平台分为
 
 - 开发中按改动路径运行对应检查组；分组与命令见 `CONVENTIONS.md`，可用 `mise run verify --plan` 查看计划。
 - 提交前先运行 `mise run privacy`（0 命中），再运行全量 `mise run check`。
-- 涉及用户可见文案或渲染条件的改动，除单测外还需运行 `mise run check:panel`。
+- 禁止本地跑全量面板 E2E（不带过滤的 `mise run test:panel:e2e` / `mise run check:panel`）；全量 E2E 交给 CI。本地只跑受影响的定向用例：`mise run test:panel:e2e -- tests/<file>.e2e.ts` 或 `--grep <pattern>`。涉及用户可见文案或渲染条件的改动，本地至少跑相关定向用例，全量由 CI 兜底。
 - 新测试用例须验证可失败：先造能复现缺陷的用例，再修复使其通过；受控变异后确认用例变红并恢复。
 - 界面文案克制：不要随便加提示，尤其不要往正经组件底下塞小字；重复说明、状态解释这类文案直接删掉。
 

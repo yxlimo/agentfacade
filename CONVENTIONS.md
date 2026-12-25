@@ -21,11 +21,11 @@
 | `mise run check:go` | Go 网关与宿主机插件运行时契约（`go vet ./...`、`go test ./...`，只跑合成插件） |
 | `mise run check:plugins` | 每个插件自己的真实运行时 e2e（`test:plugins`）、测试 SDK 冒烟、插件仓库边界检查（`plugins/**`、`tools/plugin-test-sdk/**`） |
 | `mise run check:web` | 面板前端，不启浏览器（`web/src`） |
-| `mise run check:panel` | 面板端到端，真浏览器（`e2e/tests/**`，需要系统 chromium） |
+| `mise run check:panel` | 面板全量端到端（**仅 CI 跑**；本地禁止全量，本地只跑定向 `test:panel:e2e -- <file>` 或 `--grep`） |
 | `mise run check:misc` | 隐私扫描器自测与门禁选择器测试（`tools/check-privacy.ts`、`tools/verify-changes.ts`） |
 
 改动 `proto/**` 时自己跑 `mise run proto`（生成到 `web/.gen`）与 `buf generate --template buf.gen.go.yaml`（生成到 `go/gen`），生成物不得手改。
-改动了 `web/**` 里的用户可见文案或渲染条件时，`check:web` 不够：文案在 e2e 里也有断言，跑一次 `mise run check:panel`，否则单测全绿、面板 e2e 红。
+改动了 `web/**` 里的用户可见文案或渲染条件时，`check:web` 不够：文案在 e2e 里也有断言，本地跑相关定向面板 E2E 用例（按文件或 `--grep`），全量由 CI 的 `panel-e2e` job 兜底。
 
 跑会打开数据库的 Go 命令时，先把 `FACADE_DATA_DIR` 放到 `/tmp` 下的临时目录并在结束时清理；不要落到 `~data` 或生产目录。
 
