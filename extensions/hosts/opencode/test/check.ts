@@ -1290,6 +1290,7 @@ type ModelRequestEvent = {
   headers: Record<string, string | null>;
   agent?: unknown;
   sessionID?: unknown;
+  sessionName?: unknown;
   model?: { providerID?: unknown };
 };
 
@@ -1325,7 +1326,7 @@ function ctxWithSession(session?: OpencodeV2Context["session"]): OpencodeV2Conte
   await registerSessionHeaders(ctxWithSession(session));
   const headers: Record<string, string | null> = {};
   handlers[0]({ headers, agent: "coder-bot", model: { providerID: "agentfacade" } });
-  check("agent 解析到 → agentfacade-session-name 逐字写入", same(headers, { "agentfacade-session-name": "coder-bot" }), brief(headers));
+  check("agent 解析到 → 进 agentfacade-subagent-role 逐字写入，不冒充会话名", same(headers, { "agentfacade-subagent-role": "coder-bot" }) && !Object.hasOwn(headers, "agentfacade-session-name"), brief(headers));
 }
 
 {
@@ -1335,7 +1336,7 @@ function ctxWithSession(session?: OpencodeV2Context["session"]): OpencodeV2Conte
   await registerSessionHeaders(ctxWithSession(session));
   const headers: Record<string, string | null> = {};
   handlers[0]({ headers, agent: "代码 agent.v2", model: { providerID: "agentfacade" } });
-  check("非法字符被削 → 写削净后的逐字结果", same(headers, { "agentfacade-session-name": "agent.v2" }), brief(headers));
+  check("agent 含中文/空格 → core 削成安全 role 写 subagent-role 头", same(headers, { "agentfacade-subagent-role": "agent.v2" }), brief(headers));
 }
 
 {
@@ -1361,7 +1362,7 @@ function ctxWithSession(session?: OpencodeV2Context["session"]): OpencodeV2Conte
       "x-opencode-parent-session-id": "Parent-9.UPPER",
       "agentfacade-session-id": "sess-9",
       "agentfacade-parent-session-id": "Parent-9.UPPER",
-      "agentfacade-session-name": "coder",
+      "agentfacade-subagent-role": "coder",
     }) && headers["agentfacade-parent-session-id"] === headers["x-opencode-parent-session-id"],
     brief(headers),
   );
@@ -1377,7 +1378,7 @@ function ctxWithSession(session?: OpencodeV2Context["session"]): OpencodeV2Conte
     same(headers, {
       "x-opencode-session-id": "sess-9",
       "agentfacade-session-id": "sess-9",
-      "agentfacade-session-name": "coder",
+      "agentfacade-subagent-role": "coder",
     }) && !Object.hasOwn(headers, "agentfacade-parent-session-id"),
     brief(headers),
   );
@@ -1406,7 +1407,7 @@ function ctxWithSession(session?: OpencodeV2Context["session"]): OpencodeV2Conte
     handlers[0]({ headers, agent, model: { providerID: "agentfacade" } });
     check(
       `agent 解析不到（${JSON.stringify(agent) ?? "undefined"}）→ 不写头`,
-      !Object.hasOwn(headers, "agentfacade-session-name") && Object.keys(headers).length === 0,
+      !Object.hasOwn(headers, "agentfacade-session-name") && !Object.hasOwn(headers, "agentfacade-subagent-role") && Object.keys(headers).length === 0,
       brief(headers),
     );
   }
@@ -1423,12 +1424,12 @@ function ctxWithSession(session?: OpencodeV2Context["session"]): OpencodeV2Conte
   };
   handlers[0]({ headers, agent: "///", model: { providerID: "agentfacade" } });
   check(
-    "名字解析不到 → 不写 agentfacade-session-name，原生 x-opencode-* 逐字不动，父 id 仍镜像",
+    "agent 解析不到 → 不写 subagent-role（也不写 session-name），原生 x-opencode-* 逐字不动，父 id 仍镜像",
     same(headers, {
       "x-opencode-session-id": "sess-9",
       "x-opencode-parent-session-id": "parent-9",
       "agentfacade-parent-session-id": "parent-9",
-    }) && !Object.hasOwn(headers, "agentfacade-session-name"),
+    }) && !Object.hasOwn(headers, "agentfacade-subagent-role") && !Object.hasOwn(headers, "agentfacade-session-name"),
     brief(headers),
   );
 }
@@ -1499,13 +1500,13 @@ function ctxWithSession(session?: OpencodeV2Context["session"]): OpencodeV2Conte
   };
   handlers[0]({ headers, agent: "coder", sessionID: "sess-1", model: { providerID: "agentfacade" } });
   check(
-    "真实触发：三格都补上（id / 父 id / 名字），原生 x-opencode-* 头逐字不动",
+    "真实触发：id / 父 id / role 都补上（agent 不冒充会话名），原生 x-opencode-* 头逐字不动",
     same(headers, {
       "x-opencode-session-id": "sess-1",
       "x-opencode-parent-session-id": "parent-1",
       "agentfacade-session-id": "sess-1",
       "agentfacade-parent-session-id": "parent-1",
-      "agentfacade-session-name": "coder",
+      "agentfacade-subagent-role": "coder",
     }),
     brief(headers),
   );
@@ -1532,7 +1533,7 @@ function ctxWithSession(session?: OpencodeV2Context["session"]): OpencodeV2Conte
   check("网关不可达时钩子仍然注册（会话头与网关可达性无关）", handlers.length === 1, String(handlers.length));
   const headers: Record<string, string | null> = {};
   handlers[0]?.({ headers, agent: "coder", model: { providerID: "agentfacade" } });
-  check("网关不可达时钩子照样写得出 agentfacade-session-name", same(headers, { "agentfacade-session-name": "coder" }), brief(headers));
+  check("网关不可达时钩子照样写得出 agentfacade-subagent-role", same(headers, { "agentfacade-subagent-role": "coder" }), brief(headers));
 }
 
 {
@@ -1563,7 +1564,7 @@ function ctxWithSession(session?: OpencodeV2Context["session"]): OpencodeV2Conte
 			"x-opencode-parent-session-id": "parent-9",
 			"agentfacade-session-id": "sess-9",
 			"agentfacade-parent-session-id": "parent-9",
-			"agentfacade-session-name": "coder",
+			"agentfacade-subagent-role": "coder",
 		}),
 		brief(headers),
 	);
@@ -1579,6 +1580,23 @@ function ctxWithSession(session?: OpencodeV2Context["session"]): OpencodeV2Conte
 		same(headers, { "x-existing": "keep" }) && !Object.keys(headers).some((key) => key.startsWith("agentfacade-")),
 		brief(headers),
 	);
+}
+
+{
+  // 事件带真实会话名时才写 session-name（编码），且与 agent 的 role 头各占一格
+  const { session, handlers } = fakeSessionHook();
+  await registerSessionHeaders(ctxWithSession(session));
+  const headers: Record<string, string | null> = {};
+  handlers[0]({ headers, agent: "repo/coder", sessionID: "sess-9", sessionName: "会话 A", model: { providerID: "agentfacade" } });
+  check(
+    "事件带 sessionName → 编码进 session-name 头；agent 同时进 role 头，两格不混",
+    same(headers, {
+      "agentfacade-session-id": "sess-9",
+      "agentfacade-session-name": "%E4%BC%9A%E8%AF%9D%20A",
+      "agentfacade-subagent-role": "repo/coder",
+    }),
+    brief(headers),
+  );
 }
 
 // ── 插件导出形状 + 归属规则 ───────────────────────────────────────────────

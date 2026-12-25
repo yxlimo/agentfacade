@@ -213,12 +213,13 @@ interface ModelSpec {
 
 | 位置 | 内容 |
 | --- | --- |
-| `core/session-headers.ts` | `normalizeSessionId` / `normalizeAgentName` / `buildSessionHeaders`。头名由调用方传入，core 不出现任何宿主词汇 |
+| `core/session-headers.ts` | `normalizeSessionId` / `normalizeSessionName` / `encodeSessionNameHeader` / `normalizeSubagentRole` / `buildSessionHeaders`。会话名是真实标题（任意 Unicode、percent-encode 进头），子代理 role 是独立的 `agentfacade-subagent-role` 头，两者不互替。头名是 core 自己的线路契约 |
+| `core/session-meta.ts` | `pushSessionMeta` / `createSessionMetaPusher`：把 `{sessionId, name}` 批量 POST 到网关的 `/v1/session-meta`（与模型请求同 key），失败只 warn 不抛 |
 | `hosts/*/session-headers.ts` | 各自认识自己的钩子形状与头名 |
 
 三条不变量（都是「写错就静默不生效或弄坏路由」的地方，各有能变红的用例）：
 
-1. **三格各自独立**：`agentfacade-session-id` / `agentfacade-parent-session-id` / `agentfacade-session-name` 各写各的 —— 解析到就发，解析不到就省略那一格。根会话没有父 id 那一格，但自己的 id 与名字照发；「没有父 id」不再是整批不发的理由。
+1. **每格各自独立**：`agentfacade-session-id` / `agentfacade-parent-session-id` / `agentfacade-session-name` / `agentfacade-subagent-role` 各写各的 —— 解析到就发，解析不到就省略那一格。会话名与 role 严格分开（会话名是给用户看的真实标题，role 是 `<repo>/<role>` 形状的子代理标识，不许拿 role 当会话名、也不许按 ASCII 标识符过滤会话名）。根会话没有父 id 那一格，但自己的 id 与名字照发；「没有父 id」不再是整批不发的理由。
 2. **解析不到就省略，绝不写空值**：空串头表示不了「没解析到」，只会把网关带偏。
 3. **不碰路由头**：pi 的 `x-session-id` / `x-session-affinity` 会被 pi-subagents 改写成父会话 id 用来命中父会话的 prompt cache，覆盖它就是让父会话缓存失效。
 
@@ -226,15 +227,15 @@ interface ModelSpec {
 
 | 宿主 | 注入点 | 写的头 | 拿不到的 |
 | --- | --- | --- | --- |
-| pi | `before_provider_headers`（可原地改 `event.headers`）；`before_agent_start` 先记权威 agent 名（`<active_agent name="…">`） | 三格都写：`agentfacade-session-id`、`agentfacade-parent-session-id`、`agentfacade-session-name` | — （父 id 取自 `sessionManager.getHeader().parentSession` 指向的文件首行，有界读 64KB） |
-| opencode | `ctx.session.hook("model.request")` 改 `event.headers` | 三格都写；父 id 镜像原生 `x-opencode-parent-session-id`，名字取 `event.agent` | — （父 id 与名字都来自 opencode 本身；原生 `x-opencode-*` 一个字节都不动） |
-| dsh | cordis 事件 `llm-pi-ai/request-headers`（waterfall） | 只写 `agentfacade-session-id` | 父会话 id 与名字：该钩子的上下文只有 `provider/model/sessionId/purpose/baseURL` |
+| pi | `before_provider_headers`（可原地改 `event.headers`）；`before_agent_start` 先记权威 agent 名（`<active_agent name="…">`，拼 `<cwd 目录>/<role>`）；`session_start` / `session_info_changed` 推会话名同步 | id / 父 id / 会话名（`getSessionName()` 真实标题，percent-encode）/ role 各写各的 | — （父 id 取自 `sessionManager.getHeader().parentSession` 指向的文件首行，有界读 64KB；启动时另扫 `~/.pi/agent/sessions/**/*.jsonl` 最新 `session_info.name` 回填 session-meta） |
+| opencode | `ctx.session.hook("model.request")` 改 `event.headers` | id / 父 id 镜像、agent 进 role 头；事件带 `sessionName` 时才写会话名头 | 会话真实标题：这个事件里没有来源时不写 session-name，绝不拿 agent 名顶替（原生 `x-opencode-*` 一个字节都不动） |
+| dsh | cordis 事件 `llm-pi-ai/request-headers`（waterfall） | session-id 必写；request 带 `sessionName` 写名字头、带 `agent` 写 role 头 | 父会话 id：该钩子的上下文只有 `provider/model/sessionId/purpose/baseURL`，取不到不编造 |
 
 dsh 的两处宿主约束值得记下：它的 provider profile 只有**静态** `headers`（`z.dict(z.string())`），放不下每会话不同的 id，所以必须走请求级钩子；那条 waterfall 的监听器必须**恰好**调一次 `next()`（它代表剩下的监听器，重调会让下游执行两遍），且抛错会让整次调用以 `REQUEST_HEADERS` 失败，所以写头失败只丢这一格头。
 
 ### 只在自己的 provider 上发
 
-会话 id 与 agent 名不该发给第三方。用户选任何别家模型（Anthropic 直连、别家网关、本机推理）时，这三个头一个都不能出现 —— 否则等于把本机的会话身份随请求送给外部端点。
+会话 id 与 agent 名不该发给第三方。用户选任何别家模型（Anthropic 直连、别家网关、本机推理）时，这些头一个都不能出现 —— 否则等于把本机的会话身份随请求送给外部端点。
 
 判定收在 core 的同一个出口，签名强制要 provider：`buildSessionHeaders(identity, { id, name })`。`id` 不是字符串、或 `id !== name`、或 `name` 为空 → 返回 `{}`。这是 fail closed：拿不到 provider 就宁可不发头，绝不退回「全量发」。不导出成「格式化 + 独立 gate 两个函数」—— 那会让「忘了调 gate」重新成为可能，而本次的缺陷正是这个形状（三个宿主各自都能选择不判断）。
 

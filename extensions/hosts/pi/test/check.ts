@@ -40,6 +40,8 @@ import {
 	type AgentStartEvent,
 	type HookContextLike,
 	type ProviderHeaderEvent,
+	type SessionInfoChangedEvent,
+	type SessionStartEvent,
 } from "../session-headers.ts";
 import { startFakeUpstream, type CapturedRequest } from "./fake-upstream.ts";
 
@@ -481,6 +483,8 @@ interface Captured {
   hooks: {
     beforeAgentStart?: (event: AgentStartEvent, ctx: HookContextLike) => void;
     beforeProviderHeaders?: (event: ProviderHeaderEvent, ctx: HookContextLike) => void;
+    sessionStart?: (event: SessionStartEvent, ctx: HookContextLike) => void;
+    sessionInfoChanged?: (event: SessionInfoChangedEvent, ctx: HookContextLike) => void;
   };
   /** MCP/web 注册面（实现单新增入口）：记录调用供断言，不进 PiExtensionApi 旧形状 */
   mcpServers: Map<string, any>;
@@ -513,6 +517,8 @@ function fakePi(): PiExtensionApi & Captured {
     on(name, handler) {
       if (name === "before_agent_start") captured.hooks.beforeAgentStart = handler as (event: AgentStartEvent, ctx: HookContextLike) => void;
       if (name === "before_provider_headers") captured.hooks.beforeProviderHeaders = handler as (event: ProviderHeaderEvent, ctx: HookContextLike) => void;
+      if (name === "session_start") captured.hooks.sessionStart = handler as (event: SessionStartEvent, ctx: HookContextLike) => void;
+      if (name === "session_info_changed") captured.hooks.sessionInfoChanged = handler as (event: SessionInfoChangedEvent, ctx: HookContextLike) => void;
     },
     registerMcpServer(name: string, config: any) {
       captured.mcpServers.set(name, config);
@@ -1746,8 +1752,8 @@ await facadeModels(hookPi, {
 	fetchOptions: { fetchImpl: offlineFetch },
 });
 check(
-	"工厂挂上 before_agent_start 与 before_provider_headers（与网关是否可达无关）",
-	typeof hookPi.hooks.beforeAgentStart === "function" && typeof hookPi.hooks.beforeProviderHeaders === "function",
+	"工厂挂上 before_agent_start / before_provider_headers / session_start / session_info_changed（与网关是否可达无关）",
+	typeof hookPi.hooks.beforeAgentStart === "function" && typeof hookPi.hooks.beforeProviderHeaders === "function" && typeof hookPi.hooks.sessionStart === "function" && typeof hookPi.hooks.sessionInfoChanged === "function",
 	JSON.stringify(Object.keys(hookPi.hooks)),
 );
 
@@ -1784,12 +1790,13 @@ function sendHeaders(ctx: HookContextLike, initial: Record<string, string>): Rec
 	const reserved = { "x-session-id": "pi-parent-cache", "x-session-affinity": "pi-parent-cache" };
 	const headers = sendHeaders(ctx, { ...reserved });
 	check(
-		"子会话三头逐字；pi / pi-subagents 的路由头保持父会话值（覆盖会破坏 prompt cache）",
+		"子会话：真实会话名进 session-name 头、active_agent 进 role 头（<目录>/<role>），pi / pi-subagents 的路由头保持父会话值（覆盖会破坏 prompt cache）",
 		same(headers, {
 			...reserved,
 			"agentfacade-session-id": "child-session-id",
 			"agentfacade-parent-session-id": "parent-first-line",
-			"agentfacade-session-name": "coder-one",
+			"agentfacade-session-name": "not-an-agent",
+			"agentfacade-subagent-role": `${path.basename(PARENT_DIR)}/coder-one`,
 		}),
 		JSON.stringify(headers),
 	);
@@ -1800,12 +1807,13 @@ function sendHeaders(ctx: HookContextLike, initial: Record<string, string>): Rec
 	hookPi.hooks.beforeAgentStart?.({ systemPrompt: '<active_agent name="coder-root">' }, ctx);
 	const headers = sendHeaders(ctx, { "x-session-id": "pi-root", "x-session-affinity": "pi-root" });
 	check(
-		"根会话发自己的 id 与名字，不发父 id",
+		"根会话：自己的 id 与真实会话名照发，active_agent 进 role 头，不发父 id",
 		same(headers, {
 			"x-session-id": "pi-root",
 			"x-session-affinity": "pi-root",
 			"agentfacade-session-id": "root-1",
 			"agentfacade-session-name": "coder-root",
+			"agentfacade-subagent-role": `${path.basename(PARENT_DIR)}/coder-root`,
 		}) && !Object.hasOwn(headers, "agentfacade-parent-session-id"),
 		JSON.stringify(headers),
 	);
@@ -1824,7 +1832,7 @@ function sendHeaders(ctx: HookContextLike, initial: Record<string, string>): Rec
 	const ctx = headerCtx(UUID_PARENT, { sessionId: "child-2", sessionName: "coder.two" });
 	const headers = sendHeaders(ctx, {});
 	check(
-		"没有权威标记 → 会话名像 agent 名时逐字写入（两级回退）",
+		"没有权威标记 → 无 role 头；真实会话名逐字进 session-name 头（纯 ASCII 时编码后同形）",
 		same(headers, {
 			"agentfacade-session-id": "child-2",
 			"agentfacade-parent-session-id": "parent-first-line",
@@ -1837,11 +1845,12 @@ function sendHeaders(ctx: HookContextLike, initial: Record<string, string>): Rec
 	const ctx = headerCtx(UUID_PARENT, { sessionId: "child-3", sessionName: "会话 名称" });
 	const headers = sendHeaders(ctx, {});
 	check(
-		"会话名不像 agent 名 → 省略 agentfacade-session-name，但子/父 id 照写",
+		"中文会话名 → percent-encode 进 session-name 头（不再因「不像 agent 名」被省略），子/父 id 照写，无 role 头",
 		same(headers, {
 			"agentfacade-session-id": "child-3",
 			"agentfacade-parent-session-id": "parent-first-line",
-		}) && !Object.hasOwn(headers, "agentfacade-session-name"),
+			"agentfacade-session-name": "%E4%BC%9A%E8%AF%9D%20%E5%90%8D%E7%A7%B0",
+		}) && !Object.hasOwn(headers, "agentfacade-subagent-role"),
 		JSON.stringify(headers),
 	);
 }
@@ -1920,6 +1929,78 @@ function sendHeaders(ctx: HookContextLike, initial: Record<string, string>): Rec
 		}),
 		JSON.stringify(headers),
 	);
+}
+
+// ── 会话名同步：session_start 初始推送 / session_info_changed 改名 / 历史回填 ──
+{
+  interface MetaCall2 { url: string; method: string; headers: Record<string, string>; body: unknown }
+  const metaCalls: MetaCall2[] = [];
+  const impl = (async (input: unknown, init?: RequestInit) => {
+    const url = String(input);
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    let body: unknown;
+    if (typeof init?.body === "string" && init.body !== "") { try { body = JSON.parse(init.body); } catch { body = init.body; } }
+    if (url.includes("/v1/session-meta")) {
+      metaCalls.push({ url, method: init?.method ?? "", headers, body });
+      return jsonResponse({ updated: 1 });
+    }
+    if (url.includes("/v1/mcp/servers")) return jsonResponse({ object: "list", data: [] });
+    return jsonResponse(LISTED);
+  }) as unknown as typeof fetch;
+  const pi2 = fakePi();
+  const histDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-history-"));
+  const sub = path.join(histDir, "proj");
+  fs.mkdirSync(sub, { recursive: true });
+  fs.writeFileSync(
+    path.join(sub, "a.jsonl"),
+    '{"id":"hist-1","type":"session"}\n{"type":"session_info","name":"旧名字"}\n{"type":"message","x":1}\n{"type":"session_info","name":"历史 会话"}\n',
+  );
+  fs.writeFileSync(path.join(histDir, "b.jsonl"), '{"id":"hist-2"}\n{"type":"message","x":1}\n');
+  fs.writeFileSync(path.join(histDir, "ignore.txt"), '{"id":"hist-3"}\n{"type":"session_info","name":"不应出现"}\n');
+  await facadeModels(pi2, {
+    env: { PI_FACADE_GATEWAY: "http://gw.example:6450" },
+    home: tempHome(),
+    warn: () => {},
+    fetchOptions: { fetchImpl: impl },
+    sessionHistoryDir: histDir,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const histCall = metaCalls.find((c) => same(c.body, { sessions: [{ sessionId: "hist-1", name: "历史 会话" }] }));
+  check(
+    "启动回填：扫历史会话文件每个文件最新的 session_info.name，批量 POST /v1/session-meta（无名/非 jsonl 跳过）",
+    histCall !== undefined && histCall.method === "POST" && histCall.url === "http://gw.example:6450/v1/session-meta" &&
+      !Object.hasOwn(histCall.headers, "authorization") && metaCalls.filter((c) => c.url.includes("/v1/session-meta")).length === 1,
+    JSON.stringify(metaCalls),
+  );
+  const ctxLive = headerCtx(null, { sessionId: "live-1", sessionName: "初始 名字" });
+  pi2.hooks.sessionStart?.({}, ctxLive);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const startBodies = metaCalls.map((c) => c.body).filter((b) => same(b, { sessions: [{ sessionId: "live-1", name: "初始 名字" }] }));
+  check(
+    "session_start 推送初始名字：{sessions:[{sessionId,name}]} 原始 Unicode 进 body（不是 percent 编码）",
+    startBodies.length === 1,
+    JSON.stringify(metaCalls.map((c) => c.body)),
+  );
+  pi2.hooks.sessionInfoChanged?.({ name: "改名了" }, ctxLive);
+  pi2.hooks.sessionInfoChanged?.({ name: "改名了" }, ctxLive);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const renameBodies = metaCalls.map((c) => c.body).filter((b) => same(b, { sessions: [{ sessionId: "live-1", name: "改名了" }] }));
+  check(
+    "session_info_changed 立即推送新名字；同名再推被去重（只发一次）",
+    renameBodies.length === 1,
+    JSON.stringify(metaCalls.map((c) => c.body)),
+  );
+  // 头与同步同源：provider 请求头里仍是 percent 编码后的会话名，role 不进 session-name
+  pi2.hooks.beforeAgentStart?.({ systemPrompt: '<active_agent name="coder-live">' }, ctxLive);
+  const liveHeaders: Record<string, string> = {};
+  pi2.hooks.beforeProviderHeaders?.({ headers: liveHeaders }, ctxLive);
+  check(
+    "真实路径：role 进 subagent-role 头（<目录>/<role>），session-name 是编码后的真实会话名，两者不混",
+    liveHeaders["agentfacade-subagent-role"] === `${path.basename(PARENT_DIR)}/coder-live` &&
+      liveHeaders["agentfacade-session-name"] === "%E5%88%9D%E5%A7%8B%20%E5%90%8D%E5%AD%97" &&
+      decodeURIComponent(liveHeaders["agentfacade-session-name"] ?? "") === "初始 名字",
+    JSON.stringify(liveHeaders),
+  );
 }
 
 // ── 手动切协议：config.json 的 "api" / PluginOptions.api ─────────────────────

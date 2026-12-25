@@ -3,6 +3,7 @@
 // 绝不注册空清单：legacy 形式的 models 是替换语义，注册空数组会把用户已有的模型清空。
 
 import os from "node:os";
+import path from "node:path";
 
 import { normalizeGatewayInput, resolveConfiguredApi, writeFacadeConfig } from "../../core/gateway-config.ts";
 import { DEFAULT_FACADE_API, resolveFacadeApi, type FacadeApi } from "../../core/protocol.ts";
@@ -24,7 +25,10 @@ import {
 	type AgentStartEvent,
 	type HookContextLike,
 	type ProviderHeaderEvent,
+	type SessionInfoChangedEvent,
+	type SessionStartEvent,
 } from "./session-headers.ts";
+import { createSessionMetaPusher } from "../../core/session-meta.ts";
 /** provider 名：独立名字，不与 models.json 里可能存在的条目撞名 */
 export const PROVIDER_NAME = "agentfacade";
 
@@ -47,6 +51,8 @@ export interface PiExtensionApi {
 	// 本机 pi 的类型包不在本仓依赖里；这里按任务给的事件形状声明，钩子存在性仍需上级核实
 	on(name: "before_agent_start", handler: (event: AgentStartEvent, ctx: HookContextLike) => void): void;
 	on(name: "before_provider_headers", handler: (event: ProviderHeaderEvent, ctx: HookContextLike) => void): void;
+	on(name: "session_start", handler: (event: SessionStartEvent, ctx: HookContextLike) => void): void;
+	on(name: "session_info_changed", handler: (event: SessionInfoChangedEvent, ctx: HookContextLike) => void): void;
 }
 /** 命令里要用到的那一格；pi 真的 ctx 比这个宽得多 */
 export interface CommandContext {
@@ -98,6 +104,8 @@ export interface PluginOptions {
   web?: boolean;
   /** Web 工具的超时预算（毫秒）；不给走 core 的 web 默认值 */
   webTimeoutMs?: number;
+	/** pi 历史会话目录；缺省按 PI_CODING_AGENT_DIR / home 推 ~/.pi/agent/sessions */
+	sessionHistoryDir?: string;
 }
 
 const PREFIX = "[facade-models]";
@@ -198,7 +206,25 @@ export function describe(state: PluginState): string[] {
 export default async function facadeModels(pi: PiExtensionApi, options: PluginOptions = {}): Promise<void> {
   const warn = options.warn ?? ((message: string) => console.warn(`${PREFIX} ${message}`));
   // 会话头与网关是否可达无关：即使这一轮没注册 provider，钩子也要在
-  registerSessionHeaderHooks(pi, { providerName: PROVIDER_NAME });
+  const pushSessionMeta = createSessionMetaPusher(
+    () => {
+      const resolved = resolveGateway(options.env ?? process.env, options.home);
+      if (!resolved.ok) {
+        warn(`session-meta push skipped: ${resolved.error}`);
+        return null;
+      }
+      const { key } = resolveHostAuthKey({ prefix: "PI", env: options.env ?? process.env, home: options.home, warn });
+      return { gateway: resolved.gateway, ...(key === "" ? {} : { apiKey: key }) };
+    },
+    { fetchImpl: options.fetchOptions?.fetchImpl, timeoutMs: options.fetchOptions?.timeoutMs ?? DEFAULT_TIMEOUT_MS, warn },
+  );
+  const agentDir = (options.env ?? process.env).PI_CODING_AGENT_DIR ?? path.join(options.home ?? os.homedir(), ".pi", "agent");
+  registerSessionHeaderHooks(pi, {
+    providerName: PROVIDER_NAME,
+    pushSessionMeta,
+    warn,
+    sessionHistoryDir: options.sessionHistoryDir ?? path.join(agentDir, "sessions"),
+  });
   // 功能开关：宿主选项 > config.json 顶层同名字段 > pi 默认（两项都默认开，这与 opencode/dsh 默认关不同：
   // pi 的 registerTool/registerMcpServer 是给扩展公开的注册面，默认打开才符合装了插件就想用它的预期）。
   // 开关写错只 warn 并关掉对应功能，绝不让模型目录同步跟着失败。

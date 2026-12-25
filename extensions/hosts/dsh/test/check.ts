@@ -1392,7 +1392,7 @@ function deferredMutateSettings(host: FakeHost): { settings: SettingsHost; relea
   }
   {
     // dsh 的请求级上下文只有 sessionId：没有父 id，也没有 agent 名。就算请求对象上出现了同名字段，
-    // 也不许拿它们编出头来（上游没承诺过的东西），只认 sessionId 这一格
+    // 父 id 的两个字段名不读（上游没承诺过）；sessionName 进名字头、agent 进 role 头，各占一格
     let nextCalls = 0;
     const base = new Headers();
     const request = {
@@ -1408,8 +1408,22 @@ function deferredMutateSettings(host: FakeHost): { settings: SettingsHost; relea
       return base;
     });
     check(
-      "只写 agentfacade-session-id：父 id 与名字在 dsh 没有来源，请求上就算有同名字段也不读",
-      nextCalls === 1 && same([...out.entries()], [["agentfacade-session-id", "sess-2"]]),
+      "session-id 照写；sessionName/agent 各进各自的头；父 id 字段不读（没有来源不编造）",
+      nextCalls === 1 && same([...out.entries()], [["agentfacade-session-id", "sess-2"], ["agentfacade-session-name", "coder-y"], ["agentfacade-subagent-role", "coder-y"]]),
+      JSON.stringify({ nextCalls, headers: [...out.entries()] }),
+    );
+  }
+  {
+    // 中文会话名同样成立：percent-encode 进 session-name 头，role 原样
+    let nextCalls = 0;
+    const base = new Headers();
+    const out = listener({ sessionId: "sess-3", provider: "agentfacade", sessionName: "会话 A", agent: "repo/coder" }, new Headers(), () => {
+      nextCalls++;
+      return base;
+    });
+    check(
+      "中文 sessionName → agentfacade-session-name 是 percent 编码；agent → subagent-role 头",
+      nextCalls === 1 && same([...out.entries()], [["agentfacade-session-id", "sess-3"], ["agentfacade-session-name", "%E4%BC%9A%E8%AF%9D%20A"], ["agentfacade-subagent-role", "repo/coder"]]),
       JSON.stringify({ nextCalls, headers: [...out.entries()] }),
     );
   }

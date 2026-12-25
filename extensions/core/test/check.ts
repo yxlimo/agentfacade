@@ -45,9 +45,15 @@ import { probeModels, probePlan, type ProbeResult } from "../probe.ts";
 import type { HostAdapter, ModelSpec } from "../types.ts";
 
 import {
+	SESSION_META_BATCH_SIZE,
+	createSessionMetaPusher,
+	normalizeSessionMetaEntries,
+	pushSessionMeta,
+} from "../session-meta.ts";
+import {
 	SESSION_HEADERS,
 	buildSessionHeaders,
-	normalizeAgentName,
+	normalizeSessionName, normalizeSubagentRole, encodeSessionNameHeader,
 	normalizeSessionId,
 	type HeaderTarget,
 } from "../session-headers.ts";
@@ -1947,6 +1953,7 @@ check(
 		"agentfacade-parent-session-id",
 		"agentfacade-session-id",
 		"agentfacade-session-name",
+		"agentfacade-subagent-role",
 	]),
 	JSON.stringify(SESSION_HEADERS),
 );
@@ -1969,18 +1976,45 @@ check(
 	JSON.stringify([normalizeSessionId(" \t\r\n "), normalizeSessionId("\u0000\u007f")]),
 );
 check(
-	"名字只留 [A-Za-z0-9._-]，空则省略，超长截断到 64",
-	same(normalizeAgentName("  coder.v2_a-b  "), "coder.v2_a-b") &&
-		same(normalizeAgentName("coder!! /中文 name"), "codername") &&
-		same(normalizeAgentName("/\\!?"), null) &&
-		normalizeAgentName("z".repeat(100)) === "z".repeat(64),
-	JSON.stringify([normalizeAgentName("coder!! /中文 name"), normalizeAgentName("z".repeat(100))?.length]),
+	"会话名：任意 Unicode 原样（中文/空格/标点），只剔控制字符、去首尾空白",
+	same(normalizeSessionName("  会话 A：你好，世界!  "), "会话 A：你好，世界!") &&
+		same(normalizeSessionName("a\u0000b\u001fc\u007fd"), "abcd") &&
+		same(normalizeSessionName("emoji 😀 测试"), "emoji 😀 测试"),
+	JSON.stringify(normalizeSessionName("  会话 A：你好，世界!  ")),
 );
 check(
-	"名字长度恰好等于上限（64）时逐字保留，65 才截断",
-	normalizeAgentName("z".repeat(64)) === "z".repeat(64) &&
-		normalizeAgentName("z".repeat(65)) === "z".repeat(64),
-	JSON.stringify([normalizeAgentName("z".repeat(64))?.length, normalizeAgentName("z".repeat(65))?.length]),
+	"会话名按 rune 截断到 128（代理对不切半）：129 个码点截到 128，恰好 128 逐字保留",
+	normalizeSessionName("会".repeat(200)) === "会".repeat(128) &&
+		normalizeSessionName("x".repeat(128)) === "x".repeat(128) &&
+		[...(normalizeSessionName("😀".repeat(200)) ?? "")].length === 128 &&
+		normalizeSessionName("😀".repeat(200))?.endsWith("😀") === true,
+	JSON.stringify([...(normalizeSessionName("😀".repeat(200)) ?? "")].length),
+);
+check(
+	"会话名全空白/控制字符/非字符串 → 未解析（null，不写空头）",
+	same([normalizeSessionName("  "), normalizeSessionName("\u0000\u001f"), normalizeSessionName(42), normalizeSessionName(null)], [null, null, null, null]),
+	JSON.stringify([normalizeSessionName("  "), normalizeSessionName("\u0000\u001f")]),
+);
+check(
+	"会话名进头：UTF-8 percent-encoding，ASCII 安全字符原样，其余 %XX",
+	same(encodeSessionNameHeader("会话 A"), "%E4%BC%9A%E8%AF%9D%20A") &&
+		same(encodeSessionNameHeader("aZ09._~-"), "aZ09._~-") &&
+		same(encodeSessionNameHeader("a!b"), "a%21b") &&
+		same(decodeURIComponent(encodeSessionNameHeader("会话 A：x!")), "会话 A：x!"),
+	encodeSessionNameHeader("会话 A"),
+);
+check(
+	"role：只留安全字符（含 </> 分隔符本义 /），去首尾斜杠，超长截断到 128",
+	same(normalizeSubagentRole("repo/coder.v2_a-b"), "repo/coder.v2_a-b") &&
+		same(normalizeSubagentRole("//repo//coder//"), "repo//coder") &&
+		same(normalizeSubagentRole("代码 agent"), "agent") &&
+		normalizeSubagentRole("z".repeat(200)) === "z".repeat(128),
+	JSON.stringify(normalizeSubagentRole("//repo//coder//")),
+);
+check(
+	"role 削完没有字母数字（只剩符号/斜杠/空白）→ 未解析（null）",
+	same([normalizeSubagentRole("///"), normalizeSubagentRole("  "), normalizeSubagentRole(42)], [null, null, null]),
+	JSON.stringify(normalizeSubagentRole("///")),
 );
 check(
 	"三格都取得到 → 逐字三个头（一次给齐；名字那一格叫 sessionName）",
@@ -1993,7 +2027,7 @@ check(
 );
 check(
 	"父 id 与名字都未解析 → 只写会话 id，绝不写空值 / 编造父 id",
-	same(buildSessionHeaders({ sessionId: "child-2", parentSessionId: "", sessionName: "!!!" }, SELF), {
+	same(buildSessionHeaders({ sessionId: "child-2", parentSessionId: "", sessionName: "" }, SELF), {
 		"agentfacade-session-id": "child-2",
 	}),
 	JSON.stringify(buildSessionHeaders({ sessionId: "child-2", parentSessionId: "", sessionName: "!!!" }, SELF)),
@@ -2014,7 +2048,7 @@ check(
 check(
 	"三值全空 → {}（一个头都不写，也不写空头）",
 	same(buildSessionHeaders({}, SELF), {}) &&
-		same(buildSessionHeaders({ sessionId: "", parentSessionId: "   ", sessionName: "///" }, SELF), {}) &&
+		same(buildSessionHeaders({ sessionId: "", parentSessionId: "   ", sessionName: "\u0000" }, SELF), {}) &&
 		same(buildSessionHeaders({ sessionId: null, parentSessionId: 42, sessionName: undefined }, SELF), {}),
 	JSON.stringify([buildSessionHeaders({}, SELF), buildSessionHeaders({ sessionId: "", parentSessionId: "   ", sessionName: "///" }, SELF)]),
 );
@@ -2068,23 +2102,165 @@ check(
 	);
 }
 {
-	const identity = { sessionId: "  x\u0000y  ", parentSessionId: " parent-9 ", sessionName: "!!!" };
+	const identity = { sessionId: "  x\u0000y  ", parentSessionId: " parent-9 ", sessionName: "会话 A" };
 	const blocked = buildSessionHeaders(identity, { id: "anthropic", name: "agentfacade" });
 	const allowed = buildSessionHeaders(identity, SELF);
 	// 只断产出的头，不断内部顺序：被 gate 拦下的目标一个头都不出，放行的目标逐格清洗。
 	// gate 与格式化的先后在产出上不可观测，所以这里不为它加计数 spy。
 	check(
-		"被 gate 拦下的目标一个头都不出；放行的目标逐格清洗（空白、控制字符、非法名）",
+		"被 gate 拦下的目标一个头都不出；放行的目标逐格清洗（空白、控制字符；真实会话名原样编码）",
 		same(blocked, {}) &&
 			same(allowed, {
 				"agentfacade-session-id": "xy",
 				"agentfacade-parent-session-id": "parent-9",
-			}) &&
-			!Object.hasOwn(allowed, "agentfacade-session-name"),
+				"agentfacade-session-name": "%E4%BC%9A%E8%AF%9D%20A",
+			}),
 		JSON.stringify({ blocked, allowed }),
 	);
 }
 
+check(
+	"会话名与 role 同时在场 → 各进各自的头（名字编码、role 原样，互不替代）",
+	same(buildSessionHeaders({ sessionId: "s1", sessionName: "会话 A", subagentRole: "repo/coder" }, SELF), {
+		"agentfacade-session-id": "s1",
+		"agentfacade-session-name": "%E4%BC%9A%E8%AF%9D%20A",
+		"agentfacade-subagent-role": "repo/coder",
+	}),
+	JSON.stringify(buildSessionHeaders({ sessionId: "s1", sessionName: "会话 A", subagentRole: "repo/coder" }, SELF)),
+);
+check(
+	"只有 role 没有会话名 → 只写 role 头，不拿 role 冒充会话名",
+	same(buildSessionHeaders({ sessionId: "s1", subagentRole: "repo/coder" }, SELF), {
+		"agentfacade-session-id": "s1",
+		"agentfacade-subagent-role": "repo/coder",
+	}) && !Object.hasOwn(buildSessionHeaders({ sessionId: "s1", subagentRole: "repo/coder" }, SELF), "agentfacade-session-name"),
+	JSON.stringify(buildSessionHeaders({ sessionId: "s1", subagentRole: "repo/coder" }, SELF)),
+);
+check(
+	"标点会话名走 percent-encoding（! 不被当成非法字符削掉）",
+	same(buildSessionHeaders({ sessionId: "s1", sessionName: "你好!" }, SELF), {
+		"agentfacade-session-id": "s1",
+		"agentfacade-session-name": "%E4%BD%A0%E5%A5%BD%21",
+	}),
+	JSON.stringify(buildSessionHeaders({ sessionId: "s1", sessionName: "你好!" }, SELF)),
+);
+
+// ── 会话名同步：POST /v1/session-meta ─────────────────────────────────────
+
+console.log("");
+console.log("会话名同步（session-meta 路径/鉴权/批量/失败降级）");
+
+interface MetaCall { url: string; method: string; headers: Record<string, string>; body: unknown }
+function metaCapture(respond: (call: MetaCall) => { updated?: number } | "http500" | "throw") {
+	const calls: MetaCall[] = [];
+	const impl = (async (input: unknown, init?: RequestInit) => {
+		const headers = (init?.headers ?? {}) as Record<string, string>;
+		let body: unknown;
+		if (typeof init?.body === "string" && init.body !== "") { try { body = JSON.parse(init.body); } catch { body = init.body; } }
+		const call: MetaCall = { url: String(input), method: init?.method ?? "", headers, body };
+		calls.push(call);
+		const answer = respond(call);
+		if (answer === "throw") throw new Error("connect ECONNREFUSED");
+		if (answer === "http500") return { ok: false, status: 500, json: async () => ({}) } as unknown as Response;
+		return { ok: true, status: 200, json: async () => ({ updated: answer.updated ?? 0 }) } as unknown as Response;
+	}) as unknown as typeof fetch;
+	return { calls, impl };
+}
+
+{
+	const { calls, impl } = metaCapture(() => ({ updated: 2 }));
+	const warnings: string[] = [];
+	const res = await pushSessionMeta("http://gw.example:6450", [
+		{ sessionId: " s1 ", name: " 会话 A " },
+		{ sessionId: "s2", name: "B" },
+	], { apiKey: "sk-TESTONLY0000000000", // privacy:allow — 编造的样例
+		fetchImpl: impl, warn: (m) => warnings.push(m) });
+	check(
+		"同步请求逐字：POST /v1/session-meta、Bearer 鉴权、批量 body（名字已清洗、原始 Unicode）",
+		res.ok && res.updated === 2 && res.sent === 2 && calls.length === 1 &&
+			calls[0]?.url === "http://gw.example:6450/v1/session-meta" && calls[0]?.method === "POST" &&
+			calls[0]?.headers.authorization === "Bearer sk-TESTONLY0000000000" && // privacy:allow — 编造的样例
+			calls[0]?.headers["content-type"] === "application/json" &&
+			same(calls[0]?.body, { sessions: [{ sessionId: "s1", name: "会话 A" }, { sessionId: "s2", name: "B" }] }) &&
+			warnings.length === 0,
+		JSON.stringify({ res, calls, warnings }),
+	);
+}
+{
+	const { calls, impl } = metaCapture((call) => ({ updated: ((call.body as { sessions: unknown[] }).sessions).length }));
+	const entries = [1, 2, 3].map((n) => ({ sessionId: `s${n}`, name: `名${n}` }));
+	const res = await pushSessionMeta("http://gw.example:6450", entries, { fetchImpl: impl, batchSize: 2 });
+	check(
+		"按 batchSize 切批：3 条以 2 条一批发两次，updated 累加网关回报",
+		res.ok && res.sent === 3 && res.updated === 3 && calls.length === 2 &&
+			same(calls[0]?.body, { sessions: [{ sessionId: "s1", name: "名1" }, { sessionId: "s2", name: "名2" }] }) &&
+			same(calls[1]?.body, { sessions: [{ sessionId: "s3", name: "名3" }] }) &&
+			SESSION_META_BATCH_SIZE === 100,
+		JSON.stringify({ res, calls }),
+	);
+}
+{
+	const { calls, impl } = metaCapture(() => "throw");
+	const warnings: string[] = [];
+	const res = await pushSessionMeta("http://gw.example:6450", [{ sessionId: "s1", name: "会话 A" }], {
+		fetchImpl: impl, warn: (m) => warnings.push(m),
+	});
+	check(
+		"网关连不上 → 不抛、只 warn 一次、ok:false（宿主流程不受影响）",
+		!res.ok && res.sent === 0 && calls.length === 1 && warnings.length === 1 && warnings[0]?.includes("session-meta") === true,
+		JSON.stringify({ res, warnings }),
+	);
+}
+{
+	const { impl } = metaCapture(() => "http500");
+	const warnings: string[] = [];
+	const res = await pushSessionMeta("http://gw.example:6450", [{ sessionId: "s1", name: "会话 A" }], {
+		fetchImpl: impl, warn: (m) => warnings.push(m),
+	});
+	check(
+		"网关回非 2xx → 不抛、warn 带状态码、ok:false",
+		!res.ok && warnings.length === 1 && warnings[0]?.includes("500") === true,
+		JSON.stringify({ res, warnings }),
+	);
+}
+{
+	const { calls, impl } = metaCapture(() => ({ updated: 99 }));
+	const res = await pushSessionMeta("http://gw.example:6450", [
+		{ sessionId: "", name: "无 id" },
+		{ sessionId: "s1", name: "   " },
+		{ sessionId: 42, name: "坏 id" },
+	], { fetchImpl: impl });
+	check(
+		"没有可同步的条目 → 一个请求都不发，ok:true updated:0",
+		res.ok && res.updated === 0 && res.sent === 0 && calls.length === 0,
+		JSON.stringify({ res, calls }),
+	);
+}
+{
+	const cleaned = normalizeSessionMetaEntries([
+		{ sessionId: "s1", name: "旧名" },
+		{ sessionId: "s1", name: " 新名\u0000 " },
+		{ sessionId: "s2", name: "名".repeat(200) },
+	]);
+	check(
+		"条目清洗：同 id 后写者赢（改名覆盖回填），控制字符剔除，名字截 128 rune",
+		same(cleaned, [
+			{ sessionId: "s1", name: "新名" },
+			{ sessionId: "s2", name: "名".repeat(128) },
+		]),
+		JSON.stringify(cleaned),
+	);
+}
+{
+	const warnings: string[] = [];
+	const push = createSessionMetaPusher(() => null, { warn: (m) => warnings.push(m) });
+	const res = await push([{ sessionId: "s1", name: "会话 A" }]);
+	check(
+		"pusher 解析不到网关 → warn 跳过不发请求、不抛",
+		!res.ok && res.sent === 0 && warnings.length === 1 && warnings[0]?.includes("session-meta") === true,
+		JSON.stringify({ res, warnings }),
+	);
+}
 // ── 归属规则：core 里不许出现 agent 词汇 ─────────────────────────────────────
 
 console.log("");
@@ -2108,7 +2284,7 @@ console.log("core 的归属规则（禁用词扫描）");
   // capabilities.tools），catalog.ts 必须读它；但它出现在别的 core 文件里、或以 `capabilities:` 的
   // key 位置出现，就说明 agent 的形状漏进了契约。下面那条 key 位置断言是这条口子的补偿。
   const PAYLOAD_ONLY = "capabilities";
-  const baseFiles = ["types.ts", "catalog.ts", "gateway.ts", "sync.ts", "gateway-config.ts", "auth.ts", "poll.ts", "probe.ts", "session-headers.ts"];
+  const baseFiles = ["types.ts", "catalog.ts", "gateway.ts", "sync.ts", "gateway-config.ts", "auth.ts", "poll.ts", "probe.ts", "session-headers.ts", "session-meta.ts"];
   // protocol.ts 是实现单新增的协议层：存在就一并扫（不存在时由协议节的导出失败红，不在这里先炸）。
   const files = fs.existsSync(path.join(CORE_DIR, "protocol.ts")) ? [...baseFiles, "protocol.ts"] : baseFiles;
   // 「agentfacade」是工具链自己的目录名/项名：gateway-config.ts 里只许出现在 config.json 路径上，

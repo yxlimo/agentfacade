@@ -1,8 +1,12 @@
 // opencode 侧会话头：只有这一层认识 opencode 的 hook 形状。
 //
 // opencode 原生发的 x-opencode-session-id / x-opencode-parent-session-id 是运行时的
-// 事实，本层不覆盖、不删除；只把两个 id 镜像到本插件自己的头名，并补会话名字。
+// 事实，本层不覆盖、不删除；只把两个 id 镜像到本插件自己的头名。
 // 注册入口（model.request 钩子）是 opencode 的事实，所以这段只住在这里，不进 core。
+//
+// 两类值分开：event.agent 是正在干活的 agent（子代理 role），进 agentfacade-subagent-role；
+// 它不是会话标题。会话真实标题这个事件里没有来源时就不写 session-name，绝不拿 agent 名顶替 ——
+// 顶替了面板上会话会被改名成 agent 名。事件将来带 sessionName 时才写那一格。
 
 import type { OpencodeV2Context } from "./index.ts";
 
@@ -10,7 +14,7 @@ import { buildSessionHeaders } from "../../core/session-headers.ts";
 import { PROVIDER_ID } from "./catalog.ts";
 
 /**
- * 注册 model.request 钩子：三格各自独立，解析到才写，原生 x-opencode-* 一个字节都不动。
+ * 注册 model.request 钩子：各格各自独立，解析到才写，原生 x-opencode-* 一个字节都不动。
  *
  * 名字与 id 解析不到就省略 —— 空头表示不了「没解析到」，只会把网关带偏。任何异常都吞掉：
  * 会话头是附加信息，头的问题不能变成模型请求失败。
@@ -26,7 +30,8 @@ export async function registerSessionHeaders(ctx: OpencodeV2Context): Promise<vo
           {
             sessionId: event.sessionID,
             parentSessionId: event.headers["x-opencode-parent-session-id"],
-            sessionName: event.agent,
+            sessionName: event.sessionName,
+            subagentRole: event.agent,
           },
           { id: event.model?.providerID, name: PROVIDER_ID },
         );
