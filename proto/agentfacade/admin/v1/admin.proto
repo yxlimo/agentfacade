@@ -984,6 +984,9 @@ message McpServer {
   UpstreamState state = 14;
   // Built-in OAuth client profile (default, opencode or claude-code) driving client_name and the redirect URI during dynamic registration; persisted non-empty
   string oauth_client_profile = 15;
+  // 数据库 mcp_server 表的自增主键（行定位）。id 是路由地址（/mcp/{id}），
+  // 改名用 UpdateMcpServer.route_address，主键不变。
+  int64 primary_id = 16;
 }
 
 message ListMcpServersRequest {}
@@ -1017,11 +1020,11 @@ message AddMcpServerResponse {
   McpServer server = 1;
 }
 
-// UpdateMcpServer replaces the editable fields; the id is immutable.
-// UpdateMcpServer replaces the editable fields; the id is immutable for
-// user-added servers while built-in servers may be renamed via new_id.
-// Missing id returns NotFound + MCP_SERVER_NOT_FOUND.
+// UpdateMcpServer 改一个 MCP 服务器的可编辑字段并可用 route_address 改路由地址。
+// Missing row returns NotFound + MCP_SERVER_NOT_FOUND.
 message UpdateMcpServerRequest {
+  // Deprecated: 仅为 wire 兼容保留，服务端忽略。定位行用 primary_id，
+  // 改路由地址用 route_address。
   string id = 1;
   string label = 2;
   string url = 3;
@@ -1030,10 +1033,15 @@ message UpdateMcpServerRequest {
   int64 max_response_bytes = 6;
   // absent leaves the current enabled flag untouched
   optional bool enabled = 7;
-  // rename target for built-in servers; absent leaves the id untouched
+  // Deprecated: 仅为 wire 兼容保留，服务端忽略。改名用 route_address。
   optional string new_id = 8;
   // Built-in OAuth client profile for dynamic client registration; absent keeps the current profile, explicit empty resets it to default
   optional string oauth_client_profile = 9;
+  // 行定位主键（必填）：mcp_server 表自增 id。0 或查不到 = 错误。
+  int64 primary_id = 10;
+  // 新的路由地址（服务器 id）。没给 = 不改；给了空串或非法值 = 拒绝；
+  // 与现值相同按不改处理。
+  optional string route_address = 11;
 }
 
 message UpdateMcpServerResponse {

@@ -6258,8 +6258,11 @@ type McpServer struct {
 	State    UpstreamState `protobuf:"varint,14,opt,name=state,proto3,enum=agentfacade.admin.v1.UpstreamState" json:"state,omitempty"`
 	// Built-in OAuth client profile (default, opencode or claude-code) driving client_name and the redirect URI during dynamic registration; persisted non-empty
 	OauthClientProfile string `protobuf:"bytes,15,opt,name=oauth_client_profile,json=oauthClientProfile,proto3" json:"oauth_client_profile,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// 数据库 mcp_server 表的自增主键（行定位）。id 是路由地址（/mcp/{id}），
+	// 改名用 UpdateMcpServer.route_address，主键不变。
+	PrimaryId     int64 `protobuf:"varint,16,opt,name=primary_id,json=primaryId,proto3" json:"primary_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *McpServer) Reset() {
@@ -6395,6 +6398,13 @@ func (x *McpServer) GetOauthClientProfile() string {
 		return x.OauthClientProfile
 	}
 	return ""
+}
+
+func (x *McpServer) GetPrimaryId() int64 {
+	if x != nil {
+		return x.PrimaryId
+	}
+	return 0
 }
 
 type ListMcpServersRequest struct {
@@ -6644,26 +6654,31 @@ func (x *AddMcpServerResponse) GetServer() *McpServer {
 	return nil
 }
 
-// UpdateMcpServer replaces the editable fields; the id is immutable.
-// UpdateMcpServer replaces the editable fields; the id is immutable for
-// user-added servers while built-in servers may be renamed via new_id.
-// Missing id returns NotFound + MCP_SERVER_NOT_FOUND.
+// UpdateMcpServer 改一个 MCP 服务器的可编辑字段并可用 route_address 改路由地址。
+// Missing row returns NotFound + MCP_SERVER_NOT_FOUND.
 type UpdateMcpServerRequest struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	Id               string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Label            string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
-	Url              string                 `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
-	AuthMode         string                 `protobuf:"bytes,4,opt,name=auth_mode,json=authMode,proto3" json:"auth_mode,omitempty"`
-	TimeoutMs        int64                  `protobuf:"varint,5,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"`
-	MaxResponseBytes int64                  `protobuf:"varint,6,opt,name=max_response_bytes,json=maxResponseBytes,proto3" json:"max_response_bytes,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Deprecated: 仅为 wire 兼容保留，服务端忽略。定位行用 primary_id，
+	// 改路由地址用 route_address。
+	Id               string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Label            string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	Url              string `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
+	AuthMode         string `protobuf:"bytes,4,opt,name=auth_mode,json=authMode,proto3" json:"auth_mode,omitempty"`
+	TimeoutMs        int64  `protobuf:"varint,5,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"`
+	MaxResponseBytes int64  `protobuf:"varint,6,opt,name=max_response_bytes,json=maxResponseBytes,proto3" json:"max_response_bytes,omitempty"`
 	// absent leaves the current enabled flag untouched
 	Enabled *bool `protobuf:"varint,7,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
-	// rename target for built-in servers; absent leaves the id untouched
+	// Deprecated: 仅为 wire 兼容保留，服务端忽略。改名用 route_address。
 	NewId *string `protobuf:"bytes,8,opt,name=new_id,json=newId,proto3,oneof" json:"new_id,omitempty"`
 	// Built-in OAuth client profile for dynamic client registration; absent keeps the current profile, explicit empty resets it to default
 	OauthClientProfile *string `protobuf:"bytes,9,opt,name=oauth_client_profile,json=oauthClientProfile,proto3,oneof" json:"oauth_client_profile,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// 行定位主键（必填）：mcp_server 表自增 id。0 或查不到 = 错误。
+	PrimaryId int64 `protobuf:"varint,10,opt,name=primary_id,json=primaryId,proto3" json:"primary_id,omitempty"`
+	// 新的路由地址（服务器 id）。没给 = 不改；给了空串或非法值 = 拒绝；
+	// 与现值相同按不改处理。
+	RouteAddress  *string `protobuf:"bytes,11,opt,name=route_address,json=routeAddress,proto3,oneof" json:"route_address,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpdateMcpServerRequest) Reset() {
@@ -6755,6 +6770,20 @@ func (x *UpdateMcpServerRequest) GetNewId() string {
 func (x *UpdateMcpServerRequest) GetOauthClientProfile() string {
 	if x != nil && x.OauthClientProfile != nil {
 		return *x.OauthClientProfile
+	}
+	return ""
+}
+
+func (x *UpdateMcpServerRequest) GetPrimaryId() int64 {
+	if x != nil {
+		return x.PrimaryId
+	}
+	return 0
+}
+
+func (x *UpdateMcpServerRequest) GetRouteAddress() string {
+	if x != nil && x.RouteAddress != nil {
+		return *x.RouteAddress
 	}
 	return ""
 }
@@ -12161,7 +12190,7 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\bplatform\x18\x03 \x01(\v2\".agentfacade.admin.v1.OpenPlatformR\bplatformJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03R\x02okR\amessage\"'\n" +
 	"\x15DeletePlatformRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"1\n" +
-	"\x16DeletePlatformResponseJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03R\x02okR\amessage\"\x87\x04\n" +
+	"\x16DeletePlatformResponseJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03R\x02okR\amessage\"\xa6\x04\n" +
 	"\tMcpServer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x10\n" +
@@ -12182,7 +12211,9 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"updated_at\x18\f \x01(\x03R\tupdatedAt\x12\x1a\n" +
 	"\bendpoint\x18\r \x01(\tR\bendpoint\x129\n" +
 	"\x05state\x18\x0e \x01(\x0e2#.agentfacade.admin.v1.UpstreamStateR\x05state\x120\n" +
-	"\x14oauth_client_profile\x18\x0f \x01(\tR\x12oauthClientProfile\"\x17\n" +
+	"\x14oauth_client_profile\x18\x0f \x01(\tR\x12oauthClientProfile\x12\x1d\n" +
+	"\n" +
+	"primary_id\x18\x10 \x01(\x03R\tprimaryId\"\x17\n" +
 	"\x15ListMcpServersRequest\"S\n" +
 	"\x16ListMcpServersResponse\x129\n" +
 	"\aservers\x18\x01 \x03(\v2\x1f.agentfacade.admin.v1.McpServerR\aservers\"\xf3\x02\n" +
@@ -12203,7 +12234,7 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\n" +
 	"\b_enabled\"O\n" +
 	"\x14AddMcpServerResponse\x127\n" +
-	"\x06server\x18\x01 \x01(\v2\x1f.agentfacade.admin.v1.McpServerR\x06server\"\xdc\x02\n" +
+	"\x06server\x18\x01 \x01(\v2\x1f.agentfacade.admin.v1.McpServerR\x06server\"\xb7\x03\n" +
 	"\x16UpdateMcpServerRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x10\n" +
@@ -12214,11 +12245,16 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\x12max_response_bytes\x18\x06 \x01(\x03R\x10maxResponseBytes\x12\x1d\n" +
 	"\aenabled\x18\a \x01(\bH\x00R\aenabled\x88\x01\x01\x12\x1a\n" +
 	"\x06new_id\x18\b \x01(\tH\x01R\x05newId\x88\x01\x01\x125\n" +
-	"\x14oauth_client_profile\x18\t \x01(\tH\x02R\x12oauthClientProfile\x88\x01\x01B\n" +
+	"\x14oauth_client_profile\x18\t \x01(\tH\x02R\x12oauthClientProfile\x88\x01\x01\x12\x1d\n" +
+	"\n" +
+	"primary_id\x18\n" +
+	" \x01(\x03R\tprimaryId\x12(\n" +
+	"\rroute_address\x18\v \x01(\tH\x03R\frouteAddress\x88\x01\x01B\n" +
 	"\n" +
 	"\b_enabledB\t\n" +
 	"\a_new_idB\x17\n" +
-	"\x15_oauth_client_profile\"R\n" +
+	"\x15_oauth_client_profileB\x10\n" +
+	"\x0e_route_address\"R\n" +
 	"\x17UpdateMcpServerResponse\x127\n" +
 	"\x06server\x18\x01 \x01(\v2\x1f.agentfacade.admin.v1.McpServerR\x06server\"(\n" +
 	"\x16DeleteMcpServerRequest\x12\x0e\n" +
