@@ -16,7 +16,7 @@
 import { expect } from 'e2e';
 import { test } from '@e2e-dev/web';
 import type { Browser } from '@e2e-dev/web';
-import { consoleErrors, adminRpc, dropQuietly, login, runSeed, waitUntil, watchConsole } from './panel.ts';
+import { consoleErrors, adminRpc, dropPlatform, dropQuietly, login, runSeed, seedPlatform, waitUntil, watchConsole } from './panel.ts';
 import { dropChatModelQuietly, seedChatModel, startFakeChatModel } from './panel-chat.ts';
 import { gatewayRequest } from './panel-web-tools.ts';
 import type { Screen } from 'e2e';
@@ -319,5 +319,81 @@ test('用量会话名：agentfacade-session-name 进 session_name 并成为按�
     await dropChatModelQuietly(HARNESS_MODEL_ID).catch(() => {});
     await dropQuietly(HARNESS_PLATFORM_ID);
     await model.close();
+  }
+});
+
+// ── 按主路由：agent_model 分桶、display_name 标签、空值归未知 ──────────────────
+//
+// 契约：GetUsageSummary 的 by_primary_route 按客户端请求的主路由 alias
+// （agent_model）聚合，标签优先已发布模型的 display_name；同一 alias 下的
+// 不同上游模型并成一桶（与按模型卡按解析后上游模型分开正相反）；没有
+// display_name 的 alias 用 alias 本身；空 agent_model 归「未知」。
+const PRIMARY_PLATFORM = 'e2e-primaryroute-platform';
+const PRIMARY_ALPHA = 'e2e-route-alpha';
+const PRIMARY_BETA = 'e2e-route-beta';
+
+test('按主路由卡片：display_name 作标签、同 alias 跨上游模型合并、空 agent_model 归未知、无发布模型回退 alias', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  await dropPlatform(PRIMARY_PLATFORM).catch(() => {});
+  await adminRpc('DeletePublishedModel', { id: PRIMARY_ALPHA }).catch(() => {});
+  await adminRpc('DeletePublishedModel', { id: PRIMARY_BETA }).catch(() => {});
+  try {
+    await seedPlatform({
+      id: PRIMARY_PLATFORM,
+      label: 'E2E 主路由用量站',
+      kind: 'openai',
+      baseUrl: 'https://e2e-primaryroute.example.com/v1',
+    });
+    // 两个已发布主路由各带自己的 display_name（与 alias 不同，断言标签来自 display_name）。
+    for (const [modelId, displayName] of [
+      [PRIMARY_ALPHA, 'E2E 主路由甲'],
+      [PRIMARY_BETA, 'E2E 主路由乙'],
+    ] as const) {
+      await adminRpc('SavePublishedModel', {
+        model: {
+          id: modelId,
+          displayName,
+          enabled: true,
+          published: true,
+          strategy: 'single',
+          targets: [
+            { groupName: PRIMARY_PLATFORM, upstreamModel: 'e2e-upstream-a', weight: 1, enabled: true },
+          ],
+        },
+      });
+    }
+
+    seedUsage('primary-routes', PRIMARY_PLATFORM);
+    await app.open();
+    await openUsage(browser, screen, PRIMARY_PLATFORM);
+
+    const primary = await readCard(browser, '按主路由');
+    // 排序按令牌总量：甲（两条 alpha 事件合并 5150）> plain alias 本身（1010，
+    // 没有已发布模型，标签回退 alias）> 乙（440）> 未知（空 agent_model，110）。
+    expect(primary.rows.map((r) => r.key)).toEqual([
+      'E2E 主路由甲',
+      'e2e-route-plain',
+      'E2E 主路由乙',
+      '未知',
+    ]);
+    // 甲这一桶合并了 upstream-a 与 upstream-b 两条事件：2 次，入 5K（3000+2000）/ 出 150。
+    expect(primary.rows[0]?.stat).toMatch(/^2 次 · 入 .+ \/ 出 .+/);
+    expect(primary.rows[2]?.stat).toMatch(/^1 次 · 入 .+ \/ 出 .+/);
+    expect(primary.rows[3]?.stat).toMatch(/^1 次 · 入 .+ \/ 出 .+/);
+
+    // 对照面：按模型卡仍按上游模型分开，alpha 的两个上游模型是两行、不是一行。
+    const byModel = await readCard(browser, '按模型');
+    expect(byModel.rows.map((r) => r.key)).toContain(`${PRIMARY_PLATFORM}/e2e-upstream-a`);
+    expect(byModel.rows.map((r) => r.key)).toContain(`${PRIMARY_PLATFORM}/e2e-upstream-b`);
+    expect(byModel.rows.map((r) => r.key)).not.toContain('E2E 主路由甲');
+
+    expect(await consoleErrors(browser)).toEqual([]);
+  } finally {
+    await adminRpc('DeletePublishedModel', { id: PRIMARY_ALPHA }).catch(() => {});
+    await adminRpc('DeletePublishedModel', { id: PRIMARY_BETA }).catch(() => {});
+    await dropPlatform(PRIMARY_PLATFORM).catch(() => {});
   }
 });

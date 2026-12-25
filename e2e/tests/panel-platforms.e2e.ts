@@ -385,8 +385,14 @@ test('编辑平台改路由地址能保存：新 id 立刻出现在列表与服�
     await expect(dialog.getByLabel('路由地址')).toHaveValue(oldId);
     await expect(dialog.getByLabel('平台 id')).toHaveCount(0);
     await expect(dialog.getByText('请求的地址，修改后旧地址失效。')).toBeVisible();
+    // 路由地址共用字段：只有一行标签，且下方预览摆完整地址 {origin}/{route}/v1。
+    expect(await dialog.getByText('路由地址', { exact: true }).count()).toBe(1);
+    const platformOrigin = String(await browser.evaluate<string>('window.location.origin'));
+    await expect(dialog.getByText(`${platformOrigin}/${oldId}/v1`, { exact: true })).toBeVisible();
 
     await dialog.getByLabel('路由地址').fill(newId);
+    // 预览跟着输入走：换成新路由后完整地址同步变成 {origin}/<newId>/v1。
+    await expect(dialog.getByText(`${platformOrigin}/${newId}/v1`, { exact: true })).toBeVisible();
     await dialog.getByRole('button', { name: '保存' }).click();
     await expect(dialog).toBeHidden();
     // 保存失败时服务端那句「平台不存在」会弹出来——弹窗关了也不许它出现。
@@ -462,7 +468,7 @@ test('分表隔离：带账号的 MCP 不进平台列表，改平台路由地址
     await screen.getByRole('button', { name: '新增 MCP 服务器' }).click();
     const addMcp = screen.getByRole('dialog', { name: '新增 MCP 服务器' });
     await expect(addMcp).toBeVisible();
-    await addMcp.getByLabel('服务器 id').fill(mcpId);
+    await addMcp.getByLabel('路由地址').fill(mcpId);
     await addMcp.getByLabel('名字').fill(mcpLabel);
     await addMcp.getByLabel('地址').fill(mcpUrl);
     const authSelect = addMcp.getByRole('combobox', { name: '认证方式' });

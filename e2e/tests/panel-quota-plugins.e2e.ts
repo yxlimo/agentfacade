@@ -266,3 +266,85 @@ test('插件字段能从平台页填：展开平台账号，填「额度 Cookie�
     await dropPair(account);
   }
 });
+
+// ── 额度行高：摘要固定预留三行槽位 ─────────────────────────────────────────────
+//
+// 契约（QuotaSummary）：一行/两行额度的摘要不收缩，统一预留三行高度
+// （3 × 行高 + 2 × 行距）；没有数字、只有状态句的那一份同样占三行。
+// 这里两家平台都是「还没填凭据」的一行状态句——若没有最小高度，两行摘要
+// 只有一行高，额度页各行就会参差。断言不钉像素：拿页面量到的行高与行距
+// 算出三行应占的高度，要求摘要实际高度与 min-height 都不低于它，且两家一致。
+test('额度行高固定三行：只有一行状态句的额度摘要也占满三行槽位且两行一致', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  let account = '';
+  const second = 'e2e-plugin-hit-2';
+  try {
+    account = await seedMatchedAndUnmatched();
+    // 第二家对得上七牛、同样没填 cookie：两行摘要内容相同、都只有一行状态句。
+    await seedPlatform({
+      id: second,
+      label: 'E2E 对上七牛的第二站',
+      kind: 'openai',
+      baseUrl: QINIU_BASE_URL,
+    });
+    const secondAccount = await addAccount(second, '第二站没填 cookie 的账号');
+    await adminRpc('SetProviderKeys', {
+      upstreamId: secondAccount,
+      // privacy:allow — 编造的样例（第二段空串占位：还没填门户 cookie）
+      keys: ['sk-e2e-plugin-hit2-key', ''], // privacy:allow — 编造的样例（第二段空串占位：还没填门户 cookie）
+    });
+    await adminRpc('GetBalance', { upstreamId: second, force: true });
+
+    await app.open();
+    await openBalance(screen);
+    await expect(balanceRow(screen, 'e2e-plugin-hit')).toContainText('还没填凭据');
+    await expect(balanceRow(screen, second)).toContainText('还没填凭据');
+
+    const measure = async (platformId: string) =>
+      browser.evaluate<{
+        height: number;
+        minHeight: number;
+        threeLines: number;
+      }>(
+        `(function(){
+  const row = document.querySelector('[aria-label="${platformId} 额度行"]');
+  if (!row) return null;
+  const leaf = Array.from(row.querySelectorAll('span')).find(function (s) {
+    return s.children.length === 0 && (s.textContent || '').trim() === '还没填凭据';
+  });
+  if (!leaf || !leaf.parentElement) return null;
+  const outer = leaf.parentElement;
+  const outerStyle = getComputedStyle(outer);
+  const leafStyle = getComputedStyle(leaf);
+  const lineHeight = parseFloat(leafStyle.lineHeight);
+  const gap = parseFloat(outerStyle.rowGap || '0');
+  return {
+    height: outer.getBoundingClientRect().height,
+    minHeight: parseFloat(outerStyle.minHeight || '0'),
+    threeLines: 3 * lineHeight + 2 * gap,
+  };
+})()`,
+      );
+
+    const first = await measure('e2e-plugin-hit');
+    const secondRow = await measure(second);
+    expect(first, '第一家额度行应量到只有状态句的额度摘要').not.toBeNull();
+    expect(secondRow, '第二家额度行应量到只有状态句的额度摘要').not.toBeNull();
+    for (const summary of [first!, secondRow!]) {
+      expect(Number.isFinite(summary.threeLines)).toBe(true);
+      expect(summary.threeLines).toBeGreaterThan(0);
+      // 摘要实际高度与它的最小高度都不低于三行槽位——少了 min-height 时
+      // 一行状态句只会占一行高，这里就会红。
+      expect(summary.height).toBeGreaterThanOrEqual(summary.threeLines - 1);
+      expect(summary.minHeight).toBeGreaterThanOrEqual(summary.threeLines - 1);
+    }
+    // 两家同为一行状态句，摘要高度一致（行高不随内容行数参差）。
+    expect(Math.abs(first!.height - secondRow!.height)).toBeLessThanOrEqual(1);
+  } finally {
+    await dropPair(account);
+    await dropPlatform(second).catch(() => {});
+  }
+});

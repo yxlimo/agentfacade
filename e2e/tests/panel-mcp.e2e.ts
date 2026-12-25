@@ -10,7 +10,7 @@
 //   * 管理 RPC ListMcpServers / AddMcpServer / UpdateMcpServer / DeleteMcpServer，
 //     McpServer 字段齐全；AddMcpServer 接受 headers（占位符模板）与 pluginIds；
 //     重复 id 报 AlreadyExists、非法参数失败；删除服务器清账号与凭据；
-//   * AddAccount / SetProviderKeys 对 MCP 服务器 id 可用；
+//   * AddAccount / SetProviderKeys 对 MCP 路由地址 可用；
 //   * MCP 服务器不出现在现有开放平台（模型平台）列表与「平台」页。
 //   * 行可展开详情（地址/认证/超时/请求头/插件/接入地址/创建时间等）；
 //   * 账号弹窗：已有账号时不显示新增表单，删光后表单回来，空账号可新增第一个；
@@ -223,11 +223,20 @@ test('新增 MCP 服务器：弹窗保存后列表即时出现（没整页刷新
     await screen.getByRole('button', { name: '新增 MCP 服务器' }).click();
     const dialog = screen.getByRole('dialog', { name: '新增 MCP 服务器' });
     await expect(dialog).toBeVisible();
-    for (const label of ['服务器 id', '名字', '地址', '认证方式']) {
+    for (const label of ['路由地址', '名字', '地址', '认证方式']) {
       await expect(dialog.getByLabel(label)).toBeVisible();
     }
 
-    await dialog.getByLabel('服务器 id').fill(ID);
+    // 路由地址共用字段：只有一行「路由地址」标签，没有重复的旧「服务器 id」字段。
+    expect(await dialog.getByText('路由地址', { exact: true }).count()).toBe(1);
+    await expect(dialog.getByLabel('服务器 id')).toHaveCount(0);
+    await expect(dialog.getByLabel('路由地址')).toHaveCount(1);
+    // 输入前预览就摆完整地址的形状：{origin}/mcp/{route}，{route} 是占位。
+    const mcpOrigin = String(await browser.evaluate<string>('window.location.origin'));
+    await expect(dialog.getByText(`${mcpOrigin}/mcp/{route}`, { exact: true })).toBeVisible();
+    await dialog.getByLabel('路由地址').fill(ID);
+    // 输入路由时下方预览实时换成完整地址（当前 origin + /mcp/ + 刚填的值）。
+    await expect(dialog.getByText(`${mcpOrigin}/mcp/${ID}`, { exact: true })).toBeVisible();
     await dialog.getByLabel('名字').fill(LABEL);
     await dialog.getByLabel('地址').fill(URL_);
 
@@ -269,7 +278,7 @@ test('新增 MCP 服务器：弹窗保存后列表即时出现（没整页刷新
   }
 });
 
-test('编辑 MCP 服务器：id 可改，改掉服务器 id 后旧接入地址失效、新地址生效，名字/地址/认证即时刷新、primaryId 不变', async ({
+test('编辑 MCP 服务器：id 可改，改掉路由地址后旧接入地址失效、新地址生效，名字/地址/认证即时刷新、primaryId 不变', async ({
   app,
   screen,
   browser,
@@ -297,16 +306,20 @@ test('编辑 MCP 服务器：id 可改，改掉服务器 id 后旧接入地址�
     await row.getByRole('button', { name: '编辑' }).click();
     const dialog = screen.getByRole('dialog', { name: '编辑 MCP 服务器' });
     await expect(dialog).toBeVisible();
-    for (const label of ['服务器 id', '名字', '地址', '认证方式']) {
+    for (const label of ['路由地址', '名字', '地址', '认证方式']) {
       await expect(dialog.getByLabel(label)).toBeVisible();
     }
 
-    // 服务器 id 可改：回填原值，直接改成新 id 并确认格子里是新值（改名走
+    // 路由地址 可改：回填原值，直接改成新 id 并确认格子里是新值（改名走
     // primaryId + routeAddress：旧接入地址失效、新地址生效）。
-    const idField = dialog.getByLabel('服务器 id');
+    const idField = dialog.getByLabel('路由地址');
     await expect(idField).toHaveValue(ID);
     await idField.fill(NEW_ID);
     await expect(idField).toHaveValue(NEW_ID);
+    // 编辑弹窗同样只有一行「路由地址」标签，预览随输入换成新路由的完整地址。
+    expect(await dialog.getByText('路由地址', { exact: true }).count()).toBe(1);
+    const editOrigin = String(await browser.evaluate<string>('window.location.origin'));
+    await expect(dialog.getByText(`${editOrigin}/mcp/${NEW_ID}`, { exact: true })).toBeVisible();
 
     await dialog.getByLabel('名字').fill(NEW_LABEL);
     await dialog.getByLabel('地址').fill(NEW_URL);
@@ -482,7 +495,7 @@ test('OAuth 客户端档案：api_key 时隐藏、OAuth 时是 Select（default/
     await screen.getByRole('button', { name: '新增 MCP 服务器' }).click();
     const createDialog = screen.getByRole('dialog', { name: '新增 MCP 服务器' });
     await expect(createDialog).toBeVisible();
-    await createDialog.getByLabel('服务器 id').fill(PROFILE_ID);
+    await createDialog.getByLabel('路由地址').fill(PROFILE_ID);
     await createDialog.getByLabel('名字').fill(PROFILE_LABEL);
     await createDialog.getByLabel('地址').fill(URL_);
     await pickAuthMode(screen, createDialog, 'API Key');
@@ -655,7 +668,7 @@ test('MCP 服务器 RPC：headers 与 pluginIds 落库；MCP 服务器可加账�
     expect(apiKeyHeader?.value).toBe('{api-key}');
     expect(JSON.stringify(headers)).not.toContain(MCP_KEY);
 
-    // AddAccount / SetProviderKeys 对 MCP 服务器 id 可用：账号挂在这个平台下，凭据读得到。
+    // AddAccount / SetProviderKeys 对 MCP 路由地址 可用：账号挂在这个平台下，凭据读得到。
     const accountId = await addAccount(RPC_ID, 'E2E MCP 账号');
     await setAccountKey(accountId, MCP_KEY);
     const listed = await adminRpc<{
