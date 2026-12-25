@@ -466,6 +466,7 @@ export async function publishedModel(id: string): Promise<PublishedModelRow | un
 /** 弹窗里那一条模型的人工元数据（服务端存下来的样子）。 */
 export interface ModelOverrideRow {
   id: string;
+  displayName?: string;
   thinking?: string;
   reasoning?: boolean;
   toolCall?: boolean;

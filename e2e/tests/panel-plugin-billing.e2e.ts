@@ -69,10 +69,11 @@ test('插件目录的计费倍率透到面板模型弹窗：平台报价倍率 �
 
     await pickModel(screen, dialog, PRICED);
     await expectBillingLine(dialog, '平台报价', '倍率 ×0.69');
-    // 只读的「平台报价」不是人工覆盖值：展开计费区后倍率格仍空着。
-    await dialog.getByRole('button', { name: '计费方式' }).click();
-    await expect(dialog.getByLabel('计费倍率', { exact: true })).toHaveValue('');
-
+    // 计费直接展开：目录报的倍率已经预填在编辑框里（0.69），不用先点开「计费方式」
+    // —— 这是目录预填，不是人工覆盖值（来源行仍是「平台报价」）。
+    await expect(dialog.getByRole('button', { name: '计费方式' })).toHaveCount(0);
+    await expect(dialog.getByLabel('计费倍率', { exact: true })).toHaveValue('0.69');
+    await expect(dialog.getByLabel('输入 / 1M Tokens', { exact: true })).toHaveValue('');
     // 同目录里没报计费的那条不摆价格（不是 0，也不是 ×0）。
     await pickModel(screen, dialog, UNPRICED);
     await expectNoBilling(dialog);

@@ -809,7 +809,18 @@ async function seedServer(input: {
   return await addAccount(input.id, ACCOUNT_ALIAS);
 }
 
-/** 改服务器的认证方式（UpdateMcpServer 要求 id 之外还要 label/url）。 */
+/** 取一台 MCP 服务器行（按 route id）；没有就抛（Update 要带它的 primaryId）。 */
+async function primaryIdOf(id: string): Promise<unknown> {
+  const listed = await adminRpc<{
+    servers?: Array<{ id?: string; primaryId?: unknown }>;
+    mcpServers?: Array<{ id?: string; primaryId?: unknown }>;
+  }>('ListMcpServers');
+  const row = (listed.servers ?? listed.mcpServers ?? []).find((entry) => entry.id === id);
+  if (!row) throw new Error(`找不到 MCP 服务器行：${id}`);
+  return row.primaryId;
+}
+
+/** 改服务器的认证方式（UpdateMcpServer 按 primaryId 认行，id 之外还要 label/url）。 */
 async function setAuthMode(input: {
   id: string;
   label: string;
@@ -818,6 +829,7 @@ async function setAuthMode(input: {
 }): Promise<void> {
   await adminRpc('UpdateMcpServer', {
     id: input.id,
+    primaryId: await primaryIdOf(input.id),
     label: input.label,
     url: input.url,
     authMode: input.authMode,
@@ -1615,6 +1627,7 @@ test('OAuth 客户端档案改动使注册缓存失效：opencode 改 claude-cod
     fake.setAllowedClientName('Claude Code');
     await adminRpc('UpdateMcpServer', {
       id,
+      primaryId: await primaryIdOf(id),
       label,
       url: fake.url,
       authMode: 'oauth',

@@ -191,6 +191,7 @@ export async function setMcpServerEnabled(id: string, enabled: boolean): Promise
   if (!row) throw new Error(`setMcpServerEnabled 找不到服务器行：${id}`);
   await adminRpc('UpdateMcpServer', {
     id,
+    primaryId: row.primaryId,
     label: row.label ?? '',
     url: row.url ?? '',
     authMode: row.authMode ?? 'api_key',

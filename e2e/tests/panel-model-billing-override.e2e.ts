@@ -3,8 +3,9 @@
 // 实现分两半，这条链两端都要走到：
 //
 //   · 界面（web/src/features/open-platforms/models-dialog.tsx 的 BillingFields）：
-//     计费区默认收起；展开后币种、四个单价（输入 / 输出 / 缓存读 / 缓存维持）
+//     计费直接展开：币种、四个单价（输入 / 输出 / 缓存读 / 缓存维持）
 //     与计费倍率同时摆着 —— 不再按「计费方式」四档二选一，填了哪格就发哪格；
+//     目录报的价预填在编辑框里，没碰计费时不写回（见 billing 用例的未触碰那条）；
 //   · 合成（lib/catalog/catalog-billing.ts 的 overrideBilling，经 lib/catalog/model-overrides.ts
 //     在目录上生效）：人工那份盖掉上游报的那份，`overridden` 说明来处。
 //
@@ -12,16 +13,16 @@
 // 不是实录），同一个平台里三条模型：PRICED（USD 8/28/2）、PARTIAL、UNPRICED（一个
 // 字没报）。上游没报的那条正是最需要手填的场景，所以好几个用例落在它身上。
 //
-// 六条用例：
-//
-//   1. 上游没报也能填：UNPRICED 展开计费、币种 CNY、填 8/28/2，保存重开仍在，
+// 七条用例：
+//   1. 上游没报也能填：UNPRICED 计费直接展开、币种 CNY、填 8/28/2，保存重开仍在，
 //      来源是「人工填写」；
-//   2. 人工盖上游：PRICED 目录报的是 USD 8/28/2，人工写成 CNY 8/28/2 —— 数字相同
-//      币种不同，`overridden` 不比数值，回显必须是人工那份（¥，不是 $）；
-//   3. 按倍率：填 1.5，回显「倍率 ×1.5」，展开后单价那几格仍空着；
+//   2. 人工盖上游：PRICED 目录报的是 USD 8/28/2（预填在编辑框里），把币种换成 CNY ——
+//      数字相同币种不同，`overridden` 不比数值，回显必须是人工那份（¥，不是 $）；
+//   3. 按倍率：清掉预填单价再填 1.5，库里只有倍率没有人工单价，回显「倍率 ×1.5」；
 //   4. 读回旧的人工「不收费」：回显「不收费」；删掉人工条目回到上游报价，库里那格也没了；
 //   5. 校验：单价填负数保存被挡，提示指名是哪一格，机器码不上界面；
-//   6. 0 是免费：输入 0、输出 5，保存后回显输入是 ¥0，不是「未填写」。
+//   6. 0 是免费：输入 0、输出 5，保存后回显输入是 ¥0，不是「未填写」；
+//   7. 预填价可编辑保存：PRICED 输入价 8 改 9，库里落的是人工 $9/$28/$2。
 //
 // 计费描述符按平台行的 **id** 认（lib/catalog/catalog-billing.ts 的 descriptorFor），
 // 现存的非方言描述符只有 `opencode-go` 一条，所以每个用例的平台都得叫这个 id。
@@ -74,9 +75,9 @@ async function pickCurrency(
   await expect(dialog.getByRole('combobox', { name: '币种' })).toContainText(label);
 }
 
-/** 展开默认收起的计费区（展开后币种那一格可见）。 */
-async function expandBilling(dialog: Locator): Promise<void> {
-  await dialog.getByRole('button', { name: '计费方式' }).click();
+/** 计费直接展开在对话框最下面：没有「计费方式」折叠按钮，币种那一格一开弹窗就在。 */
+async function expectBillingExpanded(dialog: Locator): Promise<void> {
+  await expect(dialog.getByRole('button', { name: '计费方式' })).toHaveCount(0);
   await expect(dialog.getByRole('combobox', { name: '币种' })).toBeVisible();
 }
 
@@ -101,7 +102,7 @@ function multiplierField(scope: Locator): Locator {
 }
 
 
-test('上游没报也能填：UNPRICED 展开计费，CNY 8/28/2，保存重开仍在，来源人工填写', async ({
+test('上游没报也能填：UNPRICED 计费直接展开，CNY 8/28/2，保存重开仍在，来源人工填写', async ({
   app,
   screen,
   browser,
@@ -120,10 +121,12 @@ test('上游没报也能填：UNPRICED 展开计费，CNY 8/28/2，保存重开�
     const dialog = await openModels(screen, label);
     await pickModel(screen, dialog, UNPRICED);
 
-    // 上游一个字没报，计费那一块照样在 —— 那正是最需要手填的场景，且默认收起。
-    await expect(dialog.getByRole('button', { name: '计费方式' })).toBeVisible();
-    await expect(dialog.getByRole('combobox', { name: '币种' })).toHaveCount(0);
-    await expandBilling(dialog);
+    // 上游一个字没报，计费那一块照样直接摆开 —— 那正是最需要手填的场景；格子全空。
+    await expectBillingExpanded(dialog);
+    await expect(priceField(dialog, 'input')).toHaveValue('');
+    await expect(priceField(dialog, 'output')).toHaveValue('');
+    await expect(priceField(dialog, 'cacheRead')).toHaveValue('');
+    await expect(multiplierField(dialog)).toHaveValue('');
 
     // 币种默认 CNY；下拉能换到 USD 再换回来，存下去的还是选中的 CNY。
     await expect(dialog.getByRole('combobox', { name: '币种' })).toContainText('CNY');
@@ -151,7 +154,7 @@ test('上游没报也能填：UNPRICED 展开计费，CNY 8/28/2，保存重开�
       '人工填写',
       '输入 ¥8 / 输出 ¥28 / 缓存读 ¥2 每百万 token',
     );
-    await expandBilling(reopened);
+    await expectBillingExpanded(reopened);
     await expect(priceField(reopened, 'input')).toHaveValue('8');
     await expect(priceField(reopened, 'output')).toHaveValue('28');
     await expect(priceField(reopened, 'cacheRead')).toHaveValue('2');
@@ -188,9 +191,12 @@ test('人工盖上游：目录报 USD 8/28/2，人工写成 CNY 8/28/2，回显�
       '输入 $8 / 输出 $28 / 缓存读 $2 每百万 token',
     );
 
-    // 数字照抄上游、币种用面板默认的 CNY：`overridden` 不比数值，写下去就是人工的。
-    await expandBilling(dialog);
-    await expect(dialog.getByRole('combobox', { name: '币种' })).toContainText('CNY');
+    // 目录价已预填在编辑框里（USD 8/28/2）：数字照抄上游，只把币种换成 CNY ——
+    // `overridden` 不比数值，写下去就是人工的。
+    await expectBillingExpanded(dialog);
+    await expect(dialog.getByRole('combobox', { name: '币种' })).toContainText('USD');
+    await expect(priceField(dialog, 'input')).toHaveValue('8');
+    await pickCurrency(screen, dialog, 'CNY');
     await priceField(dialog, 'input').fill('8');
     await priceField(dialog, 'output').fill('28');
     await priceField(dialog, 'cacheRead').fill('2');
@@ -219,7 +225,7 @@ test('人工盖上游：目录报 USD 8/28/2，人工写成 CNY 8/28/2，回显�
   }
 });
 
-test('按倍率：填 1.5，回显倍率 ×1.5，展开后按 token 的单价都空着', async ({
+test('按倍率：清掉预填单价后填 1.5，库里只有倍率没有人工单价，回显倍率 ×1.5', async ({
   app,
   screen,
   browser,
@@ -237,22 +243,33 @@ test('按倍率：填 1.5，回显倍率 ×1.5，展开后按 token 的单价都
   try {
     const dialog = await openModels(screen, label);
     await pickModel(screen, dialog, PRICED);
-    await expandBilling(dialog);
-    // 同一块里币种、四个单价与倍率都在；这一轮只填倍率。
-    await expect(priceField(dialog, 'input')).toBeVisible();
-    await expect(dialog.getByRole('combobox', { name: '币种' })).toBeVisible();
+    await expectBillingExpanded(dialog);
+    // 目录价预填在单价三格里：要纯倍率计费，得先把预填价清掉 —— 留着的话保存会把
+    // 预填价当成人工价一起写下去（碰了计费整块一起发）。
+    await expect(priceField(dialog, 'input')).toHaveValue('8');
+    await priceField(dialog, 'input').fill('');
+    await priceField(dialog, 'output').fill('');
+    await priceField(dialog, 'cacheRead').fill('');
+    // 币种也切回默认的 CNY：只剩币种（预填的 USD）而没单价时，后端会把整块推断成
+    // token 模式，倍率就盖不过去 —— 这一步是「纯倍率」的前提条件。
+    await pickCurrency(screen, dialog, 'CNY');
     await multiplierField(dialog).fill('1.5');
     await saveAndClose(dialog);
 
     const saved = await savedOverride('opencode-go', PRICED);
     expect(saved?.billingMode).toBe('multiplier');
     expect(saved?.billingMultiplier).toBe(1.5);
+    // 清掉的预填单价没有被当成人工价落库：库里只有倍率这一格是人工的。
+    expect(saved?.billingInputPerMillion).toBeUndefined();
+    expect(saved?.billingOutputPerMillion).toBeUndefined();
+    expect(saved?.billingCacheReadPerMillion).toBeUndefined();
 
     const reopened = await openModels(screen, label);
     await pickModel(screen, reopened, PRICED);
     await expectBillingLine(reopened, '人工填写', '倍率 ×1.5');
-    // 回显是人工倍率那份：展开后倍率填着 1.5，按 token 的单价没有被凭空填上值。
-    await expandBilling(reopened);
+    // 回显是人工倍率那份：倍率填着 1.5，按 token 的单价三格空着（目录那份价已被人工
+    // 倍率覆盖，编辑框不再摆预填价；和上面库里断言 undefined 是同一件事的两头）。
+    await expectBillingExpanded(reopened);
     await expect(multiplierField(reopened)).toHaveValue('1.5');
     await expect(priceField(reopened, 'input')).toHaveValue('');
     await expect(priceField(reopened, 'output')).toHaveValue('');
@@ -331,7 +348,7 @@ test('校验：单价填负数保存被挡，提示指名是哪一格，机器�
   try {
     const dialog = await openModels(screen, label);
     await pickModel(screen, dialog, UNPRICED);
-    await expandBilling(dialog);
+    await expectBillingExpanded(dialog);
     await priceField(dialog, 'input').fill('-1');
     await priceField(dialog, 'output').fill('28');
 
@@ -374,7 +391,7 @@ test('0 是免费：输入 0、输出 5，保存成功，回显输入是 ¥0 不
   try {
     const dialog = await openModels(screen, label);
     await pickModel(screen, dialog, UNPRICED);
-    await expandBilling(dialog);
+    await expectBillingExpanded(dialog);
     await expect(dialog.getByRole('combobox', { name: '币种' })).toContainText('CNY');
     await priceField(dialog, 'input').fill('0');
     await priceField(dialog, 'output').fill('5');
@@ -392,9 +409,63 @@ test('0 是免费：输入 0、输出 5，保存成功，回显输入是 ¥0 不
       '人工填写',
       '输入 ¥0 / 输出 ¥5 每百万 token',
     );
-    await expandBilling(reopened);
+    await expectBillingExpanded(reopened);
     await expect(priceField(reopened, 'input')).toHaveValue('0');
     await expect(priceField(reopened, 'output')).toHaveValue('5');
+  } finally {
+    // 删平台不清人工条目那张表：走之前把这一轮写下的清掉，别串给下一轮。
+    await clearLeftoverOverrides('opencode-go').catch(() => {});
+    await dropPlatform('opencode-go').catch(() => {});
+  }
+});
+
+test('预填价可编辑保存：PRICED 输入价 8 改 9，库里落人工 $9/$28/$2，重开回显人工份', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  const label = 'E2E 改预填价站';
+  await openCataloguedPlatform(app, screen, browser, {
+    id: 'opencode-go',
+    label,
+    catalogPath: '/billing/v1',
+    accountAlias: '计费一号',
+    key: ACCOUNT_KEY,
+    modelCount: 3,
+    clearLeftoverOverrides: true,
+  });
+  try {
+    const dialog = await openModels(screen, label);
+    await pickModel(screen, dialog, PRICED);
+
+    // 目录价预填直接摆开（USD 8/28/2）：改掉输入价那一格，其余照着目录那份一起发。
+    await expectBillingExpanded(dialog);
+    await expect(dialog.getByRole('combobox', { name: '币种' })).toContainText('USD');
+    await expect(priceField(dialog, 'input')).toHaveValue('8');
+    await expect(priceField(dialog, 'output')).toHaveValue('28');
+    await expect(priceField(dialog, 'cacheRead')).toHaveValue('2');
+    await priceField(dialog, 'input').fill('9');
+    await saveAndClose(dialog);
+
+    const saved = await savedOverride('opencode-go', PRICED);
+    expect(saved?.billingMode).toBe('token');
+    expect(saved?.billingCurrency).toBe('USD');
+    expect(saved?.billingInputPerMillion).toBe(9);
+    expect(saved?.billingOutputPerMillion).toBe(28);
+    expect(saved?.billingCacheReadPerMillion).toBe(2);
+
+    // 重开：来源是人工填写那份，价是改过的 $9/$28/$2，不是目录的 $8 起头那份。
+    const reopened = await openModels(screen, label);
+    await pickModel(screen, reopened, PRICED);
+    await expectBillingLine(
+      reopened,
+      '人工填写',
+      '输入 $9 / 输出 $28 / 缓存读 $2 每百万 token',
+    );
+    await expectBillingExpanded(reopened);
+    await expect(priceField(reopened, 'input')).toHaveValue('9');
+    await expect(priceField(reopened, 'output')).toHaveValue('28');
+    await expect(priceField(reopened, 'cacheRead')).toHaveValue('2');
   } finally {
     // 删平台不清人工条目那张表：走之前把这一轮写下的清掉，别串给下一轮。
     await clearLeftoverOverrides('opencode-go').catch(() => {});

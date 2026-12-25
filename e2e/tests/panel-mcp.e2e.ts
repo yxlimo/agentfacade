@@ -5,13 +5,15 @@
 //   * 列头：服务器 / 地址 / 认证方式 / 状态 / 接入地址 / 操作；行里有 label+id、url、
 //     认证方式文案（API Key / OAuth）、与平台页同一套组件渲染的状态徽章文案
 //     （未登录 / 已停用 / 就绪，来自 ListMcpServers 的 state）与 /mcp/{id}；
-//   * 新增弹窗「新增 MCP 服务器」、编辑弹窗「编辑 MCP 服务器」（id 只读），
-//     保存后列表即时刷新（不整页刷新）；删除直接生效，没有二次确认；
+//   * 新增弹窗「新增 MCP 服务器」、编辑弹窗「编辑 MCP 服务器」（id 可改：前端用
+//     primaryId + routeAddress 提交，改名后旧接入地址失效），保存后列表即时刷新（不整页刷新）；删除直接生效，没有二次确认；
 //   * 管理 RPC ListMcpServers / AddMcpServer / UpdateMcpServer / DeleteMcpServer，
 //     McpServer 字段齐全；AddMcpServer 接受 headers（占位符模板）与 pluginIds；
 //     重复 id 报 AlreadyExists、非法参数失败；删除服务器清账号与凭据；
 //   * AddAccount / SetProviderKeys 对 MCP 服务器 id 可用；
 //   * MCP 服务器不出现在现有开放平台（模型平台）列表与「平台」页。
+//   * 行可展开详情（地址/认证/超时/请求头/插件/接入地址/创建时间等）；
+//   * 账号弹窗：已有账号时不显示新增表单，删光后表单回来，空账号可新增第一个；
 //
 // 凭据全用编造的合成样例；每条用例自己收尾，不把服务器留给下一个。
 
@@ -34,6 +36,7 @@ import {
 import type { CredentialRow } from './panel.ts';
 import { BASE, adminToken } from './paths.ts';
 
+import { getMcpServersList, seedOauthSession } from './panel-public-endpoints.ts';
 const SERVICE = '/agentfacade.admin.v1.AdminService';
 const ID = 'e2e-mcp';
 const LABEL = 'E2E MCP 站';
@@ -62,6 +65,7 @@ interface McpServerRow {
   enabled?: boolean;
   builtin?: boolean;
   endpoint?: string;
+  primaryId?: string | number;
   /** 服务端现算的状态（UpstreamState）：Connect JSON 里是枚举名字符串，容忍数字形态。 */
   state?: string | number;
   createdAt?: string;
@@ -107,6 +111,16 @@ async function listMcpServers(): Promise<McpServerRow[]> {
 /** 按 id 取服务端那个 MCP 服务器；没有就是 undefined。 */
 async function mcpServerById(id: string): Promise<McpServerRow | undefined> {
   return (await listMcpServers()).find((item) => item.id === id);
+}
+
+/**
+ * 发 UpdateMcpServer：服务端按 primaryId 认行（id 只是路由地址，省略 primaryId 直接 404），
+ * 所以先现读这一行把 primaryId 带上——与面板编辑弹窗的提交形状一致。
+ */
+async function updateMcpServer<T = unknown>(id: string, body: Record<string, unknown>): Promise<T> {
+  const row = await mcpServerById(id);
+  if (!row) throw new Error(`updateMcpServer 找不到服务器行：${id}`);
+  return await adminRpc<T>('UpdateMcpServer', { id, primaryId: row.primaryId, ...body });
 }
 
 /** 收尾用：删 MCP 服务器，不在或已删就当成功。 */
@@ -255,7 +269,7 @@ test('新增 MCP 服务器：弹窗保存后列表即时出现（没整页刷新
   }
 });
 
-test('编辑 MCP 服务器：id 只读，改名字/地址/认证方式为 OAuth 后列表即时刷新，服务端读到新值', async ({
+test('编辑 MCP 服务器：id 可改，改掉服务器 id 后旧接入地址失效、新地址生效，名字/地址/认证即时刷新、primaryId 不变', async ({
   app,
   screen,
   browser,
@@ -263,7 +277,9 @@ test('编辑 MCP 服务器：id 只读，改名字/地址/认证方式为 OAuth 
   const OLD_LABEL = 'E2E MCP 旧站';
   const NEW_LABEL = 'E2E MCP 新站';
   const NEW_URL = 'https://mcp-new.example.com/mcp';
+  const NEW_ID = 'e2e-mcp-renamed';
   await dropMcpServer(ID);
+  await dropMcpServer(NEW_ID);
   await adminRpc('AddMcpServer', {
     id: ID,
     label: OLD_LABEL,
@@ -271,6 +287,8 @@ test('编辑 MCP 服务器：id 只读，改名字/地址/认证方式为 OAuth 
     authMode: 'api_key',
   });
   try {
+  const primaryBefore = (await mcpServerById(ID))?.primaryId;
+  expect(primaryBefore, '改名前应先读到 primaryId（改名不变的那个主键）').toBeDefined();
     await app.open();
     await openMcpPage(screen, browser);
 
@@ -283,11 +301,12 @@ test('编辑 MCP 服务器：id 只读，改名字/地址/认证方式为 OAuth 
       await expect(dialog.getByLabel(label)).toBeVisible();
     }
 
-    // 服务器 id 只读：回填原值，试填别的值也改不动（readonly 或 disabled 都算）。
+    // 服务器 id 可改：回填原值，直接改成新 id 并确认格子里是新值（改名走
+    // primaryId + routeAddress：旧接入地址失效、新地址生效）。
     const idField = dialog.getByLabel('服务器 id');
     await expect(idField).toHaveValue(ID);
-    await idField.fill(`${ID}-other`).catch(() => {});
-    await expect(idField).toHaveValue(ID);
+    await idField.fill(NEW_ID);
+    await expect(idField).toHaveValue(NEW_ID);
 
     await dialog.getByLabel('名字').fill(NEW_LABEL);
     await dialog.getByLabel('地址').fill(NEW_URL);
@@ -301,19 +320,59 @@ test('编辑 MCP 服务器：id 只读，改名字/地址/认证方式为 OAuth 
     // 列表即时换成新值：旧名字那一行不在了，新名字那一行带着新地址/OAuth/接入地址。
     const updated = rowOf(screen, NEW_LABEL);
     await expect(updated).toBeVisible();
-    await expect(updated).toContainText(ID);
+    await expect(updated).toContainText(NEW_ID);
     await expect(updated).toContainText(NEW_URL);
     await expect(updated).toContainText('OAuth');
     await expect(updated).not.toContainText('API Key');
-    await expect(updated).toContainText(`/mcp/${ID}`);
+    await expect(updated).toContainText(`/mcp/${NEW_ID}`);
     await expect(rowOf(screen, OLD_LABEL)).toHaveCount(0);
 
-    const saved = await mcpServerById(ID);
+    // 服务端：旧 id 那一行没了，新 id 那一行带着新值；primaryId 是同一台服务器的
+    // 主键，不随改名变（改的是路由地址，不是换了一台服务器）。
+    expect(await mcpServerById(ID), '改名后旧 id 不应再有一行').toBeUndefined();
+    const saved = await mcpServerById(NEW_ID);
     expect(saved?.label).toBe(NEW_LABEL);
     expect(saved?.url).toBe(NEW_URL);
     expect(saved?.authMode).toMatch(OAUTH_MODE);
+    expect(saved?.endpoint).toBe(`/mcp/${NEW_ID}`);
+    expect(String(saved?.primaryId), '改名后 primaryId 应与改名前同一台').toBe(String(primaryBefore));
+
+    // 旧接入地址失效：直接打旧地址应 404（路由没了，不是上游报错）。
+    const oldRoute = await fetch(`${BASE}/mcp/${ID}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2024-11-05',
+          capabilities: {},
+          clientInfo: { name: 'e2e-mcp-rename', version: '1.0.0' },
+        },
+      }),
+    });
+    expect(oldRoute.status, `旧接入地址 /mcp/${ID} 应 404，实际 ${oldRoute.status}`).toBe(404);
+
+    // 新地址生效（公开清单口径）：给改名后的服务器补上账号与登录会话，
+    // 公开清单里应只列新 id 的条目、endpoint 指向新地址，旧 id 不在清单里。
+    const accountId = await addAccount(NEW_ID, 'E2E MCP 改名后账号');
+    // 这台服务器在上面改成了 OAuth：公开清单认的是 oauth 会话、不是 api key，
+    // 所以种一个新鲜会话（和公开端点用例同一路子），不塞 api key。
+    seedOauthSession(accountId, 'fresh');
+    const listed = await getMcpServersList();
+    expect(listed.reply.status, `公开清单应 200：${listed.reply.body.slice(0, 200)}`).toBe(200);
+    const entries = listed.body?.data ?? [];
+    const ids = entries.map((entry) => String(entry.id ?? ''));
+    expect(ids, '公开清单应含改名后的新 id').toContain(NEW_ID);
+    expect(ids, '公开清单不应再列旧 id').not.toContain(ID);
+    expect(entries.find((entry) => entry.id === NEW_ID)?.endpoint).toBe(`/mcp/${NEW_ID}`);
   } finally {
     await dropMcpServer(ID);
+    await dropMcpServer(NEW_ID);
   }
 });
 
@@ -348,8 +407,7 @@ test('MCP 状态列：无凭据显「未登录」、停用显「已停用」、�
     await expect(rowOf(screen, LABEL).getByRole('cell').nth(3)).toContainText('未登录');
 
     // 2) 停用（走真实 UpdateMcpServer）→ 已停用；徽章在刷新后跟上。
-    const disabled = await adminRpc<{ server?: McpServerRow }>('UpdateMcpServer', {
-      id: ID,
+    const disabled = await updateMcpServer<{ server?: McpServerRow }>(ID, {
       label: LABEL,
       url: URL_,
       authMode: 'api_key',
@@ -366,8 +424,7 @@ test('MCP 状态列：无凭据显「未登录」、停用显「已停用」、�
     await expect(rowOf(screen, LABEL).getByRole('cell').nth(3)).not.toContainText('未登录');
 
     // 3) 重新启用并补上账号与一把可用的 key → 就绪。
-    await adminRpc('UpdateMcpServer', {
-      id: ID,
+    await updateMcpServer(ID, {
       label: LABEL,
       url: URL_,
       authMode: 'api_key',
@@ -527,15 +584,15 @@ test('MCP 服务器 RPC 的 oauth_client_profile：Add 缺省/空串落 default�
     expect(oauthClientProfileOf(await mcpServerById(PROFILE_RPC_ID)), 'Add 显式空串应落库 default').toBe('default');
 
     // Add 带 opencode → opencode；Update 省略 → 保持 opencode。
-    await adminRpc('UpdateMcpServer', { ...base, oauthClientProfile: 'opencode' });
+    await updateMcpServer(PROFILE_RPC_ID, { ...base, oauthClientProfile: 'opencode' });
     expect(oauthClientProfileOf(await mcpServerById(PROFILE_RPC_ID)), 'Update 非空 opencode 应改写落库').toBe('opencode');
-    await adminRpc('UpdateMcpServer', { ...base });
+    await updateMcpServer(PROFILE_RPC_ID, { ...base });
     expect(oauthClientProfileOf(await mcpServerById(PROFILE_RPC_ID)), 'Update 省略 oauth_client_profile 应保持原值').toBe('opencode');
 
     // Update 显式空串 → 重置 default。
-    await adminRpc('UpdateMcpServer', { ...base, oauthClientProfile: '' });
+    await updateMcpServer(PROFILE_RPC_ID, { ...base, oauthClientProfile: '' });
     expect(oauthClientProfileOf(await mcpServerById(PROFILE_RPC_ID)), 'Update 显式空串应重置为 default').toBe('default');
-    await adminRpc('UpdateMcpServer', { ...base, oauthClientProfile: 'claude-code' });
+    await updateMcpServer(PROFILE_RPC_ID, { ...base, oauthClientProfile: 'claude-code' });
     expect(oauthClientProfileOf(await mcpServerById(PROFILE_RPC_ID)), 'Update claude-code 应改写落库').toBe('claude-code');
 
     // 未知档案值：Add 与 Update 都应被拒（400 InvalidArgument + 机器码），且不建行/不改存量。
@@ -552,7 +609,11 @@ test('MCP 服务器 RPC 的 oauth_client_profile：Add 缺省/空串落 default�
     expect(badAddSignal).toMatch(/invalid_argument|InvalidArgument/i);
     expect(await mcpServerById('e2e-mcp-oauth-profile-bad'), '被拒的 Add 不应建行').toBeUndefined();
 
-    const badUpdate = await adminFetch('UpdateMcpServer', { ...base, oauthClientProfile: 'bogus-profile' });
+    const badUpdate = await adminFetch('UpdateMcpServer', {
+      ...base,
+      primaryId: (await mcpServerById(PROFILE_RPC_ID))?.primaryId,
+      oauthClientProfile: 'bogus-profile',
+    });
     expect(badUpdate.status, 'Update 未知 oauth_client_profile 应为 400').toBe(400);
     const badUpdateSignal = `${badUpdate.headers.get('buddy-error') ?? ''} ${await badUpdate.text()}`;
     expect(badUpdateSignal, 'Update 未知档案的响应应带机器码').toContain(PROFILE_INVALID_CODE);
@@ -727,5 +788,136 @@ test('MCP 表操作列居中：表头「操作」与操作按钮组都在列内�
     await expectActionColumnCentered(browser, { rowText: LABEL });
   } finally {
     await dropMcpServer(ID);
+  }
+});
+
+test('MCP 行展开详情：点箭头展开显示请求头/插件/时间等详情，收起后消失，点行也能展开', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  const DETAIL_ID = 'e2e-mcp-detail';
+  const DETAIL_LABEL = 'E2E MCP 详情站';
+  const DETAIL_URL = 'https://detail-mcp.example.com/mcp';
+  await dropMcpServer(DETAIL_ID);
+  await adminRpc('AddMcpServer', {
+    id: DETAIL_ID,
+    label: DETAIL_LABEL,
+    url: DETAIL_URL,
+    authMode: 'api_key',
+    headers: [{ name: 'X-Detail-Marker', value: 'detail-marker-value' }],
+    pluginIds: ['e2e-detail-plugin'],
+  });
+  try {
+    await app.open();
+    await openMcpPage(screen, browser);
+    const row = rowOf(screen, DETAIL_LABEL);
+    await expect(row).toBeVisible();
+
+    // 没展开时详情不在页面上：请求头的值、插件 id 一个都不出现。
+    await expect(screen.getByText('X-Detail-Marker: detail-marker-value')).toHaveCount(0);
+    await expect(screen.getByText('e2e-detail-plugin')).toHaveCount(0);
+
+    // 点行首箭头展开（按钮名是「展开 <id> 的详情」，收起后换成「收起 …」）。
+    await row.getByRole('button', { name: `展开 ${DETAIL_ID} 的详情` }).click();
+    await expect(row.getByRole('button', { name: `收起 ${DETAIL_ID} 的详情` })).toBeVisible();
+
+    // 详情区摆出服务器已有的字段：请求头原样、插件 id 在列，
+    // 时间与上限的标签都在（值没空缺——空着会摆占位横线，这里只钉标签与关键值）。
+    await expect(screen.getByText('X-Detail-Marker: detail-marker-value')).toBeVisible();
+    await expect(screen.getByText('e2e-detail-plugin')).toBeVisible();
+    for (const label of ['请求头', '插件', '超时', '最大响应字节数', '创建时间', '更新时间']) {
+      await expect(screen.getByText(label, { exact: true })).toBeVisible();
+    }
+    // 服务端那份也要对得上：详情里摆的头模板与插件 id 是存进去的那份。
+    const saved = await mcpServerById(DETAIL_ID);
+    expect(saved?.headers?.some((h) => h.name === 'X-Detail-Marker' && h.value === 'detail-marker-value')).toBe(true);
+    expect(saved?.pluginIds ?? []).toContain('e2e-detail-plugin');
+    expect(saved?.createdAt).toBeTruthy();
+    expect(saved?.updatedAt).toBeTruthy();
+
+    // 收起：详情又不在了（和展开前同一状态，不是藏在页面上）。
+    await row.getByRole('button', { name: `收起 ${DETAIL_ID} 的详情` }).click();
+    await expect(screen.getByText('X-Detail-Marker: detail-marker-value')).toHaveCount(0);
+    await expect(screen.getByText('e2e-detail-plugin')).toHaveCount(0);
+
+    // 点行本身（不点箭头）也能展开：点行里的名字文字。
+    await row.getByText(DETAIL_LABEL, { exact: true }).click();
+    await expect(screen.getByText('X-Detail-Marker: detail-marker-value')).toBeVisible();
+  } finally {
+    await dropMcpServer(DETAIL_ID);
+  }
+});
+
+test('MCP 账号弹窗：空账号可新增第一个；已有账号时不显示新增表单；删光后表单回来', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  const ACC_ID = 'e2e-mcp-accounts';
+  const ACC_LABEL = 'E2E MCP 账号站';
+  const ALIAS = 'E2E 第一个账号';
+  await dropMcpServer(ACC_ID);
+  await adminRpc('AddMcpServer', {
+    id: ACC_ID,
+    label: ACC_LABEL,
+    url: 'https://accounts-mcp.example.com/mcp',
+    authMode: 'api_key',
+  });
+  try {
+    await app.open();
+    await openMcpPage(screen, browser);
+    const row = rowOf(screen, ACC_LABEL);
+    await expect(row).toBeVisible();
+
+    await row.getByRole('button', { name: `账号 ${ACC_LABEL}` }).click();
+    const dialog = screen.getByRole('dialog', { name: 'MCP 账号' });
+    await expect(dialog).toBeVisible();
+
+    // 空账号：新增表单在（账号别名 + API Key 两格），填上能建第一个账号。
+    await expect(dialog.getByLabel('账号别名')).toBeVisible();
+    await dialog.getByLabel('账号别名').fill(ALIAS);
+    await dialog.getByLabel('API Key').fill(MCP_KEY);
+    await dialog.getByRole('button', { name: '新增账号' }).click();
+    await expect(dialog.getByText(ALIAS)).toBeVisible();
+
+    // 建完第一个账号，新增表单立刻消失：已有账号时前端不放开多账号入口。
+    await expect(dialog.getByLabel('账号别名')).toHaveCount(0);
+    await expect(dialog.getByText('新增账号', { exact: true })).toHaveCount(0);
+
+    // 服务端：这台服务器名下恰好一个账号，就是刚建的那个别名。
+    const listed = await adminRpc<{
+      accounts?: Array<{ platform?: string; alias?: string }>;
+    }>('ListAccounts');
+    const mine = (listed.accounts ?? []).filter((entry) => entry.platform === ACC_ID);
+    expect(mine).toHaveLength(1);
+    expect(mine[0]?.alias).toBe(ALIAS);
+
+    // 关掉重开：表单仍不在（不是刚建完的瞬时态，是「有账号就不给加」）。
+    await dialog.getByRole('button', { name: '关闭' }).last().click();
+    await expect(dialog).toBeHidden();
+    await row.getByRole('button', { name: `账号 ${ACC_LABEL}` }).click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText(ALIAS)).toBeVisible();
+    await expect(dialog.getByLabel('账号别名')).toHaveCount(0);
+
+    // 删掉唯一的账号（走确认框点「删除」）：列表回到空态，新增表单恢复。
+    await dialog.getByRole('button', { name: `删除 ${ALIAS}` }).click();
+    const confirm = screen.getByRole('alertdialog');
+    await expect(confirm.getByRole('button', { name: '删除', exact: true })).toBeVisible();
+    await confirm.getByRole('button', { name: '删除', exact: true }).click();
+    await expect(dialog.getByText('还没有账号')).toBeVisible();
+    await expect(dialog.getByLabel('账号别名')).toBeVisible();
+
+    // 服务端也确实删干净了：名下零个账号。
+    const after = await adminRpc<{
+      accounts?: Array<{ platform?: string }>;
+    }>('ListAccounts');
+    expect((after.accounts ?? []).filter((entry) => entry.platform === ACC_ID)).toEqual([]);
+
+    await dialog.getByRole('button', { name: '关闭' }).last().click();
+    await expect(dialog).toBeHidden();
+  } finally {
+    await dropMcpServer(ACC_ID);
   }
 });
