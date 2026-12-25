@@ -7,7 +7,6 @@ import (
 	"time"
 
 	adminv1 "agentfacade/gen/agentfacade/admin/v1"
-	"agentfacade/internal/pluginrt"
 	"agentfacade/internal/store"
 )
 
@@ -267,18 +266,11 @@ func TestAccountRecoveryAtMsThreeLevels(t *testing.T) {
 // hook's billing/credits cells reach the catalog (plugin output wins over
 // traits; traits fallback stays for open platforms).
 func TestPluginCatalogModelsBillingWiring(t *testing.T) {
-	svc := &service{deps: Server{Token: "test"}}
 	raw := json.RawMessage(`[
 		{"id":"m1","displayName":"M1","billing":{"mode":"token","currency":"CNY","inputPerMillion":1.5,"cacheRetentionPerMillion":0.75,"credits":0.5,"multipliers":[0.5]},"credits":0.5},
 		{"id":"m2","displayName":"M2"}
 	]`)
-	// The catalog face calls the plugin hook through deps.Plugins; a nil
-	// caller means no hook — exercise the unmarshal shape through the
-	// reply the hook returns by standing in for the caller.
-	caller := &fakeModelsPlugins{reply: raw}
-	svc.deps.Plugins = caller
-	row := store.ProviderRow{ID: "acct-1", Platform: "plat-1", Kind: "plat-1"}
-	models := svc.pluginCatalogModels(context.Background(), "plat-1", row)
+	models := parseCatalogModelsJSON(raw)
 	if len(models) != 2 {
 		t.Fatalf("应解析出两个模型：%+v", models)
 	}
@@ -304,34 +296,4 @@ func TestPluginCatalogModelsBillingWiring(t *testing.T) {
 	if models[1].Billing != nil || models[1].Credits != nil {
 		t.Fatalf("没给的模型不该有 billing/credits：%+v", models[1])
 	}
-}
-
-// fakeModelsPlugins stands in for the plugin host on the models hook.
-type fakeModelsPlugins struct {
-	reply json.RawMessage
-}
-
-func (f *fakeModelsPlugins) List() []pluginrt.Plugin {
-	return []pluginrt.Plugin{{
-		Manifest: pluginrt.Manifest{ID: "plat-1", Platforms: []pluginrt.PlatformEntry{{Kind: "plat-1"}}},
-		State:    pluginrt.StateActive,
-	}}
-}
-
-func (f *fakeModelsPlugins) CapabilitiesOf(id string) []pluginrt.Capability {
-	return []pluginrt.Capability{pluginrt.CapModels}
-}
-
-func (f *fakeModelsPlugins) PluginStateOf(id string) (pluginrt.State, bool) {
-	return pluginrt.StateActive, true
-}
-
-func (f *fakeModelsPlugins) SetPluginEnabled(ctx context.Context, id string, enabled bool) error {
-	return nil
-}
-
-func (f *fakeModelsPlugins) CallForAccount(
-	ctx context.Context, pluginID, accountID, hook string, args any,
-) (json.RawMessage, error) {
-	return f.reply, nil
 }

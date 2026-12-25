@@ -891,26 +891,16 @@ func (s *service) RefreshPlatformModels(
 			Ok: false, Message: fmt.Sprintf("没有这个平台：%s", id), Models: []string{},
 		}), nil
 	}
-	if row.PluginID != "" || s.isPluginKind(row.Kind) {
-		return s.refreshPluginPlatformModels(ctx, st, row)
+	if s.manualRefreshDisabledOf(row) {
+		return connect.NewResponse(&adminv1.RefreshPlatformModelsResponse{
+			Ok: false, Message: "该平台已声明禁止手动刷新模型目录", Models: s.hostCatalogIDsOf(row.RouteAddress),
+		}), nil
 	}
+	// Plugin and open platforms share one pull path: single flight,
+	// failure backoff and force all apply; only the write target differs
 	out := s.pullPlatformCatalog(ctx, st, row, true)
-	if !out.ok {
-		cur := parsePlatformModels(row.Models)
-		return connect.NewResponse(&adminv1.RefreshPlatformModelsResponse{
-			Ok: false, Message: out.message, Models: append([]string(nil), cur.Items...),
-		}), nil
-	}
-	fresh, found, ferr := st.GetPlatformFull(ctx, id)
-	if ferr != nil || !found {
-		cur := parsePlatformModels(row.Models)
-		return connect.NewResponse(&adminv1.RefreshPlatformModelsResponse{
-			Ok: true, Message: "已刷新", Models: append([]string(nil), cur.Items...),
-		}), nil
-	}
-	cur := parsePlatformModels(fresh.Models)
 	return connect.NewResponse(&adminv1.RefreshPlatformModelsResponse{
-		Ok: true, Message: "已刷新", Models: append([]string(nil), cur.Items...),
+		Ok: out.ok, Message: out.message, Models: s.catalogIDsForResponse(ctx, st, row),
 	}), nil
 }
 

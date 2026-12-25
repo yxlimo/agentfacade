@@ -29,7 +29,7 @@
 | `api` | 插件 API 版本（当前 `^1`） |
 | `version` | 插件自己的版本号；缺失会加载失败 |
 | `label` | 插件显示名 |
-| `platforms` | 平台注册数组：每个条目 `{kind,login?,inferWith?,policies?,defaultBaseUrl?,allowedHosts?}`，一个条目注册一种可选平台 kind；`kind` 全局唯一、不得为保留的 `api`，条目没有 `label` 与 `region` 字段；平台显示名取插件顶层 `label` |
+| `platforms` | 平台注册数组：每个条目 `{kind,login?,inferWith?,policies?,defaultBaseUrl?,allowedHosts?,modelRefreshIntervalMs?,manualModelRefreshDisabled?}`，一个条目注册一种可选平台 kind；`kind` 全局唯一、不得为保留的 `api`，条目没有 `label` 与 `region` 字段；平台显示名取插件顶层 `label` |
 | `mcps` | MCP transform 注册数组：`{id,label,allowedHosts?}`，`id` 全局唯一 |
 | `webProviders` | 搜索 provider 注册数组：`{id,label,allowedHosts?}`，`id` 全局唯一；同时导出 `webSearch.search(host, ctx)` |
 | `configGroups` | 设置面板里的配置项分组（仅用于分组展示，不作为 `host.config.get` 的读取白名单） |
@@ -37,7 +37,7 @@
 | `quota` | 开放平台额度插件登记：`{id, baseUrls, label, fields?}`；依赖本地推导额度的平台不需要 |
 
 钩子按导出名发现：`forward` / `forwardStream`（FORWARD）、`quotaProbe`
-（QUOTA）、`credential`（CREDENTIAL）、`loginFlow`（LOGIN）、`models`（MODELS）、
+（QUOTA）、`credential`（CREDENTIAL）、`loginFlow`（LOGIN）、`catalogRefresh`（模型目录刷新）、
 `benefits`（BENEFITS）、`jobs`、`webSearch`（WEB_SEARCH）等。导出后由加载器校验形状，不合法直接加载失败。
 
 ## 3. 运行时与宿主原语
@@ -131,6 +131,27 @@ secret 字段，出站请求的密钥由宿主按 `manifest.auth` 注入；`allo
 钩子用 `host.platform()` 读取当前绑定行：`{platformId, kind, label, baseUrl, allowedHosts}`
 （未绑定平台时为 `null`）；`kind` 来自当前行所选 manifest `platforms[]` 条目，宿主不注入
 region 或账号类型语义。
+
+## 4.2 模型目录刷新 `catalogRefresh`
+
+模型目录状态归宿主，插件必须无状态：不要用模块级变量缓存目录，也不要把目录写进
+`host.store`。宿主按平台行维护进程内目录缓存，面板与 `/v1/models` 只读宿主缓存；
+插件只负责在每次刷新时直接返回完整目录数组。
+
+- 钩子签名：`catalogRefresh(accountRef, opts)`，`opts.force` 为 true 表示手动或登录后的
+  强制刷新。每次调用按当前 `host.platform()` / 账号上下文请求上游，返回完整
+  CatalogModel 数组（`id`、`displayName`、`contextWindow`、`maxOutputTokens`、
+  `reasoning`、`toolCall`、`effortOptions`、`credits` / `billing`、`modalitiesInput` /
+  `modalitiesOutput`）。无会话或上游失败时可按插件语义返回兜底目录或抛错。
+- 宿主调用时把结果写入宿主内存缓存并重播已发布模型；插件平台不写
+  `platform.models`，宿主也不在读取路径调用插件 `models()`。
+- 自动刷新间隔由 manifest 平台条目的 `modelRefreshIntervalMs` 覆盖（缺省 30 分钟）；
+  手动刷新按钮是否出现由 `manualModelRefreshDisabled` 控制，声明为 true 时宿主拒绝
+  手动 `RefreshPlatformModels`，自动刷新仍可进行。
+- 宿主调用 `forward` / `forwardStream` 前会从目录缓存解析当前模型并注入
+  `req.catalogModel` 与 `req.catalogMaxOutput`；插件转发时读取这两个字段，不要再查
+  自己的内存目录。
+
 
 
 ## 5. `quotaProbe` 与额度视图

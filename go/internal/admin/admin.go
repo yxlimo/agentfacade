@@ -357,6 +357,7 @@ func (s *service) ListUpstreams(
 				up.ModelCount = int32(len(models))
 			}
 		}
+		up.ManualRefreshDisabled = s.manualRefreshDisabledOf(platformRowsByID[up.Id])
 		up.State = upstreamStateOfAccounts(ctx, bst, up.Id, accountsByPlatform[up.Id], credsByID, cooldowns, nowMs)
 		up.Plugin = s.pluginStatusOf(up.Id, platformRowsByID[up.Id].PluginID)
 		cooling := platformCoolingOf(ctx, bst, accountsByPlatform[up.Id], cooldowns, nowMs)

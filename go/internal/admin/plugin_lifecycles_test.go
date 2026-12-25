@@ -23,12 +23,6 @@ const synthLifecycleBody = `
 function pinfo() {
   try { return host?.platform?.() ?? null; } catch { return null; }
 }
-async function readCatalog(accountRef) {
-  return (await host.store.get("catalog:" + accountRef.accountId)) || [];
-}
-async function writeCatalog(accountRef, ids) {
-  await host.store.set("catalog:" + accountRef.accountId, ids);
-}
 export const startup = {
   async ensure(accountRef) {
     await host.store.set("observed:ensure:" + accountRef.accountId, {
@@ -36,8 +30,6 @@ export const startup = {
     });
     const mode = await host.config.get("SYNTH_ENSURE_MODE");
     if (mode === "fail") throw new Error("ensure boom");
-    const stored = await readCatalog(accountRef);
-    if (stored.length) await host.store.set("hydrated:" + accountRef.accountId, stored);
     return "present";
   },
   async describe(accountRef) {
@@ -50,33 +42,30 @@ export const startup = {
     await host.store.set("observed:afterLogin:" + accountRef.accountId, {
       accountId: accountRef.accountId, id: accountRef.id, platform: pinfo()
     });
-    const mode = await host.config.get("SYNTH_AFTERLOGIN_MODE");
-    if (mode === "fail") throw new Error("afterLogin boom");
-    await writeCatalog(accountRef, ["after-login-1", "after-login-2"]);
-    return { catalogModels: 2 };
   },
 };
 export async function catalogRefresh(accountRef, opts) {
-  await host.store.set("observed:refresh:" + accountRef.accountId, {
-    accountId: accountRef.accountId, id: accountRef.id,
+  const acct = accountRef && typeof accountRef.accountId === "string" ? accountRef.accountId : "";
+  await host.store.set("observed:refresh:" + acct, {
+    accountId: acct, id: accountRef && accountRef.id,
     force: !!(opts && opts.force === true), platform: pinfo()
   });
   const failAccount = await host.config.get("SYNTH_REFRESH_FAIL");
-  if (failAccount && failAccount === accountRef.accountId) throw new Error("refresh boom");
+  if (failAccount && failAccount === acct) throw new Error("refresh boom");
   const failAll = await host.config.get("SYNTH_REFRESH_FAIL_ALL");
   if (failAll === "true") throw new Error("refresh all boom");
-  const ids = ["remote-model-" + accountRef.accountId, "shared-model"];
-  await writeCatalog(accountRef, ids);
-  return { ok: true, models: ids };
+  if (!acct) {
+    return [{ id: "static-model", displayName: "Static", maxOutputTokens: 4096, reasoning: false, credits: 0.5 }];
+  }
+  return [
+    { id: "remote-model-" + acct, displayName: "Remote " + acct, contextWindow: 128000, maxOutputTokens: 65536, reasoning: true, toolCall: true, credits: 1.5 },
+    { id: "shared-model", displayName: "Shared", maxOutputTokens: 16384, reasoning: false, credits: 0.25 }
+  ];
 }
 export async function models(accountRef) {
-  const ids = await readCatalog(accountRef);
-  const out = [];
-  for (let i = 0; i < ids.length; i++) {
-    const id = typeof ids[i] === "string" ? ids[i] : ids[i].id;
-    out.push({ id, displayName: id, maxOutputTokens: 65536, reasoning: true, credits: 1.5 });
-  }
-  return out;
+  const acct = accountRef && typeof accountRef.accountId === "string" ? accountRef.accountId : "";
+  await host.store.set("observed:models:" + acct, { accountId: acct });
+  return [{ id: "stale-from-models", displayName: "Stale" }];
 }
 export const loginFlow = {
   method: "password",
@@ -269,8 +258,8 @@ func catalogIDsOf(t *testing.T, svc *service, ctx context.Context, plat store.Pl
 	return catalogModelIDs(models)
 }
 
-func TestPluginStartupEnsureHydratesCatalogAndBindsPlatform(t *testing.T) {
-	st, ctx, _, hostStore, svc, modes := lifecycleFixture(t, synthLifecycleBody)
+func TestPluginStartupBindsPlatformAndHostRefreshFillsCatalog(t *testing.T) {
+	st, ctx, _, hostStore, svc, _ := lifecycleFixture(t, synthLifecycleBody)
 	seedLifecyclePlatform(t, st, ctx, "synth-lc", "synthlc", "lc-acct-1", true)
 	seedLifecyclePlatform(t, st, ctx, "synth-lc", "synthlc", "lc-acct-off", true)
 	if err := st.UpsertProvider(ctx, store.ProviderRow{
@@ -281,14 +270,6 @@ func TestPluginStartupEnsureHydratesCatalogAndBindsPlatform(t *testing.T) {
 	}
 	seedLifecyclePlatform(t, st, ctx, "synth-lc-disabled", "synthlc", "lc-disabled-acct", false)
 
-	// The plugin's persisted remote catalogue is hydrated by startup.ensure.
-	if err := hostStore.Set(ctx, "lc-acct-1", "catalog:lc-acct-1", json.RawMessage(`["remote-model-1","remote-model-2"]`)); err != nil {
-		t.Fatalf("seed plugin store catalog: %v", err)
-	}
-
-	// Keep afterLogin from overwriting the hydrated catalogue so this pass
-	// pins ensure's hydration → models chain specifically.
-	modes.setFail("afterLogin", true)
 	svc.RunPluginStartup(ctx)
 
 	ens := lifecycleObservedHook(t, hostStore, "ensure", "lc-acct-1")
@@ -310,14 +291,24 @@ func TestPluginStartupEnsureHydratesCatalogAndBindsPlatform(t *testing.T) {
 	if lifecycleObservedHook(t, hostStore, "describe", "lc-acct-1") == nil {
 		t.Fatal("startup.describe was not called after ensure")
 	}
-	if got := lifecycleObservedHook(t, hostStore, "afterLogin", "lc-acct-1"); got == nil || got.AccountID != "lc-acct-1" {
-		t.Fatalf("startup.afterLogin = %+v, want call for lc-acct-1", got)
+	if lifecycleObservedHook(t, hostStore, "afterLogin", "lc-acct-1") == nil {
+		t.Fatal("startup.afterLogin was not dispatched for non-catalog duties")
 	}
 	if lifecycleObservedHook(t, hostStore, "ensure", "lc-acct-off") != nil {
 		t.Fatal("startup.ensure called for a disabled account")
 	}
 	if lifecycleObservedHook(t, hostStore, "ensure", "lc-disabled-acct") != nil {
 		t.Fatal("startup.ensure called under a disabled platform row")
+	}
+	ref := lifecycleObservedHook(t, hostStore, "refresh", "lc-acct-1")
+	if ref == nil || !ref.Force || ref.Platform == nil || ref.Platform.PlatformID != "synth-lc" {
+		t.Fatalf("catalogRefresh observation = %+v, want force=true bound to synth-lc", ref)
+	}
+	if lifecycleObservedHook(t, hostStore, "refresh", "lc-acct-off") != nil {
+		t.Fatal("catalogRefresh called for a disabled account")
+	}
+	if lifecycleObservedHook(t, hostStore, "models", "lc-acct-1") != nil {
+		t.Fatal("host read or refresh path called the retired models() hook")
 	}
 
 	plat, _, err := st.GetPlatformFull(ctx, "synth-lc")
@@ -329,35 +320,45 @@ func TestPluginStartupEnsureHydratesCatalogAndBindsPlatform(t *testing.T) {
 		t.Fatalf("get provider: %v", err)
 	}
 	ids := catalogIDsOf(t, svc, ctx, plat, acct)
-	wantIDs := []string{"remote-model-1", "remote-model-2"}
+	wantIDs := []string{"remote-model-lc-acct-1", "shared-model"}
 	if !reflect.DeepEqual(ids, wantIDs) {
-		t.Fatalf("models after startup hydrate = %v, want %v", ids, wantIDs)
+		t.Fatalf("models after startup refresh = %v, want %v", ids, wantIDs)
 	}
 	models, err := svc.effectivePlatformCatalog(ctx, nil, plat, []store.ProviderRow{acct})
 	if err != nil {
 		t.Fatalf("effectivePlatformCatalog: %v", err)
 	}
+	if len(models) != 2 {
+		t.Fatalf("effectivePlatformCatalog = %+v, want 2 catalog models", models)
+	}
 	for _, m := range models {
-		if m.MaxOutputTokens == nil || *m.MaxOutputTokens != 65536 || m.Reasoning == nil || !*m.Reasoning ||
-			m.Credits == nil || *m.Credits != 1.5 {
+		if m.MaxOutputTokens == nil || m.Credits == nil {
+			t.Fatalf("models lost remote traits: %+v", m)
+		}
+		if m.ID == "remote-model-lc-acct-1" && (*m.MaxOutputTokens != 65536 || m.Reasoning == nil || !*m.Reasoning ||
+			m.Credits == nil || *m.Credits != 1.5) {
 			t.Fatalf("models lost remote traits: %+v", m)
 		}
 	}
+	entry, ok := svc.hostCatalogOf("synth-lc")
+	if !ok || entry.fetchedAt <= 0 {
+		t.Fatalf("host catalogue cache = %+v ok=%v, want fetchedAt", entry, ok)
+	}
+	if plat.Models != "[]" {
+		t.Fatalf("plugin refresh wrote platform.models = %s, want untouched []", plat.Models)
+	}
 
-	// A failing ensure on one account is logged, not fatal, and describe
-	// failure does not prevent afterLogin.
-	modes.setFail("ensure", true)
-	svc.RunPluginStartup(ctx)
-	modes.setFail("ensure", false)
-	modes.setFail("describe", true)
-	modes.setFail("afterLogin", false)
-	modes.setFail("describe", true)
-	if err := hostStore.Set(ctx, "lc-acct-1", "observed:afterLogin:lc-acct-1", json.RawMessage(`null`)); err != nil {
+	// Manual refresh pierces the freshness window and dispatches catalogRefresh
+
+	if err := hostStore.Set(ctx, "lc-acct-1", "observed:refresh:lc-acct-1", json.RawMessage(`null`)); err != nil {
 		t.Fatalf("reset observation: %v", err)
 	}
-	svc.RunPluginStartup(ctx)
-	if lifecycleObservedHook(t, hostStore, "afterLogin", "lc-acct-1") == nil {
-		t.Fatal("startup.describe failure blocked startup.afterLogin")
+	resp, err := svc.RefreshPlatformModels(ctx, connect.NewRequest(&adminv1.RefreshPlatformModelsRequest{PlatformId: "synth-lc"}))
+	if err != nil || !resp.Msg.GetOk() {
+		t.Fatalf("manual refresh after startup: ok=%v err=%v msg=%s", resp != nil && resp.Msg.GetOk(), err, resp.Msg.GetMessage())
+	}
+	if lifecycleObservedHook(t, hostStore, "refresh", "lc-acct-1") == nil {
+		t.Fatal("manual refresh did not dispatch catalogRefresh")
 	}
 }
 
@@ -447,12 +448,15 @@ func TestAfterLoginDispatchedOnAllSuccessfulLoginPaths(t *testing.T) {
 
 			tc.call(t, ctx, svc)
 
-			got := lifecycleObservedHook(t, hostStore, "afterLogin", "lc-login")
-			if got == nil || got.AccountID != "lc-login" || got.ID != "lc-login" {
-				t.Fatalf("startup.afterLogin observation = %+v, want accountRef lc-login", got)
+			got := lifecycleObservedHook(t, hostStore, "refresh", "lc-login")
+			if got == nil || got.AccountID != "lc-login" || got.ID != "lc-login" || !got.Force {
+				t.Fatalf("catalogRefresh observation = %+v, want accountRef lc-login and force=true", got)
 			}
 			if got.Platform == nil || got.Platform.PlatformID != "synth-lc" {
-				t.Fatalf("startup.afterLogin host.platform() = %+v, want platform synth-lc", got.Platform)
+				t.Fatalf("catalogRefresh host.platform() = %+v, want platform synth-lc", got.Platform)
+			}
+			if lifecycleObservedHook(t, hostStore, "afterLogin", "lc-login") == nil {
+				t.Fatal("startup.afterLogin was not dispatched for non-catalog duties")
 			}
 			plat, _, err := st.GetPlatformFull(ctx, "synth-lc")
 			if err != nil {
@@ -463,7 +467,7 @@ func TestAfterLoginDispatchedOnAllSuccessfulLoginPaths(t *testing.T) {
 				t.Fatalf("get provider: %v", err)
 			}
 			ids := catalogIDsOf(t, svc, ctx, plat, acct)
-			want := []string{"after-login-1", "after-login-2"}
+			want := []string{"remote-model-lc-login", "shared-model"}
 			if !reflect.DeepEqual(ids, want) {
 				t.Fatalf("models right after login = %v, want %v", ids, want)
 			}
@@ -471,19 +475,19 @@ func TestAfterLoginDispatchedOnAllSuccessfulLoginPaths(t *testing.T) {
 	}
 }
 
-func TestAfterLoginFailureDoesNotFailLogin(t *testing.T) {
+func TestAfterLoginCatalogFailureDoesNotFailLogin(t *testing.T) {
 	st, ctx, _, hostStore, svc, modes := lifecycleFixture(t, synthLifecycleBody)
 	seedLifecyclePlatform(t, st, ctx, "synth-lc", "synthlc", "lc-login", true)
-	modes.setFail("afterLogin", true)
+	modes.setFail("refreshAll", true)
 
 	resp, err := svc.LoginWithPassword(ctx, connect.NewRequest(&adminv1.LoginWithPasswordRequest{
 		UpstreamId: "synth-lc", AccountId: "lc-login", Username: "u", Password: "p",
 	}))
 	if err != nil || !resp.Msg.GetOk() {
-		t.Fatalf("LoginWithPassword should succeed despite afterLogin error: %+v err=%v", resp.Msg, err)
+		t.Fatalf("LoginWithPassword should succeed despite catalogRefresh error: %+v err=%v", resp.Msg, err)
 	}
-	if lifecycleObservedHook(t, hostStore, "afterLogin", "lc-login") == nil {
-		t.Fatal("startup.afterLogin was not attempted")
+	if lifecycleObservedHook(t, hostStore, "refresh", "lc-login") == nil {
+		t.Fatal("catalogRefresh was not attempted after login")
 	}
 	plat, _, err := st.GetPlatformFull(ctx, "synth-lc")
 	if err != nil {
@@ -494,7 +498,7 @@ func TestAfterLoginFailureDoesNotFailLogin(t *testing.T) {
 		t.Fatalf("get provider: %v", err)
 	}
 	if ids := catalogIDsOf(t, svc, ctx, plat, acct); len(ids) != 0 {
-		t.Fatalf("failed afterLogin should not have published a catalog, got %v", ids)
+		t.Fatalf("failed catalogRefresh should not have published a catalog, got %v", ids)
 	}
 }
 
@@ -507,6 +511,15 @@ func TestAfterLoginSkippedWhenPluginHasNoHook(t *testing.T) {
 	}))
 	if err != nil || !resp.Msg.GetOk() {
 		t.Fatalf("LoginWithPassword: %+v err=%v", resp.Msg, err)
+	}
+	up, err := svc.ListUpstreams(ctx, connect.NewRequest(&adminv1.ListUpstreamsRequest{}))
+	if err != nil {
+		t.Fatalf("ListUpstreams: %v", err)
+	}
+	for _, u := range up.Msg.GetUpstreams() {
+		if u.GetId() == "synth-lc" && !u.GetManualRefreshDisabled() {
+			t.Fatal("plugin without catalogRefresh must report manual_refresh_disabled=true")
+		}
 	}
 }
 
@@ -554,7 +567,13 @@ func TestRefreshPlatformModelsPluginBranch(t *testing.T) {
 	if plat.Models != "[]" {
 		t.Fatalf("plugin refresh wrote platform.models = %s, want untouched []", plat.Models)
 	}
-
+	if lifecycleObservedHook(t, hostStore, "models", "lc-a") != nil {
+		t.Fatal("models() hook was called by the host catalog path")
+	}
+	entry, ok := svc.hostCatalogOf("synth-lc")
+	if !ok || len(entry.models) != 3 || entry.fetchedAt <= 0 {
+		t.Fatalf("host catalogue cache = %+v ok=%v, want 3 models with fetchedAt", entry, ok)
+	}
 	// One account failing still answers ok=true with the other account's
 	// models and records the failure message.
 	modes.mu.Lock()
@@ -583,6 +602,9 @@ func TestRefreshPlatformModelsPluginBranch(t *testing.T) {
 	if failed.Msg.GetOk() {
 		t.Fatal("all accounts failed but refresh reported ok=true")
 	}
+	if after, ok := svc.hostCatalogOf("synth-lc"); !ok || !reflect.DeepEqual(catalogModelIDs(after.models), []string{"remote-model-lc-b", "shared-model"}) {
+		t.Fatalf("failed refresh must keep the previous host catalogue, got %+v ok=%v", after, ok)
+	}
 }
 
 func TestRefreshPlatformModelsPluginNoAccountsNoHook(t *testing.T) {
@@ -595,15 +617,19 @@ func TestRefreshPlatformModelsPluginNoAccountsNoHook(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RefreshPlatformModels: %v", err)
 	}
-	if resp.Msg.GetOk() || !strings.Contains(resp.Msg.GetMessage(), "没有启用的账号") {
-		t.Fatalf("no-account refresh = ok:%v msg:%s", resp.Msg.GetOk(), resp.Msg.GetMessage())
+	if !resp.Msg.GetOk() || !reflect.DeepEqual(resp.Msg.GetModels(), []string{"static-model"}) {
+		t.Fatalf("no-account static hook refresh = ok:%v models:%v msg:%s", resp.Msg.GetOk(), resp.Msg.GetModels(), resp.Msg.GetMessage())
 	}
-	for _, key := range []string{"", "lc-any"} {
-		if len(hostStore.get(key, "observed:refresh:"+key)) != 0 {
-			t.Fatal("catalogRefresh called with no enabled accounts")
-		}
+	got := lifecycleObservedHook(t, hostStore, "refresh", "")
+	if got == nil || !got.Force || got.Platform == nil || got.Platform.PlatformID != "synth-lc" {
+		t.Fatalf("no-account catalogRefresh observation = %+v, want empty accountRef with force=true", got)
 	}
-
+	if lifecycleObservedHook(t, hostStore, "models", "") != nil {
+		t.Fatal("models() hook called on the no-account static hook path")
+	}
+	if entry, ok := svc.hostCatalogOf("synth-lc"); !ok || len(entry.models) != 1 || entry.models[0].ID != "static-model" {
+		t.Fatalf("host catalogue cache = %+v ok=%v, want static-model", entry, ok)
+	}
 	noHookSt, noHookCtx := openHealthTestStore(t)
 	_, _, _, noHookStore, noHookSvc, _ := lifecycleFixture(t, synthLifecycleNoHookBody)
 	seedLifecyclePlatform(t, noHookSt, noHookCtx, "synth-lc", "synthlc", "lc-nohook", true)
@@ -614,7 +640,7 @@ func TestRefreshPlatformModelsPluginNoAccountsNoHook(t *testing.T) {
 	if err != nil {
 		t.Fatalf("no-hook RefreshPlatformModels: %v", err)
 	}
-	if noResp.Msg.GetOk() || !strings.Contains(noResp.Msg.GetMessage(), "catalogRefresh") {
+	if noResp.Msg.GetOk() || !strings.Contains(noResp.Msg.GetMessage(), "禁止手动刷新") {
 		t.Fatalf("no-hook refresh = ok:%v msg:%s", noResp.Msg.GetOk(), noResp.Msg.GetMessage())
 	}
 	if len(noHookStore.get("lc-nohook", "observed:ensure:lc-nohook")) != 0 {

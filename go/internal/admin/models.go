@@ -102,65 +102,58 @@ func (s *service) modelsStoreOf() modelsStore {
 // CatalogModelView): id/displayName/context/maxOutput/reasoning/
 // toolCall/effects + credits/billing presence.
 type catalogModel struct {
-	ID              string
-	DisplayName     string
-	ContextWindow   *int64
-	MaxOutputTokens *int64
-	Reasoning       *bool
-	ToolCall        *bool
-	EffortOptions   []string
-	Credits         *float64
-	Billing         *billingShape
-	ModalitiesIn    []string
-	ModalitiesOut   []string
+	ID              string        `json:"id"`
+	DisplayName     string        `json:"displayName"`
+	ContextWindow   *int64        `json:"contextWindow,omitempty"`
+	MaxOutputTokens *int64        `json:"maxOutputTokens,omitempty"`
+	Reasoning       *bool         `json:"reasoning,omitempty"`
+	ToolCall        *bool         `json:"toolCall,omitempty"`
+	EffortOptions   []string      `json:"effortOptions,omitempty"`
+	Credits         *float64      `json:"credits,omitempty"`
+	Billing         *billingShape `json:"billing,omitempty"`
+	ModalitiesIn    []string      `json:"modalitiesInput,omitempty"`
+	ModalitiesOut   []string      `json:"modalitiesOutput,omitempty"`
 }
 
 // billingShape is the loose billing carrier (TS ModelBilling): mode +
 // optional prices. Multipliers stay raw factors.
 type billingShape struct {
-	Mode                     string
-	Unit                     string
-	Currency                 string
-	InputPerMillion          *float64
-	OutputPerMillion         *float64
-	CacheReadPerMillion      *float64
-	CacheRetentionPerMillion *float64
-	Credits                  *float64
-	Multipliers              []float64
-	Unknown                  bool
-	Overridden               bool
+	Mode                     string    `json:"mode"`
+	Unit                     string    `json:"unit,omitempty"`
+	Currency                 string    `json:"currency,omitempty"`
+	InputPerMillion          *float64  `json:"inputPerMillion,omitempty"`
+	OutputPerMillion         *float64  `json:"outputPerMillion,omitempty"`
+	CacheReadPerMillion      *float64  `json:"cacheReadPerMillion,omitempty"`
+	CacheRetentionPerMillion *float64  `json:"cacheRetentionPerMillion,omitempty"`
+	Credits                  *float64  `json:"credits,omitempty"`
+	Multipliers              []float64 `json:"multipliers,omitempty"`
+	Unknown                  bool      `json:"unknown,omitempty"`
+	Overridden               bool      `json:"overridden,omitempty"`
 }
 
 // effectivePlatformCatalog computes the platform's model catalog in the
 // fixed precedence order (no source switching by caller):
 //
 //  1. 人工元数据 override（整体最外层：字段覆盖 + 新增模型追加在后）
-//  2. 平台行的源目录与 traits（上游报告 / 插件 models 钩子；只给已知字段）
-//  3. 代码表（Go 侧当前没有开放平台代码表；模拟端由插件 models 钩子给出）
-//  4. 共性表（仅当平台行 TraitsFromCommon 打开：只补前几层都没说的字段）
+//  2. 宿主内存目录缓存（插件 catalogRefresh / 开放平台上游报告；只给已知字段）
+//     + 平台行的源目录与 traits（缓存尚未建立时的回退）
+//  3. 共性表（仅当平台行 TraitsFromCommon 打开：只补前几层都没说的字段）
 //     → 最小形状（只有 id/displayName）
 //
-// All backend faces (ListModels, ListUpstreams.models/modelCount, /health,
-// routing/seeding) must read THIS computed result, not raw platform row JSON.
+// Plugin platforms never call models() on the read path: their catalog lives
+// in the host-owned memory cache populated by catalogRefresh
 func (s *service) effectivePlatformCatalogMeta(
 	ctx context.Context,
 	st modelsStore,
 	plat store.PlatformRow,
 	accounts []store.ProviderRow,
 ) ([]catalogModel, int64, error) {
-	kind := strings.ToLower(strings.TrimSpace(plat.Kind))
-	if kind == "" && len(accounts) > 0 {
-		kind = s.credentialKindOf(accounts[0])
-	}
 	parsed := parsePlatformModels(plat.Models)
-	rowBase := dialectCatalogModels(parsed)
-	base := rowBase
-	if kind != "" && s.isPluginKind(kind) {
-		catalogRow := syntheticPluginCatalogRow(plat)
-		if len(accounts) > 0 {
-			catalogRow = accounts[0]
-		}
-		base = mergeModelCatalogs(rowBase, s.pluginCatalogModels(ctx, kind, catalogRow))
+	base := dialectCatalogModels(parsed)
+	fetchedAt := parsed.FetchedAt
+	if entry, ok := s.hostCatalogOf(plat.RouteAddress); ok {
+		base = entry.models
+		fetchedAt = entry.fetchedAt
 	}
 	if plat.TraitsFromCommon {
 		for i := range base {
@@ -175,7 +168,7 @@ func (s *service) effectivePlatformCatalogMeta(
 			return nil, 0, err
 		}
 	}
-	return applyCatalogOverrides(base, overrides), parsed.FetchedAt, nil
+	return applyCatalogOverrides(base, overrides), fetchedAt, nil
 }
 
 // syntheticPluginCatalogRow builds the account-shaped row passed to a plugin's
@@ -224,26 +217,6 @@ func catalogModelIDs(models []catalogModel) []string {
 		if strings.TrimSpace(m.ID) != "" {
 			out = append(out, m.ID)
 		}
-	}
-	return out
-}
-
-// mergeModelCatalogs overlays plugin models onto the row-derived base:
-// same-id plugin entries replace the base entry, plugin-only entries append.
-func mergeModelCatalogs(base, overlay []catalogModel) []catalogModel {
-	out := append([]catalogModel(nil), base...)
-	idx := map[string]int{}
-	for i, m := range out {
-		idx[strings.ToLower(m.ID)] = i
-	}
-	for _, m := range overlay {
-		key := strings.ToLower(m.ID)
-		if i, ok := idx[key]; ok {
-			out[i] = m
-			continue
-		}
-		idx[key] = len(out)
-		out = append(out, m)
 	}
 	return out
 }
@@ -321,80 +294,6 @@ func (s *service) catalogModelCountForPlatform(ctx context.Context, st modelsSto
 		return 0, err
 	}
 	return len(models), nil
-}
-
-// pluginCatalogModels calls the kind plugin's models hook (TS
-// kind.models(row)). No hook / no plugin → empty (the platform simply
-// publishes nothing through this face yet).
-func (s *service) pluginCatalogModels(ctx context.Context, kind string, row store.ProviderRow) []catalogModel {
-	caller, ok := s.deps.Plugins.(pluginCaller)
-	if !ok || caller == nil {
-		return nil
-	}
-	pluginID := resolvePluginID(s.deps.Plugins, row, kind)
-	if pluginID == "" {
-		return nil
-	}
-	raw, err := caller.CallForAccount(s.callCtxForRow(ctx, row), pluginID, row.ID, "models", map[string]any{
-		"accountId": row.ID, "id": row.ID, "platform": row.Platform, "kind": kind,
-	})
-	if err != nil {
-		return nil
-	}
-	var arr []struct {
-		ID              string        `json:"id"`
-		DisplayName     string        `json:"displayName"`
-		ContextWindow   *int64        `json:"contextWindow"`
-		MaxOutputTokens *int64        `json:"maxOutputTokens"`
-		Reasoning       *bool         `json:"reasoning"`
-		ToolCall        *bool         `json:"toolCall"`
-		EffortOptions   []string      `json:"effortOptions"`
-		Billing         *billingShape `json:"billing"`
-		Credits         *float64      `json:"credits"`
-		ModalitiesIn    []string      `json:"modalitiesInput"`
-		ModalitiesOut   []string      `json:"modalitiesOutput"`
-	}
-	if err := json.Unmarshal(raw, &arr); err != nil {
-		return nil
-	}
-	out := make([]catalogModel, 0, len(arr))
-	for _, m := range arr {
-		if m.ID == "" {
-			continue
-		}
-		display := m.DisplayName
-		if display == "" {
-			display = m.ID
-		}
-		cm := catalogModel{
-			ID: m.ID, DisplayName: display, ContextWindow: m.ContextWindow,
-			MaxOutputTokens: m.MaxOutputTokens, Reasoning: m.Reasoning,
-			ToolCall: m.ToolCall, EffortOptions: append([]string(nil), m.EffortOptions...),
-			Billing: m.Billing, Credits: m.Credits,
-		}
-		// Plugins report a multiplier either as legacy top-level credits or
-		// as billing.credits; publish both shapes so the panel billing row
-		// is visible regardless of which one the plugin emitted.
-		if cm.Credits != nil && cm.Billing == nil {
-			credits := *cm.Credits
-			cm.Billing = &billingShape{Mode: "multiplier", Credits: &credits}
-		}
-		if cm.Billing != nil && cm.Credits == nil && cm.Billing.Credits != nil {
-			credits := *cm.Billing.Credits
-			cm.Credits = &credits
-		}
-		if m.EffortOptions != nil && cm.EffortOptions == nil {
-			cm.EffortOptions = []string{}
-		}
-		if m.ModalitiesIn != nil {
-			cm.ModalitiesIn = append([]string{}, m.ModalitiesIn...)
-		}
-		if m.ModalitiesOut != nil {
-			cm.ModalitiesOut = append([]string{}, m.ModalitiesOut...)
-		}
-		out = append(out, cm)
-	}
-	return out
 }
 
 func (s *service) hasPlugin(id string) bool {

@@ -122,6 +122,12 @@ type PlatformEntry struct {
 	Policies       []string `json:"policies,omitempty"`
 	DefaultBaseURL string   `json:"defaultBaseUrl,omitempty"`
 	AllowedHosts   []string `json:"allowedHosts,omitempty"`
+	// ModelRefreshIntervalMs overrides the host's automatic catalogue TTL
+	// for platform rows backed by this entry; 0 or absent keeps the default
+	ModelRefreshIntervalMs int64 `json:"modelRefreshIntervalMs,omitempty"`
+	// ManualModelRefreshDisabled tells the host to reject manual model
+	// catalogue refreshes for platform rows backed by this entry
+	ManualModelRefreshDisabled bool `json:"manualModelRefreshDisabled,omitempty"`
 }
 
 // McpEntry is one MCP transform registration. ID is globally unique
@@ -1497,6 +1503,9 @@ func validateRegistrationEntries(m *Manifest) error {
 		}
 		seenKinds[kind] = true
 		m.Platforms[i].Kind = kind
+		if m.Platforms[i].ModelRefreshIntervalMs < 0 {
+			return fmt.Errorf("pluginrt: manifest platform kind %q modelRefreshIntervalMs must be a positive integer", kind)
+		}
 	}
 	seenMcps := map[string]bool{}
 	for _, e := range m.Mcps {

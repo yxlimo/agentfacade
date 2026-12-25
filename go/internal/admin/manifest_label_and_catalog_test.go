@@ -29,6 +29,7 @@ type catalogCall struct {
 	hook      string
 	platform  *pluginrt.PlatformContext
 	args      map[string]any
+	force     bool
 }
 
 func (f *catalogFakePlugins) List() []pluginrt.Plugin { return f.manifests }
@@ -55,10 +56,26 @@ func (f *catalogFakePlugins) CallForAccount(ctx context.Context, pluginID, accou
 		pluginID: pluginID, accountID: accountID, hook: hook,
 		platform: cc.Platform, args: m,
 	})
-	if hook != "models" {
+	if hook != "catalogRefresh" {
 		return nil, fmt.Errorf("unexpected hook %q", hook)
 	}
 	return f.replies[pluginID], nil
+}
+
+func (f *catalogFakePlugins) HasHookPath(id, hook string) bool {
+	return hook == "catalogRefresh"
+}
+
+func (f *catalogFakePlugins) CallMulti(ctx context.Context, pluginID, accountID, hook string, args ...any) (json.RawMessage, error) {
+	var m map[string]any
+	if len(args) > 0 {
+		m, _ = args[0].(map[string]any)
+	}
+	raw, err := f.CallForAccount(ctx, pluginID, accountID, hook, m)
+	if opts, ok := args[1].(map[string]any); ok && len(f.calls) > 0 {
+		f.calls[len(f.calls)-1].force = opts["force"] == true
+	}
+	return raw, err
 }
 
 // TestManifestTopLevelLabelDrivesDisplayLabelAndListPlugins pins that the
@@ -217,13 +234,12 @@ func TestMultiPlatformKindLabelsUsePluginTopLevelLabel(t *testing.T) {
 	}
 }
 
-// TestPluginModelsBillingPassthroughAndNoAccountCatalog pins that plugin
-// models() credits are published together with billing (and billing.credits
-// with top-level credits), that an enabled plugin-kind platform publishes its
-// models() catalog with zero accounts on ListModels, ListUpstreams and
-// catalogModelCountForPlatform, while an ordinary open platform without an
-// enabled account still publishes nothing.
-func TestPluginModelsBillingPassthroughAndNoAccountCatalog(t *testing.T) {
+// TestPluginCatalogRefreshHostCacheBillingAndNoAccountCatalog pins that one
+// catalogRefresh hook fills the host memory catalogue with full CatalogModel
+// facts (credits, billing, maxOutput, reasoning), that the read faces see it
+// with zero accounts, that platform.models is untouched, and that an ordinary
+// open platform without an enabled account still publishes nothing
+func TestPluginCatalogRefreshHostCacheBillingAndNoAccountCatalog(t *testing.T) {
 	st, err := store.Open(t.TempDir())
 	if err != nil {
 		t.Fatalf("open store: %v", err)
@@ -260,13 +276,14 @@ func TestPluginModelsBillingPassthroughAndNoAccountCatalog(t *testing.T) {
 		}},
 		replies: map[string]json.RawMessage{
 			"workbuddy": json.RawMessage(`[
-				{"id":"m-credits","displayName":"Credits","credits":0.75},
-				{"id":"m-billing","displayName":"Billing","billing":{"mode":"multiplier","credits":1.25}},
-				{"id":"m-token","displayName":"Token","credits":2,"billing":{"mode":"token","inputPerMillion":1,"outputPerMillion":2}}
+				{"id":"m-credits","displayName":"Credits","credits":0.75,"contextWindow":200000,"maxOutputTokens":32768,"reasoning":true,"toolCall":true,"effortOptions":["off","high"],"modalitiesInput":["text"],"modalitiesOutput":["text"]},
+				{"id":"m-billing","displayName":"Billing","billing":{"mode":"multiplier","credits":1.25},"maxOutputTokens":16384,"reasoning":false},
+				{"id":"m-token","displayName":"Token","credits":2,"billing":{"mode":"token","inputPerMillion":1,"outputPerMillion":2},"maxOutputTokens":8192,"reasoning":true}
 			]`),
 		},
 	}
 	svc := &service{deps: Server{Token: "test", Providers: st, Plugins: fake}}
+	svc.RefreshStaleCatalogs(ctx)
 
 	modelsResp, err := svc.ListModels(ctx, connect.NewRequest(&adminv1.ListModelsRequest{UpstreamId: "wb-row"}))
 	if err != nil {
@@ -281,10 +298,13 @@ func TestPluginModelsBillingPassthroughAndNoAccountCatalog(t *testing.T) {
 		credits float64
 		mode    string
 		bcred   *float64
+		maxOut  int32
+		reason  bool
+		context int32
 	}{
-		{"m-credits", 0.75, "multiplier", floatPtr(0.75)},
-		{"m-billing", 1.25, "multiplier", floatPtr(1.25)},
-		{"m-token", 2, "token", nil},
+		{"m-credits", 0.75, "multiplier", floatPtr(0.75), 32768, true, 200000},
+		{"m-billing", 1.25, "multiplier", floatPtr(1.25), 16384, false, 0},
+		{"m-token", 2, "token", nil, 8192, true, 0},
 	} {
 		cm := findCatalogModel(t, models, tc.id)
 		if cm.Credits == nil || cm.GetCredits() != tc.credits {
@@ -301,23 +321,37 @@ func TestPluginModelsBillingPassthroughAndNoAccountCatalog(t *testing.T) {
 		} else if b.Credits == nil || b.GetCredits() != *tc.bcred {
 			t.Fatalf("%s billing.credits = %v, want %v", tc.id, b.Credits, *tc.bcred)
 		}
+		if cm.GetMaxOutputTokens() != tc.maxOut {
+			t.Fatalf("%s maxOutputTokens = %d, want %d", tc.id, cm.GetMaxOutputTokens(), tc.maxOut)
+		}
+		if cm.GetReasoning() != tc.reason {
+			t.Fatalf("%s reasoning = %v, want %v", tc.id, cm.GetReasoning(), tc.reason)
+		}
+		if cm.GetContextWindow() != tc.context {
+			t.Fatalf("%s contextWindow = %d, want %d", tc.id, cm.GetContextWindow(), tc.context)
+		}
 	}
 
-	// The hook must have been called for the no-account plugin row with the
-	// platform row's identity and an empty account id.
-	if len(fake.calls) == 0 {
-		t.Fatal("plugin models hook never called for no-account plugin platform")
+	// Refresh called catalogRefresh exactly once with an empty accountRef
+	// and the platform row's identity; platform.models stays untouched
+	if len(fake.calls) != 1 {
+		t.Fatalf("catalogRefresh calls = %+v, want exactly 1", fake.calls)
 	}
-	last := fake.calls[len(fake.calls)-1]
-	if last.pluginID != "workbuddy" || last.accountID != "" || last.hook != "models" {
-		t.Fatalf("models call = %+v, want workbuddy/\"\"/models", last)
+	last := fake.calls[0]
+	if last.pluginID != "workbuddy" || last.accountID != "" || last.hook != "catalogRefresh" || !last.force {
+		t.Fatalf("catalogRefresh call = %+v, want workbuddy/\"\"/catalogRefresh/force=true", last)
 	}
 	if last.platform == nil || last.platform.PlatformID != "wb-row" || last.platform.Kind != "workbuddy" ||
 		last.platform.Label != "WorkBuddy" || !last.platform.Enabled {
-		t.Fatalf("models call platform context = %+v, want wb-row/workbuddy/WorkBuddy/enabled", last.platform)
+		t.Fatalf("catalogRefresh platform context = %+v, want wb-row/workbuddy/WorkBuddy/enabled", last.platform)
 	}
-	if last.args["platform"] != "wb-row" || last.args["kind"] != "workbuddy" {
-		t.Fatalf("models hook args = %v, want wb-row/workbuddy", last.args)
+	entry, ok := svc.hostCatalogOf("wb-row")
+	if !ok || entry.fetchedAt <= 0 || len(entry.models) != 3 {
+		t.Fatalf("host catalogue cache = %+v ok=%v, want 3 models with fetchedAt", entry, ok)
+	}
+	stored, _, err := st.GetPlatformFull(ctx, "wb-row")
+	if err != nil || stored.Models != emptyModelsJSON() {
+		t.Fatalf("plugin refresh wrote platform.models = %q err=%v, want untouched []", stored.Models, err)
 	}
 
 	upResp, err := svc.ListUpstreams(ctx, connect.NewRequest(&adminv1.ListUpstreamsRequest{}))
@@ -369,7 +403,7 @@ func TestPluginModelsBillingPassthroughAndNoAccountCatalog(t *testing.T) {
 
 // TestCatalogGroupsOfPluginPlatformWithAccount still uses the account row when
 // one exists, so the no-account synthetic path does not displace account-bound
-// plugin catalog calls.
+// plugin catalogRefresh calls.
 func TestCatalogGroupsOfPluginPlatformWithAccount(t *testing.T) {
 	st, err := store.Open(t.TempDir())
 	if err != nil {
@@ -407,6 +441,7 @@ func TestCatalogGroupsOfPluginPlatformWithAccount(t *testing.T) {
 		},
 	}
 	svc := &service{deps: Server{Token: "test", Providers: st, Plugins: fake}}
+	svc.RefreshStaleCatalogs(ctx)
 	groups, err := svc.catalogGroupsOf(ctx, st)
 	if err != nil {
 		t.Fatalf("catalogGroupsOf: %v", err)
@@ -414,7 +449,7 @@ func TestCatalogGroupsOfPluginPlatformWithAccount(t *testing.T) {
 	if len(groups["wb-with-acct"]) != 1 {
 		t.Fatalf("catalogGroupsOf wb-with-acct = %v, want 1 model", groups["wb-with-acct"])
 	}
-	if len(fake.calls) != 1 || fake.calls[0].accountID != "wb-acct" {
-		t.Fatalf("models calls = %+v, want one account-bound call for wb-acct", fake.calls)
+	if len(fake.calls) != 1 || fake.calls[0].accountID != "wb-acct" || fake.calls[0].hook != "catalogRefresh" {
+		t.Fatalf("catalogRefresh calls = %+v, want one account-bound call for wb-acct", fake.calls)
 	}
 }

@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -13,18 +14,19 @@ import (
 	"agentfacade/internal/store"
 )
 
-// aggFakePlugins stands in for the plugin host on the models hook: each
-// manifest id answers its own canned models() reply, the way a real
-// plugin-kind platform publishes its catalog with an empty platform row.
+// aggFakePlugins stands in for the plugin host on the catalogRefresh hook:
+// each manifest id answers its own canned CatalogModel array, which the host
+// stores in its in-memory catalogue on refresh
 type aggFakePlugins struct {
-	manifests []pluginrt.Plugin
-	replies   map[string]json.RawMessage
+	manifests    []pluginrt.Plugin
+	replies      map[string]json.RawMessage
+	refreshCount int
 }
 
 func (f *aggFakePlugins) List() []pluginrt.Plugin { return f.manifests }
 
 func (f *aggFakePlugins) CapabilitiesOf(id string) []pluginrt.Capability {
-	return []pluginrt.Capability{pluginrt.CapModels}
+	return nil
 }
 
 func (f *aggFakePlugins) PluginStateOf(id string) (pluginrt.State, bool) {
@@ -35,13 +37,22 @@ func (f *aggFakePlugins) SetPluginEnabled(ctx context.Context, id string, enable
 	return nil
 }
 
+func (f *aggFakePlugins) HasHookPath(id, hook string) bool {
+	return hook == "catalogRefresh"
+}
+
 func (f *aggFakePlugins) CallForAccount(
 	ctx context.Context, pluginID, accountID, hook string, args any,
 ) (json.RawMessage, error) {
-	if hook != "models" {
-		return nil, nil
+	if hook != "catalogRefresh" {
+		return nil, fmt.Errorf("unexpected hook %q", hook)
 	}
 	return f.replies[pluginID], nil
+}
+
+func (f *aggFakePlugins) CallMulti(ctx context.Context, pluginID, accountID, hook string, args ...any) (json.RawMessage, error) {
+	f.refreshCount++
+	return f.CallForAccount(ctx, pluginID, accountID, hook, nil)
 }
 
 func seedAggPlatform(t *testing.T, st *store.Store, ctx context.Context, route, kind, models, acctID string, acctEnabled bool) {
@@ -124,6 +135,7 @@ func TestAggregateCatalogPluginKindToolCall(t *testing.T) {
 		},
 	}
 	svc := &service{deps: Server{Token: "test", Providers: st, Plugins: plugins}}
+	svc.RefreshStaleCatalogs(ctx)
 
 	entries := svc.ListAggregateCatalog(ctx)
 	byID := map[string]AggregateCatalogEntry{}

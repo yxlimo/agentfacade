@@ -1509,7 +1509,7 @@ func (p *Pipe) pluginManifest(pluginID string) *pluginrt.Manifest {
 // frame: plain JSON data per pluginrt's contract. model/input/
 // stream/tools/accountRef are the fixed keys; the rest rides along
 // for plugins that need it.
-func pluginRequestJSON(req *ir.Request, clientDialect, upstreamDialect dialect.Dialect, pluginID, accountRef string) ([]byte, error) {
+func pluginRequestJSON(ctx context.Context, req *ir.Request, clientDialect, upstreamDialect dialect.Dialect, pluginID, accountRef string, resolver HostCatalogModel) ([]byte, error) {
 	payload := map[string]any{
 		"model":           req.Model,
 		"input":           req.Messages,
@@ -1522,6 +1522,15 @@ func pluginRequestJSON(req *ir.Request, clientDialect, upstreamDialect dialect.D
 		"maxTokens":       req.MaxTokens,
 		"clientDialect":   string(clientDialect),
 		"upstreamDialect": string(upstreamDialect),
+	}
+	if resolver != nil {
+		raw, maxOutput := resolver(ctx, pluginID, accountRef, req.Model)
+		if len(raw) > 0 {
+			payload["catalogModel"] = raw
+		}
+		if maxOutput != nil {
+			payload["catalogMaxOutput"] = *maxOutput
+		}
 	}
 	// messages is the chat-normalized wire shape for plugins whose forward
 	// builders expect messages/tools rather than the IR input cell (minimax,
@@ -1708,7 +1717,7 @@ func (p *Pipe) ForwardViaPlugin(ctx context.Context, clientDialect dialect.Diale
 		req = spliceSearchResult(req, synth)
 		events = append(events, synth)
 	}
-	reqJSON, err := pluginRequestJSON(req, clientDialect, up.Dialect, pluginID, accountRef)
+	reqJSON, err := pluginRequestJSON(ctx, req, clientDialect, up.Dialect, pluginID, accountRef, p.CatalogModel)
 	if err != nil {
 		return 0, nil, diags, err
 	}
@@ -1791,7 +1800,7 @@ func (p *Pipe) ForwardStreamViaPlugin(ctx context.Context, clientDialect dialect
 		synth = &ev
 		req = spliceSearchResult(req, ev)
 	}
-	reqJSON, err := pluginRequestJSON(req, clientDialect, up.Dialect, pluginID, accountRef)
+	reqJSON, err := pluginRequestJSON(ctx, req, clientDialect, up.Dialect, pluginID, accountRef, p.CatalogModel)
 	if err != nil {
 		return 0, diags, err
 	}

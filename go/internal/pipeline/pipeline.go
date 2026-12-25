@@ -43,15 +43,15 @@
 package pipeline
 
 import (
+	"agentfacade/internal/dialect"
+	"agentfacade/internal/ir"
+	"agentfacade/internal/toolsearch"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
-
-	"agentfacade/internal/dialect"
-	"agentfacade/internal/ir"
-	"agentfacade/internal/toolsearch"
 )
 
 // Upstream is one concrete forwarding target: where to POST, in which
@@ -124,7 +124,14 @@ type Pipe struct {
 	// smoke/e2e placeholder; a real vendor adapter replaces it when
 	// the vendor choice lands.
 	Search toolsearch.Searcher
+	// CatalogModel, when set, resolves the host-owned catalogue entry for the
+	// model a plugin forward sends, so the plugin does not need its own memory
+	CatalogModel HostCatalogModel
 }
+
+// HostCatalogModel returns the full CatalogModel JSON and maxOutputTokens
+// for one plugin forward request
+type HostCatalogModel func(ctx context.Context, pluginID, accountRef, model string) (json.RawMessage, *int64)
 
 // UpstreamError is a non-2xx upstream reply, carried verbatim: the status
 // and the raw body both survive into the error chain (errors.As recovers
