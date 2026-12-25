@@ -15,6 +15,8 @@ import {
   expectSamePage,
   expectActionColumnCentered,
   upstreamById,
+  platformExists,
+  publishedModel,
   listUpstreams,
   markPage,
   openPlatforms,
@@ -69,7 +71,8 @@ test('平台页：新库不自动建模拟客户端；按目录建出 qoder 后�
     const row = rowOf(screen, 'Qoder（全球区）');
     await expect(row).toBeVisible();
     await expect(row).toContainText('qoder');
-    await expect(row).toContainText('0 个模型');
+    // 插件 kind 平台即使还没有账号，也发布插件 models() 的目录（13 条），不再是 0 个模型。
+    await expect(row).toContainText('13 个模型');
     // 模拟客户端的地址与额度归代码，面板不摆这几格 —— 摆出来等于让人以为能填。
     await expect(row).not.toContainText('额度插件');
     await expect(row).not.toContainText('地址');
@@ -255,6 +258,8 @@ test('删开放平台：确认框说清会连账号凭据一起清掉，删完�
   // 文案要说清删的是「连名下账号与凭据一起」、且回不来。
   await expect(confirm.getByText('一并清除', { exact: false })).toBeVisible();
   await expect(confirm.getByText('不可恢复', { exact: false })).toBeVisible();
+  // 没有主路由模型引用时，不该凭空列一段引用清单。
+  await expect(confirm.getByText('以下主路由模型配置了该平台')).toHaveCount(0);
 
   await confirm.getByRole('button', { name: '删除' }).click();
   await expect(confirm).toBeHidden();
@@ -267,6 +272,82 @@ test('删开放平台：确认框说清会连账号凭据一起清掉，删完�
   expect((await listUpstreams()).map((item) => item.id)).not.toContain('e2e-delete');
 });
 
+/**
+ * 删平台与引用它的主路由模型：弹框把模型列出来让人知道哪些路由会变成「平台已停用」，
+ * 但确认只发 DeletePlatform —— 主路由模型归用户自己处置，不跟着一起删。
+ */
+test('删开放平台：确认框列出引用它的主路由模型但不说一并删除，确认后只删平台、模型仍在', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  const platform = 'e2e-delete-ref';
+  const label = 'E2E 删引用站';
+  const modelId = 'e2e-delete-ref-model';
+  const displayName = 'E2E 引用模型';
+  await dropPlatform(platform).catch(() => {});
+  await adminRpc('DeletePublishedModel', { id: modelId }).catch(() => {});
+  await seedOpenPlatform(platform, label);
+  await addAccount(platform, '引用站探针');
+  await adminRpc('SavePublishedModel', {
+    model: {
+      id: modelId,
+      displayName,
+      enabled: true,
+      strategy: 'single',
+      targets: [
+        { groupName: platform, upstreamModel: 'fake-model-a', weight: 1, enabled: true },
+      ],
+    },
+  });
+
+  try {
+    await app.open();
+    await openPlatforms(screen, browser);
+    await expect(rowOf(screen, label)).toBeVisible();
+
+    // 记下页面发出的 admin RPC 方法名：确认按钮只该发 DeletePlatform，
+    // 不该夹着一条 DeletePublishedModel。
+    await browser.evaluate(`(() => {
+      const original = window.fetch.bind(window);
+      window.__deleteRpcs = [];
+      window.fetch = async (input, init) => {
+        const url = typeof input === 'string' ? input : String((input && input.url) || '');
+        const parts = new URL(url, location.origin).pathname.split('/');
+        const method = parts[parts.length - 1];
+        if (method) window.__deleteRpcs.push(method);
+        return original(input, init);
+      };
+    })()`);
+
+    await markPage(browser);
+    await rowOf(screen, label).getByRole('button', { name: '删除' }).click();
+    const confirm = screen.getByRole('alertdialog');
+    await expect(confirm).toBeVisible();
+    await expect(confirm.getByText('以下主路由模型配置了该平台')).toBeVisible();
+    await expect(confirm).toContainText(modelId);
+    await expect(confirm).toContainText(displayName);
+    await expect(confirm).not.toContainText('将一并删除');
+
+    await confirm.getByRole('button', { name: '删除' }).click();
+    await expect(confirm).toBeHidden();
+    await expect(rowOf(screen, label)).toHaveCount(0);
+    await expectSamePage(browser);
+
+    const rpcs = await browser.evaluate<string[]>('window.__deleteRpcs || []');
+    expect(rpcs).toContain('DeletePlatform');
+    expect(rpcs).not.toContain('DeletePublishedModel');
+
+    // 服务端那边也真是这个结果：平台没了，模型与指向它的目标都还在。
+    expect(await platformExists(platform)).toBe(false);
+    const survived = await publishedModel(modelId);
+    expect(survived).toBeDefined();
+    expect(survived?.targets.some((t) => t.groupName === platform)).toBe(true);
+  } finally {
+    await adminRpc('DeletePublishedModel', { id: modelId }).catch(() => {});
+    await dropPlatform(platform).catch(() => {});
+  }
+});
 /**
  * 编辑改路由地址能保存（报障钉子）：编辑弹窗的「路由地址」是可改的格子、
  * 下方提示「请求的地址，修改后旧地址失效。」。改名提交时 UpdatePlatform 的

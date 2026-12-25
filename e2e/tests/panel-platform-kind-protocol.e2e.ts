@@ -329,16 +329,16 @@ test('ListPlatformKinds：api 恒在；启用合成插件后两个 platforms[] k
     }
 
     // 启用：manifest 的 mcps[]/webProviders[] 多条目不能让宿主拒收整个插件，
-    // 两个 platforms[] 条目各自成为一条 kind（label/defaultBaseUrl 照条目）。
+    // 两个 platforms[] 条目各自成为一条 kind；label 统一取 manifest 顶层 label，defaultBaseUrl 照条目。
     await adminRpc('SetPluginState', { pluginId: PLUGIN_ID, state: 'PLUGIN_STATE_ACTIVE' });
     const onKinds = await listPlatformKinds();
     const alpha = onKinds.find((k) => k.kind === PROBE_KIND_ALPHA);
     const beta = onKinds.find((k) => k.kind === PROBE_KIND_BETA);
     expect(alpha?.category).toBe('plugin');
-    expect(alpha?.label).toBe('E2E 探针甲平台');
+    expect(alpha?.label).toBe('E2E 多平台探针');
     expect(alpha?.defaultBaseUrl).toBe('https://e2e-probe-alpha.example.com/v1');
     expect(beta?.category).toBe('plugin');
-    expect(beta?.label).toBe('E2E 探针乙平台');
+    expect(beta?.label).toBe('E2E 多平台探针');
     expect(beta?.defaultBaseUrl).toBe('https://e2e-probe-beta.example.com/v1');
 
     // 用两个插件 kind 各建一行：route_address 互不相同，字段与 plugin_id 绑定正确。

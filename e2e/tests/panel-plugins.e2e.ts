@@ -15,8 +15,17 @@ import { expect } from 'e2e';
 import { test } from '@e2e-dev/web';
 import type { Browser } from '@e2e-dev/web';
 import type { Screen } from 'e2e';
-import { dropPlatform, ensurePlatform, openPlatforms, QINIU_BASE_URL, seedPlatform } from './panel.ts';
-
+import {
+  adminRpc,
+  dropPlatform,
+  ensurePlatform,
+  openPlatforms,
+  QINIU_BASE_URL,
+  seedPlatform,
+  setPluginState,
+  upstreamById,
+} from './panel.ts';
+import { rowOf } from './panel-model-dialog.ts';
 /** 进「平台」页。 */
 
 test('缺 forward 的平台行不再出徽章；只缺 quota 之类的不出徽章', async ({
@@ -56,5 +65,70 @@ test('缺 forward 的平台行不再出徽章；只缺 quota 之类的不出徽�
     await expect(qoderRow).not.toContainText('插件加载失败');
   } finally {
     await dropPlatform('qiniu').catch(() => {});
+  }
+});
+
+test('插件 manifest 顶层 label：插件列表、新增平台类型下拉与缺省名字都用 WorkBuddy', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  const newPlatform = 'e2e-wb-default-label';
+  await dropPlatform(newPlatform).catch(() => {});
+  await setPluginState('workbuddy', 'PLUGIN_STATE_ACTIVE');
+  // 不填 label 建插件平台：服务端回退到 manifest 顶层 label（面板的名字格本身必填，
+  // 这里用 admin RPC 铺这一单，验的是服务端缺省与面板回显）。
+  await adminRpc('AddPlatform', { id: newPlatform, kind: 'workbuddy' });
+
+  try {
+    await app.open();
+    await openPlatforms(screen, browser);
+
+    // 平台行回显的就是顶层 label，服务端存的也是它。
+    const createdRow = rowOf(screen, newPlatform);
+    await expect(createdRow).toBeVisible();
+    await expect(createdRow).toContainText('WorkBuddy');
+    expect((await upstreamById(newPlatform))?.label).toBe('WorkBuddy');
+
+    // 插件列表：顶层 label 是 WorkBuddy，不再是首条平台行的「WorkBuddy（中国区）」。
+    await screen.getByRole('link', { name: '插件列表' }).click();
+    await expect(screen.getByRole('heading', { name: '插件列表' })).toBeVisible();
+    await expect(
+      screen.getByRole('listitem', { name: '插件 WorkBuddy', exact: true }),
+    ).toBeVisible();
+    await expect(
+      screen.getByRole('listitem', { name: '插件 WorkBuddy（中国区）', exact: true }),
+    ).toHaveCount(0);
+
+    // 新增平台类型下拉：workbuddy 与 workbuddy-ai 两条插件 kind 都顶着 WorkBuddy。
+    await screen.getByRole('link', { name: '平台' }).click();
+    await expect(screen.getByRole('heading', { name: '平台' })).toBeVisible();
+    await screen.getByRole('button', { name: '新增平台' }).click();
+    const dialog = screen.getByRole('dialog', { name: '新增平台' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('combobox', { name: '类型' }).click();
+    const options = screen.getByRole('option', { name: 'WorkBuddy', exact: true });
+    await expect(options).toHaveCount(2);
+    await expect(
+      screen.getByRole('option', { name: 'WorkBuddy（中国区）', exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      screen.getByRole('option', { name: 'WorkBuddy（国际区）', exact: true }),
+    ).toHaveCount(0);
+
+    // 两条同名选项确实分别是 workbuddy 与 workbuddy-ai，且选中后名字自动带 WorkBuddy。
+    for (const [index, kind] of ['workbuddy', 'workbuddy-ai'].entries()) {
+      await (await options.all())[index]?.click();
+      await expect(dialog.getByText(kind, { exact: true })).toBeVisible();
+      await expect(dialog.getByLabel('名字')).toHaveValue('WorkBuddy');
+      await dialog.getByRole('combobox', { name: '类型' }).click();
+    }
+    await browser.keyboard.press('Escape');
+    await expect(screen.getByRole('option', { name: 'WorkBuddy', exact: true })).toHaveCount(0);
+    await dialog.getByRole('button', { name: '取消' }).click();
+    await expect(dialog).toBeHidden();
+  } finally {
+    await setPluginState('workbuddy', 'PLUGIN_STATE_OFF').catch(() => {});
+    await dropPlatform(newPlatform).catch(() => {});
   }
 });

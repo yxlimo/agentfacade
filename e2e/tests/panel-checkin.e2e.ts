@@ -24,7 +24,7 @@ import {
 } from './panel.ts';
 import { startPanelUpstream, workbuddyCheckinControl } from './panel-upstream.ts';
 
-const WORKBUDDY_PLUGIN_LABEL = 'WorkBuddy（中国区）';
+const WORKBUDDY_PLUGIN_LABEL = 'WorkBuddy';
 
 /** 插件列表页上 WorkBuddy 插件行。 */
 function pluginRow(screen: Screen): Locator {
