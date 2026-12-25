@@ -150,9 +150,12 @@ export function platformKindHint(list: PlatformKindList): string | null {
 /**
  * 这一行摆不摆刷新模型目录按钮。
  *
- * 判据只有一个：这个平台是不是开放平台（服务端给的 `is_open_platform` 那一格）。
- * 开放平台的目录从上游拉取；插件注册平台的目录由插件提供，不显示该按钮。
+ * 判据只有一个：服务端的 `manualRefreshDisabled`。开放平台与插件平台的目录
+ * 都由宿主刷新；这一格为 true（插件 manifest 声明禁止手动刷新，或宿主标记
+ * 不可手动刷新）时不摆按钮。
  */
-export function refreshModelsControl(isOpenPlatform: boolean): boolean {
-  return isOpenPlatform === true
+export function refreshModelsControl(upstream: {
+  manualRefreshDisabled: boolean
+}): boolean {
+  return upstream.manualRefreshDisabled !== true
 }

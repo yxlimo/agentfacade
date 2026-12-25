@@ -1609,9 +1609,10 @@ describe('建平台时能选类型', () => {
   })
 })
 
-describe('刷新模型目录按钮看是不是开放平台', () => {
-  it('开放平台都摆：不管什么 kind、不管有没有账号', async () => {
-    // 目录归谁由平台的族决定：方言族（开放平台）一律从上游拉，所以按钮都摆。
+describe('刷新模型目录按钮看 manualRefreshDisabled', () => {
+  it('开放平台和普通插件平台都摆，禁止手动刷新的不摆', async () => {
+    // 目录由宿主刷新，插件平台与开放平台都摆这个按钮；只有服务端这一格
+    // 为 true 的行不摆（不是禁用，是不渲染）。
     const client = clientWith([
       openPlatform({
         id: 'qiniu',
@@ -1623,8 +1624,13 @@ describe('刷新模型目录按钮看是不是开放平台', () => {
         kind: 'openai',
         label: '自建中转',
       }),
-      // 模拟客户端：目录归代码，不摆按钮。
+      // 普通插件平台：宿主接管刷新，也摆这个按钮。
       template({ id: 'minimax', label: 'MiniMax Code' }),
+      template({
+        id: 'no-refresh',
+        label: '禁止刷新的平台',
+        manualRefreshDisabled: true,
+      }),
     ])
 
     renderWithClient({ client, children: <UpstreamsPage /> })
@@ -1643,7 +1649,12 @@ describe('刷新模型目录按钮看是不是开放平台', () => {
       })
     ).toBeInTheDocument()
     expect(
-      within(rowOf('MiniMax Code')).queryByRole('button', {
+      within(rowOf('MiniMax Code')).getByRole('button', {
+        name: '刷新模型目录',
+      })
+    ).toBeInTheDocument()
+    expect(
+      within(rowOf('禁止刷新的平台')).queryByRole('button', {
         name: '刷新模型目录',
       })
     ).not.toBeInTheDocument()

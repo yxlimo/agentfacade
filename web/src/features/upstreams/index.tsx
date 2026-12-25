@@ -56,7 +56,10 @@ import {
   useRefreshPlatformModels,
   useUpdatePlatform,
 } from '@/features/open-platforms/api'
-import { platformKindsFrom } from '@/features/open-platforms/platform-kinds'
+import {
+  platformKindsFrom,
+  refreshModelsControl,
+} from '@/features/open-platforms/platform-kinds'
 import { DeletePlatformButton } from '@/features/open-platforms/platform-delete'
 import { OpenPlatformFacts } from '@/features/open-platforms/platform-facts'
 import {
@@ -270,7 +273,7 @@ export function UpstreamsPage() {
     setAdding(upstream)
   }
 
-  /** 拉一次这个开放平台的模型目录：成功不另说一句，失败由 API 层弹框报错。 */
+  /** 拉一次这个平台的模型目录：成功不另说一句，失败由 API 层弹框报错。 */
   const refreshCatalog = (upstream: Upstream) => {
     refreshModels.mutate({ platformId: upstream.id })
   }
@@ -335,9 +338,9 @@ export function UpstreamsPage() {
               <TableBody>
                 {list.map((upstream) => {
                   const isExpanded = expandedRows.isExpanded(upstream.id)
-                  // 刷新模型目录摆不摆：开放平台（非 dialect 播种行）目录从上游拉；
-                  const isOpenPlatform = !platformPluginFacts(upstream, allPlugins)
-                    .pluginPlatform
+                  // 刷新模型目录摆不摆：只看服务端这一格，插件声明禁止或宿主标记
+                  // 不可手动刷新时不摆（见 refreshModelsControl）。
+                  const showRefreshModels = refreshModelsControl(upstream)
                   return (
                     <ExpandableRow
                       key={upstream.id}
@@ -389,8 +392,8 @@ export function UpstreamsPage() {
                           </div>
                         </TableCell>
                         {/* 模型信息单独一列：第一行模型数、第二行更新时间，点这一块
-                            打开自定义模型弹窗。刷新目录只给开放平台（插件平台的目录
-                            归代码）。 */}
+                            打开自定义模型弹窗。刷新目录由宿主接管，开放平台与插件
+                            平台都可刷新，只有 manualRefreshDisabled 时不摆。 */}
                         <TableCell className='min-w-40 whitespace-normal'>
                           <div className='grid gap-0.5'>
                             <div className='flex items-center gap-1'>
@@ -400,7 +403,7 @@ export function UpstreamsPage() {
                               >
                                 <OpenPlatformFacts upstream={upstream} />
                               </PlatformModelsButton>
-                              {isOpenPlatform ? (
+                              {showRefreshModels ? (
                                 <Button
                                   variant='ghost'
                                   size='icon-sm'

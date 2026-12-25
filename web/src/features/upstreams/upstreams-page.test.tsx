@@ -45,7 +45,7 @@ vi.mock('sonner', () => ({
   Toaster: () => null,
 }))
 
-/** 一个插件注册的平台：表里有行，地址与目录由插件提供。 */
+/** 一个插件注册的平台：表里有行，地址由插件提供，目录由宿主刷新。 */
 function platform(
   overrides: Partial<MessageInitShape<typeof UpstreamSchema>> = {}
 ) {
@@ -59,7 +59,7 @@ function platform(
     policies: [ProviderPolicy.SINGLE],
     accountCount: 1,
     hasEnabledAccount: true,
-    // 播种出来的平台行归 dialect 插件：plugin_ids 非空，能改能删，目录归插件。
+    // 播种出来的平台行归 dialect 插件：plugin_ids 非空，能改能删；目录由宿主刷新，除非 manualRefreshDisabled。
     pluginIds: ['minimax'],
     pluginRegistered: true,
     accounts: [
@@ -91,7 +91,7 @@ function openPlatform(
     hasEnabledAccount: false,
     baseUrl: 'https://api.example.com/v1',
     pluginIds: [],
-    // 开放平台的目录归上游：卡片上有「刷新模型目录」。能改能删。
+    // 开放平台与插件平台都可刷新：这一格为 false 时卡片上有「刷新模型目录」。
     accounts: [],
   }
   return create(UpstreamSchema, Object.assign(base, overrides))
@@ -123,9 +123,9 @@ function codeOnly(
  * 建平台时能选的类型（服务端登记的那一张）：
  *
  *   开放平台（openai）         从上游拉目录
- *   模拟客户端（minimax）      不拉（目录归代码）
+ *   模拟客户端（minimax）      插件平台，同样可刷新
  *
- * 两族都得在：卡片上摆不摆「刷新模型目录」看的就是这一类拉不拉。
+ * 两族都得在：刷新按钮不再看这一类，只看 manualRefreshDisabled。
  */
 function platformKinds() {
   return [
@@ -865,7 +865,7 @@ describe('平台的编辑与删除入口', () => {
     window.history.replaceState(null, '', '/')
   })
 
-  it('模拟客户端平台：能改能删，没有刷新模型目录，也没有地址与额度插件', async () => {
+  it('模拟客户端平台：能改能删，有刷新模型目录，也没有地址与额度插件', async () => {
     const client = clientWith([platform()])
 
     renderWithClient({ client, children: <UpstreamsPage /> })
@@ -876,10 +876,10 @@ describe('平台的编辑与删除入口', () => {
     // 表里有它这一行，所以能改能删。
     expect(within(row).getByRole('button', { name: '编辑' })).toBeInTheDocument()
     expect(within(row).getByRole('button', { name: '删除' })).toBeInTheDocument()
-    // 目录归代码，不从上游拉：没有刷新那一格。
+    // 目录由宿主刷新：普通插件平台也有刷新那一格。
     expect(
-      within(row).queryByRole('button', { name: '刷新模型目录' })
-    ).not.toBeInTheDocument()
+      within(row).getByRole('button', { name: '刷新模型目录' })
+    ).toBeInTheDocument()
     // 地址与额度插件两格不摆。
     expect(within(row).queryByText(/https?:\/\//)).not.toBeInTheDocument()
     expect(within(row).queryByText(/额度插件/)).not.toBeInTheDocument()
@@ -916,9 +916,9 @@ describe('平台的编辑与删除入口', () => {
     ).toBeInTheDocument()
   })
 
-  it('刷新模型目录只看是不是开放平台：模拟客户端没有，开放平台都有', async () => {
-    // 目录归谁由平台的族决定：方言族（开放平台）一律从上游拉，模拟客户端的目录
-    // 归代码。判据只有「是不是开放平台」这一条。
+  it('刷新模型目录只看 manualRefreshDisabled：插件平台、开放平台都有，禁止手动刷新的没有', async () => {
+    // 目录由宿主刷新，插件平台与开放平台都摆这个按钮；只有服务端这一格
+    // 为 true 的行不摆（不是禁用，是不渲染）。
     const client = clientWith([
       platform({
         id: 'minimax',
@@ -934,6 +934,18 @@ describe('平台的编辑与删除入口', () => {
         id: 'opencode-go',
         kind: 'opencode',
         label: '自建中转',
+      }),
+      platform({
+        id: 'no-refresh-plugin',
+        kind: 'norefresh',
+        label: '禁止刷新的插件平台',
+        manualRefreshDisabled: true,
+      }),
+      openPlatform({
+        id: 'no-refresh-open',
+        kind: 'openai',
+        label: '禁止刷新的开放平台',
+        manualRefreshDisabled: true,
       }),
     ])
 
@@ -951,9 +963,20 @@ describe('平台的编辑与删除入口', () => {
     expect(
       within(rowOf('七牛')).getByRole('button', { name: '刷新模型目录' })
     ).toBeInTheDocument()
-    // 模拟客户端：目录归代码，没有这个按钮。
+    // 普通插件平台：宿主接管刷新，也有这个按钮。
     expect(
-      within(rowOf('MiniMax Code')).queryByRole('button', {
+      within(rowOf('MiniMax Code')).getByRole('button', {
+        name: '刷新模型目录',
+      })
+    ).toBeInTheDocument()
+    // manualRefreshDisabled：插件平台与开放平台都不渲染这个按钮。
+    expect(
+      within(rowOf('禁止刷新的插件平台')).queryByRole('button', {
+        name: '刷新模型目录',
+      })
+    ).not.toBeInTheDocument()
+    expect(
+      within(rowOf('禁止刷新的开放平台')).queryByRole('button', {
         name: '刷新模型目录',
       })
     ).not.toBeInTheDocument()
