@@ -36,11 +36,14 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  TableExpandedRow,
 } from '@/components/ui/table'
 import { describeErrorText } from '@/lib/errors'
 import { LoginDialog } from '@/features/login/login-dialog'
 import { useAccountLogin } from '@/features/login/use-account-login'
 import { UpstreamStateBadge } from '@/features/upstreams/state-badge'
+import { ExpandableRow, useSingleExpanded } from '@/components/expandable-row'
+import { formatCount, formatDateTime, formatMillis } from '@/lib/format'
 import type { McpServer } from '@/gen/agentfacade/admin/v1/admin_pb'
 import {
   defaultOAuthClientProfile,
@@ -71,6 +74,7 @@ export function McpPage() {
   const deleteServer = useDeleteMcpServer()
   const [dialog, setDialog] = useState<DialogState>(null)
   const [accountsFor, setAccountsFor] = useState<McpServer | null>(null)
+  const expandedRows = useSingleExpanded<string>()
   // OAuth 登录是浏览器授权：弹窗挂在页面这一层，不嵌在账号弹窗里。
   const login = useAccountLogin()
   const loginTarget = login.target
@@ -117,16 +121,19 @@ export function McpPage() {
   const submit = (input: McpServerInput) => {
     if (dialog?.mode === 'edit') {
       const server = dialog.server
-      const next: McpServerInput = server.builtin
-        ? {
-            id: server.id,
-            label: input.label,
-            url: server.url,
-            authMode: server.authMode,
-            ...(input.id !== server.id ? { newId: input.id } : {}),
-            oauthClientProfile: input.oauthClientProfile ?? server.oauthClientProfile ?? defaultOAuthClientProfile,
-          }
-        : input
+      const next: McpServerInput = {
+        id: input.id,
+        label: input.label,
+        // 内置服务器只有名字与 id 能改：地址与认证方式保持原样，其余照表单存。
+        url: server.builtin ? server.url : input.url,
+        authMode: server.builtin ? server.authMode : input.authMode,
+        oauthClientProfile:
+          input.oauthClientProfile ??
+          server.oauthClientProfile ??
+          defaultOAuthClientProfile,
+        primaryId: server.primaryId,
+        ...(input.id !== server.id ? { routeAddress: input.id } : {}),
+      }
       updateServer.mutate(next, { onSuccess: closeDialog })
       return
     }
@@ -175,72 +182,121 @@ export function McpPage() {
                     </TableCell>
                   </TableRow>
                 ) : null}
-                {rows.map((server) => (
-                  <TableRow key={server.id}>
-                    <TableCell className='whitespace-normal'>
-                      <div className='grid gap-0.5'>
-                        <span className='flex items-center gap-1.5 font-medium'>
-                          {server.label || server.id}
-                          {server.builtin ? (
-                            <Badge variant='outline'>{t('mcp.builtinBadge')}</Badge>
-                          ) : null}
-                        </span>
-                        <span className='font-mono text-xs break-all text-muted-foreground'>
-                          {server.id}
-                        </span>
-                      </div>
-                    </TableCell>
-                    <TableCell className='whitespace-normal break-all'>
-                      {server.url}
-                    </TableCell>
-                    <TableCell>{authLabel(server.authMode)}</TableCell>
-                    <TableCell>
-                      <UpstreamStateBadge state={server.state} />
-                    </TableCell>
-                    <TableCell className='font-mono text-xs break-all'>
-                      {server.endpoint || `/mcp/${server.id}`}
-                    </TableCell>
-                    <TableActionCell>
-                      <div className='flex items-center justify-center gap-1'>
-                        <Button
-                          type='button'
-                          size='sm'
-                          variant='ghost'
-                          aria-label={`${t('mcp.accountsButton')} ${server.label || server.id}`}
-                          onClick={() => setAccountsFor(server)}
+                {rows.map((server) => {
+                  const isExpanded = expandedRows.isExpanded(server.id)
+                  return (
+                    <ExpandableRow
+                      key={server.id}
+                      id={`mcp-server-details-${server.id}`}
+                      regionLabel={t('mcp.expandDetails', { id: server.id })}
+                      expanded={isExpanded}
+                      onExpandedChange={(next) =>
+                        expandedRows.setExpanded(next ? server.id : null)
+                      }
+                      trigger={({ triggerProps, chevron }) => (
+                        <TableRow
+                          data-state={isExpanded ? 'selected' : undefined}
+                          className='group cursor-pointer'
+                          onClick={triggerProps.onClick}
                         >
-                          <Users />
-                          {t('mcp.accountsButton')}
-                        </Button>
-                        <Button
-                          size='icon-sm'
-                          variant='ghost'
-                          aria-label={t('mcp.edit')}
-                          title={t('mcp.edit')}
-                          onClick={() => openEdit(server)}
-                        >
-                          <Pencil />
-                        </Button>
-                        <Button
-                          size='icon-sm'
-                          variant='ghost'
-                          aria-label={t('mcp.delete')}
-                          title={
-                            server.builtin
-                              ? t('mcp.builtinUndeletable')
-                              : t('mcp.delete')
-                          }
-                          disabled={deleteServer.isPending || server.builtin}
-                          onClick={() =>
-                            deleteServer.mutate({ id: server.id })
-                          }
-                        >
-                          <Trash2 />
-                        </Button>
-                      </div>
-                    </TableActionCell>
-                  </TableRow>
-                ))}
+                          <TableCell className='whitespace-normal'>
+                            <div className='flex items-start gap-1.5'>
+                              <Button
+                                variant='ghost'
+                                size='icon-sm'
+                                {...triggerProps}
+                                aria-label={t(
+                                  isExpanded
+                                    ? 'mcp.collapseDetails'
+                                    : 'mcp.expandDetails',
+                                  { id: server.id }
+                                )}
+                                onClick={(event) => {
+                                  event.stopPropagation()
+                                  triggerProps.onClick()
+                                }}
+                              >
+                                {chevron}
+                              </Button>
+                              <div className='grid gap-0.5'>
+                                <span className='flex items-center gap-1.5 font-medium'>
+                                  {server.label || server.id}
+                                  {server.builtin ? (
+                                    <Badge variant='outline'>{t('mcp.builtinBadge')}</Badge>
+                                  ) : null}
+                                </span>
+                                <span className='font-mono text-xs break-all text-muted-foreground'>
+                                  {server.id}
+                                </span>
+                              </div>
+                            </div>
+                          </TableCell>
+                          <TableCell className='whitespace-normal break-all'>
+                            {server.url}
+                          </TableCell>
+                          <TableCell>{authLabel(server.authMode)}</TableCell>
+                          <TableCell>
+                            <UpstreamStateBadge state={server.state} />
+                          </TableCell>
+                          <TableCell className='font-mono text-xs break-all'>
+                            {server.endpoint || `/mcp/${server.id}`}
+                          </TableCell>
+                          <TableActionCell>
+                            <div
+                              className='flex items-center justify-center gap-1'
+                              onClick={(event) => event.stopPropagation()}
+                            >
+                              <Button
+                                type='button'
+                                size='sm'
+                                variant='ghost'
+                                aria-label={`${t('mcp.accountsButton')} ${server.label || server.id}`}
+                                onClick={() => setAccountsFor(server)}
+                              >
+                                <Users />
+                                {t('mcp.accountsButton')}
+                              </Button>
+                              <Button
+                                size='icon-sm'
+                                variant='ghost'
+                                aria-label={t('mcp.edit')}
+                                title={t('mcp.edit')}
+                                onClick={() => openEdit(server)}
+                              >
+                                <Pencil />
+                              </Button>
+                              <Button
+                                size='icon-sm'
+                                variant='ghost'
+                                aria-label={t('mcp.delete')}
+                                title={
+                                  server.builtin
+                                    ? t('mcp.builtinUndeletable')
+                                    : t('mcp.delete')
+                                }
+                                disabled={deleteServer.isPending || server.builtin}
+                                onClick={() =>
+                                  deleteServer.mutate({ id: server.id })
+                                }
+                              >
+                                <Trash2 />
+                              </Button>
+                            </div>
+                          </TableActionCell>
+                        </TableRow>
+                      )}
+                      content={({ contentProps }) => (
+                        <TableExpandedRow>
+                          <TableCell colSpan={6} className='p-0'>
+                            <div {...contentProps} className='grid gap-4 p-4'>
+                              <McpServerDetails server={server} authLabel={authLabel} />
+                            </div>
+                          </TableCell>
+                        </TableExpandedRow>
+                      )}
+                    />
+                  )
+                })}
               </TableBody>
             </Table>
         </CardContent>
@@ -290,6 +346,46 @@ export function McpPage() {
     </PageShell>
   )
 }
+/** 一行展开后的详情：服务器已有的字段都在这里摆出来，没值就摆占位横线。 */
+function McpServerDetails({
+  server,
+  authLabel,
+}: {
+  server: McpServer
+  authLabel: (mode: string) => string
+}) {
+  const { t } = useTranslation()
+  const headers =
+    server.headers.length > 0
+      ? server.headers.map((header) => `${header.name}: ${header.value}`).join(', ')
+      : '—'
+  const items: [string, string][] = [
+    [t('mcp.urlLabel'), server.url || '—'],
+    [t('mcp.authModeLabel'), authLabel(server.authMode)],
+    [t('mcp.oauthClientProfileLabel'), server.oauthClientProfile || '—'],
+    [t('mcp.detailTimeout'), formatMillis(server.timeoutMs)],
+    [t('mcp.detailMaxResponseBytes'), formatCount(server.maxResponseBytes)],
+    [t('mcp.detailHeaders'), headers],
+    [
+      t('mcp.detailPluginIds'),
+      server.pluginIds.length > 0 ? server.pluginIds.join(', ') : '—',
+    ],
+    [t('mcp.headerEndpoint'), server.endpoint || `/mcp/${server.id}`],
+    [t('mcp.detailCreatedAt'), formatDateTime(server.createdAt)],
+    [t('mcp.detailUpdatedAt'), formatDateTime(server.updatedAt)],
+  ]
+  return (
+    <dl className='grid gap-x-6 gap-y-3 whitespace-normal sm:grid-cols-2 lg:grid-cols-3'>
+      {items.map(([label, value]) => (
+        <div key={label} className='grid gap-0.5'>
+          <dt className='text-xs text-muted-foreground'>{label}</dt>
+          <dd className='text-sm break-all whitespace-normal'>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
 
 type Draft = {
   id: string
@@ -345,7 +441,7 @@ function McpServerDialog({
     // Refresh the draft when the dialog target changes (add <-> edit or
     // another server); keeping stale values would submit the wrong row.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dialog, server?.id])
+  }, [dialog, server?.id, server?.primaryId])
 
   const patch = (part: Partial<Draft>) =>
     setDraft((prev) => ({ ...prev, ...part }))
@@ -358,9 +454,7 @@ function McpServerDialog({
             {editing ? t('mcp.editTitle') : t('mcp.addTitle')}
           </DialogTitle>
           <DialogDescription>
-            {editing
-              ? t(server?.builtin ? 'mcp.builtinEditHint' : 'mcp.editHint')
-              : t('mcp.addHint')}
+            {editing ? t('mcp.editHint') : t('mcp.addHint')}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -378,24 +472,13 @@ function McpServerDialog({
         >
           <div className='grid gap-2'>
             <Label htmlFor='mcp-server-id'>{t('mcp.idLabel')}</Label>
+            <Label htmlFor='mcp-server-id'>{t('mcp.idLabel')}</Label>
             <Input
               id='mcp-server-id'
               value={draft.id}
-              readOnly={editing && !server?.builtin}
               placeholder={t('mcp.idPlaceholder')}
               onChange={(event) => patch({ id: event.target.value })}
-              aria-describedby={
-                editing && server?.builtin ? 'mcp-server-id-hint' : undefined
-              }
             />
-            {editing && server?.builtin ? (
-              <p
-                id='mcp-server-id-hint'
-                className='text-xs text-muted-foreground'
-              >
-                {t('mcp.renameHint')}
-              </p>
-            ) : null}
           </div>
           <div className='grid gap-2'>
             <Label htmlFor='mcp-server-label'>{t('mcp.labelLabel')}</Label>

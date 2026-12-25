@@ -236,6 +236,8 @@ export function McpAccountsDialog({
               </ul>
             )}
 
+            {/* 已有账号时不再新增：MCP 暂只用一个账号；删光后表单回来。后端多账号口子保留，前端不放开入口。 */}
+            {rows.length === 0 ? (
             <div className='grid gap-3 rounded-md border p-3'>
               <p className='text-sm font-medium'>{t('mcp.accountAddTitle')}</p>
               <div className='grid gap-2'>
@@ -284,8 +286,8 @@ export function McpAccountsDialog({
                 </Button>
               </div>
             </div>
+            ) : null}
           </div>
-
           <DialogFooter>
             <Button type='button' variant='outline' onClick={() => onOpenChange(false)}>
               {t('mcp.close')}

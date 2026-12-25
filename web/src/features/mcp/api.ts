@@ -64,7 +64,10 @@ export type McpServerInput = {
   url: string
   authMode: string
   oauthClientProfile?: string
-  newId?: string
+  /** 编辑时定位行用的数据库主键（McpServer.primaryId）；新增时不带。 */
+  primaryId?: bigint
+  /** 编辑时新的路由地址（服务器 id）；没给或与现值相同 = 不改。 */
+  routeAddress?: string
 }
 
 /** Create one MCP server and refresh the list on the server's answer. */
@@ -101,12 +104,12 @@ export function useUpdateMcpServer() {
   return useMutation({
     mutationFn: async (input: McpServerInput) => {
       const init: MessageInitShape<typeof UpdateMcpServerRequestSchema> = {
-        id: input.id,
         label: input.label,
         url: input.url,
         authMode: input.authMode,
         oauthClientProfile: normalizeOAuthClientProfile(input.oauthClientProfile),
-        ...(input.newId ? { newId: input.newId } : {}),
+        primaryId: input.primaryId ?? 0n,
+        ...(input.routeAddress ? { routeAddress: input.routeAddress } : {}),
       }
       return await client.updateMcpServer(
         create(UpdateMcpServerRequestSchema, init)

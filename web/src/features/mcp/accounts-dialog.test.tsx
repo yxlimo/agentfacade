@@ -51,9 +51,9 @@ describe('MCP accounts dialog', () => {
     toastSuccess.mockClear()
   })
 
-  it('adds, rotates and deletes accounts through the existing account RPCs', async () => {
+  it('空账号时新增第一个账号，新增后已有账号则不再显示新增表单，还能轮换与删除', async () => {
     const user = userEvent.setup()
-    let accounts: Account[] = [accountOf({ id: 'acc-1', alias: '工作账号' })]
+    let accounts: Account[] = []
     const add = vi.fn(
       async (input: MessageInitShape<typeof AddAccountRequestSchema>) => {
         const row = accountOf({
@@ -101,15 +101,14 @@ describe('MCP accounts dialog', () => {
     await user.click(within(githubRow).getByRole('button', { name: '账号 GitHub' }))
 
     expect(await screen.findByRole('heading', { name: 'MCP 账号' })).toBeInTheDocument()
-    expect(await screen.findByText('工作账号')).toBeInTheDocument()
-
-    await user.type(screen.getByLabelText('账号别名'), '备用')
+    // 还没有账号：新增表单在
+    await user.type(screen.getByLabelText('账号别名'), '第一账号')
     await user.type(screen.getByLabelText('API Key'), 'sk-new-secret')
     await user.click(screen.getByRole('button', { name: '新增账号' }))
 
     await waitFor(() =>
       expect(add).toHaveBeenCalledWith(
-        expect.objectContaining({ platform: 'github', alias: '备用' })
+        expect.objectContaining({ platform: 'github', alias: '第一账号' })
       )
     )
     await waitFor(() =>
@@ -120,9 +119,14 @@ describe('MCP accounts dialog', () => {
         })
       )
     )
-    expect(await screen.findByText('备用')).toBeInTheDocument()
+    expect(await screen.findByText('第一账号')).toBeInTheDocument()
+    // 已有账号后：新增账号表单不再显示，只保留现有账号的管理入口
+    await waitFor(() =>
+      expect(screen.queryByLabelText('账号别名')).toBeNull()
+    )
+    expect(screen.queryByRole('button', { name: '新增账号' })).toBeNull()
 
-    await user.click(screen.getByRole('button', { name: '设置 备用 的 Key' }))
+    await user.click(screen.getByRole('button', { name: '设置 第一账号 的 Key' }))
     const keyDialog = await screen.findByRole('dialog', { name: 'MCP 账号凭据' })
     await user.type(within(keyDialog).getByLabelText('API Key'), 'sk-rotated')
     await user.click(within(keyDialog).getByRole('button', { name: '保存' }))
@@ -136,17 +140,17 @@ describe('MCP accounts dialog', () => {
       )
     )
 
-    await user.click(screen.getByRole('button', { name: '删除 备用' }))
+    await user.click(screen.getByRole('button', { name: '删除 第一账号' }))
     const confirm = await screen.findByRole('alertdialog')
-    expect(within(confirm).getByText('删除 备用？')).toBeInTheDocument()
+    expect(within(confirm).getByText('删除 第一账号？')).toBeInTheDocument()
     await user.click(within(confirm).getByRole('button', { name: '删除' }))
-
     await waitFor(() =>
       expect(remove).toHaveBeenCalledWith(expect.objectContaining({ id: 'acc-2' }))
     )
-    await waitFor(() => expect(screen.queryByText('备用')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByText('第一账号')).not.toBeInTheDocument())
+    // 删光后又是空账号：新增表单回来
+    expect(await screen.findByLabelText('账号别名')).toBeInTheDocument()
   })
-
   it('shows only accounts whose platform is the MCP server id', async () => {
     const user = userEvent.setup()
     const client = mockAdminClient({
@@ -286,16 +290,10 @@ describe('MCP accounts dialog', () => {
     expect(screen.queryByRole('button', { name: /设置 .* 的 Key/ })).not.toBeInTheDocument()
     expect(screen.queryByLabelText('API Key')).not.toBeInTheDocument()
 
-    // 新增账号只建行，不写 Key
-    await user.type(screen.getByLabelText('账号别名'), '新账号')
-    await user.click(screen.getByRole('button', { name: '新增账号' }))
-    await waitFor(() =>
-      expect(addAccount).toHaveBeenCalledWith(
-        expect.objectContaining({ platform: 'oauth-srv', alias: '新账号' })
-      )
-    )
+    // 已有账号时不显示新增表单，也不写 Key
+    expect(screen.queryByLabelText('账号别名')).toBeNull()
+    expect(screen.queryByRole('button', { name: '新增账号' })).toBeNull()
     expect(setKeys).not.toHaveBeenCalled()
-
     // 点登录：以这个服务器 + 账号开一次登录，登录弹窗出现
     await user.click(screen.getByRole('button', { name: '登录 过期账号' }))
     await waitFor(() =>
@@ -306,6 +304,59 @@ describe('MCP accounts dialog', () => {
     expect(await screen.findByRole('link')).toHaveAttribute(
       'href',
       'https://auth.example.com/authorize'
+    )
+    // 关掉登录弹窗再结束：开着的模态框被卸载会把 aria-hidden 留在页面上
+    await user.keyboard('{Escape}')
+  })
+  it('oauth 空账号时仍可新增第一个账号', async () => {
+    const user = userEvent.setup()
+    let accounts: Account[] = []
+    const addAccount = vi.fn(
+      async (input: MessageInitShape<typeof AddAccountRequestSchema>) => {
+        accounts = [
+          ...accounts,
+          accountOf({
+            id: 'acc-new',
+            platform: input.platform,
+            alias: input.alias,
+          }),
+        ]
+        return create(AddAccountResponseSchema, { id: 'acc-new' })
+      }
+    )
+    const client = mockAdminClient({
+      ListMcpServers: () =>
+        create(ListMcpServersResponseSchema, {
+          servers: [
+            create(McpServerSchema, {
+              id: 'oauth-srv',
+              label: 'OAuth MCP',
+              url: 'https://mcp.example.com/mcp',
+              authMode: 'oauth',
+            }),
+          ],
+        }),
+      ListAccounts: () => create(ListAccountsResponseSchema, { accounts }),
+      ListCredentials: () => create(ListCredentialsResponseSchema, {}),
+      AddAccount: addAccount,
+    })
+
+    renderWithClient({ client, children: <McpPage /> })
+
+    await user.click(
+      await screen.findByRole('button', { name: '账号 OAuth MCP' })
+    )
+
+    await user.type(screen.getByLabelText('账号别名'), '新账号')
+    await user.click(screen.getByRole('button', { name: '新增账号' }))
+    await waitFor(() =>
+      expect(addAccount).toHaveBeenCalledWith(
+        expect.objectContaining({ platform: 'oauth-srv', alias: '新账号' })
+      )
+    )
+    expect(await screen.findByText('新账号')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByLabelText('账号别名')).toBeNull()
     )
   })
 })

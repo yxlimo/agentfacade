@@ -1057,15 +1057,14 @@ describe('自定义模型弹窗', () => {
     expect(await pickedLevels(user)).toEqual(['low', 'high'])
   })
 
-  it('上方倍率输入框已移除，倍率只在计费折叠框里', async () => {
-    const user = setup()
+  it('上方倍率输入框已移除，计费倍率直接摆在计费框里', async () => {
     openDialog(client({}))
 
     await ready()
     expect(screen.queryByLabelText('倍率')).toBeNull()
-    await user.click(screen.getByRole('button', { name: '计费方式' }))
     expect(screen.getByLabelText('计费倍率')).toBeInTheDocument()
     expect(screen.queryByLabelText('倍率')).toBeNull()
+    expect(screen.queryByRole('button', { name: '计费方式' })).toBeNull()
   })
 
   it('校验：新加的一条没填 id 就拦下，并指到那一格', async () => {
@@ -1153,8 +1152,7 @@ describe('自定义模型弹窗', () => {
     expect(sent).toEqual([])
   })
 
-  it('字段顺序：thinking / 档位一行，Tool Call 在 thinking 下面，计费折叠框最下面', async () => {
-    const user = setup()
+  it('字段顺序：thinking / 档位一行，Tool Call 在 thinking 下面，计费框最下面', async () => {
     openDialog(client({}))
 
     await ready()
@@ -1162,7 +1160,7 @@ describe('自定义模型弹窗', () => {
     const levels = levelTrigger()
     const toolCall = selectOf('是否支持 Tool Call')
     const displayName = field('显示名')
-    const billing = screen.getByRole('button', { name: '计费方式' })
+    const billing = field('计费倍率')
     const after = (a: Node, b: Node) =>
       Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
     expect(after(thinking, levels)).toBe(true)
@@ -1180,8 +1178,7 @@ describe('自定义模型弹窗', () => {
     expect(cells.indexOf(thinking.parentElement!)).toBe(0)
     expect(cells.indexOf(levels.parentElement!)).toBe(1)
     expect(cells.indexOf(toolCall.parentElement!)).toBe(2)
-    // 计费折叠框展开后，计费倍率在它里面。
-    await user.click(billing)
+    // 计费框直接展开：计费倍率就在里面，不用先点开。
     expect(field('计费倍率')).toBeInTheDocument()
   })
 
@@ -1423,7 +1420,8 @@ describe('自定义模型弹窗：上游报的计费', () => {
     })
 
     expect(dialogText()).toContain('输入 ¥8 / 输出 ¥28 每百万 token')
-    expect(dialogText()).not.toContain('缓存读')
+    expect(dialogText()).not.toContain('缓存读 ¥')
+    expect(field('缓存读 / 1M Tokens')).toHaveValue('')
   })
 
   it('没有币种就只摆数字，不带符号', async () => {
@@ -1438,7 +1436,7 @@ describe('自定义模型弹窗：上游报的计费', () => {
     expect(dialogText()).not.toContain('$')
   })
 
-  it('上游没报价（全 0 又没币种、unknown）就一个字都不摆', async () => {
+  it('上游没报价（全 0 又没币种、unknown）：只读行不摆，编辑框也不预填', async () => {
     await openWith({
       mode: 'token',
       inputPerMillion: 0,
@@ -1451,7 +1449,7 @@ describe('自定义模型弹窗：上游报的计费', () => {
     expect(dialogText()).not.toContain('¥')
     expect(dialogText()).not.toContain('每百万 token')
     expect(dialogText()).not.toContain('平台报价')
-    expect(dialogText()).not.toContain('输入')
+    expect(field('输入 / 1M Tokens')).toHaveValue('')
   })
 
   it('mode 是 none 就什么都不摆', async () => {
@@ -1578,42 +1576,84 @@ describe('自定义模型弹窗：计费那一块', () => {
     ]
   }
 
-  /** 展开「计费方式」那一块：它默认收起，展开后才有那几格。 */
+  /** 计费框已直接展开：这个帮手只为让下面的用例照旧一行调，不再点按。 */
   async function expandBilling(user: ReturnType<typeof userEvent.setup>) {
-    await user.click(screen.getByRole('button', { name: '计费方式' }))
+    void user
   }
-
-  it('默认收起；展开后币种与全部单价都在，标签是每 1M tokens', async () => {
+  it('计费直接展开：币种与全部单价都在，目录价已预填到编辑框', async () => {
     const user = setup()
     openDialog(client({ models: priced() }))
 
     await ready()
-    // 收起时那几格根本不渲染，只摆上游报的那一行。
+    // 只读摘要还在；编辑框同一时刻就摆着，不需要先点开。
     expect(dialogText()).toContain('输入 ¥8 / 输出 ¥28 / 缓存读 ¥2 每百万 token')
-    expect(screen.queryByRole('combobox', { name: '币种' })).toBeNull()
-    expect(screen.queryByLabelText('输入 / 1M Tokens')).toBeNull()
-    expect(screen.queryByLabelText('缓存维持 / 1M Tokens/Hour')).toBeNull()
-
-    const toggle = screen.getByRole('button', { name: '计费方式' })
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    await expandBilling(user)
-
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    // 展开就是全部：币种、四个单价、倍率，一起摆着，不再按方式二选一。
+    expect(screen.queryByRole('button', { name: '计费方式' })).toBeNull()
     expect(screen.getByRole('combobox', { name: '币种' })).toHaveTextContent('CNY')
-    for (const label of [
-      '输入 / 1M Tokens',
-      '输出 / 1M Tokens',
-      '缓存读 / 1M Tokens',
-      '缓存维持 / 1M Tokens/Hour',
-      '计费倍率',
-    ]) {
-      expect(field(label)).toHaveValue('')
-    }
+    expect(field('输入 / 1M Tokens')).toHaveValue('8')
+    expect(field('输出 / 1M Tokens')).toHaveValue('28')
+    expect(field('缓存读 / 1M Tokens')).toHaveValue('2')
+    expect(field('缓存维持 / 1M Tokens/Hour')).toHaveValue('')
+    expect(field('计费倍率')).toHaveValue('')
     // 币种里有「积分」这一项，面板不写契约值 CREDITS。
     await user.click(screen.getByRole('combobox', { name: '币种' }))
     expect(await screen.findByRole('option', { name: '积分' })).toBeInTheDocument()
     await user.keyboard('{Escape}')
+  })
+
+  it('目录报倍率计费：倍率预填到计费框，改显示名不把预填计费写回', async () => {
+    const user = setup()
+    const sent: SaveInput[] = []
+    openDialog(
+      client({
+        sent,
+        models: [
+          create(CatalogModelSchema, {
+            id: 'glm-4.6',
+            displayName: 'GLM-4.6',
+            billing: create(ModelBillingSchema, {
+              mode: 'multiplier',
+              credits: 0.15,
+            }),
+          }),
+        ],
+      })
+    )
+
+    await ready()
+    expect(field('计费倍率')).toHaveValue('0.15')
+
+    // 只改显示名：目录预填的倍率没被碰过，不能当人工覆盖写回。
+    await user.type(field('显示名'), '!')
+    await user.click(saveButton())
+    await waitFor(() => {
+      expect(sent).toHaveLength(1)
+    })
+    expect(sentOverride(sent[0])).toEqual({
+      id: 'glm-4.6',
+      displayName: 'GLM-4.6!',
+    })
+  })
+
+  it('人工计费覆盖优先于目录预填：没写的人工格才用目录值', async () => {
+    openDialog(
+      client({
+        models: priced(),
+        overrides: [
+          create(ModelOverrideSchema, {
+            id: 'glm-4.6',
+            billingCurrency: 'USD',
+            billingInputPerMillion: 99,
+            billingMultiplier: 0.5,
+          }),
+        ],
+      })
+    )
+
+    await ready()
+    expect(screen.getByRole('combobox', { name: '币种' })).toHaveTextContent('USD')
+    expect(field('输入 / 1M Tokens')).toHaveValue('99')
+    expect(field('输出 / 1M Tokens')).toHaveValue('28')
+    expect(field('计费倍率')).toHaveValue('0.5')
   })
 
   it('上游没报计费也能填：存上去不带方式，四个单价与币种自己说话', async () => {

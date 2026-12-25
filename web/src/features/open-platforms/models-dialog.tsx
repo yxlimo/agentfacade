@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Plus } from 'lucide-react'
 import type { Upstream } from '@/gen/agentfacade/admin/v1/admin_pb'
-import { ExpandableRow } from '@/components/expandable-row'
 import {
   LevelsField,
   splitLevels,
@@ -527,7 +526,7 @@ export function PlatformModelsDialog({
             </div>
 
             {row && base ? (
-              // 换一条模型就重挂一遍：展开的那一块（计费）回到默认收起。
+              // 换一条模型就重挂一遍：各格回到这一条刚摆出来的样子。
               <ModelFields
                 key={row.key}
                 row={row}
@@ -795,35 +794,18 @@ function ModelFields({
       )}
 
       {/*
-        计费那一块在最下面、默认收起：多数模型不动它，展开之后才填。展开时摆的是
-        同一条人工计费里的全部格 —— 单价、缓存维持与倍率都能同时填，不再按方式
-        二选一。
+        计费那一块直接摆开在最下面：目录报的价已经预填在格子里，倍率也在里面，
+        不用先点开才能改。单价、缓存维持与倍率同时摆着，不再按方式二选一。
       */}
-      <ExpandableRow
-        id='model-billing'
-        regionLabel={t('openPlatforms.billingModeLabel')}
-        indicator='down'
-        content={({ contentProps }) => (
-          <div {...contentProps} className='grid gap-2 py-2'>
-            <BillingFields
-              row={row}
-              problemId={problemId}
-              onChangeText={onChangeText}
-              onChangeCurrency={onChangeBillingCurrency}
-            />
-          </div>
-        )}
-        trigger={({ triggerProps, chevron }) => (
-          <button
-            type='button'
-            {...triggerProps}
-            className='flex w-full items-center gap-2 py-1 text-left text-sm font-medium hover:bg-accent'
-          >
-            {chevron}
-            {t('openPlatforms.billingModeLabel')}
-          </button>
-        )}
-      />
+      <div className='grid gap-2'>
+        <p className='text-sm font-medium'>{t('openPlatforms.billingModeLabel')}</p>
+        <BillingFields
+          row={row}
+          problemId={problemId}
+          onChangeText={onChangeText}
+          onChangeCurrency={onChangeBillingCurrency}
+        />
+      </div>
     </div>
   )
 }

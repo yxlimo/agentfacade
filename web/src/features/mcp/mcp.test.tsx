@@ -8,6 +8,7 @@ import {
   DeleteMcpServerRequestSchema,
   DeleteMcpServerResponseSchema,
   ListMcpServersResponseSchema,
+  HeaderTemplateSchema,
   McpServerSchema,
   UpdateMcpServerRequestSchema,
   UpdateMcpServerResponseSchema,
@@ -19,6 +20,7 @@ import i18n from '@/lib/i18n'
 import { mockAdminClient } from '@/test/mock-transport'
 import { renderWithClient } from '@/test/render'
 
+import { formatCount, formatDateTime, formatMillis } from '@/lib/format'
 const { toastSuccess, toastError } = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
@@ -32,6 +34,7 @@ vi.mock('sonner', () => ({
 function serverOf(
   overrides: {
     id?: string
+    primaryId?: bigint
     label?: string
     url?: string
     authMode?: string
@@ -39,14 +42,24 @@ function serverOf(
     endpoint?: string
     builtin?: boolean
     state?: UpstreamState
+    timeoutMs?: bigint
   } = {}
 ): McpServer {
   return create(McpServerSchema, {
     id: 'github',
+    primaryId: 7n,
     label: 'GitHub',
     url: 'https://mcp.example.com/mcp',
     authMode: 'oauth',
     endpoint: '/mcp/github',
+    timeoutMs: 5000n,
+    maxResponseBytes: 123456n,
+    headers: [
+      create(HeaderTemplateSchema, { name: 'X-Test', value: 'v-{session-id}' }),
+    ],
+    pluginIds: ['web-tools'],
+    createdAt: 1700000000000n,
+    updatedAt: 1700003600000n,
     ...overrides,
   })
 }
@@ -65,6 +78,7 @@ describe('McpPage', () => {
       async (input: MessageInitShape<typeof AddMcpServerRequestSchema>) => {
       const row = serverOf({
         id: input.id,
+        primaryId: 9n,
         label: input.label,
         url: input.url,
         authMode: input.authMode,
@@ -75,21 +89,23 @@ describe('McpPage', () => {
     })
     const update = vi.fn(
       async (input: MessageInitShape<typeof UpdateMcpServerRequestSchema>) => {
-      rows = rows.map((row) =>
-        row.id === input.id
-          ? serverOf({
-              id: row.id,
-              endpoint: row.endpoint,
-              label: input.label,
-              url: input.url,
-              authMode: input.authMode,
-            })
-          : row
-      )
-      return create(UpdateMcpServerResponseSchema, {
-        server: rows.find((row) => row.id === input.id)!,
-      })
-    })
+        rows = rows.map((row) =>
+          row.primaryId === input.primaryId
+            ? serverOf({
+                ...row,
+                id: input.routeAddress ?? row.id,
+                endpoint: `/mcp/${input.routeAddress ?? row.id}`,
+                label: input.label,
+                url: input.url,
+                authMode: input.authMode,
+              })
+            : row
+        )
+        return create(UpdateMcpServerResponseSchema, {
+          server: rows.find((row) => row.primaryId === input.primaryId)!,
+        })
+      }
+    )
     const remove = vi.fn(
       async (input: MessageInitShape<typeof DeleteMcpServerRequestSchema>) => {
       rows = rows.filter((row) => row.id !== input.id)
@@ -130,23 +146,28 @@ describe('McpPage', () => {
 
     const linearRow = screen.getByText('Linear MCP').closest('tr')!
     await user.click(within(linearRow).getByRole('button', { name: '编辑' }))
+    const idInput = screen.getByLabelText('服务器 id')
+    expect(idInput).not.toHaveAttribute('readonly')
+    await user.clear(idInput)
+    await user.type(idInput, 'linear-renamed')
     const nameInput = screen.getByLabelText('名字')
     await user.clear(nameInput)
     await user.type(nameInput, 'Linear Renamed')
     await user.click(screen.getByRole('button', { name: '保存' }))
-
     await waitFor(() =>
       expect(update).toHaveBeenCalledWith(
         expect.objectContaining({
-          id: 'linear',
+          primaryId: 9n,
+          routeAddress: 'linear-renamed',
           label: 'Linear Renamed',
           authMode: 'api_key',
         })
       )
     )
     expect(update.mock.calls[0]?.[0]?.newId).toBeUndefined()
+    expect(update.mock.calls[0]?.[0]?.id).toBeFalsy()
     expect(await screen.findByText('Linear Renamed')).toBeInTheDocument()
-
+    expect(screen.getByText('/mcp/linear-renamed')).toBeInTheDocument()
     const githubRow = screen.getByText('GitHub').closest('tr')!
     await user.click(within(githubRow).getByRole('button', { name: '删除' }))
     await waitFor(() =>
@@ -160,11 +181,12 @@ describe('McpPage', () => {
   })
 })
 
-  it('内置服务器显示徽章、删除按钮禁用，编辑时可改 id 并发送 newId', async () => {
+  it('内置服务器显示徽章、删除按钮禁用，编辑改 id 发送 primaryId 与 routeAddress', async () => {
     const user = userEvent.setup()
     let rows: McpServer[] = [
       serverOf({
         id: 'web',
+        primaryId: 3n,
         label: 'Web 工具',
         url: 'http://builtin.local/mcp/web',
         authMode: 'api_key',
@@ -174,16 +196,13 @@ describe('McpPage', () => {
     ]
     const update = vi.fn(
       async (input: MessageInitShape<typeof UpdateMcpServerRequestSchema>) => {
-        const nextId = input.newId || input.id
         rows = rows.map((row) =>
-          row.id === input.id
+          row.primaryId === input.primaryId
             ? serverOf({
-                id: nextId,
+                ...row,
+                id: input.routeAddress ?? row.id,
                 label: input.label,
-                url: row.url,
-                authMode: row.authMode,
-                endpoint: `/mcp/${nextId}`,
-                builtin: row.builtin,
+                endpoint: `/mcp/${input.routeAddress ?? row.id}`,
               })
             : row
         )
@@ -207,13 +226,8 @@ describe('McpPage', () => {
     await user.click(within(row).getByRole('button', { name: '编辑' }))
     const dialog = screen.getByRole('dialog', { name: '编辑 MCP 服务器' })
     expect(
-      within(dialog).getByText(
-        '内置服务器可改服务器 id（旧接入地址立即失效），名字保存后即时生效'
-      )
-    ).toBeInTheDocument()
-    expect(
-      within(dialog).getByText('改 id 后旧接入地址立即失效，新地址即时生效')
-    ).toBeInTheDocument()
+      within(dialog).queryByText('服务器 id 不能修改；其余字段保存后即时生效。')
+    ).toBeNull()
     const idInput = screen.getByLabelText('服务器 id')
     expect(idInput).not.toHaveAttribute('readonly')
     expect(screen.getByLabelText('地址')).toBeDisabled()
@@ -229,14 +243,16 @@ describe('McpPage', () => {
     await waitFor(() =>
       expect(update).toHaveBeenCalledWith(
         expect.objectContaining({
-          id: 'web',
+          primaryId: 3n,
+          routeAddress: 'web-renamed',
           label: 'Web 工具改名',
           url: 'http://builtin.local/mcp/web',
           authMode: 'api_key',
-          newId: 'web-renamed',
         })
       )
     )
+    expect(update.mock.calls[0]?.[0]?.newId).toBeUndefined()
+    expect(update.mock.calls[0]?.[0]?.id).toBeFalsy()
     await waitFor(() =>
       expect(screen.queryByText('Web 工具')).not.toBeInTheDocument()
     )
@@ -245,17 +261,18 @@ describe('McpPage', () => {
     expect(screen.queryByText('/mcp/web')).not.toBeInTheDocument()
   })
 
-  it('内置服务器未改 id 时提交不带 newId', async () => {
+  it('内置服务器未改 id 时提交不带 routeAddress', async () => {
     const user = userEvent.setup()
     const update = vi.fn(
       async (input: MessageInitShape<typeof UpdateMcpServerRequestSchema>) =>
         create(UpdateMcpServerResponseSchema, {
           server: serverOf({
-            id: input.id,
+            primaryId: input.primaryId,
+            id: input.routeAddress ?? 'web',
             label: input.label,
             url: input.url,
             authMode: input.authMode,
-            endpoint: `/mcp/${input.id}`,
+            endpoint: `/mcp/${input.routeAddress ?? 'web'}`,
             builtin: true,
           }),
         })
@@ -266,6 +283,7 @@ describe('McpPage', () => {
           servers: [
             serverOf({
               id: 'web',
+              primaryId: 4n,
               label: 'Web 工具',
               url: 'http://builtin.local/mcp/web',
               authMode: 'api_key',
@@ -288,6 +306,8 @@ describe('McpPage', () => {
 
     await waitFor(() => expect(update).toHaveBeenCalled())
     expect(update.mock.calls[0]?.[0]?.newId).toBeUndefined()
+    expect(update.mock.calls[0]?.[0]?.routeAddress).toBeUndefined()
+    expect(update.mock.calls[0]?.[0]?.primaryId).toBe(4n)
   })
 
 it('新增按钮右边有打开聊天的图标链接，带 MCP 预置提示词并排在新增按钮之后', async () => {
@@ -344,6 +364,7 @@ it('OAuth 客户端档案仅在 OAuth 模式显示，切换模式保留选择，
   let rows: McpServer[] = [
     serverOf({
       id: 'figma',
+      primaryId: 11n,
       label: 'Figma',
       authMode: 'oauth',
       oauthClientProfile: 'opencode',
@@ -367,9 +388,10 @@ it('OAuth 客户端档案仅在 OAuth 模式显示，切换模式保留选择，
   const update = vi.fn(
     async (input: MessageInitShape<typeof UpdateMcpServerRequestSchema>) => {
       rows = rows.map((row) =>
-        row.id === input.id
+        row.primaryId === input.primaryId
           ? serverOf({
               ...row,
+              id: input.routeAddress ?? row.id,
               label: input.label,
               url: input.url,
               authMode: input.authMode,
@@ -378,7 +400,7 @@ it('OAuth 客户端档案仅在 OAuth 模式显示，切换模式保留选择，
           : row
       )
       return create(UpdateMcpServerResponseSchema, {
-        server: rows.find((row) => row.id === input.id)!,
+        server: rows.find((row) => row.primaryId === input.primaryId)!,
       })
     }
   )
@@ -408,7 +430,7 @@ it('OAuth 客户端档案仅在 OAuth 模式显示，切换模式保留选择，
   await user.click(screen.getByRole('button', { name: '保存' }))
   await waitFor(() =>
     expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'figma', oauthClientProfile: 'claude-code' })
+      expect.objectContaining({ primaryId: 11n, oauthClientProfile: 'claude-code' })
     )
   )
 
@@ -436,7 +458,7 @@ it('OAuth 客户端档案仅在 OAuth 模式显示，切换模式保留选择，
   await user.click(screen.getByRole('button', { name: '保存' }))
   await waitFor(() =>
     expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'figma', oauthClientProfile: 'default' })
+      expect.objectContaining({ primaryId: 11n, oauthClientProfile: 'default' })
     )
   )
 
@@ -474,7 +496,7 @@ it('未知或空档案回填默认值，API Key 模式保存时保留已存档�
     async (input: MessageInitShape<typeof UpdateMcpServerRequestSchema>) =>
       create(UpdateMcpServerResponseSchema, {
         server: serverOf({
-          id: input.id,
+          primaryId: input.primaryId,
           label: input.label,
           url: input.url,
           authMode: input.authMode,
@@ -488,12 +510,14 @@ it('未知或空档案回填默认值，API Key 模式保存时保留已存档�
         servers: [
           serverOf({
             id: 'legacy',
+            primaryId: 21n,
             label: '旧档案服务',
             authMode: 'oauth',
             oauthClientProfile: 'unknown-profile',
           }),
           serverOf({
             id: 'key-mode',
+            primaryId: 22n,
             label: 'Key 模式服务',
             authMode: 'api_key',
             oauthClientProfile: 'opencode',
@@ -513,7 +537,7 @@ it('未知或空档案回填默认值，API Key 模式保存时保留已存档�
   await user.click(screen.getByRole('button', { name: '保存' }))
   await waitFor(() =>
     expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'legacy', oauthClientProfile: 'default' })
+      expect.objectContaining({ primaryId: 21n, oauthClientProfile: 'default' })
     )
   )
 
@@ -522,7 +546,7 @@ it('未知或空档案回填默认值，API Key 模式保存时保留已存档�
   await user.click(screen.getByRole('button', { name: '保存' }))
   await waitFor(() =>
     expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'key-mode', oauthClientProfile: 'opencode' })
+      expect.objectContaining({ primaryId: 22n, oauthClientProfile: 'opencode' })
     )
   )
 })
@@ -548,4 +572,67 @@ it('操作列居中：表头、单元格与按钮容器都用共享操作列组�
   const container = actionCell.querySelector(':scope > div')
   expect(container?.className).toContain('justify-center')
   expect(container?.className).not.toContain('justify-end')
+})
+
+it('点行展开详情：字段齐全，单行展开，点操作按钮不展开', async () => {
+  const user = userEvent.setup()
+  const client = mockAdminClient({
+    ListMcpServers: () =>
+      create(ListMcpServersResponseSchema, {
+        servers: [
+          serverOf({ oauthClientProfile: 'opencode' }),
+          serverOf({
+            id: 'second',
+            primaryId: 8n,
+            label: 'Second',
+            url: 'https://second.example.com/mcp',
+            authMode: 'api_key',
+            endpoint: '/mcp/second',
+            timeoutMs: 9000n,
+          }),
+        ],
+      }),
+  })
+
+  renderWithClient({ client, children: <McpPage /> })
+
+  const githubRow = (await screen.findByText('GitHub')).closest('tr')!
+  // 未展开前详情不在界面上
+  expect(screen.queryByText('超时')).toBeNull()
+  // 点操作列里的编辑：开弹窗，但不展开这一行
+  await user.click(within(githubRow).getByRole('button', { name: '编辑' }))
+  expect(
+    await screen.findByRole('dialog', { name: '编辑 MCP 服务器' })
+  ).toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: '展开 github 的详情' })).toBeNull()
+  await user.click(screen.getByRole('button', { name: '取消' }))
+
+  // 点行展开：详情字段都在展开区里
+  await user.click(within(githubRow).getByText('GitHub'))
+  const region = await screen.findByRole('region', { name: '展开 github 的详情' })
+  expect(within(region).getByText('https://mcp.example.com/mcp')).toBeInTheDocument()
+  expect(within(region).getByText('OAuth')).toBeInTheDocument()
+  expect(within(region).getByText('opencode')).toBeInTheDocument()
+  expect(within(region).getByText(formatMillis(5000n))).toBeInTheDocument()
+  expect(within(region).getByText(formatCount(123456n))).toBeInTheDocument()
+  expect(within(region).getByText('X-Test: v-{session-id}')).toBeInTheDocument()
+  expect(within(region).getByText('web-tools')).toBeInTheDocument()
+  expect(within(region).getByText('/mcp/github')).toBeInTheDocument()
+  expect(within(region).getByText(formatDateTime(1700000000000n))).toBeInTheDocument()
+  expect(within(region).getByText(formatDateTime(1700003600000n))).toBeInTheDocument()
+  expect(
+    within(githubRow).getByRole('button', { name: '收起 github 的详情' })
+  ).toBeInTheDocument()
+
+  // 展开另一行：第一行收起（单行展开）
+  const secondRow = screen.getByText('Second').closest('tr')!
+  await user.click(within(secondRow).getByRole('button', { name: '展开 second 的详情' }))
+  expect(await screen.findByRole('region', { name: '展开 second 的详情' })).toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: '展开 github 的详情' })).toBeNull()
+  expect(screen.queryByText(formatMillis(5000n))).toBeNull()
+  expect(screen.getByText(formatMillis(9000n))).toBeInTheDocument()
+
+  // 再点已展开行收起
+  await user.click(within(secondRow).getByText('Second'))
+  expect(screen.queryByRole('region', { name: '展开 second 的详情' })).toBeNull()
 })
