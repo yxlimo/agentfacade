@@ -52,6 +52,41 @@ type ProviderReader interface {
 	ListProviders(ctx context.Context) ([]store.ProviderRow, error)
 }
 
+// platformPolicyLister is the optional store read face behind
+// Upstream.policy (*store.Store satisfies it), asserted on demand
+// like the other faces so a reader without the policy table still
+// lists platforms with defaults instead of failing
+type platformPolicyLister interface {
+	ListPlatformPolicies(ctx context.Context) (map[string]string, error)
+}
+
+// allProviderPolicies is the optional-policy set every existing
+// platform offers (TS platformPolicies): the panel shows the
+// choice whenever policies are non-empty, so narrowing per kind
+// here would hide a working control behind a registry gap
+var allProviderPolicies = []adminv1.ProviderPolicy{
+	adminv1.ProviderPolicy_PROVIDER_POLICY_SINGLE,
+	adminv1.ProviderPolicy_PROVIDER_POLICY_FALLBACK,
+	adminv1.ProviderPolicy_PROVIDER_POLICY_EXPIRY_FIRST,
+}
+
+// platformPoliciesOf reads every platform_policy row once for the
+// ListUpstreams projection, returning nil when the reader is
+// unwired or the read fails so callers fall back to defaults
+// (policyEnumOf maps missing and unknown words to SINGLE without
+// rewriting the stored row) instead of failing the whole list
+func (s *service) platformPoliciesOf(ctx context.Context) map[string]string {
+	lister, ok := s.deps.Providers.(platformPolicyLister)
+	if !ok {
+		return nil
+	}
+	policies, err := lister.ListPlatformPolicies(ctx)
+	if err != nil {
+		return nil
+	}
+	return policies
+}
+
 // PluginLister is the pluginrt face the plugin RPCs forward to.
 // *pluginrt.Host satisfies it.
 type PluginLister interface {
@@ -196,13 +231,16 @@ var _ v1connect.AdminServiceHandler = (*service)(nil)
 
 // ListUpstreams groups the provider rows by platform (store
 // order preserved within a group) and answers one Upstream per
-// platform with its accounts attached. Fields this slice cannot know
-// (state, quota, credential summary, cooldown, policies...) stay at
-// proto zero values — TS computes them in getUpstreamsViews, which
-// lands with the views order; the account rows' own facts
+// platform with its accounts attached. Policy and Policies come
+// from the platform_policy table via the optional policy lister
+// below (a missing or failing reader keeps the SINGLE default and
+// the full optional set so the list never breaks on this face);
+// the remaining fields this slice cannot know
+// (state, quota, credential summary, cooldown...) still follow the
+// derivations in the final loop; the account rows' own facts
 // (id/platform/alias/enabled/weight/created_at) are reported as
 // stored. A nil reader answers an empty list; a store error answers
-// connect.CodeInternal.
+// connect.CodeInternal
 func (s *service) ListUpstreams(
 	ctx context.Context,
 	req *connect.Request[adminv1.ListUpstreamsRequest],
@@ -331,6 +369,7 @@ func (s *service) ListUpstreams(
 			}
 		}
 	}
+	policies := s.platformPoliciesOf(ctx)
 	for _, up := range out.Upstreams {
 		if bst != nil {
 			// 插件注册的平台（qoder-cn / workbuddy 等）同样有额度快照：额度面按
@@ -360,6 +399,8 @@ func (s *service) ListUpstreams(
 		up.ManualRefreshDisabled = s.manualRefreshDisabledOf(platformRowsByID[up.Id])
 		up.State = upstreamStateOfAccounts(ctx, bst, up.Id, accountsByPlatform[up.Id], credsByID, cooldowns, nowMs)
 		up.Plugin = s.pluginStatusOf(up.Id, platformRowsByID[up.Id].PluginID)
+		up.Policy = policyEnumOf(policies[up.Id])
+		up.Policies = append([]adminv1.ProviderPolicy(nil), allProviderPolicies...)
 		cooling := platformCoolingOf(ctx, bst, accountsByPlatform[up.Id], cooldowns, nowMs)
 		up.CooldownUntilMs = cooling.CooldownUntilMs
 		up.CooldownReason = cooling.CooldownReason
