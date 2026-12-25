@@ -46,6 +46,12 @@ type sessionTitleStore interface {
 	ListExternalSessionSnapshots(ctx context.Context, limit int) ([]store.ExternalSessionSnapshotRow, error)
 }
 
+// publishedModelDisplayStore is the optional face for published-model
+// display names used as primary-route bucket labels
+type publishedModelDisplayStore interface {
+	ListAggregateModels(ctx context.Context) ([]store.AggregateModelRow, error)
+}
+
 func (s *service) usageStoreOf() usageStore {
 	st, ok := s.deps.Providers.(usageStore)
 	if !ok {
@@ -232,8 +238,13 @@ func bucketsOf(m map[string]*usageTotals, byTokens bool) []*adminv1.UsageBucket 
 
 // ── GetUsageSummary ──
 
-// GetUsageSummary folds the window's events into total + eight
-// dimensions (TS usageSummary). Session, root-session and subagent buckets
+// GetUsageSummary folds the window's events into total + nine
+// dimensions (TS usageSummary, plus the primary-route dimension on
+// the client-requested model). The primary-route dimension keys on
+// agent_model (the published-model alias the client asked for), not
+// on the upstream model by_model reports, and labels each bucket with
+// the published model's display name when one is known. Session,
+// root-session and subagent buckets
 // display the stored session name or fall back to the session id; the harness
 // name dimension stays empty on the wire for older clients
 func (s *service) GetUsageSummary(
@@ -253,6 +264,18 @@ func (s *service) GetUsageSummary(
 	events, err := st.ListUsageEvents(ctx, upstreamID, "", 0, 0, since)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	primaryRouteDisplays := map[string]string{}
+	if displayStore, ok := st.(publishedModelDisplayStore); ok {
+		// A display lookup failure must not sink the summary because bucket
+		// identity is the alias itself and the display name is only a label
+		if models, merr := displayStore.ListAggregateModels(ctx); merr == nil {
+			for _, m := range models {
+				if name := strings.TrimSpace(m.DisplayName); name != "" {
+					primaryRouteDisplays[strings.TrimSpace(m.ID)] = name
+				}
+			}
+		}
 	}
 	sessionTitles := map[string]string{}
 	if titleStore, ok := st.(sessionTitleStore); ok {
@@ -289,6 +312,7 @@ func (s *service) GetUsageSummary(
 	sessions := map[string]*usageTotals{}
 	parentSessions := map[string]*usageTotals{}
 	subagents := map[string]*usageTotals{}
+	primaryRoutes := map[string]*usageTotals{}
 	sessionNames := map[string]map[string]int{}
 	rootSessionNames := map[string]map[string]int{}
 	subagentNames := map[string]map[string]int{}
@@ -310,6 +334,14 @@ func (s *service) GetUsageSummary(
 		addToTotals(get(models, provider+"/"+e.UpstreamModel), e)
 		addToTotals(get(days, e.Day), e)
 		addToTotals(get(agents, e.Agent), e)
+		// Primary-route aggregation keys on the client-requested model so
+		// every platform and upstream model behind one alias merges, unlike
+		// by_model which splits by the resolved upstream model
+		primaryRoute := strings.TrimSpace(e.AgentModel)
+		if primaryRoute == "" {
+			primaryRoute = "未知"
+		}
+		addToTotals(get(primaryRoutes, primaryRoute), e)
 		sessionKey := e.SessionID
 		if sessionKey == "" {
 			sessionKey = "未知"
@@ -375,6 +407,20 @@ func (s *service) GetUsageSummary(
 	}
 	bySubagent := withUniqueLabels(subBuckets)
 	sortTokensDesc(bySubagent)
+	primaryBuckets := []namedBucket{}
+	for alias, summary := range primaryRoutes {
+		label := alias
+		if alias != "未知" {
+			if name := primaryRouteDisplays[alias]; name != "" {
+				label = name
+			}
+		}
+		primaryBuckets = append(primaryBuckets, namedBucket{
+			ID: alias, Label: label, Summary: summary,
+		})
+	}
+	byPrimaryRoute := withUniqueLabels(primaryBuckets)
+	sortTokensDesc(byPrimaryRoute)
 	return connect.NewResponse(&adminv1.GetUsageSummaryResponse{
 		Total:           total.toProto(),
 		ByUpstream:      bucketsOf(upstreams, true),
@@ -385,6 +431,7 @@ func (s *service) GetUsageSummary(
 		ByParentSession: byParent,
 		ByAgentName:     []*adminv1.UsageBucket{},
 		BySubagent:      bySubagent,
+		ByPrimaryRoute:  byPrimaryRoute,
 	}), nil
 }
 
