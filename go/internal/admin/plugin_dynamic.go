@@ -137,11 +137,11 @@ func (s *service) callCtxForRow(ctx context.Context, row store.ProviderRow) cont
 	}
 	if ownerID != "" {
 		if m, ok := s.manifestForPluginID(ownerID); ok {
+			if pc.Label == "" {
+				pc.Label = m.DisplayLabel()
+			}
 			if e, found := m.PlatformEntryForKind(row.Kind); found {
 				pc.AllowedHosts = append([]string(nil), e.AllowedHosts...)
-				if pc.Label == "" {
-					pc.Label = e.Label
-				}
 			}
 		}
 	}

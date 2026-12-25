@@ -12,9 +12,10 @@ test("manifest 数据面与能力面", async () => {
     assert.equal(m.id, expected.id);
     assert.equal(m.api, expected.api);
     assert.equal(m.version, expected.version);
-    // 注册面数组化：顶层单值字段已删，全部在 platforms[0] 条目里。
+    assert.equal(m.label, expected.label);
+    // 注册面数组化：顶层单值字段已删，platforms[0] 只注册 kind；显示名在顶层 label。
     assert.deepEqual(m.platforms, expected.platforms);
-    for (const key of ["kind", "label", "login", "inferWith", "policies", "defaultBaseUrl", "allowedHosts"]) {
+    for (const key of ["kind", "login", "inferWith", "policies", "defaultBaseUrl", "allowedHosts"]) {
       assert.ok(m[key] === undefined || m[key] === "", `top-level ${key} must be absent`);
     }
     assert.deepEqual(m.configGroups, expected.configGroups);

@@ -7,12 +7,12 @@ test("manifest/capabilities: global Qoder pins kind, endpoints and allowlist (no
     assert.equal(session.plugin.id, "qoder");
     assert.equal(session.plugin.state, "active");
     const m = session.plugin.manifest;
-    // 注册面数组化：顶层单值字段与 regions 已删，全部在 platforms[0] 条目里
+    assert.equal(m.label, "Qoder（全球区）");
+    // 注册面数组化：顶层单值字段与 regions 已删，platforms[0] 只注册 kind；显示名在顶层 label
     // （条目无 region 字段；宿主不从条目解读区域）。
     assert.deepEqual(m.platforms, [
       {
         kind: "qoder",
-        label: "Qoder（全球区）",
         login: "device",
         inferWith: "session",
         policies: ["single", "fallback"],
@@ -20,7 +20,7 @@ test("manifest/capabilities: global Qoder pins kind, endpoints and allowlist (no
         allowedHosts: ["qoder.com", "openapi.qoder.sh", "api2.qoder.sh"],
       },
     ]);
-    for (const key of ["kind", "label", "login", "inferWith", "regions", "policies", "defaultBaseUrl", "allowedHosts"]) {
+    for (const key of ["kind", "login", "inferWith", "regions", "policies", "defaultBaseUrl", "allowedHosts"]) {
       assert.ok(m[key] === undefined || m[key] === "", `top-level ${key} must be absent`);
     }
     assert.deepEqual(m.configGroups, [{ prefix: "QODER_", group: "qoder" }]);

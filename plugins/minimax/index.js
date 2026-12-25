@@ -33,11 +33,11 @@ export const manifest = {
   id: "minimax",
   api: "^1",
   version: "1.1.0",
+  label: "MiniMax Code",
   platforms: [
     {
-      // TS kind.ts:143 kind、:144 label。
+      // TS kind.ts:143 kind；label 已移到 manifest 顶层。
       kind: "minimax",
-      label: "MiniMax Code",
       // TS kind.ts:145 login（device flow，oauth/login.ts:47 method）。
       login: "device",
       // TS kind.ts:149 inferWith：推理凭据即登录会话，没有第二把 key。

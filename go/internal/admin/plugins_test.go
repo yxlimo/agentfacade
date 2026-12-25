@@ -42,13 +42,13 @@ type synthPluginSpec struct {
 
 func (s synthPluginSpec) source() string {
 	m := map[string]any{"id": s.ID, "api": "^1"}
+	if s.Label != "" {
+		m["label"] = s.Label
+	}
 	if s.Kind != "" {
-		// The spec's flat kind/label/login fields now land on the single
-		// platform entry; regions left the taxonomy and are not emitted.
+		// The spec's flat kind/login fields land on the single platform
+		// entry; regions left the taxonomy and are not emitted.
 		entry := map[string]any{"kind": s.Kind}
-		if s.Label != "" {
-			entry["label"] = s.Label
-		}
 		if s.Login != "" {
 			entry["login"] = s.Login
 		}
@@ -187,23 +187,23 @@ func synthQuotaSpec() synthPluginSpec {
 func synthRegionalSpecs() []synthPluginSpec {
 	// One plugin backs several platform rows (WorkBuddy-style): each
 	// entry kind is globally unique, regions are gone from the taxonomy.
-	mk := func(id string, entries []pluginrt.PlatformEntry) synthPluginSpec {
-		return synthPluginSpec{ID: id, Platforms: entries, Body: synthForwardBody}
+	mk := func(id, label string, entries []pluginrt.PlatformEntry) synthPluginSpec {
+		return synthPluginSpec{ID: id, Label: label, Platforms: entries, Body: synthForwardBody}
 	}
-	entry := func(kind, label, base string) pluginrt.PlatformEntry {
+	entry := func(kind, base string) pluginrt.PlatformEntry {
 		return pluginrt.PlatformEntry{
-			Kind: kind, Label: label, DefaultBaseURL: base,
+			Kind: kind, DefaultBaseURL: base,
 			Policies: []string{"single", "fallback"},
 		}
 	}
 	return []synthPluginSpec{
-		mk("synth-region", []pluginrt.PlatformEntry{
-			entry("synthregion-global", "Synth Region", "https://global.synth-region.example/v1"),
-			entry("synthregion-cn", "Synth Region CN", "https://cn.synth-region.example/v1"),
+		mk("synth-region", "Synth Region", []pluginrt.PlatformEntry{
+			entry("synthregion-global", "https://global.synth-region.example/v1"),
+			entry("synthregion-cn", "https://cn.synth-region.example/v1"),
 		}),
-		mk("synth-alt", []pluginrt.PlatformEntry{
-			entry("synthalt-global", "Synth Alt", "https://global.synth-alt.example/v1"),
-			entry("synthalt-cn", "Synth Alt CN", "https://cn.synth-alt.example/v1"),
+		mk("synth-alt", "Synth Alt", []pluginrt.PlatformEntry{
+			entry("synthalt-global", "https://global.synth-alt.example/v1"),
+			entry("synthalt-cn", "https://cn.synth-alt.example/v1"),
 		}),
 	}
 }

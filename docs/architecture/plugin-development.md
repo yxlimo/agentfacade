@@ -29,7 +29,7 @@
 | `api` | 插件 API 版本（当前 `^1`） |
 | `version` | 插件自己的版本号；缺失会加载失败 |
 | `label` | 插件显示名 |
-| `platforms` | 平台注册数组：每个条目 `{kind,label,login?,inferWith?,policies?,defaultBaseUrl?,allowedHosts?}`，一个条目注册一种可选平台 kind；`kind` 全局唯一、不得为保留的 `api`，条目没有 `region` 字段 |
+| `platforms` | 平台注册数组：每个条目 `{kind,login?,inferWith?,policies?,defaultBaseUrl?,allowedHosts?}`，一个条目注册一种可选平台 kind；`kind` 全局唯一、不得为保留的 `api`，条目没有 `label` 与 `region` 字段；平台显示名取插件顶层 `label` |
 | `mcps` | MCP transform 注册数组：`{id,label,allowedHosts?}`，`id` 全局唯一 |
 | `webProviders` | 搜索 provider 注册数组：`{id,label,allowedHosts?}`，`id` 全局唯一；同时导出 `webSearch.search(host, ctx)` |
 | `configGroups` | 设置面板里的配置项分组 |

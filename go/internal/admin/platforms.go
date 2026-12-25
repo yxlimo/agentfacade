@@ -476,9 +476,10 @@ func (s *service) AddPlatform(
 		baseURL = bases[defaultProtocol]
 	} else {
 		// Plugin kind: the row must match an enabled plugin's declared
-		// platform entry; label and base_url default from the entry
-		// and stay overridable per row. route_address is independent
-		// of the kind, so one plugin can back many rows.
+		// platform entry; label defaults from the owning plugin's top-level
+		// label and base_url from the entry; both stay overridable per row.
+		// route_address is independent of the kind, so one plugin can back
+		// many rows.
 		entry, ownerID, found := s.enabledPlatformEntry(kind)
 		if !found {
 			return nil, platErr(codePlatformKindNotCreatable, connect.CodeFailedPrecondition,
@@ -486,7 +487,9 @@ func (s *service) AddPlatform(
 		}
 		pluginID = ownerID
 		if label == "" {
-			label = strings.TrimSpace(entry.Label)
+			if m, ok := s.manifestForPluginID(ownerID); ok {
+				label = strings.TrimSpace(m.DisplayLabel())
+			}
 		}
 		if label == "" {
 			return nil, platErr(codePlatformLabelMissing, connect.CodeInvalidArgument, "label is empty")
@@ -1001,10 +1004,7 @@ func (s *service) pluginProviderKinds() []providerKindMeta {
 			if _, dup := byKind[kind]; dup {
 				continue
 			}
-			label := strings.TrimSpace(e.Label)
-			if idx := strings.Index(label, "（"); idx > 0 {
-				label = strings.TrimSpace(label[:idx])
-			}
+			label := strings.TrimSpace(m.DisplayLabel())
 			if label == "" {
 				label = kind
 			}
@@ -1069,8 +1069,12 @@ func (s *service) ListPlatformKinds(
 				continue
 			}
 			for _, e := range p.Manifest.Platforms {
+				label := p.Manifest.DisplayLabel()
+				if label == "" {
+					label = e.Kind
+				}
 				out.Kinds = append(out.Kinds, &adminv1.PlatformKind{
-					Kind: e.Kind, Label: e.Label, Category: "plugin", DefaultBaseUrl: e.DefaultBaseURL,
+					Kind: e.Kind, Label: label, Category: "plugin", DefaultBaseUrl: e.DefaultBaseURL,
 				})
 			}
 		}

@@ -10,9 +10,8 @@ test("manifest/capabilities: 双平台条目数组化，顶层无单值注册面
     const m = session.plugin.manifest;
     assert.equal(m.api, "^1");
     assert.equal(m.version, "1.1.0");
-    // 顶层单值注册面已删（全部搬进 platforms[] 条目）。
-    // 插件级显示名声明在源码 manifest 顶层；宿主 DisplayLabel 支持前经宿主回读为 undefined（见宿主 issue）。
-    assert.match(fs.readFileSync(new URL("../index.js", import.meta.url), "utf8"), /export const manifest = \{[^}]*label: "WorkBuddy"/s);
+    // 顶层单值注册面已删：platforms[] 条目只注册 kind，显示名在顶层 label。
+    assert.equal(m.label, "WorkBuddy");
     for (const key of ["kind", "login", "inferWith", "regions", "policies", "defaultBaseUrl", "allowedHosts"]) {
       assert.ok(m[key] === undefined || m[key] === "", `top-level ${key} must be absent, got ${JSON.stringify(m[key])}`);
     }
@@ -20,7 +19,6 @@ test("manifest/capabilities: 双平台条目数组化，顶层无单值注册面
       m.platforms,
       PLATFORMS.map((p) => ({
         kind: p.kind,
-        label: p.label,
         login: "browser",
         inferWith: "session",
         policies: ["single", "fallback"],
@@ -70,10 +68,15 @@ for (const p of PLATFORMS) {
           contextWindow: 1000000,
           maxOutputTokens: 8192,
           effortOptions: ["low", "high", "max"],
+          modalitiesInput: ["text", "image"],
+          modalitiesOutput: ["text"],
         });
         const auto = models.find((m) => m.id === "auto");
         assert.equal(auto.displayName, "Auto");
         assert.equal(auto.credits, undefined, "null credits are omitted, not zero");
+        assert.equal(auto.billing, undefined, "null credits carry no billing");
+        assert.deepEqual(auto.modalitiesInput, ["text", "image"]);
+        assert.deepEqual(auto.modalitiesOutput, ["text"]);
         assert.equal(auto.reasoning, false);
         assert.equal(auto.contextWindow, 168000);
         assert.ok(!ids.includes("default-model"), "cn table must not leak the global fallback rows");

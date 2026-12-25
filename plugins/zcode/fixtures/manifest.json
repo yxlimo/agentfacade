@@ -2,10 +2,10 @@
   "id": "zcode",
   "api": "^1",
   "version": "1.1.0",
+  "label": "ZCode",
   "platforms": [
     {
       "kind": "zcode",
-      "label": "ZCode",
       "login": "browser",
       "inferWith": "session",
       "policies": ["single", "fallback"],

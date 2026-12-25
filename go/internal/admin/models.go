@@ -155,8 +155,12 @@ func (s *service) effectivePlatformCatalogMeta(
 	parsed := parsePlatformModels(plat.Models)
 	rowBase := dialectCatalogModels(parsed)
 	base := rowBase
-	if kind != "" && s.isPluginKind(kind) && len(accounts) > 0 {
-		base = mergeModelCatalogs(rowBase, s.pluginCatalogModels(ctx, kind, accounts[0]))
+	if kind != "" && s.isPluginKind(kind) {
+		catalogRow := syntheticPluginCatalogRow(plat)
+		if len(accounts) > 0 {
+			catalogRow = accounts[0]
+		}
+		base = mergeModelCatalogs(rowBase, s.pluginCatalogModels(ctx, kind, catalogRow))
 	}
 	if plat.TraitsFromCommon {
 		for i := range base {
@@ -172,6 +176,34 @@ func (s *service) effectivePlatformCatalogMeta(
 		}
 	}
 	return applyCatalogOverrides(base, overrides), parsed.FetchedAt, nil
+}
+
+// syntheticPluginCatalogRow builds the account-shaped row passed to a plugin's
+// models hook when a plugin-kind platform has no accounts yet. The catalog is
+// a property of the plugin and platform row, not of any credential; ID stays
+// empty so no account scope is implied.
+func syntheticPluginCatalogRow(plat store.PlatformRow) store.ProviderRow {
+	return store.ProviderRow{
+		Platform:         plat.RouteAddress,
+		Kind:             plat.Kind,
+		BaseURL:          plat.BaseURL,
+		Label:            plat.Label,
+		Headers:          plat.Headers,
+		TraitsFromCommon: plat.TraitsFromCommon,
+		PluginIDs:        append([]string(nil), plat.PluginIDs...),
+		ModelsURL:        plat.ModelsURL,
+		PluginID:         plat.PluginID,
+		Bases:            plat.Bases,
+		DefaultProtocol:  plat.DefaultProtocol,
+		PlatformEnabled:  plat.Enabled,
+	}
+}
+
+// pluginCatalogWithoutAccounts reports whether an enabled plugin-kind platform
+// publishes its models() catalog even with no enabled account. Ordinary open
+// platforms still require an enabled account.
+func (s *service) pluginCatalogWithoutAccounts(plat store.PlatformRow) bool {
+	return plat.Enabled && s.isPluginKind(plat.Kind)
 }
 
 // effectivePlatformCatalog is effectivePlatformCatalogMeta without the
@@ -247,9 +279,25 @@ func (s *service) catalogGroupsOf(ctx context.Context, st modelsStore) (map[stri
 		firstAccount[row.Platform] = row
 		order = append(order, row.Platform)
 	}
+	// Enabled plugin-kind platforms publish their models() catalog even
+	// before an account exists; ordinary open platforms stay gated on an
+	// enabled account above.
+	for _, plat := range platforms {
+		if _, ok := firstAccount[plat.RouteAddress]; ok {
+			continue
+		}
+		if !s.pluginCatalogWithoutAccounts(plat) {
+			continue
+		}
+		order = append(order, plat.RouteAddress)
+	}
 	out := map[string][]catalogModel{}
 	for _, platform := range order {
-		models, err := s.effectivePlatformCatalog(ctx, st, byID[platform], []store.ProviderRow{firstAccount[platform]})
+		var accounts []store.ProviderRow
+		if a, ok := firstAccount[platform]; ok {
+			accounts = append(accounts, a)
+		}
+		models, err := s.effectivePlatformCatalog(ctx, st, byID[platform], accounts)
 		if err != nil {
 			return nil, err
 		}
@@ -265,7 +313,7 @@ func (s *service) catalogGroupsOf(ctx context.Context, st modelsStore) (map[stri
 // computed catalog (kind models + overrides) for its first account. Used by
 // ListUpstreams.modelCount so the panel's model counter and ListModels agree.
 func (s *service) catalogModelCountForPlatform(ctx context.Context, st modelsStore, plat store.PlatformRow, accounts []store.ProviderRow) (int, error) {
-	if len(accounts) == 0 {
+	if len(accounts) == 0 && !s.pluginCatalogWithoutAccounts(plat) {
 		return 0, nil
 	}
 	models, err := s.effectivePlatformCatalog(ctx, st, plat, accounts)
@@ -323,6 +371,17 @@ func (s *service) pluginCatalogModels(ctx context.Context, kind string, row stor
 			MaxOutputTokens: m.MaxOutputTokens, Reasoning: m.Reasoning,
 			ToolCall: m.ToolCall, EffortOptions: append([]string(nil), m.EffortOptions...),
 			Billing: m.Billing, Credits: m.Credits,
+		}
+		// Plugins report a multiplier either as legacy top-level credits or
+		// as billing.credits; publish both shapes so the panel billing row
+		// is visible regardless of which one the plugin emitted.
+		if cm.Credits != nil && cm.Billing == nil {
+			credits := *cm.Credits
+			cm.Billing = &billingShape{Mode: "multiplier", Credits: &credits}
+		}
+		if cm.Billing != nil && cm.Credits == nil && cm.Billing.Credits != nil {
+			credits := *cm.Billing.Credits
+			cm.Credits = &credits
 		}
 		if m.EffortOptions != nil && cm.EffortOptions == nil {
 			cm.EffortOptions = []string{}

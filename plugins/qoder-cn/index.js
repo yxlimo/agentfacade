@@ -10,6 +10,7 @@ export const manifest = {
   id: "qoder-cn",
   api: "^1",
   version: "1.1.0",
+  label: "Qoder（中国区）",
   platforms: [
     {
       // kind 全局唯一（宿主注册面契约）：与全球区 plugins/qoder 的 kind=qoder
@@ -18,7 +19,6 @@ export const manifest = {
       // 平台行 id 本就分 qoder / qoder-cn，此处与行 id 对齐。槽位判定只看
       // baseUrl/platformId/label 文本（impl platformSlotOf），不依赖 kind 字面。
       kind: "qoder-cn",
-      label: "Qoder（中国区）",
       login: "device",
       inferWith: "session",
       policies: ["single", "fallback"],

@@ -97,6 +97,9 @@ for (const P of PLATFORMS) {
               maxOutputTokens: 8192,
               effortOptions: ["low", "high", "max"],
               credits: 0.69,
+              billing: { mode: "multiplier", credits: 0.69 },
+              modalitiesInput: ["text"],
+              modalitiesOutput: ["text"],
             });
             const fresh = first.find((m) => m.id === "new-model");
             assert.deepEqual(fresh, {
@@ -108,6 +111,9 @@ for (const P of PLATFORMS) {
               maxOutputTokens: 7777,
               effortOptions: ["none", "low", "high"],
               credits: 0.42,
+              billing: { mode: "multiplier", credits: 0.42 },
+              modalitiesInput: ["text", "image"],
+              modalitiesOutput: ["text"],
             });
           }
 
@@ -322,4 +328,61 @@ for (const P of PLATFORMS) {
       await upstream.close();
     }
   });
+  test(`models [kind=${P.kind}]: remote credits publish billing and modalities; null-credit rows omit both`, async () => {
+    const upstream = await startFakeUpstream(async (req) => {
+      if (req.method === "GET" && req.url === "/v3/config") {
+        return {
+          status: 200,
+          body: {
+            data: {
+              agents: [{ name: "cli", models: ["glm-5.3", "priced-vision", "priced-text"] }],
+              models: [
+                { id: "glm-5.3", name: "GLM-5.3 Remote", credits: "x0.69 credits", supportsImages: true },
+                { id: "priced-vision", name: "Priced Vision", credits: 0.25, supportsImages: true },
+                { id: "priced-text", name: "Priced Text", credits: null, supportsImages: false },
+              ],
+            },
+          },
+        };
+      }
+      return { status: 404, body: { error: "unexpected_path" } };
+    });
+    try {
+      await withPlugin(
+        {
+          nowMs: NOW,
+          store: { [ACCOUNT]: { [`session:provider:${ACCOUNT}`]: seedSession(P) } },
+          config: platformConfig(P, upstream.url),
+        },
+        async (session) => {
+          const refreshed = await session.call("catalogRefresh", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          const models = await session.call("models", { ...platformCtx(P, ACCOUNT), region: other.slot });
+          assert.deepEqual(models, refreshed, "models publishes the refreshed catalog verbatim");
+
+          const byId = new Map(models.map((m) => [m.id, m]));
+          const glm = byId.get("glm-5.3");
+          assert.equal(glm.credits, 0.69);
+          assert.deepEqual(glm.billing, { mode: "multiplier", credits: 0.69 });
+          assert.deepEqual(glm.modalitiesInput, isCn ? ["text", "image"] : ["text"]);
+          assert.deepEqual(glm.modalitiesOutput, ["text"]);
+
+          const vision = byId.get("priced-vision");
+          assert.equal(vision.credits, 0.25);
+          assert.deepEqual(vision.billing, { mode: "multiplier", credits: 0.25 });
+          assert.deepEqual(vision.modalitiesInput, ["text", "image"]);
+          assert.deepEqual(vision.modalitiesOutput, ["text"]);
+
+          const unpriced = byId.get("priced-text");
+          assert.equal(unpriced.credits, undefined, "null credits are omitted from the published row");
+          assert.equal(unpriced.billing, undefined, "null credits carry no billing block");
+          assert.deepEqual(unpriced.modalitiesInput, ["text"]);
+          assert.deepEqual(unpriced.modalitiesOutput, ["text"]);
+          assert.equal(upstream.requests.length, 1);
+        },
+      );
+    } finally {
+      await upstream.close();
+    }
+  });
+
 }

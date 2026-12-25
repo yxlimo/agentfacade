@@ -54,9 +54,8 @@ export const manifest = {
   version: "1.1.0",
   platforms: [
     {
-      // 全球区独立插件；中国区在 plugins/qoder-cn。kind/label 照 TS。
+      // 全球区独立插件；中国区在 plugins/qoder-cn。kind 照 TS。
       kind: "qoder",
-      label: "Qoder（全球区）",
       // TS kind.ts login（device flow：本地挑战 + 轮询，auth/device.ts）。
       login: "device",
       // TS kind.ts inferWith：推理凭据即登录会话（dt- token 本身当 security_oauth_token）。

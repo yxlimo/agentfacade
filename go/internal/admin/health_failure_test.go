@@ -24,7 +24,7 @@ type failingHealthPlugins struct {
 
 func (f *failingHealthPlugins) List() []pluginrt.Plugin {
 	return []pluginrt.Plugin{{
-		Manifest: pluginrt.Manifest{ID: "synth-health", Platforms: []pluginrt.PlatformEntry{{Kind: "minimax", Label: "Synth Health"}}},
+		Manifest: pluginrt.Manifest{ID: "synth-health", Label: "Synth Health", Platforms: []pluginrt.PlatformEntry{{Kind: "minimax"}}},
 		State:    pluginrt.StateActive,
 	}}
 }

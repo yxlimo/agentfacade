@@ -30,7 +30,7 @@ func TestListUpstreamsFillsPluginStatus(t *testing.T) {
 				State:    pluginrt.StateActive,
 			},
 			{
-				Manifest: pluginrt.Manifest{ID: "qoder", Platforms: []pluginrt.PlatformEntry{{Kind: "qoder", Label: "Qoder", Login: "device"}}},
+				Manifest: pluginrt.Manifest{ID: "qoder", Label: "Qoder", Platforms: []pluginrt.PlatformEntry{{Kind: "qoder", Login: "device"}}},
 				State:    pluginrt.StateActive,
 			},
 		},

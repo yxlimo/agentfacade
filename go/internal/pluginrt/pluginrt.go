@@ -60,6 +60,9 @@ import (
 type Manifest struct {
 	ID  string `json:"id"`
 	API string `json:"api"`
+	// Label is the plugin-level panel name shared across every platform row
+	// this plugin backs. It wins over Quota.Label when present.
+	Label string `json:"label,omitempty"`
 	// Version is the plugin's own release tag (manifest `version` key).
 	Version string `json:"version,omitempty"`
 	// Platforms is the platform registration surface: one entry per
@@ -114,7 +117,6 @@ type QuotaManifest struct {
 // interprets a region off it because entries carry none.
 type PlatformEntry struct {
 	Kind           string   `json:"kind"`
-	Label          string   `json:"label"`
 	Login          string   `json:"login,omitempty"`
 	InferWith      string   `json:"inferWith,omitempty"`
 	Policies       []string `json:"policies,omitempty"`
@@ -208,14 +210,12 @@ func (m Manifest) FirstKind() string {
 	return ks[0]
 }
 
-// DisplayLabel is the panel-facing plugin name: the first platform
-// entry's label, else the quota surface label, else empty (callers fall
-// back to the plugin id).
+// DisplayLabel is the panel-facing plugin name: the top-level manifest
+// label, else the quota surface label, else empty (callers fall back to the
+// plugin id). Platform entries carry no label of their own.
 func (m Manifest) DisplayLabel() string {
-	for _, e := range m.Platforms {
-		if label := strings.TrimSpace(e.Label); label != "" {
-			return label
-		}
+	if label := strings.TrimSpace(m.Label); label != "" {
+		return label
 	}
 	if m.Quota != nil {
 		return strings.TrimSpace(m.Quota.Label)

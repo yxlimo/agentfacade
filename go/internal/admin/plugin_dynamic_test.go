@@ -53,9 +53,9 @@ func newDynamicTestService(t *testing.T) (*service, *store.Store, staticPluginLi
 				ID:      "git-demo",
 				API:     "^1",
 				Version: "1.2.3",
+				Label:   "Git Demo",
 				Platforms: []pluginrt.PlatformEntry{{
 					Kind:           "gitkind",
-					Label:          "Git Demo",
 					Login:          "browser",
 					InferWith:      "session",
 					Policies:       []string{"single", "fallback"},

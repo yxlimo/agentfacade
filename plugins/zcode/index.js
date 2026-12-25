@@ -38,11 +38,11 @@ export const manifest = {
   id: "zcode",
   api: "^1",
   version: "1.1.0",
+  label: "ZCode",
   platforms: [
     {
-      // TS kind.ts:318 kind、:319 label。
+      // TS kind.ts:318 kind；label 已移到 manifest 顶层。
       kind: "zcode",
-      label: "ZCode",
       // TS kind.ts:320 login（browser，auth.ts:309 method）。
       login: "browser",
       // TS kind.ts:324 inferWith：推理凭据即登录会话，没有第二把 key。

@@ -172,24 +172,12 @@ func (s *service) pluginToProto(ctx context.Context, row store.PluginRow, platfo
 	}
 	// Fall back to the stored manifest's label when the Host has no
 	// entry (plugin dir vanished, DB row outlived it).
-	if p.Label == "" {
+	if label == "" && row.Manifest != "" {
 		var m struct {
-			Label     string `json:"label"`
-			Platforms []struct {
-				Label string `json:"label"`
-			} `json:"platforms"`
+			Label string `json:"label"`
 		}
-		if row.Manifest != "" && json.Unmarshal([]byte(row.Manifest), &m) == nil {
-			if m.Label != "" {
-				label = m.Label
-			} else {
-				for _, e := range m.Platforms {
-					if e.Label != "" {
-						label = e.Label
-						break
-					}
-				}
-			}
+		if json.Unmarshal([]byte(row.Manifest), &m) == nil {
+			label = strings.TrimSpace(m.Label)
 		}
 	}
 	p.Label = label

@@ -43,14 +43,13 @@ export const manifest = {
   id: "workbuddy",
   api: "^1",
   version: "1.1.0",
-  // 插件级显示名（跨两条平台行共用）：面板插件名取此值，不应取首条平台行 label。
+  // 插件级显示名（宿主 Manifest 顶层 label；平台条目只注册 kind）。
   label: "WorkBuddy",
   // WorkBuddy 双平台：kind=workbuddy（中国区）与 kind=workbuddy-ai（国际区）
   // 同属本插件，两条平台行各绑一行，运行时按 host.platform().kind 区分。
   platforms: [
     {
       kind: "workbuddy",
-      label: "WorkBuddy（中国区）",
       // TS kind.ts login（浏览器登录，auth/login.ts workbuddyLoginFlow.method）。
       login: "browser",
       // TS kind.ts inferWith：推理凭据即登录会话（access token 本身）。
@@ -69,7 +68,6 @@ export const manifest = {
     },
     {
       kind: "workbuddy-ai",
-      label: "WorkBuddy（国际区）",
       login: "browser",
       inferWith: "session",
       policies: ["single", "fallback"],
@@ -1747,7 +1745,11 @@ function catalogModelsOf(models) {
     contextWindow: m.context,
     maxOutputTokens: m.maxOutput,
     ...(Array.isArray(m.efforts) && m.efforts.length ? { effortOptions: [...m.efforts] } : {}),
-    ...(m.credits === null ? {} : { credits: m.credits }),
+    ...(m.credits == null
+      ? {}
+      : { credits: m.credits, billing: { mode: "multiplier", credits: m.credits } }),
+    modalitiesInput: m.vision ? ["text", "image"] : ["text"],
+    modalitiesOutput: ["text"],
   }));
 }
 // TS catalog-store.ts readStoredCatalog/writeStoredCatalog（值形见偏离条 7）。
