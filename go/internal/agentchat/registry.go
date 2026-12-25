@@ -255,7 +255,7 @@ func panelOriginOf(r *http.Request) string {
 // buildRegistry freezes the chat run's tool snapshot: web availability and
 // external MCP tool catalogs are captured now; later config changes do not
 // alter it. It is the model-facing aggregate for the chat loop only.
-func (s *Service) buildRegistry(ctx context.Context, r *http.Request, out *outputStore, scrub func(string) string) (*Registry, *mcpClient, error) {
+func (s *Service) buildRegistry(ctx context.Context, r *http.Request, out *outputStore, scrub func(string) string) (*Registry, []*mcpClient, error) {
 	reg := newRegistry()
 	reg.add(Tool{
 		Name:        "read_output_file",
@@ -268,10 +268,9 @@ func (s *Service) buildRegistry(ctx context.Context, r *http.Request, out *outpu
 	})
 	s.registerWebTools(ctx, reg)
 
-	var client *mcpClient
+	var clients []*mcpClient
 	if s.Store != nil {
-		var err error
-		client, err = s.buildMCPClient(r, scrub)
+		base, err := s.buildMCPClient(r, scrub)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -283,8 +282,12 @@ func (s *Service) buildRegistry(ctx context.Context, r *http.Request, out *outpu
 			if !srv.Enabled {
 				continue
 			}
+			// Each MCP server gets its own independent connection: its own
+			// session and its own tool list, never a shared aggregate client.
+			conn := base.forServer(srv)
+			clients = append(clients, conn)
 			listCtx, cancel := context.WithTimeout(ctx, mcpServerTimeout(srv))
-			tools, listErr := client.listTools(listCtx, srv)
+			tools, listErr := conn.listTools(listCtx)
 			cancel()
 			if listErr != nil {
 				if s.Logger != nil {
@@ -302,6 +305,7 @@ func (s *Service) buildRegistry(ctx context.Context, r *http.Request, out *outpu
 					continue
 				}
 				remote := mt.Name
+				conn := conn
 				reg.add(Tool{
 					Name:        internal,
 					Description: mt.Description,
@@ -311,7 +315,7 @@ func (s *Service) buildRegistry(ctx context.Context, r *http.Request, out *outpu
 					ServerID:    serverRow.ID,
 					RemoteName:  remote,
 					execute: func(tctx context.Context, args json.RawMessage) (string, bool) {
-						res, callErr := client.callTool(tctx, serverRow, remote, args, mt.params)
+						res, callErr := conn.callTool(tctx, remote, args, mt.params)
 						if callErr != nil {
 							return callErr.Error(), true
 						}
@@ -320,10 +324,10 @@ func (s *Service) buildRegistry(ctx context.Context, r *http.Request, out *outpu
 				})
 			}
 		}
-		s.registerMCPResourceTools(reg, client)
+		s.registerMCPResourceTools(reg, base)
 	}
 	s.registerGatewayControlTools(reg, r)
-	return reg, client, nil
+	return reg, clients, nil
 }
 
 // registerWebTools adds the gateway's own web search/fetch tools when available.
@@ -413,7 +417,7 @@ func (s *Service) execMCPResourcesList(ctx context.Context, client *mcpClient, m
 	callOne := func(srv store.McpServerRow) (json.RawMessage, error) {
 		callCtx, cancel := context.WithTimeout(ctx, mcpServerTimeout(srv))
 		defer cancel()
-		return client.resourceMethod(callCtx, srv, method, json.RawMessage(`{}`), "")
+		return client.forServer(srv).resourceMethod(callCtx, method, json.RawMessage(`{}`), "")
 	}
 	if wantServer != "" {
 		for _, srv := range servers {
@@ -492,7 +496,7 @@ func (s *Service) execMCPResourceRead(ctx context.Context, client *mcpClient, ar
 		params, _ := json.Marshal(map[string]any{"uri": uri})
 		callCtx, cancel := context.WithTimeout(ctx, mcpServerTimeout(srv))
 		defer cancel()
-		result, callErr := client.resourceMethod(callCtx, srv, "resources/read", params, uri)
+		result, callErr := client.forServer(srv).resourceMethod(callCtx, "resources/read", params, uri)
 		if callErr != nil {
 			return callErr.Error(), true
 		}

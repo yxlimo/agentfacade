@@ -245,9 +245,11 @@ type mcpServerSession struct {
 	sessionID string
 }
 
-// mcpClient drives the gateway's own /mcp/{server} entry. It never touches
-// the proxy directly so entry auth, plugin transforms, header validation and
-// routing are exercised exactly like external MCP clients.
+// mcpClient is one independent MCP server connection: it drives the
+// gateway's own /mcp/{server} entry for one server and owns that server's
+// session and tool list. It never touches the proxy directly so entry auth,
+// plugin transforms, header validation and routing are exercised exactly like
+// external MCP clients.
 type mcpClient struct {
 	baseURL    string
 	apiKey     string
@@ -255,10 +257,13 @@ type mcpClient struct {
 	logger     logger
 	// scrub keeps upstream error bodies and JSON-RPC messages free of the
 	// credentials this client was built with
-	scrub    func(string) string
-	mu       sync.Mutex
-	sessions map[string]*mcpServerSession
-	nextID   atomic.Int64
+	scrub  func(string) string
+	mu     sync.Mutex
+	server store.McpServerRow
+	// session and tools belong to this server only.
+	session *mcpServerSession
+	tools   []mcpToolDef
+	nextID  atomic.Int64
 }
 
 func newMCPClient(baseURL, apiKey string, client *http.Client, log logger) *mcpClient {
@@ -270,29 +275,39 @@ func newMCPClient(baseURL, apiKey string, client *http.Client, log logger) *mcpC
 		apiKey:     apiKey,
 		httpClient: client,
 		logger:     log,
-		sessions:   map[string]*mcpServerSession{},
 	}
 }
 
-func (c *mcpClient) serverEndpoint(serverID string) string {
-	return c.baseURL + "/mcp/" + url.PathEscape(serverID)
+// forServer creates an independent connection for one registered MCP server.
+func (c *mcpClient) forServer(srv store.McpServerRow) *mcpClient {
+	return &mcpClient{
+		baseURL:    c.baseURL,
+		apiKey:     c.apiKey,
+		httpClient: c.httpClient,
+		logger:     c.logger,
+		scrub:      c.scrub,
+		server:     srv,
+	}
 }
 
-func (c *mcpClient) sessionOf(serverID string) *mcpServerSession {
+func (c *mcpClient) serverEndpoint() string {
+	return c.baseURL + "/mcp/" + url.PathEscape(c.server.ID)
+}
+
+func (c *mcpClient) sessionOf() *mcpServerSession {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	st := c.sessions[serverID]
-	if st == nil {
+	if c.session == nil {
 		return nil
 	}
-	cp := *st
+	cp := *c.session
 	return &cp
 }
 
-func (c *mcpClient) setSession(serverID string, st *mcpServerSession) {
+func (c *mcpClient) setSession(st *mcpServerSession) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.sessions[serverID] = st
+	c.session = st
 }
 
 func (c *mcpClient) nextRequestID() string {
@@ -431,7 +446,7 @@ func boundedScrub(text string, scrub func(string) string) string {
 }
 
 // doRPC performs one JSON-RPC POST and decodes either JSON or SSE response.
-func (c *mcpClient) doRPC(ctx context.Context, srv store.McpServerRow, session *mcpServerSession, method string, params json.RawMessage, name string, extraHeaders map[string]string) (json.RawMessage, error) {
+func (c *mcpClient) doRPC(ctx context.Context, session *mcpServerSession, method string, params json.RawMessage, name string, extraHeaders map[string]string) (json.RawMessage, error) {
 	id := c.nextRequestID()
 	bodyParams := params
 	if session != nil && session.modern {
@@ -453,7 +468,7 @@ func (c *mcpClient) doRPC(ctx context.Context, srv store.McpServerRow, session *
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.serverEndpoint(srv.ID), bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.serverEndpoint(), bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -475,7 +490,7 @@ func (c *mcpClient) doRPC(ctx context.Context, srv store.McpServerRow, session *
 		// An upstream error body may quote the credential it was called with,
 		// and a fixed-width cut would split a multi-byte character
 		return nil, &mcpRPCError{
-			serverID: srv.ID,
+			serverID: c.server.ID,
 			method:   method,
 			status:   resp.StatusCode,
 			message:  c.noteSnippet(payload),
@@ -514,16 +529,16 @@ func (c *mcpClient) doRPC(ctx context.Context, srv store.McpServerRow, session *
 			}
 		}
 		if !found {
-			return nil, fmt.Errorf("mcp %s %s: empty SSE response", srv.ID, method)
+			return nil, fmt.Errorf("mcp %s %s: empty SSE response", c.server.ID, method)
 		}
 	} else if err := parseEnvelope(payload); err != nil {
 		return nil, err
 	}
 	if envelope.Error != nil {
-		return nil, newMCPError(srv.ID, method, 0, envelope.Error.Code, envelope.Error.Message, c.scrub)
+		return nil, newMCPError(c.server.ID, method, 0, envelope.Error.Code, envelope.Error.Message, c.scrub)
 	}
 	if envelope.Result == nil {
-		return nil, fmt.Errorf("mcp %s %s: response has no result", srv.ID, method)
+		return nil, fmt.Errorf("mcp %s %s: response has no result", c.server.ID, method)
 	}
 	return envelope.Result, nil
 }
@@ -546,7 +561,7 @@ func sseJSONMessages(payload []byte) [][]byte {
 	return out
 }
 
-func (c *mcpClient) initializeLegacy(ctx context.Context, srv store.McpServerRow) (*mcpServerSession, error) {
+func (c *mcpClient) initializeLegacy(ctx context.Context) (*mcpServerSession, error) {
 	id := c.nextRequestID()
 	body, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0",
@@ -558,7 +573,7 @@ func (c *mcpClient) initializeLegacy(ctx context.Context, srv store.McpServerRow
 			"clientInfo":      map[string]any{"name": "agentfacade-agentchat", "version": "1.0"},
 		},
 	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.serverEndpoint(srv.ID), bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.serverEndpoint(), bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -578,7 +593,7 @@ func (c *mcpClient) initializeLegacy(ctx context.Context, srv store.McpServerRow
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, &mcpRPCError{
-			serverID: srv.ID,
+			serverID: c.server.ID,
 			method:   "initialize",
 			status:   resp.StatusCode,
 			message:  c.noteSnippet(payload),
@@ -592,17 +607,17 @@ func (c *mcpClient) initializeLegacy(ctx context.Context, srv store.McpServerRow
 		} `json:"error"`
 	}
 	if err := json.Unmarshal(payload, &envelope); err != nil {
-		return nil, fmt.Errorf("mcp %s initialize: invalid response: %w", srv.ID, err)
+		return nil, fmt.Errorf("mcp %s initialize: invalid response: %w", c.server.ID, err)
 	}
 	if envelope.Error != nil {
-		return nil, newMCPError(srv.ID, "initialize", 0, envelope.Error.Code, envelope.Error.Message, c.scrub)
+		return nil, newMCPError(c.server.ID, "initialize", 0, envelope.Error.Code, envelope.Error.Message, c.scrub)
 	}
 	if envelope.Result == nil {
-		return nil, fmt.Errorf("mcp %s initialize: no result", srv.ID)
+		return nil, fmt.Errorf("mcp %s initialize: no result", c.server.ID)
 	}
 	sessionID := strings.TrimSpace(resp.Header.Get(mcpHeaderSessionID))
 	if sessionID == "" {
-		return nil, fmt.Errorf("mcp %s initialize: no session id", srv.ID)
+		return nil, fmt.Errorf("mcp %s initialize: no session id", c.server.ID)
 	}
 	return &mcpServerSession{modern: false, sessionID: sessionID}, nil
 }
@@ -633,8 +648,8 @@ func mcpProtocolUnsupported(err error) bool {
 // a read-only probe first, so a legacy fallback never replays the caller's
 // method. tools/call is not idempotent, and replaying it after an upstream
 // refusal would run the tool twice
-func (c *mcpClient) request(ctx context.Context, srv store.McpServerRow, method string, params json.RawMessage, name string, extraHeaders map[string]string) (json.RawMessage, error) {
-	sess, probe, err := c.ensureSession(ctx, srv, method, params)
+func (c *mcpClient) request(ctx context.Context, method string, params json.RawMessage, name string, extraHeaders map[string]string) (json.RawMessage, error) {
+	sess, probe, err := c.ensureSession(ctx, method, params)
 	if err != nil {
 		return nil, err
 	}
@@ -642,15 +657,15 @@ func (c *mcpClient) request(ctx context.Context, srv store.McpServerRow, method 
 		// The handshake probe answered with the caller's own tools/list page
 		return probe, nil
 	}
-	return c.doRPC(ctx, srv, sess, method, params, name, extraHeaders)
+	return c.doRPC(ctx, sess, method, params, name, extraHeaders)
 }
 
 // ensureSession resolves the protocol era of a server once and caches it. The
 // probe is tools/list, a read-only method, which is also the caller's own
 // method during registry build, so that first page is reused instead of paid
 // for twice
-func (c *mcpClient) ensureSession(ctx context.Context, srv store.McpServerRow, method string, params json.RawMessage) (*mcpServerSession, json.RawMessage, error) {
-	if sess := c.sessionOf(srv.ID); sess != nil {
+func (c *mcpClient) ensureSession(ctx context.Context, method string, params json.RawMessage) (*mcpServerSession, json.RawMessage, error) {
+	if sess := c.sessionOf(); sess != nil {
 		return sess, nil, nil
 	}
 	modern := &mcpServerSession{modern: true}
@@ -658,9 +673,9 @@ func (c *mcpClient) ensureSession(ctx context.Context, srv store.McpServerRow, m
 	if method == "tools/list" {
 		probeParams = params
 	}
-	probeResult, probeErr := c.doRPC(ctx, srv, modern, "tools/list", probeParams, "", nil)
+	probeResult, probeErr := c.doRPC(ctx, modern, "tools/list", probeParams, "", nil)
 	if probeErr == nil {
-		c.setSession(srv.ID, modern)
+		c.setSession(modern)
 		if method == "tools/list" {
 			return modern, probeResult, nil
 		}
@@ -669,15 +684,15 @@ func (c *mcpClient) ensureSession(ctx context.Context, srv store.McpServerRow, m
 	if !mcpProtocolUnsupported(probeErr) {
 		return nil, nil, probeErr
 	}
-	legacy, legacyInitErr := c.initializeLegacy(ctx, srv)
+	legacy, legacyInitErr := c.initializeLegacy(ctx)
 	if legacyInitErr != nil {
 		return nil, nil, fmt.Errorf("%v; legacy initialize: %v", probeErr, legacyInitErr)
 	}
-	c.setSession(srv.ID, legacy)
+	c.setSession(legacy)
 	return legacy, nil, nil
 }
 
-func (c *mcpClient) listTools(ctx context.Context, srv store.McpServerRow) ([]mcpToolDef, error) {
+func (c *mcpClient) listTools(ctx context.Context) ([]mcpToolDef, error) {
 	var all []mcpToolDef
 	cursor := ""
 	for page := 0; page < 20; page++ {
@@ -686,7 +701,7 @@ func (c *mcpClient) listTools(ctx context.Context, srv store.McpServerRow) ([]mc
 			raw, _ := json.Marshal(map[string]any{"cursor": cursor})
 			params = raw
 		}
-		result, err := c.request(ctx, srv, "tools/list", params, "", nil)
+		result, err := c.request(ctx, "tools/list", params, "", nil)
 		if err != nil {
 			return nil, err
 		}
@@ -695,7 +710,7 @@ func (c *mcpClient) listTools(ctx context.Context, srv store.McpServerRow) ([]mc
 			NextCursor string       `json:"nextCursor"`
 		}
 		if err := json.Unmarshal(result, &pageResult); err != nil {
-			return nil, fmt.Errorf("mcp %s tools/list: invalid result: %w", srv.ID, err)
+			return nil, fmt.Errorf("mcp %s tools/list: invalid result: %w", c.server.ID, err)
 		}
 		for i := range pageResult.Tools {
 			pageResult.Tools[i].params = mcpParamMappingsOf(pageResult.Tools[i].InputSchema)
@@ -706,6 +721,7 @@ func (c *mcpClient) listTools(ctx context.Context, srv store.McpServerRow) ([]mc
 		}
 		cursor = pageResult.NextCursor
 	}
+	c.tools = all
 	return all, nil
 }
 
@@ -776,7 +792,7 @@ func mcpContentText(result json.RawMessage) (string, bool) {
 	return text, obj.IsError
 }
 
-func (c *mcpClient) callTool(ctx context.Context, srv store.McpServerRow, toolName string, args json.RawMessage, mappings []mcpParamMapping) (mcpCallResult, error) {
+func (c *mcpClient) callTool(ctx context.Context, toolName string, args json.RawMessage, mappings []mcpParamMapping) (mcpCallResult, error) {
 	if len(bytes.TrimSpace(args)) == 0 {
 		args = json.RawMessage(`{}`)
 	}
@@ -787,7 +803,7 @@ func (c *mcpClient) callTool(ctx context.Context, srv store.McpServerRow, toolNa
 	if err != nil {
 		return mcpCallResult{}, err
 	}
-	result, err := c.request(ctx, srv, "tools/call", params, toolName, mcpParamHeaders(mappings, args))
+	result, err := c.request(ctx, "tools/call", params, toolName, mcpParamHeaders(mappings, args))
 	if err != nil {
 		return mcpCallResult{Text: err.Error(), IsError: true}, nil
 	}
@@ -795,8 +811,8 @@ func (c *mcpClient) callTool(ctx context.Context, srv store.McpServerRow, toolNa
 	return mcpCallResult{Text: text, IsError: isError}, nil
 }
 
-func (c *mcpClient) resourceMethod(ctx context.Context, srv store.McpServerRow, method string, params json.RawMessage, name string) (json.RawMessage, error) {
-	return c.request(ctx, srv, method, params, name, nil)
+func (c *mcpClient) resourceMethod(ctx context.Context, method string, params json.RawMessage, name string) (json.RawMessage, error) {
+	return c.request(ctx, method, params, name, nil)
 }
 
 func decodeResourceRead(result json.RawMessage) (string, bool) {
