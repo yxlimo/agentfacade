@@ -845,7 +845,60 @@ func (r *aggResolver) expandModel(ctx context.Context, m store.AggregateModelRow
 			targets = append(targets, *root)
 		}
 	}
+	targets = filterUnavailableForStrategy(targets, strategy)
 	return targets, strategy, unreachable, emptyCatalog, nil
+}
+
+// targetServable reports whether a target can reach a real upstream call:
+// a classified Unavailable leaf cannot, and a nested wrapper is servable
+// only when at least one child is, because trying a wrapper whose children
+// are all unavailable would still end at a classified error
+func targetServable(t Target) bool {
+	if t.Unavailable != nil {
+		return false
+	}
+	if len(t.Nested) > 0 {
+		for _, c := range t.Nested {
+			if targetServable(c) {
+				return true
+			}
+		}
+		return false
+	}
+	return true
+}
+
+// filterUnavailableForStrategy drops classified-unavailable targets under
+// the degrading root strategies (balance / fallback) when a servable target
+// exists, because degrading onto one would swallow the servable target's
+// real upstream error behind the unavailable target's classified error and
+// record a failure against a platform that was never going to be called
+// When nothing is servable every target stays, so the classified error
+// still answers the request with zero upstream calls instead of falling
+// through to an unknown-model answer
+// Single and schedule keep their targets untouched because their semantics
+// are exactly "this target's classified error is the answer"
+func filterUnavailableForStrategy(targets []Target, strategy string) []Target {
+	if strategy != "balance" && strategy != "fallback" {
+		return targets
+	}
+	anyServable := false
+	for _, t := range targets {
+		if targetServable(t) {
+			anyServable = true
+			break
+		}
+	}
+	if !anyServable {
+		return targets
+	}
+	out := make([]Target, 0, len(targets))
+	for _, t := range targets {
+		if targetServable(t) {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // scheduleTargetAvailable reports whether a schedule target can carry
@@ -1651,7 +1704,7 @@ func (p *Pipe) pluginFetch(ctx context.Context, req *ir.Request, up Upstream, pl
 	if up.APIKey != "" {
 		httpReq.Header.Set("Authorization", "Bearer "+up.APIKey)
 	}
-	resp, err := up.client().Do(httpReq)
+	resp, err := p.doUpstream(ctx, up, httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("pipeline: plugin %q POST %s: %w", pluginID, up.Dialect, err)
 	}
@@ -2127,7 +2180,7 @@ func (p *Pipe) forwardIntercepted(ctx context.Context, req *ir.Request, up Upstr
 	if Stream {
 		httpReq.Header.Set("Accept", "text/event-Stream, application/json")
 	}
-	resp, err := up.client().Do(httpReq)
+	resp, err := p.doUpstream(ctx, up, httpReq)
 	if err != nil {
 		return 0, nil, diags, fmt.Errorf("pipeline: POST %s continuation: %w", up.Dialect, err)
 	}

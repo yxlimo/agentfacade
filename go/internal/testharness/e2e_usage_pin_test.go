@@ -255,7 +255,8 @@ func TestE2EUsageAggregateFailureRecorded(t *testing.T) {
 	longBody := `{"error":"boom-` + strings.Repeat("A", 600) + `"}`
 	up := fakeupstream.StartWithHandler(t, func(req fakeupstream.CapturedRequest) *fakeupstream.Response {
 		calls++
-		if calls == 1 {
+		// the first client request burns all three attempts (first + 2 transient retries) on 500 before the upstream recovers
+		if calls <= 3 {
 			return &fakeupstream.Response{Status: 500, Body: longBody}
 		}
 		return &fakeupstream.Response{Status: 200, Body: usageChatBody("up-model-a", "recovered", 5, 3)}

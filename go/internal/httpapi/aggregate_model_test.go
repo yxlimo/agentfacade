@@ -318,8 +318,8 @@ func TestAggregateFallbackDegradesToNextWeightTarget(t *testing.T) {
 	if !strings.Contains(string(body), "b-ok") {
 		t.Fatalf("reply = %s, want second target's text", body)
 	}
-	if n := len(broken.Requests()); n != 1 {
-		t.Fatalf("broken upstream got %d requests, want 1 attempt", n)
+	if n := len(broken.Requests()); n != 3 {
+		t.Fatalf("broken upstream got %d requests, want 3 attempts (first + 2 transient retries before degrade)", n)
 	}
 	if n := len(healthy.Requests()); n != 1 {
 		t.Fatalf("healthy upstream got %d requests, want 1", n)

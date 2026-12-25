@@ -187,8 +187,8 @@ func TestE2EReviewOutOfCreditsAccounting(t *testing.T) {
 		}
 		usagePinRead(t, dataDir, func(ctx context.Context, st *store.Store) {
 			evs := usagePinListEvents(t, st)
-			if len(evs) != 2 {
-				t.Fatalf("usage_event rows = %d, want 2 (one failed unavailable + one success, no duplicates)", len(evs))
+			if len(evs) != 1 {
+				t.Fatalf("usage_event rows = %d, want 1 (the unavailable target is filtered out at expansion and never attempted or recorded)", len(evs))
 			}
 			failed, succeeded := 0, 0
 			for _, ev := range evs {
@@ -198,8 +198,8 @@ func TestE2EReviewOutOfCreditsAccounting(t *testing.T) {
 					failed++
 				}
 			}
-			if failed != 1 || succeeded != 1 {
-				t.Fatalf("usage_event failed/succeeded = %d/%d, want 1/1 (no duplicate accounting)", failed, succeeded)
+			if failed != 0 || succeeded != 1 {
+				t.Fatalf("usage_event failed/succeeded = %d/%d, want 0/1 (unavailable target never attempted, no duplicate accounting)", failed, succeeded)
 			}
 			aggs := aggUsageFactsOf(usagePinListAgg(t, st))
 			totalFailed, totalSucceeded := int64(0), int64(0)
@@ -207,8 +207,8 @@ func TestE2EReviewOutOfCreditsAccounting(t *testing.T) {
 				totalFailed += a.Failed
 				totalSucceeded += a.Succeeded
 			}
-			if totalFailed != 1 || totalSucceeded != 1 {
-				t.Fatalf("aggregate_usage failed/succeeded totals = %d/%d, want 1/1 (got %+v)", totalFailed, totalSucceeded, aggs)
+			if totalFailed != 0 || totalSucceeded != 1 {
+				t.Fatalf("aggregate_usage failed/succeeded totals = %d/%d, want 0/1 (got %+v)", totalFailed, totalSucceeded, aggs)
 			}
 		})
 	})
