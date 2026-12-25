@@ -38,6 +38,16 @@ type fakeAdmin struct {
 	loginCalls      int
 	beginOrigin     string
 	cancelledLogins []string
+	platforms       []PlatformView
+	errorGroups     UpstreamErrorListView
+	platformCalls   int
+	lastPlatformQ   string
+	lastPlatformLim int
+	errorCalls      int
+	lastErrorQ      string
+	lastErrorLim    int
+	lastErrorWindow string
+	lastErrorStatus int32
 }
 
 func (f *fakeAdmin) ModelInfo(_ context.Context, model string) (ModelInfo, error) {
@@ -79,6 +89,31 @@ func (f *fakeAdmin) ListMcpServers(_ context.Context) ([]MCPServerView, error) {
 	return append([]MCPServerView(nil), f.servers...), nil
 }
 
+func (f *fakeAdmin) ListPlatforms(_ context.Context, query string, limit int) ([]PlatformView, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.platformCalls++
+	f.lastPlatformQ = query
+	f.lastPlatformLim = limit
+	if f.err != nil {
+		return nil, f.err
+	}
+	return append([]PlatformView(nil), f.platforms...), nil
+}
+
+func (f *fakeAdmin) ListUpstreamErrors(_ context.Context, query string, limit int, window string, status int32) (UpstreamErrorListView, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.errorCalls++
+	f.lastErrorQ = query
+	f.lastErrorLim = limit
+	f.lastErrorWindow = window
+	f.lastErrorStatus = status
+	if f.err != nil {
+		return UpstreamErrorListView{}, f.err
+	}
+	return f.errorGroups, nil
+}
 func (f *fakeAdmin) AddMcpServer(_ context.Context, spec MCPServerSpec) (MCPServerView, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

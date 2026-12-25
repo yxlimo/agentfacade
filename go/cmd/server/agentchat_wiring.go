@@ -31,6 +31,8 @@ type agentChatAdminService interface {
 	AgentModelInfo(ctx context.Context, model string) (bool, bool, error)
 	AgentModelContextWindow(ctx context.Context, model string) (int, error)
 	AgentListMcpServers(ctx context.Context) ([]admin.AgentMCPServerView, error)
+	AgentListPlatforms(ctx context.Context, query string, limit int) ([]admin.AgentPlatformView, error)
+	AgentListUpstreamErrors(ctx context.Context, query string, limit int, window string, status int32) (admin.AgentUpstreamErrorListView, error)
 	AgentAddMcpServer(ctx context.Context, spec admin.AgentMCPServerSpec) (admin.AgentMCPServerView, error)
 	AgentUpdateMcpServer(ctx context.Context, id string, spec admin.AgentMCPServerSpec) (admin.AgentMCPServerView, error)
 	AgentDeleteMcpServer(ctx context.Context, id string) error
@@ -64,8 +66,11 @@ func headerViewsToAdmin(in []agentchat.HeaderView) []admin.AgentHeaderView {
 func agentMCPServerViewFromAdmin(v admin.AgentMCPServerView) agentchat.MCPServerView {
 	return agentchat.MCPServerView{
 		ID:                 v.ID,
+		PrimaryID:          v.PrimaryID,
 		Label:              v.Label,
 		URL:                v.URL,
+		Endpoint:           v.Endpoint,
+		State:              v.State,
 		AuthMode:           v.AuthMode,
 		OAuthClientProfile: v.OAuthClientProfile,
 		TimeoutMs:          v.TimeoutMs,
@@ -116,6 +121,54 @@ func (a agentChatAdminAdapter) ListMcpServers(ctx context.Context) ([]agentchat.
 	out := make([]agentchat.MCPServerView, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, agentMCPServerViewFromAdmin(row))
+	}
+	return out, nil
+}
+
+func (a agentChatAdminAdapter) ListPlatforms(ctx context.Context, query string, limit int) ([]agentchat.PlatformView, error) {
+	rows, err := a.svc.AgentListPlatforms(ctx, query, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]agentchat.PlatformView, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, agentchat.PlatformView{
+			PrimaryID:  row.PrimaryID,
+			ID:         row.ID,
+			Label:      row.Label,
+			Kind:       row.Kind,
+			Enabled:    row.Enabled,
+			State:      row.State,
+			Models:     append([]string(nil), row.Models...),
+			ModelCount: row.ModelCount,
+		})
+	}
+	return out, nil
+}
+
+func (a agentChatAdminAdapter) ListUpstreamErrors(ctx context.Context, query string, limit int, window string, status int32) (agentchat.UpstreamErrorListView, error) {
+	res, err := a.svc.AgentListUpstreamErrors(ctx, query, limit, window, status)
+	if err != nil {
+		return agentchat.UpstreamErrorListView{}, err
+	}
+	out := agentchat.UpstreamErrorListView{
+		Groups:   make([]agentchat.UpstreamErrorGroupView, 0, len(res.Groups)),
+		Total:    res.Total,
+		ByStatus: make(map[int32]int64, len(res.ByStatus)),
+	}
+	for _, g := range res.Groups {
+		out.Groups = append(out.Groups, agentchat.UpstreamErrorGroupView{
+			UpstreamID:     g.UpstreamID,
+			Model:          g.Model,
+			UpstreamStatus: g.UpstreamStatus,
+			Message:        g.Message,
+			Count:          g.Count,
+			FirstTs:        g.FirstTs,
+			LastTs:         g.LastTs,
+		})
+	}
+	for status, count := range res.ByStatus {
+		out.ByStatus[status] = count
 	}
 	return out, nil
 }

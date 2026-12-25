@@ -719,7 +719,6 @@ func e2eHealthSeed(t *testing.T, dataDir string, dbConfig string) {
 	})
 }
 
-
 func TestE2EHealthAuthSwitches(t *testing.T) {
 	cases := []struct {
 		name     string

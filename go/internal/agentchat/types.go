@@ -27,8 +27,11 @@ type HeaderView struct {
 // MCPServerView is the model-visible MCP server listing.
 type MCPServerView struct {
 	ID                 string       `json:"id"`
+	PrimaryID          int64        `json:"primaryId"`
 	Label              string       `json:"label"`
 	URL                string       `json:"url"`
+	Endpoint           string       `json:"endpoint,omitempty"`
+	State              string       `json:"state,omitempty"`
 	AuthMode           string       `json:"authMode,omitempty"`
 	OAuthClientProfile string       `json:"oauthClientProfile,omitempty"`
 	TimeoutMs          int64        `json:"timeoutMs,omitempty"`
@@ -40,6 +43,37 @@ type MCPServerView struct {
 	PluginIDs          []string     `json:"pluginIds,omitempty"`
 	CreatedAt          int64        `json:"createdAt,omitempty"`
 	UpdatedAt          int64        `json:"updatedAt,omitempty"`
+}
+
+// PlatformView is the model-visible view of one model platform plus its model
+// catalogue and derived state, returned by list_platforms.
+type PlatformView struct {
+	PrimaryID  int64    `json:"primaryId"`
+	ID         string   `json:"id"`
+	Label      string   `json:"label,omitempty"`
+	Kind       string   `json:"kind,omitempty"`
+	Enabled    bool     `json:"enabled"`
+	State      string   `json:"state,omitempty"`
+	Models     []string `json:"models,omitempty"`
+	ModelCount int      `json:"modelCount"`
+}
+
+// UpstreamErrorGroupView is one grouped upstream error statistics row.
+type UpstreamErrorGroupView struct {
+	UpstreamID     string `json:"upstreamId"`
+	Model          string `json:"model"`
+	UpstreamStatus int32  `json:"upstreamStatus"`
+	Message        string `json:"message"`
+	Count          int64  `json:"count"`
+	FirstTs        int64  `json:"firstTs"`
+	LastTs         int64  `json:"lastTs"`
+}
+
+// UpstreamErrorListView is the bounded answer of list_upstream_errors.
+type UpstreamErrorListView struct {
+	Groups   []UpstreamErrorGroupView `json:"groups"`
+	Total    int64                    `json:"total"`
+	ByStatus map[int32]int64          `json:"byStatus,omitempty"`
 }
 
 // MCPServerSpec is the write input of the MCP management tools.
@@ -94,6 +128,8 @@ type Admin interface {
 	// 0 means "no window trait", which the compactor turns into its default
 	ContextWindow(ctx context.Context, model string) (int, error)
 	ListMcpServers(ctx context.Context) ([]MCPServerView, error)
+	ListPlatforms(ctx context.Context, query string, limit int) ([]PlatformView, error)
+	ListUpstreamErrors(ctx context.Context, query string, limit int, window string, status int32) (UpstreamErrorListView, error)
 	AddMcpServer(ctx context.Context, spec MCPServerSpec) (MCPServerView, error)
 	UpdateMcpServer(ctx context.Context, id string, spec MCPServerSpec) (MCPServerView, error)
 	DeleteMcpServer(ctx context.Context, id string) error

@@ -170,7 +170,7 @@ func TestListMcpServersState(t *testing.T) {
 }
 
 func TestAddUpdateMcpServerReturnState(t *testing.T) {
-	svc, _ := seedModelsURLService(t)
+	svc, st := seedModelsURLService(t)
 	ctx := context.Background()
 
 	addResp, err := svc.AddMcpServer(ctx, connect.NewRequest(&adminv1.AddMcpServerRequest{
@@ -185,7 +185,8 @@ func TestAddUpdateMcpServerReturnState(t *testing.T) {
 
 	disabled := false
 	updResp, err := svc.UpdateMcpServer(ctx, connect.NewRequest(&adminv1.UpdateMcpServerRequest{
-		Id: "fresh-srv", Label: "Fresh", Url: "https://fresh.example.com/mcp", AuthMode: "oauth", Enabled: &disabled,
+		PrimaryId: mcpPrimaryID(t, st, ctx, "fresh-srv"),
+		Id:        "fresh-srv", Label: "Fresh", Url: "https://fresh.example.com/mcp", AuthMode: "oauth", Enabled: &disabled,
 	}))
 	if err != nil {
 		t.Fatalf("UpdateMcpServer: %v", err)

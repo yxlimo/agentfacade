@@ -31,7 +31,7 @@ var schemaSQL string
 // TS's schemaVersion/setSchemaVersion idiom (migrate-platforms.ts): the
 // version only ever moves up, and a second Migrate is a no-op for tables
 // (IF NOT EXISTS) and never rewrites an already-set version downwards.
-const SchemaVersion = 3
+const SchemaVersion = 4
 
 // Store wraps the single SQLite connection.
 type Store struct {
@@ -101,6 +101,9 @@ func (s *Store) Migrate(ctx context.Context) error {
 	}
 	if err := s.migrateOAuthClientProfile(ctx); err != nil {
 		return fmt.Errorf("store: migrate mcp_server oauth_client_profile column: %w", err)
+	}
+	if err := s.migrateMcpServerPrimaryID(ctx); err != nil {
+		return fmt.Errorf("store: migrate mcp_server primary id: %w", err)
 	}
 	if err := s.ensureColumn(ctx, "aggregate_model", "schedule_config TEXT"); err != nil {
 		return fmt.Errorf("store: migrate aggregate_model schedule_config column: %w", err)
@@ -193,19 +196,20 @@ const platformNewTableSQL = `CREATE TABLE platform_new (
 )`
 
 const mcpServerNewTableSQL = `CREATE TABLE mcp_server_new (
-  route_address      TEXT PRIMARY KEY,
-  label              TEXT NOT NULL DEFAULT '',
-  url                TEXT NOT NULL DEFAULT '',
-  auth_mode          TEXT NOT NULL DEFAULT 'api_key' CHECK (auth_mode IN ('api_key', 'oauth')),
-  timeout_ms         INTEGER NOT NULL DEFAULT 30000 CHECK (timeout_ms > 0),
-  max_response_bytes INTEGER NOT NULL DEFAULT 10485760 CHECK (max_response_bytes > 0),
-  enabled            INTEGER NOT NULL DEFAULT 1,
-  builtin            INTEGER NOT NULL DEFAULT 0,
-  headers            TEXT NOT NULL DEFAULT '[]',
-  plugin_ids         TEXT NOT NULL DEFAULT '[]',
+  id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+  route_address        TEXT NOT NULL UNIQUE,
+  label                TEXT NOT NULL DEFAULT '',
+  url                  TEXT NOT NULL DEFAULT '',
+  auth_mode            TEXT NOT NULL DEFAULT 'api_key' CHECK (auth_mode IN ('api_key', 'oauth')),
+  timeout_ms           INTEGER NOT NULL DEFAULT 30000 CHECK (timeout_ms > 0),
+  max_response_bytes   INTEGER NOT NULL DEFAULT 10485760 CHECK (max_response_bytes > 0),
+  enabled              INTEGER NOT NULL DEFAULT 1,
+  builtin              INTEGER NOT NULL DEFAULT 0,
+  headers              TEXT NOT NULL DEFAULT '[]',
+  plugin_ids           TEXT NOT NULL DEFAULT '[]',
   oauth_client_profile TEXT NOT NULL DEFAULT 'default',
-  created_at         INTEGER NOT NULL,
-  updated_at         INTEGER NOT NULL
+  created_at           INTEGER NOT NULL,
+  updated_at           INTEGER NOT NULL
 )`
 
 // migratePlatformSplit rebuilds old-shape platform/mcp_server tables in one
@@ -379,8 +383,12 @@ func (s *Store) migrateOAuthClientProfile(ctx context.Context) error {
 	if _, err := tx.ExecContext(ctx, mcpServerNewTableSQL); err != nil {
 		return err
 	}
-	insert := `INSERT INTO mcp_server_new (route_address, label, url, auth_mode, timeout_ms, max_response_bytes, enabled, builtin, headers, plugin_ids, oauth_client_profile, created_at, updated_at)
-		SELECT route_address, label, url, auth_mode, timeout_ms, max_response_bytes, enabled, builtin, headers, plugin_ids, ` + expr + `, created_at, updated_at FROM mcp_server`
+	idCols, idVals := "", ""
+	if present["id"] {
+		idCols, idVals = "id, ", "id, "
+	}
+	insert := `INSERT INTO mcp_server_new (` + idCols + `route_address, label, url, auth_mode, timeout_ms, max_response_bytes, enabled, builtin, headers, plugin_ids, oauth_client_profile, created_at, updated_at)
+		SELECT ` + idVals + `route_address, label, url, auth_mode, timeout_ms, max_response_bytes, enabled, builtin, headers, plugin_ids, ` + expr + `, created_at, updated_at FROM mcp_server`
 	if _, err := tx.ExecContext(ctx, insert); err != nil {
 		return err
 	}
@@ -425,6 +433,43 @@ func (s *Store) normalizeStoredOAuthClientProfiles(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// migrateMcpServerPrimaryID rebuilds the independent mcp_server table from
+// route_address-as-PK to an autoincrement id PK plus a UNIQUE route_address.
+// Every stored row and field survives; shape detection keeps a second run a
+// no-op and preserves already-assigned primary keys.
+func (s *Store) migrateMcpServerPrimaryID(ctx context.Context) error {
+	cols, err := s.tableColumns(ctx, "mcp_server")
+	if err != nil {
+		return err
+	}
+	if cols["id"] {
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "DROP TABLE IF EXISTS mcp_server_new"); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, mcpServerNewTableSQL); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO mcp_server_new (route_address, label, url, auth_mode, timeout_ms, max_response_bytes, enabled, builtin, headers, plugin_ids, oauth_client_profile, created_at, updated_at)
+		SELECT route_address, label, url, auth_mode, timeout_ms, max_response_bytes, enabled, builtin, headers, plugin_ids, oauth_client_profile, created_at, updated_at
+		FROM mcp_server ORDER BY route_address`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DROP TABLE mcp_server"); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "ALTER TABLE mcp_server_new RENAME TO mcp_server"); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // migratePlatformPluginIDs folds the one-off single-value column into the

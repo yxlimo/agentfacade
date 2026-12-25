@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func seedMcpRenameTarget(t *testing.T, s *Store, id string) time.Time {
+func seedMcpRenameTarget(t *testing.T, s *Store, id string) (time.Time, int64) {
 	t.Helper()
 	ctx := context.Background()
 	created := time.Now().UTC().Add(-time.Hour).Truncate(time.Millisecond)
@@ -18,6 +18,10 @@ func seedMcpRenameTarget(t *testing.T, s *Store, id string) time.Time {
 		PluginIDs: []string{"web-tools"}, CreatedAt: created, UpdatedAt: created,
 	}); err != nil {
 		t.Fatalf("InsertMcpServer: %v", err)
+	}
+	seeded, found, err := s.GetMcpServer(ctx, id)
+	if err != nil || !found || seeded.PrimaryID <= 0 {
+		t.Fatalf("read back inserted primary id: row=%+v found=%v err=%v", seeded, found, err)
 	}
 	if err := s.UpsertProvider(ctx, ProviderRow{
 		ID: "acct-" + id, Platform: id, Alias: "A", Enabled: true, Weight: 100,
@@ -74,13 +78,13 @@ func seedMcpRenameTarget(t *testing.T, s *Store, id string) time.Time {
 			t.Fatalf("SetCache %s: %v", cacheID, err)
 		}
 	}
-	return created
+	return created, seeded.PrimaryID
 }
 
 func TestRenameMcpServerCascades(t *testing.T) {
 	s := openMigrated(t)
 	ctx := context.Background()
-	seedMcpRenameTarget(t, s, "web")
+	_, primaryID := seedMcpRenameTarget(t, s, "web")
 	updated := time.Now().UTC().Truncate(time.Millisecond)
 	want := McpServerRow{
 		ID: "web-renamed", Label: "改名后", URL: "http://builtin.local/mcp/web-renamed",
@@ -88,7 +92,7 @@ func TestRenameMcpServerCascades(t *testing.T) {
 		Enabled: true, Builtin: true, Headers: "[]",
 		PluginIDs: []string{"web-tools"}, UpdatedAt: updated,
 	}
-	if err := s.RenameMcpServer(ctx, "web", want); err != nil {
+	if err := s.RenameMcpServer(ctx, primaryID, want); err != nil {
 		t.Fatalf("RenameMcpServer: %v", err)
 	}
 	if _, found, err := s.GetMcpServer(ctx, "web"); err != nil || found {
@@ -97,6 +101,9 @@ func TestRenameMcpServerCascades(t *testing.T) {
 	got, found, err := s.GetMcpServer(ctx, "web-renamed")
 	if err != nil || !found {
 		t.Fatalf("new mcp row missing: found=%v err=%v", found, err)
+	}
+	if got.PrimaryID != primaryID {
+		t.Fatalf("rename must preserve primary id: got %d, want %d", got.PrimaryID, primaryID)
 	}
 	if got.Label != want.Label || got.URL != want.URL || got.AuthMode != "api_key" ||
 		got.TimeoutMs != 31000 || !got.Enabled || !got.Builtin ||
@@ -170,11 +177,11 @@ func TestRenameMcpServerCascades(t *testing.T) {
 func TestRenameMcpServerRollsBackOnCacheCollision(t *testing.T) {
 	s := openMigrated(t)
 	ctx := context.Background()
-	seedMcpRenameTarget(t, s, "web")
+	_, primaryID := seedMcpRenameTarget(t, s, "web")
 	if err := s.SetCache(ctx, "web-renamed", `{}`); err != nil {
 		t.Fatalf("SetCache collision: %v", err)
 	}
-	err := s.RenameMcpServer(ctx, "web", McpServerRow{
+	err := s.RenameMcpServer(ctx, primaryID, McpServerRow{
 		ID: "web-renamed", Label: "新", URL: "http://builtin.local/mcp/web-renamed",
 		AuthMode: "api_key", Enabled: true, Builtin: true, PluginIDs: []string{"web-tools"},
 	})

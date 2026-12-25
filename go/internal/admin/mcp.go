@@ -21,9 +21,10 @@ import (
 type mcpStore interface {
 	ListMcpServers(ctx context.Context) ([]store.McpServerRow, error)
 	GetMcpServer(ctx context.Context, id string) (store.McpServerRow, bool, error)
+	GetMcpServerByID(ctx context.Context, primaryID int64) (store.McpServerRow, bool, error)
 	InsertMcpServer(ctx context.Context, r store.McpServerRow) error
 	UpdateMcpServer(ctx context.Context, r store.McpServerRow) error
-	RenameMcpServer(ctx context.Context, oldID string, r store.McpServerRow) error
+	RenameMcpServer(ctx context.Context, primaryID int64, r store.McpServerRow) error
 	DeleteMcpServer(ctx context.Context, id string) (bool, error)
 	GetPlatformFull(ctx context.Context, id string) (store.PlatformRow, bool, error)
 	GetProvider(ctx context.Context, id string) (store.ProviderRow, bool, error)
@@ -100,6 +101,7 @@ func validateOAuthClientProfileField(raw string) (string, error) {
 }
 func mcpServerToProto(r store.McpServerRow) *adminv1.McpServer {
 	out := &adminv1.McpServer{
+		PrimaryId:          r.PrimaryID,
 		Id:                 r.ID,
 		Label:              r.Label,
 		Url:                r.URL,
@@ -375,16 +377,24 @@ func (s *service) AddMcpServer(
 		return nil, adminErr(codeMcpServerWriteFailed, connect.CodeInternal,
 			fmt.Sprintf("insert mcp server %s failed: %v", id, err))
 	}
-	server, err := s.mcpServerToProtoWithState(ctx, st, row)
+	saved, found, err := st.GetMcpServer(ctx, id)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	if !found {
+		return nil, adminErr(codeMcpServerNotFound, connect.CodeNotFound,
+			fmt.Sprintf("no mcp server %s", id))
+	}
+	server, err := s.mcpServerToProtoWithState(ctx, st, saved)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	return connect.NewResponse(&adminv1.AddMcpServerResponse{Server: server}), nil
 }
 
-// UpdateMcpServer replaces the editable fields of one MCP target. The id
-// is immutable; headers and plugin bindings are preserved for later
-// management stages.
+// UpdateMcpServer replaces the editable fields of one MCP target located by
+// primary_id and can also change its route_address. The deprecated id and
+// new_id request fields are ignored for wire compatibility.
 func (s *service) UpdateMcpServer(
 	ctx context.Context,
 	req *connect.Request[adminv1.UpdateMcpServerRequest],
@@ -393,24 +403,50 @@ func (s *service) UpdateMcpServer(
 	if st == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("admin: mcp store not wired"))
 	}
-	id := strings.TrimSpace(req.Msg.GetId())
-	if err := validateMcpID(id); err != nil {
-		return nil, err
+	primaryID := req.Msg.GetPrimaryId()
+	if primaryID <= 0 {
+		return nil, adminErr(codeMcpServerNotFound, connect.CodeNotFound, "mcp server primary_id is required")
 	}
-	existing, found, err := st.GetMcpServer(ctx, id)
+	existing, found, err := st.GetMcpServerByID(ctx, primaryID)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	if !found {
 		return nil, adminErr(codeMcpServerNotFound, connect.CodeNotFound,
-			fmt.Sprintf("no mcp server %s", id))
+			fmt.Sprintf("no mcp server %d", primaryID))
 	}
-	targetID := id
-	if req.Msg.NewId != nil {
-		nextID := strings.TrimSpace(req.Msg.GetNewId())
-		if nextID != "" && nextID != id {
-			return nil, adminErr(codeMcpServerIDImmutable, connect.CodeInvalidArgument,
-				fmt.Sprintf("mcp server id %s is immutable", id))
+	oldID := existing.ID
+	targetID := oldID
+	renaming := false
+	if req.Msg.RouteAddress != nil {
+		next := strings.TrimSpace(req.Msg.GetRouteAddress())
+		if next != oldID {
+			if next == "" {
+				return nil, adminErr(codeMcpServerIDInvalid, connect.CodeInvalidArgument, "mcp server route_address is empty")
+			}
+			if err := validateMcpID(next); err != nil {
+				return nil, err
+			}
+			if _, taken, err := st.GetMcpServer(ctx, next); err != nil {
+				return nil, connect.NewError(connect.CodeInternal, err)
+			} else if taken {
+				return nil, adminErr(codeMcpServerAlreadyExists, connect.CodeAlreadyExists,
+					fmt.Sprintf("mcp server %s already exists", next))
+			}
+			if _, taken, err := st.GetPlatformFull(ctx, next); err != nil {
+				return nil, connect.NewError(connect.CodeInternal, err)
+			} else if taken {
+				return nil, adminErr(codeMcpServerAlreadyExists, connect.CodeAlreadyExists,
+					fmt.Sprintf("mcp server %s already exists", next))
+			}
+			if _, taken, err := st.GetProvider(ctx, next); err != nil {
+				return nil, connect.NewError(connect.CodeInternal, err)
+			} else if taken {
+				return nil, adminErr(codeMcpServerIDInvalid, connect.CodeInvalidArgument,
+					fmt.Sprintf("mcp server id %s is an account id", next))
+			}
+			targetID = next
+			renaming = true
 		}
 	}
 	label, err := validateMcpLabel(req.Msg.GetLabel())
@@ -458,28 +494,37 @@ func (s *service) UpdateMcpServer(
 	if mcpAuthModeSwitched(existing.AuthMode, authMode) {
 		// Clear before the write: if the old credentials cannot be removed the
 		// switch is refused, so the persisted mode never disagrees with what
-		// the accounts still hold.
-		if err := s.clearMcpAuthModeArtifacts(ctx, st, id, authMode); err != nil {
+		// the accounts still hold. The old route still owns the credentials.
+		if err := s.clearMcpAuthModeArtifacts(ctx, st, oldID, authMode); err != nil {
 			return nil, adminErr(codeMcpServerWriteFailed, connect.CodeInternal,
-				fmt.Sprintf("clear mcp credentials for %s failed: %v", id, err))
+				fmt.Sprintf("clear mcp credentials for %s failed: %v", oldID, err))
 		}
 	}
-	writeErr := st.UpdateMcpServer(ctx, row)
+	var writeErr error
+	if renaming {
+		writeErr = st.RenameMcpServer(ctx, primaryID, row)
+	} else {
+		writeErr = st.UpdateMcpServer(ctx, row)
+	}
 	if writeErr != nil {
 		if errors.Is(writeErr, sql.ErrNoRows) {
 			return nil, adminErr(codeMcpServerNotFound, connect.CodeNotFound,
-				fmt.Sprintf("no mcp server %s", id))
+				fmt.Sprintf("no mcp server %d", primaryID))
 		}
 		if strings.Contains(strings.ToLower(writeErr.Error()), "unique") {
 			return nil, adminErr(codeMcpServerAlreadyExists, connect.CodeAlreadyExists,
 				fmt.Sprintf("mcp server %s already exists", targetID))
 		}
 		return nil, adminErr(codeMcpServerWriteFailed, connect.CodeInternal,
-			fmt.Sprintf("update mcp server %s failed: %v", id, writeErr))
+			fmt.Sprintf("update mcp server %s failed: %v", oldID, writeErr))
 	}
-	saved, _, err := st.GetMcpServer(ctx, targetID)
+	saved, found, err := st.GetMcpServerByID(ctx, primaryID)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	if !found {
+		return nil, adminErr(codeMcpServerNotFound, connect.CodeNotFound,
+			fmt.Sprintf("no mcp server %d", primaryID))
 	}
 	server, err := s.mcpServerToProtoWithState(ctx, st, saved)
 	if err != nil {

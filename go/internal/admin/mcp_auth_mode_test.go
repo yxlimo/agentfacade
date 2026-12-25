@@ -90,7 +90,8 @@ func TestUpdateMcpServerToOAuthClearsApiKeys(t *testing.T) {
 	seedAccountCredentialResidue(t, st, ctx, "other-acct")
 
 	resp, err := svc.UpdateMcpServer(ctx, connect.NewRequest(&adminv1.UpdateMcpServerRequest{
-		Id: "api-mode", Label: "api-mode", Url: "https://api-mode.example/mcp", AuthMode: "oauth",
+		PrimaryId: mcpPrimaryID(t, st, ctx, "api-mode"),
+		Id:        "api-mode", Label: "api-mode", Url: "https://api-mode.example/mcp", AuthMode: "oauth",
 	}))
 	if err != nil {
 		t.Fatalf("UpdateMcpServer to oauth: %v", err)
@@ -118,7 +119,8 @@ func TestUpdateMcpServerToApiKeyClearsOAuthSessionsButKeepsKeys(t *testing.T) {
 	seedAccountCredentialResidue(t, st, ctx, "acct-1")
 
 	resp, err := svc.UpdateMcpServer(ctx, connect.NewRequest(&adminv1.UpdateMcpServerRequest{
-		Id: "oauth-mode", Label: "oauth-mode", Url: "https://oauth-mode.example/mcp", AuthMode: "api_key",
+		PrimaryId: mcpPrimaryID(t, st, ctx, "oauth-mode"),
+		Id:        "oauth-mode", Label: "oauth-mode", Url: "https://oauth-mode.example/mcp", AuthMode: "api_key",
 	}))
 	if err != nil {
 		t.Fatalf("UpdateMcpServer to api_key: %v", err)
@@ -158,7 +160,8 @@ func TestUpdateMcpServerWithoutAuthModeChangeKeepsCredentials(t *testing.T) {
 	seedAccountCredentialResidue(t, st, ctx, "acct-1")
 
 	if _, err := svc.UpdateMcpServer(ctx, connect.NewRequest(&adminv1.UpdateMcpServerRequest{
-		Id: "same-mode", Label: "same-mode v2", Url: "https://same-mode.example/mcp",
+		PrimaryId: mcpPrimaryID(t, st, ctx, "same-mode"),
+		Id:        "same-mode", Label: "same-mode v2", Url: "https://same-mode.example/mcp",
 		AuthMode: "api_key", TimeoutMs: 5000,
 	})); err != nil {
 		t.Fatalf("UpdateMcpServer same mode: %v", err)
@@ -185,7 +188,8 @@ func TestUpdateMcpServerRefusesAuthModeSwitchWhenDeleteFaceUnavailable(t *testin
 	// switch must fail instead of persisting a mode whose old token survives.
 	svc.deps.Providers = stripDeleteFace{ProviderReader: st}
 	_, err := svc.UpdateMcpServer(ctx, connect.NewRequest(&adminv1.UpdateMcpServerRequest{
-		Id: "no-delete", Label: "no-delete", Url: "https://no-delete.example/mcp", AuthMode: "oauth",
+		PrimaryId: mcpPrimaryID(t, st, ctx, "no-delete"),
+		Id:        "no-delete", Label: "no-delete", Url: "https://no-delete.example/mcp", AuthMode: "oauth",
 	}))
 	if err == nil {
 		t.Fatal("auth mode switch succeeded without a way to delete the old credentials")

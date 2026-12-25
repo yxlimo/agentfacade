@@ -12,9 +12,11 @@ import (
 )
 
 // McpServerRow is one MCP upstream target. The row is self-contained in
-// the independent mcp_server table (route_address is its primary key);
-// it never shares a platform row with model platforms
+// the independent mcp_server table (id is the autoincrement row key and
+// route_address is the /mcp/{id} routing address); it never shares a platform
+// row with model platforms
 type McpServerRow struct {
+	PrimaryID          int64
 	ID                 string
 	Label              string
 	URL                string
@@ -31,7 +33,7 @@ type McpServerRow struct {
 }
 
 const mcpServerSelect = `
-	SELECT route_address, label, url, auth_mode, timeout_ms, max_response_bytes,
+	SELECT id, route_address, label, url, auth_mode, timeout_ms, max_response_bytes,
 	       enabled, builtin, headers, plugin_ids, oauth_client_profile, created_at, updated_at
 	FROM mcp_server`
 
@@ -40,7 +42,7 @@ func scanMcpServerRow(sc interface{ Scan(...any) error }) (McpServerRow, error) 
 	var enabled, builtin int64
 	var pluginIDsRaw string
 	var createdAt, updatedAt int64
-	if err := sc.Scan(&r.ID, &r.Label, &r.URL, &r.AuthMode, &r.TimeoutMs, &r.MaxResponseBytes,
+	if err := sc.Scan(&r.PrimaryID, &r.ID, &r.Label, &r.URL, &r.AuthMode, &r.TimeoutMs, &r.MaxResponseBytes,
 		&enabled, &builtin, &r.Headers, &pluginIDsRaw, &r.OAuthClientProfile, &createdAt, &updatedAt); err != nil {
 		return McpServerRow{}, err
 	}
@@ -82,6 +84,21 @@ func (s *Store) GetMcpServer(ctx context.Context, id string) (McpServerRow, bool
 	}
 	if err != nil {
 		return McpServerRow{}, false, fmt.Errorf("store: get mcp server %q: %w", id, err)
+	}
+	return r, true, nil
+}
+
+// GetMcpServerByID returns one MCP target by its autoincrement primary key;
+// false when absent. Updates locate rows by this key so a route_address
+// rename can never miss its row.
+func (s *Store) GetMcpServerByID(ctx context.Context, primaryID int64) (McpServerRow, bool, error) {
+	row := s.db.QueryRowContext(ctx, mcpServerSelect+" WHERE id = ?", primaryID)
+	r, err := scanMcpServerRow(row)
+	if err == sql.ErrNoRows {
+		return McpServerRow{}, false, nil
+	}
+	if err != nil {
+		return McpServerRow{}, false, fmt.Errorf("store: get mcp server by id %d: %w", primaryID, err)
 	}
 	return r, true, nil
 }
@@ -139,18 +156,24 @@ func (s *Store) InsertMcpServer(ctx context.Context, r McpServerRow) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, `
+	res, err := s.db.ExecContext(ctx, `
 		INSERT INTO mcp_server (route_address, label, url, auth_mode, timeout_ms, max_response_bytes, enabled, builtin, headers, plugin_ids, oauth_client_profile, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.ID, r.Label, r.URL, r.AuthMode, r.TimeoutMs, r.MaxResponseBytes, boolInt(r.Enabled), boolInt(r.Builtin),
-		r.Headers, pluginIDs, r.OAuthClientProfile, r.CreatedAt.UnixMilli(), r.UpdatedAt.UnixMilli()); err != nil {
+		r.Headers, pluginIDs, r.OAuthClientProfile, r.CreatedAt.UnixMilli(), r.UpdatedAt.UnixMilli())
+	if err != nil {
 		return fmt.Errorf("store: insert mcp server %q: %w", r.ID, err)
+	}
+	if _, err := res.LastInsertId(); err != nil {
+		return fmt.Errorf("store: read inserted mcp server %q primary id: %w", r.ID, err)
 	}
 	return nil
 }
 
-// UpdateMcpServer replaces one MCP target's editable fields. The
-// route_address is immutable. Missing row returns sql.ErrNoRows.
+// UpdateMcpServer replaces one MCP target's editable fields. The row is
+// located by its autoincrement primary key (r.PrimaryID), so a route_address
+// rename cannot miss its row; route_address itself is changed only through
+// RenameMcpServer. Missing row returns sql.ErrNoRows.
 func (s *Store) UpdateMcpServer(ctx context.Context, r McpServerRow) error {
 	r, err := mcpRowDefaults(r)
 	if err != nil {
@@ -162,15 +185,15 @@ func (s *Store) UpdateMcpServer(ctx context.Context, r McpServerRow) error {
 	}
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE mcp_server SET label = ?, url = ?, auth_mode = ?, timeout_ms = ?, max_response_bytes = ?, enabled = ?, builtin = ?, headers = ?, plugin_ids = ?, oauth_client_profile = ?, updated_at = ?
-		WHERE route_address = ?`,
+		WHERE id = ?`,
 		r.Label, r.URL, r.AuthMode, r.TimeoutMs, r.MaxResponseBytes, boolInt(r.Enabled), boolInt(r.Builtin),
-		r.Headers, pluginIDs, r.OAuthClientProfile, r.UpdatedAt.UnixMilli(), r.ID)
+		r.Headers, pluginIDs, r.OAuthClientProfile, r.UpdatedAt.UnixMilli(), r.PrimaryID)
 	if err != nil {
-		return fmt.Errorf("store: update mcp server %q: %w", r.ID, err)
+		return fmt.Errorf("store: update mcp server %d: %w", r.PrimaryID, err)
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("store: update mcp server %q: %w", r.ID, err)
+		return fmt.Errorf("store: update mcp server %d: %w", r.PrimaryID, err)
 	}
 	if n == 0 {
 		return sql.ErrNoRows
@@ -180,8 +203,11 @@ func (s *Store) UpdateMcpServer(ctx context.Context, r McpServerRow) error {
 
 // RenameMcpServer changes one MCP target's route_address and carries
 // every structured text reference along in one transaction. usage_event
-// stays history.
-func (s *Store) RenameMcpServer(ctx context.Context, oldID string, r McpServerRow) error {
+// stays history. The row is located by its autoincrement primary key
+// (primaryID); r.ID is the new route and the remaining fields apply the
+// submitted label/url/auth/limits/headers/plugin_ids/updated_at. The
+// primary key never changes. Any failed statement rolls the whole rename back.
+func (s *Store) RenameMcpServer(ctx context.Context, primaryID int64, r McpServerRow) error {
 	r, err := mcpRowDefaults(r)
 	if err != nil {
 		return err
@@ -192,23 +218,27 @@ func (s *Store) RenameMcpServer(ctx context.Context, oldID string, r McpServerRo
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("store: rename mcp server %q -> %q: %w", oldID, r.ID, err)
+		return fmt.Errorf("store: rename mcp server %d -> %q: %w", primaryID, r.ID, err)
 	}
 	defer tx.Rollback()
+	var oldID string
+	if err := tx.QueryRowContext(ctx, "SELECT route_address FROM mcp_server WHERE id = ?", primaryID).Scan(&oldID); err != nil {
+		return fmt.Errorf("store: rename mcp server %d -> %q: %w", primaryID, r.ID, err)
+	}
 	res, err := tx.ExecContext(ctx, `
 		UPDATE mcp_server SET route_address = ?, label = ?, url = ?, auth_mode = ?, timeout_ms = ?, max_response_bytes = ?, enabled = ?, builtin = ?, headers = ?, plugin_ids = ?, oauth_client_profile = ?, updated_at = ?
-		WHERE route_address = ?`,
+		WHERE id = ?`,
 		r.ID, r.Label, r.URL, r.AuthMode, r.TimeoutMs, r.MaxResponseBytes, boolInt(r.Enabled), boolInt(r.Builtin),
-		r.Headers, pluginIDs, r.OAuthClientProfile, r.UpdatedAt.UnixMilli(), oldID)
+		r.Headers, pluginIDs, r.OAuthClientProfile, r.UpdatedAt.UnixMilli(), primaryID)
 	if err != nil {
-		return fmt.Errorf("store: rename mcp server %q -> %q: %w", oldID, r.ID, err)
+		return fmt.Errorf("store: rename mcp server %d -> %q: %w", primaryID, r.ID, err)
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("store: rename mcp server %q -> %q: %w", oldID, r.ID, err)
+		return fmt.Errorf("store: rename mcp server %d -> %q: %w", primaryID, r.ID, err)
 	}
 	if n == 0 {
-		return sql.ErrNoRows
+		return fmt.Errorf("store: rename mcp server %d -> %q: %w", primaryID, r.ID, sql.ErrNoRows)
 	}
 	for _, q := range []string{
 		"UPDATE provider SET platform = ? WHERE platform = ?",

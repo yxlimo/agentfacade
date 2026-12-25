@@ -112,7 +112,6 @@ func TestE2EReviewCachedTokensAccounting(t *testing.T) {
 	})
 }
 
-
 func TestE2EReviewOutOfCreditsAccounting(t *testing.T) {
 	t.Run("all targets out_of_credits", func(t *testing.T) {
 		up := fakeupstream.StartWithHandler(t, func(req fakeupstream.CapturedRequest) *fakeupstream.Response {

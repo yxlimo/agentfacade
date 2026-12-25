@@ -21,6 +21,15 @@ func mcpBuddyCode(t *testing.T, err error) string {
 	return ce.Meta().Get(buddyErrorHeader)
 }
 
+func mcpPrimaryID(t *testing.T, st *store.Store, ctx context.Context, id string) int64 {
+	t.Helper()
+	row, found, err := st.GetMcpServer(ctx, id)
+	if err != nil || !found || row.PrimaryID <= 0 {
+		t.Fatalf("GetMcpServer(%s): row=%+v found=%v err=%v", id, row, found, err)
+	}
+	return row.PrimaryID
+}
+
 func TestMcpServerAdminLifecycleHeadersAndValidation(t *testing.T) {
 	svc, st := seedModelsURLService(t)
 	ctx := context.Background()
@@ -126,7 +135,8 @@ func TestMcpServerAdminLifecycleHeadersAndValidation(t *testing.T) {
 	}
 	bogusProfile := "bogus"
 	_, err = svc.UpdateMcpServer(ctx, connect.NewRequest(&adminv1.UpdateMcpServerRequest{
-		Id: "github", Label: "GitHub", Url: "https://mcp.example.com/mcp", AuthMode: "oauth",
+		PrimaryId: mcpPrimaryID(t, st, ctx, "github"),
+		Id:        "github", Label: "GitHub", Url: "https://mcp.example.com/mcp", AuthMode: "oauth",
 		OauthClientProfile: &bogusProfile, TimeoutMs: 5000, MaxResponseBytes: 2048,
 	}))
 	if err == nil || mcpBuddyCode(t, err) != "MCP_SERVER_OAUTH_CLIENT_PROFILE_INVALID" {
@@ -139,7 +149,8 @@ func TestMcpServerAdminLifecycleHeadersAndValidation(t *testing.T) {
 	// Update preserves bindings and only changes present enabled flag.
 	figmaClient := "claude-code"
 	updResp, err := svc.UpdateMcpServer(ctx, connect.NewRequest(&adminv1.UpdateMcpServerRequest{
-		Id: "github", Label: "GitHub v2", Url: "https://mcp2.example.com/mcp",
+		PrimaryId: mcpPrimaryID(t, st, ctx, "github"),
+		Id:        "github", Label: "GitHub v2", Url: "https://mcp2.example.com/mcp",
 		AuthMode: "api_key", OauthClientProfile: &figmaClient, TimeoutMs: 5000, MaxResponseBytes: 2048,
 	}))
 	if err != nil {
@@ -162,14 +173,16 @@ func TestMcpServerAdminLifecycleHeadersAndValidation(t *testing.T) {
 	}
 	flag := true
 	updResp, err = svc.UpdateMcpServer(ctx, connect.NewRequest(&adminv1.UpdateMcpServerRequest{
-		Id: "github", Label: "GitHub v3", Url: "https://mcp2.example.com/mcp",
+		PrimaryId: mcpPrimaryID(t, st, ctx, "github"),
+		Id:        "github", Label: "GitHub v3", Url: "https://mcp2.example.com/mcp",
 		AuthMode: "api_key", TimeoutMs: 5000, MaxResponseBytes: 2048, Enabled: &flag,
 	}))
 	if err != nil || !updResp.Msg.GetServer().GetEnabled() {
 		t.Fatalf("explicit enabled=true not applied: %+v err=%v", updResp, err)
 	}
 	updResp, err = svc.UpdateMcpServer(ctx, connect.NewRequest(&adminv1.UpdateMcpServerRequest{
-		Id: "github", Label: "GitHub v4", Url: "https://mcp2.example.com/mcp", AuthMode: "api_key",
+		PrimaryId: mcpPrimaryID(t, st, ctx, "github"),
+		Id:        "github", Label: "GitHub v4", Url: "https://mcp2.example.com/mcp", AuthMode: "api_key",
 	}))
 	if err != nil {
 		t.Fatalf("UpdateMcpServer omitted limits: %v", err)
@@ -183,7 +196,8 @@ func TestMcpServerAdminLifecycleHeadersAndValidation(t *testing.T) {
 	}
 	emptyName := ""
 	updResp, err = svc.UpdateMcpServer(ctx, connect.NewRequest(&adminv1.UpdateMcpServerRequest{
-		Id: "github", Label: "GitHub v5", Url: "https://mcp2.example.com/mcp", AuthMode: "api_key",
+		PrimaryId: mcpPrimaryID(t, st, ctx, "github"),
+		Id:        "github", Label: "GitHub v5", Url: "https://mcp2.example.com/mcp", AuthMode: "api_key",
 		OauthClientProfile: &emptyName, TimeoutMs: 5000, MaxResponseBytes: 2048,
 	}))
 	if err != nil {
@@ -195,7 +209,7 @@ func TestMcpServerAdminLifecycleHeadersAndValidation(t *testing.T) {
 
 	// Missing id paths are NotFound with machine code.
 	_, err = svc.UpdateMcpServer(ctx, connect.NewRequest(&adminv1.UpdateMcpServerRequest{
-		Id: "missing", Label: "x", Url: "https://x.example/mcp", AuthMode: "api_key",
+		PrimaryId: 999999, Id: "missing", Label: "x", Url: "https://x.example/mcp", AuthMode: "api_key",
 	}))
 	if err == nil || mcpBuddyCode(t, err) != "MCP_SERVER_NOT_FOUND" {
 		t.Fatalf("update missing err = %v", err)

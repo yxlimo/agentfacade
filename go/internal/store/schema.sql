@@ -76,20 +76,23 @@ CREATE TABLE IF NOT EXISTS platform (
   updated_at         INTEGER NOT NULL
 );
 -- MCP server 独立表：完全自包含，不再与 platform 共用行（无 platform_id 外键）
+-- MCP server 独立表：完全自包含，不再与 platform 共用行（无 platform_id 外键）
+-- id 是自增主键（行定位），route_address 是路由标识（/mcp/{id}）；改名按主键更新一行并级联文本引用
 CREATE TABLE IF NOT EXISTS mcp_server (
-  route_address      TEXT PRIMARY KEY,
-  label              TEXT NOT NULL DEFAULT '',
-  url                TEXT NOT NULL DEFAULT '',
-  auth_mode          TEXT NOT NULL DEFAULT 'api_key' CHECK (auth_mode IN ('api_key', 'oauth')),
+  id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+  route_address        TEXT NOT NULL UNIQUE,
+  label                TEXT NOT NULL DEFAULT '',
+  url                  TEXT NOT NULL DEFAULT '',
+  auth_mode            TEXT NOT NULL DEFAULT 'api_key' CHECK (auth_mode IN ('api_key', 'oauth')),
   oauth_client_profile TEXT NOT NULL DEFAULT 'default',
-  timeout_ms         INTEGER NOT NULL DEFAULT 30000 CHECK (timeout_ms > 0),
-  max_response_bytes INTEGER NOT NULL DEFAULT 10485760 CHECK (max_response_bytes > 0),
-  enabled            INTEGER NOT NULL DEFAULT 1,
-  builtin            INTEGER NOT NULL DEFAULT 0,
-  headers            TEXT NOT NULL DEFAULT '[]',
-  plugin_ids         TEXT NOT NULL DEFAULT '[]',
-  created_at         INTEGER NOT NULL,
-  updated_at         INTEGER NOT NULL
+  timeout_ms           INTEGER NOT NULL DEFAULT 30000 CHECK (timeout_ms > 0),
+  max_response_bytes   INTEGER NOT NULL DEFAULT 10485760 CHECK (max_response_bytes > 0),
+  enabled              INTEGER NOT NULL DEFAULT 1,
+  builtin              INTEGER NOT NULL DEFAULT 0,
+  headers              TEXT NOT NULL DEFAULT '[]',
+  plugin_ids           TEXT NOT NULL DEFAULT '[]',
+  created_at           INTEGER NOT NULL,
+  updated_at           INTEGER NOT NULL
 );
 -- 来源：schema.ts:122-129（人给模型的元数据，主键即读序）
 CREATE TABLE IF NOT EXISTS platform_model_override (

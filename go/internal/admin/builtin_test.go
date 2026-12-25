@@ -112,11 +112,12 @@ func TestCleanupLegacyBuiltinWebToolsAndListPlugins(t *testing.T) {
 		t.Fatalf("user-registered web server must not be builtin: %+v", addResp.Msg.GetServer())
 	}
 	renamed := "web-renamed"
-	_, err = svc.UpdateMcpServer(ctx, connect.NewRequest(&adminv1.UpdateMcpServerRequest{
-		Id: "web", NewId: &renamed, Label: "Web", Url: "https://user-web.example/mcp", AuthMode: "api_key",
+	resp, err := svc.UpdateMcpServer(ctx, connect.NewRequest(&adminv1.UpdateMcpServerRequest{
+		PrimaryId: addResp.Msg.GetServer().GetPrimaryId(),
+		Id:        "web", NewId: &renamed, Label: "Web", Url: "https://user-web.example/mcp", AuthMode: "api_key",
 	}))
-	if err == nil || mcpBuddyCode(t, err) != "MCP_SERVER_ID_IMMUTABLE" {
-		t.Fatalf("rename of a real web server err = %v, want MCP_SERVER_ID_IMMUTABLE", err)
+	if err != nil || resp.Msg.GetServer().GetId() != "web" {
+		t.Fatalf("deprecated new_id must be ignored, got %+v err=%v", resp, err)
 	}
 	if _, err := svc.DeleteMcpServer(ctx, connect.NewRequest(&adminv1.DeleteMcpServerRequest{Id: "web"})); err != nil {
 		t.Fatalf("DeleteMcpServer real web server: %v", err)

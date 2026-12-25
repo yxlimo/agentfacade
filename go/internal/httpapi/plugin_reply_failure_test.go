@@ -105,11 +105,11 @@ func TestPluginForwardQueuedReplyHTTP(t *testing.T) {
 	}
 	usage := &captureUsage{}
 	s := &Server{
-		Pipe:                &pipeline.Pipe{Host: host},
-		Upstream:            pipeline.Upstream{Base: "https://fplat.example", Dialect: dialect.DialectChat},
-		Routing:             replyPluginCatalog("queuedplug", "qplat"),
-		Usage:               usage,
-		Store:               st,
+		Pipe:     &pipeline.Pipe{Host: host},
+		Upstream: pipeline.Upstream{Base: "https://fplat.example", Dialect: dialect.DialectChat},
+		Routing:  replyPluginCatalog("queuedplug", "qplat"),
+		Usage:    usage,
+		Store:    st,
 	}
 	gw := httptest.NewServer(s.Handler())
 	defer gw.Close()

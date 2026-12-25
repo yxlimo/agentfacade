@@ -119,7 +119,7 @@ func TestSelfMCPModernToolsListExposesChatRegistry(t *testing.T) {
 		"web_search", "web_fetch",
 		"mcp_list_servers", "mcp_add_server", "mcp_update_server", "mcp_delete_server",
 		"mcp_list_accounts", "mcp_add_account", "mcp_begin_login", "mcp_get_login_status", "mcp_cancel_login",
-		"plugin_list", "plugin_reload",
+		"plugin_list", "plugin_reload", "list_platforms", "list_upstream_errors",
 	} {
 		if !names[want] {
 			t.Fatalf("tools/list missing %s: %v", want, names)
@@ -353,7 +353,7 @@ func TestSelfMCPExcludesExternalUpstreamTools(t *testing.T) {
 	for _, want := range []string{
 		"web_search", "web_fetch",
 		"mcp_list_servers", "plugin_list",
-		"list_mcp_resources", "read_mcp_resource",
+		"list_mcp_resources", "read_mcp_resource", "list_platforms", "list_upstream_errors",
 	} {
 		if !names[want] {
 			t.Fatalf("tools/list missing gateway tool %s: %v", want, names)

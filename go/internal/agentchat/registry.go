@@ -363,6 +363,43 @@ func (s *Service) registerWebTools(ctx context.Context, reg *Registry) {
 	}
 }
 
+const (
+	adminQueryLimitDefault = 20
+	adminQueryLimitMax     = 100
+)
+
+func queryLimitSchema(queryDesc string) string {
+	return `{"type":"object","properties":{
+		"query":{"type":"string","description":"` + queryDesc + `; case-insensitive substring"},
+		"limit":{"type":"integer","minimum":1,"maximum":` + strconv.Itoa(adminQueryLimitMax) + `}
+	}}`
+}
+
+func adminQueryArgs(raw json.RawMessage) (string, int, map[string]json.RawMessage, error) {
+	obj, err := argsObject(raw)
+	if err != nil {
+		return "", 0, nil, err
+	}
+	limit := adminQueryLimitDefault
+	if rawLimit, ok := obj["limit"]; ok {
+		var n int
+		if err := json.Unmarshal(rawLimit, &n); err != nil {
+			return "", 0, nil, fmt.Errorf("limit must be an integer")
+		}
+		if n > 0 {
+			limit = n
+			if limit > adminQueryLimitMax {
+				limit = adminQueryLimitMax
+			}
+		}
+	}
+	return strings.ToLower(strings.TrimSpace(argsString(obj, "query"))), limit, obj, nil
+}
+
+func adminQueryContains(haystack, needle string) bool {
+	return needle == "" || strings.Contains(strings.ToLower(haystack), needle)
+}
+
 // registerGatewayControlTools adds the gateway's own MCP management, account
 // and plugin tools (no external MCP server tools).
 func (s *Service) registerGatewayControlTools(reg *Registry, r *http.Request) {
@@ -509,18 +546,31 @@ func (s *Service) execMCPResourceRead(ctx context.Context, client *mcpClient, ar
 func (s *Service) registerMCPAdminTools(reg *Registry) {
 	reg.add(Tool{
 		Name:        "mcp_list_servers",
-		Description: "List configured MCP servers with credentials masked",
-		Schema:      json.RawMessage(emptyObjectSchema),
+		Description: "List configured MCP servers with state, endpoint, primaryId and credentials masked; optional query and limit",
+		Schema:      json.RawMessage(queryLimitSchema("MCP server id, label or URL")),
 		Kind:        "mcp-admin",
-		execute: func(ctx context.Context, _ json.RawMessage) (string, bool) {
+		execute: func(ctx context.Context, raw json.RawMessage) (string, bool) {
+			query, limit, _, err := adminQueryArgs(raw)
+			if err != nil {
+				return err.Error(), true
+			}
 			servers, err := s.Admin.ListMcpServers(ctx)
 			if err != nil {
 				return err.Error(), true
 			}
-			if servers == nil {
-				servers = []MCPServerView{}
+			out := make([]MCPServerView, 0, len(servers))
+			for _, srv := range servers {
+				if !adminQueryContains(srv.ID, query) &&
+					!adminQueryContains(srv.Label, query) &&
+					!adminQueryContains(srv.URL, query) {
+					continue
+				}
+				out = append(out, srv)
+				if len(out) >= limit {
+					break
+				}
 			}
-			encoded, _ := json.Marshal(servers)
+			encoded, _ := json.Marshal(out)
 			return string(encoded), false
 		},
 	})
@@ -598,6 +648,53 @@ func (s *Service) registerMCPAdminTools(reg *Registry) {
 				return err.Error(), true
 			}
 			encoded, _ := json.Marshal(map[string]any{"deleted": true, "id": id})
+			return string(encoded), false
+		},
+	})
+	reg.add(Tool{
+		Name:        "list_platforms",
+		Description: "List model platforms with primaryId, state, enabled and bounded model catalogue; query filters platform id/label/kind or model id",
+		Schema:      json.RawMessage(queryLimitSchema("platform id, label, kind or model id")),
+		Kind:        "mcp-admin",
+		execute: func(ctx context.Context, raw json.RawMessage) (string, bool) {
+			query, limit, _, err := adminQueryArgs(raw)
+			if err != nil {
+				return err.Error(), true
+			}
+			platforms, err := s.Admin.ListPlatforms(ctx, query, limit)
+			if err != nil {
+				return err.Error(), true
+			}
+			encoded, _ := json.Marshal(platforms)
+			return string(encoded), false
+		},
+	})
+	reg.add(Tool{
+		Name:        "list_upstream_errors",
+		Description: "List grouped upstream error statistics; query filters upstream/model/message (case-insensitive), with optional window, status and limit",
+		Schema: json.RawMessage(`{"type":"object","properties":{
+			"query":{"type":"string"},"limit":{"type":"integer"},
+			"window":{"type":"string"},"status":{"type":"integer"}
+		}}`),
+		Kind: "mcp-admin",
+		execute: func(ctx context.Context, raw json.RawMessage) (string, bool) {
+			query, limit, obj, err := adminQueryArgs(raw)
+			if err != nil {
+				return err.Error(), true
+			}
+			var status int32
+			if rawStatus, ok := obj["status"]; ok {
+				var n int32
+				if err := json.Unmarshal(rawStatus, &n); err != nil {
+					return "list_upstream_errors status must be an integer", true
+				}
+				status = n
+			}
+			errors, err := s.Admin.ListUpstreamErrors(ctx, query, limit, argsString(obj, "window"), status)
+			if err != nil {
+				return err.Error(), true
+			}
+			encoded, _ := json.Marshal(errors)
 			return string(encoded), false
 		},
 	})

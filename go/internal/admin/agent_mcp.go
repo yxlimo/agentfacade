@@ -25,8 +25,11 @@ type AgentHeaderView struct {
 // AgentMCPServerView is the model-visible view of one MCP server.
 type AgentMCPServerView struct {
 	ID                 string            `json:"id"`
+	PrimaryID          int64             `json:"primaryId"`
 	Label              string            `json:"label"`
 	URL                string            `json:"url"`
+	Endpoint           string            `json:"endpoint,omitempty"`
+	State              string            `json:"state,omitempty"`
 	AuthMode           string            `json:"authMode,omitempty"`
 	OAuthClientProfile string            `json:"oauthClientProfile,omitempty"`
 	TimeoutMs          int64             `json:"timeoutMs,omitempty"`
@@ -38,6 +41,42 @@ type AgentMCPServerView struct {
 	PluginIDs          []string          `json:"pluginIds,omitempty"`
 	CreatedAt          int64             `json:"createdAt,omitempty"`
 	UpdatedAt          int64             `json:"updatedAt,omitempty"`
+}
+
+// AgentPlatformView is the model-visible platform row with its model catalogue
+// and state, sourced from ListUpstreams.
+type AgentPlatformView struct {
+	PrimaryID  int64    `json:"primaryId"`
+	ID         string   `json:"id"`
+	Label      string   `json:"label,omitempty"`
+	Kind       string   `json:"kind,omitempty"`
+	Enabled    bool     `json:"enabled"`
+	State      string   `json:"state,omitempty"`
+	Models     []string `json:"models,omitempty"`
+	ModelCount int      `json:"modelCount"`
+}
+
+// AgentUpstreamErrorGroupView is one grouped upstream error statistics row.
+type AgentUpstreamErrorGroupView struct {
+	UpstreamID     string `json:"upstreamId"`
+	Model          string `json:"model"`
+	UpstreamStatus int32  `json:"upstreamStatus"`
+	Message        string `json:"message"`
+	Count          int64  `json:"count"`
+	FirstTs        int64  `json:"firstTs"`
+	LastTs         int64  `json:"lastTs"`
+}
+
+// AgentUpstreamErrorListView is the bounded answer of list_upstream_errors.
+type AgentUpstreamErrorListView struct {
+	Groups   []AgentUpstreamErrorGroupView `json:"groups"`
+	Total    int64                         `json:"total"`
+	ByStatus map[int32]int64               `json:"byStatus,omitempty"`
+}
+
+func upstreamStateName(state adminv1.UpstreamState) string {
+	name := state.String()
+	return strings.TrimPrefix(name, "UPSTREAM_STATE_")
 }
 
 // AgentMCPServerSpec is the agent-chat write input for MCP servers.
@@ -110,8 +149,11 @@ func validateAgentHeaders(headers []AgentHeaderView) error {
 func agentViewFromProto(srv *adminv1.McpServer) AgentMCPServerView {
 	view := AgentMCPServerView{
 		ID:                 srv.GetId(),
+		PrimaryID:          srv.GetPrimaryId(),
 		Label:              srv.GetLabel(),
 		URL:                srv.GetUrl(),
+		Endpoint:           srv.GetEndpoint(),
+		State:              upstreamStateName(srv.GetState()),
 		AuthMode:           srv.GetAuthMode(),
 		OAuthClientProfile: srv.GetOauthClientProfile(),
 		TimeoutMs:          srv.GetTimeoutMs(),
@@ -230,6 +272,7 @@ func (s *service) AgentUpdateMcpServer(ctx context.Context, id string, spec Agen
 	}
 	req := &adminv1.UpdateMcpServerRequest{
 		Id:               id,
+		PrimaryId:        existing.PrimaryID,
 		Label:            label,
 		Url:              endpoint,
 		AuthMode:         authMode,
@@ -242,7 +285,7 @@ func (s *service) AgentUpdateMcpServer(ctx context.Context, id string, spec Agen
 		req.OauthClientProfile = &profileValue
 	}
 	if next := strings.TrimSpace(spec.NewID); next != "" && next != id {
-		req.NewId = &next
+		req.RouteAddress = &next
 	}
 	resp, err := s.UpdateMcpServer(ctx, connect.NewRequest(req))
 	if err != nil {
