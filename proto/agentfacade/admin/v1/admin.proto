@@ -155,6 +155,9 @@ message Upstream {
   string default_protocol = 50;
   // 平台行级开关
   bool platform_enabled = 51;
+  // 插件声明禁止手动刷新模型目录（manifest.platforms[].manualModelRefreshDisabled）；
+  // 面板据此不显示刷新按钮，宿主也拒绝手动 RefreshPlatformModels。
+  bool manual_refresh_disabled = 52;
 }
 
 // 一个平台插件的状态。插件是平台这一层的声明：登记了哪些能力、缺了哪些、

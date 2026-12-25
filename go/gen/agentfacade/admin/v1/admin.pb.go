@@ -785,8 +785,11 @@ type Upstream struct {
 	DefaultProtocol string `protobuf:"bytes,50,opt,name=default_protocol,json=defaultProtocol,proto3" json:"default_protocol,omitempty"`
 	// 平台行级开关
 	PlatformEnabled bool `protobuf:"varint,51,opt,name=platform_enabled,json=platformEnabled,proto3" json:"platform_enabled,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// 插件声明禁止手动刷新模型目录（manifest.platforms[].manualModelRefreshDisabled）；
+	// 面板据此不显示刷新按钮，宿主也拒绝手动 RefreshPlatformModels。
+	ManualRefreshDisabled bool `protobuf:"varint,52,opt,name=manual_refresh_disabled,json=manualRefreshDisabled,proto3" json:"manual_refresh_disabled,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *Upstream) Reset() {
@@ -1095,6 +1098,13 @@ func (x *Upstream) GetDefaultProtocol() string {
 func (x *Upstream) GetPlatformEnabled() bool {
 	if x != nil {
 		return x.PlatformEnabled
+	}
+	return false
+}
+
+func (x *Upstream) GetManualRefreshDisabled() bool {
+	if x != nil {
+		return x.ManualRefreshDisabled
 	}
 	return false
 }
@@ -11698,7 +11708,7 @@ var File_agentfacade_admin_v1_admin_proto protoreflect.FileDescriptor
 
 const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\n" +
-	" agentfacade/admin/v1/admin.proto\x12\x14agentfacade.admin.v1\"\xa1\x10\n" +
+	" agentfacade/admin/v1/admin.proto\x12\x14agentfacade.admin.v1\"\xd9\x10\n" +
 	"\bUpstream\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x12\n" +
@@ -11746,7 +11756,8 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"primary_id\x180 \x01(\x03R\tprimaryId\x12?\n" +
 	"\x05bases\x181 \x03(\v2).agentfacade.admin.v1.Upstream.BasesEntryR\x05bases\x12)\n" +
 	"\x10default_protocol\x182 \x01(\tR\x0fdefaultProtocol\x12)\n" +
-	"\x10platform_enabled\x183 \x01(\bR\x0fplatformEnabled\x1a8\n" +
+	"\x10platform_enabled\x183 \x01(\bR\x0fplatformEnabled\x126\n" +
+	"\x17manual_refresh_disabled\x184 \x01(\bR\x15manualRefreshDisabled\x1a8\n" +
 	"\n" +
 	"BasesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
