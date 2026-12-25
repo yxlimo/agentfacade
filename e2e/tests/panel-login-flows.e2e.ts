@@ -145,7 +145,7 @@ test('登录弹窗（WorkBuddy 浏览器流）：授权链接以实录 authUrl �
 
   // workbuddy-cn 同理：启用插件后平台行可见、账号行有登录按钮。
   const existed = await platformExists('workbuddy-cn');
-  await setPluginState('workbuddy-cn', 'PLUGIN_STATE_ACTIVE');
+  await setPluginState('workbuddy', 'PLUGIN_STATE_ACTIVE');
   let account = '';
   try {
     account = await addAccount('workbuddy-cn', '浏览器一号');
@@ -193,7 +193,7 @@ test('登录弹窗（WorkBuddy 浏览器流）：授权链接以实录 authUrl �
     await cancelLogin(screen, browser, dialog, account);
   } finally {
     if (account) await adminRpc('DeleteAccount', { id: account }).catch(() => {});
-    await setPluginState('workbuddy-cn', 'PLUGIN_STATE_OFF');
+    await setPluginState('workbuddy', 'PLUGIN_STATE_OFF');
     if (!existed) await dropPlatform('workbuddy-cn').catch(() => {});
   }
 });

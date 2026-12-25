@@ -83,12 +83,12 @@ async function openWorkBuddyCheckin(
  */
 async function enableWorkBuddy(): Promise<boolean> {
   const existed = await platformExists('workbuddy-cn');
-  await setPluginState('workbuddy-cn', 'PLUGIN_STATE_ACTIVE');
+  await setPluginState('workbuddy', 'PLUGIN_STATE_ACTIVE');
   return existed;
 }
 
 async function disableWorkBuddy(existed: boolean): Promise<void> {
-  await setPluginState('workbuddy-cn', 'PLUGIN_STATE_OFF');
+  await setPluginState('workbuddy', 'PLUGIN_STATE_OFF');
   if (!existed) await dropPlatform('workbuddy-cn').catch(() => {});
 }
 
