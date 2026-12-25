@@ -6,7 +6,7 @@ package admin
 // 的 due/done 账本里（TS lastStep / STEP_INTERVAL_MS 同构）:
 //
 //	1. refresh  令牌快到期就换：每 tick 检查每个带 refresh 能力的登录态，
-//	             临期（各 kind 的 REFRESH_BUFFER_MS）就调插件 refreshSession
+//	             调插件 refreshSession 钩子；是否临期与 buffer 由插件自己判断
 //	             钩子换一次。请求路径的被动刷新不在本面（TS 纪律：只有
 //	             定时器换，请求只会在真过期时报错）。
 //	2. benefits 今天没签到就签到：BENEFITS_INTERVAL_MS 节奏调 benefits
@@ -36,10 +36,8 @@ package admin
 // 三段序（pinned 第一、会过期的按到期时刻、无到期时间的保持调用方序）。
 //
 // 缺口（如实列明，不在本单发明）：
-//   - minimax 插件没有 refreshSession 导出（只有 credential.refresh 的
-//     只读状态面），其账号的临期检查只打日志、不换令牌（代码内
-//     refreshGapNotes 登记缺口面）。qoder/workbuddy 有 refreshSession
-//     导出（plugins/*/index.js），直接接。
+//   - 没有导出 refreshSession 的插件不参与主动刷新（例如 minimax 只有
+//     credential.refresh 只读状态面）；宿主不维护 kind 名单。
 //   - zcode 插件的 jobs.run 已接；其余平台没有 jobs 导出就贡献零个
 //     活（TS 纪律：没有的平台不贡献）。
 
@@ -48,9 +46,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"os"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -74,49 +70,6 @@ const (
 	// (auto-claim.ts configNumber("ZCODE_CLAIM_INTERVAL_MS", 30*60_000)).
 	claimStepInterval = 30 * time.Minute
 )
-
-// refreshBufferByKind is each kind's REFRESH_BUFFER_MS (TS:
-//
-//	minimax   oauth/endpoints.ts  configNumber("MINIMAX_REFRESH_BUFFER_MS", 5*60*1000)
-//	qoder     auth/endpoints.ts   configNumber("QODER_REFRESH_BUFFER_MS", 24h)
-//	workbuddy auth/shared.ts      configNumber("WORKBUDDY_REFRESH_BUFFER_MS", 24h)
-//
-// no session within the buffer of expiry is due for a proactive swap).
-// envOverride: MINIMAX_REFRESH_BUFFER_MS / QODER_REFRESH_BUFFER_MS /
-// WORKBUDDY_REFRESH_BUFFER_MS (ms) win when set, TS configNumber order.
-var refreshBufferByKind = map[string]struct {
-	def     time.Duration
-	envKeys []string
-}{
-	"minimax":   {def: 5 * time.Minute, envKeys: []string{"MINIMAX_REFRESH_BUFFER_MS"}},
-	"qoder":     {def: 24 * time.Hour, envKeys: []string{"QODER_REFRESH_BUFFER_MS"}},
-	"workbuddy": {def: 24 * time.Hour, envKeys: []string{"WORKBUDDY_REFRESH_BUFFER_MS"}},
-}
-
-// refreshBufferOf resolves one kind's buffer: env > default.
-func refreshBufferOf(kind string) (time.Duration, bool) {
-	k := strings.ToLower(strings.TrimSpace(kind))
-	family := ""
-	switch {
-	case k == "minimax":
-		family = "minimax"
-	case k == "qoder" || strings.HasPrefix(k, "qoder-"):
-		family = "qoder"
-	case k == "workbuddy" || strings.HasPrefix(k, "workbuddy-"):
-		family = "workbuddy"
-	default:
-		return 0, false
-	}
-	entry := refreshBufferByKind[family]
-	for _, key := range entry.envKeys {
-		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
-			if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
-				return time.Duration(n) * time.Millisecond, true
-			}
-		}
-	}
-	return entry.def, true
-}
 
 // periodicStore is the store face the periodic steps forward to. The
 // concrete *store.Store satisfies it; tests seed through the same
@@ -304,20 +257,11 @@ func (p *periodicRunner) tick(ctx context.Context) {
 
 // ── Step 1: proactive token refresh ──────────────────────────────────
 
-// refreshGapNotes registers kinds whose plugin has no refreshSession
-// export (minimax): the near-expiry check still runs and logs, but no
-// token swap can happen until the plugin grows the hook. Reported as a
-// gap, not worked around with an invented protocol.
-var refreshGapNotes = map[string]string{
-	"minimax": "minimax 插件没有 refreshSession 导出（只有 credential.refresh 只读状态面）：临期只记日志，不换令牌",
-}
-
-// refreshStep checks every enabled account whose kind carries a
-// refresh buffer: a session inside the buffer is due — the plugin's
-// refreshSession hook swaps it (qoder/workbuddy export it; the hook
-// itself re-checks the buffer, TS refreshSessionFlow step 3). One
-// account's failure never blocks the next (TS runOnce per-provider
-// try/catch).
+// refreshStep calls the plugin's refreshSession hook for every enabled
+// account with a readable session. The plugin owns its refresh policy
+// (buffer window, env override) and returns the session unchanged when
+// it is not due; the host keeps no kind-to-buffer table. One account's
+// failure never blocks the next (TS runOnce per-provider try/catch).
 func (p *periodicRunner) refreshStep(ctx context.Context) {
 	st := p.svc.periodicStoreOf()
 	if st == nil {
@@ -328,7 +272,6 @@ func (p *periodicRunner) refreshStep(ctx context.Context) {
 		p.noteFailure("refresh", err.Error())
 		return
 	}
-	now := time.Now().UnixMilli()
 	for _, row := range rows {
 		if !row.Enabled {
 			continue
@@ -337,33 +280,16 @@ func (p *periodicRunner) refreshStep(ctx context.Context) {
 		pluginID := resolvePluginID(p.svc.deps.Plugins, row, kind)
 		caller, isCaller := p.svc.deps.Plugins.(pluginCaller)
 		checker, isChecker := p.svc.deps.Plugins.(hookChecker)
-		hasRefreshHook := isCaller && caller != nil && isChecker && checker.HasHook(pluginID, "refreshSession")
-		buffer, hasBuffer := refreshBufferOf(kind)
-		if !hasRefreshHook && !hasBuffer {
-			continue // neither a refresh hook nor a known buffer
+		if !isCaller || caller == nil || !isChecker || !checker.HasHook(pluginID, "refreshSession") {
+			continue
 		}
-		if !hasBuffer {
-			buffer = 24 * time.Hour
-		}
-		expiresAtMs, hasSession, serr := sessionExpiresAtMs(ctx, st, row.ID)
+		current, hasSession, serr := sessionSecretDataOf(ctx, st, row.ID)
 		if serr != nil {
 			p.noteFailure(row.ID+":refresh", serr.Error())
 			continue
 		}
 		if !hasSession {
 			continue // nothing to swap; login faces own that
-		}
-		if expiresAtMs-now > buffer.Milliseconds() {
-			continue // 没到临期不换：令牌是一次性的
-		}
-		// 临期：能换的换（钩子面存在时），不能换的只记缺口。
-		if !hasRefreshHook {
-			if note, gap := refreshGapNotes[kind]; gap {
-				p.noteFailure(row.ID+":refresh", note)
-			} else {
-				p.noteFailure(row.ID+":refresh", "临期但插件没有 refreshSession 钩子面，不换令牌")
-			}
-			continue
 		}
 		raw, err := caller.CallForAccount(p.svc.callCtxForRow(ctx, row), pluginID, row.ID, "refreshSession", map[string]any{
 			"accountId": row.ID,
@@ -374,10 +300,9 @@ func (p *periodicRunner) refreshStep(ctx context.Context) {
 			p.noteFailure(row.ID+":refresh", err.Error())
 			continue
 		}
-		// The hook returns the (possibly new) session record; persist
-		// only when it actually changed (unchanged = not near expiry
-		// from the plugin's own reading, or a swap that landed equal).
-		if len(raw) > 0 && string(raw) != "null" {
+		// Persist only when the hook returned a changed session; an
+		// unchanged return means the plugin judged it not due.
+		if len(raw) > 0 && string(raw) != "null" && string(raw) != current {
 			if err := st.SetSecret(ctx, sessionSecretID(row.ID), "session", string(raw)); err != nil {
 				p.noteFailure(row.ID+":refresh", err.Error())
 				continue
@@ -388,27 +313,27 @@ func (p *periodicRunner) refreshStep(ctx context.Context) {
 	}
 }
 
-// sessionExpiresAtMs reads one account's session secret expiry
-// (expiresAtMs field). hasSession=false when there is no session row
-// with a readable expiresAtMs — the step then has nothing to swap.
-func sessionExpiresAtMs(ctx context.Context, st periodicStore, accountID string) (int64, bool, error) {
+// sessionSecretDataOf reads one account's session secret raw data.
+// hasSession=false when there is no session row with a readable
+// expiresAtMs — the step then has nothing to swap.
+func sessionSecretDataOf(ctx context.Context, st periodicStore, accountID string) (string, bool, error) {
 	rec, found, err := st.GetSecret(ctx, sessionSecretID(accountID))
 	if err != nil {
-		return 0, false, err
+		return "", false, err
 	}
 	if !found {
-		return 0, false, nil
+		return "", false, nil
 	}
 	var probe struct {
 		ExpiresAtMs int64 `json:"expiresAtMs"`
 	}
 	if err := json.Unmarshal([]byte(rec.Data), &probe); err != nil {
-		return 0, false, fmt.Errorf("session %s unreadable: %w", accountID, err)
+		return "", false, fmt.Errorf("session %s unreadable: %w", accountID, err)
 	}
 	if probe.ExpiresAtMs == 0 {
-		return 0, false, nil
+		return "", false, nil
 	}
-	return probe.ExpiresAtMs, true, nil
+	return rec.Data, true, nil
 }
 
 // ── Step 3: platform periodic jobs (ZCode claim) ────────────────────

@@ -180,21 +180,19 @@ func TestPeriodicBenefitsStepRunsOncePerInterval(t *testing.T) {
 	}
 }
 
-// TestPeriodicRefreshStepCallsHookOnlyNearExpiry covers step 1: a
-// session inside its kind's refresh buffer triggers the plugin's
-// refreshSession hook; a session far from expiry does not.
-func TestPeriodicRefreshStepCallsHookOnlyNearExpiry(t *testing.T) {
-	fake := newFakePeriodicPlugins("qoder")
+// TestPeriodicRefreshStepDelegatesToPluginHook covers step 1: the host
+// calls refreshSession for every enabled account with a session when the
+// plugin exports the hook, regardless of kind; the plugin owns its
+// refresh buffer policy. Accounts without a session are skipped.
+func TestPeriodicRefreshStepDelegatesToPluginHook(t *testing.T) {
+	fake := newFakePeriodicPlugins("custom-kind")
 	svc, st := setupPeriodicService(t, fake)
 	ctx := context.Background()
 	now := time.Now().UnixMilli()
 
-	// 临期：expiresAtMs 在 1 小时后（qoder buffer 默认 24h —— 临期）。
-	addProvider(t, st, "acct-near", "qoder", "qoder")
-	setSessionSecret(t, st, "acct-near", now+int64(time.Hour/time.Millisecond))
-	// 未临期：expiresAtMs 在 100 天后（远超 24h buffer）。
-	addProvider(t, st, "acct-far", "qoder", "qoder")
-	setSessionSecret(t, st, "acct-far", now+int64(100*24*time.Hour/time.Millisecond))
+	addProvider(t, st, "acct-session", "custom-kind", "custom-kind")
+	setSessionSecret(t, st, "acct-session", now+int64(100*24*time.Hour/time.Millisecond))
+	addProvider(t, st, "acct-no-session", "custom-kind", "custom-kind")
 
 	p := newPeriodicRunner(svc, periodicOptions{
 		benefitsInterval: time.Hour,
@@ -206,25 +204,14 @@ func TestPeriodicRefreshStepCallsHookOnlyNearExpiry(t *testing.T) {
 	p.tick(ctx)
 	called := fake.count("refreshSession") - before
 	if called != 1 {
-		t.Fatalf("一跳应只对临期账号触发 refreshSession（临期 1 个、远期 0 个），实触发 %d 次", called)
+		t.Fatalf("一跳应只对有会话的账号触发 refreshSession，实触发 %d 次", called)
 	}
-	// Which account was refreshed: the counting fake records per hook
-	// only; the near-expiry gate is proven by the far account's secret
-	// still being the one we seeded (untouched), while the near one was
-	// replaced by the hook's answer.
-	near, found, err := st.GetSecret(ctx, sessionSecretID("acct-near"))
+	sec, found, err := st.GetSecret(ctx, sessionSecretID("acct-session"))
 	if err != nil || !found {
-		t.Fatalf("near 会话读不到：found=%v err=%v", found, err)
+		t.Fatalf("会话读不到：found=%v err=%v", found, err)
 	}
-	if !strings.Contains(near.Data, "new-access") {
-		t.Fatalf("临期账号的会话应被 refreshSession 钩子的答复替换，实 %q", near.Data)
-	}
-	far, found, err := st.GetSecret(ctx, sessionSecretID("acct-far"))
-	if err != nil || !found {
-		t.Fatalf("far 会话读不到：found=%v err=%v", found, err)
-	}
-	if strings.Contains(far.Data, "new-access") {
-		t.Fatalf("未临期账号的会话不该被换，实 %q", far.Data)
+	if !strings.Contains(sec.Data, "new-access") {
+		t.Fatalf("会话应被 refreshSession 钩子的答复替换，实 %q", sec.Data)
 	}
 }
 
@@ -253,37 +240,6 @@ func TestPeriodicRefreshStepCoversMultiPlatformKinds(t *testing.T) {
 			sec, found, err := st.GetSecret(ctx, sessionSecretID("acct-"+kind))
 			if err != nil || !found || !strings.Contains(sec.Data, "new-access") {
 				t.Fatalf("%s 会话应被刷新答复替换，found=%v err=%v data=%q", kind, found, err, sec.Data)
-			}
-		})
-	}
-}
-
-func TestPeriodicRefreshBufferEnvInheritedByMultiPlatformKinds(t *testing.T) {
-	cases := []struct {
-		kind, env string
-	}{
-		{kind: "qoder-cn", env: "QODER_REFRESH_BUFFER_MS"},
-		{kind: "workbuddy-ai", env: "WORKBUDDY_REFRESH_BUFFER_MS"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.kind, func(t *testing.T) {
-			t.Setenv(tc.env, "7200000") // 2h
-			fake := newFakePeriodicPlugins(tc.kind)
-			svc, st := setupPeriodicService(t, fake)
-			ctx := context.Background()
-			now := time.Now().UnixMilli()
-			addProvider(t, st, "acct-"+tc.kind, tc.kind, tc.kind)
-			// 3h left: outside the 2h family buffer, inside the 24h default.
-			setSessionSecret(t, st, "acct-"+tc.kind, now+int64(3*time.Hour/time.Millisecond))
-			p := newPeriodicRunner(svc, periodicOptions{
-				benefitsInterval: time.Hour,
-				claimInterval:    time.Hour,
-				scanInterval:     time.Hour,
-				cooldownInterval: time.Hour,
-			})
-			p.tick(ctx)
-			if got := fake.count("refreshSession"); got != 0 {
-				t.Fatalf("%s 应继承 %s=2h，3h 未临期不应刷新，实刷新 %d 次", tc.kind, tc.env, got)
 			}
 		})
 	}
