@@ -130,6 +130,9 @@ func readAllRawSecretsFrom(ctx context.Context, q secretQuerier) ([]rawSecretRow
 // setPendingCleanup records the owed VACUUM cleanup through ex, so placing
 // it inside the migration transaction makes the marker commit atomically
 // with the rewritten rows and survive a crash before the cleanup runs
+// Migrate must precede this call because the config table is created by
+// schemaSQL: on an unmigrated bare database this fails closed with a
+// missing-table error rather than silently dropping the cleanup debt
 func setPendingCleanup(ctx context.Context, ex secretExecer) error {
 	_, err := ex.ExecContext(ctx, `
 		INSERT INTO config (key, value, updated_at) VALUES (?, '1', ?)
@@ -142,7 +145,9 @@ func setPendingCleanup(ctx context.Context, ex secretExecer) error {
 }
 
 // pendingCleanup reports whether an earlier migration committed its rows
-// but crashed before the post-commit cleanup could run
+// but crashed before the post-commit cleanup could run, reading the config
+// table created by Migrate; on an unmigrated database it fails closed with a
+// missing-table error instead of pretending no cleanup is owed
 func pendingCleanupPending(ctx context.Context, q secretQuerier) (bool, error) {
 	var value string
 	err := q.QueryRowContext(ctx, "SELECT value FROM config WHERE key = ?", pendingCleanupConfigKey).Scan(&value)
@@ -417,6 +422,10 @@ func (s *Store) migrateSecretsEncryption(ctx context.Context) error {
 // A pending marker left by an interrupted earlier run forces the same
 // cleanup on this run even when no row changes this time, because changed
 // rows are exactly what an interrupted run no longer has left to offer
+// Migrate must precede this call because it creates the secrets and config
+// tables and the encryption columns; on an unmigrated bare database this
+// fails closed with a missing-table error rather than claiming success with
+// an unrecorded cleanup debt
 func (s *Store) ReencryptSecrets(ctx context.Context) (int, error) {
 	if err := s.requireKeyring(); err != nil {
 		return 0, err
@@ -437,22 +446,29 @@ func (s *Store) ReencryptSecrets(ctx context.Context) (int, error) {
 	}
 	changed := 0
 	for _, r := range rows {
-		if isGatewayHashRow(r) {
-			continue
-		}
 		if r.ID == gatewayKeysSecretID {
-			plain, err := s.openSecretRow(r)
-			if err != nil {
-				return 0, err
-			}
-			values := decodeGatewayKeyValues(plain)
-			hashes := make(map[string]string, len(values))
-			for name, value := range values {
-				if strings.TrimSpace(name) == "" || strings.TrimSpace(value) == "" {
-					continue
+			plain := r.Data
+			if !isGatewayHashRow(r) {
+				var err error
+				plain, err = s.openSecretRow(r)
+				if err != nil {
+					return 0, err
 				}
-				if strings.HasPrefix(value, "hmac-sha256:v1:") {
-					hashes[name] = value
+			}
+			rawValues := decodeGatewayKeyValues(plain)
+			values := usableGatewayKeyValues(plain)
+			hashes := make(map[string]string, len(values))
+			rewritten := len(rawValues) != len(values)
+			for name, value := range values {
+				if strings.HasPrefix(value, secretcrypto.GatewayKeyHashPrefix) {
+					// A prefix claiming a hash but carrying a malformed
+					// payload is rejected rather than re-hashed into a
+					// credential that verifies against the corrupt mark
+					if secretcrypto.IsGatewayKeyHash(value) {
+						hashes[name] = value
+					} else {
+						rewritten = true
+					}
 					continue
 				}
 				h := s.keyring.HashGatewayKey(value)
@@ -460,8 +476,15 @@ func (s *Store) ReencryptSecrets(ctx context.Context) (int, error) {
 					return 0, fmt.Errorf("store: hash legacy gateway key %q failed", name)
 				}
 				hashes[name] = h
+				rewritten = true
 			}
-			data, err := json.Marshal(map[string]any{"keys": hashes})
+			// An already-normalized hash row needs no rewrite; a row still
+			// carrying plaintext, malformed, or unnamed values must be
+			// converted so no plaintext credential stays at rest
+			if isGatewayHashRow(r) && !rewritten && r.KeyVersion == current {
+				continue
+			}
+			data, err := json.Marshal(gatewayKeyPayload{Keys: hashes})
 			if err != nil {
 				return 0, fmt.Errorf("store: encode gateway key hashes: %w", err)
 			}
@@ -540,7 +563,9 @@ type gatewayKeyPayload struct {
 // unparseable JSON-looking value all decode to no values, which both the
 // verifier and the migration treat as no credential rather than an error
 // Only a bare non-JSON string keeps the legacy single-key tolerance,
-// because rows written outside the JSON shape hold that one value whole
+// because rows written outside the JSON shape hold that one value whole;
+// bare JSON scalars such as null, true, and 123 are malformed payloads
+// rather than credentials and decode to no values
 func decodeGatewayKeyValues(data string) map[string]string {
 	trimmed := strings.TrimSpace(data)
 	if trimmed == "" {
@@ -566,7 +591,29 @@ func decodeGatewayKeyValues(data string) map[string]string {
 	if strings.HasPrefix(trimmed, "[") {
 		return map[string]string{}
 	}
+	// Any remaining valid JSON literal (null, true, false, a number) is a
+	// malformed value rather than a legacy key: hashing it would mint a
+	// working credential out of garbage
+	var scalar any
+	if json.Unmarshal([]byte(trimmed), &scalar) == nil {
+		return map[string]string{}
+	}
 	return map[string]string{"default": data}
+}
+
+// usableGatewayKeyValues filters out entries whose name or value is blank,
+// because an unnamed entry cannot address a credential and honoring it on
+// the verify or inspection faces would disagree with migration dropping it
+func usableGatewayKeyValues(data string) map[string]string {
+	values := decodeGatewayKeyValues(data)
+	out := make(map[string]string, len(values))
+	for name, value := range values {
+		if strings.TrimSpace(name) == "" || strings.TrimSpace(value) == "" {
+			continue
+		}
+		out[name] = value
+	}
+	return out
 }
 
 // SetGatewayAPIKey stores a one-way HMAC of the key under the current
@@ -606,12 +653,9 @@ func (s *Store) VerifyGatewayAPIKey(ctx context.Context, candidate string) (bool
 		return false, err
 	}
 	matched := false
-	for _, value := range decodeGatewayKeyValues(plain) {
-		if strings.TrimSpace(value) == "" {
-			continue
-		}
-		if strings.HasPrefix(value, "hmac-sha256:v1:") {
-			if s.keyring != nil && s.keyring.VerifyGatewayKey(candidate, value) {
+	for _, value := range usableGatewayKeyValues(plain) {
+		if strings.HasPrefix(value, secretcrypto.GatewayKeyHashPrefix) {
+			if secretcrypto.IsGatewayKeyHash(value) && s.keyring != nil && s.keyring.VerifyGatewayKey(candidate, value) {
 				matched = true
 			}
 			continue
@@ -634,7 +678,7 @@ func (s *Store) GatewayAPIKeyHashes(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	values := decodeGatewayKeyValues(plain)
+	values := usableGatewayKeyValues(plain)
 	names := make([]string, 0, len(values))
 	for name := range values {
 		names = append(names, name)

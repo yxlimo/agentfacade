@@ -101,6 +101,9 @@ func TestLazyMigrationRunsPendingCleanup(t *testing.T) {
 	dir := t.TempDir()
 	s := openEncrypted(t, dir, keyringOf(1, map[int][]byte{1: fixedKey(32)}))
 	const marker = "lazy-cleanup-marker-41d7"
+	if _, err := s.db.ExecContext(ctx, "PRAGMA secure_delete = OFF"); err != nil {
+		t.Fatalf("secure_delete off: %v", err)
+	}
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO secrets (id, kind, data, updated_at, enc_version, key_version) VALUES (?, ?, ?, 1700000000000, 0, 1)`,
 		"account:lazy-clean", "account", `{"value":"`+marker+`"}`); err != nil {
 		t.Fatalf("seed legacy: %v", err)
@@ -205,16 +208,20 @@ func TestReencryptConcurrentSetSecretNoLostUpdate(t *testing.T) {
 	start := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Add(1)
+	setErr := make(chan error, 1)
 	go func() {
 		defer wg.Done()
 		<-start
-		_ = s.SetSecret(ctx, "account:concurrent", "account", `{"v":"concurrent-new"}`)
+		setErr <- s.SetSecret(ctx, "account:concurrent", "account", `{"v":"concurrent-new"}`)
 	}()
 	close(start)
 	if _, err := s.ReencryptSecrets(ctx); err != nil {
 		t.Fatalf("ReencryptSecrets concurrent: %v", err)
 	}
 	wg.Wait()
+	if err := <-setErr; err != nil {
+		t.Fatalf("concurrent SetSecret: %v", err)
+	}
 	got, found, err := s.GetSecret(ctx, "account:concurrent")
 	if err != nil || !found || got.Data != `{"v":"concurrent-new"}` {
 		t.Fatalf("row after concurrent migration: found=%v err=%v data=%q, want concurrent write", found, err, got.Data)

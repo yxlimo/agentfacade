@@ -13,9 +13,22 @@ import (
 	"strings"
 )
 
-// gatewayHashPrefix versions the hash format itself, separate from any key
-// version, so a future scheme change can be distinguished from key rotation
-const gatewayHashPrefix = "hmac-sha256:v1:"
+// GatewayKeyHashPrefix marks stored one-way gateway key hashes, separate from
+// any key version so a future scheme change can be distinguished from key
+// rotation
+const GatewayKeyHashPrefix = "hmac-sha256:v1:"
+
+// IsGatewayKeyHash reports whether value is a well-formed gateway hash so
+// migration can keep it verbatim rather than hashing a hash or a malformed
+// prefix
+func IsGatewayKeyHash(value string) bool {
+	rest, ok := strings.CutPrefix(value, GatewayKeyHashPrefix)
+	if !ok {
+		return false
+	}
+	decoded, err := hex.DecodeString(rest)
+	return err == nil && len(decoded) == sha256.Size
+}
 
 func gatewayMAC(subkeyBytes []byte, secret string) []byte {
 	mac := hmac.New(sha256.New, subkeyBytes)
@@ -43,7 +56,7 @@ func (k *Keyring) HashGatewayKey(secret string) string {
 		return ""
 	}
 	defer clear(sub)
-	return gatewayHashPrefix + hex.EncodeToString(gatewayMAC(sub, secret))
+	return GatewayKeyHashPrefix + hex.EncodeToString(gatewayMAC(sub, secret))
 }
 
 // VerifyGatewayKey reports whether secret matches a stored hash under any
@@ -54,7 +67,7 @@ func (k *Keyring) VerifyGatewayKey(secret, stored string) bool {
 	if k == nil || secret == "" || stored == "" {
 		return false
 	}
-	rest, ok := strings.CutPrefix(stored, gatewayHashPrefix)
+	rest, ok := strings.CutPrefix(stored, GatewayKeyHashPrefix)
 	if !ok {
 		return false
 	}
