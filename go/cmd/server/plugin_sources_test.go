@@ -181,3 +181,109 @@ export async function credential() { return null; }
 		t.Fatalf("manifest configGroups denied key returned %s, want nil", v)
 	}
 }
+
+// TestPluginSourcePathsLoadsGitSubpathPlugin: a canonical git source with a
+// subpath resolves to the plugin directory inside the checkout (not the
+// repository root), the host loads the plugin from there, and registration
+// preserves the stored source verbatim instead of rewriting it to dir:…
+func TestPluginSourcePathsLoadsGitSubpathPlugin(t *testing.T) {
+	ctx := context.Background()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	base := t.TempDir()
+	work := filepath.Join(base, "work")
+	pluginDir := filepath.Join(work, "packages", "git-submain")
+	if err := os.MkdirAll(pluginDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const pluginJS = `export const manifest = {
+  id: "git-submain",
+  api: "^1",
+  version: "1.0.0",
+  kind: "",
+  label: "Git Subpath Demo",
+  login: "api_key",
+  inferWith: "api_key",
+};
+export async function credential() { return null; }
+`
+	if err := os.WriteFile(filepath.Join(pluginDir, "index.js"), []byte(pluginJS), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGitTest(t, work, "init")
+	runGitTest(t, work, "add", "-A")
+	runGitTest(t, work, "commit", "-m", "init")
+
+	repos := filepath.Join(base, "repos")
+	if err := os.MkdirAll(filepath.Join(repos, "subowner"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGitTest(t, base, "clone", "--bare", work, filepath.Join(repos, "subowner", "subdemo.git"))
+	t.Setenv("FACADE_GIT_BASE_URL", "file://"+filepath.ToSlash(repos)+"/")
+
+	dataDir := t.TempDir()
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("store open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	const source = "github/subowner/subdemo/packages/git-submain"
+	if err := st.UpsertPluginRow(ctx, store.PluginRow{
+		ID: "git-submain", Source: source, State: "off", Manifest: "{}",
+	}); err != nil {
+		t.Fatalf("upsert subpath plugin row: %v", err)
+	}
+
+	paths := pluginSourcePaths(ctx, dataDir, st, log)
+	wantPath := filepath.Join(dataDir, "plugins", "github", "subowner", "subdemo", "packages", "git-submain")
+	foundPath := false
+	for _, p := range paths {
+		if filepath.Clean(p) == filepath.Clean(wantPath) {
+			foundPath = true
+		}
+		// The repository root alone must not be handed to the host: it is
+		// not the plugin directory for a subpath source
+		if filepath.Clean(p) == filepath.Join(dataDir, "plugins", "github", "subowner", "subdemo") {
+			t.Fatalf("pluginSourcePaths returned the repo root %s for a subpath source: %v", p, paths)
+		}
+	}
+	if !foundPath {
+		t.Fatalf("pluginSourcePaths = %v, want subpath checkout %s", paths, wantPath)
+	}
+	if _, err := os.Stat(filepath.Join(wantPath, "index.js")); err != nil {
+		t.Fatalf("subpath checkout missing index.js: %v", err)
+	}
+
+	emptyRoot := t.TempDir()
+	host := pluginrt.NewHost([]string{emptyRoot}, pluginrt.HostOptions{
+		PluginStates: map[string]pluginrt.State{},
+	})
+	if err := host.ScanWithPaths(ctx, paths); err != nil {
+		t.Fatalf("ScanWithPaths: %v", err)
+	}
+	var loaded *pluginrt.Plugin
+	for i := range host.List() {
+		p := host.List()[i]
+		if p.Manifest.ID == "git-submain" {
+			loaded = &p
+		}
+	}
+	if loaded == nil || loaded.State == pluginrt.StateFailed || loaded.Err != nil {
+		t.Fatalf("subpath git plugin failed to load: %+v", loaded)
+	}
+	if filepath.Clean(loaded.Path) != filepath.Clean(wantPath) {
+		t.Fatalf("loaded plugin path = %q, want %q", loaded.Path, wantPath)
+	}
+
+	registerScannedPlugins(ctx, st, host, []string{emptyRoot}, dataDir, log)
+	row, found, err := st.GetPluginRow(ctx, "git-submain")
+	if err != nil || !found {
+		t.Fatalf("git-submain row missing after register: found=%v err=%v", found, err)
+	}
+	if row.Source != source {
+		t.Fatalf("registered source = %q, want preserved %q", row.Source, source)
+	}
+}

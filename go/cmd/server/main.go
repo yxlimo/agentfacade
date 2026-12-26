@@ -48,7 +48,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strconv"
@@ -964,8 +963,11 @@ func registerScannedPlugins(ctx context.Context, st *store.Store, host *pluginrt
 			continue
 		}
 		source := pluginSourceOf(pl.Path)
-		if ex, ok := existing[id]; ok && strings.HasPrefix(ex.Source, "github:") {
-			if dir, ok := githubCheckoutDir(dataDir, ex.Source); ok && filepath.Clean(dir) == filepath.Clean(pl.Path) {
+		// A git plugin keeps its stored source verbatim (legacy github:
+		// rows included) when the scanned directory is exactly the plugin
+		// directory its source resolves to, subpath included
+		if ex, ok := existing[id]; ok {
+			if dir, ok := githubPluginDir(dataDir, ex.Source); ok && filepath.Clean(dir) == filepath.Clean(pl.Path) {
 				source = ex.Source
 			}
 		}
@@ -1027,52 +1029,23 @@ func resolveDirSource(name string, roots []string, dataDir string) (string, bool
 	return "", false
 }
 
-// githubCheckoutDir maps github:<owner>/<repo> to the local checkout path.
-func githubCheckoutDir(dataDir, source string) (string, bool) {
-	repo := strings.TrimPrefix(strings.TrimSpace(source), "github:")
-	repo = strings.TrimSuffix(repo, ".git")
-	parts := strings.Split(repo, "/")
-	if len(parts) != 2 || parts[0] == "" || parts[1] == "" || strings.Contains(repo, "..") {
+// githubPluginDir maps a git plugin source to the directory the host loads
+// the plugin from: the checkout plus the source's subpath
+func githubPluginDir(dataDir, source string) (string, bool) {
+	src, err := admin.ParsePluginGitSource(source)
+	if err != nil {
 		return "", false
 	}
-	return filepath.Join(dataDir, "plugins", "github", parts[0], parts[1]), true
+	return src.PluginDir(dataDir), true
 }
 
-// ensureGithubPluginCheckout clones/reuses the checkout for a github:<owner>/<repo>
-// plugin source. FACADE_GIT_BASE_URL overrides https://github.com/ for tests
-// and mirrors.
+// ensureGithubPluginCheckout clones/reuses the checkout for a git plugin
+// source and answers its plugin directory; the clone-and-swap machinery
+// lives in admin (EnsurePluginGitCheckout) because the install/update RPCs
+// drive the same flow, and FACADE_GIT_BASE_URL still overrides the remote
+// base for tests and mirrors
 func ensureGithubPluginCheckout(ctx context.Context, dataDir, source string) (string, error) {
-	dest, ok := githubCheckoutDir(dataDir, source)
-	if !ok {
-		return "", fmt.Errorf("invalid github plugin source %q", source)
-	}
-	if st, err := os.Stat(filepath.Join(dest, ".git")); err == nil && st.IsDir() {
-		return dest, nil
-	}
-	if err := os.RemoveAll(dest); err != nil {
-		return "", err
-	}
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-		return "", err
-	}
-	base := strings.TrimSpace(os.Getenv("FACADE_GIT_BASE_URL"))
-	if base == "" {
-		base = "https://github.com/"
-	}
-	if !strings.HasSuffix(base, "/") {
-		base += "/"
-	}
-	repo := strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(source), "github:"), ".git")
-	url := base + repo + ".git"
-	cloneCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(cloneCtx, "git", "clone", "--depth", "1", url, dest)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		_ = os.RemoveAll(dest)
-		return "", fmt.Errorf("git clone %s: %w: %s", url, err, strings.TrimSpace(string(out)))
-	}
-	return dest, nil
+	return admin.EnsurePluginGitCheckout(ctx, dataDir, source)
 }
 
 // pluginSourcePaths resolves the plugin table's dir:/github: sources into
@@ -1103,7 +1076,7 @@ func pluginSourcePaths(ctx context.Context, dataDir string, st *store.Store, log
 	for _, row := range rows {
 		src := strings.TrimSpace(row.Source)
 		switch {
-		case strings.HasPrefix(src, "github:"):
+		case admin.IsPluginGitSource(src):
 			p, err := ensureGithubPluginCheckout(ctx, dataDir, src)
 			if err != nil {
 				log.Warn("github plugin checkout failed", "plugin", row.ID, "source", src, "error", err.Error())

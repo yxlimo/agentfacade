@@ -132,6 +132,9 @@ func (s *service) pluginToProto(ctx context.Context, row store.PluginRow, platfo
 	p := &adminv1.Plugin{
 		Id:    row.ID,
 		State: pluginStateToProto(row.State),
+		// The row source is the install truth (dir:<name> or the git
+		// canonical form); the panel renders update affordances from it
+		Source: row.Source,
 		// 签到开关按 config 表的持久值现算（缺省 true，重启仍生效）。
 		CheckinEnabled: pluginCheckinEnabledOf(ctx, s.deps.Providers, row.ID),
 	}
