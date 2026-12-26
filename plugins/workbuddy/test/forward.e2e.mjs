@@ -509,7 +509,7 @@ for (const P of PLATFORMS) {
     }
   });
 
-  test(`handle [kind=${P.kind}]: pi client identity opening rewritten to default system`, async () => {
+  test(`handle [kind=${P.kind}]: opener shape gets comma pause and developer becomes system`, async () => {
     const upstream = await startFakeUpstream(async (req) => {
       if (req.method === "POST" && req.url === "/v2/chat/completions") {
         return { status: 200, headers: { "content-type": "text/event-stream" }, body: OK_SSE };
@@ -531,6 +531,7 @@ for (const P of PLATFORMS) {
                   content:
                     "You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.",
                 },
+                { role: "developer", content: "extra instructions" },
                 { role: "user", content: "hi" },
               ],
             }),
@@ -540,8 +541,53 @@ for (const P of PLATFORMS) {
           const body = parseJsonBody(upstream.requests[0]);
           assert.equal(
             body.messages[0].content,
-            "You are CodeBuddy Code. Help users inspect files, run commands, and modify code.",
+            "You are a coding assistant, running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.",
           );
+          assert.deepEqual(body.messages[1], { role: "system", content: "extra instructions" });
+          assert.deepEqual(body.messages[2], { role: "user", content: "hi" });
+        },
+      );
+    } finally {
+      await upstream.close();
+    }
+  });
+
+  test(`handle [kind=${P.kind}]: 11128 refusal retries with system moved to user instructions`, async () => {
+    let posts = 0;
+    const upstream = await startFakeUpstream(async (req) => {
+      if (req.method === "POST" && req.url === "/v2/chat/completions") {
+        posts += 1;
+        if (posts === 1) {
+          return { status: 400, headers: { "content-type": "application/json" }, body: { code: 11128, msg: "Illegal API invocation from an unapproved channel" } };
+        }
+        return { status: 200, headers: { "content-type": "text/event-stream" }, body: OK_SSE };
+      }
+      return { status: 404, body: { error: "unexpected_path" } };
+    });
+    try {
+      await withPlugin(
+        { nowMs: NOW, store: seedStore(P), config: platformConfig(P, upstream.url) },
+        async (session) => {
+          const res = await session.callMulti(
+            "handle",
+            handleArgs(P, ACCOUNT, {
+              model: CHAT_MODEL,
+              stream: false,
+              messages: [
+                { role: "system", content: "You are a coding assistant running inside pi, a coding agent harness. Be terse." },
+                { role: "user", content: "hi" },
+              ],
+            }),
+            { accountId: ACCOUNT },
+          );
+          assert.equal(res.status, 200);
+          assert.equal(upstream.requests.length, 2);
+          const second = parseJsonBody(upstream.requests[1]);
+          assert.deepEqual(second.messages[0], { role: "system", content: "You are CodeBuddy Code." });
+          const all = JSON.stringify(second.messages);
+          assert.ok(all.includes("<instructions>"));
+          assert.ok(all.includes("running inside pi"));
+          assert.ok(all.includes("hi"));
         },
       );
     } finally {
