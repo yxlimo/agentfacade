@@ -48,8 +48,9 @@ function configFor(upstream) {
 function probe(session) {
   return session.call(
     "quotaProbe",
-    { accountId: ACCOUNT, platform: "intern-ai" },
-    { accountId: ACCOUNT },
+    {},
+    // identity rides the SDK opts into ctx because hook input carries none
+    { accountId: ACCOUNT, platform: { platformId: "intern-ai" } },
   );
 }
 

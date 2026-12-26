@@ -342,6 +342,69 @@ export async function forward(req, emit) {
 	}
 }
 
+// TestHandleAndHookCtxShapeAgree pins that handle(ctx, call) and an ordinary
+// hook receive the identical ctx shape from the shared builder: an unbound
+// or empty-id account reads as null on both paths, never as an {id:""} object
+// on one path and null on the other
+func TestHandleAndHookCtxShapeAgree(t *testing.T) {
+	src := handleManifest + `
+function shape(ctx) {
+  return {
+    account: ctx.account === null ? "null" : (ctx.account ? String(ctx.account.id) : "undef"),
+    platform: ctx.platform === null ? "null" : (ctx.platform ? String(ctx.platform.platformId) : "undef"),
+    signal: typeof ctx.signal,
+  };
+}
+export async function probe(ctx) { return shape(ctx); }
+export async function handle(ctx, call) { return { status: 200, body: shape(ctx) }; }
+`
+	h, p := scanHandlePlugin(t, src)
+	if p.State != StateActive {
+		t.Fatalf("state = %s err=%v", p.State, p.Err)
+	}
+	cases := []struct {
+		name string
+		ctx  context.Context
+		want map[string]any
+	}{
+		{"no binding", context.Background(), map[string]any{"account": "null", "platform": "null", "signal": "object"}},
+		{"empty account id", WithCall(context.Background(), CallContext{Account: &CallAccount{ID: ""}}), map[string]any{"account": "null", "platform": "null", "signal": "object"}},
+		{"bound account and platform", WithCall(context.Background(), CallContext{
+			Account:  &CallAccount{ID: "acct-1"},
+			Platform: &PlatformContext{PlatformID: "plat-1", Kind: "handlekind", Enabled: true},
+		}), map[string]any{"account": "acct-1", "platform": "plat-1", "signal": "object"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := h.CallHook(tc.ctx, "handleprobe", "", "probe", nil)
+			if err != nil {
+				t.Fatalf("probe hook: %v", err)
+			}
+			var hookShape map[string]any
+			if err := json.Unmarshal(raw, &hookShape); err != nil {
+				t.Fatalf("probe result not object: %v (%s)", err, raw)
+			}
+			res := callHandleOK(t, h, tc.ctx)
+			var handleShape map[string]any
+			body := readHandleBody(t, res)
+			if err := json.Unmarshal([]byte(body), &handleShape); err != nil {
+				t.Fatalf("handle body not object: %v (%s)", err, body)
+			}
+			for key, want := range tc.want {
+				if hookShape[key] != want {
+					t.Fatalf("hook ctx %s = %v, want %v (all: %v)", key, hookShape[key], want, hookShape)
+				}
+				if handleShape[key] != want {
+					t.Fatalf("handle ctx %s = %v, want %v (hook shape %v)", key, handleShape[key], want, hookShape)
+				}
+			}
+			if len(hookShape) != len(handleShape) {
+				t.Fatalf("ctx shape key count drift: hook %v handle %v", hookShape, handleShape)
+			}
+		})
+	}
+}
+
 func TestManifestDialectValidation(t *testing.T) {
 	bad := `export const manifest = { id: "handleprobe", api: "^1", platforms: [{ kind: "handlekind", dialect: "carrier-pigeon" }] };
 export async function handle(ctx, call) { return new Response("x"); }`

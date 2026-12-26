@@ -60,18 +60,19 @@ func (p *Proxy) transformPluginFor(srv store.McpServerRow) string {
 	return ""
 }
 
-func transformInputObj(serverID, accountID, method string, value json.RawMessage) map[string]any {
+// transformInputObj builds the hook input without any account identity
+// because the host binding in ctx is the only authoritative identity source
+func transformInputObj(serverID, method string, value json.RawMessage) map[string]any {
 	return map[string]any{
-		"serverId":  serverID,
-		"accountId": accountID,
-		"method":    method,
-		"value":     value,
+		"serverId": serverID,
+		"method":   method,
+		"value":    value,
 	}
 }
 
 func (p *Proxy) callTransformHook(ctx context.Context, pluginID string, srv store.McpServerRow, accountID, hook, method string, value json.RawMessage) (json.RawMessage, bool) {
 	raw, err := p.Transforms.CallHook(ctx, pluginID, accountID, hook,
-		transformInputObj(srv.ID, accountID, method, value))
+		transformInputObj(srv.ID, method, value))
 	if err != nil {
 		p.logger().Warn("mcp transform hook failed",
 			"server", srv.ID, "plugin", pluginID, "account", accountID, "hook", hook, "reason", "hook_error")

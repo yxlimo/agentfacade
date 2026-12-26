@@ -858,6 +858,20 @@ func (s *service) pollLoginOnce(ctx context.Context, st loginStore, sess *stored
 	}
 }
 
+// loginCommitSession unwraps a submit result into the bare session commit
+// receives as input.session: password submits may answer {session, hasKey}
+// while others return the session directly, and commit hooks must never
+// store the wrapper as if it were the session
+func loginCommitSession(submitted json.RawMessage) json.RawMessage {
+	var wrapper struct {
+		Session json.RawMessage `json:"session"`
+	}
+	if err := json.Unmarshal(submitted, &wrapper); err == nil && len(wrapper.Session) > 0 {
+		return wrapper.Session
+	}
+	return submitted
+}
+
 // commitLogin runs loginFlow.commit for an approved poll and persists the
 // session row. TS commit calls saveSession (writeSession with force:true) into
 // the secrets table; the plugin commit writes its own host.store copy, and
@@ -866,6 +880,7 @@ func (s *service) commitLogin(ctx context.Context, st loginStore, caller pluginC
 	if len(session) == 0 || string(session) == "null" {
 		return s.finishLogin(ctx, st, sess, "failed", "登录未成功。", "")
 	}
+	session = loginCommitSession(session)
 	commitInput := loginInputOf(loginInputFields{
 		loginID: sess.LoginID, ticket: loginTicketOf(sess),
 	})
@@ -1018,7 +1033,7 @@ func (s *service) LoginWithPassword(
 	if err != nil {
 		return fail(loginErrorTextOf(err))
 	}
-	commitInput := map[string]any{"session": submitted}
+	commitInput := map[string]any{"session": loginCommitSession(submitted)}
 	for k, v := range loginInput {
 		commitInput[k] = v
 	}

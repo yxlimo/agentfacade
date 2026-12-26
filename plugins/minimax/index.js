@@ -318,16 +318,17 @@ function currentHost() {
 }
 
 function acctOfCtx(ctx, input) {
-  const accountId = String(ctx?.account?.id ?? input?.accountId ?? "");
-  const platformId = String(ctx?.platform?.platformId ?? input?.platform ?? "");
+  // identity comes only from the host-bound ctx because input is caller data
+  const accountId = String(ctx?.account?.id ?? "");
+  const platformId = String(ctx?.platform?.platformId ?? "");
   return {
     accountId,
     id: accountId,
     platform: platformId,
     upstreamId: platformId,
-    kind: ctx?.platform?.kind ?? input?.kind ?? "",
-    baseUrl: ctx?.platform?.baseUrl ?? input?.baseUrl ?? "",
-    label: ctx?.platform?.label ?? input?.label ?? "",
+    kind: ctx?.platform?.kind ?? "",
+    baseUrl: ctx?.platform?.baseUrl ?? "",
+    label: ctx?.platform?.label ?? "",
     region: input?.region,
   };
 }
@@ -807,7 +808,7 @@ function minimaxTokenPlanView(planValue) {
 // 判定值、积分明细、自动消耗开关）。
 export async function health(ctx, input) {
   const host = currentHost();
-  const accountId = String(ctx?.account?.id ?? input?.accountId ?? "minimax");
+  const accountId = String(ctx?.account?.id ?? "minimax");
   const nowMs = host ? nowOf(host) : Date.now();
   const missingCell = () => ({
     balance: null,
@@ -847,7 +848,7 @@ export async function health(ctx, input) {
 
 export async function quotaProbe(ctx, input) {
   const host = currentHost();
-  const accountId = String(ctx?.account?.id ?? input?.accountId ?? "minimax");
+  const accountId = String(ctx?.account?.id ?? "minimax");
   const nowMs = host ? nowOf(host) : Date.now();
   if (!host) return makeProbe("unknown", "宿主未绑定 host，无法查询 MiniMax 额度");
   try {
@@ -908,7 +909,7 @@ export const credential = {
   async test(ctx, input) {
     const host = currentHost();
     if (!host) throw new MinimaxError("宿主未绑定 host，无法读取会话", "config", 500);
-    const accountId = String(ctx?.account?.id ?? input?.accountId ?? "minimax");
+    const accountId = String(ctx?.account?.id ?? "minimax");
     const session = await requireSession(host, accountId);
     const cred = credentialOf(host, session);
     return { ok: true, message: `可用，第 ${cred.generation} 代，剩余 ${Math.round(cred.remainingMs / 60000)} 分钟` };
@@ -916,7 +917,7 @@ export const credential = {
   async refresh(ctx, input) {
     const host = currentHost();
     if (!host) throw new MinimaxError("宿主未绑定 host，无法读取会话", "config", 500);
-    const accountId = String(ctx?.account?.id ?? input?.accountId ?? "minimax");
+    const accountId = String(ctx?.account?.id ?? "minimax");
     const session = await loadSession(host, accountId);
     if (!session) return { ok: false, message: "这份会话已失效，需要重新登录（在面板上登录一次）", generation: 0 };
     const cred = credentialOf(host, session);
@@ -1282,7 +1283,7 @@ export const startup = {
   async ensure(ctx, input) {
     const host = currentHost();
     if (!host) throw new MinimaxError("宿主未绑定 host，无法确保会话", "config", 500);
-    const accountId = String(ctx?.account?.id ?? input?.accountId ?? "minimax");
+    const accountId = String(ctx?.account?.id ?? "minimax");
     if ((await loadSession(host, accountId)) !== null) return "present";
     // 无会话自跑设备流（session.ts 的 login）：轮询到终态为止，deadline 用上游给的 expiresInSec。
     const auth = await startDeviceAuthorization(host);
@@ -1307,7 +1308,7 @@ export const startup = {
   async describe(ctx, input) {
     const host = currentHost();
     if (!host) throw new MinimaxError("宿主未绑定 host，无法读取会话", "config", 500);
-    const accountId = String(ctx?.account?.id ?? input?.accountId ?? "minimax");
+    const accountId = String(ctx?.account?.id ?? "minimax");
     const session = await loadSession(host, accountId);
     if (!session) throw new MinimaxError(loginHintText(accountId), "auth", 401);
     const cred = credentialOf(host, session);
@@ -1401,7 +1402,7 @@ async function checkinCall(host, path, method, token, userId, region) {
 }
 export async function benefits(ctx, input) {
   const host = currentHost();
-  const providerId = String(ctx?.account?.id ?? input?.accountId ?? "minimax");
+  const providerId = String(ctx?.account?.id ?? "minimax");
   const at = () => new Date(nowOf(host ?? currentHost())).toISOString();
   const report = [];
   let token = "";

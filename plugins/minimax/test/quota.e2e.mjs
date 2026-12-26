@@ -52,8 +52,9 @@ test("quotaProbe: ok state returns balance + tokenPlan views and signed upstream
         store: { secrets: { "session:provider:mm-acct": sessionObject() } },
       },
       async (session) => {
-        const probe = await session.call("quotaProbe", { accountId: "mm-acct", platform: "minimax" }, {
+        const probe = await session.call("quotaProbe", {}, {
           accountId: "mm-acct",
+          platform: { platformId: "minimax" },
         });
         assert.equal(probe.state, "ok");
         assert.equal(probe.message, "MiniMax 额度已取到");

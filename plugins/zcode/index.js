@@ -233,16 +233,17 @@ function currentHost() {
 }
 
 function acctOfCtx(ctx, input) {
-  const accountId = String(ctx?.account?.id ?? input?.accountId ?? "");
-  const platformId = String(ctx?.platform?.platformId ?? input?.platform ?? "");
+  // identity comes only from the host-bound ctx because input is caller data
+  const accountId = String(ctx?.account?.id ?? "");
+  const platformId = String(ctx?.platform?.platformId ?? "");
   return {
     accountId,
     id: accountId,
     platform: platformId,
     upstreamId: platformId,
-    kind: ctx?.platform?.kind ?? input?.kind ?? "",
-    baseUrl: ctx?.platform?.baseUrl ?? input?.baseUrl ?? "",
-    label: ctx?.platform?.label ?? input?.label ?? "",
+    kind: ctx?.platform?.kind ?? "",
+    baseUrl: ctx?.platform?.baseUrl ?? "",
+    label: ctx?.platform?.label ?? "",
     region: input?.region,
   };
 }
@@ -1410,7 +1411,7 @@ function zcodeClaimNoteOf(claim) {
 // health 钩子（TS health.ts 的平移）：一轮两格——quota 结论 + claim 结论。
 export async function health(ctx, input) {
   const host = currentHost();
-  const accountId = String(ctx?.account?.id ?? input?.accountId ?? "zcode");
+  const accountId = String(ctx?.account?.id ?? "zcode");
   const missingCell = () => ({ quota: vendorMissing(host ?? { now: () => Date.now() }), claim: null });
   if (!host) return missingCell();
   try {
@@ -1427,7 +1428,7 @@ export async function health(ctx, input) {
 
 export async function quotaProbe(ctx, input) {
   const host = currentHost();
-  const accountId = String(ctx?.account?.id ?? input?.accountId ?? "zcode");
+  const accountId = String(ctx?.account?.id ?? "zcode");
   if (!host) return makeProbe("unknown", "宿主未绑定 host，无法查询 ZCode 额度");
   try {
     const quota = await quotaOnce(host, accountId);
@@ -1479,7 +1480,7 @@ export const credential = {
   async test(ctx, input) {
     const host = currentHost();
     if (!host) throw new ZcodeError("宿主未绑定 host，无法读取会话", "config", 500);
-    const accountId = String(ctx?.account?.id ?? input?.accountId ?? "zcode");
+    const accountId = String(ctx?.account?.id ?? "zcode");
     const raw = await storeGet(host, sessionKey(accountId));
     const session = hasToken(raw) ? raw : null;
     const state = sessionStatusOf(host, session).status;
@@ -1862,7 +1863,7 @@ export const jobs = [
       if (!host) return;
       const enabled = await cfgFlag(host, "ZCODE_AUTO_CLAIM", true);
       if (!enabled) return;
-      const accountId = String(ctx?.account?.id ?? input?.accountId ?? "zcode");
+      const accountId = String(ctx?.account?.id ?? "zcode");
       try {
         await claimOnce(host, accountId);
       } catch (e) {
@@ -2069,7 +2070,7 @@ const CLAIM_OUTCOMES = ["claimed", "already", "captcha_rejected", "no_offer", "f
 // so the panel can disable already-claimed offers without asking twice.
 async function claimStatusAction(ctx, input) {
   const host = currentHost();
-  const accountId = String(ctx?.account?.id ?? input?.accountId ?? "zcode");
+  const accountId = String(ctx?.account?.id ?? "zcode");
   const emptyCaptcha = {
     provider: "aliyun-traceless",
     params: { scriptUrl: "", sceneId: "", prefix: "", region: "", language: "cn" },

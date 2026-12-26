@@ -581,16 +581,17 @@ function currentHost() {
 }
 
 function acctOfCtx(ctx, input) {
-  const accountId = String(ctx?.account?.id ?? input?.accountId ?? "");
-  const platformId = String(ctx?.platform?.platformId ?? input?.platform ?? "");
+  // identity comes only from the host-bound ctx because input is caller data
+  const accountId = String(ctx?.account?.id ?? "");
+  const platformId = String(ctx?.platform?.platformId ?? "");
   return {
     accountId,
     id: accountId,
     platform: platformId,
     upstreamId: platformId,
-    kind: ctx?.platform?.kind ?? input?.kind ?? "",
-    baseUrl: ctx?.platform?.baseUrl ?? input?.baseUrl ?? "",
-    label: ctx?.platform?.label ?? input?.label ?? "",
+    kind: ctx?.platform?.kind ?? "",
+    baseUrl: ctx?.platform?.baseUrl ?? "",
+    label: ctx?.platform?.label ?? "",
     region: input?.region,
   };
 }
@@ -2057,7 +2058,7 @@ function logUpstreamBodyOf(host, status, detail) {
 }
 
 // handle(ctx, call)：新宿主契约请求入口（ctx 在前、call 在后）。
-// ctx: {platform, account}；call: {modelId, dialect, body, signal}，body 为宿主已转好的
+// ctx: {pluginId, platform, account, signal}；call: {modelId, dialect, body}，取消信号只在 ctx.signal，body 为宿主已转好的
 // OpenAI 方言整包（call.modelId 与 call.body.model 同）。行为：组体（buildChatBody 重写）
 // → 读会话 → fetch 发上游（两发重试同 TS）→ 上游标准 Response 原样返回（状态/头/body 由
 // 宿主按 manifest 声明的 dialect 译回客户端方言）；401/403 抛错（请求路径不换令牌）。

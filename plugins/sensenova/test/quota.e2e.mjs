@@ -36,12 +36,16 @@ test("quotaProbe ok: pool views, windows, and the console request shape", async 
       async (session) => {
         const probe = await session.call(
           "quotaProbe",
-          { accountId: "sn-acct", platform: "sensenova" },
-          { accountId: "sn-acct" },
+          {},
+          { accountId: "sn-acct", platform: { platformId: "sensenova" } },
         );
         assert.equal(probe.state, "ok");
         assert.equal(probe.message, "积分池 2 个，活动积分剩余 30");
         assert.equal(probe.recoverAt, null);
+        // identity carried only by input must not authenticate the probe
+        // because the host-bound ctx is the only identity source
+        const inputOnly = await session.call("quotaProbe", { accountId: "sn-acct", platform: "sensenova" });
+        assert.equal(inputOnly.state, "missing");
         assert.equal(probe.views.length, 1);
         const view = probe.views[0];
         assert.equal(view.upstreamId, "sensenova");

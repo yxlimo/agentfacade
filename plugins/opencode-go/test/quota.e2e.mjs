@@ -55,8 +55,8 @@ test("quotaProbe：三窗百分比与 resetsAt 毫秒，出站头与状态端点
       async (session) => {
         const probe = await session.call(
           "quotaProbe",
-          { accountId: ACCOUNT, platform: "opencode-go" },
-          { accountId: ACCOUNT },
+          {},
+          { accountId: ACCOUNT, platform: { platformId: "opencode-go" } },
         );
         assert.equal(probe.state, "ok");
         assert.equal(probe.views.length, 1);

@@ -889,16 +889,17 @@ function currentHost() {
 }
 
 function acctOfCtx(ctx, input) {
-  const accountId = String(ctx?.account?.id ?? input?.accountId ?? "");
-  const platformId = String(ctx?.platform?.platformId ?? input?.platform ?? "");
+  // identity comes only from the host-bound ctx because input is caller data
+  const accountId = String(ctx?.account?.id ?? "");
+  const platformId = String(ctx?.platform?.platformId ?? "");
   return {
     accountId,
     id: accountId,
     platform: platformId,
     upstreamId: platformId,
-    kind: ctx?.platform?.kind ?? input?.kind ?? "",
-    baseUrl: ctx?.platform?.baseUrl ?? input?.baseUrl ?? "",
-    label: ctx?.platform?.label ?? input?.label ?? "",
+    kind: ctx?.platform?.kind ?? "",
+    baseUrl: ctx?.platform?.baseUrl ?? "",
+    label: ctx?.platform?.label ?? "",
     region: input?.region,
   };
 }
@@ -1045,8 +1046,9 @@ export const loginFlow = {
   },
   async commit(ctx, input) {
     const h = currentHost();
-    const result = input?.session ?? {};
-    const sess = result.session ?? result;
+    // the host delivers the bare session as input.session because unwrapping
+    // the submit result is the host's job, not this hook's
+    const sess = input?.session ?? {};
     const accountId = String(ctx?.account?.id ?? "");
     await saveSession(h, { ...sess, accountId });
     return sessionKey(accountId);

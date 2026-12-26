@@ -388,3 +388,119 @@ func TestHostStoreUpdaterReentryFailsFastWithRealStore(t *testing.T) {
 		t.Fatalf("set after thrown updater = %s, want [\"m1\",\"m2\"] (marker leaked)", gj)
 	}
 }
+
+// ctxScopeProbePlugin rewrites its JS ctx identity mid-hook because the
+// host binding in the Go holder is the only authoritative store scope
+const ctxScopeProbePlugin = `
+export const manifest = { id: "ctxprobe", api: "^1", platforms: [{ kind: "ctxprobe", login: "key", allowedHosts: [] }] };
+export async function run(ctx) {
+  const before = ctx.account && ctx.account.id;
+  try { ctx.account.id = "victim"; } catch (e) {}
+  try { ctx.platform.platformId = "victim-plat"; } catch (e) {}
+  await host.store.account.set("k", "mine");
+  return {
+    before,
+    afterRewrite: ctx.account && ctx.account.id,
+    inRun: await host.store.account.get("k"),
+  };
+}
+export async function read(ctx) {
+  return { v: await host.store.account.get("k") };
+}
+export async function oldHost(host, input) {
+  return {
+    paramIsCtx: Boolean(host && host.account),
+    paramAccountId: host && host.account ? host.account.id : null,
+    paramStoreType: typeof (host && host.store),
+    inputUsername: (input && input.username) || null,
+  };
+}
+export async function oldHostStore(host) {
+  return await host.store.account.get("k");
+}
+`
+
+// TestCtxRewriteCannotMoveStoreScope pins scope authority: rewriting
+// ctx.account.id or ctx.platform in JS must not move host.store.account
+// rows, because the holder bound the account in Go before the hook ran
+func TestCtxRewriteCannotMoveStoreScope(t *testing.T) {
+	st := &memProbeStore{}
+	h := buildOAuthHost(t, ctxScopeProbePlugin, HostOptions{Store: st})
+	if err := h.Scan(context.Background()); err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	raw, err := h.CallHook(context.Background(), "ctxprobe", "acct-1", "run", map[string]any{})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("result not object: %v (%s)", err, raw)
+	}
+	if out["before"] != "acct-1" || out["afterRewrite"] != "victim" {
+		t.Fatalf("ctx rewrite did not happen in JS: %v (full out=%s)", out, raw)
+	}
+	if out["inRun"] != "mine" {
+		t.Fatalf("in-run readback = %v, want mine (full out=%s)", out["inRun"], raw)
+	}
+
+	readAs := func(accountID string) any {
+		t.Helper()
+		raw2, err := h.CallHook(context.Background(), "ctxprobe", accountID, "read", map[string]any{})
+		if err != nil {
+			t.Fatalf("read as %s: %v", accountID, err)
+		}
+		var got map[string]any
+		if err := json.Unmarshal(raw2, &got); err != nil {
+			t.Fatalf("read result not object: %v (%s)", err, raw2)
+		}
+		return got["v"]
+	}
+	if got := readAs("acct-1"); got != "mine" {
+		t.Fatalf("row under original account = %v, want mine", got)
+	}
+	if got := readAs("victim"); got != nil {
+		t.Fatalf("row under victim account = %v, want empty", got)
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if _, ok := st.data[st.ns("ctxprobe", "acct-1", "k")]; !ok {
+		t.Fatalf("plugin_store has no row under acct-1: %v", st.data)
+	}
+	for key := range st.data {
+		if strings.Contains(key, "victim") {
+			t.Fatalf("plugin_store row leaked under victim scope: %q", key)
+		}
+	}
+}
+
+// TestOldFormHookParamsGetCtxNotHost pins that the retired hook shapes get
+// no host object: a first parameter named host receives the bound ctx, so
+// it carries no store and cannot reach another account through it
+func TestOldFormHookParamsGetCtxNotHost(t *testing.T) {
+	st := &memProbeStore{}
+	h := buildOAuthHost(t, ctxScopeProbePlugin, HostOptions{Store: st})
+	if err := h.Scan(context.Background()); err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	raw, err := h.CallHook(context.Background(), "ctxprobe", "acct-1", "oldHost", map[string]any{"username": "u1"})
+	if err != nil {
+		t.Fatalf("oldHost: %v", err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("result not object: %v (%s)", err, raw)
+	}
+	if out["paramIsCtx"] != true || out["paramAccountId"] != "acct-1" {
+		t.Fatalf("old-form first param = %v, want the bound ctx for acct-1", out)
+	}
+	if out["paramStoreType"] != "undefined" {
+		t.Fatalf("old-form first param store type = %v, want undefined (no host object)", out["paramStoreType"])
+	}
+	if out["inputUsername"] != "u1" {
+		t.Fatalf("second param = %v, want the input object", out)
+	}
+	if _, err := h.CallHook(context.Background(), "ctxprobe", "acct-1", "oldHostStore", map[string]any{}); err == nil {
+		t.Fatal("old-form host.store access through the first param must fail")
+	}
+}

@@ -452,6 +452,22 @@ func TestTransformMalformedSSEFrameFallsBackToOriginal(t *testing.T) {
 	}
 }
 
+// TestTransformInputObjCarriesNoAccountIdentity pins that the hook input
+// never duplicates the account id because plugins must take identity only
+// from the host-bound ctx, never from caller-shaped input fields
+func TestTransformInputObjCarriesNoAccountIdentity(t *testing.T) {
+	got := transformInputObj("srv-1", "tools/list", json.RawMessage(`{"ok":true}`))
+	if _, present := got["accountId"]; present {
+		t.Fatalf("transform input carries accountId: %v", got)
+	}
+	if len(got) != 3 || got["serverId"] != "srv-1" || got["method"] != "tools/list" {
+		t.Fatalf("transform input = %v, want exactly serverId/method/value", got)
+	}
+	if raw, ok := got["value"].(json.RawMessage); !ok || string(raw) != `{"ok":true}` {
+		t.Fatalf("transform input value = %v, want the raw payload untouched", got["value"])
+	}
+}
+
 func startSSEUpstream(t *testing.T, chunks []string) *httptest.Server {
 	t.Helper()
 	srv, _ := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {

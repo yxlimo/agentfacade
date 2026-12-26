@@ -135,7 +135,7 @@ test("password login: begin → submit (full 4-step chain) → commit writes ses
         assert.ok(state.tokenBody.code_verifier.length >= 40);
         assert.equal(sha256Base64Url(state.tokenBody.code_verifier), state.challenge);
 
-        const credentialId = await session.call("loginFlow.commit", { session: submitted }, { accountId: "sn-acct" });
+        const credentialId = await session.call("loginFlow.commit", { session: submitted.session }, { accountId: "sn-acct" });
         assert.equal(credentialId, "session:provider:sn-acct");
         const stored = await session.storeSecretsGet("session:provider:sn-acct");
         assert.equal(stored.accessToken, ACCESS);
@@ -219,7 +219,7 @@ test("password login: stored credentials are used when input empty; apiKey prese
         assert.equal(state.iamBody.challenge, "lc-9");
         assert.equal(state.tokenBody.code, "CODE-2");
 
-        await session.call("loginFlow.commit", { session: submitted }, {
+        await session.call("loginFlow.commit", { session: submitted.session }, {
           accountId: "sn-acct",
         });
         const cred = await session.storeSecretsGet("key:provider:sn-acct:account");

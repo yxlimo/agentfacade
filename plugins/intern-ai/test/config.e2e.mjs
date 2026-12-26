@@ -177,8 +177,8 @@ test("INTERN_AI_DISCOVERY_BASE: trailing-slash override routes exchange and quot
         // quotaProbe → balance + packages on fake A.
         const probeA = await session.call(
           "quotaProbe",
-          { accountId: ACCOUNT, platform: "intern-ai" },
-          { accountId: ACCOUNT },
+          {},
+          { accountId: ACCOUNT, platform: { platformId: "intern-ai" } },
         );
         assert.equal(probeA.state, "ok");
         assert.deepEqual(a.requests.map(pathOf), [
@@ -192,8 +192,8 @@ test("INTERN_AI_DISCOVERY_BASE: trailing-slash override routes exchange and quot
         await session.configSet("INTERN_AI_DISCOVERY_BASE", b.url + "/");
         const probeB = await session.call(
           "quotaProbe",
-          { accountId: ACCOUNT, platform: "intern-ai" },
-          { accountId: ACCOUNT },
+          {},
+          { accountId: ACCOUNT, platform: { platformId: "intern-ai" } },
         );
         assert.equal(probeB.state, "ok");
         assert.deepEqual(b.requests.map(pathOf), [

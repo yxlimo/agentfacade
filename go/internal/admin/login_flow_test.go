@@ -234,6 +234,66 @@ export const loginFlow = {
 };
 `
 
+// synthWrappedPasswordLoginBody answers submit with a {session, hasKey}
+// wrapper like the sensenova plugin, so commit must receive the bare
+// session because the host unwraps the wrapper before calling commit
+const synthWrappedPasswordLoginBody = `
+export const loginFlow = {
+  method: "password",
+  async begin(ctx) {
+    return { method: "password", message: "请输入账号密码", state: {} };
+  },
+  async submit(ctx, input) {
+    return {
+      session: { accessToken: "wrapped-access-token", username: input.username },
+      hasKey: true,
+    };
+  },
+  async commit(ctx, input) {
+    const id = "session:provider:" + ctx.account.id;
+    await host.store.secrets.set(id, input.session, "session");
+    return id;
+  },
+};
+`
+
+func synthWrappedPasswordLoginSpec() synthPluginSpec {
+	return synthPluginSpec{ID: "synth-wrapped-password", Kind: "synthwrappedpassword", Label: "Synth Wrapped Password", Login: "password", Body: synthWrappedPasswordLoginBody}
+}
+
+func TestLoginPasswordWrappedSubmitCommitReceivesBareSession(t *testing.T) {
+	st, ctx := openHealthTestStore(t)
+	seedLoginTestAccount(t, st, ctx, "wp-acct", "synth-wrapped-password", "synthwrappedpassword", "wp-alias")
+	hostStore := newLoginFlowMemStore()
+	host := newSynthHost(t, []synthPluginSpec{synthWrappedPasswordLoginSpec()}, pluginrt.HostOptions{Store: hostStore})
+	svc := NewService(Server{Providers: st, Plugins: host})
+
+	resp, err := svc.LoginWithPassword(ctx, connect.NewRequest(&adminv1.LoginWithPasswordRequest{
+		UpstreamId: "synth-wrapped-password", AccountId: "wp-acct",
+		Username: "synth-user", Password: "synth-pass",
+	}))
+	if err != nil {
+		t.Fatalf("LoginWithPassword: %v", err)
+	}
+	if !resp.Msg.GetOk() {
+		t.Fatalf("LoginWithPassword = ok:false msg:%q, want ok", resp.Msg.GetMessage())
+	}
+	stored := hostStore.secret("session:provider:wp-acct")
+	var sess map[string]any
+	if err := json.Unmarshal(stored, &sess); err != nil {
+		t.Fatalf("stored session not object: %v (%s)", err, stored)
+	}
+	if sess["accessToken"] != "wrapped-access-token" {
+		t.Fatalf("stored session = %s, want bare session with accessToken", stored)
+	}
+	if _, present := sess["session"]; present {
+		t.Fatalf("stored session = %s, want no nested session wrapper key", stored)
+	}
+	if _, present := sess["hasKey"]; present {
+		t.Fatalf("stored session = %s, want no hasKey wrapper field stored as session", stored)
+	}
+}
+
 const synthTokenLoginBody = `
 export const loginFlow = {
   method: "token",

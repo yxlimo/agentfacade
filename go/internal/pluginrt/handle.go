@@ -543,35 +543,11 @@ func (h *Host) CallHandle(ctx context.Context, pluginID string, call HandleCall)
 		}
 	}()
 
-	// Assemble ctx and call JS-side so the signal value rides inside
-	// plain objects without a Go-container conversion.
+	// Assemble ctx through the shared hookCtxValue builder so handle and
+	// ordinary hooks can never drift in ctx.account or ctx.platform shape
+	// (an unbound or empty-id account is null on both paths)
 	var ctxVal, callVal moejs.Value
 	{
-		var platformVal, accountVal moejs.Value
-		platformVal = moejs.Null()
-		accountVal = moejs.Null()
-		if cc.Platform != nil {
-			pv, perr := pr.rt.FromGo(map[string]any{
-				"platformId":   cc.Platform.PlatformID,
-				"kind":         cc.Platform.Kind,
-				"label":        cc.Platform.Label,
-				"baseUrl":      cc.Platform.BaseURL,
-				"allowedHosts": append([]string(nil), cc.Platform.AllowedHosts...),
-			})
-			if perr != nil {
-				finish(true)
-				return nil, fmt.Errorf("pluginrt: plugin %q handle ctx: %w", pluginID, perr)
-			}
-			platformVal = pv
-		}
-		if cc.Account != nil {
-			av, aerr := pr.rt.FromGo(map[string]any{"id": cc.Account.ID})
-			if aerr != nil {
-				finish(true)
-				return nil, fmt.Errorf("pluginrt: plugin %q handle ctx: %w", pluginID, aerr)
-			}
-			accountVal = av
-		}
 		var bodyVal moejs.Value
 		if len(call.Body) == 0 {
 			bodyVal = moejs.Null()
@@ -584,7 +560,7 @@ func (h *Host) CallHandle(ctx context.Context, pluginID string, call HandleCall)
 			bodyVal = bv
 		}
 		var aerr error
-		ctxVal, aerr = pr.rt.CallFunction(pr.helpers.makeCtx, moejs.Undefined(), moejs.String(pluginID), platformVal, accountVal, signalVal)
+		ctxVal, aerr = pr.hookCtxValue(pluginID, cc, signalVal)
 		if aerr != nil {
 			finish(true)
 			return nil, fmt.Errorf("pluginrt: plugin %q handle ctx: %w", pluginID, aerr)

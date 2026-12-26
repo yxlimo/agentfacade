@@ -80,8 +80,8 @@ test("quotaProbe ok: wallet balance + lots views and exact wallet request shapes
       async (session) => {
         const probe = await session.call(
           "quotaProbe",
-          { accountId: ACCOUNT, platform: "tokenrhythm" },
-          { accountId: ACCOUNT },
+          {},
+          { accountId: ACCOUNT, platform: { platformId: "tokenrhythm" } },
         );
         assert.equal(probe.state, "ok");
         assert.equal(probe.message, "钱包剩余 123.45 CNY");
@@ -198,8 +198,8 @@ test("quotaProbe cookie-only: imported cookie session without account credential
 
         const probe = await session.call(
           "quotaProbe",
-          { accountId: ACCOUNT, platform: "tokenrhythm" },
-          { accountId: ACCOUNT },
+          {},
+          { accountId: ACCOUNT, platform: { platformId: "tokenrhythm" } },
         );
         assert.equal(probe.state, "ok");
         assert.equal(probe.message, "钱包剩余 123.45 CNY");
