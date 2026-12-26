@@ -7,7 +7,11 @@
 //     `{toolCallId, toolName, result, isError}`，finish 是 `{reason, usage}`。
 //   * 工具调用走网关自己的 `/mcp/{server}` 真入口（MCP 上游收到的请求经那条路注入账号
 //     密钥），模型面向的工具名是 `mcp__<server>__<tool>`。
-//   * 内置插件文件工具（`plugin_write_file` / `plugin_read_file` / `plugin_reload`）。
+//   * 内置插件工具走 agentkit/files：`create_plugin` 建目录并锁定工具集，
+//     `plugin_fs_write`/`plugin_fs_list`/`plugin_fs_read`/`plugin_fs_edit`/
+//     `plugin_fs_grep` 都带 `plugin_id` 选根，`plugin_reload` 也只认
+//     `plugin_id`；旧名 `plugin_write_file`/`plugin_read_file` 与从未上线的
+//     `plugin_fs_upload` 不再注册。
 //   * 前端聊天页（侧栏 `聊天`，标题 `聊天`）：模型下拉 `aria-label="聊天模型"`（选项来自
 //     已发布模型）、输入框 `输入消息`、`发送`、流式时 `停止`、未选模型时输入禁用、错误
 //     文本 + `重试`、工具卡显示工具名/参数/结果、`/compact` 走压缩接口并替换 thread。
@@ -25,7 +29,7 @@
 //
 // 每个用例自己收尾：删发布模型与平台、删 MCP 服务器（连带账号凭据）、关假上游、删
 // 临时插件目录。共享一份库，用例串行跑。
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect } from 'e2e';
 import type { Screen } from 'e2e';
@@ -487,30 +491,60 @@ test('聊天文本流 + MCP 工具调用 + 最终回答：工具卡显示工具�
   }
 });
 
-// ── 4. 内置插件文件工具 ─────────────────────────────────────────────────────
+// ── 4. 内置插件工具（create_plugin + plugin_fs_* + plugin_reload） ─────────
 
-test('聊天内置插件工具：plugin_write_file 真的落盘、plugin_read_file 读回同一份内容、plugin_reload 真的重载已有插件', async ({ app, screen, browser }) => {
+test('聊天内置插件工具：create_plugin 建目录锁定文件工具集，plugin_fs_write/list/read/edit/grep 真落盘，plugin_reload 只认 plugin_id', async ({ app, screen, browser }) => {
+  const probePluginId = CHAT_PLUGIN_PROBE_DIR;
+  const editedProbeSource = PLUGIN_PROBE_SOURCE.replace('e2e-chat-probe-marker', 'e2e-chat-probe-edited');
   const model = await startFakeChatModel((turn) => {
     switch (turn.index) {
       case 0:
         return {
           kind: 'tool',
-          text: '写一个探针文件。',
+          text: '建一个插件目录。',
           calls: [
-            { id: 'call_e2e_write', name: 'plugin_write_file', args: { pluginId: CHAT_PLUGIN_PROBE_DIR, path: 'probe.ts', content: PLUGIN_PROBE_SOURCE } },
+            { id: 'call_e2e_create', name: 'create_plugin', args: { plugin_id: probePluginId } },
           ],
         };
       case 1:
         return {
           kind: 'tool',
           calls: [
-            { id: 'call_e2e_read', name: 'plugin_read_file', args: { pluginId: CHAT_PLUGIN_PROBE_DIR, path: 'probe.ts' } },
+            { id: 'call_e2e_write', name: 'plugin_fs_write', args: { plugin_id: probePluginId, path: 'probe.ts', content: PLUGIN_PROBE_SOURCE } },
           ],
         };
       case 2:
         return {
           kind: 'tool',
-          calls: [{ id: 'call_e2e_reload', name: 'plugin_reload', args: { id: 'qiniu' } }],
+          calls: [
+            { id: 'call_e2e_list', name: 'plugin_fs_list', args: { plugin_id: probePluginId, path: '.' } },
+          ],
+        };
+      case 3:
+        return {
+          kind: 'tool',
+          calls: [
+            { id: 'call_e2e_read', name: 'plugin_fs_read', args: { plugin_id: probePluginId, path: 'probe.ts' } },
+          ],
+        };
+      case 4:
+        return {
+          kind: 'tool',
+          calls: [
+            { id: 'call_e2e_edit', name: 'plugin_fs_edit', args: { plugin_id: probePluginId, path: 'probe.ts', edits: [{ old: 'e2e-chat-probe-marker', new: 'e2e-chat-probe-edited' }] } },
+          ],
+        };
+      case 5:
+        return {
+          kind: 'tool',
+          calls: [
+            { id: 'call_e2e_grep', name: 'plugin_fs_grep', args: { plugin_id: probePluginId, pattern: 'e2e-chat-probe-edited', literal: true } },
+          ],
+        };
+      case 6:
+        return {
+          kind: 'tool',
+          calls: [{ id: 'call_e2e_reload', name: 'plugin_reload', args: { plugin_id: 'qiniu' } }],
         };
       default:
         return { kind: 'text', text: '插件工具都跑完了' };
@@ -520,7 +554,8 @@ test('聊天内置插件工具：plugin_write_file 真的落盘、plugin_read_fi
   const beforeState = await pluginStateOf('qiniu');
   try {
     await adminRpc('SetPluginState', { pluginId: 'qiniu', state: 'PLUGIN_STATE_ACTIVE' });
-    mkdirSync(PLUGIN_PROBE_DIR, { recursive: true });
+    // 目录由 create_plugin 建（用例不预建）：预建会让 create_plugin 按重复 id 拒绝。
+    rmSync(PLUGIN_PROBE_DIR, { recursive: true, force: true });
     await seedChatModel({ modelId: MODEL_ID, platformId: PLATFORM_ID, upstreamBase: model.base });
 
     await archiveAllChatSessions();
@@ -529,14 +564,14 @@ test('聊天内置插件工具：plugin_write_file 真的落盘、plugin_read_fi
     await chooseChatModel(screen, browser, MODEL_ID);
     await sendChatMessage(screen, '把插件探针跑一遍');
 
-    // 结束后过程面板自动折叠：三张工具卡都收在面板里（只留面板标题与最终回答），
-    // 先断言折叠，再点标题展开，逐个点开卡片核结果——read 的回读内容与 reload
-    // 的插件快照都在折叠体里。
+    // 结束后过程面板自动折叠：工具卡都收在面板里（只留面板标题与最终回答），
+    // 先断言折叠，再点标题展开，逐个点开卡片核结果——list 的文件名、read/edit/grep
+    // 的标记与 reload 的插件快照都在折叠体里。
     await waitUntil(async () => (await pageText(browser)).includes('插件工具都跑完了'));
     await waitUntil(async () => (await processPanelExpanded(browser)) === false);
     await expandProcessPanel(screen);
     await waitUntil(async () => (await processPanelExpanded(browser)) === true);
-    for (const name of ['plugin_write_file', 'plugin_read_file', 'plugin_reload']) {
+    for (const name of ['create_plugin', 'plugin_fs_write', 'plugin_fs_list', 'plugin_fs_read', 'plugin_fs_edit', 'plugin_fs_grep', 'plugin_reload']) {
       expect(await toolCardOpen(browser, name), `${name} 工具卡初始应折叠`).toBe(false);
       await expandToolCard(screen, name);
       await waitUntil(async () => toolCardOpen(browser, name));
@@ -544,36 +579,50 @@ test('聊天内置插件工具：plugin_write_file 真的落盘、plugin_read_fi
     await waitUntil(async () => {
       const text = await pageText(browser);
       return (
-        text.includes('plugin_write_file') &&
-        text.includes('plugin_read_file') &&
+        text.includes('create_plugin') &&
+        text.includes('plugin_fs_write') &&
+        text.includes('plugin_fs_list') &&
+        text.includes('plugin_fs_read') &&
+        text.includes('plugin_fs_edit') &&
+        text.includes('plugin_fs_grep') &&
         text.includes('plugin_reload') &&
+        text.includes('probe.ts') &&
         text.includes('e2e-chat-probe-marker') &&
+        text.includes('e2e-chat-probe-edited') &&
         text.includes('qiniu')
       );
     });
 
-    // 磁盘：文件真的被写进去，内容就是模型给的那份。
+    // 磁盘：文件真的经 plugin_fs_write/edit 落进 create_plugin 建的目录，
+    // 内容是编辑后的那一份（不是模型给的原文，也不是用例自己写的）。
     await waitUntil(async () => {
       try {
-        return readFileSync(PLUGIN_PROBE_FILE, 'utf8') === PLUGIN_PROBE_SOURCE;
+        return readFileSync(PLUGIN_PROBE_FILE, 'utf8') === editedProbeSource;
       } catch {
         return false;
       }
     });
-    // 模型看到的工具目录里确实有这三条插件工具。
+    // 模型看到的工具目录里确实有这组新插件工具，旧名与 upload 一个都不许有。
     const declaredTools = (model.hits[0]?.json?.tools ?? [])
       .map((tool) => tool.function?.name)
       .filter((name): name is string => typeof name === 'string');
-    for (const name of ['plugin_write_file', 'plugin_read_file', 'plugin_reload']) {
+    for (const name of ['create_plugin', 'plugin_fs_write', 'plugin_fs_list', 'plugin_fs_read', 'plugin_fs_edit', 'plugin_fs_grep', 'plugin_reload', 'plugin_update', 'account_test_inference']) {
       expect(declaredTools, `模型请求的 tools 里应有 ${name}`).toContain(name);
     }
-    // 四次模型请求：写 → 读 → 重载 → 收尾文本。
-    expect(model.hits.length).toBeGreaterThanOrEqual(4);
+    for (const gone of ['plugin_write_file', 'plugin_read_file', 'plugin_fs_upload']) {
+      expect(declaredTools, `模型请求的 tools 里不该再有 ${gone}`).not.toContain(gone);
+    }
+    expect(model.hits.length).toBeGreaterThanOrEqual(8);
+    // 第二轮起的每次模型请求里，历史中的工具调用参数都带着 plugin_id 选根键。
+    const laterArgs = JSON.stringify(model.hits.slice(1).map((hit) => hit.json?.messages ?? []));
+    expect(laterArgs, '历史工具调用参数应带 plugin_id 选根键').toContain('plugin_id');
+    expect(laterArgs, '历史工具调用参数不该再出现旧的 pluginId 形参').not.toContain('pluginId');
     // 审计：插件工具的操作写进网关日志（不看日志就没有「谁写了什么」的痕迹）。
     const log = serverLogText();
     expect(log).toContain('agentchat plugin tool');
-    expect(log).toContain('plugin_write_file');
+    expect(log).toContain('plugin_fs_write');
     expect(log).toContain('plugin_reload');
+    expect(log).toContain('plugin_create');
   } finally {
     rmSync(PLUGIN_PROBE_DIR, { recursive: true, force: true });
     await restorePluginState('qiniu', beforeState);
