@@ -15,6 +15,8 @@
 //     plugin_fs_edit/plugin_fs_grep/plugin_reload/plugin_update 与
 //     account_test_inference；旧名 plugin_write_file/plugin_read_file 与
 //     plugin_fs_upload 不注册；plugin_fs_* 的路径越界被拒绝且不泄漏界外内容。
+//     `create_plugin` 必填 manifest（`id` 须等于 `plugin_id`、`api` 为 `^1`），
+//     成功时写入 `manifest.json`。
 //   * account_test_inference {platform_id, account_id, model} 对测试平台/账号走
 //     假上游返回结构化结果（ok/reply/model/token 用量/credentialId），探针请求带
 //     的是该账号的推理凭据；平台不属于该账号时 ok=false 且不发探针。
@@ -72,6 +74,7 @@ const GIT_PLUGIN_ID = 'e2e-git-probe';
 const GIT_PLUGIN_LABEL_V1 = 'E2E Git 插件 V1';
 const GIT_PLUGIN_LABEL_V2 = 'E2E Git 插件 V2';
 const FS_PROBE_PLUGIN_ID = 'e2e-git-fs-probe';
+const FS_PROBE_MANIFEST_LABEL = 'e2e-git-fs-probe-manifest-label';
 const FS_OUTSIDE_MARKER = 'E2E-FS-OUTSIDE-SECRET-MARKER';
 const INFER_PLATFORM_ID = 'e2e-infer-platform';
 const CHAT_MODEL_ID = 'e2e-infer-chat-model';
@@ -403,6 +406,12 @@ test('自 MCP 工具面：plugin_fs_*/create_plugin/plugin_update/account_test_i
     }
     const grepSchema = JSON.stringify(byName.get('plugin_fs_grep')?.inputSchema ?? {});
     expect(grepSchema, 'plugin_fs_grep schema 应有 literal 开关').toContain('literal');
+    // create_plugin 的 schema 还必须要求 manifest 必填（不只是 plugin_id）。
+    const createSchema = byName.get('create_plugin')?.inputSchema as
+      | { properties?: Record<string, unknown>; required?: string[] }
+      | undefined;
+    expect(createSchema?.properties?.manifest, 'create_plugin schema 应有 manifest 属性').toBeDefined();
+    expect(createSchema?.required ?? [], 'create_plugin schema 应要求 manifest 必填').toContain('manifest');
   } finally {
     await restoreRequireApiKey(beforeGate);
   }
@@ -416,9 +425,21 @@ test('plugin_fs_* 路径越界：界外读与越界写都被拒，界外文件�
   writeFileSync(fsOutsideFile(), `${FS_OUTSIDE_MARKER}\n`);
   try {
     const session = await openSelfMcp();
-    const created = toolJson(await callTool(session, 'create_plugin', { plugin_id: FS_PROBE_PLUGIN_ID }));
+    const created = toolJson(await callTool(session, 'create_plugin', { plugin_id: FS_PROBE_PLUGIN_ID, manifest: { id: FS_PROBE_PLUGIN_ID, api: '^1', label: FS_PROBE_MANIFEST_LABEL } }));
     expect(created.created).toBe(true);
     expect(created.plugin_id).toBe(FS_PROBE_PLUGIN_ID);
+    // create_plugin 必填 manifest：成功时应写入 manifest.json（id 等于 plugin_id、api 为 ^1），
+    // 调用方给的其余字段原样保留，且 plugin_fs_read 能把它读回来。
+    const manifestPath = join(fsProbeDir(), 'manifest.json');
+    expect(existsSync(manifestPath), 'create_plugin 成功后应写入 manifest.json').toBe(true);
+    const manifestOnDisk = JSON.parse(readFileSync(manifestPath, 'utf8')) as { id?: unknown; api?: unknown; label?: unknown };
+    expect(manifestOnDisk.id, 'manifest.json 的 id 应等于 plugin_id').toBe(FS_PROBE_PLUGIN_ID);
+    expect(manifestOnDisk.api, 'manifest.json 的 api 应为 ^1').toBe('^1');
+    expect(manifestOnDisk.label, 'manifest.json 应保留调用方给的 label 字段').toBe(FS_PROBE_MANIFEST_LABEL);
+    const manifestRead = await callTool(session, 'plugin_fs_read', { plugin_id: FS_PROBE_PLUGIN_ID, path: 'manifest.json' });
+    expect(manifestRead.isError, 'plugin_fs_read 读 manifest.json 不应是工具错误').not.toBe(true);
+    expect(resultText(manifestRead), 'plugin_fs_read 应读回 manifest.json 的内容').toContain(FS_PROBE_MANIFEST_LABEL);
+    expect(resultText(manifestRead), 'plugin_fs_read 读回的 manifest 应带本插件 id').toContain(FS_PROBE_PLUGIN_ID);
 
     // 界内写读闭环先成立（拒绝断言才有对照：不是工具整体坏掉）。
     const written = await callTool(session, 'plugin_fs_write', {

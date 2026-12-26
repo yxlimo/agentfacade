@@ -7,7 +7,8 @@
 //     `{toolCallId, toolName, result, isError}`，finish 是 `{reason, usage}`。
 //   * 工具调用走网关自己的 `/mcp/{server}` 真入口（MCP 上游收到的请求经那条路注入账号
 //     密钥），模型面向的工具名是 `mcp__<server>__<tool>`。
-//   * 内置插件工具走 agentkit/files：`create_plugin` 建目录并锁定工具集，
+//   * 内置插件工具走 agentkit/files：`create_plugin` 建目录、写入必填
+//     `manifest.json`（`manifest.id` 须等于 `plugin_id`、`api` 为 `^1`）并锁定工具集，
 //     `plugin_fs_write`/`plugin_fs_list`/`plugin_fs_read`/`plugin_fs_edit`/
 //     `plugin_fs_grep` 都带 `plugin_id` 选根，`plugin_reload` 也只认
 //     `plugin_id`；旧名 `plugin_write_file`/`plugin_read_file` 与从未上线的
@@ -77,6 +78,8 @@ function pluginProbeDir(): string {
 }
 /** 写进去的合成源码（不含任何真实凭据）。 */
 const PLUGIN_PROBE_SOURCE = 'export const e2eChatProbe = "e2e-chat-probe-marker";\n';
+/** create_plugin 的 manifest 里给的 label：只应出现在落盘的 manifest.json 与读回它的工具结果里。 */
+const CHAT_PROBE_MANIFEST_LABEL = 'e2e-chat-probe-manifest-label';
 
 /** 聊天页上的三个控件（契约里的 aria-label / 文案，只在这里写一次）。 */
 function chatControls(screen: Screen) {
@@ -503,7 +506,7 @@ test('聊天内置插件工具：create_plugin 建目录锁定文件工具集，
           kind: 'tool',
           text: '建一个插件目录。',
           calls: [
-            { id: 'call_e2e_create', name: 'create_plugin', args: { plugin_id: probePluginId } },
+            { id: 'call_e2e_create', name: 'create_plugin', args: { plugin_id: probePluginId, manifest: { id: probePluginId, api: '^1', label: CHAT_PROBE_MANIFEST_LABEL } } },
           ],
         };
       case 1:
@@ -520,10 +523,12 @@ test('聊天内置插件工具：create_plugin 建目录锁定文件工具集，
             { id: 'call_e2e_list', name: 'plugin_fs_list', args: { plugin_id: probePluginId, path: '.' } },
           ],
         };
+      // 同一回合两次读：前端硬编码 maxSteps=8，多拆一回合工具就会吃掉最终回答那一步。
       case 3:
         return {
           kind: 'tool',
           calls: [
+            { id: 'call_e2e_read_manifest', name: 'plugin_fs_read', args: { plugin_id: probePluginId, path: 'manifest.json' } },
             { id: 'call_e2e_read', name: 'plugin_fs_read', args: { plugin_id: probePluginId, path: 'probe.ts' } },
           ],
         };
@@ -573,7 +578,13 @@ test('聊天内置插件工具：create_plugin 建目录锁定文件工具集，
     await waitUntil(async () => (await processPanelExpanded(browser)) === true);
     for (const name of ['create_plugin', 'plugin_fs_write', 'plugin_fs_list', 'plugin_fs_read', 'plugin_fs_edit', 'plugin_fs_grep', 'plugin_reload']) {
       expect(await toolCardOpen(browser, name), `${name} 工具卡初始应折叠`).toBe(false);
-      await expandToolCard(screen, name);
+      if (name === 'plugin_fs_read') {
+        // 两次 plugin_fs_read（manifest.json 与 probe.ts）各一张卡，按名点会撞多张，逐张点开。
+        await screen.getByText(name, { exact: true }).nth(0).click();
+        await screen.getByText(name, { exact: true }).nth(1).click();
+      } else {
+        await expandToolCard(screen, name);
+      }
       await waitUntil(async () => toolCardOpen(browser, name));
     }
     await waitUntil(async () => {
@@ -589,6 +600,7 @@ test('聊天内置插件工具：create_plugin 建目录锁定文件工具集，
         text.includes('probe.ts') &&
         text.includes('e2e-chat-probe-marker') &&
         text.includes('e2e-chat-probe-edited') &&
+        text.includes(CHAT_PROBE_MANIFEST_LABEL) &&
         text.includes('qiniu')
       );
     });
@@ -602,6 +614,16 @@ test('聊天内置插件工具：create_plugin 建目录锁定文件工具集，
         return false;
       }
     });
+    // 磁盘：create_plugin 应把必填 manifest 写成 manifest.json，id 等于 plugin_id、api 为 ^1，
+    // 调用方给的其余字段原样保留。
+    const manifestOnDisk = JSON.parse(readFileSync(join(pluginProbeDir(), 'manifest.json'), 'utf8')) as {
+      id?: unknown;
+      api?: unknown;
+      label?: unknown;
+    };
+    expect(manifestOnDisk.id, 'manifest.json 的 id 应等于 create_plugin 的 plugin_id').toBe(probePluginId);
+    expect(manifestOnDisk.api, 'manifest.json 的 api 应为 ^1').toBe('^1');
+    expect(manifestOnDisk.label, 'manifest.json 应保留调用方给的 label 字段').toBe(CHAT_PROBE_MANIFEST_LABEL);
     // 模型看到的工具目录里确实有这组新插件工具，旧名与 upload 一个都不许有。
     const declaredTools = (model.hits[0]?.json?.tools ?? [])
       .map((tool) => tool.function?.name)
@@ -617,6 +639,12 @@ test('聊天内置插件工具：create_plugin 建目录锁定文件工具集，
     const laterArgs = JSON.stringify(model.hits.slice(1).map((hit) => hit.json?.messages ?? []));
     expect(laterArgs, '历史工具调用参数应带 plugin_id 选根键').toContain('plugin_id');
     expect(laterArgs, '历史工具调用参数不该再出现旧的 pluginId 形参').not.toContain('pluginId');
+    // manifest.json 真被 plugin_fs_read 读回并喂给了模型：只存在于 manifest.json 的 label
+    // 应出现在后续请求的工具结果（tool 角色）里；create 的参数在 assistant 消息里，不算读回。
+    const toolResultText = JSON.stringify(
+      model.hits.slice(1).flatMap((hit) => (hit.json?.messages ?? []).filter((message) => message.role === 'tool')),
+    );
+    expect(toolResultText, '模型的工具结果应含 plugin_fs_read 读回的 manifest.json 内容').toContain(CHAT_PROBE_MANIFEST_LABEL);
     // 审计：插件工具的操作写进网关日志（不看日志就没有「谁写了什么」的痕迹）。
     const log = serverLogText();
     expect(log).toContain('agentchat plugin tool');
