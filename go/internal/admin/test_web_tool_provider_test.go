@@ -67,6 +67,15 @@ func TestTestWebToolProviderSuccessIgnoresPanelSwitches(t *testing.T) {
 			t.Fatalf("result missing %q: %q", want, result)
 		}
 	}
+	if resp.Msg.GetContentBytes() != int64(len(result)) {
+		t.Fatalf("content_bytes = %d, want %d", resp.Msg.GetContentBytes(), len(result))
+	}
+	if resp.Msg.ItemCount == nil || *resp.Msg.ItemCount != 2 {
+		t.Fatalf("item_count = %v, want 2", resp.Msg.ItemCount)
+	}
+	if resp.Msg.GetDurationMs() < 0 {
+		t.Fatalf("duration_ms = %d, want non-negative", resp.Msg.GetDurationMs())
+	}
 	reqs := up.Requests()
 	if len(reqs) != 1 {
 		t.Fatalf("upstream requests = %d, want 1", len(reqs))

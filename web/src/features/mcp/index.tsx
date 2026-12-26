@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { MessageSquare, Pencil, Plus, Trash2, Users } from 'lucide-react'
+import { MessageSquare, Plus, Trash2, Users } from 'lucide-react'
+import { EditButton } from '@/components/edit-button'
 import { PageShell } from '@/components/layout/page-shell'
 import {
   EmptyState,
@@ -257,15 +258,7 @@ export function McpPage() {
                                 <Users />
                                 {t('mcp.accountsButton')}
                               </Button>
-                              <Button
-                                size='icon-sm'
-                                variant='ghost'
-                                aria-label={t('mcp.edit')}
-                                title={t('mcp.edit')}
-                                onClick={() => openEdit(server)}
-                              >
-                                <Pencil />
-                              </Button>
+                              <EditButton onClick={() => openEdit(server)} />
                               <Button
                                 size='icon-sm'
                                 variant='ghost'
@@ -418,7 +411,7 @@ function draftOf(server: McpServer | undefined): Draft {
 }
 
 function McpServerDialog({
-  dialog,
+  dialog: targetDialog,
   pending,
   error,
   onOpenChange,
@@ -431,24 +424,36 @@ function McpServerDialog({
   onSubmit: (input: McpServerInput) => void
 }) {
   const { t } = useTranslation()
+  // 关窗动画期间父组件会把 dialog 清成 null；保留最后一份，
+  // 免得弹框在淡出时先闪成「新增」再消失。
+  const open = targetDialog !== null
+  const wasOpenRef = useRef(open)
+  const lastDialogRef = useRef<DialogState>(targetDialog)
+  if (open && !wasOpenRef.current) {
+    lastDialogRef.current = targetDialog
+  } else if (targetDialog) {
+    lastDialogRef.current = targetDialog
+  }
+  wasOpenRef.current = open
+  const dialog = targetDialog ?? lastDialogRef.current
   const editing = dialog?.mode === 'edit'
   const server = editing ? dialog.server : undefined
   const [draft, setDraft] = useState<Draft>(() => draftOf(server))
 
   useEffect(() => {
-    if (dialog) {
+    if (targetDialog) {
       setDraft(draftOf(server))
     }
     // Refresh the draft when the dialog target changes (add <-> edit or
     // another server); keeping stale values would submit the wrong row.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dialog, server?.id, server?.primaryId])
+  }, [targetDialog, server?.id, server?.primaryId])
 
   const patch = (part: Partial<Draft>) =>
     setDraft((prev) => ({ ...prev, ...part }))
 
   return (
-    <Dialog open={dialog !== null} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>

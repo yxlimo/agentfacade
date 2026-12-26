@@ -309,11 +309,11 @@ describe('插件列表页', () => {
     ).toBeNull()
 
     await user.click(
-      within(row).getByRole('button', { name: '七牛云资源包 的插件设置' })
+      within(row).getByRole('button', { name: '编辑' })
     )
 
     const dialog = await screen.findByRole('dialog', {
-      name: '七牛云资源包 的插件设置',
+      name: '编辑 七牛云资源包',
     })
     expect(within(dialog).getByText('刷新间隔')).toBeInTheDocument()
     expect(within(dialog).queryByText('是否开启 API KEY 验证')).toBeNull()
@@ -341,7 +341,7 @@ describe('插件列表页', () => {
 
     const row = await screen.findByRole('listitem', { name: '插件 七牛云资源包' })
     expect(
-      within(row).queryByRole('button', { name: '七牛云资源包 的插件设置' })
+      within(row).queryByRole('button', { name: '编辑' })
     ).toBeNull()
   })
 
@@ -366,11 +366,11 @@ describe('插件列表页', () => {
     renderWithClient({ client, children: <QuotaPluginsPage /> })
 
     const row = await screen.findByRole('listitem', { name: '插件 签到插件' })
-    const gear = within(row).getByRole('button', { name: '签到插件 的插件设置' })
+    const gear = within(row).getByRole('button', { name: '编辑' })
     await user.click(gear)
 
     const dialog = await screen.findByRole('dialog', {
-      name: '签到插件 的插件设置',
+      name: '编辑 签到插件',
     })
     const checkinSwitch = within(dialog).getByRole('switch', {
       name: '签到插件 的签到开关',
@@ -544,10 +544,10 @@ describe('插件列表页', () => {
     ).toBeEnabled()
 
     await user.click(
-      within(builtinRow).getByRole('button', { name: 'MiniMax Code 的插件设置' })
+      within(builtinRow).getByRole('button', { name: '编辑' })
     )
     const dialog = await screen.findByRole('dialog', {
-      name: 'MiniMax Code 的插件设置',
+      name: '编辑 MiniMax Code',
     })
     expect(within(dialog).getByText('MiniMax Key')).toBeInTheDocument()
   })

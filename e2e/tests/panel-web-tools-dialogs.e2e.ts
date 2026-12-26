@@ -135,8 +135,7 @@ test('[WEBTOOLS-DLG-1] 搜索源页描述与表头口径：无顺序列、状态
         .filter({ has: screen.getByText(label, { exact: true }) });
       await expect(row.getByRole('switch', { name: `启用 ${label}` })).toBeVisible();
       await expect(row.getByRole('switch', { name: `参与聚合 ${label}` })).toBeVisible();
-      await expect(row.getByRole('button', { name: `配置 ${label}` })).toBeVisible();
-      await expect(row.getByRole('button', { name: `测试 ${label}` })).toBeVisible();
+      await expect(row.getByRole('button', { name: '编辑' })).toBeVisible();
       await expect(row.getByRole('button', { name: `移除 ${label}` })).toBeVisible();
       expect(layout[label]?.stateText).toBe(provider.enabled ? '已启用' : '未启用');
       expect(layout[label]?.enableCell).toBeGreaterThanOrEqual(0);
@@ -169,8 +168,9 @@ test('[WEBTOOLS-DLG-2] 配置弹框读写 config_fields，敏感项只写不读�
     const secretLabel = String(secretField?.label);
 
     const main = await openWebToolsPage(app, screen, browser);
-    await main.getByRole('button', { name: `配置 ${label}` }).click();
-    let dialog = screen.getByRole('dialog', { name: `${label} 的配置` });
+    const row = main.getByRole('row').filter({ has: screen.getByText(label, { exact: true }) });
+    await row.getByRole('button', { name: '编辑' }).click();
+    let dialog = screen.getByRole('dialog', { name: `编辑 ${label}` });
     await expect(dialog).toBeVisible();
     // 弹框里的行与 config_fields 一一对应。
     const dialogLabels = (await dialog.getByRole('columnheader').allTextContents());
@@ -208,8 +208,8 @@ test('[WEBTOOLS-DLG-2] 配置弹框读写 config_fields，敏感项只写不读�
     // 关闭并重开配置弹框：敏感项不回显真值，编辑框也不带旧值（不留错值）。
     await dialog.getByRole('button', { name: '取消' }).click();
     await expect(dialog).toBeHidden();
-    await main.getByRole('button', { name: `配置 ${label}` }).click();
-    dialog = screen.getByRole('dialog', { name: `${label} 的配置` });
+    await row.getByRole('button', { name: '编辑' }).click();
+    dialog = screen.getByRole('dialog', { name: `编辑 ${label}` });
     await expect(dialog).toBeVisible();
     expect(await dialog.textContent()).not.toContain(TAVILY_SECRET);
     await secretRow().getByRole('button', { name: '改' }).click();
@@ -278,11 +278,12 @@ test('[WEBTOOLS-DLG-3] 测试弹框调 TestWebToolProvider 显示成功结果与
     added = true;
     await setConfigValue(KEY_SEARXNG_URL, fake.url);
 
-    await main.getByRole('button', { name: `测试 ${searxngLabel}` }).click();
-    const dialog = screen.getByRole('dialog', { name: `测试 ${searxngLabel}` });
+    await main.getByRole('button', { name: '测试' }).click();
+    const dialog = screen.getByRole('dialog', { name: '测试搜索源' });
     await expect(dialog).toBeVisible();
+    await dialog.getByRole('combobox', { name: '搜索源' }).click();
+    await screen.getByRole('option', { name: searxngLabel }).click();
     await dialog.getByLabel('关键词').fill('e2e 测试弹框查询');
-    await dialog.getByLabel('结果条数').fill('3');
 
     let testRequest = '';
     let testResponse = '';
@@ -305,7 +306,8 @@ test('[WEBTOOLS-DLG-3] 测试弹框调 TestWebToolProvider 显示成功结果与
     };
     expect(request.id).toBe('searxng');
     expect(request.query).toBe('e2e 测试弹框查询');
-    expect(request.numResults).toBe(3);
+    expect(request.numResults ?? 0).toBe(0);
+    await expect(dialog.getByText(/搜索到 1 个条目/)).toBeVisible();
     const okBody = JSON.parse(testResponse) as {
       ok?: boolean;
       message?: string;

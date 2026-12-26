@@ -541,6 +541,12 @@ message TestWebToolProviderResponse {
   string message = 2;
   // 与 web_search 同口径的文本结果；ok=false 时为空。
   string result = 3;
+  // 这次调用的耗时（毫秒）。
+  int64 duration_ms = 4;
+  // 返回结果文本的字节数；ok=false 时为 0。
+  int64 content_bytes = 5;
+  // 搜索到的条目数；provider 没有返回结构化结果时不设置。
+  optional int32 item_count = 6;
 }
 
 // 网关前门的 API KEY：调用方在 Authorization: Bearer 或 x-api-key 里携带。

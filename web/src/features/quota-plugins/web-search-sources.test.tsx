@@ -230,6 +230,9 @@ function setup(
         ok: true,
         message: '测试成功',
         result: '共享区搜索结果',
+        durationMs: 1200n,
+        contentBytes: 1024n,
+        itemCount: 2,
       })
     },
   })
@@ -433,7 +436,7 @@ describe('Web 搜索源区域', () => {
     })
 
     await user.click(
-      screen.getByRole('button', { name: 'Web 工具 的插件设置' })
+      screen.getAllByRole('button', { name: '编辑' })[0]
     )
     expect(await screen.findByText('搜索源')).toBeInTheDocument()
     await screen.findByRole('switch', { name: '启用 Tavily' })
@@ -444,7 +447,7 @@ describe('Web 搜索源区域', () => {
     })
 
     await user.click(
-      screen.getByRole('button', { name: '别的插件 的插件设置' })
+      screen.getAllByRole('button', { name: '编辑' })[1]
     )
     await waitFor(() => {
       expect(screen.queryByText('搜索源')).toBeNull()
@@ -549,16 +552,15 @@ describe('Web 搜索源区域', () => {
     ).toBeChecked()
   })
 
-  it('共享搜索源区每行提供配置与测试入口，配置走 SetConfig、测试显示结果', async () => {
+  it('共享搜索源区每行提供配置与测试入口，配置走 SetConfig、测试显示结果与统计', async () => {
     const user = userEvent.setup({ delay: null })
     const { client, configInputs, testInputs } = setup()
     renderWithClient({ client, children: <WebSearchSourcesSection /> })
 
-    await user.click(
-      await screen.findByRole('button', { name: '配置 Tavily' })
-    )
+    const tavilyRow = await screen.findByRole('listitem', { name: 'Tavily' })
+    await user.click(within(tavilyRow).getByRole('button', { name: '编辑' }))
     const configDialog = await screen.findByRole('dialog', {
-      name: 'Tavily 的配置',
+      name: '编辑 Tavily',
     })
     expect(
       within(configDialog).getByText('Tavily API KEY')
@@ -586,8 +588,8 @@ describe('Web 搜索源区域', () => {
       within(configDialog).getByRole('button', { name: '取消' })
     )
 
-    await user.click(screen.getByRole('button', { name: '测试 Tavily' }))
-    const testDialog = await screen.findByRole('dialog', { name: '测试 Tavily' })
+    await user.click(screen.getByRole('button', { name: '测试' }))
+    const testDialog = await screen.findByRole('dialog', { name: '测试搜索源' })
     await user.type(within(testDialog).getByLabelText('关键词'), '合成关键词')
     await user.click(within(testDialog).getByRole('button', { name: '测试' }))
     await waitFor(() => {
@@ -596,5 +598,8 @@ describe('Web 搜索源区域', () => {
       ])
     })
     expect(within(testDialog).getByText('共享区搜索结果')).toBeInTheDocument()
+    expect(within(testDialog).getByText('搜索到 2 个条目')).toBeInTheDocument()
+    expect(within(testDialog).getByText('返回内容 1 KB')).toBeInTheDocument()
+    expect(within(testDialog).getByText('耗时 1.2 秒')).toBeInTheDocument()
   })
 })

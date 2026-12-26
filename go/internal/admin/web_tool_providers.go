@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -509,22 +510,34 @@ func (s *service) TestWebToolProvider(
 		}), nil
 	}
 	values := s.webToolSecretValues(ctx)
+	started := time.Now()
 	res := s.deps.WebTools.SearchOneProvider(ctx, id, webaccess.SearchParams{
 		Query:      query,
 		NumResults: int(req.Msg.GetNumResults()),
 	})
+	elapsed := time.Since(started).Milliseconds()
 	if res.IsError {
 		return connect.NewResponse(&adminv1.TestWebToolProviderResponse{
-			Ok:      false,
-			Message: scrubCredentialText(res.Error, values),
+			Ok:         false,
+			Message:    scrubCredentialText(res.Error, values),
+			DurationMs: elapsed,
 		}), nil
 	}
 	text := ""
 	if len(res.Content) > 0 {
 		text = res.Content[0].Text
 	}
+	scrubbed := scrubCredentialText(text, values)
+	var itemCount *int32
+	if res.StructuredContent != nil && len(res.StructuredContent.Queries) > 0 {
+		count := int32(len(res.StructuredContent.Queries[0].Results))
+		itemCount = &count
+	}
 	return connect.NewResponse(&adminv1.TestWebToolProviderResponse{
-		Ok:     true,
-		Result: scrubCredentialText(text, values),
+		Ok:           true,
+		Result:       scrubbed,
+		DurationMs:   elapsed,
+		ContentBytes: int64(len(scrubbed)),
+		ItemCount:    itemCount,
 	}), nil
 }

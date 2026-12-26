@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useTranslation } from 'react-i18next'
 import i18n from '@/lib/i18n'
@@ -220,7 +220,7 @@ export function kindOptionsFrom(kinds: PlatformKind[]): KindOption[] {
  */
 export function PlatformDialog({
   open,
-  platform,
+  platform: targetPlatform,
   existing,
   kinds,
 
@@ -246,6 +246,17 @@ export function PlatformDialog({
   onOpenChange: (open: boolean) => void
 }) {
   const { t } = useTranslation()
+  // 关窗动画期间父组件会把 platform 清成 undefined；保留最后一份，
+  // 免得弹框在淡出时先闪成「新增」再消失。重新打开时才按新的一单重置。
+  const wasOpenRef = useRef(open)
+  const lastPlatformRef = useRef<Upstream | undefined>(targetPlatform)
+  if (open && !wasOpenRef.current) {
+    lastPlatformRef.current = targetPlatform
+  } else if (targetPlatform) {
+    lastPlatformRef.current = targetPlatform
+  }
+  wasOpenRef.current = open
+  const platform = targetPlatform ?? lastPlatformRef.current
   const [draft, setDraft] = useState<Draft>(() => toDraft(platform))
   /** 模板搜索框里的字：按名字或 id 过滤模板列表。 */
   const [templateQuery, setTemplateQuery] = useState('')

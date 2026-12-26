@@ -1260,6 +1260,8 @@ describe('注入头', () => {
     expect(screen.getByLabelText('名字')).toHaveValue('我的中转站')
     // 父组件在 Radix 关窗回调里先把 editingPlatform 清掉（open 变 false 同批）。
     rerender(dialog(true, undefined))
+    expect(screen.getByRole('heading', { name: '改平台 我的中转站' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '新增平台' })).toBeNull()
     rerender(dialog(false, undefined))
     // 立刻重开同一行编辑（真实链路：点列表行「编辑」）。
     rerender(dialog(true, platformWithHeaders()))

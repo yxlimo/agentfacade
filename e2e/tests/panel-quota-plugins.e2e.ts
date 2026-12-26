@@ -154,7 +154,7 @@ test('按地址自动匹配：对得上的平台额度页有行且给结论；�
   }
 });
 
-test('插件列表页：四个额度插件都在；七牛没有签到与设置；Qoder 可展开签到详情、齿轮打开设置弹框', async ({
+test('插件列表页：四个额度插件都在；七牛没有签到、可编辑配置；Qoder 可展开签到详情、编辑设置弹框', async ({
   app,
   screen,
 }) => {
@@ -175,15 +175,13 @@ test('插件列表页：四个额度插件都在；七牛没有签到与设置�
     }
 
     // 七牛：匹配到有账号的平台，名字旁标「已生效」；只有额度能力，没有可展开的
-    // 签到、也没有设置项（不摆齿轮）。
+    // 签到，但有配置项（门户地址），所以有编辑按钮。
     const qiniuRow = pluginRow(screen, '七牛云资源包');
     await expect(qiniuRow).toContainText('已生效');
     await expect(
       screen.getByRole('button', { name: '展开 七牛云资源包 的签到' }),
     ).toHaveCount(0);
-    await expect(
-      screen.getByRole('button', { name: '七牛云 的插件设置' }),
-    ).toHaveCount(0);
+    await expect(qiniuRow.getByRole('button', { name: '编辑' })).toBeVisible();
 
     // Qoder 行可展开：展开区是当前产品的「平台签到」详情（没有签到数据时说没有
     // 需要签到的平台），不是别的插件能展开的内容。
@@ -195,10 +193,8 @@ test('插件列表页：四个额度插件都在；七牛没有签到与设置�
     await expect(qoderRow).toContainText('没有需要签到的平台');
 
     // 齿轮打开设置弹框：签到开关 + 归属这个插件的配置项（ListConfig 按 plugin_id 归位）。
-    await screen
-      .getByRole('button', { name: `${QODER_LABEL} 的插件设置` })
-      .click();
-    const dialog = screen.getByRole('dialog', { name: `${QODER_LABEL} 的插件设置` });
+    await qoderRow.getByRole('button', { name: '编辑' }).click();
+    const dialog = screen.getByRole('dialog', { name: `编辑 ${QODER_LABEL}` });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText('是否开启签到', { exact: true })).toBeVisible();
     await expect(

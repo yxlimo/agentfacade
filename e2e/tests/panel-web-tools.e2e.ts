@@ -814,8 +814,9 @@ test('面板插件设置：web-tools 行显示内置徽章且开关禁用；弹�
     await expect(main.getByRole('switch', { name: `启用 ${searxngLabel}` })).toHaveAttribute('aria-checked', 'true');
 
     // 已添加搜索源有「配置/测试/移除」操作；经「配置」弹框改 SearXNG 地址即时写进 ListConfig。
-    await main.getByRole('button', { name: `配置 ${searxngLabel}` }).click();
-    const dialog = screen.getByRole('dialog', { name: `${searxngLabel} 的配置` });
+    const providerRow = main.getByRole('row').filter({ has: screen.getByText(searxngLabel, { exact: true }) });
+    await providerRow.getByRole('button', { name: '编辑' }).click();
+    const dialog = screen.getByRole('dialog', { name: `编辑 ${searxngLabel}` });
     await expect(dialog).toBeVisible();
     await expect(configItemRow(dialog, screen, 'SearXNG 地址')).toBeVisible();
     await saveTextConfigViaUi(screen, dialog, 'SearXNG 地址', fake.url);

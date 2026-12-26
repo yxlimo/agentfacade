@@ -3423,7 +3423,13 @@ type TestWebToolProviderResponse struct {
 	Ok      bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
 	Message string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
 	// 与 web_search 同口径的文本结果；ok=false 时为空。
-	Result        string `protobuf:"bytes,3,opt,name=result,proto3" json:"result,omitempty"`
+	Result string `protobuf:"bytes,3,opt,name=result,proto3" json:"result,omitempty"`
+	// 这次调用的耗时（毫秒）。
+	DurationMs int64 `protobuf:"varint,4,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	// 返回结果文本的字节数；ok=false 时为 0。
+	ContentBytes int64 `protobuf:"varint,5,opt,name=content_bytes,json=contentBytes,proto3" json:"content_bytes,omitempty"`
+	// 搜索到的条目数；provider 没有返回结构化结果时不设置。
+	ItemCount     *int32 `protobuf:"varint,6,opt,name=item_count,json=itemCount,proto3,oneof" json:"item_count,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3477,6 +3483,27 @@ func (x *TestWebToolProviderResponse) GetResult() string {
 		return x.Result
 	}
 	return ""
+}
+
+func (x *TestWebToolProviderResponse) GetDurationMs() int64 {
+	if x != nil {
+		return x.DurationMs
+	}
+	return 0
+}
+
+func (x *TestWebToolProviderResponse) GetContentBytes() int64 {
+	if x != nil {
+		return x.ContentBytes
+	}
+	return 0
+}
+
+func (x *TestWebToolProviderResponse) GetItemCount() int32 {
+	if x != nil && x.ItemCount != nil {
+		return *x.ItemCount
+	}
+	return 0
 }
 
 // 网关前门的 API KEY：调用方在 Authorization: Bearer 或 x-api-key 里携带。
@@ -11988,11 +12015,17 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05query\x18\x02 \x01(\tR\x05query\x12\x1f\n" +
 	"\vnum_results\x18\x03 \x01(\x05R\n" +
-	"numResults\"_\n" +
+	"numResults\"\xd8\x01\n" +
 	"\x1bTestWebToolProviderResponse\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12\x16\n" +
-	"\x06result\x18\x03 \x01(\tR\x06result\"\x19\n" +
+	"\x06result\x18\x03 \x01(\tR\x06result\x12\x1f\n" +
+	"\vduration_ms\x18\x04 \x01(\x03R\n" +
+	"durationMs\x12#\n" +
+	"\rcontent_bytes\x18\x05 \x01(\x03R\fcontentBytes\x12\"\n" +
+	"\n" +
+	"item_count\x18\x06 \x01(\x05H\x00R\titemCount\x88\x01\x01B\r\n" +
+	"\v_item_count\"\x19\n" +
 	"\x17GetGatewayAPIKeyRequest\"3\n" +
 	"\x18GetGatewayAPIKeyResponse\x12\x17\n" +
 	"\aapi_key\x18\x01 \x01(\tR\x06apiKey\"2\n" +
@@ -13283,6 +13316,7 @@ func file_agentfacade_admin_v1_admin_proto_init() {
 		return
 	}
 	file_agentfacade_admin_v1_admin_proto_msgTypes[32].OneofWrappers = []any{}
+	file_agentfacade_admin_v1_admin_proto_msgTypes[37].OneofWrappers = []any{}
 	file_agentfacade_admin_v1_admin_proto_msgTypes[61].OneofWrappers = []any{}
 	file_agentfacade_admin_v1_admin_proto_msgTypes[78].OneofWrappers = []any{}
 	file_agentfacade_admin_v1_admin_proto_msgTypes[85].OneofWrappers = []any{}

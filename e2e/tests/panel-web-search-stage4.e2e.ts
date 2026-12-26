@@ -214,8 +214,8 @@ async function openPluginSettings(
   });
   const row = screen.getByRole('listitem', { name: `插件 ${label}` });
   await expect(row).toBeVisible();
-  await row.getByRole('button', { name: `${label} 的插件设置` }).click();
-  const dialog = screen.getByRole('dialog', { name: `${label} 的插件设置` });
+  await row.getByRole('button', { name: '编辑' }).click();
+  const dialog = screen.getByRole('dialog', { name: `编辑 ${label}` });
   await expect(dialog).toBeVisible();
   return dialog;
 }
@@ -229,8 +229,8 @@ async function reopenPluginSettings(
   await expect(screen.getByRole('heading', { name: '插件列表' })).toBeVisible();
   const row = screen.getByRole('listitem', { name: `插件 ${label}` });
   await expect(row).toBeVisible();
-  await row.getByRole('button', { name: `${label} 的插件设置` }).click();
-  const dialog = screen.getByRole('dialog', { name: `${label} 的插件设置` });
+  await row.getByRole('button', { name: '编辑' }).click();
+  const dialog = screen.getByRole('dialog', { name: `编辑 ${label}` });
   await expect(dialog).toBeVisible();
   return dialog;
 }
@@ -431,7 +431,7 @@ test('[WSE4-S3] ListPlugins 报 PLUGIN_CAPABILITY_WEB_SEARCH 与启用', async (
     const row = screen.getByRole('listitem', { name: `插件 ${label}` });
     await expect(row).toBeVisible();
     await expect(
-      row.getByRole('button', { name: `${label} 的插件设置` })
+      row.getByRole('button', { name: '编辑' })
     ).toBeVisible();
   } finally {
     await clearStage4ConfigQuietly();

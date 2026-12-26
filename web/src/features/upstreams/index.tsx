@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { useIsFetching } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { MessageSquare, Pencil, Plus, RefreshCw } from 'lucide-react'
+import { MessageSquare, Plus, RefreshCw } from 'lucide-react'
+import { EditButton } from '@/components/edit-button'
 import { ExpandableRow, useSingleExpanded } from '@/components/expandable-row'
 import { PageShell } from '@/components/layout/page-shell'
 import {
@@ -473,15 +474,9 @@ export function UpstreamsPage() {
                           >
                             {/* 能改能删看的是表里有没有它这一行：开放平台与模拟客户
                                 端都有行，只有代码没有行的才只能开关（在账号上）。 */}
-                            <Button
-                              size='icon-sm'
-                              variant='ghost'
-                              title={t('upstreams.edit')}
-                              aria-label={t('upstreams.edit')}
+                            <EditButton
                               onClick={() => openEditPlatform(upstream)}
-                            >
-                              <Pencil />
-                            </Button>
+                            />
                             {/* 新增账号只留一个加号图标。 */}
                             <Button
                               size='icon-sm'

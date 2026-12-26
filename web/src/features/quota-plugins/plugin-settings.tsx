@@ -1,8 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Cog } from 'lucide-react'
 import { ErrorState, LoadingState } from '@/components/async-state'
-import { Button } from '@/components/ui/button'
+import { EditButton } from '@/components/edit-button'
 import {
   Dialog,
   DialogContent,
@@ -54,19 +53,9 @@ export function PluginSettingsButton({
   const setCheckin = useSetPluginCheckinEnabled()
   const hasCheckin = plugin.capabilities.includes(PluginCapability.BENEFITS)
   const isWebTools = plugin.id === 'web-tools'
-  const label = t('quotaPlugins.settingsAria', { label: plugin.label })
-
   return (
     <>
-      <Button
-        size='icon-sm'
-        variant='ghost'
-        title={label}
-        aria-label={label}
-        onClick={() => setOpen(true)}
-      >
-        <Cog />
-      </Button>
+      <EditButton onClick={() => setOpen(true)} />
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className='max-h-[85vh] overflow-y-auto'>
           <DialogHeader>

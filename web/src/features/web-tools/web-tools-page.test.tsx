@@ -265,6 +265,9 @@ function setup(
         ok: true,
         message: '测试成功',
         result: '合成搜索结果',
+        durationMs: 1500n,
+        contentBytes: 2048n,
+        itemCount: 2,
       })
     },
   })
@@ -599,10 +602,9 @@ describe('Web 工具页', () => {
     window.history.pushState({}, '', '/web-tools')
     renderWebToolsPage(client)
 
-    await user.click(
-      await screen.findByRole('button', { name: '配置 Tavily' })
-    )
-    const dialog = await screen.findByRole('dialog', { name: 'Tavily 的配置' })
+    const tavilyRow = (await screen.findByText('Tavily')).closest('tr')!
+    await user.click(within(tavilyRow).getByRole('button', { name: '编辑' }))
+    const dialog = await screen.findByRole('dialog', { name: '编辑 Tavily' })
     expect(within(dialog).getByText('Tavily API KEY')).toBeInTheDocument()
     expect(within(dialog).getByText('Tavily 超时')).toBeInTheDocument()
     expect(within(dialog).getByText('15')).toBeInTheDocument()
@@ -637,29 +639,33 @@ describe('Web 工具页', () => {
     })
   })
 
-  it('测试弹框发 TestWebToolProvider 并如实显示 ok、message 与 result', async () => {
+  it('测试弹框发 TestWebToolProvider 并如实显示 ok、message、result 与统计', async () => {
     const user = userEvent.setup({ delay: null })
     const { client, testInputs } = setup()
     window.history.pushState({}, '', '/web-tools')
     renderWebToolsPage(client)
 
-    await user.click(await screen.findByRole('button', { name: '测试 Tavily' }))
-    const dialog = await screen.findByRole('dialog', { name: '测试 Tavily' })
+    const testButton = await screen.findByRole('button', { name: '测试' })
+    await waitFor(() => expect(testButton).toBeEnabled())
+    await user.click(testButton)
+    const dialog = await screen.findByRole('dialog', { name: '测试搜索源' })
     await user.type(
       within(dialog).getByLabelText('关键词'),
       '合成关键词'
     )
-    await user.type(within(dialog).getByLabelText('结果条数'), '3')
     await user.click(within(dialog).getByRole('button', { name: '测试' }))
 
     await waitFor(() => {
       expect(testInputs).toEqual([
-        { id: 'tavily', query: '合成关键词', numResults: 3 },
+        { id: 'tavily', query: '合成关键词', numResults: 0 },
       ])
     })
     expect(within(dialog).getByText('成功')).toBeInTheDocument()
     expect(within(dialog).getByText('测试成功')).toBeInTheDocument()
     expect(within(dialog).getByText('合成搜索结果')).toBeInTheDocument()
+    expect(within(dialog).getByText('搜索到 2 个条目')).toBeInTheDocument()
+    expect(within(dialog).getByText('返回内容 2 KB')).toBeInTheDocument()
+    expect(within(dialog).getByText('耗时 1.5 秒')).toBeInTheDocument()
   })
 
   it('测试失败时如实显示 ok=false 的 message', async () => {
@@ -670,8 +676,10 @@ describe('Web 工具页', () => {
     window.history.pushState({}, '', '/web-tools')
     renderWebToolsPage(failed.client)
 
-    await user.click(await screen.findByRole('button', { name: '测试 Tavily' }))
-    const dialog = await screen.findByRole('dialog', { name: '测试 Tavily' })
+    const testButton = await screen.findByRole('button', { name: '测试' })
+    await waitFor(() => expect(testButton).toBeEnabled())
+    await user.click(testButton)
+    const dialog = await screen.findByRole('dialog', { name: '测试搜索源' })
     await user.type(within(dialog).getByLabelText('关键词'), '合成关键词')
     await user.click(within(dialog).getByRole('button', { name: '测试' }))
     expect(await within(dialog).findByText('失败')).toBeInTheDocument()
@@ -684,13 +692,56 @@ describe('Web 工具页', () => {
     window.history.pushState({}, '', '/web-tools')
     renderWebToolsPage(errored.client)
 
-    await user.click(await screen.findByRole('button', { name: '测试 Tavily' }))
-    const dialog = await screen.findByRole('dialog', { name: '测试 Tavily' })
+    const testButton = await screen.findByRole('button', { name: '测试' })
+    await waitFor(() => expect(testButton).toBeEnabled())
+    await user.click(testButton)
+    const dialog = await screen.findByRole('dialog', { name: '测试搜索源' })
     await user.type(within(dialog).getByLabelText('关键词'), '合成关键词')
     await user.click(within(dialog).getByRole('button', { name: '测试' }))
     expect(
       await within(dialog).findByText(/测试请求失败/)
     ).toBeInTheDocument()
+  })
+
+  it('测试弹框每次打开不复用上次关键词与结果，且可选停用的搜索源', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { client, testInputs } = setup()
+    window.history.pushState({}, '', '/web-tools')
+    renderWebToolsPage(client)
+
+    const testButton = await screen.findByRole('button', { name: '测试' })
+    await waitFor(() => expect(testButton).toBeEnabled())
+    await user.click(testButton)
+    let dialog = await screen.findByRole('dialog', { name: '测试搜索源' })
+    await user.type(within(dialog).getByLabelText('关键词'), '第一次')
+    await user.click(within(dialog).getByRole('button', { name: '测试' }))
+    await waitFor(() => {
+      expect(testInputs).toEqual([
+        { id: 'tavily', query: '第一次', numResults: 0 },
+      ])
+    })
+    expect(within(dialog).getByText('合成搜索结果')).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: '取消' }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    await user.click(screen.getByRole('button', { name: '测试' }))
+    dialog = await screen.findByRole('dialog', { name: '测试搜索源' })
+    expect(within(dialog).getByLabelText('关键词')).toHaveValue('')
+    expect(within(dialog).queryByText('合成搜索结果')).toBeNull()
+
+    await user.click(within(dialog).getByRole('combobox', { name: '搜索源' }))
+    await user.click(await screen.findByRole('option', { name: 'Exa' }))
+    await user.type(within(dialog).getByLabelText('关键词'), '第二次')
+    await user.click(within(dialog).getByRole('button', { name: '测试' }))
+    await waitFor(() => {
+      expect(testInputs).toEqual([
+        { id: 'tavily', query: '第一次', numResults: 0 },
+        { id: 'exa', query: '第二次', numResults: 0 },
+      ])
+    })
   })
 
   it('添加模板弹框展示该模板需要的配置字段与默认值', async () => {

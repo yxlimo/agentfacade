@@ -88,11 +88,11 @@ describe('插件列表（英文）', () => {
 
     await user.click(
       within(item).getByRole('button', {
-        name: 'Demo Plugin plugin settings',
+        name: 'Edit',
       })
     )
     const dialog = await screen.findByRole('dialog', {
-      name: 'Demo Plugin plugin settings',
+      name: 'Edit Demo Plugin',
     })
     expect(within(dialog).getByText('Refresh interval')).toBeInTheDocument()
     expect(

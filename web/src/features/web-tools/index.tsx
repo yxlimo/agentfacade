@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   AddWebSearchSourceButton,
   WebSearchSourcesTable,
+  WebToolTestButton,
 } from '@/features/quota-plugins/web-search-sources'
 
 /**
@@ -17,7 +18,12 @@ export function WebToolsPage() {
     <PageShell
       title={t('webTools.title')}
       description={t('webTools.description')}
-      actions={<AddWebSearchSourceButton />}
+      actions={
+        <div className='flex items-center gap-2'>
+          <WebToolTestButton />
+          <AddWebSearchSourceButton />
+        </div>
+      }
     >
       <Card>
         <CardHeader>
