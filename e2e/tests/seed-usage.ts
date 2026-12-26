@@ -70,7 +70,7 @@ switch (preset) {
     }));
     break;
   case 'sessions-3':
-    // 这一组故意不带 session_name：钉住「缺名回退完整会话 id」。
+    // 这一组故意不带 session_name：钉住「缺名显示未命名会话 + 头尾省略 id」。
     events = Array.from({ length: 3 }, (_, i) => event(i + 1, { sessionId: `ses_e2etop3-s${pad(i + 1)}` }));
     break;
   case 'sessions-10':

@@ -53,7 +53,6 @@ type UsageTableProps = {
   modelOptions: { label: string; value: string }[]
 }
 
-/** 会话 id 太长，表格里只显示头尾。 */
 /**
  * 明细里的 role 显示：子代理行用 agent_name（后端给的 role），主代理行用 harness 名。
  * agent_name 在主代理行可能只是回退的会话名，直接拿它当 role 会把会话名冒充成 role。
@@ -144,7 +143,11 @@ export function UsageTable({
         header: t('usage.headerSession'),
         cell: ({ row }) => (
           <span className='text-xs break-all' title={row.original.sessionId}>
-            {sessionLabel(row.original.sessionId, row.original.sessionName)}
+            {sessionLabel(
+              row.original.sessionId,
+              row.original.sessionName,
+              t('cacheKeep.untitled')
+            )}
           </span>
         ),
       },
@@ -167,7 +170,8 @@ export function UsageTable({
               {hasParent
                 ? sessionLabel(
                     row.original.parentSessionId,
-                    row.original.parentSessionName
+                    row.original.parentSessionName,
+                    t('cacheKeep.untitled')
                   )
                 : t('usage.mainAgent')}
             </span>

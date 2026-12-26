@@ -129,9 +129,9 @@ test('按会话不足 10 条：3 条全摆，没有那句说明', async ({ app, 
 
   const card = await readCard(browser, '按会话');
   expect(card.rows.map((r) => r.key)).toEqual([
-    'ses_e2etop3-s01',
-    'ses_e2etop3-s02',
-    'ses_e2etop3-s03',
+    '未命名会话 ses_e2***p3-s01',
+    '未命名会话 ses_e2***p3-s02',
+    '未命名会话 ses_e2***p3-s03',
   ]);
   expect(card.description).toBe('');
   expect(await consoleErrors(browser)).toEqual([]);
@@ -160,9 +160,7 @@ test('同一次播种里三块卡片的截断一致：12 个子代理，按会�
   await app.open();
   await openUsage(browser, screen, UPSTREAM_4);
 
-  // 按会话：12 桶。每桶取事件记下的 session_name（缺名回退完整会话 id）。
-  // 这里子代理带的是「wNN · e2e4-sNN」。
-
+  // 按会话：12 桶。每桶取事件记下的 session_name（这里子代理带的是「wNN · e2e4-sNN」）。
   const sessions = await readCard(browser, '按会话');
   expect(sessions.rows.map((r) => r.key)).toEqual(
     countUp().map((n) => `w${pad2(n)} · e2e4-s${pad2(n)}`).slice(0, 10),
@@ -170,10 +168,10 @@ test('同一次播种里三块卡片的截断一致：12 个子代理，按会�
   expect(sessions.description).toBe('共 12 条，显示前 10');
 
   // 按主会话：每个子代理各有自己的父会话，12 桶；父会话自己没发过请求、
-  // 也没记下名字，所以按缺名回退显示完整父会话 id。
+  // 也没记下名字，所以按缺名显示「未命名会话 + 父会话 id」（短 id 原样保留）。
   const parents = await readCard(browser, '按主会话');
   expect(parents.rows.map((r) => r.key)).toEqual(
-    countUp().map((n) => `ses_e2e4-p${pad2(n)}`).slice(0, 10),
+    countUp().map((n) => `未命名会话 ses_e2e4-p${pad2(n)}`).slice(0, 10),
   );
   expect(parents.description).toBe('共 12 条，显示前 10');
 
@@ -194,7 +192,7 @@ test('同一次播种里三块卡片的截断一致：12 个子代理，按会�
 // 它记为 session_name（优先于 x-agent-name / opencode 头的回退）；子代理 role
 // 只认 agentfacade-subagent-role / x-agent-name，会话名不再冒充 role。
 // GetUsageSummary 的 bySession / byParentSession 用解析后的会话名作标签
-// （缺名回退完整 session id），bySubagent 用 role；byAgentName 恒空，且用量页
+// （缺名回退成「未命名会话 + 头尾省略的 id」），bySubagent 用 role；byAgentName 恒空，且用量页
 // 不再画「按 Harness 名」卡片与明细「Harness 名」列。
 // 这里全程走真实入口（/v1/chat/completions → 已发布模型 → 测试进程内假上游），
 // 不用 seed-usage 直写库——直写库测不到请求头解析那一跳。
@@ -646,7 +644,7 @@ async function cacheKeepEntries(): Promise<Array<{ sessionId: string; title: str
   return parsed.sessions ?? [];
 }
 
-test('session-meta：未鉴权 401 不写入，批量/单条改名后用量卡片与缓存保持主标题显示新名，无名会话显示「未命名会话」', async ({
+test('session-meta：未鉴权 401 不写入，批量/单条改名后用量卡片与缓存保持主标题显示新名，无名会话显示「未命名会话 + 头尾省略 id」', async ({
   app,
   screen,
   browser,
@@ -742,7 +740,7 @@ test('session-meta：未鉴权 401 不写入，批量/单条改名后用量卡�
     expect((JSON.parse(batch.body) as { updated?: number }).updated, '批量回复应只数真正存入的 2 条').toBe(2);
 
     // 服务端两面（用量聚合 + 缓存保持列表）立刻读到新名；无名条目空白被跳过，
-    // 后端 title 仍回退 session id（页面再把它译成「未命名会话」）。
+    // 后端 title 仍回退 session id（页面再把它译成「未命名会话 + 头尾省略 id」）。
     await waitUntil(async () =>
       (await summaryBucketKeys(SM_PLATFORM_ID)).bySession.includes(SM_NAME1),
     );
@@ -778,10 +776,10 @@ test('session-meta：未鉴权 401 不写入，批量/单条改名后用量卡�
     await browser.goto('/admin/cache-keep');
     await expect(screen.getByRole('heading', { name: '缓存保持' })).toBeVisible();
     await expect(screen.getByRole('checkbox', { name: `保持缓存 ${SM_NAME1}` })).toBeVisible();
-    await expect(screen.getByRole('checkbox', { name: '保持缓存 未命名会话' })).toBeVisible();
-    const unnamedRow = screen.getByRole('row').filter({ hasText: SM_UNNAMED_ID });
-    await expect(unnamedRow.getByText('未命名会话', { exact: true })).toBeVisible();
-    await expect(unnamedRow.getByText(SM_UNNAMED_ID, { exact: true })).toBeVisible();
+    await expect(screen.getByRole('checkbox', { name: '保持缓存 未命名会话 e2e-se***nnamed' })).toBeVisible();
+    const unnamedRow = screen.getByRole('row').filter({ hasText: 'e2e-se***nnamed' });
+    await expect(unnamedRow.getByText('未命名会话 e2e-se***nnamed', { exact: true })).toBeVisible();
+    expect(await unnamedRow.getByText(SM_UNNAMED_ID, { exact: true }).count()).toBe(0);
 
     // ── 单条改名：再 POST 一次后刷新两个页面，主标题/卡片立刻换新名 ──
     const single = await gatewayRequest({
@@ -824,7 +822,7 @@ test('session-meta：未鉴权 401 不写入，批量/单条改名后用量卡�
       await screen.getByText(SM_NAME1, { exact: true }).count(),
       '改名后缓存保持页不得再出现旧批量名',
     ).toBe(0);
-    await expect(screen.getByRole('checkbox', { name: '保持缓存 未命名会话' })).toBeVisible();
+    await expect(screen.getByRole('checkbox', { name: '保持缓存 未命名会话 e2e-se***nnamed' })).toBeVisible();
     expect((await cacheKeepEntries()).find((entry) => entry.sessionId === SM_NAMED_ID)?.title).toBe(SM_NAME2);
 
     expect(await consoleErrors(browser)).toEqual([]);

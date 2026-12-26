@@ -20,7 +20,7 @@ import { USAGE_TOP_LIMIT, topBuckets } from '@/features/usage/top-buckets'
 import { UsageTable } from '@/features/usage/usage-table'
 import { type NavigateFn } from '@/hooks/use-table-url-state'
 import { formatCompact, formatCount } from '@/lib/format'
-import { sessionLabel } from '@/lib/session-label'
+import { sessionBucketLabel } from '@/lib/session-label'
 
 const route = getRouteApi('/_authenticated/usage')
 
@@ -272,7 +272,7 @@ export function BreakdownCard({
               className='flex items-center justify-between gap-3 text-sm'
             >
               <span className='break-all text-xs' title={bucket.key}>
-                {sessionLabel(bucket.key)}
+                {sessionBucketLabel(bucket.key, t('cacheKeep.untitled'))}
               </span>
               <span className='whitespace-nowrap font-mono text-sm text-muted-foreground'>
                 {t('usage.requestsTimes', {

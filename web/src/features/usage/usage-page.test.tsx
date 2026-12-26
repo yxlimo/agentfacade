@@ -100,15 +100,25 @@ describe('用量页', () => {
 
     window.history.pushState({}, '', '/')
   })
-  it('按会话、按主会话、按子代理卡片原样显示后端给的 session name 标签', async () => {
+  it('按会话、按主会话、按子代理卡片显示名字，未命名 id 回退成头尾省略标签', async () => {
     const client = mockAdminClient({
       GetUsageSummary: () =>
         create(GetUsageSummaryResponseSchema, {
           total: create(UsageSummarySchema, { requests: 3n }),
+          byModel: [
+            create(UsageBucketSchema, {
+              key: 'qoder/glm-5',
+              summary: create(UsageSummarySchema, { requests: 1n }),
+            }),
+          ],
           bySession: [
             create(UsageBucketSchema, {
               key: '主会话名字',
               summary: create(UsageSummarySchema, { requests: 2n }),
+            }),
+            create(UsageBucketSchema, {
+              key: 'ses-long-id-1234567890abcdef',
+              summary: create(UsageSummarySchema, { requests: 1n }),
             }),
           ],
           byParentSession: [
@@ -135,6 +145,8 @@ describe('用量页', () => {
     expect(await screen.findByText('主会话名字')).toBeInTheDocument()
     expect(screen.getByText('父会话名字')).toBeInTheDocument()
     expect(screen.getByText('reviewer @ 父会话名字')).toBeInTheDocument()
+    expect(screen.getByText('未命名会话 ses-lo***abcdef')).toBeInTheDocument()
+    expect(screen.getByText('qoder/glm-5')).toBeInTheDocument()
     expect(screen.queryByText('按 Harness 名')).not.toBeInTheDocument()
 
     window.history.pushState({}, '', '/')

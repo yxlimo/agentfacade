@@ -313,7 +313,7 @@ describe('缓存保持页', () => {
     expect(screen.queryByText('还没有会话')).not.toBeInTheDocument()
   })
 
-  it('后端 title 就等于 session id 时主标题显示未命名会话，id 只留副行', async () => {
+  it('后端 title 就等于 session id 时主标题显示未命名会话加头尾省略的 id', async () => {
     const longId = 'ses-long-id-1234567890abcdef'
     stubFetch(() =>
       jsonResponse({
@@ -324,11 +324,13 @@ describe('缓存保持页', () => {
     renderCacheKeepPage()
 
     expect(
-      await screen.findByRole('checkbox', { name: '保持缓存 未命名会话' })
+      await screen.findByRole('checkbox', {
+        name: '保持缓存 未命名会话 ses-lo***abcdef',
+      })
     ).toBeInTheDocument()
-    expect(screen.getByText('未命名会话')).toBeInTheDocument()
-    // id 还在副行，不抢主标题
-    expect(screen.getByText(longId)).toBeInTheDocument()
+    expect(screen.getByText('未命名会话 ses-lo***abcdef')).toBeInTheDocument()
+    // 未命名行不再重复摆一行完整 id。
+    expect(screen.queryByText(longId)).not.toBeInTheDocument()
   })
 
   it('带中文空格和标点的会话名原样显示为主标题', async () => {

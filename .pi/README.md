@@ -6,7 +6,7 @@
 
 | 路径 | 作用 |
 | --- | --- |
-| `.pi/agents/` | 21 个 agent 定义，权限写在各文件自己的 `extend:` 块里（读范围、写范围、bash 白名单、拒绝预算、默认工作树）。实现岗带 `write`，审核岗 `readOnly`；写插件用 `plugin-author`（只写 `plugins/**`）。派单只传 `agent` + `model` + `task`。 |
+| `.pi/agents/` | 22 个 agent 定义，权限写在各文件自己的 `extend:` 块里（读范围、写范围、bash 白名单、拒绝预算、默认工作树）。实现岗带 `write`，审核岗 `readOnly`；写插件用 `plugin-author`（只写 `plugins/**`），写扩展用 `extensions-author`（只写 `extensions/**`）。派单只传 `agent` + `model` + `task`。 |
 | `.pi/main-only.md` | 只注入主会话的操作手册：派单模板、审批边界、生产机边界。子代理看不到。 |
 | `.pi/worklogs/` | 子代理的任务日志，随任务提交；形状见该目录的 `README.md`。 |
 | `.pi/worktree-setup.sh` | 建工作树后的安装钩子，根与 `web/` 两个项目都装、各自校验 `node_modules/.bin`，并把 `web/.gen`、`web/.tanstack`、`web/dist` 先建出来（沙箱只授权已经存在的路径）。它由全局 `~/.pi/agent/extensions/subagent/config.json` 的 `worktreeSetupHook` 转调，改那份配置要重启 pi 才生效。 |

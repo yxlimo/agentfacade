@@ -137,7 +137,7 @@ describe('用量明细的会话名显示', () => {
     expect(screen.getAllByText('主会话标题')).toHaveLength(1)
   })
 
-  it('缺会话名时回退 session id', () => {
+  it('缺会话名时显示未命名会话加头尾省略的 id', () => {
     renderTable([
       usageEvent({
         sessionId: 'ses-noname-1234567890',
@@ -148,8 +148,8 @@ describe('用量明细的会话名显示', () => {
       }),
     ])
 
-    expect(screen.getByText('ses-noname-1234567890')).toBeInTheDocument()
-    expect(screen.getByText('ses-parent-noname')).toBeInTheDocument()
+    expect(screen.getByText('未命名会话 ses-no***567890')).toBeInTheDocument()
+    expect(screen.getByText('未命名会话 ses-pa***noname')).toBeInTheDocument()
   })
 
   it('改名后重渲染显示最新会话名', () => {

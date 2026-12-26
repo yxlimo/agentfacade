@@ -25,7 +25,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { formatDateTime } from '@/lib/format'
-import { sessionTitleLabel } from '@/lib/session-label'
+import { abbreviateSessionId, sessionTitleLabel } from '@/lib/session-label'
 import {
   CACHE_KEEP_DEFAULT_PAGE_SIZE,
   useCacheKeepSessions,
@@ -258,6 +258,7 @@ function CacheKeepRow({
     session.title,
     t('cacheKeep.untitled')
   )
+  const hasName = Boolean(session.title.trim()) && session.title.trim() !== session.sessionId.trim()
   return (
     <TableRow>
       <TableCell>
@@ -270,9 +271,11 @@ function CacheKeepRow({
       <TableCell>
         <div className='grid gap-0.5'>
           <span className='font-medium'>{title}</span>
-          <span className='font-mono text-xs text-muted-foreground'>
-            {session.sessionId}
-          </span>
+          {hasName ? (
+            <span className='font-mono text-xs text-muted-foreground'>
+              {abbreviateSessionId(session.sessionId)}
+            </span>
+          ) : null}
         </div>
       </TableCell>
       <TableCell>{session.model || '—'}</TableCell>
