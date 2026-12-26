@@ -19,18 +19,19 @@ export const manifest = {
 };
 
 export const webSearch = {
-  async search(host, ctx) {
+  async search(ctx, input) {
     const base = host.config.get("E2E_COLLISION_BASE_URL");
-    const res = await host.http.fetch(`${base}/search`, {
+    const res = await fetch(`${base}/search`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ q: ctx.query, numResults: ctx.numResults }),
+      body: JSON.stringify({ q: input?.query, numResults: input?.numResults }),
+      signal: ctx?.signal,
     });
     const status = Number(res.status ?? 0);
     if (status < 200 || status >= 300) {
       throw { kind: "transient", message: `e2e collision upstream ${status}` };
     }
-    const body = JSON.parse(String(res.bodyText ?? ""));
+    const body = await res.json();
     return { results: body.results };
   },
 };
