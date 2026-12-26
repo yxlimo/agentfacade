@@ -83,7 +83,7 @@ export async function handle(ctx, call) {
 		t.Fatalf("state = %s err=%v", p.State, p.Err)
 	}
 	ctx := WithCall(context.Background(), CallContext{
-		Account:  &AccountRef{ID: "acct-1"},
+		Account:  &CallAccount{ID: "acct-1"},
 		Platform: &PlatformContext{PlatformID: "plat-1", Kind: "handlekind", Enabled: true},
 	})
 	res := callHandleOK(t, h, ctx)

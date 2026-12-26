@@ -85,7 +85,7 @@ function configFor(upstream) {
 
 test("begin: token method, default authorizationUrl, injected clock expiry", async () => {
   await withPlugin({ nowMs: NOW }, async (session) => {
-    const begin = await session.callMulti("loginFlow.begin", [null, CTX], {
+    const begin = await session.call("loginFlow.begin", {}, {
       accountId: ACCOUNT,
     });
     assert.equal(begin.method, "token");
@@ -99,7 +99,7 @@ test("begin: token method, default authorizationUrl, injected clock expiry", asy
     // The expiry is computed from the injected host clock on every call.
     const later = NOW + 123_456;
     await session.clockSet(later);
-    const again = await session.callMulti("loginFlow.begin", [null, CTX], {
+    const again = await session.call("loginFlow.begin", {}, {
       accountId: ACCOUNT,
     });
     assert.equal(again.expiresAtMs, later + 30 * 60 * 1000);
@@ -113,11 +113,7 @@ test("submit: full SSO chain → RSA secret → authCode → exchange → sessio
     await withPlugin(
       { config: configFor(upstream), nowMs: NOW, callTimeoutMs: 5000 },
       async (session) => {
-        const submitted = await session.callMulti(
-          "loginFlow.submit",
-          [null, CTX, { username: USER, password: PASSWORD }],
-          { accountId: ACCOUNT },
-        );
+        const submitted = await session.call("loginFlow.submit", { username: USER, password: PASSWORD }, { accountId: ACCOUNT });
 
         assert.equal(submitted.hasKey, false);
         assert.deepEqual(submitted.session, {
@@ -182,11 +178,7 @@ test("submit: full SSO chain → RSA secret → authCode → exchange → sessio
           discoveryKey: null,
         });
 
-        const committed = await session.callMulti(
-          "loginFlow.commit",
-          [null, CTX, submitted.session],
-          { accountId: ACCOUNT },
-        );
+        const committed = await session.call("loginFlow.commit", { session: submitted.session }, { accountId: ACCOUNT });
         assert.equal(committed, SESSION_KEY);
 
         await assertLogsClean(session, [TOKEN, PASSWORD, SSO_COOKIE, "sso-auth-code-1"]);
@@ -204,12 +196,7 @@ test("submit: captcha triple is forwarded as headers when all three values are p
     await withPlugin(
       { config: configFor(upstream), nowMs: NOW, callTimeoutMs: 5000 },
       async (session) => {
-        const submitted = await session.callMulti(
-          "loginFlow.submit",
-          [
-            null,
-            CTX,
-            {
+        const submitted = await session.call("loginFlow.submit", {
               username: USER,
               password: PASSWORD,
               extra: {
@@ -217,10 +204,7 @@ test("submit: captcha triple is forwarded as headers when all three values are p
                 sceneId: "scene-1",
                 prefix: "pre-1",
               },
-            },
-          ],
-          { accountId: ACCOUNT },
-        );
+            }, { accountId: ACCOUNT });
         assert.equal(submitted.session.token, TOKEN);
         assert.equal(state.loginReq.headers.captchaverifyparam, "cap-param-1");
         assert.equal(state.loginReq.headers.sceneid, "scene-1");
@@ -252,11 +236,7 @@ test("submit: stored credentials are used when input is empty; stored discoveryK
         },
       },
       async (session) => {
-        const submitted = await session.callMulti(
-          "loginFlow.submit",
-          [null, CTX, {}],
-          { accountId: ACCOUNT },
-        );
+        const submitted = await session.call("loginFlow.submit", {}, { accountId: ACCOUNT });
         assert.equal(submitted.hasKey, true);
         assert.equal(submitted.session.username, USER);
         assert.equal(
@@ -281,7 +261,7 @@ test("submit failures: missing credentials, rejected login, captcha, missing coo
   await withPlugin({ nowMs: NOW, callTimeoutMs: 5000 }, async (session) => {
     await assert.rejects(
       () =>
-        session.callMulti("loginFlow.submit", [null, CTX, {}], {
+        session.call("loginFlow.submit", {}, {
           accountId: ACCOUNT,
         }),
       /没有配置 intern-ai 的账号密码/,
@@ -355,11 +335,7 @@ test("submit failures: missing credentials, rejected login, captcha, missing coo
         async (session) => {
           await assert.rejects(
             () =>
-              session.callMulti(
-                "loginFlow.submit",
-                [null, CTX, { username: USER, password: PASSWORD }],
-                { accountId: ACCOUNT },
-              ),
+              session.call("loginFlow.submit", { username: USER, password: PASSWORD }, { accountId: ACCOUNT }),
             tc.match,
             tc.name,
           );
@@ -376,11 +352,7 @@ test("submit failures: missing credentials, rejected login, captcha, missing coo
 
 test("importToken: saves the pasted token without network; preserves existing session metadata and key state", async () => {
   await withPlugin({ nowMs: NOW }, async (session) => {
-    const imported = await session.callMulti(
-      "loginFlow.importToken",
-      [null, CTX, TOKEN],
-      { accountId: ACCOUNT },
-    );
+    const imported = await session.call("loginFlow.importToken", { token: TOKEN }, { accountId: ACCOUNT });
     assert.deepEqual(imported, {
       ok: true,
       message: "凭据已导入。账号上没有推理用的 API key，请在面板上填一把。",
@@ -418,11 +390,7 @@ test("importToken: saves the pasted token without network; preserves existing se
       },
     },
     async (session) => {
-      const imported = await session.callMulti(
-        "loginFlow.importToken",
-        [null, CTX, TOKEN],
-        { accountId: ACCOUNT },
-      );
+      const imported = await session.call("loginFlow.importToken", { token: TOKEN }, { accountId: ACCOUNT });
       assert.equal(imported.message, "凭据已导入，推理用的 key 已就绪。");
       assert.deepEqual(await session.storeSecretsGet(SESSION_KEY), {
         token: TOKEN,
@@ -441,11 +409,7 @@ test("exchangeCode: code → Discovery token → session stored; key-ready messa
     await withPlugin(
       { config: configFor(upstream), nowMs: NOW, callTimeoutMs: 5000 },
       async (session) => {
-        const result = await session.callMulti(
-          "loginFlow.exchangeCode",
-          [null, CTX, "sso-auth-code-1"],
-          { accountId: ACCOUNT },
-        );
+        const result = await session.call("loginFlow.exchangeCode", { code: "sso-auth-code-1" }, { accountId: ACCOUNT });
         assert.deepEqual(result, {
           ok: true,
           message: "凭据已更新。账号上没有推理用的 API key，请在面板上填一把。",
@@ -486,11 +450,7 @@ test("exchangeCode: code → Discovery token → session stored; key-ready messa
         },
       },
       async (session) => {
-        const result = await session.callMulti(
-          "loginFlow.exchangeCode",
-          [null, CTX, "sso-auth-code-1"],
-          { accountId: ACCOUNT },
-        );
+        const result = await session.call("loginFlow.exchangeCode", { code: "sso-auth-code-1" }, { accountId: ACCOUNT });
         assert.equal(result.message, "凭据已更新，推理用的 key 已就绪。");
       },
     );
@@ -509,7 +469,7 @@ test("exchangeCode: code → Discovery token → session stored; key-ready messa
       async (session) => {
         await assert.rejects(
           () =>
-            session.callMulti("loginFlow.exchangeCode", [null, CTX, "code-1"], {
+            session.call("loginFlow.exchangeCode", { code: "code-1" }, {
               accountId: ACCOUNT,
             }),
           /Discovery 子站换 token 失败/,

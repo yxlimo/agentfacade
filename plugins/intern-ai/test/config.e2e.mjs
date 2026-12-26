@@ -59,7 +59,7 @@ test("INTERN_AI_SSO_BASE: trailing slash is trimmed, empty/blank/null falls back
       { config: { INTERN_AI_SSO_BASE: upstream.url + "///" }, nowMs: NOW },
       async (session) => {
         const begin = () =>
-          session.callMulti("loginFlow.begin", [null, CTX], { accountId: ACCOUNT });
+          session.call("loginFlow.begin", {}, { accountId: ACCOUNT });
 
         let res = await begin();
         assert.equal(res.authorizationUrl, `${upstream.url}/login`);
@@ -105,11 +105,7 @@ test("INTERN_AI_SSO_API_BASE: trailing-slash override routes all three SSO calls
       },
       async (session) => {
         const submit = () =>
-          session.callMulti(
-            "loginFlow.submit",
-            [null, CTX, { username: USER, password: PASSWORD }],
-            { accountId: ACCOUNT },
-          );
+          session.call("loginFlow.submit", { username: USER, password: PASSWORD }, { accountId: ACCOUNT });
 
         const first = await submit();
         assert.equal(first.session.token, TOKEN);
@@ -174,11 +170,7 @@ test("INTERN_AI_DISCOVERY_BASE: trailing-slash override routes exchange and quot
       },
       async (session) => {
         // exchangeCode → Discovery token exchange on fake A.
-        const exchanged = await session.callMulti(
-          "loginFlow.exchangeCode",
-          [null, CTX, "sso-auth-code-1"],
-          { accountId: ACCOUNT },
-        );
+        const exchanged = await session.call("loginFlow.exchangeCode", { code: "sso-auth-code-1" }, { accountId: ACCOUNT });
         assert.equal(exchanged.ok, true);
         assert.deepEqual(a.requests.map(pathOf), ["/api/user-center/v1/users/auth"]);
 

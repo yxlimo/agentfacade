@@ -73,7 +73,7 @@ test("handle stream：SSE 原始字节流直通（状态/头/正文原样）", a
     await withPlugin(
       { config: { ZCODE_BASE_URL: upstream.url }, store: STORE, nowMs: NOW },
       async (session) => {
-        const result = await session.callMulti("handle", handleArgs({ stream: true }), {
+        const result = await session.callHandle(...handleArgs({ stream: true }), {
           accountId: ACCOUNT,
         });
         assert.equal(result.status, 200);
@@ -106,7 +106,7 @@ test("handle 非流式：code-comment 指令整包重写为 blockquote", async (
     await withPlugin(
       { config: { ZCODE_BASE_URL: upstream.url }, store: STORE, nowMs: NOW },
       async (session) => {
-        const result = await session.callMulti("handle", handleArgs({ stream: false }), {
+        const result = await session.callHandle(...handleArgs({ stream: false }), {
           accountId: ACCOUNT,
         });
         assert.equal(result.status, 200);

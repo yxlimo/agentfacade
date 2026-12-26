@@ -19,11 +19,11 @@ package admin
 //   - lib/admin/login/exchange.ts — capability dispatch: no hook →
 //     「这个平台不使用授权码/回填 token：<id>」.
 //
-// Hook reachability: plugin loginFlow hooks take positional arguments —
-// begin(host, ctx), poll(host, ctx, ticket), commit(host, ctx, session),
-// exchangeCode(host, ctx, code), importToken(host, ctx, token). They are
-// dispatched through pluginrt.Host.CallMulti (host bound per call, nil first
-// arg resolved through the module's bound host). GetLoginStatus drives one
+// Hook reachability: plugin loginFlow hooks take (ctx, input) like every
+// hook; login-specific data (loginId, ticket, serverUrl, origin and the
+// per-step payload) rides in input. They are dispatched through
+// pluginrt.Host.CallHook with ctx built host-side per call. GetLoginStatus
+// drives one
 // real poll round per call while the session is pending (TS's background
 // pollLoop, panel-driven: no sleep, no goroutine); an approved round runs
 // commit, writes the session secret (TS commit's writeSession force:true)
@@ -533,24 +533,12 @@ func (s *service) BeginLogin(
 		}), nil
 	}
 	loginID := newLoginID()
-	loginCtx := loginContextOf(loginContextFields{
-		accountID: row.ID,
-		platform:  row.Platform,
-		kind:      s.kindWordOfRow(row),
+	loginInput := loginInputOf(loginInputFields{
 		loginID:   loginID,
 		serverURL: row.BaseURL,
 		origin:    strings.TrimSpace(req.Header().Get("Origin")),
 	})
-	var raw json.RawMessage
-	var callErr error
-	if multi := s.loginMultiCaller(); multi != nil {
-		// loginFlow.begin(host, ctx): positional args carry ctx (qoder's
-		// begin reads ctx.accountId); the module host resolves from its
-		// bound host object when the first arg is nil.
-		raw, callErr = multi.CallMulti(s.loginCallCtx(ctx, st, row.ID, row), pluginID, row.ID, "loginFlow.begin", nil, loginCtx)
-	} else {
-		raw, callErr = caller.CallForAccount(s.loginCallCtx(ctx, st, row.ID, row), pluginID, row.ID, "loginFlow.begin", loginCtx)
-	}
+	raw, callErr := caller.CallHook(s.loginCallCtx(ctx, st, row.ID, row), pluginID, row.ID, "loginFlow.begin", loginInput)
 	if callErr != nil {
 		return connect.NewResponse(&adminv1.BeginLoginResponse{
 			Ok: false, Message: loginErrorTextOf(callErr),
@@ -640,18 +628,14 @@ func (s *service) GetLoginStatus(
 	}), nil
 }
 
-// loginHookMultiCaller is the positional-argument call face of the plugin
-// host (*pluginrt.Host.CallMulti). A separate optional interface so the
-// single-argument pluginCaller fakes elsewhere in admin tests stay valid.
-type loginHookMultiCaller interface {
-	CallMulti(ctx context.Context, pluginID, accountID, hook string, args ...any) (json.RawMessage, error)
-}
-
-func (s *service) loginMultiCaller() loginHookMultiCaller {
+// loginCaller is the pluginrt call face login hooks forward to
+// (*pluginrt.Host.CallHook); it is the same pluginCaller face other hooks
+// use.
+func (s *service) loginCaller() pluginCaller {
 	if s.deps.Plugins == nil {
 		return nil
 	}
-	m, _ := s.deps.Plugins.(loginHookMultiCaller)
+	m, _ := s.deps.Plugins.(pluginCaller)
 	return m
 }
 
@@ -662,10 +646,10 @@ type loginPlatformReader interface {
 }
 
 // loginCallCtx binds one login call to the account row's platform so plugin
-// hooks see it through host.platform(). Callers pass the row they already
+// hooks see it through ctx.platform. Callers pass the row they already
 // resolved; when only an account id is known the joined row is read from the
 // store. Rows without a backing account or platform keep ctx untouched so
-// host.platform() stays null as before
+// ctx.platform stays null as before
 func (s *service) loginCallCtx(ctx context.Context, st loginStore, accountID string, row store.ProviderRow) context.Context {
 	if row.ID == "" && accountID != "" && st != nil {
 		if r, found, err := st.GetProvider(ctx, accountID); err == nil && found {
@@ -691,20 +675,16 @@ func (s *service) loginCallCtx(ctx context.Context, st loginStore, accountID str
 	return callCtx
 }
 
-// loginContextOf is the context passed to every loginFlow hook.
-// Besides the TS LoginContext identity fields (accountId/id/platform/kind/
-// region), it carries the login session's loginId and the begin-returned
-// state map as ctx.ticket so plugins can isolate concurrent logins and
-// validate exchangeCode against the same ticket.
-// loginContextFields is the loginFlow ctx before it becomes a plugin-visible
-// map. A struct rather than positional strings because the MCP OAuth branch
-// adds two fields (serverUrl/origin) that every other caller must leave empty.
-type loginContextFields struct {
-	accountID string
-	platform  string
-	kind      string
-	loginID   string
-	ticket    map[string]any
+// loginInputOf builds the input every loginFlow hook receives beside ctx.
+// Account and platform identity travel in ctx (host-bound), never here;
+// input carries only login-session data: loginId, the begin-returned ticket
+// map, serverUrl and origin.
+// loginInputFields is loginInputOf's parameter set. A struct rather than
+// positional strings because the MCP OAuth branch adds two fields
+// (serverUrl/origin) that every other caller must leave empty.
+type loginInputFields struct {
+	loginID string
+	ticket  map[string]any
 	// serverURL is the upstream base URL of plugins that build metadata or
 	// auth URLs from it; non-MCP logins never set it.
 	serverURL string
@@ -714,24 +694,21 @@ type loginContextFields struct {
 	origin string
 }
 
-func loginContextOf(f loginContextFields) map[string]any {
-	ctx := map[string]any{
-		"accountId": f.accountID, "id": f.accountID,
-		"platform": f.platform, "kind": f.kind,
-	}
+func loginInputOf(f loginInputFields) map[string]any {
+	input := map[string]any{}
 	if f.loginID != "" {
-		ctx["loginId"] = f.loginID
+		input["loginId"] = f.loginID
 	}
 	if len(f.ticket) > 0 {
-		ctx["ticket"] = f.ticket
+		input["ticket"] = f.ticket
 	}
 	if f.serverURL != "" {
-		ctx["serverUrl"] = f.serverURL
+		input["serverUrl"] = f.serverURL
 	}
 	if f.origin != "" {
-		ctx["origin"] = f.origin
+		input["origin"] = f.origin
 	}
-	return ctx
+	return input
 }
 
 // loginTicketOf returns the begin return's state map (stored flattened in
@@ -813,8 +790,8 @@ func (s *service) pollLoginOnce(ctx context.Context, st loginStore, sess *stored
 			return s.pollMCPOAuthLogin(ctx, st, sess)
 		}
 	}
-	multi := s.loginMultiCaller()
-	if multi == nil || sess.Poll == nil {
+	caller := s.loginCaller()
+	if caller == nil || sess.Poll == nil {
 		return sess, nil
 	}
 	pluginID, _ := sess.Poll["kind"].(string)
@@ -846,11 +823,11 @@ func (s *service) pollLoginOnce(ctx context.Context, st loginStore, sess *stored
 		"message":          sess.Message,
 		"state":            state,
 	}
-	raw, err := multi.CallMulti(s.loginCallCtx(ctx, st, sess.AccountID, store.ProviderRow{}), pluginID, sess.AccountID, "loginFlow.poll",
-		nil, loginContextOf(loginContextFields{
-			accountID: sess.AccountID, platform: sess.UpstreamID, kind: pluginID,
-			loginID: sess.LoginID, ticket: loginTicketOf(sess),
-		}), ticket)
+	pollInput := loginInputOf(loginInputFields{
+		loginID: sess.LoginID, ticket: loginTicketOf(sess),
+	})
+	pollInput["ticket"] = ticket
+	raw, err := caller.CallHook(s.loginCallCtx(ctx, st, sess.AccountID, store.ProviderRow{}), pluginID, sess.AccountID, "loginFlow.poll", pollInput)
 	if err != nil {
 		// TS pollLoop catch: an upstream poll error marks the login failed
 		// with the error's panel sentence.
@@ -862,7 +839,7 @@ func (s *service) pollLoginOnce(ctx context.Context, st loginStore, sess *stored
 	}
 	switch reply.State {
 	case "approved":
-		return s.commitLogin(ctx, st, multi, pluginID, sess, reply.Session)
+		return s.commitLogin(ctx, st, caller, pluginID, sess, reply.Session)
 	case "failed":
 		msg := strings.TrimSpace(reply.Message)
 		if msg == "" {
@@ -885,15 +862,15 @@ func (s *service) pollLoginOnce(ctx context.Context, st loginStore, sess *stored
 // session row. TS commit calls saveSession (writeSession with force:true) into
 // the secrets table; the plugin commit writes its own host.store copy, and
 // this layer writes the secrets row ListCredentials/routing read.
-func (s *service) commitLogin(ctx context.Context, st loginStore, multi loginHookMultiCaller, pluginID string, sess *storedLogin, session json.RawMessage) (*storedLogin, error) {
+func (s *service) commitLogin(ctx context.Context, st loginStore, caller pluginCaller, pluginID string, sess *storedLogin, session json.RawMessage) (*storedLogin, error) {
 	if len(session) == 0 || string(session) == "null" {
 		return s.finishLogin(ctx, st, sess, "failed", "登录未成功。", "")
 	}
-	raw, err := multi.CallMulti(s.loginCallCtx(ctx, st, sess.AccountID, store.ProviderRow{}), pluginID, sess.AccountID, "loginFlow.commit",
-		nil, loginContextOf(loginContextFields{
-			accountID: sess.AccountID, platform: sess.UpstreamID, kind: pluginID,
-			loginID: sess.LoginID, ticket: loginTicketOf(sess),
-		}), session)
+	commitInput := loginInputOf(loginInputFields{
+		loginID: sess.LoginID, ticket: loginTicketOf(sess),
+	})
+	commitInput["session"] = session
+	raw, err := caller.CallHook(s.loginCallCtx(ctx, st, sess.AccountID, store.ProviderRow{}), pluginID, sess.AccountID, "loginFlow.commit", commitInput)
 	if err != nil {
 		return s.finishLogin(ctx, st, sess, "failed", loginErrorTextOf(err), "")
 	}
@@ -1009,13 +986,12 @@ func (s *service) LoginWithPassword(
 		}), nil
 	}
 	pluginID, hasLogin := s.loginPluginIDForRow(row)
-	multi := s.loginMultiCaller()
+	caller := s.loginCaller()
 	manifest, hasManifest := s.loginPluginManifestOf(pluginID)
-	if !hasLogin || multi == nil || !hasManifest || manifest.LoginForKind(row.Kind) != "password" {
+	if !hasLogin || caller == nil || !hasManifest || manifest.LoginForKind(row.Kind) != "password" {
 		return fail(fmt.Sprintf("这个账号不支持账号密码登录：%s", name))
 	}
-	loginCtx := loginContextOf(loginContextFields{
-		accountID: row.ID, platform: row.Platform, kind: s.kindWordOfRow(row),
+	loginInput := loginInputOf(loginInputFields{
 		serverURL: row.BaseURL,
 	})
 	extra := map[string]string{"remember": fmt.Sprintf("%t", req.Msg.GetRemember())}
@@ -1034,11 +1010,19 @@ func (s *service) LoginWithPassword(
 		"extra":    extra,
 	}
 	callCtx := s.loginCallCtx(ctx, st, row.ID, row)
-	submitted, err := multi.CallMulti(callCtx, pluginID, row.ID, "loginFlow.submit", nil, loginCtx, submitInput)
+	submitPayload := loginInput
+	for k, v := range submitInput {
+		submitPayload[k] = v
+	}
+	submitted, err := caller.CallHook(callCtx, pluginID, row.ID, "loginFlow.submit", submitPayload)
 	if err != nil {
 		return fail(loginErrorTextOf(err))
 	}
-	rawCred, err := multi.CallMulti(callCtx, pluginID, row.ID, "loginFlow.commit", nil, loginCtx, submitted)
+	commitInput := map[string]any{"session": submitted}
+	for k, v := range loginInput {
+		commitInput[k] = v
+	}
+	rawCred, err := caller.CallHook(callCtx, pluginID, row.ID, "loginFlow.commit", commitInput)
 	if err != nil {
 		return fail(loginErrorTextOf(err))
 	}
@@ -1115,7 +1099,7 @@ func loginHookMissing(err error) bool {
 }
 
 // ExchangeLoginCode dispatches by capability (TS exchange.ts): a plugin whose
-// loginFlow exports exchangeCode runs it through CallMulti; a plugin without
+// loginFlow exports exchangeCode runs it through CallHook; a plugin without
 // the hook answers 「这个平台不使用授权码：<id>」.
 func (s *service) ExchangeLoginCode(
 	ctx context.Context,
@@ -1134,19 +1118,17 @@ func (s *service) ExchangeLoginCode(
 			Ok: false, Message: fmt.Sprintf("这个平台不使用授权码：%s", upstreamID),
 		})
 	}
-	multi := s.loginMultiCaller()
+	caller := s.loginCaller()
 	pluginID, row, rowFound := s.loginPluginForAccountRequest(ctx, st, upstreamID, accountID)
-	if multi == nil || pluginID == "" {
+	if caller == nil || pluginID == "" {
 		return noCap(), nil
 	}
 	if code == "" {
 		return connect.NewResponse(&adminv1.ExchangeLoginCodeResponse{Ok: false, Message: "缺少授权码。"}), nil
 	}
 	acctID := accountID
-	ctxKind := pluginID
 	if rowFound {
 		acctID = row.ID
-		ctxKind = s.kindWordOfRow(row)
 	}
 	sess := loginSessionForExchange(ctx, st, acctID, loginID)
 	ctxLoginID := ""
@@ -1155,11 +1137,11 @@ func (s *service) ExchangeLoginCode(
 		ctxLoginID = sess.LoginID
 		ticket = loginTicketOf(sess)
 	}
-	raw, err := multi.CallMulti(s.loginCallCtx(ctx, st, acctID, row), pluginID, acctID, "loginFlow.exchangeCode",
-		nil, loginContextOf(loginContextFields{
-			accountID: acctID, platform: upstreamID, kind: ctxKind,
-			loginID: ctxLoginID, ticket: ticket,
-		}), code)
+	exchangeInput := loginInputOf(loginInputFields{
+		loginID: ctxLoginID, ticket: ticket,
+	})
+	exchangeInput["code"] = code
+	raw, err := caller.CallHook(s.loginCallCtx(ctx, st, acctID, row), pluginID, acctID, "loginFlow.exchangeCode", exchangeInput)
 	if err != nil {
 		if loginHookMissing(err) {
 			return noCap(), nil
@@ -1200,24 +1182,19 @@ func (s *service) ImportLoginToken(
 			Ok: false, Message: fmt.Sprintf("这个平台不使用回填 token：%s", upstreamID),
 		})
 	}
-	multi := s.loginMultiCaller()
+	caller := s.loginCaller()
 	pluginID, row, rowFound := s.loginPluginForAccountRequest(ctx, st, upstreamID, accountID)
-	if multi == nil || pluginID == "" {
+	if caller == nil || pluginID == "" {
 		return noCap(), nil
 	}
 	if token == "" {
 		return connect.NewResponse(&adminv1.ImportLoginTokenResponse{Ok: false, Message: "缺少 token。"}), nil
 	}
 	acctID := accountID
-	ctxKind := pluginID
 	if rowFound {
 		acctID = row.ID
-		ctxKind = s.kindWordOfRow(row)
 	}
-	raw, err := multi.CallMulti(s.loginCallCtx(ctx, st, acctID, row), pluginID, acctID, "loginFlow.importToken",
-		nil, loginContextOf(loginContextFields{
-			accountID: acctID, platform: upstreamID, kind: ctxKind,
-		}), token)
+	raw, err := caller.CallHook(s.loginCallCtx(ctx, st, acctID, row), pluginID, acctID, "loginFlow.importToken", map[string]any{"token": token})
 	if err != nil {
 		if loginHookMissing(err) {
 			return noCap(), nil

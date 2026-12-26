@@ -30,11 +30,7 @@ test("catalogRefresh：无会话时公布默认三条目录（可重复调用、
       { accountId: ACCOUNT },
       { accountId: ACCOUNT },
     );
-    const again = await session.callMulti(
-      "catalogRefresh",
-      [{ accountId: ACCOUNT }, { force: true }],
-      { accountId: ACCOUNT },
-    );
+    const again = await session.call("catalogRefresh", { force: true }, { accountId: ACCOUNT });
     assert.deepEqual(again, models);
     assert.deepEqual(models, [
       {

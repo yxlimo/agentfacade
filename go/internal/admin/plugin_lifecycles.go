@@ -18,8 +18,7 @@ import (
 // pluginLifecycleCaller is the pluginrt.Host face used by lifecycle and
 // catalogue-refresh dispatch. *pluginrt.Host satisfies it.
 type pluginLifecycleCaller interface {
-	CallForAccount(ctx context.Context, pluginID, accountID, hook string, args any) (json.RawMessage, error)
-	CallMulti(ctx context.Context, pluginID, accountID, hook string, args ...any) (json.RawMessage, error)
+	CallHook(ctx context.Context, pluginID, accountID, hook string, input any) (json.RawMessage, error)
 	HasHookPath(pluginID, hook string) bool
 	PluginStateOf(id string) (pluginrt.State, bool)
 }
@@ -30,10 +29,6 @@ func (s *service) pluginLifecycleCaller() pluginLifecycleCaller {
 	}
 	c, _ := s.deps.Plugins.(pluginLifecycleCaller)
 	return c
-}
-
-func accountRefOf(row store.ProviderRow) map[string]any {
-	return map[string]any{"accountId": row.ID, "id": row.ID}
 }
 
 // pluginForRowHook finds the active plugin owning row that exports hook.
@@ -162,14 +157,13 @@ func (s *service) RunPluginStartup(ctx context.Context) {
 
 func (s *service) runAccountStartup(ctx context.Context, st platformStore, caller pluginLifecycleCaller, pluginID string, row store.ProviderRow) {
 	callCtx := s.callCtxForRow(ctx, row)
-	ref := accountRefOf(row)
-	if _, err := caller.CallForAccount(callCtx, pluginID, row.ID, "startup.ensure", ref); err != nil {
+	if _, err := caller.CallHook(callCtx, pluginID, row.ID, "startup.ensure", map[string]any{}); err != nil {
 		slog.Warn("[PLUGIN] startup.ensure failed", "plugin", pluginID, "account", row.ID,
 			"error", scrubCredentialText(err.Error(), nil))
 		return
 	}
 	if caller.HasHookPath(pluginID, "startup.describe") {
-		if _, err := caller.CallForAccount(callCtx, pluginID, row.ID, "startup.describe", ref); err != nil {
+		if _, err := caller.CallHook(callCtx, pluginID, row.ID, "startup.describe", map[string]any{}); err != nil {
 			slog.Warn("[PLUGIN] startup.describe failed", "plugin", pluginID, "account", row.ID,
 				"error", scrubCredentialText(err.Error(), nil))
 		}
@@ -177,7 +171,7 @@ func (s *service) runAccountStartup(ctx context.Context, st platformStore, calle
 	if !caller.HasHookPath(pluginID, "startup.afterLogin") {
 		return
 	}
-	if _, err := caller.CallForAccount(callCtx, pluginID, row.ID, "startup.afterLogin", ref); err != nil {
+	if _, err := caller.CallHook(callCtx, pluginID, row.ID, "startup.afterLogin", map[string]any{}); err != nil {
 		slog.Warn("[PLUGIN] startup.afterLogin failed", "plugin", pluginID, "account", row.ID,
 			"error", scrubCredentialText(err.Error(), nil))
 	}
@@ -201,7 +195,7 @@ func (s *service) afterLoginForAccount(ctx context.Context, st loginStore, plugi
 	caller := s.pluginLifecycleCaller()
 	if caller != nil && row.ID != "" && caller.HasHookPath(pluginID, "startup.afterLogin") {
 		callCtx := s.callCtxForRow(ctx, row)
-		if _, err := caller.CallForAccount(callCtx, pluginID, row.ID, "startup.afterLogin", accountRefOf(row)); err != nil {
+		if _, err := caller.CallHook(callCtx, pluginID, row.ID, "startup.afterLogin", map[string]any{}); err != nil {
 			slog.Warn("[PLUGIN] startup.afterLogin failed", "plugin", pluginID, "account", row.ID,
 				"error", scrubCredentialText(err.Error(), nil))
 		}

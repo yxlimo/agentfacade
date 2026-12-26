@@ -43,7 +43,7 @@ export const manifest = {
 	],
 	auth: [{ field: "PROBE_API_KEY", in: "header", name: "x-api-key" }],
 };
-export const webSearch = { async search(host, ctx) { return { results: [] }; } };
+export const webSearch = { async search(ctx, input) { return { results: [] }; } };
 `)
 	writeMainTestPlugin(t, root, "other", `
 export const manifest = {
@@ -63,7 +63,7 @@ export const manifest = {
 	allowedHosts: ["api.example.com"],
 	webProviders: [{ id: "bare-search", label: "Bare Search", allowedHosts: ["api.example.com"] }],
 };
-export const webSearch = { async search(host, ctx) { return { results: [] }; } };
+export const webSearch = { async search(ctx, input) { return { results: [] }; } };
 `)
 	// A plugin that tries to claim a built-in gateway secret key as its own
 	// configField/auth field must still be refused: host-side injection

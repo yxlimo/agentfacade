@@ -145,7 +145,7 @@ const synthForwardBody = `export async function handle(ctx, call) {
 `
 
 const synthQuotaBody = `
-export async function quotaProbe(accountRef) {
+export async function quotaProbe(ctx) {
   return { state: "ok", message: "ok", views: [], recoverAt: null };
 }
 
@@ -157,8 +157,8 @@ export const loginFlow = {
   async poll() {
     return { state: "pending" };
   },
-  async commit(hostArg, ctx) {
-    return "session:provider:" + ((ctx && ctx.accountId) || "acct");
+  async commit(ctx) {
+    return "session:provider:" + (ctx.account?.id || "acct");
   },
 };
 `

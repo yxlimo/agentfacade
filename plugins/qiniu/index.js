@@ -283,17 +283,26 @@ function makeProbe(state, message, extra = {}) {
 // 钩子面
 // ---------------------------------------------------------------------------
 
-// host 在模块求值期不存在（§3：钩子经宿主分发时注入）。这里用一个模块级
-// 绑定：宿主在分发前调 __bindHost(host)。桩与真宿主都走这一个口；
+// host 是宿主安装的全局原语对象，钩子调用期直接读 globalThis.host；
 // 未绑定的调用直接归 unknown 并记日志，不 reject（同 tokenrhythm 已定形）。
-let boundHost = null;
-
-export function __bindHost(host) {
-  boundHost = host;
+function currentHost() {
+  const g = globalThis.host;
+  return g && typeof g === "object" ? g : null;
 }
 
-function currentHost() {
-  return boundHost;
+function acctOfCtx(ctx, input) {
+  const accountId = String(ctx?.account?.id ?? input?.accountId ?? "");
+  const platformId = String(ctx?.platform?.platformId ?? input?.platform ?? "");
+  return {
+    accountId,
+    id: accountId,
+    platform: platformId,
+    upstreamId: platformId,
+    kind: ctx?.platform?.kind ?? input?.kind ?? "",
+    baseUrl: ctx?.platform?.baseUrl ?? input?.baseUrl ?? "",
+    label: ctx?.platform?.label ?? input?.label ?? "",
+    region: input?.region,
+  };
 }
 
 async function cfgString(host, key, dflt) {
@@ -321,18 +330,17 @@ async function portalBaseOf(host) {
   return String(raw).replace(/\/+$/, "");
 }
 
-function accountRefOf(accountRef) {
-  const accountId = String(accountRef?.accountId ?? accountRef?.id ?? "");
-  const upstreamId = String(accountRef?.platform ?? accountRef?.upstreamId ?? accountId);
+function acctOf(acct) {
+  const accountId = String(acct?.accountId ?? acct?.id ?? "");
+  const upstreamId = String(acct?.platform ?? acct?.upstreamId ?? accountId);
   return { accountId, upstreamId };
 }
 
-// TS QuotaPlugin.probe(account)：入参至少要 { id }。任务契约写
-// { accountId, apiKeyRef? }——apiKeyRef 本插件不读（门户只认 cookie，推理 key
-// 在门户上没有用），两种入参都收：优先 accountId，其次 id。
-export async function quotaProbe(accountRef) {
+// TS QuotaPlugin.probe(account)：账号身份走 ctx.account.id，平台走
+// ctx.platform；input 不带身份字段。
+export async function quotaProbe(ctx, input) {
   const host = currentHost();
-  const { accountId, upstreamId } = accountRefOf(accountRef);
+  const { accountId, upstreamId } = acctOf(acctOfCtx(ctx, input));
   if (!host) {
     return makeProbe("unknown", "宿主未绑定 host，无法查询资源包");
   }

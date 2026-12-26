@@ -180,20 +180,6 @@ func (h *Host) hostObject(c *callHolder) map[string]any {
 		// OAuth flows call the SDKs' own HTTP; the client behind them applies
 		// the same allowlist/SSRF rules as the global fetch transport (see oauthaccess.go).
 		"oauth": c.oauthObject(),
-		// host.platform() answers the platform row this call is bound
-		// to, or null outside a platform-bound call.
-		"platform": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
-			if c.platform == nil {
-				return moejs.Null(), nil
-			}
-			return c.rt.FromGo(map[string]any{
-				"platformId":   c.platform.PlatformID,
-				"kind":         c.platform.Kind,
-				"label":        c.platform.Label,
-				"baseUrl":      c.platform.BaseURL,
-				"allowedHosts": append([]string(nil), c.platform.AllowedHosts...),
-			})
-		}),
 		"store": map[string]any{
 			"account": map[string]any{
 				"get": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {

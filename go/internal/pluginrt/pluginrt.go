@@ -559,15 +559,16 @@ var (
 
 type ctxCallKey struct{}
 
-// AccountRef names the account a plugin call runs for; host.store and
-// host.config scope to it for the call's duration.
-type AccountRef struct {
+// CallAccount names the account a plugin call runs for; host.store and
+// host.config scope to it for the call's duration. The plugin sees it only
+// as ctx.account.id, built host-side per call.
+type CallAccount struct {
 	ID string
 }
 
 // PlatformContext is the platform row a plugin call runs against. The
 // host exposes platformId/kind/label/baseUrl/allowedHosts to the plugin
-// through host.platform(); Enabled stays host-side (a disabled row's
+// through ctx.platform; Enabled stays host-side (a disabled row's
 // calls are refused before any hook runs).
 type PlatformContext struct {
 	PlatformID   string
@@ -580,13 +581,13 @@ type PlatformContext struct {
 
 // CallContext is the single per-call binding every entry point reads:
 // the account for store/config scoping and the platform for runtime
-// pool bucketing, the fetch allowlist narrowing and host.platform().
+// pool bucketing, the fetch allowlist narrowing and ctx.platform.
 type CallContext struct {
-	Account  *AccountRef
+	Account  *CallAccount
 	Platform *PlatformContext
 }
 
-// WithCall binds a CallContext to ctx for Call/CallStream and friends.
+// WithCall binds a CallContext to ctx for CallHook and friends.
 func WithCall(ctx context.Context, cc CallContext) context.Context {
 	if ctx == nil {
 		ctx = context.Background()
@@ -603,18 +604,11 @@ func CallContextFromContext(ctx context.Context) (CallContext, bool) {
 	return cc, ok
 }
 
-// WithAccount binds an account id to ctx for Call: host.store is then
+// WithAccount binds an account id to ctx for CallHook: host.store is then
 // scoped to it. It is WithCall with only the account leg set;
-// CallForAccount is the explicit form of the same binding.
+// CallHook's accountID parameter is the explicit form of the same binding.
 func WithAccount(ctx context.Context, accountID string) context.Context {
-	return WithCall(ctx, CallContext{Account: &AccountRef{ID: accountID}})
-}
-
-func accountFromContext(ctx context.Context) string {
-	if cc, ok := CallContextFromContext(ctx); ok && cc.Account != nil {
-		return cc.Account.ID
-	}
-	return ""
+	return WithCall(ctx, CallContext{Account: &CallAccount{ID: accountID}})
 }
 
 func platformFromContext(ctx context.Context) *PlatformContext {
@@ -707,11 +701,6 @@ type pooledRuntime struct {
 	helpers jsHelpers
 	holder  *callHolder
 	pool    chan *pooledRuntime // pool captured at checkout
-	// hostBound records that __bindHost(host) ran on this runtime: IO-doing
-	// plugins read the host through that hook (they take no host argument),
-	// and binding is once per runtime — the holder's account is read at
-	// call time, so a pooled runtime serves many accounts safely.
-	hostBound bool
 }
 
 // NewHost prepares a host over pluginsDirs (each scanned for plugin
@@ -1097,36 +1086,35 @@ func (h *Host) List() []Plugin {
 	return out
 }
 
-// Call invokes a hook of a plugin: hook is an export name, optionally
-// dotted ("credential.test", "quota.probe"). args is converted to JSON
-// (json.RawMessage/[]byte pass through raw; nil passes no argument).
-// The result is the hook's return value as JSON (undefined becomes
-// null); a promise the hook returns is awaited through moejs's job
-// drain and its fulfillment value used. The account for host.store
-// comes from WithAccount(ctx); see CallForAccount.
-//
-// Forward (streaming) hooks are callable this way for now; the
-// streaming entry point is CallStream (see stream.go).
-func (h *Host) Call(ctx context.Context, pluginID, hook string, args any) (json.RawMessage, error) {
-	return h.call(ctx, pluginID, accountFromContext(ctx), hook, args, 0)
+// CallHook invokes a hook of a plugin as hook(ctx, input): hook is an
+// export name, optionally dotted ("credential.test", "quotaProbe"). ctx is
+// built host-side for this call ({pluginId, account, platform, signal}) and
+// input is converted to JSON (json.RawMessage/[]byte pass through raw; nil
+// becomes null). The hook's return value comes back as JSON (undefined
+// becomes null); a promise the hook returns is awaited through moejs's job
+// drain and its fulfillment value used. The account leg of ctx comes from
+// the accountID parameter, the platform leg from WithCall(ctx) — a plugin
+// can never name another account because host.store.account.* take only a
+// key and the scope lives in the Go holder, never in JS-visible state.
+func (h *Host) CallHook(ctx context.Context, pluginID, accountID, hook string, input any) (json.RawMessage, error) {
+	return h.call(ctx, pluginID, accountID, hook, input, 0)
 }
 
-// CallForAccount is Call with the host.store account bound explicitly.
-// This is the account-binding access point: runtimes are pooled, so the
-// account is installed on the pooled runtime's holder for the duration
-// of the call and cleared afterwards; a plugin can never name another
-// account — host.store.account.* take only a key.
-func (h *Host) CallForAccount(ctx context.Context, pluginID, accountID, hook string, args any) (json.RawMessage, error) {
-	return h.call(ctx, pluginID, accountID, hook, args, 0)
+// CallHookWithTimeout is CallHook with a per-call deadline replacing the
+// host default when timeout is positive. The search bridge uses it so the
+// configured search timeout, not the generic hook timeout, bounds one
+// webSearch.search call.
+func (h *Host) CallHookWithTimeout(ctx context.Context, pluginID, accountID, hook string, timeout time.Duration, input any) (json.RawMessage, error) {
+	return h.call(ctx, pluginID, accountID, hook, input, timeout)
 }
 
-func (h *Host) call(ctx context.Context, pluginID, accountID, hook string, args any, timeout time.Duration) (json.RawMessage, error) {
+func (h *Host) call(ctx context.Context, pluginID, accountID, hook string, input any, timeout time.Duration) (json.RawMessage, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	cc, _ := CallContextFromContext(ctx)
 	if accountID != "" {
-		cc.Account = &AccountRef{ID: accountID}
+		cc.Account = &CallAccount{ID: accountID}
 	}
 	if cc.Platform != nil && !cc.Platform.Enabled {
 		return nil, fmt.Errorf("pluginrt: platform %q is disabled", cc.Platform.PlatformID)
@@ -1167,16 +1155,26 @@ func (h *Host) call(ctx context.Context, pluginID, accountID, hook string, args 
 	// no account or context leaks into the next call on this runtime.
 	pr.holder.bindCall(callCtx, cc, h)
 	defer pr.holder.clearCall()
-	// Bind the host object into the module once per runtime (see
-	// callScope.bindHostOnce); failures stay non-fatal there.
-	scoped := &callScope{h: h, pr: pr, e: e, pluginID: pluginID}
 	pr.api.SetContext(callCtx)
-	_ = scoped.bindHostOnce(callCtx)
-
-	argVals, err := pr.rtArgs(args)
-	if err != nil {
+	// ctx is the only calling context a hook receives: pluginId, account,
+	// platform and signal all come from this host binding, so a plugin that
+	// rewrites ctx.account.id in JS cannot move host.store's scope (the
+	// holder above holds its own copy) and ctx.signal aborts with callCtx.
+	signalVal, stopAbort, serr := pr.beginHookSignal(callCtx)
+	if serr != nil {
 		h.returnRuntime(pr, true)
-		return nil, fmt.Errorf("pluginrt: plugin %q hook %q args: %w", pluginID, hook, err)
+		return nil, fmt.Errorf("pluginrt: plugin %q hook %q signal: %w", pluginID, hook, serr)
+	}
+	defer stopAbort()
+	ctxVal, cerr := pr.hookCtxValue(pluginID, cc, signalVal)
+	if cerr != nil {
+		h.returnRuntime(pr, true)
+		return nil, fmt.Errorf("pluginrt: plugin %q hook %q ctx: %w", pluginID, hook, cerr)
+	}
+	inputVal, ierr := pr.rtInput(input)
+	if ierr != nil {
+		h.returnRuntime(pr, true)
+		return nil, fmt.Errorf("pluginrt: plugin %q hook %q input: %w", pluginID, hook, ierr)
 	}
 	// Run the hook on the runtime's event loop: timers, fetch and promise
 	// jobs settle there, and the loop ends the run when nothing keeps it
@@ -1187,7 +1185,7 @@ func (h *Host) call(ctx context.Context, pluginID, accountID, hook string, args 
 	var res moejs.Value
 	var callErr error
 	runErr := pr.loop.Run(func(rt *moejs.Runtime) error {
-		res, callErr = rt.Call(hk, argVals...)
+		res, callErr = rt.Call(hk, ctxVal, inputVal)
 		return nil
 	})
 	stop()
@@ -1270,36 +1268,21 @@ func discardAfter(err error) bool {
 	return errors.As(err, &ie) || errors.As(err, &internal) || errors.Is(err, moejs.ErrMemoryLimit)
 }
 
-// rtArgs converts args to one JS value (or none for nil). MultiArgs expands
-// to a positional argument list for multi-argument hooks (CallMulti).
-func (pr *pooledRuntime) rtArgs(args any) ([]moejs.Value, error) {
-	switch a := args.(type) {
+// rtInput converts a hook input to one JS value (null for nil).
+func (pr *pooledRuntime) rtInput(input any) (moejs.Value, error) {
+	switch a := input.(type) {
 	case nil:
-		return nil, nil
-	case MultiArgs:
-		return pr.multiArgValues(a)
+		return moejs.Null(), nil
 	case json.RawMessage:
-		v, err := pr.rt.ParseJSON(a)
-		if err != nil {
-			return nil, err
-		}
-		return []moejs.Value{v}, nil
+		return pr.rt.ParseJSON(a)
 	case []byte:
-		v, err := pr.rt.ParseJSON(a)
-		if err != nil {
-			return nil, err
-		}
-		return []moejs.Value{v}, nil
+		return pr.rt.ParseJSON(a)
 	default:
 		b, err := json.Marshal(a)
 		if err != nil {
-			return nil, err
+			return moejs.Undefined(), err
 		}
-		v, err := pr.rt.ParseJSON(b)
-		if err != nil {
-			return nil, err
-		}
-		return []moejs.Value{v}, nil
+		return pr.rt.ParseJSON(b)
 	}
 }
 
@@ -1702,7 +1685,7 @@ func validateHookExports(pr *pooledRuntime, exports []string, m Manifest) error 
 	functionHooks := []string{
 		"handle", "quotaProbe", "health",
 		"models", "benefits", "refreshSession", "catalogRefresh",
-		"__bindHost", "conversationIdFor", "buildChatBody",
+		"conversationIdFor", "buildChatBody",
 		"mcpTransformCatalog", "mcpTransformRequest", "mcpTransformResult", "mcpTransformStreamFrame",
 	}
 	for _, name := range functionHooks {

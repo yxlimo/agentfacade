@@ -38,7 +38,7 @@ export const manifest = {
 	],
 	auth: [{ field: "SYNTH_API_KEY", in: "header", name: "x-api-key" }],
 };
-export const webSearch = { async search(host, ctx) { return { results: [] }; } };
+export const webSearch = { async search(ctx, input) { return { results: [] }; } };
 `
 	if err := os.WriteFile(filepath.Join(dir, "index.js"), []byte(source), 0o644); err != nil {
 		t.Fatalf("write %s: %v", dir, err)

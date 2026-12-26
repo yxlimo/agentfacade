@@ -42,11 +42,7 @@ test("capabilities: quota + login only; forward/credential/models/benefits are n
   await withPlugin({}, async (session) => {
     assert.deepEqual(session.plugin.capabilities, ["quota", "login"]);
 
-    const begin = await session.callMulti(
-      "loginFlow.begin",
-      [null, { accountId: "ia-cap" }],
-      { accountId: "ia-cap" },
-    );
+    const begin = await session.call("loginFlow.begin", {}, { accountId: "ia-cap" });
     assert.equal(begin.method, "token");
 
     for (const hook of ["handle", "forward", "forwardStream", "credential", "models", "benefits"]) {

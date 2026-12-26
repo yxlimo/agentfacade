@@ -41,7 +41,7 @@ for (const P of PLATFORMS) {
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
-          const out = await session.call("refreshSession", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          const out = await session.call("refreshSession", {}, platformCtx(P, ACCOUNT));
           assert.deepEqual(out, sessionSeed);
           assert.equal(calls, 0);
         },
@@ -69,7 +69,7 @@ for (const P of PLATFORMS) {
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
-          const out = await session.call("refreshSession", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          const out = await session.call("refreshSession", {}, platformCtx(P, ACCOUNT));
           assert.equal(out.accessToken, NEW_ACCESS_TOKEN);
           assert.equal(out.refreshToken, NEW_REFRESH_TOKEN);
           assert.equal(out.generation, 2);
@@ -121,7 +121,7 @@ for (const P of PLATFORMS) {
         },
         async (session) => {
           await assert.rejects(
-            () => session.call("refreshSession", platformCtx(P, ACCOUNT), { accountId: ACCOUNT }),
+            () => session.call("refreshSession", {}, platformCtx(P, ACCOUNT)),
             (err) => {
               assert.match(err.message, /WorkBuddy 拒绝了刷新（HTTP 401）/);
               assert.match(err.message, /token 会轮换/);
@@ -131,7 +131,7 @@ for (const P of PLATFORMS) {
           );
           mode = "500";
           await assert.rejects(
-            () => session.call("refreshSession", platformCtx(P, ACCOUNT), { accountId: ACCOUNT }),
+            () => session.call("refreshSession", {}, platformCtx(P, ACCOUNT)),
             (err) => {
               assert.match(err.message, /WorkBuddy 拒绝了刷新（50010）/);
               assert.ok(!err.message.includes(P.refreshToken));
@@ -159,7 +159,7 @@ for (const P of PLATFORMS) {
         },
         async (session) => {
           await assert.rejects(
-            () => session.call("refreshSession", platformCtx(P, ACCOUNT), { accountId: ACCOUNT }),
+            () => session.call("refreshSession", {}, platformCtx(P, ACCOUNT)),
             /WorkBuddy 刷新没有返回 token/,
           );
         },
@@ -178,7 +178,7 @@ for (const P of PLATFORMS) {
     try {
       await withPlugin({ nowMs: NOW, config: platformConfig(P, upstream.url) }, async (session) => {
         await assert.rejects(
-          () => session.call("refreshSession", platformCtx(P, "nobody"), { accountId: "nobody" }),
+          () => session.call("refreshSession", {}, platformCtx(P, "nobody")),
           /还没有登录 WorkBuddy/,
         );
         assert.equal(calls, 0);

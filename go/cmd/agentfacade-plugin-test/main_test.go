@@ -26,21 +26,21 @@ export const manifest = {
   allowedHosts: [],
 };
 
-export function hello(args) {
+export function hello(ctx, args) {
   return { got: args, now: host.now() };
 }
 
-export function multi(a, b, c) {
-  return { a, b, c, aIsNull: a === null, bIsNull: b === null };
+export function multi(ctx, input) {
+  return { input, aIsNull: input[0] === null, accountId: ctx.account?.id ?? "" };
 }
 
-export async function storeRoundTrip(args) {
+export async function storeRoundTrip(ctx, args) {
   await host.store.account.set(args.key, args.value);
   const got = await host.store.account.get(args.key);
   return { got };
 }
 
-export async function storeUpdaterRoundTrip(args) {
+export async function storeUpdaterRoundTrip(ctx, args) {
   const made = await host.store.plugin.set("members", (cur) => [...(cur ?? []), "m1"]);
   const appended = await host.store.plugin.set("members", (cur) => [...cur, "m2"]);
   let inner;
@@ -53,11 +53,11 @@ export async function storeUpdaterRoundTrip(args) {
   return { made, appended, withReentry, members, reentry };
 }
 
-export function readConfig(args) {
+export function readConfig(ctx, args) {
   return { value: host.config.get(args.key) };
 }
 
-export function writeLog(args) {
+export function writeLog(ctx, args) {
   host.log.info(args.msg || "syncli hello log", "detail-x");
   return { logged: true };
 }
@@ -66,14 +66,14 @@ export function nowOnly() {
   return { now: host.now() };
 }
 
-export async function sleepNow(args) {
+export async function sleepNow(ctx, args) {
   const before = host.now();
   await host.sleep(args.ms);
   const after = host.now();
   return { before, after };
 }
 
-export async function fetchUrl(args) {
+export async function fetchUrl(ctx, args) {
   const resp = await fetch(args.url, {
     method: "POST",
     headers: { "x-syn": "1" },
@@ -211,32 +211,32 @@ func TestPluginTestCLIProtocol(t *testing.T) {
 			"callTimeoutMs": 5000,
 			"nowMs":         1700000000000,
 		}},
-		map[string]any{"id": 2, "method": "call", "params": map[string]any{"hook": "hello", "args": map[string]any{"x": 1}}},
+		map[string]any{"id": 2, "method": "call", "params": map[string]any{"hook": "hello", "input": map[string]any{"x": 1}}},
 		map[string]any{"id": 3, "method": "call", "params": map[string]any{
-			"hook": "multi", "multiArgs": []any{nil, map[string]any{"a": 1}, "s"}, "accountId": "acctA",
+			"hook": "multi", "input": []any{nil, map[string]any{"a": 1}, "s"}, "accountId": "acctA",
 		}},
 		map[string]any{"id": 4, "method": "store.account.set", "params": map[string]any{
 			"accountId": "acctA", "key": "k1", "value": map[string]any{"nested": []any{1, 2}},
 		}},
 		map[string]any{"id": 5, "method": "store.account.get", "params": map[string]any{"accountId": "acctA", "key": "k1"}},
 		map[string]any{"id": 6, "method": "call", "params": map[string]any{
-			"hook": "storeRoundTrip", "args": map[string]any{"key": "k1", "value": map[string]any{"fromPlugin": true}}, "accountId": "acctA",
+			"hook": "storeRoundTrip", "input": map[string]any{"key": "k1", "value": map[string]any{"fromPlugin": true}}, "accountId": "acctA",
 		}},
 		map[string]any{"id": 7, "method": "store.account.get", "params": map[string]any{"accountId": "acctA", "key": "k1"}},
 		map[string]any{"id": 8, "method": "store.account.get", "params": map[string]any{"accountId": "acctA", "key": "preloaded"}},
 		map[string]any{"id": 9, "method": "store.account.get", "params": map[string]any{"accountId": "acctA", "key": "missing"}},
 		map[string]any{"id": 10, "method": "config.get", "params": map[string]any{"key": "greeting"}},
 		map[string]any{"id": 11, "method": "config.set", "params": map[string]any{"key": "greeting", "value": "hi"}},
-		map[string]any{"id": 12, "method": "call", "params": map[string]any{"hook": "readConfig", "args": map[string]any{"key": "greeting"}}},
+		map[string]any{"id": 12, "method": "call", "params": map[string]any{"hook": "readConfig", "input": map[string]any{"key": "greeting"}}},
 		map[string]any{"id": 13, "method": "clock.set", "params": map[string]any{"nowMs": 1700000001000}},
 		map[string]any{"id": 14, "method": "call", "params": map[string]any{"hook": "nowOnly"}},
 		map[string]any{"id": 15, "method": "clock.advance", "params": map[string]any{"ms": 500}},
 		map[string]any{"id": 16, "method": "call", "params": map[string]any{"hook": "nowOnly"}},
-		map[string]any{"id": 17, "method": "call", "params": map[string]any{"hook": "sleepNow", "args": map[string]any{"ms": 5}}},
-		map[string]any{"id": 18, "method": "call", "params": map[string]any{"hook": "writeLog", "args": map[string]any{"msg": "syncli hello log"}}},
+		map[string]any{"id": 17, "method": "call", "params": map[string]any{"hook": "sleepNow", "input": map[string]any{"ms": 5}}},
+		map[string]any{"id": 18, "method": "call", "params": map[string]any{"hook": "writeLog", "input": map[string]any{"msg": "syncli hello log"}}},
 		map[string]any{"id": 19, "method": "logs"},
 		map[string]any{"id": 20, "method": "call", "params": map[string]any{
-			"hook": "fetchUrl", "args": map[string]any{"url": upstream.URL + "/probe", "body": "payload-1"},
+			"hook": "fetchUrl", "input": map[string]any{"url": upstream.URL + "/probe", "body": "payload-1"},
 		}},
 		map[string]any{"id": 21, "method": "callHandle", "params": map[string]any{
 			"modelId": "syn-model", "dialect": "chat",
@@ -279,19 +279,20 @@ func TestPluginTestCLIProtocol(t *testing.T) {
 		t.Fatalf("hello now = %v, want injected 1700000000000", hello["now"])
 	}
 
-	// CallMulti spreads positional args and preserves JSON null as JS null.
+	// call passes the input value through (JSON null preserved) and binds accountId into ctx.
 	multi := decodeMap(t, mustOK(t, responses, "3"), "multi")
 	if multi["aIsNull"] != true {
 		t.Fatalf("multi aIsNull = %v, want true (null preserved)", multi["aIsNull"])
 	}
-	if multi["bIsNull"] != false {
-		t.Fatalf("multi bIsNull = %v, want false", multi["bIsNull"])
+	arr, _ := multi["input"].([]any)
+	if len(arr) != 3 || arr[0] != nil || arr[2] != "s" {
+		t.Fatalf("multi input = %v, want [null {a:1} s]", multi["input"])
 	}
-	if b, _ := multi["b"].(map[string]any); b == nil || b["a"] != float64(1) {
-		t.Fatalf("multi b = %v, want {a:1}", multi["b"])
+	if b, _ := arr[1].(map[string]any); b == nil || b["a"] != float64(1) {
+		t.Fatalf("multi input[1] = %v, want {a:1}", arr[1])
 	}
-	if multi["c"] != "s" {
-		t.Fatalf("multi c = %v, want s", multi["c"])
+	if multi["accountId"] != "acctA" {
+		t.Fatalf("multi accountId = %v, want acctA", multi["accountId"])
 	}
 
 	// store: set/get transparent for JSON values, shared with host.store.
@@ -578,7 +579,7 @@ func TestPluginTestCLIMemStoreUpdater(t *testing.T) {
 
 	input := ndjsonLines(
 		map[string]any{"id": 1, "method": "load", "params": map[string]any{"dir": pluginDir}},
-		map[string]any{"id": 2, "method": "call", "params": map[string]any{"hook": "storeUpdaterRoundTrip", "args": map[string]any{}}},
+		map[string]any{"id": 2, "method": "call", "params": map[string]any{"hook": "storeUpdaterRoundTrip", "input": map[string]any{}}},
 		map[string]any{"id": 3, "method": "shutdown"},
 	)
 	responses, _ := runSession(t, input)

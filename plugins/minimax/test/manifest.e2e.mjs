@@ -50,11 +50,7 @@ test("manifest: identity, login method, hosts, quota declaration and capabilitie
 test("catalogRefresh: stateless static catalogue repeatable with full fields", async () => {
   await withPlugin({}, async (session) => {
     const first = await session.call("catalogRefresh", { accountId: "mm-acct" }, { accountId: "mm-acct" });
-    const second = await session.callMulti(
-      "catalogRefresh",
-      [{ accountId: "other-acct" }, { force: true }],
-      { accountId: "other-acct" },
-    );
+    const second = await session.call("catalogRefresh", { force: true }, { accountId: "other-acct" });
     assert.deepEqual(second, first, "stateless hook returns the same catalogue across accounts and opts");
     assert.ok(Array.isArray(first));
     assert.equal(first.length, 2);

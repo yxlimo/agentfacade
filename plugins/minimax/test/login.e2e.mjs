@@ -58,7 +58,7 @@ test("device login: begin → poll pending → poll approved → commit writes t
         callTimeoutMs: 5000,
       },
       async (session) => {
-        const begin = await session.callMulti("loginFlow.begin", [null, CTX], {
+        const begin = await session.call("loginFlow.begin", {}, {
           accountId: "mm-acct",
         });
         assert.equal(begin.method, "device");
@@ -93,7 +93,7 @@ test("device login: begin → poll pending → poll approved → commit writes t
           expiresAtMs: begin.expiresAtMs,
           state: begin.state,
         };
-        const first = await session.callMulti("loginFlow.poll", [null, CTX, ticket], {
+        const first = await session.call("loginFlow.poll", { ticket: ticket }, {
           accountId: "mm-acct",
         });
         assert.equal(first.state, "pending");
@@ -110,7 +110,7 @@ test("device login: begin → poll pending → poll approved → commit writes t
         assert.equal(await session.storeSecretsGet("session:provider:mm-acct"), null);
 
         state.mode = "approved";
-        const second = await session.callMulti("loginFlow.poll", [null, CTX, ticket], {
+        const second = await session.call("loginFlow.poll", { ticket: ticket }, {
           accountId: "mm-acct",
         });
         assert.equal(second.state, "approved");
@@ -124,11 +124,7 @@ test("device login: begin → poll pending → poll approved → commit writes t
         // still not stored until commit
         assert.equal(await session.storeSecretsGet("session:provider:mm-acct"), null);
 
-        const credentialId = await session.callMulti(
-          "loginFlow.commit",
-          [null, CTX, second.session],
-          { accountId: "mm-acct" },
-        );
+        const credentialId = await session.call("loginFlow.commit", { session: second.session }, { accountId: "mm-acct" });
         assert.equal(credentialId, "session:provider:mm-acct");
         const stored = await session.storeSecretsGet("session:provider:mm-acct");
         assert.equal(stored.accessToken, "mm-at-not-real");
@@ -153,12 +149,12 @@ test("device login slow_down: one poll sleeps once via host.sleep and stays pend
         callTimeoutMs: 8000,
       },
       async (session) => {
-        const begin = await session.callMulti("loginFlow.begin", [null, CTX], {
+        const begin = await session.call("loginFlow.begin", {}, {
           accountId: "mm-acct",
         });
         const ticket = { ...begin, state: begin.state };
         const started = Date.now();
-        const polled = await session.callMulti("loginFlow.poll", [null, CTX, ticket], {
+        const polled = await session.call("loginFlow.poll", { ticket: ticket }, {
           accountId: "mm-acct",
         });
         const elapsed = Date.now() - started;
@@ -184,18 +180,18 @@ test("device login: denied → failed and expired → expired map to panel state
         callTimeoutMs: 5000,
       },
       async (session) => {
-        const begin = await session.callMulti("loginFlow.begin", [null, CTX], {
+        const begin = await session.call("loginFlow.begin", {}, {
           accountId: "mm-acct",
         });
         const ticket = { ...begin };
-        const denied = await session.callMulti("loginFlow.poll", [null, CTX, ticket], {
+        const denied = await session.call("loginFlow.poll", { ticket: ticket }, {
           accountId: "mm-acct",
         });
         assert.equal(denied.state, "failed");
         assert.match(denied.message, /授权被拒绝/);
 
         state.mode = "expired";
-        const expired = await session.callMulti("loginFlow.poll", [null, CTX, ticket], {
+        const expired = await session.call("loginFlow.poll", { ticket: ticket }, {
           accountId: "mm-acct",
         });
         assert.equal(expired.state, "expired");
@@ -219,17 +215,17 @@ test("device login: upstream rejections surface as clear hook errors", async () 
       },
       async (session) => {
         await assert.rejects(
-          session.callMulti("loginFlow.begin", [null, CTX], { accountId: "mm-acct" }),
+          session.call("loginFlow.begin", {}, { accountId: "mm-acct" }),
           /device code failed \(invalid_client\)/,
         );
         // token endpoint rejection (e.g. authorization_pending is pending, other errors reject)
         state.deviceCodeError = null;
-        const begin = await session.callMulti("loginFlow.begin", [null, CTX], {
+        const begin = await session.call("loginFlow.begin", {}, {
           accountId: "mm-acct",
         });
         state.tokenError = "device_authorization_failed";
         await assert.rejects(
-          session.callMulti("loginFlow.poll", [null, CTX, { ...begin }], { accountId: "mm-acct" }),
+          session.call("loginFlow.poll", { ticket: { ...begin } }, { accountId: "mm-acct" }),
           /device_authorization_failed/,
         );
       },
@@ -250,7 +246,7 @@ test("device login: config base override handles a trailing slash and empty stri
         callTimeoutMs: 5000,
       },
       async (session) => {
-        const begin = await session.callMulti("loginFlow.begin", [null, CTX], {
+        const begin = await session.call("loginFlow.begin", {}, {
           accountId: "mm-acct",
         });
         assert.equal(begin.method, "device");

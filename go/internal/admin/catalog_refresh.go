@@ -391,7 +391,7 @@ func (s *service) manualRefreshDisabledOf(row store.PlatformRow) bool {
 // fetchPluginCatalogModels drives one plugin platform's catalogRefresh hook,
 // returning the full CatalogModel array the hook reports. Multiple enabled
 // accounts are merged and deduplicated; with no enabled account the hook runs
-// once with an empty accountRef so static or fallback catalogues still publish
+// once with no account bound so static or fallback catalogues still publish
 func (s *service) fetchPluginCatalogModels(ctx context.Context, st platformStore, row store.PlatformRow) ([]catalogModel, string, bool) {
 	caller := s.pluginLifecycleCaller()
 	pluginID := s.pluginForRowHook(row, store.ProviderRow{}, caller, "catalogRefresh")
@@ -408,8 +408,8 @@ func (s *service) fetchPluginCatalogModels(ctx context.Context, st platformStore
 			accounts = append(accounts, p)
 		}
 	}
-	call := func(callCtx context.Context, acctID string, ref map[string]any) ([]catalogModel, error) {
-		raw, err := caller.CallMulti(callCtx, pluginID, acctID, "catalogRefresh", ref, map[string]any{"force": true})
+	call := func(callCtx context.Context, acctID string) ([]catalogModel, error) {
+		raw, err := caller.CallHook(callCtx, pluginID, acctID, "catalogRefresh", map[string]any{"force": true})
 		if err != nil {
 			return nil, err
 		}
@@ -417,7 +417,7 @@ func (s *service) fetchPluginCatalogModels(ctx context.Context, st platformStore
 	}
 	if len(accounts) == 0 {
 		callCtx := s.callCtxForRow(ctx, syntheticPluginCatalogRow(row))
-		models, err := call(callCtx, "", map[string]any{})
+		models, err := call(callCtx, "")
 		if err != nil {
 			msg := scrubCredentialText(err.Error(), nil)
 			return nil, "插件目录刷新失败：" + msg, false
@@ -432,7 +432,7 @@ func (s *service) fetchPluginCatalogModels(ctx context.Context, st platformStore
 	var failures []string
 	for _, acct := range accounts {
 		callCtx := s.callCtxForRow(ctx, acct)
-		models, err := call(callCtx, acct.ID, accountRefOf(acct))
+		models, err := call(callCtx, acct.ID)
 		if err != nil {
 			msg := scrubCredentialText(err.Error(), nil)
 			failures = append(failures, fmt.Sprintf("%s: %s", acct.ID, msg))
@@ -539,13 +539,13 @@ func parseCatalogModelsJSON(raw []byte) []catalogModel {
 // HostCatalogModelOf resolves the host-owned catalog entry for the model a
 // plugin forward is about to send, giving the plugin the complete CatalogModel
 // and maxOutputTokens without reading its own memory
-func (s *service) HostCatalogModelOf(ctx context.Context, pluginID, accountRef, model string) (json.RawMessage, *int64) {
+func (s *service) HostCatalogModelOf(ctx context.Context, pluginID, accountID, model string) (json.RawMessage, *int64) {
 	if s == nil || model == "" {
 		return nil, nil
 	}
 	preferred := ""
-	if st := s.platformStoreOf(); st != nil && accountRef != "" {
-		if row, found, err := st.GetProvider(ctx, accountRef); err == nil && found {
+	if st := s.platformStoreOf(); st != nil && accountID != "" {
+		if row, found, err := st.GetProvider(ctx, accountID); err == nil && found {
 			preferred = row.Platform
 		}
 	}

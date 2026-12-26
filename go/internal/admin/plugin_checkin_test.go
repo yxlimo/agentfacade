@@ -184,7 +184,7 @@ func (f *checkinFakePlugins) SetPluginEnabled(context.Context, string, bool) err
 	return nil
 }
 
-func (f *checkinFakePlugins) CallForAccount(
+func (f *checkinFakePlugins) CallHook(
 	_ context.Context, pluginID, accountID, hook string, _ any,
 ) (json.RawMessage, error) {
 	if hook == "benefits" {

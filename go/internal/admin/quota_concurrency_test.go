@@ -26,7 +26,7 @@ type probePoolProbe struct {
 	hold   time.Duration
 }
 
-func (p *probePoolProbe) CallForAccount(
+func (p *probePoolProbe) CallHook(
 	ctx context.Context, pluginID, accountID, hook string, args any,
 ) (json.RawMessage, error) {
 	p.mu.Lock()
@@ -121,7 +121,7 @@ type panicOnAccountProbe struct {
 	goodCalls int
 }
 
-func (p *panicOnAccountProbe) CallForAccount(
+func (p *panicOnAccountProbe) CallHook(
 	ctx context.Context, pluginID, accountID, hook string, args any,
 ) (json.RawMessage, error) {
 	if accountID == p.panicID {

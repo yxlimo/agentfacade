@@ -65,7 +65,7 @@ for (const P of PLATFORMS) {
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
-          const first = await session.call("catalogRefresh", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          const first = await session.call("catalogRefresh", {}, platformCtx(P, ACCOUNT));
           assert.ok(Array.isArray(first));
           if (isCn) {
             assert.equal(first.length, 17, "cn publishes 16 fallback models plus the fetched out-of-table new model");
@@ -130,11 +130,7 @@ for (const P of PLATFORMS) {
           assert.ok(header(req, "acp-connection-id").length > 0);
 
           // 无状态：第二次调用真实再打上游，且返回同一份目录；store 不落目录。
-          const second = await session.callMulti(
-            "catalogRefresh",
-            [platformCtx(P, ACCOUNT), { force: true }],
-            { accountId: ACCOUNT },
-          );
+          const second = await session.call("catalogRefresh", { force: true }, platformCtx(P, ACCOUNT));
           assert.deepEqual(second, first);
           assert.equal(upstream.requests.length, 2);
           assert.equal(await session.storeAccountGet("workbuddy:catalog:cn", ACCOUNT), null);
@@ -183,19 +179,19 @@ for (const P of PLATFORMS) {
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
-          const ensured = await session.call("startup.ensure", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          const ensured = await session.call("startup.ensure", {}, platformCtx(P, ACCOUNT));
           assert.equal(ensured, "present");
           assert.equal(calls, 0);
-          const described = await session.call("startup.describe", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          const described = await session.call("startup.describe", {}, platformCtx(P, ACCOUNT));
           assert.equal(described, "expires in 60 min");
           // 旧 store 目录行不参与发布；远程失败按兜底表返回（credits 为空）。
-          const models = await session.call("catalogRefresh", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          const models = await session.call("catalogRefresh", {}, platformCtx(P, ACCOUNT));
           assert.equal(models.length, 16);
           assert.ok(!models.some((m) => m.displayName === "Stored GLM 0.69×"));
           assert.ok(models.every((m) => m.credits === undefined));
           assert.equal(calls, 1);
           await assert.rejects(
-            () => session.call("startup.describe", platformCtx(P, "nobody"), { accountId: "nobody" }),
+            () => session.call("startup.describe", {}, platformCtx(P, "nobody")),
             new RegExp(`还没有登录 WorkBuddy（${P.slot} 区域）`),
           );
         },
@@ -234,7 +230,7 @@ for (const P of PLATFORMS) {
       await withPlugin(
         { nowMs: NOW, store: { secrets: { [`session:provider:${ACCOUNT}`]: seedSession(P) } }, config: platformConfig(P, upstream.url) },
         async (session) => {
-          const published = await session.call("catalogRefresh", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          const published = await session.call("catalogRefresh", {}, platformCtx(P, ACCOUNT));
           const byId = new Map(published.map((m) => [m.id, m]));
           assert.equal(byId.get("promo-day").credits, 0, "whole-day discountedCredits 0.00x -> credits 0");
           assert.equal(byId.get("promo-day").displayName, "Promo Day 免费");
@@ -273,7 +269,7 @@ for (const P of PLATFORMS) {
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
-          const published = await session.call("catalogRefresh", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          const published = await session.call("catalogRefresh", {}, platformCtx(P, ACCOUNT));
           const ent = published.find((m) => m.id === "custom:ent");
           assert.ok(ent, "console custom model must be published for the enterprise account");
           assert.equal(ent.credits, 0.11);
@@ -319,7 +315,7 @@ for (const P of PLATFORMS) {
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
-          const models = await session.call("catalogRefresh", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          const models = await session.call("catalogRefresh", {}, platformCtx(P, ACCOUNT));
           const byId = new Map(models.map((m) => [m.id, m]));
           const glm = byId.get("glm-5.3");
           assert.equal(glm.credits, 0.69);

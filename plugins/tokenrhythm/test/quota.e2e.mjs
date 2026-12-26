@@ -193,11 +193,7 @@ test("quotaProbe cookie-only: imported cookie session without account credential
       },
       async (session) => {
         const token = "Cookie: tr_session=tr-cookie-only-session; tr_csrf=csrf-only";
-        const imported = await session.callMulti(
-          "loginFlow.importToken",
-          [null, { accountId: ACCOUNT, id: ACCOUNT, platform: "tokenrhythm", kind: "openai" }, token],
-          { accountId: ACCOUNT },
-        );
+        const imported = await session.call("loginFlow.importToken", { token: token }, { accountId: ACCOUNT });
         assert.equal(imported.ok, true);
 
         const probe = await session.call(

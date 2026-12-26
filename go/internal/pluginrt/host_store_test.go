@@ -105,7 +105,7 @@ func TestHostStoreNamespacesAndUpdater(t *testing.T) {
 	if err := h.Scan(context.Background()); err != nil {
 		t.Fatalf("scan: %v", err)
 	}
-	raw, err := h.CallForAccount(context.Background(), "storeprobe", "acct-1", "run", map[string]any{})
+	raw, err := h.CallHook(context.Background(), "storeprobe", "acct-1", "run", map[string]any{})
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -185,7 +185,7 @@ func TestHostStoreNamespacesAndUpdater(t *testing.T) {
 
 	// A different account cannot read acct-1 account rows, but the
 	// plugin-level rows are visible without any account binding
-	raw2, err := h.CallForAccount(context.Background(), "storeprobe", "acct-2", "read", map[string]any{})
+	raw2, err := h.CallHook(context.Background(), "storeprobe", "acct-2", "read", map[string]any{})
 	if err != nil {
 		t.Fatalf("read acct-2: %v", err)
 	}
@@ -225,7 +225,7 @@ export async function run(ctx) {
 		if err := h.Scan(context.Background()); err != nil {
 			t.Fatalf("scan %s: %v", id, err)
 		}
-		raw, err := h.CallForAccount(context.Background(), id, "acct-1", "run", map[string]any{})
+		raw, err := h.CallHook(context.Background(), id, "acct-1", "run", map[string]any{})
 		if err != nil {
 			t.Fatalf("run %s: %v", id, err)
 		}
@@ -352,7 +352,7 @@ func TestHostStoreUpdaterReentryFailsFastWithRealStore(t *testing.T) {
 	}
 	done := make(chan callResult, 1)
 	go func() {
-		raw, err := h.CallForAccount(context.Background(), "realprobe", "acct-1", "run", map[string]any{})
+		raw, err := h.CallHook(context.Background(), "realprobe", "acct-1", "run", map[string]any{})
 		done <- callResult{raw, err}
 	}()
 	var res callResult

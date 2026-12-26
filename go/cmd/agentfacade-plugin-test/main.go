@@ -377,8 +377,7 @@ func containsPath(paths []string, dir string) bool {
 // --- call / callStream ---
 
 // platformWire is the optional per-call platform binding (params.platform):
-// tests bind it to exercise the same host.platform() surface production
-// callers get from callCtxForRow / loginCallCtx.
+// tests bind it to exercise the same ctx.platform surface production
 type platformWire struct {
 	PlatformID   string   `json:"platformId"`
 	Kind         string   `json:"kind"`
@@ -406,8 +405,7 @@ type callParams struct {
 	Hook      string          `json:"hook"`
 	AccountID string          `json:"accountId"`
 	Platform  *platformWire   `json:"platform"`
-	Args      json.RawMessage `json:"args"`
-	MultiArgs json.RawMessage `json:"multiArgs"`
+	Input     json.RawMessage `json:"input"`
 }
 
 func (s *session) resolvePlugin(id string) (string, *rpcError) {
@@ -439,25 +437,8 @@ func (s *session) call(raw json.RawMessage) (any, *rpcError) {
 	if pc := p.Platform.platformContext(); pc != nil {
 		ctx = pluginrt.WithCall(ctx, pluginrt.CallContext{Platform: pc})
 	}
-	var out json.RawMessage
-	var err error
 
-	multiRaw := bytes.TrimSpace(p.MultiArgs)
-	if len(multiRaw) > 0 && string(multiRaw) != "null" {
-		var items []json.RawMessage
-		if jerr := json.Unmarshal(multiRaw, &items); jerr != nil {
-			return nil, invalidParams("call: params.multiArgs must be an array: %v", jerr)
-		}
-		args := make([]any, len(items))
-		for i, item := range items {
-			args[i] = item
-		}
-		out, err = s.host.CallMulti(ctx, pluginID, p.AccountID, p.Hook, args...)
-	} else if p.AccountID != "" {
-		out, err = s.host.CallForAccount(ctx, pluginID, p.AccountID, p.Hook, rawArg(p.Args))
-	} else {
-		out, err = s.host.Call(ctx, pluginID, p.Hook, rawArg(p.Args))
-	}
+	out, err := s.host.CallHook(ctx, pluginID, p.AccountID, p.Hook, rawArg(p.Input))
 	if err != nil {
 		return nil, &rpcError{Code: "hook_error", Message: err.Error()}
 	}
@@ -467,8 +448,8 @@ func (s *session) call(raw json.RawMessage) (any, *rpcError) {
 	return out, nil
 }
 
-// rawArg preserves the difference between an absent args field (nil: pass no
-// argument) and an explicit JSON null (pass JS null).
+// rawArg preserves the difference between an absent input field (nil:
+// JS null input) and an explicit JSON null.
 func rawArg(raw json.RawMessage) any {
 	if len(raw) == 0 {
 		return nil
@@ -538,7 +519,7 @@ func (s *session) callHandle(raw json.RawMessage) (any, *rpcError) {
 	if pc := p.Platform.platformContext(); pc != nil {
 		cc := pluginrt.CallContext{Platform: pc}
 		if p.AccountID != "" {
-			cc.Account = &pluginrt.AccountRef{ID: p.AccountID}
+			cc.Account = &pluginrt.CallAccount{ID: p.AccountID}
 		}
 		ctx = pluginrt.WithCall(ctx, cc)
 	} else if p.AccountID != "" {

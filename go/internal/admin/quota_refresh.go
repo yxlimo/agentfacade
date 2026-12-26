@@ -28,7 +28,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 
@@ -297,12 +296,7 @@ func (s *service) probeAccountQuota(
 		if !ok || !checker.HasHook(pid, "quotaProbe") {
 			continue
 		}
-		raw, err := caller.CallForAccount(s.callCtxForRow(ctx, row), pid, row.ID, "quotaProbe", map[string]any{
-			"accountId": row.ID,
-			"id":        row.ID,
-			"platform":  platform.RouteAddress,
-			"baseUrl":   strings.TrimSpace(platform.BaseURL),
-		})
+		raw, err := caller.CallHook(s.callCtxForRow(ctx, row), pid, row.ID, "quotaProbe", map[string]any{})
 		if err != nil {
 			return pid, true, &quotaProbeRow{
 				State:   "unknown",

@@ -95,7 +95,7 @@ for (const P of PLATFORMS) {
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
-          const out = await session.call("benefits", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          const out = await session.call("benefits", {}, platformCtx(P, ACCOUNT));
           assert.equal(out.upstream, ACCOUNT);
           assert.equal(out.ok, true);
           assert.equal(out.credits, 2);
@@ -118,7 +118,7 @@ for (const P of PLATFORMS) {
     const upstream = await handler(P);
     try {
       await withPlugin({ nowMs: NOW, config: platformConfig(P, upstream.url) }, async (session) => {
-        const out = await session.call("benefits", platformCtx(P, "nobody"), { accountId: "nobody" });
+        const out = await session.call("benefits", {}, platformCtx(P, "nobody"));
         assert.equal(out.upstream, "nobody");
         assert.equal(out.ok, false);
         assert.equal(out.credits, 0);
@@ -143,7 +143,7 @@ for (const P of PLATFORMS) {
           },
         },
         async (session) => {
-          const result = await session.call("startup.ensure", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          const result = await session.call("startup.ensure", {}, platformCtx(P, ACCOUNT));
           assert.equal(result, "logged-in");
           const stored = await session.storeSecretsGet(`session:provider:${ACCOUNT}`);
           assert.equal(stored.accessToken, LOGIN_ACCESS_TOKEN);
@@ -173,7 +173,7 @@ for (const P of PLATFORMS) {
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
-          const out = await session.call("startup.afterLogin", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          const out = await session.call("startup.afterLogin", {}, platformCtx(P, ACCOUNT));
           assert.equal(out.catalogModels, undefined, "afterLogin no longer pulls the catalog");
           assert.equal(out.benefits.ok, true);
           assert.equal(out.benefits.credits, 2);

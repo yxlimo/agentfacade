@@ -62,7 +62,7 @@ test("handle：请求体改写、模型小写、默认 max_tokens、出站头与
             output_config: { effort: "high" },
           },
         };
-        const result = await session.callMulti("handle", handleArgs(call), { accountId: ACCOUNT });
+        const result = await session.callHandle(...handleArgs(call), { accountId: ACCOUNT });
         assert.equal(result.status, 200);
         assert.ok(String(result.body).includes('"glm-5.3"') || String(result.body).includes("GLM-5.3"));
 
@@ -131,11 +131,7 @@ test("handle：请求体改写、模型小写、默认 max_tokens、出站头与
         });
 
         // 裸 32 hex 的客户端会话 id 同样补 session_ 前缀并命中同一映射。
-        const result2 = await session.callMulti(
-          "handle",
-          handleArgs({ ...call, body: { ...call.body, metadata: { user_id: "0123456789abcdef0123456789abcdef" } } }),
-          { accountId: ACCOUNT },
-        );
+        const result2 = await session.callHandle(...handleArgs({ ...call, body: { ...call.body, metadata: { user_id: "0123456789abcdef0123456789abcdef" } } }), { accountId: ACCOUNT });
         assert.equal(result2.status, 200);
         assert.equal(upstream.requests.length, 2);
         const r2 = upstream.requests[1];
@@ -182,11 +178,7 @@ test("handle：anthropic 直通 max_tokens、GLM-5.4 无档位、关思考写法
           body: { ...base.body, model: modelId, ...bodyExtra },
         });
 
-        const r1 = await session.callMulti(
-          "handle",
-          handleArgs(callWith("GLM-5.4", { max_tokens: 4096 })),
-          { accountId: ACCOUNT },
-        );
+        const r1 = await session.callHandle(...handleArgs(callWith("GLM-5.4", { max_tokens: 4096 })), { accountId: ACCOUNT });
         assert.equal(r1.status, 200);
         const b1 = JSON.parse(upstream.requests[0].body);
         assert.equal(b1.model, "glm-5.4");
@@ -194,30 +186,18 @@ test("handle：anthropic 直通 max_tokens、GLM-5.4 无档位、关思考写法
         assert.deepEqual(b1.thinking, { type: "enabled" });
         assert.equal(b1.output_config, undefined);
 
-        const r2 = await session.callMulti(
-          "handle",
-          handleArgs(callWith("GLM-5.3", { max_tokens: 100, thinking: { type: "disabled" } })),
-          { accountId: ACCOUNT },
-        );
+        const r2 = await session.callHandle(...handleArgs(callWith("GLM-5.3", { max_tokens: 100, thinking: { type: "disabled" } })), { accountId: ACCOUNT });
         assert.equal(r2.status, 200);
         const b2 = JSON.parse(upstream.requests[1].body);
         assert.deepEqual(b2.thinking, { type: "disabled" });
         assert.equal(b2.output_config, undefined);
 
-        await session.callMulti(
-          "handle",
-          handleArgs(callWith("GLM-5.3", { max_tokens: 100, effort: "off" })),
-          { accountId: ACCOUNT },
-        );
+        await session.callHandle(...handleArgs(callWith("GLM-5.3", { max_tokens: 100, effort: "off" })), { accountId: ACCOUNT });
         const b3 = JSON.parse(upstream.requests[2].body);
         assert.deepEqual(b3.thinking, { type: "disabled" });
         assert.equal(b3.output_config, undefined);
 
-        await session.callMulti(
-          "handle",
-          handleArgs(callWith("GLM-5.3", { max_tokens: 100, output_config: { effort: "low" } })),
-          { accountId: ACCOUNT },
-        );
+        await session.callHandle(...handleArgs(callWith("GLM-5.3", { max_tokens: 100, output_config: { effort: "low" } })), { accountId: ACCOUNT });
         const b4 = JSON.parse(upstream.requests[3].body);
         assert.deepEqual(b4.thinking, { type: "enabled" });
         assert.deepEqual(b4.output_config, { effort: "low" });
@@ -252,20 +232,12 @@ test("handle：非 2xx 原样返回、200 业务码改状态码返回", async ()
           dialect: "anthropic",
           body: { stream: false, max_tokens: 100, messages: [{ role: "user", content: "hi" }] },
         };
-        const limited = await session.callMulti(
-          "handle",
-          handleArgs({ ...base, modelId: "GLM-5.3", body: { ...base.body, model: "GLM-5.3" } }),
-          { accountId: ACCOUNT },
-        );
+        const limited = await session.callHandle(...handleArgs({ ...base, modelId: "GLM-5.3", body: { ...base.body, model: "GLM-5.3" } }), { accountId: ACCOUNT });
         assert.equal(limited.status, 429);
         assert.equal(limited.headers["retry-after"], "12");
         assert.equal(limited.body, "rate limited");
 
-        const business = await session.callMulti(
-          "handle",
-          handleArgs({ ...base, modelId: "GLM-5.4", body: { ...base.body, model: "GLM-5.4" } }),
-          { accountId: ACCOUNT },
-        );
+        const business = await session.callHandle(...handleArgs({ ...base, modelId: "GLM-5.4", body: { ...base.body, model: "GLM-5.4" } }), { accountId: ACCOUNT });
         assert.equal(business.status, 402, "business code 1005 peek maps to 402");
         assert.ok(String(business.body).includes("额度没了"));
       },
@@ -290,9 +262,7 @@ test("handle：401 抛重登错误且日志不含 token；无会话给出登录�
       async (session) => {
         await assert.rejects(
           () =>
-            session.callMulti(
-              "handle",
-              handleArgs({
+            session.callHandle(...handleArgs({
                 modelId: "GLM-5.3",
                 dialect: "anthropic",
                 body: {
@@ -301,9 +271,7 @@ test("handle：401 抛重登错误且日志不含 token；无会话给出登录�
                   max_tokens: 100,
                   messages: [{ role: "user", content: "hi" }],
                 },
-              }),
-              { accountId: ACCOUNT },
-            ),
+              }), { accountId: ACCOUNT }),
           /重新登录/,
         );
         const logs = JSON.stringify(await session.logs());
@@ -319,9 +287,7 @@ test("handle：401 抛重登错误且日志不含 token；无会话给出登录�
     async (session) => {
       await assert.rejects(
         () =>
-          session.callMulti(
-            "handle",
-            handleArgs({
+          session.callHandle(...handleArgs({
               modelId: "GLM-5.3",
               dialect: "anthropic",
               body: {
@@ -330,9 +296,7 @@ test("handle：401 抛重登错误且日志不含 token；无会话给出登录�
                 max_tokens: 100,
                 messages: [{ role: "user", content: "hi" }],
               },
-            }),
-            { accountId: ACCOUNT },
-          ),
+            }), { accountId: ACCOUNT }),
         /还没有登录/,
       );
     },
@@ -345,9 +309,7 @@ test("handle：无会话给出登录提示（不打上游）", async () => {
     async (session) => {
       await assert.rejects(
         () =>
-          session.callMulti(
-            "handle",
-            handleArgs({
+          session.callHandle(...handleArgs({
               modelId: "GLM-5.3",
               dialect: "anthropic",
               body: {
@@ -356,9 +318,7 @@ test("handle：无会话给出登录提示（不打上游）", async () => {
                 max_tokens: 100,
                 messages: [{ role: "user", content: "hi" }],
               },
-            }),
-            { accountId: ACCOUNT },
-          ),
+            }), { accountId: ACCOUNT }),
         /还没有登录/,
       );
     },

@@ -81,15 +81,11 @@ for (const P of PLATFORMS) {
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
-          const res = await session.callMulti(
-            "handle",
-            handleArgs(P, ACCOUNT, {
+          const res = await session.callHandle(...handleArgs(P, ACCOUNT, {
               model: CHAT_MODEL,
               stream: false,
               messages: [{ role: "user", content: "hi" }],
-            }),
-            { accountId: ACCOUNT },
-          );
+            }), { accountId: ACCOUNT });
           assert.equal(res.status, 200);
           assert.equal(res.headers["content-type"], "text/event-stream");
           assert.equal(res.body, OK_SSE, "upstream SSE bytes pass through verbatim");
@@ -179,9 +175,7 @@ for (const P of PLATFORMS) {
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
-          const res = await session.callMulti(
-            "handle",
-            handleArgs(P, ACCOUNT, {
+          const res = await session.callHandle(...handleArgs(P, ACCOUNT, {
               model: "glm-5.3",
               stream: true,
               reasoning_effort: "xhigh",
@@ -191,9 +185,7 @@ for (const P of PLATFORMS) {
                 { role: "system", content: "You are Claude Code. Follow rules." },
                 { role: "user", content: "hi" },
               ],
-            }),
-            { accountId: ACCOUNT },
-          );
+            }), { accountId: ACCOUNT });
           assert.equal(res.status, 200);
           const sent = parseJsonBody(upstream.requests[0]);
           assert.equal(sent.messages[0].role, "system");
@@ -220,15 +212,11 @@ for (const P of PLATFORMS) {
       await withPlugin({ nowMs: NOW, config: platformConfig(P, upstream.url) }, async (session) => {
         await assert.rejects(
           () =>
-            session.callMulti(
-              "handle",
-              handleArgs(P, "ghost", {
+            session.callHandle(...handleArgs(P, "ghost", {
                 model: CHAT_MODEL,
                 stream: false,
                 messages: [{ role: "user", content: "hi" }],
-              }),
-              { accountId: "ghost" },
-            ),
+              }), { accountId: "ghost" }),
           new RegExp(`还没有登录 WorkBuddy（${P.slot} 区域）`),
         );
         assert.equal(calls, 0);
@@ -253,15 +241,11 @@ for (const P of PLATFORMS) {
         async (session) => {
           await assert.rejects(
             () =>
-              session.callMulti(
-                "handle",
-                handleArgs(P, ACCOUNT, {
+              session.callHandle(...handleArgs(P, ACCOUNT, {
                   model: CHAT_MODEL,
                   stream: false,
                   messages: [{ role: "user", content: "hi" }],
-                }),
-                { accountId: ACCOUNT },
-              ),
+                }), { accountId: ACCOUNT }),
             (err) => {
               assert.match(err.message, /WorkBuddy 拒绝了当前凭据/);
               assert.match(err.message, /Bearer \*\*\*/);
@@ -299,15 +283,11 @@ for (const P of PLATFORMS) {
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
-          const res = await session.callMulti(
-            "handle",
-            handleArgs(P, ACCOUNT, {
+          const res = await session.callHandle(...handleArgs(P, ACCOUNT, {
               model: CHAT_MODEL,
               stream: false,
               messages: [{ role: "user", content: "hi" }],
-            }),
-            { accountId: ACCOUNT },
-          );
+            }), { accountId: ACCOUNT });
           assert.equal(res.status, 200);
           assert.equal(res.body, OK_SSE);
           assert.equal(upstream.requests.length, 2);
@@ -339,14 +319,14 @@ for (const P of PLATFORMS) {
             stream: false,
             messages: [{ role: "user", content: "hi" }],
           });
-          const failed500 = await session.callMulti("handle", args, { accountId: ACCOUNT });
+          const failed500 = await session.callHandle(...args, { accountId: ACCOUNT });
           assert.equal(failed500.status, 500);
           assert.ok(String(failed500.body).includes("50010"));
           assert.ok(String(failed500.body).includes("upstream down"));
           assert.equal(upstream.requests.length, 2);
 
           mode = "400";
-          const failed400 = await session.callMulti("handle", args, { accountId: ACCOUNT });
+          const failed400 = await session.callHandle(...args, { accountId: ACCOUNT });
           assert.equal(failed400.status, 400);
           assert.ok(String(failed400.body).includes("bad_req"));
           assert.equal(upstream.requests.length, 3);
@@ -369,11 +349,7 @@ for (const P of PLATFORMS) {
         { nowMs: NOW, store: seedStore(P), config: platformConfig(P, upstream.url) },
         async (session) => {
           for (const model of ["custom:mine", "custom-local:mine"]) {
-            await session.callMulti(
-              "handle",
-              handleArgs(P, ACCOUNT, { model, stream: false, messages: [{ role: "user", content: "hi" }] }),
-              { accountId: ACCOUNT },
-            );
+            await session.callHandle(...handleArgs(P, ACCOUNT, { model, stream: false, messages: [{ role: "user", content: "hi" }] }), { accountId: ACCOUNT });
           }
           const customReqs = upstream.requests.filter((r) => r.url === "/v2/chat/completions");
           assert.equal(customReqs.length, 2);
@@ -407,9 +383,7 @@ for (const P of PLATFORMS) {
       await withPlugin(
         { nowMs: NOW, store: seedStore(P), config: platformConfig(P, upstream.url) },
         async (session) => {
-          const res = await session.callMulti(
-            "handle",
-            handleArgs(P, ACCOUNT, {
+          const res = await session.callHandle(...handleArgs(P, ACCOUNT, {
               model: P.chatModel,
               stream: false,
               messages: [
@@ -418,9 +392,7 @@ for (const P of PLATFORMS) {
                 { role: "assistant", content: "" },
                 { role: "user", content: "继续" },
               ],
-            }),
-            { accountId: ACCOUNT },
-          );
+            }), { accountId: ACCOUNT });
           assert.equal(res.status, 200);
           const body1 = parseJsonBody(upstream.requests[0]);
           assert.deepEqual(body1.messages, [
@@ -447,9 +419,7 @@ for (const P of PLATFORMS) {
       await withPlugin(
         { nowMs: NOW, store: seedStore(P), config: platformConfig(P, upstream.url) },
         async (session) => {
-          const res = await session.callMulti(
-            "handle",
-            handleArgs(P, ACCOUNT, {
+          const res = await session.callHandle(...handleArgs(P, ACCOUNT, {
               model: CHAT_MODEL,
               stream: false,
               messages: [
@@ -476,9 +446,7 @@ for (const P of PLATFORMS) {
                 },
                 { role: "user", content: "go" },
               ],
-            }),
-            { accountId: ACCOUNT },
-          );
+            }), { accountId: ACCOUNT });
           assert.equal(res.status, 200);
           const body = parseJsonBody(upstream.requests[0]);
           assert.deepEqual(body.messages, [
@@ -520,9 +488,7 @@ for (const P of PLATFORMS) {
       await withPlugin(
         { nowMs: NOW, store: seedStore(P), config: platformConfig(P, upstream.url) },
         async (session) => {
-          const res = await session.callMulti(
-            "handle",
-            handleArgs(P, ACCOUNT, {
+          const res = await session.callHandle(...handleArgs(P, ACCOUNT, {
               model: CHAT_MODEL,
               stream: false,
               messages: [
@@ -534,9 +500,7 @@ for (const P of PLATFORMS) {
                 { role: "developer", content: "extra instructions" },
                 { role: "user", content: "hi" },
               ],
-            }),
-            { accountId: ACCOUNT },
-          );
+            }), { accountId: ACCOUNT });
           assert.equal(res.status, 200);
           const body = parseJsonBody(upstream.requests[0]);
           assert.equal(
@@ -568,18 +532,14 @@ for (const P of PLATFORMS) {
       await withPlugin(
         { nowMs: NOW, store: seedStore(P), config: platformConfig(P, upstream.url) },
         async (session) => {
-          const res = await session.callMulti(
-            "handle",
-            handleArgs(P, ACCOUNT, {
+          const res = await session.callHandle(...handleArgs(P, ACCOUNT, {
               model: CHAT_MODEL,
               stream: false,
               messages: [
                 { role: "system", content: "You are a coding assistant running inside pi, a coding agent harness. Be terse." },
                 { role: "user", content: "hi" },
               ],
-            }),
-            { accountId: ACCOUNT },
-          );
+            }), { accountId: ACCOUNT });
           assert.equal(res.status, 200);
           assert.equal(upstream.requests.length, 2);
           const second = parseJsonBody(upstream.requests[1]);

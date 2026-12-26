@@ -937,31 +937,39 @@ async function importToken(host, token, accountId) {
 // 钩子面
 // ---------------------------------------------------------------------------
 
-// host 在模块求值期不存在（§3：钩子经宿主分发时注入）。这里用一个模块级
-// 绑定：宿主在分发前调 __bindHost(host)。桩与真宿主都走这一个口；
+// host 是宿主安装的全局原语对象，钩子调用期直接读 globalThis.host；
 // 未绑定的调用直接归 unknown 并记日志，不 reject（同 tokenrhythm 已定形）。
-let boundHost = null;
-
-export function __bindHost(host) {
-  boundHost = host;
-}
-
 function currentHost() {
-  return boundHost;
+  const g = globalThis.host;
+  return g && typeof g === "object" ? g : null;
 }
 
-function accountRefOf(accountRef) {
-  const accountId = String(accountRef?.accountId ?? accountRef?.id ?? "");
-  const upstreamId = String(accountRef?.platform ?? accountRef?.upstreamId ?? accountId);
+function acctOfCtx(ctx, input) {
+  const accountId = String(ctx?.account?.id ?? input?.accountId ?? "");
+  const platformId = String(ctx?.platform?.platformId ?? input?.platform ?? "");
+  return {
+    accountId,
+    id: accountId,
+    platform: platformId,
+    upstreamId: platformId,
+    kind: ctx?.platform?.kind ?? input?.kind ?? "",
+    baseUrl: ctx?.platform?.baseUrl ?? input?.baseUrl ?? "",
+    label: ctx?.platform?.label ?? input?.label ?? "",
+    region: input?.region,
+  };
+}
+
+function acctOf(acct) {
+  const accountId = String(acct?.accountId ?? acct?.id ?? "");
+  const upstreamId = String(acct?.platform ?? acct?.upstreamId ?? accountId);
   return { accountId, upstreamId };
 }
 
-// TS QuotaPlugin.probe(account)：入参至少要 { id }。任务契约写
-// { accountId, apiKeyRef? }——apiKeyRef 本插件不读（墨点只认会话，TS fields=[]），
-// 两种入参都收：优先 accountId，其次 id。
-export async function quotaProbe(accountRef) {
+// TS QuotaPlugin.probe(account)：账号身份走 ctx.account.id，平台走
+// ctx.platform；input 不带身份字段。
+export async function quotaProbe(ctx, input) {
   const host = currentHost();
-  const { accountId, upstreamId } = accountRefOf(accountRef);
+  const { accountId, upstreamId } = acctOf(acctOfCtx(ctx, input));
   if (!host) {
     return makeProbe("unknown", "宿主未绑定 host，无法查询墨点");
   }
@@ -1032,8 +1040,8 @@ const LOGIN_MESSAGE =
 export const loginFlow = {
   method: "token",
   label: "书生·端砚",
-  async begin(host, _ctx) {
-    const nowHost = host && typeof host.config?.get === "function" ? host : currentHost();
+  async begin(ctx, input) {
+    const nowHost = currentHost();
     const ssoBase = await ssoBaseOf(nowHost);
     const nowMs = typeof nowHost?.now === "function" ? nowHost.now() : Date.now();
     return {
@@ -1046,9 +1054,9 @@ export const loginFlow = {
       state: {},
     };
   },
-  async submit(host, ctx, input) {
-    const h = host ?? currentHost();
-    const accountId = String(ctx?.accountId ?? boundHostAccount(ctx) ?? "");
+  async submit(ctx, input) {
+    const h = currentHost();
+    const accountId = String(ctx?.account?.id ?? "");
     const session = await login(
       h,
       { user: input?.username, password: input?.password, captcha: captchaOf(input) },
@@ -1060,14 +1068,14 @@ export const loginFlow = {
     return { session, hasKey: keyReady };
   },
   // 会话由 login() 落库（见文件头）。这里只交凭据 id。
-  async commit(host, ctx, _result) {
-    return sessionKey(String(ctx?.accountId ?? boundHostAccount(ctx) ?? ""));
+  async commit(ctx, input) {
+    return sessionKey(String(ctx?.account?.id ?? ""));
   },
   // 授权码换凭据：浏览器里拿到 code，换成 Discovery 子站的 token 存上。
-  async exchangeCode(host, ctx, code) {
-    const h = host ?? currentHost();
-    const accountId = String(ctx?.accountId ?? boundHostAccount(ctx) ?? "");
-    const token = await exchangeCode(h, code);
+  async exchangeCode(ctx, input) {
+    const h = currentHost();
+    const accountId = String(ctx?.account?.id ?? "");
+    const token = await exchangeCode(h, input?.code);
     await importToken(h, token, accountId);
     const keyReady = await hasKey(h, accountId);
     return {
@@ -1080,10 +1088,10 @@ export const loginFlow = {
     };
   },
   // 回填 token：人机校验要人点，让人在浏览器里点完把 uaa-token 拿回来存上。
-  async importToken(host, ctx, token) {
-    const h = host ?? currentHost();
-    const accountId = String(ctx?.accountId ?? boundHostAccount(ctx) ?? "");
-    await importToken(h, token, accountId);
+  async importToken(ctx, input) {
+    const h = currentHost();
+    const accountId = String(ctx?.account?.id ?? "");
+    await importToken(h, input?.token, accountId);
     const keyReady = await hasKey(h, accountId);
     return {
       ok: true,
@@ -1096,9 +1104,6 @@ export const loginFlow = {
   },
 };
 
-function boundHostAccount(ctx) {
-  return ctx?.accountId ?? null;
-}
 
 // §3 表的 credential.test/refresh 面：本插件在 TS 侧没有独立的 credential
 // 钩子（会话状态由 quota 面给，token 过期靠 importToken 重贴），不导出。

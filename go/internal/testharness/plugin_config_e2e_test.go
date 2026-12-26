@@ -179,8 +179,8 @@ func TestE2EPluginConfigForwardCachedUsage(t *testing.T) {
 }
 
 const pluginCfgBenefitsJS = `export const manifest = { id: "synthben", api: "^1", kind: "openai", label: "Synth Benefits", configFields: [{ key: "SYNTH_BENEFITS_BASE", label: "Benefits Base", type: "string" }] };
-export async function benefits(accountRef) {
-  const upstream = String(accountRef?.accountId ?? "");
+export async function benefits(ctx) {
+  const upstream = String(ctx.account?.id ?? "");
   const base = await host.config.get("SYNTH_BENEFITS_BASE");
   if (!base) return { upstream, ok: false, credits: 0, report: ["missing SYNTH_BENEFITS_BASE"] };
   const res = await host.http.fetch(base + "/benefits/claim", { method: "POST" });

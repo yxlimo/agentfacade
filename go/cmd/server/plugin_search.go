@@ -101,10 +101,8 @@ type pluginSearchArg struct {
 	Model          string   `json:"model"`
 }
 
-// CallWebSearch implements webaccess.PluginCaller. The first positional
-// argument is the bound host object (HostArg), matching the documented
-// webSearch.search(host, ctx) contract; legacy hooks keep the null host
-// placeholder and resolve __bindHost/global host themselves.
+// CallWebSearch implements webaccess.PluginCaller. The search request
+// rides in input; ctx carries the host-bound plugin identity.
 func (b *pluginSearchBridge) CallWebSearch(ctx context.Context, pluginID string, req webaccess.SearchRequest, timeout time.Duration) (json.RawMessage, error) {
 	domainFilter := req.DomainFilter
 	if domainFilter == nil {
@@ -120,5 +118,5 @@ func (b *pluginSearchBridge) CallWebSearch(ctx context.Context, pluginID string,
 		Objective:      req.Objective,
 		Model:          req.Model,
 	}
-	return b.host.CallMultiWithTimeout(ctx, pluginID, "", "webSearch.search", timeout, pluginrt.HostArg{}, arg)
+	return b.host.CallHookWithTimeout(ctx, pluginID, "", "webSearch.search", timeout, arg)
 }

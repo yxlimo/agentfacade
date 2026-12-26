@@ -295,8 +295,8 @@ func TestSmokeChatEntryForwardsShape(t *testing.T) {
 // secrets namespace scope.
 func TestSmokeQuotaProbeViaHostStore(t *testing.T) {
 	const pluginJS = `export const manifest = { id: "quotaprobeplug", api: "^1", label: "Quota Probe Plug" };
-export async function quotaProbe(accountRef) {
-  const acct = String(accountRef?.accountId ?? accountRef?.id ?? "");
+export async function quotaProbe(ctx) {
+  const acct = String(ctx.account?.id ?? "");
   const cred = await host.store.secrets.get("cred:provider:" + acct);
   if (!cred) return { state: "missing", message: "还没有账号密码", views: [], recoverAt: null };
   return { state: "ok", message: "ok", views: [], recoverAt: null };
@@ -310,8 +310,7 @@ export async function quotaProbe(accountRef) {
 		t.Fatalf("scan quota probe plugin: %v", err)
 	}
 	call := func() (string, string) {
-		raw, err := host.CallForAccount(context.Background(), "quotaprobeplug", "acct-1", "quotaProbe",
-			map[string]any{"accountId": "acct-1", "id": "acct-1", "platform": "synthplat"})
+		raw, err := host.CallHook(context.Background(), "quotaprobeplug", "acct-1", "quotaProbe", nil)
 		if err != nil {
 			t.Fatalf("quotaProbe call: %v", err)
 		}

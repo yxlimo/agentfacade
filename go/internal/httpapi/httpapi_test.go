@@ -681,7 +681,7 @@ func TestForwardResponsesQuotaOnlyPluginGoesDirect(t *testing.T) {
 		t.Fatal(err)
 	}
 	const pluginJS = `export const manifest = { id: "quotaplug", api: "^1", kind: "responses", label: "Quota Plug", login: "key" };
-export async function quotaProbe(accountRef) {
+export async function quotaProbe(ctx) {
   return { state: "missing", message: "no credential", views: [], recoverAt: null };
 }
 `

@@ -38,10 +38,8 @@ const webSearchValidManifest = `{
 
 func webSearchPluginSource(manifest string) string {
 	return "export const manifest = " + manifest + ";\n" +
-		"let bound = null;\n" +
-		"export function __bindHost(h) { bound = h; }\n" +
-		"export const webSearch = { async search(host, ctx) { return { results: [] }; } };\n" +
-		"export async function probe() { return { bound: !!bound }; }\n"
+		"export const webSearch = { async search(ctx, input) { return { results: [] }; } };\n" +
+		"export async function probe() { return { bound: typeof host !== \"undefined\" }; }\n"
 }
 
 func TestWebSearchManifestValidation(t *testing.T) {
@@ -197,9 +195,7 @@ func webSearchTestHost(t *testing.T, values map[string]string, allowedHosts []st
 		]
 	}`, quoteJSONStringList(allowedHosts), quoteJSONStringList(allowedHosts))
 	full := "export const manifest = " + manifest + ";\n" +
-		"let bound = null;\n" +
-		"export function __bindHost(h) { bound = h; }\n" +
-		"export const webSearch = { async search(host, ctx) { return { results: [] }; } };\n" + src
+		"export const webSearch = { async search(ctx, input) { return { results: [] }; } };\n" + src
 	dir := filepath.Join(t.TempDir(), "probe")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
@@ -246,10 +242,10 @@ func TestHostConfigGetSecretFieldReturnsNull(t *testing.T) {
 		"PROBE_BASE_URL": "https://example.com",
 	}, []string{"api.example.com"}, `
 		export async function probe() {
-			return { secret: bound.config.get("PROBE_API_KEY"), base: bound.config.get("PROBE_BASE_URL") };
+			return { secret: host.config.get("PROBE_API_KEY"), base: host.config.get("PROBE_BASE_URL") };
 		}
 	`)
-	raw, err := h.Call(context.Background(), "probe", "probe", nil)
+	raw, err := h.CallHook(context.Background(), "probe", "", "probe", nil)
 	if err != nil {
 		t.Fatalf("Call probe: %v", err)
 	}
@@ -265,10 +261,9 @@ func TestHostConfigGetSecretFieldReturnsNull(t *testing.T) {
 	}
 }
 
-// The documented webSearch.search(host, ctx) contract hands the plugin a usable
-// host object as its first argument, not null; otherwise a plugin that follows
-// the contract (without __bindHost) cannot read host.config or host.http.
-func TestCallMultiHostArgProvidesHostObject(t *testing.T) {
+// The webSearch.search(ctx, input) contract gives the plugin the global host
+// object and the search input, so a plugin can read host.config and input.query.
+func TestWebSearchSearchReadsGlobalHostAndInput(t *testing.T) {
 	source := `export const manifest = {
 		id: "probe", api: "^1",
 		allowedHosts: ["api.example.com"],
@@ -278,9 +273,9 @@ func TestCallMultiHostArgProvidesHostObject(t *testing.T) {
 		],
 	};
 	export const webSearch = {
-		async search(host, ctx) {
+		async search(ctx, input) {
 			return {
-				answer: host.config.get("PROBE_BASE_URL") + "|" + ctx.query,
+				answer: host.config.get("PROBE_BASE_URL") + "|" + input.query,
 				results: [],
 			};
 		},
@@ -303,10 +298,10 @@ func TestCallMultiHostArgProvidesHostObject(t *testing.T) {
 	if err := h.Scan(context.Background()); err != nil {
 		t.Fatalf("scan: %v", err)
 	}
-	raw, err := h.CallMultiWithTimeout(context.Background(), "probe", "", "webSearch.search", 0,
-		HostArg{}, map[string]any{"query": "hello"})
+	raw, err := h.CallHook(context.Background(), "probe", "", "webSearch.search",
+		map[string]any{"query": "hello"})
 	if err != nil {
-		t.Fatalf("CallMultiWithTimeout: %v", err)
+		t.Fatalf("webSearch.search call: %v", err)
 	}
 	var out struct {
 		Answer string `json:"answer"`
@@ -315,7 +310,7 @@ func TestCallMultiHostArgProvidesHostObject(t *testing.T) {
 		t.Fatalf("result %s: %v", raw, err)
 	}
 	if out.Answer != "https://base.example|hello" {
-		t.Fatalf("answer = %q, want host.config.get result plus ctx.query", out.Answer)
+		t.Fatalf("answer = %q, want host.config.get result plus input.query", out.Answer)
 	}
 }
 
@@ -389,7 +384,7 @@ func TestHostHTTPFetchInjectsDeclaredAuthReal(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	raw, err := h.Call(ctx, "probe", "probe", nil)
+	raw, err := h.CallHook(ctx, "probe", "", "probe", nil)
 	if err != nil {
 		t.Fatalf("Call probe: %v", err)
 	}
@@ -462,7 +457,7 @@ func TestHostHTTPFetchNoInjectionOutsideAllowedHosts(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	raw, err := h.Call(ctx, "probe", "probe", nil)
+	raw, err := h.CallHook(ctx, "probe", "", "probe", nil)
 	if err != nil {
 		t.Fatalf("Call probe: %v", err)
 	}

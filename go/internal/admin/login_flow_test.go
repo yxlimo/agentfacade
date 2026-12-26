@@ -6,7 +6,7 @@ package admin
 //     loginFlow.commit, writes the session secret, returns approved;
 //   - password flow: begin → submit/commit, pending windows close with the
 //     outcome; a plugin rejection closes pending failed with its sentence;
-//   - token/code hooks: exchangeCode/importToken dispatch through CallMulti;
+//   - token/code hooks: exchangeCode/importToken dispatch through CallHook;
 //     platforms without those hooks keep the capability refusal sentences;
 //   - platforms without a login plugin keep the no-login sentence.
 
@@ -174,7 +174,7 @@ func (s *loginFlowMemStore) get(accountID, key string) json.RawMessage {
 const synthDeviceLoginBody = `
 export const loginFlow = {
   method: "device",
-  async begin(hostArg, ctx) {
+  async begin(ctx) {
     return {
       method: "device",
       authorizationUrl: "https://verify.example/device",
@@ -184,7 +184,7 @@ export const loginFlow = {
       state: { ticket: "synth-ticket" },
     };
   },
-  async poll(hostArg, ctx, ticket) {
+  async poll(ctx, input) {
     const mode = await host.config.get("SYNTH_POLL_MODE");
     if (mode === "approved") {
       return {
@@ -202,9 +202,9 @@ export const loginFlow = {
     }
     return { state: "pending" };
   },
-  async commit(hostArg, ctx, session) {
-    const id = "session:provider:" + ctx.accountId;
-    await host.store.secrets.set(id, session, "session");
+  async commit(ctx, input) {
+    const id = "session:provider:" + ctx.account.id;
+    await host.store.secrets.set(id, input.session, "session");
     return id;
   },
 };
@@ -213,10 +213,10 @@ export const loginFlow = {
 const synthPasswordLoginBody = `
 export const loginFlow = {
   method: "password",
-  async begin(hostArg, ctx) {
+  async begin(ctx) {
     return { method: "password", message: "请输入账号密码", state: {} };
   },
-  async submit(hostArg, ctx, input) {
+  async submit(ctx, input) {
     if (!input || !input.username || !input.password) {
       throw new Error("没有配置账号密码。");
     }
@@ -226,9 +226,9 @@ export const loginFlow = {
       remember: input.extra && input.extra.remember,
     };
   },
-  async commit(hostArg, ctx, submitted) {
-    const id = "session:provider:" + ctx.accountId;
-    await host.store.secrets.set(id, submitted, "session");
+  async commit(ctx, input) {
+    const id = "session:provider:" + ctx.account.id;
+    await host.store.secrets.set(id, input.session, "session");
     return id;
   },
 };
@@ -237,22 +237,22 @@ export const loginFlow = {
 const synthTokenLoginBody = `
 export const loginFlow = {
   method: "token",
-  async begin(hostArg, ctx) {
+  async begin(ctx) {
     return { method: "token", message: "请粘贴 token", state: { ticket: "tok-begin-ticket" } };
   },
-  async commit(hostArg, ctx, session) {
-    const id = "session:provider:" + ctx.accountId;
-    await host.store.secrets.set(id, session, "session");
+  async commit(ctx, input) {
+    const id = "session:provider:" + ctx.account.id;
+    await host.store.secrets.set(id, input.session, "session");
     return id;
   },
-  async exchangeCode(hostArg, ctx, code) {
-    const id = "session:provider:" + ctx.accountId;
-    await host.store.secrets.set(id, { accessToken: "code:" + code, loginId: String(ctx.loginId ?? ""), ticket: ctx.ticket ?? null }, "session");
+  async exchangeCode(ctx, input) {
+    const id = "session:provider:" + ctx.account.id;
+    await host.store.secrets.set(id, { accessToken: "code:" + input.code, loginId: String(input.loginId ?? ""), ticket: input.ticket ?? null }, "session");
     return { ok: true, message: "凭据已更新。", credentialId: id };
   },
-  async importToken(hostArg, ctx, token) {
-    const id = "session:provider:" + ctx.accountId;
-    await host.store.secrets.set(id, { accessToken: token }, "session");
+  async importToken(ctx, input) {
+    const id = "session:provider:" + ctx.account.id;
+    await host.store.secrets.set(id, { accessToken: input.token }, "session");
     return { ok: true, message: "凭据已导入。", credentialId: id };
   },
 };
@@ -583,7 +583,7 @@ func TestExchangeCodeAndImportTokenCapabilityDispatch(t *testing.T) {
 		t.Fatalf("empty token = ok:%v msg:%q, want 缺少 token。", emptyTok.Msg.GetOk(), emptyTok.Msg.GetMessage())
 	}
 
-	// exchangeCode hook success: hook called through CallMulti, session stored.
+	// exchangeCode hook success: hook called through CallHook, session stored.
 	ex, err := svc.ExchangeLoginCode(ctx, connect.NewRequest(&adminv1.ExchangeLoginCodeRequest{
 		UpstreamId: "synth-token", AccountId: "tok-acct", Code: "AUTH-CODE-1",
 	}))

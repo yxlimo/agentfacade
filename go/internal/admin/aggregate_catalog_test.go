@@ -41,7 +41,7 @@ func (f *aggFakePlugins) HasHookPath(id, hook string) bool {
 	return hook == "catalogRefresh"
 }
 
-func (f *aggFakePlugins) CallForAccount(
+func (f *aggFakePlugins) catalogReply(
 	ctx context.Context, pluginID, accountID, hook string, args any,
 ) (json.RawMessage, error) {
 	if hook != "catalogRefresh" {
@@ -50,9 +50,9 @@ func (f *aggFakePlugins) CallForAccount(
 	return f.replies[pluginID], nil
 }
 
-func (f *aggFakePlugins) CallMulti(ctx context.Context, pluginID, accountID, hook string, args ...any) (json.RawMessage, error) {
+func (f *aggFakePlugins) CallHook(ctx context.Context, pluginID, accountID, hook string, input any) (json.RawMessage, error) {
 	f.refreshCount++
-	return f.CallForAccount(ctx, pluginID, accountID, hook, nil)
+	return f.catalogReply(ctx, pluginID, accountID, hook, input)
 }
 
 func seedAggPlatform(t *testing.T, st *store.Store, ctx context.Context, route, kind, models, acctID string, acctEnabled bool) {

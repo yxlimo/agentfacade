@@ -14,7 +14,7 @@ package admin
 //	             实现）。平台侧幂等（问两次答已领）。
 //	3. claim    各平台自己的定时活：TS 的 PlatformPeriodicJob 在 Go 插件面
 //	             是模块导出的 jobs 数组（plugins/zcode/index.js 的
-//	             jobs[{id:"claim", intervalMs, run(accountRef)}]，间隔
+//	             jobs[{id:"claim", intervalMs, run(ctx, input)}]，间隔
 //	             ZCODE_CLAIM_INTERVAL_MS=30min）。host 逐账号调 jobs.run。
 //	4. scan     余额该扫就扫；扫完按策略把 expiry_first 平台的账号钉住
 //	             （pins.ts pinNextAccount：balance-order 序的第一个）。
@@ -231,7 +231,7 @@ func (p *periodicRunner) tick(ctx context.Context) {
 
 	// 3. 各平台自己的定时活（领取半小时一次，节奏由插件 jobs 声明、
 	// 这里的 claimInterval 是同一份默认值的宿主侧闸——插件 intervalMs
-	// 不可经 CallForAccount 的 JSON 回读面取到，见 pluginJobsOf）。
+	// 不可经 CallHook 的 JSON 回读面取到，见 pluginJobsOf）。
 	if p.due("claim", p.opts.claimInterval) {
 		if err := p.claimStep(ctx); err != nil {
 			p.noteFailure("claim", err.Error())
@@ -291,11 +291,7 @@ func (p *periodicRunner) refreshStep(ctx context.Context) {
 		if !hasSession {
 			continue // nothing to swap; login faces own that
 		}
-		raw, err := caller.CallForAccount(p.svc.callCtxForRow(ctx, row), pluginID, row.ID, "refreshSession", map[string]any{
-			"accountId": row.ID,
-			"id":        row.ID,
-			"platform":  row.Platform,
-		})
+		raw, err := caller.CallHook(p.svc.callCtxForRow(ctx, row), pluginID, row.ID, "refreshSession", map[string]any{})
 		if err != nil {
 			p.noteFailure(row.ID+":refresh", err.Error())
 			continue
@@ -415,11 +411,7 @@ func (p *periodicRunner) claimStep(ctx context.Context) error {
 			if !row.Enabled || resolvePluginID(p.svc.deps.Plugins, row, p.svc.kindWordOfRow(row)) != job.pluginID {
 				continue
 			}
-			if _, err := caller.CallForAccount(p.svc.callCtxForRow(ctx, row), job.pluginID, row.ID, job.hook, map[string]any{
-				"accountId": row.ID,
-				"id":        row.ID,
-				"platform":  row.Platform,
-			}); err != nil {
+			if _, err := caller.CallHook(p.svc.callCtxForRow(ctx, row), job.pluginID, row.ID, job.hook, map[string]any{}); err != nil {
 				p.noteFailure(job.jobID+":"+row.ID, err.Error())
 				continue
 			}

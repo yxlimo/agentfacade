@@ -23,7 +23,7 @@ import (
 // host satisfies it; tests inject a fake.
 type TransformPlugins interface {
 	McpTransformPluginIDs() []string
-	CallMulti(ctx context.Context, pluginID, accountID, hook string, args ...any) (json.RawMessage, error)
+	CallHook(ctx context.Context, pluginID, accountID, hook string, input any) (json.RawMessage, error)
 }
 
 type effectiveRequest struct {
@@ -60,17 +60,18 @@ func (p *Proxy) transformPluginFor(srv store.McpServerRow) string {
 	return ""
 }
 
-func transformContextObj(serverID, accountID, method string) map[string]any {
+func transformInputObj(serverID, accountID, method string, value json.RawMessage) map[string]any {
 	return map[string]any{
 		"serverId":  serverID,
 		"accountId": accountID,
 		"method":    method,
+		"value":     value,
 	}
 }
 
 func (p *Proxy) callTransformHook(ctx context.Context, pluginID string, srv store.McpServerRow, accountID, hook, method string, value json.RawMessage) (json.RawMessage, bool) {
-	raw, err := p.Transforms.CallMulti(ctx, pluginID, accountID, hook, nil,
-		transformContextObj(srv.ID, accountID, method), value)
+	raw, err := p.Transforms.CallHook(ctx, pluginID, accountID, hook,
+		transformInputObj(srv.ID, accountID, method, value))
 	if err != nil {
 		p.logger().Warn("mcp transform hook failed",
 			"server", srv.ID, "plugin", pluginID, "account", accountID, "hook", hook, "reason", "hook_error")

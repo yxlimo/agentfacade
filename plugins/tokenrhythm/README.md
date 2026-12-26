@@ -80,8 +80,8 @@ store/config/clock；插件在真实 Go `pluginrt` / moejs 运行时里执行，
 
 ## 钩子
 
-- quotaProbe(accountRef) — TS QuotaPlugin.probe 的平移。入参收 {accountId, platform?}，
-  也收 {id}（TS ProviderRow）；apiKeyRef 不读（钱包只认会话）。
+- quotaProbe(ctx, input) — TS QuotaPlugin.probe 的平移。账号认 `ctx.account.id`，
+  平台认 `ctx.platform`；apiKeyRef 不读（钱包只认会话）。
 - loginFlow {begin, submit, commit} — TS tokenRhythmLoginFlow 平移。
   submit 只换会话不写会话；commit 才落 store 并返回 session 行键。
 

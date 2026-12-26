@@ -49,7 +49,7 @@ func (f *catalogFakePlugins) PluginStateOf(id string) (pluginrt.State, bool) {
 
 func (f *catalogFakePlugins) SetPluginEnabled(context.Context, string, bool) error { return nil }
 
-func (f *catalogFakePlugins) CallForAccount(ctx context.Context, pluginID, accountID, hook string, args any) (json.RawMessage, error) {
+func (f *catalogFakePlugins) catalogReply(ctx context.Context, pluginID, accountID, hook string, args any) (json.RawMessage, error) {
 	cc, _ := pluginrt.CallContextFromContext(ctx)
 	m, _ := args.(map[string]any)
 	f.calls = append(f.calls, catalogCall{
@@ -66,14 +66,11 @@ func (f *catalogFakePlugins) HasHookPath(id, hook string) bool {
 	return hook == "catalogRefresh"
 }
 
-func (f *catalogFakePlugins) CallMulti(ctx context.Context, pluginID, accountID, hook string, args ...any) (json.RawMessage, error) {
-	var m map[string]any
-	if len(args) > 0 {
-		m, _ = args[0].(map[string]any)
-	}
-	raw, err := f.CallForAccount(ctx, pluginID, accountID, hook, m)
-	if opts, ok := args[1].(map[string]any); ok && len(f.calls) > 0 {
-		f.calls[len(f.calls)-1].force = opts["force"] == true
+func (f *catalogFakePlugins) CallHook(ctx context.Context, pluginID, accountID, hook string, input any) (json.RawMessage, error) {
+	m, _ := input.(map[string]any)
+	raw, err := f.catalogReply(ctx, pluginID, accountID, hook, m)
+	if m != nil && len(f.calls) > 0 {
+		f.calls[len(f.calls)-1].force = m["force"] == true
 	}
 	return raw, err
 }
@@ -332,7 +329,7 @@ func TestPluginCatalogRefreshHostCacheBillingAndNoAccountCatalog(t *testing.T) {
 		}
 	}
 
-	// Refresh called catalogRefresh exactly once with an empty accountRef
+	// Refresh called catalogRefresh exactly once with no account bound
 	// and the platform row's identity; platform.models stays untouched
 	if len(fake.calls) != 1 {
 		t.Fatalf("catalogRefresh calls = %+v, want exactly 1", fake.calls)

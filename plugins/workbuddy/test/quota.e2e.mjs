@@ -82,7 +82,7 @@ for (const P of PLATFORMS) {
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
-          const health = await session.call("health", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          const health = await session.call("health", {}, platformCtx(P, ACCOUNT));
           assert.deepEqual(health.credits, { daily: 1, today: 0, total: 5, streakDays: 2, checkedIn: true });
           assert.equal(health.resources.state, "ok");
           assert.equal(health.resources.at, NOW);
@@ -128,7 +128,7 @@ for (const P of PLATFORMS) {
             Status: [],
           });
 
-          const probe = await session.call("quotaProbe", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          const probe = await session.call("quotaProbe", {}, platformCtx(P, ACCOUNT));
           assert.equal(probe.state, "ok");
           assert.equal(probe.message, "WorkBuddy 额度已取到");
           assert.equal(probe.recoverAt, null);
@@ -147,9 +147,9 @@ for (const P of PLATFORMS) {
             },
           ]);
 
-          const tested = await session.call("credential.test", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          const tested = await session.call("credential.test", {}, platformCtx(P, ACCOUNT));
           assert.deepEqual(tested, { ok: true, message: "可用，今日已签到：是" });
-          const refreshed = await session.call("credential.refresh", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          const refreshed = await session.call("credential.refresh", {}, platformCtx(P, ACCOUNT));
           assert.deepEqual(refreshed, { ok: true, message: "会话由服务定时刷新（第 1 代）", generation: 1 });
 
           const logs = logsText(await session.logs());
@@ -166,18 +166,18 @@ for (const P of PLATFORMS) {
     const upstream = await okHandler();
     try {
       await withPlugin({ nowMs: NOW, config: platformConfig(P, upstream.url) }, async (session) => {
-        const health = await session.call("health", platformCtx(P, "nobody"), { accountId: "nobody" });
+        const health = await session.call("health", {}, platformCtx(P, "nobody"));
         assert.deepEqual(health, { credits: null, resources: { state: "missing", at: NOW } });
-        const probe = await session.call("quotaProbe", platformCtx(P, "nobody"), { accountId: "nobody" });
+        const probe = await session.call("quotaProbe", {}, platformCtx(P, "nobody"));
         assert.deepEqual(probe, {
           state: "missing",
           views: [],
           recoverAt: null,
           message: "还没有登录 WorkBuddy，无法查询额度",
         });
-        const tested = await session.call("credential.test", platformCtx(P, "nobody"), { accountId: "nobody" });
+        const tested = await session.call("credential.test", {}, platformCtx(P, "nobody"));
         assert.deepEqual(tested, { ok: false, message: "无法读取签到状态" });
-        const refreshed = await session.call("credential.refresh", platformCtx(P, "nobody"), { accountId: "nobody" });
+        const refreshed = await session.call("credential.refresh", {}, platformCtx(P, "nobody"));
         assert.deepEqual(refreshed, { ok: false, message: "未登录，请在面板上登录一次", generation: 0 });
         assert.equal(upstream.requests.length, 0);
       });
@@ -196,14 +196,14 @@ for (const P of PLATFORMS) {
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
-          const probe = await session.call("quotaProbe", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          const probe = await session.call("quotaProbe", {}, platformCtx(P, ACCOUNT));
           assert.equal(probe.state, "unauthorized");
           assert.equal(probe.message, "上游拒绝了这把令牌（HTTP 401）");
           assert.deepEqual(probe.views, []);
-          const health = await session.call("health", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          const health = await session.call("health", {}, platformCtx(P, ACCOUNT));
           assert.equal(health.credits, null);
           assert.equal(health.resources.state, "unauthorized");
-          const tested = await session.call("credential.test", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          const tested = await session.call("credential.test", {}, platformCtx(P, ACCOUNT));
           assert.deepEqual(tested, { ok: false, message: "上游拒绝了这把令牌（HTTP 401）" });
           const logs = logsText(await session.logs());
           assert.ok(!logs.includes(P.accessToken));
@@ -235,7 +235,7 @@ for (const P of PLATFORMS) {
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
-          const probe = await session.call("quotaProbe", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          const probe = await session.call("quotaProbe", {}, platformCtx(P, ACCOUNT));
           assert.equal(probe.state, "no_quota");
           assert.equal(probe.message, "WorkBuddy 额度已用尽：套餐额度与加油包均为 0");
           assert.deepEqual(probe.views[0].balance, {
@@ -265,7 +265,7 @@ for (const P of PLATFORMS) {
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
-          const probe = await session.call("quotaProbe", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          const probe = await session.call("quotaProbe", {}, platformCtx(P, ACCOUNT));
           assert.equal(probe.state, "unknown");
           assert.equal(probe.message, "未能查询 WorkBuddy 额度：上游答了 HTTP 500");
         },
@@ -293,7 +293,7 @@ for (const P of PLATFORMS) {
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
-          const health = await session.call("health", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          const health = await session.call("health", {}, platformCtx(P, ACCOUNT));
           assert.equal(health.resources.state, "ok");
           assert.equal(health.resources.value.total, 1000);
           assert.deepEqual(health.resources.value.groups, [
@@ -303,7 +303,7 @@ for (const P of PLATFORMS) {
           assert.ok(entReq, "enterprise usage endpoint must be called when summary has no packages");
           assert.equal(header(entReq, "x-enterprise-id"), "ent-edu");
           assert.equal(header(entReq, "x-tenant-id"), "ent-edu");
-          const probe = await session.call("quotaProbe", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          const probe = await session.call("quotaProbe", {}, platformCtx(P, ACCOUNT));
           assert.equal(probe.state, "ok");
           assert.equal(probe.views[0].balance.total, 1000);
           assert.equal(probe.views[0].balance.used, 250);
@@ -325,7 +325,7 @@ for (const P of PLATFORMS) {
       await withPlugin(
         { nowMs: NOW, store: { secrets: { [`session:provider:${ACCOUNT}`]: seedSession(P) } }, config: platformConfig(P, upstream.url) },
         async (session) => {
-          const probe = await session.call("quotaProbe", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          const probe = await session.call("quotaProbe", {}, platformCtx(P, ACCOUNT));
           assert.equal(probe.state, "no_quota");
           assert.ok(!upstream.requests.some((r) => r.url.includes("get-enterprise-user-usage")), "personal account must not call enterprise usage");
         },
@@ -350,7 +350,7 @@ for (const P of PLATFORMS) {
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
-          const probe = await session.call("quotaProbe", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
+          const probe = await session.call("quotaProbe", {}, platformCtx(P, ACCOUNT));
           assert.equal(probe.state, "ok", `kind=${P.kind} must route to its own upstream even with a ${other.kind} session stamp`);
           assert.ok(upstream.requests.length > 0, "fake upstream of this platform must receive the requests");
           assert.equal(header(upstream.requests[0], "x-domain"), other.domain, "session stamp stays, routing base follows ctx kind");

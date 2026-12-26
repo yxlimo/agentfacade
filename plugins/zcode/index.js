@@ -107,7 +107,7 @@ export const manifest = {
 //    写进宿主快照与窗口并入由宿主做。已领记忆 claimedKeys 随结论格走（同 auto-claim.ts record）。
 //    额度 5 分钟缓存（credits.ts zcodeQuota）同理：模块内缓存，宿主调度节奏决定问频。
 // 7. 账号枚举归宿主：TS auto-claim 的 runZcodeAutoClaim 枚举名下启用的 zcode 账号行
-//    （listProviders）。插件无账号表原语：jobs[].run(accountRef) 收宿主给的单个账号，
+//    （listProviders）。插件无账号表原语：jobs[].run(ctx, input) 收宿主给的单个账号，
 //    枚举与「一个账号失败不挡别的」由宿主调度层做。开关 FACADE_ZCODE_AUTO_CLAIM 在插件面
 //    读配置 ZCODE_AUTO_CLAIM（host.config 只见本厂商分段），默认开。
 // 8. 手动领取走通用动作面：claim-manual.ts 的手动领取面与验证码配置读取
@@ -120,7 +120,7 @@ export const manifest = {
 //     改状态码），拒绝文案的抹洗与截断归宿主的 log-scrub 面。
 // 11. 200 内业务码 peek 只做整包面：非流式响应读整包认业务码（code 非 0 → 按业务码
 //     改状态码返回）；流式响应整段直通，不再逐帧 peek。
-// 12. AbortSignal.timeout 不装：fetch 的超时归宿主（call.signal 透传）；插件只按 TS 的等待秒数
+// 12. AbortSignal.timeout 不装：fetch 的超时归宿主（ctx.signal 透传）；插件只按 TS 的等待秒数
 // 13. thinking 关口径：TS deliver 的 effortOf 在「关思考」写法（thinking.type=disabled 或
 //     off/disabled/none 拼法）时返回 undefined，zcodeBody 再按模型档位表落 enabled/disabled。
 //     本插件 effortOf 平移此口径（见 effortOfReq）；模型无档位、客户端关思考 → disabled。
@@ -224,20 +224,27 @@ const quoted = (text) =>
     .join("\n");
 
 // ---------------------------------------------------------------------------
-// 宿主绑定（同 minimax 先例）：模块求值期无 host，宿主分发时经 __bindHost 或全局 host 注入。
 // ---------------------------------------------------------------------------
-let boundHost = null;
-export function __bindHost(host) {
-  boundHost = host;
-}
+// 宿主绑定：host 是宿主安装的全局原语对象，钩子调用期直接读 globalThis.host。
+// ---------------------------------------------------------------------------
 function currentHost() {
-  if (boundHost) return boundHost;
   const g = globalThis.host;
   return g && typeof g === "object" ? g : null;
 }
-function resolveHostArg(arg) {
-  if (arg && typeof arg === "object" && arg.http && typeof arg.http.fetch === "function") return arg;
-  return currentHost();
+
+function acctOfCtx(ctx, input) {
+  const accountId = String(ctx?.account?.id ?? input?.accountId ?? "");
+  const platformId = String(ctx?.platform?.platformId ?? input?.platform ?? "");
+  return {
+    accountId,
+    id: accountId,
+    platform: platformId,
+    upstreamId: platformId,
+    kind: ctx?.platform?.kind ?? input?.kind ?? "",
+    baseUrl: ctx?.platform?.baseUrl ?? input?.baseUrl ?? "",
+    label: ctx?.platform?.label ?? input?.label ?? "",
+    region: input?.region,
+  };
 }
 function nowOf(host) {
   const v = host?.now?.();
@@ -1130,11 +1137,6 @@ function businessEvents(failure) {
 // ---------------------------------------------------------------------------
 // deliver.ts 组 Anthropic 目标面：model 转小写发上游（对外 id 不变）、stream 透传、
 // max_tokens（非 anthropic 客户端且没给时用目录默认值；anthropic 直通不查目录）。
-function accountIdOfReq(req) {
-  return String(
-    req?.accountId ?? req?.account?.id ?? req?.accountRef?.id ?? req?.accountRef?.accountId ?? "zcode",
-  );
-}
 // 上游 session id 的确定性派生（偏离条2）：已对形状原样；裸 hex 补前缀；其余 sha256 或随机。
 async function upstreamSessionIdOf(host, clientSessionId) {
   const client = String(clientSessionId ?? "").trim();
@@ -1165,14 +1167,14 @@ const sessionMapCache = new Map();
 
 
 // handle(ctx, call)：新宿主契约请求入口（ctx 在前、call 在后）。
-// ctx: {platform, account}；call: {modelId, dialect, body, signal}，body 为宿主已转好的
+// ctx: {pluginId, platform, account, signal}；call: {modelId, dialect, body}，body 为宿主已转好的
 // Anthropic 方言整包（call.modelId 与 call.body.model 同）。行为：组体（model 转小写、
 // stream 透传、max_tokens 目录默认）→ 读会话令牌 → fetch 发上游 → 标准 Response 交回宿主
 // （宿主按 manifest 声明的 dialect 译回客户端方言）。401 抛错（JWT 无刷新通道，只能重登）；
 // 非流式整包面保留业务码 peek 与答复重写（rewriteAnswerBody）；流式响应整段直通。
 export async function handle(ctx, call) {
   const host = currentHost();
-  const accountId = accountIdOfReq({ account: ctx?.account, accountRef: ctx?.account });
+  const accountId = String(ctx?.account?.id ?? "zcode");
   const session = await loadSession(host, accountId);
   if (!session) throw new ZcodeError(loginHintText(accountId), "auth", 401);
   if (typeof fetch !== "function") throw new ZcodeError("宿主未提供 fetch，无法转发", "config", 500);
@@ -1198,7 +1200,7 @@ export async function handle(ctx, call) {
   const headers = await modelHeaders(host, session, sessionId);
   headers.accept = streaming ? "text/event-stream" : "application/json";
   const url = await messagesUrlOf(host);
-  const res = await fetch(url, { method: "POST", headers, body: JSON.stringify(finalBody), signal: call?.signal });
+  const res = await fetch(url, { method: "POST", headers, body: JSON.stringify(finalBody), signal: ctx?.signal });
   if (res.status === 401) {
     const text = await readBodyText(res);
     host.log?.warn?.(`[zcode] 上游 401 model=${body.model}：${text.slice(0, 500)}`);
@@ -1235,10 +1237,10 @@ export async function handle(ctx, call) {
 // ---------------------------------------------------------------------------
 // 模型目录（无状态 catalogRefresh：每次按该账号额度桶权益集过滤，不落模块缓存）
 // ---------------------------------------------------------------------------
-export async function catalogRefresh(accountRef, opts) {
+export async function catalogRefresh(ctx, input) {
   const host = currentHost();
-  void opts;
-  const accountId = String(accountRef?.accountId ?? accountRef?.id ?? "zcode");
+  void input;
+  const accountId = String(ctx?.account?.id ?? "zcode");
   let caps = [];
   if (host) {
     const quota = await fetchQuota(host, accountId);
@@ -1406,9 +1408,9 @@ function zcodeClaimNoteOf(claim) {
 // quotaProbe 钩子（TS kind.ts zcodeQuotas/outOfCredits/recoverAt 的平移，统一形状 §3.1）。
 // health 退役：老 health 导出删除，额度面走 quotaProbe。
 // health 钩子（TS health.ts 的平移）：一轮两格——quota 结论 + claim 结论。
-export async function health(accountRef) {
+export async function health(ctx, input) {
   const host = currentHost();
-  const accountId = String(accountRef?.accountId ?? accountRef?.id ?? "zcode");
+  const accountId = String(ctx?.account?.id ?? input?.accountId ?? "zcode");
   const missingCell = () => ({ quota: vendorMissing(host ?? { now: () => Date.now() }), claim: null });
   if (!host) return missingCell();
   try {
@@ -1423,9 +1425,9 @@ export async function health(accountRef) {
   }
 }
 
-export async function quotaProbe(accountRef) {
+export async function quotaProbe(ctx, input) {
   const host = currentHost();
-  const accountId = String(accountRef?.accountId ?? accountRef?.id ?? "zcode");
+  const accountId = String(ctx?.account?.id ?? input?.accountId ?? "zcode");
   if (!host) return makeProbe("unknown", "宿主未绑定 host，无法查询 ZCode 额度");
   try {
     const quota = await quotaOnce(host, accountId);
@@ -1474,10 +1476,10 @@ export async function quotaProbe(accountRef) {
 
 // credential 钩子（TS credential.ts 的平移：JWT 无刷新通道，refresh 只如实报）。
 export const credential = {
-  async test(accountRef) {
+  async test(ctx, input) {
     const host = currentHost();
     if (!host) throw new ZcodeError("宿主未绑定 host，无法读取会话", "config", 500);
-    const accountId = String(accountRef?.accountId ?? accountRef?.id ?? "zcode");
+    const accountId = String(ctx?.account?.id ?? input?.accountId ?? "zcode");
     const raw = await storeGet(host, sessionKey(accountId));
     const session = hasToken(raw) ? raw : null;
     const state = sessionStatusOf(host, session).status;
@@ -1855,12 +1857,12 @@ export const jobs = [
   {
     id: "claim",
     intervalMs: CLAIM_INTERVAL_MS,
-    async run(accountRef) {
+    async run(ctx, input) {
       const host = currentHost();
       if (!host) return;
       const enabled = await cfgFlag(host, "ZCODE_AUTO_CLAIM", true);
       if (!enabled) return;
-      const accountId = String(accountRef?.accountId ?? accountRef?.id ?? "zcode");
+      const accountId = String(ctx?.account?.id ?? input?.accountId ?? "zcode");
       try {
         await claimOnce(host, accountId);
       } catch (e) {
@@ -1872,20 +1874,16 @@ export const jobs = [
 
 // 宿主周期任务按 dotted hook "jobs.run" 分发（admin/periodic.go）；数组本身没有 run 成员，
 // 这里挂一个委托到 jobs[0].run 的自身属性，让 jobs.run 与 jobs[0].run 都能到达。
-jobs.run = async function runClaimJob(accountRef) {
-  return jobs[0].run(accountRef);
+jobs.run = async function runClaimJob(ctx, input) {
+  return jobs[0].run(ctx, input);
 };
 
 // ---------------------------------------------------------------------------
 // 手动领取（claim-manual.ts 平移；导出给宿主接线，偏离条8）
 // ---------------------------------------------------------------------------
-async function fetchCaptchaConfig(hostArg, accountRef) {
-  const host = resolveHostArg(hostArg);
+async function fetchCaptchaConfig(host, accountIdArg) {
   if (!host) return { state: "missing", at: Date.now() };
-  const ref = accountRef && typeof accountRef === "object" ? accountRef : hostArg && typeof hostArg === "object" ? hostArg : {};
-  const accountId = String(
-    (typeof accountRef === "string" ? accountRef : "") || ref.accountId || ref.id || "zcode",
-  );
+  const accountId = String(accountIdArg ?? "zcode");
   const session = await loadSession(host, accountId);
   if (!session) return { state: "missing", at: nowOf(host) };
   const base = await baseOf(host);
@@ -2069,9 +2067,9 @@ const CLAIM_OUTCOMES = ["claimed", "already", "captcha_rejected", "no_offer", "f
 // plus the captcha parameters the panel needs to run one verification.
 // Offer entries carry the claimed flag from the gateway's own claim memory
 // so the panel can disable already-claimed offers without asking twice.
-async function claimStatusAction(hostArg, ctx) {
-  const host = resolveHostArg(hostArg);
-  const accountId = String(ctx?.accountId ?? ctx?.id ?? "zcode");
+async function claimStatusAction(ctx, input) {
+  const host = currentHost();
+  const accountId = String(ctx?.account?.id ?? input?.accountId ?? "zcode");
   const emptyCaptcha = {
     provider: "aliyun-traceless",
     params: { scriptUrl: "", sceneId: "", prefix: "", region: "", language: "cn" },
@@ -2080,7 +2078,7 @@ async function claimStatusAction(hostArg, ctx) {
     return { ok: false, message: "宿主不可用", claimable: false, offers: [], captcha: emptyCaptcha };
   }
   let captcha = emptyCaptcha;
-  const cfg = await fetchCaptchaConfig(host, { accountId });
+  const cfg = await fetchCaptchaConfig(host, accountId);
   if (cfg.state === "ok" && cfg.config?.present) {
     captcha = {
       provider: "aliyun-traceless",
@@ -2121,9 +2119,9 @@ async function claimStatusAction(hostArg, ctx) {
 // challenge:{provider,token,region}}. The return shape is the
 // panel contract: outcome is one of the six words, title names the plan,
 // effectiveAtMs is unix millis or null, upstreamMessage is upstream's own.
-async function claimManualAction(hostArg, ctx, input) {
-  const host = resolveHostArg(hostArg);
-  const accountId = String(ctx?.accountId ?? ctx?.id ?? "zcode");
+async function claimManualAction(ctx, input) {
+  const host = currentHost();
+  const accountId = String(ctx?.account?.id ?? "zcode");
   const offer = input?.offer && typeof input.offer === "object" ? input.offer : {};
   const challenge = input?.challenge && typeof input.challenge === "object" ? input.challenge : {};
   const answer = await claimManualWithHost(host, accountId, {
@@ -2243,11 +2241,11 @@ export const loginFlow = {
   label: "zcode",
   timeoutMs: POLL_TIMEOUT_MS,
   pollIntervalMs: POLL_INTERVAL_MS,
-  async begin(hostArg, ctx) {
-    const host = resolveHostArg(hostArg);
+  async begin(ctx, input) {
+    const host = currentHost();
     if (typeof fetch !== "function") throw new ZcodeError("宿主未提供 fetch，无法发起浏览器登录", "config", 500);
     const platform = await cfgString(host, "ZCODE_PROVIDER", DEFAULT_PROVIDER);
-    const accountId = String(ctx?.accountId ?? ctx?.id ?? "zcode");
+    const accountId = String(ctx?.account?.id ?? "zcode");
     const login = await beginLogin(host, platform);
     return {
       method: "browser",
@@ -2258,22 +2256,24 @@ export const loginFlow = {
       state: { login },
     };
   },
-  async poll(hostArg, ctx, ticket) {
-    const host = resolveHostArg(hostArg);
+  async poll(ctx, input) {
+    const host = currentHost();
     if (typeof fetch !== "function") throw new ZcodeError("宿主未提供 fetch，无法轮询浏览器登录", "config", 500);
+    const ticket = input?.ticket;
     const login = ticket?.state?.login;
     if (!login || typeof login !== "object") throw new ZcodeError("登录票据里没有登录状态", "config", 500);
-    const accountId = String(ctx?.accountId ?? ctx?.id ?? "zcode");
+    const accountId = String(ctx?.account?.id ?? "zcode");
     const r = await pollLoginOnce(host, login, accountId);
     if (r.state === "approved") return { state: "approved", session: r.session };
     if (r.state === "failed") return { state: "failed", message: r.message ?? "登录未成功。" };
     if (r.state === "expired") return { state: "expired", message: r.message ?? "登录窗口过期了。" };
     return { state: "pending" };
   },
-  async commit(hostArg, ctx, session) {
-    const host = resolveHostArg(hostArg);
+  async commit(ctx, input) {
+    const host = currentHost();
     if (!host?.store?.secrets?.set) throw new ZcodeError("宿主未提供 host.store，无法保存会话", "config", 500);
-    const accountId = String(ctx?.accountId ?? ctx?.id ?? "zcode");
+    const accountId = String(ctx?.account?.id ?? "zcode");
+    const session = input?.session;
     await storeSet(host, sessionKey(accountId), session);
     return sessionKey(accountId);
   },

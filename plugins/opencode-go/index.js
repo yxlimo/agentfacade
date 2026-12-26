@@ -193,26 +193,28 @@ function describeThrow(error) {
 }
 
 // ---------------------------------------------------------------------------
-// 宿主绑定（同 minimax/tokenrhythm 先例）：模块求值期无 host，宿主分发时经
-// __bindHost 或全局 host 注入。loginFlow 三步在 TS 侧带宿主富对象 ctx；本插件
-// 各步允许首参直接给 host（既有四家形状），也允许只给纯数据 ctx（host 已绑定）。
+// ---------------------------------------------------------------------------
+// 宿主绑定：host 是宿主安装的全局原语对象，钩子调用期直接读 globalThis.host。
 // ---------------------------------------------------------------------------
 
-let boundHost = null;
-
-export function __bindHost(host) {
-  boundHost = host;
-}
-
 function currentHost() {
-  if (boundHost) return boundHost;
   const g = globalThis.host;
   return g && typeof g === "object" ? g : null;
 }
 
-function resolveHostArg(arg) {
-  if (arg && typeof arg === "object" && arg.http && typeof arg.http.fetch === "function") return arg;
-  return currentHost();
+function acctOfCtx(ctx, input) {
+  const accountId = String(ctx?.account?.id ?? input?.accountId ?? "");
+  const platformId = String(ctx?.platform?.platformId ?? input?.platform ?? "");
+  return {
+    accountId,
+    id: accountId,
+    platform: platformId,
+    upstreamId: platformId,
+    kind: ctx?.platform?.kind ?? input?.kind ?? "",
+    baseUrl: ctx?.platform?.baseUrl ?? input?.baseUrl ?? "",
+    label: ctx?.platform?.label ?? input?.label ?? "",
+    region: input?.region,
+  };
 }
 
 function nowOf(host) {
@@ -419,8 +421,8 @@ export const loginFlow = {
   // pollIntervalMs=5000，服务端回 interval 时 poll 的票据 interval 优先）。
   timeoutMs: DEFAULT_EXPIRES_IN_SEC * 1000,
   pollIntervalMs: DEFAULT_POLL_INTERVAL_MS,
-  async begin(hostArg, _ctx) {
-    const host = resolveHostArg(hostArg);
+  async begin(ctx, input) {
+    const host = currentHost();
     if (typeof fetch !== "function") throw new Error("宿主未提供 fetch，无法发起设备登录");
     const auth = await startDeviceAuthorization(host);
     return {
@@ -433,9 +435,10 @@ export const loginFlow = {
       state: { auth },
     };
   },
-  async poll(hostArg, _ctx, ticket) {
-    const host = resolveHostArg(hostArg);
+  async poll(ctx, input) {
+    const host = currentHost();
     if (typeof fetch !== "function") throw new Error("宿主未提供 fetch，无法轮询设备登录");
+    const ticket = input?.ticket;
     const auth = ticket?.state?.auth;
     if (!auth || typeof auth !== "object") throw new Error("登录票据里没有 device 授权状态");
     const r = await pollDeviceTokenOnce(host, auth);
@@ -447,10 +450,11 @@ export const loginFlow = {
     if (r.state === "slow_down") return { state: "pending", message: "服务端要求放慢轮询节奏，稍后再试。" };
     return { state: "pending" };
   },
-  async commit(hostArg, ctx, session) {
-    const host = resolveHostArg(hostArg);
+  async commit(ctx, input) {
+    const host = currentHost();
     if (!host?.store?.secrets?.set) throw new Error("宿主未提供 host.store，无法保存会话");
-    const accountId = String(ctx?.accountId ?? ctx?.id ?? "opencode-go");
+    const accountId = String(ctx?.account?.id ?? "opencode-go");
+    const session = input?.session;
     await saveSession(host, session, accountId);
     // TS commit 回 providerSecretId(accountId)（无后缀即 session 行键，minimax 同形状）。
     return sessionKey(accountId);
@@ -521,12 +525,13 @@ function meterWindows(meters) {
   return windows;
 }
 
-// 探测一次。入参收 {accountId, platform?}，也收 {id}（TS ProviderRow）；
-// upstreamId 供 views 分组（tokenrhythm 先例同形）。
-export async function quotaProbe(accountRef) {
+// 探测一次。账号身份走 ctx.account.id，平台走 ctx.platform；upstreamId
+// 供 views 分组（tokenrhythm 先例同形）。
+export async function quotaProbe(ctx, input) {
   const host = currentHost();
-  const accountId = String(accountRef?.accountId ?? accountRef?.id ?? "");
-  const upstreamId = String(accountRef?.platform ?? accountRef?.upstreamId ?? accountId);
+  const acct = acctOfCtx(ctx, input);
+  const accountId = String(acct?.accountId ?? acct?.id ?? "");
+  const upstreamId = String(acct?.platform ?? acct?.upstreamId ?? accountId);
   if (!host) {
     return makeProbe("unknown", "宿主未绑定 host，无法查询 OpenCode Go 额度");
   }

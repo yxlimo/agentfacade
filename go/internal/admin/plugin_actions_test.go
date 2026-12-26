@@ -20,10 +20,10 @@ import (
 
 const synthActionsBody = `
 export const actions = {
-  async echo(host, ctx, input) {
-    return { ok: true, echo: input, accountId: ctx.accountId, platform: ctx.platform, kind: ctx.kind, baseUrl: ctx.baseUrl };
+  async echo(ctx, input) {
+    return { ok: true, echo: input, accountId: ctx.account?.id ?? "", platform: ctx.platform?.platformId ?? "", kind: ctx.platform?.kind ?? "", baseUrl: ctx.platform?.baseUrl ?? "" };
   },
-  async boom(host, ctx, input) {
+  async boom(ctx, input) {
     throw new Error("cookie=synth-secret-1234 blew up");
   },
 };
@@ -211,13 +211,13 @@ func TestPluginProjectionCarriesActionsAndCapability(t *testing.T) {
 const synthNoRememberBody = `
 export const loginFlow = {
   method: "password",
-  async begin(hostArg, ctx) {
+  async begin(ctx) {
     return { method: "password", message: "请输入账号密码", rememberPassword: false, state: {} };
   },
-  async submit(hostArg, ctx, input) { return { session: {} }; },
-  async commit(hostArg, ctx, submitted) {
-    const id = "session:provider:" + ctx.accountId;
-    await host.store.secrets.set(id, submitted, "session");
+  async submit(ctx, input) { return { session: {} }; },
+  async commit(ctx, input) {
+    const id = "session:provider:" + ctx.account.id;
+    await host.store.secrets.set(id, input.session, "session");
     return id;
   },
 };

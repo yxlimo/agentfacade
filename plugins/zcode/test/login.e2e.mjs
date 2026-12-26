@@ -33,11 +33,7 @@ test("loginFlow.begin：浏览器登录 init 请求形状与票据", async () =>
     await withPlugin(
       { config: { ZCODE_BASE_URL: upstream.url }, nowMs: NOW },
       async (session) => {
-        const ticket = await session.callMulti(
-          "loginFlow.begin",
-          [null, { accountId: ACCOUNT }],
-          { accountId: ACCOUNT },
-        );
+        const ticket = await session.call("loginFlow.begin", {}, { accountId: ACCOUNT });
         assert.equal(ticket.method, "browser");
         assert.equal(ticket.authorizationUrl, "https://zcode.z.ai/login?flow=1");
         assert.equal(ticket.userCode, "");
@@ -95,11 +91,7 @@ test("loginFlow.begin：init 失败给出 HTTP 状态与原文摘要", async () 
       async (session) => {
         await assert.rejects(
           () =>
-            session.callMulti(
-              "loginFlow.begin",
-              [null, { accountId: ACCOUNT }],
-              { accountId: ACCOUNT },
-            ),
+            session.call("loginFlow.begin", {}, { accountId: ACCOUNT }),
           /ZCode 登录发起失败（HTTP 500）/,
         );
       },
@@ -138,25 +130,13 @@ test("loginFlow.poll pending → approved，commit 才落库", async () => {
     await withPlugin(
       { config: { ZCODE_BASE_URL: upstream.url }, nowMs: NOW },
       async (session) => {
-        const ticket = await session.callMulti(
-          "loginFlow.begin",
-          [null, { accountId: ACCOUNT }],
-          { accountId: ACCOUNT },
-        );
+        const ticket = await session.call("loginFlow.begin", {}, { accountId: ACCOUNT });
 
-        const pending = await session.callMulti(
-          "loginFlow.poll",
-          [null, { accountId: ACCOUNT }, ticket],
-          { accountId: ACCOUNT },
-        );
+        const pending = await session.call("loginFlow.poll", { ticket: ticket }, { accountId: ACCOUNT });
         assert.equal(pending.state, "pending");
         assert.equal(await session.storeSecretsGet(SESSION_KEY), null);
 
-        const approved = await session.callMulti(
-          "loginFlow.poll",
-          [null, { accountId: ACCOUNT }, ticket],
-          { accountId: ACCOUNT },
-        );
+        const approved = await session.call("loginFlow.poll", { ticket: ticket }, { accountId: ACCOUNT });
         assert.equal(approved.state, "approved");
         const s = approved.session;
         assert.equal(s.token, "zc-token-fake");
@@ -185,11 +165,7 @@ test("loginFlow.poll pending → approved，commit 才落库", async () => {
           assert.equal(r.headers["x-request-id"], undefined);
         }
 
-        const key = await session.callMulti(
-          "loginFlow.commit",
-          [null, { accountId: ACCOUNT }, s],
-          { accountId: ACCOUNT },
-        );
+        const key = await session.call("loginFlow.commit", { session: s }, { accountId: ACCOUNT });
         assert.equal(key, SESSION_KEY);
         const saved = await session.storeSecretsGet(SESSION_KEY);
         assert.equal(saved.token, "zc-token-fake");
@@ -215,17 +191,9 @@ test("loginFlow.poll：failed / expired / ready 缺 token", async () => {
     await withPlugin(
       { config: { ZCODE_BASE_URL: upstream.url }, nowMs: NOW },
       async (session) => {
-        const ticket = await session.callMulti(
-          "loginFlow.begin",
-          [null, { accountId: ACCOUNT }],
-          { accountId: ACCOUNT },
-        );
+        const ticket = await session.call("loginFlow.begin", {}, { accountId: ACCOUNT });
         const poll = () =>
-          session.callMulti(
-            "loginFlow.poll",
-            [null, { accountId: ACCOUNT }, ticket],
-            { accountId: ACCOUNT },
-          );
+          session.call("loginFlow.poll", { ticket: ticket }, { accountId: ACCOUNT });
 
         next = { code: 0, data: { status: "failed" }, msg: "登录被拒绝" };
         const failed = await poll();
@@ -277,16 +245,8 @@ test("loginFlow：同一账号两次登录 deviceId 稳定，init/poll 符合参
       { config: { ZCODE_BASE_URL: upstream.url }, nowMs: NOW },
       async (session) => {
         const loginOnce = async () => {
-          const ticket = await session.callMulti(
-            "loginFlow.begin",
-            [null, { accountId: ACCOUNT }],
-            { accountId: ACCOUNT },
-          );
-          return session.callMulti(
-            "loginFlow.poll",
-            [null, { accountId: ACCOUNT }, ticket],
-            { accountId: ACCOUNT },
-          );
+          const ticket = await session.call("loginFlow.begin", {}, { accountId: ACCOUNT });
+          return session.call("loginFlow.poll", { ticket: ticket }, { accountId: ACCOUNT });
         };
 
         const first = await loginOnce();

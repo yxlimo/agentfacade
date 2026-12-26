@@ -20,35 +20,35 @@ import (
 // through a real pluginrt host and a synthetic plugin (no real upstream).
 
 const synthLifecycleBody = `
-function pinfo() {
-  try { return host?.platform?.() ?? null; } catch { return null; }
+function pinfo(ctx) {
+  try { return ctx?.platform ?? null; } catch { return null; }
 }
 export const startup = {
-  async ensure(accountRef) {
-    await host.store.account.set("observed:ensure:" + accountRef.accountId, {
-      accountId: accountRef.accountId, id: accountRef.id, platform: pinfo()
+  async ensure(ctx) {
+    await host.store.account.set("observed:ensure:" + ctx.account.id, {
+      accountId: ctx.account.id, id: ctx.account.id, platform: pinfo(ctx)
     });
     const mode = await host.config.get("SYNTH_ENSURE_MODE");
     if (mode === "fail") throw new Error("ensure boom");
     return "present";
   },
-  async describe(accountRef) {
-    await host.store.account.set("observed:describe:" + accountRef.accountId, { accountId: accountRef.accountId, id: accountRef.id });
+  async describe(ctx) {
+    await host.store.account.set("observed:describe:" + ctx.account.id, { accountId: ctx.account.id, id: ctx.account.id });
     const mode = await host.config.get("SYNTH_DESCRIBE_MODE");
     if (mode === "fail") throw new Error("describe boom");
     return "expires in 30 min";
   },
-  async afterLogin(accountRef) {
-    await host.store.account.set("observed:afterLogin:" + accountRef.accountId, {
-      accountId: accountRef.accountId, id: accountRef.id, platform: pinfo()
+  async afterLogin(ctx) {
+    await host.store.account.set("observed:afterLogin:" + ctx.account.id, {
+      accountId: ctx.account.id, id: ctx.account.id, platform: pinfo(ctx)
     });
   },
 };
-export async function catalogRefresh(accountRef, opts) {
-  const acct = accountRef && typeof accountRef.accountId === "string" ? accountRef.accountId : "";
+export async function catalogRefresh(ctx, input) {
+  const acct = ctx.account && typeof ctx.account.id === "string" ? ctx.account.id : "";
   await host.store.account.set("observed:refresh:" + acct, {
-    accountId: acct, id: accountRef && accountRef.id,
-    force: !!(opts && opts.force === true), platform: pinfo()
+    accountId: acct, id: ctx.account && ctx.account.id,
+    force: !!(input && input.force === true), platform: pinfo(ctx)
   });
   const failAccount = await host.config.get("SYNTH_REFRESH_FAIL");
   if (failAccount && failAccount === acct) throw new Error("refresh boom");
@@ -62,39 +62,39 @@ export async function catalogRefresh(accountRef, opts) {
     { id: "shared-model", displayName: "Shared", maxOutputTokens: 16384, reasoning: false, credits: 0.25 }
   ];
 }
-export async function models(accountRef) {
-  const acct = accountRef && typeof accountRef.accountId === "string" ? accountRef.accountId : "";
+export async function models(ctx) {
+  const acct = ctx.account && typeof ctx.account.id === "string" ? ctx.account.id : "";
   await host.store.account.set("observed:models:" + acct, { accountId: acct });
   return [{ id: "stale-from-models", displayName: "Stale" }];
 }
 export const loginFlow = {
   method: "password",
-  async begin(hostArg, ctx) {
+  async begin(ctx) {
     return { method: "device", authorizationUrl: "https://verify.example/device",
       userCode: "SYNTH-CODE", expiresAtMs: host.now() + 300000, message: "等待授权",
       state: { ticket: "synth-ticket" } };
   },
-  async poll(hostArg, ctx) {
+  async poll(ctx) {
     const mode = await host.config.get("SYNTH_POLL_MODE");
     if (mode === "fail") throw new Error("poll boom");
     return { state: "approved", session: { accessToken: "synth-access-token" } };
   },
-  async commit(hostArg, ctx, session) {
-    const id = "session:provider:" + ctx.accountId;
-    await host.store.secrets.set(id, session, "session");
+  async commit(ctx, input) {
+    const id = "session:provider:" + ctx.account.id;
+    await host.store.secrets.set(id, input.session, "session");
     return id;
   },
-  async submit(hostArg, ctx, input) {
+  async submit(ctx, input) {
     return { accessToken: "pw-token", username: input.username };
   },
-  async exchangeCode(hostArg, ctx, code) {
-    const id = "session:provider:" + ctx.accountId;
-    await host.store.secrets.set(id, { accessToken: "code:" + code }, "session");
+  async exchangeCode(ctx, input) {
+    const id = "session:provider:" + ctx.account.id;
+    await host.store.secrets.set(id, { accessToken: "code:" + input.code }, "session");
     return { ok: true, message: "凭据已更新。", credentialId: id };
   },
-  async importToken(hostArg, ctx, token) {
-    const id = "session:provider:" + ctx.accountId;
-    await host.store.secrets.set(id, { accessToken: token }, "session");
+  async importToken(ctx, input) {
+    const id = "session:provider:" + ctx.account.id;
+    await host.store.secrets.set(id, { accessToken: input.token }, "session");
     return { ok: true, message: "凭据已导入。", credentialId: id };
   },
 };
@@ -102,20 +102,20 @@ export const loginFlow = {
 
 const synthLifecycleNoHookBody = `
 export const startup = {
-  async ensure(accountRef) {
-    await host.store.account.set("observed:ensure:" + accountRef.accountId, true);
+  async ensure(ctx) {
+    await host.store.account.set("observed:ensure:" + ctx.account.id, true);
     return "present";
   },
 };
 export const loginFlow = {
   method: "password",
-  async begin(hostArg, ctx) {
+  async begin(ctx) {
     return { method: "device", authorizationUrl: "https://verify.example/device",
       userCode: "SYNTH-CODE", expiresAtMs: host.now() + 300000, message: "等待授权",
       state: { ticket: "synth-ticket" } };
   },
-  async submit(hostArg, ctx, input) { return { accessToken: "pw-token" }; },
-  async commit(hostArg, ctx, submitted) { return "session:provider:" + ctx.accountId; },
+  async submit(ctx, input) { return { accessToken: "pw-token" }; },
+  async commit(ctx, input) { return "session:provider:" + ctx.account.id; },
 };
 `
 
@@ -277,7 +277,7 @@ func TestPluginStartupBindsPlatformAndHostRefreshFillsCatalog(t *testing.T) {
 		t.Fatal("startup.ensure was not called for the enabled account")
 	}
 	if ens.AccountID != "lc-acct-1" || ens.ID != "lc-acct-1" {
-		t.Fatalf("startup.ensure accountRef = %+v, want accountId/id lc-acct-1", ens)
+		t.Fatalf("startup.ensure ctx = %+v, want accountId/id lc-acct-1", ens)
 	}
 	wantPlatform := &observedLoginPlatform{
 		PlatformID: "synth-lc", Kind: "synthlc", Label: "Synth Lifecycle synth-lc",
@@ -286,7 +286,7 @@ func TestPluginStartupBindsPlatformAndHostRefreshFillsCatalog(t *testing.T) {
 	if ens.Platform == nil || ens.Platform.PlatformID != wantPlatform.PlatformID ||
 		ens.Platform.Kind != wantPlatform.Kind || ens.Platform.Label != wantPlatform.Label ||
 		ens.Platform.BaseURL != wantPlatform.BaseURL || !containsString(ens.Platform.AllowedHosts, "synth-lc.example") {
-		t.Fatalf("startup.ensure host.platform() = %+v, want %+v", ens.Platform, wantPlatform)
+		t.Fatalf("startup.ensure ctx.platform = %+v, want %+v", ens.Platform, wantPlatform)
 	}
 	if lifecycleObservedHook(t, hostStore, "describe", "lc-acct-1") == nil {
 		t.Fatal("startup.describe was not called after ensure")
@@ -450,10 +450,10 @@ func TestAfterLoginDispatchedOnAllSuccessfulLoginPaths(t *testing.T) {
 
 			got := lifecycleObservedHook(t, hostStore, "refresh", "lc-login")
 			if got == nil || got.AccountID != "lc-login" || got.ID != "lc-login" || !got.Force {
-				t.Fatalf("catalogRefresh observation = %+v, want accountRef lc-login and force=true", got)
+				t.Fatalf("catalogRefresh observation = %+v, want account lc-login and force=true", got)
 			}
 			if got.Platform == nil || got.Platform.PlatformID != "synth-lc" {
-				t.Fatalf("catalogRefresh host.platform() = %+v, want platform synth-lc", got.Platform)
+				t.Fatalf("catalogRefresh ctx.platform = %+v, want platform synth-lc", got.Platform)
 			}
 			if lifecycleObservedHook(t, hostStore, "afterLogin", "lc-login") == nil {
 				t.Fatal("startup.afterLogin was not dispatched for non-catalog duties")
@@ -551,10 +551,10 @@ func TestRefreshPlatformModelsPluginBranch(t *testing.T) {
 	for _, id := range []string{"lc-a", "lc-b"} {
 		got := lifecycleObservedHook(t, hostStore, "refresh", id)
 		if got == nil || got.AccountID != id || got.ID != id || !got.Force {
-			t.Fatalf("catalogRefresh(%s) = %+v, want accountRef and force=true", id, got)
+			t.Fatalf("catalogRefresh(%s) = %+v, want account and force=true", id, got)
 		}
 		if got.Platform == nil || got.Platform.PlatformID != "synth-lc" {
-			t.Fatalf("catalogRefresh(%s) host.platform() = %+v", id, got.Platform)
+			t.Fatalf("catalogRefresh(%s) ctx.platform = %+v", id, got.Platform)
 		}
 	}
 	if lifecycleObservedHook(t, hostStore, "refresh", "lc-off") != nil {
@@ -622,7 +622,7 @@ func TestRefreshPlatformModelsPluginNoAccountsNoHook(t *testing.T) {
 	}
 	got := lifecycleObservedHook(t, hostStore, "refresh", "")
 	if got == nil || !got.Force || got.Platform == nil || got.Platform.PlatformID != "synth-lc" {
-		t.Fatalf("no-account catalogRefresh observation = %+v, want empty accountRef with force=true", got)
+		t.Fatalf("no-account catalogRefresh observation = %+v, want empty account with force=true", got)
 	}
 	if lifecycleObservedHook(t, hostStore, "models", "") != nil {
 		t.Fatal("models() hook called on the no-account static hook path")

@@ -62,7 +62,7 @@ func (f *fakePeriodicPlugins) SetPluginEnabled(ctx context.Context, id string, e
 }
 func (f *fakePeriodicPlugins) HasHook(pluginID, hook string) bool { return true }
 
-func (f *fakePeriodicPlugins) CallForAccount(
+func (f *fakePeriodicPlugins) CallHook(
 	ctx context.Context, pluginID, accountID, hook string, args any,
 ) (json.RawMessage, error) {
 	f.counts[hook]++
@@ -269,7 +269,7 @@ func (f *multiKindJobPlugins) SetPluginEnabled(context.Context, string, bool) er
 func (f *multiKindJobPlugins) HasHook(pluginID, hook string) bool {
 	return pluginID == "multijob" && hook == "jobs"
 }
-func (f *multiKindJobPlugins) CallForAccount(_ context.Context, pluginID, accountID, hook string, _ any) (json.RawMessage, error) {
+func (f *multiKindJobPlugins) CallHook(_ context.Context, pluginID, accountID, hook string, _ any) (json.RawMessage, error) {
 	if pluginID == "multijob" && hook == "jobs.run" {
 		f.calls[accountID]++
 	}

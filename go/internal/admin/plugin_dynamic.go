@@ -118,7 +118,7 @@ func (s *service) enabledPlatformEntry(kind string) (pluginrt.PlatformEntry, str
 
 // callCtxForRow binds one account row's call context (account +
 // platform) for plugin hooks: runtime pool bucketing, the narrowed
-// fetch allowlist and host.platform() all read it.
+// fetch allowlist and ctx.platform all read it.
 func (s *service) callCtxForRow(ctx context.Context, row store.ProviderRow) context.Context {
 	base := row.BaseURL
 	if res, err := store.ResolvePlatformProtocol(row.PlatformRow(), ""); err == nil && res.BaseURL != "" {
@@ -146,7 +146,7 @@ func (s *service) callCtxForRow(ctx context.Context, row store.ProviderRow) cont
 		}
 	}
 	return pluginrt.WithCall(ctx, pluginrt.CallContext{
-		Account:  &pluginrt.AccountRef{ID: row.ID},
+		Account:  &pluginrt.CallAccount{ID: row.ID},
 		Platform: pc,
 	})
 }

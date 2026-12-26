@@ -64,9 +64,18 @@ export const PLATFORMS = [
 
 export const otherPlatform = (p) => PLATFORMS.find((x) => x.slot !== p.slot);
 
-// 平台面 ctx：kind/platform/baseUrl 是新契约下插件区分双平台的判据面。
+// 平台绑定 opts：accountId + platform 面字段，是新契约下插件区分双平台的判据。
 export function platformCtx(p, accountId) {
-  return { accountId, id: accountId, kind: p.kind, platform: p.platformId, baseUrl: p.defaultBaseUrl };
+  return {
+    accountId,
+    platform: {
+      platformId: p.platformId,
+      kind: p.kind,
+      label: p.label,
+      baseUrl: p.defaultBaseUrl,
+      allowedHosts: p.allowedHosts ?? [],
+    },
+  };
 }
 
 // 假上游配置：本平台 baseKey 指向假上游，另一平台指向死地址，串区请求必然失败。
@@ -76,42 +85,13 @@ export function platformConfig(p, upstreamUrl) {
 
 export { startPluginTest, startFakeUpstream };
 
-// 把 ctx 里的平台面字段翻译成测试宿主的 platform 绑定（对齐生产 callCtxForRow/loginCallCtx）：
-// 插件只认 host.platform()，ctx 参数不再承担判槽位职责。
-function bindPlatformFromCtx(ctx) {
-  if (!ctx || typeof ctx !== "object") return undefined;
-  if (!("kind" in ctx) && !("platform" in ctx) && !("platformId" in ctx) && !("baseUrl" in ctx) && !("label" in ctx)) return undefined;
-  return {
-    platformId: String(ctx.platform ?? ctx.platformId ?? ""),
-    kind: String(ctx.kind ?? ""),
-    label: String(ctx.label ?? ""),
-    baseUrl: String(ctx.baseUrl ?? ""),
-    allowedHosts: [],
-  };
-}
-
-function wrapSession(session) {
-  const origCall = session.call.bind(session);
-  const origCallMulti = session.callMulti.bind(session);
-  const withPlatform = (opts, ctx) => {
-    if (opts?.platform !== undefined) return opts;
-    const platform = bindPlatformFromCtx(ctx);
-    return platform ? { ...opts, platform } : opts;
-  };
-  session.call = (hook, args, opts) => origCall(hook, args, withPlatform(opts, args));
-  session.callMulti = (hook, argsArray, opts) => {
-    const ctx = argsArray?.find((a) => a && typeof a === "object" && ("kind" in a || "platform" in a || "baseUrl" in a || "label" in a));
-    return origCallMulti(hook, argsArray, withPlatform(opts, ctx));
-  };
-  return session;
-}
 
 export async function withPlugin(options, fn) {
-  const session = wrapSession(await startPluginTest({
+  const session = await startPluginTest({
     dir: PLUGIN_DIR,
     callTimeoutMs: 15000,
     ...options,
-  }));
+  });
   try {
     return await fn(session);
   } finally {

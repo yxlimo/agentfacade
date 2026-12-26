@@ -188,34 +188,34 @@ func TestMCPOAuthCallbackRejectsReplayWithoutOverwritingGrant(t *testing.T) {
 const synthMcpOAuthLoginBody = `
 export const loginFlow = {
   method: "browser",
-  async begin(_hostArg, ctx) {
+  async begin(ctx, input) {
     return {
       method: "browser",
       authorizationUrl: "https://as.example/authorize?state=SYNTH-STATE-VALUE",
       expiresAtMs: host.now() + 600000,
       message: "browser",
-      state: { state: "SYNTH-STATE-VALUE", verifier: "SYNTH-VERIFIER", serverUrl: ctx.serverUrl },
+      state: { state: "SYNTH-STATE-VALUE", verifier: "SYNTH-VERIFIER", serverUrl: input.serverUrl },
     };
   },
-  async poll(_hostArg, ctx, ticket) {
+  async poll(ctx, input) {
     // The host keeps the begin state flattened in the poll ticket, so the
     // callback is read off the ticket itself; ticket.state.callback covers a
     // future nested shape. Both read paths must keep working.
-    const flat = ticket || {};
+    const flat = input.ticket || {};
     const nested = flat.state && typeof flat.state === "object" ? flat.state : {};
     const cb = flat.callback || nested.callback;
     if (!cb) return { state: "pending" };
     if (cb.state !== "SYNTH-STATE-VALUE") return { state: "failed", message: "state mismatch" };
     return { state: "approved", session: { accessToken: "token:" + cb.code, expiresAtMs: host.now() + 3600000 } };
   },
-  async commit(_hostArg, ctx, session) {
-    const key = "session:provider:" + ctx.accountId;
-    await host.store.secrets.set(key, session, "session");
+  async commit(ctx, input) {
+    const key = "session:provider:" + ctx.account.id;
+    await host.store.secrets.set(key, input.session, "session");
     return key;
   },
 };
-export async function mcpAuthHeaders(_hostArg, ctx) {
-  const session = await host.store.secrets.get("session:provider:" + ctx.accountId);
+export async function mcpAuthHeaders(ctx) {
+  const session = await host.store.secrets.get("session:provider:" + ctx.account.id);
   if (!session) return { state: "missing", headers: {} };
   return { state: "ready", headers: { Authorization: "Bearer " + session.accessToken } };
 };

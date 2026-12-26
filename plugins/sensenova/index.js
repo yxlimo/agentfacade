@@ -881,31 +881,39 @@ async function loginSession(host, user, password, accountId, remember = true) {
 // 钩子面
 // ---------------------------------------------------------------------------
 
-// host 在模块求值期不存在（§3：钩子经宿主分发时注入）。这里用一个模块级
-// 绑定：宿主在分发前调 __bindHost(host)。桩与真宿主都走这一个口；
+// host 是宿主安装的全局原语对象，钩子调用期直接读 globalThis.host；
 // 未绑定的调用直接归 unknown 并记日志，不 reject（同 tokenrhythm 已定形）。
-let boundHost = null;
-
-export function __bindHost(host) {
-  boundHost = host;
-}
-
 function currentHost() {
-  return boundHost;
+  const g = globalThis.host;
+  return g && typeof g === "object" ? g : null;
 }
 
-function accountRefOf(accountRef) {
-  const accountId = String(accountRef?.accountId ?? accountRef?.id ?? "");
-  const upstreamId = String(accountRef?.platform ?? accountRef?.upstreamId ?? accountId);
+function acctOfCtx(ctx, input) {
+  const accountId = String(ctx?.account?.id ?? input?.accountId ?? "");
+  const platformId = String(ctx?.platform?.platformId ?? input?.platform ?? "");
+  return {
+    accountId,
+    id: accountId,
+    platform: platformId,
+    upstreamId: platformId,
+    kind: ctx?.platform?.kind ?? input?.kind ?? "",
+    baseUrl: ctx?.platform?.baseUrl ?? input?.baseUrl ?? "",
+    label: ctx?.platform?.label ?? input?.label ?? "",
+    region: input?.region,
+  };
+}
+
+function acctOf(acct) {
+  const accountId = String(acct?.accountId ?? acct?.id ?? "");
+  const upstreamId = String(acct?.platform ?? acct?.upstreamId ?? accountId);
   return { accountId, upstreamId };
 }
 
-// TS QuotaPlugin.probe(account)：入参至少要 { id }。任务契约写
-// { accountId, apiKeyRef? }——apiKeyRef 本插件不读（池只认会话，TS fields=[]），
-// 两种入参都收：优先 accountId，其次 id。
-export async function quotaProbe(accountRef) {
+// TS QuotaPlugin.probe(account)：账号身份走 ctx.account.id，平台走
+// ctx.platform；input 不带身份字段。
+export async function quotaProbe(ctx, input) {
   const host = currentHost();
-  const { accountId, upstreamId } = accountRefOf(accountRef);
+  const { accountId, upstreamId } = acctOf(acctOfCtx(ctx, input));
   if (!host) {
     return makeProbe("unknown", "宿主未绑定 host，无法查询积分池");
   }
@@ -946,7 +954,7 @@ export async function quotaProbe(accountRef) {
 // login 钩子（TS auth/flow.ts senseNovaLoginFlow）：面板账号密码登录链。
 // begin 给一张只在面板里成立的 ticket；submit 用面板给的账号密码换会话
 // （不写会话，commit 才写）；commit 落 store 并返回会话行键
-// （TS commit 返回 providerSecretId(ctx.accountId)，即 session:provider:<id>）。
+// （TS commit 返回 providerSecretId(ctx.account.id)，即 session:provider:<id>）。
 // 手动粘贴浏览器 Cookie 登录：拿浏览器里已经登好的会话 Cookie 走一次
 // OAuth2 授权（不再经过账号密码），换到 accessToken / refreshToken 再落库。
 async function sessionFromCookie(host, token, accountId) {
@@ -998,8 +1006,9 @@ async function sessionFromCookie(host, token, accountId) {
 export const loginFlow = {
   method: "password",
   label: "账号密码",
-  async begin(host, _ctx) {
-    const nowHost = typeof host?.now === "function" ? host : currentHost();
+  async begin(ctx, input) {
+    const host = currentHost();
+    const nowHost = host;
     return {
       method: "password",
       authorizationUrl: "",
@@ -1011,9 +1020,9 @@ export const loginFlow = {
       state: {},
     };
   },
-  async submit(host, ctx, input) {
-    const h = host ?? currentHost();
-    const accountId = String(ctx?.accountId ?? boundHostAccount(ctx) ?? "");
+  async submit(ctx, input) {
+    const h = currentHost();
+    const accountId = String(ctx?.account?.id ?? "");
     // 密码不留：会话留着，下次要密码的时候再问一次（TS flow.ts:44 传 false）。
     const session = await loginSession(h, input?.username ?? "", input?.password ?? "", accountId, false);
     // 推理用的 key 是用户自己填的：登录不碰它，只说清账号上有没有。
@@ -1021,9 +1030,10 @@ export const loginFlow = {
     const hasKey = Boolean(stored?.apiKey);
     return { session, hasKey };
   },
-  async importToken(host, ctx, token) {
-    const h = host ?? currentHost();
-    const accountId = String(ctx?.accountId ?? boundHostAccount(ctx) ?? "");
+  async importToken(ctx, input) {
+    const h = currentHost();
+    const token = input?.token;
+    const accountId = String(ctx?.account?.id ?? "");
     const session = await sessionFromCookie(h, token, accountId);
     await saveSession(h, { ...session, accountId });
     return {
@@ -1033,16 +1043,16 @@ export const loginFlow = {
       accountId,
     };
   },
-  async commit(host, ctx, result) {
-    const h = host ?? currentHost();
-    await saveSession(h, { ...result.session, accountId: String(ctx.accountId) });
-    return sessionKey(ctx.accountId);
+  async commit(ctx, input) {
+    const h = currentHost();
+    const result = input?.session ?? {};
+    const sess = result.session ?? result;
+    const accountId = String(ctx?.account?.id ?? "");
+    await saveSession(h, { ...sess, accountId });
+    return sessionKey(accountId);
   },
 };
 
-function boundHostAccount(ctx) {
-  return ctx?.accountId ?? null;
-}
 
 // §3 表的 credential.test/refresh 面：本插件在 TS 侧没有独立的 credential
 // 钩子（refresh 走 auth/refresh.ts 的 refreshSession，会话状态由 quota 面给），

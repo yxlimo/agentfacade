@@ -31,7 +31,7 @@
 | `label` | 插件显示名 |
 | `platforms` | 平台注册数组：每个条目 `{kind,login?,inferWith?,policies?,defaultBaseUrl?,allowedHosts?,modelRefreshIntervalMs?,manualModelRefreshDisabled?}`，一个条目注册一种可选平台 kind；`kind` 全局唯一、不得为保留的 `api`，条目没有 `label` 与 `region` 字段；平台显示名取插件顶层 `label` |
 | `mcps` | MCP transform 注册数组：`{id,label,allowedHosts?}`，`id` 全局唯一 |
-| `webProviders` | 搜索 provider 注册数组：`{id,label,allowedHosts?}`，`id` 全局唯一；同时导出 `webSearch.search(host, ctx)` |
+| `webProviders` | 搜索 provider 注册数组：`{id,label,allowedHosts?}`，`id` 全局唯一；同时导出 `webSearch.search(ctx, input)` |
 | `configGroups` | 设置面板里的配置项分组（仅用于分组展示，不作为 `host.config.get` 的读取白名单） |
 | `configFields` | 插件自有配置项声明（`{key,label,type,secret,fallback?,description?,unit?}`，`unit: "milliseconds"` 时面板按毫秒显示）；声明什么就展示什么，`host.config.get` 也只放行其中非 secret 键，其余未声明键返回 `null`；secret 字段仅由宿主按 `auth` 注入出站请求 |
 | `quota` | 开放平台额度插件登记：`{id, baseUrls, label, fields?}`；依赖本地推导额度的平台不需要 |
@@ -56,7 +56,7 @@ host.store.account.get(key) / set(key, value | updater) / list(prefix) / delete(
 host.store.plugin.get(key) / set(key, value | updater) / list(prefix) / delete(key)
 host.store.secrets.get(key) / set(key, value, kind) / delete(key) -> Promise<json|null|value|keys|bool>
 host.config.get(key) -> json|null
-host.platform() -> {platformId, kind, label, baseUrl, allowedHosts} | null
+// 平台与账号不在 host 上：见下面的 ctx（每个钩子调用的第一个参数）
 host.log.debug/info/warn/error(msg, ...fields)
 host.now() -> epoch ms
 host.sleep(ms) -> Promise<void>   // 唯一等待原语，受当前调用 deadline 约束
@@ -95,28 +95,28 @@ host.crypto.randomBytes(n) -> base64url（n 字节）
 
 | 登录方式 | 钩子 |
 | --- | --- |
-| `device` / `browser` | `begin(host, ctx)`、`poll(host, ctx, ticket)`、`commit(host, ctx, session)` |
-| `password` | `submit(host, ctx, input)`、`commit(host, ctx, session)`（可选 `begin` 返回待办会话） |
-| `token` / `code` | `begin(host, ctx)`、`exchangeCode(host, ctx, code)` 或 `importToken(host, ctx, token)`、`commit` |
+| `device` / `browser` | `begin(ctx, input)`、`poll(ctx, input)`（`input.ticket`）、`commit(ctx, input)`（`input.session`） |
+| `password` | `submit(ctx, input)`（input 为凭据对象）、`commit(ctx, input)`（可选 `begin` 返回待办会话） |
+| `token` / `code` | `begin(ctx, input)`、`exchangeCode(ctx, input)`（`input.code`）或 `importToken(ctx, input)`（`input.token`）、`commit` |
 
-所有登录钩子收到的 `ctx` 形状：
+所有钩子都以 `hook(ctx, input)` 调用（`handle` 除外，见 4.3）。`ctx` 统一为：
 
 ```json
 {
-  "accountId": "账号行 id",
-  "id": "同 accountId",
-  "platform": "平台行 platform",
-  "kind": "平台 kind",
-  "loginId": "本次登录的 LoginSession.login_id",
-  "ticket": { "begin 返回的 state 映射": "..." }
+  "pluginId": "插件 id",
+  "platform": {"platformId": "平台行 id", "kind": "平台 kind", "label": "平台显示名", "baseUrl": "base_url", "allowedHosts": []},
+  "account": {"id": "账号行 id"},
+  "signal": "AbortSignal（随调用取消）"
 }
 ```
 
-- `loginId` 在 `begin/poll/commit/exchangeCode` 全程一致；`ticket` 是 `begin` 返回的
-  `state` 对象（由宿主保存并在后续钩子原样回传）。并发登录请按 `loginId` 隔离
+未绑定平台时 `platform` 为 `null`，未绑定账号时 `account` 为 `null`。登录的 `loginId` 与 `ticket` 不在 `ctx` 上：`poll` 的 `input.ticket` 是 `begin` 返回的 `state`，`exchangeCode` 的 `input` 带 `{code, loginId, ticket}`。
+
+- `loginId` 在 `begin/poll/commit/exchangeCode` 全程一致（`exchangeCode` 在 `input.loginId`）；`ticket` 是 `begin` 返回的
+  `state` 对象（由宿主保存并在后续钩子以 `input.ticket` 原样回传）。并发登录请按 `loginId` 隔离
   `host.store` 里的 pending 状态（如 PKCE `code_verifier`/state），不要再用账号级
   单键；`exchangeCode` 是用户粘贴授权码触发的，请求里带 `login_id`，宿主据此取回
-  对应会话并把 `loginId`/`ticket` 传入。
+  对应会话并把 `loginId`/`ticket` 放进 `input` 传入。
 - `begin` 需要返回 `{method, authorizationUrl, userCode, expiresAtMs, message, state}`；
   `poll` 返回 `{state: "pending"|"approved"|"failed"|"expired", message, session}`，
   `approved` 时 `session` 传给 `commit`，`commit` 返回凭据 id 字符串。
@@ -125,8 +125,8 @@ host.crypto.randomBytes(n) -> base64url（n 字节）
   输出 cookie、token、密码片段。
 ## 4.1 搜索 provider 钩子 `webSearch`
 
-在 `manifest.webProviders` 中声明条目并导出 `webSearch: { search(host, ctx) }` 的插件
-注册为搜索 provider（能力 `PLUGIN_CAPABILITY_WEB_SEARCH`）。`host` 是宿主对象，`ctx` 为
+在 `manifest.webProviders` 中声明条目并导出 `webSearch: { search(ctx, input) }` 的插件
+注册为搜索 provider（能力 `PLUGIN_CAPABILITY_WEB_SEARCH`）。`input` 为
 `{query, numResults, includeContent, recencyFilter, domainFilter, category, objective, model}`；
 返回值规范化为 `{answer?, results: [{title, url, snippet, content?}]}`。插件不直接读取自身
 secret 字段，出站请求的密钥由宿主按 `manifest.auth` 注入；`allowedHosts` 同时约束可请求主机
@@ -134,7 +134,7 @@ secret 字段，出站请求的密钥由宿主按 `manifest.auth` 注入；`allo
 
 一个插件可以同时在 `platforms[]`、`mcps[]`、`webProviders[]` 各注册多项；平台行通过
 `plugin_id` 归属到插件，同一插件的不同平台行是独立行、独立启停、独立运行时池。平台相关
-钩子用 `host.platform()` 读取当前绑定行：`{platformId, kind, label, baseUrl, allowedHosts}`
+钩子用 `ctx.platform` 读取当前绑定行：`{platformId, kind, label, baseUrl, allowedHosts}`
 （未绑定平台时为 `null`）；`kind` 来自当前行所选 manifest `platforms[]` 条目，宿主不注入
 region 或账号类型语义。
 
@@ -144,8 +144,8 @@ region 或账号类型语义。
 `host.store`。宿主按平台行维护进程内目录缓存，面板与 `/v1/models` 只读宿主缓存；
 插件只负责在每次刷新时直接返回完整目录数组。
 
-- 钩子签名：`catalogRefresh(accountRef, opts)`，`opts.force` 为 true 表示手动或登录后的
-  强制刷新。每次调用按当前 `host.platform()` / 账号上下文请求上游，返回完整
+- 钩子签名：`catalogRefresh(ctx, input)`，`input.force` 为 true 表示手动或登录后的
+  强制刷新。每次调用按当前 `ctx.platform` / 账号上下文请求上游，返回完整
   CatalogModel 数组（`id`、`displayName`、`contextWindow`、`maxOutputTokens`、
   `reasoning`、`toolCall`、`effortOptions`、`credits` / `billing`、`modalitiesInput` /
   `modalitiesOutput`）。无会话或上游失败时可按插件语义返回兜底目录或抛错。
@@ -173,20 +173,17 @@ region 或账号类型语义。
 
 ## 5. `quotaProbe` 与额度视图
 
-宿主调用 `quotaProbe` 时 `ctx`（即 `accountRef`）形状：
+宿主调用 `quotaProbe(ctx, input)` 时 `ctx` 形状：
 
 ```json
 {
-  "accountId": "账号行 id",
-  "id": "同 accountId",
-  "platform": "平台行 id",
-  "baseUrl": "平台行配置的 base_url（已 TrimSpace，可能为空串）"
+  "platform": {"platformId": "平台行 id", "baseUrl": "平台行配置的 base_url（已 TrimSpace，可能为空串）"},
+  "account": {"id": "账号行 id"}
 }
 ```
 
-- `ctx.baseUrl` 在定时刷新与凭据页测试两处都传入；若平台行没配，回退到
-  `host.config` 的覆盖键或 manifest `defaultBaseUrl`。不要假设存在 `accountRef.baseUrl`
-  之外的额外键。
+- `ctx.platform.baseUrl` 在定时刷新与凭据页测试两处都传入；若平台行没配，回退到
+  `host.config` 的覆盖键或 manifest `defaultBaseUrl`。
 - 返回值（JSON 可序列化）：
 
 ```json
@@ -220,11 +217,11 @@ region 或账号类型语义。
 
 - 运行器：`agentfacade-plugin-test`（`go/cmd/agentfacade-plugin-test`），用生产同一个
   `pluginrt.Host` 加载插件，测试模式只额外打开临时数据目录与 `AllowInternal`。
-- 测试包：`agentfacade-plugin-test-sdk`（宿主仓库内位于 `tools/plugin-test-sdk`）的 `startPluginTest` / `callMulti` /
-  `startFakeUpstream` / `storeAccountGet` / `configSet` / `clockAdvance` 等；`callMulti` 的
-  第二个参数按位置展开给钩子，第三个参数是测试账号上下文（`{accountId}`）。调用
-  `callMulti("handle", [ctx, call], opts)` 时走 `callHandle`，返回 `{status, headers, body}`；
-  模拟并发登录时把 `loginId`/`ticket` 放进给钩子的 `ctx` 参数。
+- 测试包：`agentfacade-plugin-test-sdk`（宿主仓库内位于 `tools/plugin-test-sdk`）的 `startPluginTest` / `call` /
+  `callHandle` / `startFakeUpstream` / `storeAccountGet` / `configSet` / `clockAdvance` 等；`call(hook, input, opts)` 的
+  第二个参数是钩子的 `input`，第三个参数是测试绑定（`{accountId, platform}`）。调用
+  `callHandle(ctx, call, opts)` 时走 handle 契约，返回 `{status, headers, body}`；
+  模拟并发登录时把 `ticket` 放进 `input`（如 `{ticket}`），`loginId` 在 `exchangeCode` 的 `input` 里。
 - 假上游只监听 `127.0.0.1`，插件用全局 `fetch` 真实打到本地上游；插件的上游地址
   应可通过 `host.config` 覆盖，避免 e2e 依赖外网。
 - 每个插件目录自带 `package.json`（`npm test` 跑 `node --test test/*.e2e.mjs`），

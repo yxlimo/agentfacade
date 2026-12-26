@@ -2,7 +2,7 @@
 
 这是一个独立插件仓库根（`plugins/workbuddy`），入口是 `index.js`。一个插件声明两个
 平台：`kind=workbuddy`（中国区，slot `cn`）与 `kind=workbuddy-ai`（国际区，slot
-`global`）。运行时用 `host.platform().kind` 区分平台并选端点表/版本口径；会话行
+`global`）。运行时用 `ctx.platform.kind` 区分平台并选端点表/版本口径；会话行
 `region` 字段仅作内部 slot 标签（`cn` / `global`），不读请求里的 region 决定平台。
 同一插件多平台行时状态只按当次调用的平台面解析，不用模块级可变变量串状态。
 CatalogModel 数组（失败按本区兜底表），插件不缓存目录、不写目录 store；请求入口

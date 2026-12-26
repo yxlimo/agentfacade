@@ -319,11 +319,7 @@ test("jobs.run：ZCODE_AUTO_CLAIM=false 不发请求；无会话 / 缺设备标�
 
 test("actions.claimStatus：无会话、投放+验证码配置、已领标记、401", async () => {
   await withPlugin({ nowMs: NOW }, async (session) => {
-    const missing = await session.callMulti(
-      "actions.claimStatus",
-      [null, { accountId: ACCOUNT }, {}],
-      { accountId: ACCOUNT },
-    );
+    const missing = await session.call("actions.claimStatus", {}, { accountId: ACCOUNT });
     assert.equal(missing.ok, false);
     assert.equal(missing.claimable, false);
     assert.deepEqual(missing.offers, []);
@@ -363,11 +359,7 @@ test("actions.claimStatus：无会话、投放+验证码配置、已领标记、
         nowMs: NOW,
       },
       async (session) => {
-        const status = await session.callMulti(
-          "actions.claimStatus",
-          [null, { accountId: ACCOUNT }, {}],
-          { accountId: ACCOUNT },
-        );
+        const status = await session.call("actions.claimStatus", {}, { accountId: ACCOUNT });
         assert.equal(status.ok, true);
         assert.equal(status.claimable, true);
         assert.deepEqual(status.offers, [
@@ -399,22 +391,14 @@ test("actions.claimStatus：无会话、投放+验证码配置、已领标记、
           status: 200,
           body: { code: 0, data: { configs: {} } },
         };
-        const noCaptcha = await session.callMulti(
-          "actions.claimStatus",
-          [null, { accountId: ACCOUNT }, {}],
-          { accountId: ACCOUNT },
-        );
+        const noCaptcha = await session.call("actions.claimStatus", {}, { accountId: ACCOUNT });
         assert.equal(noCaptcha.captcha.params.sceneId, "");
         assert.equal(noCaptcha.captcha.params.scriptUrl, "");
         assert.equal(noCaptcha.claimable, true);
 
         // 投放问不到 401：ok=false 并带上游原意，不伪装成「没有可领」。
         touchReply = { status: 401, body: "unauthorized" };
-        const unauthorized = await session.callMulti(
-          "actions.claimStatus",
-          [null, { accountId: ACCOUNT }, {}],
-          { accountId: ACCOUNT },
-        );
+        const unauthorized = await session.call("actions.claimStatus", {}, { accountId: ACCOUNT });
         assert.equal(unauthorized.ok, false);
         assert.match(unauthorized.message, /上游拒绝了这把令牌（HTTP 401）/);
         assert.deepEqual(unauthorized.offers, []);
@@ -440,11 +424,7 @@ test("actions.claimStatus：无会话、投放+验证码配置、已领标记、
         nowMs: NOW,
       },
       async (session) => {
-        const status = await session.callMulti(
-          "actions.claimStatus",
-          [null, { accountId: ACCOUNT }, {}],
-          { accountId: ACCOUNT },
-        );
+        const status = await session.call("actions.claimStatus", {}, { accountId: ACCOUNT });
         assert.equal(status.ok, true);
         assert.equal(status.offers[0].claimed, true);
         assert.equal(status.claimable, false);
@@ -458,11 +438,7 @@ test("actions.claimManual：参数校验、no_offer、claimed 落两套记忆、
   await withPlugin(
     { config: { ZCODE_BASE_URL: "http://127.0.0.1:1" }, nowMs: NOW },
     async (session) => {
-      const noPlan = await session.callMulti(
-        "actions.claimManual",
-        [null, { accountId: ACCOUNT }, { offer: {}, challenge: {} }],
-        { accountId: ACCOUNT },
-      );
+      const noPlan = await session.call("actions.claimManual", { offer: {}, challenge: {} }, { accountId: ACCOUNT });
       assert.equal(noPlan.ok, false);
       assert.equal(noPlan.outcome, "failed");
       assert.equal(noPlan.message, "没有 plan_id：不知道要领什么");
@@ -470,18 +446,10 @@ test("actions.claimManual：参数校验、no_offer、claimed 落两套记忆、
       assert.equal(noPlan.effectiveAtMs, null);
       assert.equal(noPlan.upstreamMessage, "");
 
-      const noSession = await session.callMulti(
-        "actions.claimManual",
-        [
-          null,
-          { accountId: ACCOUNT },
-          {
+      const noSession = await session.call("actions.claimManual", {
             offer: { planId: "p", campaignId: "c" },
             challenge: { token: "c" },
-          },
-        ],
-        { accountId: ACCOUNT },
-      );
+          }, { accountId: ACCOUNT });
       assert.equal(noSession.outcome, "failed");
       assert.equal(noSession.message, "本地没有会话（这个账号没登录）");
     },
@@ -494,15 +462,7 @@ test("actions.claimManual：参数校验、no_offer、claimed 落两套记忆、
       nowMs: NOW,
     },
     async (session) => {
-      const noCaptcha = await session.callMulti(
-        "actions.claimManual",
-        [
-          null,
-          { accountId: ACCOUNT },
-          { offer: { planId: "p", campaignId: "c" }, challenge: {} },
-        ],
-        { accountId: ACCOUNT },
-      );
+      const noCaptcha = await session.call("actions.claimManual", { offer: { planId: "p", campaignId: "c" }, challenge: {} }, { accountId: ACCOUNT });
       assert.equal(noCaptcha.outcome, "failed");
       assert.equal(
         noCaptcha.message,
@@ -528,18 +488,10 @@ test("actions.claimManual：参数校验、no_offer、claimed 落两套记忆、
         nowMs: NOW,
       },
       async (session) => {
-        const noOffer = await session.callMulti(
-          "actions.claimManual",
-          [
-            null,
-            { accountId: ACCOUNT },
-            {
+        const noOffer = await session.call("actions.claimManual", {
               offer: { planId: "other", campaignId: "camp-1" },
               challenge: { token: "cap-fake" },
-            },
-          ],
-          { accountId: ACCOUNT },
-        );
+            }, { accountId: ACCOUNT });
         assert.equal(noOffer.ok, false);
         assert.equal(noOffer.outcome, "no_offer");
         assert.equal(
@@ -548,21 +500,13 @@ test("actions.claimManual：参数校验、no_offer、claimed 落两套记忆、
         );
         assert.equal(upstream.requests.length, 1);
 
-        const claimed = await session.callMulti(
-          "actions.claimManual",
-          [
-            null,
-            { accountId: ACCOUNT },
-            {
+        const claimed = await session.call("actions.claimManual", {
               offer: { planId: "plan-123", campaignId: "camp-1" },
               challenge: {
                 token: "cap-param-fake",
                 region: "cn",
               },
-            },
-          ],
-          { accountId: ACCOUNT },
-        );
+            }, { accountId: ACCOUNT });
         assert.equal(claimed.ok, true);
         assert.equal(claimed.outcome, "claimed");
         assert.equal(claimed.upstreamMessage, "");
@@ -607,21 +551,13 @@ test("actions.claimManual：参数校验、no_offer、claimed 落两套记忆、
         assert.equal(logs.includes("cap-param-fake"), false);
         assert.equal(logs.includes(TOKEN), false);
 
-        const again = await session.callMulti(
-          "actions.claimManual",
-          [
-            null,
-            { accountId: ACCOUNT },
-            {
+        const again = await session.call("actions.claimManual", {
               offer: { planId: "plan-123", campaignId: "camp-1" },
               challenge: {
                 token: "cap-param-fake",
                 region: "cn",
               },
-            },
-          ],
-          { accountId: ACCOUNT },
-        );
+            }, { accountId: ACCOUNT });
         assert.equal(again.ok, true);
         assert.equal(again.outcome, "already");
         assert.equal(again.message, "这个投放已经领过了，不再重复领取");
@@ -678,18 +614,10 @@ test("actions.claimManual：captcha_rejected / 终态码 already / claim 401", a
           nowMs: NOW,
         },
         async (session) => {
-          const r = await session.callMulti(
-            "actions.claimManual",
-            [
-              null,
-              { accountId: ACCOUNT },
-              {
+          const r = await session.call("actions.claimManual", {
                 offer: { planId: "plan-123", campaignId: "camp-1" },
                 challenge: { token: "cap-param-fake" },
-              },
-            ],
-            { accountId: ACCOUNT },
-          );
+              }, { accountId: ACCOUNT });
           assert.equal(r.outcome, tc.outcome, `reply=${JSON.stringify(tc.reply)}`);
           assert.equal(r.ok, tc.ok);
           assert.equal(r.title, "");

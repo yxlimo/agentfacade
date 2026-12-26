@@ -310,49 +310,31 @@ export async function startPluginTest(options = {}) {
     return {
       plugin,
       pid: child.pid,
-      async call(hook, args, opts) {
+      async call(hook, input, opts) {
         if (typeof hook !== "string" || hook === "") {
-          throw new TypeError("call(hook, args?, opts?): hook must be a non-empty string");
+          throw new TypeError("call(hook, input?, opts?): hook must be a non-empty string");
         }
         const params = { hook };
-        if (args !== undefined) params.args = args;
+        if (input !== undefined) params.input = input;
         return request("call", putOpts(params, opts));
       },
-      async callMulti(hook, argsArray, opts) {
-        if (typeof hook !== "string" || hook === "") {
-          throw new TypeError("callMulti(hook, argsArray, opts?): hook must be a non-empty string");
+      async callHandle(ctx, call, opts) {
+        if (ctx === null || typeof ctx !== "object") {
+          throw new TypeError("callHandle(ctx, call, opts?): ctx must be an object");
         }
-        if (!Array.isArray(argsArray)) {
-          throw new TypeError("callMulti(hook, argsArray, opts?): argsArray must be an array");
+        if (call === null || typeof call !== "object") {
+          throw new TypeError("callHandle(ctx, call, opts?): call must be an object");
         }
-        if (hook === "handle") {
-          const ctx = argsArray[0] && typeof argsArray[0] === "object" ? argsArray[0] : {};
-          const call = argsArray[1] && typeof argsArray[1] === "object" ? argsArray[1] : {};
-          const params = {
-            modelId: call.modelId ?? call.body?.model ?? "",
-            dialect: call.dialect ?? "chat",
-            req: call.body ?? {},
-          };
-          const accountId = opts?.accountId ?? ctx?.account?.accountId ?? ctx?.account?.id ?? ctx?.accountId;
-          if (accountId !== undefined) params.accountId = accountId;
-          let platform = opts?.platform;
-          if (platform === undefined) {
-            if (ctx.platform && typeof ctx.platform === "object") platform = ctx.platform;
-            else if (ctx.kind || ctx.platform || ctx.platformId || ctx.baseUrl) {
-              platform = {
-                platformId: ctx.platformId ?? (typeof ctx.platform === "string" ? ctx.platform : ""),
-                kind: ctx.kind ?? "",
-                label: ctx.label ?? "",
-                baseUrl: ctx.baseUrl ?? "",
-                allowedHosts: ctx.allowedHosts ?? [],
-              };
-            }
-          }
-          if (platform !== undefined) params.platform = platform;
-          return request("callHandle", params);
-        }
-        const params = { hook, multiArgs: argsArray };
-        return request("call", putOpts(params, opts));
+        const params = {
+          modelId: call.modelId ?? call.body?.model ?? "",
+          dialect: call.dialect ?? "chat",
+          req: call.body ?? {},
+        };
+        const accountId = opts?.accountId ?? ctx?.account?.accountId ?? ctx?.account?.id;
+        if (accountId !== undefined) params.accountId = accountId;
+        const platform = opts?.platform ?? (ctx.platform && typeof ctx.platform === "object" ? ctx.platform : undefined);
+        if (platform !== undefined) params.platform = platform;
+        return request("callHandle", params);
       },
       async storeAccountGet(key, accountId) {
         if (typeof key !== "string" || key === "") {

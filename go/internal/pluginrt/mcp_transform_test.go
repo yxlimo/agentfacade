@@ -9,7 +9,7 @@ import (
 func TestPluginMcpTransformCapabilityRequiresManifestDescriptor(t *testing.T) {
 	src := `
 export const manifest = { id: "probe", api: "^1" };
-export async function mcpTransformCatalog(host, ctx, catalog) { return catalog; };
+export async function mcpTransformCatalog(ctx, input) { return input.value; };
 `
 	h := scanInlineHost(t, src)
 	list := h.List()
@@ -35,12 +35,12 @@ export async function mcpTransformCatalog(host, ctx, catalog) { return catalog; 
 func TestPluginMcpTransformCapabilityListedAndCallable(t *testing.T) {
 	src := `
 export const manifest = { id: "probe", api: "^1", mcps: [{ id: "probe-transform", label: "Probe Transform", allowedHosts: ["api.example.com"] }] };
-export async function mcpTransformCatalog(host, ctx, catalog) {
-  return { tools: catalog.tools, method: ctx.method, seen: true };
+export async function mcpTransformCatalog(ctx, input) {
+  return { tools: input.value.tools, method: input.method, seen: true };
 };
-export async function mcpTransformRequest(host, ctx, request) { return request; };
-export async function mcpTransformResult(host, ctx, result) { return result; };
-export async function mcpTransformStreamFrame(host, ctx, frame) { return frame; };
+export async function mcpTransformRequest(ctx, input) { return input.value; };
+export async function mcpTransformResult(ctx, input) { return input.value; };
+export async function mcpTransformStreamFrame(ctx, input) { return input.value; };
 `
 	h := scanInlineHost(t, src)
 	if st, ok := h.PluginStateOf("probe"); !ok || st != StateActive {
@@ -61,8 +61,8 @@ export async function mcpTransformStreamFrame(host, ctx, frame) { return frame; 
 	if ids := h.McpTransformPluginIDs(); len(ids) != 1 || ids[0] != "probe" {
 		t.Fatalf("mcp transform plugins = %v, want [probe]", ids)
 	}
-	reply, err := h.CallMulti(context.Background(), "probe", "", "mcpTransformCatalog", nil,
-		map[string]any{"method": "tools/list"}, map[string]any{"tools": []any{"a"}})
+	reply, err := h.CallHook(context.Background(), "probe", "", "mcpTransformCatalog",
+		map[string]any{"method": "tools/list", "value": map[string]any{"tools": []any{"a"}}})
 	if err != nil {
 		t.Fatalf("catalog call: %v", err)
 	}

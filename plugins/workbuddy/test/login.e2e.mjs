@@ -68,7 +68,7 @@ function loginUpstream(P, state) {
 for (const P of PLATFORMS) {
   const other = otherPlatform(P);
   // 故意带另一平台的历史 region 字段：kind 面字段必须压过它（不再读 region）。
-  const wrongRegionCtx = { ...platformCtx(P, ACCOUNT), region: other.slot };
+  // 平台面由 opts.platform 决定（kind 优先）；历史 region 字段不再参与判槽位。
 
   test(`loginFlow [kind=${P.kind}]: begin → poll pending (host.sleep) → approved → commit writes host.store`, async () => {
     const state = { mode: "pending" };
@@ -77,11 +77,7 @@ for (const P of PLATFORMS) {
       await withPlugin(
         { nowMs: NOW, config: loginConfig(P, upstream), store: { account: { [ACCOUNT]: {} } } },
         async (session) => {
-          const begin = await session.callMulti(
-            "loginFlow.begin",
-            [null, wrongRegionCtx],
-            { accountId: ACCOUNT },
-          );
+          const begin = await session.call("loginFlow.begin", {}, platformCtx(P, ACCOUNT));
           assert.equal(begin.method, "browser");
           assert.equal(begin.userCode, "");
           assert.ok(begin.authorizationUrl.startsWith(`https://login.example.test/wb?state=wb-state-1&version=${P.appVersion}&loginSessionId=`), begin.authorizationUrl);
@@ -104,11 +100,7 @@ for (const P of PLATFORMS) {
           assert.equal(startReq.body, "{}");
 
           const t0 = Date.now();
-          const pending = await session.callMulti(
-            "loginFlow.poll",
-            [null, wrongRegionCtx, begin],
-            { accountId: ACCOUNT },
-          );
+          const pending = await session.call("loginFlow.poll", { ticket: begin }, platformCtx(P, ACCOUNT));
           const elapsed = Date.now() - t0;
           assert.equal(pending.state, "pending");
           assert.ok(elapsed >= 25, `poll must wait through host.sleep (elapsed ${elapsed}ms)`);
@@ -121,11 +113,7 @@ for (const P of PLATFORMS) {
           assert.equal(header(pollReq, "x-no-authorization"), "true");
 
           state.mode = "approved";
-          const got = await session.callMulti(
-            "loginFlow.poll",
-            [null, wrongRegionCtx, begin],
-            { accountId: ACCOUNT },
-          );
+          const got = await session.call("loginFlow.poll", { ticket: begin }, platformCtx(P, ACCOUNT));
           assert.equal(got.state, "approved");
           const sess = got.session;
           assert.equal(sess.accessToken, ACCESS_TOKEN);
@@ -152,11 +140,7 @@ for (const P of PLATFORMS) {
           assert.ok(!logs.includes(ACCESS_TOKEN), "logs must not leak accessToken");
           assert.ok(!logs.includes(P.refreshToken), "logs must not leak refreshToken");
 
-          const key = await session.callMulti(
-            "loginFlow.commit",
-            [null, platformCtx(P, ACCOUNT), sess],
-            { accountId: ACCOUNT },
-          );
+          const key = await session.call("loginFlow.commit", { session: sess }, platformCtx(P, ACCOUNT));
           assert.equal(key, `session:provider:${ACCOUNT}`);
           const stored = await session.storeSecretsGet(`session:provider:${ACCOUNT}`);
           assert.equal(stored.accessToken, ACCESS_TOKEN);
@@ -167,11 +151,7 @@ for (const P of PLATFORMS) {
           // Expired ticket short-circuits without another upstream request.
           const before = upstream.requests.length;
           await session.clockSet(begin.expiresAtMs + 1);
-          const expired = await session.callMulti(
-            "loginFlow.poll",
-            [null, wrongRegionCtx, begin],
-            { accountId: ACCOUNT },
-          );
+          const expired = await session.call("loginFlow.poll", { ticket: begin }, platformCtx(P, ACCOUNT));
           assert.equal(expired.state, "expired");
           assert.match(expired.message, /登录窗口已过期/);
           assert.equal(upstream.requests.length, before);
@@ -188,7 +168,7 @@ for (const P of PLATFORMS) {
     try {
       await withPlugin({ nowMs: NOW, config: loginConfig(P, upstream) }, async (session) => {
         await assert.rejects(
-          () => session.callMulti("loginFlow.begin", [null, platformCtx(P, ACCOUNT)], { accountId: ACCOUNT }),
+          () => session.call("loginFlow.begin", {}, platformCtx(P, ACCOUNT)),
           (err) => {
             assert.match(err.message, /WorkBuddy 没有返回登录链接/);
             assert.match(err.message, /Bearer \*\*\*/);
@@ -198,7 +178,7 @@ for (const P of PLATFORMS) {
         );
         state.mode = "beginEmpty";
         await assert.rejects(
-          () => session.callMulti("loginFlow.begin", [null, platformCtx(P, ACCOUNT)], { accountId: ACCOUNT }),
+          () => session.call("loginFlow.begin", {}, platformCtx(P, ACCOUNT)),
           /WorkBuddy 没有返回登录链接/,
         );
         const logs = logsText(await session.logs());
@@ -219,19 +199,13 @@ for (const P of PLATFORMS) {
           config: { ...loginConfig(P, upstream), WORKBUDDY_LOGIN_TIMEOUT_MS: "" },
         },
         async (session) => {
-          const begin = await session.callMulti("loginFlow.begin", [null, platformCtx(P, ACCOUNT)], {
-            accountId: ACCOUNT,
-          });
+          const begin = await session.call("loginFlow.begin", {}, platformCtx(P, ACCOUNT));
           assert.equal(
             begin.expiresAtMs,
             NOW + 10 * 60 * 1000,
             "empty WORKBUDDY_LOGIN_TIMEOUT_MS falls back to the default",
           );
-          const failed = await session.callMulti(
-            "loginFlow.poll",
-            [null, platformCtx(P, ACCOUNT), begin],
-            { accountId: ACCOUNT },
-          );
+          const failed = await session.call("loginFlow.poll", { ticket: begin }, platformCtx(P, ACCOUNT));
           assert.equal(failed.state, "failed");
           assert.match(failed.message, /WorkBuddy 拒绝了登录：state invalid/);
           const logs = logsText(await session.logs());
@@ -266,8 +240,8 @@ for (const P of PLATFORMS) {
   }
 
   async function pollApproved(session) {
-    const begin = await session.callMulti("loginFlow.begin", [null, platformCtx(P, ACCOUNT)], { accountId: ACCOUNT });
-    const got = await session.callMulti("loginFlow.poll", [null, platformCtx(P, ACCOUNT), begin], { accountId: ACCOUNT });
+    const begin = await session.call("loginFlow.begin", {}, platformCtx(P, ACCOUNT));
+    const got = await session.call("loginFlow.poll", { ticket: begin }, platformCtx(P, ACCOUNT));
     assert.equal(got.state, "approved");
     return got.session;
   }
@@ -289,15 +263,12 @@ for (const P of PLATFORMS) {
         assert.ok(accountsReq, "accounts list must be called for enterprise login without enterpriseId in who");
         assert.equal(header(accountsReq, "authorization"), `Bearer ${ACCESS_TOKEN}`);
         assert.ok(header(accountsReq, "x-domain").length > 0);
-        const key = await session.callMulti("loginFlow.commit", [null, platformCtx(P, ACCOUNT), sess], { accountId: ACCOUNT });
+        const key = await session.call("loginFlow.commit", { session: sess }, platformCtx(P, ACCOUNT));
         assert.equal(key, `session:provider:${ACCOUNT}`);
         const stored = await session.storeSecretsGet(`session:provider:${ACCOUNT}`);
         assert.equal(stored.enterpriseId, "ent-edu");
         assert.equal(stored.enterpriseName, "WorkBuddy 教育公益版");
-        await session.callMulti("handle", [
-          { ...platformCtx(P, ACCOUNT), platform: { kind: P.kind, platformId: P.platformId, baseUrl: P.defaultBaseUrl }, account: { accountId: ACCOUNT, id: ACCOUNT } },
-          { modelId: "balanced-model", dialect: "openai", body: { model: "balanced-model", stream: false, messages: [{ role: "user", content: "hi" }] } },
-        ], { accountId: ACCOUNT });
+        await session.callHandle({ ...platformCtx(P, ACCOUNT), platform: { kind: P.kind, platformId: P.platformId, baseUrl: P.defaultBaseUrl }, account: { accountId: ACCOUNT, id: ACCOUNT } }, { modelId: "balanced-model", dialect: "openai", body: { model: "balanced-model", stream: false, messages: [{ role: "user", content: "hi" }] } }, { accountId: ACCOUNT });
         const chatReq = upstream.requests.find((r) => r.url === "/v2/chat/completions");
         assert.ok(chatReq, "forward must reach chat upstream");
         assert.equal(header(chatReq, "x-enterprise-id"), "ent-edu");
@@ -350,11 +321,8 @@ for (const P of PLATFORMS) {
         const sess = await pollApproved(session);
         assert.equal(sess.enterpriseId, undefined);
         assert.ok(!upstream.requests.some((r) => r.url.startsWith("/v2/plugin/accounts")), "personal login must not call accounts list");
-        await session.callMulti("loginFlow.commit", [null, platformCtx(P, ACCOUNT), sess], { accountId: ACCOUNT });
-        await session.callMulti("handle", [
-          { ...platformCtx(P, ACCOUNT), platform: { kind: P.kind, platformId: P.platformId, baseUrl: P.defaultBaseUrl }, account: { accountId: ACCOUNT, id: ACCOUNT } },
-          { modelId: "balanced-model", dialect: "openai", body: { model: "balanced-model", stream: false, messages: [{ role: "user", content: "hi" }] } },
-        ], { accountId: ACCOUNT });
+        await session.call("loginFlow.commit", { session: sess }, platformCtx(P, ACCOUNT));
+        await session.callHandle({ ...platformCtx(P, ACCOUNT), platform: { kind: P.kind, platformId: P.platformId, baseUrl: P.defaultBaseUrl }, account: { accountId: ACCOUNT, id: ACCOUNT } }, { modelId: "balanced-model", dialect: "openai", body: { model: "balanced-model", stream: false, messages: [{ role: "user", content: "hi" }] } }, { accountId: ACCOUNT });
         const chatReq = upstream.requests.find((r) => r.url === "/v2/chat/completions");
         assert.ok(chatReq);
         assert.equal(header(chatReq, "x-enterprise-id"), "");
@@ -365,7 +333,7 @@ for (const P of PLATFORMS) {
     }
   });
 }
-// 正确路径：区只认宿主绑定的 host.platform()。ctx 不带任何平台面字段时，
+// 正确路径：区只认宿主绑定的 ctx.platform。ctx 不带任何平台面字段时，
 // 测试宿主按 opts.platform 绑定国际区上下文，begin 必须走国际区端点。
 test("loginFlow global platform-bound: bare ctx + opts.platform -> global endpoints", async () => {
   const P = PLATFORMS.find((x) => x.slot === "global");
@@ -374,7 +342,7 @@ test("loginFlow global platform-bound: bare ctx + opts.platform -> global endpoi
     await withPlugin({ nowMs: NOW, config: loginConfig(P, upstream), store: { account: { [ACCOUNT]: {} } } }, async (session) => {
       const ctx = { accountId: ACCOUNT, id: ACCOUNT };
       const platform = { platformId: "workbuddy-ai", kind: "workbuddy-ai", label: "WorkBuddy（国际区）", baseUrl: "https://www.workbuddy.ai", allowedHosts: [] };
-      const begin = await session.callMulti("loginFlow.begin", [null, ctx], { accountId: ACCOUNT, platform });
+      const begin = await session.call("loginFlow.begin", {}, { accountId: ACCOUNT, platform });
       assert.equal(begin.state.region, "global", "ticket region must be global");
       assert.ok(begin.authorizationUrl.includes(`version=${P.appVersion}`), begin.authorizationUrl);
       assert.equal(upstream.requests.length, 1, "auth/state hit the global fake upstream, not the dead cn address");

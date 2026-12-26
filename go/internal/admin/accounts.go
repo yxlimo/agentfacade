@@ -987,11 +987,11 @@ func writeSecretValue(ctx context.Context, st accountStore, id, kind, field, val
 
 // ── TestCredential / RefreshCredential ────────────────────────────────────
 
-// pluginCaller is the pluginrt call face Test/Refresh forward to.
-// *pluginrt.Host satisfies it (CallForAccount binds host.store to the
-// account for the call).
+// pluginCaller is the pluginrt call face hooks forward to.
+// *pluginrt.Host satisfies it (CallHook binds host.store to the account
+// for the call and builds ctx host-side).
 type pluginCaller interface {
-	CallForAccount(ctx context.Context, pluginID, accountID, hook string, args any) (json.RawMessage, error)
+	CallHook(ctx context.Context, pluginID, accountID, hook string, input any) (json.RawMessage, error)
 }
 
 // credentialRef is a parsed credential id (TS parseCredentialId,
@@ -1197,14 +1197,10 @@ func (s *service) callPluginCredential(
 	if !found {
 		return pluginCredentialResult{}, false, nil
 	}
-	args := map[string]any{
-		"accountId": target.row.ID,
-		"id":        target.row.ID,
-		"platform":  target.row.Platform,
-		"kind":      target.row.Kind,
-		"form":      target.form,
+	input := map[string]any{
+		"form": target.form,
 	}
-	raw, err := caller.CallForAccount(s.callCtxForRow(ctx, target.row), pluginID, target.row.ID, "credential."+op, args)
+	raw, err := caller.CallHook(s.callCtxForRow(ctx, target.row), pluginID, target.row.ID, "credential."+op, input)
 	if err != nil {
 		return pluginCredentialResult{}, true, err
 	}
@@ -1330,12 +1326,7 @@ func (s *service) testQuotaCredential(
 	if pluginID == "" {
 		return false, "这个平台没有额度插件，这段凭据没有可以问的接口"
 	}
-	raw, err := caller.CallForAccount(s.callCtxForRow(ctx, target.row), pluginID, target.row.ID, "quotaProbe", map[string]any{
-		"accountId": target.row.ID,
-		"id":        target.row.ID,
-		"platform":  target.row.Platform,
-		"baseUrl":   strings.TrimSpace(target.row.BaseURL),
-	})
+	raw, err := caller.CallHook(s.callCtxForRow(ctx, target.row), pluginID, target.row.ID, "quotaProbe", map[string]any{})
 	if err != nil {
 		return false, scrubCredentialText(err.Error(), values)
 	}

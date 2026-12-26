@@ -38,7 +38,7 @@ test("loginFlow.poll 一轮返回 pending，第二轮 approved", async () => {
     const begin = await session.call("loginFlow.begin", {});
     assert.equal(begin.state, "pending");
 
-    const polled = await session.callMulti("loginFlow.poll", [null, { accountId: "acct-1" }, begin.ticket], {
+    const polled = await session.call("loginFlow.poll", { ticket: begin.ticket }, {
       accountId: "acct-1",
     });
     assert.equal(polled.state, "pending");
@@ -117,8 +117,8 @@ CGO_ENABLED=0 go build -o bin/agentfacade-plugin-test ./cmd/agentfacade-plugin-t
 | --- | --- |
 | `plugin` | `{ id, state, err, path, manifest, capabilities }`。加载失败（state failed / 非 active）时 `startPluginTest` 直接 reject。 |
 | `pid` | 运行器子进程 pid（便于确认退出）。 |
-| `call(hook, args?, opts?)` | 调用单参数 hook；`args` 省略时不传参数，`null` 会作为 JS `null` 传入。`opts.accountId` 走 `CallForAccount`；`opts.pluginId` 可选。 |
-| `callMulti(hook, argsArray, opts?)` | 按位置展开参数（`argsArray` 必须为数组，`null` 保留为 JS `null`），走 `Host.CallMulti`；`hook === "handle"` 时按 `handle(ctx, call)` 契约走 `callHandle`，返回 `{status, headers, body}`。 |
+| `call(hook, input?, opts?)` | 调用 hook；`input` 省略时不传参数，`null` 会作为 JS `null` 传入。`opts.accountId`/`opts.platform` 绑定进 `ctx`；`opts.pluginId` 可选。 |
+| `callHandle(ctx, call, opts?)` | 按 `handle(ctx, call)` 契约走 `callHandle`，返回 `{status, headers, body}`。 |
 | `storeAccountGet(key, accountId?)` / `storeAccountSet(key, value, accountId?)` / `storeAccountList(prefix?, accountId?)` / `storeAccountDelete(key, accountId?)` | 账号级内存 store 读写：get 缺失返回 `null`，set 返回写入值，list 返回排序 keys，delete 返回 bool。 |
 | `storePluginGet(key)` / `storePluginSet(key, value)` / `storePluginList(prefix?)` / `storePluginDelete(key)` | 插件级内存 store 读写，同上。 |
 | `storeSecretsGet(key)` / `storeSecretsSet(key, value, kind?)` / `storeSecretsDelete(key)` | 按 key 全局寻址的 secrets 内存 store 读写，同上（set 写入 `null` 删除该行）。 |
@@ -156,7 +156,7 @@ CGO_ENABLED=0 go build -o bin/agentfacade-plugin-test ./cmd/agentfacade-plugin-t
 node --test tools/plugin-test-sdk/test/sdk.test.mjs
 ```
 
-测试用临时目录里的合成插件走完 spawn → load → call/callMulti →
+测试用临时目录里的合成插件走完 spawn → load → call/callHandle →
 store/config → clock → logs → handle/fake upstream → close，并确认没有
 残留子进程。
 

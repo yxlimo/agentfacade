@@ -310,22 +310,26 @@ function formBody(pairs) {
 }
 
 // ---------------------------------------------------------------------------
-// 宿主绑定（同既有四家形状）：模块求值期无 host，宿主分发时经 __bindHost 或全局 host 注入。
+// 宿主绑定：host 是宿主安装的全局原语对象，钩子调用期直接读 globalThis.host。
 // ---------------------------------------------------------------------------
-let boundHost = null;
-export function __bindHost(host) {
-  boundHost = host;
-}
 function currentHost() {
-  if (boundHost) return boundHost;
   const g = globalThis.host;
   return g && typeof g === "object" ? g : null;
 }
-function resolveHostArg(arg) {
-  // loginFlow 三步在 TS 侧带宿主富对象 ctx；本插件各步允许首参直接给 host（既有四家形状），
-  // 也允许只给纯数据 ctx（host 已绑定/全局）。认得出 fetch 的当 host，否则用已绑定的。
-  if (arg && typeof arg === "object" && arg.http && typeof arg.http.fetch === "function") return arg;
-  return currentHost();
+
+function acctOfCtx(ctx, input) {
+  const accountId = String(ctx?.account?.id ?? input?.accountId ?? "");
+  const platformId = String(ctx?.platform?.platformId ?? input?.platform ?? "");
+  return {
+    accountId,
+    id: accountId,
+    platform: platformId,
+    upstreamId: platformId,
+    kind: ctx?.platform?.kind ?? input?.kind ?? "",
+    baseUrl: ctx?.platform?.baseUrl ?? input?.baseUrl ?? "",
+    label: ctx?.platform?.label ?? input?.label ?? "",
+    region: input?.region,
+  };
 }
 function nowOf(host) {
   const v = host?.now?.();
@@ -383,15 +387,12 @@ async function resolveHost(host, { setting, shared, sharedPath, defaults, region
   if (sh) return `${bareHost(sh)}${sharedPath ?? ""}`;
   return bareHost(defaults[regionKeyOf(region)]);
 }
-async function regionOf(host, explicit) {
-  // 平台面优先：host.platform().baseUrl 的域名决定 cn/en 地理（agent.minimax.cn
-  // vs .io / minimaxi.com）；宿主无 platform() 时回落既有链（会话 region → 配置）。
-  try {
-    const p = host?.platform?.();
-    const bu = String(p?.baseUrl ?? "").toLowerCase();
-    if (bu.includes("minimax.io") || bu.includes("minimaxi.com")) return "en";
-    if (bu.includes("minimax.cn")) return "cn";
-  } catch {}
+async function regionOf(host, explicit, platformBaseUrl) {
+  // 平台面优先：ctx.platform.baseUrl 的域名决定 cn/en 地理（agent.minimax.cn
+  // vs .io / minimaxi.com）；没有平台面时回落既有链（会话 region → 配置）。
+  const bu = String(platformBaseUrl ?? "").toLowerCase();
+  if (bu.includes("minimax.io") || bu.includes("minimaxi.com")) return "en";
+  if (bu.includes("minimax.cn")) return "cn";
   if (explicit) return regionKeyOf(explicit);
   return regionKeyOf(await cfgString(host, "MINIMAX_REGION", "cn"));
 }
@@ -804,9 +805,9 @@ function minimaxTokenPlanView(planValue) {
 }
 // health 钩子（TS health.ts minimaxHealth.refresh 的平移：余额、套餐额度、
 // 判定值、积分明细、自动消耗开关）。
-export async function health(accountRef) {
+export async function health(ctx, input) {
   const host = currentHost();
-  const accountId = String(accountRef?.accountId ?? accountRef?.id ?? "minimax");
+  const accountId = String(ctx?.account?.id ?? input?.accountId ?? "minimax");
   const nowMs = host ? nowOf(host) : Date.now();
   const missingCell = () => ({
     balance: null,
@@ -822,7 +823,7 @@ export async function health(accountRef) {
     const session = await loadSession(host, accountId);
     if (!session) return missingCell();
     const cred = credentialOf(host, session);
-    const region = await regionOf(host, cred.region);
+    const region = await regionOf(host, cred.region, ctx?.platform?.baseUrl);
     const ledger = await fetchLedger(host, cred.accessToken, region, nowOf(host));
     const balance = await fetchBalance(host, cred.accessToken, region);
     const tokenPlan = await fetchTokenPlan(host, cred.accessToken, region);
@@ -844,16 +845,16 @@ export async function health(accountRef) {
 }
 
 
-export async function quotaProbe(accountRef) {
+export async function quotaProbe(ctx, input) {
   const host = currentHost();
-  const accountId = String(accountRef?.accountId ?? accountRef?.id ?? "minimax");
+  const accountId = String(ctx?.account?.id ?? input?.accountId ?? "minimax");
   const nowMs = host ? nowOf(host) : Date.now();
   if (!host) return makeProbe("unknown", "宿主未绑定 host，无法查询 MiniMax 额度");
   try {
     const session = await loadSession(host, accountId);
     if (!session) return makeProbe("missing", "还没有登录 MiniMax，无法查询额度");
     const cred = credentialOf(host, session);
-    const region = await regionOf(host, cred.region);
+    const region = await regionOf(host, cred.region, ctx?.platform?.baseUrl);
     const ledger = await fetchLedger(host, cred.accessToken, region, nowOf(host));
     const balance = await fetchBalance(host, cred.accessToken, region);
     const tokenPlan = await fetchTokenPlan(host, cred.accessToken, region);
@@ -904,18 +905,18 @@ export async function quotaProbe(accountRef) {
 
 // credential 钩子（TS credential.ts 的平移：会话由定时器刷新，手动只报状态不换令牌）。
 export const credential = {
-  async test(accountRef) {
+  async test(ctx, input) {
     const host = currentHost();
     if (!host) throw new MinimaxError("宿主未绑定 host，无法读取会话", "config", 500);
-    const accountId = String(accountRef?.accountId ?? accountRef?.id ?? "minimax");
+    const accountId = String(ctx?.account?.id ?? input?.accountId ?? "minimax");
     const session = await requireSession(host, accountId);
     const cred = credentialOf(host, session);
     return { ok: true, message: `可用，第 ${cred.generation} 代，剩余 ${Math.round(cred.remainingMs / 60000)} 分钟` };
   },
-  async refresh(accountRef) {
+  async refresh(ctx, input) {
     const host = currentHost();
     if (!host) throw new MinimaxError("宿主未绑定 host，无法读取会话", "config", 500);
-    const accountId = String(accountRef?.accountId ?? accountRef?.id ?? "minimax");
+    const accountId = String(ctx?.account?.id ?? input?.accountId ?? "minimax");
     const session = await loadSession(host, accountId);
     if (!session) return { ok: false, message: "这份会话已失效，需要重新登录（在面板上登录一次）", generation: 0 };
     const cred = credentialOf(host, session);
@@ -939,11 +940,6 @@ function minimaxMaxOutput(model) {
   const found = MINIMAX_MODELS.find((m) => m.id === model);
   if (!found) throw new MinimaxError(`没有这个 MiniMax 模型：${model}`, "invalid_request_error", 400);
   return found.output;
-}
-function accountIdOfReq(req) {
-  return String(
-    req?.accountId ?? req?.account?.id ?? req?.accountRef?.id ?? req?.accountRef?.accountId ?? "minimax"
-  );
 }
 // 组 Anthropic 目标面请求体（deliver 重写三格：model/stream/max_tokens，余字段透传）。
 function buildAnthropicBody(req) {
@@ -1018,14 +1014,14 @@ async function upstreamHeaders(host, token, bodyText, upstreamUrl, nowMs) {
 }
 
 // handle(ctx, call)：新宿主契约请求入口（ctx 在前、call 在后）。
-// ctx: {platform, account}；call: {modelId, dialect, body, signal}，body 为宿主已转好的
+// ctx: {pluginId, platform, account, signal}；call: {modelId, dialect, body}，body 为宿主已转好的
 // Anthropic 方言整包（call.modelId 与 call.body.model 同）。行为：组体（model/stream/
 // max_tokens 重写）→ 读会话令牌 → fetch 发上游 → 上游标准 Response 原样返回（状态/头/body
 // 由宿主按 manifest 声明的 dialect 译回客户端方言）。401 抛错交宿主换账号/提示重登
 // （同 TS minimaxChat：请求路径不换令牌）；其余上游状态原样返回。
 export async function handle(ctx, call) {
   const host = currentHost();
-  const accountId = accountIdOfReq({ account: ctx?.account, accountRef: ctx?.account });
+  const accountId = String(ctx?.account?.id ?? "minimax");
   const session = await loadSession(host, accountId);
   if (!session) throw new MinimaxError(loginHintText(accountId), "auth", 401);
   if (typeof fetch !== "function") throw new MinimaxError("宿主未提供 fetch，无法转发", "config", 500);
@@ -1042,7 +1038,7 @@ export async function handle(ctx, call) {
   const bodyText = JSON.stringify(body);
   const url = await upstreamUrlOf(host, region);
   const headers = await upstreamHeaders(host, cred.accessToken, bodyText, url, nowOf(host));
-  const res = await fetch(url, { method: "POST", headers, body: bodyText, signal: call?.signal });
+  const res = await fetch(url, { method: "POST", headers, body: bodyText, signal: ctx?.signal });
   if (res.status === 401) {
     throw new MinimaxError(`access token rejected (generation ${cred.generation})`, reloginHintText(), 401);
   }
@@ -1053,9 +1049,9 @@ export async function handle(ctx, call) {
 // ---------------------------------------------------------------------------
 // 模型目录（无状态 catalogRefresh：代码常量，每次调用返回完整目录，不落 store）
 // ---------------------------------------------------------------------------
-export async function catalogRefresh(accountRef, opts) {
-  void accountRef; // 目录归代码、不因账号而异
-  void opts;
+export async function catalogRefresh(ctx, input) {
+  void ctx; // 目录归代码、不因账号而异
+  void input;
   return MINIMAX_MODELS.map((m) => ({
     id: m.id,
     displayName: m.display_name,
@@ -1240,8 +1236,8 @@ export const loginFlow = {
   label: "minimax",
   timeoutMs: DEVICE_POLL_TIMEOUT_MS,
   pollIntervalMs: DEVICE_POLL_INTERVAL_MS,
-  async begin(hostArg, _ctx) {
-    const host = resolveHostArg(hostArg);
+  async begin(ctx, input) {
+    const host = currentHost();
     if (typeof fetch !== "function") throw new MinimaxError("宿主未提供 fetch，无法发起设备登录", "config", 500);
     const auth = await startDeviceAuthorization(host);
     return {
@@ -1254,9 +1250,10 @@ export const loginFlow = {
       state: { auth },
     };
   },
-  async poll(hostArg, _ctx, ticket) {
-    const host = resolveHostArg(hostArg);
+  async poll(ctx, input) {
+    const host = currentHost();
     if (typeof fetch !== "function") throw new MinimaxError("宿主未提供 fetch，无法轮询设备登录", "config", 500);
+    const ticket = input?.ticket;
     const auth = ticket?.state?.auth;
     if (!auth || typeof auth !== "object") throw new MinimaxError("登录票据里没有 device 授权状态", "config", 500);
     const r = await pollDeviceTokenOnce(host, auth);
@@ -1269,10 +1266,11 @@ export const loginFlow = {
     }
     return { state: "pending" };
   },
-  async commit(hostArg, ctx, session) {
-    const host = resolveHostArg(hostArg);
+  async commit(ctx, input) {
+    const host = currentHost();
     if (!host?.store?.secrets?.set) throw new MinimaxError("宿主未提供 host.store，无法保存会话", "config", 500);
-    const accountId = String(ctx?.accountId ?? ctx?.id ?? "minimax");
+    const accountId = String(ctx?.account?.id ?? "minimax");
+    const session = input?.session;
     await saveSession(host, session, accountId);
     // TS commit 回 providerSecretId(accountId)（无后缀即 session 行键）。
     return sessionKey(accountId);
@@ -1281,10 +1279,10 @@ export const loginFlow = {
 
 // startup 面（TS session.ts minimaxSession：ensure/describe）。§3 表形状 startup.ensure/describe。
 export const startup = {
-  async ensure(accountRef) {
+  async ensure(ctx, input) {
     const host = currentHost();
     if (!host) throw new MinimaxError("宿主未绑定 host，无法确保会话", "config", 500);
-    const accountId = String(accountRef?.accountId ?? accountRef?.id ?? "minimax");
+    const accountId = String(ctx?.account?.id ?? input?.accountId ?? "minimax");
     if ((await loadSession(host, accountId)) !== null) return "present";
     // 无会话自跑设备流（session.ts 的 login）：轮询到终态为止，deadline 用上游给的 expiresInSec。
     const auth = await startDeviceAuthorization(host);
@@ -1306,10 +1304,10 @@ export const startup = {
     }
     throw new MinimaxError("expired_token", "device code 已超时，请重新发起登录。", 503);
   },
-  async describe(accountRef) {
+  async describe(ctx, input) {
     const host = currentHost();
     if (!host) throw new MinimaxError("宿主未绑定 host，无法读取会话", "config", 500);
-    const accountId = String(accountRef?.accountId ?? accountRef?.id ?? "minimax");
+    const accountId = String(ctx?.account?.id ?? input?.accountId ?? "minimax");
     const session = await loadSession(host, accountId);
     if (!session) throw new MinimaxError(loginHintText(accountId), "auth", 401);
     const cred = credentialOf(host, session);
@@ -1401,9 +1399,9 @@ async function checkinCall(host, path, method, token, userId, region) {
   if (body === null) body = text ? { raw: text.slice(0, 300) } : null;
   return { status: r.status, body };
 }
-export async function benefits(accountRef) {
+export async function benefits(ctx, input) {
   const host = currentHost();
-  const providerId = String(accountRef?.accountId ?? accountRef?.id ?? "minimax");
+  const providerId = String(ctx?.account?.id ?? input?.accountId ?? "minimax");
   const at = () => new Date(nowOf(host ?? currentHost())).toISOString();
   const report = [];
   let token = "";
@@ -1414,7 +1412,7 @@ export async function benefits(accountRef) {
     if (!session) throw new MinimaxError(loginHintText(providerId), "auth", 401);
     const cred = credentialOf(host, session);
     token = cred.accessToken;
-    region = await regionOf(host, cred.region);
+    region = await regionOf(host, cred.region, ctx?.platform?.baseUrl);
   } catch {
     return { upstream: providerId, ok: false, credits: 0, report: ["未找到 MiniMax 登录态"], at: at() };
   }

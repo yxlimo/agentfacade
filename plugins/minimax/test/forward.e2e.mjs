@@ -48,7 +48,7 @@ test("handle: builds the Anthropic target request and returns the upstream Respo
           dialect: "openai",
           body: { model: "MiniMax-M3", stream: false, messages: [{ role: "user", content: "hi" }] },
         });
-        const result = await session.callMulti("handle", args, opts);
+        const result = await session.callHandle(...args, opts);
         assert.equal(result.status, 200);
         assert.equal(result.headers["content-type"], "application/json");
         assert.ok(String(result.body).includes("mm-cached-ok"), "upstream body passed through");
@@ -103,7 +103,7 @@ test("handle: anthropic dialect passes explicit max_tokens and keeps passthrough
             thinking: { type: "enabled", budget_tokens: 1024 },
           },
         });
-        const result = await session.callMulti("handle", args, opts);
+        const result = await session.callHandle(...args, opts);
         assert.equal(result.status, 200);
         const sent = JSON.parse(upstream.requests[0].body);
         assert.equal(sent.model, "MiniMax-M3");
@@ -140,15 +140,11 @@ test("handle: 401 rejects with relogin hint; 402 rejection passes through untouc
         },
       },
       async (session) => {
-        const rejected = await session.callMulti(
-          "handle",
-          handleCall("mm-acct", {
+        const rejected = await session.callHandle(...handleCall("mm-acct", {
             modelId: "MiniMax-M3",
             dialect: "openai",
             body: { model: "MiniMax-M3", stream: false, messages: [] },
-          }).args,
-          { accountId: "mm-acct" },
-        );
+          }).args, { accountId: "mm-acct" });
         assert.equal(rejected.status, 402);
         assert.equal(rejected.headers["retry-after"], "12");
         assert.ok(String(rejected.body).includes("50110"), "business code body passed through");
@@ -160,7 +156,7 @@ test("handle: 401 rejects with relogin hint; 402 rejection passes through untouc
           body: { model: "MiniMax-M3", stream: false, messages: [] },
         });
         await assert.rejects(
-          session.callMulti("handle", bad.args, bad.opts),
+          session.callHandle(...bad.args, bad.opts),
           /access token rejected \(generation 2\)/,
         );
       },
@@ -177,7 +173,7 @@ test("handle without a session rejects with the login hint", async () => {
       dialect: "openai",
       body: { model: "MiniMax-M3", messages: [] },
     });
-    await assert.rejects(session.callMulti("handle", args, opts), /还没有登录/);
+    await assert.rejects(session.callHandle(...args, opts), /还没有登录/);
   });
 });
 
@@ -200,7 +196,7 @@ test("handle: streaming request passes the raw SSE byte stream through", async (
           dialect: "openai",
           body: { model: "MiniMax-M3", stream: true, messages: [{ role: "user", content: "hi" }] },
         });
-        const result = await session.callMulti("handle", args, opts);
+        const result = await session.callHandle(...args, opts);
         assert.equal(result.status, 200);
         assert.equal(result.headers["content-type"], "text/event-stream");
         assert.equal(result.body, sseFixture, "SSE bytes pass through verbatim");

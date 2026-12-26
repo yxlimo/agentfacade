@@ -47,12 +47,8 @@ for (const p of PLATFORMS) {
   const other = otherPlatform(p);
   test(`catalogRefresh [kind=${p.kind}]: stateless fallback table even when ref carries the other slot`, async () => {
     await withPlugin({ nowMs: NOW }, async (session) => {
-      const models = await session.call("catalogRefresh", { ...platformCtx(p, "wb-acct"), region: other.slot }, { accountId: "wb-acct" });
-      const again = await session.callMulti(
-        "catalogRefresh",
-        [{ ...platformCtx(p, "wb-acct"), region: other.slot }, { force: true }],
-        { accountId: "wb-acct" },
-      );
+      const models = await session.call("catalogRefresh", { region: other.slot }, platformCtx(p, "wb-acct"));
+      const again = await session.call("catalogRefresh", { force: true }, platformCtx(p, "wb-acct"));
       assert.deepEqual(again, models, "stateless hook repeats identically");
       assert.equal(await session.storeAccountGet("workbuddy:catalog:cn", "wb-acct"), null);
       assert.equal(await session.storeAccountGet("workbuddy:catalog:global", "wb-acct"), null);

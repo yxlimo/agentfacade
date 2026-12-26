@@ -29,11 +29,7 @@ test("loginFlow.begin：device code 请求形状与票据", async () => {
     await withPlugin(
       { config: configFor(upstream), nowMs: NOW },
       async (session) => {
-        const ticket = await session.callMulti(
-          "loginFlow.begin",
-          [null, { accountId: ACCOUNT }],
-          { accountId: ACCOUNT },
-        );
+        const ticket = await session.call("loginFlow.begin", {}, { accountId: ACCOUNT });
 
         assert.equal(ticket.method, "device");
         assert.equal(ticket.userCode, "OG-CODE-1");
@@ -77,11 +73,7 @@ test("loginFlow.begin：相对 verification_uri_complete 按配置端点 origin 
     await withPlugin(
       { config: configFor(upstream), nowMs: NOW },
       async (session) => {
-        const ticket = await session.callMulti(
-          "loginFlow.begin",
-          [null, { accountId: ACCOUNT }],
-          { accountId: ACCOUNT },
-        );
+        const ticket = await session.call("loginFlow.begin", {}, { accountId: ACCOUNT });
         assert.equal(
           ticket.authorizationUrl,
           `${upstream.url}/console/device?user_code=OG-CODE-1&client_id=opencode-cli`,
@@ -113,17 +105,9 @@ test("loginFlow.poll 单轮 pending → approved，commit 才落库", async () =
     await withPlugin(
       { config: configFor(upstream), nowMs: NOW },
       async (session) => {
-        const ticket = await session.callMulti(
-          "loginFlow.begin",
-          [null, { accountId: ACCOUNT }],
-          { accountId: ACCOUNT },
-        );
+        const ticket = await session.call("loginFlow.begin", {}, { accountId: ACCOUNT });
 
-        const pending = await session.callMulti(
-          "loginFlow.poll",
-          [null, { accountId: ACCOUNT }, ticket],
-          { accountId: ACCOUNT },
-        );
+        const pending = await session.call("loginFlow.poll", { ticket: ticket }, { accountId: ACCOUNT });
         assert.equal(pending.state, "pending");
         assert.equal(
           await session.storeSecretsGet(SESSION_KEY),
@@ -131,11 +115,7 @@ test("loginFlow.poll 单轮 pending → approved，commit 才落库", async () =
           "poll 本身不落 store",
         );
 
-        const approved = await session.callMulti(
-          "loginFlow.poll",
-          [null, { accountId: ACCOUNT }, ticket],
-          { accountId: ACCOUNT },
-        );
+        const approved = await session.call("loginFlow.poll", { ticket: ticket }, { accountId: ACCOUNT });
         assert.equal(approved.state, "approved");
         assert.equal(approved.session.accessToken, "og-at-fake");
         assert.equal(approved.session.refreshToken, "og-rt-fake");
@@ -161,11 +141,7 @@ test("loginFlow.poll 单轮 pending → approved，commit 才落库", async () =
           assert.equal(form.get("client_id"), "opencode-cli");
         }
 
-        const key = await session.callMulti(
-          "loginFlow.commit",
-          [null, { accountId: ACCOUNT }, approved.session],
-          { accountId: ACCOUNT },
-        );
+        const key = await session.call("loginFlow.commit", { session: approved.session }, { accountId: ACCOUNT });
         assert.equal(key, SESSION_KEY);
         const saved = await session.storeSecretsGet(SESSION_KEY);
         assert.equal(saved.accessToken, "og-at-fake");
@@ -200,16 +176,8 @@ test("loginFlow.poll：RFC 8628 错误码映射（slow_down/expired_token/access
       await withPlugin(
         { config: configFor(upstream), nowMs: NOW },
         async (session) => {
-          const ticket = await session.callMulti(
-            "loginFlow.begin",
-            [null, { accountId: ACCOUNT }],
-            { accountId: ACCOUNT },
-          );
-          const r = await session.callMulti(
-            "loginFlow.poll",
-            [null, { accountId: ACCOUNT }, ticket],
-            { accountId: ACCOUNT },
-          );
+          const ticket = await session.call("loginFlow.begin", {}, { accountId: ACCOUNT });
+          const r = await session.call("loginFlow.poll", { ticket: ticket }, { accountId: ACCOUNT });
           assert.equal(r.state, expected, `error=${error}`);
           if (messageRe) assert.match(r.message, messageRe);
         },
@@ -231,18 +199,10 @@ test("loginFlow.poll：未知服务端错误拒绝并带明确原因", async () 
     await withPlugin(
       { config: configFor(upstream), nowMs: NOW },
       async (session) => {
-        const ticket = await session.callMulti(
-          "loginFlow.begin",
-          [null, { accountId: ACCOUNT }],
-          { accountId: ACCOUNT },
-        );
+        const ticket = await session.call("loginFlow.begin", {}, { accountId: ACCOUNT });
         await assert.rejects(
           () =>
-            session.callMulti(
-              "loginFlow.poll",
-              [null, { accountId: ACCOUNT }, ticket],
-              { accountId: ACCOUNT },
-            ),
+            session.call("loginFlow.poll", { ticket: ticket }, { accountId: ACCOUNT }),
           /轮询被服务端拒绝/,
         );
       },

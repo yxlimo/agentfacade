@@ -60,21 +60,15 @@ func (f *hostCatalogPlugin) HasHookPath(id, hook string) bool {
 	return f.hasHook && hook == "catalogRefresh"
 }
 
-func (f *hostCatalogPlugin) CallForAccount(ctx context.Context, pluginID, accountID, hook string, args any) (json.RawMessage, error) {
-	return f.CallMulti(ctx, pluginID, accountID, hook, args)
-}
-
-func (f *hostCatalogPlugin) CallMulti(ctx context.Context, pluginID, accountID, hook string, args ...any) (json.RawMessage, error) {
+func (f *hostCatalogPlugin) CallHook(ctx context.Context, pluginID, accountID, hook string, input any) (json.RawMessage, error) {
 	cc, _ := pluginrt.CallContextFromContext(ctx)
 	pid := ""
 	if cc.Platform != nil {
 		pid = cc.Platform.PlatformID
 	}
 	force := false
-	if len(args) > 1 {
-		if opts, ok := args[1].(map[string]any); ok {
-			force = opts["force"] == true
-		}
+	if opts, ok := input.(map[string]any); ok {
+		force = opts["force"] == true
 	}
 	f.mu.Lock()
 	f.calls = append(f.calls, hostCatalogCall{
@@ -158,7 +152,7 @@ func TestHostCatalogOneHookCallPerRefreshAndReadFacesUseCache(t *testing.T) {
 	calls := fake.snapshot()
 	if len(calls) != 1 || calls[0].hook != "catalogRefresh" || calls[0].accountID != "host-acct" ||
 		calls[0].platformID != "host-plat" || !calls[0].force {
-		t.Fatalf("automatic refresh calls = %+v, want one catalogRefresh with accountRef and force=true", calls)
+		t.Fatalf("automatic refresh calls = %+v, want one catalogRefresh with account and force=true", calls)
 	}
 	entry, ok := svc.hostCatalogOf("host-plat")
 	if !ok || entry.fetchedAt <= 0 || len(entry.models) != 2 {

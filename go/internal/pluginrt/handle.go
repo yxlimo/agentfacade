@@ -4,9 +4,9 @@
 // call.dialect in the pipeline.
 //
 // call is assembled by the pipeline and carries modelId (always equal to
-// body.model, the platform-registered model id), dialect, body (the
-// standard request object in that dialect) and signal. ctx carries the
-// per-call platform/account binding and the same signal. There is no
+// body.model, the platform-registered model id), dialect and body (the
+// standard request object in that dialect). ctx carries the per-call
+// pluginId/platform/account binding and the abort signal. There is no
 // ctx.fetch: plugins use the global fetch, which the host routes through
 // its controlled transport with the current call's context.
 //
@@ -174,7 +174,7 @@ const jsHelpersSource = `(() => {
   let currentController = null;
   const beginSignal = () => { currentController = new AbortController(); return currentController.signal; };
   const abortSignal = () => { if (currentController) currentController.abort(); };
-  const makeCtx = (platform, account, signal) => ({platform: platform, account: account, signal: signal});
+  const makeCtx = (pluginId, platform, account, signal) => ({pluginId: pluginId, platform: platform, account: account, signal: signal});
   const makeCall = (modelId, dialect, body, signal) => ({modelId: modelId, dialect: dialect, body: body, signal: signal});
   const watchSettle = (promise, cb) => { promise.then((v) => cb(true, v), (e) => cb(false, e)); };
   return {headersToObject, pumpNext, pumpCancel, beginSignal, abortSignal, makeCtx, makeCall, watchSettle};
@@ -508,13 +508,9 @@ func (h *Host) CallHandle(ctx context.Context, pluginID string, call HandleCall)
 	}
 	pr.holder.bindCall(callCtx, cc, h)
 	scoped := &callScope{h: h, pr: pr, e: e, pluginID: pluginID}
-	if err := scoped.bindHostOnce(callCtx); err != nil {
-		finish(true)
-		return nil, err
-	}
 
-	// The abort signal both ctx and call carry: one controller per
-	// invocation, aborted when the caller's context ends. The watcher
+	// The abort signal ctx carries: one controller per invocation, aborted
+	// when the caller's context ends. The watcher posts onto the loop
 	// posts onto the loop because abort() must run there.
 	var signalVal moejs.Value
 	if err := pr.loop.Run(func(rt *moejs.Runtime) error {
@@ -587,7 +583,7 @@ func (h *Host) CallHandle(ctx context.Context, pluginID string, call HandleCall)
 			bodyVal = bv
 		}
 		var aerr error
-		ctxVal, aerr = pr.rt.CallFunction(pr.helpers.makeCtx, moejs.Undefined(), platformVal, accountVal, signalVal)
+		ctxVal, aerr = pr.rt.CallFunction(pr.helpers.makeCtx, moejs.Undefined(), moejs.String(pluginID), platformVal, accountVal, signalVal)
 		if aerr != nil {
 			finish(true)
 			return nil, fmt.Errorf("pluginrt: plugin %q handle ctx: %w", pluginID, aerr)
@@ -830,50 +826,64 @@ func scalarString(v any) string {
 	}
 }
 
+// beginHookSignal creates the per-call AbortSignal on the loop and aborts
+// it when callCtx ends. The returned stop unregisters the watcher.
+func (pr *pooledRuntime) beginHookSignal(callCtx context.Context) (moejs.Value, func() bool, error) {
+	var signalVal moejs.Value
+	if err := pr.loop.Run(func(rt *moejs.Runtime) error {
+		s, cerr := rt.CallFunction(pr.helpers.beginSignal, moejs.Undefined())
+		if cerr != nil {
+			return cerr
+		}
+		signalVal = s
+		return nil
+	}); err != nil {
+		return moejs.Undefined(), func() bool { return true }, err
+	}
+	stop := context.AfterFunc(callCtx, func() {
+		pr.loop.RunOnLoop(func(rt *moejs.Runtime) {
+			_, _ = rt.CallFunction(pr.helpers.abortSignal, moejs.Undefined())
+		})
+	})
+	return signalVal, func() bool { return stop() }, nil
+}
+
+// hookCtxValue builds the JS ctx every hook receives ({pluginId, account,
+// platform, signal}) from the host-side CallContext. Account and platform
+// are null when the call binds none; the values are fresh objects per call,
+// so JS-side mutation cannot reach the Go holder's own binding.
+func (pr *pooledRuntime) hookCtxValue(pluginID string, cc CallContext, signal moejs.Value) (moejs.Value, error) {
+	platformVal := moejs.Null()
+	accountVal := moejs.Null()
+	if cc.Platform != nil {
+		pv, err := pr.rt.FromGo(map[string]any{
+			"platformId":   cc.Platform.PlatformID,
+			"kind":         cc.Platform.Kind,
+			"label":        cc.Platform.Label,
+			"baseUrl":      cc.Platform.BaseURL,
+			"allowedHosts": append([]string(nil), cc.Platform.AllowedHosts...),
+		})
+		if err != nil {
+			return moejs.Undefined(), err
+		}
+		platformVal = pv
+	}
+	if cc.Account != nil && cc.Account.ID != "" {
+		av, err := pr.rt.FromGo(map[string]any{"id": cc.Account.ID})
+		if err != nil {
+			return moejs.Undefined(), err
+		}
+		accountVal = av
+	}
+	return pr.rt.CallFunction(pr.helpers.makeCtx, moejs.Undefined(), moejs.String(pluginID), platformVal, accountVal, signal)
+}
+
 // callScope bundles one in-flight hook invocation's shared state.
 type callScope struct {
 	h        *Host
 	pr       *pooledRuntime
 	e        *entry
 	pluginID string
-}
-
-// bindHostOnce runs the module's __bindHost hook the first time a pooled
-// runtime serves a call, exactly as Call always did: IO-doing plugins
-// read the host through that hook and take no host argument. A bind
-// failure is not fatal — the hook still runs unbound and the next call
-// retries the bind.
-func (s *callScope) bindHostOnce(ctx context.Context) error {
-	pr := s.pr
-	if pr.hostBound {
-		return nil
-	}
-	pr.hostBound = true
-	var bindErr error
-	runErr := pr.loop.Run(func(rt *moejs.Runtime) error {
-		hv, err := rt.FromGo(s.h.hostObject(pr.holder))
-		if err != nil {
-			bindErr = err
-			return nil
-		}
-		hk, herr := rt.Module().Hook("__bindHost")
-		if herr != nil {
-			return nil
-		}
-		if _, cerr := rt.Call(hk, hv); cerr != nil {
-			bindErr = cerr
-		}
-		return nil
-	})
-	if runErr != nil {
-		bindErr = runErr
-	}
-	if bindErr != nil {
-		pr.hostBound = false
-		s.h.logger.WarnContext(ctx, "pluginrt: __bindHost failed; plugin runs unbound",
-			"plugin", s.pluginID, "error", bindErr.Error())
-	}
-	return nil
 }
 
 // hookRunBoundary keeps the callCtx deadline plumbing in one place for

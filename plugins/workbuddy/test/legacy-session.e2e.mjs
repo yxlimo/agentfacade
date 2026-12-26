@@ -70,26 +70,26 @@ for (const P of PLATFORMS) {
         async (session) => {
           const ctx = platformCtx(P, ACCOUNT);
 
-          assert.deepEqual(await session.call("health", ctx, { accountId: ACCOUNT }), {
+          assert.deepEqual(await session.call("health", {}, ctx), {
             credits: null,
             resources: { state: "missing", at: NOW },
           });
-          assert.deepEqual(await session.call("quotaProbe", ctx, { accountId: ACCOUNT }), {
+          assert.deepEqual(await session.call("quotaProbe", {}, ctx), {
             state: "missing",
             views: [],
             recoverAt: null,
             message: "还没有登录 WorkBuddy，无法查询额度",
           });
-          assert.deepEqual(await session.call("credential.test", ctx, { accountId: ACCOUNT }), {
+          assert.deepEqual(await session.call("credential.test", {}, ctx), {
             ok: false,
             message: "无法读取签到状态",
           });
-          assert.deepEqual(await session.call("credential.refresh", ctx, { accountId: ACCOUNT }), {
+          assert.deepEqual(await session.call("credential.refresh", {}, ctx), {
             ok: false,
             message: "未登录，请在面板上登录一次",
             generation: 0,
           });
-          assert.deepEqual(await session.call("benefits", ctx, { accountId: ACCOUNT }), {
+          assert.deepEqual(await session.call("benefits", {}, ctx), {
             upstream: ACCOUNT,
             ok: false,
             credits: 0,
@@ -97,27 +97,20 @@ for (const P of PLATFORMS) {
             at: new Date(NOW).toISOString(),
           });
           await assert.rejects(
-            () => session.call("refreshSession", ctx, { accountId: ACCOUNT }),
+            () => session.call("refreshSession", {}, ctx),
             /还没有登录 WorkBuddy/,
           );
           await assert.rejects(
             () =>
-              session.callMulti(
-                "handle",
-                [
-                  {
+              session.callHandle({
                     ...ctx,
                     platform: { kind: P.kind, platformId: P.platformId, baseUrl: P.defaultBaseUrl },
                     account: { accountId: ACCOUNT, id: ACCOUNT },
-                  },
-                  {
+                  }, {
                     modelId: P.chatModel,
                     dialect: "openai",
                     body: { model: P.chatModel, stream: false, messages: [{ role: "user", content: "hi" }] },
-                  },
-                ],
-                { accountId: ACCOUNT },
-              ),
+                  }, { accountId: ACCOUNT }),
             /还没有登录 WorkBuddy/,
           );
 
@@ -162,10 +155,10 @@ for (const P of PLATFORMS) {
         },
         async (session) => {
           const ctx = platformCtx(P, ACCOUNT);
-          const probe = await session.call("quotaProbe", ctx, { accountId: ACCOUNT });
+          const probe = await session.call("quotaProbe", {}, ctx);
           assert.equal(probe.state, "ok");
           assert.equal(probe.views[0].balance.available, 12);
-          assert.deepEqual(await session.call("credential.refresh", ctx, { accountId: ACCOUNT }), {
+          assert.deepEqual(await session.call("credential.refresh", {}, ctx), {
             ok: true,
             message: "会话由服务定时刷新（第 1 代）",
             generation: 1,

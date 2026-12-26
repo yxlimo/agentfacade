@@ -40,10 +40,8 @@ func writeConfigTestPlugin(t *testing.T, root, name, source string) {
 }
 
 const configProbePlugin = `
-let bound = null;
-export function __bindHost(h) { bound = h; }
 export async function probe() {
-	const read = (key) => { try { return bound.config.get(key); } catch (e) { return "THREW:" + String(e); } };
+	const read = (key) => { try { return host.config.get(key); } catch (e) { return "THREW:" + String(e); } };
 	return {
 		othersecret: read("OTHER_PLUGIN_SECRET"),
 		probeSecret: read("PROBE_API_KEY"),
@@ -71,7 +69,7 @@ export const manifest = {
 	],
 	auth: [{ field: "PROBE_API_KEY", in: "header", name: "x-api-key" }],
 };
-export const webSearch = { async search(host, ctx) { return { results: [] }; } };
+export const webSearch = { async search(ctx, input) { return { results: [] }; } };
 `+configProbePlugin)
 	// A second plugin whose secret key must stay invisible to every other plugin.
 	writeConfigTestPlugin(t, root, "other", `
@@ -95,7 +93,7 @@ export const manifest = {
 	allowedHosts: ["api.example.com"],
 	webProviders: [{ id: "bare-search", label: "Bare Search", allowedHosts: ["api.example.com"] }],
 };
-export const webSearch = { async search(host, ctx) { return { results: [] }; } };
+export const webSearch = { async search(ctx, input) { return { results: [] }; } };
 `+configProbePlugin)
 	// A configGroups plugin whose prefix also matches the other plugin's secret key.
 	writeConfigTestPlugin(t, root, "groups", `
@@ -138,7 +136,7 @@ export const manifest = {
 
 func callConfigProbe(t *testing.T, h *Host, pluginID string) map[string]any {
 	t.Helper()
-	raw, err := h.Call(context.Background(), pluginID, "probe", nil)
+	raw, err := h.CallHook(context.Background(), pluginID, "", "probe", nil)
 	if err != nil {
 		t.Fatalf("Call %s probe: %v", pluginID, err)
 	}
@@ -239,7 +237,7 @@ func TestHostFetchScrubsHeadersErrorsAndEscapedSecrets(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	raw, err := h.Call(ctx, "probe", "probe", nil)
+	raw, err := h.CallHook(ctx, "probe", "", "probe", nil)
 	if err != nil {
 		t.Fatalf("Call probe: %v", err)
 	}

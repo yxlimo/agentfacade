@@ -27,51 +27,51 @@ const oauthTestNowMs = 1_700_000_000_000
 
 // oauthProbePlugin exposes the whole host.oauth surface as one hook. It reads the
 // runtime global `host` instead of taking it as a parameter, because that is what
-// a real plugin does after __bindHost.
+// a real plugin does.
 const oauthProbePlugin = `
 export const manifest = { id: "oauthprobe", api: "^1", platforms: [{ kind: "oauthprobe", label: "OAuth Probe", allowedHosts: ["*"] }] };
-export async function run(ctx) {
+export async function run(_ctx, input) {
   const out = {};
   // every member must hand back a thenable, not a plain value
   const pending = host.oauth.pkce();
   out.thenable = typeof pending.then === "function";
   out.pkce = await pending;
-  if (ctx.discover) {
-    const pr = await host.oauth.discoverProtectedResource({ serverUrl: ctx.serverUrl });
+  if (input.discover) {
+    const pr = await host.oauth.discoverProtectedResource({ serverUrl: input.serverUrl });
     out.resource = pr;
-    const meta = await host.oauth.discoverAuthorizationServer({ issuer: ctx.issuer });
+    const meta = await host.oauth.discoverAuthorizationServer({ issuer: input.issuer });
     out.meta = meta;
     out.authorizationUrl = await host.oauth.authorizationUrl({
       authorizationEndpoint: meta.authorization_endpoint,
-      clientId: ctx.clientId || "dcr-1",
-      redirectUri: ctx.redirectUri,
-      state: ctx.state,
+      clientId: input.clientId || "dcr-1",
+      redirectUri: input.redirectUri,
+      state: input.state,
       codeChallenge: out.pkce.challenge,
       resource: pr.metadata.resource,
       scope: "mcp.read",
       extraParams: { prompt: "consent" },
     });
   }
-  if (ctx.register) {
+  if (input.register) {
     out.registration = await host.oauth.registerClient({
-      registrationUrl: ctx.registrationUrl,
-      redirectUri: ctx.redirectUri,
+      registrationUrl: input.registrationUrl,
+      redirectUri: input.redirectUri,
       clientName: "AgentFacade MCP OAuth",
       authMethod: "none",
       grantTypes: ["authorization_code", "refresh_token"],
       responseTypes: ["code"],
     });
   }
-  if (ctx.exchange) {
+  if (input.exchange) {
     try {
-      out.token = await host.oauth.exchangeCode(ctx.exchange);
+      out.token = await host.oauth.exchangeCode(input.exchange);
     } catch (e) {
       out.error = String((e && e.message) || e);
     }
   }
-  if (ctx.refresh) {
+  if (input.refresh) {
     try {
-      out.refreshed = await host.oauth.refresh(ctx.refresh);
+      out.refreshed = await host.oauth.refresh(input.refresh);
     } catch (e) {
       out.refreshError = String((e && e.message) || e);
     }
@@ -84,8 +84,8 @@ export async function run(ctx) {
 // disturb, next to the new one.
 const hostUnboundPlugin = `
 export const manifest = { id: "primitivesprobe", api: "^1", allowedHosts: ["127.0.0.1", "localhost"], configFields: [{ key: "CFG_KEY", label: "Cfg", type: "string" }] };
-export async function run(ctx) {
-  const resp = await fetch(ctx.url);
+export async function run(_ctx, input) {
+  const resp = await fetch(input.url);
   const fetched = { status: resp.status, body: await resp.text() };
   await host.store.account.set("k", { v: 1 });
   const stored = await host.store.account.get("k");
@@ -184,7 +184,11 @@ func callProbe(t *testing.T, h *Host, hook string, args ...any) map[string]any {
 
 func callHook(t *testing.T, h *Host, pluginID, hook string, args ...any) map[string]any {
 	t.Helper()
-	raw, err := h.CallMulti(context.Background(), pluginID, "", hook, args...)
+	var input any
+	if len(args) > 0 {
+		input = args[0]
+	}
+	raw, err := h.CallHook(context.Background(), pluginID, "", hook, input)
 	if err != nil {
 		for _, p := range h.List() {
 			t.Logf("registered plugin %q state=%s path=%s err=%v", p.Manifest.ID, p.State, p.Path, p.Err)

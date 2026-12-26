@@ -108,9 +108,7 @@ func (s *service) InvokePluginAction(
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("admin: login face not wired"))
 	}
 	callAccountID := ""
-	actionCtx := map[string]any{
-		"accountId": "", "id": "", "platform": "", "kind": "", "baseUrl": "",
-	}
+	callCtx := ctx
 	if accountID != "" {
 		row, found, err := st.GetProvider(ctx, accountID)
 		if err != nil {
@@ -124,18 +122,14 @@ func (s *service) InvokePluginAction(
 				fmt.Errorf("account %s does not belong to a platform using plugin %s", accountID, pluginID))
 		}
 		callAccountID = row.ID
-		actionCtx = map[string]any{
-			"accountId": row.ID, "id": row.ID,
-			"platform": row.Platform, "kind": s.kindWordOfRow(row),
-			"baseUrl": strings.TrimSpace(row.BaseURL),
-		}
+		callCtx = s.callCtxForRow(ctx, row)
 	}
 
-	multi := s.loginMultiCaller()
-	if multi == nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.New("admin: plugin host does not support multi-arg calls"))
+	caller := s.loginCaller()
+	if caller == nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.New("admin: plugin host not wired"))
 	}
-	raw, callErr := multi.CallMulti(ctx, pluginID, callAccountID, "actions."+action, pluginrt.HostArg{}, actionCtx, input)
+	raw, callErr := caller.CallHook(callCtx, pluginID, callAccountID, "actions."+action, input)
 	if callErr != nil {
 		summary := scrubbedActionError(callErr)
 		slog.Warn("plugin action failed", "plugin", pluginID, "action", action, "account", accountID, "error", summary)

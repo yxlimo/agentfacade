@@ -15,19 +15,19 @@ import (
 	"agentfacade/internal/store"
 )
 
-// login_platform_context_test.go — host.platform() on the login chain.
+// login_platform_context_test.go — ctx.platform on the login chain.
 // One synthetic plugin declares both workbuddy (cn) and workbuddy-ai (global)
-// platform entries; every loginFlow hook records the host.platform() it saw
+// platform entries; every loginFlow hook records the ctx.platform it saw
 // in host.store so the Go side can assert the full platform row binding.
 
 const synthDualLoginBody = `
-function observedPlatform() {
-  try { return host?.platform?.() ?? null; } catch { return null; }
+function observedPlatform(ctx) {
+  try { return ctx?.platform ?? null; } catch { return null; }
 }
 export const loginFlow = {
   method: "password",
-  async begin(hostArg, ctx) {
-    await host.store.account.set("observed:begin", observedPlatform());
+  async begin(ctx) {
+    await host.store.account.set("observed:begin", observedPlatform(ctx));
     return {
       method: "device",
       authorizationUrl: "https://verify.example/device",
@@ -37,34 +37,34 @@ export const loginFlow = {
       state: { ticket: "ctx-ticket" },
     };
   },
-  async poll(hostArg, ctx, ticket) {
-    await host.store.account.set("observed:poll", observedPlatform());
+  async poll(ctx, input) {
+    await host.store.account.set("observed:poll", observedPlatform(ctx));
     const mode = await host.config.get("SYNTH_POLL_MODE");
     if (mode === "approved") {
       return { state: "approved", session: { accessToken: "ctx-access-token" } };
     }
     return { state: "pending" };
   },
-  async commit(hostArg, ctx, session) {
-    await host.store.account.set("observed:commit", observedPlatform());
-    const id = "session:provider:" + ctx.accountId;
-    await host.store.secrets.set(id, session, "session");
+  async commit(ctx, input) {
+    await host.store.account.set("observed:commit", observedPlatform(ctx));
+    const id = "session:provider:" + ctx.account.id;
+    await host.store.secrets.set(id, input.session, "session");
     return id;
   },
-  async submit(hostArg, ctx, input) {
-    await host.store.account.set("observed:submit", observedPlatform());
+  async submit(ctx, input) {
+    await host.store.account.set("observed:submit", observedPlatform(ctx));
     return { accessToken: "ctx-pw-token", username: input.username };
   },
-  async exchangeCode(hostArg, ctx, code) {
-    await host.store.account.set("observed:exchangeCode", observedPlatform());
-    const id = "session:provider:" + ctx.accountId;
-    await host.store.secrets.set(id, { accessToken: "code:" + code }, "session");
+  async exchangeCode(ctx, input) {
+    await host.store.account.set("observed:exchangeCode", observedPlatform(ctx));
+    const id = "session:provider:" + ctx.account.id;
+    await host.store.secrets.set(id, { accessToken: "code:" + input.code }, "session");
     return { ok: true, message: "凭据已更新。", credentialId: id };
   },
-  async importToken(hostArg, ctx, token) {
-    await host.store.account.set("observed:importToken", observedPlatform());
-    const id = "session:provider:" + ctx.accountId;
-    await host.store.secrets.set(id, { accessToken: token }, "session");
+  async importToken(ctx, input) {
+    await host.store.account.set("observed:importToken", observedPlatform(ctx));
+    const id = "session:provider:" + ctx.account.id;
+    await host.store.secrets.set(id, { accessToken: input.token }, "session");
     return { ok: true, message: "凭据已导入。", credentialId: id };
   },
 };
@@ -95,7 +95,7 @@ func assertLoginObservedPlatform(t *testing.T, hostStore *loginFlowMemStore, acc
 	t.Helper()
 	got := loginObservedPlatform(t, hostStore, accountID, hook)
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("%s host.platform() = %+v, want %+v", hook, got, want)
+		t.Fatalf("%s ctx.platform = %+v, want %+v", hook, got, want)
 	}
 }
 
@@ -220,8 +220,8 @@ func TestLoginHooksBindPlatformContextByAccountRowKind(t *testing.T) {
 	assertLoginObservedPlatform(t, hostStore, "wb-cn-acct", "begin", wantCN)
 }
 
-// loginSingleArgHost deliberately exposes only CallForAccount so BeginLogin
-// takes its non-CallMulti branch while still reading the plugin registry.
+// loginSingleArgHost deliberately exposes only CallHook so BeginLogin
+// takes its single-arg branch while still reading the plugin registry.
 type loginSingleArgHost struct {
 	inner *pluginrt.Host
 }
@@ -236,18 +236,18 @@ func (w loginSingleArgHost) PluginStateOf(id string) (pluginrt.State, bool) {
 func (w loginSingleArgHost) SetPluginEnabled(ctx context.Context, id string, enabled bool) error {
 	return w.inner.SetPluginEnabled(ctx, id, enabled)
 }
-func (w loginSingleArgHost) CallForAccount(ctx context.Context, pluginID, accountID, hook string, args any) (json.RawMessage, error) {
-	return w.inner.CallForAccount(ctx, pluginID, accountID, hook, args)
+func (w loginSingleArgHost) CallHook(ctx context.Context, pluginID, accountID, hook string, input any) (json.RawMessage, error) {
+	return w.inner.CallHook(ctx, pluginID, accountID, hook, input)
 }
 
-func TestBeginLoginCallForAccountBranchBindsPlatformContext(t *testing.T) {
+func TestBeginLoginCallHookBranchBindsPlatformContext(t *testing.T) {
 	st, ctx, host, hostStore, _, _ := dualLoginFixture(t)
 	svc := NewService(Server{Providers: st, Plugins: loginSingleArgHost{inner: host}})
 	begin, err := svc.BeginLogin(ctx, connect.NewRequest(&adminv1.BeginLoginRequest{
 		UpstreamId: "workbuddy-ai", AccountId: "wb-ai-acct",
 	}))
 	if err != nil || !begin.Msg.GetOk() {
-		t.Fatalf("BeginLogin CallForAccount branch: err=%v ok=%v msg=%q", err, begin.Msg.GetOk(), begin.Msg.GetMessage())
+		t.Fatalf("BeginLogin CallHook branch: err=%v ok=%v msg=%q", err, begin.Msg.GetOk(), begin.Msg.GetMessage())
 	}
 	assertLoginObservedPlatform(t, hostStore, "wb-ai-acct", "begin", &observedLoginPlatform{
 		PlatformID: "workbuddy-ai", Kind: "workbuddy-ai", Label: "WorkBuddy（国际区）",
@@ -271,7 +271,7 @@ func TestLoginHooksStayNullWithoutAccountOrPlatformRow(t *testing.T) {
 	svc := NewService(Server{Providers: st, Plugins: host})
 
 	// UpstreamId resolves the loaded plugin-id fallback while the account id
-	// has no provider row: host.platform() must stay null.
+	// has no provider row: ctx.platform must stay null.
 	ex, err := svc.ExchangeLoginCode(ctx, connect.NewRequest(&adminv1.ExchangeLoginCodeRequest{
 		UpstreamId: "synth-dual-login", AccountId: "ghost-acct", Code: "C",
 	}))

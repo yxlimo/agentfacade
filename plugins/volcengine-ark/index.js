@@ -75,18 +75,24 @@ const secretKeyKey = (accountId) => `key:provider:${accountId}:secret_key`;
 // 宿主绑定
 // ---------------------------------------------------------------------------
 
-let boundHost = null;
-export function __bindHost(host) {
-  boundHost = host;
-}
 function currentHost() {
-  if (boundHost) return boundHost;
   const g = globalThis.host;
   return g && typeof g === "object" ? g : null;
 }
-function resolveHostArg(arg) {
-  if (arg && typeof arg === "object" && arg.http && typeof arg.http.fetch === "function") return arg;
-  return currentHost();
+
+function acctOfCtx(ctx, input) {
+  const accountId = String(ctx?.account?.id ?? input?.accountId ?? "");
+  const platformId = String(ctx?.platform?.platformId ?? input?.platform ?? "");
+  return {
+    accountId,
+    id: accountId,
+    platform: platformId,
+    upstreamId: platformId,
+    kind: ctx?.platform?.kind ?? input?.kind ?? "",
+    baseUrl: ctx?.platform?.baseUrl ?? input?.baseUrl ?? "",
+    label: ctx?.platform?.label ?? input?.label ?? "",
+    region: input?.region,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -591,10 +597,11 @@ function parseActionReply(parsed, status) {
   return { result: parsed?.Result };
 }
 
-export async function quotaProbe(accountRef) {
+export async function quotaProbe(ctx, input) {
   const host = currentHost();
-  const accountId = accountIdOf(accountRef);
-  const upstreamId = String(accountRef?.platform ?? accountRef?.upstreamId ?? accountId);
+  const acct = acctOfCtx(ctx, input);
+  const accountId = accountIdOf(acct);
+  const upstreamId = String(acct?.platform ?? acct?.upstreamId ?? accountId);
   if (!host) {
     return makeProbe("unknown", "宿主未绑定 host，无法查询火山方舟额度");
   }
@@ -609,7 +616,7 @@ export async function quotaProbe(accountRef) {
         "没有配置火山方舟 AccessKey ID / SecretAccessKey（控制面额度查询只支持 Access Key 签名鉴权）。",
       );
     }
-    const baseUrl = await baseUrlOf(host, accountRef);
+    const baseUrl = await baseUrlOf(host, acct);
     const region = await regionOf(host, baseUrl);
     const openapi = await openapiEndpointOf(host, region);
     const nowMs = nowOf(host);

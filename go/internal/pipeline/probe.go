@@ -11,7 +11,7 @@
 //     for the platform dialect; targetURL appends the dialect path to base
 //     verbatim (no folding or guessing).
 //
-// The probe always addresses ONE concrete Target (accountRef + credential
+// The probe always addresses ONE concrete Target (account ID + credential
 // key resolved by the caller); it never consults routing, so a fixed account
 // cannot leak to another.
 

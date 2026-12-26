@@ -269,7 +269,7 @@ func (t Target) Upstream(def Upstream) Upstream {
 type targetCtxKey struct{}
 
 // WithTarget binds the routing outcome to ctx so ForwardViaPlugin
-// (whose fixed signature carries only pluginID/accountRef) can find
+// (whose fixed signature carries only pluginID/accountID) can find
 // the resolved base URL and upstream dialect.
 func WithTarget(ctx context.Context, t Target) context.Context {
 	return context.WithValue(ctx, targetCtxKey{}, t)
@@ -359,7 +359,7 @@ func applyResolvedProtocol(t *Target, plat store.PlatformRow, overrides []store.
 }
 
 // platformContextOf builds the pluginrt platform binding for one
-// target: the row identity the plugin sees through host.platform().
+// target: the row identity the plugin sees through ctx.platform.
 func platformContextOf(t Target) *pluginrt.PlatformContext {
 	return &pluginrt.PlatformContext{
 		PlatformID:   t.PlatformID,
@@ -1772,7 +1772,7 @@ func pluginReplyFailure(res pluginrt.ForwardResult) (ir.Event, bool) {
 // decode the standard Response body back to events (collected). status
 // is the plugin reply's HTTP status; a non-2xx reply whose body does
 // not decode in call.dialect stays *UpstreamError with that status.
-func (p *Pipe) ForwardViaPlugin(ctx context.Context, clientDialect dialect.Dialect, body []byte, pluginID string, accountRef string) (status int, events []ir.Event, diags []ir.ConversionDiagnostic, err error) {
+func (p *Pipe) ForwardViaPlugin(ctx context.Context, clientDialect dialect.Dialect, body []byte, pluginID string, accountID string) (status int, events []ir.Event, diags []ir.ConversionDiagnostic, err error) {
 	if p.Host == nil {
 		return 0, nil, nil, fmt.Errorf("pipeline: no plugin host configured (plugin %q)", pluginID)
 	}
@@ -1806,7 +1806,7 @@ func (p *Pipe) ForwardViaPlugin(ctx context.Context, clientDialect dialect.Diale
 	if err != nil {
 		return 0, nil, diags, fmt.Errorf("pipeline: plugin %q: %w", pluginID, err)
 	}
-	callCtx := pluginrt.WithCall(ctx, pluginrt.CallContext{Account: &pluginrt.AccountRef{ID: accountRef}, Platform: platformContextOfTarget(ctx)})
+	callCtx := pluginrt.WithCall(ctx, pluginrt.CallContext{Account: &pluginrt.CallAccount{ID: accountID}, Platform: platformContextOfTarget(ctx)})
 	res, herr := p.Host.CallHandle(callCtx, pluginID, pluginrt.HandleCall{
 		ModelID: req.Model,
 		Dialect: string(up.Dialect),
@@ -1837,7 +1837,7 @@ func (p *Pipe) ForwardViaPlugin(ctx context.Context, clientDialect dialect.Diale
 // pull-style, so the first chunk reaches sink as early as the plugin
 // produces it). A sink error stops the stream and is returned
 // verbatim.
-func (p *Pipe) ForwardStreamViaPlugin(ctx context.Context, clientDialect dialect.Dialect, body []byte, pluginID string, accountRef string, sink func(ir.Event) error) (status int, diags []ir.ConversionDiagnostic, err error) {
+func (p *Pipe) ForwardStreamViaPlugin(ctx context.Context, clientDialect dialect.Dialect, body []byte, pluginID string, accountID string, sink func(ir.Event) error) (status int, diags []ir.ConversionDiagnostic, err error) {
 	if sink == nil {
 		return 0, nil, fmt.Errorf("pipeline: nil sink")
 	}
@@ -1875,7 +1875,7 @@ func (p *Pipe) ForwardStreamViaPlugin(ctx context.Context, clientDialect dialect
 	if err != nil {
 		return 0, diags, fmt.Errorf("pipeline: plugin %q: %w", pluginID, err)
 	}
-	callCtx := pluginrt.WithCall(ctx, pluginrt.CallContext{Account: &pluginrt.AccountRef{ID: accountRef}, Platform: platformContextOfTarget(ctx)})
+	callCtx := pluginrt.WithCall(ctx, pluginrt.CallContext{Account: &pluginrt.CallAccount{ID: accountID}, Platform: platformContextOfTarget(ctx)})
 	res, herr := p.Host.CallHandle(callCtx, pluginID, pluginrt.HandleCall{
 		ModelID: req.Model,
 		Dialect: string(up.Dialect),

@@ -31,17 +31,15 @@ func (f *fakeTransforms) McpTransformPluginIDs() []string {
 	return f.ids
 }
 
-func (f *fakeTransforms) CallMulti(_ context.Context, pluginID, accountID, hook string, args ...any) (json.RawMessage, error) {
+func (f *fakeTransforms) CallHook(_ context.Context, pluginID, accountID, hook string, input any) (json.RawMessage, error) {
 	var method string
 	var value json.RawMessage
-	for _, arg := range args {
-		switch v := arg.(type) {
-		case map[string]any:
-			if m, ok := v["method"].(string); ok {
-				method = m
-			}
-		case json.RawMessage:
-			value = v
+	if v, ok := input.(map[string]any); ok {
+		if m, ok := v["method"].(string); ok {
+			method = m
+		}
+		if raw, ok := v["value"].(json.RawMessage); ok {
+			value = raw
 		}
 	}
 	f.mu.Lock()
