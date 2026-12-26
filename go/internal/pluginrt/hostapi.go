@@ -82,6 +82,11 @@ type callHolder struct {
 	// traffic on a pooled runtime.
 	scrubForms []string
 	scrubMax   int
+	// updaterDepth is non-zero while a JS updater runs inside a store
+	// transaction on this holder: host.store calls made from inside the
+	// updater must fail fast instead of deadlocking on the transaction
+	// connection, and the depth is restored even when the updater throws
+	updaterDepth int
 }
 
 func (c *callHolder) pluginID() string { return c.entry.plugin.Manifest.ID }
@@ -156,6 +161,7 @@ func (c *callHolder) clearCall() {
 	c.platform = nil
 	c.scrubForms = nil
 	c.scrubMax = 0
+	c.updaterDepth = 0
 }
 
 // now returns the host clock: HostOptions.Now when injected, else wall clock.
@@ -876,6 +882,9 @@ func isNonPublicIP(ip net.IP) bool {
 
 func (c *callHolder) storeGet(r *moejs.Realm, args []moejs.Value, accountID string) (moejs.Value, error) {
 	return c.promise(r, func() (moejs.Value, error) {
+		if err := c.storeReentryErr(); err != nil {
+			return moejs.Null(), err
+		}
 		key, err := storeKey(args)
 		if err != nil {
 			return moejs.Null(), err
@@ -896,6 +905,9 @@ func (c *callHolder) storeGet(r *moejs.Realm, args []moejs.Value, accountID stri
 // the store as its in-transaction updater, anything else stores whole
 func (c *callHolder) storeSet(r *moejs.Realm, args []moejs.Value, accountID string) (moejs.Value, error) {
 	return c.promise(r, func() (moejs.Value, error) {
+		if err := c.storeReentryErr(); err != nil {
+			return moejs.Null(), err
+		}
 		key, err := storeKey(args)
 		if err != nil {
 			return moejs.Null(), err
@@ -925,6 +937,9 @@ func (c *callHolder) storeSet(r *moejs.Realm, args []moejs.Value, accountID stri
 
 func (c *callHolder) storeList(r *moejs.Realm, args []moejs.Value, accountID string) (moejs.Value, error) {
 	return c.promise(r, func() (moejs.Value, error) {
+		if err := c.storeReentryErr(); err != nil {
+			return moejs.Null(), err
+		}
 		prefix := ""
 		if a := moejs.Arg(args, 0); a.IsString() {
 			prefix = a.AsString().GoString()
@@ -944,6 +959,9 @@ func (c *callHolder) storeList(r *moejs.Realm, args []moejs.Value, accountID str
 
 func (c *callHolder) storeDelete(r *moejs.Realm, args []moejs.Value, accountID string) (moejs.Value, error) {
 	return c.promise(r, func() (moejs.Value, error) {
+		if err := c.storeReentryErr(); err != nil {
+			return moejs.Null(), err
+		}
 		key, err := storeKey(args)
 		if err != nil {
 			return moejs.Null(), err
@@ -956,6 +974,19 @@ func (c *callHolder) storeDelete(r *moejs.Realm, args []moejs.Value, accountID s
 	})
 }
 
+// storeReentryErr reports whether this holder is currently running a JS
+// updater inside a store transaction. The updater executes on the JS
+// goroutine while the store holds its write transaction (the sole pooled
+// connection in production), so any host.store call from inside it would
+// wait forever for that same connection; failing fast turns the deadlock
+// into an explicit rejection the plugin can handle
+func (c *callHolder) storeReentryErr() error {
+	if c.updaterDepth > 0 {
+		return errors.New("host.store: re-entrant call from inside an updater is not allowed (updater runs inside the store transaction)")
+	}
+	return nil
+}
+
 // storeUpdater adapts a JS updater function to the store's
 // read-modify-write callback. The callback must be synchronous: it is
 // invoked through CallFunction inside the store transaction, so an
@@ -963,6 +994,8 @@ func (c *callHolder) storeDelete(r *moejs.Realm, args []moejs.Value, accountID s
 // non-JSON return fails the whole set and the store rolls back
 func (c *callHolder) storeUpdater(fn moejs.Value) func(current json.RawMessage) (json.RawMessage, error) {
 	return func(current json.RawMessage) (json.RawMessage, error) {
+		c.updaterDepth++
+		defer func() { c.updaterDepth-- }()
 		cur := current
 		if len(cur) == 0 {
 			cur = json.RawMessage("null")
@@ -971,7 +1004,17 @@ func (c *callHolder) storeUpdater(fn moejs.Value) func(current json.RawMessage) 
 		if err != nil {
 			return nil, fmt.Errorf("host.store: current value is not JSON: %w", err)
 		}
-		res, err := c.rt.CallFunction(fn, moejs.Undefined(), curVal)
+		res, err := func() (result moejs.Value, err error) {
+			// A panic crossing CallFunction must still unwind through the
+			// depth restore above and surface as an updater error, not tear
+			// down the host goroutine with the marker left set
+			defer func() {
+				if r := recover(); r != nil {
+					err = fmt.Errorf("host.store: updater panicked: %v", r)
+				}
+			}()
+			return c.rt.CallFunction(fn, moejs.Undefined(), curVal)
+		}()
 		if err != nil {
 			return nil, err
 		}
@@ -979,7 +1022,7 @@ func (c *callHolder) storeUpdater(fn moejs.Value) func(current json.RawMessage) 
 			return nil, errors.New("host.store: updater must return a JSON value (got undefined)")
 		}
 		if isPromiseValue(c.rt, res) {
-			return nil, errors.New("host.store: updater must be synchronous (got a Promise)")
+			return nil, errors.New("host.store: updater must be synchronous (got a Promise/thenable)")
 		}
 		raw, err := c.rt.AppendJSON(nil, res)
 		if err != nil {
@@ -989,30 +1032,38 @@ func (c *callHolder) storeUpdater(fn moejs.Value) func(current json.RawMessage) 
 	}
 }
 
-// isPromiseValue reports whether v is a JS Promise: a thenable whose
-// constructor is Promise. A plain data object that merely carries a
-// then method is not a Promise and falls through to the JSON check
+// isPromiseValue reports whether an updater result must be rejected as
+// asynchronous. The moejs promise-state check runs first because it knows
+// the runtime's own Promise objects regardless of how they were built; the
+// fallback accepts any thenable, because awaiting a value only needs a
+// callable then, so a custom thenable would be just as asynchronous as a
+// native Promise. A throwing then getter rejects too, since its shape
+// cannot be proven plain data. The constructor name is never consulted: a
+// forged {constructor:{name:"Promise"}} without a callable then is plain
+// data and must not be misrejected, while a real thenable with a different
+// constructor must not slip through
 func isPromiseValue(rt *moejs.Runtime, v moejs.Value) bool {
 	if !v.IsObject() || v.IsNull() {
 		return false
 	}
+	if _, _, isPromise := moejs.PromiseResult(v); isPromise {
+		return true
+	}
 	thenVal, err := rt.Get(v, "then")
-	if err != nil || !thenVal.IsObject() || !thenVal.AsObject().IsCallable() {
+	if err != nil {
+		return true
+	}
+	if !thenVal.IsObject() || !thenVal.AsObject().IsCallable() {
 		return false
 	}
-	ctor, err := rt.Get(v, "constructor")
-	if err != nil || !ctor.IsObject() {
-		return true
-	}
-	name, err := rt.Get(ctor, "name")
-	if err != nil || !name.IsString() {
-		return true
-	}
-	return name.AsString().GoString() == "Promise"
+	return true
 }
 
 func (c *callHolder) secretGet(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) {
 	return c.promise(r, func() (moejs.Value, error) {
+		if err := c.storeReentryErr(); err != nil {
+			return moejs.Null(), err
+		}
 		key, err := storeKey(args)
 		if err != nil {
 			return moejs.Null(), err
@@ -1033,6 +1084,9 @@ func (c *callHolder) secretGet(r *moejs.Realm, args []moejs.Value) (moejs.Value,
 // a kind from the key shape and never touches plugin_store
 func (c *callHolder) secretSet(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) {
 	return c.promise(r, func() (moejs.Value, error) {
+		if err := c.storeReentryErr(); err != nil {
+			return moejs.Null(), err
+		}
 		key, err := storeKey(args)
 		if err != nil {
 			return moejs.Null(), err
@@ -1059,6 +1113,9 @@ func (c *callHolder) secretSet(r *moejs.Realm, args []moejs.Value) (moejs.Value,
 
 func (c *callHolder) secretDelete(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) {
 	return c.promise(r, func() (moejs.Value, error) {
+		if err := c.storeReentryErr(); err != nil {
+			return moejs.Null(), err
+		}
 		key, err := storeKey(args)
 		if err != nil {
 			return moejs.Null(), err

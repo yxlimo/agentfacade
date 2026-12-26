@@ -71,6 +71,7 @@ type accountStore interface {
 	DeleteCooldown(ctx context.Context, providerID string) error
 	DeleteCache(ctx context.Context, id string) (int, error)
 	ListCacheByPrefix(ctx context.Context, prefix string) ([]store.CacheRow, error)
+	DeletePluginStoreByAccount(ctx context.Context, id string) (int64, error)
 	GetSecret(ctx context.Context, id string) (store.SecretRow, bool, error)
 	ListSecrets(ctx context.Context, prefix string) ([]store.SecretRow, error)
 	UpsertSecret(ctx context.Context, id, kind, data string) error
@@ -365,11 +366,11 @@ func (s *service) SetAccountEnabled(
 // under the session:/key:/account: prefixes, the account-scoped plugin cache
 // rows (cache id prefix "<id>:"), the login cache rows carrying the account
 // id, the cooldown row, the account's derived quota cache row (quota:<id>),
-// and the account's rows in the in-memory health snapshot
-// (both the platform kind bucket and every plugin bucket — logout/delete is
-// a thorough delete, so derived state must not linger or bleed into a later
-// login). usage_event / request logs stay. Returns the number of secret
-// rows removed.
+// every plugin_store row scoped to the account, and the account's rows in
+// the in-memory health snapshot (both the platform kind bucket and every
+// plugin bucket — logout/delete is a thorough delete, so derived state must
+// not linger or bleed into a later login). usage_event / request logs stay.
+// Returns the number of secret rows removed.
 func (s *service) forgetAccountRecords(ctx context.Context, st accountStore, id string) (int, error) {
 	// Login sessions live in cache rows (login:<loginId>) whose payload
 	// carries the account id, so they must be scanned here rather than
@@ -382,15 +383,18 @@ func (s *service) forgetAccountRecords(ctx context.Context, st accountStore, id 
 	if err != nil {
 		return removed, err
 	}
-	// pluginStore.Set mirrors secret-shaped plugin keys (`session:provider:*`,
-	// `key:provider:*`) into an account-scoped cache row `<id>:<key>`, and Get
-	// falls back to that cache when the secret row is gone. Leaving the cache
-	// behind would resurrect a logged-out plugin session (the OAuth plugin
-	// would keep reading its stale access_token), so every row under this
-	// account's `id:` namespace goes. The trailing ':' keeps an account id that
-	// is a prefix of another (`acct-1` vs `acct-10`) from touching it, and
-	// platform-scoped cache rows (`catalog:*`, `quota:*`, `login:*`) never
-	// share that prefix.
+	// Every plugin_store row scoped to this account goes with the
+	// credentials: plugin-level ('0') rows and other accounts' rows stay,
+	// because a plugin's shared state must outlive one account's logout
+	if _, err := st.DeletePluginStoreByAccount(ctx, id); err != nil {
+		return removed, err
+	}
+	// Legacy account-scoped cache rows (`<accountId>:<key>`) from the old
+	// shared cache space go too, so no retired plugin session can be
+	// resurrected from a stale cache copy. The trailing ':' keeps an
+	// account id that is a prefix of another (`acct-1` vs `acct-10`) from
+	// touching it, and platform-scoped cache rows (`catalog:*`, `quota:*`,
+	// `login:*`) never share that prefix
 	cacheRows, err := st.ListCacheByPrefix(ctx, id+":")
 	if err != nil {
 		return removed, err

@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
+
+	"agentfacade/internal/store"
 )
 
 const hostStoreProbePlugin = `
@@ -55,6 +58,37 @@ export async function run(ctx) {
   out.listedAfter = await host.store.plugin.list("pre/");
   out.secretDeleted = await host.store.secrets.delete("session:provider:act");
   out.secretAfterDelete = await host.store.secrets.get("session:provider:act");
+  // account namespace list + delete
+  await host.store.account.set("pre/a", 1);
+  await host.store.account.set("pre/b", 2);
+  out.accountListed = await host.store.account.list("pre/");
+  out.accountDeleted = await host.store.account.delete("pre/a");
+  out.accountDeletedAgain = await host.store.account.delete("pre/a");
+  out.accountListedAfter = await host.store.account.list("pre/");
+  // a custom thenable updater must reject like a native Promise
+  try {
+    await host.store.plugin.set("members", () => ({ then() {} }));
+    out.thenableUpdater = "no-error";
+  } catch (e) {
+    out.thenableUpdater = String(e);
+  }
+  out.membersAfterThenable = await host.store.plugin.get("members");
+  // a throwing then getter must reject, not pass as plain data
+  try {
+    await host.store.plugin.set("members", () => {
+      const evil = {};
+      Object.defineProperty(evil, "then", { get() { throw new Error("getter-boom"); } });
+      return evil;
+    });
+    out.getterUpdater = "no-error";
+  } catch (e) {
+    out.getterUpdater = String(e);
+  }
+  // a forged Promise constructor without a callable then is plain data
+  out.fakeCtor = await host.store.plugin.set("fake-ctor", () => ({ constructor: { name: "Promise" }, value: 7 }));
+  out.fakeCtorRead = await host.store.plugin.get("fake-ctor");
+  // a non-callable then is plain data too
+  out.thenData = await host.store.plugin.set("then-data", () => ({ then: 1, v: 2 }));
   return out;
 }
 export async function read(ctx) {
@@ -114,6 +148,20 @@ func TestHostStoreNamespacesAndUpdater(t *testing.T) {
 	assertEq("secretDeleted", out["secretDeleted"], true)
 	assertEq("secretAfterDelete", out["secretAfterDelete"], nil)
 
+	assertEq("accountListed", out["accountListed"], []any{"pre/a", "pre/b"})
+	assertEq("accountDeleted", out["accountDeleted"], true)
+	assertEq("accountDeletedAgain", out["accountDeletedAgain"], false)
+	assertEq("accountListedAfter", out["accountListedAfter"], []any{"pre/b"})
+	if s, _ := out["thenableUpdater"].(string); !strings.Contains(s, "synchronous") {
+		t.Fatalf("thenable updater error = %v, want synchronous rejection", out["thenableUpdater"])
+	}
+	assertEq("membersAfterThenable", out["membersAfterThenable"], []any{"m1", "m2"})
+	if s, _ := out["getterUpdater"].(string); !strings.Contains(s, "synchronous") {
+		t.Fatalf("throwing-getter updater error = %v, want synchronous rejection", out["getterUpdater"])
+	}
+	assertEq("fakeCtor", out["fakeCtor"], map[string]any{"constructor": map[string]any{"name": "Promise"}, "value": float64(7)})
+	assertEq("fakeCtorRead", out["fakeCtorRead"], map[string]any{"constructor": map[string]any{"name": "Promise"}, "value": float64(7)})
+	assertEq("thenData", out["thenData"], map[string]any{"then": float64(1), "v": float64(2)})
 	// Go-side: secrets landed only in the secrets map with the passed
 	// kind (and the default kind when none was passed)
 	func() {
@@ -151,5 +199,192 @@ func TestHostStoreNamespacesAndUpdater(t *testing.T) {
 	gj, _ := json.Marshal(out2["members"])
 	if string(gj) != `["m1","m2"]` {
 		t.Fatalf("plugin-level read without own account = %s, want [\"m1\",\"m2\"]", gj)
+	}
+}
+
+// TestHostStoreCrossPluginIsolation pins that two plugins writing the same
+// plugin-level key under the same account cannot see each other's rows:
+// the plugin id is part of every plugin_store row's scope
+func TestHostStoreCrossPluginIsolation(t *testing.T) {
+	st := &memProbeStore{}
+	template := `
+export const manifest = { id: "__ID__", api: "^1", platforms: [{ kind: "__ID__", login: "key", allowedHosts: [] }] };
+export async function run(ctx) {
+  await host.store.plugin.set("k", "__VAL__");
+  await host.store.account.set("k", "__VAL__");
+  return {
+    plugin: await host.store.plugin.get("k"),
+    account: await host.store.account.get("k"),
+  };
+}
+`
+	run := func(id, val string) map[string]any {
+		t.Helper()
+		src := strings.NewReplacer("__ID__", id, "__VAL__", val).Replace(template)
+		h := buildOAuthHost(t, src, HostOptions{Store: st})
+		if err := h.Scan(context.Background()); err != nil {
+			t.Fatalf("scan %s: %v", id, err)
+		}
+		raw, err := h.CallForAccount(context.Background(), id, "acct-1", "run", map[string]any{})
+		if err != nil {
+			t.Fatalf("run %s: %v", id, err)
+		}
+		var out map[string]any
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatalf("run %s result not object: %v (%s)", id, err, raw)
+		}
+		return out
+	}
+	one := run("plug-one", "one")
+	if one["plugin"] != "one" || one["account"] != "one" {
+		t.Fatalf("plug-one readback = %v, want its own values", one)
+	}
+	two := run("plug-two", "two")
+	if two["plugin"] != "two" || two["account"] != "two" {
+		t.Fatalf("plug-two readback = %v, want its own values (cross-plugin leak)", two)
+	}
+	// Re-running plug-one must still see "one", never plug-two's write
+	again := run("plug-one", "one-again")
+	if again["plugin"] != "one-again" {
+		t.Fatalf("plug-one second run = %v, want its own new value", again)
+	}
+}
+
+// realStoreAdapter binds a real store.Store to StoreIface exactly as the
+// server binary does, so the reentry test exercises the production
+// single-connection transaction instead of a permissive fake
+type realStoreAdapter struct{ st *store.Store }
+
+func (a realStoreAdapter) Get(ctx context.Context, pluginID, accountID, key string) (json.RawMessage, error) {
+	value, ok, err := a.st.GetPluginStore(ctx, pluginID, accountID, key)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return json.RawMessage(value), nil
+}
+func (a realStoreAdapter) Set(ctx context.Context, pluginID, accountID, key string, v json.RawMessage, updater func(current json.RawMessage) (json.RawMessage, error)) (json.RawMessage, error) {
+	return a.st.SetPluginStore(ctx, pluginID, accountID, key, v, updater)
+}
+func (a realStoreAdapter) List(ctx context.Context, pluginID, accountID, prefix string) ([]string, error) {
+	return a.st.ListPluginStore(ctx, pluginID, accountID, prefix)
+}
+func (a realStoreAdapter) Delete(ctx context.Context, pluginID, accountID, key string) (bool, error) {
+	return a.st.DeletePluginStore(ctx, pluginID, accountID, key)
+}
+func (a realStoreAdapter) SecretGet(ctx context.Context, key string) (json.RawMessage, error) {
+	sec, ok, err := a.st.GetSecret(ctx, key)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return json.RawMessage(sec.Data), nil
+}
+func (a realStoreAdapter) SecretSet(ctx context.Context, key, kind string, v json.RawMessage) (json.RawMessage, error) {
+	trimmed := strings.TrimSpace(string(v))
+	if trimmed == "" || trimmed == "null" {
+		if _, err := a.st.DeleteSecret(ctx, key); err != nil {
+			return nil, err
+		}
+		return json.RawMessage("null"), nil
+	}
+	if err := a.st.SetSecret(ctx, key, kind, trimmed); err != nil {
+		return nil, err
+	}
+	return json.RawMessage(trimmed), nil
+}
+func (a realStoreAdapter) SecretDelete(ctx context.Context, key string) (bool, error) {
+	n, err := a.st.DeleteSecret(ctx, key)
+	return n > 0, err
+}
+
+const hostStoreReentryPlugin = `
+export const manifest = { id: "realprobe", api: "^1", platforms: [{ kind: "realprobe", login: "key", allowedHosts: [] }] };
+export async function run(ctx) {
+  const out = {};
+  let innerAccount, innerPlugin, innerSecrets;
+  try {
+    await host.store.plugin.set("members", (cur) => {
+      innerAccount = host.store.account.get("k").catch((e) => String(e));
+      innerPlugin = host.store.plugin.get("members").catch((e) => String(e));
+      innerSecrets = host.store.secrets.get("s").catch((e) => String(e));
+      return [...(cur ?? []), "m1"];
+    });
+    out.outer = "ok";
+  } catch (e) {
+    out.outer = String(e);
+  }
+  out.reentryAccount = await innerAccount;
+  out.reentryPlugin = await innerPlugin;
+  out.reentrySecrets = await innerSecrets;
+  out.members = await host.store.plugin.get("members");
+  out.afterThrow = "unset";
+  try {
+    await host.store.plugin.set("members", () => { throw new Error("boom"); });
+  } catch (e) {
+    out.afterThrow = String(e);
+  }
+  out.after = await host.store.plugin.set("members", (cur) => [...cur, "m2"]);
+  return out;
+}
+`
+
+// TestHostStoreUpdaterReentryFailsFastWithRealStore pins the deadlock fix:
+// an updater that calls host.store.* while the real store holds its write
+// transaction must get a fast explicit rejection, the outer set must land,
+// and later sets must work (the marker is cleared on success and on throw).
+// Mutation (dropping the reentry guard) deadlocks on the sole pooled
+// connection and this test times out instead of completing
+func TestHostStoreUpdaterReentryFailsFastWithRealStore(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	if err := st.Migrate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h := buildOAuthHost(t, hostStoreReentryPlugin, HostOptions{Store: realStoreAdapter{st: st}})
+	if err := h.Scan(context.Background()); err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	type callResult struct {
+		raw json.RawMessage
+		err error
+	}
+	done := make(chan callResult, 1)
+	go func() {
+		raw, err := h.CallForAccount(context.Background(), "realprobe", "acct-1", "run", map[string]any{})
+		done <- callResult{raw, err}
+	}()
+	var res callResult
+	select {
+	case res = <-done:
+	case <-time.After(15 * time.Second):
+		t.Fatal("updater reentry deadlocked against the real store (no result within 15s)")
+	}
+	if res.err != nil {
+		t.Fatalf("run: %v", res.err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(res.raw, &out); err != nil {
+		t.Fatalf("result not object: %v (%s)", err, res.raw)
+	}
+	if out["outer"] != "ok" {
+		t.Fatalf("outer set = %v, want ok (full out=%s)", out["outer"], res.raw)
+	}
+	for _, name := range []string{"reentryAccount", "reentryPlugin", "reentrySecrets"} {
+		if s, _ := out[name].(string); !strings.Contains(s, "re-entrant") {
+			t.Fatalf("%s = %v, want fast re-entrant rejection (full out=%s)", name, out[name], res.raw)
+		}
+	}
+	gj, _ := json.Marshal(out["members"])
+	if string(gj) != `["m1"]` {
+		t.Fatalf("members after reentrant updater = %s, want [\"m1\"]", gj)
+	}
+	if s, _ := out["afterThrow"].(string); !strings.Contains(s, "boom") {
+		t.Fatalf("throwing updater error = %v, want boom carried through", out["afterThrow"])
+	}
+	gj, _ = json.Marshal(out["after"])
+	if string(gj) != `["m1","m2"]` {
+		t.Fatalf("set after thrown updater = %s, want [\"m1\",\"m2\"] (marker leaked)", gj)
 	}
 }

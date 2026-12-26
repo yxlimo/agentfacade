@@ -6,6 +6,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -37,6 +38,19 @@ export async function storeRoundTrip(args) {
   await host.store.account.set(args.key, args.value);
   const got = await host.store.account.get(args.key);
   return { got };
+}
+
+export async function storeUpdaterRoundTrip(args) {
+  const made = await host.store.plugin.set("members", (cur) => [...(cur ?? []), "m1"]);
+  const appended = await host.store.plugin.set("members", (cur) => [...cur, "m2"]);
+  let inner;
+  const withReentry = await host.store.plugin.set("members", (cur) => {
+    inner = host.store.plugin.get("members").catch((e) => String(e));
+    return [...cur, "m3"];
+  });
+  const reentry = await inner;
+  const members = await host.store.plugin.get("members");
+  return { made, appended, withReentry, members, reentry };
 }
 
 export function readConfig(args) {
@@ -551,4 +565,137 @@ func TestPluginTestCLIStoreNamespaces(t *testing.T) {
 		}
 	}
 	_ = mustOK(t, responses, "12")
+}
+
+// TestPluginTestCLIMemStoreUpdater pins the runner's JS updater path: the
+// updater read-modify-write lands both appends, and a re-entrant
+// host.store call from inside the updater is rejected fast (the runner
+// shares the production host layer, so its memStore never deadlocks)
+func TestPluginTestCLIMemStoreUpdater(t *testing.T) {
+	pluginDir := writeSyntheticPlugin(t, "syncli", synCLISource)
+	tmpRoot := t.TempDir()
+	t.Setenv("TMPDIR", tmpRoot)
+
+	input := ndjsonLines(
+		map[string]any{"id": 1, "method": "load", "params": map[string]any{"dir": pluginDir}},
+		map[string]any{"id": 2, "method": "call", "params": map[string]any{"hook": "storeUpdaterRoundTrip", "args": map[string]any{}}},
+		map[string]any{"id": 3, "method": "shutdown"},
+	)
+	responses, _ := runSession(t, input)
+	_ = mustOK(t, responses, "1")
+	out := decodeMap(t, mustOK(t, responses, "2"), "storeUpdaterRoundTrip")
+	eq := func(name string, got, want any) {
+		t.Helper()
+		gj, _ := json.Marshal(got)
+		wj, _ := json.Marshal(want)
+		if string(gj) != string(wj) {
+			t.Fatalf("%s = %s, want %s (full out=%v)", name, gj, wj, out)
+		}
+	}
+	eq("made", out["made"], []any{"m1"})
+	eq("appended", out["appended"], []any{"m1", "m2"})
+	eq("withReentry", out["withReentry"], []any{"m1", "m2", "m3"})
+	eq("members", out["members"], []any{"m1", "m2", "m3"})
+	if s, _ := out["reentry"].(string); !strings.Contains(s, "re-entrant") {
+		t.Fatalf("reentry = %v, want fast re-entrant rejection", out["reentry"])
+	}
+	_ = mustOK(t, responses, "3")
+}
+
+// TestMemStoreUpdaterSerializesReadModifyWrite pins that two concurrent
+// updaters on one key both land: the first updater is held open while the
+// second starts, so without whole-operation serialization the second
+// would read the stale value and the first write would clobber it (or
+// vice versa). Mutation (releasing the lock across the updater) loses
+// one member and turns this red
+func TestMemStoreUpdaterSerializesReadModifyWrite(t *testing.T) {
+	m := newMemStore()
+	ctx := context.Background()
+	if _, err := m.Set(ctx, "plug", "", "members", json.RawMessage(`[]`), nil); err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	doneA := make(chan error, 1)
+	go func() {
+		_, err := m.Set(ctx, "plug", "", "members", nil, func(current json.RawMessage) (json.RawMessage, error) {
+			close(started)
+			<-release
+			var arr []string
+			if err := json.Unmarshal(current, &arr); err != nil {
+				return nil, err
+			}
+			return json.Marshal(append(arr, "a"))
+		})
+		doneA <- err
+	}()
+	<-started
+	doneB := make(chan error, 1)
+	go func() {
+		_, err := m.Set(ctx, "plug", "", "members", nil, func(current json.RawMessage) (json.RawMessage, error) {
+			var arr []string
+			if err := json.Unmarshal(current, &arr); err != nil {
+				return nil, err
+			}
+			return json.Marshal(append(arr, "b"))
+		})
+		doneB <- err
+	}()
+	// Give B its chance to (incorrectly) finish on a stale read, then let
+	// A complete; serialization makes B wait for A and read A's value
+	bFinished := false
+	var bErr error
+	select {
+	case bErr = <-doneB:
+		bFinished = true
+	case <-time.After(150 * time.Millisecond):
+	}
+	close(release)
+	if err := <-doneA; err != nil {
+		t.Fatalf("updater A: %v", err)
+	}
+	if !bFinished {
+		bErr = <-doneB
+	}
+	if bErr != nil {
+		t.Fatalf("updater B: %v", bErr)
+	}
+	got, err := m.Get(ctx, "plug", "", "members")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var arr []string
+	if err := json.Unmarshal(got, &arr); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, member := range arr {
+		seen[member] = true
+	}
+	if !seen["a"] || !seen["b"] || len(arr) != 2 {
+		t.Fatalf("concurrent updater members = %v, want both a and b", arr)
+	}
+}
+
+// TestMemStoreSecretSetSpacedNullClears pins production parity for the
+// runner store: a null with surrounding whitespace clears the secret row
+// (TrimSpace comparison), and a spaced object value is stored trimmed
+func TestMemStoreSecretSetSpacedNullClears(t *testing.T) {
+	m := newMemStore()
+	ctx := context.Background()
+	if _, err := m.SecretSet(ctx, "k", "secret", json.RawMessage(` {"v":1} `)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := m.SecretGet(ctx, "k")
+	if err != nil || string(got) != `{"v":1}` {
+		t.Fatalf("spaced object stored = %q err=%v, want trimmed value", got, err)
+	}
+	next, err := m.SecretSet(ctx, "k", "secret", json.RawMessage(" null "))
+	if err != nil || string(next) != "null" {
+		t.Fatalf("spaced null set = %q err=%v, want null/nil", next, err)
+	}
+	got, err = m.SecretGet(ctx, "k")
+	if err != nil || got != nil {
+		t.Fatalf("secret after spaced null = %q err=%v, want cleared", got, err)
+	}
 }

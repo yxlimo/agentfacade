@@ -217,3 +217,122 @@ func TestPluginStoreConcurrentUpdatersKeepBothMembers(t *testing.T) {
 		t.Fatalf("concurrent members = %s, want both members present (order free)", got)
 	}
 }
+
+// TestDeletePluginStoreByAccount pins account-scoped cleanup: every row of
+// the deleted account goes across all plugins, other accounts and the
+// plugin-level '0' rows stay, and an empty or '0' argument never widens
+// into the plugin-level slot. Mutation (dropping the account filter)
+// deletes other accounts' rows and turns this red
+func TestDeletePluginStoreByAccount(t *testing.T) {
+	s := openMigrated(t)
+	ctx := context.Background()
+	seed := func(pluginID, accountID, key, value string) {
+		t.Helper()
+		if _, err := s.SetPluginStore(ctx, pluginID, accountID, key, json.RawMessage(value), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seed("plug-a", "acct-1", "k1", `1`)
+	seed("plug-a", "acct-1", "k2", `2`)
+	seed("plug-b", "acct-1", "k1", `3`)
+	seed("plug-a", "acct-2", "k1", `4`)
+	seed("plug-a", "", "shared", `"s"`)
+
+	n, err := s.DeletePluginStoreByAccount(ctx, "acct-1")
+	if err != nil || n != 3 {
+		t.Fatalf("DeletePluginStoreByAccount(acct-1) = %d err=%v, want 3/nil", n, err)
+	}
+	for _, tc := range []struct{ plugin, acct, key string }{
+		{"plug-a", "acct-1", "k1"}, {"plug-a", "acct-1", "k2"}, {"plug-b", "acct-1", "k1"},
+	} {
+		if _, ok, err := s.GetPluginStore(ctx, tc.plugin, tc.acct, tc.key); err != nil || ok {
+			t.Fatalf("deleted row %s/%s/%s still readable: ok=%v err=%v", tc.plugin, tc.acct, tc.key, ok, err)
+		}
+	}
+	if got, ok, _ := s.GetPluginStore(ctx, "plug-a", "acct-2", "k1"); !ok || got != `4` {
+		t.Fatalf("other account row lost: %q ok=%v", got, ok)
+	}
+	if got, ok, _ := s.GetPluginStore(ctx, "plug-a", "", "shared"); !ok || got != `"s"` {
+		t.Fatalf("plugin-level row lost: %q ok=%v", got, ok)
+	}
+	n, err = s.DeletePluginStoreByAccount(ctx, "acct-1")
+	if err != nil || n != 0 {
+		t.Fatalf("second delete = %d err=%v, want 0/nil", n, err)
+	}
+	for _, arg := range []string{"", "0"} {
+		n, err = s.DeletePluginStoreByAccount(ctx, arg)
+		if err != nil || n != 0 {
+			t.Fatalf("DeletePluginStoreByAccount(%q) = %d err=%v, want 0/nil", arg, n, err)
+		}
+	}
+	if _, ok, _ := s.GetPluginStore(ctx, "plug-a", "", "shared"); !ok {
+		t.Fatal("plugin-level row deleted by empty/'0' account argument")
+	}
+	_ = s.Close()
+}
+
+// TestMigrateBothCacheTablesFailClosed pins the both-tables migration
+// choice: when cache and cache_entry coexist, Migrate fails closed and
+// neither table's rows are dropped or merged silently
+func TestMigrateBothCacheTablesFailClosed(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	for _, stmt := range []string{
+		"CREATE TABLE cache (id TEXT PRIMARY KEY, data TEXT NOT NULL, at INTEGER NOT NULL)",
+		"CREATE TABLE cache_entry (id TEXT PRIMARY KEY, data TEXT NOT NULL, at INTEGER NOT NULL)",
+		"INSERT INTO cache (id, data, at) VALUES ('legacy-row', '{\"v\":1}', 1)",
+		"INSERT INTO cache_entry (id, data, at) VALUES ('entry-row', '{\"v\":2}', 2)",
+	} {
+		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err = s.Migrate(ctx)
+	if err == nil || !strings.Contains(err.Error(), "both cache and cache_entry") {
+		t.Fatalf("Migrate with both cache tables = %v, want fail-closed error", err)
+	}
+	counts := map[string]int{}
+	for _, table := range []string{"cache", "cache_entry"} {
+		var n int
+		if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+table).Scan(&n); err != nil {
+			t.Fatalf("count %s after failed migrate: %v", table, err)
+		}
+		counts[table] = n
+	}
+	if counts["cache"] != 1 || counts["cache_entry"] != 1 {
+		t.Fatalf("rows after failed migrate = %v, want both tables intact", counts)
+	}
+}
+
+// TestPluginStoreUpdaterCanceledContextRollsBack pins that an updater whose
+// context dies before the transaction lands leaves the previous value in
+// place instead of writing the computed one
+func TestPluginStoreUpdaterCanceledContextRollsBack(t *testing.T) {
+	s := openMigrated(t)
+	defer s.Close()
+	ctx := context.Background()
+	if _, err := s.SetPluginStore(ctx, "plug-a", "acct-1", "k", json.RawMessage(`"before"`), nil); err != nil {
+		t.Fatal(err)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	called := false
+	_, err := s.SetPluginStore(canceled, "plug-a", "acct-1", "k", nil, func(current json.RawMessage) (json.RawMessage, error) {
+		called = true
+		return json.RawMessage(`"after"`), nil
+	})
+	if err == nil {
+		t.Fatal("canceled updater context swallowed")
+	}
+	if called {
+		t.Fatal("updater ran under an already-canceled context")
+	}
+	got, ok, err := s.GetPluginStore(ctx, "plug-a", "acct-1", "k")
+	if err != nil || !ok || got != `"before"` {
+		t.Fatalf("value after canceled updater = %q ok=%v err=%v, want previous value kept", got, ok, err)
+	}
+}

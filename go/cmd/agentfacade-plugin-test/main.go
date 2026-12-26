@@ -916,12 +916,17 @@ type memSecret struct {
 
 // memStore is the in-memory StoreIface for the test runner: plugin_store
 // rows scoped by plugin+account (empty account lands under '0', as in
-// the real store) and secrets rows kept apart by key. The updater runs
-// without the lock held because it re-enters JS on the calling
-// goroutine; NDJSON handling is serial, so no concurrent writer can
-// slip between the read and the write inside the runner
+// the real store) and secrets rows kept apart by key. Set serializes the
+// whole read-compute-write under setMu, mirroring the production store's
+// BEGIN IMMEDIATE transaction, so a concurrent writer cannot slip between
+// an updater's read and its write. The updater re-enters JS on the calling
+// goroutine, but the host layer rejects re-entrant host.store calls from
+// inside an updater before they reach this store, so holding setMu across
+// the callback cannot self-deadlock through the JS path; the map lock mu
+// stays short-lived so plain reads during an updater still proceed
 type memStore struct {
 	mu      sync.Mutex
+	setMu   sync.Mutex
 	data    map[string]map[string]map[string]json.RawMessage
 	secrets map[string]memSecret
 }
@@ -967,6 +972,10 @@ func (m *memStore) Get(_ context.Context, pluginID, accountID, key string) (json
 
 func (m *memStore) Set(_ context.Context, pluginID, accountID, key string, v json.RawMessage, updater func(current json.RawMessage) (json.RawMessage, error)) (json.RawMessage, error) {
 	next := v
+	// Serialize the whole read-compute-write (see the memStore comment):
+	// setMu, not mu, is held across the updater so the map stays readable
+	m.setMu.Lock()
+	defer m.setMu.Unlock()
 	if updater != nil {
 		m.mu.Lock()
 		cur := append(json.RawMessage(nil), m.data[pluginID][memAccount(accountID)][key]...)
@@ -1027,24 +1036,26 @@ func (m *memStore) SecretGet(_ context.Context, key string) (json.RawMessage, er
 }
 
 func (m *memStore) SecretSet(_ context.Context, key, kind string, v json.RawMessage) (json.RawMessage, error) {
-	if len(v) == 0 {
-		v = json.RawMessage("null")
+	trimmed := json.RawMessage(strings.TrimSpace(string(v)))
+	if len(trimmed) == 0 {
+		trimmed = json.RawMessage("null")
 	}
-	if !json.Valid(v) {
+	if !json.Valid(trimmed) {
 		return nil, fmt.Errorf("store value for %q is not valid JSON", key)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	// Null clears the row, mirroring the production pluginStore
-	if string(v) == "null" {
+	// Null (after trimming, as in production) clears the row instead of
+	// storing a "null" credential the panel would read as live
+	if string(trimmed) == "null" {
 		delete(m.secrets, key)
 		return json.RawMessage("null"), nil
 	}
 	if kind == "" {
 		kind = "secret"
 	}
-	m.secrets[key] = memSecret{kind: kind, value: append(json.RawMessage(nil), v...)}
-	return append(json.RawMessage(nil), v...), nil
+	m.secrets[key] = memSecret{kind: kind, value: append(json.RawMessage(nil), trimmed...)}
+	return append(json.RawMessage(nil), trimmed...), nil
 }
 
 func (m *memStore) SecretDelete(_ context.Context, key string) (bool, error) {

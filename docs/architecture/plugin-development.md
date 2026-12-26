@@ -73,8 +73,8 @@ host.crypto.randomBytes(n) -> base64url（n 字节）
   一轮并把等待交给宿主继续轮询。
 - `host.store` 分三个命名空间：`account` 按当前 hook 绑定的账号作用域（宿主绑定，JS 只传 `key`，不能访问别的账号），
   存账号级状态（如盐、领取快照、目录缓存）；`plugin` 按插件作用域存插件级状态（学习集合等）；`secrets` 按 `key`
-  全局存凭据行（`session:provider:*`、`key:provider:*`、cookie 凭据等），`set` 必须带 kind（`session` / `key` / `account` / `secret`），传 `null` 即删除。
-  `account`/`plugin` 的 `set` 可传同步 updater 函数做读-改-写：宿主在同一事务内读现值、调用 updater、写回，updater 抛错或返回 Promise 则拒绝且不落盘。旧的扁平 `host.store.get/set` 已删除。
+  全局存凭据行（`session:provider:*`、`key:provider:*`、cookie 凭据等），`set` 可带 kind（`session` / `key` / `account` / `secret`，省略为 `secret`），传 `null` 即删除。
+  `account`/`plugin` 的 `set` 可传同步 updater 函数做读-改-写：宿主在同一事务内读现值、调用 updater、写回，updater 抛错、返回 Promise/thenable 或内部再调用 `host.store.*`（事务内重入）都会被拒绝且不落盘。旧的扁平 `host.store.get/set` 已删除。
 - `host.config.get(key)`：只放行 manifest `configFields` 中声明的非 secret 键；secret 字段与未声明键（包括 `configGroups` 前缀命中的键）一律返回 `null`。`manifest.auth` 的密钥值只在宿主侧注入出站请求，插件拿不到原文；响应体、响应头与错误文本中的密钥回显会被脱敏。
 - 生产环境的 `fetch` 只允许 https 且受 manifest `allowedHosts` 约束，支持
   `redirect: "manual"`；测试运行器打开 `AllowInternal` 以访问本地 `127.0.0.1` 假上游。
@@ -221,7 +221,7 @@ region 或账号类型语义。
 - 运行器：`agentfacade-plugin-test`（`go/cmd/agentfacade-plugin-test`），用生产同一个
   `pluginrt.Host` 加载插件，测试模式只额外打开临时数据目录与 `AllowInternal`。
 - 测试包：`agentfacade-plugin-test-sdk`（宿主仓库内位于 `tools/plugin-test-sdk`）的 `startPluginTest` / `callMulti` /
-  `startFakeUpstream` / `storeGet` / `configSet` / `clockAdvance` 等；`callMulti` 的
+  `startFakeUpstream` / `storeAccountGet` / `configSet` / `clockAdvance` 等；`callMulti` 的
   第二个参数按位置展开给钩子，第三个参数是测试账号上下文（`{accountId}`）。调用
   `callMulti("handle", [ctx, call], opts)` 时走 `callHandle`，返回 `{status, headers, body}`；
   模拟并发登录时把 `loginId`/`ticket` 放进给钩子的 `ctx` 参数。

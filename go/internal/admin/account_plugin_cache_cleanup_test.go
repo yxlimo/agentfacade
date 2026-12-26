@@ -8,6 +8,7 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -73,6 +74,11 @@ func seedPluginAccountState(t *testing.T, st *store.Store, ctx context.Context, 
 			t.Fatalf("seed cache %s: %v", id, err)
 		}
 	}
+	for _, key := range []string{"session:provider:" + accountID, "members"} {
+		if _, err := st.SetPluginStore(ctx, "plug", accountID, key, json.RawMessage(`{"seeded":true}`), nil); err != nil {
+			t.Fatalf("seed plugin_store %s: %v", key, err)
+		}
+	}
 }
 
 func assertPluginAccountStateCleared(t *testing.T, st *store.Store, ctx context.Context, accountID string) {
@@ -103,6 +109,13 @@ func assertPluginAccountStateCleared(t *testing.T, st *store.Store, ctx context.
 	if len(rows) != 0 {
 		t.Fatalf("account-scoped cache rows for %s survived: %+v", accountID, rows)
 	}
+	keys, err := st.ListPluginStore(ctx, "plug", accountID, "")
+	if err != nil {
+		t.Fatalf("ListPluginStore(%s): %v", accountID, err)
+	}
+	if len(keys) != 0 {
+		t.Fatalf("plugin_store rows for %s survived cleanup: %v", accountID, keys)
+	}
 }
 
 func assertPluginAccountStateKept(t *testing.T, st *store.Store, ctx context.Context, accountID string) {
@@ -118,6 +131,9 @@ func assertPluginAccountStateKept(t *testing.T, st *store.Store, ctx context.Con
 		if _, found, err := st.GetCache(ctx, id); err != nil || !found {
 			t.Fatalf("cache %s for untouched account = found:%v err:%v", id, found, err)
 		}
+	}
+	if _, ok, err := st.GetPluginStore(ctx, "plug", accountID, "members"); err != nil || !ok {
+		t.Fatalf("plugin_store row for untouched account = ok:%v err:%v", accountID, err)
 	}
 }
 
@@ -136,6 +152,9 @@ func TestLogoutDeleteClearAccountScopedPluginCache(t *testing.T) {
 	// Platform-scoped and unrelated cache rows must survive an account delete
 	if err := st.SetCache(ctx, "catalog:plug", `{"items":["m"]}`); err != nil {
 		t.Fatalf("seed catalog cache: %v", err)
+	}
+	if _, err := st.SetPluginStore(ctx, "plug", "", "shared", json.RawMessage(`"keep"`), nil); err != nil {
+		t.Fatalf("seed plugin-level plugin_store row: %v", err)
 	}
 	svc := NewService(Server{Providers: st})
 
@@ -165,5 +184,8 @@ func TestLogoutDeleteClearAccountScopedPluginCache(t *testing.T) {
 	}
 	if _, found, err := st.GetCache(ctx, "catalog:plug"); err != nil || !found {
 		t.Fatalf("platform-scoped cache after delete = found:%v err=%v", found, err)
+	}
+	if got, ok, err := st.GetPluginStore(ctx, "plug", "", "shared"); err != nil || !ok || got != `"keep"` {
+		t.Fatalf("plugin-level plugin_store row after logout+delete = %q ok=%v err=%v, want kept", got, ok, err)
 	}
 }

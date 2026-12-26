@@ -107,7 +107,7 @@ CGO_ENABLED=0 go build -o bin/agentfacade-plugin-test ./cmd/agentfacade-plugin-t
 | --- | --- | --- |
 | `dir` | string（必填） | 插件目录。相对路径按当前进程 cwd 解析成绝对路径后传给运行器。 |
 | `config` | object | 注入 `host.config.get` 的配置，扁平 `{ key: value }`。 |
-| `store` | object | 预置内存 store：`{ [accountId]: { [key]: value } }`。 |
+| `store` | object | 预置内存 store（与 `host.store.account/plugin/secrets` 同形）：`{ account?: { [accountId]: { [key]: value } }, plugin?: { [key]: value }, secrets?: { [key]: value } }`。 |
 | `callTimeoutMs` | number | 单次 hook 调用/加载的超时（毫秒），默认宿主 30s。 |
 | `nowMs` | number | 注入时钟初始值（epoch ms）。 |
 
@@ -119,8 +119,9 @@ CGO_ENABLED=0 go build -o bin/agentfacade-plugin-test ./cmd/agentfacade-plugin-t
 | `pid` | 运行器子进程 pid（便于确认退出）。 |
 | `call(hook, args?, opts?)` | 调用单参数 hook；`args` 省略时不传参数，`null` 会作为 JS `null` 传入。`opts.accountId` 走 `CallForAccount`；`opts.pluginId` 可选。 |
 | `callMulti(hook, argsArray, opts?)` | 按位置展开参数（`argsArray` 必须为数组，`null` 保留为 JS `null`），走 `Host.CallMulti`；`hook === "handle"` 时按 `handle(ctx, call)` 契约走 `callHandle`，返回 `{status, headers, body}`。 |
-| `storeGet(key, accountId?)` | 读内存 store，缺失返回 `null`。 |
-| `storeSet(key, value, accountId?)` | 写内存 store，返回写入的 JSON 值。 |
+| `storeAccountGet(key, accountId?)` / `storeAccountSet(key, value, accountId?)` / `storeAccountList(prefix?, accountId?)` / `storeAccountDelete(key, accountId?)` | 账号级内存 store 读写：get 缺失返回 `null`，set 返回写入值，list 返回排序 keys，delete 返回 bool。 |
+| `storePluginGet(key)` / `storePluginSet(key, value)` / `storePluginList(prefix?)` / `storePluginDelete(key)` | 插件级内存 store 读写，同上。 |
+| `storeSecretsGet(key)` / `storeSecretsSet(key, value, kind?)` / `storeSecretsDelete(key)` | 按 key 全局寻址的 secrets 内存 store 读写，同上（set 写入 `null` 删除该行）。 |
 | `configGet(key)` / `configSet(key, value)` | 读/写注入配置。 |
 | `clockSet(ms)` / `clockAdvance(ms)` | 控制注入时钟；返回 `{ nowMs }`。`host.sleep` 仍是真实计时。 |
 | `logs()` | 宿主捕获日志数组，每条至少含 `level`、`msg`，并尽量保留 `attrs`。 |

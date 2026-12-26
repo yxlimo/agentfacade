@@ -173,7 +173,7 @@ session 成员：
 | `call(hook, args?, opts?)` | 单参数 hook；`opts.accountId` 走 `CallForAccount`。 |
 | `callMulti(hook, argsArray, opts?)` | 位置展开参数；数组里的 `null` 保留为 JS `null`。 |
 | `callStream(req, body, opts?)` | 走生产 `Host.CallStream`，返回 `ir.Event[]`。 |
-| `storeGet(key, accountId?)` / `storeSet(key, value, accountId?)` | 内存 store 读写。 |
+| `storeAccountGet/Set/List/Delete(key?, value?, prefix?, accountId?)` / `storePluginGet/Set/List/Delete` / `storeSecretsGet/Set/Delete` | 内存 store 三命名空间读写，与插件内 `host.store.account/plugin/secrets` 同形。 |
 | `configGet(key)` / `configSet(key, value)` | 注入配置读写。 |
 | `clockSet(ms)` / `clockAdvance(ms)` | 控制注入时钟。 |
 | `logs()` | 宿主捕获日志条目（`level`、`msg`、`attrs`）。 |
@@ -245,11 +245,12 @@ stdin/stdout 每行一个 JSON，stderr 给人看。
 
 | 方法 | params | result / 说明 |
 | --- | --- | --- |
-| `load` | `{dir, config?, store?, callTimeoutMs?, nowMs?}` | `{plugin:{id,state,err,path,manifest,capabilities}}`。`store` 形状 `{accountId: {key: value}}`。目录缺失返回 `ok:false`（`load_error`）；编译/加载失败如实返回 `state:"failed"` 与 `err`。 |
+| `load` | `{dir, config?, store?, callTimeoutMs?, nowMs?}` | `{plugin:{id,state,err,path,manifest,capabilities}}`。`store` 形状 `{account?: {[accountId]: {key: value}}, plugin?: {key: value}, secrets?: {key: value}}`，与 `host.store.account/plugin/secrets` 三命名空间同形。目录缺失返回 `ok:false`（`load_error`）；编译/加载失败如实返回 `state:"failed"` 与 `err`。 |
 | `call` | `{hook, accountId?, args?, multiArgs?, pluginId?}` | 原样 JSON。有 `multiArgs`（数组）走 `CallMulti` 并保留 `null`；否则有 `accountId` 走 `CallForAccount`；否则 `Call`。`args` 省略=不传参，显式 `null`=传 JS `null`。 |
 | `callStream` | `{req, body, accountId?, pluginId?}` | `{events:[...]}`（`ir.Event` 的 JSON）。`req` 是 JSON 值；若为 JSON 字符串则按 JSON 解析。`body` 是字符串，宿主按 SSE/逐行规则分帧，EOF 调 `onStreamEnd`。 |
-| `store.get` | `{accountId, key}` | 直接是 JSON 值，缺失 `null`。 |
-| `store.set` | `{accountId, key, value}` | 返回写入值。 |
+| `store.account.get` / `store.account.set` / `store.account.list` / `store.account.delete` | get/set/delete: `{accountId, key[, value]}`；list: `{accountId, prefix}` | get 直接是 JSON 值，缺失 `null`；set 返回写入值；list 返回排序后的 keys；delete 返回 bool。 |
+| `store.plugin.get` / `store.plugin.set` / `store.plugin.list` / `store.plugin.delete` | get/set/delete: `{key[, value]}`；list: `{prefix}` | 同上（插件级作用域）。 |
+| `store.secrets.get` / `store.secrets.set` / `store.secrets.delete` | get/delete: `{key}`；set: `{key, value, kind?}` | 同上（按 key 全局寻址，set 写入 null 即删除该行）。 |
 | `config.get` | `{key}` | 直接是 JSON 值，缺失 `null`。 |
 | `config.set` | `{key, value}` | 返回写入值。 |
 | `clock.set` | `{nowMs}` | `{nowMs}`。 |

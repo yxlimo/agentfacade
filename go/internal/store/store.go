@@ -160,7 +160,11 @@ func (s *Store) migrateCacheRename(ctx context.Context) error {
 		return fmt.Errorf("store: check cache_entry table: %w", err)
 	}
 	if hasEntry {
-		return nil
+		// Both tables present means one of them was created outside the
+		// rename (a partial earlier migration or a hand-made database):
+		// silently keeping one would drop the other's rows, so migration
+		// fails closed and a human merges or drops a table explicitly
+		return fmt.Errorf("both cache and cache_entry tables exist; refusing to silently drop either table's rows")
 	}
 	if _, err := s.db.ExecContext(ctx, "ALTER TABLE cache RENAME TO cache_entry"); err != nil {
 		return fmt.Errorf("store: rename cache to cache_entry: %w", err)
@@ -3362,6 +3366,28 @@ func (s *Store) DeletePluginStore(ctx context.Context, pluginID, accountID, key 
 		return false, fmt.Errorf("store: delete plugin store %q/%q/%q: %w", pluginID, accountID, key, err)
 	}
 	return n > 0, nil
+}
+
+// DeletePluginStoreByAccount removes every plugin_store row scoped to one
+// account, across all plugins, and reports how many rows went. Plugin-level
+// rows (account '0') and other accounts' rows are untouched: account ids are
+// never reissued, but a plugin-level row must outlive any single account
+// logout, and the literal match keeps an empty or '0' argument from ever
+// widening into the plugin-level slot by accident
+func (s *Store) DeletePluginStoreByAccount(ctx context.Context, accountID string) (int64, error) {
+	if accountID == "" || accountID == "0" {
+		return 0, nil
+	}
+	res, err := s.db.ExecContext(ctx,
+		"DELETE FROM plugin_store WHERE account_id = ?", accountID)
+	if err != nil {
+		return 0, fmt.Errorf("store: delete plugin store by account %q: %w", accountID, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("store: delete plugin store by account %q: %w", accountID, err)
+	}
+	return n, nil
 }
 
 func parseEffortOptionsCol(v sql.NullString) []string {
