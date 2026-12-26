@@ -5,6 +5,7 @@ package httpapi
 // token 提取与 key 来源都走 Server 注入，httpapi 自己不读 store/env。
 
 import (
+	"context"
 	"crypto/subtle"
 	"net/http"
 	"strings"
@@ -43,6 +44,36 @@ func gatewayTokenValid(token string, keys []string) bool {
 	return ok
 }
 
+// externalGatewayTokenValid reports whether token matches a stored gateway
+// key, through the hash verifier when wired and through the plaintext list
+// for test doubles. An empty token never validates.
+func (s *Server) externalGatewayTokenValid(ctx context.Context, token string) bool {
+	if token == "" {
+		return false
+	}
+	if s.GatewayAPIKeyVerifierOf != nil {
+		// The verifier compares against the stored hash inside
+		// the store, so the plaintext credential never has to
+		// be materialized here just to be compared
+		return s.GatewayAPIKeyVerifierOf(ctx, token)
+	}
+	var keys []string
+	if s.GatewayAPIKeysOf != nil {
+		keys = s.GatewayAPIKeysOf(ctx)
+	}
+	return gatewayTokenValid(token, keys)
+}
+
+// internalMCPTokenValid reports whether token is the process-only internal
+// credential. Empty tokens and an unconfigured internal credential never
+// match, so a missing mint fails closed instead of opening the MCP routes.
+func internalMCPTokenValid(token string, internal string) bool {
+	if token == "" || internal == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(token), []byte(internal)) == 1
+}
+
 // requireGatewayAPIKey gates one POST forward entry. When REQUIRE_API_KEY is
 // off (public mode) the request passes untouched. When on, the token must
 // match a stored key; otherwise 401 JSON is written before the body is read
@@ -51,20 +82,30 @@ func (s *Server) requireGatewayAPIKey(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if s.requireAPIKey(r.Context()) {
 			token := extractGatewayToken(r.Header)
-			valid := false
-			if s.GatewayAPIKeyVerifierOf != nil {
-				// The verifier compares against the stored hash inside
-				// the store, so the plaintext credential never has to
-				// be materialized here just to be compared
-				valid = s.GatewayAPIKeyVerifierOf(r.Context(), token)
-			} else {
-				var keys []string
-				if s.GatewayAPIKeysOf != nil {
-					keys = s.GatewayAPIKeysOf(r.Context())
-				}
-				valid = gatewayTokenValid(token, keys)
+			if !s.externalGatewayTokenValid(r.Context(), token) {
+				writeErr(w, http.StatusUnauthorized, "authentication_error", "invalid api key")
+				return
 			}
-			if !valid {
+		}
+		next(w, r)
+	}
+}
+
+// requireGatewayAPIKeyOrInternalMCP gates the MCP routes. The chat MCP
+// client presents only the process-only internal credential because the
+// gateway key exists solely as a hash, so a presented token is accepted
+// when it matches that internal credential or a real gateway key. This
+// wrapper is wired to the /mcp routes only, so the internal credential can
+// never reach /v1/chat/completions, /v1/responses or /v1/web routes.
+func (s *Server) requireGatewayAPIKeyOrInternalMCP(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.requireAPIKey(r.Context()) {
+			token := extractGatewayToken(r.Header)
+			internal := ""
+			if s.InternalMCPTokenOf != nil {
+				internal = s.InternalMCPTokenOf(r.Context())
+			}
+			if !internalMCPTokenValid(token, internal) && !s.externalGatewayTokenValid(r.Context(), token) {
 				writeErr(w, http.StatusUnauthorized, "authentication_error", "invalid api key")
 				return
 			}

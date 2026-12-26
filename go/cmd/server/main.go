@@ -97,6 +97,13 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 	if err != nil {
 		return err
 	}
+	// The internal MCP token exists only in memory for this process
+	// lifetime because the gateway key is stored solely as a hash, so
+	// the chat MCP client has no plaintext gateway key to present
+	internalToken, err := newInternalMCPToken()
+	if err != nil {
+		return fmt.Errorf("mint internal mcp token: %w", err)
+	}
 
 	up := pipeline.Upstream{
 		Base:    cfg.upstreamBase,
@@ -305,13 +312,14 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 			}
 			return admin.VerifyGatewayAPIKey(ctx, st, token)
 		},
+		InternalMCPTokenOf: func(context.Context) string { return internalToken },
 		// Routing injection point: catalog candidates + Selector
 		// resolve per request in httpapi; the static Upstream above
 		// stays as the no-catalog/no-candidate fallback.
 	}
 	chatService := newAgentChatService(
 		svc, st, host, webTools, catalog, pipe, routingSelectorOf(st, log), up,
-		cfg.dataDir, cfg.port, log,
+		cfg.dataDir, cfg.port, internalToken, log,
 	)
 	srv.Chat = chatService
 	srv.SelfMCP = chatService.SelfMCPHandler()

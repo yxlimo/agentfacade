@@ -210,6 +210,11 @@ type Server struct {
 	// plaintext credential never leaves the store; it takes precedence
 	// over GatewayAPIKeysOf which remains for test doubles
 	GatewayAPIKeyVerifierOf func(ctx context.Context, token string) bool
+	// InternalMCPTokenOf, when set, resolves the process-only internal
+	// credential the chat MCP client presents to the /mcp routes. It is
+	// accepted on those routes only, never on /v1 or /v1/web routes, and
+	// an empty value accepts nothing
+	InternalMCPTokenOf func(ctx context.Context) string
 }
 
 // ModelInfo is one /v1/models entry's facts (TS catalog-entry
@@ -327,13 +332,13 @@ func (s *Server) Handler() http.Handler {
 	// Registered before /mcp/{server} so chi never routes the reserved
 	// agentfacade id to the proxy, and behind the same gateway key gate.
 	if s.SelfMCP != nil {
-		r.Handle("/mcp/agentfacade", s.requireGatewayAPIKey(s.SelfMCP.ServeHTTP))
+		r.Handle("/mcp/agentfacade", s.requireGatewayAPIKeyOrInternalMCP(s.SelfMCP.ServeHTTP))
 	}
 	// Per-server MCP proxy (design §4.1): N registered upstreams produce N
 	// endpoints, each behind the same gateway API KEY gate. The proxy itself
 	// answers non-POST with 405 and unknown servers with 404.
 	if s.MCP != nil {
-		r.Handle("/mcp/{server}", s.requireGatewayAPIKey(func(w http.ResponseWriter, req *http.Request) {
+		r.Handle("/mcp/{server}", s.requireGatewayAPIKeyOrInternalMCP(func(w http.ResponseWriter, req *http.Request) {
 			s.MCP.ServeHTTP(w, req, chi.URLParam(req, "server"))
 		}))
 	}

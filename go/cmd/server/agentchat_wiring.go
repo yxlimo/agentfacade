@@ -523,6 +523,7 @@ func newAgentChatService(
 	frontUpstream pipeline.Upstream,
 	dataDir string,
 	port int,
+	internalToken string,
 	log *slog.Logger,
 ) *agentchat.Service {
 	var storeFace agentchat.Store
@@ -563,21 +564,21 @@ func newAgentChatService(
 		GatewayAPIKeyOf: func(ctx context.Context) string {
 			// The gateway key exists only as a one-way hash since the
 			// secrets encryption migration, so no plaintext is available
-			// for the internal MCP client to present; with the API-key
-			// gate on, self-MCP calls need a separate internal credential
-			// (tracked as a follow-up, not a silent plaintext fallback)
-			return ""
+			// for the internal MCP client to present. The client instead
+			// presents the process-only internal token, which the HTTP
+			// layer accepts on the /mcp routes only.
+			return internalToken
 		},
 		// The MCP callback target is fixed here, never taken from the request
 		MCPBaseURL: agentChatMCPBaseURL(port),
 	}
-	if st != nil {
-		// Gateway keys contribute no scrub values any more because only
-		// their hashes are stored and a hash in a log line is not a leak
-		// of the credential a caller presented
-		service.CredentialValues = func(ctx context.Context) []string {
-			return admin.AgentCredentialValues(ctx, secretLister, nil)
-		}
+	// The internal token is a live credential for the MCP routes, so it
+	// joins the scrub values even though it is never persisted; gateway
+	// keys contribute no scrub values any more because only their hashes
+	// are stored and a hash in a log line is not a leak of the credential
+	// a caller presented
+	service.CredentialValues = func(ctx context.Context) []string {
+		return admin.AgentCredentialValues(ctx, secretLister, []string{internalToken})
 	}
 	if host != nil {
 		ops := agentchat.HostPluginOps{Host: host}
