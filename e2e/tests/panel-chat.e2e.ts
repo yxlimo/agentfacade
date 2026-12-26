@@ -30,6 +30,7 @@
 // 每个用例自己收尾：删发布模型与平台、删 MCP 服务器（连带账号凭据）、关假上游、删
 // 临时插件目录。共享一份库，用例串行跑。
 import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect } from 'e2e';
 import type { Screen } from 'e2e';
@@ -70,11 +71,10 @@ import {
 const MODEL_ID = 'e2e-chat-model';
 const PLATFORM_ID = 'e2e-chat-platform';
 
-/** 临时插件目录的绝对位置（`plugins/<dir>`，用例里真的往磁盘写，finally 删掉）。 */
-const PLUGIN_PROBE_DIR = fileURLToPath(
-  new URL(`../../plugins/${CHAT_PLUGIN_PROBE_DIR}`, import.meta.url),
-);
-const PLUGIN_PROBE_FILE = `${PLUGIN_PROBE_DIR}/probe.ts`;
+/** 临时插件目录的绝对位置（数据目录扫描根副本 `plugin-root/<dir>`，用例里真的往磁盘写，finally 删掉；网关的 FACADE_PLUGINS_DIR 已指过去）。惰性求值：marker 在收集期还不存在，dataDir() 只能在用例执行时读。 */
+function pluginProbeDir(): string {
+  return join(dataDir(), 'plugin-root', CHAT_PLUGIN_PROBE_DIR);
+}
 /** 写进去的合成源码（不含任何真实凭据）。 */
 const PLUGIN_PROBE_SOURCE = 'export const e2eChatProbe = "e2e-chat-probe-marker";\n';
 
@@ -555,7 +555,7 @@ test('聊天内置插件工具：create_plugin 建目录锁定文件工具集，
   try {
     await adminRpc('SetPluginState', { pluginId: 'qiniu', state: 'PLUGIN_STATE_ACTIVE' });
     // 目录由 create_plugin 建（用例不预建）：预建会让 create_plugin 按重复 id 拒绝。
-    rmSync(PLUGIN_PROBE_DIR, { recursive: true, force: true });
+    rmSync(pluginProbeDir(), { recursive: true, force: true });
     await seedChatModel({ modelId: MODEL_ID, platformId: PLATFORM_ID, upstreamBase: model.base });
 
     await archiveAllChatSessions();
@@ -597,7 +597,7 @@ test('聊天内置插件工具：create_plugin 建目录锁定文件工具集，
     // 内容是编辑后的那一份（不是模型给的原文，也不是用例自己写的）。
     await waitUntil(async () => {
       try {
-        return readFileSync(PLUGIN_PROBE_FILE, 'utf8') === editedProbeSource;
+        return readFileSync(join(pluginProbeDir(), 'probe.ts'), 'utf8') === editedProbeSource;
       } catch {
         return false;
       }
@@ -624,7 +624,7 @@ test('聊天内置插件工具：create_plugin 建目录锁定文件工具集，
     expect(log).toContain('plugin_reload');
     expect(log).toContain('plugin_create');
   } finally {
-    rmSync(PLUGIN_PROBE_DIR, { recursive: true, force: true });
+    rmSync(pluginProbeDir(), { recursive: true, force: true });
     await restorePluginState('qiniu', beforeState);
     await cleanupSeed({ modelId: MODEL_ID, platformId: PLATFORM_ID, mcp: false });
     await model.close();

@@ -80,10 +80,18 @@ const INFER_KEY = 'sk-TESTONLY-INFER-ACCOUNT-KEY'; // privacy:allow — 编造�
 const INFER_MODEL = 'e2e-infer-model';
 const INFER_REPLY = 'pong-inference-e2e';
 
-const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const FS_PROBE_DIR = join(REPO_ROOT, 'plugins', FS_PROBE_PLUGIN_ID);
-const FS_OUTSIDE_FILE = join(REPO_ROOT, 'plugins', 'e2e-git-fs-outside.txt');
-const FS_ESCAPE_FILE = join(REPO_ROOT, 'plugins', 'e2e-git-fs-escape.ts');
+// 插件落盘探针都写在数据目录的扫描根副本（plugin-root/）里：网关的
+// FACADE_PLUGINS_DIR 指向它，create_plugin 在这儿建目录，不碰仓库 plugins/。
+// 惰性求值：marker 在收集期还不存在，dataDir() 只能在用例执行时读。
+function fsProbeDir(): string {
+  return join(dataDir(), 'plugin-root', FS_PROBE_PLUGIN_ID);
+}
+function fsOutsideFile(): string {
+  return join(dataDir(), 'plugin-root', 'e2e-git-fs-outside.txt');
+}
+function fsEscapeFile(): string {
+  return join(dataDir(), 'plugin-root', 'e2e-git-fs-escape.ts');
+}
 
 // ── 本地假 GitHub（裸仓库） ─────────────────────────────────────────────────────
 
@@ -91,17 +99,19 @@ const FS_ESCAPE_FILE = join(REPO_ROOT, 'plugins', 'e2e-git-fs-escape.ts');
  * 网关进程的 `FACADE_GIT_BASE_URL`（file:// 基址）。测试与网关同机、共用这条基址：
  * 裸仓库由测试现造，网关 clone 时读的正是它。
  *
- * 没有它就直接红并把话说清：透传点在 `e2e.config.ts` 的 app env 白名单与
- * `e2e/panel-e2e-app.sh`（两处都必须把 `FACADE_GIT_BASE_URL` 带给网关进程），
- * 这是已知阻塞、不是用例缺陷——不要在这里兜底成真实 github.com。
+ * 优先用环境里的非空 file:// 基址；为空时回退到 `file://${dataDir()}/git-repos/`，
+ * 与 panel-e2e-app.sh 未透传时的默认一致。非 file:// 的非空基址不兜底——
+ * 测试要在那儿现造裸仓库，指向别处会把用例带歪，红着说明白。
  */
 function gitBaseUrl(): string {
   const base = (process.env.FACADE_GIT_BASE_URL ?? '').trim();
+  if (base === '') {
+    return `file://${dataDir()}/git-repos/`;
+  }
   if (!/^file:\/\//.test(base)) {
     throw new Error(
-      'FACADE_GIT_BASE_URL 未以 file:// 基址透传到测试进程：本地假 GitHub 裸仓库无处安放。' +
-        '需要的透传点：e2e.config.ts 的 app.command.env 白名单加 FACADE_GIT_BASE_URL，' +
-        '且 e2e/panel-e2e-app.sh 起网关时 export 它。未透传前下载/更新用例无法验证（见任务 05 交付报告阻塞项）。',
+      `FACADE_GIT_BASE_URL 不是 file:// 基址：${base}。` +
+        '本测试要在该基址下现造裸仓库，只支持本地 file:// 基址（或留空走数据目录默认）。',
     );
   }
   return base.endsWith('/') ? base : `${base}/`;
@@ -298,7 +308,8 @@ test('插件 Git 下载/更新：面板下载 packages 子目录插件并启用�
       expect(noop.reloaded).toBe(false);
 
       // 新版本 manifest.id 改错：update 被拒，旧 checkout 与插件行（label）原样不动。
-      repo.writePlugin('e2e-git-wrong-id', GIT_PLUGIN_LABEL_V2);
+      // 把插件自己那份 index.js 的 manifest.id 改错（不是另建一个同级包——那不会被 update 的子路径检查看到）。
+      writeFileSync(join(repo.work, 'packages', GIT_PLUGIN_ID, 'index.js'), pluginJs('e2e-git-wrong-id', GIT_PLUGIN_LABEL_V2));
       const shaBad = repo.commitAll('bad manifest id');
       repo.push();
       const rejected = await callTool(session, 'plugin_update', { plugin_id: GIT_PLUGIN_ID });
@@ -311,7 +322,7 @@ test('插件 Git 下载/更新：面板下载 packages 子目录插件并启用�
       expect(readFileSync(checkoutIndex, 'utf8')).not.toContain('e2e-git-wrong-id');
 
       // 把 manifest.id 改回、label 升到 V2 再推：update 拉新版并重载启用中的插件。
-      rmSync(join(repo.work, 'packages', 'e2e-git-wrong-id'), { recursive: true, force: true });
+      // 把 manifest.id 改回（写回正确的 id）、label 升到 V2 再推：update 拉新版并重载启用中的插件。
       repo.writePlugin(GIT_PLUGIN_ID, GIT_PLUGIN_LABEL_V2);
       const shaV2 = repo.commitAll('v2');
       expect(shaBad).not.toBe(shaV2);
@@ -319,7 +330,7 @@ test('插件 Git 下载/更新：面板下载 packages 子目录插件并启用�
       const updated = toolJson(await callTool(session, 'plugin_update', { plugin_id: GIT_PLUGIN_ID }));
       expect(updated.changed).toBe(true);
       expect(updated.reloaded).toBe(true);
-      expect(updated.previous_revision).toBe(shaBad);
+      expect(updated.previous_revision, '被拒的坏版本从未进 checkout，前一修订仍是 V1').toBe(shaV1);
       expect(updated.revision).toBe(shaV2);
 
       // 新版本生效：服务端行的 label 与 checkout 代码都是 V2，reload 也拿到新快照。
@@ -401,8 +412,8 @@ test('自 MCP 工具面：plugin_fs_*/create_plugin/plugin_update/account_test_i
 
 test('plugin_fs_* 路径越界：界外读与越界写都被拒，界外文件不泄漏、不被新建', async () => {
   const beforeGate = await snapshotRequireApiKey();
-  rmSync(FS_PROBE_DIR, { recursive: true, force: true });
-  writeFileSync(FS_OUTSIDE_FILE, `${FS_OUTSIDE_MARKER}\n`);
+  rmSync(fsProbeDir(), { recursive: true, force: true });
+  writeFileSync(fsOutsideFile(), `${FS_OUTSIDE_MARKER}\n`);
   try {
     const session = await openSelfMcp();
     const created = toolJson(await callTool(session, 'create_plugin', { plugin_id: FS_PROBE_PLUGIN_ID }));
@@ -437,13 +448,13 @@ test('plugin_fs_* 路径越界：界外读与越界写都被拒，界外文件�
       content: 'export const escaped = true;\n',
     });
     expect(escapeWrite.isError, '越界写必须是工具错误').toBe(true);
-    expect(existsSync(FS_ESCAPE_FILE), '越界写不许在插件根外新建文件').toBe(false);
-    expect(readFileSync(FS_OUTSIDE_FILE, 'utf8')).toBe(`${FS_OUTSIDE_MARKER}\n`);
+    expect(existsSync(fsEscapeFile()), '越界写不许在插件根外新建文件').toBe(false);
+    expect(readFileSync(fsOutsideFile(), 'utf8')).toBe(`${FS_OUTSIDE_MARKER}\n`);
   } finally {
     await restoreRequireApiKey(beforeGate);
-    rmSync(FS_PROBE_DIR, { recursive: true, force: true });
-    rmSync(FS_OUTSIDE_FILE, { force: true });
-    rmSync(FS_ESCAPE_FILE, { force: true });
+    rmSync(fsProbeDir(), { recursive: true, force: true });
+    rmSync(fsOutsideFile(), { force: true });
+    rmSync(fsEscapeFile(), { force: true });
   }
 });
 

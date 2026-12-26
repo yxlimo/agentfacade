@@ -37,6 +37,13 @@ export FACADE_DATA_DIR="$DATA_DIR"
 export ROUTER_PORT
 # 缓存保持心跳：E2E 需在数秒内看到一次真实心跳（后端下限 10s，默认 240s）
 export FACADE_CHAT_CACHE_KEEP_INTERVAL_MS="${FACADE_CHAT_CACHE_KEEP_INTERVAL_MS:-10000}"
+# Git 插件下载/更新的远程基址：未透传时落到本轮数据目录下的本地裸仓库根，
+# 非空则原样保留（外部显式给的 file:// 或镜像基址），导出给网关进程。
+if [ -z "${FACADE_GIT_BASE_URL:-}" ]; then
+  FACADE_GIT_BASE_URL="file://$DATA_DIR/git-repos/"
+  mkdir -p "$DATA_DIR/git-repos"
+fi
+export FACADE_GIT_BASE_URL
 
 
 APP_PID=""
@@ -95,7 +102,14 @@ fi
 # 用绝对路径指过去。
 REPO_ROOT="$(cd .. && pwd)"
 export FACADE_PANEL_DIST="${FACADE_PANEL_DIST:-$REPO_ROOT/web/dist}"
-export FACADE_PLUGINS_DIR="${FACADE_PLUGINS_DIR:-$REPO_ROOT/plugins}"
+# 插件扫描根隔离到本轮数据目录：仓库 plugins/ 整份拷进 $DATA_DIR/plugin-root，
+# 网关只扫这份副本。create_plugin / plugin_fs_* 的落盘与越界探针都写在这份副本里，
+# 不碰仓库 plugins/（沙箱下写仓库会被拒）；cleanup 删数据目录时副本一并删掉。
+# 下面的 websearch 测试插件仍单独拷到 $DATA_DIR/plugins（网关自动扫描的另一根），
+# 两根分开，避免 pluginsDirs 对同一路径重复扫描。
+mkdir -p "$DATA_DIR/plugin-root"
+cp -R "$REPO_ROOT/plugins/." "$DATA_DIR/plugin-root/"
+export FACADE_PLUGINS_DIR="$DATA_DIR/plugin-root"
 # 阶段 4 合成 webSearch 插件：拷进本轮数据目录的 plugins 子目录（Go 网关的
 # pluginsDirs 会自动扫描 dataDir/plugins）。不写仓库 plugins/，cleanup 的
 # rm -rf "$DATA_DIR" 会把副本一并删掉，不跨轮残留。
