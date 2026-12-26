@@ -11,6 +11,10 @@ import (
 // HostPluginOps adapts pluginrt.Host to the agent chat plugin tools.
 type HostPluginOps struct {
 	Host *pluginrt.Host
+	// PluginSource resolves a plugin's registered source (its git remote
+	// for downloaded plugins) for plugin_list; nil leaves Source empty
+	// because the host registry itself does not carry sources.
+	PluginSource func(ctx context.Context, pluginID string) string
 }
 
 func pluginSnapshotOf(p pluginrt.Plugin) PluginSnapshot {
@@ -29,14 +33,18 @@ func pluginSnapshotOf(p pluginrt.Plugin) PluginSnapshot {
 	return snap
 }
 
-func (h HostPluginOps) List(_ context.Context) ([]PluginSnapshot, error) {
+func (h HostPluginOps) List(ctx context.Context) ([]PluginSnapshot, error) {
 	if h.Host == nil {
 		return nil, fmt.Errorf("plugin host is not configured")
 	}
 	plugins := h.Host.List()
 	out := make([]PluginSnapshot, 0, len(plugins))
 	for _, p := range plugins {
-		out = append(out, pluginSnapshotOf(p))
+		snap := pluginSnapshotOf(p)
+		if h.PluginSource != nil {
+			snap.Source = h.PluginSource(ctx, snap.ID)
+		}
+		out = append(out, snap)
 	}
 	return out, nil
 }
@@ -55,7 +63,11 @@ func (h HostPluginOps) Reload(ctx context.Context, id string) (PluginSnapshot, e
 	}
 	for _, p := range h.Host.List() {
 		if p.Manifest.ID == id {
-			return pluginSnapshotOf(p), nil
+			snap := pluginSnapshotOf(p)
+			if h.PluginSource != nil {
+				snap.Source = h.PluginSource(ctx, snap.ID)
+			}
+			return snap, nil
 		}
 	}
 	return PluginSnapshot{}, fmt.Errorf("plugin %q not found after reload", id)

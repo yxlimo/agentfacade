@@ -408,6 +408,7 @@ func (s *Service) registerGatewayControlTools(reg *Registry, r *http.Request) {
 		s.registerMCPAccountTools(reg, panelOriginOf(r))
 	}
 	s.registerPluginTools(reg)
+	s.registerAccountInferenceTool(reg)
 }
 
 func (s *Service) registerMCPResourceTools(reg *Registry, client *mcpClient) {

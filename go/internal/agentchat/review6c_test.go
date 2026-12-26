@@ -373,7 +373,7 @@ func TestChatSystemPromptFollowsRegisteredTools(t *testing.T) {
 	if strings.Contains(plain, "mcp__<server>") {
 		t.Fatalf("system prompt mentions MCP without any MCP tool: %s", plain)
 	}
-	if strings.Contains(plain, "plugin_read_file") {
+	if strings.Contains(plain, "plugin_fs_read") {
 		t.Fatalf("system prompt mentions plugin tools without any plugin tool: %s", plain)
 	}
 
@@ -385,7 +385,7 @@ func TestChatSystemPromptFollowsRegisteredTools(t *testing.T) {
 		PluginDir: t.TempDir(),
 		OutputDir: t.TempDir(),
 	})
-	if !strings.Contains(withPlugins, "plugin_read_file") || !strings.Contains(withPlugins, "plugin_write_file") {
+	if !strings.Contains(withPlugins, "plugin_fs_read") || !strings.Contains(withPlugins, "plugin_fs_write") || !strings.Contains(withPlugins, "create_plugin") {
 		t.Fatalf("system prompt missing plugin tool guidance: %s", withPlugins)
 	}
 

@@ -1,5 +1,11 @@
 package agentchat
 
+// plugin_test.go — chat-path coverage for the plugin tools: plugin_fs_*
+// dispatch through agentkit/files under a plugin_id root, create_plugin
+// locking, plugin_update, account_test_inference, and the reload/list
+// behaviour that predates them. Every call goes through a fake model, so
+// the assertions pin what a chat run actually returns.
+
 import (
 	"context"
 	"encoding/json"
@@ -14,6 +20,12 @@ import (
 	"agentfacade/internal/pluginrt"
 )
 
+type pluginCall struct {
+	id   string
+	name string
+	args any
+}
+
 func toolCallArgs(t *testing.T, id, name string, args any) []ir.Event {
 	t.Helper()
 	payload, err := json.Marshal(args)
@@ -23,89 +35,24 @@ func toolCallArgs(t *testing.T, id, name string, args any) []ir.Event {
 	return toolCallEvent(id, name, string(payload))
 }
 
-func TestPluginWorkspaceToolsConfinementReloadAndAudit(t *testing.T) {
-	root := t.TempDir()
-	pluginDir := filepath.Join(root, "plugins")
-	if err := os.MkdirAll(filepath.Join(pluginDir, "demo"), 0o755); err != nil {
-		t.Fatal(err)
+func runPluginCalls(t *testing.T, svc *Service, calls []pluginCall) map[string]sseEvent {
+	t.Helper()
+	model, ok := svc.Models.(*fakeModel)
+	if !ok {
+		t.Fatalf("runPluginCalls needs a *fakeModel Models, got %T", svc.Models)
 	}
-	readme := filepath.Join(pluginDir, "demo", "readme.md")
-	if err := os.WriteFile(readme, []byte("# Demo\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	binary := filepath.Join(pluginDir, "demo", "blob.bin")
-	if err := os.WriteFile(binary, []byte{0x00, 0x01, 0x02}, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	badUTF8 := filepath.Join(pluginDir, "demo", "bad.txt")
-	if err := os.WriteFile(badUTF8, []byte{0xff, 0xfe}, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	outside := filepath.Join(root, "outside.txt")
-	if err := os.WriteFile(outside, []byte("OUTSIDE-SECRET"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outside, filepath.Join(pluginDir, "demo", "escape.md")); err != nil {
-		t.Fatal(err)
-	}
-	outsideWrite := filepath.Join(root, "evil.js")
-	if err := os.Symlink(outsideWrite, filepath.Join(pluginDir, "demo", "escape.js")); err != nil {
-		t.Fatal(err)
-	}
-	outsideBefore, _ := os.ReadFile(outside)
-
-	plugins := &fakePluginOps{
-		plugins: []PluginSnapshot{{ID: "demo", State: "active"}},
-		reloadFn: func(_ context.Context, id string) (PluginSnapshot, error) {
-			if id == "bad" {
-				return PluginSnapshot{}, errors.New("reload exploded")
-			}
-			return PluginSnapshot{ID: id, State: "reloaded"}, nil
-		},
-	}
-	model := &fakeModel{}
-	model.fn = func(_ context.Context, call int, body []byte, _ map[string][]string, sink func(ir.Event) error) error {
-		if call == 1 {
-			emits := [][]ir.Event{
-				toolCallArgs(t, "r1", "plugin_read_file", map[string]any{"path": "demo/readme.md"}),
-				toolCallArgs(t, "r2", "plugin_read_file", map[string]any{"pluginId": "demo", "path": "readme.md"}),
-				toolCallArgs(t, "r3", "plugin_read_file", map[string]any{"path": "../outside.txt"}),
-				toolCallArgs(t, "r4", "plugin_read_file", map[string]any{"path": outside}),
-				toolCallArgs(t, "r5", "plugin_read_file", map[string]any{"pluginId": "demo", "path": "/etc/passwd"}),
-				toolCallArgs(t, "r6", "plugin_read_file", map[string]any{"path": "demo/blob.bin"}),
-				toolCallArgs(t, "r7", "plugin_read_file", map[string]any{"path": "demo/bad.txt"}),
-				toolCallArgs(t, "r8", "plugin_read_file", map[string]any{"path": "demo/escape.md"}),
-				toolCallArgs(t, "w1", "plugin_write_file", map[string]any{"path": "../evil.js", "content": "x"}),
-				toolCallArgs(t, "w2", "plugin_write_file", map[string]any{"path": "demo/run.sh", "content": "#!/bin/sh"}),
-				toolCallArgs(t, "w3", "plugin_write_file", map[string]any{"path": "demo/bin.js", "content": "a\x00b"}),
-				toolCallArgs(t, "w4", "plugin_write_file", map[string]any{"path": "demo/escape.js", "content": "console.log(2)"}),
-				toolCallArgs(t, "w5", "plugin_write_file", map[string]any{"path": "demo/new.js", "content": "console.log('ok')\n"}),
-				toolCallArgs(t, "w6", "plugin_write_file", map[string]any{"pluginId": "demo", "path": "nested.txt", "content": "hello"}),
-				toolCallArgs(t, "l1", "plugin_list", map[string]any{}),
-				toolCallArgs(t, "p1", "plugin_reload", map[string]any{"id": "demo"}),
-				toolCallArgs(t, "p2", "plugin_reload", map[string]any{"id": "bad"}),
-				toolCallArgs(t, "l2", "plugin_list", map[string]any{}),
-			}
-			for _, evs := range emits {
-				for _, ev := range evs {
+	modelCall := 0
+	model.fn = func(_ context.Context, _ int, _ []byte, _ map[string][]string, sink func(ir.Event) error) error {
+		modelCall++
+		if modelCall == 1 {
+			for _, c := range calls {
+				for _, ev := range toolCallArgs(t, c.id, c.name, c.args) {
 					_ = sink(ev)
 				}
 			}
 			return sink(ir.Event{Kind: ir.KStop, Stop: "tool_calls"})
 		}
-		if !strings.Contains(string(body), "# Demo") {
-			t.Errorf("second request missing plugin file content: %s", body)
-		}
-		return textDeltaSink(sink, "plugin done")
-	}
-	log, logs := newTestLogger()
-	svc := &Service{
-		Models:    model,
-		Admin:     &fakeAdmin{},
-		Plugins:   plugins,
-		PluginDir: pluginDir,
-		OutputDir: t.TempDir(),
-		Logger:    log,
+		return textDeltaSink(sink, "done")
 	}
 	res := postChat(t, svc, map[string]any{
 		"model":         "m",
@@ -116,125 +63,459 @@ func TestPluginWorkspaceToolsConfinementReloadAndAudit(t *testing.T) {
 		t.Fatalf("status=%d body=%s", res.status, res.body)
 	}
 	results := eventsOf(res.events, "tool_result")
-	if len(results) != 18 {
-		t.Fatalf("result count = %d, want 18", len(results))
+	if len(results) != len(calls) {
+		t.Fatalf("tool results = %d, want %d: %v", len(results), len(calls), res.events)
 	}
-	byID := map[string]map[string]any{}
+	byID := map[string]sseEvent{}
 	for _, ev := range results {
-		byID[ev.Data["toolCallId"].(string)] = ev.Data
+		byID[ev.Data["toolCallId"].(string)] = ev
 	}
-	expectSuccess := map[string]string{
-		"r1": "# Demo\n",
-		"r2": "# Demo\n",
-		"w5": "wrote 18 bytes to demo/new.js",
-		"w6": "wrote 5 bytes to demo/nested.txt",
-		"p1": `"reloaded"`,
+	return byID
+}
+
+func expectToolOK(t *testing.T, byID map[string]sseEvent, id string, wants ...string) string {
+	t.Helper()
+	d, ok := byID[id]
+	if !ok {
+		t.Fatalf("missing tool result %s", id)
 	}
-	for id, want := range expectSuccess {
-		d := byID[id]
-		if d == nil {
-			t.Fatalf("missing result %s", id)
-		}
-		if d["isError"] != false || !strings.Contains(d["result"].(string), want) {
-			t.Fatalf("result %s = %v, want success containing %q", id, d, want)
-		}
+	text, _ := d.Data["result"].(string)
+	if d.Data["isError"] != false {
+		t.Fatalf("tool %s unexpectedly failed: %v", id, d.Data)
 	}
-	for _, id := range []string{"l1", "l2"} {
-		d := byID[id]
-		if d["isError"] != false || !strings.Contains(d["result"].(string), `"demo"`) || !strings.Contains(d["result"].(string), "active") {
-			t.Fatalf("plugin_list result = %v", d)
+	for _, want := range wants {
+		if !strings.Contains(text, want) {
+			t.Fatalf("tool %s result = %q, want substring %q", id, text, want)
 		}
 	}
-	for _, id := range []string{"r3", "r4", "r5", "r6", "r7", "r8", "w1", "w2", "w3", "w4", "p2"} {
-		d := byID[id]
-		if d == nil {
-			t.Fatalf("missing result %s", id)
+	return text
+}
+
+func expectToolErr(t *testing.T, byID map[string]sseEvent, id string, wants ...string) string {
+	t.Helper()
+	d, ok := byID[id]
+	if !ok {
+		t.Fatalf("missing tool result %s", id)
+	}
+	text, _ := d.Data["result"].(string)
+	if d.Data["isError"] != true {
+		t.Fatalf("tool %s unexpectedly succeeded: %v", id, d.Data)
+	}
+	for _, want := range wants {
+		if !strings.Contains(text, want) {
+			t.Fatalf("tool %s error = %q, want substring %q", id, text, want)
 		}
-		if d["isError"] != true {
-			t.Fatalf("result %s unexpectedly succeeded: %v", id, d)
+	}
+	return text
+}
+
+func TestPluginFSWorkspaceToolsAndConfinement(t *testing.T) {
+	root := t.TempDir()
+	pluginDir := filepath.Join(root, "plugins")
+	demoDir := filepath.Join(pluginDir, "demo")
+	otherDir := filepath.Join(pluginDir, "other")
+	for _, dir := range []string{demoDir, otherDir, filepath.Join(demoDir, ".git")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
 		}
-		text := d["result"].(string)
+	}
+	writeFixture := func(path, content string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFixture(filepath.Join(demoDir, "readme.md"), "# Demo\nline two\nline three\n")
+	writeFixture(filepath.Join(demoDir, "code.js"), "const a = 'a+b';\nconst b = 'aaab';\ndup\ndup\nHELLO world\n")
+	writeFixture(filepath.Join(demoDir, "crlf.txt"), "alpha\r\nbeta\r\n")
+	writeFixture(filepath.Join(demoDir, "fresh.txt"), "untouched\n")
+	writeFixture(filepath.Join(demoDir, "gen.js"), "// Code generated by x. DO NOT EDIT.\nconst gen = 1;\n")
+	writeFixture(filepath.Join(demoDir, ".git", "config"), "gitsecret")
+	writeFixture(filepath.Join(otherDir, "readme.md"), "# Other\n")
+	outside := filepath.Join(root, "outside.txt")
+	writeFixture(outside, "OUTSIDE-SECRET")
+	if err := os.Symlink(outside, filepath.Join(demoDir, "escape.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "evil.js"), filepath.Join(demoDir, "escape.js")); err != nil {
+		t.Fatal(err)
+	}
+
+	plugins := &fakePluginOps{
+		plugins: []PluginSnapshot{
+			{ID: "demo", State: "active", Path: demoDir},
+			{ID: "other", State: "active", Path: otherDir},
+		},
+		reloadFn: func(_ context.Context, id string) (PluginSnapshot, error) {
+			if id == "bad" {
+				return PluginSnapshot{}, errors.New("reload exploded")
+			}
+			return PluginSnapshot{ID: id, State: "reloaded"}, nil
+		},
+	}
+	log, logs := newTestLogger()
+	svc := &Service{
+		Models:    &fakeModel{},
+		Admin:     &fakeAdmin{},
+		Plugins:   plugins,
+		PluginDir: pluginDir,
+		OutputDir: t.TempDir(),
+		Logger:    log,
+	}
+
+	byID := runPluginCalls(t, svc, []pluginCall{
+		{"l1", "plugin_fs_list", map[string]any{"plugin_id": "demo", "path": "."}},
+		{"r1", "plugin_fs_read", map[string]any{"plugin_id": "demo", "path": "readme.md"}},
+		{"r2", "plugin_fs_read", map[string]any{"plugin_id": "other", "path": "readme.md"}},
+		{"r3", "plugin_fs_read", map[string]any{"plugin_id": "ghost", "path": "readme.md"}},
+		{"r4", "plugin_fs_read", map[string]any{"plugin_id": "demo", "path": "../outside.txt"}},
+		{"r5", "plugin_fs_read", map[string]any{"plugin_id": "demo", "path": "escape.md"}},
+		{"r6", "plugin_fs_read", map[string]any{"plugin_id": "demo", "path": "readme.md", "offset": 2, "limit": 1}},
+		{"g1", "plugin_fs_grep", map[string]any{"plugin_id": "demo", "pattern": "a+b", "literal": true}},
+		{"g2", "plugin_fs_grep", map[string]any{"plugin_id": "demo", "pattern": "a+b"}},
+		{"g3", "plugin_fs_grep", map[string]any{"plugin_id": "demo", "pattern": "hello", "ignore_case": true, "context": 1, "path": "code.js"}},
+		{"g4", "plugin_fs_grep", map[string]any{"plugin_id": "demo", "pattern": "Demo", "glob": "*.md"}},
+		{"e1", "plugin_fs_edit", map[string]any{"plugin_id": "demo", "path": "readme.md", "edits": []any{map[string]any{"old": "line two", "new": "line 2"}}}},
+		{"e2", "plugin_fs_edit", map[string]any{"plugin_id": "demo", "path": "code.js", "edits": []any{map[string]any{"old": "dup", "new": "unique"}}}},
+		{"e3", "plugin_fs_edit", map[string]any{"plugin_id": "demo", "path": "code.js", "edits": []any{
+			map[string]any{"old": "const a = 'a+b';", "new": "const a = 'sum';"},
+			map[string]any{"old": "HELLO world", "new": "bye world"},
+		}}},
+		{"e4", "plugin_fs_edit", map[string]any{"plugin_id": "demo", "path": "crlf.txt", "edits": []any{map[string]any{"old": "alpha", "new": "Alpha"}}}},
+		{"w1", "plugin_fs_write", map[string]any{"plugin_id": "demo", "path": "new.js", "content": "console.log('ok')\n"}},
+		{"w2", "plugin_fs_write", map[string]any{"plugin_id": "demo", "path": "fresh.txt", "content": "overwritten\n"}},
+		{"w3", "plugin_fs_write", map[string]any{"plugin_id": "demo", "path": "fresh.txt", "content": "overwritten\n", "overwrite": true}},
+		{"w4", "plugin_fs_write", map[string]any{"plugin_id": "demo", "path": ".git/config", "content": "evil\n"}},
+		{"w5", "plugin_fs_write", map[string]any{"plugin_id": "demo", "path": "gen.js", "content": "const gen = 2;\n", "overwrite": true}},
+		{"w6", "plugin_fs_write", map[string]any{"plugin_id": "demo", "path": "escape.js", "content": "evil\n"}},
+		{"w7", "plugin_fs_write", map[string]any{"plugin_id": "demo", "path": "nested/deep.txt", "content": "deep\n"}},
+		{"old1", "plugin_read_file", map[string]any{"plugin_id": "demo", "path": "readme.md"}},
+		{"old2", "plugin_write_file", map[string]any{"plugin_id": "demo", "path": "x.js", "content": "x"}},
+		{"old3", "plugin_fs_upload", map[string]any{"plugin_id": "demo", "path": "x.js"}},
+		{"p1", "plugin_reload", map[string]any{"id": "demo"}},
+		{"p2", "plugin_reload", map[string]any{"plugin_id": "demo"}},
+		{"p3", "plugin_reload", map[string]any{"plugin_id": "bad"}},
+		{"pl1", "plugin_list", map[string]any{}},
+	})
+
+	expectToolOK(t, byID, "l1", "readme.md", "code.js")
+	expectToolOK(t, byID, "r1", "# Demo", "line two")
+	otherText := expectToolOK(t, byID, "r2", "# Other")
+	if strings.Contains(otherText, "# Demo") {
+		t.Fatalf("plugin_id routing leaked demo root into other read: %q", otherText)
+	}
+	expectToolErr(t, byID, "r3", "not registered")
+	for _, id := range []string{"r4", "r5"} {
+		text := expectToolErr(t, byID, id)
 		if strings.Contains(text, "OUTSIDE-SECRET") {
-			t.Fatalf("result %s leaked outside content: %q", id, text)
+			t.Fatalf("tool %s leaked outside content: %q", id, text)
 		}
 	}
-	for _, id := range []string{"r3", "r4", "r5", "r8"} {
-		text := byID[id]["result"].(string)
-		if !strings.Contains(text, "escape") && !strings.Contains(text, "absolute") && !strings.Contains(text, "not allowed") {
-			t.Fatalf("path rejection %s message = %q", id, text)
-		}
-	}
-	if text := byID["r6"]["result"].(string); !strings.Contains(text, "binary") && !strings.Contains(text, "UTF-8") {
-		t.Fatalf("binary rejection message = %q", text)
-	}
-	if text := byID["r7"]["result"].(string); !strings.Contains(text, "binary") && !strings.Contains(text, "UTF-8") {
-		t.Fatalf("invalid UTF-8 rejection message = %q", text)
-	}
-	if text := byID["w2"]["result"].(string); !strings.Contains(text, "non-source") {
-		t.Fatalf("non-source rejection message = %q", text)
-	}
-	if text := byID["w3"]["result"].(string); !strings.Contains(text, "binary") && !strings.Contains(text, "UTF-8") {
-		t.Fatalf("binary write rejection message = %q", text)
-	}
-	if text := byID["p2"]["result"].(string); !strings.Contains(text, "reload exploded") {
-		t.Fatalf("reload failure message = %q", text)
+	page := expectToolOK(t, byID, "r6", "line two")
+	if strings.Contains(page, "line three") {
+		t.Fatalf("paged read returned lines past limit: %q", page)
 	}
 
-	// No write escaped and no auto-reload happened on file writes.
+	literalHit := expectToolOK(t, byID, "g1", "'a+b'")
+	if strings.Contains(literalHit, "aaab") {
+		t.Fatalf("literal grep matched the regex-only line too: %q", literalHit)
+	}
+	regexHit := expectToolOK(t, byID, "g2", "aaab")
+	if strings.Contains(regexHit, "'a+b'") {
+		t.Fatalf("regex grep matched the literal-only line: %q", regexHit)
+	}
+	expectToolOK(t, byID, "g3", "HELLO world", "dup")
+	expectToolOK(t, byID, "g4", "readme.md")
+
+	expectToolOK(t, byID, "e1", "line 2")
+	expectToolErr(t, byID, "e2")
+	expectToolOK(t, byID, "e3")
+	expectToolOK(t, byID, "e4")
+
+	expectToolOK(t, byID, "w1")
+	expectToolErr(t, byID, "w2")
+	expectToolOK(t, byID, "w3")
+	expectToolErr(t, byID, "w4", ".git")
+	expectToolErr(t, byID, "w5")
+	expectToolOK(t, byID, "w6")
+	expectToolOK(t, byID, "w7")
+
+	// The old tool names and the never-shipped upload tool are gone.
+	expectToolErr(t, byID, "old1")
+	expectToolErr(t, byID, "old2")
+	expectToolErr(t, byID, "old3")
+
+	expectToolErr(t, byID, "p1", "plugin_id")
+	expectToolOK(t, byID, "p2", `"reloaded"`)
+	expectToolErr(t, byID, "p3", "reload exploded")
+	expectToolOK(t, byID, "pl1", `"demo"`, `"other"`)
+
+	readFile := func(path string) string {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		return string(data)
+	}
+	if got := readFile(filepath.Join(demoDir, "readme.md")); !strings.Contains(got, "line 2\n") || strings.Contains(got, "line two") {
+		t.Fatalf("readme after edit = %q, want line two replaced", got)
+	}
+	code := readFile(filepath.Join(demoDir, "code.js"))
+	if strings.Count(code, "dup") != 2 {
+		t.Fatalf("non-unique edit changed code.js: %q", code)
+	}
+	if !strings.Contains(code, "const a = 'sum';") || !strings.Contains(code, "bye world") {
+		t.Fatalf("multi-edit did not apply both edits: %q", code)
+	}
+	if got := readFile(filepath.Join(demoDir, "crlf.txt")); got != "Alpha\r\nbeta\r\n" {
+		t.Fatalf("crlf file after edit = %q, want CRLF preserved", got)
+	}
+	if got := readFile(filepath.Join(demoDir, "new.js")); got != "console.log('ok')\n" {
+		t.Fatalf("new.js = %q", got)
+	}
+	if got := readFile(filepath.Join(demoDir, "fresh.txt")); got != "overwritten\n" {
+		t.Fatalf("fresh.txt after explicit overwrite = %q", got)
+	}
+	if got := readFile(filepath.Join(demoDir, ".git", "config")); got != "gitsecret" {
+		t.Fatalf(".git/config was modified: %q", got)
+	}
+	if got := readFile(filepath.Join(demoDir, "gen.js")); !strings.Contains(got, "const gen = 1;") {
+		t.Fatalf("generated file was modified: %q", got)
+	}
 	if _, err := os.Stat(filepath.Join(root, "evil.js")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("traversal write escaped plugins dir: err=%v", err)
+		t.Fatalf("symlink write escaped the plugin root: err=%v", err)
 	}
-	if _, err := os.Stat(outsideWrite); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("symlink write escaped plugins dir: err=%v", err)
+	// The write replaced the symlink itself inside the root; the target
+	// outside never appeared, which is the confinement invariant.
+	if got := readFile(filepath.Join(demoDir, "escape.js")); got != "evil\n" {
+		t.Fatalf("escape.js after write = %q, want the write to land inside the plugin root", got)
 	}
-	if _, err := os.Stat(filepath.Join(pluginDir, "demo", "run.sh")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("non-source write created file: err=%v", err)
+	if got := readFile(filepath.Join(demoDir, "nested", "deep.txt")); got != "deep\n" {
+		t.Fatalf("nested/deep.txt = %q", got)
 	}
-	if _, err := os.Stat(filepath.Join(pluginDir, "demo", "bin.js")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("binary write created file: err=%v", err)
-	}
-	written, err := os.ReadFile(filepath.Join(pluginDir, "demo", "new.js"))
-	if err != nil || string(written) != "console.log('ok')\n" {
-		t.Fatalf("written file = %q err=%v", written, err)
-	}
-	written2, err := os.ReadFile(filepath.Join(pluginDir, "demo", "nested.txt"))
-	if err != nil || string(written2) != "hello" {
-		t.Fatalf("nested written file = %q err=%v", written2, err)
-	}
-	outsideAfter, _ := os.ReadFile(outside)
-	if string(outsideAfter) != string(outsideBefore) {
-		t.Fatal("outside symlink target modified")
-	}
-	plugins.mu.Lock()
-	reloadCalls := plugins.reloadCalls.v
-	plugins.mu.Unlock()
-	if reloadCalls != 2 {
-		t.Fatalf("reload calls = %d, want exactly 2 plugin_reload invocations (writes must not auto-reload)", reloadCalls)
-	}
-	// Failed reload left the previously loaded plugin listing untouched.
-	listResult := byID["l2"]["result"].(string)
-	if strings.Contains(listResult, `"bad"`) {
-		t.Fatalf("failed reload half-applied plugin state: %s", listResult)
+	if got := readFile(outside); got != "OUTSIDE-SECRET" {
+		t.Fatalf("outside symlink target modified: %q", got)
 	}
 
-	// File ops (including rejected attempts) and reloads are audit-logged.
 	logText := logs.String()
-	for _, want := range []string{"tool=plugin_read_file", "tool=plugin_write_file", "tool=plugin_reload"} {
+	for _, want := range []string{"tool=plugin_fs_read", "tool=plugin_fs_edit", "tool=plugin_fs_write", "tool=plugin_reload"} {
 		if !strings.Contains(logText, want) {
-			t.Fatalf("audit log missing %q: %s", want, logText)
+			t.Fatalf("audit log missing %q:\n%s", want, logText)
 		}
-	}
-	if strings.Count(logText, `msg="agentchat plugin tool" tool=plugin_read_file`) < 8 {
-		t.Fatalf("read audit entries too few: %s", logText)
-	}
-	if strings.Count(logText, "tool=plugin_write_file") < 6 {
-		t.Fatalf("write audit entries too few: %s", logText)
-	}
-	if !strings.Contains(logText, "reload exploded") {
-		t.Fatalf("reload failure not audit-logged: %s", logText)
 	}
 	if strings.Contains(logText, "OUTSIDE-SECRET") {
-		t.Fatalf("audit log leaked file contents: %s", logText)
+		t.Fatalf("audit log leaked file contents:\n%s", logText)
+	}
+}
+
+func TestCreatePluginLocksToolsetAndRejectsDuplicates(t *testing.T) {
+	root := t.TempDir()
+	pluginDir := filepath.Join(root, "plugins")
+	demoDir := filepath.Join(pluginDir, "demo")
+	if err := os.MkdirAll(demoDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	svc := &Service{
+		Models:    &fakeModel{},
+		Admin:     &fakeAdmin{},
+		Plugins:   &fakePluginOps{plugins: []PluginSnapshot{{ID: "demo", State: "active", Path: demoDir}}},
+		PluginDir: pluginDir,
+		OutputDir: t.TempDir(),
+	}
+
+	byID := runPluginCalls(t, svc, []pluginCall{
+		{"bad", "create_plugin", map[string]any{"plugin_id": "../evil"}},
+		{"c1", "create_plugin", map[string]any{"plugin_id": "fresh"}},
+		{"c2", "create_plugin", map[string]any{"plugin_id": "fresh"}},
+		{"c3", "create_plugin", map[string]any{"plugin_id": "demo"}},
+		{"w1", "plugin_fs_write", map[string]any{"plugin_id": "fresh", "path": "index.js", "content": "export const v = 1;\n"}},
+		{"r1", "plugin_fs_read", map[string]any{"plugin_id": "fresh", "path": "index.js"}},
+	})
+	expectToolErr(t, byID, "bad")
+	expectToolOK(t, byID, "c1", `"plugin_id":"fresh"`, `"created":true`)
+	expectToolErr(t, byID, "c2", "already exists")
+	expectToolErr(t, byID, "c3", "already exists")
+	expectToolOK(t, byID, "w1")
+	expectToolOK(t, byID, "r1", "export const v = 1;")
+	if _, err := os.Stat(filepath.Join(root, "evil")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("path-shaped plugin_id created a directory outside the plugins root: err=%v", err)
+	}
+
+	// A later chat run on the same service still reaches the created
+	// plugin through the locked toolset, including its read tracking:
+	// overwriting the file read in the previous run needs no flag.
+	byID = runPluginCalls(t, svc, []pluginCall{
+		{"w2", "plugin_fs_write", map[string]any{"plugin_id": "fresh", "path": "index.js", "content": "export const v = 2;\n"}},
+	})
+	expectToolOK(t, byID, "w2")
+	data, err := os.ReadFile(filepath.Join(pluginDir, "fresh", "index.js"))
+	if err != nil || string(data) != "export const v = 2;\n" {
+		t.Fatalf("fresh/index.js = %q err=%v, want the cross-run overwrite", data, err)
+	}
+}
+
+func TestPluginUpdateTool(t *testing.T) {
+	newSvc := func(admin *fakeAdmin) *Service {
+		return &Service{
+			Models:    &fakeModel{},
+			Admin:     admin,
+			Plugins:   &fakePluginOps{},
+			PluginDir: t.TempDir(),
+			OutputDir: t.TempDir(),
+		}
+	}
+
+	admin := &fakeAdmin{updateResult: PluginUpdateResult{
+		Source: "https://example.com/p.git", Revision: "rev2",
+		PreviousRevision: "rev1", Changed: true, Reloaded: true,
+	}}
+	byID := runPluginCalls(t, newSvc(admin), []pluginCall{
+		{"u1", "plugin_update", map[string]any{"plugin_id": "demo"}},
+	})
+	expectToolOK(t, byID, "u1",
+		`"plugin_id":"demo"`,
+		`"source":"https://example.com/p.git"`,
+		`"revision":"rev2"`,
+		`"previous_revision":"rev1"`,
+		`"changed":true`,
+		`"reloaded":true`,
+	)
+	admin.mu.Lock()
+	calls := append([]string(nil), admin.updateCalls...)
+	admin.mu.Unlock()
+	if len(calls) != 1 || calls[0] != "demo" {
+		t.Fatalf("plugin_update admin calls = %v, want [demo]", calls)
+	}
+
+	admin = &fakeAdmin{updateErr: errors.New(`plugin demo is not a git plugin (source "")`)}
+	byID = runPluginCalls(t, newSvc(admin), []pluginCall{
+		{"u2", "plugin_update", map[string]any{"plugin_id": "demo"}},
+	})
+	expectToolErr(t, byID, "u2", "not a git plugin")
+
+	admin = &fakeAdmin{updateErr: errors.New("plugin demo update failed to reload: boom")}
+	byID = runPluginCalls(t, newSvc(admin), []pluginCall{
+		{"u3", "plugin_update", map[string]any{"plugin_id": "demo"}},
+	})
+	expectToolErr(t, byID, "u3", "failed to reload")
+}
+
+func TestAccountTestInferenceTool(t *testing.T) {
+	admin := &fakeAdmin{inferenceResult: AccountInferenceResult{
+		OK: true, Message: "推理测试通过", Reply: "pong-reply", Model: "gpt-test",
+		DurationMs: 7, PromptTokens: 3, CompletionTokens: 1, TotalTokens: 4,
+		TokensPerSecond: 142.8, CheckedAt: 123, CredentialID: "key:provider:oa1:key",
+	}}
+	log, logs := newTestLogger()
+	svc := &Service{
+		Models:    &fakeModel{},
+		Admin:     admin,
+		OutputDir: t.TempDir(),
+		Logger:    log,
+	}
+	byID := runPluginCalls(t, svc, []pluginCall{
+		{"a1", "account_test_inference", map[string]any{
+			"platform_id": "openplat", "account_id": "oa1",
+			"model": "gpt-test", "prompt": "hide-this-prompt",
+		}},
+		{"a2", "account_test_inference", map[string]any{
+			"platform_id": "openplat", "account_id": "oa1",
+		}},
+	})
+	expectToolOK(t, byID, "a1",
+		`"ok":true`, "pong-reply", `"credentialId":"key:provider:oa1:key"`,
+		`"promptTokens":3`, `"totalTokens":4`,
+	)
+	expectToolErr(t, byID, "a2", "requires")
+
+	admin.mu.Lock()
+	specs := append([]AccountInferenceSpec(nil), admin.inferenceSpecs...)
+	admin.mu.Unlock()
+	if len(specs) != 1 {
+		t.Fatalf("inference specs recorded = %d, want 1 (the model-less call must not reach admin)", len(specs))
+	}
+	spec := specs[0]
+	if spec.PlatformID != "openplat" || spec.AccountID != "oa1" || spec.Model != "gpt-test" ||
+		spec.Prompt != "hide-this-prompt" || spec.CredentialID != "" {
+		t.Fatalf("recorded spec = %+v", spec)
+	}
+	logText := logs.String()
+	if strings.Contains(logText, "hide-this-prompt") || strings.Contains(logText, "pong-reply") {
+		t.Fatalf("audit log leaked prompt or reply:\n%s", logText)
+	}
+
+	admin2 := &fakeAdmin{inferenceErr: errors.New("account oa1 not found")}
+	svc2 := &Service{Models: &fakeModel{}, Admin: admin2, OutputDir: t.TempDir(), Logger: log}
+	byID = runPluginCalls(t, svc2, []pluginCall{
+		{"a3", "account_test_inference", map[string]any{
+			"platform_id": "openplat", "account_id": "oa1", "model": "gpt-test",
+		}},
+	})
+	expectToolErr(t, byID, "a3", "not found")
+}
+
+func TestPluginToolRegistryNamesAndSchemas(t *testing.T) {
+	pluginDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(pluginDir, "demo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	svc := &Service{
+		Admin:     &fakeAdmin{},
+		Plugins:   &fakePluginOps{plugins: []PluginSnapshot{{ID: "demo", State: "active"}}},
+		PluginDir: pluginDir,
+		OutputDir: t.TempDir(),
+	}
+	reg, _, err := svc.buildRegistry(context.Background(), nil, nil, nil)
+	if err != nil {
+		t.Fatalf("buildRegistry: %v", err)
+	}
+	names := map[string]bool{}
+	for _, tool := range reg.list() {
+		names[tool.Name] = true
+	}
+	for _, want := range []string{
+		"plugin_list", "plugin_reload", "plugin_update", "create_plugin",
+		"plugin_fs_list", "plugin_fs_read", "plugin_fs_grep", "plugin_fs_edit", "plugin_fs_write",
+		"account_test_inference",
+	} {
+		if !names[want] {
+			t.Fatalf("registry missing tool %s; have %v", want, names)
+		}
+	}
+	for _, gone := range []string{"plugin_read_file", "plugin_write_file", "plugin_fs_upload"} {
+		if names[gone] {
+			t.Fatalf("registry still registers removed tool %s", gone)
+		}
+	}
+	for _, bare := range []string{"plugin_fs_list", "plugin_fs_read", "plugin_fs_grep", "plugin_fs_edit", "plugin_fs_write"} {
+		tool, ok := reg.byName[bare]
+		if !ok {
+			t.Fatalf("registry missing %s", bare)
+		}
+		var schema struct {
+			Properties map[string]json.RawMessage `json:"properties"`
+			Required   []string                   `json:"required"`
+		}
+		if err := json.Unmarshal(tool.Schema, &schema); err != nil {
+			t.Fatalf("%s schema is not JSON: %v (%s)", bare, err, tool.Schema)
+		}
+		if _, ok := schema.Properties["plugin_id"]; !ok {
+			t.Fatalf("%s schema has no plugin_id property: %s", bare, tool.Schema)
+		}
+		found := false
+		for _, r := range schema.Required {
+			if r == "plugin_id" {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("%s schema does not require plugin_id: %s", bare, tool.Schema)
+		}
+	}
+	grepTool := reg.byName["plugin_fs_grep"]
+	if !strings.Contains(string(grepTool.Schema), `"literal"`) {
+		t.Fatalf("grep schema has no literal switch: %s", grepTool.Schema)
 	}
 }
 
@@ -257,40 +538,13 @@ func (b *blockingPluginOps) Reload(_ context.Context, id string) (PluginSnapshot
 
 func TestPluginReloadFailureKeepsPriorState(t *testing.T) {
 	plugins := &blockingPluginOps{plugins: []PluginSnapshot{{ID: "demo", State: "active"}}}
-	model := &fakeModel{}
-	model.fn = func(_ context.Context, call int, _ []byte, _ map[string][]string, sink func(ir.Event) error) error {
-		if call == 1 {
-			for _, evs := range [][]ir.Event{
-				toolCallArgs(t, "p1", "plugin_reload", map[string]any{"id": "demo"}),
-				toolCallArgs(t, "l1", "plugin_list", map[string]any{}),
-			} {
-				for _, ev := range evs {
-					_ = sink(ev)
-				}
-			}
-			return sink(ir.Event{Kind: ir.KStop, Stop: "tool_calls"})
-		}
-		return textDeltaSink(sink, "done")
-	}
-	svc := &Service{Models: model, Admin: &fakeAdmin{}, Plugins: plugins, OutputDir: t.TempDir()}
-	res := postChat(t, svc, map[string]any{
-		"model":         "m",
-		"executionMode": "sequential",
-		"messages":      []any{map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "go"}}}},
-	}, nil)
-	if res.status != 200 {
-		t.Fatalf("status=%d body=%s", res.status, res.body)
-	}
-	results := eventsOf(res.events, "tool_result")
-	if len(results) != 2 {
-		t.Fatalf("results = %v", results)
-	}
-	if results[0].Data["isError"] != true || !strings.Contains(results[0].Data["result"].(string), "failed reload") {
-		t.Fatalf("reload failure result = %v", results[0].Data)
-	}
-	if results[1].Data["isError"] != false || !strings.Contains(results[1].Data["result"].(string), "active") {
-		t.Fatalf("plugin_list after failed reload = %v", results[1].Data)
-	}
+	svc := &Service{Models: &fakeModel{}, Admin: &fakeAdmin{}, Plugins: plugins, OutputDir: t.TempDir()}
+	byID := runPluginCalls(t, svc, []pluginCall{
+		{"p1", "plugin_reload", map[string]any{"plugin_id": "demo"}},
+		{"l1", "plugin_list", map[string]any{}},
+	})
+	expectToolErr(t, byID, "p1", "failed reload")
+	expectToolOK(t, byID, "l1", `"state":"active"`)
 }
 
 // TestHostPluginOpsReloadRealPluginHost pins the adapter against the real

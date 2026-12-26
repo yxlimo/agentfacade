@@ -9,6 +9,8 @@ import (
 
 	"agentfacade/internal/ir"
 	"agentfacade/internal/store"
+
+	"github.com/iodesystems/agentkit/files"
 )
 
 // ModelInfo is the preflight capability answer for one published model.
@@ -138,6 +140,47 @@ type Admin interface {
 	BeginLogin(ctx context.Context, upstreamID, accountID, origin string) (LoginView, error)
 	GetLoginStatus(ctx context.Context, loginID string) (LoginView, error)
 	CancelLogin(ctx context.Context, loginID string) (bool, string, error)
+	UpdatePluginFromGit(ctx context.Context, pluginID string) (PluginUpdateResult, error)
+	TestAccountInference(ctx context.Context, spec AccountInferenceSpec) (AccountInferenceResult, error)
+}
+
+// PluginUpdateResult is the plugin_update tool answer: what was pulled,
+// which revision it replaced, and whether the running plugin reloaded.
+type PluginUpdateResult struct {
+	PluginID         string `json:"plugin_id"`
+	Source           string `json:"source,omitempty"`
+	Revision         string `json:"revision,omitempty"`
+	PreviousRevision string `json:"previous_revision,omitempty"`
+	Changed          bool   `json:"changed"`
+	Reloaded         bool   `json:"reloaded"`
+}
+
+// AccountInferenceSpec is the account_test_inference input: platform and
+// account pin the target, credentialId is optional, and no credential
+// value ever crosses this boundary.
+type AccountInferenceSpec struct {
+	PlatformID   string
+	AccountID    string
+	CredentialID string
+	Model        string
+	Prompt       string
+	Effort       string
+}
+
+// AccountInferenceResult mirrors the panel inference test's response
+// fields so the chat tool returns the same answer the button shows.
+type AccountInferenceResult struct {
+	OK               bool    `json:"ok"`
+	Message          string  `json:"message,omitempty"`
+	Reply            string  `json:"reply,omitempty"`
+	Model            string  `json:"model"`
+	DurationMs       int64   `json:"durationMs"`
+	PromptTokens     int64   `json:"promptTokens"`
+	CompletionTokens int64   `json:"completionTokens"`
+	TotalTokens      int64   `json:"totalTokens"`
+	TokensPerSecond  float64 `json:"tokensPerSecond"`
+	CheckedAt        int64   `json:"checkedAt"`
+	CredentialID     string  `json:"credentialId,omitempty"`
 }
 
 // Store lists MCP servers bound to the gateway.
@@ -170,6 +213,7 @@ type PluginSnapshot struct {
 	Kind   string `json:"kind,omitempty"`
 	Login  string `json:"login,omitempty"`
 	Region string `json:"region,omitempty"`
+	Source string `json:"source,omitempty"`
 }
 
 // PluginOps is the plugin registry face behind plugin_list/plugin_reload.
@@ -215,8 +259,13 @@ type Service struct {
 	// Service shares one table
 	selfMCPSessionsMu sync.Mutex
 	selfMCPSessions   map[string]time.Time
-	ExecutionMode     string
-	Logger            logger
+	// pluginToolsets caches one agentkit/files toolset per plugin id, so
+	// the read-before-write tracking of a plugin survives across chat runs
+	// and create_plugin can lock the toolset of the directory it created
+	pluginToolsetsMu sync.Mutex
+	pluginToolsets   map[string]*files.Toolset
+	ExecutionMode    string
+	Logger           logger
 
 	ScrubCredential  func(text string, values []string) string
 	CredentialValues func(ctx context.Context) []string

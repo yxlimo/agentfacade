@@ -709,7 +709,7 @@ func TestChatStreamPluginReloadCancellationPropagates(t *testing.T) {
 	}
 	model := &fakeModel{}
 	model.fn = func(_ context.Context, _ int, _ []byte, _ map[string][]string, sink func(ir.Event) error) error {
-		for _, ev := range toolCallEvent("r", "plugin_reload", `{"id":"demo"}`) {
+		for _, ev := range toolCallEvent("r", "plugin_reload", `{"plugin_id":"demo"}`) {
 			_ = sink(ev)
 		}
 		return sink(ir.Event{Kind: ir.KStop, Stop: "tool_calls"})

@@ -46,6 +46,12 @@ type fakeAdmin struct {
 	errorCalls      int
 	lastErrorQ      string
 	lastErrorLim    int
+	updateResult    PluginUpdateResult
+	updateErr       error
+	updateCalls     []string
+	inferenceResult AccountInferenceResult
+	inferenceErr    error
+	inferenceSpecs  []AccountInferenceSpec
 	lastErrorWindow string
 	lastErrorStatus int32
 }
@@ -206,6 +212,28 @@ func (f *fakeAdmin) CancelLogin(_ context.Context, loginID string) (bool, string
 	}
 	f.cancelledLogins = append(f.cancelledLogins, loginID)
 	return true, "cancelled", nil
+}
+
+func (f *fakeAdmin) UpdatePluginFromGit(_ context.Context, pluginID string) (PluginUpdateResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.updateCalls = append(f.updateCalls, pluginID)
+	res := f.updateResult
+	if res.PluginID == "" {
+		res.PluginID = pluginID
+	}
+	return res, f.updateErr
+}
+
+func (f *fakeAdmin) TestAccountInference(_ context.Context, spec AccountInferenceSpec) (AccountInferenceResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.inferenceSpecs = append(f.inferenceSpecs, spec)
+	res := f.inferenceResult
+	if res.Model == "" {
+		res.Model = spec.Model
+	}
+	return res, f.inferenceErr
 }
 
 type fakeStore struct {

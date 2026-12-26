@@ -313,17 +313,19 @@ var readToolNames = map[string]bool{
 	"read_file":         true,
 	"read_output_file":  true,
 	"read_mcp_resource": true,
-	"plugin_read_file":  true,
+	"plugin_fs_read":    true,
+	"plugin_fs_list":    true,
 }
 
 var writeToolNames = map[string]bool{
-	"write":             true,
-	"write_file":        true,
-	"edit":              true,
-	"edit_file":         true,
-	"apply_patch":       true,
-	"create_file":       true,
-	"plugin_write_file": true,
+	"write":           true,
+	"write_file":      true,
+	"edit":            true,
+	"edit_file":       true,
+	"apply_patch":     true,
+	"create_file":     true,
+	"plugin_fs_write": true,
+	"plugin_fs_edit":  true,
 }
 
 var fileArgKeys = []string{"path", "filePath", "file_path", "filename", "file", "target_file", "outputPath", "output_path"}

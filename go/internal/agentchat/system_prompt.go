@@ -23,7 +23,10 @@ func chatSystemPrompt(reg *Registry) string {
 		b.WriteString("- MCP tools are named mcp__<server>__<tool>. The mapping is fixed for this run; use the exact names from the tool list.\n")
 	}
 	if kinds["plugin"] {
-		b.WriteString("- Plugin tools act on the plugins directory: plugin_list shows state, plugin_read_file and plugin_write_file read and write source files, and plugin_write_file does not reload the plugin.\n")
+		b.WriteString("- Plugin tools act on one plugin selected by plugin_id: plugin_list shows state and registered git source, plugin_fs_list/read/grep/edit/write operate inside that plugin's directory, create_plugin creates and locks a new plugin directory, and plugin_update updates a git-sourced plugin. File edits never reload a plugin by themselves; call plugin_reload with plugin_id when the change should take effect.\n")
+	}
+	if kinds["account"] {
+		b.WriteString("- account_test_inference probes one platform account's inference path (platform_id + account_id, optional credential_id) and reports ok/message/reply/token counts; it never takes or prints credential values.\n")
 	}
 	if kinds["mcp-admin"] || kinds["mcp-login"] {
 		b.WriteString("MCP management in this chat:\n")

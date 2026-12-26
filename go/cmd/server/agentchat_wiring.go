@@ -41,6 +41,8 @@ type agentChatAdminService interface {
 	AgentBeginLogin(ctx context.Context, upstreamID, accountID, origin string) (admin.AgentLoginView, error)
 	AgentGetLoginStatus(ctx context.Context, loginID string) (admin.AgentLoginView, error)
 	AgentCancelLogin(ctx context.Context, loginID string) (bool, string, error)
+	AgentUpdatePluginFromGit(ctx context.Context, pluginID string) (admin.AgentPluginUpdateResult, error)
+	AgentTestAccountInference(ctx context.Context, in admin.AgentAccountInferenceRequest) (admin.AgentAccountInferenceResult, error)
 }
 
 type agentChatAdminAdapter struct {
@@ -249,6 +251,42 @@ func (a agentChatAdminAdapter) GetLoginStatus(ctx context.Context, loginID strin
 
 func (a agentChatAdminAdapter) CancelLogin(ctx context.Context, loginID string) (bool, string, error) {
 	return a.svc.AgentCancelLogin(ctx, loginID)
+}
+
+func (a agentChatAdminAdapter) UpdatePluginFromGit(ctx context.Context, pluginID string) (agentchat.PluginUpdateResult, error) {
+	res, err := a.svc.AgentUpdatePluginFromGit(ctx, pluginID)
+	return agentchat.PluginUpdateResult{
+		PluginID:         res.PluginID,
+		Source:           res.Source,
+		Revision:         res.Revision,
+		PreviousRevision: res.PreviousRevision,
+		Changed:          res.Changed,
+		Reloaded:         res.Reloaded,
+	}, err
+}
+
+func (a agentChatAdminAdapter) TestAccountInference(ctx context.Context, spec agentchat.AccountInferenceSpec) (agentchat.AccountInferenceResult, error) {
+	res, err := a.svc.AgentTestAccountInference(ctx, admin.AgentAccountInferenceRequest{
+		PlatformID:   spec.PlatformID,
+		AccountID:    spec.AccountID,
+		CredentialID: spec.CredentialID,
+		Model:        spec.Model,
+		Prompt:       spec.Prompt,
+		Effort:       spec.Effort,
+	})
+	return agentchat.AccountInferenceResult{
+		OK:               res.OK,
+		Message:          res.Message,
+		Reply:            res.Reply,
+		Model:            res.Model,
+		DurationMs:       res.DurationMs,
+		PromptTokens:     res.PromptTokens,
+		CompletionTokens: res.CompletionTokens,
+		TotalTokens:      res.TotalTokens,
+		TokensPerSecond:  res.TokensPerSecond,
+		CheckedAt:        res.CheckedAt,
+		CredentialID:     res.CredentialID,
+	}, err
 }
 
 type agentChatWebAdapter struct {
@@ -546,7 +584,17 @@ func newAgentChatService(
 		}
 	}
 	if host != nil {
-		service.Plugins = agentchat.HostPluginOps{Host: host}
+		ops := agentchat.HostPluginOps{Host: host}
+		if st != nil {
+			ops.PluginSource = func(ctx context.Context, pluginID string) string {
+				row, found, err := st.GetPluginRow(ctx, pluginID)
+				if err != nil || !found {
+					return ""
+				}
+				return row.Source
+			}
+		}
+		service.Plugins = ops
 	}
 	return service
 }

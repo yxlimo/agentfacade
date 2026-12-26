@@ -250,8 +250,8 @@ func TestCollectFileOpsAndAppendFormat(t *testing.T) {
 	// their paths belong in the file blocks like the builtin read/write tools
 	pluginMsgs := []ChatMessage{
 		{Role: "assistant", Content: []ChatPart{
-			ckToolCall("p1", "plugin_read_file", `{"pluginId":"demo","path":"index.js"}`),
-			ckToolCall("p2", "plugin_write_file", `{"path":"demo/hooks.js","content":"x"}`),
+			ckToolCall("p1", "plugin_fs_read", `{"plugin_id":"demo","path":"index.js"}`),
+			ckToolCall("p2", "plugin_fs_write", `{"plugin_id":"demo","path":"hooks.js","content":"x"}`),
 		}},
 	}
 	pluginRead, pluginModified := collectFileOps(pluginMsgs)
