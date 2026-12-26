@@ -30,6 +30,7 @@ vi.mock('sonner', () => ({
 
 const API_KEY = 'oc-1234567890abcdef9f3a'
 const GENERATED_KEY = 'oc-fedcba09876543211234'
+const SECOND_KEY = 'oc-abcdef0123456789abcd'
 // Get 在 api_key 字段返回的值（真实后端恒空串）：面板不许把它显示或复制出去，
 // 状态只看 configured。用一个与保存值不同的固定串，界面只要出现它就是回显复发。
 const SERVER_RETURNED_KEY = 'oc-00000000000000000000ffff'
@@ -71,10 +72,14 @@ function makeServer({
   configValue = 'false',
   configured = false,
   generateKey = GENERATED_KEY,
+  failSetGatewayKey = false,
+  failSetConfig = false,
 }: {
   configValue?: string
   configured?: boolean
   generateKey?: string
+  failSetGatewayKey?: boolean
+  failSetConfig?: boolean
 } = {}) {
   const state = { configValue, configured }
   const sentConfig: { key?: string; value?: string; clear?: boolean }[] = []
@@ -98,6 +103,9 @@ function makeServer({
     SetGatewayAPIKey: (input) => {
       events.push('setApiKey')
       sentKeys.push(input.apiKey ?? '')
+      if (failSetGatewayKey) {
+        return create(SetGatewayAPIKeyResponseSchema, { ok: false })
+      }
       state.configured = true
       return create(SetGatewayAPIKeyResponseSchema, { ok: true })
     },
@@ -114,6 +122,9 @@ function makeServer({
         value: input.value,
         clear: input.clear,
       })
+      if (failSetConfig) {
+        return create(SetConfigResponseSchema, { ok: false })
+      }
       if (input.key === 'REQUIRE_API_KEY') state.configValue = input.value ?? ''
       return create(SetConfigResponseSchema, { ok: true })
     },
@@ -160,9 +171,9 @@ describe('设置页的 API KEY', () => {
     await screen.findAllByText('已配置')
 
     const row = apiKeyRow()
-    expect(within(row).getAllByText('已配置')).toHaveLength(2)
+    expect(within(row).getAllByText('已配置')).toHaveLength(1)
+    expect(within(row).getByText('—')).toBeInTheDocument()
     expect(screen.queryByText(SERVER_RETURNED_KEY)).toBeNull()
-    expect(screen.queryByText(API_KEY)).toBeNull()
     expect(within(row).queryByRole('button', { name: '复制 API KEY' })).toBeNull()
     expect(within(row).getByRole('button', { name: '修改' })).toBeInTheDocument()
     expect(screen.queryByText(/尚未配置 API KEY/)).toBeNull()
@@ -251,6 +262,110 @@ describe('设置页的 API KEY', () => {
     expect(toastSuccess).toHaveBeenCalledWith('已复制 API KEY')
   })
 
+  it('保存 API KEY 失败时弹框保留、草稿不丢、行内不显示新 KEY 也没有复制', async () => {
+    const page = await renderPage(makeServer({ failSetGatewayKey: true }))
+    const { user, sentKeys } = page
+    await screen.findAllByText('未设置')
+
+    await user.click(screen.getByRole('button', { name: '填写' }))
+    await user.type(screen.getByRole('textbox', { name: 'API KEY' }), API_KEY)
+    await user.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(sentKeys).toEqual([API_KEY]))
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith('API KEY 保存失败')
+    )
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'API KEY' })).toHaveValue(API_KEY)
+    await user.click(screen.getByRole('button', { name: '取消' }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    const row = apiKeyRow()
+    expect(within(row).queryByText(API_KEY)).toBeNull()
+    expect(within(row).queryByRole('button', { name: '复制 API KEY' })).toBeNull()
+  })
+
+  it('开启验证时写 REQUIRE_API_KEY 失败弹框保留、草稿不丢、行内不显示新 KEY', async () => {
+    const page = await renderPage(makeServer({ failSetConfig: true }))
+    const { user, sentKeys, sentConfig } = page
+    await screen.findAllByText('未设置')
+
+    await user.click(
+      screen.getByRole('switch', { name: '是否开启 API KEY 验证' })
+    )
+    await user.type(await screen.findByRole('textbox', { name: 'API KEY' }), API_KEY)
+    await user.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(sentKeys).toEqual([API_KEY]))
+    await waitFor(() =>
+      expect(sentConfig).toEqual([
+        { key: 'REQUIRE_API_KEY', value: 'true', clear: false },
+      ])
+    )
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('保存失败'))
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'API KEY' })).toHaveValue(API_KEY)
+    await user.click(screen.getByRole('button', { name: '取消' }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    const row = apiKeyRow()
+    expect(within(row).queryByText(API_KEY)).toBeNull()
+    expect(within(row).queryByRole('button', { name: '复制 API KEY' })).toBeNull()
+    expect(
+      screen.getByRole('switch', { name: '是否开启 API KEY 验证' })
+    ).toHaveAttribute('aria-checked', 'false')
+  })
+
+  it('复制失败时报错误 toast 不崩溃', async () => {
+    const page = await renderPage(makeServer())
+    const { user } = page
+    await screen.findAllByText('未设置')
+
+    await user.click(screen.getByRole('button', { name: '填写' }))
+    await user.type(screen.getByRole('textbox', { name: 'API KEY' }), API_KEY)
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await within(apiKeyRow()).findByText(API_KEY)
+
+    const copySpy = vi.spyOn(navigator.clipboard, 'writeText')
+    copySpy.mockRejectedValueOnce(new Error('denied'))
+    await user.click(
+      within(apiKeyRow()).getByRole('button', { name: '复制 API KEY' })
+    )
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('复制失败'))
+    expect(toastSuccess).not.toHaveBeenCalledWith('已复制 API KEY')
+    expect(await within(apiKeyRow()).findByText(API_KEY)).toBeInTheDocument()
+  })
+
+  it('二次保存替换行内 KEY 与复制内容，不残留第一次的 KEY', async () => {
+    const page = await renderPage(makeServer())
+    const { user, sentKeys } = page
+    await screen.findAllByText('未设置')
+
+    await user.click(screen.getByRole('button', { name: '填写' }))
+    await user.type(screen.getByRole('textbox', { name: 'API KEY' }), API_KEY)
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await within(apiKeyRow()).findByText(API_KEY)
+
+    await user.click(
+      within(apiKeyRow()).getByRole('button', { name: '修改' })
+    )
+    await user.type(screen.getByRole('textbox', { name: 'API KEY' }), SECOND_KEY)
+    await user.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(sentKeys).toEqual([API_KEY, SECOND_KEY]))
+    const row = apiKeyRow()
+    expect(await within(row).findByText(SECOND_KEY)).toBeInTheDocument()
+    expect(within(row).queryByText(API_KEY)).toBeNull()
+
+    const copySpy = vi.spyOn(navigator.clipboard, 'writeText')
+    await user.click(within(apiKeyRow()).getByRole('button', { name: '复制 API KEY' }))
+    await waitFor(() => expect(copySpy).toHaveBeenCalledWith(SECOND_KEY))
+    expect(copySpy).not.toHaveBeenCalledWith(API_KEY)
+  })
+
   it('刷新后不再回显完整 KEY，但 configured=true 仍显示已配置', async () => {
     const server = makeServer()
     const first = await renderPage(server)
@@ -266,7 +381,8 @@ describe('设置页的 API KEY', () => {
     await renderPage(server)
     await screen.findAllByText('已配置')
     const row = apiKeyRow()
-    expect(within(row).getAllByText('已配置')).toHaveLength(2)
+    expect(within(row).getAllByText('已配置')).toHaveLength(1)
+    expect(within(row).getByText('—')).toBeInTheDocument()
     expect(screen.queryByText(API_KEY)).toBeNull()
     expect(screen.queryByText(SERVER_RETURNED_KEY)).toBeNull()
     expect(within(row).queryByRole('button', { name: '复制 API KEY' })).toBeNull()

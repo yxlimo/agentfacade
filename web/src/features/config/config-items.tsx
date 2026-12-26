@@ -226,12 +226,7 @@ export function ConfigItemsTable({
     setApiBusy(true)
     try {
       await setGatewayKey.mutateAsync({ apiKey: value })
-      setJustSavedApiKey(value)
-      setApiDraft('')
       const enable = enableAfterApiKey
-      setApiDialogOpen(false)
-      setApiProblem(null)
-      setEnableAfterApiKey(false)
       if (enable) {
         await setConfig.mutateAsync({
           key: 'REQUIRE_API_KEY',
@@ -239,6 +234,11 @@ export function ConfigItemsTable({
           clear: false,
         })
       }
+      setJustSavedApiKey(value)
+      setApiDraft('')
+      setApiDialogOpen(false)
+      setApiProblem(null)
+      setEnableAfterApiKey(false)
     } catch {
       // 错误 toast 已在 api 层报过；弹框留着，用户改完还能再存。
     } finally {
@@ -315,7 +315,7 @@ export function ConfigItemsTable({
                 </Button>
               </div>
             ) : apiKeyConfigured ? (
-              <span className='text-xs'>{t('configPage.apiKeyConfigured')}</span>
+              <span className='text-xs'>—</span>
             ) : (
               <span className='text-xs'>{t('configPage.notSet')}</span>
             )
