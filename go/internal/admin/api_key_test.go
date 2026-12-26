@@ -54,6 +54,9 @@ func TestGatewayAPIKeyRoundTrip(t *testing.T) {
 	if got := getGatewayKey(t, svc); got != "" {
 		t.Fatalf("GetGatewayAPIKey with no row = %q, want empty", got)
 	}
+	if resp, err := svc.GetGatewayAPIKey(context.Background(), connect.NewRequest(&adminv1.GetGatewayAPIKeyRequest{})); err != nil || resp.Msg.GetConfigured() {
+		t.Fatalf("GetGatewayAPIKey before set configured = %v, %v; want false", resp.Msg.GetConfigured(), err)
+	}
 
 	key := "oc-0123456789abcdef0123456789abcdef01234567"
 	resp, err := setGatewayKey(t, svc, "  "+key+"  ")
@@ -65,6 +68,9 @@ func TestGatewayAPIKeyRoundTrip(t *testing.T) {
 	}
 	if got := getGatewayKey(t, svc); got != "" {
 		t.Fatalf("GetGatewayAPIKey = %q, want empty (hash-only storage)", got)
+	}
+	if resp, err := svc.GetGatewayAPIKey(context.Background(), connect.NewRequest(&adminv1.GetGatewayAPIKeyRequest{})); err != nil || !resp.Msg.GetConfigured() {
+		t.Fatalf("GetGatewayAPIKey after set configured = %v, %v; want true", resp.Msg.GetConfigured(), err)
 	}
 	if !verifyGatewayKey(t, st, key) {
 		t.Fatal("VerifyGatewayAPIKey(saved key) = false, want true")

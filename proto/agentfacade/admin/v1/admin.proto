@@ -556,6 +556,8 @@ message GetGatewayAPIKeyRequest {}
 message GetGatewayAPIKeyResponse {
   // 当前保存的 API KEY；空串表示还没配置。
   string api_key = 1;
+  // 是否已保存过网关 API KEY；API KEY 只存哈希后 api_key 恒为空串，面板据此显示已设置状态。
+  bool configured = 2;
 }
 
 message SetGatewayAPIKeyRequest {

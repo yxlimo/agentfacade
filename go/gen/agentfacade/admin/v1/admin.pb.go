@@ -3547,7 +3547,9 @@ func (*GetGatewayAPIKeyRequest) Descriptor() ([]byte, []int) {
 type GetGatewayAPIKeyResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 当前保存的 API KEY；空串表示还没配置。
-	ApiKey        string `protobuf:"bytes,1,opt,name=api_key,json=apiKey,proto3" json:"api_key,omitempty"`
+	ApiKey string `protobuf:"bytes,1,opt,name=api_key,json=apiKey,proto3" json:"api_key,omitempty"`
+	// 是否已保存过网关 API KEY；API KEY 只存哈希后 api_key 恒为空串，面板据此显示已设置状态。
+	Configured    bool `protobuf:"varint,2,opt,name=configured,proto3" json:"configured,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3587,6 +3589,13 @@ func (x *GetGatewayAPIKeyResponse) GetApiKey() string {
 		return x.ApiKey
 	}
 	return ""
+}
+
+func (x *GetGatewayAPIKeyResponse) GetConfigured() bool {
+	if x != nil {
+		return x.Configured
+	}
+	return false
 }
 
 type SetGatewayAPIKeyRequest struct {
@@ -12260,9 +12269,12 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\n" +
 	"item_count\x18\x06 \x01(\x05H\x00R\titemCount\x88\x01\x01B\r\n" +
 	"\v_item_count\"\x19\n" +
-	"\x17GetGatewayAPIKeyRequest\"3\n" +
+	"\x17GetGatewayAPIKeyRequest\"S\n" +
 	"\x18GetGatewayAPIKeyResponse\x12\x17\n" +
-	"\aapi_key\x18\x01 \x01(\tR\x06apiKey\"2\n" +
+	"\aapi_key\x18\x01 \x01(\tR\x06apiKey\x12\x1e\n" +
+	"\n" +
+	"configured\x18\x02 \x01(\bR\n" +
+	"configured\"2\n" +
 	"\x17SetGatewayAPIKeyRequest\x12\x17\n" +
 	"\aapi_key\x18\x01 \x01(\tR\x06apiKey\"*\n" +
 	"\x18SetGatewayAPIKeyResponse\x12\x0e\n" +

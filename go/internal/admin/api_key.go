@@ -34,6 +34,7 @@ const (
 type gatewayKeyStore interface {
 	SetGatewayAPIKey(ctx context.Context, key string) error
 	VerifyGatewayAPIKey(ctx context.Context, candidate string) (bool, error)
+	GatewayAPIKeyHashes(ctx context.Context) ([]string, error)
 }
 
 func (s *service) gatewayKeyStoreOf() gatewayKeyStore {
@@ -64,19 +65,24 @@ func VerifyGatewayAPIKey(ctx context.Context, v GatewayKeyVerifier, token string
 }
 
 func (s *service) GetGatewayAPIKey(
-	_ context.Context,
+	ctx context.Context,
 	_ *connect.Request[adminv1.GetGatewayAPIKeyRequest],
 ) (*connect.Response[adminv1.GetGatewayAPIKeyResponse], error) {
-	if s.gatewayKeyStoreOf() == nil {
+	st := s.gatewayKeyStoreOf()
+	if st == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("admin: gateway api key face not wired"))
 	}
 	// Only a one-way hash is stored, so there is no plaintext to hand back;
-	// the field stays empty by design and the panel shows a set-once value
-	// from the moment the operator saves a new key
-
-	return connect.NewResponse(&adminv1.GetGatewayAPIKeyResponse{ApiKey: ""}), nil
+	// api_key stays empty and configured reports whether a key has been saved
+	hashes, err := st.GatewayAPIKeyHashes(ctx)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	return connect.NewResponse(&adminv1.GetGatewayAPIKeyResponse{
+		ApiKey:     "",
+		Configured: len(hashes) > 0,
+	}), nil
 }
-
 func (s *service) SetGatewayAPIKey(
 	ctx context.Context,
 	req *connect.Request[adminv1.SetGatewayAPIKeyRequest],
