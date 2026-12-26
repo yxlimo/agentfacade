@@ -9,8 +9,8 @@
 //                    人机校验三值、importToken 回填、JWT ssoUid/exp 读取
 //   login-flow.ts    method=token、begin 链接、submit 三段、commit 只交凭据 id、
 //                    exchangeCode / importToken 两条旁路
-// IO 只经宿主原语：host.http.fetch / host.store / host.log / host.now / host.uuid。
-// 本模块不碰 fetch/process/require 全局，不直接发 HTTP、不 direct 连库。
+// IO 只经宿主原语：fetch（返回标准 Response）/ host.store / host.log / host.now / host.uuid。
+// 本模块不碰 process/require 全局，不直接连库。
 //
 // 插件契约（方案 §3）：manifest + 钩子。开放平台无自有 kind（缺省走
 // openai），本插件只填 login/quota 数据面；kind 字段不导出（缺省即没有）。
@@ -32,23 +32,10 @@
 export const manifest = {
   id: "intern-ai",
   api: "^1",
-  version: "1.0.0",
-  // TS index.ts internAiPlugin.id；label 取 login-flow label（见 README 出处表）。
-  label: "书生·端砚（Intern AI）",
-  // 登录链：token 回填（TS login-flow.ts:62）。
-  login: "token",
-  // 推理凭据：api_key（openai kind 工厂 inferWith；端砚的 Discovery key）。
-  inferWith: "api_key",
-  // 推理端点默认值：TS config.ts INTERN_AI_DISCOVERY_API_BASE 默认
-  // "https://discovery-api.intern-ai.org.cn/v1"。
-  defaultBaseUrl: "https://discovery-api.intern-ai.org.cn/v1",
-  // 实际请求的域：推理 discovery-api + 控制台 discovery + SSO sso.openxlab.org.cn
-  // （TS config.ts 三地址；SSO API 与 SSO 同域）。
-  allowedHosts: [
-    "discovery-api.intern-ai.org.cn",
-    "discovery.intern-ai.org.cn",
-    "sso.openxlab.org.cn",
-  ],
+  version: "1.1.0",
+  // 开放平台无自有 kind（缺省走 openai）：不声明 platforms[]（宿主契约：
+  // platforms 条目必带 kind，纯 quota 面插件不注册平台行）。推理凭据口径与
+  // 出站白名单改由 quota 面承载（QuotaManifest.InferWith/AllowedHosts）。
   // §3 表：quota.probe 的声明面（id/baseUrls/label/fields）。
   quota: {
     // TS quota-plugin-id.ts INTERN_AI_CREDITS_PLUGIN_ID。
@@ -58,9 +45,24 @@ export const manifest = {
     label: "书生·端砚墨点",
     // TS fields = []：查额度用登录会话，不另填凭据段（quota-plugin.ts:179）。
     fields: [],
+    // 推理凭据：api_key（openai kind 工厂 inferWith；端砚的 Discovery key）。
+    // 原 platforms 条目 inferWith，quota-only 后由 quota 面承载。
+    inferWith: "api_key",
+    // 实际请求的域：推理 discovery-api + 控制台 discovery + SSO sso.openxlab.org.cn
+    // （TS config.ts 三地址；SSO API 与 SSO 同域）。原 platforms 条目 allowedHosts。
+    allowedHosts: [
+      "discovery-api.intern-ai.org.cn",
+      "discovery.intern-ai.org.cn",
+      "sso.openxlab.org.cn",
+    ],
   },
   // 面板设置分段规则，原样平移（TS config-group.ts INTERN_AI_CONFIG_GROUPS）。
   configGroups: [{ prefix: "INTERN_AI_", group: "intern-ai" }],
+  configFields: [
+    { key: "INTERN_AI_SSO_BASE", label: "SSO 地址", type: "string" },
+    { key: "INTERN_AI_SSO_API_BASE", label: "SSO API 地址", type: "string" },
+    { key: "INTERN_AI_DISCOVERY_BASE", label: "Discovery 地址", type: "string" },
+  ],
 };
 
 // ---------------------------------------------------------------------------
@@ -319,8 +321,19 @@ function describeThrow(error) {
 // store 原语（TS getSecret/setSecret readSession 的平移）
 // ---------------------------------------------------------------------------
 
+// The wrapper chooses the namespace by key shape: session and
+// provider-key ids are credentials and belong in host.store.secrets
+// (kind session/key/account), other state stays in account
+function secretKindOf(key) {
+  if (typeof key !== "string") return "";
+  if (key.startsWith("session:provider:")) return "session";
+  if (key.startsWith("key:provider:")) return key.endsWith(":key") ? "key" : "account";
+  return "";
+}
+
 async function storeGet(host, key) {
-  const v = await host.store.get(key);
+  const kind = secretKindOf(key);
+  const v = kind ? await host.store.secrets.get(key) : await host.store.account.get(key);
   if (v == null) return null;
   if (typeof v === "string") {
     try {
@@ -333,7 +346,9 @@ async function storeGet(host, key) {
 }
 
 async function storeSet(host, key, value) {
-  await host.store.set(key, value);
+  const kind = secretKindOf(key);
+  if (kind) await host.store.secrets.set(key, value, kind);
+  else await host.store.account.set(key, value);
 }
 
 // TS auth/session.ts loadSession：有 token 才算数。
@@ -355,7 +370,7 @@ async function saveSession(host, session) {
 
 async function clearSession(host, accountId) {
   try {
-    await host.store.set(sessionKey(accountId), null);
+    await host.store.secrets.delete(sessionKey(accountId));
   } catch {
     /* 没什么可清的了 */
   }
@@ -426,7 +441,7 @@ function consoleRoot(endpointBase, discoveryBase) {
 async function consoleApi(host, base, path, session, token, init = {}) {
   const method = init.method ?? "GET";
   const url = withQuery(`${base}${path}`, init.query);
-  const r = await host.http.fetch(url, {
+  const r = await fetch(url, {
     method,
     headers: {
       Accept: "application/json",
@@ -436,7 +451,7 @@ async function consoleApi(host, base, path, session, token, init = {}) {
     },
     body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
   });
-  const text = String(r.bodyText ?? "");
+  const text = await r.text();
   const body = parseJsonBody(text);
   const status = Number(r.status ?? 0);
 
@@ -694,8 +709,8 @@ function stateOfError(host, error) {
 // 登录（TS auth/sso.ts + auth/login.ts 的平移）
 // ---------------------------------------------------------------------------
 
-function readJsonFrom(r) {
-  const text = String(r.bodyText ?? "");
+async function readJsonFrom(r) {
+  const text = await r.text();
   if (!text) return null;
   try {
     return JSON.parse(text);
@@ -761,12 +776,12 @@ function encryptSecret(host, pubKeyPem, account, secret) {
 // 拿登录用的 RSA 公钥（TS auth/sso.ts ssoPublicKey）。
 async function ssoPublicKey(host) {
   const ssoApiBase = await ssoApiBaseOf(host);
-  const r = await host.http.fetch(`${ssoApiBase}/api/v1/cipher/getPubKey`, {
+  const r = await fetch(`${ssoApiBase}/api/v1/cipher/getPubKey`, {
     method: "POST",
     headers: { "content-type": "application/json", Accept: "application/json", "User-Agent": USER_AGENT },
     body: JSON.stringify({ type: "login", from: "browser" }),
   });
-  const body = readJsonFrom(r);
+  const body = await readJsonFrom(r);
   const raw = jsonObjectOf(jsonObjectOf(body)?.data)?.pubKey;
   if (!isOkStatus(r) || !raw) {
     throw classify(Number(r?.status ?? 0), body, "取登录公钥失败");
@@ -780,7 +795,7 @@ async function ssoLogin(host, account, password, captcha) {
   const ssoApiBase = await ssoApiBaseOf(host);
   const pubKey = await ssoPublicKey(host);
   const encrypted = encryptSecret(host, pubKey, account, password);
-  const r = await host.http.fetch(`${ssoApiBase}/api/v1/login/byAccount`, {
+  const r = await fetch(`${ssoApiBase}/api/v1/login/byAccount`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -792,7 +807,7 @@ async function ssoLogin(host, account, password, captcha) {
     },
     body: JSON.stringify(ssoLoginBody(account, encrypted)),
   });
-  const body = readJsonFrom(r);
+  const body = await readJsonFrom(r);
   const record = jsonObjectOf(body);
   if (!isOkStatus(r) || record?.success === false || !record?.success) {
     throw classify(Number(r?.status ?? 0), body, "登录失败");
@@ -808,7 +823,7 @@ async function ssoLogin(host, account, password, captcha) {
 async function ssoAuthorizationCode(host, cookie, clientId) {
   const ssoBase = await ssoBaseOf(host);
   const ssoApiBase = await ssoApiBaseOf(host);
-  const r = await host.http.fetch(`${ssoApiBase}/api/v1/internal/auth`, {
+  const r = await fetch(`${ssoApiBase}/api/v1/internal/auth`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -820,7 +835,7 @@ async function ssoAuthorizationCode(host, cookie, clientId) {
     },
     body: JSON.stringify({ clientId }),
   });
-  const body = readJsonFrom(r);
+  const body = await readJsonFrom(r);
   const record = jsonObjectOf(body);
   const code = jsonObjectOf(record?.data)?.code ?? record?.code;
   if (!isOkStatus(r) || !code || code === 0) {
@@ -834,7 +849,7 @@ const DISCOVERY_AUTH_PATH = "/api/user-center/v1/users/auth";
 // 授权码换 Discovery 子站的 token（TS auth/login.ts exchangeCode）。
 async function exchangeCode(host, code) {
   const discoveryBase = await discoveryBaseOf(host);
-  const r = await host.http.fetch(`${discoveryBase}${DISCOVERY_AUTH_PATH}`, {
+  const r = await fetch(`${discoveryBase}${DISCOVERY_AUTH_PATH}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -845,7 +860,7 @@ async function exchangeCode(host, code) {
     },
     body: JSON.stringify({ code }),
   });
-  const body = readJsonFrom(r);
+  const body = await readJsonFrom(r);
   const token = jsonObjectOf(jsonObjectOf(body)?.data)?.token;
   if (!isOkStatus(r) || !token) {
     throw classify(Number(r?.status ?? 0), body, "Discovery 子站换 token 失败");
@@ -922,31 +937,40 @@ async function importToken(host, token, accountId) {
 // 钩子面
 // ---------------------------------------------------------------------------
 
-// host 在模块求值期不存在（§3：钩子经宿主分发时注入）。这里用一个模块级
-// 绑定：宿主在分发前调 __bindHost(host)。桩与真宿主都走这一个口；
+// host 是宿主安装的全局原语对象，钩子调用期直接读 globalThis.host；
 // 未绑定的调用直接归 unknown 并记日志，不 reject（同 tokenrhythm 已定形）。
-let boundHost = null;
-
-export function __bindHost(host) {
-  boundHost = host;
-}
-
 function currentHost() {
-  return boundHost;
+  const g = globalThis.host;
+  return g && typeof g === "object" ? g : null;
 }
 
-function accountRefOf(accountRef) {
-  const accountId = String(accountRef?.accountId ?? accountRef?.id ?? "");
-  const upstreamId = String(accountRef?.platform ?? accountRef?.upstreamId ?? accountId);
+function acctOfCtx(ctx, input) {
+  // identity comes only from the host-bound ctx because input is caller data
+  const accountId = String(ctx?.account?.id ?? "");
+  const platformId = String(ctx?.platform?.platformId ?? "");
+  return {
+    accountId,
+    id: accountId,
+    platform: platformId,
+    upstreamId: platformId,
+    kind: ctx?.platform?.kind ?? "",
+    baseUrl: ctx?.platform?.baseUrl ?? "",
+    label: ctx?.platform?.label ?? "",
+    region: input?.region,
+  };
+}
+
+function acctOf(acct) {
+  const accountId = String(acct?.accountId ?? acct?.id ?? "");
+  const upstreamId = String(acct?.platform ?? acct?.upstreamId ?? accountId);
   return { accountId, upstreamId };
 }
 
-// TS QuotaPlugin.probe(account)：入参至少要 { id }。任务契约写
-// { accountId, apiKeyRef? }——apiKeyRef 本插件不读（墨点只认会话，TS fields=[]），
-// 两种入参都收：优先 accountId，其次 id。
-export async function quotaProbe(accountRef) {
+// TS QuotaPlugin.probe(account)：账号身份走 ctx.account.id，平台走
+// ctx.platform；input 不带身份字段。
+export async function quotaProbe(ctx, input) {
   const host = currentHost();
-  const { accountId, upstreamId } = accountRefOf(accountRef);
+  const { accountId, upstreamId } = acctOf(acctOfCtx(ctx, input));
   if (!host) {
     return makeProbe("unknown", "宿主未绑定 host，无法查询墨点");
   }
@@ -1017,8 +1041,8 @@ const LOGIN_MESSAGE =
 export const loginFlow = {
   method: "token",
   label: "书生·端砚",
-  async begin(host, _ctx) {
-    const nowHost = host && typeof host.config?.get === "function" ? host : currentHost();
+  async begin(ctx, input) {
+    const nowHost = currentHost();
     const ssoBase = await ssoBaseOf(nowHost);
     const nowMs = typeof nowHost?.now === "function" ? nowHost.now() : Date.now();
     return {
@@ -1031,9 +1055,9 @@ export const loginFlow = {
       state: {},
     };
   },
-  async submit(host, ctx, input) {
-    const h = host ?? currentHost();
-    const accountId = String(ctx?.accountId ?? boundHostAccount(ctx) ?? "");
+  async submit(ctx, input) {
+    const h = currentHost();
+    const accountId = String(ctx?.account?.id ?? "");
     const session = await login(
       h,
       { user: input?.username, password: input?.password, captcha: captchaOf(input) },
@@ -1045,14 +1069,14 @@ export const loginFlow = {
     return { session, hasKey: keyReady };
   },
   // 会话由 login() 落库（见文件头）。这里只交凭据 id。
-  async commit(host, ctx, _result) {
-    return sessionKey(String(ctx?.accountId ?? boundHostAccount(ctx) ?? ""));
+  async commit(ctx, input) {
+    return sessionKey(String(ctx?.account?.id ?? ""));
   },
   // 授权码换凭据：浏览器里拿到 code，换成 Discovery 子站的 token 存上。
-  async exchangeCode(host, ctx, code) {
-    const h = host ?? currentHost();
-    const accountId = String(ctx?.accountId ?? boundHostAccount(ctx) ?? "");
-    const token = await exchangeCode(h, code);
+  async exchangeCode(ctx, input) {
+    const h = currentHost();
+    const accountId = String(ctx?.account?.id ?? "");
+    const token = await exchangeCode(h, input?.code);
     await importToken(h, token, accountId);
     const keyReady = await hasKey(h, accountId);
     return {
@@ -1065,10 +1089,10 @@ export const loginFlow = {
     };
   },
   // 回填 token：人机校验要人点，让人在浏览器里点完把 uaa-token 拿回来存上。
-  async importToken(host, ctx, token) {
-    const h = host ?? currentHost();
-    const accountId = String(ctx?.accountId ?? boundHostAccount(ctx) ?? "");
-    await importToken(h, token, accountId);
+  async importToken(ctx, input) {
+    const h = currentHost();
+    const accountId = String(ctx?.account?.id ?? "");
+    await importToken(h, input?.token, accountId);
     const keyReady = await hasKey(h, accountId);
     return {
       ok: true,
@@ -1081,9 +1105,6 @@ export const loginFlow = {
   },
 };
 
-function boundHostAccount(ctx) {
-  return ctx?.accountId ?? null;
-}
 
 // §3 表的 credential.test/refresh 面：本插件在 TS 侧没有独立的 credential
 // 钩子（会话状态由 quota 面给，token 过期靠 importToken 重贴），不导出。

@@ -71,7 +71,7 @@ test("quotaProbe ok: wallet balance + lots views and exact wallet request shapes
         config: { TOKENRHYTHM_API_BASE: upstream.url },
         nowMs: NOW,
         store: {
-          [ACCOUNT]: {
+          secrets: {
             [CRED_KEY]: { account: "tr-user", password: "tr-pw", apiKey: null },
             [SESSION_KEY]: sessionObject(),
           },
@@ -80,8 +80,8 @@ test("quotaProbe ok: wallet balance + lots views and exact wallet request shapes
       async (session) => {
         const probe = await session.call(
           "quotaProbe",
-          { accountId: ACCOUNT, platform: "tokenrhythm" },
-          { accountId: ACCOUNT },
+          {},
+          { accountId: ACCOUNT, platform: { platformId: "tokenrhythm" } },
         );
         assert.equal(probe.state, "ok");
         assert.equal(probe.message, "钱包剩余 123.45 CNY");
@@ -138,7 +138,7 @@ test("quotaProbe no_quota: empty wallet reports recoverAt from live lots", async
         config: { TOKENRHYTHM_API_BASE: upstream.url },
         nowMs: NOW,
         store: {
-          [ACCOUNT]: {
+          secrets: {
             [CRED_KEY]: { account: "tr-user", password: "tr-pw", apiKey: null },
             [SESSION_KEY]: sessionObject(),
           },
@@ -193,17 +193,13 @@ test("quotaProbe cookie-only: imported cookie session without account credential
       },
       async (session) => {
         const token = "Cookie: tr_session=tr-cookie-only-session; tr_csrf=csrf-only";
-        const imported = await session.callMulti(
-          "loginFlow.importToken",
-          [null, { accountId: ACCOUNT, id: ACCOUNT, platform: "tokenrhythm", kind: "openai" }, token],
-          { accountId: ACCOUNT },
-        );
+        const imported = await session.call("loginFlow.importToken", { token: token }, { accountId: ACCOUNT });
         assert.equal(imported.ok, true);
 
         const probe = await session.call(
           "quotaProbe",
-          { accountId: ACCOUNT, platform: "tokenrhythm" },
-          { accountId: ACCOUNT },
+          {},
+          { accountId: ACCOUNT, platform: { platformId: "tokenrhythm" } },
         );
         assert.equal(probe.state, "ok");
         assert.equal(probe.message, "钱包剩余 123.45 CNY");
@@ -231,7 +227,7 @@ test("quotaProbe: expired session auto-logs in with stored credentials and saves
         config: { TOKENRHYTHM_API_BASE: upstream.url },
         nowMs: NOW,
         store: {
-          [ACCOUNT]: {
+          secrets: {
             [CRED_KEY]: { account: "tr-user", password: "tr-pw", apiKey: null },
             [SESSION_KEY]: sessionObject({ expiresAtMs: NOW - 1000 }),
           },
@@ -247,7 +243,7 @@ test("quotaProbe: expired session auto-logs in with stored credentials and saves
         const loginReq = upstream.requests.find((r) => r.url === "/api/auth/login");
         assert.ok(loginReq, "POST /api/auth/login was called");
         assert.deepEqual(JSON.parse(loginReq.body), { account: "tr-user", password: "tr-pw" });
-        const stored = await session.storeGet(SESSION_KEY, ACCOUNT);
+        const stored = await session.storeSecretsGet(SESSION_KEY);
         assert.equal(stored.cookie, "tr_session=tr-session-fake-1");
         assert.equal(stored.expiresAtMs, NOW + 30 * 24 * 3600 * 1000);
       },
@@ -266,7 +262,7 @@ test("quotaProbe unauthorized: 401 clears the session; CSRF error does not", asy
         config: { TOKENRHYTHM_API_BASE: upstream.url },
         nowMs: NOW,
         store: {
-          [ACCOUNT]: {
+          secrets: {
             [CRED_KEY]: { account: "tr-user", password: "tr-pw", apiKey: null },
             [SESSION_KEY]: sessionObject(),
           },
@@ -278,10 +274,10 @@ test("quotaProbe unauthorized: 401 clears the session; CSRF error does not", asy
         });
         assert.equal(probe.state, "unauthorized");
         assert.equal(probe.message, "登录已过期");
-        assert.equal(await session.storeGet(SESSION_KEY, ACCOUNT), null);
+        assert.equal(await session.storeSecretsGet(SESSION_KEY), null);
         assert.equal(state.loginCalls, 0, "no automatic re-login on unauthorized");
 
-        await session.storeSet(SESSION_KEY, sessionObject(), ACCOUNT);
+        await session.storeSecretsSet(SESSION_KEY, sessionObject(), "session");
         state.walletStatus = 403;
         state.walletBody = { code: "CSRF_INVALID", message: "csrf" };
         const csrf = await session.call("quotaProbe", { accountId: ACCOUNT }, {
@@ -289,7 +285,7 @@ test("quotaProbe unauthorized: 401 clears the session; CSRF error does not", asy
         });
         assert.equal(csrf.state, "unknown");
         assert.match(csrf.message, /安全校验失败：会话的 CSRF 令牌不对/);
-        assert.notEqual(await session.storeGet(SESSION_KEY, ACCOUNT), null);
+        assert.notEqual(await session.storeSecretsGet(SESSION_KEY), null);
       },
     );
   } finally {
@@ -312,7 +308,7 @@ test("quotaProbe rate_limited: Retry-After header becomes recoverAt", async () =
         config: { TOKENRHYTHM_API_BASE: upstream.url },
         nowMs: NOW,
         store: {
-          [ACCOUNT]: {
+          secrets: {
             [CRED_KEY]: { account: "tr-user", password: "tr-pw", apiKey: null },
             [SESSION_KEY]: sessionObject(),
           },
@@ -341,7 +337,7 @@ test("quotaProbe platform failures: business code, missing data, 5xx map to unkn
         config: { TOKENRHYTHM_API_BASE: upstream.url },
         nowMs: NOW,
         store: {
-          [ACCOUNT]: {
+          secrets: {
             [CRED_KEY]: { account: "tr-user", password: "tr-pw", apiKey: null },
             [SESSION_KEY]: sessionObject(),
           },

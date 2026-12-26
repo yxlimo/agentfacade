@@ -6,8 +6,8 @@
 //   quota.ts         pool-usage 的解析（池、窗口、活动积分）
 //   platform.ts      控制台信封与失败分类、401 清会话、429 Retry-After
 //   auth/*           会话键、错误分类、四步 OAuth2 登录链、PKCE、refresh
-// IO 只经宿主原语：host.http.fetch / host.store / host.log / host.now / host.uuid。
-// 本模块不碰 fetch/process/require 全局，不直接发 HTTP、不 direct 连库。
+// IO 只经宿主原语：fetch（返回标准 Response）/ host.store / host.log / host.now / host.uuid。
+// 本模块不碰 process/require 全局，不直接连库。
 //
 // 插件契约（方案 §3）：manifest + 钩子。开放平台无自有 kind（缺省走
 // openai），本插件只填 login/quota 数据面；kind 字段不导出（缺省即没有）。
@@ -27,18 +27,10 @@
 export const manifest = {
   id: "sensenova",
   api: "^1",
-  version: "1.0.0",
-  // TS index.ts sensenovaPlugin.id；label 取平台行名（见 README 出处表）。
-  label: "SenseNova",
-  // 登录链：账号密码（TS auth/flow.ts:31）。
-  login: "password",
-  // 推理凭据：api_key（openai kind 工厂 inferWith）。
-  inferWith: "api_key",
-  // 推理端点默认值：TS config.ts SENSENOVA_INFER_BASE 默认 "https://token.sensenova.cn/v1"。
-  defaultBaseUrl: "https://token.sensenova.cn/v1",
-  // 实际请求的域：推理 token.sensenova.cn + 控制台 platform.sensenova.cn
-  // + 身份服务 iam.sensecoreapi.cn（TS config.ts 三地址）。
-  allowedHosts: ["token.sensenova.cn", "platform.sensenova.cn", "iam.sensecoreapi.cn"],
+  version: "1.1.0",
+  // 开放平台无自有 kind（缺省走 openai）：不声明 platforms[]（宿主契约：
+  // platforms 条目必带 kind，纯 quota 面插件不注册平台行）。inferWith 与
+  // allowedHosts 由 quota 面承载；login 方法词由 loginFlow 导出自带。
   // §3 表：quota.probe 的声明面（id/baseUrls/label/fields）。
   quota: {
     // TS quota-plugin-id.ts SENSE_NOVA_POOLS_PLUGIN_ID。
@@ -48,9 +40,18 @@ export const manifest = {
     label: "SenseNova 资源池",
     // TS fields = []：查额度用登录会话，不另填凭据段（quota-plugin.ts:119）。
     fields: [],
+    // 推理凭据：api_key（openai kind 工厂 inferWith）。
+    inferWith: "api_key",
+    // 实际请求的域：推理 token.sensenova.cn + 控制台 platform.sensenova.cn
+    // + 身份服务 iam.sensecoreapi.cn（TS config.ts 三地址）。
+    allowedHosts: ["token.sensenova.cn", "platform.sensenova.cn", "iam.sensecoreapi.cn"],
   },
   // 面板设置分段规则，原样平移（TS config-group.ts SENSENOVA_CONFIG_GROUPS）。
   configGroups: [{ prefix: "SENSENOVA_", group: "sensenova" }],
+  configFields: [
+    { key: "SENSENOVA_PLATFORM_BASE", label: "控制台地址", type: "string" },
+    { key: "SENSENOVA_IAM_BASE", label: "IAM 地址", type: "string" },
+  ],
 };
 
 // ---------------------------------------------------------------------------
@@ -333,8 +334,19 @@ function describeThrow(error) {
 // store 原语（TS getSecret/setSecret readSession 的平移）
 // ---------------------------------------------------------------------------
 
+// The wrapper chooses the namespace by key shape: session and
+// provider-key ids are credentials and belong in host.store.secrets
+// (kind session/key/account), salt and other state stays in account
+function secretKindOf(key) {
+  if (typeof key !== "string") return "";
+  if (key.startsWith("session:provider:")) return "session";
+  if (key.startsWith("key:provider:")) return key.endsWith(":key") ? "key" : "account";
+  return "";
+}
+
 async function storeGet(host, key) {
-  const v = await host.store.get(key);
+  const kind = secretKindOf(key);
+  const v = kind ? await host.store.secrets.get(key) : await host.store.account.get(key);
   if (v == null) return null;
   if (typeof v === "string") {
     try {
@@ -347,7 +359,9 @@ async function storeGet(host, key) {
 }
 
 async function storeSet(host, key, value) {
-  await host.store.set(key, value);
+  const kind = secretKindOf(key);
+  if (kind) await host.store.secrets.set(key, value, kind);
+  else await host.store.account.set(key, value);
 }
 
 // TS auth/session.ts loadSession：有 accessToken 与 refreshToken 才算数。
@@ -371,7 +385,7 @@ async function saveSession(host, session) {
 
 async function clearSession(host, accountId) {
   try {
-    await host.store.set(sessionKey(accountId), null);
+    await host.store.secrets.delete(sessionKey(accountId));
   } catch {
     /* 没什么可清的了 */
   }
@@ -392,7 +406,7 @@ function normalizeCredential(raw) {
 }
 
 // ---------------------------------------------------------------------------
-// 控制台信封（TS platform.ts requestJson / consoleApi 的平移；只经 host.http.fetch）
+// 控制台信封（TS platform.ts requestJson / consoleApi 的平移；只经 fetch）
 // ---------------------------------------------------------------------------
 
 function parseJsonBody(text) {
@@ -426,12 +440,12 @@ async function requestJson(host, url, session, init = {}) {
     Authorization: `Bearer ${session.accessToken}`,
     ...(init.body !== undefined ? { "content-type": "application/json" } : {}),
   };
-  const r = await host.http.fetch(url, {
+  const r = await fetch(url, {
     method,
     headers,
     body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
   });
-  const text = String(r.bodyText ?? "");
+  const text = await r.text();
   const body = parseJsonBody(text);
   const status = Number(r.status ?? 0);
   if (status < 200 || status >= 300) {
@@ -664,20 +678,45 @@ function codeFrom(location) {
   }
 }
 
-// PKCE 一对值。host 无 crypto 原语时抛错由上层处理；桩与真宿主都须提供。
+// PKCE 由宿主标准 OAuth 核心生成（x/oauth2 的 S256），插件不再自己随机/哈希。
 async function pkcePair(host) {
-  const hasCrypto = typeof host?.crypto?.randomBytes === "function" && typeof host?.crypto?.sha256 === "function";
-  if (!hasCrypto) {
-    throw new SenseNovaError("config", "宿主未提供 crypto 原语，无法生成 PKCE", 500);
+  const pair = await host?.oauth?.pkce?.();
+  if (!pair?.verifier || !pair?.challenge) {
+    throw new SenseNovaError("config", "宿主未提供 host.oauth.pkce，无法生成 PKCE", 500);
   }
-  const codeVerifier = host.crypto.randomBytes(50).toString("base64url");
-  const codeChallenge = host.crypto.sha256(codeVerifier).toString("base64url");
-  return { codeVerifier, codeChallenge };
+  return { codeVerifier: pair.verifier, codeChallenge: pair.challenge };
+}
+
+function oauthFailure(err) {
+  const message = String(err?.message ?? err);
+  const status = Number(/\(status (\d+)\)/.exec(message)?.[1] ?? 0);
+  const code = /: ([A-Za-z0-9_.-]+)$/.exec(message)?.[1] ?? "";
+  return { message, status, code };
+}
+
+function classifyOAuth(err, what) {
+  const { message, status, code } = oauthFailure(err);
+  if (status > 0) return classify(status, code ? { error: code } : {}, what);
+  return new SenseNovaError("upstream", `${what}：${message}`, 502);
+}
+
+async function authorizationUrlFor(host, platformBase, codeChallenge, state) {
+  return host.oauth.authorizationUrl({
+    authorizationEndpoint: `${platformBase}/oauth2/auth`,
+    clientId: CLIENT_ID,
+    redirectUri: platformBase,
+    state,
+    codeChallenge,
+    codeChallengeMethod: "S256",
+    responseType: "code",
+    scope: "openid offline offline_access",
+    extraParams: { lang: "zh-CN" },
+  });
 }
 
 // 发一个请求，把跳转发成「不自动跟」（TS auth/http.ts hop）。
 async function hop(host, url, init = {}) {
-  return host.http.fetch(url, {
+  return fetch(url, {
     method: init.method ?? "GET",
     headers: {
       Accept: "application/json, text/html",
@@ -688,8 +727,8 @@ async function hop(host, url, init = {}) {
   });
 }
 
-function readJsonFrom(r) {
-  const text = String(r.bodyText ?? "");
+async function readJsonFrom(r) {
+  const text = await r.text();
   if (!text) return null;
   try {
     return JSON.parse(text);
@@ -698,9 +737,6 @@ function readJsonFrom(r) {
   }
 }
 
-function formBody(pairs) {
-  return pairs.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join("&");
-}
 
 // 跟着登录的尾巴走到授权码出现为止（TS auth/login.ts followToCode）。
 async function followToCode(host, start, jar) {
@@ -720,58 +756,44 @@ async function followToCode(host, start, jar) {
   return "";
 }
 
-// 授权码换 token（TS auth/login.ts exchangeCode）。
+// 授权码换 token（TS auth/login.ts exchangeCode）；PKCE 校验/表单编码走宿主核心。
 async function exchangeCode(host, code, codeVerifier, state) {
   const platformBase = await platformBaseOf(host);
-  const r = await host.http.fetch(`${platformBase}/oauth2/token`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/x-www-form-urlencoded",
-      Accept: "application/json",
-    },
-    body: formBody([
-      ["grant_type", "authorization_code"],
-      ["client_id", CLIENT_ID],
-      ["code", code],
-      ["redirect_uri", platformBase],
-      ["code_verifier", codeVerifier],
-      ["state", state],
-    ]),
-  });
-  const body = readJsonFrom(r);
-  const status = Number(r.status ?? 0);
-  if (status < 200 || status >= 300 || !body?.access_token) {
-    throw classify(status, body, "换 token 失败");
+  try {
+    return await host.oauth.exchangeCode({
+      tokenUrl: `${platformBase}/oauth2/token`,
+      code,
+      redirectUri: platformBase,
+      codeVerifier,
+      clientId: CLIENT_ID,
+      extraParams: { state },
+      headers: { Accept: "application/json" },
+    });
+  } catch (err) {
+    throw classifyOAuth(err, "换 token 失败");
   }
-  return body;
 }
 
 // 用 refresh_token 换一份新会话并落库（TS auth/refresh.ts refreshSession）。
 async function refreshSession(host, session, accountId) {
   const platformBase = await platformBaseOf(host);
-  const r = await host.http.fetch(`${platformBase}/oauth2/token`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/x-www-form-urlencoded",
-      Accept: "application/json",
-    },
-    body: formBody([
-      ["grant_type", "refresh_token"],
-      ["client_id", CLIENT_ID],
-      ["refresh_token", session.refreshToken],
-    ]),
-  });
-  const body = readJsonFrom(r);
-  const status = Number(r.status ?? 0);
-  if (status < 200 || status >= 300 || !body?.access_token) {
-    throw classify(status, body, "刷新会话失败");
+  let token;
+  try {
+    token = await host.oauth.refresh({
+      tokenUrl: `${platformBase}/oauth2/token`,
+      refreshToken: session.refreshToken,
+      clientId: CLIENT_ID,
+      headers: { Accept: "application/json" },
+    });
+  } catch (err) {
+    throw classifyOAuth(err, "刷新会话失败");
   }
   const now = host.now();
   const next = {
     ...session,
-    accessToken: body.access_token,
-    refreshToken: body.refresh_token || session.refreshToken,
-    expiresAtMs: now + Math.max(60, Number(body.expires_in ?? 3600)) * 1000,
+    accessToken: token.accessToken,
+    refreshToken: token.refreshToken || session.refreshToken,
+    expiresAtMs: now + Math.max(60, Number(token.expiresIn || 3600)) * 1000,
     obtainedAtMs: now,
   };
   await saveSession(host, { ...next, accountId });
@@ -797,11 +819,7 @@ async function loginSession(host, user, password, accountId, remember = true) {
   const cookies = newCookieJar();
 
   // 第 1 步：进 OAuth2 的门，门里给一个 login_challenge。
-  const authUrl =
-    `${platformBase}/oauth2/auth?response_type=code&client_id=${encodeURIComponent(CLIENT_ID)}` +
-    `&code_challenge=${encodeURIComponent(codeChallenge)}&code_challenge_method=S256` +
-    `&redirect_uri=${encodeURIComponent(platformBase)}` +
-    `&scope=openid%20offline%20offline_access&state=${state}&lang=zh-CN`;
+  const authUrl = await authorizationUrlFor(host, platformBase, codeChallenge, state);
   const r1 = await hop(host, authUrl);
   jarRemember(cookies, r1, authUrl);
   const firstLocation = headerGet(r1.headers, "location");
@@ -814,7 +832,7 @@ async function loginSession(host, user, password, accountId, remember = true) {
   }
 
   // 第 2 步：账号密码换一个「继续登录」的地址。
-  const r2 = await host.http.fetch(`${iamBase}/iam/authn/v1/auth/nova/login`, {
+  const r2 = await fetch(`${iamBase}/iam/authn/v1/auth/nova/login`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -822,7 +840,7 @@ async function loginSession(host, user, password, accountId, remember = true) {
     },
     body: JSON.stringify(loginBody(creds.user, creds.password, challenge)),
   });
-  const body2 = readJsonFrom(r2);
+  const body2 = await readJsonFrom(r2);
   const status2 = Number(r2.status ?? 0);
   const record = jsonObjectOf(body2);
   if (status2 < 200 || status2 >= 300) {
@@ -843,9 +861,9 @@ async function loginSession(host, user, password, accountId, remember = true) {
   const now = host.now();
   const session = {
     cookie: jarAll(cookies),
-    accessToken: tokens.access_token,
-    refreshToken: tokens.refresh_token,
-    expiresAtMs: now + Math.max(60, Number(tokens.expires_in ?? 3600)) * 1000,
+    accessToken: tokens.accessToken,
+    refreshToken: tokens.refreshToken,
+    expiresAtMs: now + Math.max(60, Number(tokens.expiresIn || 3600)) * 1000,
     obtainedAtMs: now,
     username: creds.user,
   };
@@ -863,31 +881,40 @@ async function loginSession(host, user, password, accountId, remember = true) {
 // 钩子面
 // ---------------------------------------------------------------------------
 
-// host 在模块求值期不存在（§3：钩子经宿主分发时注入）。这里用一个模块级
-// 绑定：宿主在分发前调 __bindHost(host)。桩与真宿主都走这一个口；
+// host 是宿主安装的全局原语对象，钩子调用期直接读 globalThis.host；
 // 未绑定的调用直接归 unknown 并记日志，不 reject（同 tokenrhythm 已定形）。
-let boundHost = null;
-
-export function __bindHost(host) {
-  boundHost = host;
-}
-
 function currentHost() {
-  return boundHost;
+  const g = globalThis.host;
+  return g && typeof g === "object" ? g : null;
 }
 
-function accountRefOf(accountRef) {
-  const accountId = String(accountRef?.accountId ?? accountRef?.id ?? "");
-  const upstreamId = String(accountRef?.platform ?? accountRef?.upstreamId ?? accountId);
+function acctOfCtx(ctx, input) {
+  // identity comes only from the host-bound ctx because input is caller data
+  const accountId = String(ctx?.account?.id ?? "");
+  const platformId = String(ctx?.platform?.platformId ?? "");
+  return {
+    accountId,
+    id: accountId,
+    platform: platformId,
+    upstreamId: platformId,
+    kind: ctx?.platform?.kind ?? "",
+    baseUrl: ctx?.platform?.baseUrl ?? "",
+    label: ctx?.platform?.label ?? "",
+    region: input?.region,
+  };
+}
+
+function acctOf(acct) {
+  const accountId = String(acct?.accountId ?? acct?.id ?? "");
+  const upstreamId = String(acct?.platform ?? acct?.upstreamId ?? accountId);
   return { accountId, upstreamId };
 }
 
-// TS QuotaPlugin.probe(account)：入参至少要 { id }。任务契约写
-// { accountId, apiKeyRef? }——apiKeyRef 本插件不读（池只认会话，TS fields=[]），
-// 两种入参都收：优先 accountId，其次 id。
-export async function quotaProbe(accountRef) {
+// TS QuotaPlugin.probe(account)：账号身份走 ctx.account.id，平台走
+// ctx.platform；input 不带身份字段。
+export async function quotaProbe(ctx, input) {
   const host = currentHost();
-  const { accountId, upstreamId } = accountRefOf(accountRef);
+  const { accountId, upstreamId } = acctOf(acctOfCtx(ctx, input));
   if (!host) {
     return makeProbe("unknown", "宿主未绑定 host，无法查询积分池");
   }
@@ -928,7 +955,7 @@ export async function quotaProbe(accountRef) {
 // login 钩子（TS auth/flow.ts senseNovaLoginFlow）：面板账号密码登录链。
 // begin 给一张只在面板里成立的 ticket；submit 用面板给的账号密码换会话
 // （不写会话，commit 才写）；commit 落 store 并返回会话行键
-// （TS commit 返回 providerSecretId(ctx.accountId)，即 session:provider:<id>）。
+// （TS commit 返回 providerSecretId(ctx.account.id)，即 session:provider:<id>）。
 // 手动粘贴浏览器 Cookie 登录：拿浏览器里已经登好的会话 Cookie 走一次
 // OAuth2 授权（不再经过账号密码），换到 accessToken / refreshToken 再落库。
 async function sessionFromCookie(host, token, accountId) {
@@ -948,11 +975,7 @@ async function sessionFromCookie(host, token, accountId) {
   jar.set(hostOf(platformBase), sub);
   const { codeVerifier, codeChallenge } = await pkcePair(host);
   const state = host.uuid().replaceAll("-", "").slice(0, 16);
-  const authUrl =
-    `${platformBase}/oauth2/auth?response_type=code&client_id=${encodeURIComponent(CLIENT_ID)}` +
-    `&code_challenge=${encodeURIComponent(codeChallenge)}&code_challenge_method=S256` +
-    `&redirect_uri=${encodeURIComponent(platformBase)}` +
-    `&scope=openid%20offline%20offline_access&state=${state}&lang=zh-CN`;
+  const authUrl = await authorizationUrlFor(host, platformBase, codeChallenge, state);
   const r1 = await hop(host, authUrl, { headers: { Cookie: jarForUrl(jar, authUrl) } });
   jarRemember(jar, r1, authUrl);
   const firstLocation = headerGet(r1.headers, "location");
@@ -973,9 +996,9 @@ async function sessionFromCookie(host, token, accountId) {
   const now = host.now();
   return {
     cookie: jarAll(jar) || pairs.join("; "),
-    accessToken: tokens.access_token,
-    refreshToken: tokens.refresh_token,
-    expiresAtMs: now + Math.max(60, Number(tokens.expires_in ?? 3600)) * 1000,
+    accessToken: tokens.accessToken,
+    refreshToken: tokens.refreshToken,
+    expiresAtMs: now + Math.max(60, Number(tokens.expiresIn || 3600)) * 1000,
     obtainedAtMs: now,
     username: "",
   };
@@ -984,20 +1007,23 @@ async function sessionFromCookie(host, token, accountId) {
 export const loginFlow = {
   method: "password",
   label: "账号密码",
-  async begin(host, _ctx) {
-    const nowHost = typeof host?.now === "function" ? host : currentHost();
+  async begin(ctx, input) {
+    const host = currentHost();
+    const nowHost = host;
     return {
       method: "password",
       authorizationUrl: "",
       userCode: "",
       expiresAtMs: (nowHost?.now?.() ?? Date.now()) + 5 * 60_000,
       message: "在面板中填写账号与密码，然后点击「登录」。",
+      // The password is never stored here (submit fixes remember=false), so declare it instead of letting the panel offer a remember toggle that does nothing
+      rememberPassword: false,
       state: {},
     };
   },
-  async submit(host, ctx, input) {
-    const h = host ?? currentHost();
-    const accountId = String(ctx?.accountId ?? boundHostAccount(ctx) ?? "");
+  async submit(ctx, input) {
+    const h = currentHost();
+    const accountId = String(ctx?.account?.id ?? "");
     // 密码不留：会话留着，下次要密码的时候再问一次（TS flow.ts:44 传 false）。
     const session = await loginSession(h, input?.username ?? "", input?.password ?? "", accountId, false);
     // 推理用的 key 是用户自己填的：登录不碰它，只说清账号上有没有。
@@ -1005,9 +1031,10 @@ export const loginFlow = {
     const hasKey = Boolean(stored?.apiKey);
     return { session, hasKey };
   },
-  async importToken(host, ctx, token) {
-    const h = host ?? currentHost();
-    const accountId = String(ctx?.accountId ?? boundHostAccount(ctx) ?? "");
+  async importToken(ctx, input) {
+    const h = currentHost();
+    const token = input?.token;
+    const accountId = String(ctx?.account?.id ?? "");
     const session = await sessionFromCookie(h, token, accountId);
     await saveSession(h, { ...session, accountId });
     return {
@@ -1017,16 +1044,17 @@ export const loginFlow = {
       accountId,
     };
   },
-  async commit(host, ctx, result) {
-    const h = host ?? currentHost();
-    await saveSession(h, { ...result.session, accountId: String(ctx.accountId) });
-    return sessionKey(ctx.accountId);
+  async commit(ctx, input) {
+    const h = currentHost();
+    // the host delivers the bare session as input.session because unwrapping
+    // the submit result is the host's job, not this hook's
+    const sess = input?.session ?? {};
+    const accountId = String(ctx?.account?.id ?? "");
+    await saveSession(h, { ...sess, accountId });
+    return sessionKey(accountId);
   },
 };
 
-function boundHostAccount(ctx) {
-  return ctx?.accountId ?? null;
-}
 
 // §3 表的 credential.test/refresh 面：本插件在 TS 侧没有独立的 credential
 // 钩子（refresh 走 auth/refresh.ts 的 refreshSession，会话状态由 quota 面给），

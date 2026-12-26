@@ -27,7 +27,7 @@ function sessionWith(overrides = {}) {
 }
 
 function storeWith(session) {
-  return { [ACCOUNT]: { [SESSION_KEY]: session } };
+  return { secrets: { [SESSION_KEY]: session } };
 }
 
 function configFor(upstream) {
@@ -55,8 +55,8 @@ test("quotaProbe：三窗百分比与 resetsAt 毫秒，出站头与状态端点
       async (session) => {
         const probe = await session.call(
           "quotaProbe",
-          { accountId: ACCOUNT, platform: "opencode-go" },
-          { accountId: ACCOUNT },
+          {},
+          { accountId: ACCOUNT, platform: { platformId: "opencode-go" } },
         );
         assert.equal(probe.state, "ok");
         assert.equal(probe.views.length, 1);
@@ -327,7 +327,7 @@ test("quotaProbe：access 过期先 refresh 一次再探测；刷新失败 unaut
           upstream.requests[1].headers.authorization,
           `Bearer ${"og-new"}`,
         );
-        const saved = await session.storeGet(SESSION_KEY, ACCOUNT);
+        const saved = await session.storeSecretsGet(SESSION_KEY);
         assert.equal(saved.accessToken, "og-new");
         assert.equal(saved.refreshToken, "og-rt-2");
         assert.equal(saved.generation, 2);

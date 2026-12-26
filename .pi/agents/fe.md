@@ -10,7 +10,6 @@ extend:
   setup:
     preExec: sh .pi/worktree-setup.sh
   permissions:
-    allowTools: [fffind, ffgrep]
     scope: ["."]
     write:
       - web/src/**
@@ -29,22 +28,6 @@ extend:
       deny: 5
       writeDeny: 2
     bash:
-      allow:
-        - ls
-        - pwd
-        - cat
-        - rg
-        - git status
-        - git diff
-        - git log
-        - git show
-        - git add
-        - git commit
-        - git rev-parse
-        - git branch
-        - mise run
-        - node
-        - pnpm
       deny:
         - git push
         - git rebase
@@ -93,7 +76,7 @@ extend:
 ## 工作方式
 
 1. 后端接口由主代理定。接口不够用时写进交付记录，不要自己发明字段。
-2. 界面文案是给操作者看的：中文，句子末尾不加标点，不写感叹号，不写「其实」「基本上」。
+2. 界面文案是给操作者看的：中文，句子末尾不加标点，不写感叹号，不写「其实」「基本上」。界面文案克制：不要随便加提示，尤其不要往正经组件底下塞小字；重复说明、状态解释这类文案直接删掉。
 3. 测试用 vitest + testing-library，沿用 `web/src/features/**` 里现有测试的写法。
    断言行为（发了什么请求、界面显示什么），不要只断言渲染没崩。
 4. 面板能用的功能以服务端返回为准：选项、状态、错误都由后端给，面板不自己推断。

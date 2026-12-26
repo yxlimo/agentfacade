@@ -58,7 +58,7 @@ func e2eSeedPlatforms(t *testing.T, dataDir string, plats []e2ePlatform, extra f
 				models = `{"items":["m"]}`
 			}
 			if err := st.InsertPlatform(ctx, store.PlatformRow{
-				ID: p.id, Label: label, BaseURL: p.baseURL, Kind: kind,
+				RouteAddress: p.id, Label: label, BaseURL: p.baseURL, Kind: kind,
 				Models: models, Headers: p.headers,
 				CreatedAt: now, UpdatedAt: now,
 			}); err != nil {
@@ -717,93 +717,6 @@ func e2eHealthSeed(t *testing.T, dataDir string, dbConfig string) {
 			}
 		}
 	})
-}
-
-func TestE2EHealthShapeAndCredentialSafety(t *testing.T) {
-	dataDir := t.TempDir()
-	e2eHealthSeed(t, dataDir, "")
-	gw := e2eGateway(t, dataDir, map[string]string{"REQUIRE_API_KEY": ""})
-
-	status, _, body := doJSON(t, http.MethodGet, gw.Base+"/health", nil, nil)
-	if status != http.StatusOK {
-		t.Fatalf("GET /health = %d (%s), want 200", status, body)
-	}
-	if strings.Contains(string(body), e2eCredToken) {
-		t.Fatalf("raw credential token leaked into /health body: %s", body)
-	}
-	m := decodeObj(t, body)
-	for _, k := range []string{"status", "dialects", "providers", "upstreams", "snapshot", "auth", "benefits"} {
-		if _, ok := m[k]; !ok {
-			t.Fatalf("/health missing top-level key %q: %s", k, body)
-		}
-	}
-	if len(m) != 7 {
-		t.Fatalf("/health top-level keys = %d (%v), want exactly 7", len(m), m)
-	}
-	if m["auth"] != "public" {
-		t.Fatalf("/health auth = %v, want public (REQUIRE_API_KEY unset)", m["auth"])
-	}
-	if _, ok := m["snapshot"].(map[string]any); !ok {
-		t.Fatalf("/health snapshot missing/malformed: %s", body)
-	}
-	benefits, ok := m["benefits"].(map[string]any)
-	if !ok {
-		t.Fatalf("/health benefits missing/malformed: %s", body)
-	}
-	if lr := benefits["lastRunAt"]; lr != nil {
-		s, ok := lr.(string)
-		if !ok || !strings.Contains(s, "T") {
-			t.Fatalf("/health benefits.lastRunAt = %v, want null or ISO string", lr)
-		}
-	}
-	providers, ok := m["providers"].([]any)
-	if !ok || len(providers) != 2 {
-		t.Fatalf("/health providers = %v, want both platforms", m["providers"])
-	}
-	for _, pv := range providers {
-		p, _ := pv.(map[string]any)
-		for _, k := range []string{"id", "name", "kind", "enabled", "state", "accounts"} {
-			if _, ok := p[k]; !ok {
-				t.Fatalf("/health providers entry missing %q: %v", k, p)
-			}
-		}
-	}
-	upstreams, ok := m["upstreams"].(map[string]any)
-	if !ok {
-		t.Fatalf("/health upstreams missing/malformed: %s", body)
-	}
-	acme, ok := upstreams["acme"].(map[string]any)
-	if !ok {
-		t.Fatalf("/health upstreams.acme missing: %s", body)
-	}
-	for _, k := range []string{"id", "label", "kind", "region", "enabled", "state", "reason", "policy", "policies", "base", "models", "accounts"} {
-		if _, ok := acme[k]; !ok {
-			t.Fatalf("/health upstreams.acme missing %q: %s", k, body)
-		}
-	}
-	if acme["state"] != "ready" {
-		t.Fatalf("acme state = %v, want ready", acme["state"])
-	}
-	if models, ok := acme["models"].(float64); !ok || models <= 0 {
-		t.Fatalf("acme models = %v, want > 0", acme["models"])
-	}
-	accounts, ok := acme["accounts"].([]any)
-	if !ok || len(accounts) != 1 {
-		t.Fatalf("acme accounts = %v, want 1", acme["accounts"])
-	}
-	acc, _ := accounts[0].(map[string]any)
-	for _, k := range []string{"id", "alias", "enabled", "credential", "outOfCredits", "cooldown", "snapshot"} {
-		if _, ok := acc[k]; !ok {
-			t.Fatalf("/health acme account missing %q: %v", k, acc)
-		}
-	}
-	empty, ok := upstreams["empty"].(map[string]any)
-	if !ok {
-		t.Fatalf("/health upstreams.empty missing: %s", body)
-	}
-	if empty["state"] != "no_account" {
-		t.Fatalf("empty platform state = %v, want no_account", empty["state"])
-	}
 }
 
 func TestE2EHealthAuthSwitches(t *testing.T) {

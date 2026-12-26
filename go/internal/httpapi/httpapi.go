@@ -77,7 +77,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -86,93 +85,15 @@ import (
 	"agentfacade/internal/dialect"
 	"agentfacade/internal/httpauth"
 	"agentfacade/internal/ir"
-	"agentfacade/internal/kinds"
+	"agentfacade/internal/mcp"
 	"agentfacade/internal/pipeline"
 	"agentfacade/internal/routing"
 	"agentfacade/internal/store"
 )
 
-// HealthStore is the read face /health needs. *store.Store satisfies it.
-// Kept narrow so httpapi does not grow a full admin dependency for this
-// read-only endpoint (TS health reads store + cached snapshots directly).
-// The old ListProviderCredentials member is gone: the provider_credential
-// table does not exist in the schema (a phantom read that could never
-// succeed) — the account's credential slots live in the secrets table and
-// are read through HealthAdmin.HealthCredential.
+// HealthStore is the narrow store face the HTTP layer reads directly.
 type HealthStore interface {
-	ListPlatforms(ctx context.Context) ([]store.PlatformRow, error)
 	ListProviders(ctx context.Context) ([]store.ProviderRow, error)
-	ListPlatformPolicies(ctx context.Context) (map[string]string, error)
-	ListCooldowns(ctx context.Context) ([]store.CooldownRow, error)
-	ListAggregateModels(ctx context.Context) ([]store.AggregateModelRow, error)
-}
-
-// HealthAdmin is the admin-side read face /health consumes for the parts
-// whose Go truth lives in admin (TS: runtime/health + benefits + kinds +
-// quota-state). cmd/server adapts admin.Service onto it; nil means honest
-// "don't know" answers (never a fabricated state).
-type HealthAdmin interface {
-	HealthBenefits(ctx context.Context) (HealthBenefits, bool)
-	// HealthCredential is TS kind.credential(row): the account's inference
-	// slot as sanitized metadata — never a raw token value. ok=false is a
-	// failed read (TS credentialVerdictOf's "unknown").
-	HealthCredential(ctx context.Context, row store.ProviderRow) (HealthCredential, bool)
-	// HealthOutOfCredits is TS outOfCredits(accountId): the design §3.3
-	// judgement over the stored quota probe (one source in admin).
-	HealthOutOfCredits(ctx context.Context, accountID string) bool
-	// HealthSnapshotMeta is TS peekHealthSnapshot()/healthRefreshing():
-	// the snapshot round's completion time in ms (0 = none yet) and whether
-	// a round is in flight.
-	HealthSnapshotMeta(ctx context.Context) (atMs int64, refreshing bool)
-}
-
-// CredentialState enum values (proto agentfacade/admin/v1; TS /health
-// serializes the CredentialState number from admin_pb.ts).
-const (
-	credentialStateAuthenticated = 1
-	credentialStateMissing       = 2
-	credentialStateExpired       = 3
-	credentialStateError         = 4
-	credentialStateUsable        = 5
-	credentialStateAnonymous     = 6
-)
-
-// HealthCredential is the TS CredentialView shape (lib/upstream/
-// provider-kinds.ts): sanitized credential metadata only — fingerprint is
-// the first-few-chars mask (tokenFingerprint), never the value.
-type HealthCredential struct {
-	Kind         string `json:"kind"`
-	Status       int32  `json:"status"`
-	Fingerprint  string `json:"fingerprint"`
-	ExpiresAt    int64  `json:"expiresAt"`
-	RemainingSec int64  `json:"remainingSec"`
-	Warning      bool   `json:"warning"`
-	Detail       string `json:"detail"`
-	Generation   int32  `json:"generation"`
-}
-
-// HealthBenefitOutcome is TS BenefitOutcome (provider-kinds.ts). The optional
-// flags ride omitempty like TS's undefined; report/at are the plugin reply
-// fields Go's admin face records (TS passes hook objects through the same way).
-type HealthBenefitOutcome struct {
-	Upstream          string   `json:"upstream"`
-	Ok                bool     `json:"ok"`
-	Credits           int32    `json:"credits"`
-	SignedIn          bool     `json:"signedIn,omitempty"`
-	NoDailyCheckin    bool     `json:"noDailyCheckin,omitempty"`
-	StatusUnavailable bool     `json:"statusUnavailable,omitempty"`
-	Report            []string `json:"report,omitempty"`
-	At                string   `json:"at,omitempty"`
-}
-
-// HealthBenefits mirrors the TS benefits block /health answers
-// (lib/runtime/benefits.ts): enabled/intervalMs/lastRunAt/running/lastOutcome.
-type HealthBenefits struct {
-	Enabled     bool
-	IntervalMs  int64
-	LastRunAt   string // TS ISO string; "" renders null
-	Running     bool
-	LastOutcome []HealthBenefitOutcome // nil renders null
 }
 
 // Server wires the slice's HTTP routes to one pipeline + one upstream.
@@ -205,6 +126,13 @@ type Server struct {
 	// (TS router/handle/usage.ts + catalog/aggregate.ts). Nil = accounting
 	// skipped (minimal wirings/tests keep serving).
 	Usage UsageRecorder
+	// ExternalSessions, when set, receives the last replayable request of
+	// each external harness session for cache keep. Nil falls back to Store
+	// when it satisfies ExternalSessionRecorder.
+	ExternalSessions ExternalSessionRecorder
+	// SessionNames, when set, receives POST /v1/session-meta upserts. Nil
+	// falls back to Store when it satisfies SessionMetaStore.
+	SessionNames SessionMetaStore
 	// ResponseSessions persists Responses previous_response_id sessions
 	// (phase 1: upstream response id → platform/account/dialect). Optional;
 	// nil falls back to Store when it satisfies ResponseSessionStore.
@@ -220,17 +148,48 @@ type Server struct {
 	// recording active.
 	ResponseHistoryEnabledOf func(ctx context.Context) bool
 	AdminToken               string
+	// Chat, when set, serves POST /admin/chat/stream behind the admin bearer
+	// gate. It is mounted before the panel static routes so the endpoint
+	// never collides with the SPA fallback.
+	Chat http.Handler
+	// ChatCompact, when set, serves POST /admin/chat/compact behind the same
+	// admin bearer gate as Chat. It answers one JSON document rather than SSE.
+	ChatCompact http.Handler
+	// ChatSessions, when set, serves GET /admin/chat/sessions and
+	// GET /admin/chat/sessions/{id} behind the same admin bearer gate.
+	// Nil leaves both routes to the 404 catch-all
+	ChatSessions http.Handler
+	// ChatCacheKeep, when set, serves GET/POST /admin/chat/cache-keep behind
+	// the same admin bearer gate. Nil leaves the route to the 404 catch-all.
+	ChatCacheKeep http.Handler
+	MCP           *mcp.Proxy
+	// SelfMCP, when set, serves the built-in /mcp/agentfacade entry behind
+	// the same gateway API KEY gate. It is registered before the per-server
+	// proxy so the reserved id can never resolve to a stored upstream row.
+	// Nil leaves /mcp/agentfacade to the proxy (unknown server, 404).
+	SelfMCP http.Handler
+	// McpServers, when set, serves the public GET /v1/mcp/servers list. Nil
+	// answers the honest empty list
+	McpServers McpServerLister
+	// WebTools, when set, serves POST /v1/web/search and /v1/web/fetch behind
+	// the gateway gate. Nil answers 503 on those routes
+	WebTools WebTools
+	// MCPOAuthCallback answers GET /mcp/oauth/callback. The admin service
+	// injects it (it owns the pending login cache and the plugin dispatch);
+	// httpapi never reads the login store itself and never echoes the query.
+	// Nil means the route answers 503.
+	MCPOAuthCallback func(ctx context.Context, cb mcp.OAuthCallback) (int, string)
+	// MCPOAuthActiveCallbackPath reports whether a pending non-default
+	// profile login currently owns the given path (the fixed /callback);
+	// nil keeps that path on the ordinary 404 fallthrough
+	MCPOAuthActiveCallbackPath func(path string) bool
 	// PanelDist, when non-empty, is the built panel directory (web/dist)
 	// served under /admin/ — the TS staticMiddleware face. Empty → no
 	// panel routes at all: /admin/* falls to the 404 catch-all, exactly
 	// TS's hasWebDist() gate.
 	PanelDist string
 	Logger    *slog.Logger
-
-	// Store/Admin feed GET /health. Nil is tolerated (honest
-	// zero/empty values) so existing tests and minimal wiring keep working.
-	Store HealthStore
-	Admin HealthAdmin
+	Store     HealthStore
 
 	// RequireAPIKey mirrors the TS requireApiKey() gate: true means the
 	// router is configured to require an API key (auth = "api-key"),
@@ -246,11 +205,16 @@ type Server struct {
 	// request (TS loadKeys() keys:clients secret), so panel key edits apply
 	// to the next request. Nil/empty means no accepted key while the gate is on.
 	GatewayAPIKeysOf func(ctx context.Context) []string
-
-	// HealthCacheMaxAgeMs is the freshness window for snapshot.stale, in
-	// milliseconds. Zero falls back to 300000ms (TS HEALTH_CACHE_MS
-	// default), matching the router/periodic default.
-	HealthCacheMaxAgeMs int64
+	// GatewayAPIKeyVerifierOf, when set, verifies a presented token
+	// against the stored one-way gateway key hash per request, so the
+	// plaintext credential never leaves the store; it takes precedence
+	// over GatewayAPIKeysOf which remains for test doubles
+	GatewayAPIKeyVerifierOf func(ctx context.Context, token string) bool
+	// InternalMCPTokenOf, when set, resolves the process-only internal
+	// credential the chat MCP client presents to the /mcp routes. It is
+	// accepted on those routes only, never on /v1 or /v1/web routes, and
+	// an empty value accepts nothing
+	InternalMCPTokenOf func(ctx context.Context) string
 }
 
 // ModelInfo is one /v1/models entry's facts (TS catalog-entry
@@ -332,8 +296,16 @@ func (s *Server) pipe() *pipeline.Pipe {
 func (s *Server) Handler() http.Handler {
 	r := chi.NewRouter()
 	r.Use(requestLogger(s.logger()))
+	r.Use(s.profileOAuthCallback)
 	r.Get("/health", s.handleHealth)
 	r.Get("/v1/models", s.modelsRoot)
+	// Public MCP discovery list: deliberately outside the gateway gate because
+	// a client learns the per-server entry from here before sending any key
+	r.Handle("/v1/mcp/servers", http.HandlerFunc(s.handleMcpServers))
+	r.Post("/v1/web/search", s.requireGatewayAPIKey(s.handleWebSearch))
+	r.Post("/v1/web/fetch", s.requireGatewayAPIKey(s.handleWebFetch))
+	// Session-meta sync: same gateway API key gate as the model entries, never the admin token.
+	r.Post("/v1/session-meta", s.requireGatewayAPIKey(s.handleSessionMeta))
 	r.Post("/v1/chat/completions", s.requireGatewayAPIKey(s.forward(dialect.DialectChat)))
 	r.Post("/v1/responses", s.requireGatewayAPIKey(s.forward(dialect.DialectResponses)))
 	// Family-prefixed bases (opencode inference API shape,
@@ -356,10 +328,43 @@ func (s *Server) Handler() http.Handler {
 	r.Post("/anthropic/v1/messages", s.requireGatewayAPIKey(s.forward(dialect.DialectAnthropic)))
 	r.Post("/google/v1beta/models/{model}:generateContent", s.requireGatewayAPIKey(s.geminiForward(false)))
 	r.Post("/google/v1beta/models/{model}:streamGenerateContent", s.requireGatewayAPIKey(s.geminiForward(true)))
+	// Built-in self MCP entry: the gateway's own chat tools served as MCP.
+	// Registered before /mcp/{server} so chi never routes the reserved
+	// agentfacade id to the proxy, and behind the same gateway key gate.
+	if s.SelfMCP != nil {
+		r.Handle("/mcp/agentfacade", s.requireGatewayAPIKeyOrInternalMCP(s.SelfMCP.ServeHTTP))
+	}
+	// Per-server MCP proxy (design §4.1): N registered upstreams produce N
+	// endpoints, each behind the same gateway API KEY gate. The proxy itself
+	// answers non-POST with 405 and unknown servers with 404.
+	if s.MCP != nil {
+		r.Handle("/mcp/{server}", s.requireGatewayAPIKeyOrInternalMCP(func(w http.ResponseWriter, req *http.Request) {
+			s.MCP.ServeHTTP(w, req, chi.URLParam(req, "server"))
+		}))
+	}
+	// Generic MCP OAuth callback (design §5.3 step 5). It is public on
+	// purpose: the browser arrives here from the authorization server with no
+	// gateway key. The two-segment path cannot collide with /mcp/{server}.
+	r.Get("/mcp/oauth/callback", s.mcpOAuthCallback)
 	// testharness ownership probe (judgement ②): our token → 404
 	// "unimplemented"; anything else → 401. Replaced by the real Connect
 	// admin service in a later order.
 	r.Post("/agentfacade.admin.v1.AdminService/{method}", s.probe)
+	if s.Chat != nil {
+		r.Handle("/admin/chat/stream", s.requireAdmin(s.Chat))
+	}
+	if s.ChatCompact != nil {
+		r.Handle("/admin/chat/compact", s.requireAdmin(s.ChatCompact))
+	}
+	if s.ChatSessions != nil {
+		r.Handle("/admin/chat/sessions", s.requireAdmin(s.ChatSessions))
+		r.Handle("/admin/chat/sessions/{id}", s.requireAdmin(s.ChatSessions))
+		r.Handle("/admin/chat/sessions/{id}/close", s.requireAdmin(s.ChatSessions))
+		r.Handle("/admin/chat/sessions/{id}/rename", s.requireAdmin(s.ChatSessions))
+	}
+	if s.ChatCacheKeep != nil {
+		r.Handle("/admin/chat/cache-keep", s.requireAdmin(s.ChatCacheKeep))
+	}
 	// Panel static hosting (TS console.ts staticMiddleware): /admin →
 	// /admin/, files under PanelDist, SPA fallback to index.html; the
 	// /assets/ root spelling too (base="/" builds). No admin token on
@@ -393,6 +398,48 @@ func (s *Server) Handler() http.Handler {
 	}
 	r.NotFound(s.notFound)
 	return r
+}
+
+// profileOAuthCallback hands a GET request to the shared OAuth callback
+// handler only while a pending non-default profile login owns that path
+// (the fixed /callback a simulated client was registered with). When no
+// login is pending the path is not a route at all, so it falls through
+// to the ordinary dispatch and its 404 instead of staying exposed.
+func (s *Server) profileOAuthCallback(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && s.MCPOAuthActiveCallbackPath != nil && s.MCPOAuthActiveCallbackPath(r.URL.Path) {
+			s.mcpOAuthCallback(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// mcpOAuthCallback is the public browser return leg of an MCP OAuth login.
+// It copies the five meaningful query values into a struct and hands them to
+// the injected handler; the raw query never reaches a log, and the reply is a
+// fixed sentence so no authorization code or error text can be reflected.
+func (s *Server) mcpOAuthCallback(w http.ResponseWriter, r *http.Request) {
+	if s.MCPOAuthCallback == nil {
+		http.Error(w, "授权回调暂时不可用。", http.StatusServiceUnavailable)
+		return
+	}
+	query := r.URL.Query()
+	status, body := s.MCPOAuthCallback(r.Context(), mcp.OAuthCallback{
+		State:            query.Get("state"),
+		Code:             query.Get("code"),
+		Error:            query.Get("error"),
+		ErrorDescription: query.Get("error_description"),
+		Iss:              query.Get("iss"),
+	})
+	if status <= 0 {
+		status = http.StatusBadRequest
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = io.WriteString(w, body)
 }
 
 // requestLogger logs one line per request (method, path, status, ms) —
@@ -461,329 +508,11 @@ func writeUnknownModel(w http.ResponseWriter, model string) {
 // listed with policy/policies and its accounts; state/reason follow
 // lib/platform/platform-state.ts (judgment order and Chinese reason text).
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	now := time.Now().UTC()
-	nowMs := now.UnixMilli()
-	ctx := r.Context()
-
-	// Store read failures are a 5xx (TS handler throws → sendError 500), not
-	// a 200 with empty tables.
-	platforms, err := s.listPlatforms(ctx)
-	if err != nil {
-		s.logger().Warn("health: list platforms failed", "err", err)
-		writeErr(w, http.StatusInternalServerError, "api_error", "health: list platforms failed")
-		return
-	}
-	providers, err := s.listProviders(ctx)
-	if err != nil {
-		s.logger().Warn("health: list providers failed", "err", err)
-		writeErr(w, http.StatusInternalServerError, "api_error", "health: list providers failed")
-		return
-	}
-	policies, err := s.listPlatformPolicies(ctx)
-	if err != nil {
-		s.logger().Warn("health: list platform policies failed", "err", err)
-		writeErr(w, http.StatusInternalServerError, "api_error", "health: list platform policies failed")
-		return
-	}
-	cooldowns, err := s.listCooldowns(ctx, now)
-	if err != nil {
-		s.logger().Warn("health: list cooldowns failed", "err", err)
-		writeErr(w, http.StatusInternalServerError, "api_error", "health: list cooldowns failed")
-		return
-	}
-
-	// Declared models (TS declaredModels: enabled aggregate targets by group)
-	// and the per-platform "models" count (TS availability.ids.length).
-	declaredByPlatform, err := s.declaredModelsByPlatform(ctx)
-	if err != nil {
-		s.logger().Warn("health: list aggregate models failed", "err", err)
-		writeErr(w, http.StatusInternalServerError, "api_error", "health: list aggregate models failed")
-		return
-	}
-	modelCounts, err := s.platformModelCounts(ctx, platforms, providers, declaredByPlatform)
-	if err != nil {
-		s.logger().Warn("health: platform model count failed", "err", err)
-		writeErr(w, http.StatusInternalServerError, "api_error", "health: platform model count failed")
-		return
-	}
-
-	// Group providers by platform (store.ListProviders already keeps the TS
-	// listProviders order: platform, weight DESC, created_at, id).
-	providersByPlatform := map[string][]store.ProviderRow{}
-	for _, p := range providers {
-		providersByPlatform[p.Platform] = append(providersByPlatform[p.Platform], p)
-	}
-	// Dialects mirror TS CATALOG_DIALECTS (lib/upstream/forward/context.ts).
-	dialects := []string{"anthropic", "openai", "responses"}
-
-	upstreams := map[string]any{}
-	providerViews := make([]any, 0, len(platforms))
-	for _, plat := range platforms {
-		rows := providersByPlatform[plat.ID]
-		if rows == nil {
-			rows = []store.ProviderRow{}
-		}
-
-		// One credential read per account per request: the credential field
-		// (every row, TS kind.credential) and the verdict (enabled rows,
-		// TS credentialVerdictOf) share it. A failed read leaves the verdict
-		// unknown and keeps its detail so credential_unknown is not silent.
-		credOf := map[string]HealthCredential{}
-		credOK := map[string]bool{}
-		for _, row := range rows {
-			if s.Admin == nil {
-				credOK[row.ID] = false
-				continue
-			}
-			c, ok := s.Admin.HealthCredential(ctx, row)
-			credOK[row.ID] = ok
-			if ok || c.Detail != "" || c.Kind != "" {
-				credOf[row.ID] = c
-			}
-		}
-		// verdictOf is TS credentialVerdictOf reduced to the inference slot's
-		// CredentialState. hasUsableCredential accepts AUTHENTICATED / USABLE
-		// / ANONYMOUS; EXPIRED is its own verdict; everything else is missing
-		// (TS: !credentials.length → missing, non-usable non-expired → missing).
-		verdictOf := func(row store.ProviderRow) string {
-			if !credOK[row.ID] {
-				return "unknown"
-			}
-			switch credOf[row.ID].Status {
-			case credentialStateAuthenticated, credentialStateUsable, credentialStateAnonymous:
-				return "ok"
-			case credentialStateExpired:
-				return "expired"
-			default:
-				return "missing"
-			}
-		}
-		spentOf := func(row store.ProviderRow) bool {
-			if s.Admin == nil {
-				return false // unknown is not exhausted (TS ?? false)
-			}
-			return s.Admin.HealthOutOfCredits(ctx, row.ID)
-		}
-		coolingOf := func(row store.ProviderRow) bool {
-			_, ok := cooldowns[row.ID]
-			return ok
-		}
-
-		// judge (TS platform-state/judgment.ts), in its declared order:
-		// no_account → accounts_off → (no_credential | credential_expired)
-		// → credential_unknown → out_of_credits → cooling → ready.
-		on := 0
-		ready, serving, expired, unknown := 0, 0, 0, 0
-		for _, row := range rows {
-			if !row.Enabled {
-				continue
-			}
-			on++
-			switch verdictOf(row) {
-			case "ok":
-				ready++
-				serving++
-			case "unknown":
-				unknown++
-				serving++ // 网关读不出 ≠ 平台没配好：进 serving，不进 ready
-			case "expired":
-				expired++
-			}
-		}
-		spent := map[string]bool{}
-		for _, row := range rows {
-			if row.Enabled && verdictOf(row) == "ok" {
-				spent[row.ID] = spentOf(row)
-			}
-		}
-		allSpent := ready > 0
-		usable := 0
-		for _, row := range rows {
-			if !row.Enabled || verdictOf(row) != "ok" {
-				continue
-			}
-			if spent[row.ID] {
-				continue
-			}
-			allSpent = false
-			if !coolingOf(row) {
-				usable++
-			}
-		}
-		readyCooling := false
-		for _, row := range rows {
-			if row.Enabled && verdictOf(row) == "ok" && coolingOf(row) {
-				readyCooling = true
-				break
-			}
-		}
-		blockedByCooling := usable == 0 && readyCooling
-
-		state := ""
-		switch {
-		case len(rows) == 0:
-			state = "no_account"
-		case on == 0:
-			state = "accounts_off"
-		case serving == 0:
-			if expired > 0 {
-				state = "credential_expired"
-			} else {
-				state = "no_credential"
-			}
-		case ready == 0:
-			state = "credential_unknown"
-		case allSpent:
-			state = "out_of_credits"
-		case blockedByCooling:
-			state = "cooling"
-		case queuedEveryTime(plat.ID, nowMs):
-			// 账号与凭据都好，但最近每次请求都被上游排进队列（TS queuedEveryTime）：
-			// 它只改这一格 —— 不冷却账号、不改选号、不摘模型。
-			state = "queued"
-		default:
-			state = "ready"
-		}
-		reason := healthReason(state, plat.ID, len(rows), on, usable, unknown, ready)
-
-		accounts := make([]any, 0, len(rows))
-		for _, row := range rows {
-			var cred any
-			if credOK[row.ID] {
-				cred = credOf[row.ID]
-			} else if c, ok := credOf[row.ID]; ok && c.Detail != "" {
-				cred = c
-			}
-			var cd any
-			if v, ok := cooldowns[row.ID]; ok {
-				cd = map[string]any{"untilMs": v.UntilMs, "reason": v.Reason}
-			}
-			snapKind := snapshotKindFor(plat.Kind, row.Kind)
-			snap := s.accountSnapshot(ctx, snapKind, row.ID)
-			accounts = append(accounts, map[string]any{
-				"id":           row.ID,
-				"alias":        row.Alias,
-				"enabled":      row.Enabled,
-				"credential":   cred,
-				"outOfCredits": spentOf(row),
-				"cooldown":     cd,
-				"snapshot":     snap,
-			})
-		}
-
-		policy := policies[plat.ID]
-		if !validProviderPolicy(policy) {
-			policy = "single" // TS platformPolicy default
-		}
-		var base any
-		if len(rows) > 0 {
-			base = rows[0].BaseURL // TS kind.baseUrl(accounts[0]); null without accounts
-		}
-		upstreams[plat.ID] = map[string]any{
-			"id":       plat.ID,
-			"label":    plat.Label,
-			"kind":     plat.Kind,
-			"region":   plat.Region,
-			"enabled":  serving > 0,
-			"state":    state,
-			"reason":   reason,
-			"policy":   policy,
-			"policies": providerPolicies,
-			"base":     base,
-			"models":   modelCounts[plat.ID],
-			"accounts": accounts,
-		}
-		providerViews = append(providerViews, map[string]any{
-			"id":       plat.ID,
-			"name":     plat.Label,
-			"kind":     plat.Kind,
-			"enabled":  serving > 0,
-			"state":    state,
-			"accounts": len(rows),
-		})
-	}
-
-	// snapshot: the health snapshot round (admin's in-memory snapshot written
-	// by the quota refresh round). at is the round's clock; stale answers
-	// whether it is older than HEALTH_CACHE_MS.
-	var snapAtMs int64
-	var refreshing bool
-	if s.Admin != nil {
-		snapAtMs, refreshing = s.Admin.HealthSnapshotMeta(ctx)
-	}
-	maxAge := s.HealthCacheMaxAgeMs
-	if maxAge <= 0 {
-		maxAge = 300000 // TS HEALTH_CACHE_MS default
-	}
-	var snapAt any
-	stale := true
-	if snapAtMs > 0 {
-		snapAt = time.UnixMilli(snapAtMs).UTC().Format("2006-01-02T15:04:05.000Z07:00")
-		stale = nowMs-snapAtMs > maxAge
-	}
-	snapshotMeta := map[string]any{
-		"at":         snapAt,
-		"stale":      stale,
-		"refreshing": refreshing,
-		"maxAgeMs":   maxAge,
-	}
-
-	// benefits (TS benefits.lastRun + benefitUpstreams().length > 0).
-	benefits := map[string]any{
-		"enabled":     false,
-		"intervalMs":  int64(3600000), // TS BENEFITS_INTERVAL_MS default
-		"lastRunAt":   nil,
-		"running":     false,
-		"lastOutcome": nil,
-	}
-	if s.Admin != nil {
-		if b, ok := s.Admin.HealthBenefits(ctx); ok {
-			benefits["enabled"] = b.Enabled
-			benefits["intervalMs"] = b.IntervalMs
-			benefits["running"] = b.Running
-			if b.LastRunAt != "" {
-				benefits["lastRunAt"] = b.LastRunAt
-			}
-			if b.LastOutcome != nil {
-				outcomes := make([]map[string]any, 0, len(b.LastOutcome))
-				for _, o := range b.LastOutcome {
-					m := map[string]any{"upstream": o.Upstream, "ok": o.Ok, "credits": o.Credits}
-					if o.SignedIn {
-						m["signedIn"] = true
-					}
-					if o.NoDailyCheckin {
-						m["noDailyCheckin"] = true
-					}
-					if o.StatusUnavailable {
-						m["statusUnavailable"] = true
-					}
-					if o.Report != nil {
-						m["report"] = o.Report
-					}
-					if o.At != "" {
-						m["at"] = o.At
-					}
-					outcomes = append(outcomes, m)
-				}
-				benefits["lastOutcome"] = outcomes
-			}
-		}
-	}
-
 	auth := "public"
-	if s.requireAPIKey(ctx) {
+	if s.requireAPIKey(r.Context()) {
 		auth = "api-key"
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"status":    "ok",
-		"dialects":  dialects,
-		"providers": providerViews,
-		"upstreams": upstreams,
-		"snapshot":  snapshotMeta,
-		"auth":      auth,
-		"benefits":  benefits,
-	})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "auth": auth})
 }
 
 func (s *Server) requireAPIKey(ctx context.Context) bool {
@@ -791,228 +520,6 @@ func (s *Server) requireAPIKey(ctx context.Context) bool {
 		return s.RequireAPIKeyOf(ctx)
 	}
 	return s.RequireAPIKey
-}
-
-// healthReason is TS reasonOf (lib/platform/platform-state/judgment.ts),
-// same words: the panel shows these strings as-is.
-func healthReason(state, platformID string, accounts, on, usable, unreadable, normal int) string {
-	base := ""
-	switch state {
-	case "no_account":
-		base = fmt.Sprintf("平台 %s 还没有账号", platformID)
-	case "accounts_off":
-		base = fmt.Sprintf("平台 %s 的 %d 个账号都关着", platformID, accounts)
-	case "no_credential":
-		base = fmt.Sprintf("平台 %s 的 %d 个开着的账号都没有可用凭据", platformID, on)
-	case "credential_expired":
-		base = fmt.Sprintf("平台 %s 的凭据过期了", platformID)
-	case "credential_unknown":
-		base = fmt.Sprintf("平台 %s 的凭据读不出来", platformID)
-	case "out_of_credits":
-		base = fmt.Sprintf("平台 %s 的额度用尽", platformID)
-	case "cooling":
-		base = fmt.Sprintf("平台 %s 当前没有可用的账号（有账号处于冷却）", platformID)
-	case "queued":
-		base = fmt.Sprintf("平台 %s 最近每次请求都被上游排进队列（排队不冷却账号）", platformID)
-	case "ready":
-		base = fmt.Sprintf("平台 %s 有 %d 个账号能接请求", platformID, usable)
-	}
-	if unreadable > 0 && normal > 0 {
-		base += fmt.Sprintf("（另有 %d 个账号的凭据读不出来）", unreadable)
-	}
-	return base
-}
-
-// providerPolicies is TS PROVIDER_POLICIES (lib/platform/providers.ts:
-// ["single","fallback","expiry_first"]). TS platformPolicies(platform)
-// answers this list for any known platform; /health only lists platform
-// rows, so every entry is one (no kind-hardcoding — the list is
-// platform-independent in TS).
-var providerPolicies = []string{"single", "fallback", "expiry_first"}
-
-func validProviderPolicy(v string) bool {
-	return slices.Contains(providerPolicies, v)
-}
-
-type cooldownView struct {
-	UntilMs int64
-	Reason  string
-}
-
-func (s *Server) listPlatforms(ctx context.Context) ([]store.PlatformRow, error) {
-	if s.Store == nil {
-		return []store.PlatformRow{}, nil
-	}
-	rows, err := s.Store.ListPlatforms(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if rows == nil {
-		return []store.PlatformRow{}, nil
-	}
-	return rows, nil
-}
-
-func (s *Server) listProviders(ctx context.Context) ([]store.ProviderRow, error) {
-	if s.Store == nil {
-		return []store.ProviderRow{}, nil
-	}
-	rows, err := s.Store.ListProviders(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if rows == nil {
-		return []store.ProviderRow{}, nil
-	}
-	return rows, nil
-}
-
-func (s *Server) listPlatformPolicies(ctx context.Context) (map[string]string, error) {
-	if s.Store == nil {
-		return map[string]string{}, nil
-	}
-	m, err := s.Store.ListPlatformPolicies(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if m == nil {
-		return map[string]string{}, nil
-	}
-	return m, nil
-}
-
-// listCooldowns returns only unexpired cooldown rows (task spec: "cooldown
-// 只含未过期项"). Mirrors TS cooldownOf's expiry check.
-func (s *Server) listCooldowns(ctx context.Context, now time.Time) (map[string]cooldownView, error) {
-	out := map[string]cooldownView{}
-	if s.Store == nil {
-		return out, nil
-	}
-	rows, err := s.Store.ListCooldowns(ctx)
-	if err != nil {
-		return nil, err
-	}
-	nowMs := now.UnixMilli()
-	for _, row := range rows {
-		untilMs := row.UntilMs
-		if untilMs <= nowMs {
-			continue
-		}
-		out[row.ProviderID] = cooldownView{UntilMs: untilMs, Reason: row.Reason}
-	}
-	return out, nil
-}
-
-// declaredModelsByPlatform is TS declaredModels (platform-state/state.ts):
-// upstream model ids declared by enabled aggregate targets, grouped by
-// platform. It is the store read the old phantom upstream_model query was
-// replaced with.
-func (s *Server) declaredModelsByPlatform(ctx context.Context) (map[string][]string, error) {
-	out := map[string][]string{}
-	if s.Store == nil {
-		return out, nil
-	}
-	models, err := s.Store.ListAggregateModels(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, m := range models {
-		for _, t := range m.Targets {
-			if !t.Enabled {
-				continue
-			}
-			out[t.Group] = appendUniqueString(out[t.Group], t.UpstreamModel)
-		}
-	}
-	return out, nil
-}
-
-// platformModelCounts computes /health's "models" count per platform (TS
-// availability.ids.length). When the admin face provides a counter (the
-// production adapter does: kind catalog + plugin models + declared), it is
-// used; otherwise the fallback counts the platform row's models JSON plus
-// declared targets. No phantom table query, no per-platform WARN.
-func (s *Server) platformModelCounts(ctx context.Context, platforms []store.PlatformRow, providers []store.ProviderRow, declared map[string][]string) (map[string]int, error) {
-	if s.Admin != nil {
-		if counter, ok := s.Admin.(interface {
-			HealthPlatformModels(ctx context.Context, platforms []store.PlatformRow, providers []store.ProviderRow, declared map[string][]string) (map[string]int, error)
-		}); ok {
-			return counter.HealthPlatformModels(ctx, platforms, providers, declared)
-		}
-	}
-	accountsByPlatform := map[string]int{}
-	for _, p := range providers {
-		accountsByPlatform[p.Platform]++
-	}
-	out := map[string]int{}
-	for _, plat := range platforms {
-		if accountsByPlatform[plat.ID] == 0 {
-			continue
-		}
-		out[plat.ID] = platformModelCountFallback(plat, declared[plat.ID])
-	}
-	return out, nil
-}
-
-func platformModelCountFallback(plat store.PlatformRow, declared []string) int {
-	kind := strings.ToLower(strings.TrimSpace(plat.Kind))
-	if kind == "" || !kinds.IsKnown(kind) {
-		return 0
-	}
-	seen := map[string]bool{}
-	for _, id := range platformModelIDsOfRaw(plat.Models) {
-		seen[id] = true
-	}
-	for _, id := range declared {
-		if strings.TrimSpace(id) != "" {
-			seen[id] = true
-		}
-	}
-	return len(seen)
-}
-
-func platformModelIDsOfRaw(raw string) []string {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return nil
-	}
-	var arr []string
-	if err := json.Unmarshal([]byte(raw), &arr); err == nil {
-		return arr
-	}
-	var obj struct {
-		Items []string `json:"items"`
-	}
-	if err := json.Unmarshal([]byte(raw), &obj); err == nil {
-		return obj.Items
-	}
-	return nil
-}
-
-// appendUniqueString appends v when absent (dedupe by first occurrence, the
-// order declared models are read in).
-func appendUniqueString(list []string, v string) []string {
-	if slices.Contains(list, v) {
-		return list
-	}
-	return append(list, v)
-}
-
-func sanitizeSnapshot(v any) {
-	switch t := v.(type) {
-	case map[string]any:
-		// Defensive: drop obvious secret-bearing keys at any nesting level.
-		for _, k := range []string{"token", "access_token", "refresh_token", "apiKey", "api_key", "cookie", "password", "secret", "authorization"} {
-			delete(t, k)
-		}
-		for _, child := range t {
-			sanitizeSnapshot(child)
-		}
-	case []any:
-		for _, it := range t {
-			sanitizeSnapshot(it)
-		}
-	}
 }
 
 // models serves GET /v1/models from the seeded catalogue (TS
@@ -1131,6 +638,18 @@ func (s *Server) probe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusNotFound, map[string]string{
 		"code":    "unimplemented",
 		"message": "method not implemented",
+	})
+}
+
+// requireAdmin gates the admin chat stream with the same bearer token rule
+// as the Connect admin service. Empty AdminToken fails closed.
+func (s *Server) requireAdmin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.AdminToken == "" || !validBearer(r, s.AdminToken) {
+			writeErr(w, http.StatusUnauthorized, "unauthenticated", "invalid admin token")
+			return
+		}
+		next.ServeHTTP(w, r)
 	})
 }
 
@@ -1379,6 +898,11 @@ func (s *Server) forwardOpt(clientDialect dialect.Dialect, opt forwardOpt) http.
 			switch resolved.Strategy {
 			case "single":
 				sel = routing.Selector{Order: routing.OrderSingle, Affinity: routing.AffinityOff}
+			case "schedule":
+				// The schedule pick already happened at resolve time and
+				// yields one candidate; nested children keep their own
+				// strategy inside the attempt.
+				sel = routing.Selector{Order: routing.OrderSingle, Affinity: routing.AffinityOff}
 			case "fallback":
 				sel = pipeline.DefaultRoutingSelector()
 			case "balance":
@@ -1411,6 +935,9 @@ func (s *Server) forwardOpt(clientDialect dialect.Dialect, opt forwardOpt) http.
 			requested = opt.pathModel
 		}
 		meta := usageMetaOf(r, requested)
+		snapshotOnSuccess := func() {
+			s.recordExternalSessionSnapshot(ctx, r, meta, clientDialect, body, requested)
+		}
 		if !stream {
 			var events []ir.Event
 			var diags []ir.ConversionDiagnostic
@@ -1473,22 +1000,45 @@ func (s *Server) forwardOpt(clientDialect dialect.Dialect, opt forwardOpt) http.
 						}
 						if len(evs) > 0 || (plan != nil && plan.mintedResponseID != "") {
 							events = clientEvents
-							tokens = tokensOfEventsFor(evs, anthropicUsage(at.PluginID, at.PlatformKind, at.Dialect))
+							tokens = tokensOfEventsFor(evs, isAnthropicDialect(at.Dialect))
 						}
 						s.recordResponsesAttempt(ctx, plan, evs)
 						return nil
 					}
-					var aerr error
-					if len(t.Accounts) == 0 {
-						aerr = attempt(t)
-					} else {
-						aerr = s.runPlatformAccounts(ctx, t, attempt)
+					usageTarget := t
+					var runTarget func(pipeline.Target) error
+					runTarget = func(rt pipeline.Target) error {
+						if rt.Unavailable != nil {
+							usageTarget = rt
+							return rt.Unavailable
+						}
+						if len(rt.Nested) > 0 {
+							sessionKey, hasSession := s.Routing.SessionKeyOf(ctx, r.Header, body)
+							childSel, serr := s.selectorForStrategy(rt.NestedStrategy, rt.Label, sessionKey, hasSession)
+							if serr != nil {
+								return serr
+							}
+							_, serr = routing.Select(pipeline.TargetsToCandidates(rt.Nested), childSel, func(c routing.Candidate) (struct{}, error) {
+								child := c.Payload.(pipeline.Target)
+								if err := runTarget(child); err != nil {
+									return struct{}{}, err
+								}
+								return struct{}{}, nil
+							})
+							return serr
+						}
+						usageTarget = rt
+						if len(rt.Accounts) == 0 {
+							return attempt(rt)
+						}
+						return s.runPlatformAccounts(ctx, rt, attempt)
 					}
+					aerr := runTarget(t)
 					if aerr != nil {
-						s.recordAttempt(ctx, meta, t, aStart, usageStatusOf(aerr), aerr, tokens)
+						s.recordAttempt(ctx, meta, usageTarget, aStart, usageStatusOf(aerr), aerr, tokens)
 						return struct{}{}, aerr
 					}
-					s.recordAttempt(ctx, meta, t, aStart, 200, nil, tokens)
+					s.recordAttempt(ctx, meta, usageTarget, aStart, 200, nil, tokens)
 					return struct{}{}, nil
 				})
 				noteOutcome(lastPlatform, ferr)
@@ -1536,13 +1086,14 @@ func (s *Server) forwardOpt(clientDialect dialect.Dialect, opt forwardOpt) http.
 				writeErr(w, http.StatusBadGateway, "api_error", "encode response: "+err.Error())
 				return
 			}
+			snapshotOnSuccess()
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write(out)
 			return
 		}
 
-		s.forwardStream(w, r, clientDialect, body, up, pipe, ctx, cands, hasRouting, sel, meta)
+		s.forwardStream(w, r, clientDialect, body, up, pipe, ctx, cands, hasRouting, sel, meta, snapshotOnSuccess)
 	}
 }
 
@@ -1550,7 +1101,7 @@ func (s *Server) forwardOpt(clientDialect dialect.Dialect, opt forwardOpt) http.
 // is configured, cands/hasRouting carry the pre-resolved catalog
 // candidates (unknown-model errors are rejected before this call).
 // When routing is not configured, the static env upstream is used.
-func (s *Server) forwardStream(w http.ResponseWriter, r *http.Request, clientDialect dialect.Dialect, body []byte, up pipeline.Upstream, pipe *pipeline.Pipe, ctx context.Context, cands []routing.Candidate, hasRouting bool, sel routing.Selector, meta usageMeta) {
+func (s *Server) forwardStream(w http.ResponseWriter, r *http.Request, clientDialect dialect.Dialect, body []byte, up pipeline.Upstream, pipe *pipeline.Pipe, ctx context.Context, cands []routing.Candidate, hasRouting bool, sel routing.Selector, meta usageMeta, onSuccess func()) {
 	log := s.logger()
 	events := make(chan ir.Event, 16)
 	errCh := make(chan error, 1)
@@ -1577,7 +1128,7 @@ func (s *Server) forwardStream(w http.ResponseWriter, r *http.Request, clientDia
 					} else if at.Group != "" {
 						lastPlatform = at.Group
 					}
-					tokens = tokenTotals{anthropic: anthropicUsage(at.PluginID, at.PlatformKind, at.Dialect)}
+					tokens = tokenTotals{anthropic: isAnthropicDialect(at.Dialect)}
 					upAt := at.Upstream(up)
 					plan, planErr := s.responsesAttemptPlan(ctx, clientDialect, body, at, upAt)
 					if planErr != nil {
@@ -1660,17 +1211,40 @@ func (s *Server) forwardStream(w http.ResponseWriter, r *http.Request, clientDia
 					}
 					return nil
 				}
-				var aerr error
-				if len(t.Accounts) == 0 {
-					aerr = attempt(t)
-				} else {
-					aerr = s.runPlatformAccounts(ctx, t, attempt)
+				usageTarget := t
+				var runTarget func(pipeline.Target) error
+				runTarget = func(rt pipeline.Target) error {
+					if rt.Unavailable != nil {
+						usageTarget = rt
+						return rt.Unavailable
+					}
+					if len(rt.Nested) > 0 {
+						sessionKey, hasSession := s.Routing.SessionKeyOf(ctx, r.Header, body)
+						childSel, serr := s.selectorForStrategy(rt.NestedStrategy, rt.Label, sessionKey, hasSession)
+						if serr != nil {
+							return serr
+						}
+						_, serr = routing.Select(pipeline.TargetsToCandidates(rt.Nested), childSel, func(c routing.Candidate) (struct{}, error) {
+							child := c.Payload.(pipeline.Target)
+							if err := runTarget(child); err != nil {
+								return struct{}{}, err
+							}
+							return struct{}{}, nil
+						})
+						return serr
+					}
+					usageTarget = rt
+					if len(rt.Accounts) == 0 {
+						return attempt(rt)
+					}
+					return s.runPlatformAccounts(ctx, rt, attempt)
 				}
+				aerr := runTarget(t)
 				if aerr != nil {
-					s.recordAttempt(ctx, meta, t, aStart, usageStatusOf(aerr), aerr, tokens)
+					s.recordAttempt(ctx, meta, usageTarget, aStart, usageStatusOf(aerr), aerr, tokens)
 					return struct{}{}, aerr
 				}
-				s.recordAttempt(ctx, meta, t, aStart, 200, nil, tokens)
+				s.recordAttempt(ctx, meta, usageTarget, aStart, 200, nil, tokens)
 				return struct{}{}, nil
 			})
 		} else {
@@ -1748,6 +1322,9 @@ func (s *Server) forwardStream(w http.ResponseWriter, r *http.Request, clientDia
 			noteOutcome(lastPlatform, ferr)
 		} else {
 			noteOutcome(up.PlatformID, ferr)
+		}
+		if ferr == nil && onSuccess != nil {
+			onSuccess()
 		}
 		errCh <- ferr // buffered: never blocks even if the handler left early
 		close(events)

@@ -1,159 +1,45 @@
-// Package kinds is the single source of truth for platform kind registration
-// (TS lib/upstream/kind-registry.ts + lib/platform/platform-catalog.ts). It is
-// a leaf package: admin, pipeline and httpapi all read it without import cycles.
-//
-// TS platform modules register exactly seven kinds:
-//   - compatible/open-platform dialect kinds: openai, anthropic, responses
-//     (each declares openPlatform: true — lib/kinds/compatible-platform.ts);
-//   - simulated-client kinds: minimax, qoder, workbuddy, zcode.
-//
-// Go legacy carries two more families that TS kindOf does NOT recognise:
-//   - gemini: a Go wire dialect kept for Go-side platform rows;
-//   - legacy vendor/platform-plugin kinds (sensenova, intern-ai, tokenrhythm,
-//     qiniu, xinghuo): in TS these are platform plugins running on the openai
-//     kind, but existing Go rows may still store the vendor word as kind.
-//
-// TS kindOf(kind) is an exact registry lookup (REGISTRY.get(kind); no
-// trimming/lowercasing and the empty string is null). IsRegistered mirrors
-// that strict lookup. Go callers that must keep accepting existing Go platform
-// rows (including legacy gemini/vendor kinds and the empty kind defaulting to
-// openai for dialect purposes) use IsKnown instead.
+// Package kinds is the platform kind taxonomy after the
+// kind/protocol decoupling: a platform kind names who backs the row
+// (the open "api" kind or a plugin manifest entry kind), never a wire
+// protocol. Protocols (responses/messages/chat/gemini) live on the
+// platform row's bases and default_protocol, resolved through
+// store.ResolvePlatformProtocol; this package deliberately carries no
+// protocol mapping any more.
 package kinds
 
 import "strings"
 
-const (
-	OpenAI    = "openai"
-	Anthropic = "anthropic"
-	Responses = "responses"
-	Gemini    = "gemini"
-)
+// OpenPlatformKind is the kind word of every API open platform row.
+const OpenPlatformKind = "api"
 
-// registeredKinds is the TS REGISTRY key set (exact spelling).
-var registeredKinds = map[string]bool{
-	OpenAI:      true,
-	Anthropic:   true,
-	Responses:   true,
-	"minimax":   true,
-	"qoder":     true,
-	"workbuddy": true,
-	"zcode":     true,
+// OpenPlatformLabel is the panel label of the open api kind.
+const OpenPlatformLabel = "API 开放平台"
+
+// normalize folds a kind word to its stored form.
+func normalize(kind string) string {
+	return strings.ToLower(strings.TrimSpace(kind))
 }
 
-// dialectKinds are the TS compatible-platform dialect kinds (openPlatform).
-var dialectKinds = map[string]bool{
-	OpenAI:    true,
-	Anthropic: true,
-	Responses: true,
-}
-
-// legacyVendorKinds are Go-legacy platform plugin kinds that TS stores as
-// kind "openai" platform plugins (kept accepted through IsKnown only).
-var legacyVendorKinds = map[string]bool{
-	"sensenova":   true,
-	"intern-ai":   true,
-	"tokenrhythm": true,
-	"qiniu":       true,
-	"xinghuo":     true,
-}
-
-// labels mirrors TS kind.label (the usage_event.client name).
-var labels = map[string]string{
-	OpenAI:      "开放平台（OpenAI 兼容）",
-	Anthropic:   "Anthropic 兼容",
-	Responses:   "Responses 兼容",
-	"minimax":   "MiniMax Code",
-	"qoder":     "Qoder",
-	"workbuddy": "WorkBuddy",
-	"zcode":     "ZCode",
-}
-
-// Canonical normalises a stored kind for Go's legacy defaults: lower-cased,
-// trimmed, and an empty value falls back to openai. This is NOT TS kindOf
-// semantics; strict registry lookups use IsRegistered/Label/IsOpenPlatform.
-func Canonical(kind string) string {
-	k := strings.ToLower(strings.TrimSpace(kind))
-	if k == "" {
-		return OpenAI
-	}
-	return k
-}
-
-// IsRegistered mirrors TS kindOf(kind) != null: exact lookup over the seven
-// kinds TS platform modules register. No trimming/lowercasing; empty is null.
-func IsRegistered(kind string) bool {
-	return registeredKinds[kind]
-}
-
-// Label mirrors TS kindOf(kind)?.label. ok=false for anything TS kindOf would
-// not find (callers fall back to the platform/group id, TS route.platform).
-func Label(kind string) (string, bool) {
-	l, ok := labels[kind]
-	return l, ok
-}
-
-// IsKnown is the Go platform-row compatibility acceptance: it accepts the TS
-// registered seven plus Go legacy gemini and legacy vendor kinds, and treats
-// the empty kind as openai (Go's historical default for stored rows). New
-// code modelling TS kindOf should use IsRegistered; callers judging existing
-// Go platform rows use IsKnown so legacy rows keep serving.
-func IsKnown(kind string) bool {
-	k := Canonical(kind)
-	return registeredKinds[k] || k == Gemini || legacyVendorKinds[k]
-}
-
-// IsDialect reports whether kind (after Canonical/Go default) maps to one of
-// the wire dialect kinds, including the Go-legacy gemini dialect.
-func IsDialect(kind string) bool {
-	k := Canonical(kind)
-	return dialectKinds[k] || k == Gemini
-}
-
-// IsOpenPlatform mirrors TS ProviderKind.openPlatform: true for the three
-// compatible-platform dialect kinds (openai/anthropic/responses). Exact TS
-// kindOf lookup semantics.
+// IsOpenPlatform reports whether kind is the open api platform kind.
 func IsOpenPlatform(kind string) bool {
-	return dialectKinds[kind]
+	return normalize(kind) == OpenPlatformKind
 }
 
-// IsLegacyVendor reports whether kind is a Go-legacy vendor/platform-plugin
-// kind that TS represents as an openai platform plugin.
-func IsLegacyVendor(kind string) bool {
-	return legacyVendorKinds[strings.ToLower(strings.TrimSpace(kind))]
+// IsKnown reports whether kind is a platform kind word at all: the api
+// kind or any plugin entry kind. The taxonomy is open (plugin kinds are
+// registered by manifests, not by a host table), so any non-empty word
+// counts — callers that need a concrete plugin entry exact-match it
+// against the loaded manifests instead.
+func IsKnown(kind string) bool {
+	return normalize(kind) != ""
 }
 
-// Dialect maps a dialect kind to its wire dialect name; non-dialect kinds
-// return "". The empty string maps to openai (Go legacy default).
-func Dialect(kind string) string {
-	k := Canonical(kind)
-	if dialectKinds[k] || k == Gemini {
-		return k
+// Label returns the panel label for a kind with a host-known label.
+// Only the api kind has one; plugin kinds take their label from the
+// manifest entry that registered them, so ok is false for them here.
+func Label(kind string) (string, bool) {
+	if IsOpenPlatform(kind) {
+		return OpenPlatformLabel, true
 	}
-	return ""
-}
-
-// DialectKinds returns the TS compatible-platform dialect kind names (stable
-// order). Gemini is a Go-legacy dialect and is not in the TS registry.
-func DialectKinds() []string {
-	return []string{Anthropic, OpenAI, Responses}
-}
-
-// OpenPlatformKinds returns the TS openPlatform dialect kind names (stable order).
-func OpenPlatformKinds() []string {
-	return []string{Anthropic, OpenAI, Responses}
-}
-
-// LegacyKinds returns the Go-legacy kinds accepted by IsKnown but rejected by
-// TS kindOf/IsRegistered (stable order).
-func LegacyKinds() []string {
-	return []string{Gemini, "intern-ai", "qiniu", "sensenova", "tokenrhythm", "xinghuo"}
-}
-
-// All returns the seven TS-registered kind names (stable order: dialect,
-// simulated). It deliberately excludes Go legacy kinds.
-func All() []string {
-	out := make([]string, 0, 7)
-	out = append(out, DialectKinds()...)
-	out = append(out, "minimax", "qoder", "workbuddy", "zcode")
-	return out
+	return "", false
 }

@@ -48,8 +48,8 @@ enum UpstreamState {
 //
 // 一个平台下面可以有多个账号（`accounts`），账号才是 provider 表里的行。
 message Upstream {
-  reserved 23, 24, 26, 29, 30;
-  reserved "is_open_platform", "from_row";
+  reserved 9, 23, 24, 26, 29, 30;
+  reserved "region", "is_open_platform", "from_row";
   reserved "models_auto", "models_source", "models_from_upstream";
   // 平台的 id，也是路径里那一段。
   string id = 1;
@@ -71,8 +71,6 @@ message Upstream {
   UpstreamQuota quota = 7;
   // 上游的地址。
   string base_url = 8;
-  // 区域：cn / global。
-  string region = 9;
   // 这个平台名下的多个账号怎么选。策略在平台这一层：一个账号自己没法
   // 决定要不要退到另一个账号。
   ProviderPolicy policy = 13;
@@ -112,12 +110,8 @@ message Upstream {
   string quota_plugin_label = 33;
   // 插件要的那几段凭据：按顺序摆在推理 key 后面。
   repeated QuotaPluginField quota_plugin_fields = 34;
-  // 名下有几个账号此刻有可领的活动额度（ZCode 这类）。
-  // 0 = 没有，或者没问过 —— 面板据此不显示提醒；别把「不知道」写成「没有」。
-  int32 claimable_accounts = 35;
-  // 那几份可领额度的活动名（上游给的，比如「ZCODE WEEKEND BUILD」）。
-  // 多个账号可领时给优先级最高的那个的名字；没有可领就空串。
-  string claimable_label = 36;
+  reserved 35, 36;
+  reserved "claimable_accounts", "claimable_label";
 
   // 名下有开着的账号数。
   int32 enabled_accounts = 37;
@@ -152,6 +146,18 @@ message Upstream {
   // （地址、模型接口、注入头、模型目录、共性参数开关）面板不展示也不提交；
   // 这个判据不取决于插件是否提供 forward。
   bool plugin_registered = 47;
+  // 数据库 platform 表的自增主键。模板平台（无表行）为 0；更新平台时
+  // 用它定位行，与路由地址文本无关
+  int64 primary_id = 48;
+  // 平台配置的协议 base（协议 key -> URL），如 responses / messages
+  map<string, string> bases = 49;
+  // 默认协议，必须是 bases 的 key
+  string default_protocol = 50;
+  // 平台行级开关
+  bool platform_enabled = 51;
+  // 插件声明禁止手动刷新模型目录（manifest.platforms[].manualModelRefreshDisabled）；
+  // 面板据此不显示刷新按钮，宿主也拒绝手动 RefreshPlatformModels。
+  bool manual_refresh_disabled = 52;
 }
 
 // 一个平台插件的状态。插件是平台这一层的声明：登记了哪些能力、缺了哪些、
@@ -431,6 +437,118 @@ message SetConfigResponse {
   string message = 3;
 }
 
+// ── Web 搜索源 ──────────────────────────────────────────────────────────────
+
+// 已添加到网关的搜索源（web_tool_provider 表里的行），一行一个。
+// 模板目录里的 provider 不在表里就是「未添加」，只出现在添加弹窗里。
+// enabled / aggregate / order 描述这一行自身的状态；enabled=false 的行仍在列表里。
+message WebToolProviderConfigField {
+  string key = 1;
+  string label = 2;
+  // string / number / boolean
+  string type = 3;
+  bool secret = 4;
+  string fallback = 5;
+  string description = 6;
+}
+
+message WebToolProvider {
+  string id = 1;
+  string label = 2;
+  repeated string capabilities = 3;
+  bool enabled = 4;
+  bool aggregate = 5;
+  // 1-based，仅在 enabled=true 时非零；0 表示停用
+  int32 order = 6;
+  // 该搜索源自己的配置字段，值经 ListConfig / SetConfig 读写。
+  repeated WebToolProviderConfigField config_fields = 7;
+}
+
+// 一个可添加的搜索源模板（内置注册表 + 当前启用插件的 provider）。
+// 模板不是数据：只有 AddWebToolProvider 之后才会成为 web_tool_provider 里的一行。
+message WebToolProviderTemplate {
+  string id = 1;
+  string label = 2;
+  repeated string capabilities = 3;
+  repeated WebToolProviderConfigField config_fields = 4;
+}
+
+message ListWebToolProvidersRequest {}
+
+message ListWebToolProvidersResponse {
+  repeated WebToolProvider providers = 1;
+}
+
+message ListWebToolProviderTemplatesRequest {}
+
+message ListWebToolProviderTemplatesResponse {
+  repeated WebToolProviderTemplate templates = 1;
+}
+
+// 从模板目录添加一个搜索源：写入 enabled=true、aggregate=true、排在末尾。
+// 已添加的 id 再添加返回 WEB_TOOL_PROVIDER_ALREADY_ADDED。
+message AddWebToolProviderRequest {
+  string id = 1;
+}
+
+message AddWebToolProviderResponse {
+  bool ok = 1;
+  string message = 2;
+}
+
+// 从表里移除一个已添加的搜索源：行删掉，回到模板目录。未添加的 id
+// 返回 WEB_TOOL_PROVIDER_NOT_ADDED。
+message RemoveWebToolProviderRequest {
+  string id = 1;
+}
+
+message RemoveWebToolProviderResponse {
+  bool ok = 1;
+  string message = 2;
+}
+
+// enabled 与 aggregate 只改带上的那一格；只能改已添加的行，未添加返回
+// WEB_TOOL_PROVIDER_NOT_ADDED。
+// enabled=false 与 aggregate=true 同发时 disable 优先，aggregate 落 false
+message SetWebToolProviderStateRequest {
+  string id = 1;
+  optional bool enabled = 2;
+  optional bool aggregate = 3;
+}
+
+message SetWebToolProviderStateResponse {
+  bool ok = 1;
+  string message = 2;
+}
+
+message SetWebToolProviderOrderRequest {
+  repeated string ids = 1;
+}
+
+message SetWebToolProviderOrderResponse {
+  bool ok = 1;
+  string message = 2;
+}
+
+message TestWebToolProviderRequest {
+  string id = 1;
+  string query = 2;
+  int32 num_results = 3;
+}
+
+message TestWebToolProviderResponse {
+  bool ok = 1;
+  string message = 2;
+  // 与 web_search 同口径的文本结果；ok=false 时为空。
+  string result = 3;
+  // 这次调用的耗时（毫秒）。
+  int64 duration_ms = 4;
+  // 返回结果文本的字节数；ok=false 时为 0。
+  int64 content_bytes = 5;
+  // 搜索到的条目数；provider 没有返回结构化结果时不设置。
+  optional int32 item_count = 6;
+}
+
 // 网关前门的 API KEY：调用方在 Authorization: Bearer 或 x-api-key 里携带。
 // 设置页在「是否开启 API KEY 验证」下面填写/生成这一个 KEY。
 message GetGatewayAPIKeyRequest {}
@@ -438,6 +556,8 @@ message GetGatewayAPIKeyRequest {}
 message GetGatewayAPIKeyResponse {
   // 当前保存的 API KEY；空串表示还没配置。
   string api_key = 1;
+  // 是否已保存过网关 API KEY；API KEY 只存哈希后 api_key 恒为空串，面板据此显示已设置状态。
+  bool configured = 2;
 }
 
 message SetGatewayAPIKeyRequest {
@@ -733,6 +853,14 @@ message OpenPlatform {
   // 为什么需要它：有的上游拿某个会话头当缓存键（opencode-go 要
   // x-opencode-session），而客户端未必发 —— 那个头缺了上游直接拒。
   repeated HeaderTemplate headers = 10;
+  // 数据库 platform 表的自增主键（行定位）。0 = 无表行
+  int64 primary_id = 11;
+  // API 开放平台的协议 base：协议 key -> URL，至少一个
+  map<string, string> bases = 12;
+  // API 开放平台的默认协议，必须是 bases 的 key
+  string default_protocol = 13;
+  // 平台行级开关
+  bool enabled = 14;
 }
 
 // 一个要注入的请求头。name 必须是 RFC 7230 的 token；value 里 {session-id}
@@ -748,23 +876,28 @@ message HeaderTemplateList {
   repeated HeaderTemplate items = 1;
 }
 
+// 平台协议 base 的集合，带 presence 的包装：没给 = 别动，给了空 map = 清空。
+message PlatformBases {
+  map<string, string> items = 1;
+}
+
 // 加一个开放平台。先建空平台，再加账号 —— 这里不接 key、不接模型清单。
 message AddPlatformRequest {
   string id = 1;
   string label = 2;
-  // 方言类的平台必须给；插件注册的平台类忽略这一格（地址不由调用方提供）。
+  // 插件平台注册项的默认地址；API 开放平台用 bases
   string base_url = 3;
-  // 哪一类。两种取值都收：
-  //
-  //   方言（openai / anthropic，空串当 openai）：id 与地址都由调用方填。
-  //   插件注册的平台（minimax / qoder / workbuddy 等）：id 只能是插件清单
-  //   声明的平台 id，地址与区域按注册信息生成。
+  // 平台 kind：api（API 开放平台）或启用插件 platforms[] 声明的平台 kind
   string kind = 4;
   // 建平台时就带的注入头（见 HeaderTemplate）。空 = 不注入。
   repeated HeaderTemplate headers = 6;
   // 模型接口的完整 URL（整段替换，不拼接）。空串 = 走默认行为：base_url + /models。
   // 非空时必须是 http/https 绝对 URL。插件注册的平台类忽略这一格（同 base_url 口径）。
   string models_url = 7;
+  // API 开放平台必填：至少一个协议 base；key 为协议名（如 responses / messages）
+  map<string, string> bases = 8;
+  // API 开放平台必填：默认协议，必须是 bases 中的一个 key
+  string default_protocol = 9;
   reserved 5;
   reserved "quota_plugin";
 }
@@ -786,8 +919,10 @@ message AddPlatformResponse {
 message UpdatePlatformRequest {
   reserved 5, 6;
   reserved "models_auto", "models";
+  // Deprecated: 仅为 wire 兼容保留，服务端忽略。定位行用 primary_id，
+  // 改路由地址用 route_address
   string id = 1;
-  // 新的平台 id。没给或空串 = 不改。插件注册的平台 id 固定，不给改。
+  // Deprecated: 仅为 wire 兼容保留，服务端忽略。改名用 route_address
   optional string new_id = 10;
   string label = 2;
   // 没给 = 别动这一格；给了空串 = 清空（空串会被地址校验拦下：平台得有地址）。
@@ -807,6 +942,17 @@ message UpdatePlatformRequest {
   // 平台方言（适配器类型）。没给 = 不动；给了空串或非法值 = 拒绝。
   // 插件注册的平台不可改（PLATFORM_KIND_FIXED）。
   optional string kind = 11;
+  // 行定位主键（必填）：platform 表自增 id。0 或查不到 = 错误
+  int64 primary_id = 12;
+  // 新的路由地址。没给 = 不改；给了空串或非法值 = 拒绝；与现值相同按不改
+  // 处理。插件注册的平台不可改（PLATFORM_ID_FIXED）
+  optional string route_address = 13;
+  // API 开放平台：改协议 base 集合。没给 = 别动；给了要满足至少一个 base 且不删被引用的 base
+  PlatformBases bases = 14;
+  // API 开放平台：改默认协议。没给 = 别动；必须是 bases 中的 key
+  optional string default_protocol = 15;
+  // 平台行级开关
+  optional bool enabled = 16;
 }
 
 message UpdatePlatformResponse {
@@ -825,6 +971,98 @@ message DeletePlatformResponse {
   reserved 1, 2;
   reserved "ok", "message";
 }
+
+// One MCP upstream target (design §5.1)
+message McpServer {
+  string id = 1;
+  string label = 2;
+  string url = 3;
+  // api_key or oauth
+  string auth_mode = 4;
+  int64 timeout_ms = 5;
+  int64 max_response_bytes = 6;
+  bool enabled = 7;
+  repeated HeaderTemplate headers = 8;
+  bool builtin = 9;
+  repeated string plugin_ids = 10;
+  int64 created_at = 11;
+  int64 updated_at = 12;
+  // Gateway-local path clients call: /mcp/{id}
+  string endpoint = 13;
+  UpstreamState state = 14;
+  // Built-in OAuth client profile (default, opencode or claude-code) driving client_name and the redirect URI during dynamic registration; persisted non-empty
+  string oauth_client_profile = 15;
+  // 数据库 mcp_server 表的自增主键（行定位）。id 是路由地址（/mcp/{id}），
+  // 改名用 UpdateMcpServer.route_address，主键不变。
+  int64 primary_id = 16;
+}
+
+message ListMcpServersRequest {}
+
+message ListMcpServersResponse {
+  repeated McpServer servers = 1;
+}
+
+
+// AddMcpServer failures use InvalidArgument + MCP_SERVER_ID_INVALID and
+// AlreadyExists + MCP_SERVER_ALREADY_EXISTS
+message AddMcpServerRequest {
+  string id = 1;
+  string label = 2;
+  string url = 3;
+  // empty defaults to api_key
+  string auth_mode = 4;
+  // 0 uses the product default
+  int64 timeout_ms = 5;
+  // 0 uses the product default
+  int64 max_response_bytes = 6;
+  // absent uses true
+  optional bool enabled = 7;
+  repeated HeaderTemplate headers = 8;
+  repeated string plugin_ids = 9;
+  // Built-in OAuth client profile for dynamic client registration; empty is normalized to default
+  string oauth_client_profile = 10;
+}
+
+message AddMcpServerResponse {
+  McpServer server = 1;
+}
+
+// UpdateMcpServer 改一个 MCP 服务器的可编辑字段并可用 route_address 改路由地址。
+// Missing row returns NotFound + MCP_SERVER_NOT_FOUND.
+message UpdateMcpServerRequest {
+  // Deprecated: 仅为 wire 兼容保留，服务端忽略。定位行用 primary_id，
+  // 改路由地址用 route_address。
+  string id = 1;
+  string label = 2;
+  string url = 3;
+  string auth_mode = 4;
+  int64 timeout_ms = 5;
+  int64 max_response_bytes = 6;
+  // absent leaves the current enabled flag untouched
+  optional bool enabled = 7;
+  // Deprecated: 仅为 wire 兼容保留，服务端忽略。改名用 route_address。
+  optional string new_id = 8;
+  // Built-in OAuth client profile for dynamic client registration; absent keeps the current profile, explicit empty resets it to default
+  optional string oauth_client_profile = 9;
+  // 行定位主键（必填）：mcp_server 表自增 id。0 或查不到 = 错误。
+  int64 primary_id = 10;
+  // 新的路由地址（服务器 id）。没给 = 不改；给了空串或非法值 = 拒绝；
+  // 与现值相同按不改处理。
+  optional string route_address = 11;
+}
+
+message UpdateMcpServerResponse {
+  McpServer server = 1;
+}
+
+// DeleteMcpServer removes every trace but usage history.
+// Missing id returns NotFound + MCP_SERVER_NOT_FOUND.
+message DeleteMcpServerRequest {
+  string id = 1;
+}
+
+message DeleteMcpServerResponse {}
 
 // 现在去问一次上游的模型目录。拉不到不是错误：ok=false 且保留原来那份。
 message RefreshPlatformModelsRequest {
@@ -875,8 +1113,23 @@ enum PluginCapability {
   PLUGIN_CAPABILITY_MODELS = 5;
   // 导出 benefits。
   PLUGIN_CAPABILITY_BENEFITS = 6;
+  reserved 7;
+  reserved "PLUGIN_CAPABILITY_MCP_AUTH";
+  // 导出任意 mcpTransform* 钩子（MCP 变换插件，清单另带 mcpTransform 描述）。
+  PLUGIN_CAPABILITY_MCP_TRANSFORM = 8;
+  // 导出 webSearch.search（Web 搜索供应商插件，清单另带 webSearch/configFields/auth 描述）。
+  PLUGIN_CAPABILITY_WEB_SEARCH = 9;
+  // 导出 actions 对象（插件自定义动作，面板经 InvokePluginAction 调用）。
+  PLUGIN_CAPABILITY_ACTIONS = 10;
 }
 
+// 插件声明的一个自定义动作（manifest.actions 的一项）。
+message PluginAction {
+  // 动作 id：插件内唯一，点分路径的最后一段（如 claimStatus）。
+  string id = 1;
+  // 给人看的标签。空就是用 id 顶上。
+  string label = 2;
+}
 // 一个已登记插件（off 也清单可见、能力可读）。
 message Plugin {
   // 插件 id（manifest.id）。
@@ -893,6 +1146,12 @@ message Plugin {
   // 这个插件的签到开关（只在带 BENEFITS 能力的插件上有意义）。
   // 服务端按 PLUGIN_CHECKIN:<pluginID> 配置行现算，缺省为 true。
   bool checkin_enabled = 7;
+  // 内置插件（随网关发行，不可停用或删除）。
+  bool builtin = 8;
+  // 插件声明的自定义动作（manifest.actions）；无动作面为空。
+  repeated PluginAction actions = 9;
+  // 插件来源：dir:<name> 或 github/<owner>/<repo>[/<subpath>][@<ref>]。
+  string source = 10;
 }
 
 // 一个用到某个插件的平台行。
@@ -915,6 +1174,29 @@ message SetPluginStateResponse {
   bool ok = 1;
   string message = 2;
   Plugin plugin = 3;
+}
+
+message InstallPluginFromGitRequest {
+  // 前端输入的 GitHub URL 或 github/... 简写。
+  string url = 1;
+}
+
+message InstallPluginFromGitResponse {
+  bool ok = 1;
+  string message = 2;
+  Plugin plugin = 3;
+}
+
+message UpdatePluginFromGitRequest {
+  string plugin_id = 1;
+}
+
+message UpdatePluginFromGitResponse {
+  bool ok = 1;
+  string message = 2;
+  Plugin plugin = 3;
+  string revision = 4;
+  bool changed = 5;
 }
 
 message SetPluginCheckinEnabledRequest {
@@ -940,15 +1222,10 @@ message PlatformKind {
   string label = 2;
   // 建平台时给这个地址占位；用户可以改。
   string default_base_url = 3;
-  // 这一条是「方言」还是「插件注册的平台」。
-  // dialect = 用户自建的平台（选的是报文格式）；plugin = 插件清单注册的平台。
+  // open = API 开放平台；plugin = 插件 manifest platforms[] 注册的平台
   string category = 5;
-  // 插件注册平台建出来的 id（方言类为空串：id 由用户填）。
-  string preset_id = 6;
-  // 插件注册平台的区域（cn / global / 空串）。方言类为空串。
-  string region = 7;
-  reserved 8;
-  reserved "default_quota_plugin";
+  reserved 6, 7, 8;
+  reserved "preset_id", "region", "default_quota_plugin";
 }
 
 message ListPlatformKindsRequest {}
@@ -1013,6 +1290,8 @@ message GetUsageSummaryResponse {
   repeated UsageBucket by_agent_name = 8;
   // 按「父会话 + agent 名」分组。agent 名跨项目可能重名，父会话是项目内的。
   repeated UsageBucket by_subagent = 9;
+  // 按主路由模型分组：客户端请求的模型 id（主路由 alias）。
+  repeated UsageBucket by_primary_route = 10;
 }
 
 message UsageBucket {
@@ -1055,6 +1334,10 @@ message UsageEvent {
   string parent_session_id = 15;
   // 子代理的 agent 名（be-match、reviewer……）。不是子代理就是空的。
   string agent_name = 16;
+  // 当前解析出来的会话名（session_name 表优先，其次事件快照，最后空）。
+  string session_name = 17;
+  // 父会话当前解析出来的会话名。
+  string parent_session_name = 18;
 }
 
 message ListUsageEventsResponse {
@@ -1142,7 +1425,7 @@ message PublishedModel {
   bool published = 4;
   // 没公布的原因。公布了就是 UNSPECIFIED。
   optional UnpublishedReason unpublished_reason = 13;
-  // single / fallback / balance。balance 下 weight 是份额：会话按
+  // single / fallback / balance / schedule（按本地时间轮换：见 schedule_rules）。balance 下 weight 是份额：会话按
   // 加权一致性哈希（weighted rendezvous）分摊到各目标，weight 越大分到的
   // 会话越多；single/fallback 下 weight 是优先级，越大越先试。
   string strategy = 5;
@@ -1162,6 +1445,13 @@ message PublishedModel {
   // 这里 —— 两个是不同的东西，不能混：把现算的值写回库里，就把「继承」
   // 变成了写死的数字。
   ModelMetadata effective = 14;
+  // schedule 策略的时间规则（仅 strategy="schedule" 时有意义）：按顺序
+  // 第一个命中当前本地时间的规则决定目标，都不命中走 schedule_fallback。
+  // 不配 rules 时 schedule 策略不生效，保存会被拒绝（见服务端校验）。
+  repeated ScheduleRule schedule_rules = 15;
+  // schedule 策略的兜底目标：没有任何规则命中当前时间时用它。
+  // strategy="schedule" 时必填。
+  PublishedTarget schedule_fallback = 16;
 }
 
 // 继承之后的元数据。只读。
@@ -1210,6 +1500,26 @@ message PublishedTarget {
   TargetBlocker blocker = 11;
   // 机器词，只有冷却/额度这类才有：refused / rate-limit / quota。空串 = 没有。
   string blocker_reason = 12;
+  // 嵌套目标：指向另一个已发布模型（主路由）的 id。非空时这条目标不直连
+  // 平台：group_name 与 upstream_model 必须空，解析时递归展开子模型的目标，
+  // 遵守父策略与子策略的顺序与降级。空 = 直连 group_name/upstream_model。
+  string target_model = 13;
+}
+
+// 一条时间轮换规则（schedule 策略）：当前本地时间命中时段且星期匹配时，
+// 这条规则的目标被选中（多条按顺序，第一个命中赢）。
+message ScheduleRule {
+  // 生效星期：0=周日 … 6=周六（Go time.Weekday 数值）。空 = 每天。
+  // 跨午夜时段在午夜之后的部分归前一天（按开始那天的星期判）。
+  repeated int32 weekdays = 1;
+  // 生效起始时刻（本地时间 HH:MM，含端点）：00:00–23:59。
+  string start = 2;
+  // 生效结束时刻（本地时间 HH:MM，不含端点）。start > end 表示跨午夜；
+  // start == end 不允许（保存时拒绝）。
+  string end = 3;
+  // 命中时调用的目标：直连平台（group_name+upstream_model）或嵌套模型
+  // （target_model），二选一。
+  PublishedTarget target = 4;
 }
 
 message ListPublishedModelsRequest {}
@@ -1389,6 +1699,8 @@ message ModelOverride {
   optional double billing_multiplier = 15;
   // 缓存维持单价（每百万 token），与上面几格可以同时填写。
   optional double billing_cache_retention_per_million = 16;
+  // 这个模型强制走哪个协议（bases 的 key）；空/没给 = 跟随平台默认协议
+  optional string protocol = 17;
 }
 
 // 看某个平台当前「人写的」那部分：哪些模型是人工加的、各自写了哪些字段。
@@ -1467,6 +1779,8 @@ message LoginSession {
   CredentialStatus credential = 10;
   // 账号密码型上游的账号名。
   string username = 11;
+  // 密码登录方式不支持「记住密码」时为 true（厂商在 loginFlow.begin 里声明）。
+  bool password_remember_disabled = 12;
 }
 
 message BeginLoginRequest {
@@ -1557,96 +1871,22 @@ message ImportLoginTokenResponse {
   Credential credential = 3;
 }
 
-// ── ZCode 的活动额度：面板点一次「领取」 ───────────────────────────────────
+// ── 通用插件动作：面板按 plugin_id 调用插件 actions 里的一个动作 ──────────
 
-// 领取的结论。
-//
-// 六种，缺一不可（合成一个 bool 就分不出「没领成」与「领过了」）：
-enum ZcodeClaimOutcome {
-  // 零值：还没问 / 结论未知。
-  ZCODE_CLAIM_OUTCOME_UNKNOWN = 0;
-  // 领到了：上游说 code 0 且给了计划。
-  ZCODE_CLAIM_OUTCOME_CLAIMED = 1;
-  // 已经领过了 / 上游说不能再领（终态码那一组：1001–1005）。
-  ZCODE_CLAIM_OUTCOME_ALREADY = 2;
-  // 上游把验证码判成无效（业务码 3007）：浏览器跑出来的那一张不被认。
-  ZCODE_CLAIM_OUTCOME_CAPTCHA_REJECTED = 3;
-  // 此刻没有这个可领的投放：plan_id 不在上游当前的投放里，
-  // 一个领取请求都不发。
-  ZCODE_CLAIM_OUTCOME_NO_OFFER = 4;
-  // 问到了但没领成：网络、上游 5xx、其它业务码、凭据被拒。
-  ZCODE_CLAIM_OUTCOME_FAILED = 5;
+message InvokePluginActionRequest {
+  // 插件 id（manifest.id）。
+  string plugin_id = 1;
+  // 账号 id（provider 表里的那一行）。动作在该账号的凭据上下文里执行。
+  string account_id = 2;
+  // 动作 id（manifest.actions 里声明的那个，如 claimStatus）。
+  string action = 3;
+  // 入参 JSON 对象原文。宿主校验后原样交给插件动作。
+  string input_json = 4;
 }
 
-// 上游下发的验证码配置（面板拿它初始化阿里云验证码 SDK）。
-message ZcodeCaptchaConfig {
-  // 上游有没有下发 captcha 这一段。
-  bool present = 1;
-  // 上游说这次要不要验证码。
-  bool enabled = 2;
-  // 场景 id（SDK 的 SceneId）。
-  string scene_id = 3;
-  // 前缀（SDK 的 prefix）。
-  string prefix = 4;
-  // 地域（SDK 的 region）。上游没给就是空串。
-  string region = 5;
-}
-
-// 此刻可领的一个投放（marketing/touch 里带 claim_zcode_plan 按钮的那些）。
-message ZcodeClaimOffer {
-  string campaign_id = 1;
-  string plan_id = 2;
-  // 展示名。上游没给就是空串。
-  string name = 3;
-  int32 priority = 4;
-  // 网关记得这个 campaign|plan 已经领成过（领过的不要再点一次）。
-  bool already_claimed = 5;
-}
-
-message GetZcodeClaimStatusRequest {
-  // 账号 id（provider 表里的那一行）。
-  string provider_id = 1;
-}
-
-message GetZcodeClaimStatusResponse {
-  bool ok = 1;
-  string message = 2;
-  // 上游的验证码配置（面板用它初始化 SDK）。
-  ZcodeCaptchaConfig captcha = 3;
-  // 此刻可领的投放。
-  repeated ZcodeClaimOffer offers = 4;
-  // 配置够不够跑一次无感校验：present && enabled && scene_id 非空。
-  // 面板据此决定要不要显示「领取」按钮（false 时不显示）。
-  bool captcha_available = 5;
-}
-
-message ClaimZcodePlanRequest {
-  // 账号 id（provider 表里的那一行）。
-  string provider_id = 1;
-  // 投放里的 plan_id。
-  string plan_id = 2;
-  // 投放里的 campaign_id（幂等与留痕用）。
-  string campaign_id = 3;
-  // 浏览器里跑出来的阿里云无感校验结果（一次性）。
-  string captcha_verify_param = 4;
-  // 阿里云验证码的地域。上游配置里有 region 时才带。
-  string captcha_region = 5;
-}
-
-message ClaimZcodePlanResponse {
-  bool ok = 1;
-  string message = 2;
-  ZcodeClaimOutcome outcome = 3;
-  // 上游的业务码，原样带回来（上游没给就是 0）。
-  int32 code = 4;
-  // 上游的原话（data.message），原样带回来。
-  string upstream_message = 5;
-  string plan_id = 6;
-  string campaign_id = 7;
-  // 领到的计划名（只有领到时才有）。
-  string plan_name = 8;
-  // 领到的计划什么时候开始算数（unix 毫秒；没有就是 0）。
-  int64 effective_at_ms = 9;
+message InvokePluginActionResponse {
+  // 动作返回的 JSON 原文。宿主只校验合法 JSON，不改形状。
+  string output_json = 1;
 }
 
 // ── 服务 ──────────────────────────────────────────────────────────────────
@@ -1675,6 +1915,13 @@ service AdminService {
 
   rpc ListConfig(ListConfigRequest) returns (ListConfigResponse);
   rpc SetConfig(SetConfigRequest) returns (SetConfigResponse);
+  rpc ListWebToolProviders(ListWebToolProvidersRequest) returns (ListWebToolProvidersResponse);
+  rpc ListWebToolProviderTemplates(ListWebToolProviderTemplatesRequest) returns (ListWebToolProviderTemplatesResponse);
+  rpc AddWebToolProvider(AddWebToolProviderRequest) returns (AddWebToolProviderResponse);
+  rpc RemoveWebToolProvider(RemoveWebToolProviderRequest) returns (RemoveWebToolProviderResponse);
+  rpc SetWebToolProviderState(SetWebToolProviderStateRequest) returns (SetWebToolProviderStateResponse);
+  rpc SetWebToolProviderOrder(SetWebToolProviderOrderRequest) returns (SetWebToolProviderOrderResponse);
+  rpc TestWebToolProvider(TestWebToolProviderRequest) returns (TestWebToolProviderResponse);
   rpc GetGatewayAPIKey(GetGatewayAPIKeyRequest) returns (GetGatewayAPIKeyResponse);
   rpc SetGatewayAPIKey(SetGatewayAPIKeyRequest) returns (SetGatewayAPIKeyResponse);
   rpc GenerateGatewayAPIKey(GenerateGatewayAPIKeyRequest) returns (GenerateGatewayAPIKeyResponse);
@@ -1699,9 +1946,15 @@ service AdminService {
   rpc AddPlatform(AddPlatformRequest) returns (AddPlatformResponse);
   rpc UpdatePlatform(UpdatePlatformRequest) returns (UpdatePlatformResponse);
   rpc DeletePlatform(DeletePlatformRequest) returns (DeletePlatformResponse);
+  rpc ListMcpServers(ListMcpServersRequest) returns (ListMcpServersResponse);
+  rpc AddMcpServer(AddMcpServerRequest) returns (AddMcpServerResponse);
+  rpc UpdateMcpServer(UpdateMcpServerRequest) returns (UpdateMcpServerResponse);
+  rpc DeleteMcpServer(DeleteMcpServerRequest) returns (DeleteMcpServerResponse);
   rpc RefreshPlatformModels(RefreshPlatformModelsRequest) returns (RefreshPlatformModelsResponse);
   rpc ListPlugins(ListPluginsRequest) returns (ListPluginsResponse);
   rpc SetPluginState(SetPluginStateRequest) returns (SetPluginStateResponse);
+  rpc InstallPluginFromGit(InstallPluginFromGitRequest) returns (InstallPluginFromGitResponse);
+  rpc UpdatePluginFromGit(UpdatePluginFromGitRequest) returns (UpdatePluginFromGitResponse);
   // 每个插件自己的签到开关（PLUGIN_CHECKIN:<pluginID> 配置行）。
   rpc SetPluginCheckinEnabled(SetPluginCheckinEnabledRequest) returns (SetPluginCheckinEnabledResponse);
   // 建平台时的「用哪一类适配器」下拉。
@@ -1734,9 +1987,6 @@ service AdminService {
   rpc ExchangeLoginCode(ExchangeLoginCodeRequest) returns (ExchangeLoginCodeResponse);
   rpc ImportLoginToken(ImportLoginTokenRequest) returns (ImportLoginTokenResponse);
 
-  // ZCode 的活动额度：面板点一次「领取」。
-  // 前端先问「此刻有什么可领、验证码配置是什么」，再在浏览器里跑一次无感
-  // 校验，把结果交给 ClaimZcodePlan。
-  rpc GetZcodeClaimStatus(GetZcodeClaimStatusRequest) returns (GetZcodeClaimStatusResponse);
-  rpc ClaimZcodePlan(ClaimZcodePlanRequest) returns (ClaimZcodePlanResponse);
+  // 通用插件动作：面板按 plugin_id + account_id 调用插件声明的 actions 之一。
+  rpc InvokePluginAction(InvokePluginActionRequest) returns (InvokePluginActionResponse);
 }

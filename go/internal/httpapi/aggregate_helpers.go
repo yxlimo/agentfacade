@@ -11,6 +11,26 @@ import (
 	"agentfacade/internal/routing"
 )
 
+// selectorForStrategy maps a (nested child's) root strategy onto the
+// routing selector its candidates run under. Schedule has already been
+// resolved to a single selected target at catalog time, so it runs as
+// single here; balance keeps the session-affinity rendezvous.
+func (s *Server) selectorForStrategy(strategy, label string, sessionKey string, hasSession bool) (routing.Selector, error) {
+	switch strategy {
+	case "single", "schedule":
+		return routing.Selector{Order: routing.OrderSingle, Affinity: routing.AffinityOff}, nil
+	case "fallback", "":
+		return pipeline.DefaultRoutingSelector(), nil
+	case "balance":
+		if !hasSession {
+			return routing.Selector{}, &pipeline.ModelError{Status: 400, Type: "invalid_request_error", Message: "model " + label + " requires a session id", Hint: balanceSessionHint()}
+		}
+		return routing.Selector{Order: routing.OrderBalance, Affinity: routing.AffinitySessionKey(sessionKey), Degrade: routing.RootDegradeAll}, nil
+	default:
+		return routing.Selector{}, &pipeline.ModelError{Status: 500, Type: "api_error", Message: "unknown selection strategy: " + strategy}
+	}
+}
+
 // writeModelError writes a classified ModelError in TS sendError shape
 // ({"error":{"type","message"},"hint":...}).
 func writeModelError(w http.ResponseWriter, me *pipeline.ModelError) {
@@ -39,33 +59,7 @@ func writeModelError(w http.ResponseWriter, me *pipeline.ModelError) {
 // (TS provider-selection + platform policy). Root strategy only chooses
 // targets; the account choice always lives here.
 func (s *Server) runPlatformAccounts(ctx context.Context, t pipeline.Target, attempt func(pipeline.Target) error) error {
-	policy, err := s.Routing.PlatformPolicyOf(ctx, t.Group)
-	if err != nil {
-		return err
-	}
-	var sel routing.Selector
-	switch policy {
-	case "single":
-		sel = routing.Selector{Order: routing.OrderSingle, Affinity: routing.AffinityOff}
-	case "fallback":
-		sel = routing.Selector{Order: routing.OrderFallback, Degrade: routing.PlatformAccountOnly, Affinity: routing.AffinityOff}
-	case "expiry_first":
-		sel = routing.Selector{Order: routing.OrderExpiry, Degrade: routing.PlatformNoBalanceOnly, Affinity: routing.AffinityOff, KeyProvider: s.Routing.ExpiryKeyOf, Pinned: s.Routing.ExpiryPinnedOf}
-	default:
-		return &pipeline.ModelError{Status: 500, Type: "api_error", Message: "unknown platform policy: " + policy}
-	}
-	accCands := pipeline.AccountCandidates(t.Accounts)
-	_, aerr := routing.Select(accCands, sel, func(ac routing.Candidate) (struct{}, error) {
-		at, _ := ac.Payload.(pipeline.Target)
-		if at.Label == "" {
-			at.Label = t.Label
-		}
-		if err := attempt(at); err != nil {
-			return struct{}{}, pipeline.TagFailure(err)
-		}
-		return struct{}{}, nil
-	})
-	return aerr
+	return pipeline.SelectPlatformAccounts(ctx, s.Routing, t, attempt)
 }
 
 // modelErrorOf extracts a *pipeline.ModelError from err, if any.

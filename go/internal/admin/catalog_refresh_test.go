@@ -10,6 +10,7 @@ package admin
 //      （不是 Bearer）且带 anthropic-version。
 
 import (
+	"connectrpc.com/connect"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	adminv1 "agentfacade/gen/agentfacade/admin/v1"
 	"agentfacade/internal/pipeline"
 	"agentfacade/internal/store"
 )
@@ -148,7 +150,7 @@ func TestCatalogAnthropicAuthHeaders(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "plat-anth", Label: "plat-anth", BaseURL: up.URL + "/v1", Models: emptyModelsJSON(),
+		RouteAddress: "plat-anth", Label: "plat-anth", BaseURL: up.URL + "/v1", Models: emptyModelsJSON(),
 		TraitsFromCommon: true, Kind: "anthropic", Headers: "[]",
 		CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
@@ -174,6 +176,34 @@ func TestCatalogAnthropicAuthHeaders(t *testing.T) {
 	}
 	if v, _ := gotVersion.Load().(string); v != "2023-06-01" {
 		t.Fatalf("应收到 anthropic-version=2023-06-01，实 %q", v)
+	}
+}
+
+// 刷新后的同轮 ListModels 必须保留上游报的档位：内存里的 traits 是 []string，
+// 不能直接喂给只认 JSON 解码形状（[]any）的 dialectCatalogModels。
+func TestCatalogRefreshPreservesEffortOptions(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"id":"m-effort","supports_reasoning":true,"supported_efforts":["low","medium","high"]}]}`))
+	}))
+	defer up.Close()
+
+	svc, st, _ := seedCatalogService(t)
+	seedPlatformWithKey(t, st, "plat-efforts", up.URL+"/v1", "")
+	resp := refreshModels(t, svc, "plat-efforts")
+	if !resp.GetOk() {
+		t.Fatalf("刷新应成功，message=%q", resp.GetMessage())
+	}
+	modelsResp, err := svc.ListModels(context.Background(), connect.NewRequest(&adminv1.ListModelsRequest{UpstreamId: "plat-efforts"}))
+	if err != nil {
+		t.Fatalf("ListModels: %v", err)
+	}
+	if len(modelsResp.Msg.GetModels()) != 1 {
+		t.Fatalf("ListModels = %+v, want 1 model", modelsResp.Msg.GetModels())
+	}
+	efforts := modelsResp.Msg.GetModels()[0].GetEffortOptions()
+	if len(efforts) != 3 || efforts[0] != "low" || efforts[1] != "medium" || efforts[2] != "high" {
+		t.Fatalf("effortOptions = %v, want [low medium high]", efforts)
 	}
 }
 

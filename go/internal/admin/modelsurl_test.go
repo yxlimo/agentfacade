@@ -62,7 +62,7 @@ func seedPlatformWithKey(t *testing.T, st *store.Store, id, baseURL, modelsURL s
 	ctx := context.Background()
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: id, Label: id, BaseURL: baseURL, Models: emptyModelsJSON(),
+		RouteAddress: id, Label: id, BaseURL: baseURL, Models: emptyModelsJSON(),
 		TraitsFromCommon: true, Kind: "openai", Headers: "[]",
 		CreatedAt: now, UpdatedAt: now, ModelsURL: modelsURL,
 	}); err != nil {
@@ -191,7 +191,8 @@ func TestUpdateModelsURLRoundTrip(t *testing.T) {
 
 	custom := srv.URL + "/custom/list"
 	if _, err := svc.UpdatePlatform(ctx, connect.NewRequest(&adminv1.UpdatePlatformRequest{
-		Id: "plat-rt", Label: "plat-rt", ModelsUrl: &custom,
+		PrimaryId: primaryIDOf(t, st, "plat-rt"),
+		Id:        "plat-rt", Label: "plat-rt", ModelsUrl: &custom,
 	})); err != nil {
 		t.Fatalf("UpdatePlatform(设 models_url): %v", err)
 	}
@@ -202,7 +203,8 @@ func TestUpdateModelsURLRoundTrip(t *testing.T) {
 	// 清空（给了空串）→ 回默认：ListUpstreams 空 + 刷新打 /v1/models。
 	empty := ""
 	if _, err := svc.UpdatePlatform(ctx, connect.NewRequest(&adminv1.UpdatePlatformRequest{
-		Id: "plat-rt", Label: "plat-rt", ModelsUrl: &empty,
+		PrimaryId: primaryIDOf(t, st, "plat-rt"),
+		Id:        "plat-rt", Label: "plat-rt", ModelsUrl: &empty,
 	})); err != nil {
 		t.Fatalf("UpdatePlatform(清 models_url): %v", err)
 	}
@@ -220,12 +222,14 @@ func TestUpdateModelsURLRoundTrip(t *testing.T) {
 
 	// 没给（nil）= 别动：先设回自定义，再不带 models_url 更新 label，应保留。
 	if _, err := svc.UpdatePlatform(ctx, connect.NewRequest(&adminv1.UpdatePlatformRequest{
-		Id: "plat-rt", Label: "plat-rt", ModelsUrl: &custom,
+		PrimaryId: primaryIDOf(t, st, "plat-rt"),
+		Id:        "plat-rt", Label: "plat-rt", ModelsUrl: &custom,
 	})); err != nil {
 		t.Fatalf("UpdatePlatform(再设): %v", err)
 	}
 	if _, err := svc.UpdatePlatform(ctx, connect.NewRequest(&adminv1.UpdatePlatformRequest{
-		Id: "plat-rt", Label: "renamed",
+		PrimaryId: primaryIDOf(t, st, "plat-rt"),
+		Id:        "plat-rt", Label: "renamed",
 	})); err != nil {
 		t.Fatalf("UpdatePlatform(不带 models_url): %v", err)
 	}
@@ -243,20 +247,21 @@ func TestModelsURLValidation(t *testing.T) {
 	for _, bad := range []string{"ftp://x/list", "/relative/path", "https://", "not a url"} {
 		v := bad
 		if _, err := svc.UpdatePlatform(ctx, connect.NewRequest(&adminv1.UpdatePlatformRequest{
-			Id: "plat-val", Label: "plat-val", ModelsUrl: &v,
+			PrimaryId: primaryIDOf(t, st, "plat-val"),
+			Id:        "plat-val", Label: "plat-val", ModelsUrl: &v,
 		})); err == nil {
 			t.Fatalf("非法 models_url %q 应被拒", bad)
 		}
 	}
 	if _, err := svc.AddPlatform(ctx, connect.NewRequest(&adminv1.AddPlatformRequest{
-		Id: "plat-bad", Label: "Bad", BaseUrl: "https://example.com/v1", Kind: "openai",
+		Id: "plat-bad", Label: "Bad", Kind: "api", Bases: map[string]string{"chat": "https://example.com/v1"}, DefaultProtocol: "chat",
 		ModelsUrl: "ftp://x/list",
 	})); err == nil {
 		t.Fatalf("AddPlatform 非法 models_url 应被拒")
 	}
 	// 合法整段 URL 建行成功且回读一致。
 	resp, err := svc.AddPlatform(ctx, connect.NewRequest(&adminv1.AddPlatformRequest{
-		Id: "plat-good", Label: "Good", BaseUrl: "https://example.com/v1", Kind: "openai",
+		Id: "plat-good", Label: "Good", Kind: "api", Bases: map[string]string{"chat": "https://example.com/v1"}, DefaultProtocol: "chat",
 		ModelsUrl: "https://example.com/catalog",
 	}))
 	if err != nil {
@@ -290,7 +295,8 @@ func TestSimulatedIgnoresModelsURL(t *testing.T) {
 	if row.ModelsURL != "" {
 		t.Fatalf("模拟端应忽略 models_url（恒空），实 %q", row.ModelsURL)
 	}
-	if row.BaseURL != "" {
-		t.Fatalf("模拟端 base_url 恒空（既有口径），实 %q", row.BaseURL)
+	// base_url defaults from the matched entry (overridable per row).
+	if row.BaseURL != "https://synth-fwd.example/v1" {
+		t.Fatalf("plugin row base_url 应默认取条目 defaultBaseUrl，实 %q", row.BaseURL)
 	}
 }

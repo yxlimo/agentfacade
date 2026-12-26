@@ -2,7 +2,7 @@
 
 本文说明如何为 `plugins/<id>/` 插件写端到端测试：用宿主提供的
 `agentfacade-plugin-test` 运行器在**真实 `pluginrt` / moejs 运行时**里执行插件，
-用插件自己的 Node 测试编排和断言，本地假上游接住真实 `host.http.fetch` /
+用插件自己的 Node 测试编排和断言，本地假上游接住真实 `fetch` /
 转发链路请求。
 
 插件契约（manifest、宿主原语、`loginFlow`/`quotaProbe` ctx 形状与额度视图）见
@@ -28,8 +28,10 @@ plugins/<id>/
 
 规则：
 
-- 插件测试只依赖测试 SDK `agentfacade-plugin-test-sdk`（`tools/plugin-test-sdk`
-  里的独立包，后续发布成 npm 包），不依赖宿主源码路径。
+- 插件测试只依赖测试 SDK 包 `agentfacade-plugin-test-sdk`：在插件 `package.json`
+  声明为 devDependency，并按包名 import；不写宿主源码相对路径。宿主仓库根是
+  pnpm workspace，只负责把 `tools/plugin-test-sdk` 本地链接进各插件；独立插件
+  仓库安装发布包即可。
 - **不要把插件源码 `import` 进 Node 测试**，也不要手写 host 桩对象。Node 里
   有 `setTimeout`、能随意 mock `host`，这会把宿主原语缺失（例如以前没有
   `host.sleep`）掩盖成“测试是绿的、真实宿主是红的”。
@@ -51,15 +53,15 @@ plugins/<id>/
 
 1. **临时数据目录**：进程用 `os.MkdirTemp` 建目录，`shutdown` 或 stdin EOF 时
    清理；绝不读写默认数据目录（如 `~/.agentfacade`）。
-2. **`AllowInternal`**：允许 `host.http.fetch` 访问回环/内网地址，让插件可以
+2. **`AllowInternal`**：允许 `fetch` 访问回环/内网地址，让插件可以
    真实打到自己起的 `127.0.0.1` 假上游；非本地主机仍受 manifest
    `allowedHosts` 约束。
 
-其余能力与生产一致：`host.now` / `host.sleep` / `host.http.fetch` /
+其余能力与生产一致：`host.now` / `host.sleep` / `fetch` /
 `host.store` / `host.config` / `host.log` / `host.crypto` / `host.uuid` /
 `host.stream.emit`，大小上限、调用时限、错误契约都不打折。
 
-`loginFlow.*` 钩子的 ctx 另带本次登录的 `loginId` 与 `ticket`：前者隔离同一账号的并发登录，后者是 `begin` 返回的 `state` 映射；e2e 模拟并发登录时在 `callMulti` 的 ctx 参数里传入这两项。
+`loginFlow.*` 钩子的登录态不在 `ctx` 上：`ticket` 是 `begin` 返回的 `state` 映射，e2e 模拟并发登录时在 `poll` 的 `input.ticket` 里传入；`loginId` 隔离同一账号的并发登录，`exchangeCode` 时放在 `input.loginId`。
 
 ### 2.1 构建与运行
 
@@ -142,14 +144,14 @@ test("loginFlow: begin -> 一次 poll pending（经过 host.sleep）-> 后续 ap
         assert.equal(begin.state, "pending");
 
         const ticket = { ...begin.ticket, pollIntervalMs: 20 };
-        const first = await session.callMulti(
+        const first = await session.call(
           "loginFlow.poll",
-          [null, { accountId: "acct-1" }, ticket],
+          { ticket },
           { accountId: "acct-1" },
         );
         assert.equal(first.state, "pending");
 
-        // 假上游真的收到了插件通过 host.http.fetch 发出的请求
+        // 假上游真的收到了插件通过 fetch 发出的请求
         assert.equal(upstream.requests.at(-1).url, "/oauth/device/token");
       },
     );
@@ -168,10 +170,10 @@ session 成员：
 | 成员 | 说明 |
 | --- | --- |
 | `plugin` | `{ id, state, err, path, manifest, capabilities }`；加载失败会 reject 并带明确原因。 |
-| `call(hook, args?, opts?)` | 单参数 hook；`opts.accountId` 走 `CallForAccount`。 |
-| `callMulti(hook, argsArray, opts?)` | 位置展开参数；数组里的 `null` 保留为 JS `null`。 |
+| `call(hook, input?, opts?)` | 钩子的 `input`；`opts.accountId`/`opts.platform` 绑定进 `ctx`。 |
+| `callHandle(ctx, call, opts?)` | 走 handle 契约的 `callHandle` RPC。 |
 | `callStream(req, body, opts?)` | 走生产 `Host.CallStream`，返回 `ir.Event[]`。 |
-| `storeGet(key, accountId?)` / `storeSet(key, value, accountId?)` | 内存 store 读写。 |
+| `storeAccountGet/Set/List/Delete(key?, value?, prefix?, accountId?)` / `storePluginGet/Set/List/Delete` / `storeSecretsGet/Set/Delete` | 内存 store 三命名空间读写，与插件内 `host.store.account/plugin/secrets` 同形。 |
 | `configGet(key)` / `configSet(key, value)` | 注入配置读写。 |
 | `clockSet(ms)` / `clockAdvance(ms)` | 控制注入时钟。 |
 | `logs()` | 宿主捕获日志条目（`level`、`msg`、`attrs`）。 |
@@ -200,7 +202,7 @@ const upstream = await startFakeUpstream(async (req) => ({
   - handler 抛异常时返回 500 JSON。
 - `await upstream.close()` 会关闭 server 和 keep-alive 连接，测试结束务必调用。
 
-插件通过 `host.http.fetch` 或转发链路真实请求 `upstream.url`；由于测试模式
+插件通过 `fetch` 或转发链路真实请求 `upstream.url`；由于测试模式
 打开了 `AllowInternal`，即使 manifest 的 `allowedHosts` 没有列出这个随机端口
 也能访问本地目标。不要用公网地址；所有假上游都用 `127.0.0.1`。
 
@@ -214,13 +216,10 @@ const upstream = await startFakeUpstream(async (req) => ({
 - 插件加载后修改配置，下一次 `host.config.get` 立即生效。
 
 ### 4.2 存储（store）
-
-- 内存实现（不落盘）；
-- `startPluginTest({ store: { [accountId]: { [key]: value } } })` 预置；
-- 插件里的 `host.store.get/set` 按当前 hook 绑定的 `accountId` 取作用域；
-  `call` / `callMulti` 的 `opts.accountId` 决定绑定哪个账号，不传为 `""`；
-- session 的 `storeGet(key, accountId?)` / `storeSet(key, value, accountId?)`
-  直接读写同一内存 store，缺失返回 `null`，JSON 值透明往返。
+- 内存实现（不落盘），与生产侧同构的三命名空间；
+- `startPluginTest({ store: { account: { [accountId]: { [key]: value } }, plugin: { [key]: value }, secrets: { [key]: value } } })` 预置；
+- 插件里的 `host.store.account.*` 按当前 hook 绑定的 `accountId` 取作用域（`call` 的 `opts.accountId` 决定绑定，不传为 `""`），`host.store.plugin.*` 按插件作用域，`host.store.secrets.*` 按 `key` 读凭据行，三者互不串扰；`account`/`plugin` 的 `set` 支持同步 updater 读-改-写；
+- session 的 `storeAccountGet/Set/List/Delete`、`storePluginGet/Set/List/Delete`、`storeSecretsGet/Set/Delete` 直接读写同一内存 store，缺失返回 `null`，JSON 值透明往返。
 
 ### 4.3 时钟（clock）
 
@@ -246,11 +245,12 @@ stdin/stdout 每行一个 JSON，stderr 给人看。
 
 | 方法 | params | result / 说明 |
 | --- | --- | --- |
-| `load` | `{dir, config?, store?, callTimeoutMs?, nowMs?}` | `{plugin:{id,state,err,path,manifest,capabilities}}`。`store` 形状 `{accountId: {key: value}}`。目录缺失返回 `ok:false`（`load_error`）；编译/加载失败如实返回 `state:"failed"` 与 `err`。 |
-| `call` | `{hook, accountId?, args?, multiArgs?, pluginId?}` | 原样 JSON。有 `multiArgs`（数组）走 `CallMulti` 并保留 `null`；否则有 `accountId` 走 `CallForAccount`；否则 `Call`。`args` 省略=不传参，显式 `null`=传 JS `null`。 |
+| `load` | `{dir, config?, store?, callTimeoutMs?, nowMs?}` | `{plugin:{id,state,err,path,manifest,capabilities}}`。`store` 形状 `{account?: {[accountId]: {key: value}}, plugin?: {key: value}, secrets?: {key: value}}`，与 `host.store.account/plugin/secrets` 三命名空间同形。目录缺失返回 `ok:false`（`load_error`）；编译/加载失败如实返回 `state:"failed"` 与 `err`。 |
+| `call` | `{hook, accountId?, input?, platform?, pluginId?}` | 原样 JSON。`input` 省略=不传参，显式 `null`=传 JS `null`；`accountId`/`platform` 绑定进钩子的 `ctx`。 |
 | `callStream` | `{req, body, accountId?, pluginId?}` | `{events:[...]}`（`ir.Event` 的 JSON）。`req` 是 JSON 值；若为 JSON 字符串则按 JSON 解析。`body` 是字符串，宿主按 SSE/逐行规则分帧，EOF 调 `onStreamEnd`。 |
-| `store.get` | `{accountId, key}` | 直接是 JSON 值，缺失 `null`。 |
-| `store.set` | `{accountId, key, value}` | 返回写入值。 |
+| `store.account.get` / `store.account.set` / `store.account.list` / `store.account.delete` | get/set/delete: `{accountId, key[, value]}`；list: `{accountId, prefix}` | get 直接是 JSON 值，缺失 `null`；set 返回写入值；list 返回排序后的 keys；delete 返回 bool。 |
+| `store.plugin.get` / `store.plugin.set` / `store.plugin.list` / `store.plugin.delete` | get/set/delete: `{key[, value]}`；list: `{prefix}` | 同上（插件级作用域）。 |
+| `store.secrets.get` / `store.secrets.set` / `store.secrets.delete` | get/delete: `{key}`；set: `{key, value, kind?}` | 同上（按 key 全局寻址，set 写入 null 即删除该行）。 |
 | `config.get` | `{key}` | 直接是 JSON 值，缺失 `null`。 |
 | `config.set` | `{key, value}` | 返回写入值。 |
 | `clock.set` | `{nowMs}` | `{nowMs}`。 |

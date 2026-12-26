@@ -35,7 +35,7 @@ func TestListUpstreamsFillsQuotaForPluginRegisteredPlatform(t *testing.T) {
 	}}, pluginrt.HostOptions{})
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "synth-quota-plat", Label: "Synth Plugin Platform",
+		RouteAddress: "synth-quota-plat", Label: "Synth Plugin Platform",
 		BaseURL: "https://synth-plugin.example", Kind: "synthquota",
 		Models: "[]", PluginIDs: []string{"synth-quota-plugin"},
 		CreatedAt: now, UpdatedAt: now,

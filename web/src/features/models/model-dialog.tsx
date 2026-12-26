@@ -5,6 +5,7 @@ import { create } from '@bufbuild/protobuf'
 import {
   PublishedModelSchema,
   PublishedTargetSchema,
+  ScheduleRuleSchema,
   type PublishedModel,
   type PublishedTarget,
 } from '@/gen/agentfacade/admin/v1/admin_pb'
@@ -33,7 +34,11 @@ import {
   splitLevels,
 } from '@/components/model-levels-field'
 import { ModelPicker } from '@/features/models/model-picker'
-import { GroupPicker } from '@/features/models/group-picker'
+import {
+  GroupPicker,
+  MAIN_ROUTER_GROUP_VALUE,
+} from '@/features/models/group-picker'
+import { usePublishedModels } from '@/features/models/api'
 import { describeIntField } from '@/lib/int-field'
 import {
   TriStateSelect,
@@ -78,22 +83,100 @@ type ModelDraft = {
    * 「按位次推导」，切回 single / fallback 时一律回到 null，balance 填的份额不跨
    * 策略留着。
    */
-  targets: {
-    /** 草稿内的行标识：排序的 FLIP 过渡靠它对号，不发给后端。 */
-    uid: string
-    groupName: string
-    upstreamModel: string
-    /** 手填的权重（balance 下是份额）；null = 按位次推导。 */
-    weight: number | null
-    /** 权重那格的原文：空、小数、负号都得能摆出来，才能提示是哪一种错。 */
-    weightText: string
-  }[]
+  targets: TargetDraftRow[]
+  /** schedule 策略的时间规则（按顺序，第一个命中生效）；非 schedule 时不用。 */
+  scheduleRules: ScheduleRuleDraft[]
+  /** schedule 策略的兜底目标：没有任何规则命中时用它（契约里是单个目标）。 */
+  scheduleFallback: TargetDraftCore
+}
+
+export type TargetKind = 'direct' | 'nested'
+
+/** 一个目标的核心字段：直连填平台组与上游模型，嵌套填 targetModel，二选一。 */
+export type TargetDraftCore = {
+  kind?: TargetKind
+  groupName: string
+  upstreamModel: string
+  targetModel?: string
+}
+
+type TargetDraftRow = TargetDraftCore & {
+  /** 草稿内的行标识：排序的 FLIP 过渡靠它对号，不发给后端。 */
+  uid: string
+  /** 手填的权重（balance 下是份额）；null = 按位次推导。 */
+  weight: number | null
+  /** 权重那格的原文：空、小数、负号都得能摆出来，才能提示是哪一种错。 */
+  weightText: string
+}
+
+export type ScheduleRuleDraft = {
+  uid: string
+  /** 0=周日 … 6=周六；空 = 每天。 */
+  weekdays: number[]
+  start: string
+  end: string
+  target: TargetDraftCore
+}
+
+function emptyTargetCore(): TargetDraftCore {
+  return { kind: 'direct', groupName: '', upstreamModel: '', targetModel: '' }
+}
+
+function emptyScheduleRule(): ScheduleRuleDraft {
+  return {
+    uid: newUid(),
+    weekdays: [],
+    start: '09:00',
+    end: '18:00',
+    target: emptyTargetCore(),
+  }
+}
+
+function targetToCore(target: PublishedTarget | undefined): TargetDraftCore {
+  if (!target) return emptyTargetCore()
+  if (target.targetModel.trim() !== '') {
+    return {
+      kind: 'nested',
+      groupName: '',
+      upstreamModel: '',
+      targetModel: target.targetModel,
+    }
+  }
+  return {
+    kind: 'direct',
+    groupName: target.groupName,
+    upstreamModel: target.upstreamModel,
+    targetModel: '',
+  }
+}
+
+function coreToPublished(core: TargetDraftCore, weight: number): PublishedTarget {
+  const base = {
+    ...create(PublishedTargetSchema),
+    weight,
+    enabled: true,
+    requests: 0n,
+    failed: 0n,
+  }
+  if (core.kind === 'nested') {
+    return {
+      ...base,
+      groupName: '',
+      upstreamModel: '',
+      targetModel: (core.targetModel ?? '').trim(),
+    }
+  }
+  return {
+    ...base,
+    groupName: core.groupName.trim(),
+    upstreamModel: core.upstreamModel.trim(),
+    targetModel: '',
+  }
 }
 
 function emptyTarget() {
   return {
-    groupName: '',
-    upstreamModel: '',
+    ...emptyTargetCore(),
     uid: newUid(),
     // 新行还没有权重：balance 下等位次定了面板自己填（切策略或这一行填全时），
     // single / fallback 下压根没有这一格。
@@ -133,6 +216,15 @@ export function resolvedWeight(
   }
   return targetWeight(index, filledCount)
 }
+const WEEKDAY_KEYS = [
+  'models.weekday0',
+  'models.weekday1',
+  'models.weekday2',
+  'models.weekday3',
+  'models.weekday4',
+  'models.weekday5',
+  'models.weekday6',
+] as const
 
 /**
  * balance 下权重那格填的原文哪里不对；没问题返回 null。
@@ -157,7 +249,8 @@ function parsedWeight(text: string): number | null {
 }
 
 /** 一行的目标填全了没有。 */
-function targetFilled(target: ModelDraft['targets'][number]): boolean {
+function targetFilled(target: TargetDraftCore): boolean {
+  if (target.kind === 'nested') return (target.targetModel ?? '').trim() !== ''
   return target.groupName.trim() !== '' && target.upstreamModel.trim() !== ''
 }
 
@@ -165,8 +258,11 @@ function targetFilled(target: ModelDraft['targets'][number]): boolean {
  * 判重按组合（平台, 上游模型），不按单个字段：
  * 同一个平台上挂两个不同的模型、或者同一个模型挂在两个平台上，都是正常的。
  */
-function targetKey(groupName: string, upstreamModel: string): string {
-  return `${groupName.trim()}\u0000${upstreamModel.trim()}`
+function targetKey(target: TargetDraftCore): string {
+  if (target.kind === 'nested') {
+    return `nested|${(target.targetModel ?? '').trim()}`
+  }
+  return `direct|${target.groupName.trim()}|${target.upstreamModel.trim()}`
 }
 
 /**
@@ -181,7 +277,7 @@ function duplicateTargets(targets: ModelDraft['targets']): Map<number, number> {
   const duplicated = new Map<number, number>()
   targets.forEach((target, index) => {
     if (!targetFilled(target)) return
-    const key = targetKey(target.groupName, target.upstreamModel)
+    const key = targetKey(target)
     const first = seen.get(key)
     if (first === undefined) {
       seen.set(key, index)
@@ -207,6 +303,8 @@ export function toDraft(model: PublishedModel | undefined): ModelDraft {
       toolCall: 'inherit',
       effortOptions: '',
       targets: [emptyTarget()],
+      scheduleRules: [emptyScheduleRule()],
+      scheduleFallback: emptyTargetCore(),
     }
   }
   return {
@@ -239,13 +337,25 @@ export function toDraft(model: PublishedModel | undefined): ModelDraft {
     targets: model.targets.map((target) => {
       const filledWeight = model.strategy === 'balance' ? target.weight : null
       return {
-        groupName: target.groupName,
-        upstreamModel: target.upstreamModel,
+        ...targetToCore(target),
         uid: newUid(),
         weight: filledWeight,
         weightText: filledWeight === null ? '' : String(filledWeight),
       }
     }),
+    scheduleRules:
+      (model.scheduleRules ?? []).length > 0
+        ? (model.scheduleRules ?? []).map((rule) => ({
+            uid: newUid(),
+            weekdays: [...rule.weekdays],
+            start: rule.start,
+            end: rule.end,
+            target: targetToCore(rule.target),
+          }))
+        : model.strategy === 'schedule'
+          ? [emptyScheduleRule()]
+          : [],
+    scheduleFallback: targetToCore(model.scheduleFallback),
   }
 }
 
@@ -283,21 +393,35 @@ export function fromDraft(draft: ModelDraft): PublishedModel {
       .filter(Boolean),
     // single / fallback 下位次即权重：按草稿里的先后填，第一个最大（只有一个目标时
     // 顺序没有意义，权重仍然是它自己那一个）。balance 下用草稿里填的份额。
-    targets: draft.targets
-      .filter(targetFilled)
-      .map((target, index, all): PublishedTarget => ({
-        ...create(PublishedTargetSchema),
-        groupName: target.groupName.trim(),
-        upstreamModel: target.upstreamModel.trim(),
-        weight: resolvedWeight(target, index, all.length, draft.strategy),
-        // 目标上没有开关了：想不去这个目标就把它删掉。后端还按这一列判
-        // 「这个目标参不参与选路」，所以一律写开。
-        enabled: true,
-        // requests / failed 是网关的计数，只读：保存时会被覆盖。
-        requests: 0n,
-        failed: 0n,
-      })),
-    updatedAt: 0n,
+    // schedule 只走时间规则与兜底：主目标永远不发。草稿里留着的旧主目标
+    // 只影响切回其他策略时的回显，不进这一单保存。
+    targets:
+      draft.strategy === 'schedule'
+        ? []
+        : draft.targets
+            .filter(targetFilled)
+            .map((target, index, all) =>
+              coreToPublished(
+                target,
+                resolvedWeight(target, index, all.length, draft.strategy)
+              )
+            ),
+    // 只有 schedule 策略才带时间规则与兜底：切回其他策略时不携带（后端只在
+    // strategy=schedule 时读这两格），保持 single / fallback / balance 的旧行为。
+    scheduleRules:
+      draft.strategy === 'schedule'
+        ? (draft.scheduleRules ?? []).map((rule) => ({
+            ...create(ScheduleRuleSchema),
+            weekdays: [...rule.weekdays].sort((a, b) => a - b),
+            start: rule.start.trim(),
+            end: rule.end.trim(),
+            target: coreToPublished(rule.target, 1),
+          }))
+        : [],
+    scheduleFallback:
+      draft.strategy === 'schedule'
+        ? coreToPublished(draft.scheduleFallback ?? emptyTargetCore(), 1)
+        : undefined,
   }
 }
 
@@ -375,6 +499,10 @@ export function ModelDialog({
       return {
         ...prev,
         strategy: value,
+        scheduleRules:
+          value === 'schedule' && prev.scheduleRules.length === 0
+            ? [emptyScheduleRule()]
+            : prev.scheduleRules,
         targets: prev.targets.map((target) => {
           if (value !== 'balance') {
             return { ...target, weight: null, weightText: '' }
@@ -410,6 +538,41 @@ export function ModelDialog({
       return { ...prev, targets }
     })
 
+  const patchRule = (index: number, part: Partial<ScheduleRuleDraft>) =>
+    setDraft((prev) => ({
+      ...prev,
+      scheduleRules: prev.scheduleRules.map((rule, i) =>
+        i === index ? { ...rule, ...part } : rule
+      ),
+    }))
+  const patchRuleTarget = (index: number, part: Partial<TargetDraftCore>) =>
+    setDraft((prev) => ({
+      ...prev,
+      scheduleRules: prev.scheduleRules.map((rule, i) =>
+        i === index ? { ...rule, target: { ...rule.target, ...part } } : rule
+      ),
+    }))
+  const toggleWeekday = (index: number, day: number) =>
+    setDraft((prev) => ({
+      ...prev,
+      scheduleRules: prev.scheduleRules.map((rule, i) => {
+        if (i !== index) return rule
+        const weekdays = rule.weekdays.includes(day)
+          ? rule.weekdays.filter((d) => d !== day)
+          : [...rule.weekdays, day].sort((a, b) => a - b)
+        return { ...rule, weekdays }
+      }),
+    }))
+  const moveRule = (from: number, to: number) =>
+    setDraft((prev) => {
+      if (from === to || to < 0 || to >= prev.scheduleRules.length) return prev
+      if (from < 0 || from >= prev.scheduleRules.length) return prev
+      const rules = [...prev.scheduleRules]
+      const [moved] = rules.splice(from, 1)
+      rules.splice(to, 0, moved)
+      return { ...prev, scheduleRules: rules }
+    })
+
   // 按填全了的目标数算，不是按行数：没填全的行会被过滤掉，拿行数算会
   // 放行一个「发出去是空 targets」的请求。
   const filledTargets = draft.targets.filter(targetFilled)
@@ -439,6 +602,26 @@ export function ModelDialog({
     })
   }
 
+
+  const isSchedule = draft.strategy === 'schedule'
+  const scheduleProblems = new Map<number, string>()
+  if (isSchedule) {
+    const hhmm = /^([01]\d|2[0-3]):[0-5]\d$/
+    draft.scheduleRules.forEach((rule, index) => {
+      let problem: string | null = null
+      if (!hhmm.test(rule.start.trim()) || !hhmm.test(rule.end.trim())) {
+        problem = t('models.scheduleTimeInvalid')
+      } else if (rule.start.trim() === rule.end.trim()) {
+        problem = t('models.scheduleTimeEqual')
+      } else if (!targetFilled(rule.target)) {
+        problem = t('models.scheduleTargetRequired')
+      }
+      if (problem !== null) scheduleProblems.set(index, problem)
+    })
+  }
+  const scheduleFallbackMissing =
+    isSchedule && !targetFilled(draft.scheduleFallback)
+  const scheduleRulesMissing = isSchedule && draft.scheduleRules.length === 0
   /**
    * 这一行能选的上游模型里，哪些已经被别的行占着了。
    * 只有同一个平台才有意义：判重是组合，不是单个模型 id。
@@ -459,11 +642,24 @@ export function ModelDialog({
 
   // 哪个分组里有没填的必填项：分组标题上标红，切过去给行内提示。
   const basicMissing = draft.id.trim().length === 0
-  const targetsMissing = filledTargets.length === 0
+  // schedule 策略下主目标列表可以为空：路由走时间规则与兜底，后端也只对
+  // 非 schedule 策略要求至少一个主目标。
+  const targetsMissing = !isSchedule && filledTargets.length === 0
   // 组合撞了、或者 balance 下的权重填不对，都是「平台目标」那一页的问题：保存灰着的
   // 时候，用户得知道去哪看。
-  const targetsProblem =
-    targetsMissing || duplicated.size > 0 || weightProblems.size > 0
+  // schedule 时主目标列表不渲染、校验也不看它：旧草稿里的主目标（重复、
+  // 没填全）不能拦住 schedule 保存。切回非 schedule 时草稿原样还在，照常校验。
+  const targetsProblem = isSchedule
+    ? scheduleProblems.size > 0 ||
+      scheduleFallbackMissing ||
+      scheduleRulesMissing
+    : targetsMissing ||
+      duplicated.size > 0 ||
+      weightProblems.size > 0 ||
+      scheduleProblems.size > 0 ||
+      scheduleFallbackMissing ||
+      scheduleRulesMissing
+
   // 两个整数格：继承时不判（那两格灰着，值不属于这一单），填了才判。
   const contextProblem = draft.contextWindowInherit
     ? null
@@ -477,9 +673,11 @@ export function ModelDialog({
     !targetsMissing &&
     contextProblem === null &&
     outputProblem === null &&
-    duplicated.size === 0 &&
-    weightProblems.size === 0
-
+    (isSchedule || duplicated.size === 0) &&
+    (isSchedule || weightProblems.size === 0) &&
+    scheduleProblems.size === 0 &&
+    !scheduleFallbackMissing &&
+    !scheduleRulesMissing
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className='max-h-[90vh] overflow-y-auto sm:max-w-2xl'>
@@ -501,7 +699,7 @@ export function ModelDialog({
               {targetsProblem ? <RequiredDot /> : null}
             </TabsTrigger>
           </TabsList>
-            {tab === 'targets' ? (
+            {tab === 'targets' && draft.strategy !== 'schedule' ? (
               <Button
                 variant='outline'
                 size='sm'
@@ -562,6 +760,9 @@ export function ModelDialog({
                   </SelectItem>
                   <SelectItem value='balance'>
                     {t('models.strategyBalance')}
+                  </SelectItem>
+                  <SelectItem value='schedule'>
+                    {t('models.strategySchedule')}
                   </SelectItem>
                 </SelectContent>
               </Select>
@@ -664,6 +865,10 @@ export function ModelDialog({
           </TabsContent>
 
           <TabsContent value='targets' className='grid gap-3'>
+            {/* schedule 只显示时间段规则与兜底：主目标列表、加目标与排序
+                都不渲染，草稿里的旧主目标留着供切回其他策略时回显 */}
+            {isSchedule ? null : (
+              <>
             {targetsMissing && !sorting ? (
               <p className='text-xs text-destructive'>
                 {t('models.targetsRequired')}
@@ -701,14 +906,26 @@ export function ModelDialog({
                   })}
                   renderItem={(target) => (
                     <>
-                      <span className='font-mono text-sm font-medium'>
-                        {target.groupName.trim() || t('models.groupUnfilled')}
-                      </span>
-                      <span className='font-mono text-xs break-all text-muted-foreground'>
-                        {' / '}
-                        {target.upstreamModel.trim() ||
-                          t('models.modelUnfilled')}
-                      </span>
+                      {target.kind === 'nested' ? (
+                        <span className='font-mono text-sm font-medium'>
+                          {(target.targetModel ?? '').trim()
+                            ? t('models.nestedTargetLabel', {
+                                id: (target.targetModel ?? '').trim(),
+                              })
+                            : t('models.nestedUnfilled')}
+                        </span>
+                      ) : (
+                        <>
+                          <span className='font-mono text-sm font-medium'>
+                            {target.groupName.trim() || t('models.groupUnfilled')}
+                          </span>
+                          <span className='font-mono text-xs break-all text-muted-foreground'>
+                            {' / '}
+                            {target.upstreamModel.trim() ||
+                              t('models.modelUnfilled')}
+                          </span>
+                        </>
+                      )}
                     </>
                   )}
                   onMove={moveTarget}
@@ -765,38 +982,20 @@ export function ModelDialog({
                             </Button>
                           </span>
                         </div>
-                        <div className='grid gap-2 sm:grid-cols-2'>
-                          <div className='grid gap-2'>
-                            <Label htmlFor={`target-group-${index}`}>
-                              {t('models.groupColumn')}
-                            </Label>
-                            <GroupPicker
-                              id={`target-group-${index}`}
-                              value={target.groupName}
-                              onChange={(value) =>
-                                patchTarget(index, {
-                                  groupName: value,
-                                  // 换了组，上一个组的模型 id 就不再作数。
-                                  upstreamModel: '',
-                                })
-                              }
-                            />
-                          </div>
-                          <div className='grid gap-2'>
-                            <Label htmlFor={`target-model-${index}`}>
-                              {t('models.modelIdColumn')}
-                            </Label>
-                            <ModelPicker
-                              id={`target-model-${index}`}
-                              groupName={target.groupName}
-                              value={target.upstreamModel}
-                              takenModelIds={takenModelIds(index)}
-                              onChange={(value) =>
-                                patchTarget(index, { upstreamModel: value })
-                              }
-                            />
-                          </div>
-                        </div>
+                        <TargetEditorFields
+                          idPrefix={`target-${index}`}
+                          target={target}
+                          selfId={(model?.id ?? draft.id).trim()}
+                          takenModelIds={takenModelIds(index)}
+                          onChange={(part) =>
+                            patchTarget(index, {
+                              ...part,
+                              ...(part.groupName !== undefined
+                                ? { upstreamModel: '' }
+                                : {}),
+                            })
+                          }
+                        />
                         {draft.strategy === 'balance' ? (
                           <div className='grid gap-2'>
                             <Label htmlFor={`target-weight-${index}`}>
@@ -833,16 +1032,23 @@ export function ModelDialog({
                         ) : null}
                         {duplicated.has(index) ? (
                           <p className='text-xs text-destructive'>
-                            {t('models.duplicateTarget', {
-                              group: target.groupName.trim(),
-                              model: target.upstreamModel.trim(),
-                              index: (duplicated.get(index) ?? 0) + 1,
-                            })}
+                            {target.kind === 'nested'
+                              ? t('models.duplicateNestedTarget', {
+                                  model: (target.targetModel ?? '').trim(),
+                                  index: (duplicated.get(index) ?? 0) + 1,
+                                })
+                              : t('models.duplicateTarget', {
+                                  group: target.groupName.trim(),
+                                  model: target.upstreamModel.trim(),
+                                  index: (duplicated.get(index) ?? 0) + 1,
+                                })}
                           </p>
                         ) : null}
                         {!targetFilled(target) ? (
                           <p className='text-xs text-destructive'>
-                            {t('models.targetIncomplete')}
+                            {target.kind === 'nested'
+                              ? t('models.nestedIncomplete')
+                              : t('models.targetIncomplete')}
                           </p>
                         ) : null}
                       </li>
@@ -865,6 +1071,189 @@ export function ModelDialog({
               <Plus />
               {t('models.addTarget')}
             </Button>
+              </>
+            )}
+            {isSchedule ? (
+              <div className='grid gap-3 border-t pt-3'>
+                <div className='grid gap-1'>
+                  <p className='text-sm font-medium'>
+                    {t('models.scheduleTitle')}
+                  </p>
+                  <p className='text-xs text-muted-foreground'>
+                    {t('models.scheduleHint')}
+                  </p>
+                  {scheduleRulesMissing ? (
+                    <p className='text-xs text-destructive'>
+                      {t('models.scheduleRulesRequired')}
+                    </p>
+                  ) : null}
+                </div>
+                {draft.scheduleRules.map((rule, index) => (
+                  <div
+                    key={rule.uid}
+                    className='grid gap-2 rounded-lg border p-3'
+                    aria-label={t('models.scheduleRuleHeading', {
+                      index: index + 1,
+                    })}
+                  >
+                    <div className='flex flex-wrap items-center gap-2'>
+                      <span className='text-sm font-medium'>
+                        {t('models.scheduleRuleHeading', { index: index + 1 })}
+                      </span>
+                      <span className='ms-auto flex items-center gap-1'>
+                        <Button
+                          variant='ghost'
+                          size='sm'
+                          aria-label={t('models.scheduleMoveUp', {
+                            index: index + 1,
+                          })}
+                          disabled={index === 0}
+                          onClick={() => moveRule(index, index - 1)}
+                        >
+                          ↑
+                        </Button>
+                        <Button
+                          variant='ghost'
+                          size='sm'
+                          aria-label={t('models.scheduleMoveDown', {
+                            index: index + 1,
+                          })}
+                          disabled={
+                            index === draft.scheduleRules.length - 1
+                          }
+                          onClick={() => moveRule(index, index + 1)}
+                        >
+                          ↓
+                        </Button>
+                        <Button
+                          variant='ghost'
+                          size='sm'
+                          aria-label={t('models.removeScheduleRule', {
+                            index: index + 1,
+                          })}
+                          disabled={draft.scheduleRules.length === 1}
+                          onClick={() =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              scheduleRules: prev.scheduleRules.filter(
+                                (_, i) => i !== index
+                              ),
+                            }))
+                          }
+                        >
+                          <Trash2 />
+                          {t('models.delete')}
+                        </Button>
+                      </span>
+                    </div>
+                    <div className='grid gap-2'>
+                      <Label>{t('models.weekdayLabel')}</Label>
+                      <div
+                        className='flex flex-wrap gap-1'
+                        role='group'
+                        aria-label={t('models.weekdayLabel')}
+                      >
+                        {[0, 1, 2, 3, 4, 5, 6].map((day) => (
+                          <Button
+                            key={day}
+                            type='button'
+                            size='sm'
+                            variant={
+                              rule.weekdays.includes(day)
+                                ? 'default'
+                                : 'outline'
+                            }
+                            aria-pressed={rule.weekdays.includes(day)}
+                            onClick={() => toggleWeekday(index, day)}
+                          >
+                            {t(WEEKDAY_KEYS[day])}
+                          </Button>
+                        ))}
+                      </div>
+                      {rule.weekdays.length === 0 ? (
+                        <p className='text-xs text-muted-foreground'>
+                          {t('models.scheduleEveryday')}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className='grid gap-2 sm:grid-cols-2'>
+                      <div className='grid gap-2'>
+                        <Label htmlFor={`schedule-start-${index}`}>
+                          {t('models.scheduleStart')}
+                        </Label>
+                        <Input
+                          id={`schedule-start-${index}`}
+                          type='time'
+                          value={rule.start}
+                          onChange={(event) =>
+                            patchRule(index, { start: event.target.value })
+                          }
+                        />
+                      </div>
+                      <div className='grid gap-2'>
+                        <Label htmlFor={`schedule-end-${index}`}>
+                          {t('models.scheduleEnd')}
+                        </Label>
+                        <Input
+                          id={`schedule-end-${index}`}
+                          type='time'
+                          value={rule.end}
+                          onChange={(event) =>
+                            patchRule(index, { end: event.target.value })
+                          }
+                        />
+                      </div>
+                    </div>
+                    <TargetEditorFields
+                      idPrefix={`schedule-${index}-target`}
+                      target={rule.target}
+                      selfId={(model?.id ?? draft.id).trim()}
+                      onChange={(part) => patchRuleTarget(index, part)}
+                    />
+                    {scheduleProblems.has(index) ? (
+                      <p className='text-xs text-destructive'>
+                        {scheduleProblems.get(index)}
+                      </p>
+                    ) : null}
+                  </div>
+                ))}
+                <Button
+                  variant='outline'
+                  size='sm'
+                  className='w-fit'
+                  onClick={() =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      scheduleRules: [...prev.scheduleRules, emptyScheduleRule()],
+                    }))
+                  }
+                >
+                  <Plus />
+                  {t('models.addScheduleRule')}
+                </Button>
+                <div className='grid gap-2 rounded-lg border p-3'>
+                  <p className='text-sm font-medium'>
+                    {t('models.scheduleFallbackTitle')}
+                  </p>
+                  <p className='text-xs text-muted-foreground'>
+                    {t('models.scheduleFallbackHint')}
+                  </p>
+                  <TargetEditorFields
+                    idPrefix='schedule-fallback'
+                    target={draft.scheduleFallback}
+                    selfId={(model?.id ?? draft.id).trim()}
+                    onChange={(part) =>
+                      patch({ scheduleFallback: { ...draft.scheduleFallback, ...part } })
+                    }
+                  />
+                  {scheduleFallbackMissing ? (
+                    <p className='text-xs text-destructive'>
+                      {t('models.scheduleFallbackRequired')}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
           </TabsContent>
         </Tabs>
 
@@ -884,6 +1273,163 @@ export function ModelDialog({
   )
 }
 
+/**
+ * 一个目标的编辑面：第一个选择器是平台组下拉，主路由只是其中一个特殊
+ * 选项（哨兵值不落库）。选了主路由，第二个选择器列已发布模型，存的是
+ * targetModel；选了普通平台，第二个选择器列该平台的上游模型。切换时把
+ * 另一边的字段清掉，两种形状二选一，面板不混填。
+ */
+function TargetEditorFields({
+  idPrefix,
+  target,
+  onChange,
+  selfId,
+  takenModelIds = [],
+}: {
+  idPrefix: string
+  target: TargetDraftCore
+  onChange: (part: Partial<TargetDraftCore>) => void
+  /** 当前正在编辑的模型 id：主路由候选里排除它自己。 */
+  selfId: string
+  takenModelIds?: string[]
+}) {
+  const { t } = useTranslation()
+  const nested = target.kind === 'nested'
+  return (
+    <div className='grid gap-2 sm:grid-cols-2'>
+      <div className='grid gap-2'>
+        <Label htmlFor={`${idPrefix}-group`}>
+          {t('models.groupColumn')}
+        </Label>
+        <GroupPicker
+          id={`${idPrefix}-group`}
+          value={nested ? MAIN_ROUTER_GROUP_VALUE : target.groupName}
+          onChange={(value) =>
+            value === MAIN_ROUTER_GROUP_VALUE
+              ? onChange({
+                  kind: 'nested',
+                  groupName: '',
+                  upstreamModel: '',
+                  targetModel: target.targetModel ?? '',
+                })
+              : onChange({
+                  kind: 'direct',
+                  groupName: value,
+                  upstreamModel: '',
+                  targetModel: '',
+                })
+          }
+        />
+      </div>
+      {nested ? (
+        <div className='grid gap-2'>
+          <Label htmlFor={`${idPrefix}-nested`}>
+            {t('models.nestedModelLabel')}
+          </Label>
+          <NestedModelPicker
+            id={`${idPrefix}-nested`}
+            value={target.targetModel ?? ''}
+            selfId={selfId}
+            onChange={(value) =>
+              onChange({
+                kind: 'nested',
+                groupName: '',
+                upstreamModel: '',
+                targetModel: value,
+              })
+            }
+          />
+        </div>
+      ) : (
+        <div className='grid gap-2'>
+          <Label htmlFor={`${idPrefix}-model`}>
+            {t('models.modelIdColumn')}
+          </Label>
+            <ModelPicker
+              id={`${idPrefix}-model`}
+              groupName={target.groupName}
+              value={target.upstreamModel}
+              takenModelIds={takenModelIds}
+              onChange={(value) => onChange({ upstreamModel: value })}
+            />
+          </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * 主路由目标候选：已发布模型列表排掉当前模型自己（后端也会拒自引用与成环，
+ * 这里先把自己摘掉，并把「会校验环」写明）。
+ * 只有选了主路由时才挂载、才拉列表，不给直连编辑多一次请求。
+ */
+function NestedModelPicker({
+  id,
+  value,
+  selfId,
+  onChange,
+}: {
+  id: string
+  value: string
+  selfId: string
+  onChange: (value: string) => void
+}) {
+  const { t } = useTranslation()
+  const models = usePublishedModels()
+  const candidates = [
+    ...new Set(
+      (models.data?.models ?? [])
+        .map((model) => model.id)
+        .filter((candidate) => candidate !== '' && candidate !== selfId)
+    ),
+  ]
+  const missing =
+    value.trim() !== '' && !candidates.includes(value.trim())
+  return (
+    <div className='grid gap-1'>
+      <Select
+        value={value}
+        onValueChange={onChange}
+        disabled={models.isPending || models.isError || candidates.length === 0}
+      >
+        <SelectTrigger id={id} className='w-full'>
+          <SelectValue
+            placeholder={
+              models.isPending
+                ? t('models.nestedLoading')
+                : t('models.nestedModelPlaceholder')
+            }
+          />
+        </SelectTrigger>
+        <SelectContent>
+          {missing ? (
+            <SelectItem value={value}>
+              {value}
+              {t('models.optionMissingSuffix')}
+            </SelectItem>
+          ) : null}
+          {candidates.map((candidate) => (
+            <SelectItem key={candidate} value={candidate}>
+              {candidate}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {models.isError ? (
+        <p className='text-xs text-destructive'>
+          {t('models.nestedLoadFailed')}
+        </p>
+      ) : candidates.length === 0 && !models.isPending && !missing ? (
+        <p className='text-xs text-muted-foreground'>
+          {t('models.nestedNone')}
+        </p>
+      ) : null}
+      <p className='text-xs text-muted-foreground'>
+        {t('models.nestedCycleHint')}
+      </p>
+    </div>
+  )
+}
 /**
  * 分组标题上的小红点：那个分组里有必填项没填。
  */

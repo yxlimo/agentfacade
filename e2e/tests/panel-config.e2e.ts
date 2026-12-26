@@ -28,8 +28,9 @@ interface RpcItem {
   key: string;
   label: string;
   group: string;
+  /** 归插件的项（如内置 web-tools）不在主配置页画，留给插件设置弹框。 */
+  pluginId?: string;
 }
-
 /**
  * 从接口给的清单推出「界面应该长什么样」：按分组合并，组名用中文。
  *
@@ -71,8 +72,11 @@ test('配置页：界面上的项与 ListConfig 给的清单一致，分组 tab 
   const listed = await adminRpc<{
     items?: RpcItem[];
   }>('ListConfig');
-  const items = listed.items ?? [];
-  expect(items.length).toBeGreaterThan(0);
+  // 主配置页只画平台固定项：归插件（pluginId 非空）的配置项不在这里渲染，
+  // 由插件自己的设置弹框承载（见 quota-plugins/plugin-settings.tsx）。
+  const allItems = listed.items ?? [];
+  expect(allItems.length).toBeGreaterThan(0);
+  const items = allItems.filter((item) => !item.pluginId);
   const groups = expectedGroups(items);
 
   await app.open();
@@ -463,22 +467,13 @@ test('配置页插件项：启用带 BENEFITS 的插件后仍不出现「插件�
   screen,
   browser,
 }) => {
-  interface PluginRow {
-    id?: string;
-    state?: string;
-  }
-  const listPlugins = async (): Promise<PluginRow[]> => {
-    const listed = await adminRpc<{ plugins?: PluginRow[] }>('ListPlugins');
-    return listed.plugins ?? [];
-  };
   const setPluginState = async (id: string, state: string): Promise<void> => {
     await adminRpc('SetPluginState', { pluginId: id, state });
   };
 
-  // 起手干净：关掉可能被上一条用例留在启用态的 qoder，再断言无启用插件。
+  // 关掉可能被上一条用例留在启用态的 qoder（插件开关是全局状态，内置
+  // web-tools 恒为 ACTIVE；本用例只验证固定组不混入插件项，不依赖全局无启用插件）。
   await setPluginState('qoder', 'PLUGIN_STATE_OFF').catch(() => {});
-  const before = await listPlugins();
-  expect(before.some((plugin) => plugin.state === 'PLUGIN_STATE_ACTIVE')).toBe(false);
 
   await app.open();
   await login(screen);

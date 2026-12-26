@@ -65,9 +65,6 @@ export function ModelPicker({
   const hasCatalog = models.length > 0
   const loading = catalog.isPending && groupName.trim() !== ''
 
-  // 目录里有这个模型吗？目录变了（比如换了组）但草稿里还留着旧值时，
-  // 直接显示旧值，让用户看到。
-  const known = models.some((model) => model.id === value)
 
   if (manual || (!loading && !hasCatalog)) {
     // 手填模式。退回手填要说清楚为什么，不要静悄悄地退化。
@@ -188,11 +185,6 @@ export function ModelPicker({
 
       <div className='flex items-center gap-2'>
         {loading ? <Loader2 className='size-3 animate-spin' /> : null}
-        {known ? (
-          <span className='text-xs text-muted-foreground'>
-            {t('models.pickerKnown')}
-          </span>
-        ) : null}
         <Button
           type='button'
           variant='link'

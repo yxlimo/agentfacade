@@ -1,6 +1,6 @@
-// plugins/minimax/test/forward.e2e.mjs — forward / forwardStream hook surfaces
-// against a 127.0.0.1 fake upstream, including Anthropic-shaped usage and
-// upstream rejection translation.
+// plugins/minimax/test/forward.e2e.mjs — handle(ctx, call) 请求入口
+// against a 127.0.0.1 fake upstream: 标准方言 body 出站、上游 Response 原样回。
+// Runner 把插件返回的标准 Response 序列化为 {status, headers, body}（body 为文本）。
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { withPlugin, startFakeUpstream, loadFixture, readFixtureText, assertLogsClean } from "./harness.mjs";
@@ -9,7 +9,6 @@ const messageFixture = loadFixture("forward_message.json");
 const sseFixture = readFixtureText("forward_stream.sse");
 const NOW = 1893456000000; // 2030-01-01T00:00:00Z
 const TOKEN = "mm-forward-token-not-real";
-const URL = "http://127.0.0.1:1"; // unused; assertions live in the fake handlers
 
 function sessionObject(overrides = {}) {
   return {
@@ -23,7 +22,14 @@ function sessionObject(overrides = {}) {
   };
 }
 
-test("forward: builds the Anthropic target request and reports status/max tokens", async () => {
+function handleCall(accountId, call) {
+  return {
+    args: [{ platform: {}, account: { accountId, id: accountId } }, call],
+    opts: { accountId },
+  };
+}
+
+test("handle: builds the Anthropic target request and returns the upstream Response", async () => {
   const upstream = await startFakeUpstream(async () => ({
     status: 200,
     headers: { "content-type": "application/json" },
@@ -34,22 +40,18 @@ test("forward: builds the Anthropic target request and reports status/max tokens
       {
         config: { MINIMAX_API_BASE: upstream.url },
         nowMs: NOW,
-        store: { "mm-acct": { "session:provider:mm-acct": sessionObject() } },
+        store: { secrets: { "session:provider:mm-acct": sessionObject() } },
       },
       async (session) => {
-        const result = await session.call(
-          "forward",
-          {
-            model: "MiniMax-M3",
-            accountId: "mm-acct",
-            stream: false,
-            messages: [{ role: "user", content: "hi" }],
-          },
-          { accountId: "mm-acct" },
-        );
+        const { args, opts } = handleCall("mm-acct", {
+          modelId: "MiniMax-M3",
+          dialect: "openai",
+          body: { model: "MiniMax-M3", stream: false, messages: [{ role: "user", content: "hi" }] },
+        });
+        const result = await session.callHandle(...args, opts);
         assert.equal(result.status, 200);
-        assert.equal(result.upstreamMaxTokens, 128000);
-        assert.equal(result.upstreamError, undefined);
+        assert.equal(result.headers["content-type"], "application/json");
+        assert.ok(String(result.body).includes("mm-cached-ok"), "upstream body passed through");
 
         assert.equal(upstream.requests.length, 1);
         const req = upstream.requests[0];
@@ -76,7 +78,7 @@ test("forward: builds the Anthropic target request and reports status/max tokens
   }
 });
 
-test("forward: anthropic dialect passes explicit max_tokens and keeps passthrough body", async () => {
+test("handle: anthropic dialect passes explicit max_tokens and keeps passthrough body", async () => {
   const upstream = await startFakeUpstream(async () => ({
     status: 200,
     headers: { "content-type": "application/json" },
@@ -87,27 +89,22 @@ test("forward: anthropic dialect passes explicit max_tokens and keeps passthroug
       {
         config: { MINIMAX_API_BASE: upstream.url },
         nowMs: NOW,
-        store: { "mm-acct": { "session:provider:mm-acct": sessionObject() } },
+        store: { secrets: { "session:provider:mm-acct": sessionObject() } },
       },
       async (session) => {
-        const result = await session.call(
-          "forward",
-          {
+        const { args, opts } = handleCall("mm-acct", {
+          modelId: "MiniMax-M3",
+          dialect: "anthropic",
+          body: {
             model: "MiniMax-M3",
-            accountId: "mm-acct",
-            dialect: "anthropic",
+            max_tokens: 77,
             stream: false,
-            body: {
-              model: "ignored",
-              max_tokens: 77,
-              messages: [{ role: "user", content: "hi" }],
-              thinking: { type: "enabled", budget_tokens: 1024 },
-            },
+            messages: [{ role: "user", content: "hi" }],
+            thinking: { type: "enabled", budget_tokens: 1024 },
           },
-          { accountId: "mm-acct" },
-        );
+        });
+        const result = await session.callHandle(...args, opts);
         assert.equal(result.status, 200);
-        assert.equal(result.upstreamMaxTokens, 77);
         const sent = JSON.parse(upstream.requests[0].body);
         assert.equal(sent.model, "MiniMax-M3");
         assert.equal(sent.max_tokens, 77);
@@ -120,7 +117,7 @@ test("forward: anthropic dialect passes explicit max_tokens and keeps passthroug
   }
 });
 
-test("forward: 401 rejects with relogin hint; 402/50110 translates the rejection", async () => {
+test("handle: 401 rejects with relogin hint; 402 rejection passes through untouched", async () => {
   const upstream = await startFakeUpstream(async (req) => {
     if (req.headers.authorization === "Bearer mm-forward-token-not-real") { // privacy:allow — 编造的样例
       return {
@@ -136,29 +133,30 @@ test("forward: 401 rejects with relogin hint; 402/50110 translates the rejection
       {
         config: { MINIMAX_API_BASE: upstream.url },
         nowMs: NOW,
-        store: {
-          "mm-acct": { "session:provider:mm-acct": sessionObject() },
-          "mm-bad": { "session:provider:mm-bad": sessionObject({ accessToken: "rejected-token" }) },
+        store: { secrets: {
+          "session:provider:mm-acct": sessionObject(),
+          "session:provider:mm-bad": sessionObject({ accessToken: "rejected-token" }),
+          },
         },
       },
       async (session) => {
-        const rejected = await session.call(
-          "forward",
-          { model: "MiniMax-M3", accountId: "mm-acct", stream: false, messages: [] },
-          { accountId: "mm-acct" },
-        );
+        const rejected = await session.callHandle(...handleCall("mm-acct", {
+            modelId: "MiniMax-M3",
+            dialect: "openai",
+            body: { model: "MiniMax-M3", stream: false, messages: [] },
+          }).args, { accountId: "mm-acct" });
         assert.equal(rejected.status, 402);
-        assert.equal(rejected.upstreamError.type, "usage_limit_error");
-        assert.equal(rejected.upstreamError.businessCode, 50110);
-        assert.equal(rejected.upstreamError.retryAfterMs, 12000);
-        assert.equal(rejected.upstreamError.message, "credits exhausted");
+        assert.equal(rejected.headers["retry-after"], "12");
+        assert.ok(String(rejected.body).includes("50110"), "business code body passed through");
+        assert.ok(String(rejected.body).includes("credits exhausted"));
 
+        const bad = handleCall("mm-bad", {
+          modelId: "MiniMax-M3",
+          dialect: "openai",
+          body: { model: "MiniMax-M3", stream: false, messages: [] },
+        });
         await assert.rejects(
-          session.call(
-            "forward",
-            { model: "MiniMax-M3", accountId: "mm-bad", stream: false, messages: [] },
-            { accountId: "mm-bad" },
-          ),
+          session.callHandle(...bad.args, bad.opts),
           /access token rejected \(generation 2\)/,
         );
       },
@@ -168,36 +166,46 @@ test("forward: 401 rejects with relogin hint; 402/50110 translates the rejection
   }
 });
 
-test("forward without a session rejects with the login hint", async () => {
+test("handle without a session rejects with the login hint", async () => {
   await withPlugin({ nowMs: NOW }, async (session) => {
-    await assert.rejects(
-      session.call("forward", { model: "MiniMax-M3", accountId: "mm-none", messages: [] }, { accountId: "mm-none" }),
-      /还没有登录/,
-    );
+    const { args, opts } = handleCall("mm-none", {
+      modelId: "MiniMax-M3",
+      dialect: "openai",
+      body: { model: "MiniMax-M3", messages: [] },
+    });
+    await assert.rejects(session.callHandle(...args, opts), /还没有登录/);
   });
 });
 
-test("forwardStream: Anthropic SSE frames translate into ir text/stop/usage events", async () => {
-  await withPlugin({ nowMs: NOW }, async (session) => {
-    const events = await session.callStream(
-      { model: "MiniMax-M3" },
-      sseFixture,
+test("handle: streaming request passes the raw SSE byte stream through", async () => {
+  const upstream = await startFakeUpstream(async () => ({
+    status: 200,
+    headers: { "content-type": "text/event-stream" },
+    body: sseFixture,
+  }));
+  try {
+    await withPlugin(
+      {
+        config: { MINIMAX_API_BASE: upstream.url },
+        nowMs: NOW,
+        store: { secrets: { "session:provider:mm-acct": sessionObject() } },
+      },
+      async (session) => {
+        const { args, opts } = handleCall("mm-acct", {
+          modelId: "MiniMax-M3",
+          dialect: "openai",
+          body: { model: "MiniMax-M3", stream: true, messages: [{ role: "user", content: "hi" }] },
+        });
+        const result = await session.callHandle(...args, opts);
+        assert.equal(result.status, 200);
+        assert.equal(result.headers["content-type"], "text/event-stream");
+        assert.equal(result.body, sseFixture, "SSE bytes pass through verbatim");
+        const sent = JSON.parse(upstream.requests[0].body);
+        assert.equal(sent.stream, true);
+        assert.equal(upstream.requests[0].headers.accept, "application/json");
+      },
     );
-    const texts = events.filter((e) => e.Kind === 1).map((e) => e.Text);
-    assert.deepEqual(texts, ["mm-ok"]);
-    const start = events.find((e) => e.Kind === 0);
-    assert.ok(start, "Start event emitted");
-    assert.equal(start.MsgID, "msg_mm_stream_1");
-    assert.equal(start.Model, "MiniMax-M3");
-    const stop = events.find((e) => e.Kind === 10);
-    assert.ok(stop, "Stop event emitted");
-    assert.equal(stop.Stop, "stop");
-    assert.equal(stop.AnthropicStop, "end_turn");
-    const usage = events.find((e) => e.Kind === 11);
-    assert.ok(usage, "Usage event emitted");
-    assert.equal(usage.Usage.Input, 10);
-    assert.equal(usage.Usage.Output, 3);
-    assert.equal(usage.Usage.CacheRead, 5);
-    assert.equal(usage.Usage.CacheWrite, 2);
-  });
+  } finally {
+    await upstream.close();
+  }
 });

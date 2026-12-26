@@ -39,7 +39,7 @@ func resolvePluginID(lister PluginLister, row store.ProviderRow, kind string) st
 		if p.Manifest.ID == "" {
 			continue
 		}
-		if strings.ToLower(strings.TrimSpace(p.Manifest.Kind)) == kind {
+		if func() bool { _, ok := p.Manifest.PlatformEntryForKind(kind); return ok }() {
 			matching = append(matching, p)
 		}
 	}

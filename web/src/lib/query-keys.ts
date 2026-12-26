@@ -33,16 +33,6 @@ export const queryKeys = {
   benefits: {
     all: ['benefits'] as const,
   },
-  /**
-   * ZCode 的活动额度领取状态：一个账号一份。
-   *
-   * 投放与验证码配置都是这一份里的字段，不能只看 offer 就显示按钮 ——
-   * 配置拿不到时「能不能领」是不知道，不是没有。
-   */
-  zcodeClaim: {
-    all: ['zcode-claim'] as const,
-    of: (providerId: string) => ['zcode-claim', providerId] as const,
-  },
   /** 主路由模型。 */
   publishedModels: {
     all: ['published-models'] as const,
@@ -87,6 +77,15 @@ export const queryKeys = {
   /** 服务端登记的全部插件（ListPlugins）：插件列表页、平台行可见性都读这一份。 */
   quotaPlugins: {
     all: ['plugins'] as const,
+    /**
+     * ZCode 插件页专属领取状态：一个账号一份（claimStatus 的结果，
+     * 投放与验证码配置都在里面）。挂在插件名下是因为领取面现在是
+     * 插件的 actions，不再是平台行上的东西。
+     */
+    zcodeClaim: {
+      all: ['plugins', 'zcode-claim'] as const,
+      of: (accountId: string) => ['plugins', 'zcode-claim', accountId] as const,
+    },
   },
   /** 建平台时能选的类型（方言）：新增平台那一格选类型、平台卡片说类型用。 */
   platformKinds: {
@@ -100,5 +99,21 @@ export const queryKeys = {
    */
   providerKinds: {
     all: ['provider-kinds'] as const,
+  },
+  /** MCP 服务器清单：MCP 管理页与增删改后的重取。 */
+  mcpServers: {
+    all: ['mcp-servers'] as const,
+  },
+  /** Web 搜索源的启用、聚合与顺序：web-tools 设置弹框里那一份。 */
+  webToolProviders: {
+    all: ['web-tool-providers'] as const,
+    /** 可添加的模板目录：与已添加列表同一摊，改完一起重取。 */
+    templates: ['web-tool-providers', 'templates'] as const,
+  },
+  /** 缓存保持的会话清单：服务端那一份保持集合与心跳状态。 */
+  cacheKeep: {
+    all: ['chat-cache-keep'] as const,
+    page: (limit: number, offset: number) =>
+      ['chat-cache-keep', limit, offset] as const,
   },
 } as const

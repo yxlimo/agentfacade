@@ -3,10 +3,10 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { useIsFetching } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Pencil, Plus, RefreshCw } from 'lucide-react'
+import { MessageSquare, Plus, RefreshCw } from 'lucide-react'
+import { EditButton } from '@/components/edit-button'
 import { ExpandableRow, useSingleExpanded } from '@/components/expandable-row'
 import { PageShell } from '@/components/layout/page-shell'
-import { Badge } from '@/components/ui/badge'
 import {
   EmptyState,
   ErrorState,
@@ -57,20 +57,18 @@ import {
   useRefreshPlatformModels,
   useUpdatePlatform,
 } from '@/features/open-platforms/api'
-import { platformKindsFrom } from '@/features/open-platforms/platform-kinds'
-import { DeletePlatformButton } from '@/features/open-platforms/platform-delete'
 import {
-  OpenPlatformFacts,
-  type RefreshOutcome,
-} from '@/features/open-platforms/platform-facts'
+  platformKindsFrom,
+  refreshModelsControl,
+} from '@/features/open-platforms/platform-kinds'
+import { DeletePlatformButton } from '@/features/open-platforms/platform-delete'
+import { OpenPlatformFacts } from '@/features/open-platforms/platform-facts'
 import {
   PlatformDialog,
   type AddPlatformSubmit,
   type UpdatePlatformSubmit,
 } from '@/features/open-platforms/platform-dialog'
 import { PlatformModelsButton } from '@/features/open-platforms/models-dialog'
-import { useBenefitStatus, useRunBenefitNow } from '@/features/upstreams/benefits'
-import { BenefitsPanel } from '@/features/upstreams/benefits-panel'
 import { ProviderAccounts } from '@/features/upstreams/provider-accounts'
 import { accountDisplayName } from '@/features/upstreams/account-name'
 import { ProviderPolicySelect } from '@/features/upstreams/provider-policy'
@@ -84,7 +82,6 @@ import {
   useCreateAccountWithKeys,
   useSetProviderKeys,
 } from '@/features/accounts/api'
-import { describeErrorText } from '@/lib/errors'
 import {
   movePlatformOrder,
   useOrderedPlatforms,
@@ -99,7 +96,6 @@ import { LoginDialog } from '@/features/login/login-dialog'
 import {
   UpstreamState,
   type Account,
-  type RunBenefitNowResponse,
   type Upstream,
 } from '@/gen/agentfacade/admin/v1/admin_pb'
 import { formatLocalMoment } from '@/lib/format'
@@ -142,8 +138,6 @@ export function UpstreamsPage() {
   const [addingPlatform, setAddingPlatform] = useState(false)
   /** 正在改的平台。 */
   const [editingPlatform, setEditingPlatform] = useState<Upstream | null>(null)
-  /** 上一次刷新模型目录的结果：按平台记着，照服务端的话显示。 */
-  const [refreshOutcomes, setRefreshOutcomes] = useState<Record<string, RefreshOutcome>>({})
   /** 排序模式：只在这个模式下能拖行，退出后行回到原来的用法。 */
   const [sorting, setSorting] = useState(false)
 
@@ -158,11 +152,6 @@ export function UpstreamsPage() {
     updatePlatform.reset()
     setEditingPlatform(upstream)
   }
-  /** 刚才那次签到的结果：签到是全局的，结果留在页面上，换个平台也还在。 */
-  const [runResult, setRunResult] = useState<RunBenefitNowResponse | null>(null)
-  // 签到状态是所有账号一份的：展开了才去取，没展开不费那个请求。
-  const benefits = useBenefitStatus({ enabled: expandedRows.expanded !== null })
-  const runBenefit = useRunBenefitNow()
 
   // 正在改的是哪一个：用 mutation 的 variables 判断，不用自己存一份 busy ——
   // 两个账号一起点的时候，后一个的 finally 会把前一个的 busy 清掉。
@@ -285,35 +274,9 @@ export function UpstreamsPage() {
     setAdding(upstream)
   }
 
-  /** 拉一次这个开放平台的模型目录：成功按条数说，失败把原因留在行下面。 */
+  /** 拉一次这个平台的模型目录：成功不另说一句，失败由 API 层弹框报错。 */
   const refreshCatalog = (upstream: Upstream) => {
-    refreshModels.mutate(
-      { platformId: upstream.id },
-      {
-        onSuccess: (result) => {
-          setRefreshOutcomes((prev) => ({
-            ...prev,
-            [upstream.id]: {
-              ok: true,
-              message: t('upstreams.refreshedModels', {
-                count: result.models.length,
-              }),
-              models: [...result.models],
-            },
-          }))
-        },
-        onError: (error) => {
-          setRefreshOutcomes((prev) => ({
-            ...prev,
-            [upstream.id]: {
-              ok: false,
-              message: describeErrorText(error, t),
-              models: [],
-            },
-          }))
-        },
-      }
-    )
+    refreshModels.mutate({ platformId: upstream.id })
   }
   return (
     <PageShell
@@ -330,6 +293,15 @@ export function UpstreamsPage() {
           <Button onClick={openAddPlatform}>
             <Plus />
             {t('upstreams.addPlatform')}
+          </Button>
+          <Button asChild variant='outline' size='icon'>
+            <a
+              href={`${import.meta.env.BASE_URL}chat?prompt=${encodeURIComponent('帮我新增一个平台：')}`}
+              aria-label={t('chat.openChat')}
+              title={t('chat.openChat')}
+            >
+              <MessageSquare />
+            </a>
           </Button>
         </div>
       }
@@ -367,9 +339,9 @@ export function UpstreamsPage() {
               <TableBody>
                 {list.map((upstream) => {
                   const isExpanded = expandedRows.isExpanded(upstream.id)
-                  // 刷新模型目录摆不摆：开放平台（非 dialect 播种行）目录从上游拉；
-                  const isOpenPlatform = !platformPluginFacts(upstream, allPlugins)
-                    .pluginPlatform
+                  // 刷新模型目录摆不摆：只看服务端这一格，插件声明禁止或宿主标记
+                  // 不可手动刷新时不摆（见 refreshModelsControl）。
+                  const showRefreshModels = refreshModelsControl(upstream)
                   return (
                     <ExpandableRow
                       key={upstream.id}
@@ -421,8 +393,8 @@ export function UpstreamsPage() {
                           </div>
                         </TableCell>
                         {/* 模型信息单独一列：第一行模型数、第二行更新时间，点这一块
-                            打开自定义模型弹窗。刷新目录只给开放平台（插件平台的目录
-                            归代码）。 */}
+                            打开自定义模型弹窗。刷新目录由宿主接管，开放平台与插件
+                            平台都可刷新，只有 manualRefreshDisabled 时不摆。 */}
                         <TableCell className='min-w-40 whitespace-normal'>
                           <div className='grid gap-0.5'>
                             <div className='flex items-center gap-1'>
@@ -432,7 +404,7 @@ export function UpstreamsPage() {
                               >
                                 <OpenPlatformFacts upstream={upstream} />
                               </PlatformModelsButton>
-                              {isOpenPlatform ? (
+                              {showRefreshModels ? (
                                 <Button
                                   variant='ghost'
                                   size='icon-sm'
@@ -461,20 +433,6 @@ export function UpstreamsPage() {
                                 </Button>
                               ) : null}
                             </div>
-                            {isOpenPlatform && refreshOutcomes[upstream.id] ? (
-                              <span
-                                className={
-                                  refreshOutcomes[upstream.id].ok
-                                    ? 'text-xs text-muted-foreground'
-                                    : 'text-xs text-destructive'
-                                }
-                              >
-                                {t('openPlatforms.refreshPrefix', {
-                                  message:
-                                    refreshOutcomes[upstream.id].message,
-                                })}
-                              </span>
-                            ) : null}
                           </div>
                         </TableCell>
                         {/* 状态这一列也是能伸缩的：结论那句允许换行，但也有
@@ -493,19 +451,6 @@ export function UpstreamsPage() {
                             ) : null}
                             {/* 插件状态是另一个独立结论（配置层齐不齐），不并入 state 徽章。 */}
                             {upstream.plugin ? <PluginStatusBadge plugin={upstream.plugin} /> : null}
-                            {/* 名下有没有账号可领由服务端数好；活动名是上游原话，原样显示。 */}
-                            {upstream.claimableAccounts > 0 ? (
-                              <Badge
-                                variant='outline'
-                                className='w-fit max-w-full whitespace-normal border-amber-500/60 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200'
-                              >
-                                {upstream.claimableLabel
-                                  ? t('upstreams.claimableWithName', {
-                                      name: upstream.claimableLabel,
-                                    })
-                                  : t('upstreams.claimable')}
-                              </Badge>
-                            ) : null}
                           </div>
                         </TableCell>
                         <TableCell>
@@ -524,20 +469,14 @@ export function UpstreamsPage() {
                             列不会透出来。 */}
                         <TableStickyCell className='w-max max-xl:w-40 xl:min-w-max'>
                           <div
-                            className='flex min-w-max max-xl:min-w-0 flex-wrap items-center justify-end gap-2'
+                            className='flex min-w-max max-xl:min-w-0 flex-wrap items-center justify-center gap-2'
                             onClick={(event) => event.stopPropagation()}
                           >
                             {/* 能改能删看的是表里有没有它这一行：开放平台与模拟客户
                                 端都有行，只有代码没有行的才只能开关（在账号上）。 */}
-                            <Button
-                              size='icon-sm'
-                              variant='ghost'
-                              title={t('upstreams.edit')}
-                              aria-label={t('upstreams.edit')}
+                            <EditButton
                               onClick={() => openEditPlatform(upstream)}
-                            >
-                              <Pencil />
-                            </Button>
+                            />
                             {/* 新增账号只留一个加号图标。 */}
                             <Button
                               size='icon-sm'
@@ -548,8 +487,6 @@ export function UpstreamsPage() {
                             >
                               <Plus />
                             </Button>
-                            {/* 删平台之前要先扫主路由模型：指向它的那些
-                                模型会跟着一起删，这事得在弹框里说清楚。 */}
                             <DeletePlatformButton platform={upstream} />
                           </div>
                         </TableStickyCell>
@@ -559,23 +496,6 @@ export function UpstreamsPage() {
                         <TableExpandedRow>
                           <TableCell colSpan={5} className='p-0'>
                             <div {...contentProps} className='grid gap-4 p-4'>
-                              {/* 签到是账号的事，但跟账号表不是一回事：
-                                  单独一块，不占账号表的一列。 */}
-                              <BenefitsPanel
-                                accounts={upstream.accounts}
-                                benefits={benefits.data?.benefits ?? []}
-                                loading={benefits.isPending}
-                                error={benefits.error}
-                                running={runBenefit.isPending}
-                                runResult={runResult}
-                                onRun={() =>
-                                  runBenefit.mutate(undefined, {
-                                    onSuccess: (result) =>
-                                      setRunResult(result),
-                                  })
-                                }
-                                onRetry={() => void benefits.refetch()}
-                              />
                               <ProviderAccounts
                                 canLogin={
                                   platformPluginFacts(upstream, allPlugins).canLogin

@@ -49,8 +49,9 @@ func TestUsageSessionNameHeaderChain(t *testing.T) {
 		headers map[string]string
 		want    string
 	}{
-		{"hyphen prefix header", map[string]string{"agentfacade-session-name": "hyphen-name"}, "hyphen-name"},
-		{"bare name wins over prefix", map[string]string{"session_name": "bare-name", "agentfacade-session-name": "hyphen-name"}, "bare-name"},
+		{"session-name header wins over x-agent-name and bare name", map[string]string{"session_name": "bare-name", "x-agent-name": "agent-name", "agentfacade-session-name": "hyphen-name"}, "hyphen-name"},
+		{"x-agent-name fills the session name when no session-name header", map[string]string{"x-agent-name": "agent-name"}, "agent-name"},
+		{"bare name is only the last fallback", map[string]string{"session_name": "bare-name"}, "bare-name"},
 		{"underscore prefix is not a fallback", map[string]string{"agentfacade_session_name": "underscore-name"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -79,10 +80,9 @@ func TestUsageSessionNameHeaderChain(t *testing.T) {
 // Why it matters: on a pi subagent the harness rewrites x-session-id and
 // x-session-affinity to the PARENT session id (so the request keeps hitting
 // the parent's prompt cache). The child's real session id only travels in
-// agentfacade-session-id; the harness/agent name only in
-// agentfacade-session-id; agentfacade-session-name is the session title.
-// Harness/agent name still comes from x-agent-name. Reading the generic
-// headers first — or only the underscore agentfacade_session_id spelling —
+// agentfacade-session-id; the harness/agent name prefers x-agent-name and
+// falls back to agentfacade-session-name. Reading the generic headers first
+// — or only the underscore agentfacade_session_id spelling —
 // files the subagent's usage under the parent.
 func TestUsageExtensionSessionIdentity(t *testing.T) {
 	up := aggChatFake(t, "ok")

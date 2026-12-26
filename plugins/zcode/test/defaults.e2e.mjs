@@ -42,11 +42,7 @@ test("空配置串回落默认值：ZCODE_PROVIDER 空串 → bigmodel", async (
         nowMs: NOW,
       },
       async (session) => {
-        await session.callMulti(
-          "loginFlow.begin",
-          [null, { accountId: "zc-acct" }],
-          { accountId: "zc-acct" },
-        );
+        await session.call("loginFlow.begin", {}, { accountId: "zc-acct" });
         const req = upstream.requests[0];
         assert.equal(JSON.parse(req.body).provider, "bigmodel");
       },
@@ -80,11 +76,7 @@ test("显式 ZCODE_PROVIDER=zai 可覆盖默认 bigmodel，authorize_url 原样�
         nowMs: NOW,
       },
       async (session) => {
-        const ticket = await session.callMulti(
-          "loginFlow.begin",
-          [null, { accountId: "zc-acct" }],
-          { accountId: "zc-acct" },
-        );
+        const ticket = await session.call("loginFlow.begin", {}, { accountId: "zc-acct" });
         assert.equal(ticket.authorizationUrl, authorizeUrl);
         assert.equal(ticket.state.login.authorizeUrl, authorizeUrl);
         const req = upstream.requests[0];

@@ -9,11 +9,11 @@ test("manifest 与能力面：只有 quota，无登录链", async () => {
 
     const m = session.plugin.manifest;
     assert.equal(m.id, "qiniu");
-    assert.equal(m.label, "七牛云");
-    assert.equal(m.inferWith, "api_key");
-    assert.equal(m.defaultBaseUrl, "https://api.qnaigc.com/v1");
-    assert.deepEqual(m.allowedHosts, ["api.qnaigc.com", "portal.qiniu.com"]);
-    assert.equal(m.login, "");
+    // 无自有 kind：无 platforms[] 注册面；inferWith/allowedHosts 在 quota 面。
+    assert.equal(m.platforms, undefined, "quota-only plugin declares no platforms[]");
+    assert.equal(m.quota.inferWith, "api_key");
+    assert.deepEqual(m.quota.allowedHosts, ["api.qnaigc.com", "portal.qiniu.com"]);
+    assert.ok(m.label === undefined || m.label === "", "no top-level label surface");
     assert.equal(m.quota.id, "qiniu");
     assert.deepEqual(m.quota.baseUrls, ["https://api.qnaigc.com/v1"]);
     assert.equal(m.quota.label, "七牛云资源包");

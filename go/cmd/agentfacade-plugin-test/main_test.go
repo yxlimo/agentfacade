@@ -6,6 +6,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -21,28 +22,42 @@ import (
 const synCLISource = `
 export const manifest = {
   id: "syncli", api: "^1", kind: "syncli", label: "SynCli", login: "key",
+  configFields: [{ key: "greeting", label: "Greeting", type: "string" }],
   allowedHosts: [],
 };
 
-export function hello(args) {
+export function hello(ctx, args) {
   return { got: args, now: host.now() };
 }
 
-export function multi(a, b, c) {
-  return { a, b, c, aIsNull: a === null, bIsNull: b === null };
+export function multi(ctx, input) {
+  return { input, aIsNull: input[0] === null, accountId: ctx.account?.id ?? "" };
 }
 
-export async function storeRoundTrip(args) {
-  await host.store.set(args.key, args.value);
-  const got = await host.store.get(args.key);
+export async function storeRoundTrip(ctx, args) {
+  await host.store.account.set(args.key, args.value);
+  const got = await host.store.account.get(args.key);
   return { got };
 }
 
-export function readConfig(args) {
+export async function storeUpdaterRoundTrip(ctx, args) {
+  const made = await host.store.plugin.set("members", (cur) => [...(cur ?? []), "m1"]);
+  const appended = await host.store.plugin.set("members", (cur) => [...cur, "m2"]);
+  let inner;
+  const withReentry = await host.store.plugin.set("members", (cur) => {
+    inner = host.store.plugin.get("members").catch((e) => String(e));
+    return [...cur, "m3"];
+  });
+  const reentry = await inner;
+  const members = await host.store.plugin.get("members");
+  return { made, appended, withReentry, members, reentry };
+}
+
+export function readConfig(ctx, args) {
   return { value: host.config.get(args.key) };
 }
 
-export function writeLog(args) {
+export function writeLog(ctx, args) {
   host.log.info(args.msg || "syncli hello log", "detail-x");
   return { logged: true };
 }
@@ -51,36 +66,33 @@ export function nowOnly() {
   return { now: host.now() };
 }
 
-export async function sleepNow(args) {
+export async function sleepNow(ctx, args) {
   const before = host.now();
   await host.sleep(args.ms);
   const after = host.now();
   return { before, after };
 }
 
-export async function fetchUrl(args) {
-  const resp = await host.http.fetch(args.url, {
+export async function fetchUrl(ctx, args) {
+  const resp = await fetch(args.url, {
     method: "POST",
     headers: { "x-syn": "1" },
     body: args.body,
   });
-  return { status: resp.status, body: resp.body };
+  return { status: resp.status, body: await resp.text() };
 }
 
 export function fail() {
   throw new Error("syncli boom");
 }
 
-const streamState = new WeakMap();
-export function forwardStream(req, frame, emit) {
-  let s = streamState.get(req);
-  if (!s) { s = { held: "" }; streamState.set(req, s); }
-  if (frame === "hold") { s.held = "tail"; return; }
-  emit({ Kind: 1, Text: frame });
-}
-export function onStreamEnd(req, emit) {
-  const s = streamState.get(req);
-  if (s && s.held) emit({ Kind: 1, Text: s.held });
+export async function handle(ctx, call) {
+  return new Response(
+    'data: {"choices":[{"delta":{"content":"hello"}}]}\n\n' +
+    'data: {"choices":[{"delta":{"content":" world"}}]}\n\n' +
+    'data: [DONE]\n\n',
+    { status: 200, headers: { "content-type": "text/event-stream" } },
+  );
 }
 `
 
@@ -189,41 +201,46 @@ func TestPluginTestCLIProtocol(t *testing.T) {
 
 	input := ndjsonLines(
 		map[string]any{"id": 1, "method": "load", "params": map[string]any{
-			"dir":           pluginDir,
-			"config":        map[string]any{"greeting": map[string]any{"hello": "world"}},
-			"store":         map[string]any{"acctA": map[string]any{"preloaded": map[string]any{"n": 1}}},
+			"dir":    pluginDir,
+			"config": map[string]any{"greeting": map[string]any{"hello": "world"}},
+			"store": map[string]any{
+				"account": map[string]any{"acctA": map[string]any{"preloaded": map[string]any{"n": 1}}},
+				"plugin":  map[string]any{"members": []any{"seed"}},
+				"secrets": map[string]any{"session:provider:acctA": map[string]any{"tok": "seeded"}},
+			},
 			"callTimeoutMs": 5000,
 			"nowMs":         1700000000000,
 		}},
-		map[string]any{"id": 2, "method": "call", "params": map[string]any{"hook": "hello", "args": map[string]any{"x": 1}}},
+		map[string]any{"id": 2, "method": "call", "params": map[string]any{"hook": "hello", "input": map[string]any{"x": 1}}},
 		map[string]any{"id": 3, "method": "call", "params": map[string]any{
-			"hook": "multi", "multiArgs": []any{nil, map[string]any{"a": 1}, "s"}, "accountId": "acctA",
+			"hook": "multi", "input": []any{nil, map[string]any{"a": 1}, "s"}, "accountId": "acctA",
 		}},
-		map[string]any{"id": 4, "method": "store.set", "params": map[string]any{
+		map[string]any{"id": 4, "method": "store.account.set", "params": map[string]any{
 			"accountId": "acctA", "key": "k1", "value": map[string]any{"nested": []any{1, 2}},
 		}},
-		map[string]any{"id": 5, "method": "store.get", "params": map[string]any{"accountId": "acctA", "key": "k1"}},
+		map[string]any{"id": 5, "method": "store.account.get", "params": map[string]any{"accountId": "acctA", "key": "k1"}},
 		map[string]any{"id": 6, "method": "call", "params": map[string]any{
-			"hook": "storeRoundTrip", "args": map[string]any{"key": "k1", "value": map[string]any{"fromPlugin": true}}, "accountId": "acctA",
+			"hook": "storeRoundTrip", "input": map[string]any{"key": "k1", "value": map[string]any{"fromPlugin": true}}, "accountId": "acctA",
 		}},
-		map[string]any{"id": 7, "method": "store.get", "params": map[string]any{"accountId": "acctA", "key": "k1"}},
-		map[string]any{"id": 8, "method": "store.get", "params": map[string]any{"accountId": "acctA", "key": "preloaded"}},
-		map[string]any{"id": 9, "method": "store.get", "params": map[string]any{"accountId": "acctA", "key": "missing"}},
+		map[string]any{"id": 7, "method": "store.account.get", "params": map[string]any{"accountId": "acctA", "key": "k1"}},
+		map[string]any{"id": 8, "method": "store.account.get", "params": map[string]any{"accountId": "acctA", "key": "preloaded"}},
+		map[string]any{"id": 9, "method": "store.account.get", "params": map[string]any{"accountId": "acctA", "key": "missing"}},
 		map[string]any{"id": 10, "method": "config.get", "params": map[string]any{"key": "greeting"}},
 		map[string]any{"id": 11, "method": "config.set", "params": map[string]any{"key": "greeting", "value": "hi"}},
-		map[string]any{"id": 12, "method": "call", "params": map[string]any{"hook": "readConfig", "args": map[string]any{"key": "greeting"}}},
+		map[string]any{"id": 12, "method": "call", "params": map[string]any{"hook": "readConfig", "input": map[string]any{"key": "greeting"}}},
 		map[string]any{"id": 13, "method": "clock.set", "params": map[string]any{"nowMs": 1700000001000}},
 		map[string]any{"id": 14, "method": "call", "params": map[string]any{"hook": "nowOnly"}},
 		map[string]any{"id": 15, "method": "clock.advance", "params": map[string]any{"ms": 500}},
 		map[string]any{"id": 16, "method": "call", "params": map[string]any{"hook": "nowOnly"}},
-		map[string]any{"id": 17, "method": "call", "params": map[string]any{"hook": "sleepNow", "args": map[string]any{"ms": 5}}},
-		map[string]any{"id": 18, "method": "call", "params": map[string]any{"hook": "writeLog", "args": map[string]any{"msg": "syncli hello log"}}},
+		map[string]any{"id": 17, "method": "call", "params": map[string]any{"hook": "sleepNow", "input": map[string]any{"ms": 5}}},
+		map[string]any{"id": 18, "method": "call", "params": map[string]any{"hook": "writeLog", "input": map[string]any{"msg": "syncli hello log"}}},
 		map[string]any{"id": 19, "method": "logs"},
 		map[string]any{"id": 20, "method": "call", "params": map[string]any{
-			"hook": "fetchUrl", "args": map[string]any{"url": upstream.URL + "/probe", "body": "payload-1"},
+			"hook": "fetchUrl", "input": map[string]any{"url": upstream.URL + "/probe", "body": "payload-1"},
 		}},
-		map[string]any{"id": 21, "method": "callStream", "params": map[string]any{
-			"req": map[string]any{"model": "syn-model"}, "body": "hold\nhello\ndata: world\n\n",
+		map[string]any{"id": 21, "method": "callHandle", "params": map[string]any{
+			"modelId": "syn-model", "dialect": "chat",
+			"req": map[string]any{"model": "syn-model", "messages": []any{map[string]any{"role": "user", "content": "hi"}}},
 		}},
 		map[string]any{"id": 22, "method": "call", "params": map[string]any{"hook": "fail"}},
 		map[string]any{"id": 23, "method": "no.such.method"},
@@ -245,8 +262,8 @@ func TestPluginTestCLIProtocol(t *testing.T) {
 		t.Fatalf("load plugin path = %v, want %s", plugin["path"], pluginDir)
 	}
 	caps, _ := plugin["capabilities"].([]any)
-	if len(caps) != 1 || caps[0] != "forward" {
-		t.Fatalf("capabilities = %v, want [forward]", plugin["capabilities"])
+	if len(caps) != 1 || caps[0] != "handle" {
+		t.Fatalf("capabilities = %v, want [handle]", plugin["capabilities"])
 	}
 	manifest := plugin["manifest"].(map[string]any)
 	if manifest["id"] != "syncli" {
@@ -262,19 +279,20 @@ func TestPluginTestCLIProtocol(t *testing.T) {
 		t.Fatalf("hello now = %v, want injected 1700000000000", hello["now"])
 	}
 
-	// CallMulti spreads positional args and preserves JSON null as JS null.
+	// call passes the input value through (JSON null preserved) and binds accountId into ctx.
 	multi := decodeMap(t, mustOK(t, responses, "3"), "multi")
 	if multi["aIsNull"] != true {
 		t.Fatalf("multi aIsNull = %v, want true (null preserved)", multi["aIsNull"])
 	}
-	if multi["bIsNull"] != false {
-		t.Fatalf("multi bIsNull = %v, want false", multi["bIsNull"])
+	arr, _ := multi["input"].([]any)
+	if len(arr) != 3 || arr[0] != nil || arr[2] != "s" {
+		t.Fatalf("multi input = %v, want [null {a:1} s]", multi["input"])
 	}
-	if b, _ := multi["b"].(map[string]any); b == nil || b["a"] != float64(1) {
-		t.Fatalf("multi b = %v, want {a:1}", multi["b"])
+	if b, _ := arr[1].(map[string]any); b == nil || b["a"] != float64(1) {
+		t.Fatalf("multi input[1] = %v, want {a:1}", arr[1])
 	}
-	if multi["c"] != "s" {
-		t.Fatalf("multi c = %v, want s", multi["c"])
+	if multi["accountId"] != "acctA" {
+		t.Fatalf("multi accountId = %v, want acctA", multi["accountId"])
 	}
 
 	// store: set/get transparent for JSON values, shared with host.store.
@@ -369,23 +387,15 @@ func TestPluginTestCLIProtocol(t *testing.T) {
 		t.Fatalf("fetchUrl body = %q, want upstream echo", bodyText)
 	}
 
-	// callStream: forwardStream frames + onStreamEnd flush become ir.Events.
-	streamRes := decodeMap(t, mustOK(t, responses, "21"), "callStream")
-	events, _ := streamRes["events"].([]any)
-	var texts []string
-	for _, raw := range events {
-		ev, _ := raw.(map[string]any)
-		if ev == nil {
-			continue
-		}
-		if ev["Kind"] != float64(1) {
-			t.Fatalf("stream event Kind = %v, want 1 (KText)", ev["Kind"])
-		}
-		s, _ := ev["Text"].(string)
-		texts = append(texts, s)
+	// callHandle: the plugin's standard Response comes back as
+	// status + headers + raw body text (SSE bytes here).
+	streamRes := decodeMap(t, mustOK(t, responses, "21"), "callHandle")
+	if streamRes["status"] != float64(200) {
+		t.Fatalf("callHandle status = %v, want 200", streamRes["status"])
 	}
-	if strings.Join(texts, ",") != "hello,world,tail" {
-		t.Fatalf("stream events texts = %v, want [hello world tail] (onStreamEnd flushed tail)", texts)
+	handleBody, _ := streamRes["body"].(string)
+	if !strings.Contains(handleBody, `"content":"hello"`) || !strings.Contains(handleBody, `"content":" world"`) {
+		t.Fatalf("callHandle body = %q, want the plugin SSE reply verbatim", handleBody)
 	}
 
 	// hook error -> ok:false with clear message.
@@ -491,4 +501,202 @@ func TestPluginTestCLIRealClockMode(t *testing.T) {
 		t.Fatalf("real clock now = %v, want within [%d,%d]", nowRes["now"], before, after)
 	}
 	_ = mustOK(t, responses, "3")
+}
+
+// TestPluginTestCLIStoreNamespaces pins the task-02 RPC surface: the
+// account/plugin/secrets namespaces are separate, preloads seed all
+// three, and the legacy store.get/store.set methods are gone
+func TestPluginTestCLIStoreNamespaces(t *testing.T) {
+	pluginDir := writeSyntheticPlugin(t, "syncli", synCLISource)
+	tmpRoot := t.TempDir()
+	t.Setenv("TMPDIR", tmpRoot)
+
+	input := ndjsonLines(
+		map[string]any{"id": 1, "method": "load", "params": map[string]any{
+			"dir": pluginDir,
+			"store": map[string]any{
+				"account": map[string]any{"acctA": map[string]any{"k": "acct-val"}},
+				"plugin":  map[string]any{"members": []any{"seed"}},
+				"secrets": map[string]any{"session:provider:acctA": map[string]any{"tok": "seeded"}},
+			},
+		}},
+		map[string]any{"id": 2, "method": "store.plugin.get", "params": map[string]any{"key": "members"}},
+		map[string]any{"id": 3, "method": "store.secrets.get", "params": map[string]any{"key": "session:provider:acctA"}},
+		map[string]any{"id": 4, "method": "store.account.get", "params": map[string]any{"accountId": "acctA", "key": "session:provider:acctA"}},
+		map[string]any{"id": 5, "method": "store.plugin.set", "params": map[string]any{"key": "members", "value": []any{"seed", "x"}}},
+		map[string]any{"id": 6, "method": "store.plugin.list", "params": map[string]any{"prefix": "mem"}},
+		map[string]any{"id": 7, "method": "store.secrets.set", "params": map[string]any{"key": "session:provider:acctB", "value": map[string]any{"tok": "b"}, "kind": "session"}},
+		map[string]any{"id": 8, "method": "store.plugin.get", "params": map[string]any{"key": "session:provider:acctB"}},
+		map[string]any{"id": 9, "method": "store.secrets.delete", "params": map[string]any{"key": "session:provider:acctA"}},
+		map[string]any{"id": 10, "method": "store.get", "params": map[string]any{"key": "k"}},
+		map[string]any{"id": 11, "method": "store.set", "params": map[string]any{"key": "k", "value": 1}},
+		map[string]any{"id": 12, "method": "shutdown"},
+	)
+	responses, _ := runSession(t, input)
+	_ = mustOK(t, responses, "1")
+
+	members := decodeAny(t, mustOK(t, responses, "2"), "store.plugin.get preload")
+	if arr, _ := members.([]any); len(arr) != 1 || arr[0] != "seed" {
+		t.Fatalf("plugin preload = %v, want [seed]", members)
+	}
+	secret := decodeMap(t, mustOK(t, responses, "3"), "store.secrets.get preload")
+	if secret["tok"] != "seeded" {
+		t.Fatalf("secrets preload = %v, want tok=seeded", secret)
+	}
+	if v := decodeAny(t, mustOK(t, responses, "4"), "account view of secret key"); v != nil {
+		t.Fatalf("account namespace saw secrets row: %v, want null", v)
+	}
+	_ = mustOK(t, responses, "5")
+	listRaw := mustOK(t, responses, "6")
+	var keys []string
+	if err := json.Unmarshal(listRaw, &keys); err != nil || len(keys) != 1 || keys[0] != "members" {
+		t.Fatalf("store.plugin.list = %s err=%v, want [members]", listRaw, err)
+	}
+	_ = mustOK(t, responses, "7")
+	if v := decodeAny(t, mustOK(t, responses, "8"), "plugin view of secret key"); v != nil {
+		t.Fatalf("plugin namespace saw secrets row: %v, want null", v)
+	}
+	if v := decodeAny(t, mustOK(t, responses, "9"), "store.secrets.delete"); v != true {
+		t.Fatalf("secrets delete = %v, want true", v)
+	}
+	for _, id := range []string{"10", "11"} {
+		resp := responses[id]
+		if resp.OK || resp.Error == nil || resp.Error.Code != "method_not_found" {
+			t.Fatalf("legacy store method id=%s response = %+v, want method_not_found", id, resp)
+		}
+	}
+	_ = mustOK(t, responses, "12")
+}
+
+// TestPluginTestCLIMemStoreUpdater pins the runner's JS updater path: the
+// updater read-modify-write lands both appends, and a re-entrant
+// host.store call from inside the updater is rejected fast (the runner
+// shares the production host layer, so its memStore never deadlocks)
+func TestPluginTestCLIMemStoreUpdater(t *testing.T) {
+	pluginDir := writeSyntheticPlugin(t, "syncli", synCLISource)
+	tmpRoot := t.TempDir()
+	t.Setenv("TMPDIR", tmpRoot)
+
+	input := ndjsonLines(
+		map[string]any{"id": 1, "method": "load", "params": map[string]any{"dir": pluginDir}},
+		map[string]any{"id": 2, "method": "call", "params": map[string]any{"hook": "storeUpdaterRoundTrip", "input": map[string]any{}}},
+		map[string]any{"id": 3, "method": "shutdown"},
+	)
+	responses, _ := runSession(t, input)
+	_ = mustOK(t, responses, "1")
+	out := decodeMap(t, mustOK(t, responses, "2"), "storeUpdaterRoundTrip")
+	eq := func(name string, got, want any) {
+		t.Helper()
+		gj, _ := json.Marshal(got)
+		wj, _ := json.Marshal(want)
+		if string(gj) != string(wj) {
+			t.Fatalf("%s = %s, want %s (full out=%v)", name, gj, wj, out)
+		}
+	}
+	eq("made", out["made"], []any{"m1"})
+	eq("appended", out["appended"], []any{"m1", "m2"})
+	eq("withReentry", out["withReentry"], []any{"m1", "m2", "m3"})
+	eq("members", out["members"], []any{"m1", "m2", "m3"})
+	if s, _ := out["reentry"].(string); !strings.Contains(s, "re-entrant") {
+		t.Fatalf("reentry = %v, want fast re-entrant rejection", out["reentry"])
+	}
+	_ = mustOK(t, responses, "3")
+}
+
+// TestMemStoreUpdaterSerializesReadModifyWrite pins that two concurrent
+// updaters on one key both land: the first updater is held open while the
+// second starts, so without whole-operation serialization the second
+// would read the stale value and the first write would clobber it (or
+// vice versa). Mutation (releasing the lock across the updater) loses
+// one member and turns this red
+func TestMemStoreUpdaterSerializesReadModifyWrite(t *testing.T) {
+	m := newMemStore()
+	ctx := context.Background()
+	if _, err := m.Set(ctx, "plug", "", "members", json.RawMessage(`[]`), nil); err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	doneA := make(chan error, 1)
+	go func() {
+		_, err := m.Set(ctx, "plug", "", "members", nil, func(current json.RawMessage) (json.RawMessage, error) {
+			close(started)
+			<-release
+			var arr []string
+			if err := json.Unmarshal(current, &arr); err != nil {
+				return nil, err
+			}
+			return json.Marshal(append(arr, "a"))
+		})
+		doneA <- err
+	}()
+	<-started
+	doneB := make(chan error, 1)
+	go func() {
+		_, err := m.Set(ctx, "plug", "", "members", nil, func(current json.RawMessage) (json.RawMessage, error) {
+			var arr []string
+			if err := json.Unmarshal(current, &arr); err != nil {
+				return nil, err
+			}
+			return json.Marshal(append(arr, "b"))
+		})
+		doneB <- err
+	}()
+	// Give B its chance to (incorrectly) finish on a stale read, then let
+	// A complete; serialization makes B wait for A and read A's value
+	bFinished := false
+	var bErr error
+	select {
+	case bErr = <-doneB:
+		bFinished = true
+	case <-time.After(150 * time.Millisecond):
+	}
+	close(release)
+	if err := <-doneA; err != nil {
+		t.Fatalf("updater A: %v", err)
+	}
+	if !bFinished {
+		bErr = <-doneB
+	}
+	if bErr != nil {
+		t.Fatalf("updater B: %v", bErr)
+	}
+	got, err := m.Get(ctx, "plug", "", "members")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var arr []string
+	if err := json.Unmarshal(got, &arr); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, member := range arr {
+		seen[member] = true
+	}
+	if !seen["a"] || !seen["b"] || len(arr) != 2 {
+		t.Fatalf("concurrent updater members = %v, want both a and b", arr)
+	}
+}
+
+// TestMemStoreSecretSetSpacedNullClears pins production parity for the
+// runner store: a null with surrounding whitespace clears the secret row
+// (TrimSpace comparison), and a spaced object value is stored trimmed
+func TestMemStoreSecretSetSpacedNullClears(t *testing.T) {
+	m := newMemStore()
+	ctx := context.Background()
+	if _, err := m.SecretSet(ctx, "k", "secret", json.RawMessage(` {"v":1} `)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := m.SecretGet(ctx, "k")
+	if err != nil || string(got) != `{"v":1}` {
+		t.Fatalf("spaced object stored = %q err=%v, want trimmed value", got, err)
+	}
+	next, err := m.SecretSet(ctx, "k", "secret", json.RawMessage(" null "))
+	if err != nil || string(next) != "null" {
+		t.Fatalf("spaced null set = %q err=%v, want null/nil", next, err)
+	}
+	got, err = m.SecretGet(ctx, "k")
+	if err != nil || got != nil {
+		t.Fatalf("secret after spaced null = %q err=%v, want cleared", got, err)
+	}
 }

@@ -28,7 +28,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 
@@ -197,7 +196,7 @@ func (q *quotaRefresh) refreshQuotas(
 			return
 		}
 		for _, p := range plats {
-			platformRows[p.ID] = p
+			platformRows[p.RouteAddress] = p
 		}
 		partial, scopeRows := s.refreshQuotaRows(ctx, caller, s.deps.Plugins, rows, platformRows)
 		at := time.Now()
@@ -248,31 +247,6 @@ func (s *service) refreshQuotaRows(
 			continue
 		}
 		kind := snapshotKindOf(platform, row)
-		if isVendorHealthKind(kind) {
-			if healthPlugin := findVendorHealthPlugin(lister, row, kind); healthPlugin != "" {
-				scopeRows = append(scopeRows, healthScopeRow{kind: kind, accountID: row.ID})
-				g.Go(func() error {
-					defer func() {
-						if r := recover(); r != nil {
-							partial.markMissed(row.ID)
-							slog.Warn("vendor health probe panicked; account skipped", "account", row.ID, "kind", kind, "panic", fmt.Sprint(r))
-						}
-					}()
-					value, err := callVendorHealth(ctx, caller, healthPlugin, row, platform)
-					if err != nil {
-						partial.markMissed(row.ID)
-						slog.Warn("vendor health probe failed; account skipped", "account", row.ID, "kind", kind, "error", err.Error())
-						return nil
-					}
-					derived := quotaProbeFromHealth(kind, value, platform.Region)
-					if !partial.recordHealthRow(kind, row.ID, value, derived) {
-						partial.markMissed(row.ID)
-					}
-					return nil
-				})
-				continue
-			}
-		}
 		pluginBucket := kind == openPlatformKindName
 		scopeRows = append(scopeRows, healthScopeRow{
 			kind:         kind,
@@ -322,12 +296,7 @@ func (s *service) probeAccountQuota(
 		if !ok || !checker.HasHook(pid, "quotaProbe") {
 			continue
 		}
-		raw, err := caller.CallForAccount(ctx, pid, row.ID, "quotaProbe", map[string]any{
-			"accountId": row.ID,
-			"id":        row.ID,
-			"platform":  platform.ID,
-			"baseUrl":   strings.TrimSpace(platform.BaseURL),
-		})
+		raw, err := caller.CallHook(s.callCtxForRow(ctx, row), pid, row.ID, "quotaProbe", map[string]any{})
 		if err != nil {
 			return pid, true, &quotaProbeRow{
 				State:   "unknown",
@@ -468,6 +437,10 @@ func matchedQuotaPlugin(lister PluginLister, baseURL string) (pluginrt.QuotaMani
 		return pluginrt.QuotaManifest{}, false
 	}
 	for _, p := range lister.List() {
+		// A disabled plugin's quota interface cannot serve any platform
+		if st, ok := pluginStateOf(lister, p.Manifest.ID); ok && st != pluginrt.StateActive {
+			continue
+		}
 		q := p.Manifest.Quota
 		if q == nil {
 			continue

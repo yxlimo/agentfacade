@@ -38,8 +38,11 @@ install_one() {
 	return 1
 }
 
+install_one .
 install_one e2e
 install_one web
+install_one extensions
+install_one extensions/hosts/pi
 
 # 构建产物目录先建出来。子代理的沙箱只能授权**已经存在**的路径：写范围里写了
 # `web/.gen` 而它不存在时，那条授权被跳过（Landlock 授权的是 inode），于是第一次
@@ -57,11 +60,24 @@ mkdir -p web/.gen web/.tanstack web/dist e2e/.e2e/tmp e2e/.e2e/logs e2e/.e2e/res
 #
 # 只作用于这个工作树（文件写在工作树里），并且登记进该工作树的 exclude —— 否则
 # 它会以一个未跟踪文件的样子混进子代理的补丁。
-for project in e2e web; do
+for project in e2e web extensions extensions/hosts/pi; do
 	printf 'verify-deps-before-run=false\n' > "$project/.npmrc"
 done
 exclude=$(git rev-parse --git-path info/exclude)
 mkdir -p "$(dirname "$exclude")"
 if ! grep -qx '/\*\*/.npmrc' "$exclude" 2>/dev/null; then
 	printf '/**/.npmrc\n' >> "$exclude"
+fi
+
+# mise 判定“已安装”不只要求 ~/.local/share/mise/installs 里有目录，还会检查
+# 共享 MISE_STATE_DIR 下的 incomplete-installs/<tool>/<version>/incomplete 标记；
+# 一次中断/失败的安装留下标记后，发版目录明明存在也会被判定为未安装，之后每次
+# 调用 shim 都自动重走 install，先删装目录再下载，在沙箱里被 Landlock 拒并反复
+# 留下标记。工具由 preExec 在沙箱外装好，这里在工作树关掉 auto_install，让
+# 沙箱只解析已安装版本（若真遇到残留标记则明确报错而不是空转安装）。
+if [ ! -f mise.local.toml ]; then
+	printf '[settings]\nauto_install = false\n' > mise.local.toml
+fi
+if ! grep -qxF '/mise.local.toml' "$exclude" 2>/dev/null; then
+	printf '/mise.local.toml\n' >> "$exclude"
 fi

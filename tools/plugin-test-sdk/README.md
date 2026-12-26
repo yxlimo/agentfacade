@@ -38,7 +38,7 @@ test("loginFlow.poll 一轮返回 pending，第二轮 approved", async () => {
     const begin = await session.call("loginFlow.begin", {});
     assert.equal(begin.state, "pending");
 
-    const polled = await session.callMulti("loginFlow.poll", [null, { accountId: "acct-1" }, begin.ticket], {
+    const polled = await session.call("loginFlow.poll", { ticket: begin.ticket }, {
       accountId: "acct-1",
     });
     assert.equal(polled.state, "pending");
@@ -64,13 +64,14 @@ test("loginFlow.poll 一轮返回 pending，第二轮 approved", async () => {
     "test": "node --test test/*.e2e.mjs"
   },
   "devDependencies": {
-    "agentfacade-plugin-test-sdk": "file:../agentfacade/tools/plugin-test-sdk"
+    "agentfacade-plugin-test-sdk": "^0.1.0"
   }
 }
 ```
 
-独立仓库发布后把 `devDependencies` 指向发布包，并把环境变量
-`AGENTFACADE_PLUGIN_TEST_BIN` 指向宿主发布的 `agentfacade-plugin-test` 二进制：
+在宿主仓库根运行时由 pnpm workspace 把 `agentfacade-plugin-test-sdk` 本地链接给
+每个插件；独立插件仓库安装发布包。再把环境变量 `AGENTFACADE_PLUGIN_TEST_BIN`
+指向宿主发布的 `agentfacade-plugin-test` 二进制：
 
 ```bash
 AGENTFACADE_PLUGIN_TEST_BIN=/path/to/agentfacade-plugin-test npm test
@@ -106,7 +107,7 @@ CGO_ENABLED=0 go build -o bin/agentfacade-plugin-test ./cmd/agentfacade-plugin-t
 | --- | --- | --- |
 | `dir` | string（必填） | 插件目录。相对路径按当前进程 cwd 解析成绝对路径后传给运行器。 |
 | `config` | object | 注入 `host.config.get` 的配置，扁平 `{ key: value }`。 |
-| `store` | object | 预置内存 store：`{ [accountId]: { [key]: value } }`。 |
+| `store` | object | 预置内存 store（与 `host.store.account/plugin/secrets` 同形）：`{ account?: { [accountId]: { [key]: value } }, plugin?: { [key]: value }, secrets?: { [key]: value } }`。 |
 | `callTimeoutMs` | number | 单次 hook 调用/加载的超时（毫秒），默认宿主 30s。 |
 | `nowMs` | number | 注入时钟初始值（epoch ms）。 |
 
@@ -116,11 +117,11 @@ CGO_ENABLED=0 go build -o bin/agentfacade-plugin-test ./cmd/agentfacade-plugin-t
 | --- | --- |
 | `plugin` | `{ id, state, err, path, manifest, capabilities }`。加载失败（state failed / 非 active）时 `startPluginTest` 直接 reject。 |
 | `pid` | 运行器子进程 pid（便于确认退出）。 |
-| `call(hook, args?, opts?)` | 调用单参数 hook；`args` 省略时不传参数，`null` 会作为 JS `null` 传入。`opts.accountId` 走 `CallForAccount`；`opts.pluginId` 可选。 |
-| `callMulti(hook, argsArray, opts?)` | 按位置展开参数（`argsArray` 必须为数组，`null` 保留为 JS `null`），走 `Host.CallMulti`。 |
-| `callStream(req, body, opts?)` | 走生产 `Host.CallStream`，返回 `ir.Event[]`。`req` 可以是 JSON 值或 JSON 字符串；`body` 是上游响应正文字符串（SSE/逐行分帧由宿主负责）。 |
-| `storeGet(key, accountId?)` | 读内存 store，缺失返回 `null`。 |
-| `storeSet(key, value, accountId?)` | 写内存 store，返回写入的 JSON 值。 |
+| `call(hook, input?, opts?)` | 调用 hook；`input` 省略时不传参数，`null` 会作为 JS `null` 传入。`opts.accountId`/`opts.platform` 绑定进 `ctx`；`opts.pluginId` 可选。 |
+| `callHandle(ctx, call, opts?)` | 按 `handle(ctx, call)` 契约走 `callHandle`，返回 `{status, headers, body}`。 |
+| `storeAccountGet(key, accountId?)` / `storeAccountSet(key, value, accountId?)` / `storeAccountList(prefix?, accountId?)` / `storeAccountDelete(key, accountId?)` | 账号级内存 store 读写：get 缺失返回 `null`，set 返回写入值，list 返回排序 keys，delete 返回 bool。 |
+| `storePluginGet(key)` / `storePluginSet(key, value)` / `storePluginList(prefix?)` / `storePluginDelete(key)` | 插件级内存 store 读写，同上。 |
+| `storeSecretsGet(key)` / `storeSecretsSet(key, value, kind?)` / `storeSecretsDelete(key)` | 按 key 全局寻址的 secrets 内存 store 读写，同上（set 写入 `null` 删除该行）。 |
 | `configGet(key)` / `configSet(key, value)` | 读/写注入配置。 |
 | `clockSet(ms)` / `clockAdvance(ms)` | 控制注入时钟；返回 `{ nowMs }`。`host.sleep` 仍是真实计时。 |
 | `logs()` | 宿主捕获日志数组，每条至少含 `level`、`msg`，并尽量保留 `attrs`。 |
@@ -155,8 +156,8 @@ CGO_ENABLED=0 go build -o bin/agentfacade-plugin-test ./cmd/agentfacade-plugin-t
 node --test tools/plugin-test-sdk/test/sdk.test.mjs
 ```
 
-测试用临时目录里的合成插件走完 spawn → load → call/callMulti →
-store/config → clock → logs → callStream/fake upstream → close，并确认没有
+测试用临时目录里的合成插件走完 spawn → load → call/callHandle →
+store/config → clock → logs → handle/fake upstream → close，并确认没有
 残留子进程。
 
 更完整的插件作者文档见 `docs/architecture/plugin-testing.md`。

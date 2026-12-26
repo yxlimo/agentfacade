@@ -3,40 +3,38 @@ package admin
 // api_key.go — 网关前门 API KEY 的管理面：GetGatewayAPIKey /
 // SetGatewayAPIKey / GenerateGatewayAPIKey。
 //
-// 存储沿用 TS 的 secrets 行（lib/system/api-keys.ts）：id = "keys:clients"、
-// kind = "key"、data = {"keys":{"default":"<key>"}}。读取兼容旧的
-// {"keys":{...}} 多 key 形状：优先 default，否则按 key 名排序取第一个。
+// 存储改为单向 HMAC（任务 03）：id = "keys:clients"、kind = "gateway_key"、
+// data = {"keys":{"default":"hmac-sha256:v1:<hex>"}}，由 store 层用
+// secretcrypto 的 gateway_key 子密钥哈希后落库。Get 不再回传明文（库里也
+// 没有明文可回），需要回显的 show-once 界面由面板任务另行处理。
 // Generate 只出候选值（oc- + 20 字节随机数的 40 位小写 hex），不落库。
 
 import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"sort"
 	"strings"
 
 	"connectrpc.com/connect"
 
 	adminv1 "agentfacade/gen/agentfacade/admin/v1"
-	"agentfacade/internal/store"
 )
 
 const (
 	gatewayKeysSecretID = "keys:clients"
-	gatewayKeyKind      = "key"
+	gatewayKeyKind      = "gateway_key"
 	gatewayKeyPrefix    = "oc-"
 	gatewayKeyRandBytes = 20
 )
 
-type gatewayKeysPayload struct {
-	Keys map[string]string `json:"keys"`
-}
-
+// gatewayKeyStore is the store face this file needs, satisfied by
+// *store.Store; keeping it narrow means the admin service never depends on
+// how the store encrypts or hashes the values behind it
 type gatewayKeyStore interface {
-	GetSecret(ctx context.Context, id string) (store.SecretRow, bool, error)
-	UpsertSecret(ctx context.Context, id, kind, data string) error
+	SetGatewayAPIKey(ctx context.Context, key string) error
+	VerifyGatewayAPIKey(ctx context.Context, candidate string) (bool, error)
+	GatewayAPIKeyHashes(ctx context.Context) ([]string, error)
 }
 
 func (s *service) gatewayKeyStoreOf() gatewayKeyStore {
@@ -47,59 +45,23 @@ func (s *service) gatewayKeyStoreOf() gatewayKeyStore {
 	return st
 }
 
-func decodeGatewayKeys(raw string) map[string]string {
-	var p gatewayKeysPayload
-	if err := json.Unmarshal([]byte(raw), &p); err != nil {
-		return nil
-	}
-	return p.Keys
+// GatewayKeyVerifier is the store read face VerifyGatewayAPIKey uses
+// (satisfied by *store.Store); cmd/server wires it into the front-door
+// gate so a presented bearer token is checked against the stored hash
+// without the plaintext ever leaving the store
+type GatewayKeyVerifier interface {
+	VerifyGatewayAPIKey(ctx context.Context, candidate string) (bool, error)
 }
 
-// preferredGatewayKey picks the key the settings page shows: default when
-// present, otherwise the lexicographically first key name (old shape).
-func preferredGatewayKey(keys map[string]string) string {
-	if len(keys) == 0 {
-		return ""
+// VerifyGatewayAPIKey reports whether token matches a stored gateway key,
+// returning false for a nil verifier, an empty token, or a store error
+// because an unverifiable token must never pass the front-door gate
+func VerifyGatewayAPIKey(ctx context.Context, v GatewayKeyVerifier, token string) bool {
+	if v == nil || token == "" {
+		return false
 	}
-	if v, ok := keys["default"]; ok {
-		return v
-	}
-	names := make([]string, 0, len(keys))
-	for k := range keys {
-		names = append(names, k)
-	}
-	sort.Strings(names)
-	return keys[names[0]]
-}
-
-// GatewayKeyReader is the store read face GatewayAPIKeys uses (satisfied by
-// *store.Store). cmd/server wires it into httpapi.Server.GatewayAPIKeysOf.
-type GatewayKeyReader interface {
-	GetSecret(ctx context.Context, id string) (store.SecretRow, bool, error)
-}
-
-// GatewayAPIKeys returns every non-empty stored gateway key value, read from
-// the keys:clients secret row. Missing/invalid rows return nil. Called per
-// request by the front-door gate so key edits apply immediately.
-func GatewayAPIKeys(ctx context.Context, r GatewayKeyReader) []string {
-	if r == nil {
-		return nil
-	}
-	rec, found, err := r.GetSecret(ctx, gatewayKeysSecretID)
-	if err != nil || !found {
-		return nil
-	}
-	keys := decodeGatewayKeys(rec.Data)
-	if len(keys) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(keys))
-	for _, v := range keys {
-		if v != "" {
-			out = append(out, v)
-		}
-	}
-	return out
+	ok, err := v.VerifyGatewayAPIKey(ctx, token)
+	return err == nil && ok
 }
 
 func (s *service) GetGatewayAPIKey(
@@ -110,17 +72,17 @@ func (s *service) GetGatewayAPIKey(
 	if st == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("admin: gateway api key face not wired"))
 	}
-	rec, found, err := st.GetSecret(ctx, gatewayKeysSecretID)
+	// Only a one-way hash is stored, so there is no plaintext to hand back;
+	// api_key stays empty and configured reports whether a key has been saved
+	hashes, err := st.GatewayAPIKeyHashes(ctx)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	key := ""
-	if found {
-		key = preferredGatewayKey(decodeGatewayKeys(rec.Data))
-	}
-	return connect.NewResponse(&adminv1.GetGatewayAPIKeyResponse{ApiKey: key}), nil
+	return connect.NewResponse(&adminv1.GetGatewayAPIKeyResponse{
+		ApiKey:     "",
+		Configured: len(hashes) > 0,
+	}), nil
 }
-
 func (s *service) SetGatewayAPIKey(
 	ctx context.Context,
 	req *connect.Request[adminv1.SetGatewayAPIKeyRequest],
@@ -133,11 +95,7 @@ func (s *service) SetGatewayAPIKey(
 	if st == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("admin: gateway api key face not wired"))
 	}
-	raw, err := json.Marshal(gatewayKeysPayload{Keys: map[string]string{"default": key}})
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	if err := st.UpsertSecret(ctx, gatewayKeysSecretID, gatewayKeyKind, string(raw)); err != nil {
+	if err := st.SetGatewayAPIKey(ctx, key); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	return connect.NewResponse(&adminv1.SetGatewayAPIKeyResponse{Ok: true}), nil

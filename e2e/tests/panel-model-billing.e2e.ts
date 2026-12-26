@@ -21,7 +21,7 @@ import { expect } from 'e2e';
 import { test } from '@e2e-dev/web';
 import type { Browser } from '@e2e-dev/web';
 import type { Locator, Screen } from 'e2e';
-import { adminRpc, dropPlatform, openCataloguedPlatform, rowOf } from './panel.ts';
+import { adminRpc, clearLeftoverOverrides, dropPlatform, openCataloguedPlatform, rowOf } from './panel.ts';
 import { startPanelUpstream } from './panel-upstream.ts';
 import {
   ACCOUNT_KEY,
@@ -33,6 +33,8 @@ import {
   expectNoBilling,
   openModels,
   pickModel,
+  saveAndClose,
+  savedOverride,
 } from './panel-model-dialog.ts';
 
 test('自定义模型（上游报了价）：有价的摆一行、没报价的一个字不摆；那行跟着选中项走', async ({
@@ -73,11 +75,14 @@ test('自定义模型（上游报了价）：有价的摆一行、没报价的�
     expect(pricedText).toContain('$28');
     expect(pricedText).toContain('$2');
     expect(pricedText).toContain('每百万 token');
-    // 它是只读的一行，不是输入框：计费区默认收起，单价与倍率那几格都还没展开。
-    await expect(dialog.getByRole('button', { name: '计费方式' })).toBeVisible();
-    await expect(dialog.getByLabel('输入 / 1M Tokens')).toHaveCount(0);
-    await expect(dialog.getByLabel('计费倍率')).toHaveCount(0);
-
+    // 计费直接展开、目录价预填：币种是目录的 USD，输入 8 / 输出 28 / 缓存读 2 已经摆在
+    // 编辑框里，倍率那格是空的（目录没报倍率）；不用先点开「计费方式」。
+    await expect(dialog.getByRole('button', { name: '计费方式' })).toHaveCount(0);
+    await expect(dialog.getByRole('combobox', { name: '币种' })).toContainText('USD');
+    await expect(dialog.getByLabel('输入 / 1M Tokens', { exact: true })).toHaveValue('8');
+    await expect(dialog.getByLabel('输出 / 1M Tokens', { exact: true })).toHaveValue('28');
+    await expect(dialog.getByLabel('缓存读 / 1M Tokens', { exact: true })).toHaveValue('2');
+    await expect(dialog.getByLabel('计费倍率', { exact: true })).toHaveValue('');
     // ── 没报缓存读：就只有前两项 ───────────────────────────────────
     await pickModel(screen, dialog, PARTIAL);
     await expectBillingLine(
@@ -86,11 +91,22 @@ test('自定义模型（上游报了价）：有价的摆一行、没报价的�
       '输入 $3 / 输出 $15 每百万 token',
     );
     const partialText = (await dialog.textContent()) ?? '';
-    expect(partialText).not.toContain('缓存读');
+    expect(partialText).not.toContain('缓存读 $');
+    // 预填跟着目录走：输入 3 / 输出 15 摆着，目录没报的缓存读那格是空的（不是 0）。
+    await expect(dialog.getByLabel('输入 / 1M Tokens', { exact: true })).toHaveValue('3');
+    await expect(dialog.getByLabel('输出 / 1M Tokens', { exact: true })).toHaveValue('15');
+    await expect(dialog.getByLabel('缓存读 / 1M Tokens', { exact: true })).toHaveValue('');
+    await expect(dialog.getByRole('combobox', { name: '币种' })).toContainText('USD');
 
     // ── 完全没有报价：一个字都不摆 ───────────────────────────────
     await pickModel(screen, dialog, UNPRICED);
     await expectNoBilling(dialog);
+    // 编辑框也不预填「不知道」：四个单价与倍率全空、币种回落默认 CNY —— 不许把未知摆成 0。
+    await expect(dialog.getByLabel('输入 / 1M Tokens', { exact: true })).toHaveValue('');
+    await expect(dialog.getByLabel('输出 / 1M Tokens', { exact: true })).toHaveValue('');
+    await expect(dialog.getByLabel('缓存读 / 1M Tokens', { exact: true })).toHaveValue('');
+    await expect(dialog.getByLabel('计费倍率', { exact: true })).toHaveValue('');
+    await expect(dialog.getByRole('combobox', { name: '币种' })).toContainText('CNY');
 
     // ── 跟着选中项走：切回有价的，那行回来；再切回没价的，那行消失 ────
     await pickModel(screen, dialog, PRICED);
@@ -122,6 +138,67 @@ test('自定义模型（上游报了价）：有价的摆一行、没报价的�
     await browser.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
   } finally {
+    await dropPlatform(platform).catch(() => {});
+  }
+});
+
+test('目录预填价未触碰不写回：PRICED 只改显示名保存，库里只有显示名、计费整块没落库，重开仍是平台报价', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  const upstream = await startPanelUpstream();
+  upstream.reset();
+  const platform = 'opencode-go';
+  const label = 'E2E 预填价站';
+  await openCataloguedPlatform(app, screen, browser, {
+    id: platform,
+    label,
+    catalogPath: '/billing/v1',
+    accountAlias: '计费一号',
+    key: ACCOUNT_KEY,
+    modelCount: 3,
+    clearLeftoverOverrides: true,
+  });
+  try {
+    const dialog = await openModels(screen, label);
+    await pickModel(screen, dialog, PRICED);
+
+    // 目录价预填在编辑框里摆着（USD 8/28/2），这一轮只碰显示名。
+    await expect(dialog.getByRole('combobox', { name: '币种' })).toContainText('USD');
+    await expect(dialog.getByLabel('输入 / 1M Tokens', { exact: true })).toHaveValue('8');
+    await expect(dialog.getByLabel('输出 / 1M Tokens', { exact: true })).toHaveValue('28');
+    await expect(dialog.getByLabel('缓存读 / 1M Tokens', { exact: true })).toHaveValue('2');
+    await dialog.getByLabel('显示名').fill('E2E 预填价改名');
+    await saveAndClose(dialog);
+
+    // 库里只有显示名那一格：预填的计费整块（方式/币种/三格单价/倍率）一个都没写回。
+    const saved = await savedOverride(platform, PRICED);
+    expect(saved?.displayName).toBe('E2E 预填价改名');
+    expect(saved?.billingMode).toBeUndefined();
+    expect(saved?.billingCurrency).toBeUndefined();
+    expect(saved?.billingInputPerMillion).toBeUndefined();
+    expect(saved?.billingOutputPerMillion).toBeUndefined();
+    expect(saved?.billingCacheReadPerMillion).toBeUndefined();
+    expect(saved?.billingMultiplier).toBeUndefined();
+
+    // 重开：来源仍是平台报价（不是人工填写），显示名是改过的那份，
+    // 编辑框里摆的仍是目录预填价。
+    const reopened = await openModels(screen, label);
+    await pickModel(screen, reopened, PRICED);
+    await expectBillingLine(
+      reopened,
+      '平台报价',
+      '输入 $8 / 输出 $28 / 缓存读 $2 每百万 token',
+    );
+    await expect(reopened.getByLabel('显示名')).toHaveValue('E2E 预填价改名');
+    await expect(reopened.getByLabel('输入 / 1M Tokens', { exact: true })).toHaveValue('8');
+    await expect(reopened.getByRole('combobox', { name: '币种' })).toContainText('USD');
+
+    await browser.keyboard.press('Escape');
+    await expect(reopened).toBeHidden();
+  } finally {
+    await clearLeftoverOverrides(platform).catch(() => {});
     await dropPlatform(platform).catch(() => {});
   }
 });

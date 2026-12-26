@@ -1,6 +1,6 @@
 import { create } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import {
   ListPublishedModelsResponseSchema,
   ModelMetadataSchema,
@@ -185,4 +185,62 @@ describe('主路由模型的公布数', () => {
     expect(screen.getByText('0 / 0')).toBeInTheDocument()
     expect(screen.queryByText(/继承/)).not.toBeInTheDocument()
   })
+  it('操作列居中：表头、单元格与按钮容器都用共享操作列组件，请求数仍靠右', async () => {
+    const client = mockAdminClient({
+      ListPublishedModels: () =>
+        create(ListPublishedModelsResponseSchema, {
+          models: [
+            create(PublishedModelSchema, {
+              id: 'a-model',
+              displayName: 'A',
+              enabled: true,
+              published: true,
+            }),
+          ],
+        }),
+    })
+
+    renderWithClient({ client, children: <PublishedModelsPage /> })
+    await screen.findByText('主路由当前公布 1 个（共 1 个）。')
+
+    const actionHead = screen.getByRole('columnheader', { name: '操作' })
+    expect(actionHead.className).toContain('text-center')
+    expect(actionHead.className).not.toContain('text-right')
+    expect(actionHead).toHaveAttribute('data-slot', 'table-action-head')
+    expect(
+      screen.getByRole('columnheader', { name: '请求' }).className
+    ).toContain('text-right')
+
+    const row = screen.getByText('a-model').closest('tr')!
+    const actionCell = within(row).getAllByRole('cell').at(-1)!
+    expect(actionCell.className).toContain('text-center')
+    expect(actionCell.className).not.toContain('text-right')
+    expect(actionCell).toHaveAttribute('data-slot', 'table-action-cell')
+    const container = actionCell.querySelector(':scope > div')
+    expect(container?.className).toContain('justify-center')
+    expect(container?.className).not.toContain('justify-end')
+  })
+  it('操作区新增按钮固定宽度，与刷新按钮同排且靠右对齐', async () => {
+    const client = mockAdminClient({
+      ListPublishedModels: () =>
+        create(ListPublishedModelsResponseSchema, { models: [] }),
+    })
+
+    renderWithClient({ client, children: <PublishedModelsPage /> })
+    await screen.findByText('主路由当前公布 0 个（共 0 个）。')
+
+    const add = screen.getByRole('button', { name: '新增' })
+    const row = add.parentElement!
+    const refresh = within(row).getByRole('button', { name: '刷新' })
+
+    expect(add.className).toContain('w-28')
+    expect(row.className).toContain('flex')
+    expect(row.className).toContain('items-center')
+    expect(row).toContainElement(refresh)
+    expect(refresh.className).toContain('size-9')
+    expect(add.className).not.toContain('size-9')
+    // 两个按钮同排右对齐，刷新在新增右侧。
+    expect(add.compareDocumentPosition(refresh) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
 })

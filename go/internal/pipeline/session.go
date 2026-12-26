@@ -35,6 +35,8 @@ import (
 	"os"
 	"strings"
 	"unicode/utf8"
+
+	"agentfacade/internal/headers"
 )
 
 // SessionHeaders is the built-in session-header chain, most specific
@@ -216,39 +218,29 @@ func rawString(raw json.RawMessage) string {
 
 // ── header templates (TS header-templates.ts) ──────────────────────────
 
-// SessionPlaceholder is the only placeholder a template value may carry;
+// SessionPlaceholder is the session placeholder shared by header templates;
 // every other {...} is a literal (TS SESSION_PLACEHOLDER).
-const SessionPlaceholder = "{session-id}"
+const SessionPlaceholder = headers.SessionPlaceholder
 
 // HeaderTemplate is one platform header template (TS HeaderTemplate):
-// name is an RFC 7230 token, value may carry {session-id}.
-type HeaderTemplate struct {
-	Name  string
-	Value string
-}
+// name is an RFC 7230 token, value may carry {session-id} / {api-key}.
+type HeaderTemplate = headers.Template
 
 // UsesSession reports whether the template value carries the session
 // placeholder (TS usesSession).
 func UsesSession(t HeaderTemplate) bool {
-	return strings.Contains(t.Value, SessionPlaceholder)
+	return headers.UsesSession(t)
 }
 
 // RenderHeaderTemplates renders a whole template list, order preserved
-// (TS renderHeaderTemplates). A nil session leaves the placeholder in
+// (TS renderHeaderTemplates). A false hasSession leaves the placeholder in
 // place — the injection path rejects "template needs a session but none
 // was found" before rendering, this function never decides that.
-// Split/join (strings.ReplaceAll) rather than a regexp: session ids may
-// carry '-', '\' or '$' as ordinary characters.
 func RenderHeaderTemplates(templates []HeaderTemplate, sessionID string, hasSession bool) []HeaderTemplate {
-	out := make([]HeaderTemplate, len(templates))
-	for i, t := range templates {
-		v := t.Value
-		if hasSession {
-			v = strings.ReplaceAll(v, SessionPlaceholder, sessionID)
-		}
-		out[i] = HeaderTemplate{Name: t.Name, Value: v}
-	}
-	return out
+	return headers.Render(templates, headers.Vars{
+		SessionID:  sessionID,
+		HasSession: hasSession,
+	})
 }
 
 // ParseStoredHeaders reads the platform.headers JSON column into a
@@ -402,7 +394,12 @@ func applyForwardedHeaders(ctx context.Context, hdr http.Header, up Upstream, bo
 			// 日志只记 source，不记会话值（TS header-injection.ts）。
 			logForwardSessionSource(up.PlatformID, needed.Name, key.Source)
 		}
-		for _, item := range RenderHeaderTemplates(up.Headers, sessionID, hasSession) {
+		for _, item := range headers.Render(up.Headers, headers.Vars{
+			SessionID:  sessionID,
+			HasSession: hasSession,
+			APIKey:     up.APIKey,
+			HasAPIKey:  up.APIKey != "",
+		}) {
 			forwarded[strings.ToLower(item.Name)] = item.Value
 		}
 	}

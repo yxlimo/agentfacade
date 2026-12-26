@@ -6,12 +6,14 @@ import {
   AddAccountRequestSchema,
   AddPlatformRequestSchema,
   HeaderTemplateListSchema,
+  PlatformBasesSchema,
   HeaderTemplateSchema,
   DeletePlatformRequestSchema,
   DeleteModelOverrideRequestSchema,
   ListModelOverridesRequestSchema,
   ListPlatformKindsRequestSchema,
   ListPluginsRequestSchema,
+  InstallPluginFromGitRequestSchema,
   SetPluginCheckinEnabledRequestSchema,
   SetPluginStateRequestSchema,
   ModelOverrideSchema,
@@ -74,6 +76,31 @@ export function useSetPluginState() {
   })
 }
 type PluginStateValue = (typeof PluginState)[keyof typeof PluginState]
+
+/**
+ * 从 GitHub 下载一个插件。
+ *
+ * 不在这里弹 toast：成功清空输入与成功话、失败的服务端原话都摆在输入框那一行
+ * （见插件列表页）。服务端回 ok=false 时把那句原话当失败抛出来，页面原样显示。
+ * 新插件按服务端返回是 off，面板不自己启用。
+ */
+export function useInstallPluginFromGit() {
+  const client = useAdminClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (url: string) => {
+      const result = await client.installPluginFromGit(
+        create(InstallPluginFromGitRequestSchema, { url: url.trim() })
+      )
+      assertOk(result, i18n.t('quotaPlugins.installFromGitFailed'))
+      return result
+    },
+    onSettled: () => {
+      // 下载成了一个新插件：插件页那份要重取。
+      invalidateServerData(queryClient, 'plugins')
+    },
+  })
+}
 
 /**
  * 开/关一个插件的签到。
@@ -148,6 +175,10 @@ export function useAddPlatform() {
       kind: string
       /** 转发时注入的头：每次都发完整列表（开放平台才有）。 */
       headers?: HeaderField[]
+      /** API 开放平台的协议 base（协议 key -> URL）：至少一个，插件平台不给。 */
+      bases?: Record<string, string>
+      /** API 开放平台的默认协议，必须是 bases 的 key。 */
+      defaultProtocol?: string
       /** 选填：填了就在同一次保存里连建账号并写入这把 api_key。 */
       apiKey?: string
     }) => {
@@ -159,6 +190,11 @@ export function useAddPlatform() {
         // 当「没给」处理、默认取 baseUrl + /models。所以没填也放这一格。
         modelsUrl: (input.modelsUrl ?? '').trim(),
         kind: input.kind,
+        // API 开放平台必填：bases 与 default_protocol 一起发（插件平台不给这两格）。
+        ...(input.bases !== undefined ? { bases: { ...input.bases } } : {}),
+        ...(input.defaultProtocol !== undefined
+          ? { defaultProtocol: input.defaultProtocol }
+          : {}),
         headers: (input.headers ?? []).map((header) =>
           create(HeaderTemplateSchema, {
             name: header.name,
@@ -212,9 +248,10 @@ export function useUpdatePlatform() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (input: {
-      id: string
-      /** 改了平台 id 时带新值：契约里是 optional `new_id`，不给 = 不改。 */
-      newId?: string
+      /** 行定位主键：必填。更新只认它，路由文本变了也找得到同一行 */
+      primaryId: bigint
+      /** 改了路由地址时带新值：optional `route_address`，不给 = 不改 */
+      routeAddress?: string
       /** 改了平台方言时带新值：optional `kind`，空串/不给都不出现，不拿空串当有效值。 */
       kind?: string
       label: string
@@ -230,12 +267,23 @@ export function useUpdatePlatform() {
        * 开放平台每次保存都带，插件注册平台不带。
        */
       headers?: HeaderField[]
+      /**
+       * 协议 base 集合（协议 key -> URL）：没给 = 别动这一格；
+       * 给了就发展平后的 items map（带 presence 包装 PlatformBases）。
+       */
+      bases?: Record<string, string>
+      /** 默认协议：optional string，没给 = 别动这一格。 */
+      defaultProtocol?: string
+      /** 平台行级开关：optional bool，没给 = 别动这一格。 */
+      enabled?: boolean
     }) => {
       const init: MessageInitShape<typeof UpdatePlatformRequestSchema> = {
-        id: input.id,
+        primaryId: input.primaryId,
         label: input.label,
-        // optional string：不给 = 不改 id；给了才换。
-        ...(input.newId !== undefined ? { newId: input.newId } : {}),
+        // optional string：不给 = 不改路由地址；给了才换。
+        ...(input.routeAddress !== undefined
+          ? { routeAddress: input.routeAddress }
+          : {}),
         // optional string：只发非空值，空串/空白/undefined 都不出现。
         ...(input.kind !== undefined && input.kind.trim() !== ''
           ? { kind: input.kind }
@@ -247,6 +295,18 @@ export function useUpdatePlatform() {
       // optional bool：不放就是「别动这一格」。关掉时给的是 false，与不放不一样。
       if (input.traitsFromCommon !== undefined) {
         init.traitsFromCommon = input.traitsFromCommon
+      }
+      // PlatformBases 包一层：没给 = 别动这一格；给了就发协议 key -> URL 的 map。
+      if (input.bases !== undefined) {
+        init.bases = create(PlatformBasesSchema, { items: { ...input.bases } })
+      }
+      // optional string：不放就是「别动这一格」。
+      if (input.defaultProtocol !== undefined) {
+        init.defaultProtocol = input.defaultProtocol
+      }
+      // optional bool：不放就是「别动这一格」。关掉时给的是 false，与不放不一样。
+      if (input.enabled !== undefined) {
+        init.enabled = input.enabled
       }
       // HeaderTemplateList 包一层：没给 = 别动这一格；给了空列表 = 清空。
       if (input.headers !== undefined) {
@@ -277,8 +337,8 @@ export function useUpdatePlatform() {
 /**
  * 删一个开放平台。
  *
- * 服务端连它名下的账号、凭据、额度、冷却一起删。被主路由模型引用时服务端会
- * 拒绝（一次 Connect 错误）并说明引用了哪些 —— 面板照那句话显示。
+ * 服务端连它名下的账号、凭据、额度、冷却一起删。主路由模型不跟着删，
+ * 错误照服务端返回的话显示。
  */
 export function useDeletePlatform() {
   const client = useAdminClient()
@@ -296,8 +356,7 @@ export function useDeletePlatform() {
       toast.success(i18n.t('openPlatforms.toastDeleted'))
     },
     onSettled: () => {
-      // 服务端连它名下的账号、凭据、额度一起删了。失败也可能是删了一半
-      // （先删指着它的主路由模型），所以同样让这几摊失效。
+      // 服务端连它名下的账号、凭据、额度一起删；失败也重取一次，看清服务端那份真值。
       invalidateServerData(queryClient, 'platforms', 'accounts')
     },
   })
@@ -306,12 +365,8 @@ export function useDeletePlatform() {
 /**
  * 手动拉一次上游的模型目录。
  *
- * 拉不到不是错误：ok=false 时原来那份目录留着。面板上那句「已刷新，N 个模型」
- * 由面板自己按拉回来的条数说，不摆服务端那句 message —— 这一族答复里的文案
- * 归面板。
- *
- * ok=false 在这里翻成一次异常：成功与失败只有一条路，页面拿到 reject 就用
- * `describeError` 说原因（那句话显示在平台那一行下面）。
+ * 拉不到不是错误：ok=false 时原来那份目录留着。失败在这里弹 toast 报原因
+ * （用服务端给的 message）；成功不另出提示，目录与更新时间本身就是回执。
  *
  * 拉完目录与拉取时刻都在服务端那边（ListUpstreams 的 Upstream 上那三格），
  * 面板不自己留一份：留一份就会跟服务端那份对不上（拉失败的时候尤其明显）。
@@ -328,6 +383,9 @@ export function useRefreshPlatformModels() {
       )
       assertOk(result, i18n.t('openPlatforms.refreshModelsFailed'))
       return result
+    },
+    onError: (error) => {
+      toast.error(describeErrorText(error, i18n.t))
     },
     onSettled: () => {
       // 目录与上次拉取时刻在平台那一行上；ok=false 时服务端也记了这次问过。

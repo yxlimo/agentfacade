@@ -38,9 +38,11 @@ import (
 	adminv1 "agentfacade/gen/agentfacade/admin/v1"
 	"agentfacade/gen/agentfacade/admin/v1/v1connect"
 	"agentfacade/internal/httpauth"
+	"agentfacade/internal/mcpoauth"
 	"agentfacade/internal/pluginrt"
 	"agentfacade/internal/store"
 	"agentfacade/internal/upstreamfailures"
+	"agentfacade/internal/webaccess"
 )
 
 // ProviderReader is the store read face ListUpstreams forwards
@@ -48,6 +50,41 @@ import (
 // weight DESC, created_at, id — the TS listProviders order).
 type ProviderReader interface {
 	ListProviders(ctx context.Context) ([]store.ProviderRow, error)
+}
+
+// platformPolicyLister is the optional store read face behind
+// Upstream.policy (*store.Store satisfies it), asserted on demand
+// like the other faces so a reader without the policy table still
+// lists platforms with defaults instead of failing
+type platformPolicyLister interface {
+	ListPlatformPolicies(ctx context.Context) (map[string]string, error)
+}
+
+// allProviderPolicies is the optional-policy set every existing
+// platform offers (TS platformPolicies): the panel shows the
+// choice whenever policies are non-empty, so narrowing per kind
+// here would hide a working control behind a registry gap
+var allProviderPolicies = []adminv1.ProviderPolicy{
+	adminv1.ProviderPolicy_PROVIDER_POLICY_SINGLE,
+	adminv1.ProviderPolicy_PROVIDER_POLICY_FALLBACK,
+	adminv1.ProviderPolicy_PROVIDER_POLICY_EXPIRY_FIRST,
+}
+
+// platformPoliciesOf reads every platform_policy row once for the
+// ListUpstreams projection, returning nil when the reader is
+// unwired or the read fails so callers fall back to defaults
+// (policyEnumOf maps missing and unknown words to SINGLE without
+// rewriting the stored row) instead of failing the whole list
+func (s *service) platformPoliciesOf(ctx context.Context) map[string]string {
+	lister, ok := s.deps.Providers.(platformPolicyLister)
+	if !ok {
+		return nil
+	}
+	policies, err := lister.ListPlatformPolicies(ctx)
+	if err != nil {
+		return nil
+	}
+	return policies
 }
 
 // PluginLister is the pluginrt face the plugin RPCs forward to.
@@ -82,6 +119,15 @@ type Server struct {
 	// performs after 500ms (tests / embedded runs that must not die).
 	// Nil keeps TS behavior: os.Exit(0), container restarts the process.
 	RestartHook func()
+	// MCPOAuth is the gateway-core MCP OAuth flow (internal/mcpoauth):
+	// oauth-mode MCP servers begin and poll logins through it instead of
+	// a plugin, and approved logins land in the session secret row it
+	// writes. Nil keeps those servers on the no-login-method answer
+	// rather than guessing a plugin to ask
+	MCPOAuth *mcpoauth.Service
+	// WebTools runs one registered search provider directly for the admin
+	// test dialog; nil keeps TestWebToolProvider answering an explicit error
+	WebTools *webaccess.Service
 }
 
 // ServiceVersion is the gateway version GetSystemStatus reports. TS
@@ -185,13 +231,16 @@ var _ v1connect.AdminServiceHandler = (*service)(nil)
 
 // ListUpstreams groups the provider rows by platform (store
 // order preserved within a group) and answers one Upstream per
-// platform with its accounts attached. Fields this slice cannot know
-// (state, quota, credential summary, cooldown, policies...) stay at
-// proto zero values — TS computes them in getUpstreamsViews, which
-// lands with the views order; the account rows' own facts
+// platform with its accounts attached. Policy and Policies come
+// from the platform_policy table via the optional policy lister
+// below (a missing or failing reader keeps the SINGLE default and
+// the full optional set so the list never breaks on this face);
+// the remaining fields this slice cannot know
+// (state, quota, credential summary, cooldown...) still follow the
+// derivations in the final loop; the account rows' own facts
 // (id/platform/alias/enabled/weight/created_at) are reported as
 // stored. A nil reader answers an empty list; a store error answers
-// connect.CodeInternal.
+// connect.CodeInternal
 func (s *service) ListUpstreams(
 	ctx context.Context,
 	req *connect.Request[adminv1.ListUpstreamsRequest],
@@ -216,10 +265,11 @@ func (s *service) ListUpstreams(
 	if bst != nil {
 		if plats, perr := bst.ListPlatforms(ctx); perr == nil {
 			for _, p := range plats {
-				platformRowsByID[p.ID] = p
+				platformRowsByID[p.RouteAddress] = p
 				models := parsePlatformModels(p.Models)
 				up := &adminv1.Upstream{
-					Id:                p.ID,
+					Id:                p.RouteAddress,
+					PrimaryId:         p.ID,
 					Label:             p.Label,
 					Kind:              p.Kind,
 					BaseUrl:           p.BaseURL,
@@ -227,20 +277,30 @@ func (s *service) ListUpstreams(
 					Models:            models.Items,
 					ModelsFetchedAtMs: models.FetchedAt,
 					TraitsFromCommon:  p.TraitsFromCommon,
-					PluginIds:         p.PluginIDs,
-					PluginRegistered:  s.isPluginKind(p.Kind),
+					PluginIds:         canonicalPluginIDs(s.deps.Plugins, p.PluginIDs),
+					PluginRegistered:  p.PluginID != "" || s.isPluginKind(p.Kind),
+					Bases:             p.Bases,
+					DefaultProtocol:   p.DefaultProtocol,
+					Enabled:           p.Enabled,
+					PlatformEnabled:   p.Enabled,
 				}
-				if !s.isPluginKind(p.Kind) {
+				if p.PluginID == "" {
 					for _, t := range parseStoredHeaders(p.Headers) {
 						up.Headers = append(up.Headers, &adminv1.HeaderTemplate{Name: t.Name, Value: t.Value})
 					}
 				}
-				byPlatform[p.ID] = up
+				byPlatform[p.RouteAddress] = up
 				out.Upstreams = append(out.Upstreams, up)
 			}
 		}
 	}
 	for _, r := range rows {
+		// MCP accounts hang off mcp_server rows, never model platforms:
+		// they must not aggregate into an Upstream here, or the panel
+		// platform list shows MCP servers as model platforms
+		if r.IsMcp {
+			continue
+		}
 		up, ok := byPlatform[r.Platform]
 		if !ok {
 			// 平台行不存在的老行：label 回退 platform id（TS platformMessage:
@@ -255,11 +315,14 @@ func (s *service) ListUpstreams(
 				Kind:             r.Kind,
 				BaseUrl:          r.BaseURL,
 				ModelsUrl:        r.ModelsURL,
-				PluginIds:        r.PluginIDs,
-				PluginRegistered: s.isPluginKind(r.Kind),
+				PluginIds:        canonicalPluginIDs(s.deps.Plugins, r.PluginIDs),
+				PluginRegistered: r.PluginID != "" || s.isPluginKind(r.Kind),
+				Bases:            r.Bases,
+				DefaultProtocol:  r.DefaultProtocol,
+				PlatformEnabled:  r.PlatformEnabledOrDefault(),
 				TraitsFromCommon: r.TraitsFromCommon,
 			}
-			if !s.isPluginKind(r.Kind) {
+			if r.PluginID == "" {
 				for _, t := range parseStoredHeaders(r.Headers) {
 					up.Headers = append(up.Headers, &adminv1.HeaderTemplate{Name: t.Name, Value: t.Value})
 				}
@@ -306,13 +369,14 @@ func (s *service) ListUpstreams(
 			}
 		}
 	}
+	policies := s.platformPoliciesOf(ctx)
 	for _, up := range out.Upstreams {
 		if bst != nil {
 			// 插件注册的平台（qoder-cn / workbuddy 等）同样有额度快照：额度面按
 			// 账号的 quotaProbe 写入 cache，这里统一合并成平台行摘要。
 			up.Quota = s.platformQuotaOf(ctx, bst, up.Id, accountsByPlatform[up.Id])
 		}
-		if !s.isPluginKind(up.Kind) {
+		if platformRowsByID[up.Id].PluginID == "" {
 			if q, ok := matchedQuotaPlugin(s.deps.Plugins, up.BaseUrl); ok {
 				up.QuotaPluginId = q.ID
 				up.QuotaPluginLabel = q.Label
@@ -324,7 +388,7 @@ func (s *service) ListUpstreams(
 		if ms := s.modelsStoreOf(); ms != nil {
 			plat, ok := platformRowsByID[up.Id]
 			if !ok {
-				plat = store.PlatformRow{ID: up.Id, Kind: up.Kind, Models: emptyModelsJSON()}
+				plat = store.PlatformRow{ID: up.PrimaryId, RouteAddress: up.Id, Kind: up.Kind, Models: emptyModelsJSON()}
 			}
 			models, err := s.effectivePlatformCatalog(ctx, ms, plat, accountsByPlatform[up.Id])
 			if err == nil {
@@ -332,8 +396,11 @@ func (s *service) ListUpstreams(
 				up.ModelCount = int32(len(models))
 			}
 		}
+		up.ManualRefreshDisabled = s.manualRefreshDisabledOf(platformRowsByID[up.Id])
 		up.State = upstreamStateOfAccounts(ctx, bst, up.Id, accountsByPlatform[up.Id], credsByID, cooldowns, nowMs)
-		up.Plugin = s.pluginStatusOf(up.Id)
+		up.Plugin = s.pluginStatusOf(up.Id, platformRowsByID[up.Id].PluginID)
+		up.Policy = policyEnumOf(policies[up.Id])
+		up.Policies = append([]adminv1.ProviderPolicy(nil), allProviderPolicies...)
 		cooling := platformCoolingOf(ctx, bst, accountsByPlatform[up.Id], cooldowns, nowMs)
 		up.CooldownUntilMs = cooling.CooldownUntilMs
 		up.CooldownReason = cooling.CooldownReason

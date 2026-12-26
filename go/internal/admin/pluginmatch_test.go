@@ -9,6 +9,7 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"testing"
 	"time"
@@ -32,8 +33,8 @@ func insertOpenRow(t *testing.T, st *store.Store, id, baseURL string) store.Plat
 	t.Helper()
 	now := time.Now()
 	row := store.PlatformRow{
-		ID: id, Label: id, BaseURL: baseURL, Models: emptyModelsJSON(),
-		TraitsFromCommon: true, Kind: "openai", Region: "",
+		RouteAddress: id, Label: id, BaseURL: baseURL, Models: emptyModelsJSON(),
+		TraitsFromCommon: true, Kind: "openai",
 		Headers: "[]", CreatedAt: now, UpdatedAt: now,
 	}
 	if err := st.InsertPlatform(context.Background(), row); err != nil {
@@ -73,7 +74,7 @@ func TestColdStartPluginIDsEmpty(t *testing.T) {
 	}
 	for _, r := range rows {
 		if len(r.PluginIDs) != 0 {
-			t.Fatalf("冷启动全 off 时 plugin_ids 应全为空数组，行 %s 实 %v", r.ID, r.PluginIDs)
+			t.Fatalf("冷启动全 off 时 plugin_ids 应全为空数组，行 %s 实 %v", r.RouteAddress, r.PluginIDs)
 		}
 	}
 	_ = svc
@@ -91,7 +92,7 @@ func TestEnableSynthQuotaBackfillsOpenRow(t *testing.T) {
 	// 额度与推理方言无关（2026-12-15 拍板），这类行一样挂 quota 插件。
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "quota-anthropic", Label: "quota-anthropic", BaseURL: synthQuotaBase,
+		RouteAddress: "quota-anthropic", Label: "quota-anthropic", BaseURL: synthQuotaBase,
 		Models: emptyModelsJSON(), TraitsFromCommon: true, Kind: "anthropic",
 		Headers: "[]", CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
@@ -99,7 +100,7 @@ func TestEnableSynthQuotaBackfillsOpenRow(t *testing.T) {
 	}
 	// kind=responses + 地址命中：直接现场。
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "quota-responses", Label: "quota-responses", BaseURL: synthQuotaBase,
+		RouteAddress: "quota-responses", Label: "quota-responses", BaseURL: synthQuotaBase,
 		Models: emptyModelsJSON(), TraitsFromCommon: true, Kind: "responses",
 		Headers: "[]", CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
@@ -107,7 +108,7 @@ func TestEnableSynthQuotaBackfillsOpenRow(t *testing.T) {
 	}
 	// kind=responses + 地址不命中：不认——地址是 QUOTA 面唯一的门。
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "resp-miss", Label: "resp-miss", BaseURL: "https://example.com/v1",
+		RouteAddress: "resp-miss", Label: "resp-miss", BaseURL: "https://example.com/v1",
 		Models: emptyModelsJSON(), TraitsFromCommon: true, Kind: "responses",
 		Headers: "[]", CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
@@ -182,12 +183,15 @@ func TestEnableSynthQuotaBackfillsOpenRow(t *testing.T) {
 // ③ 同一行可同时挂 dialect 插件与 quota 插件：预置行（dialect 面）播种后，
 // quota 插件倒挂认领手工行；数组追加语义（Claim 不覆写）保证两枚并存。
 func TestPlatformRowCanHoldDialectAndQuotaPlugins(t *testing.T) {
-	svc, _, st := seedPluginTable(t)
+	svc, host, st := seedPluginTable(t)
 	ctx := context.Background()
 	insertOpenRow(t, st, "dual-row", synthQuotaBase)
 
-	setPluginActive(t, svc, "synth-fwd")   // dialect 面：播种预置行 synth-fwd
-	setPluginActive(t, svc, "synth-quota") // quota 面：倒挂命中 dual-row
+	setPluginActive(t, svc, "synth-fwd")   // dialect 面插件启用（不再播种行）
+	setPluginActive(t, svc, "synth-quota") // quota 面：启用后倒挂认领 dual-row
+	if err := BackfillPlatformPluginIDs(ctx, st, host); err != nil {
+		t.Fatalf("BackfillPlatformPluginIDs: %v", err)
+	}
 
 	dual, found, err := st.GetPlatformFull(ctx, "dual-row")
 	if err != nil || !found {
@@ -217,13 +221,14 @@ func TestPlatformRowCanHoldDialectAndQuotaPlugins(t *testing.T) {
 	if len(dual.PluginIDs) != 2 {
 		t.Fatalf("重复 Claim 不应增枚，实 %v", dual.PluginIDs)
 	}
-	// 预置行（dialect 面）不受 quota 面污染：synth-fwd 行只挂 synth-fwd。
-	mrow, found, err := st.GetPlatformFull(ctx, "synth-fwd")
+	// A plugin row created through the API carries only its owner.
+	addPluginRowViaAPI(t, svc, ctx, "fwd-row", "synthfwd")
+	mrow, found, err := st.GetPlatformFull(ctx, "fwd-row")
 	if err != nil || !found {
-		t.Fatalf("synth-fwd 预置行应存在: found=%v err=%v", found, err)
+		t.Fatalf("fwd-row 应存在: found=%v err=%v", found, err)
 	}
-	if slices.Contains(mrow.PluginIDs, "synth-quota") {
-		t.Fatalf("synth-fwd 预置行不应挂 synth-quota，实 %v", mrow.PluginIDs)
+	if mrow.PluginID != "synth-fwd" || slices.Contains(mrow.PluginIDs, "synth-quota") {
+		t.Fatalf("fwd-row 不应挂 synth-quota，实 plugin_id=%q plugin_ids=%v", mrow.PluginID, mrow.PluginIDs)
 	}
 }
 
@@ -233,46 +238,72 @@ func TestAddPlatformAutoFillsPluginIDs(t *testing.T) {
 	svc, host, st := seedPluginTable(t)
 	ctx := context.Background()
 
-	// 插件全 off 时建行：不填。
-	resp, err := svc.AddPlatform(ctx, connect.NewRequest(&adminv1.AddPlatformRequest{
-		Id: "quota-cold", Label: "Quota Cold", BaseUrl: synthQuotaBase, Kind: "openai",
-	}))
-	if err != nil {
-		t.Fatalf("AddPlatform(quota-cold): %v", err)
+	addAPI := func(id, base string) {
+		t.Helper()
+		if _, err := svc.AddPlatform(ctx, connect.NewRequest(&adminv1.AddPlatformRequest{
+			Id: id, Label: id, Kind: "api",
+			Bases: map[string]string{"chat": base}, DefaultProtocol: "chat",
+		})); err != nil {
+			t.Fatalf("AddPlatform(%s): %v", id, err)
+		}
 	}
-	_ = resp
+
+	// 插件全 off 时建行：api 行不存插件归属。
+	addAPI("quota-cold", synthQuotaBase)
 	cold, found, err := st.GetPlatformFull(ctx, "quota-cold")
 	if err != nil || !found {
 		t.Fatalf("quota-cold 应存在: found=%v err=%v", found, err)
 	}
-	if len(cold.PluginIDs) != 0 {
-		t.Fatalf("插件未启用时建行不应自动填，实 %v（启用后倒挂才补）", cold.PluginIDs)
+	if cold.PluginID != "" || len(cold.PluginIDs) != 0 {
+		t.Fatalf("api 行不应存插件归属，实 plugin_id=%q plugin_ids=%v", cold.PluginID, cold.PluginIDs)
+	}
+	if got := matchPlatformPlugins(host, cold); len(got) != 0 {
+		t.Fatalf("插件未启用时不应匹配，实 %v", got)
 	}
 
 	setPluginActive(t, svc, "synth-quota")
 
-	// 启用后建行：服务端自动填。
-	if _, err := svc.AddPlatform(ctx, connect.NewRequest(&adminv1.AddPlatformRequest{
-		Id: "quota-hot", Label: "Quota Hot", BaseUrl: synthQuotaBase, Kind: "openai",
-	})); err != nil {
-		t.Fatalf("AddPlatform(quota-hot): %v", err)
-	}
+	// 启用后建行：仍不存归属，但用时匹配（matchPlatformPlugins）与
+	// ListUpstreams 读面现算都应命中地址腿。
+	addAPI("quota-hot", synthQuotaBase)
 	hot, found, err := st.GetPlatformFull(ctx, "quota-hot")
 	if err != nil || !found {
 		t.Fatalf("quota-hot 应存在: found=%v err=%v", found, err)
 	}
-	if !slices.Contains(hot.PluginIDs, "synth-quota") {
-		t.Fatalf("AddPlatform 落行后 plugin_ids 应自动含 synth-quota，实 %v", hot.PluginIDs)
+	if hot.PluginID != "" {
+		t.Fatalf("api 行 plugin_id 应为空，实 %q", hot.PluginID)
 	}
-	// 地址不命中的行建行不填（地址腿钉子）。
-	if _, err := svc.AddPlatform(ctx, connect.NewRequest(&adminv1.AddPlatformRequest{
-		Id: "other-open", Label: "Other", BaseUrl: "https://example.com/v1", Kind: "openai",
-	})); err != nil {
-		t.Fatalf("AddPlatform(other-open): %v", err)
+	if got := matchPlatformPlugins(host, hot); !slices.Contains(got, "synth-quota") {
+		t.Fatalf("启用后 matchPlatformPlugins 应命中 synth-quota，实 %v", got)
 	}
+	// ListUpstreams 面需要账号行才可见。
+	if err := st.UpsertProvider(ctx, store.ProviderRow{
+		ID: "hot-acct", Platform: "quota-hot", Alias: "hot-acct", Enabled: true,
+		CreatedAt: time.Now(), UpdatedAt: time.Now(),
+	}); err != nil {
+		t.Fatalf("建账号行: %v", err)
+	}
+	ups, err := svc.ListUpstreams(ctx, connect.NewRequest(&adminv1.ListUpstreamsRequest{}))
+	if err != nil {
+		t.Fatalf("ListUpstreams: %v", err)
+	}
+	foundUp := false
+	for _, up := range ups.Msg.GetUpstreams() {
+		if up.GetId() == "quota-hot" {
+			foundUp = true
+			if !slices.Contains(up.GetPluginIds(), "synth-quota") {
+				t.Fatalf("ListUpstreams quota-hot.plugin_ids 应含 synth-quota，实 %v", up.GetPluginIds())
+			}
+		}
+	}
+	if !foundUp {
+		t.Fatal("ListUpstreams 应能看到 quota-hot")
+	}
+	// 地址不命中的行不匹配（地址腿钉子）。
+	addAPI("other-open", "https://example.com/v1")
 	other, _, _ := st.GetPlatformFull(ctx, "other-open")
-	if len(other.PluginIDs) != 0 {
-		t.Fatalf("地址不命中行建行不应填 plugin_ids，实 %v", other.PluginIDs)
+	if got := matchPlatformPlugins(host, other); len(got) != 0 {
+		t.Fatalf("地址不命中行不应匹配插件，实 %v", got)
 	}
 	_ = host
 }
@@ -301,30 +332,125 @@ func TestMatchPlatformPluginsBothFaces(t *testing.T) {
 	lister := stubLister{
 		plugins: []pluginrt.Plugin{
 			{Manifest: pluginrt.Manifest{
-				ID: "synth-quota", DefaultBaseURL: synthQuotaBase,
+				ID:    "synth-quota",
 				Quota: &pluginrt.QuotaManifest{ID: "synth-quota-console", BaseURLs: []string{synthQuotaBase}},
 			}},
 			{Manifest: pluginrt.Manifest{
-				ID: "synth-dialect", Kind: "synthdialect", DefaultBaseURL: synthDialectBase,
+				ID: "synth-dialect", Platforms: []pluginrt.PlatformEntry{{Kind: "synthdialect", DefaultBaseURL: synthDialectBase}},
 			}},
 		},
 		caps: map[string][]pluginrt.Capability{
 			"synth-quota":   {pluginrt.CapQuota},
-			"synth-dialect": {pluginrt.CapForward},
+			"synth-dialect": {pluginrt.CapHandle},
 		},
 		active: map[string]bool{"synth-quota": true, "synth-dialect": true},
 	}
-	quotaRow := store.PlatformRow{ID: "x", Kind: "openai", BaseURL: synthQuotaBase}
+	quotaRow := store.PlatformRow{RouteAddress: "x", Kind: "openai", BaseURL: synthQuotaBase}
 	if got := matchPlatformPlugins(lister, quotaRow); !slices.Contains(got, "synth-quota") {
 		t.Fatalf("quota 腿应命中 synth-quota，实 %v", got)
 	}
-	dialectRow := store.PlatformRow{ID: "y", Kind: "synthdialect", BaseURL: synthDialectBase}
+	dialectRow := store.PlatformRow{RouteAddress: "y", Kind: "synthdialect", BaseURL: synthDialectBase}
 	if got := matchPlatformPlugins(lister, dialectRow); !slices.Contains(got, "synth-dialect") {
 		t.Fatalf("dialect 腿应命中 synth-dialect，实 %v", got)
 	}
 	// 地址不命中（kind 腿对、地址错）：两面都不认。
-	miss := store.PlatformRow{ID: "z", Kind: "synthdialect", BaseURL: "https://elsewhere.example/v1"}
+	miss := store.PlatformRow{RouteAddress: "z", Kind: "synthdialect", BaseURL: "https://elsewhere.example/v1"}
 	if got := matchPlatformPlugins(lister, miss); len(got) != 0 {
 		t.Fatalf("地址不命中不应认领，实 %v", got)
+	}
+}
+
+// seedNoForwardPluginTable mirrors seedPluginTable for a plugin that
+// declares a platforms[] entry but exports neither forward nor quota
+// hooks (benefits only), mirroring a probe-style plugin registration
+func seedNoForwardPluginTable(t *testing.T) (*service, *pluginrt.Host, *store.Store) {
+	t.Helper()
+	ctx := context.Background()
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	spec := synthPluginSpec{
+		ID: "synth-probe", Kind: "synthprobe", Label: "Synth Probe", Login: "key",
+		Body: synthBenefitsBody,
+	}
+	host := newSynthHost(t, []synthPluginSpec{spec}, pluginrt.HostOptions{
+		PluginStates: map[string]pluginrt.State{},
+	})
+	now := time.Now()
+	for _, pl := range host.List() {
+		mb, _ := json.Marshal(pl.Manifest)
+		if err := st.UpsertPluginRow(ctx, store.PluginRow{
+			ID: pl.Manifest.ID, Source: "dir:" + pl.Manifest.ID,
+			State: "off", Manifest: string(mb), UpdatedAt: now,
+		}); err != nil {
+			t.Fatalf("register plugin %s: %v", pl.Manifest.ID, err)
+		}
+	}
+	svc := &service{deps: Server{Token: "test", Providers: st, Plugins: host}}
+	return svc, host, st
+}
+
+// An active plugin with neither forward nor quota capability still owns
+// rows created from its platforms[] kinds: AddPlatform must stamp the
+// owner into plugin_ids and ListUpstreams must report it, otherwise a
+// manifest-only platform row looks like a user-created open row
+func TestNoForwardPluginRowCarriesOwnerInPluginIDs(t *testing.T) {
+	svc, host, st := seedNoForwardPluginTable(t)
+	ctx := context.Background()
+
+	// Pin the fixture shape: no forward and no quota leg may match
+	for _, c := range host.CapabilitiesOf("synth-probe") {
+		if c == pluginrt.CapHandle || c == pluginrt.CapQuota {
+			t.Fatalf("synth-probe fixture must export neither forward nor quota, caps=%v", host.CapabilitiesOf("synth-probe"))
+		}
+	}
+
+	setPluginActive(t, svc, "synth-probe")
+
+	resp, err := svc.AddPlatform(ctx, connect.NewRequest(&adminv1.AddPlatformRequest{
+		Id: "probe-row", Kind: "synthprobe",
+	}))
+	if err != nil {
+		t.Fatalf("AddPlatform(probe-row): %v", err)
+	}
+	plat := resp.Msg.GetPlatform()
+	if plat.GetId() != "probe-row" || plat.GetKind() != "synthprobe" {
+		t.Fatalf("AddPlatformResponse platform = %q/%q, want probe-row/synthprobe", plat.GetId(), plat.GetKind())
+	}
+	// OpenPlatform carries no plugin_ids field, so the stored row below
+	// (the same row the response was built from) is the AddPlatform-side
+	// owner evidence alongside ListUpstreams
+
+	row, found, err := st.GetPlatformFull(ctx, "probe-row")
+	if err != nil || !found {
+		t.Fatalf("probe-row should exist: found=%v err=%v", found, err)
+	}
+	if row.PluginID != "synth-probe" || !slices.Contains(row.PluginIDs, "synth-probe") {
+		t.Fatalf("stored probe-row plugin_id/plugin_ids = %q/%v, want synth-probe/[synth-probe]", row.PluginID, row.PluginIDs)
+	}
+	if got := matchPlatformPlugins(host, row); !slices.Contains(got, "synth-probe") {
+		t.Fatalf("matchPlatformPlugins should hit owner synth-probe without forward/quota caps, got %v", got)
+	}
+
+	ups, err := svc.ListUpstreams(ctx, connect.NewRequest(&adminv1.ListUpstreamsRequest{}))
+	if err != nil {
+		t.Fatalf("ListUpstreams: %v", err)
+	}
+	foundUp := false
+	for _, up := range ups.Msg.GetUpstreams() {
+		if up.GetId() == "probe-row" {
+			foundUp = true
+			if !slices.Contains(up.GetPluginIds(), "synth-probe") {
+				t.Fatalf("ListUpstreams probe-row plugin_ids = %v, want synth-probe", up.GetPluginIds())
+			}
+		}
+	}
+	if !foundUp {
+		t.Fatal("ListUpstreams should include probe-row")
 	}
 }

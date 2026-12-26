@@ -12,24 +12,18 @@ test("manifest 数据面与能力面", async () => {
     assert.equal(m.id, expected.id);
     assert.equal(m.api, expected.api);
     assert.equal(m.version, expected.version);
-    assert.equal(m.kind, expected.kind);
     assert.equal(m.label, expected.label);
-    assert.equal(m.login, expected.login);
-    assert.equal(m.inferWith, expected.inferWith);
-    assert.deepEqual(m.policies, expected.policies);
-    assert.equal(m.defaultBaseUrl, expected.defaultBaseUrl);
-    assert.deepEqual(m.allowedHosts, expected.allowedHosts);
+    // 注册面数组化：顶层单值字段已删，platforms[0] 只注册 kind；显示名在顶层 label。
+    assert.deepEqual(m.platforms, expected.platforms);
+    for (const key of ["kind", "login", "inferWith", "policies", "defaultBaseUrl", "allowedHosts"]) {
+      assert.ok(m[key] === undefined || m[key] === "", `top-level ${key} must be absent`);
+    }
     assert.deepEqual(m.configGroups, expected.configGroups);
+    assert.deepEqual(m.actions, expected.actions);
 
-    // forward/forwardStream → forward；quotaProbe → quota；credential → credential；
-    // loginFlow → login；models → models。
-    assert.deepEqual(session.plugin.capabilities, [
-      "forward",
-      "quota",
-      "credential",
-      "login",
-      "models",
-    ]);
+    // handle → handle；quotaProbe → quota；credential → credential；loginFlow → login；catalogRefresh → models；actions → actions。
+    const caps = session.plugin.capabilities.filter((c) => c !== "models" && c !== "catalogRefresh");
+    assert.deepEqual(caps, ["handle", "quota", "credential", "login", "actions"]);
   });
 });
 

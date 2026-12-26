@@ -17,7 +17,8 @@ import {
   upstreamById,
 } from './panel.ts';
 
-const ID = 'open-headers-example';
+// 路由地址由地址生成且去掉域名后缀：open-headers.example 只留 open-headers。
+const ID = 'open-headers';
 const LABEL = 'E2E 注入头站';
 const BASE_URL = 'https://open-headers.example/v1';
 
@@ -63,9 +64,9 @@ test('开放平台注入头：刷新后从服务端读回、删光清空、EN �
     await screen.getByRole('button', { name: '新增平台' }).click();
     const add = screen.getByRole('dialog', { name: '新增平台' });
     await expect(add).toBeVisible();
-    await expect(add.getByLabel('平台 id')).toHaveCount(0);
+    await expect(add.getByLabel('路由地址')).toHaveCount(0);
     await add.getByLabel('名字').fill(LABEL);
-    await add.getByLabel('地址').fill(BASE_URL);
+    await add.getByLabel('OpenAI 兼容地址（responses）').fill(BASE_URL);
     await add.getByRole('button', { name: '增加' }).click();
     await add.getByLabel('头名 1').fill('x-env');
     await add.getByLabel('头值 1').fill('{session-id}');
@@ -83,9 +84,13 @@ test('开放平台注入头：刷新后从服务端读回、删光清空、EN �
     const row = rowOf(screen, LABEL);
     await expect(row).toBeVisible();
     await expect(row).toContainText(ID);
+    await expect(row).not.toContainText('open-headers-example');
     const saved = await upstreamById(ID);
     expect(saved?.label).toBe(LABEL);
     expect(saved?.baseUrl).toBe(BASE_URL);
+    expect(saved?.kind).toBe('api');
+    expect(saved?.bases).toEqual({ responses: BASE_URL });
+    expect(saved?.defaultProtocol).toBe('responses');
     expect(saved?.headers).toEqual([{ name: 'x-env', value: '{session-id}' }]);
 
     await row.getByRole('button', { name: '编辑' }).click();

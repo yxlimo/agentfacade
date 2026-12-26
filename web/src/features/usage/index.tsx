@@ -20,6 +20,7 @@ import { USAGE_TOP_LIMIT, topBuckets } from '@/features/usage/top-buckets'
 import { UsageTable } from '@/features/usage/usage-table'
 import { type NavigateFn } from '@/hooks/use-table-url-state'
 import { formatCompact, formatCount } from '@/lib/format'
+import { sessionBucketLabel } from '@/lib/session-label'
 
 const route = getRouteApi('/_authenticated/usage')
 
@@ -139,7 +140,7 @@ export function UsagePage() {
             />
           </div>
 
-          <div className='grid gap-4 lg:grid-cols-2'>
+          <div className='grid gap-4 lg:grid-cols-3'>
             <BreakdownCard
               title={t('usage.byPlatform')}
               buckets={summary.data?.byUpstream ?? []}
@@ -147,6 +148,10 @@ export function UsagePage() {
             <BreakdownCard
               title={t('usage.byModel')}
               buckets={summary.data?.byModel ?? []}
+            />
+            <BreakdownCard
+              title={t('usage.byPrimaryRoute')}
+              buckets={summary.data?.byPrimaryRoute ?? []}
             />
           </div>
 
@@ -158,7 +163,7 @@ export function UsagePage() {
             <DaySeries buckets={summary.data?.byDay ?? []} />
           </div>
 
-          <div className='grid gap-4 lg:grid-cols-2'>
+          <div className='grid gap-4 lg:grid-cols-3'>
             {/* 会话太多，只列用得最多的那几个。 */}
             <BreakdownCard
               title={t('usage.bySession')}
@@ -171,13 +176,6 @@ export function UsagePage() {
               buckets={parentSession.shown}
               total={parentSession.total}
             />
-          </div>
-
-          <div className='grid gap-4 lg:grid-cols-2'>
-            <BreakdownCard
-              title={t('usage.byAgentName')}
-              buckets={summary.data?.byAgentName ?? []}
-            />
             <BreakdownCard
               title={t('usage.bySubagent')}
               buckets={subagent.shown}
@@ -186,7 +184,6 @@ export function UsagePage() {
           </div>
         </>
       )}
-
       <Card>
         <CardHeader>
           <CardTitle className='text-base'>{t('usage.events')}</CardTitle>
@@ -274,7 +271,9 @@ export function BreakdownCard({
               key={bucket.key}
               className='flex items-center justify-between gap-3 text-sm'
             >
-              <span className='break-all font-mono text-xs'>{bucket.key}</span>
+              <span className='break-all text-xs' title={bucket.key}>
+                {sessionBucketLabel(bucket.key, t('cacheKeep.untitled'))}
+              </span>
               <span className='whitespace-nowrap font-mono text-sm text-muted-foreground'>
                 {t('usage.requestsTimes', {
                   count: Number(bucket.summary?.requests ?? 0n),

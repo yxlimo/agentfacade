@@ -18,13 +18,14 @@ const ADMIN_ERROR_HEADER = 'buddy-error';
 const PLATFORM_ALREADY_EXISTS = 'PLATFORM_ALREADY_EXISTS';
 
 /** 六个插件注册平台的固定 id / 显示名 / kind，与 plugins/<id> 的 manifest 一致。 */
+/** 六个插件注册平台的固定 id / 显示名 / kind 与所属插件 id，与 plugins/<id> 的 manifest 一致。 */
 const PLUGIN_PLATFORMS = [
-  { id: 'minimax', label: 'MiniMax Code', kind: 'minimax' },
-  { id: 'qoder', label: 'Qoder（全球区）', kind: 'qoder' },
-  { id: 'qoder-cn', label: 'Qoder（中国区）', kind: 'qoder' },
-  { id: 'workbuddy-cn', label: 'WorkBuddy（中国区）', kind: 'workbuddy' },
-  { id: 'workbuddy-global', label: 'WorkBuddy（国际区）', kind: 'workbuddy' },
-  { id: 'zcode', label: 'ZCode', kind: 'zcode' },
+  { id: 'minimax', label: 'MiniMax Code', kind: 'minimax', pluginId: 'minimax' },
+  { id: 'qoder', label: 'Qoder（全球区）', kind: 'qoder', pluginId: 'qoder' },
+  { id: 'qoder-cn', label: 'Qoder（中国区）', kind: 'qoder-cn', pluginId: 'qoder-cn' },
+  { id: 'workbuddy-cn', label: 'WorkBuddy（中国区）', kind: 'workbuddy', pluginId: 'workbuddy' },
+  { id: 'workbuddy-global', label: 'WorkBuddy（国际区）', kind: 'workbuddy-ai', pluginId: 'workbuddy' },
+  { id: 'zcode', label: 'ZCode', kind: 'zcode', pluginId: 'zcode' },
 ] as const;
 /** 地址与数据目录的定义在 `paths.ts`；这里转出去，用例照旧从 `panel.ts` 拿。 */
 export { BASE, dataDir };
@@ -32,12 +33,17 @@ export { BASE, dataDir };
 const SERVICE = '/agentfacade.admin.v1.AdminService';
 
 /** 发一个 admin RPC，保留状态码与响应头（机器码在头上），留给幂等建行判断。 */
-async function adminFetch(method: string, body: Record<string, unknown>): Promise<Response> {
+async function adminFetch(
+  method: string,
+  body: Record<string, unknown>,
+  extraHeaders: Record<string, string> = {},
+): Promise<Response> {
   return await fetch(`${BASE}${SERVICE}/${method}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
       authorization: `Bearer ${adminToken()}`,
+      ...extraHeaders,
     },
     body: JSON.stringify(body),
   });
@@ -47,8 +53,9 @@ async function adminFetch(method: string, body: Record<string, unknown>): Promis
 export async function adminRpc<T = Record<string, unknown>>(
   method: string,
   body: Record<string, unknown> = {},
+  extraHeaders: Record<string, string> = {},
 ): Promise<T> {
-  const res = await adminFetch(method, body);
+  const res = await adminFetch(method, body, extraHeaders);
   const text = await res.text();
   if (!res.ok) {
     throw new Error(`${method} 失败：HTTP ${res.status} ${text.slice(0, 200)}`);
@@ -60,6 +67,9 @@ export async function adminRpc<T = Record<string, unknown>>(
 export async function ensurePlatform(id: string): Promise<void> {
   const preset = PLUGIN_PLATFORMS.find((item) => item.id === id);
   if (!preset) throw new Error(`ensurePlatform 只认插件注册平台：${id}`);
+  // 新契约：插件 kind 只有所属插件启用时可建（ListPlatformKinds 只给启用插件的
+  // platforms[]），先把插件切到 ACTIVE，再建行；建行被拒依然照实抛错。
+  await adminRpc('SetPluginState', { pluginId: preset.pluginId, state: 'PLUGIN_STATE_ACTIVE' });
   const res = await adminFetch('AddPlatform', {
     id: preset.id,
     label: preset.label,
@@ -88,13 +98,28 @@ export async function login(screen: Screen): Promise<void> {
   await expect(screen.getByRole('heading', { name: '总览' })).toBeVisible();
 }
 
-/** 铺一个开放平台（方言类），返回它的 id。名字留着给测试当锚点。 */
+/**
+ * 旧测试方言 kind → 新契约协议 key 的迁移表（只在 E2E helper 里转，生产代码
+ * 不再认旧 kind）：openai 的线缆方言是 chat/completions，所以进 bases 的键是
+ * `chat`；anthropic → `messages`；responses → `responses`。
+ */
+export const LEGACY_KIND_PROTOCOL: Record<string, string> = {
+  openai: 'chat',
+  anthropic: 'messages',
+  responses: 'responses',
+  chat: 'chat',
+  messages: 'messages',
+  gemini: 'gemini',
+};
+
+/** 铺一个开放平台（API 开放平台 kind='api'，协议在 bases 里），返回它的 id。 */
 export async function seedOpenPlatform(id: string, label: string): Promise<string> {
   await adminRpc('AddPlatform', {
     id,
     label,
-    baseUrl: 'https://probe.example/v1',
-    kind: 'openai',
+    kind: 'api',
+    bases: { chat: 'https://probe.example/v1' },
+    defaultProtocol: 'chat',
   });
   return id;
 }
@@ -102,27 +127,63 @@ export async function seedOpenPlatform(id: string, label: string): Promise<strin
 /**
  * 铺一个平台，任一类都行，返回它的 id。
  *
- * `kind` 决定的是两件事：路由按它分派，登录也按它分派（哪一页、要不要链接）。
- * 额度插件不是平台上选的：它按 `baseUrl` 对登记表里插件声明的地址自动匹配
- * （`lib/core/quota-plugin-registry.ts`）。要验「额度那几段凭据」的用例把地址填成
- * 某个插件声明的地址（比如七牛的 `https://api.qnaigc.com/v1`）—— 凭据栏里那
- * 几行由匹配结果说了算；对不上任何插件的平台就是没有额度接口。
+ * `kind` 可保留旧测试语义：`openai`/`anthropic`/`responses` 在这里转成新形状
+ * `kind:'api'` + `bases:{<协议>: baseUrl}` + `defaultProtocol:<协议>`；`api`
+ * 直接按 chat 默认协议建（或用 input.bases/defaultProtocol）；插件 kind
+ * （qoder/zcode/workbuddy/minimax 等）直传，服务端按启用插件的 manifest
+ * `platforms[]` 条目定行。
+ *
+ * 登录也按 kind 分派（哪一页、要不要链接）。额度插件不是平台上选的：它按
+ * `baseUrl`（api 行即默认协议的 base）对登记表里插件声明的地址自动匹配。
+ * 要验「额度那几段凭据」的用例把地址填成某个插件声明的地址（比如七牛的
+ * `https://api.qnaigc.com/v1`）—— 凭据栏里那几行由匹配结果说了算；对不上
+ * 任何插件的平台就是没有额度接口。
  */
 export async function seedPlatform(input: {
   id: string;
   label: string;
   kind: string;
   baseUrl?: string;
+  bases?: Record<string, string>;
+  defaultProtocol?: string;
 }): Promise<string> {
-  await adminRpc('AddPlatform', {
-    id: input.id,
-    label: input.label,
-    kind: input.kind,
-    baseUrl: input.baseUrl ?? 'https://probe.example/v1',
-  });
+  const baseUrl = input.baseUrl ?? 'https://probe.example/v1';
+  const legacyProtocol = LEGACY_KIND_PROTOCOL[input.kind];
+  if (input.bases) {
+    await adminRpc('AddPlatform', {
+      id: input.id,
+      label: input.label,
+      kind: legacyProtocol || input.kind === 'api' ? 'api' : input.kind,
+      baseUrl,
+      bases: input.bases,
+      defaultProtocol: input.defaultProtocol ?? Object.keys(input.bases)[0],
+    });
+  } else if (legacyProtocol) {
+    await adminRpc('AddPlatform', {
+      id: input.id,
+      label: input.label,
+      kind: 'api',
+      bases: { [legacyProtocol]: baseUrl },
+      defaultProtocol: input.defaultProtocol ?? legacyProtocol,
+    });
+  } else if (input.kind === 'api') {
+    await adminRpc('AddPlatform', {
+      id: input.id,
+      label: input.label,
+      kind: 'api',
+      bases: { chat: baseUrl },
+      defaultProtocol: input.defaultProtocol ?? 'chat',
+    });
+  } else {
+    await adminRpc('AddPlatform', {
+      id: input.id,
+      label: input.label,
+      kind: input.kind,
+      baseUrl,
+    });
+  }
   return input.id;
 }
-
 /** 七牛插件声明的规范推理地址：把平台地址填成它，额度插件就是七牛那一个。 */
 export const QINIU_BASE_URL = 'https://api.qnaigc.com/v1';
 
@@ -325,6 +386,17 @@ export interface UpstreamRow {
   headers?: Array<Record<string, unknown>>;
   models?: Array<Record<string, unknown>>;
   modelsFetchedAtMs?: string;
+  /** API 开放平台的协议 base（协议 key → URL）。 */
+  bases?: Record<string, string>;
+  defaultProtocol?: string;
+  /** 平台行级开关（与账号 enabled 是两格）。 */
+  platformEnabled?: boolean;
+  /** 挂在这行上的插件 id（插件平台行 = 注册它的插件）。 */
+  pluginIds?: string[];
+  pluginRegistered?: boolean;
+  /** 插件 manifest 声明禁止手动刷新，或宿主标记不可手动刷新。 */
+  manualRefreshDisabled?: boolean;
+  primaryId?: string | number;
 }
 
 /** 服务端那一份平台清单。 */
@@ -355,15 +427,32 @@ export interface PublishedTargetRow {
   weight?: number;
   enabled?: boolean;
   requests?: string;
+  /** 主路由目标才有：指向的已发布主路由 id（直连目标为空）。 */
+  targetModel?: string;
 }
 
+/** 服务端存下来的一个时间段规则（schedule 策略）。 */
+export interface ScheduleRuleRow {
+  weekdays?: number[];
+  start?: string;
+  end?: string;
+  target?: PublishedTargetRow;
+}
 /** 服务端存下来的一个主路由模型。 */
 export interface PublishedModelRow {
   id: string;
+  enabled?: boolean;
   strategy?: string;
+  /** 库里存的那份（空 = 继承）；effective 是服务端现算的继承结果，两者不是一回事。 */
+  effortOptions?: string[];
+  contextWindow?: number;
+  effective?: { effortOptions?: string[]; contextWindow?: number };
   targets: PublishedTargetRow[];
+  /** schedule 策略的时间段规则（顺序即判断顺序）；非 schedule 为空。 */
+  scheduleRules?: ScheduleRuleRow[];
+  /** schedule 策略的兜底目标；非 schedule 没有。 */
+  scheduleFallback?: PublishedTargetRow;
 }
-
 /** 按对外 id 取服务端那个主路由模型；没有就是 undefined。 */
 export async function publishedModel(id: string): Promise<PublishedModelRow | undefined> {
   const listed = await adminRpc<{
@@ -377,6 +466,7 @@ export async function publishedModel(id: string): Promise<PublishedModelRow | un
 /** 弹窗里那一条模型的人工元数据（服务端存下来的样子）。 */
 export interface ModelOverrideRow {
   id: string;
+  displayName?: string;
   thinking?: string;
   reasoning?: boolean;
   toolCall?: boolean;
@@ -388,6 +478,8 @@ export interface ModelOverrideRow {
   billingCacheReadPerMillion?: number;
   billingCacheRetentionPerMillion?: number;
   billingMultiplier?: number;
+  /** 模型强制协议（bases 的 key）；空/没给 = 跟随平台默认协议。 */
+  protocol?: string;
 }
 
 /** 按平台 + 模型 id 取那一条人工元数据；没有就是 undefined。 */
@@ -460,7 +552,7 @@ export async function withPluginState(id: string, fn: () => Promise<void>): Prom
  * 「平台本来在不在」之类的判断留在用例里 —— 这里只负责把脚本跑起来。
  */
 export function runSeed(
-  script: 'seed-session' | 'seed-usage' | 'seed-credentials',
+  script: 'seed-usage' | 'seed-credentials',
   args: string[],
 ): void {
   execFileSync(process.execPath, ['--experimental-strip-types', `tests/${script}.ts`, ...args], {
@@ -479,6 +571,7 @@ export async function clientChat(options: {
   model: string;
   content?: string;
   headers?: Record<string, string>;
+  stream?: boolean;
 }): Promise<Response> {
   return await fetch(`${BASE}/v1/chat/completions`, {
     method: 'POST',
@@ -486,6 +579,7 @@ export async function clientChat(options: {
     body: JSON.stringify({
       model: options.model,
       messages: [{ role: 'user', content: options.content ?? 'hi' }],
+      ...(options.stream ? { stream: true } : {}),
     }),
   });
 }
@@ -577,6 +671,178 @@ export async function finishDrag(browser: Browser): Promise<void> {
 /** 表格里含某段文字的那一行（平台、账号、模型列表都用它）。 */
 export function rowOf(screen: Screen, text: string): Locator {
   return screen.getByRole('row').filter({ hasText: text });
+}
+
+/** 一张表「操作」列的实测几何与计算样式（真浏览器里量出来的，不是类名快照）。 */
+export interface ActionColumnMeasure {
+  found: boolean;
+  headTextAlign?: string;
+  headFlexCenter?: boolean;
+  headCenterOffset?: number;
+  headWidth?: number;
+  headTextWidth?: number;
+  cellTextAlign?: string;
+  headPosition?: string;
+  headRight?: string;
+  cellPosition?: string;
+  cellRight?: string;
+  groupWidth?: number;
+  cellWidth?: number;
+  groupCenterOffsetVsCell?: number;
+  groupCenterOffsetVsHead?: number;
+  flexCenter?: boolean;
+  gridCenter?: boolean;
+  anyFlexContainer?: boolean;
+  buttonCount?: number;
+}
+
+/**
+ * 量「操作」列：表头文字、操作按钮组在单元格/表头里的水平居中程度，以及按钮容器的排布方式。
+ *
+ * 居中不能只看元素存在：修复前 MCP 是表头左对齐、按钮靠右，平台/模型是整体靠右，
+ * 这里要能把这三种都量红。列宽贴着内容走时（平台 sticky 列 w-max），按钮组几何上
+ * 左右都「居中」，所以按钮那半还要看容器计算样式：有 flex 容器就必须 justify-center，
+ * 没有 flex 容器才接受 text-align 或大空隙下的几何居中（内联按钮靠 text-align 居中）。
+ * 表头那半同理：text-align center，或表头内有 flex 容器 justify-center，都算居中机制，
+ * 但几何中心偏移必须在 3px 内——机制对但量不对仍是红。
+ */
+export async function measureActionColumn(
+  browser: Browser,
+  rowText: string,
+): Promise<ActionColumnMeasure> {
+  return JSON.parse(
+    await browser.evaluate<string>(`
+(() => {
+  const rowText = ${JSON.stringify(rowText)};
+  const tables = [...document.querySelectorAll('table')];
+  for (const table of tables) {
+    const heads = [...table.querySelectorAll(':scope > thead > tr > th')];
+    const idx = heads.findIndex((el) => (el.textContent || '').trim() === '操作');
+    if (idx < 0) continue;
+    const rows = [...table.querySelectorAll(':scope > tbody > tr')];
+    const row = rows.find((el) => {
+      const cells = el.querySelectorAll(':scope > td');
+      return cells.length > idx && (el.textContent || '').includes(rowText);
+    });
+    if (!row) continue;
+    const head = heads[idx];
+    const cell = row.querySelectorAll(':scope > td')[idx];
+    const headRect = head.getBoundingClientRect();
+    const cellRect = cell.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(head);
+    const textRect = range.getBoundingClientRect();
+    const headStyle = getComputedStyle(head);
+    const cellStyle = getComputedStyle(cell);
+    let headFlexCenter = false;
+    for (const el of [head, ...head.querySelectorAll('*')]) {
+      const s = getComputedStyle(el);
+      if ((s.display === 'flex' || s.display === 'inline-flex') && s.justifyContent === 'center') {
+        headFlexCenter = true;
+      }
+    }
+    const buttons = [...cell.querySelectorAll('button')];
+    let groupLeft = 0;
+    let groupRight = 0;
+    if (buttons.length) {
+      const rects = buttons.map((b) => b.getBoundingClientRect());
+      groupLeft = Math.min(...rects.map((r) => r.left));
+      groupRight = Math.max(...rects.map((r) => r.right));
+    }
+    let flexCenter = false;
+    let gridCenter = false;
+    let anyFlexContainer = false;
+    if (buttons.length) {
+      let cur = buttons[0].parentElement;
+      while (cur && cur !== cell.parentElement) {
+        const s = getComputedStyle(cur);
+        if (s.display === 'flex' || s.display === 'inline-flex') {
+          anyFlexContainer = true;
+          if (s.justifyContent === 'center') flexCenter = true;
+        }
+        if (s.display === 'grid' && s.justifyItems === 'center') gridCenter = true;
+        if (cur === cell) break;
+        cur = cur.parentElement;
+      }
+    }
+    const center = (r) => r.left + r.width / 2;
+    return JSON.stringify({
+      found: true,
+      headTextAlign: headStyle.textAlign,
+      headFlexCenter,
+      headCenterOffset: Math.abs(center(textRect) - center(headRect)),
+      headWidth: headRect.width,
+      headTextWidth: textRect.width,
+      cellTextAlign: cellStyle.textAlign,
+      headPosition: headStyle.position,
+      headRight: headStyle.right,
+      cellPosition: cellStyle.position,
+      cellRight: cellStyle.right,
+      groupWidth: buttons.length ? groupRight - groupLeft : 0,
+      cellWidth: cellRect.width,
+      groupCenterOffsetVsCell: buttons.length
+        ? Math.abs((groupLeft + groupRight) / 2 - center(cellRect))
+        : -1,
+      groupCenterOffsetVsHead: buttons.length
+        ? Math.abs((groupLeft + groupRight) / 2 - center(headRect))
+        : -1,
+      flexCenter,
+      gridCenter,
+      anyFlexContainer,
+      buttonCount: buttons.length,
+    });
+  }
+  return JSON.stringify({ found: false });
+})()
+`)) as ActionColumnMeasure;
+}
+
+/**
+ * 断言「操作」列表头与操作按钮都在列内居中。`expectSticky` 时另钉表头与单元格
+ * 仍是 sticky right-0（平台表横向滚动时操作列不跑走）。失败消息带上实测值，
+ * 红在哪半（表头/按钮/样式）一眼可见。
+ */
+export async function expectActionColumnCentered(
+  browser: Browser,
+  options: { rowText: string; expectSticky?: boolean },
+): Promise<ActionColumnMeasure> {
+  const measure = await measureActionColumn(browser, options.rowText);
+  const shown = JSON.stringify(measure);
+  expect(measure.found, `应找到含「${options.rowText}」行与「操作」表头的表：${shown}`).toBe(true);
+  expect((measure.buttonCount ?? 0) > 0, `操作列应有可量几何的操作按钮：${shown}`).toBe(true);
+  const TOL = 3;
+  // 表头半边：对齐机制必须是居中（text-align 或表头内 flex 居中），且文字几何居中。
+  const headMechanism =
+    measure.headTextAlign === 'center' || measure.headFlexCenter === true;
+  expect(
+    headMechanism && (measure.headCenterOffset ?? Infinity) <= TOL,
+    `「操作」表头应居中（textAlign=${measure.headTextAlign}、表头内flex居中=${measure.headFlexCenter}、文字中心偏移=${measure.headCenterOffset}px、表头宽=${measure.headWidth}、文字宽=${measure.headTextWidth}）`,
+  ).toBe(true);
+  // 按钮半边：按钮组几何居中于单元格；容器若为 flex/grid 则必须真居中排布，
+  // 不许拿「列宽刚好贴着按钮」冒充居中。无 flex 容器时接受 text-align 居中，
+  // 或列内有足够空隙且几何居中（内联按钮等其他居中机制）。
+  const slack = (measure.cellWidth ?? 0) - (measure.groupWidth ?? 0);
+  const containerCentered =
+    measure.flexCenter === true ||
+    measure.gridCenter === true ||
+    (measure.anyFlexContainer !== true &&
+      (measure.cellTextAlign === 'center' || slack > 24));
+  expect(
+    containerCentered &&
+      (measure.groupCenterOffsetVsCell ?? Infinity) <= TOL &&
+      (measure.groupCenterOffsetVsHead ?? Infinity) <= TOL,
+    `操作按钮容器应居中（flex居中=${measure.flexCenter}、grid居中=${measure.gridCenter}、有flex容器=${measure.anyFlexContainer}、单元格textAlign=${measure.cellTextAlign}、按钮组中心偏移(对单元格)=${measure.groupCenterOffsetVsCell}px、(对表头)=${measure.groupCenterOffsetVsHead}px、列宽=${measure.cellWidth}、按钮组宽=${measure.groupWidth}）`,
+  ).toBe(true);
+  if (options.expectSticky) {
+    expect(
+      measure.headPosition === 'sticky' &&
+        measure.cellPosition === 'sticky' &&
+        measure.headRight === '0px' &&
+        measure.cellRight === '0px',
+      `操作列居中后仍应 sticky right-0（表头 position=${measure.headPosition} right=${measure.headRight}，单元格 position=${measure.cellPosition} right=${measure.cellRight}）`,
+    ).toBe(true);
+  }
+  return measure;
 }
 
 /**

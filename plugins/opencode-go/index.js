@@ -32,8 +32,8 @@
 //   4. orgId 缺失 → unknown（设计 3.6：「org_id 缺失时探测不可达（回 unknown 写明）」）。
 //      go/status 的 x-org-id 头取会话格的 orgId；会话里没有 orgId 就不发请求。
 //
-// IO 只经宿主原语：host.http.fetch / host.store / host.log / host.now / host.uuid。
-// 本模块不碰 fetch/process/require 全局，不直接读 env。
+// IO 只经宿主原语：fetch（返回标准 Response）/ host.store / host.log / host.now / host.uuid。
+// 本模块不碰 process/require 全局，不直接读 env。
 //
 // 插件契约（§3 表）：manifest + quotaProbe + loginFlow。capabilities 由宿主按导出面
 // 归一（go/internal/pluginrt capabilitiesOf：导出 quotaProbe → quota、loginFlow →
@@ -42,14 +42,12 @@
 export const manifest = {
   id: "opencode-go",
   api: "^1",
-  version: "1.0.0",
-  label: "OpenCode Go",
-  // 设计 3.6：Device Grant（RFC 8628 同形）。
-  login: "device",
-  // 推理面不归本插件：平台行 kind=responses 直通推理（设计 3.1「不接 forward」），
-  // 推理凭据是平台行自己的 api_key 格，与 OAuth 会话互不相干。inferWith 按现行
-  // manifest 契约必填面填 "api_key"（tokenrhythm 先例同形，见文件头注释）。
-  inferWith: "api_key",
+  version: "1.1.0",
+  // 开放平台无自有 kind：不声明 platforms[]（宿主契约：platforms 条目必带
+  // kind，纯 quota 面插件不注册平台行）。推理面不归本插件（设计 3.1：平台行
+  // kind=responses 直通推理，凭据是平台行自己的 api_key 格，与 OAuth 会话互不
+  // 相干）；inferWith/allowedHosts 由 quota 面承载。login 方法词由 loginFlow
+  // 导出自带（method=device），不再经平台条目声明。
   quota: {
     // 设计 3.3：登记表里 quota 插件 id 是 opencode-go-console（quota.id），平台侧
     // plugin_ids 挂的是 manifest.id=opencode-go。两 id 别混。
@@ -61,9 +59,15 @@ export const manifest = {
     // 设计 3.1 定版：fields=[]，凭据走 OAuth 会话格（session:provider:<账号>），
     // 不另设格子。
     fields: [],
+    inferWith: "api_key",
+    // 设计 3.1：allowedHosts 仍只 opencode.ai（OAuth 与 go/status 同域）。
+    allowedHosts: ["opencode.ai"],
   },
-  // 设计 3.1：allowedHosts 仍只 opencode.ai（OAuth 与 go/status 同域）。
-  allowedHosts: ["opencode.ai"],
+  configFields: [
+    { key: "OPENCODE_GO_DEVICE_CODE_URL", label: "Device Code 地址", type: "string" },
+    { key: "OPENCODE_GO_DEVICE_TOKEN_URL", label: "Device Token 地址", type: "string" },
+    { key: "OPENCODE_GO_STATUS_URL", label: "Status 地址", type: "string" },
+  ],
 };
 
 // ---------------------------------------------------------------------------
@@ -87,10 +91,6 @@ const GO_STATUS_URL_KEY = "OPENCODE_GO_STATUS_URL";
 const CLIENT_ID = "opencode-cli";
 // 设计 3.6：UA 官方用 "opencode/cli" 版本无关形（console 接 VERSIONLESS UA），插件照发。
 const USER_AGENT = "opencode/cli";
-// RFC 8628 标准 grant_type（设计 3.6 轮询字段明文）。
-const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
-// 设计 3.6：refresh_token grant_type（同一 token 端点的刷新形态）。
-const REFRESH_GRANT = "refresh_token";
 
 // 设计 3.2 窗口定版（OAuth 面自带三档，与首页显示同源同值）：
 // go/status 的 access.meters.{fiveHour,week,month} → tokenPlan.windows 三格原样回，
@@ -141,20 +141,9 @@ function parseAtMs(v) {
   return Number.isFinite(t) ? t : 0;
 }
 
-// host.http.fetch 的响应面：真宿主回 {status, headers, body}，既有插件桩回
-// {status, headers, bodyText}。两面都认（bodyText 优先，同 minimax/tokenrhythm 先例）。
-function respText(r) {
-  return String(r?.bodyText ?? r?.body ?? "");
-}
-
-function respStatus(r) {
-  return Number(r?.status ?? 0);
-}
-
-function respOk(r) {
-  if (typeof r?.ok === "boolean") return r.ok;
-  const s = respStatus(r);
-  return s >= 200 && s < 300;
+// 标准 Response 面：状态读 res.status、正文经 text() 一次读出（body 只能消费一次）。
+async function readBodyText(r) {
+  return r ? await r.text() : "";
 }
 
 function headerGet(headers, name) {
@@ -192,9 +181,6 @@ function retryAfterMsOf(host, headers, bodyText) {
   return ms !== null && ms <= 60_000 ? ms : null;
 }
 
-function formBody(pairs) {
-  return pairs.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join("&");
-}
 
 function describeThrow(error) {
   if (error instanceof Error) {
@@ -207,26 +193,29 @@ function describeThrow(error) {
 }
 
 // ---------------------------------------------------------------------------
-// 宿主绑定（同 minimax/tokenrhythm 先例）：模块求值期无 host，宿主分发时经
-// __bindHost 或全局 host 注入。loginFlow 三步在 TS 侧带宿主富对象 ctx；本插件
-// 各步允许首参直接给 host（既有四家形状），也允许只给纯数据 ctx（host 已绑定）。
+// ---------------------------------------------------------------------------
+// 宿主绑定：host 是宿主安装的全局原语对象，钩子调用期直接读 globalThis.host。
 // ---------------------------------------------------------------------------
 
-let boundHost = null;
-
-export function __bindHost(host) {
-  boundHost = host;
-}
-
 function currentHost() {
-  if (boundHost) return boundHost;
   const g = globalThis.host;
   return g && typeof g === "object" ? g : null;
 }
 
-function resolveHostArg(arg) {
-  if (arg && typeof arg === "object" && arg.http && typeof arg.http.fetch === "function") return arg;
-  return currentHost();
+function acctOfCtx(ctx, input) {
+  // identity comes only from the host-bound ctx because input is caller data
+  const accountId = String(ctx?.account?.id ?? "");
+  const platformId = String(ctx?.platform?.platformId ?? "");
+  return {
+    accountId,
+    id: accountId,
+    platform: platformId,
+    upstreamId: platformId,
+    kind: ctx?.platform?.kind ?? "",
+    baseUrl: ctx?.platform?.baseUrl ?? "",
+    label: ctx?.platform?.label ?? "",
+    region: input?.region,
+  };
 }
 
 function nowOf(host) {
@@ -269,16 +258,27 @@ async function goStatusUrlOf(host) {
 // 会话格（设计 3.6 同形面条：会话格形状照 minimax session:provider:<账号>）
 // ---------------------------------------------------------------------------
 
+// The wrapper chooses the namespace by key shape: session ids are
+// credentials and belong in host.store.secrets, other state in account
+function secretKindOf(key) {
+  if (typeof key !== "string") return "";
+  if (key.startsWith("session:provider:")) return "session";
+  return "";
+}
+
 async function storeGet(host, key) {
-  if (!host?.store?.get) return null;
-  const v = await host.store.get(key);
+  const kind = secretKindOf(key);
+  if (kind ? !host?.store?.secrets?.get : !host?.store?.account?.get) return null;
+  const v = kind ? await host.store.secrets.get(key) : await host.store.account.get(key);
   if (v == null) return null;
   if (typeof v === "string") return parseJson(v);
   return v;
 }
 
 async function storeSet(host, key, value) {
-  await host.store.set(key, value);
+  const kind = secretKindOf(key);
+  if (kind) await host.store.secrets.set(key, value, kind);
+  else await host.store.account.set(key, value);
 }
 
 const hasSession = (raw) =>
@@ -294,18 +294,21 @@ async function saveSession(host, session, accountId) {
 }
 
 // shared.ts sessionFromGrant 的本插件形：同一套字段 + orgId（设计 3.6）。
-// token 响应字段名照 3.6 实测：{access_token, refresh_token, expires_in, org_id?}。
-function sessionFromGrant(host, body, previous) {
+// 入参是宿主标准 OAuth 核心归一化后的 token（extra 携带 org_id 等扩展字段）。
+function sessionFromToken(host, token, previous) {
   const now = nowOf(host);
-  const accessToken = typeof body?.access_token === "string" ? body.access_token : "";
+  const accessToken = typeof token?.accessToken === "string" ? token.accessToken : "";
   const refreshToken =
-    typeof body?.refresh_token === "string" ? body.refresh_token : previous?.refreshToken ?? "";
-  const expiresInSec = typeof body?.expires_in === "number" ? body.expires_in : 0;
+    typeof token?.refreshToken === "string" && token.refreshToken
+      ? token.refreshToken
+      : previous?.refreshToken ?? "";
+  const expiresInSec = typeof token?.expiresIn === "number" ? token.expiresIn : 0;
   // 设计 3.6：org_id 随 token 响应回来（supports_org_scope 时）；刷新响应通常不带，
   // 沿用旧会话的 orgId（缺了就缺了，探测回 unknown 写明，不猜）。
+  const rawOrgId = token?.extra?.org_id;
   const orgId =
-    typeof body?.org_id === "string" && body.org_id
-      ? body.org_id
+    typeof rawOrgId === "string" && rawOrgId
+      ? rawOrgId
       : typeof previous?.orgId === "string"
         ? previous.orgId
         : "";
@@ -326,22 +329,6 @@ function sessionFromGrant(host, body, previous) {
   };
 }
 
-// POST 表单到 token/device 端点（minimax postForm 先例：表单编码、JSON 回、
-// error 字段即失败）。body 的两面都认（bodyText 优先）。
-async function postForm(host, url, values) {
-  const r = await host.http.fetch(url, {
-    method: "POST",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/x-www-form-urlencoded",
-      "User-Agent": USER_AGENT,
-    },
-    body: formBody(Object.entries(values)),
-  });
-  const body = parseJson(respText(r)) ?? {};
-  const error = typeof body?.error === "string" ? body.error : undefined;
-  return { ok: respOk(r) && !error, status: respStatus(r), body: isPlainObject(body) ? body : {}, error };
-}
 
 // ---------------------------------------------------------------------------
 // OAuth Device Grant（设计 3.6 实测形状；loginFlow 三步照 minimax 先例）
@@ -358,23 +345,31 @@ function absoluteVerificationUri(raw, baseUrl) {
 // 3.6：begin POST /console/auth/device/code
 // {client_id:"opencode-cli", supports_org_scope:true} →
 // {device_code, user_code, verification_uri_complete, expires_in, interval}。
+// 请求本身与错误分类走宿主标准 OAuth 核心，插件只保留字段映射与 UA 头。
 async function startDeviceAuthorization(host) {
   const deviceCodeUrl = await deviceCodeUrlOf(host);
-  const r = await postForm(host, deviceCodeUrl, {
-    client_id: CLIENT_ID,
-    supports_org_scope: "true",
-  });
-  if (!r.ok) throw new Error(`device code failed (${r.error ?? `HTTP ${r.status}`})`);
-  const body = r.body;
-  const userCode = typeof body.user_code === "string" ? body.user_code : "";
-  const deviceCode = typeof body.device_code === "string" ? body.device_code : "";
+  let resp;
+  try {
+    resp = await host.oauth.deviceAuthorize({
+      deviceAuthorizationEndpoint: deviceCodeUrl,
+      clientId: CLIENT_ID,
+      extraParams: { supports_org_scope: "true" },
+      headers: { Accept: "application/json", "User-Agent": USER_AGENT },
+    });
+  } catch (err) {
+    const message = String(err?.message ?? err);
+    const code = /: ([A-Za-z0-9_.-]+)$/.exec(message)?.[1] ?? message;
+    throw new Error(`device code failed (${code})`);
+  }
+  const userCode = typeof resp.userCode === "string" ? resp.userCode : "";
+  const deviceCode = typeof resp.deviceCode === "string" ? resp.deviceCode : "";
   const verificationUri = absoluteVerificationUri(
-    (typeof body.verification_uri === "string" ? body.verification_uri : "") ||
-      (typeof body.verification_uri_complete === "string" ? body.verification_uri_complete : ""),
+    (typeof resp.verificationUri === "string" ? resp.verificationUri : "") ||
+      (typeof resp.verificationUriComplete === "string" ? resp.verificationUriComplete : ""),
     deviceCodeUrl,
   );
-  const expiresInSec = typeof body.expires_in === "number" ? body.expires_in : DEFAULT_EXPIRES_IN_SEC;
-  const intervalSec = typeof body.interval === "number" ? body.interval : DEFAULT_POLL_INTERVAL_MS / 1000;
+  const expiresInSec = typeof resp.expiresIn === "number" && resp.expiresIn > 0 ? resp.expiresIn : DEFAULT_EXPIRES_IN_SEC;
+  const intervalSec = typeof resp.interval === "number" && resp.interval > 0 ? resp.interval : DEFAULT_POLL_INTERVAL_MS / 1000;
   if (!deviceCode || !userCode || !verificationUri) {
     throw new Error("device code 响应格式不对（缺 device_code/user_code/verification_uri）。");
   }
@@ -382,8 +377,8 @@ async function startDeviceAuthorization(host) {
     deviceCode,
     userCode,
     verificationUri,
-    ...(typeof body.verification_uri_complete === "string"
-      ? { verificationUriComplete: absoluteVerificationUri(body.verification_uri_complete, deviceCodeUrl) }
+    ...(typeof resp.verificationUriComplete === "string" && resp.verificationUriComplete
+      ? { verificationUriComplete: absoluteVerificationUri(resp.verificationUriComplete, deviceCodeUrl) }
       : {}),
     expiresInSec,
     intervalSec,
@@ -393,24 +388,29 @@ async function startDeviceAuthorization(host) {
 // 3.6：poll POST /console/auth/device/token
 // {grant_type:"urn:ietf:params:oauth:grant-type:device_code", device_code,
 //  client_id:"opencode-cli"} → {access_token, refresh_token, expires_in, org_id?}；
-// pending 时 {error}。只答这一问，等待节奏归调用方（框架按 pollIntervalMs 再问，
-// minimax 先例同形：单次 poll 不长等）。
+// pending 时 {error}。只答这一问，等待节奏归调用方（宿主核心单次请求，不 sleep）。
 // error 按 RFC 8628 码映射（slow_down/expired_token/access_denied；
 // authorization_pending 是 RFC 8628 的 pending 码，与 3.6 的 pending{error} 同义）。
 async function pollDeviceTokenOnce(host, auth) {
-  const r = await postForm(host, await deviceTokenUrlOf(host), {
-    grant_type: DEVICE_GRANT,
-    device_code: auth.deviceCode,
-    client_id: CLIENT_ID,
-  });
-  if (r.ok) {
-    return { state: "approved", session: sessionFromGrant(host, r.body, null) };
+  let token;
+  try {
+    token = await host.oauth.deviceAccessToken({
+      tokenUrl: await deviceTokenUrlOf(host),
+      deviceCode: auth.deviceCode,
+      clientId: CLIENT_ID,
+      headers: { Accept: "application/json", "User-Agent": USER_AGENT },
+    });
+  } catch (err) {
+    const message = String(err?.message ?? err);
+    const status = Number(/\(status (\d+)\)/.exec(message)?.[1] ?? 0);
+    const code = /: ([A-Za-z0-9_.-]+)$/.exec(message)?.[1] ?? "";
+    if (code === "authorization_pending") return { state: "pending" };
+    if (code === "slow_down") return { state: "slow_down" };
+    if (code === "access_denied") return { state: "denied", message: "授权被拒绝或在浏览器里取消了。" };
+    if (code === "expired_token") return { state: "expired", message: "device code 已超时，请重新发起登录。" };
+    throw new Error(`轮询被服务端拒绝（${code || `HTTP ${status}`}）。`);
   }
-  if (r.error === "authorization_pending") return { state: "pending" };
-  if (r.error === "slow_down") return { state: "slow_down" };
-  if (r.error === "access_denied") return { state: "denied", message: "授权被拒绝或在浏览器里取消了。" };
-  if (r.error === "expired_token") return { state: "expired", message: "device code 已超时，请重新发起登录。" };
-  throw new Error(`轮询被服务端拒绝（${r.error ?? `HTTP ${r.status}`}）。`);
+  return { state: "approved", session: sessionFromToken(host, token, null) };
 }
 
 // login.ts minimaxLoginFlow 的平移（begin/poll/commit 三步；commit 是唯一落库点）。
@@ -422,9 +422,9 @@ export const loginFlow = {
   // pollIntervalMs=5000，服务端回 interval 时 poll 的票据 interval 优先）。
   timeoutMs: DEFAULT_EXPIRES_IN_SEC * 1000,
   pollIntervalMs: DEFAULT_POLL_INTERVAL_MS,
-  async begin(hostArg, _ctx) {
-    const host = resolveHostArg(hostArg);
-    if (!host?.http?.fetch) throw new Error("宿主未提供 host.http.fetch，无法发起设备登录");
+  async begin(ctx, input) {
+    const host = currentHost();
+    if (typeof fetch !== "function") throw new Error("宿主未提供 fetch，无法发起设备登录");
     const auth = await startDeviceAuthorization(host);
     return {
       method: "device",
@@ -436,9 +436,10 @@ export const loginFlow = {
       state: { auth },
     };
   },
-  async poll(hostArg, _ctx, ticket) {
-    const host = resolveHostArg(hostArg);
-    if (!host?.http?.fetch) throw new Error("宿主未提供 host.http.fetch，无法轮询设备登录");
+  async poll(ctx, input) {
+    const host = currentHost();
+    if (typeof fetch !== "function") throw new Error("宿主未提供 fetch，无法轮询设备登录");
+    const ticket = input?.ticket;
     const auth = ticket?.state?.auth;
     if (!auth || typeof auth !== "object") throw new Error("登录票据里没有 device 授权状态");
     const r = await pollDeviceTokenOnce(host, auth);
@@ -450,10 +451,11 @@ export const loginFlow = {
     if (r.state === "slow_down") return { state: "pending", message: "服务端要求放慢轮询节奏，稍后再试。" };
     return { state: "pending" };
   },
-  async commit(hostArg, ctx, session) {
-    const host = resolveHostArg(hostArg);
-    if (!host?.store?.set) throw new Error("宿主未提供 host.store，无法保存会话");
-    const accountId = String(ctx?.accountId ?? ctx?.id ?? "opencode-go");
+  async commit(ctx, input) {
+    const host = currentHost();
+    if (!host?.store?.secrets?.set) throw new Error("宿主未提供 host.store，无法保存会话");
+    const accountId = String(ctx?.account?.id ?? "opencode-go");
+    const session = input?.session;
     await saveSession(host, session, accountId);
     // TS commit 回 providerSecretId(accountId)（无后缀即 session 行键，minimax 同形状）。
     return sessionKey(accountId);
@@ -470,13 +472,18 @@ export const loginFlow = {
 const REFRESH_WINDOW_MS = 0; // 只在真过期时刷（expiresAtMs <= now），不提前刷（同 minimax ensure 先例的口径）。
 
 async function refreshSession(host, session, accountId) {
-  const r = await postForm(host, await deviceTokenUrlOf(host), {
-    grant_type: REFRESH_GRANT,
-    refresh_token: session.refreshToken,
-    client_id: CLIENT_ID,
-  });
-  if (!r.ok) return null;
-  const next = sessionFromGrant(host, r.body, session);
+  let token;
+  try {
+    token = await host.oauth.refresh({
+      tokenUrl: await deviceTokenUrlOf(host),
+      refreshToken: session.refreshToken,
+      clientId: CLIENT_ID,
+      headers: { Accept: "application/json", "User-Agent": USER_AGENT },
+    });
+  } catch {
+    return null;
+  }
+  const next = sessionFromToken(host, token, session);
   await saveSession(host, next, accountId);
   return next;
 }
@@ -519,12 +526,13 @@ function meterWindows(meters) {
   return windows;
 }
 
-// 探测一次。入参收 {accountId, platform?}，也收 {id}（TS ProviderRow）；
-// upstreamId 供 views 分组（tokenrhythm 先例同形）。
-export async function quotaProbe(accountRef) {
+// 探测一次。账号身份走 ctx.account.id，平台走 ctx.platform；upstreamId
+// 供 views 分组（tokenrhythm 先例同形）。
+export async function quotaProbe(ctx, input) {
   const host = currentHost();
-  const accountId = String(accountRef?.accountId ?? accountRef?.id ?? "");
-  const upstreamId = String(accountRef?.platform ?? accountRef?.upstreamId ?? accountId);
+  const acct = acctOfCtx(ctx, input);
+  const accountId = String(acct?.accountId ?? acct?.id ?? "");
+  const upstreamId = String(acct?.platform ?? acct?.upstreamId ?? accountId);
   if (!host) {
     return makeProbe("unknown", "宿主未绑定 host，无法查询 OpenCode Go 额度");
   }
@@ -559,7 +567,7 @@ export async function quotaProbe(accountRef) {
 
     // 设计 3.5/3.6：GET /console/api/go/status，带 Authorization: Bearer <access>
     // 与 x-org-id: <orgId>；UA 发 "opencode/cli"（3.6 版本无关形）。
-    const r = await host.http.fetch(await goStatusUrlOf(host), {
+    const r = await fetch(await goStatusUrlOf(host), {
       method: "GET",
       headers: {
         Accept: "application/json",
@@ -568,8 +576,8 @@ export async function quotaProbe(accountRef) {
         "User-Agent": USER_AGENT,
       },
     });
-    const status = respStatus(r);
-    const text = respText(r);
+    const status = r.status;
+    const text = await readBodyText(r);
 
     if (status === 401) {
       return makeProbe("unauthorized", `Console 会话被拒绝（HTTP 401）。${RELOGIN_HINT}`);
@@ -589,7 +597,7 @@ export async function quotaProbe(accountRef) {
         recoverAt: retryMs == null ? null : nowOf(host) + retryMs,
       });
     }
-    if (status === 503 || !respOk(r)) {
+    if (status === 503 || !r.ok) {
       return makeProbe("unknown", `额度接口答了 HTTP ${status}，拿不到三窗用量。`);
     }
 

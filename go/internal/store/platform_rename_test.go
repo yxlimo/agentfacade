@@ -18,9 +18,9 @@ func seedRenamePlatform(t *testing.T, s *Store, id string) time.Time {
 	ctx := context.Background()
 	created := time.Now().UTC().Add(-time.Hour).Truncate(time.Millisecond)
 	if err := s.InsertPlatform(ctx, PlatformRow{
-		ID: id, Label: "旧名字", BaseURL: "https://old.example/v1",
+		RouteAddress: id, Label: "旧名字", BaseURL: "https://old.example/v1",
 		Models:           `{"items":["m-old"],"traits":{},"fetchedAt":0}`,
-		TraitsFromCommon: true, Kind: "openai", Region: "cn",
+		TraitsFromCommon: true, Kind: "openai",
 		Headers: `[{"name":"X-A","value":"1"}]`, CreatedAt: created, UpdatedAt: created,
 		PluginIDs: []string{"plug-a"}, ModelsURL: "https://old.example/list",
 	}); err != nil {
@@ -80,15 +80,18 @@ func TestRenamePlatformCascades(t *testing.T) {
 	created := seedRenamePlatform(t, s, "plat-old")
 	updated := time.Now().UTC().Truncate(time.Millisecond)
 
+	seeded, found, err := s.GetPlatformFull(ctx, "plat-old")
+	if err != nil || !found {
+		t.Fatalf("seeded platform missing: found=%v err=%v", found, err)
+	}
 	want := PlatformRow{
-		ID: "plat-new", Label: "新名字", BaseURL: "https://new.example/v2",
+		RouteAddress: "plat-new", Label: "新名字", BaseURL: "https://new.example/v2",
 		TraitsFromCommon: false, Headers: `[{"name":"X-B","value":"2"}]`,
 		ModelsURL: "https://new.example/list", UpdatedAt: updated,
 	}
-	if err := s.RenamePlatform(ctx, "plat-old", want); err != nil {
+	if err := s.RenamePlatform(ctx, seeded.ID, want); err != nil {
 		t.Fatalf("RenamePlatform: %v", err)
 	}
-
 	if _, found, err := s.GetPlatformFull(ctx, "plat-old"); err != nil || found {
 		t.Fatalf("旧 id 应不存在: found=%v err=%v", found, err)
 	}
@@ -97,13 +100,17 @@ func TestRenamePlatformCascades(t *testing.T) {
 		t.Fatalf("新 id 应存在: found=%v err=%v", found, err)
 	}
 	if got.Label != want.Label || got.BaseURL != want.BaseURL ||
+		got.RouteAddress != "plat-new" || got.ID != seeded.ID {
+		t.Fatalf("改名后主键必须不变且字段更新: got=%+v seeded=%+v", got, seeded)
+	}
+	if got.Label != want.Label || got.BaseURL != want.BaseURL ||
 		got.TraitsFromCommon != want.TraitsFromCommon ||
 		got.Headers != want.Headers || got.ModelsURL != want.ModelsURL ||
 		!got.UpdatedAt.Equal(updated) {
 		t.Fatalf("平台行未按提交字段更新: %+v", got)
 	}
 	if got.Models != `{"items":["m-old"],"traits":{},"fetchedAt":0}` ||
-		got.Kind != "openai" || got.Region != "cn" || !got.CreatedAt.Equal(created) ||
+		got.Kind != "api" || got.DefaultProtocol != "chat" || got.Bases["chat"] != "https://old.example/v1" || !got.CreatedAt.Equal(created) ||
 		len(got.PluginIDs) != 1 || got.PluginIDs[0] != "plug-a" {
 		t.Fatalf("不该动的列被改了: %+v", got)
 	}
@@ -178,8 +185,12 @@ func TestRenamePlatformRollsBack(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("SaveAggregateModel: %v", err)
 	}
-	err := s.RenamePlatform(ctx, "plat-old", PlatformRow{
-		ID: "plat-new", Label: "新名字", BaseURL: "https://new.example/v2", UpdatedAt: time.Now(),
+	seededRow, found, err := s.GetPlatformFull(ctx, "plat-old")
+	if err != nil || !found {
+		t.Fatalf("seeded platform missing: found=%v err=%v", found, err)
+	}
+	err = s.RenamePlatform(ctx, seededRow.ID, PlatformRow{
+		RouteAddress: "plat-new", Label: "新名字", BaseURL: "https://new.example/v2", UpdatedAt: time.Now(),
 	})
 	if err == nil {
 		t.Fatalf("级联撞主键应报错")

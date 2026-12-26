@@ -67,13 +67,15 @@ const FETCHED_AT = BigInt(Date.UTC(2026, 10, 3, 4, 0, 0))
 function twoKinds() {
   return [
     create(PlatformKindSchema, {
-      kind: 'openai',
-      label: 'OpenAI 兼容',
+      kind: 'api',
+      label: 'API 开放平台',
+      category: 'open',
       defaultBaseUrl: '',
     }),
     create(PlatformKindSchema, {
-      kind: 'anthropic',
-      label: 'Anthropic 兼容',
+      kind: 'minimax',
+      label: 'MiniMax Code',
+      category: 'plugin',
       defaultBaseUrl: '',
     }),
   ]
@@ -89,7 +91,6 @@ function template(
     id: 'minimax',
     kind: 'minimax',
     label: 'MiniMax Code',
-    region: 'cn',
     state: UpstreamState.READY,
     policy: ProviderPolicy.SINGLE,
     policies: [ProviderPolicy.SINGLE],
@@ -108,15 +109,18 @@ function openPlatform(
 ): Upstream {
   const base: MessageInitShape<typeof UpstreamSchema> = {
     id: 'my-gateway',
-    kind: 'openai',
+    primaryId: 7n,
+    kind: 'api',
     label: '我的中转站',
-    region: '',
     state: UpstreamState.READY,
     policy: ProviderPolicy.SINGLE,
     policies: [ProviderPolicy.SINGLE],
     accountCount: 0,
     hasEnabledAccount: false,
     baseUrl: 'https://api.example.com/v1',
+    bases: { responses: 'https://api.example.com/v1' },
+    defaultProtocol: 'responses',
+    platformEnabled: true,
         models: ['gpt-4o', 'claude-3'],
     modelsFetchedAtMs: FETCHED_AT,
     pluginIds: [],
@@ -197,7 +201,7 @@ async function fillNewPlatform(
 ) {
   await user.type(within(dialog).getByLabelText('名字'), '我的中转站')
   await user.type(
-    within(dialog).getByLabelText('地址'),
+    within(dialog).getByLabelText('OpenAI 兼容地址（responses）'),
     'https://api.example.com/v1'
   )
 }
@@ -211,7 +215,14 @@ describe('面板上的开放平台', () => {
 
   it('「新增平台」入口：填 id、名字、地址，发的是 AddPlatform', async () => {
     const user = userEvent.setup({ delay: null })
-    const sent: { id: string; label: string; baseUrl: string; kind: string }[] = []
+    const sent: {
+      id: string
+      label: string
+      baseUrl: string
+      kind: string
+      bases: Record<string, string>
+      defaultProtocol: string
+    }[] = []
     const client = clientWith([], {
       AddPlatform: (input) => {
         sent.push({
@@ -219,6 +230,8 @@ describe('面板上的开放平台', () => {
           label: input.label ?? '',
           baseUrl: input.baseUrl ?? '',
           kind: input.kind ?? '',
+          bases: input.bases ?? {},
+          defaultProtocol: input.defaultProtocol ?? '',
         })
         return create(AddPlatformResponseSchema, {
           platform: create(OpenPlatformSchema, {
@@ -239,7 +252,7 @@ describe('面板上的开放平台', () => {
     const dialog = await screen.findByRole('dialog')
     await user.type(within(dialog).getByLabelText('名字'), '我的中转站')
     await user.type(
-      within(dialog).getByLabelText('地址'),
+      within(dialog).getByLabelText('OpenAI 兼容地址（responses）'),
       'https://api.example.com/v1'
     )
     await user.click(within(dialog).getByRole('button', { name: '加上' }))
@@ -247,22 +260,26 @@ describe('面板上的开放平台', () => {
     await waitFor(() => {
       expect(sent).toEqual([
         {
-          id: 'api-example-com',
+          id: 'api-example',
           label: '我的中转站',
           baseUrl: 'https://api.example.com/v1',
-          kind: 'openai',
+          kind: 'api',
+          bases: { responses: 'https://api.example.com/v1' },
+          defaultProtocol: 'responses',
         },
       ])
     })
   })
 
-  it('新建平台：地址按类型预填，请求里没有插件那一格', async () => {
+  it('新建平台：选类型不预填地址，自己填后请求带 bases', async () => {
     const user = userEvent.setup({ delay: null })
     const sent: {
       id: string
       label: string
       baseUrl: string
       kind: string
+      bases: Record<string, string>
+      defaultProtocol: string
     }[] = []
     const client = clientWith([], {
       // 服务端给的类型清单：七牛云这一类有默认地址。
@@ -273,7 +290,7 @@ describe('面板上的开放平台', () => {
             create(PlatformKindSchema, {
               kind: 'qiniu',
               label: '七牛云',
-              category: 'dialect',
+              category: 'open',
               defaultBaseUrl: 'https://api.qnaigc.com/v1',
             }),
           ],
@@ -294,6 +311,8 @@ describe('面板上的开放平台', () => {
           label: input.label ?? '',
           baseUrl: input.baseUrl ?? '',
           kind: input.kind ?? '',
+          bases: input.bases ?? {},
+          defaultProtocol: input.defaultProtocol ?? '',
         })
         return create(AddPlatformResponseSchema, {
           platform: create(OpenPlatformSchema, {
@@ -309,17 +328,24 @@ describe('面板上的开放平台', () => {
 
     await user.click(await screen.findByRole('button', { name: '新增平台' }))
     const dialog = await screen.findByRole('dialog')
-    // 类型选七牛云：地址按这一类预填；插件按地址匹配，弹窗里没有控件。
+    // 类型选七牛云：地址不预填，两个协议格都空着；插件按地址匹配，弹窗里没有控件。
     await user.click(within(dialog).getByRole('combobox', { name: '类型' }))
     await user.click(await screen.findByRole('option', { name: '七牛云' }))
+    expect(within(dialog).getByLabelText('OpenAI 兼容地址（responses）')).toHaveValue('')
     await user.type(within(dialog).getByLabelText('名字'), '我的七牛')
+    await user.type(
+      within(dialog).getByLabelText('OpenAI 兼容地址（responses）'),
+      'https://api.qnaigc.com/v1'
+    )
     await user.click(within(dialog).getByRole('button', { name: '加上' }))
 
     await waitFor(() => {
       expect(sent).toHaveLength(1)
     })
-    // 地址预填的那一格在请求体里；插件那一格不出现（AddPlatform 不带它）。
+    // 填的那一格在请求体里，默认协议自动是 responses；插件那一格不出现（AddPlatform 不带它）。
     expect(sent[0].baseUrl).toBe('https://api.qnaigc.com/v1')
+    expect(sent[0].bases).toEqual({ responses: 'https://api.qnaigc.com/v1' })
+    expect(sent[0].defaultProtocol).toBe('responses')
     expect(sent[0].kind).toBe('qiniu')
     expect(sent[0]).not.toHaveProperty('quotaPlugin')
   })
@@ -570,12 +596,12 @@ describe('面板上的开放平台', () => {
     const dialog = await screen.findByRole('dialog')
     // 现在的那几格都填着：整单提交要的就是它们。
     expect(within(dialog).getByLabelText('名字')).toHaveValue('我的中转站')
-    expect(within(dialog).getByLabelText('地址')).toHaveValue(
+    expect(within(dialog).getByLabelText('OpenAI 兼容地址（responses）')).toHaveValue(
       'https://api.example.com/v1'
     )
-    // id 在这一单里可改：没改就不带 newId（整单逐字段对时看得到）。
-    expect(within(dialog).getByLabelText('平台 id')).toHaveValue('my-gateway')
-    expect(within(dialog).getByLabelText('平台 id')).toBeEnabled()
+    // 路由地址在这一单里可改：没改就不带 routeAddress（整单逐字段对时看得到）。
+    expect(within(dialog).getByLabelText('路由地址')).toHaveValue('my-gateway')
+    expect(within(dialog).getByLabelText('路由地址')).toBeEnabled()
     // 目录不由用户管：弹窗里没有开关也没有文本域。
     expect(
       within(dialog).queryByRole('switch', { name: '自动拉模型目录' })
@@ -591,9 +617,9 @@ describe('面板上的开放平台', () => {
     })
     // 整单就这几格：模型目录不由用户管，不许发过去；注入头按服务端那份原样带过去。
     expect(sent[0]).toMatchObject({
-      id: 'my-gateway',
+      primaryId: 7n,
       label: '新的名字',
-      baseUrl: 'https://api.example.com/v1',
+
       modelsUrl: '',
       headers: { items: [{ name: 'x-env', value: '{session-id}' }] },
     })
@@ -602,7 +628,44 @@ describe('面板上的开放平台', () => {
       Object.keys(sent[0])
         .filter((key) => key !== '$typeName')
         .sort()
-    ).toEqual(['baseUrl', 'headers', 'id', 'label', 'modelsUrl'])
+    ).toEqual(['headers', 'id', 'label', 'modelsUrl', 'primaryId'])
+  })
+
+  it('改平台路由地址：API 收到 primaryId 与 routeAddress，列表按新 id 更新', async () => {
+    const user = userEvent.setup({ delay: null })
+    const rows: Upstream[] = [openPlatform()]
+    const sent: { primaryId?: bigint; routeAddress?: string }[] = []
+    const client = clientWith(rows, {
+      UpdatePlatform: (input) => {
+        sent.push({ primaryId: input.primaryId, routeAddress: input.routeAddress })
+        const renamed = openPlatform({
+          id: input.routeAddress ?? 'my-gateway',
+          label: input.label ?? '',
+        })
+        rows[0] = renamed
+        return create(UpdatePlatformResponseSchema, {
+          platform: create(OpenPlatformSchema, {
+            id: renamed.id,
+            label: renamed.label,
+            baseUrl: input.baseUrl ?? '',
+          }),
+        })
+      },
+    })
+
+    renderWithClient({ client, children: <UpstreamsPage /> })
+
+    const dialog = await openEdit(user, '我的中转站')
+    const routing = within(dialog).getByLabelText('路由地址')
+    await user.clear(routing)
+    await user.type(routing, 'renamed-gateway')
+    await user.click(within(dialog).getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(sent).toEqual([{ primaryId: 7n, routeAddress: 'renamed-gateway' }]))
+
+    // 列表已 refetch 到改名后的行：再进编辑弹窗，路由地址是新值。
+    const again = await openEdit(user, '我的中转站')
+    expect(within(again).getByLabelText('路由地址')).toHaveValue('renamed-gateway')
   })
 
   it('改平台：开关没动过就不发这一格，动了才带', async () => {
@@ -648,6 +711,7 @@ describe('面板上的开放平台', () => {
       UpdatePlatform: (input) => {
         const whole: Record<string, unknown> = {
           id: input.id ?? '',
+          primaryId: input.primaryId,
           label: input.label ?? '',
           baseUrl: input.baseUrl ?? '',
         }
@@ -667,18 +731,19 @@ describe('面板上的开放平台', () => {
 
     await waitFor(() => expect(sent).toHaveLength(1))
     expect(sent[0]).toEqual({
-      id: 'my-gateway',
+      id: '',
+      primaryId: 7n,
       label: '我的中转站',
-      baseUrl: 'https://api.example.com/v1',
+      baseUrl: '',
     })
     // 多一格都不行。
     expect(sent[0]).not.toHaveProperty('kind')
   })
 
-  it('改平台改了方言：UpdatePlatform 请求体带新 kind', async () => {
+  it('改平台时 kind 不可改：下拉禁用，UpdatePlatform 请求体不带 kind', async () => {
     const user = userEvent.setup({ delay: null })
     const sent: Record<string, unknown>[] = []
-    const client = clientWith([openPlatform({ kind: 'openai' })], {
+    const client = clientWith([openPlatform()], {
       UpdatePlatform: (input) => {
         sent.push({ ...(input as unknown as Record<string, unknown>) })
         return create(UpdatePlatformResponseSchema, {})
@@ -689,15 +754,12 @@ describe('面板上的开放平台', () => {
 
     const dialog = await openEdit(user, '我的中转站')
     const kind = within(dialog).getByRole('combobox', { name: '类型' })
-    await waitFor(() => expect(kind).toHaveTextContent('OpenAI 兼容'))
-    await user.click(kind)
-    await user.click(
-      await screen.findByRole('option', { name: 'Anthropic 兼容' })
-    )
+    await waitFor(() => expect(kind).toHaveTextContent('API 开放平台'))
+    expect(kind).toBeDisabled()
     await user.click(within(dialog).getByRole('button', { name: '保存' }))
 
     await waitFor(() => expect(sent).toHaveLength(1))
-    expect(sent[0]).toHaveProperty('kind', 'anthropic')
+    expect(sent[0]).not.toHaveProperty('kind')
   })
 
   it('改平台：插件注册平台的方言只有只读展示，没有 Select，提交不带 kind', async () => {
@@ -711,8 +773,7 @@ describe('面板上的开放平台', () => {
             create(PlatformKindSchema, {
               kind: 'minimax',
               label: 'MiniMax Code',
-              category: 'simulated',
-              presetId: 'minimax',
+              category: 'plugin',
             }),
           ],
         }),
@@ -822,10 +883,10 @@ describe('面板上的开放平台', () => {
       Object.keys(sent[0])
         .filter((key) => key !== '$typeName')
         .sort()
-    ).toEqual(['baseUrl', 'headers', 'id', 'label', 'modelsUrl'])
+    ).toEqual(['headers', 'id', 'label', 'modelsUrl', 'primaryId'])
   })
 
-  it('刷新模型目录：发的是 RefreshPlatformModels，成功那句由面板按条数说', async () => {
+  it('刷新模型目录：发的是 RefreshPlatformModels，成功不额外提示', async () => {
     const user = userEvent.setup({ delay: null })
     const sent: string[] = []
     const client = clientWith([openPlatform()], {
@@ -850,11 +911,14 @@ describe('面板上的开放平台', () => {
     await waitFor(() => {
       expect(sent).toEqual(['my-gateway'])
     })
-    // 成功那句是面板自己说的（条数来自答复里的 models），不摆服务端的 message。
-    expect(await screen.findByText(/已刷新，3 个模型/)).toBeInTheDocument()
+    // 成功不另说一句：目录与更新时间本身就是回执。
+    expect(toastSuccess).not.toHaveBeenCalled()
+    expect(toastError).not.toHaveBeenCalled()
+    expect(screen.queryByText(/刷新：/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/已刷新/)).not.toBeInTheDocument()
   })
 
-  it('刷新失败：显示服务端给的原因', async () => {
+  it('刷新失败：弹框显示服务端给的原因', async () => {
     const user = userEvent.setup({ delay: null })
     const client = clientWith([openPlatform()], {
       RefreshPlatformModels: () =>
@@ -873,9 +937,13 @@ describe('面板上的开放平台', () => {
       })
     )
 
+    await waitFor(() => expect(toastError).toHaveBeenCalled())
+    expect(String(toastError.mock.calls[0][0])).toContain(
+      '拉不到模型目录：还没有能用的 API key'
+    )
     expect(
-      await screen.findByText(/拉不到模型目录：还没有能用的 API key/)
-    ).toBeInTheDocument()
+      screen.queryByText(/拉不到模型目录：还没有能用的 API key/)
+    ).not.toBeInTheDocument()
   })
 
   it('删平台：先确认，确认后发 DeletePlatform', async () => {
@@ -1023,12 +1091,12 @@ describe('面板上的开放平台', () => {
 
     // 三格被模板填上了。
     // 模板填了类型/名字/地址；id 不摆，由地址生成。
-    expect(within(dialog).queryByLabelText('平台 id')).not.toBeInTheDocument()
+    expect(within(dialog).queryByLabelText('路由地址')).not.toBeInTheDocument()
     expect(within(dialog).getByRole('combobox', { name: '类型' })).toHaveTextContent(
-      'OpenAI 兼容'
+      'API 开放平台'
     )
     expect(within(dialog).getByLabelText('名字')).toHaveValue('DeepSeek')
-    expect(within(dialog).getByLabelText('地址')).toHaveValue(
+    expect(within(dialog).getByLabelText('OpenAI 兼容地址（responses）')).toHaveValue(
       'https://api.deepseek.com/v1'
     )
 
@@ -1037,10 +1105,10 @@ describe('面板上的开放平台', () => {
     await waitFor(() => {
       expect(sent).toEqual([
         {
-          id: 'api-deepseek-com',
+          id: 'api-deepseek',
           label: 'DeepSeek',
           baseUrl: 'https://api.deepseek.com/v1',
-          kind: 'openai',
+          kind: 'api',
         },
       ])
     })
@@ -1078,9 +1146,9 @@ describe('面板上的开放平台', () => {
     await user.click(within(list).getByRole('button', { name: /DeepSeek/ }))
 
     // 模板填的三格都能改：模板是起点。
-    await user.clear(within(dialog).getByLabelText('地址'))
+    await user.clear(within(dialog).getByLabelText('OpenAI 兼容地址（responses）'))
     await user.type(
-      within(dialog).getByLabelText('地址'),
+      within(dialog).getByLabelText('OpenAI 兼容地址（responses）'),
       'https://api.my-deepseek.com/v1'
     )
     await user.click(within(dialog).getByRole('button', { name: '加上' }))
@@ -1088,10 +1156,10 @@ describe('面板上的开放平台', () => {
     await waitFor(() => {
       expect(sent).toEqual([
         {
-          id: 'api-my-deepseek-com',
+          id: 'api-my-deepseek',
           label: 'DeepSeek',
           baseUrl: 'https://api.my-deepseek.com/v1',
-          kind: 'openai',
+          kind: 'api',
         },
       ])
     })
@@ -1158,7 +1226,7 @@ describe('面板上的开放平台', () => {
     // 模板表在那儿，手填这条路照样走。
     await user.type(within(dialog).getByLabelText('名字'), '我的中转站')
     await user.type(
-      within(dialog).getByLabelText('地址'),
+      within(dialog).getByLabelText('OpenAI 兼容地址（responses）'),
       'https://api.example.com/v1'
     )
     await user.click(within(dialog).getByRole('button', { name: '加上' }))
@@ -1166,10 +1234,10 @@ describe('面板上的开放平台', () => {
     await waitFor(() => {
       expect(sent).toEqual([
         {
-          id: 'api-example-com',
+          id: 'api-example',
           label: '我的中转站',
           baseUrl: 'https://api.example.com/v1',
-          kind: 'openai',
+          kind: 'api',
         },
       ])
     })
@@ -1215,7 +1283,7 @@ describe('建平台时能选类型', () => {
     window.history.replaceState(null, '', '/')
   })
 
-  it('默认选第一条；改成第二条后提交，kind 是第二条那一条', async () => {
+  it('默认选第一条；改成插件平台那一条后提交，kind 是那一条', async () => {
     const user = userEvent.setup({ delay: null })
     const sent: { id: string; label: string; baseUrl: string; kind: string }[] = []
     const client = clientWith([], {
@@ -1237,46 +1305,48 @@ describe('建平台时能选类型', () => {
 
     // 清单到手后默认选第一条：显示的是它自己的名字，不是 id。
     const kind = within(dialog).getByRole('combobox', { name: '类型' })
-    await waitFor(() => expect(kind).toHaveTextContent('OpenAI 兼容'))
+    await waitFor(() => expect(kind).toHaveTextContent('API 开放平台'))
 
-    // 改成第二条。
+    // 改成插件平台那一条：平台行由 kind 标识，路由地址就是这个 kind。
     await user.click(kind)
     await user.click(
-      await screen.findByRole('option', { name: 'Anthropic 兼容' })
+      await screen.findByRole('option', { name: 'MiniMax Code' })
     )
-    expect(kind).toHaveTextContent('Anthropic 兼容')
+    expect(kind).toHaveTextContent('MiniMax Code')
+    // 插件平台行没有 bases 那两格。
+    expect(
+      within(dialog).queryByLabelText('OpenAI 兼容地址（responses）')
+    ).not.toBeInTheDocument()
 
+    await user.clear(within(dialog).getByLabelText('名字'))
     await user.type(within(dialog).getByLabelText('名字'), '我的中转站')
-    await user.type(
-      within(dialog).getByLabelText('地址'),
-      'https://api.example.com/v1'
-    )
     await user.click(within(dialog).getByRole('button', { name: '加上' }))
 
-    // 逐格对：kind 是刚选的那一条，其余三格是填进去的。
     await waitFor(() => {
       expect(sent).toEqual([
         {
-          id: 'api-example-com',
+          id: 'minimax',
           label: '我的中转站',
-          baseUrl: 'https://api.example.com/v1',
-          kind: 'anthropic',
+          baseUrl: '',
+          kind: 'minimax',
         },
       ])
     })
   })
 
-  it('类型带默认地址：地址空着的时候用它占位，换类型时跟着新类型走', async () => {
+  it('选类型不预填地址：默认地址不再占位，换到插件平台就没有 bases 那两格', async () => {
     const user = userEvent.setup({ delay: null })
     const kinds = [
       create(PlatformKindSchema, {
-        kind: 'openai',
-        label: 'OpenAI 兼容',
+        kind: 'api',
+        label: 'API 开放平台',
+        category: 'open',
         defaultBaseUrl: 'https://gw.example.com/v1',
       }),
       create(PlatformKindSchema, {
-        kind: 'anthropic',
-        label: 'Anthropic 兼容',
+        kind: 'minimax',
+        label: 'MiniMax Code',
+        category: 'plugin',
         defaultBaseUrl: '',
       }),
     ]
@@ -1290,31 +1360,38 @@ describe('建平台时能选类型', () => {
     await user.click(await screen.findByRole('button', { name: '新增平台' }))
     const dialog = await screen.findByRole('dialog')
 
-    // 默认选中第一条：它的默认地址填进地址那一格。
-    const address = within(dialog).getByLabelText('地址')
+    // 默认选中第一条：地址格空着，类型的默认地址不替用户填。
+    const address = within(dialog).getByLabelText('OpenAI 兼容地址（responses）')
     await waitFor(() =>
-      expect(address).toHaveValue('https://gw.example.com/v1')
-    )
-
-    // 换成没有默认地址的那一条：面板预填的那份不算用户填的，跟着新类型走。
-    await user.click(within(dialog).getByRole('combobox', { name: '类型' }))
-    await user.click(
-      await screen.findByRole('option', { name: 'Anthropic 兼容' })
+      expect(within(dialog).getByRole('combobox', { name: '类型' })).toHaveTextContent(
+        'API 开放平台'
+      )
     )
     expect(address).toHaveValue('')
+
+    // 换成插件平台：bases 那两格不摆了。
+    await user.click(within(dialog).getByRole('combobox', { name: '类型' }))
+    await user.click(
+      await screen.findByRole('option', { name: 'MiniMax Code' })
+    )
+    expect(
+      within(dialog).queryByLabelText('OpenAI 兼容地址（responses）')
+    ).not.toBeInTheDocument()
   })
 
   it('地址是用户自己敲的：换类型时不覆盖它', async () => {
     const user = userEvent.setup({ delay: null })
     const kinds = [
       create(PlatformKindSchema, {
-        kind: 'openai',
-        label: 'OpenAI 兼容',
+        kind: 'api',
+        label: 'API 开放平台',
+        category: 'open',
         defaultBaseUrl: 'https://gw.example.com/v1',
       }),
       create(PlatformKindSchema, {
-        kind: 'anthropic',
-        label: 'Anthropic 兼容',
+        kind: 'other-api',
+        label: '另一种 API 平台',
+        category: 'open',
         defaultBaseUrl: 'https://anthropic.example.com/v1',
       }),
     ]
@@ -1328,17 +1405,18 @@ describe('建平台时能选类型', () => {
     await user.click(await screen.findByRole('button', { name: '新增平台' }))
     const dialog = await screen.findByRole('dialog')
 
-    const address = within(dialog).getByLabelText('地址')
+    const address = within(dialog).getByLabelText('OpenAI 兼容地址（responses）')
     await waitFor(() =>
-      expect(address).toHaveValue('https://gw.example.com/v1')
+      expect(within(dialog).getByRole('combobox', { name: '类型' })).toHaveTextContent(
+        'API 开放平台'
+      )
     )
-    await user.clear(address)
     await user.type(address, 'https://my-own.example.com/v1')
 
     // 换一条类型：敲过的地址是用户的值，不覆盖。
     await user.click(within(dialog).getByRole('combobox', { name: '类型' }))
     await user.click(
-      await screen.findByRole('option', { name: 'Anthropic 兼容' })
+      await screen.findByRole('option', { name: '另一种 API 平台' })
     )
     expect(address).toHaveValue('https://my-own.example.com/v1')
   })
@@ -1459,7 +1537,7 @@ describe('建平台时能选类型', () => {
     const dialog = await screen.findByRole('dialog')
 
     // 清单还没到就先把地址填上。
-    const address = within(dialog).getByLabelText('地址')
+    const address = within(dialog).getByLabelText('OpenAI 兼容地址（responses）')
     await user.type(address, 'https://mine.example.com/v1')
     expect(address).toHaveValue('https://mine.example.com/v1')
 
@@ -1468,8 +1546,8 @@ describe('建平台时能选类型', () => {
       create(ListPlatformKindsResponseSchema, {
         kinds: [
           create(PlatformKindSchema, {
-            kind: 'openai',
-            label: 'OpenAI 兼容',
+            kind: 'api',
+            label: 'API 开放平台',
             defaultBaseUrl: 'https://gw.example.com/v1',
           }),
         ],
@@ -1478,21 +1556,22 @@ describe('建平台时能选类型', () => {
     await waitFor(() =>
       expect(
         within(dialog).getByRole('combobox', { name: '类型' })
-      ).toHaveTextContent('OpenAI 兼容')
+      ).toHaveTextContent('API 开放平台')
     )
     expect(address).toHaveValue('https://mine.example.com/v1')
   })
 
-  it('改平台：开放平台显示可操作的方言 Select，默认选中当前方言', async () => {
+  it('改平台：开放平台的 kind 下拉禁用显示，默认选中当前 kind', async () => {
     const user = userEvent.setup({ delay: null })
-    const client = clientWith([openPlatform({ kind: 'anthropic' })])
+    const client = clientWith([openPlatform()])
 
     renderWithClient({ client, children: <UpstreamsPage /> })
 
     const dialog = await openEdit(user, '我的中转站')
 
     const kind = within(dialog).getByRole('combobox', { name: '类型' })
-    await waitFor(() => expect(kind).toHaveTextContent('Anthropic 兼容'))
+    await waitFor(() => expect(kind).toHaveTextContent('API 开放平台'))
+    expect(kind).toBeDisabled()
     expect(within(dialog).queryByText(/类型：/)).not.toBeInTheDocument()
   })
 
@@ -1530,9 +1609,10 @@ describe('建平台时能选类型', () => {
   })
 })
 
-describe('刷新模型目录按钮看是不是开放平台', () => {
-  it('开放平台都摆：不管什么 kind、不管有没有账号', async () => {
-    // 目录归谁由平台的族决定：方言族（开放平台）一律从上游拉，所以按钮都摆。
+describe('刷新模型目录按钮看 manualRefreshDisabled', () => {
+  it('开放平台和普通插件平台都摆，禁止手动刷新的不摆', async () => {
+    // 目录由宿主刷新，插件平台与开放平台都摆这个按钮；只有服务端这一格
+    // 为 true 的行不摆（不是禁用，是不渲染）。
     const client = clientWith([
       openPlatform({
         id: 'qiniu',
@@ -1544,8 +1624,13 @@ describe('刷新模型目录按钮看是不是开放平台', () => {
         kind: 'openai',
         label: '自建中转',
       }),
-      // 模拟客户端：目录归代码，不摆按钮。
+      // 普通插件平台：宿主接管刷新，也摆这个按钮。
       template({ id: 'minimax', label: 'MiniMax Code' }),
+      template({
+        id: 'no-refresh',
+        label: '禁止刷新的平台',
+        manualRefreshDisabled: true,
+      }),
     ])
 
     renderWithClient({ client, children: <UpstreamsPage /> })
@@ -1564,7 +1649,12 @@ describe('刷新模型目录按钮看是不是开放平台', () => {
       })
     ).toBeInTheDocument()
     expect(
-      within(rowOf('MiniMax Code')).queryByRole('button', {
+      within(rowOf('MiniMax Code')).getByRole('button', {
+        name: '刷新模型目录',
+      })
+    ).toBeInTheDocument()
+    expect(
+      within(rowOf('禁止刷新的平台')).queryByRole('button', {
         name: '刷新模型目录',
       })
     ).not.toBeInTheDocument()
@@ -1643,7 +1733,7 @@ describe('改完平台，列表当场重取', () => {
     const dialog = await screen.findByRole('dialog')
     await user.type(within(dialog).getByLabelText('名字'), '我的中转站')
     await user.type(
-      within(dialog).getByLabelText('地址'),
+      within(dialog).getByLabelText('OpenAI 兼容地址（responses）'),
       'https://api.example.com/v1'
     )
     await user.click(within(dialog).getByRole('button', { name: '加上' }))
@@ -1745,7 +1835,7 @@ describe('useUpdatePlatform：请求 init 里 kind 的 presence', () => {
 
     await act(async () => {
       await result.current.mutateAsync({
-        id: 'my-gateway',
+        primaryId: 7n,
         label: '我的中转站',
         kind: 'anthropic',
       })
@@ -1760,18 +1850,18 @@ describe('useUpdatePlatform：请求 init 里 kind 的 presence', () => {
     const { result } = renderHook(() => useUpdatePlatform(), { wrapper })
 
     await act(async () => {
-      await result.current.mutateAsync({ id: 'my-gateway', label: '没带 kind' })
+      await result.current.mutateAsync({ primaryId: 7n, label: '没带 kind' })
     })
     await act(async () => {
       await result.current.mutateAsync({
-        id: 'my-gateway',
+        primaryId: 7n,
         label: '空串 kind',
         kind: '',
       })
     })
     await act(async () => {
       await result.current.mutateAsync({
-        id: 'my-gateway',
+        primaryId: 7n,
         label: '空白 kind',
         kind: '   ',
       })

@@ -45,7 +45,7 @@ func newSyntheticUUIDHost(t *testing.T) *Host {
 // value the plugin saw.
 func callUUID(t *testing.T, h *Host) (string, error) {
 	t.Helper()
-	raw, err := h.Call(context.Background(), "uuidsyn", "once", nil)
+	raw, err := h.CallHook(context.Background(), "uuidsyn", "", "once", nil)
 	if err != nil {
 		return "", err
 	}

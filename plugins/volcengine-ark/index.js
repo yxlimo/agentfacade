@@ -9,8 +9,8 @@
 //     OAuth / SSO 会话，也不接受推理 API Key。因此本插件不导出 loginFlow
 //     与 credential：额度只凭平台行上的 AccessKey ID / SecretAccessKey 查询。
 //
-// IO 只经宿主原语：host.http.fetch / host.store / host.config / host.log /
-// host.now / host.crypto（sha256、hmacSha256）。本模块不碰 fetch/process/
+// IO 只经宿主原语：fetch（返回标准 Response）/ host.store / host.config / host.log /
+// host.now / host.crypto（sha256、hmacSha256）。本模块不碰 process/
 // require/Node 标准库/定时器。
 //
 // 插件契约：manifest + quotaProbe。开放平台不导出 forward：推理走宿主通用
@@ -19,11 +19,10 @@
 export const manifest = {
   id: "volcengine-ark",
   api: "^1",
-  version: "1.1.0",
-  label: "火山方舟（Volcengine Ark）",
-  inferWith: "api_key",
-  defaultBaseUrl: "https://ark.cn-beijing.volces.com/api/v3",
-  allowedHosts: ["*.volces.com", "*.volcengineapi.com"],
+  version: "1.2.0",
+  // 开放平台无自有 kind（缺省走 openai）：不声明 platforms[]（宿主契约：
+  // platforms 条目必带 kind，纯 quota 面插件不注册平台行）。inferWith 与
+  // allowedHosts 由 quota 面承载。
   quota: {
     id: "volcengine-ark-plan",
     baseUrls: [
@@ -36,8 +35,18 @@ export const manifest = {
       { name: "access_key", label: "AccessKey ID", secret: false },
       { name: "secret_key", label: "SecretAccessKey", secret: true },
     ],
+    inferWith: "api_key",
+    allowedHosts: ["*.volces.com", "*.volcengineapi.com"],
   },
   configGroups: [{ prefix: "VOLCENGINE_ARK_", group: "volcengine-ark" }],
+  configFields: [
+    { key: "VOLCENGINE_ARK_BASE_URL", label: "推理地址", type: "string" },
+    { key: "VOLCENGINE_ARK_OPENAPI_URL", label: "OpenAPI 地址", type: "string" },
+    { key: "VOLCENGINE_ARK_OPENAPI_HOST", label: "OpenAPI Host", type: "string" },
+    { key: "VOLCENGINE_ARK_REGION", label: "区域", type: "string" },
+    { key: "VOLCENGINE_ARK_ACCESS_KEY", label: "AccessKey ID", type: "string", secret: true },
+    { key: "VOLCENGINE_ARK_SECRET_KEY", label: "SecretAccessKey", type: "string", secret: true },
+  ],
 };
 
 // ---------------------------------------------------------------------------
@@ -66,18 +75,25 @@ const secretKeyKey = (accountId) => `key:provider:${accountId}:secret_key`;
 // 宿主绑定
 // ---------------------------------------------------------------------------
 
-let boundHost = null;
-export function __bindHost(host) {
-  boundHost = host;
-}
 function currentHost() {
-  if (boundHost) return boundHost;
   const g = globalThis.host;
   return g && typeof g === "object" ? g : null;
 }
-function resolveHostArg(arg) {
-  if (arg && typeof arg === "object" && arg.http && typeof arg.http.fetch === "function") return arg;
-  return currentHost();
+
+function acctOfCtx(ctx, input) {
+  // identity comes only from the host-bound ctx because input is caller data
+  const accountId = String(ctx?.account?.id ?? "");
+  const platformId = String(ctx?.platform?.platformId ?? "");
+  return {
+    accountId,
+    id: accountId,
+    platform: platformId,
+    upstreamId: platformId,
+    kind: ctx?.platform?.kind ?? "",
+    baseUrl: ctx?.platform?.baseUrl ?? "",
+    label: ctx?.platform?.label ?? "",
+    region: input?.region,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -109,15 +125,9 @@ function parseJson(text) {
   }
 }
 
-function respStatus(res) {
-  const n = Number(res?.status ?? 0);
-  return Number.isFinite(n) ? n : 0;
-}
-function respText(res) {
-  if (!res) return "";
-  if (typeof res.body === "string") return res.body;
-  if (typeof res.bodyText === "string") return res.bodyText;
-  return "";
+// 标准 Response 面：状态读 res.status、正文经 text() 一次读出（body 只能消费一次）。
+async function readBodyText(res) {
+  return res ? await res.text() : "";
 }
 function headerGet(headers, name) {
   if (!headers) return null;
@@ -165,7 +175,8 @@ async function cfgString(host, key, dflt) {
 
 async function storeGetJson(host, key) {
   try {
-    const v = await host?.store?.get?.(key);
+    // Both keys this reads are provider credentials in host.store.secrets
+    const v = await host?.store?.secrets?.get?.(key);
     if (v == null) return null;
     if (typeof v === "string") {
       const parsed = parseJson(v);
@@ -413,6 +424,10 @@ async function volcAuthorization(host, ak, sk, region, action, bodyText, nowMs, 
 async function baseUrlOf(host, ref) {
   const fromRef = ref?.baseUrl ?? ref?.base_url ?? ref?.baseURL ?? ref?.base;
   if (typeof fromRef === "string" && fromRef.trim() !== "") return fromRef.trim();
+  try {
+    const pbu = host?.platform?.()?.baseUrl;
+    if (typeof pbu === "string" && pbu.trim() !== "") return pbu.trim();
+  } catch {}
   return cfgString(host, CFG_BASE_URL, MANIFEST_DEFAULT_BASE);
 }
 
@@ -583,10 +598,11 @@ function parseActionReply(parsed, status) {
   return { result: parsed?.Result };
 }
 
-export async function quotaProbe(accountRef) {
+export async function quotaProbe(ctx, input) {
   const host = currentHost();
-  const accountId = accountIdOf(accountRef);
-  const upstreamId = String(accountRef?.platform ?? accountRef?.upstreamId ?? accountId);
+  const acct = acctOfCtx(ctx, input);
+  const accountId = accountIdOf(acct);
+  const upstreamId = String(acct?.platform ?? acct?.upstreamId ?? accountId);
   if (!host) {
     return makeProbe("unknown", "宿主未绑定 host，无法查询火山方舟额度");
   }
@@ -601,7 +617,7 @@ export async function quotaProbe(accountRef) {
         "没有配置火山方舟 AccessKey ID / SecretAccessKey（控制面额度查询只支持 Access Key 签名鉴权）。",
       );
     }
-    const baseUrl = await baseUrlOf(host, accountRef);
+    const baseUrl = await baseUrlOf(host, acct);
     const region = await regionOf(host, baseUrl);
     const openapi = await openapiEndpointOf(host, region);
     const nowMs = nowOf(host);
@@ -621,7 +637,7 @@ export async function quotaProbe(accountRef) {
         openapi.host,
       );
       const url = `${trimSlash(openapi.base)}/?${signed.query}`;
-      const res = await host.http.fetch(url, {
+      const res = await fetch(url, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -632,8 +648,8 @@ export async function quotaProbe(accountRef) {
         },
         body: bodyText,
       });
-      const status = respStatus(res);
-      const text = respText(res);
+      const status = res.status;
+      const text = await readBodyText(res);
       const parsed = parseJson(text);
       if (status === 429) {
         const retryMs = retryAfterMs(res?.headers);

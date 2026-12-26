@@ -9,10 +9,9 @@
 - 插件代码只在 Go 宿主进程的 moejs 运行时里执行；Node 测试**不 import**
   `index.js`，也不手写 `host` 桩（唯一的静态守卫测试只读源码文本，用于迁移
   `cfg_number_defaults_real_plugins_test.go` 的 zcode 断言）。
-- 测试只依赖测试包 `agentfacade-plugin-test-sdk`（本仓库内经
-  `test/harness.mjs` 相对 import `../../../tools/plugin-test-sdk/index.mjs`；
-  独立仓库把 devDependency 指向发布包，并设置
-  `AGENTFACADE_PLUGIN_TEST_BIN=/path/to/agentfacade-plugin-test`）。
+- 测试只依赖测试包 `agentfacade-plugin-test-sdk`：`test/harness.mjs` 按包名导入，
+  `package.json` 声明为 devDependency；不在插件里写宿主源码相对路径。独立仓库安装
+  该包并设置 `AGENTFACADE_PLUGIN_TEST_BIN=/path/to/agentfacade-plugin-test`。
 - 测试不跨插件相对 import，不访问外网；假上游全部监听 `127.0.0.1`。
 
 ## 运行
@@ -50,36 +49,33 @@ e2e 用 `ZCODE_BASE_URL` 指向 `127.0.0.1` 假上游；未设置或空串时落
 
 - `jobs` 数组挂上 `run` 自身属性（委托到 `jobs[0].run`），使宿主按 dotted hook
   `jobs.run` 分发可达。
-- `fetchCaptchaConfig(hostArg, accountRef)` 支持 `hostArg` 为配置对象或空
-  （`resolveHostArg`）以及从 `accountRef` / 单参 map 里取 `accountId`。
-- `claimManual(accountRef, input)` 在 `input` 缺省时把 `accountRef` 当作单参
-  map 读取 `planId`/`campaignId`/`captchaVerifyParam`/`captchaRegion`，兼容宿主
-  `CallForAccount` 的单参传法。
+- 手动领取与验证码配置收进导出的 `actions` 对象（`actions.claimStatus(host, ctx)`、
+  `actions.claimManual(host, ctx, input)`），不再有裸导出；面板经宿主通用
+  `InvokePluginAction` 按账号调用，`input` 为 `{offer, challenge}` 形状。
 
 ## 覆盖
 
 - `test/manifest.e2e.mjs`：manifest 全字段、宿主归一能力面
-  `["forward","quota","credential","login","models"]`。
+  含 `catalogRefresh` 目录能力与 `modelRefreshIntervalMs` / `manualModelRefreshDisabled` 的平台声明。
 - `test/login.e2e.mjs`：浏览器登录 `begin`（init 请求形状、poll token 头、票据、
   默认 provider（bigmodel）、authorize_url 原样返回、相对/失败面）、`poll` pending →
   approved → `commit` 落库、
   `failed`/`expired`/ready 缺 token 映射、日志脱敏。
-- `test/credential-models.e2e.mjs`：`models` 默认目录与按额度桶 capabilities
-  过滤；`credential.test` 有效/过期/未登录与 `credential.refresh` 无刷新通道。
+- `test/credential-models.e2e.mjs`：无状态 `catalogRefresh` 默认目录与按账号额度桶 capabilities
+  过滤（跨账号不串权益）；`credential.test` 有效/过期/未登录与 `credential.refresh` 无刷新通道。
 - `test/quota.e2e.mjs`：`quotaProbe` 额度桶视图与出站头、5 分钟缓存过期、
   `missing`、空桶未生效计划 `no_quota + recoverAt`、空桶 `no_quota` + 领取快照
   说明、401/403/500/业务码/坏 JSON、fetch 异常、`health` 两格。
-- `test/forward.e2e.mjs`：非流式 `forward` 请求体（模型小写、默认
+- `test/forward.e2e.mjs`：非流式 `handle(ctx, call)` 请求体（模型小写、默认
   `max_tokens`、三段 system、工具提示、thinking/output_config、metadata
-  user_id、session 映射）、anthropic 直通与关思考写法、非 2xx/200 业务码
-  `upstreamError`、401 重登与无会话提示、日志脱敏。
-- `test/stream.e2e.mjs`：`::code-comment` 尾巴的 flush-held 六种收尾帧（含宿主
-  `onStreamEnd` 的 EOF 收尾）、tool_use/thinking/signature/web_search/error/
-  200 业务码帧与坏帧日志。
+  user_id、session 映射）、anthropic 直通与关思考写法、非 2xx 原样返回、
+  200 业务码改状态码返回、401 重登与无会话提示、日志脱敏。
+- `test/stream.e2e.mjs`：流式 `handle` 的 SSE 原始字节流直通（状态/头/正文原样）；
+  非流式整包面的 `::code-comment` 答复重写为 blockquote。
 - `test/claims.e2e.mjs`：`jobs.run` 定时领取（投放 → 领取 → 快照、
   `claimedKeys` 防重、最高 priority 选择、`ZCODE_AUTO_CLAIM=false`、无会话、
-  缺设备标识）、`fetchCaptchaConfig`（missing/配置解析/401/fetch 失败）、
-  `claimManual`（参数校验、单参兼容、`no_offer`、`claimed` 两套记忆与重复
+  缺设备标识）、`actions.claimStatus`（无会话/投放与验证码配置/已领标记/401）、
+  `actions.claimManual`（参数校验、`no_offer`、`claimed` 两套记忆与重复
   领取、`captcha_rejected`/终态码/401）。
 - `test/defaults.e2e.mjs`：`cfgNumber` 空串回落默认值的静态守卫迁移 +
   `ZCODE_PROVIDER` 空串回落默认 `bigmodel` 与显式 `zai` 覆盖。

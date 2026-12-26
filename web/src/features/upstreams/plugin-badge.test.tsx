@@ -28,14 +28,12 @@ function plugin(fields: Partial<PluginStatus> = {}): PluginStatus {
 }
 
 describe('插件状态徽章', () => {
-  it('缺 forward（哪怕还缺别的）：黄标，说「接不了请求：没给转发」，明细放 tooltip', () => {
-    render(
+  it('缺 forward（哪怕还缺别的）：不渲染徽章', () => {
+    const { container } = render(
       <PluginStatusBadge plugin={plugin({ missing: ['kind', 'forward', 'models'] })} />
     )
 
-    const badge = screen.getByText('接不了请求：没给转发')
-    expect(badge.className).toContain('amber')
-    expect(badge.getAttribute('title')).toBe('kind, forward, models')
+    expect(container.textContent).toBe('')
   })
 
   it('只缺 quota / catalogRefresh / job：不渲染徽章', () => {
@@ -66,7 +64,7 @@ describe('插件状态徽章', () => {
     expect(badge.className).toContain('destructive')
   })
 
-  it('failed 且缺 forward：先说 failed，不降级成缺转发的黄标', () => {
+  it('failed 且缺 forward：只说 failed，不降级成缺转发的提示', () => {
     render(
       <PluginStatusBadge
         plugin={plugin({
@@ -77,7 +75,6 @@ describe('插件状态徽章', () => {
       />
     )
 
-    expect(screen.queryByText('接不了请求：没给转发')).toBeNull()
     const badge = screen.getByText('apply 被拒：缺函数')
     expect(badge.className).toContain('destructive')
   })

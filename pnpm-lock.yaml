@@ -1,0 +1,82 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .: {}
+
+  plugins/intern-ai:
+    devDependencies:
+      agentfacade-plugin-test-sdk:
+        specifier: ^0.1.0
+        version: link:../../tools/plugin-test-sdk
+
+  plugins/minimax:
+    devDependencies:
+      agentfacade-plugin-test-sdk:
+        specifier: ^0.1.0
+        version: link:../../tools/plugin-test-sdk
+
+  plugins/opencode-go:
+    devDependencies:
+      agentfacade-plugin-test-sdk:
+        specifier: ^0.1.0
+        version: link:../../tools/plugin-test-sdk
+
+  plugins/qiniu:
+    devDependencies:
+      agentfacade-plugin-test-sdk:
+        specifier: ^0.1.0
+        version: link:../../tools/plugin-test-sdk
+
+  plugins/qoder:
+    devDependencies:
+      agentfacade-plugin-test-sdk:
+        specifier: ^0.1.0
+        version: link:../../tools/plugin-test-sdk
+
+  plugins/qoder-cn:
+    devDependencies:
+      agentfacade-plugin-test-sdk:
+        specifier: ^0.1.0
+        version: link:../../tools/plugin-test-sdk
+
+  plugins/sensenova:
+    devDependencies:
+      agentfacade-plugin-test-sdk:
+        specifier: ^0.1.0
+        version: link:../../tools/plugin-test-sdk
+
+  plugins/tokenrhythm:
+    devDependencies:
+      agentfacade-plugin-test-sdk:
+        specifier: ^0.1.0
+        version: link:../../tools/plugin-test-sdk
+
+  plugins/volcengine-ark:
+    devDependencies:
+      agentfacade-plugin-test-sdk:
+        specifier: ^0.1.0
+        version: link:../../tools/plugin-test-sdk
+
+  plugins/workbuddy:
+    devDependencies:
+      agentfacade-plugin-test-sdk:
+        specifier: ^0.1.0
+        version: link:../../tools/plugin-test-sdk
+  plugins/xinghuo:
+    devDependencies:
+      agentfacade-plugin-test-sdk:
+        specifier: ^0.1.0
+        version: link:../../tools/plugin-test-sdk
+
+  plugins/zcode:
+    devDependencies:
+      agentfacade-plugin-test-sdk:
+        specifier: ^0.1.0
+        version: link:../../tools/plugin-test-sdk
+
+  tools/plugin-test-sdk: {}

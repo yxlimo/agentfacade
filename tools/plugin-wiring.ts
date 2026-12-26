@@ -70,6 +70,11 @@ for (const id of pluginDirs) {
   } else {
     try {
       const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+      const deps = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) };
+      const sdkDep = deps["agentfacade-plugin-test-sdk"];
+      if (typeof sdkDep !== "string" || sdkDep.trim() === "" || sdkDep.startsWith("file:")) {
+        layoutProblems.push(`${id}：package.json 必须把 agentfacade-plugin-test-sdk 声明为版本依赖，不能指向宿主路径`);
+      }
       if (pkg.scripts?.test !== "node --test test/*.e2e.mjs") {
         layoutProblems.push(`${id}：package.json 的 scripts.test 不是 node --test test/*.e2e.mjs`);
       }
@@ -97,8 +102,7 @@ for (const id of pluginDirs) {
       const resolved = path.resolve(path.dirname(file), spec);
       const relResolved = path.relative(REPO_ROOT, resolved).split(path.sep).join("/");
       const insidePlugin = relResolved === `plugins/${id}` || relResolved.startsWith(`plugins/${id}/`);
-      const sdkAllowed = inTest && relResolved === "tools/plugin-test-sdk/index.mjs";
-      if (!insidePlugin && !sdkAllowed) {
+      if (!insidePlugin) {
         importProblems.push(`${rel}：跨插件相对 import ${spec}`);
       }
       if (inTest && (relResolved === `plugins/${id}/index.js` || relResolved === `plugins/${id}/impl.js`)) {
@@ -109,7 +113,7 @@ for (const id of pluginDirs) {
 }
 
 check(
-  "每个插件目录都有 README、package.json 与至少一个 test/*.e2e.mjs",
+  "每个插件目录都有 README、package.json、SDK 依赖与至少一个 test/*.e2e.mjs",
   layoutProblems.length === 0,
   layoutProblems.join("；")
 );

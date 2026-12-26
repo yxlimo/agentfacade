@@ -43,15 +43,17 @@
 package pipeline
 
 import (
-	"context"
-	"fmt"
-	"io"
-	"net/http"
-	"strings"
-
 	"agentfacade/internal/dialect"
 	"agentfacade/internal/ir"
 	"agentfacade/internal/toolsearch"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"time"
 )
 
 // Upstream is one concrete forwarding target: where to POST, in which
@@ -112,7 +114,7 @@ type Upstream struct {
 type Pipe struct {
 	Upstream Upstream
 	// Host, when set, enables ForwardViaPlugin/ForwardStreamViaPlugin
-	// (pluginrt.CallStream). Nil leaves the plugin paths erroring
+	// (pluginrt.CallHandle). Nil leaves the plugin paths erroring
 	// loudly; the static Forward paths are unaffected.
 	Host PluginHost
 	// Search, when set, enables the hosted-tool intercept path
@@ -124,6 +126,10 @@ type Pipe struct {
 	// smoke/e2e placeholder; a real vendor adapter replaces it when
 	// the vendor choice lands.
 	Search toolsearch.Searcher
+	// RetrySleep, when set, replaces the real backoff wait between transient
+	// upstream retries so tests never wait in real time. Nil means a real
+	// context-aware timer.
+	RetrySleep func(time.Duration)
 }
 
 // UpstreamError is a non-2xx upstream reply, carried verbatim: the status
@@ -238,6 +244,101 @@ func readUpstreamError(resp *http.Response) error {
 	return &UpstreamError{Status: resp.StatusCode, Body: b}
 }
 
+// transientRetryBackoffs is the wait before the first and second retry of a
+// transient upstream failure: one initial attempt plus these two retries
+var transientRetryBackoffs = []time.Duration{300 * time.Millisecond, 900 * time.Millisecond}
+
+// isTransientUpstreamStatus reports whether a status is worth retrying on
+// the same target: 5xx only, because 4xx verdicts (400/401/402/429 and the
+// rest) describe the request or the account, not a momentary upstream fault
+func isTransientUpstreamStatus(status int) bool {
+	return status >= 500 && status <= 599
+}
+
+// isTransientUpstreamErr reports whether a dial/send failure is worth
+// retrying on the same target: connection failures are, while timeouts and
+// caller cancellation are not because the request may already be running
+// upstream or nobody is left to answer it
+func isTransientUpstreamErr(ctx context.Context, err error) bool {
+	if err == nil || ctx.Err() != nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		return false
+	}
+	return true
+}
+
+// retrySleep waits one backoff step, honoring caller cancellation on the
+// real-clock path and delegating to the injected sleeper in tests
+func (p *Pipe) retrySleep(ctx context.Context, d time.Duration) error {
+	if p.RetrySleep != nil {
+		p.RetrySleep(d)
+		return ctx.Err()
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// doUpstream sends one prepared request and retries transient failures on
+// the same target/account: a 5xx reply or a connection error is resent
+// after the backoff schedule, because a single momentary upstream fault
+// must not fail a request the same upstream can still serve
+// It wraps only the send-until-response-headers step, so a streaming reply
+// that already produced events is never replayed, and an exhausted or
+// non-transient reply is returned untouched for the caller's verbatim
+// *UpstreamError conversion
+// A request whose body cannot be replayed (no GetBody) is never resent
+func (p *Pipe) doUpstream(ctx context.Context, up Upstream, proto *http.Request) (*http.Response, error) {
+	resendable := proto.GetBody != nil || proto.Body == nil || proto.Body == http.NoBody
+	var lastErr error
+	for attempt := 0; ; attempt++ {
+		req := proto
+		if attempt > 0 {
+			req = proto.Clone(ctx)
+			if proto.GetBody != nil {
+				body, err := proto.GetBody()
+				if err != nil {
+					return nil, lastErr
+				}
+				req.Body = body
+			}
+		}
+		resp, err := up.client().Do(req)
+		if err != nil {
+			lastErr = err
+			if !resendable || attempt >= len(transientRetryBackoffs) || !isTransientUpstreamErr(ctx, err) {
+				return nil, err
+			}
+			if serr := p.retrySleep(ctx, transientRetryBackoffs[attempt]); serr != nil {
+				return nil, serr
+			}
+			continue
+		}
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			return resp, nil
+		}
+		if !resendable || attempt >= len(transientRetryBackoffs) || !isTransientUpstreamStatus(resp.StatusCode) {
+			return resp, nil
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+		resp.Body.Close()
+		if serr := p.retrySleep(ctx, transientRetryBackoffs[attempt]); serr != nil {
+			return nil, serr
+		}
+	}
+}
+
 // Forward is the non-Streaming slice: decode → encode for upstream →
 // POST → decode the reply to events. It returns the events UN-translated
 // (ir); the caller renders them with the client dialect's
@@ -256,7 +357,7 @@ func (p *Pipe) Forward(ctx context.Context, clientDialect dialect.Dialect, body 
 		// events. Searcher errors bubble (no silent degrade to passthrough).
 		return p.forwardIntercepted(ctx, decoded, up, false, nil)
 	}
-	resp, err := up.client().Do(httpReq)
+	resp, err := p.doUpstream(ctx, up, httpReq)
 	if err != nil {
 		return 0, nil, diags, fmt.Errorf("pipeline: POST %s: %w", up.Dialect, err)
 	}
@@ -301,7 +402,7 @@ func (p *Pipe) ForwardStream(ctx context.Context, clientDialect dialect.Dialect,
 	// supports it. Gemini NDJSON also flows through DecodeStream, so a
 	// single Accept is safe (decoders tolerate both shapes).
 	httpReq.Header.Set("Accept", "text/event-Stream, application/json")
-	resp, err := up.client().Do(httpReq)
+	resp, err := p.doUpstream(ctx, up, httpReq)
 	if err != nil {
 		return 0, diags, fmt.Errorf("pipeline: POST %s (Stream): %w", up.Dialect, err)
 	}

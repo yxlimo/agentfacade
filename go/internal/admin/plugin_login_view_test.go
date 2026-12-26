@@ -40,7 +40,7 @@ func TestListUpstreamsFillsPluginLoginCredentialQuotaAndState(t *testing.T) {
 	now := time.Now()
 
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "synth-plat", Label: "Synth Login",
+		RouteAddress: "synth-plat", Label: "Synth Login",
 		BaseURL: "https://synth-infer.example/v1",
 		Kind:    "responses", Models: "[]",
 		PluginIDs: []string{"synth-login"},

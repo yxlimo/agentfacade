@@ -26,7 +26,7 @@ function sessionWith(overrides = {}) {
 }
 
 function storeWith(extra = {}) {
-  return { [ACCOUNT]: { [SESSION_KEY]: sessionWith(), ...extra } };
+  return { secrets: { [SESSION_KEY]: sessionWith() }, account: { [ACCOUNT]: extra } };
 }
 
 function configFor(upstream) {

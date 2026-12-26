@@ -137,17 +137,22 @@ export function QuotaSummary({
   align?: 'start' | 'end'
 }) {
   const lines = quotaLines(quota)
+  // 固定预留三行额度槽位：一行两行的摘要不收缩，超过三行靠最小高度自然撑开不裁切。
+  // text-xs 行高 1rem、行距 gap-0.5（0.125rem），三行共 3*1rem + 2*0.125rem。
+  // 平台折叠行与账号额度列都走这里，行高才一致。
   if (lines.length === 0) {
     // 没有数字的时候说原因：额度用尽、平台说账号不能用、凭据被拒、被限流、
     // 还没填凭据、问不到 —— 各是一句，都不写成 0。
     return (
-      <span className='text-xs text-muted-foreground'>
-        {quotaStateText(quota) ?? '—'}
+      <span className='grid min-h-[calc(3*1rem+2*0.125rem)] max-w-full content-start gap-0.5'>
+        <span className='text-xs text-muted-foreground'>
+          {quotaStateText(quota) ?? '—'}
+        </span>
       </span>
     )
   }
   return (
-    <span className='grid max-w-full gap-0.5'>
+    <span className='grid min-h-[calc(3*1rem+2*0.125rem)] max-w-full content-start gap-0.5'>
       {lines.map((line, index) => (
         <span
           key={`${line.label}-${index}`}

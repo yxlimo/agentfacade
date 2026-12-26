@@ -69,9 +69,18 @@ description = "Run the panel in development mode"
 run = "cd web && pnpm dev"
 
 [tasks."web:build"]
-description = "Build the panel into web/dist"
-run = "cd web && pnpm build"
 
+description = "Build the panel into web/dist"
+quiet = true
+run = '''
+set -euo pipefail
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+if ! (cd web && pnpm build) >"$log" 2>&1; then
+  cat "$log"
+  exit 1
+fi
+'''
 [tasks."web:typecheck"]
 description = "Type-check the panel"
 run = "cd web && pnpm typecheck"
@@ -81,13 +90,24 @@ description = "Run the panel's tests"
 run = "cd web && pnpm test"
 
 [tasks."test:panel:e2e"]
-description = "面板的 e2e 套件（真浏览器 + 本地网关，不发真请求）"
+description = "面板的 e2e 套件（真浏览器 + 本地网关）；本地必须带 --grep 或测试文件过滤，全量仅 CI 跑"
+quiet = true
 depends = ["web:build"]
-run = "cd e2e && E2E_TELEMETRY_DISABLED=1 pnpm exec e2e run --reporter list,junit"
+run = "node --experimental-strip-types tools/run-panel-e2e.ts"
 
 [tasks."test:panel:e2e:typecheck"]
+
 description = "Type-check the panel e2e suite (e2e.config.ts and tests/)"
-run = "cd e2e && pnpm exec tsc -p tsconfig.e2e.json"
+quiet = true
+run = '''
+set -euo pipefail
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+if ! (cd e2e && pnpm exec tsc -p tsconfig.e2e.json) >"$log" 2>&1; then
+  cat "$log"
+  exit 1
+fi
+'''
 
 # ── 构建 ──────────────────────────────────────────────────────────────────
 
@@ -121,8 +141,20 @@ run = "node --experimental-strip-types tools/verify-image.ts"
 description = "Panel frontend, no browser (web/src)"
 depends = ["web:typecheck", "web:test"]
 
+
+[tasks."extensions:install"]
+description = "Install the agentfacade extension workspace and pi host dependencies"
+run = '''
+set -eu
+pnpm --dir extensions install --frozen-lockfile
+pnpm --dir extensions/hosts/pi install --frozen-lockfile
+'''
+
+[tasks."check:extensions"]
+description = "Type-check and test the agentfacade extensions"
+run = "cd extensions && pnpm run typecheck && pnpm test"
 [tasks."check:panel"]
-description = "Panel end-to-end suite in a real browser (needs system chromium)"
+description = "面板全量端到端（CI 跑；本地禁止全量，本地用定向 test:panel:e2e）"
 depends = ["test:panel:e2e:typecheck", "test:panel:e2e"]
 
 [tasks."test:go"]
@@ -135,6 +167,10 @@ cd go
 FACADE_DATA_DIR="$tmp" CGO_ENABLED=0 go vet ./...
 FACADE_DATA_DIR="$tmp" CGO_ENABLED=0 go test -count=1 ./...
 '''
+
+[tasks."plugins:install"]
+description = "Link the plugin workspaces and the shared test SDK package"
+run = "pnpm install --offline --frozen-lockfile --ignore-scripts"
 
 [tasks."test:plugin:sdk"]
 description = "Run the plugin test SDK end-to-end smoke (real runner + local fake upstream)"
@@ -153,6 +189,9 @@ set -euo pipefail
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 (cd go && CGO_ENABLED=0 go build -o "$tmp/agentfacade-plugin-test" ./cmd/agentfacade-plugin-test)
+if [ ! -e node_modules/agentfacade-plugin-test-sdk ]; then
+  pnpm install --offline --frozen-lockfile --ignore-scripts
+fi
 for dir in plugins/*/; do
   [ -f "$dir/package.json" ] || continue
   echo "── ${dir%/} ──"
@@ -186,4 +225,4 @@ depends = ["test:plugins", "test:plugin:sdk", "test:plugins:wiring"]
 
 [tasks.check]
 description = "Type-check and run every test (run this before committing; while developing, run only the check:<group> that covers what you changed)"
-depends = ["web:typecheck", "test:panel:e2e:typecheck", "check:go", "check:plugins", "check:misc", "web:test"]
+depends = ["web:typecheck", "test:panel:e2e:typecheck", "check:go", "check:extensions", "check:plugins", "check:misc", "web:test"]

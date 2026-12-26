@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"agentfacade/internal/fakeupstream"
@@ -65,7 +64,7 @@ func TestE2EReviewCachedTokensAccounting(t *testing.T) {
 			if evs[0].PromptTokens != 100 || evs[0].CompletionTokens != 7 || !evs[0].Ok {
 				t.Fatalf("chat cached usage_event = %+v, want prompt_tokens=100 completion=7 ok=true", evs[0])
 			}
-			if evs[0].Client != "开放平台（OpenAI 兼容）" {
+			if evs[0].Client != "API 开放平台" {
 				t.Fatalf("chat client = %q, want openai kind label", evs[0].Client)
 			}
 			aggs := usagePinListAgg(t, st)
@@ -102,7 +101,7 @@ func TestE2EReviewCachedTokensAccounting(t *testing.T) {
 			if evs[0].PromptTokens != 80 || evs[0].CompletionTokens != 4 || !evs[0].Ok {
 				t.Fatalf("responses cached usage_event = %+v, want prompt=80 completion=4 ok=true", evs[0])
 			}
-			if evs[0].Client != "Responses 兼容" {
+			if evs[0].Client != "API 开放平台" {
 				t.Fatalf("responses client = %q, want responses kind label", evs[0].Client)
 			}
 			aggs := usagePinListAgg(t, st)
@@ -111,48 +110,6 @@ func TestE2EReviewCachedTokensAccounting(t *testing.T) {
 			}
 		})
 	})
-}
-
-func TestE2EReviewAggregateNonStreamHealthQueued(t *testing.T) {
-	var queued atomic.Bool
-	queued.Store(true)
-	const queuedBody = `{"code":"10605","message":"{\"isQueued\":true,\"retryAfterSeconds\":30}"}`
-	up := fakeupstream.StartWithHandler(t, func(req fakeupstream.CapturedRequest) *fakeupstream.Response {
-		if queued.Load() {
-			return &fakeupstream.Response{Status: 403, Body: queuedBody}
-		}
-		return &fakeupstream.Response{Status: 200, Body: usageChatBody("up-q", "ok-now", 5, 2)}
-	})
-	dataDir := t.TempDir()
-	e2eSeedPlatforms(t, dataDir, []e2ePlatform{
-		{id: "qplat", baseURL: up.URL(), models: `{"items":["seed-model"]}`},
-	}, func(ctx context.Context, st *store.Store) {
-		e2eSaveAggregate(t, ctx, st, "alias-q", "Alias Q", "single", []store.AggregateTargetRow{
-			{Group: "qplat", UpstreamModel: "up-q", Weight: 10, Enabled: true},
-		})
-	})
-	gw := e2eGateway(t, dataDir, map[string]string{})
-	req := usageChatReq("alias-q")
-	if state := e2eHealthState(t, gw.Base, "qplat"); state != "ready" {
-		t.Fatalf("baseline health state = %q, want ready", state)
-	}
-	for i := 0; i < 2; i++ {
-		status, _, body := doJSON(t, http.MethodPost, gw.Base+"/v1/chat/completions", req, nil)
-		if status != http.StatusForbidden {
-			t.Fatalf("queued aggregate request %d = %d (%s), want 403", i+1, status, body)
-		}
-	}
-	if state := e2eHealthState(t, gw.Base, "qplat"); state != "queued" {
-		t.Fatalf("aggregate non-stream health state after two queued = %q, want queued", state)
-	}
-	queued.Store(false)
-	status, _, body := doJSON(t, http.MethodPost, gw.Base+"/v1/chat/completions", req, nil)
-	if status != http.StatusOK {
-		t.Fatalf("aggregate success after queued = %d (%s), want 200", status, body)
-	}
-	if state := e2eHealthState(t, gw.Base, "qplat"); state != "ready" {
-		t.Fatalf("health state after success = %q, want ready", state)
-	}
 }
 
 func TestE2EReviewOutOfCreditsAccounting(t *testing.T) {
@@ -188,7 +145,7 @@ func TestE2EReviewOutOfCreditsAccounting(t *testing.T) {
 			if ev.Ok || ev.Status != 402 || ev.UpstreamID != "spentplat" || ev.UpstreamModel != "up-spent" || ev.Error == "" {
 				t.Fatalf("out-of-credits usage_event = %+v, want ok=false status=402 spentplat/up-spent error", ev)
 			}
-			if ev.Client != "开放平台（OpenAI 兼容）" {
+			if ev.Client != "API 开放平台" {
 				t.Fatalf("out-of-credits client = %q, want openai kind label", ev.Client)
 			}
 			aggs := aggUsageFactsOf(usagePinListAgg(t, st))
@@ -230,8 +187,8 @@ func TestE2EReviewOutOfCreditsAccounting(t *testing.T) {
 		}
 		usagePinRead(t, dataDir, func(ctx context.Context, st *store.Store) {
 			evs := usagePinListEvents(t, st)
-			if len(evs) != 2 {
-				t.Fatalf("usage_event rows = %d, want 2 (one failed unavailable + one success, no duplicates)", len(evs))
+			if len(evs) != 1 {
+				t.Fatalf("usage_event rows = %d, want 1 (the unavailable target is filtered out at expansion and never attempted or recorded)", len(evs))
 			}
 			failed, succeeded := 0, 0
 			for _, ev := range evs {
@@ -241,8 +198,8 @@ func TestE2EReviewOutOfCreditsAccounting(t *testing.T) {
 					failed++
 				}
 			}
-			if failed != 1 || succeeded != 1 {
-				t.Fatalf("usage_event failed/succeeded = %d/%d, want 1/1 (no duplicate accounting)", failed, succeeded)
+			if failed != 0 || succeeded != 1 {
+				t.Fatalf("usage_event failed/succeeded = %d/%d, want 0/1 (unavailable target never attempted, no duplicate accounting)", failed, succeeded)
 			}
 			aggs := aggUsageFactsOf(usagePinListAgg(t, st))
 			totalFailed, totalSucceeded := int64(0), int64(0)
@@ -250,8 +207,8 @@ func TestE2EReviewOutOfCreditsAccounting(t *testing.T) {
 				totalFailed += a.Failed
 				totalSucceeded += a.Succeeded
 			}
-			if totalFailed != 1 || totalSucceeded != 1 {
-				t.Fatalf("aggregate_usage failed/succeeded totals = %d/%d, want 1/1 (got %+v)", totalFailed, totalSucceeded, aggs)
+			if totalFailed != 0 || totalSucceeded != 1 {
+				t.Fatalf("aggregate_usage failed/succeeded totals = %d/%d, want 0/1 (got %+v)", totalFailed, totalSucceeded, aggs)
 			}
 		})
 	})
@@ -282,7 +239,7 @@ func TestE2EReviewClientLabelAndUpstreamModelPrefix(t *testing.T) {
 		if ev.UpstreamModel != "seed-prefix" {
 			t.Fatalf("usage_event upstream_model = %q, want seed-prefix (platform prefix stripped)", ev.UpstreamModel)
 		}
-		if ev.Client != "开放平台（OpenAI 兼容）" {
+		if ev.Client != "API 开放平台" {
 			t.Fatalf("usage_event client = %q, want openai kind label (not platform id)", ev.Client)
 		}
 		if ev.AgentModel != "plat-prefix/seed-prefix" {
@@ -320,7 +277,7 @@ func TestE2EReviewCachedTokensAnthropicDirect(t *testing.T) {
 		if evs[0].PromptTokens != 17 || evs[0].CompletionTokens != 3 || !evs[0].Ok {
 			t.Fatalf("anthropic cached usage_event = %+v, want prompt_tokens=17 (10+5+2) completion=3 ok=true", evs[0])
 		}
-		if evs[0].Client != "Anthropic 兼容" {
+		if evs[0].Client != "API 开放平台" {
 			t.Fatalf("anthropic client = %q, want anthropic kind label", evs[0].Client)
 		}
 		aggs := usagePinListAgg(t, st)

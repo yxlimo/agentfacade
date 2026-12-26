@@ -21,7 +21,7 @@ export function PageShell({
       <Header fixed>
         <span className='text-sm font-medium'>{title}</span>
       </Header>
-      <Main className='flex flex-1 flex-col gap-4 sm:gap-6'>
+      <Main className='flex flex-1 flex-col gap-4'>
         <PageHeader title={title} description={description} actions={actions} />
         {children}
       </Main>

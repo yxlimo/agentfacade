@@ -18,7 +18,7 @@ function configFor(upstream) {
 }
 
 function storeWith(cookie) {
-  return { [ACCOUNT]: { [CREDENTIAL_KEY]: { value: cookie } } };
+  return { secrets: { [CREDENTIAL_KEY]: { value: cookie } } };
 }
 
 test("quotaProbe：资源包视图、出站 Cookie/UA 与门户路径", async () => {
@@ -38,8 +38,8 @@ test("quotaProbe：资源包视图、出站 Cookie/UA 与门户路径", async ()
       async (session) => {
         const probe = await session.call(
           "quotaProbe",
-          { accountId: ACCOUNT, platform: "qiniu" },
-          { accountId: ACCOUNT },
+          {},
+          { accountId: ACCOUNT, platform: { platformId: "qiniu" } },
         );
         assert.equal(probe.state, "ok");
         assert.equal(probe.message, "资源包：2 项，剩余 800 k tokens");

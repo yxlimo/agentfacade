@@ -40,7 +40,7 @@ test("password login: begin → submit → commit; session saved only on commit"
         callTimeoutMs: 5000,
       },
       async (session) => {
-        const begin = await session.callMulti("loginFlow.begin", [null, CTX], {
+        const begin = await session.call("loginFlow.begin", {}, {
           accountId: "tr-acct",
         });
         assert.equal(begin.method, "password");
@@ -49,11 +49,7 @@ test("password login: begin → submit → commit; session saved only on commit"
         assert.equal(begin.expiresAtMs, NOW + 5 * 60_000);
         assert.match(begin.message, /填写账号与密码/);
 
-        const submitted = await session.callMulti(
-          "loginFlow.submit",
-          [null, CTX, { username: "tr-user", password: PASSWORD }],
-          { accountId: "tr-acct" },
-        );
+        const submitted = await session.call("loginFlow.submit", { username: "tr-user", password: PASSWORD }, { accountId: "tr-acct" });
         assert.equal(submitted.accountId, "tr-acct");
         assert.equal(submitted.cookie, SESSION_COOKIE);
         assert.equal(submitted.csrf, "");
@@ -62,9 +58,9 @@ test("password login: begin → submit → commit; session saved only on commit"
         assert.equal(submitted.obtainedAtMs, NOW);
         assert.equal(submitted.expiresAtMs, NOW + 30 * 24 * 3600 * 1000);
         // session not persisted until commit
-        assert.equal(await session.storeGet("session:provider:tr-acct", "tr-acct"), null);
+        assert.equal(await session.storeSecretsGet("session:provider:tr-acct"), null);
         // credentials persisted during submit (remember defaults to true)
-        const cred = await session.storeGet("key:provider:tr-acct:account", "tr-acct");
+        const cred = await session.storeSecretsGet("key:provider:tr-acct:account");
         assert.deepEqual(cred, {
           account: "tr-user",
           password: PASSWORD,
@@ -80,13 +76,9 @@ test("password login: begin → submit → commit; session saved only on commit"
         assert.equal(req.headers.accept, "application/json");
         assert.deepEqual(JSON.parse(req.body), { account: "tr-user", password: PASSWORD });
 
-        const credentialId = await session.callMulti(
-          "loginFlow.commit",
-          [null, CTX, submitted],
-          { accountId: "tr-acct" },
-        );
+        const credentialId = await session.call("loginFlow.commit", { session: submitted }, { accountId: "tr-acct" });
         assert.equal(credentialId, "session:provider:tr-acct");
-        const stored = await session.storeGet("session:provider:tr-acct", "tr-acct");
+        const stored = await session.storeSecretsGet("session:provider:tr-acct");
         assert.equal(stored.cookie, SESSION_COOKIE);
         assert.equal(stored.expiresAtMs, NOW + 30 * 24 * 3600 * 1000);
         assert.equal(stored.accountId, "tr-acct");
@@ -109,7 +101,7 @@ test("password login: remember=false keeps the stored password; apiKey preserved
         nowMs: NOW,
         callTimeoutMs: 5000,
         store: {
-          "tr-acct": {
+          secrets: {
             "key:provider:tr-acct:account": {
               account: "old-user",
               password: "stored-password-not-real",
@@ -119,13 +111,9 @@ test("password login: remember=false keeps the stored password; apiKey preserved
         },
       },
       async (session) => {
-        const submitted = await session.callMulti(
-          "loginFlow.submit",
-          [null, CTX, { username: "new-user", password: "new-password", extra: { remember: "false" } }],
-          { accountId: "tr-acct" },
-        );
+        const submitted = await session.call("loginFlow.submit", { username: "new-user", password: "new-password", extra: { remember: "false" } }, { accountId: "tr-acct" });
         assert.equal(submitted.userId, "u-1");
-        const cred = await session.storeGet("key:provider:tr-acct:account", "tr-acct");
+        const cred = await session.storeSecretsGet("key:provider:tr-acct:account");
         assert.deepEqual(cred, {
           account: "new-user",
           password: "stored-password-not-real",
@@ -150,29 +138,21 @@ test("password login failures: HTTP error and missing cookie", async () => {
       },
       async (session) => {
         await assert.rejects(
-          session.callMulti(
-            "loginFlow.submit",
-            [null, CTX, { username: "u", password: "p" }],
-            { accountId: "tr-acct" },
-          ),
+          session.call("loginFlow.submit", { username: "u", password: "p" }, { accountId: "tr-acct" }),
           /登录失败（HTTP 401）/,
         );
-        assert.equal(await session.storeGet("key:provider:tr-acct:account", "tr-acct"), null);
+        assert.equal(await session.storeSecretsGet("key:provider:tr-acct:account"), null);
 
         state.status = 200;
         state.noCookie = true;
         await assert.rejects(
-          session.callMulti(
-            "loginFlow.submit",
-            [null, CTX, { username: "u", password: "p" }],
-            { accountId: "tr-acct" },
-          ),
+          session.call("loginFlow.submit", { username: "u", password: "p" }, { accountId: "tr-acct" }),
           /登录没有拿到会话 cookie/,
         );
 
         // commit is the only write point for the session: without a prior
         // submit nothing was stored yet
-        assert.equal(await session.storeGet("session:provider:tr-acct", "tr-acct"), null);
+        assert.equal(await session.storeSecretsGet("session:provider:tr-acct"), null);
       },
     );
   } finally {
@@ -184,18 +164,14 @@ test("importToken: pasted cookie saved as session without network", async () => 
   await withPlugin(
     { nowMs: NOW, callTimeoutMs: 5000 },
     async (session) => {
-      const out = await session.callMulti(
-        "loginFlow.importToken",
-        [null, CTX, "Cookie: tr_session=tr-session-fake-9; tr_csrf=csrf-9; other=1"],
-        { accountId: "tr-acct" },
-      );
+      const out = await session.call("loginFlow.importToken", { token: "Cookie: tr_session=tr-session-fake-9; tr_csrf=csrf-9; other=1" }, { accountId: "tr-acct" });
       assert.deepEqual(out, {
         ok: true,
         message: "Cookie 已导入。",
         credentialId: "session:provider:tr-acct",
         accountId: "tr-acct",
       });
-      const stored = await session.storeGet("session:provider:tr-acct", "tr-acct");
+      const stored = await session.storeSecretsGet("session:provider:tr-acct");
       assert.equal(stored.cookie, "tr_session=tr-session-fake-9; tr_csrf=csrf-9; other=1");
       assert.equal(stored.csrf, "csrf-9");
       assert.equal(stored.expiresAtMs, NOW + 30 * 24 * 3600 * 1000);
@@ -207,14 +183,10 @@ test("importToken: pasted cookie saved as session without network", async () => 
     async (session) => {
       await assert.rejects(
         () =>
-          session.callMulti(
-            "loginFlow.importToken",
-            [null, CTX, "foo=bar"],
-            { accountId: "tr-acct" },
-          ),
+          session.call("loginFlow.importToken", { token: "foo=bar" }, { accountId: "tr-acct" }),
         /没有 tr_session/,
       );
-      assert.equal(await session.storeGet("session:provider:tr-acct", "tr-acct"), null);
+      assert.equal(await session.storeSecretsGet("session:provider:tr-acct"), null);
     },
   );
 });

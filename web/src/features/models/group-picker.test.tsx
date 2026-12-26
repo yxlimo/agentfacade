@@ -91,17 +91,19 @@ describe('上游组下拉', () => {
       screen.getByRole('option', { name: /WorkBuddy 中国区/ })
     ).toBeInTheDocument()
 
-    // 能用的排在前面。
+    // 能用的排在前面。主路由是平台下拉里的特殊选项，排在最前面。
+    // 能用的排在前面。主路由是平台下拉里的特殊选项，排在最前面。
     const options = screen.getAllByRole('option')
     expect(options.map((option) => option.textContent)).toEqual([
+      '主路由',
       'Qoder 全球区（6 个模型）',
       'TokenRhythm（2 个模型）',
-      'Qoder 中国区（开关关着，没有模型）',
-      'WorkBuddy 中国区（未登录，没有模型）',
+      'Qoder 中国区（没有模型）',
+      'WorkBuddy 中国区（没有模型）',
     ])
   })
 
-  it('行里说清楚为什么现在不能选', async () => {
+  it('平台名称不带状态提示，只给名字和模型数', async () => {
     const user = userEvent.setup({ delay: null })
     const client = mockAdminClient({
       ListUpstreams: () =>
@@ -132,14 +134,14 @@ describe('上游组下拉', () => {
 
     expect(
       await screen.findByRole('option', { name: /Sensenova/ })
-    ).toHaveTextContent('Sensenova（正在冷却，3 个模型）')
+    ).toHaveTextContent('Sensenova（3 个模型）')
     expect(
       screen.getByRole('option', { name: /TokenRhythm/ })
-    ).toHaveTextContent('TokenRhythm（额度用完了，1 个模型）')
-    // 能用的那一行还是老样子。
+    ).toHaveTextContent('TokenRhythm（1 个模型）')
     expect(
       screen.getByRole('option', { name: /Qoder 全球区/ })
     ).toHaveTextContent('Qoder 全球区（6 个模型）')
+    expect(screen.queryByText(/额度用完了|正在冷却/)).not.toBeInTheDocument()
   })
 
   it('不能用的上游也选得到', async () => {
@@ -207,13 +209,15 @@ describe('上游组下拉', () => {
 
     expect(
       await screen.findByRole('option', { name: /Sensenova/ })
-    ).toHaveTextContent('Sensenova（正在冷却，没有模型）')
+    ).toHaveTextContent('Sensenova（没有模型）')
     expect(
       screen.getByRole('option', { name: /InternAI/ })
     ).toHaveTextContent('InternAI（没有模型）')
   })
 
-  it('一个上游都没有时下拉是灰的', async () => {
+  it('一个平台都没有时主路由选项仍可选，平台提示仍在', async () => {
+    const user = userEvent.setup({ delay: null })
+    const picked: string[] = []
     const client = mockAdminClient({
       ListUpstreams: () =>
         create(ListUpstreamsResponseSchema, { upstreams: [] }),
@@ -221,13 +225,25 @@ describe('上游组下拉', () => {
 
     renderWithClient({
       client,
-      children: <GroupPicker value='' onChange={() => {}} />,
+      children: (
+        <GroupPicker value='' onChange={(value) => picked.push(value)} />
+      ),
     })
 
+    await waitFor(() => {
+      expect(screen.getByRole('combobox')).toBeEnabled()
+    })
     expect(
       await screen.findByText(/还没有可用的平台，先在平台页新增并登录/)
     ).toBeInTheDocument()
-    expect(screen.getByRole('combobox')).toBeDisabled()
+    await user.click(screen.getByRole('combobox'))
+    await user.click(await screen.findByRole('option', { name: '主路由' }))
+    await waitFor(() => {
+      expect(picked).toHaveLength(1)
+    })
+    // 界面哨兵只是内部约定，选中的值不是任何平台 id
+    expect(picked[0]).not.toBe('')
+    expect(picked[0]).toContain('main_router')
   })
 
   it('草稿里的组现在不能用了，要说出来', async () => {

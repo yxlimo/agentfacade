@@ -36,7 +36,6 @@ const client = mockAdminClient({
           id: 'minimax',
           kind: 'minimax',
           label: 'MiniMax Code',
-          region: 'cn',
           pluginIds: ['minimax'],
           pluginRegistered: true,
           state: UpstreamState.READY,
@@ -106,7 +105,7 @@ describe('平台页（英文）', () => {
     expect(screen.queryByText('生效策略')).not.toBeInTheDocument()
   })
 
-  it('展开后的账号表与签到区也是英文', async () => {
+  it('展开后的账号表也是英文', async () => {
     await setLang('en')
     renderWithClient({ client, children: <UpstreamsPage /> })
 
@@ -115,9 +114,9 @@ describe('平台页（英文）', () => {
     })
     expand.click()
 
-    expect(await screen.findByText('Daily check-in')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Check in now' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: 'Weight' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('columnheader', { name: 'Weight' })
+    ).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'Enabled' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument()
     expect(screen.queryByText('每日签到')).not.toBeInTheDocument()

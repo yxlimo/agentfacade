@@ -1,9 +1,11 @@
 package testharness_test
 
-// platform_kind_http_test.go — 平台方言 kind 的真实二进制 HTTP e2e：
-// 面板 / HTTP 调用 AddPlatform 建 openai 平台，UpdatePlatform 带 kind 改成
-// anthropic，响应与随后 ListUpstreams 读回都必须是 anthropic；不带 kind 的
-// 更新必须保留原 kind。走真实 AdminService connect 线（adminClient）。
+// platform_kind_http_test.go — 平台 kind/protocol 的真实二进制 HTTP e2e：
+// 面板调用 AddPlatform 建 api 平台（bases chat+messages，默认 chat），
+// UpdatePlatform 改 default_protocol 为 messages，响应与随后
+// ListUpstreams 读回都必须是 messages；kind 恒为 api（协议不再是 kind）。
+// 不带 default_protocol 的更新必须保留原默认协议。走真实
+// AdminService connect 线（adminClient）。
 
 import (
 	"testing"
@@ -18,24 +20,37 @@ func TestHTTPUpdatePlatformKindRoundTrip(t *testing.T) {
 	client := adminClient(t, gw)
 	ctx := t.Context()
 
-	if _, err := client.AddPlatform(ctx, connect.NewRequest(&adminv1.AddPlatformRequest{
-		Id: "plat-dialect", Label: "Dialect", BaseUrl: "https://example.com/v1", Kind: "openai",
-	})); err != nil {
-		t.Fatalf("AddPlatform: %v", err)
-	}
-
-	newKind := "anthropic"
-	resp, err := client.UpdatePlatform(ctx, connect.NewRequest(&adminv1.UpdatePlatformRequest{
-		Id: "plat-dialect", Label: "Dialect", Kind: &newKind,
+	addResp, err := client.AddPlatform(ctx, connect.NewRequest(&adminv1.AddPlatformRequest{
+		Id: "plat-dialect", Label: "Dialect", Kind: "api",
+		Bases:           map[string]string{"chat": "https://example.com/v1", "messages": "https://example.com/anthropic"},
+		DefaultProtocol: "chat",
 	}))
 	if err != nil {
-		t.Fatalf("UpdatePlatform(改 kind): %v", err)
+		t.Fatalf("AddPlatform: %v", err)
 	}
-	if got := resp.Msg.GetPlatform().GetKind(); got != newKind {
-		t.Fatalf("UpdatePlatform 响应 kind = %q，想要 %q", got, newKind)
+	primaryID := addResp.Msg.GetPlatform().GetPrimaryId()
+	if primaryID == 0 {
+		t.Fatalf("AddPlatform 应回 primary_id")
+	}
+	if got := addResp.Msg.GetPlatform().GetKind(); got != "api" {
+		t.Fatalf("AddPlatform kind = %q, want api", got)
 	}
 
-	readKind := func() string {
+	newProto := "messages"
+	resp, err := client.UpdatePlatform(ctx, connect.NewRequest(&adminv1.UpdatePlatformRequest{
+		PrimaryId: primaryID, Id: "plat-dialect", Label: "Dialect", DefaultProtocol: &newProto,
+	}))
+	if err != nil {
+		t.Fatalf("UpdatePlatform(改 default_protocol): %v", err)
+	}
+	if got := resp.Msg.GetPlatform().GetDefaultProtocol(); got != newProto {
+		t.Fatalf("UpdatePlatform 响应 default_protocol = %q，想要 %q", got, newProto)
+	}
+	if got := resp.Msg.GetPlatform().GetKind(); got != "api" {
+		t.Fatalf("UpdatePlatform 响应 kind = %q，恒为 api", got)
+	}
+
+	readProto := func() string {
 		t.Helper()
 		list, err := client.ListUpstreams(ctx, connect.NewRequest(&adminv1.ListUpstreamsRequest{}))
 		if err != nil {
@@ -43,23 +58,26 @@ func TestHTTPUpdatePlatformKindRoundTrip(t *testing.T) {
 		}
 		for _, u := range list.Msg.GetUpstreams() {
 			if u.GetId() == "plat-dialect" {
-				return u.GetKind()
+				if u.GetKind() != "api" {
+					t.Fatalf("ListUpstreams kind = %q, want api", u.GetKind())
+				}
+				return u.GetDefaultProtocol()
 			}
 		}
 		t.Fatal("ListUpstreams 没回 plat-dialect")
 		return ""
 	}
-	if got := readKind(); got != newKind {
-		t.Fatalf("ListUpstreams 读回 kind = %q，想要 %q", got, newKind)
+	if got := readProto(); got != newProto {
+		t.Fatalf("ListUpstreams 读回 default_protocol = %q，想要 %q", got, newProto)
 	}
 
-	// 不带 kind 的更新：保持 anthropic。
+	// 不带 default_protocol 的更新：保持 messages。
 	if _, err := client.UpdatePlatform(ctx, connect.NewRequest(&adminv1.UpdatePlatformRequest{
-		Id: "plat-dialect", Label: "Dialect Renamed",
+		PrimaryId: primaryID, Id: "plat-dialect", Label: "Dialect Renamed",
 	})); err != nil {
-		t.Fatalf("UpdatePlatform(不带 kind): %v", err)
+		t.Fatalf("UpdatePlatform(不带 default_protocol): %v", err)
 	}
-	if got := readKind(); got != newKind {
-		t.Fatalf("不带 kind 更新后读回 kind = %q，想要保持 %q", got, newKind)
+	if got := readProto(); got != newProto {
+		t.Fatalf("不带 default_protocol 更新后读回 = %q，想要保持 %q", got, newProto)
 	}
 }

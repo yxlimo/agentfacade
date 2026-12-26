@@ -9,12 +9,48 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"agentfacade/internal/dialect"
 	"agentfacade/internal/pipeline"
 	"agentfacade/internal/pluginrt"
+	"agentfacade/internal/store"
 	"agentfacade/internal/upstreamfailures"
 )
+
+func newHealthFixStore(t *testing.T) (*store.Store, context.Context) {
+	t.Helper()
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("store open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	ctx := context.Background()
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	return st, ctx
+}
+
+func seedHealthFix(t *testing.T, st *store.Store, ctx context.Context, platID, kind, provID string, enabled bool, models string) {
+	t.Helper()
+	now := time.Now()
+	if models == "" {
+		models = "[]"
+	}
+	if err := st.InsertPlatform(ctx, store.PlatformRow{
+		RouteAddress: platID, Label: platID, BaseURL: "https://" + platID + ".example",
+		Kind: kind, Models: models, CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("insert platform: %v", err)
+	}
+	if err := st.UpsertProvider(ctx, store.ProviderRow{
+		ID: provID, Platform: platID, Alias: provID, Enabled: enabled, Weight: 1,
+		CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("upsert provider: %v", err)
+	}
+}
 
 func newReplyPluginHost(t *testing.T, pluginID, forwardBody string) *pluginrt.Host {
 	t.Helper()
@@ -24,7 +60,7 @@ func newReplyPluginHost(t *testing.T, pluginID, forwardBody string) *pluginrt.Ho
 		t.Fatal(err)
 	}
 	src := fmt.Sprintf(`export const manifest = { id: %q, api: "^1", kind: %q, label: "ReplyPlug", login: "key" };
-export async function forward(req, emit) {
+export async function handle(ctx, call) {
 %s
 }
 `, pluginID, pluginID, forwardBody)
@@ -35,8 +71,8 @@ export async function forward(req, emit) {
 	if err := host.Scan(context.Background()); err != nil {
 		t.Fatalf("scan plugin: %v", err)
 	}
-	if !host.HasHook(pluginID, "forward") {
-		t.Fatal("plugin must export forward")
+	if !host.HasHook(pluginID, "handle") {
+		t.Fatal("plugin must export handle")
 	}
 	return host
 }
@@ -60,7 +96,7 @@ func TestPluginForwardQueuedReplyHTTP(t *testing.T) {
 	upstreamfailures.Reset()
 	t.Cleanup(upstreamfailures.Reset)
 
-	host := newReplyPluginHost(t, "queuedplug", `  return { status: 200, queued: true };`)
+	host := newReplyPluginHost(t, "queuedplug", `  return new Response(null, { status: 200, headers: { "x-agentfacade-queued": "1" } });`)
 	st, hctx := newHealthFixStore(t)
 	seedHealthFix(t, st, hctx, "qplat", "openai", "q1", true, "[]")
 	if err := st.SetSecret(hctx, "key:provider:q1:key", "api_key",
@@ -69,13 +105,11 @@ func TestPluginForwardQueuedReplyHTTP(t *testing.T) {
 	}
 	usage := &captureUsage{}
 	s := &Server{
-		Pipe:                &pipeline.Pipe{Host: host},
-		Upstream:            pipeline.Upstream{Base: "https://fplat.example", Dialect: dialect.DialectChat},
-		Routing:             replyPluginCatalog("queuedplug", "qplat"),
-		Usage:               usage,
-		Store:               st,
-		Admin:               healthFixAdmin(st),
-		HealthCacheMaxAgeMs: 300000,
+		Pipe:     &pipeline.Pipe{Host: host},
+		Upstream: pipeline.Upstream{Base: "https://fplat.example", Dialect: dialect.DialectChat},
+		Routing:  replyPluginCatalog("queuedplug", "qplat"),
+		Usage:    usage,
+		Store:    st,
 	}
 	gw := httptest.NewServer(s.Handler())
 	defer gw.Close()
@@ -95,9 +129,6 @@ func TestPluginForwardQueuedReplyHTTP(t *testing.T) {
 			t.Fatalf("usage row %d = %+v, want ok=false status=429 upstream_status=429 error set", i, row)
 		}
 	}
-	if state, reason, _ := healthStateOf(t, gw.URL, "qplat"); state != "queued" {
-		t.Fatalf("/health state = %q (reason %q), want queued", state, reason)
-	}
 }
 
 // TestPluginForwardUpstreamErrorReplyHTTP covers a plugin reply that reports
@@ -105,7 +136,7 @@ func TestPluginForwardQueuedReplyHTTP(t *testing.T) {
 // 503/code/message verbatim.
 func TestPluginForwardUpstreamErrorReplyHTTP(t *testing.T) {
 	host := newReplyPluginHost(t, "errplug",
-		`  return { status: 200, upstreamError: { status: 503, message: "upstream overloaded", businessCode: 11001 } };`)
+		`  return new Response(null, { status: 200, headers: { "x-agentfacade-upstream-status": "503", "x-agentfacade-upstream-message": "upstream overloaded", "x-agentfacade-upstream-code": "11001" } });`)
 	usage := &captureUsage{}
 	s := &Server{
 		Pipe:     &pipeline.Pipe{Host: host},
@@ -137,8 +168,7 @@ func TestPluginForwardUpstreamErrorReplyHTTP(t *testing.T) {
 // TestPluginForwardPlainReplyHTTP is the control: a plain {status:200} reply
 // still succeeds and never enters a failure path.
 func TestPluginForwardPlainReplyHTTP(t *testing.T) {
-	host := newReplyPluginHost(t, "okplug", `  emit({ Kind: 1, Text: "ok-reply" });
-  return { status: 200 };`)
+	host := newReplyPluginHost(t, "okplug", `  return Response.json({ id: "ok", object: "chat.completion", model: call.modelId, choices: [{ index: 0, message: { role: "assistant", content: "ok-reply" }, finish_reason: "stop" }] }, { status: 200 });`)
 	usage := &captureUsage{}
 	s := &Server{
 		Pipe:     &pipeline.Pipe{Host: host},
@@ -171,7 +201,7 @@ func TestPluginForwardPlainReplyHTTP(t *testing.T) {
 // while upstream_status keeps the 200 envelope fact.
 func TestPluginForwardBusinessEnvelopeReplyHTTP(t *testing.T) {
 	host := newReplyPluginHost(t, "busplug",
-		`  return { status: 200, upstreamError: { status: 200, message: "business rejected", businessCode: 11128 } };`)
+		`  return new Response(null, { status: 200, headers: { "x-agentfacade-upstream-status": "200", "x-agentfacade-upstream-message": "business rejected", "x-agentfacade-upstream-code": "11128" } });`)
 	usage := &captureUsage{}
 	s := &Server{
 		Pipe:     &pipeline.Pipe{Host: host},

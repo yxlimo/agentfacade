@@ -40,7 +40,6 @@ function platform() {
     id: 'minimax',
     kind: 'minimax',
     label: 'MiniMax Code',
-    region: 'cn',
     state: 1,
     policy: ProviderPolicy.SINGLE,
     policies: [ProviderPolicy.SINGLE],

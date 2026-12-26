@@ -70,34 +70,21 @@ func isAnthropicDialect(d dialect.Dialect) bool {
 	return d == dialect.DialectAnthropic
 }
 
-// anthropicUsage selects the input-token口径 by the upstream's real usage
-// shape, not just the wire dialect: Anthropic's input_tokens EXCLUDES
-// cache_read/cache_creation input, while OpenAI/Responses/Gemini prompt
-// totals already INCLUDE the cached subset. The wire dialect alone misses
-// simulated-client plugins: minimax and zcode decode their Anthropic-shaped
-// upstream usage (input_tokens + cache_read_input_tokens +
-// cache_creation_input_tokens) while the pipeline maps their target to
-// DialectChat; qoder/workbuddy decode OpenAI prompt_tokens (cached subset
-// included) and stay on the total口径. PluginID/PlatformKind are checked
-// alongside the dialect so both routed plugin targets and direct ones agree.
-func anthropicUsage(pluginID, platformKind string, d dialect.Dialect) bool {
-	if isAnthropicDialect(d) {
-		return true
-	}
-	for _, id := range []string{pluginID, platformKind} {
-		switch strings.ToLower(strings.TrimSpace(id)) {
-		case "minimax", "zcode":
-			return true
-		}
-	}
-	return false
-}
+// The input-token口径 follows the upstream usage shape, not plugin or
+// platform names: an event decoded from Anthropic's input_tokens marks
+// Usage.InputExcludesCache, while the wire dialect catches direct Anthropic
+// targets. Both reach tokenTotals.observe, so a plugin that maps an
+// Anthropic-shaped upstream onto DialectChat still accounts correctly without
+// the host keeping a vendor list.
 
 func (t *tokenTotals) observe(ev ir.Event) {
 	if ev.Kind != ir.KUsage {
 		return
 	}
 	u := ev.Usage
+	if u.InputExcludesCache {
+		t.anthropic = true
+	}
 	prompt := u.Input
 	if t.anthropic {
 		// Anthropic input_tokens excludes cache; only then add the cache cells
@@ -132,13 +119,23 @@ func tokensOfEventsFor(events []ir.Event, anthropic bool) tokenTotals {
 }
 
 // usageMetaOf snapshots who sent this request and which model they asked
-// for (TS detectAgent/detectSession from request headers, body.model as
-// agent_model).
+// for (TS detectAgent/detectSession + the client-requested model).
 //
 // Header names are the ones the agentfacade extension really sends — all
 // hyphenated (agentfacade-session-id / -parent-session-id / -session-name;
 // see the extension's core/session-headers.ts). SessionID reuses the shared
 // pipeline chain so attribution and routing cannot pick different sessions.
+//
+// The session name prefers agentfacade-session-name and only falls back to
+// x-agent-name, the opencode session-name spelling, then the legacy bare
+// session_name. Values are percent-decoded UTF-8 (extensions encode titles
+// into headers), control-stripped and clipped to 128 runes. The subagent
+// role is a separate fact: it prefers agentfacade-subagent-role and falls
+// back to x-agent-name, and the session-name header never doubles as a
+// role because a root session's name would otherwise masquerade as its
+// children's role. The request path only snapshots these values onto the
+// usage event; it never upserts the session_name table, which is fed by
+// POST /v1/session-meta so a rename needs no history rewrite.
 func usageMetaOf(r *http.Request, requestedModel string) usageMeta {
 	h := r.Header
 	first := func(names ...string) string {
@@ -149,17 +146,23 @@ func usageMetaOf(r *http.Request, requestedModel string) usageMeta {
 		}
 		return ""
 	}
+	cleanFirst := func(names ...string) string {
+		for _, name := range names {
+			if v := store.SanitizeSessionNameHeader(h.Get(name)); v != "" {
+				return v
+			}
+		}
+		return ""
+	}
 	parent := first("agentfacade-parent-session-id", "x-parent-session-id", "x-opencode-parent-session-id", "parent_session_id", "agentfacade_parent_session_id")
-	// Harness/agent name is the neutral x-agent-name header (the extension's
-	// agentfacade-session-name is a session title, not the harness name).
-	agentName := first("x-agent-name")
-	sessionName := first("session_name", "agentfacade-session-name")
+	sessionName := cleanFirst("agentfacade-session-name", "x-agent-name", "x-opencode-session-name", "session_name")
+	agentName := cleanFirst("agentfacade-subagent-role", "x-agent-name")
 	return usageMeta{
 		Agent:           detectAgentName(h),
 		SessionID:       clipRunes(first(pipeline.SessionHeaders...), 128),
 		ParentSessionID: clipRunes(parent, 128),
-		SessionName:     clipRunes(sessionName, 64),
-		AgentName:       clipRunes(agentName, 64),
+		SessionName:     sessionName,
+		AgentName:       agentName,
 		RequestedModel:  requestedModel,
 	}
 }
@@ -397,6 +400,12 @@ func (s *Server) recordAttempt(ctx context.Context, meta usageMeta, t pipeline.T
 	// neither usage_event nor aggregate_usage for this pre-round-trip 400.
 	var mse *pipeline.MissingSessionError
 	if errors.As(err, &mse) {
+		return
+	}
+	// A nested placeholder that never reached a leaf platform has no
+	// upstream to account against, so recording it would fabricate a
+	// static usage row for a pre-routing failure
+	if t.NestedModel != "" && t.Group == "" && t.UpstreamModel == "" {
 		return
 	}
 	upstreamID := t.Group

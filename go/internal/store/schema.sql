@@ -5,11 +5,17 @@
 -- 列名/类型/默认值/主键与 TS 逐一对应；行内注释即来源行号。
 
 -- 来源：schema.ts:11-18
+-- data holds base64 ciphertext when enc_version=1 (schema v6); enc_version=0 rows are legacy plaintext awaiting migration or gateway_key HMAC rows
 CREATE TABLE IF NOT EXISTS secrets (
-  id         TEXT PRIMARY KEY,
-  kind       TEXT NOT NULL,
-  data       TEXT NOT NULL,
-  updated_at INTEGER NOT NULL
+  id          TEXT PRIMARY KEY,
+  kind        TEXT NOT NULL,
+  data        TEXT NOT NULL,
+  updated_at  INTEGER NOT NULL,
+  enc_version INTEGER NOT NULL DEFAULT 0,
+  key_version INTEGER NOT NULL DEFAULT 1,
+  nonce       BLOB,
+  wrapped_dek BLOB,
+  dek_nonce   BLOB
 );
 -- 来源：schema.ts:19-25
 CREATE TABLE IF NOT EXISTS locks (
@@ -18,10 +24,20 @@ CREATE TABLE IF NOT EXISTS locks (
   at     INTEGER NOT NULL
 );
 -- 来源：schema.ts:26-32
-CREATE TABLE IF NOT EXISTS cache (
+CREATE TABLE IF NOT EXISTS cache_entry (
   id   TEXT PRIMARY KEY,
   data TEXT NOT NULL,
   at   INTEGER NOT NULL
+);
+-- plugin_store（任务 02）：插件经 host.store.account/plugin 读写的一行一键，
+-- plugin_id+account_id+key 唯一定位（account_id 空落 '0' 即插件级）
+CREATE TABLE IF NOT EXISTS plugin_store (
+  plugin_id  TEXT NOT NULL,
+  account_id TEXT NOT NULL DEFAULT '0',
+  key        TEXT NOT NULL,
+  value      TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (plugin_id, account_id, key)
 );
 -- 来源：schema.ts:33-39
 CREATE TABLE IF NOT EXISTS config (
@@ -54,20 +70,45 @@ CREATE TABLE IF NOT EXISTS platform_policy (
   updated_at INTEGER NOT NULL
 );
 -- 来源：schema.ts:99-112（开放平台；models_auto 为留列不读写，见原注释）
+-- id 是自增主键（行定位），route_address 是路由标识（原文本 id 列改名）：
+-- 改路由地址时按 id 主键更新一行并级联文本引用，主键不变
 CREATE TABLE IF NOT EXISTS platform (
-  id                 TEXT PRIMARY KEY,
+  id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+  route_address      TEXT NOT NULL UNIQUE,
   label              TEXT NOT NULL,
   base_url           TEXT NOT NULL,
   models             TEXT NOT NULL DEFAULT '[]',
   models_auto        INTEGER NOT NULL DEFAULT 1,
   traits_from_common INTEGER NOT NULL DEFAULT 1,
-  kind               TEXT NOT NULL DEFAULT 'openai',
-  region             TEXT NOT NULL DEFAULT '',
+  kind               TEXT NOT NULL DEFAULT '',
+  plugin_id          TEXT NOT NULL DEFAULT '',
+  enabled            INTEGER NOT NULL DEFAULT 1,
+  bases              TEXT NOT NULL DEFAULT '{}',
+  default_protocol   TEXT NOT NULL DEFAULT '',
   headers            TEXT NOT NULL DEFAULT '[]',
   plugin_ids         TEXT NOT NULL DEFAULT '[]',
   models_url         TEXT NOT NULL DEFAULT '',
   created_at         INTEGER NOT NULL,
   updated_at         INTEGER NOT NULL
+);
+-- MCP server 独立表：完全自包含，不再与 platform 共用行（无 platform_id 外键）
+-- MCP server 独立表：完全自包含，不再与 platform 共用行（无 platform_id 外键）
+-- id 是自增主键（行定位），route_address 是路由标识（/mcp/{id}）；改名按主键更新一行并级联文本引用
+CREATE TABLE IF NOT EXISTS mcp_server (
+  id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+  route_address        TEXT NOT NULL UNIQUE,
+  label                TEXT NOT NULL DEFAULT '',
+  url                  TEXT NOT NULL DEFAULT '',
+  auth_mode            TEXT NOT NULL DEFAULT 'api_key' CHECK (auth_mode IN ('api_key', 'oauth')),
+  oauth_client_profile TEXT NOT NULL DEFAULT 'default',
+  timeout_ms           INTEGER NOT NULL DEFAULT 30000 CHECK (timeout_ms > 0),
+  max_response_bytes   INTEGER NOT NULL DEFAULT 10485760 CHECK (max_response_bytes > 0),
+  enabled              INTEGER NOT NULL DEFAULT 1,
+  builtin              INTEGER NOT NULL DEFAULT 0,
+  headers              TEXT NOT NULL DEFAULT '[]',
+  plugin_ids           TEXT NOT NULL DEFAULT '[]',
+  created_at           INTEGER NOT NULL,
+  updated_at           INTEGER NOT NULL
 );
 -- 来源：schema.ts:122-129（人给模型的元数据，主键即读序）
 CREATE TABLE IF NOT EXISTS platform_model_override (
@@ -132,6 +173,7 @@ CREATE TABLE IF NOT EXISTS aggregate_model (
   reasoning         INTEGER,
   tool_call         INTEGER,
   effort_options    TEXT,
+  schedule_config   TEXT,
   created_at        INTEGER NOT NULL,
   updated_at        INTEGER NOT NULL
 );
@@ -143,6 +185,7 @@ CREATE TABLE IF NOT EXISTS aggregate_target (
   weight         INTEGER NOT NULL DEFAULT 1,
   position       INTEGER NOT NULL DEFAULT 0,
   enabled        INTEGER NOT NULL DEFAULT 1,
+  target_model   TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (model_id, group_name, upstream_model),
   FOREIGN KEY (model_id) REFERENCES aggregate_model(id) ON DELETE CASCADE
 );
@@ -163,7 +206,7 @@ CREATE TABLE IF NOT EXISTS aggregate_usage (
 );
 -- 插件启停统一（2026-12-15 设计 §2.2）：一行一个已登记插件，state 一列是唯一开关真相。
 -- source：本地扫描 'dir:<目录名>'，将来 GitHub 安装 'github:<owner/repo>'。
--- manifest：完整清单原文 JSON（label/version/kind/login/regions/policies/baseUrl/quota 全在里面）。
+-- manifest：完整清单原文 JSON（platforms/mcps/webProviders/quota 全在里面）。
 CREATE TABLE IF NOT EXISTS plugin (
   id         TEXT PRIMARY KEY,
   source     TEXT NOT NULL,
@@ -187,3 +230,46 @@ CREATE TABLE IF NOT EXISTS response_session (
 );
 CREATE INDEX IF NOT EXISTS response_session_account ON response_session (account_id);
 CREATE INDEX IF NOT EXISTS response_session_platform ON response_session (platform_id);
+-- chat cache keep（任务 #28）：一行一个被用户选为「缓存保持」的聊天会话，
+-- heartbeat 时间与最近错误随行存；会话关闭归档时整行删除，历史不留痕。
+CREATE TABLE IF NOT EXISTS chat_cache_keep (
+  session_id        TEXT PRIMARY KEY,
+  created_at        INTEGER NOT NULL,
+  updated_at        INTEGER NOT NULL,
+  last_heartbeat_at INTEGER NOT NULL DEFAULT 0,
+  next_heartbeat_at INTEGER NOT NULL DEFAULT 0,
+  last_error        TEXT NOT NULL DEFAULT ''
+);
+-- External harness session snapshots for cache keep: one row per external
+-- session holds the last replayable request so a heartbeat can re-send its
+-- prefix; headers hold only safe session-routing headers, never credentials.
+CREATE TABLE IF NOT EXISTS external_session_snapshot (
+  session_id TEXT PRIMARY KEY,
+  model      TEXT NOT NULL DEFAULT '',
+  dialect    TEXT NOT NULL DEFAULT '',
+  title      TEXT NOT NULL DEFAULT '',
+  body       TEXT NOT NULL DEFAULT '',
+  headers    TEXT NOT NULL DEFAULT '{}',
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS external_session_snapshot_updated ON external_session_snapshot (updated_at);
+-- Current session names (one row per session): the read-time truth for usage
+-- labels and cache keep titles, upserted by POST /v1/session-meta and seeded
+-- once from usage_event/snapshot history by backfillSessionNames.
+CREATE TABLE IF NOT EXISTS session_name (
+  session_id TEXT PRIMARY KEY,
+  name       TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+-- Web search provider added rows: one row per added provider only. A
+-- template-catalogue provider with no row here is simply not added;
+-- enabled/aggregate/order describe the row itself. sort_order is 1..N over
+-- enabled rows and 0 for disabled rows; rows keep ids the catalogue no
+-- longer offers so a temporarily absent plugin provider keeps its state.
+CREATE TABLE IF NOT EXISTS web_tool_provider (
+  id         TEXT PRIMARY KEY,
+  enabled    INTEGER NOT NULL DEFAULT 0,
+  aggregate  INTEGER NOT NULL DEFAULT 0,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);

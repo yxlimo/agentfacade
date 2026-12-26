@@ -27,7 +27,7 @@ func phase3Platform(t *testing.T, st *store.Store, id, kind, baseURL, headers st
 	t.Helper()
 	now := time.Now()
 	if err := st.InsertPlatform(context.Background(), store.PlatformRow{
-		ID: id, Label: id, BaseURL: baseURL, Kind: kind, Models: `{"items":["m"]}`,
+		RouteAddress: id, Label: id, BaseURL: baseURL, Kind: kind, Models: `{"items":["m"]}`,
 		Headers: headers, CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("insert platform %s: %v", id, err)

@@ -11,6 +11,8 @@ import { Switch } from '@/components/ui/switch'
 import {
   Table,
   TableBody,
+  TableActionCell,
+  TableActionHead,
   TableCell,
   TableHead,
   TableHeader,
@@ -20,7 +22,6 @@ import { useAllCredentials } from '@/features/accounts/api'
 import { InferenceTestDialog } from '@/features/accounts/inference-test-dialog'
 import { ProviderAliasCell } from '@/features/upstreams/provider-alias'
 import { accountDisplayName } from '@/features/upstreams/account-name'
-import { ClaimButton } from '@/features/upstreams/claim-button'
 import type { ProviderKeyAccess } from '@/features/accounts/provider-key-fields'
 import { QuotaSummary } from '@/features/balance/quota'
 import { targetWeight } from '@/features/models/model-dialog'
@@ -135,7 +136,7 @@ export function ProviderAccounts({
 }: {
   /** 这一类平台的凭据入口：能不能填、不能填的时候为什么（判据在 provider-key-fields 那一层）。 */
   access: ProviderKeyAccess
-  /** 平台 id：领取按钮只给 zcode 名下的账号。 */
+  /** 平台 id：排序区的 aria 标签里带它。 */
   platform: string
   /** 平台状态：推理测试弹窗拉模型目录时带上它。 */
   platformState: UpstreamState
@@ -362,9 +363,9 @@ export function ProviderAccounts({
             <TableHead className='text-right'>
               {t('upstreams.headerEnabled')}
             </TableHead>
-            <TableHead className='text-right'>
+            <TableActionHead>
               {t('upstreams.headerActions')}
-            </TableHead>
+            </TableActionHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -427,9 +428,9 @@ export function ProviderAccounts({
                   />
                 </div>
               </TableCell>
-              <TableCell className='text-right'>
+              <TableActionCell>
                 <div
-                  className='flex items-center justify-end gap-2'
+                  className='flex items-center justify-center gap-2'
                   onClick={(event) => event.stopPropagation()}
                 >
                   {/* 别名是账号自己的：同一个平台下两个账号靠它分辨。这里只给
@@ -482,14 +483,8 @@ export function ProviderAccounts({
                       ) : null}
                     </span>
                   ) : null}
-                  {/* 活动额度的领取：只有 zcode 账号、且后端说有可领的投放
-                      与验证码配置时才出现。状态问不到时什么都不显示 ——
-                      「不知道」不是「没有」。 */}
-                  <ClaimButton
-                    account={account}
-                    platform={platform}
-                    enabled={!refreshing}
-                  />
+                  {/* 活动额度的领取不在平台行上：它是插件的动作，收在插件页的
+                      ZCode 专属面板里（quota-plugins/zcode-claim）。 */}
                   {/* 登录按钮按账户登录态：需要凭证且未登录才显（见 showLoginFor）。 */}
                   {showLoginFor(account) ? (
                     <Button
@@ -514,7 +509,7 @@ export function ProviderAccounts({
                     <Trash2 />
                   </Button>
                 </div>
-              </TableCell>
+              </TableActionCell>
             </TableRow>
           ))}
         </TableBody>
@@ -541,9 +536,9 @@ export function ProviderAccounts({
               <TableHead>{t('upstreams.headerFingerprint')}</TableHead>
               <TableHead>{t('upstreams.headerState')}</TableHead>
               <TableHead>{t('upstreams.headerExpiry')}</TableHead>
-              <TableHead className='text-right'>
+              <TableActionHead>
                 {t('upstreams.headerActions')}
-              </TableHead>
+              </TableActionHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -611,8 +606,8 @@ export function ProviderAccounts({
                       </div>
                     ) : null}
                   </TableCell>
-                  <TableCell className='text-right'>
-                    <div className='flex justify-end gap-2'>
+                  <TableActionCell>
+                    <div className='flex justify-center gap-2'>
                       {/* 会话失效了只能重新授权：走账号那一行现成的登录流程，
                           不另写一套。 */}
                       {relogin && owner ? (
@@ -626,7 +621,7 @@ export function ProviderAccounts({
                         </Button>
                       ) : null}
                     </div>
-                  </TableCell>
+                  </TableActionCell>
                 </TableRow>
               )
             })}

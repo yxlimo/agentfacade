@@ -61,12 +61,12 @@ func TestMigrateIdempotentAndSchema(t *testing.T) {
 		t.Fatalf("iterate tables: %v", err)
 	}
 	wantTables := []string{
-		"aggregate_model", "aggregate_target", "aggregate_usage", "cache",
-		"config", "cooldown", "locks", "platform", "platform_model_override",
-		"platform_pin", "platform_policy", "plugin", "provider", "response_session", "secrets", "session_map", "usage_event",
+		"aggregate_model", "aggregate_target", "aggregate_usage", "cache_entry", "chat_cache_keep",
+		"config", "cooldown", "external_session_snapshot", "locks", "mcp_server", "platform", "platform_model_override", "platform_pin", "platform_policy",
+		"plugin", "plugin_store", "provider", "response_session", "secrets", "session_map", "session_name", "usage_event", "web_tool_provider",
 	}
 	if diff := cmp.Diff(wantTables, tables); diff != "" {
-		t.Fatalf("tables (-want +got), want 17:\n%s", diff)
+		t.Fatalf("tables (-want +got), want 23:\n%s", diff)
 	}
 
 	var v int
@@ -131,6 +131,10 @@ func TestProviderRoundTrip(t *testing.T) {
 	}
 	// Order: platform asc; within plat1 weight desc (100s first, tie by
 	// created_at so p-a1 before p-a2, then -3); then plat2.
+	// 没有平台行时 join 的 enabled 回落 1（COALESCE(pl.enabled, 1)）。
+	for i := range rows {
+		rows[i].PlatformEnabled = true
+	}
 	wantOrder := []ProviderRow{rows[2], rows[1], rows[3], rows[0]}
 	if diff := cmp.Diff(wantOrder, got, cmpopts.EquateEmpty()); diff != "" {
 		t.Fatalf("ListProviders round-trip/order (-want +got):\n%s", diff)
@@ -156,6 +160,7 @@ func TestProviderRoundTrip(t *testing.T) {
 	wantRenamed := ProviderRow{
 		ID: "p-a1", Platform: "plat1", Alias: "A1-renamed", Enabled: false,
 		Weight: 10000, CreatedAt: base, UpdatedAt: base.Add(2 * time.Hour),
+		PlatformEnabled: true,
 	}
 	if diff := cmp.Diff(wantRenamed, renamed, cmpopts.EquateEmpty()); diff != "" {
 		t.Fatalf("updated row (-want +got):\n%s", diff)
@@ -206,7 +211,7 @@ func TestProviderKindBaseURLFromPlatform(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UnixMilli()
 	if _, err := s.db.ExecContext(ctx,
-		`INSERT INTO platform (id, label, base_url, kind, created_at, updated_at)
+		`INSERT INTO platform (route_address, label, base_url, kind, created_at, updated_at)
 		 VALUES ('platX', 'Platform X', 'https://up.example/v1', 'anthropic', ?, ?)`, now, now); err != nil {
 		t.Fatalf("insert platform: %v", err)
 	}

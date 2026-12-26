@@ -20,7 +20,7 @@ describe('模板的数据文件', () => {
     expect(PLATFORM_TEMPLATES).toEqual(
       (rows as Record<string, unknown>[]).map((row) => ({
         ...row,
-        kind: (row.kind as string | undefined) ?? 'openai',
+        kind: (row.kind as string | undefined) ?? 'api',
       }))
     )
 

@@ -12,56 +12,57 @@ import { startFakeUpstream, startPluginTest } from "../index.mjs";
 
 const SYNTHETIC_PLUGIN = `
 export const manifest = {
-  id: "sdksyn", api: "^1", kind: "sdksyn", label: "SdkSyn", login: "key",
-  allowedHosts: [],
+  id: "sdksyn", api: "^1", label: "SdkSyn",
+  platforms: [{ kind: "sdksyn", login: "key", allowedHosts: [] }],
+  configFields: [{ key: "greeting", label: "Greeting", type: "string" }],
 };
 
-export function hello(args) {
-  return { got: args, now: host.now() };
+export function hello(ctx, input) {
+  return { got: input, accountId: ctx.account?.id ?? "", platformId: ctx.platform?.platformId ?? "", now: host.now() };
 }
 
-export function multi(a, b, c) {
-  return { a, b, c, aIsNull: a === null, bIsNull: b === null };
+export function multi(ctx, input) {
+  return { input, aIsNull: input[0] === null, accountId: ctx.account?.id ?? "" };
 }
 
 export function nowOnly() {
   return { now: host.now() };
 }
 
-export async function sleepNow(args) {
+export async function sleepNow(ctx, args) {
   const before = host.now();
   await host.sleep(args.ms);
   return { before, after: host.now() };
 }
 
-export async function readStore(args) {
-  return { value: await host.store.get(args.key) };
+export async function readStore(ctx, args) {
+  return { value: await host.store.account.get(args.key) };
 }
 
-export async function writeStore(args) {
-  const value = await host.store.set(args.key, args.value);
+export async function writeStore(ctx, args) {
+  const value = await host.store.account.set(args.key, args.value);
   return { value };
 }
 
-export function readConfig(args) {
+export function readConfig(ctx, args) {
   return { value: host.config.get(args.key) };
 }
 
-export function writeLog(args) {
+export function writeLog(ctx, args) {
   host.log.info(args.msg || "sdk hello log", "detail-x");
   return { logged: true };
 }
 
-export async function fetchUrl(args) {
-  const resp = await host.http.fetch(args.url, {
+export async function fetchUrl(ctx, args) {
+  const resp = await fetch(args.url, {
     method: args.method || "GET",
     headers: args.headers || {},
     body: args.body,
   });
   return {
     status: resp.status,
-    body: resp.body,
-    contentType: resp.headers && resp.headers["content-type"],
+    body: await resp.text(),
+    contentType: resp.headers.get("content-type"),
   };
 }
 
@@ -69,16 +70,8 @@ export function fail() {
   throw new Error("sdk boom");
 }
 
-const streamState = new WeakMap();
-export function forwardStream(req, frame, emit) {
-  let s = streamState.get(req);
-  if (!s) { s = { held: "" }; streamState.set(req, s); }
-  if (frame === "hold") { s.held = "tail"; return; }
-  emit({ Kind: 1, Text: frame });
-}
-export function onStreamEnd(req, emit) {
-  const s = streamState.get(req);
-  if (s && s.held) emit({ Kind: 1, Text: s.held });
+export async function handle(ctx, call) {
+  return Response.json({ modelId: call.modelId, dialect: call.dialect, body: call.body, now: host.now() }, { status: 200 });
 }
 `;
 
@@ -100,7 +93,7 @@ function processAlive(pid) {
   }
 }
 
-test("SDK e2e: spawn -> load -> call/callMulti -> store/config -> clock -> logs -> callStream/fake upstream -> close", async () => {
+test("SDK e2e: spawn -> load -> call/callHandle -> store/config -> clock -> logs -> callStream/fake upstream -> close", async () => {
   const { root, dir } = makeSyntheticPlugin();
   let upstream;
   let session;
@@ -125,7 +118,11 @@ test("SDK e2e: spawn -> load -> call/callMulti -> store/config -> clock -> logs 
     session = await startPluginTest({
       dir: relativeDir,
       config: { greeting: { hello: "world" } },
-      store: { acctA: { preloaded: { n: 1 } } },
+      store: {
+        account: { acctA: { preloaded: { n: 1 } } },
+        plugin: { members: ["seed"] },
+        secrets: { "session:provider:acctA": { tok: "seeded" } },
+      },
       nowMs: 1700000000000,
       callTimeoutMs: 5000,
     });
@@ -134,25 +131,25 @@ test("SDK e2e: spawn -> load -> call/callMulti -> store/config -> clock -> logs 
     assert.equal(session.plugin.state, "active");
     assert.equal(path.resolve(session.plugin.path), dir);
     assert.equal(session.plugin.manifest.label, "SdkSyn");
-    assert.deepEqual(session.plugin.capabilities, ["forward"]);
+    assert.deepEqual(session.plugin.capabilities, ["handle"]);
 
     // call + injected clock
     const hello = await session.call("hello", { x: 1 });
     assert.deepEqual(hello.got, { x: 1 });
     assert.equal(hello.now, 1700000000000);
 
-    // callMulti preserves null and spreads positional args
-    const multi = await session.callMulti("multi", [null, { a: 1 }, "s"], { accountId: "acctA" });
+    // call passes the input value through and binds account/platform into ctx
+    const multi = await session.call("multi", [null, { a: 1 }, "s"], { accountId: "acctA" });
+    assert.deepEqual(multi.input, [null, { a: 1 }, "s"]);
     assert.equal(multi.aIsNull, true);
-    assert.equal(multi.bIsNull, false);
-    assert.deepEqual(multi.b, { a: 1 });
-    assert.equal(multi.c, "s");
+    assert.equal(multi.accountId, "acctA");
 
     // store: preloaded, transparent JSON, plugin-side host.store uses accountId
-    assert.deepEqual(await session.storeGet("preloaded", "acctA"), { n: 1 });
-    assert.equal(await session.storeGet("missing", "acctA"), null);
-    await session.storeSet("k2", { nested: [1, 2] }, "acctA");
-    assert.deepEqual(await session.storeGet("k2", "acctA"), { nested: [1, 2] });
+    // store: preloaded, transparent JSON, plugin-side host.store uses accountId
+    assert.deepEqual(await session.storeAccountGet("preloaded", "acctA"), { n: 1 });
+    assert.equal(await session.storeAccountGet("missing", "acctA"), null);
+    await session.storeAccountSet("k2", { nested: [1, 2] }, "acctA");
+    assert.deepEqual(await session.storeAccountGet("k2", "acctA"), { nested: [1, 2] });
 
     const readStore = await session.call("readStore", { key: "preloaded" }, { accountId: "acctA" });
     assert.deepEqual(readStore.value, { n: 1 });
@@ -164,7 +161,23 @@ test("SDK e2e: spawn -> load -> call/callMulti -> store/config -> clock -> logs 
       { accountId: "acctA" },
     );
     assert.deepEqual(writeStore.value, { fromPlugin: true });
-    assert.deepEqual(await session.storeGet("k3", "acctA"), { fromPlugin: true });
+    assert.deepEqual(await session.storeAccountGet("k3", "acctA"), { fromPlugin: true });
+
+    // store namespaces stay separate and the legacy flat methods are gone
+    assert.equal(session.storeGet, undefined);
+    assert.equal(session.storeSet, undefined);
+    assert.deepEqual(await session.storePluginGet("members"), ["seed"]);
+    assert.deepEqual(await session.storeSecretsGet("session:provider:acctA"), { tok: "seeded" });
+    assert.equal(await session.storeAccountGet("session:provider:acctA", "acctA"), null);
+    assert.equal(await session.storePluginGet("session:provider:acctA"), null);
+    await session.storeSecretsSet("session:provider:acctA", { tok: "rotated" }, "session");
+    assert.deepEqual(await session.storeSecretsGet("session:provider:acctA"), { tok: "rotated" });
+    assert.equal(await session.storeAccountGet("session:provider:acctA", "acctA"), null);
+    assert.deepEqual(await session.storePluginList("mem"), ["members"]);
+    assert.equal(await session.storePluginDelete("members"), true);
+    assert.equal(await session.storePluginGet("members"), null);
+    assert.equal(await session.storeSecretsDelete("session:provider:acctA"), true);
+    assert.equal(await session.storeSecretsGet("session:provider:acctA"), null);
 
     // config: injected values reach host.config.get; configSet updates them
     assert.deepEqual(await session.configGet("greeting"), { hello: "world" });
@@ -226,24 +239,17 @@ test("SDK e2e: spawn -> load -> call/callMulti -> store/config -> clock -> logs 
     assert.equal(seenRequests, 3);
     assert.equal(upstream.requests[2].method, "GET");
 
-    // callStream: forwardStream frames + onStreamEnd flush -> ir.Events
-    const events = await session.callStream(
-      { model: "sdk-model" },
-      "hold\nhello\ndata: world\n\n",
+    // handle via callHandle: ctx + call become one callHandle RPC reply
+    const handled = await session.callHandle(
+      { platform: { platformId: "sdkplat", kind: "sdksyn", baseUrl: "https://sdk.example" }, account: { accountId: "acctA" } },
+      { modelId: "sdk-model", dialect: "chat", body: { model: "sdk-model", messages: [] } },
       { accountId: "acctA" },
     );
-    assert.deepEqual(
-      events.map((ev) => ev.Text),
-      ["hello", "world", "tail"],
-    );
-    assert.ok(events.every((ev) => ev.Kind === 1));
-
-    // req may also be given as a JSON string
-    const stringReqEvents = await session.callStream('{"model":"sdk-model-2"}', "solo\n");
-    assert.deepEqual(
-      stringReqEvents.map((ev) => ev.Text),
-      ["solo"],
-    );
+    assert.equal(handled.status, 200);
+    const handledBody = JSON.parse(handled.body);
+    assert.equal(handledBody.modelId, "sdk-model");
+    assert.equal(handledBody.dialect, "chat");
+    assert.equal(handledBody.body.model, "sdk-model");
 
     // CLI/hook errors reject with clear messages and codes
     await assert.rejects(session.call("fail"), (err) => {

@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.probe/
+.build/
+# 角色 md 的 output.deliverable 落在这里（子代理的报告），不参与版本控制
+context/

@@ -1,0 +1,13 @@
+{
+  "name": "agentfacade-plugin-workbuddy",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "AgentFacade WorkBuddy plugin repository (China + Global platforms)",
+  "scripts": {
+    "test": "node --test test/*.e2e.mjs"
+  },
+  "devDependencies": {
+    "agentfacade-plugin-test-sdk": "^0.1.0"
+  }
+}

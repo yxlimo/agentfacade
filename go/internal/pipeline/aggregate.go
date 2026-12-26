@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"agentfacade/internal/ir"
-	"agentfacade/internal/kinds"
 	"agentfacade/internal/routing"
 	"agentfacade/internal/store"
 )
@@ -119,6 +118,39 @@ func AccountCandidates(targets []Target) []routing.Candidate {
 		out = append(out, routing.Candidate{ID: id, Weight: t.Weight, Payload: t})
 	}
 	return out
+}
+
+// SelectPlatformAccounts applies the platform-level account policy
+// (single / fallback / expiry_first) to one aggregate target's account
+// candidates (TS provider-selection + platform policy). Root strategy only
+// orders targets; the account choice always lives here.
+func SelectPlatformAccounts(ctx context.Context, c *Catalog, t Target, attempt func(Target) error) error {
+	policy, err := c.PlatformPolicyOf(ctx, t.Group)
+	if err != nil {
+		return err
+	}
+	var sel routing.Selector
+	switch policy {
+	case "single":
+		sel = routing.Selector{Order: routing.OrderSingle, Affinity: routing.AffinityOff}
+	case "fallback":
+		sel = routing.Selector{Order: routing.OrderFallback, Degrade: routing.PlatformAccountOnly, Affinity: routing.AffinityOff}
+	case "expiry_first":
+		sel = routing.Selector{Order: routing.OrderExpiry, Degrade: routing.PlatformNoBalanceOnly, Affinity: routing.AffinityOff, KeyProvider: c.ExpiryKeyOf, Pinned: c.ExpiryPinnedOf}
+	default:
+		return &ModelError{Status: 500, Type: "api_error", Message: "unknown platform policy: " + policy}
+	}
+	_, aerr := routing.Select(AccountCandidates(t.Accounts), sel, func(ac routing.Candidate) (struct{}, error) {
+		at, _ := ac.Payload.(Target)
+		if at.Label == "" {
+			at.Label = t.Label
+		}
+		if err := attempt(at); err != nil {
+			return struct{}{}, TagFailure(err)
+		}
+		return struct{}{}, nil
+	})
+	return aerr
 }
 
 // LabelEvent rewrites the client-visible model to the published alias
@@ -282,9 +314,10 @@ var stateRemedy = map[string]string{
 }
 
 func kindRegistered(kind string) bool {
-	// IsKnown accepts Go legacy platform rows (gemini/vendor/empty) while
-	// TS kindOf strictness lives in kinds.IsRegistered.
-	return kinds.IsKnown(kind)
+	// The kind taxonomy is open after the decoupling (the api kind plus
+	// manifest entry kinds), so every stored kind word is registered;
+	// concrete entry matching happens against loaded manifests instead.
+	return true
 }
 
 // OverrideLister is the platform_model_override read face used by routing:

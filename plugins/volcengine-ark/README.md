@@ -28,7 +28,7 @@ cd plugins/volcengine-ark
 npm test
 ```
 
-测试经 `tools/plugin-test-sdk` 启动真实的 `pluginrt` moejs 运行时（需要已构建的 `go/bin/agentfacade-plugin-test`，构建命令见 `docs/architecture/plugin-testing.md`），插件源码始终在 Go 宿主进程内执行；Node 侧不 import `index.js`、不手写 host 桩。所有上游请求都打到测试内起的本地假上游（`startFakeUpstream`），不访问外网。
+测试经 `agentfacade-plugin-test-sdk` 启动真实的 `pluginrt` moejs 运行时（需要已构建的 `go/bin/agentfacade-plugin-test`，构建命令见 `docs/architecture/plugin-testing.md`），插件源码始终在 Go 宿主进程内执行；Node 侧不 import `index.js`、不手写 host 桩。所有上游请求都打到测试内起的本地假上游（`startFakeUpstream`），不访问外网。
 
 ## 契约
 

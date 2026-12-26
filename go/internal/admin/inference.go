@@ -28,6 +28,7 @@ import (
 	"connectrpc.com/connect"
 
 	adminv1 "agentfacade/gen/agentfacade/admin/v1"
+	"agentfacade/internal/dialect"
 	"agentfacade/internal/pipeline"
 	"agentfacade/internal/store"
 )
@@ -155,6 +156,15 @@ func (s *service) testAccountInference(ctx context.Context, credentialID, model,
 // selection, dialect, base_url, header templates, session header names). The
 // requested credential's value overrides the inference key so the probe
 // always uses the exact credential the panel selected.
+// dialectOfRow resolves one row's wire dialect through the platform
+// protocol resolver, falling back to the legacy kind word's dialect
+// when resolution cannot answer (damaged bases).
+func dialectOfRow(row store.ProviderRow, kind string) dialect.Dialect {
+	if res, err := store.ResolvePlatformProtocol(row.PlatformRow(), ""); err == nil {
+		return dialect.Dialect(res.Dialect)
+	}
+	return dialect.Dialect(store.ProtocolDialect(kind))
+}
 func (s *service) inferenceTarget(ctx context.Context, row store.ProviderRow, cred *credentialView) pipeline.Target {
 	kind := s.kindOfMergedRow(row.Platform, row.Kind)
 	var t pipeline.Target
@@ -170,7 +180,7 @@ func (s *service) inferenceTarget(ctx context.Context, row store.ProviderRow, cr
 			PlatformKind:  kind,
 			PlatformLabel: row.Label,
 			BaseURL:       row.BaseURL,
-			Dialect:       pipeline.DialectOfKind(kind),
+			Dialect:       dialectOfRow(row, kind),
 			Weight:        row.Weight,
 			Headers:       pipeline.ParseStoredHeaders(row.Headers),
 		}
@@ -191,14 +201,14 @@ func (s *service) inferenceTarget(ctx context.Context, row store.ProviderRow, cr
 		t.PlatformLabel = row.Platform
 	}
 	if t.Dialect == "" {
-		t.Dialect = pipeline.DialectOfKind(kind)
+		t.Dialect = dialectOfRow(row, kind)
 	}
 	// Plugin forward selection: Catalog.TargetForProvider already sets
-	// PluginID from the Hooks forward probe; fill it from the plugin
+	// PluginID from the Hooks handle probe; fill it from the plugin
 	// registry when the catalog face was not wired (tests / embedded runs).
 	if t.PluginID == "" && s.deps.Plugins != nil {
 		if hooks, ok := s.deps.Plugins.(pipeline.PluginHookChecker); ok {
-			if pid := resolvePluginID(s.deps.Plugins, row, kind); pid != "" && hooks.HasHook(pid, "forward") {
+			if pid := resolvePluginID(s.deps.Plugins, row, kind); pid != "" && hooks.HasHook(pid, "handle") {
 				t.PluginID = pid
 			}
 		}

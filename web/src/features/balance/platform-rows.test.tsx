@@ -5,7 +5,11 @@ import userEvent from '@testing-library/user-event'
 import {
   BalanceSummarySchema,
   GetBalanceResponseSchema,
+  ListPluginsResponseSchema,
   ListUpstreamsResponseSchema,
+  PluginCapability,
+  PluginSchema,
+  PluginState,
   TokenPlanSchema,
   TokenPlanWindowSchema,
   UpstreamQuotaSchema,
@@ -501,5 +505,58 @@ describe('余量是 0', () => {
     ).toBeInTheDocument()
     // 插件自由文本不显示。
     expect(screen.queryByText(/火山方舟/)).toBeNull()
+  })
+
+  it('额度插件停用时，其平台行不出现在额度列表（含按 quotaPluginId 匹配的行）', async () => {
+    const international = platform('workbuddy-intl', 'WorkBuddy 国际区', {
+      quotaPluginId: 'workbuddy',
+      pluginIds: [],
+    })
+    const plain = platform('qoder', 'Qoder')
+    const client = mockAdminClient({
+      ListPlugins: () =>
+        create(ListPluginsResponseSchema, {
+          plugins: [
+            create(PluginSchema, {
+              id: 'workbuddy',
+              label: 'WorkBuddy',
+              state: PluginState.OFF,
+              capabilities: [PluginCapability.QUOTA],
+            }),
+          ],
+        }),
+      ListUpstreams: () => platformList([international, plain]),
+    })
+
+    renderWithClient({ client, children: <BalancePage /> })
+
+    expect(await screen.findByText('Qoder')).toBeInTheDocument()
+    expect(screen.queryByText('WorkBuddy 国际区')).not.toBeInTheDocument()
+  })
+
+  it('同一平台在额度插件启用后出现在额度列表', async () => {
+    const international = platform('workbuddy-intl', 'WorkBuddy 国际区', {
+      quotaPluginId: 'workbuddy',
+      pluginIds: ['workbuddy'],
+      pluginRegistered: true,
+    })
+    const client = mockAdminClient({
+      ListPlugins: () =>
+        create(ListPluginsResponseSchema, {
+          plugins: [
+            create(PluginSchema, {
+              id: 'workbuddy',
+              label: 'WorkBuddy',
+              state: PluginState.ACTIVE,
+              capabilities: [PluginCapability.QUOTA],
+            }),
+          ],
+        }),
+      ListUpstreams: () => platformList([international]),
+    })
+
+    renderWithClient({ client, children: <BalancePage /> })
+
+    expect(await screen.findByText('WorkBuddy 国际区')).toBeInTheDocument()
   })
 })

@@ -35,6 +35,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { formatCompact, formatDateTime, formatMillis } from '@/lib/format'
+import { sessionLabel } from '@/lib/session-label'
 
 // Radix 的 Select 不让用空字符串当值，用一个哨兵表示「不筛」。
 const ALL = '__all__'
@@ -52,11 +53,17 @@ type UsageTableProps = {
   modelOptions: { label: string; value: string }[]
 }
 
-/** 会话 id 太长，表格里只显示头尾。 */
-function shortSession(id: string | undefined): string {
-  if (!id) return '—'
-  if (id.length <= 12) return id
-  return `${id.slice(0, 6)}…${id.slice(-4)}`
+/**
+ * 明细里的 role 显示：子代理行用 agent_name（后端给的 role），主代理行用 harness 名。
+ * agent_name 在主代理行可能只是回退的会话名，直接拿它当 role 会把会话名冒充成 role。
+ */
+function agentRoleLabel(row: UsageEvent): string {
+  const isSubagent = Boolean(
+    row.parentSessionId?.trim() || row.parentSessionName?.trim()
+  )
+  const role = row.agentName?.trim() ?? ''
+  if (isSubagent && role) return role
+  return row.agent?.trim() || '—'
 }
 
 export function UsageTable({
@@ -124,10 +131,10 @@ export function UsageTable({
       },
       {
         id: 'agent',
-        accessorKey: 'agent',
+        accessorFn: (row) => agentRoleLabel(row),
         header: t('usage.headerAgent'),
         cell: ({ row }) => (
-          <span className='text-xs'>{row.original.agent || '—'}</span>
+          <span className='text-xs'>{agentRoleLabel(row.original)}</span>
         ),
       },
       {
@@ -135,8 +142,12 @@ export function UsageTable({
         accessorKey: 'sessionId',
         header: t('usage.headerSession'),
         cell: ({ row }) => (
-          <span className='font-mono text-xs' title={row.original.sessionId}>
-            {shortSession(row.original.sessionId)}
+          <span className='text-xs break-all' title={row.original.sessionId}>
+            {sessionLabel(
+              row.original.sessionId,
+              row.original.sessionName,
+              t('cacheKeep.untitled')
+            )}
           </span>
         ),
       },
@@ -146,21 +157,26 @@ export function UsageTable({
         // The direct parent of that request. The card above rolls the whole
         // chain up into the main session.
         header: t('usage.headerParentSession'),
-        cell: ({ row }) => (
-          <span className='font-mono text-xs' title={row.original.parentSessionId}>
-            {row.original.parentSessionId
-              ? shortSession(row.original.parentSessionId)
-              : t('usage.mainAgent')}
-          </span>
-        ),
-      },
-      {
-        id: 'agentName',
-        accessorKey: 'agentName',
-        header: t('usage.headerAgentName'),
-        cell: ({ row }) => (
-          <span className='text-xs'>{row.original.agentName || '—'}</span>
-        ),
+        cell: ({ row }) => {
+          const hasParent = Boolean(
+            row.original.parentSessionId?.trim() ||
+              row.original.parentSessionName?.trim()
+          )
+          return (
+            <span
+              className='text-xs break-all'
+              title={row.original.parentSessionId}
+            >
+              {hasParent
+                ? sessionLabel(
+                    row.original.parentSessionId,
+                    row.original.parentSessionName,
+                    t('cacheKeep.untitled')
+                  )
+                : t('usage.mainAgent')}
+            </span>
+          )
+        },
       },
       {
         id: 'tokens',

@@ -36,6 +36,8 @@ export type OverrideField =
   | 'credits'
   /** 计费那一块：币种、四个单价、倍率是同一件事，一起写。 */
   | 'billing'
+  /** 这个模型强制走哪个协议（平台 bases 的 key）；空 = 跟随平台默认协议。 */
+  | 'protocol'
 
 /** 上面那几格，全部。 */
 const ALL_FIELDS: OverrideField[] = [
@@ -46,6 +48,7 @@ const ALL_FIELDS: OverrideField[] = [
   'toolCall',
   'credits',
   'billing',
+  'protocol',
 ]
 
 /** 要发上去的一条人工条目：除了 id，只带写着值的那几格。 */
@@ -74,6 +77,11 @@ export type OverrideInput = {
   /** 缓存维持单价（每百万 token）。与上面几格可以同时填。 */
   billingCacheRetentionPerMillion?: number
   billingMultiplier?: number
+  /**
+   * 这个模型强制走哪个协议（平台 bases 的 key，如 responses / messages）。
+   * 没给 = 跟随平台默认协议；要清除人工值时靠整条替换时不带这一格。
+   */
+  protocol?: string
 }
 
 /** 能选的币种。与契约里那一格的取值范围一致：CREDITS 是积分。 */
@@ -178,6 +186,11 @@ export interface ModelRow {
   /** 是否支持 thinking、能不能选档（见 `ThinkingMode`）。 */
   thinking: ThinkingMode
   toolCall: TriState
+  /**
+   * 这个模型强制走的协议（平台 bases 的 key）。
+   * 空串 = 跟随平台默认协议（人工条目里没给、或给的是空串，都按这个摆）。
+   */
+  protocol: string
   /** 计费那块填着的币种：CNY / USD / CREDITS（积分）。 */
   billingCurrency: string
   /** 这一轮改过哪几格。没改的格不写进人工条目。 */
@@ -248,6 +261,10 @@ export function toOverrideInput(item: ModelOverride): OverrideInput {
   if (item.billingMultiplier !== undefined) {
     input.billingMultiplier = item.billingMultiplier
   }
+  // protocol：空串与没给同义，都按「跟随平台默认」摆，不往人工条目里带空串。
+  if (item.protocol !== undefined && item.protocol !== '') {
+    input.protocol = item.protocol
+  }
   return input
 }
 
@@ -298,6 +315,7 @@ export function changedFields(
     out.push('credits')
   }
   if (row.toolCall !== pristine.toolCall) out.push('toolCall')
+  if (row.protocol !== pristine.protocol) out.push('protocol')
   if (billingChanged(row, pristine)) out.push('billing')
   // 档位那一格也归在 `thinking` 下：勾了哪几档、和不支持 thinking 是同一件事的
   // 两个说法。比的是分好的那几档：多打的逗号、空白不算改动。
@@ -375,6 +393,7 @@ export function newRow(): ModelRow {
     text: { ...emptyText(), effortOptions: 'low, medium, high' },
     thinking: 'levels',
     toolCall: 'yes',
+    protocol: '',
     billingCurrency: BILLING_CURRENCIES[0],
     touched: ['thinking', 'toolCall'],
   }
@@ -427,6 +446,8 @@ function rowOf(
         : tiers.length > 0
           ? 'levels'
           : 'fixed'
+  // 上游报的计费原件：没有人工覆盖时预填到编辑框里摆出来；「不知道」那一份不摆。
+  const billing = model?.billing?.unknown ? undefined : model?.billing
   return {
     key: model ? `目录:${id}` : `人工:${id}`,
     id,
@@ -437,20 +458,41 @@ function rowOf(
       maxOutputTokens: numberText(saved?.maxOutputTokens, model?.maxOutputTokens),
       effortOptions: tiers.join(', '),
       credits: creditsText(saved?.credits, model?.credits),
-      // 计费那几格只从人工那份来：目录里的是上游报的，摆成可改的值会让人以为那
-      // 就是自己的设置；上游那份就在下面的只读行里，看得见。
-      billingInput: priceText(saved?.billingInputPerMillion),
-      billingOutput: priceText(saved?.billingOutputPerMillion),
-      billingCacheRead: priceText(saved?.billingCacheReadPerMillion),
-      billingCacheRetention: priceText(saved?.billingCacheRetentionPerMillion),
-      billingMultiplier: priceText(saved?.billingMultiplier),
+      // 计费那几格：人工写了用人工的，没写就用目录里上游报的那份预填到编辑框。上游
+      // 的「不知道」（unknown）不预填，别把不知道摆成 0。预填只是摆出来：这一轮没
+      // 碰计费时它仍不进人工条目（走 touched 那一道门）。
+      billingInput: priceText(
+        saved?.billingInputPerMillion ?? billing?.inputPerMillion
+      ),
+      billingOutput: priceText(
+        saved?.billingOutputPerMillion ?? billing?.outputPerMillion
+      ),
+      billingCacheRead: priceText(
+        saved?.billingCacheReadPerMillion ?? billing?.cacheReadPerMillion
+      ),
+      billingCacheRetention: priceText(
+        saved?.billingCacheRetentionPerMillion ??
+          billing?.cacheRetentionPerMillion
+      ),
+      billingMultiplier: priceText(saved?.billingMultiplier ?? billing?.credits),
     },
     thinking,
     toolCall: triState(saved?.toolCall, model?.toolCall),
-    billingCurrency: saved?.billingCurrency ?? BILLING_CURRENCIES[0],
+    // 人工那份写了协议就摆它；空串/没给都按「跟随平台默认」。
+    protocol: saved?.protocol ?? '',
+    billingCurrency:
+      saved?.billingCurrency ?? catalogCurrency(billing?.currency),
     touched: [],
     saved,
   }
+}
+
+/** 目录报的币种归一到能选的值：认得才用，不认得回到默认币种。 */
+function catalogCurrency(currency: string | undefined): string {
+  const code = currency?.trim().toUpperCase() ?? ''
+  return (BILLING_CURRENCIES as readonly string[]).includes(code)
+    ? code
+    : BILLING_CURRENCIES[0]
 }
 
 /** 单价那一格的原文：没写就空着，0 要写成 0（0 是免费，不能当没写）。 */
@@ -529,6 +571,9 @@ export function overridesFromRows(rows: ModelRow[]): OverrideInput[] {
       if (!row.touched.includes('thinking') && base.reasoning !== undefined) {
         entry.reasoning = base.reasoning
       }
+      if (!row.touched.includes('protocol') && base.protocol !== undefined) {
+        entry.protocol = base.protocol
+      }
       if (!row.touched.includes('toolCall') && base.toolCall !== undefined) {
         entry.toolCall = base.toolCall
       }
@@ -567,6 +612,10 @@ export function overridesFromRows(rows: ModelRow[]): OverrideInput[] {
         // 空的下不了（校验会拦），真到这一步也不拿空列表冒充「不能选档」。
         if (tiers.length) entry.effortOptions = { levels: tiers }
       }
+    }
+    // 协议：选了具体协议才写这一格；改回「跟随默认」靠整条替换时不带这一格。
+    if (row.touched.includes('protocol') && row.protocol !== '') {
+      entry.protocol = row.protocol
     }
     if (row.touched.includes('toolCall') && row.toolCall !== 'inherit') {
       entry.toolCall = row.toolCall === 'yes'

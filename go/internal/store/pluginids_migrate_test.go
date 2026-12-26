@@ -72,8 +72,14 @@ func TestMigrateLegacyPluginIDToArray(t *testing.T) {
 	if err != nil {
 		t.Fatalf("platformColumns: %v", err)
 	}
-	if cols["plugin_id"] {
-		t.Fatal("一次性迁移后旧列 plugin_id 应已删除")
+	if !cols["plugin_id"] {
+		t.Fatal("新列 plugin_id（解耦后归属列）应存在")
+	}
+	if cols["region"] {
+		t.Fatal("region 列应已删除")
+	}
+	if mm.Kind != "api" || mm.PluginID != "" {
+		t.Fatalf("legacy openai 行应归一为 api 且 plugin_id 为空，实 kind=%q plugin_id=%q", mm.Kind, mm.PluginID)
 	}
 	if !cols["plugin_ids"] {
 		t.Fatal("新列 plugin_ids 应存在")

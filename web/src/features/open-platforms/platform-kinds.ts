@@ -35,18 +35,24 @@ export function platformKindsFrom(query: {
 }
 
 /**
- * 这一条是不是插件注册的平台（kind 清单里带 presetId 的那一类）。
- * 身份同时匹配 presetId 与 kind，避免同 kind 的多区域平台重名。
+ * 这一条是不是插件注册的平台（kind 清单里 category 为 plugin 的那一类）。
+ * API 开放平台是唯一一条 category 为 open、kind 为 api 的条目。
  */
 export function isPluginPlatformKind(item: PlatformKind): boolean {
-  return item.presetId !== ''
+  return item.category === 'plugin'
+}
+
+/** 这一条是不是 API 开放平台（kind 清单里 category 为 open 的那一类）。 */
+export function isApiPlatformKind(item: PlatformKind): boolean {
+  return item.category === 'open'
 }
 
 /**
- * 下拉里这一条的身份：方言使用 kind，插件注册平台使用 presetId。
+ * 下拉里这一条的身份：就是 kind 本身。
+ * 插件 manifest 的每个 platforms 条目有自己的 kind，平台行由 kind 标识。
  */
 export function platformKindValue(item: PlatformKind): string {
-  return isPluginPlatformKind(item) && item.presetId ? item.presetId : item.kind
+  return item.kind
 }
 
 /** 这个平台是哪一条插件注册平台；对不上返回 undefined。 */
@@ -56,10 +62,7 @@ export function pluginPlatformPresetOf(
 ): PlatformKind | undefined {
   if (list.status !== 'ready') return undefined
   return list.kinds.find(
-    (item) =>
-      isPluginPlatformKind(item) &&
-      item.presetId === platform.id &&
-      item.kind === platform.kind
+    (item) => isPluginPlatformKind(item) && item.kind === platform.kind
   )
 }
 
@@ -147,9 +150,12 @@ export function platformKindHint(list: PlatformKindList): string | null {
 /**
  * 这一行摆不摆刷新模型目录按钮。
  *
- * 判据只有一个：这个平台是不是开放平台（服务端给的 `is_open_platform` 那一格）。
- * 开放平台的目录从上游拉取；插件注册平台的目录由插件提供，不显示该按钮。
+ * 判据只有一个：服务端的 `manualRefreshDisabled`。开放平台与插件平台的目录
+ * 都由宿主刷新；这一格为 true（插件 manifest 声明禁止手动刷新，或宿主标记
+ * 不可手动刷新）时不摆按钮。
  */
-export function refreshModelsControl(isOpenPlatform: boolean): boolean {
-  return isOpenPlatform === true
+export function refreshModelsControl(upstream: {
+  manualRefreshDisabled: boolean
+}): boolean {
+  return upstream.manualRefreshDisabled !== true
 }

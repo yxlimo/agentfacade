@@ -62,7 +62,7 @@ func TestHTTPModelsURLRefreshHitsCustomPath(t *testing.T) {
 
 	// 面板建平台：models_url 与 base_url 一起进单（api.ts useAddPlatform 形态）。
 	if _, err := client.AddPlatform(t.Context(), connect.NewRequest(&adminv1.AddPlatformRequest{
-		Id: "plat-http", Label: "HTTPModelsURL", BaseUrl: upBase + "/v1", Kind: "openai",
+		Id: "plat-http", Label: "HTTPModelsURL", Kind: "api", Bases: map[string]string{"chat": upBase + "/v1"}, DefaultProtocol: "chat",
 		ModelsUrl: upBase + "/custom/list",
 	})); err != nil {
 		t.Fatalf("AddPlatform(带 models_url): %v", err)

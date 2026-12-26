@@ -42,26 +42,32 @@ import (
 	"connectrpc.com/connect"
 
 	adminv1 "agentfacade/gen/agentfacade/admin/v1"
+	"agentfacade/internal/pipeline"
 	"agentfacade/internal/store"
 )
 
 // ── machine codes ──
 
 const (
-	codeModelNotGiven         = "MODEL_NOT_GIVEN"              // InvalidArgument
-	codeModelIDMissing        = "MODEL_ID_MISSING"             // InvalidArgument
-	codeModelIDDuplicate      = "MODEL_ID_DUPLICATE"           // InvalidArgument
-	codeModelHasNoTarget      = "MODEL_HAS_NO_TARGET"          // InvalidArgument
-	codeModelMissingUpstream  = "MODEL_MISSING_UPSTREAM"       // InvalidArgument
-	codeModelDuplicateTarget  = "MODEL_DUPLICATE_TARGET"       // InvalidArgument
-	codeModelNumberInvalid    = "MODEL_NUMBER_INVALID"         // InvalidArgument
-	codeModelNumberOutOfRange = "MODEL_NUMBER_OUT_OF_RANGE"    // InvalidArgument
-	codeModelCreditsInvalid   = "MODEL_CREDITS_INVALID"        // InvalidArgument
-	codeModelBillingInvalid   = "MODEL_BILLING_INVALID"        // InvalidArgument
-	codeOverrideListInvalid   = "MODEL_OVERRIDE_LIST_INVALID"  // InvalidArgument
-	codeOverrideEntryInvalid  = "MODEL_OVERRIDE_ENTRY_INVALID" // InvalidArgument
-	codeOverrideWriteFailed   = "MODEL_OVERRIDE_WRITE_FAILED"  // Internal
-	codeOverrideNotFound      = "MODEL_OVERRIDE_NOT_FOUND"     // NotFound
+	codeModelNotGiven                = "MODEL_NOT_GIVEN"                 // InvalidArgument
+	codeModelIDMissing               = "MODEL_ID_MISSING"                // InvalidArgument
+	codeModelIDDuplicate             = "MODEL_ID_DUPLICATE"              // InvalidArgument
+	codeModelHasNoTarget             = "MODEL_HAS_NO_TARGET"             // InvalidArgument
+	codeModelMissingUpstream         = "MODEL_MISSING_UPSTREAM"          // InvalidArgument
+	codeModelDuplicateTarget         = "MODEL_DUPLICATE_TARGET"          // InvalidArgument
+	codeModelNumberInvalid           = "MODEL_NUMBER_INVALID"            // InvalidArgument
+	codeModelNumberOutOfRange        = "MODEL_NUMBER_OUT_OF_RANGE"       // InvalidArgument
+	codeModelCreditsInvalid          = "MODEL_CREDITS_INVALID"           // InvalidArgument
+	codeModelBillingInvalid          = "MODEL_BILLING_INVALID"           // InvalidArgument
+	codeOverrideListInvalid          = "MODEL_OVERRIDE_LIST_INVALID"     // InvalidArgument
+	codeOverrideEntryInvalid         = "MODEL_OVERRIDE_ENTRY_INVALID"    // InvalidArgument
+	codeModelOverrideProtocolInvalid = "MODEL_OVERRIDE_PROTOCOL_INVALID" // InvalidArgument
+	codeOverrideWriteFailed          = "MODEL_OVERRIDE_WRITE_FAILED"     // Internal
+	codeOverrideNotFound             = "MODEL_OVERRIDE_NOT_FOUND"        // NotFound
+	codeModelScheduleInvalid         = "MODEL_SCHEDULE_INVALID"          // InvalidArgument
+	codeModelNestedInvalid           = "MODEL_NESTED_INVALID"            // InvalidArgument
+	codeModelNestedCycle             = "MODEL_NESTED_CYCLE"              // InvalidArgument
+	codeModelNestedTooDeep           = "MODEL_NESTED_TOO_DEEP"           // InvalidArgument
 )
 
 const int32Max = 2147483647
@@ -96,58 +102,58 @@ func (s *service) modelsStoreOf() modelsStore {
 // CatalogModelView): id/displayName/context/maxOutput/reasoning/
 // toolCall/effects + credits/billing presence.
 type catalogModel struct {
-	ID              string
-	DisplayName     string
-	ContextWindow   *int64
-	MaxOutputTokens *int64
-	Reasoning       *bool
-	ToolCall        *bool
-	EffortOptions   []string
-	Credits         *float64
-	Billing         *billingShape
+	ID              string        `json:"id"`
+	DisplayName     string        `json:"displayName"`
+	ContextWindow   *int64        `json:"contextWindow,omitempty"`
+	MaxOutputTokens *int64        `json:"maxOutputTokens,omitempty"`
+	Reasoning       *bool         `json:"reasoning,omitempty"`
+	ToolCall        *bool         `json:"toolCall,omitempty"`
+	EffortOptions   []string      `json:"effortOptions,omitempty"`
+	Credits         *float64      `json:"credits,omitempty"`
+	Billing         *billingShape `json:"billing,omitempty"`
+	ModalitiesIn    []string      `json:"modalitiesInput,omitempty"`
+	ModalitiesOut   []string      `json:"modalitiesOutput,omitempty"`
 }
 
 // billingShape is the loose billing carrier (TS ModelBilling): mode +
 // optional prices. Multipliers stay raw factors.
 type billingShape struct {
-	Mode                     string
-	Unit                     string
-	Currency                 string
-	InputPerMillion          *float64
-	OutputPerMillion         *float64
-	CacheReadPerMillion      *float64
-	CacheRetentionPerMillion *float64
-	Credits                  *float64
-	Multipliers              []float64
-	Unknown                  bool
-	Overridden               bool
+	Mode                     string    `json:"mode"`
+	Unit                     string    `json:"unit,omitempty"`
+	Currency                 string    `json:"currency,omitempty"`
+	InputPerMillion          *float64  `json:"inputPerMillion,omitempty"`
+	OutputPerMillion         *float64  `json:"outputPerMillion,omitempty"`
+	CacheReadPerMillion      *float64  `json:"cacheReadPerMillion,omitempty"`
+	CacheRetentionPerMillion *float64  `json:"cacheRetentionPerMillion,omitempty"`
+	Credits                  *float64  `json:"credits,omitempty"`
+	Multipliers              []float64 `json:"multipliers,omitempty"`
+	Unknown                  bool      `json:"unknown,omitempty"`
+	Overridden               bool      `json:"overridden,omitempty"`
 }
 
 // effectivePlatformCatalog computes the platform's model catalog in the
 // fixed precedence order (no source switching by caller):
 //
 //  1. 人工元数据 override（整体最外层：字段覆盖 + 新增模型追加在后）
-//  2. 平台行的源目录与 traits（上游报告 / 插件 models 钩子；只给已知字段）
-//  3. 代码表（Go 侧当前没有开放平台代码表；模拟端由插件 models 钩子给出）
-//  4. 共性表（仅当平台行 TraitsFromCommon 打开：只补前几层都没说的字段）
+//  2. 宿主内存目录缓存（插件 catalogRefresh / 开放平台上游报告；只给已知字段）
+//     + 平台行的源目录与 traits（缓存尚未建立时的回退）
+//  3. 共性表（仅当平台行 TraitsFromCommon 打开：只补前几层都没说的字段）
 //     → 最小形状（只有 id/displayName）
 //
-// All backend faces (ListModels, ListUpstreams.models/modelCount, /health,
-// routing/seeding) must read THIS computed result, not raw platform row JSON.
-func (s *service) effectivePlatformCatalog(
+// Plugin platforms never call models() on the read path: their catalog lives
+// in the host-owned memory cache populated by catalogRefresh
+func (s *service) effectivePlatformCatalogMeta(
 	ctx context.Context,
 	st modelsStore,
 	plat store.PlatformRow,
 	accounts []store.ProviderRow,
-) ([]catalogModel, error) {
-	kind := strings.ToLower(strings.TrimSpace(plat.Kind))
-	if kind == "" && len(accounts) > 0 {
-		kind = s.credentialKindOf(accounts[0])
-	}
-	rowBase := dialectCatalogModels(parsePlatformModels(plat.Models))
-	base := rowBase
-	if kind != "" && s.isPluginKind(kind) && len(accounts) > 0 {
-		base = mergeModelCatalogs(rowBase, s.pluginCatalogModels(ctx, kind, accounts[0]))
+) ([]catalogModel, int64, error) {
+	parsed := parsePlatformModels(plat.Models)
+	base := dialectCatalogModels(parsed)
+	fetchedAt := parsed.FetchedAt
+	if entry, ok := s.hostCatalogOf(plat.RouteAddress); ok {
+		base = entry.models
+		fetchedAt = entry.fetchedAt
 	}
 	if plat.TraitsFromCommon {
 		for i := range base {
@@ -157,12 +163,52 @@ func (s *service) effectivePlatformCatalog(
 	var overrides []overrideFields
 	if st != nil {
 		var err error
-		overrides, err = s.readOverrides(ctx, st, plat.ID)
+		overrides, err = s.readOverrides(ctx, st, plat.RouteAddress)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 	}
-	return applyCatalogOverrides(base, overrides), nil
+	return applyCatalogOverrides(base, overrides), fetchedAt, nil
+}
+
+// syntheticPluginCatalogRow builds the account-shaped row passed to a plugin's
+// models hook when a plugin-kind platform has no accounts yet. The catalog is
+// a property of the plugin and platform row, not of any credential; ID stays
+// empty so no account scope is implied.
+func syntheticPluginCatalogRow(plat store.PlatformRow) store.ProviderRow {
+	return store.ProviderRow{
+		Platform:         plat.RouteAddress,
+		Kind:             plat.Kind,
+		BaseURL:          plat.BaseURL,
+		Label:            plat.Label,
+		Headers:          plat.Headers,
+		TraitsFromCommon: plat.TraitsFromCommon,
+		PluginIDs:        append([]string(nil), plat.PluginIDs...),
+		ModelsURL:        plat.ModelsURL,
+		PluginID:         plat.PluginID,
+		Bases:            plat.Bases,
+		DefaultProtocol:  plat.DefaultProtocol,
+		PlatformEnabled:  plat.Enabled,
+	}
+}
+
+// pluginCatalogWithoutAccounts reports whether an enabled plugin-kind platform
+// publishes its models() catalog even with no enabled account. Ordinary open
+// platforms still require an enabled account.
+func (s *service) pluginCatalogWithoutAccounts(plat store.PlatformRow) bool {
+	return plat.Enabled && s.isPluginKind(plat.Kind)
+}
+
+// effectivePlatformCatalog is effectivePlatformCatalogMeta without the
+// row fetched-at timestamp, for callers that only need the merged models
+func (s *service) effectivePlatformCatalog(
+	ctx context.Context,
+	st modelsStore,
+	plat store.PlatformRow,
+	accounts []store.ProviderRow,
+) ([]catalogModel, error) {
+	models, _, err := s.effectivePlatformCatalogMeta(ctx, st, plat, accounts)
+	return models, err
 }
 
 func catalogModelIDs(models []catalogModel) []string {
@@ -171,26 +217,6 @@ func catalogModelIDs(models []catalogModel) []string {
 		if strings.TrimSpace(m.ID) != "" {
 			out = append(out, m.ID)
 		}
-	}
-	return out
-}
-
-// mergeModelCatalogs overlays plugin models onto the row-derived base:
-// same-id plugin entries replace the base entry, plugin-only entries append.
-func mergeModelCatalogs(base, overlay []catalogModel) []catalogModel {
-	out := append([]catalogModel(nil), base...)
-	idx := map[string]int{}
-	for i, m := range out {
-		idx[strings.ToLower(m.ID)] = i
-	}
-	for _, m := range overlay {
-		key := strings.ToLower(m.ID)
-		if i, ok := idx[key]; ok {
-			out[i] = m
-			continue
-		}
-		idx[key] = len(out)
-		out = append(out, m)
 	}
 	return out
 }
@@ -206,7 +232,7 @@ func (s *service) catalogGroupsOf(ctx context.Context, st modelsStore) (map[stri
 	}
 	byID := map[string]store.PlatformRow{}
 	for _, p := range platforms {
-		byID[p.ID] = p
+		byID[p.RouteAddress] = p
 	}
 	// first enabled account per platform (TS seen-set + enabled skip).
 	firstAccount := map[string]store.ProviderRow{}
@@ -226,9 +252,25 @@ func (s *service) catalogGroupsOf(ctx context.Context, st modelsStore) (map[stri
 		firstAccount[row.Platform] = row
 		order = append(order, row.Platform)
 	}
+	// Enabled plugin-kind platforms publish their models() catalog even
+	// before an account exists; ordinary open platforms stay gated on an
+	// enabled account above.
+	for _, plat := range platforms {
+		if _, ok := firstAccount[plat.RouteAddress]; ok {
+			continue
+		}
+		if !s.pluginCatalogWithoutAccounts(plat) {
+			continue
+		}
+		order = append(order, plat.RouteAddress)
+	}
 	out := map[string][]catalogModel{}
 	for _, platform := range order {
-		models, err := s.effectivePlatformCatalog(ctx, st, byID[platform], []store.ProviderRow{firstAccount[platform]})
+		var accounts []store.ProviderRow
+		if a, ok := firstAccount[platform]; ok {
+			accounts = append(accounts, a)
+		}
+		models, err := s.effectivePlatformCatalog(ctx, st, byID[platform], accounts)
 		if err != nil {
 			return nil, err
 		}
@@ -244,7 +286,7 @@ func (s *service) catalogGroupsOf(ctx context.Context, st modelsStore) (map[stri
 // computed catalog (kind models + overrides) for its first account. Used by
 // ListUpstreams.modelCount so the panel's model counter and ListModels agree.
 func (s *service) catalogModelCountForPlatform(ctx context.Context, st modelsStore, plat store.PlatformRow, accounts []store.ProviderRow) (int, error) {
-	if len(accounts) == 0 {
+	if len(accounts) == 0 && !s.pluginCatalogWithoutAccounts(plat) {
 		return 0, nil
 	}
 	models, err := s.effectivePlatformCatalog(ctx, st, plat, accounts)
@@ -254,64 +296,12 @@ func (s *service) catalogModelCountForPlatform(ctx context.Context, st modelsSto
 	return len(models), nil
 }
 
-// pluginCatalogModels calls the kind plugin's models hook (TS
-// kind.models(row)). No hook / no plugin → empty (the platform simply
-// publishes nothing through this face yet).
-func (s *service) pluginCatalogModels(ctx context.Context, kind string, row store.ProviderRow) []catalogModel {
-	caller, ok := s.deps.Plugins.(pluginCaller)
-	if !ok || caller == nil {
-		return nil
-	}
-	pluginID := resolvePluginID(s.deps.Plugins, row, kind)
-	if pluginID == "" {
-		return nil
-	}
-	raw, err := caller.CallForAccount(ctx, pluginID, row.ID, "models", map[string]any{
-		"accountId": row.ID, "id": row.ID, "platform": row.Platform, "kind": kind,
-	})
-	if err != nil {
-		return nil
-	}
-	var arr []struct {
-		ID              string        `json:"id"`
-		DisplayName     string        `json:"displayName"`
-		ContextWindow   *int64        `json:"contextWindow"`
-		MaxOutputTokens *int64        `json:"maxOutputTokens"`
-		Reasoning       *bool         `json:"reasoning"`
-		ToolCall        *bool         `json:"toolCall"`
-		EffortOptions   []string      `json:"effortOptions"`
-		Billing         *billingShape `json:"billing"`
-		Credits         *float64      `json:"credits"`
-	}
-	if err := json.Unmarshal(raw, &arr); err != nil {
-		return nil
-	}
-	out := make([]catalogModel, 0, len(arr))
-	for _, m := range arr {
-		if m.ID == "" {
-			continue
-		}
-		display := m.DisplayName
-		if display == "" {
-			display = m.ID
-		}
-		cm := catalogModel{
-			ID: m.ID, DisplayName: display, ContextWindow: m.ContextWindow,
-			MaxOutputTokens: m.MaxOutputTokens, Reasoning: m.Reasoning,
-			ToolCall: m.ToolCall, EffortOptions: append([]string(nil), m.EffortOptions...),
-			Billing: m.Billing, Credits: m.Credits,
-		}
-		out = append(out, cm)
-	}
-	return out
-}
-
 func (s *service) hasPlugin(id string) bool {
 	if s.deps.Plugins == nil {
 		return false
 	}
 	for _, p := range s.deps.Plugins.List() {
-		if p.Manifest.Kind == id || p.Manifest.ID == id {
+		if func() bool { _, ok := p.Manifest.PlatformEntryForKind(id); return ok }() || p.Manifest.ID == id {
 			return true
 		}
 	}
@@ -343,11 +333,21 @@ func dialectCatalogModels(cat platformModelsJSON) []catalogModel {
 				m.ToolCall = &b
 			}
 			if v, ok := t["efforts"].([]any); ok {
+				// An empty list is a written trait, not an absent one: keep
+				// it non-nil so it still takes part in effort intersections
+				// instead of looking unreported
+				m.EffortOptions = []string{}
 				for _, e := range v {
 					if str, ok := e.(string); ok {
 						m.EffortOptions = append(m.EffortOptions, str)
 					}
 				}
+			}
+			if in, ok := traitListOf(t, "modalitiesInput"); ok {
+				m.ModalitiesIn = append([]string{}, in...)
+			}
+			if out, ok := traitListOf(t, "modalitiesOutput"); ok {
+				m.ModalitiesOut = append([]string{}, out...)
 			}
 			if v, ok := traitNumberVal(t["credits"]); ok {
 				f := v
@@ -462,6 +462,9 @@ func readOverrideRow(id, data string) overrideFields {
 	if v := text("displayName"); v != "" {
 		out["displayName"] = v
 	}
+	if v := text("protocol"); v != "" {
+		out["protocol"] = v
+	}
 	if has("contextWindow") {
 		if v, ok := raw["contextWindow"].(float64); ok {
 			out["contextWindow"] = v
@@ -518,6 +521,11 @@ func cleanOverrideRow(row overrideFields) overrideFields {
 	out := overrideFields{"id": row["id"]}
 	if v, ok := row["displayName"].(string); ok && strings.TrimSpace(v) != "" {
 		out["displayName"] = strings.TrimSpace(v)
+	}
+	// An empty or blank protocol means follow the platform default, so it
+	// must not be written into the row at all
+	if v, ok := row["protocol"].(string); ok && strings.TrimSpace(v) != "" {
+		out["protocol"] = strings.TrimSpace(v)
 	}
 	for _, k := range []string{"contextWindow", "maxOutputTokens", "reasoning", "toolCall", "effortOptions", "credits"} {
 		if v, ok := row[k]; ok {
@@ -644,7 +652,7 @@ func withOverrideCatalog(base catalogModel, o overrideFields) catalogModel {
 		m.ToolCall = &b
 	}
 	if arr, ok := o["effortOptions"].([]string); ok {
-		m.EffortOptions = append([]string(nil), arr...)
+		m.EffortOptions = append([]string{}, arr...)
 	}
 	if v, ok := o["credits"].(float64); ok {
 		f := v
@@ -679,7 +687,7 @@ func catalogFromOverride(o overrideFields, id string) catalogModel {
 		m.ToolCall = &b
 	}
 	if arr, ok := o["effortOptions"].([]string); ok {
-		m.EffortOptions = append([]string(nil), arr...)
+		m.EffortOptions = append([]string{}, arr...)
 	}
 	if v, ok := o["credits"].(float64); ok {
 		f := v
@@ -735,7 +743,7 @@ func billingFromOverrideFields(o overrideFields) *billingShape {
 
 // ── checkRow validation (model-overrides.ts) ──
 
-func checkOverrideRow(position int, row overrideFields, seen map[string]int) (overrideFields, error) {
+func checkOverrideRow(position int, row overrideFields, seen map[string]int, bases map[string]string, pluginDialects map[string]bool) (overrideFields, error) {
 	written, _ := row["id"].(string)
 	modelID := strings.TrimSpace(written)
 	if written == "" {
@@ -769,6 +777,33 @@ func checkOverrideRow(position int, row overrideFields, seen map[string]int) (ov
 		if !ok || f < 0 {
 			return nil, modelErr(codeModelCreditsInvalid, connect.CodeInvalidArgument,
 				fmt.Sprintf("entry %d credits is not a non-negative number: %v", position, v))
+		}
+	}
+	// A written protocol must name a base the platform actually serves,
+	// otherwise resolution would silently fall back to the platform
+	// default and the override would look applied while doing nothing
+	if v, present := row["protocol"]; present {
+		proto, isText := v.(string)
+		if !isText {
+			return nil, modelErr(codeModelOverrideProtocolInvalid, connect.CodeInvalidArgument,
+				fmt.Sprintf("entry %d protocol is not text: %v", position, v))
+		}
+		if proto = strings.TrimSpace(proto); proto != "" {
+			if len(bases) == 0 && len(pluginDialects) > 0 {
+				// A plugin platform without bases addresses dialects
+				// by key: any known dialect key is honored, unknown
+				// words are refused instead of silently falling back.
+				if !pluginDialects[strings.ToLower(proto)] {
+					return nil, modelErr(codeModelOverrideProtocolInvalid, connect.CodeInvalidArgument,
+						fmt.Sprintf("entry %d protocol %q is not a known dialect", position, proto))
+				}
+			} else if len(bases) == 0 {
+				return nil, modelErr(codeModelOverrideProtocolInvalid, connect.CodeInvalidArgument,
+					fmt.Sprintf("entry %d protocol %q cannot be honored: the platform has no protocol bases", position, proto))
+			} else if _, ok := bases[proto]; !ok {
+				return nil, modelErr(codeModelOverrideProtocolInvalid, connect.CodeInvalidArgument,
+					fmt.Sprintf("entry %d protocol %q is not one of the platform bases", position, proto))
+			}
 		}
 	}
 	if problem := billingOverrideProblem(row); problem != "" {
@@ -865,6 +900,9 @@ func overrideMessageToRow(msg *adminv1.ModelOverride) overrideFields {
 	if msg.BillingMultiplier != nil {
 		row["billingMultiplier"] = *msg.BillingMultiplier
 	}
+	if msg.Protocol != nil {
+		row["protocol"] = *msg.Protocol
+	}
 	return row
 }
 
@@ -915,6 +953,9 @@ func overrideRowToMessage(row overrideFields) *adminv1.ModelOverride {
 	}
 	if v, ok := row["billingMultiplier"].(float64); ok {
 		out.BillingMultiplier = &v
+	}
+	if v, ok := row["protocol"].(string); ok {
+		out.Protocol = &v
 	}
 	return out
 }
@@ -1044,22 +1085,136 @@ func targetBlockerOf(t store.AggregateTargetRow, av groupAvailability) adminv1.U
 	return adminv1.UnpublishedReason_UNPUBLISHED_REASON_UNSPECIFIED
 }
 
-func unpublishedReasonOf(m store.AggregateModelRow, availOf func(string) groupAvailability) adminv1.UnpublishedReason {
+// effectiveTargetsOf lists the targets a model can actually route to
+// under the same rule routing uses: a schedule model routes only through
+// its rules and fallback, so stored group targets never count here
+func effectiveTargetsOf(m store.AggregateModelRow) []store.AggregateTargetRow {
+	if m.Strategy == "schedule" {
+		out := []store.AggregateTargetRow{}
+		for _, r := range m.ScheduleRules {
+			out = append(out, r.Target)
+		}
+		if m.ScheduleFallback != nil {
+			out = append(out, *m.ScheduleFallback)
+		}
+		return out
+	}
+	return append([]store.AggregateTargetRow(nil), m.Targets...)
+}
+
+func graphOf(models []store.AggregateModelRow) map[string]store.AggregateModelRow {
+	graph := make(map[string]store.AggregateModelRow, len(models))
+	for _, m := range models {
+		graph[m.ID] = m
+	}
+	return graph
+}
+
+func targetRowKey(t store.AggregateTargetRow) string {
+	if t.TargetModel != "" {
+		return "@model\x00" + t.TargetModel
+	}
+	return targetKeyOf(t.Group, t.UpstreamModel)
+}
+
+// leafTargetsOf expands nested and schedule targets down to direct
+// platform targets, cutting cycles and missing or disabled children silently: this
+// is a display/read model, routing has its own loud cycle error.
+func leafTargetsOf(m store.AggregateModelRow, graph map[string]store.AggregateModelRow, visited map[string]bool) []store.AggregateTargetRow {
+	if visited[m.ID] {
+		return nil
+	}
+	visited[m.ID] = true
+	var out []store.AggregateTargetRow
+	for _, t := range effectiveTargetsOf(m) {
+		if !t.Enabled {
+			continue
+		}
+		if t.TargetModel == "" {
+			out = append(out, t)
+			continue
+		}
+		child, ok := graph[t.TargetModel]
+		if !ok || !child.Enabled {
+			continue
+		}
+		out = append(out, leafTargetsOf(child, graph, visited)...)
+	}
+	return out
+}
+
+// targetBlockerOfRow is targetBlockerOf extended over nested targets: a
+// nested target is blocked exactly when its child has no usable target,
+// and the child's first blocker explains why.
+func targetBlockerOfRow(t store.AggregateTargetRow, availOf func(string) groupAvailability, graph map[string]store.AggregateModelRow, visited map[string]bool) adminv1.UnpublishedReason {
+	if t.TargetModel == "" {
+		return targetBlockerOf(t, availOf(t.Group))
+	}
+	if visited[t.TargetModel] {
+		return adminv1.UnpublishedReason_UNPUBLISHED_REASON_UPSTREAM_DISABLED
+	}
+	child, ok := graph[t.TargetModel]
+	if !ok || !child.Enabled {
+		return adminv1.UnpublishedReason_UNPUBLISHED_REASON_UPSTREAM_DISABLED
+	}
+	visited[t.TargetModel] = true
+	defer delete(visited, t.TargetModel)
+	return unpublishedReasonOf(child, availOf, graph, visited)
+}
+
+func modelHasUsableTarget(m store.AggregateModelRow, availOf func(string) groupAvailability, graph map[string]store.AggregateModelRow, visited map[string]bool) bool {
+	for _, t := range effectiveTargetsOf(m) {
+		if !t.Enabled {
+			continue
+		}
+		if t.TargetModel != "" {
+			if visited[t.TargetModel] {
+				continue
+			}
+			child, ok := graph[t.TargetModel]
+			if !ok || !child.Enabled {
+				continue
+			}
+			visited[t.TargetModel] = true
+			usable := modelHasUsableTarget(child, availOf, graph, visited)
+			delete(visited, t.TargetModel)
+			if usable {
+				return true
+			}
+			continue
+		}
+		av := availOf(t.Group)
+		if targetBlockerOf(t, av) == adminv1.UnpublishedReason_UNPUBLISHED_REASON_UNSPECIFIED && av.usable() {
+			return true
+		}
+	}
+	return false
+}
+func unpublishedReasonOf(m store.AggregateModelRow, availOf func(string) groupAvailability, graph map[string]store.AggregateModelRow, visited map[string]bool) adminv1.UnpublishedReason {
+	if visited == nil {
+		visited = map[string]bool{m.ID: true}
+	}
 	if !m.Enabled {
 		return adminv1.UnpublishedReason_UNPUBLISHED_REASON_DISABLED
 	}
-	if len(m.Targets) == 0 {
+	effective := effectiveTargetsOf(m)
+	if len(effective) == 0 {
 		return adminv1.UnpublishedReason_UNPUBLISHED_REASON_NO_TARGET
 	}
 	var first adminv1.UnpublishedReason = adminv1.UnpublishedReason_UNPUBLISHED_REASON_UNSPECIFIED
 	anyEnabled := false
-	for _, t := range m.Targets {
+	for _, t := range effective {
 		if !t.Enabled {
 			continue
 		}
 		anyEnabled = true
-		b := targetBlockerOf(t, availOf(t.Group))
+		b := targetBlockerOfRow(t, availOf, graph, visited)
 		if b == adminv1.UnpublishedReason_UNPUBLISHED_REASON_UNSPECIFIED {
+			// A nested target whose child exists but has no usable leaf
+			// reports the child's blocker through targetBlockerOfRow, so
+			// UNSPECIFIED here means a direct target passed the blocker
+			// facts; the usable() half (credits/cooling) is the caller's
+			// published verdict in the TS shape too.
 			return adminv1.UnpublishedReason_UNPUBLISHED_REASON_UNSPECIFIED
 		}
 		if first == adminv1.UnpublishedReason_UNPUBLISHED_REASON_UNSPECIFIED {
@@ -1071,19 +1226,29 @@ func unpublishedReasonOf(m store.AggregateModelRow, availOf func(string) groupAv
 	}
 	return first
 }
-
 func targetKeyOf(group, upstreamModel string) string {
 	return group + "\x00" + upstreamModel
 }
 
-func currentTargetKeyOf(m store.AggregateModelRow, availOf func(string) groupAvailability) string {
+func currentTargetKeyOf(m store.AggregateModelRow, availOf func(string) groupAvailability, graph map[string]store.AggregateModelRow) string {
 	type cand struct {
 		key    string
 		weight int64
 	}
 	var cands []cand
-	for _, t := range m.Targets {
+	for _, t := range effectiveTargetsOf(m) {
 		if !t.Enabled {
+			continue
+		}
+		if t.TargetModel != "" {
+			child, ok := graph[t.TargetModel]
+			if !ok || !child.Enabled {
+				continue
+			}
+			if !modelHasUsableTarget(child, availOf, graph, map[string]bool{m.ID: true}) {
+				continue
+			}
+			cands = append(cands, cand{targetRowKey(t), t.Weight})
 			continue
 		}
 		av := availOf(t.Group)
@@ -1108,16 +1273,13 @@ func currentTargetKeyOf(m store.AggregateModelRow, availOf func(string) groupAva
 // reasoning/toolCall only when every target agrees true... TS
 // aggregateCatalog semantics: min for numbers, AND for bools, union
 // intersect for efforts).
-func effectiveMetadata(m store.AggregateModelRow, groups map[string][]catalogModel) *adminv1.ModelMetadata {
+func effectiveMetadata(m store.AggregateModelRow, groups map[string][]catalogModel, graph map[string]store.AggregateModelRow) *adminv1.ModelMetadata {
 	eff := &adminv1.ModelMetadata{}
 	var cw, mo *int64
 	var reasoning, toolCall *bool
 	efforts := []string(nil)
 	seenAny := false
-	for _, t := range m.Targets {
-		if !t.Enabled {
-			continue
-		}
+	for _, t := range leafTargetsOf(m, graph, map[string]bool{}) {
 		for _, cm := range groups[t.Group] {
 			if cm.ID != t.UpstreamModel {
 				continue
@@ -1208,17 +1370,20 @@ func intersectStrings(a, b []string, first bool) []string {
 }
 
 // publishedToProto is TS publishedModels().map(...) per model.
-func (s *service) publishedToProto(ctx context.Context, st modelsStore, m store.AggregateModelRow, groups map[string][]catalogModel, usage []store.AggregateUsageRow, availOf func(string) groupAvailability) *adminv1.PublishedModel {
-	reason := unpublishedReasonOf(m, availOf)
+func (s *service) publishedToProto(ctx context.Context, st modelsStore, m store.AggregateModelRow, groups map[string][]catalogModel, usage []store.AggregateUsageRow, availOf func(string) groupAvailability, graph map[string]store.AggregateModelRow) *adminv1.PublishedModel {
+	if graph == nil {
+		graph = map[string]store.AggregateModelRow{m.ID: m}
+	}
+	reason := unpublishedReasonOf(m, availOf, graph, nil)
 	published := reason == adminv1.UnpublishedReason_UNPUBLISHED_REASON_UNSPECIFIED
-	current := currentTargetKeyOf(m, availOf)
+	current := currentTargetKeyOf(m, availOf, graph)
 	out := &adminv1.PublishedModel{
 		Id: m.ID, DisplayName: m.DisplayName, Enabled: m.Enabled,
 		Published:     published,
 		Strategy:      m.Strategy,
 		EffortOptions: append([]string(nil), m.EffortOptions...),
 		UpdatedAt:     m.UpdatedAt.UnixMilli(),
-		Effective:     effectiveMetadata(m, groups),
+		Effective:     effectiveMetadata(m, groups, graph),
 	}
 	if !published {
 		r := reason
@@ -1242,18 +1407,57 @@ func (s *service) publishedToProto(ctx context.Context, st modelsStore, m store.
 	for _, u := range usage {
 		usageByKey[u.ModelID+"\x00"+u.Group+"\x00"+u.UpstreamModel] = u
 	}
-	for _, t := range m.Targets {
+	// Schedule models expose only their rules and fallback on the wire,
+	// matching what routing consults, so legacy stored targets stay hidden
+	protoTargets := m.Targets
+	if m.Strategy == "schedule" {
+		protoTargets = nil
+	}
+	for _, t := range protoTargets {
 		pt := &adminv1.PublishedTarget{
-			GroupName: t.Group, UpstreamModel: t.UpstreamModel,
+			GroupName: t.Group, UpstreamModel: t.UpstreamModel, TargetModel: t.TargetModel,
 			Weight: int32(t.Weight), Enabled: t.Enabled,
 		}
-		if u, ok := usageByKey[m.ID+"\x00"+t.Group+"\x00"+t.UpstreamModel]; ok {
+		if t.TargetModel != "" {
+			// Nested usage is recorded under the top model id against the
+			// leaf platform target, so sum the child's leaves back up.
+			if child, ok := graph[t.TargetModel]; ok {
+				for _, leaf := range leafTargetsOf(child, graph, map[string]bool{m.ID: true}) {
+					if u, ok := usageByKey[m.ID+"\x00"+leaf.Group+"\x00"+leaf.UpstreamModel]; ok {
+						pt.Requests += u.Requests
+						pt.Failed += u.Failed
+					}
+				}
+			}
+		} else if u, ok := usageByKey[m.ID+"\x00"+t.Group+"\x00"+t.UpstreamModel]; ok {
 			pt.Requests = u.Requests
 			pt.Failed = u.Failed
 		}
-		pt.Current = t.Enabled && current == targetKeyOf(t.Group, t.UpstreamModel)
-		av := availOf(t.Group)
-		base := targetBlockerOf(t, av)
+		pt.Current = t.Enabled && current == targetRowKey(t)
+		var av groupAvailability
+		var base adminv1.UnpublishedReason
+		if t.TargetModel != "" {
+			base = targetBlockerOfRow(t, availOf, graph, map[string]bool{m.ID: true})
+			blocked := t.Enabled && base != adminv1.UnpublishedReason_UNPUBLISHED_REASON_UNSPECIFIED
+			if child, ok := graph[t.TargetModel]; ok && t.Enabled && !blocked {
+				blocked = !modelHasUsableTarget(child, availOf, graph, map[string]bool{m.ID: true})
+			}
+			pt.Blocked = blocked
+			if blocked {
+				switch base {
+				case adminv1.UnpublishedReason_UNPUBLISHED_REASON_NO_CREDENTIAL:
+					pt.Blocker = adminv1.TargetBlocker_TARGET_BLOCKER_NO_CREDENTIAL
+				case adminv1.UnpublishedReason_UNPUBLISHED_REASON_UNSPECIFIED:
+					pt.Blocker = adminv1.TargetBlocker_TARGET_BLOCKER_UNKNOWN
+				default:
+					pt.Blocker = adminv1.TargetBlocker_TARGET_BLOCKER_UPSTREAM_DISABLED
+				}
+			}
+			out.Targets = append(out.Targets, pt)
+			continue
+		}
+		av = availOf(t.Group)
+		base = targetBlockerOf(t, av)
 		blocked := t.Enabled && (base != adminv1.UnpublishedReason_UNPUBLISHED_REASON_UNSPECIFIED || !av.usable())
 		pt.Blocked = blocked
 		if blocked {
@@ -1301,6 +1505,22 @@ func (s *service) publishedToProto(ctx context.Context, st modelsStore, m store.
 		}
 		out.Targets = append(out.Targets, pt)
 	}
+	for _, r := range m.ScheduleRules {
+		rule := &adminv1.ScheduleRule{Start: r.Start, End: r.End, Target: &adminv1.PublishedTarget{
+			GroupName: r.Target.Group, UpstreamModel: r.Target.UpstreamModel, TargetModel: r.Target.TargetModel,
+			Weight: int32(r.Target.Weight), Enabled: r.Target.Enabled,
+		}}
+		for _, d := range r.Weekdays {
+			rule.Weekdays = append(rule.Weekdays, int32(d))
+		}
+		out.ScheduleRules = append(out.ScheduleRules, rule)
+	}
+	if m.ScheduleFallback != nil {
+		out.ScheduleFallback = &adminv1.PublishedTarget{
+			GroupName: m.ScheduleFallback.Group, UpstreamModel: m.ScheduleFallback.UpstreamModel, TargetModel: m.ScheduleFallback.TargetModel,
+			Weight: int32(m.ScheduleFallback.Weight), Enabled: m.ScheduleFallback.Enabled,
+		}
+	}
 	return out
 }
 
@@ -1319,7 +1539,7 @@ func (s *service) availabilityResolver(ctx context.Context, st modelsStore) (fun
 	}
 	byID := map[string]store.PlatformRow{}
 	for _, p := range platforms {
-		byID[p.ID] = p
+		byID[p.RouteAddress] = p
 	}
 	cooldowns, err := st.Cooldowns(ctx)
 	if err != nil {
@@ -1404,21 +1624,115 @@ func (s *service) ListPublishedModels(
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	out := &adminv1.ListPublishedModelsResponse{Models: []*adminv1.PublishedModel{}}
+	graph := graphOf(models)
 	for _, m := range models {
-		out.Models = append(out.Models, s.publishedToProto(ctx, st, m, groups, usage, availOf))
+		out.Models = append(out.Models, s.publishedToProto(ctx, st, m, groups, usage, availOf, graph))
 	}
 	return connect.NewResponse(out), nil
 }
 
 // ── SavePublishedModel ──
 
-// nestedTargetNote （扩展点结构，派单纪律）: 目标引用未来可指向另一发布
-// 模型（嵌套展开），上限 maxNest=8，成环/超深静默跳过。本单直走映射：
-// group 即平台 id（provider.account 的 platform），不展开嵌套引用。
+// nestedTargetNote: a target may now name another published model
+// (target_model) instead of a platform group. Save rejects unknown
+// children, self-references, cycles and chains deeper than maxNest;
+// pipeline expansion enforces the same bound at resolve time. Direct
+// targets keep the plain group+upstreamModel mapping.
 const (
 	maxNest         = 8
-	nestedRefStates = "直走映射；展开留 catalog 单"
+	nestedRefStates = "nested targets expand in pipeline; save validates the graph"
 )
+
+// publishedTargetRow validates one wire target's shape and converts it:
+// a nested target names a published model and must not also carry a
+// platform group or upstream model, a direct target needs an upstream
+// model. The caller adds position/weight ordering context.
+func publishedTargetRow(id string, pos int, t *adminv1.PublishedTarget) (store.AggregateTargetRow, error) {
+	if t == nil {
+		return store.AggregateTargetRow{}, modelErr(codeModelHasNoTarget, connect.CodeInvalidArgument,
+			fmt.Sprintf("model %s target %d is missing", id, pos))
+	}
+	nested := strings.TrimSpace(t.GetTargetModel())
+	if nested != "" {
+		if strings.TrimSpace(t.GetGroupName()) != "" || strings.TrimSpace(t.GetUpstreamModel()) != "" {
+			return store.AggregateTargetRow{}, modelErr(codeModelNestedInvalid, connect.CodeInvalidArgument,
+				fmt.Sprintf("model %s target %d (%s) is nested and must not carry a platform group or upstream model", id, pos, nested))
+		}
+		return store.AggregateTargetRow{TargetModel: nested, Weight: int64(t.GetWeight()), Position: int64(pos - 1), Enabled: t.GetEnabled()}, nil
+	}
+	group := strings.TrimSpace(t.GetGroupName())
+	if group == "" {
+		// An empty group would collide on the legacy target key and then
+		// be skipped silently at resolve time, so refuse it at save time
+		return store.AggregateTargetRow{}, modelErr(codeModelHasNoTarget, connect.CodeInvalidArgument,
+			fmt.Sprintf("model %s target %d has no platform group", id, pos))
+	}
+	up := strings.TrimSpace(t.GetUpstreamModel())
+	if up == "" {
+		return store.AggregateTargetRow{}, modelErr(codeModelMissingUpstream, connect.CodeInvalidArgument,
+			fmt.Sprintf("model %s target %d (%s) has no upstream model", id, pos, group))
+	}
+	return store.AggregateTargetRow{Group: group, UpstreamModel: up, Weight: int64(t.GetWeight()), Position: int64(pos - 1), Enabled: t.GetEnabled()}, nil
+}
+
+// validateNestedGraph checks every nested reference of the proposed model
+// against the catalogue with the proposal itself overlaid: unknown child
+// and self-reference first, then cycle and depth over the whole graph so
+// a cycle created two hops downstream is still refused at save time.
+func validateNestedGraph(id string, proposed store.AggregateModelRow, existing []store.AggregateModelRow) error {
+	existingGraph := graphOf(existing)
+	graph := graphOf(existing)
+	graph[id] = proposed
+	for _, t := range effectiveTargetsOf(proposed) {
+		if t.TargetModel == "" {
+			continue
+		}
+		if t.TargetModel == id {
+			return modelErr(codeModelNestedCycle, connect.CodeInvalidArgument,
+				fmt.Sprintf("model %s must not target itself", id))
+		}
+		if _, ok := existingGraph[t.TargetModel]; !ok {
+			return modelErr(codeModelNestedInvalid, connect.CodeInvalidArgument,
+				fmt.Sprintf("model %s targets unknown nested model %s", id, t.TargetModel))
+		}
+	}
+	var depthOf func(mid string, path map[string]bool) (int, bool)
+	depthOf = func(mid string, path map[string]bool) (int, bool) {
+		if path[mid] {
+			return 0, true
+		}
+		m, ok := graph[mid]
+		if !ok {
+			return 0, false
+		}
+		path[mid] = true
+		defer delete(path, mid)
+		best := 0
+		for _, t := range effectiveTargetsOf(m) {
+			if t.TargetModel == "" {
+				continue
+			}
+			d, cycle := depthOf(t.TargetModel, path)
+			if cycle {
+				return 0, true
+			}
+			if d+1 > best {
+				best = d + 1
+			}
+		}
+		return best, false
+	}
+	depth, cycle := depthOf(id, map[string]bool{})
+	if cycle {
+		return modelErr(codeModelNestedCycle, connect.CodeInvalidArgument,
+			fmt.Sprintf("model %s is part of a nested target cycle", id))
+	}
+	if depth > maxNest {
+		return modelErr(codeModelNestedTooDeep, connect.CodeInvalidArgument,
+			fmt.Sprintf("model %s nests %d levels deep, over the limit %d", id, depth, maxNest))
+	}
+	return nil
+}
 
 func (s *service) SavePublishedModel(
 	ctx context.Context,
@@ -1436,14 +1750,20 @@ func (s *service) SavePublishedModel(
 	if id == "" {
 		return nil, modelErr(codeModelIDMissing, connect.CodeInvalidArgument, "model id is empty")
 	}
+	strategy := model.GetStrategy()
+	if strategy != "fallback" && strategy != "balance" && strategy != "schedule" {
+		strategy = "single"
+	}
 	targetsIn := model.GetTargets()
-	if len(targetsIn) == 0 {
+	if strategy == "schedule" && len(targetsIn) > 0 {
+		// Schedule routing reads only rules plus fallback, so a stored
+		// target list would silently disagree with the wire read-back
+		return nil, modelErr(codeModelScheduleInvalid, connect.CodeInvalidArgument,
+			fmt.Sprintf("model %s uses schedule and must not carry stored targets", id))
+	}
+	if len(targetsIn) == 0 && strategy != "schedule" {
 		return nil, modelErr(codeModelHasNoTarget, connect.CodeInvalidArgument,
 			fmt.Sprintf("model %s has no target", id))
-	}
-	strategy := model.GetStrategy()
-	if strategy != "fallback" && strategy != "balance" {
-		strategy = "single"
 	}
 	sorted := append([]*adminv1.PublishedTarget(nil), targetsIn...)
 	sort.SliceStable(sorted, func(i, j int) bool {
@@ -1451,30 +1771,61 @@ func (s *service) SavePublishedModel(
 	})
 	targets := make([]store.AggregateTargetRow, 0, len(sorted))
 	for i, t := range sorted {
-		up := strings.TrimSpace(t.GetUpstreamModel())
-		if up == "" {
-			return nil, modelErr(codeModelMissingUpstream, connect.CodeInvalidArgument,
-				fmt.Sprintf("model %s target %d (%s) has no upstream model", id, i+1, t.GetGroupName()))
+		row, terr := publishedTargetRow(id, i+1, t)
+		if terr != nil {
+			return nil, terr
 		}
 		// TS: enabled defaults true (target.enabled !== false); on the
 		// wire a plain bool cannot differ from false, so the panel's
-		// stored-row read-back already carries the real value. 直走映射:
-		// wire false is taken as disabled.
-		targets = append(targets, store.AggregateTargetRow{
-			Group: t.GetGroupName(), UpstreamModel: up,
-			Weight: int64(t.GetWeight()), Position: int64(i), Enabled: t.GetEnabled(),
-		})
+		// stored-row read-back already carries the real value. wire
+		// false is taken as disabled.
+		targets = append(targets, row)
 	}
 	counts := map[string]int{}
 	for _, t := range targets {
-		counts[targetKeyOf(t.Group, t.UpstreamModel)]++
+		counts[targetRowKey(t)]++
 	}
 	for _, t := range targets {
-		k := targetKeyOf(t.Group, t.UpstreamModel)
+		k := targetRowKey(t)
 		if counts[k] >= 2 {
 			return nil, modelErr(codeModelDuplicateTarget, connect.CodeInvalidArgument,
 				fmt.Sprintf("duplicate target %s/%s (appears %d times)", t.Group, t.UpstreamModel, counts[k]))
 		}
+	}
+	var scheduleRules []store.AggregateScheduleRuleRow
+	var scheduleFallback *store.AggregateTargetRow
+	if strategy == "schedule" {
+		rulesIn := model.GetScheduleRules()
+		if len(rulesIn) == 0 {
+			return nil, modelErr(codeModelScheduleInvalid, connect.CodeInvalidArgument,
+				fmt.Sprintf("model %s uses schedule but has no schedule rules", id))
+		}
+		if model.GetScheduleFallback() == nil {
+			return nil, modelErr(codeModelScheduleInvalid, connect.CodeInvalidArgument,
+				fmt.Sprintf("model %s uses schedule but has no fallback target", id))
+		}
+		for i, r := range rulesIn {
+			var weekdays []int
+			for _, d := range r.GetWeekdays() {
+				weekdays = append(weekdays, int(d))
+			}
+			rule := store.AggregateScheduleRuleRow{Weekdays: weekdays, Start: strings.TrimSpace(r.GetStart()), End: strings.TrimSpace(r.GetEnd())}
+			if problem := pipeline.ValidateScheduleRule(rule); problem != "" {
+				return nil, modelErr(codeModelScheduleInvalid, connect.CodeInvalidArgument,
+					fmt.Sprintf("model %s schedule rule %d: %s", id, i+1, problem))
+			}
+			targetRow, terr := publishedTargetRow(id, i+1, r.GetTarget())
+			if terr != nil {
+				return nil, terr
+			}
+			rule.Target = targetRow
+			scheduleRules = append(scheduleRules, rule)
+		}
+		fallbackRow, terr := publishedTargetRow(id, 0, model.GetScheduleFallback())
+		if terr != nil {
+			return nil, terr
+		}
+		scheduleFallback = &fallbackRow
 	}
 	// Unlisted-in-catalog targets are saved as given (TS decision:
 	// the catalog is not a complete service list); the reply notes them.
@@ -1516,6 +1867,15 @@ func (s *service) SavePublishedModel(
 	}
 	if len(model.GetEffortOptions()) > 0 {
 		row.EffortOptions = append([]string(nil), model.GetEffortOptions()...)
+	}
+	row.ScheduleRules = scheduleRules
+	row.ScheduleFallback = scheduleFallback
+	existingModels, lerr := st.ListAggregateModels(ctx)
+	if lerr != nil {
+		return nil, connect.NewError(connect.CodeInternal, lerr)
+	}
+	if err := validateNestedGraph(id, row, existingModels); err != nil {
+		return nil, err
 	}
 	if err := st.SaveAggregateModel(ctx, row); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
@@ -1646,18 +2006,33 @@ func (s *service) SetModelOverrides(
 	if platformID == "" {
 		return nil, modelErr(codePlatformIDMissing, connect.CodeInvalidArgument, "platform id is empty")
 	}
-	if _, found, err := st.GetPlatformFull(ctx, platformID); err != nil {
+	plat, found, err := st.GetPlatformFull(ctx, platformID)
+	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
-	} else if !found {
-		if _, ok := s.manifestForPlatform(platformID); !ok {
-			return nil, modelErr(codePlatformNotFound, connect.CodeNotFound,
-				fmt.Sprintf("no platform %s", platformID))
+	}
+	_, manifestFound := s.manifestForPlatform(platformID)
+	if !found && !manifestFound {
+		return nil, modelErr(codePlatformNotFound, connect.CodeNotFound,
+			fmt.Sprintf("no platform %s", platformID))
+	}
+	bases := map[string]string{}
+	for proto := range plat.Bases {
+		bases[strings.TrimSpace(proto)] = plat.Bases[proto]
+	}
+	// A plugin platform without bases (a manifest-only platform or a
+	// plugin row carrying none) addresses dialects by key: a written
+	// protocol naming a known dialect is honored instead of refused,
+	// while a platform with bases still requires the bases hit below.
+	var pluginDialects map[string]bool
+	if len(bases) == 0 && (plat.PluginID != "" || manifestFound) {
+		pluginDialects = map[string]bool{
+			"responses": true, "chat": true, "anthropic": true, "messages": true, "gemini": true,
 		}
 	}
 	seen := map[string]int{}
 	rows := make([]store.OverrideRow, 0, len(req.Msg.GetOverrides()))
 	for i, msg := range req.Msg.GetOverrides() {
-		cleaned, err := checkOverrideRow(i+1, overrideMessageToRow(msg), seen)
+		cleaned, err := checkOverrideRow(i+1, overrideMessageToRow(msg), seen, bases, pluginDialects)
 		if err != nil {
 			return nil, err
 		}

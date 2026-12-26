@@ -193,7 +193,7 @@ func TestE2EUsageAggregatePublishedSuccess(t *testing.T) {
 			AgentModel:       "alias",
 			Agent:            "pi",
 			SessionID:        "sess-usage-1",
-			Client:           "开放平台（OpenAI 兼容）",
+			Client:           "API 开放平台",
 			Ok:               true,
 			Status:           200,
 			PromptTokens:     13,
@@ -255,7 +255,8 @@ func TestE2EUsageAggregateFailureRecorded(t *testing.T) {
 	longBody := `{"error":"boom-` + strings.Repeat("A", 600) + `"}`
 	up := fakeupstream.StartWithHandler(t, func(req fakeupstream.CapturedRequest) *fakeupstream.Response {
 		calls++
-		if calls == 1 {
+		// the first client request burns all three attempts (first + 2 transient retries) on 500 before the upstream recovers
+		if calls <= 3 {
 			return &fakeupstream.Response{Status: 500, Body: longBody}
 		}
 		return &fakeupstream.Response{Status: 200, Body: usageChatBody("up-model-a", "recovered", 5, 3)}
@@ -322,7 +323,7 @@ func TestE2EUsageAggregateFailureRecorded(t *testing.T) {
 		newest := evs[0] // ORDER BY id DESC
 		want := usageEventFact{
 			UpstreamID: "plat-a", UpstreamModel: "up-model-a", AgentModel: "alias",
-			Agent: "Go-http-client", Client: "开放平台（OpenAI 兼容）", Ok: true, Status: 200, PromptTokens: 5, CompletionTokens: 3,
+			Agent: "Go-http-client", Client: "API 开放平台", Ok: true, Status: 200, PromptTokens: 5, CompletionTokens: 3,
 		}
 		if d := cmp.Diff(want, usageEventFactOf(newest)); d != "" {
 			t.Errorf("recovered usage_event row mismatch (-want +got):\n%s", d)
@@ -378,7 +379,7 @@ func TestE2EUsageAggregateUnavailableTarget(t *testing.T) {
 		}
 		want := usageEventFact{
 			UpstreamID: "coolplat", UpstreamModel: "up-cool", AgentModel: "cool-alias",
-			Agent: "Go-http-client", Client: "开放平台（OpenAI 兼容）", Ok: false, Status: 503, Error: "upstream account is cooling down",
+			Agent: "Go-http-client", Client: "API 开放平台", Ok: false, Status: 503, Error: "upstream account is cooling down",
 		}
 		if d := cmp.Diff(want, usageEventFactOf(evs[0])); d != "" {
 			t.Errorf("usage_event row mismatch (-want +got):\n%s", d)
@@ -438,7 +439,7 @@ func TestE2EUsageStreamTokensRecorded(t *testing.T) {
 		}
 		want := usageEventFact{
 			UpstreamID: "plat-a", UpstreamModel: "up-model-a", AgentModel: "alias",
-			Agent: "Go-http-client", Client: "开放平台（OpenAI 兼容）", Ok: true, Status: 200,
+			Agent: "Go-http-client", Client: "API 开放平台", Ok: true, Status: 200,
 			PromptTokens: 21, CompletionTokens: 9,
 		}
 		if d := cmp.Diff(want, usageEventFactOf(evs[0])); d != "" {
@@ -481,7 +482,7 @@ func TestE2ENonAggregatePlatformUsage(t *testing.T) {
 		}
 		want := usageEventFact{
 			UpstreamID: "plat-plain", UpstreamModel: "seed-model", AgentModel: "seed-model",
-			Agent: "Go-http-client", Client: "开放平台（OpenAI 兼容）", Ok: true, Status: 200, PromptTokens: 11, CompletionTokens: 4,
+			Agent: "Go-http-client", Client: "API 开放平台", Ok: true, Status: 200, PromptTokens: 11, CompletionTokens: 4,
 		}
 		if d := cmp.Diff(want, usageEventFactOf(evs[0])); d != "" {
 			t.Errorf("plain platform usage_event row mismatch (-want +got):\n%s", d)
@@ -541,7 +542,7 @@ func TestE2EExpiryFirstPinSelectsAccount(t *testing.T) {
 	seedGatewayStore(t, dataDir, func(ctx context.Context, st *store.Store) {
 		now := time.Now()
 		if err := st.InsertPlatform(ctx, store.PlatformRow{
-			ID: "pinplat", Label: "pinplat", BaseURL: up.URL(), Kind: "openai",
+			RouteAddress: "pinplat", Label: "pinplat", BaseURL: up.URL(), Kind: "openai",
 			Models: `{"items":["m"]}`, CreatedAt: now, UpdatedAt: now,
 		}); err != nil {
 			t.Fatalf("seed platform: %v", err)

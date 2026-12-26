@@ -65,7 +65,7 @@ export function resolvePluginTestCli() {
  * options:
  *   dir           plugin directory (required, resolved to an absolute path)
  *   config        JSON object injected into host.config.get
- *   store         JSON object { [accountId]: { [key]: value } } preloaded
+ *   store         namespaced preload { account: { [accountId]: { [key]: value } }, plugin: { [key]: value }, secrets: { [key]: value } }
  *   callTimeoutMs per-hook call timeout in milliseconds
  *   nowMs         initial injected clock value (epoch ms)
  */
@@ -303,55 +303,115 @@ export async function startPluginTest(options = {}) {
       if (opts && typeof opts === "object") {
         if (opts.accountId !== undefined) params.accountId = opts.accountId;
         if (opts.pluginId !== undefined) params.pluginId = opts.pluginId;
+        if (opts.platform !== undefined) params.platform = opts.platform;
       }
       return params;
     }
     return {
       plugin,
       pid: child.pid,
-      async call(hook, args, opts) {
+      async call(hook, input, opts) {
         if (typeof hook !== "string" || hook === "") {
-          throw new TypeError("call(hook, args?, opts?): hook must be a non-empty string");
+          throw new TypeError("call(hook, input?, opts?): hook must be a non-empty string");
         }
         const params = { hook };
-        if (args !== undefined) params.args = args;
+        if (input !== undefined) params.input = input;
         return request("call", putOpts(params, opts));
       },
-      async callMulti(hook, argsArray, opts) {
-        if (typeof hook !== "string" || hook === "") {
-          throw new TypeError("callMulti(hook, argsArray, opts?): hook must be a non-empty string");
+      async callHandle(ctx, call, opts) {
+        if (ctx === null || typeof ctx !== "object") {
+          throw new TypeError("callHandle(ctx, call, opts?): ctx must be an object");
         }
-        if (!Array.isArray(argsArray)) {
-          throw new TypeError("callMulti(hook, argsArray, opts?): argsArray must be an array");
+        if (call === null || typeof call !== "object") {
+          throw new TypeError("callHandle(ctx, call, opts?): call must be an object");
         }
-        const params = { hook, multiArgs: argsArray };
-        return request("call", putOpts(params, opts));
+        const params = {
+          modelId: call.modelId ?? call.body?.model ?? "",
+          dialect: call.dialect ?? "chat",
+          req: call.body ?? {},
+        };
+        const accountId = opts?.accountId ?? ctx?.account?.accountId ?? ctx?.account?.id;
+        if (accountId !== undefined) params.accountId = accountId;
+        const platform = opts?.platform ?? (ctx.platform && typeof ctx.platform === "object" ? ctx.platform : undefined);
+        if (platform !== undefined) params.platform = platform;
+        return request("callHandle", params);
       },
-      async callStream(req, body, opts) {
-        let bodyText = "";
-        if (typeof body === "string") bodyText = body;
-        else if (Buffer.isBuffer(body)) bodyText = body.toString("utf8");
-        else if (body !== undefined && body !== null) bodyText = String(body);
-        const params = { req, body: bodyText };
-        return request("callStream", putOpts(params, opts)).then((result) =>
-          Array.isArray(result && result.events) ? result.events : [],
-        );
-      },
-      async storeGet(key, accountId) {
+      async storeAccountGet(key, accountId) {
         if (typeof key !== "string" || key === "") {
-          throw new TypeError("storeGet(key, accountId?): key must be a non-empty string");
+          throw new TypeError("storeAccountGet(key, accountId?): key must be a non-empty string");
         }
-        return request("store.get", { accountId: accountId ?? "", key });
+        return request("store.account.get", { accountId: accountId ?? "", key });
       },
-      async storeSet(key, value, accountId) {
+      async storeAccountSet(key, value, accountId) {
         if (typeof key !== "string" || key === "") {
-          throw new TypeError("storeSet(key, value, accountId?): key must be a non-empty string");
+          throw new TypeError("storeAccountSet(key, value, accountId?): key must be a non-empty string");
         }
-        return request("store.set", {
+        return request("store.account.set", {
           accountId: accountId ?? "",
           key,
           value: value === undefined ? null : value,
         });
+      },
+      async storeAccountList(prefix, accountId) {
+        if (prefix !== undefined && typeof prefix !== "string") {
+          throw new TypeError("storeAccountList(prefix?, accountId?): prefix must be a string");
+        }
+        return request("store.account.list", { accountId: accountId ?? "", prefix: prefix ?? "" });
+      },
+      async storeAccountDelete(key, accountId) {
+        if (typeof key !== "string" || key === "") {
+          throw new TypeError("storeAccountDelete(key, accountId?): key must be a non-empty string");
+        }
+        return request("store.account.delete", { accountId: accountId ?? "", key });
+      },
+      async storePluginGet(key) {
+        if (typeof key !== "string" || key === "") {
+          throw new TypeError("storePluginGet(key): key must be a non-empty string");
+        }
+        return request("store.plugin.get", { key });
+      },
+      async storePluginSet(key, value) {
+        if (typeof key !== "string" || key === "") {
+          throw new TypeError("storePluginSet(key, value): key must be a non-empty string");
+        }
+        return request("store.plugin.set", {
+          key,
+          value: value === undefined ? null : value,
+        });
+      },
+      async storePluginList(prefix) {
+        if (prefix !== undefined && typeof prefix !== "string") {
+          throw new TypeError("storePluginList(prefix?): prefix must be a string");
+        }
+        return request("store.plugin.list", { prefix: prefix ?? "" });
+      },
+      async storePluginDelete(key) {
+        if (typeof key !== "string" || key === "") {
+          throw new TypeError("storePluginDelete(key): key must be a non-empty string");
+        }
+        return request("store.plugin.delete", { key });
+      },
+      async storeSecretsGet(key) {
+        if (typeof key !== "string" || key === "") {
+          throw new TypeError("storeSecretsGet(key): key must be a non-empty string");
+        }
+        return request("store.secrets.get", { key });
+      },
+      async storeSecretsSet(key, value, kind) {
+        if (typeof key !== "string" || key === "") {
+          throw new TypeError("storeSecretsSet(key, value, kind?): key must be a non-empty string");
+        }
+        return request("store.secrets.set", {
+          key,
+          kind: kind ?? "",
+          value: value === undefined ? null : value,
+        });
+      },
+      async storeSecretsDelete(key) {
+        if (typeof key !== "string" || key === "") {
+          throw new TypeError("storeSecretsDelete(key): key must be a non-empty string");
+        }
+        return request("store.secrets.delete", { key });
       },
       async configGet(key) {
         if (typeof key !== "string" || key === "") {

@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"agentfacade/internal/dialect"
-	"agentfacade/internal/ir"
 	"agentfacade/internal/pluginrt"
 )
 
@@ -88,34 +87,33 @@ type probeFakePluginHost struct {
 	calls  int
 }
 
-func (h *probeFakePluginHost) CallStream(context.Context, string, []byte, io.Reader, func(ir.Event) error) error {
-	return nil
-}
-
-func (h *probeFakePluginHost) CallForward(ctx context.Context, pluginID string, reqJSON []byte, sink func(ir.Event) error) (int, error) {
-	res, err := h.CallForwardResult(ctx, pluginID, reqJSON, sink)
-	if err != nil {
-		return 0, err
-	}
-	return res.Status, nil
-}
-
-func (h *probeFakePluginHost) CallForwardResult(context.Context, string, []byte, func(ir.Event) error) (pluginrt.ForwardResult, error) {
+func (h *probeFakePluginHost) CallHandle(_ context.Context, _ string, _ pluginrt.HandleCall) (*pluginrt.HandleResult, error) {
 	h.calls++
-	return h.result, h.err
+	if h.err != nil {
+		return nil, h.err
+	}
+	return &pluginrt.HandleResult{
+		Status:  h.result.Status,
+		Headers: map[string]string{},
+		Kind:    pluginrt.BodyEmpty,
+		Body:    io.NopCloser(strings.NewReader("")),
+		Forward: h.result,
+	}, nil
 }
 
 func (h *probeFakePluginHost) HasHook(pluginID, hook string) bool {
-	return pluginID == h.id && hook == "forward"
+	return pluginID == h.id && hook == "handle"
 }
 
 func (h *probeFakePluginHost) List() []pluginrt.Plugin {
 	return []pluginrt.Plugin{{
 		State: pluginrt.StateActive,
 		Manifest: pluginrt.Manifest{
-			ID:             h.id,
-			Kind:           "openai",
-			DefaultBaseURL: "http://plugin-manifest.example/v1",
+			ID: h.id,
+			Platforms: []pluginrt.PlatformEntry{{
+				Kind:           "openai",
+				DefaultBaseURL: "http://plugin-manifest.example/v1",
+			}},
 		},
 	}}
 }

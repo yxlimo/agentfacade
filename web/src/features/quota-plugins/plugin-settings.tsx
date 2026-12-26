@@ -1,8 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Cog } from 'lucide-react'
 import { ErrorState, LoadingState } from '@/components/async-state'
-import { Button } from '@/components/ui/button'
+import { EditButton } from '@/components/edit-button'
 import {
   Dialog,
   DialogContent,
@@ -13,6 +12,7 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { ConfigItemsTable } from '@/features/config/config-items'
 import { useSetPluginCheckinEnabled } from '@/features/open-platforms/api'
+import { WebSearchSourcesSection } from '@/features/quota-plugins/web-search-sources'
 import {
   PluginCapability,
   type ConfigItem,
@@ -52,21 +52,12 @@ export function PluginSettingsButton({
   const [open, setOpen] = useState(false)
   const setCheckin = useSetPluginCheckinEnabled()
   const hasCheckin = plugin.capabilities.includes(PluginCapability.BENEFITS)
-  const label = t('quotaPlugins.settingsAria', { label: plugin.label })
-
+  const isWebTools = plugin.id === 'web-tools'
   return (
     <>
-      <Button
-        size='icon-sm'
-        variant='ghost'
-        title={label}
-        aria-label={label}
-        onClick={() => setOpen(true)}
-      >
-        <Cog />
-      </Button>
+      <EditButton onClick={() => setOpen(true)} />
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
+        <DialogContent className='max-h-[85vh] overflow-y-auto'>
           <DialogHeader>
             <DialogTitle>
               {t('quotaPlugins.settingsTitle', { label: plugin.label })}
@@ -101,13 +92,14 @@ export function PluginSettingsButton({
               />
             </div>
           ) : null}
+          {isWebTools ? <WebSearchSourcesSection /> : null}
 
           {loading ? (
             <LoadingState label={t('quotaPlugins.settingsLoading')} />
           ) : error ? (
             <ErrorState error={error} onRetry={onRetry} />
           ) : items.length > 0 ? (
-            <div className='overflow-x-auto rounded-md border'>
+            <div className='max-h-[65vh] overflow-auto rounded-md border'>
               <ConfigItemsTable items={items} pendingRestart={pendingRestart} />
             </div>
           ) : null}

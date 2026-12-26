@@ -14,6 +14,7 @@ import (
 	"agentfacade/internal/admin"
 	"agentfacade/internal/dialect"
 	"agentfacade/internal/pipeline"
+	"agentfacade/internal/pluginrt"
 	"agentfacade/internal/store"
 )
 
@@ -41,7 +42,7 @@ func TestAggregateErrorClassification(t *testing.T) {
 
 	// Platform with an enabled account but no stored credential.
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "nocred", Label: "nocred", BaseURL: up.URL(), Kind: "openai",
+		RouteAddress: "nocred", Label: "nocred", BaseURL: up.URL(), Kind: "openai",
 		Models: `{"items":["m"]}`, CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatal(err)
@@ -58,7 +59,7 @@ func TestAggregateErrorClassification(t *testing.T) {
 
 	// Platform with all accounts turned off.
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "alloff", Label: "alloff", BaseURL: up.URL(), Kind: "openai",
+		RouteAddress: "alloff", Label: "alloff", BaseURL: up.URL(), Kind: "openai",
 		Models: `{"items":["m"]}`, CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatal(err)
@@ -125,7 +126,7 @@ func insertAggPlatformKind(t *testing.T, st *store.Store, id, base, kind, models
 	t.Helper()
 	now := time.Now()
 	if err := st.InsertPlatform(context.Background(), store.PlatformRow{
-		ID: id, Label: id, BaseURL: base, Kind: kind, Models: models, CreatedAt: now, UpdatedAt: now,
+		RouteAddress: id, Label: id, BaseURL: base, Kind: kind, Models: models, CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("insert platform %s: %v", id, err)
 	}
@@ -296,7 +297,12 @@ func TestAggregateRoutingErrorClassificationExpiredUnknownCredits(t *testing.T) 
 		ID: "expired-model", DisplayName: "expired-model", Enabled: true, Strategy: "single",
 		Targets: []store.AggregateTargetRow{{Group: "pexp", UpstreamModel: "m", Weight: 10, Enabled: true}},
 	})
-	gwExp := newAggregateGateway(t, stExp, up.URL())
+	gwExp := newAggregateGatewayWithHooks(t, stExp, up.URL(), inferWithFakePlugins{
+		manifests: []pluginrt.Manifest{{
+			ID:        "qoder",
+			Platforms: []pluginrt.PlatformEntry{{Kind: "qoder", InferWith: "session"}},
+		}},
+	})
 	status, _, body = doReq(t, http.MethodPost, gwExp.URL+"/v1/chat/completions",
 		`{"model":"expired-model","messages":[{"role":"user","content":"hi"}]}`, nil)
 	if status != http.StatusBadRequest || !strings.Contains(string(body), "expired credential") {
@@ -505,7 +511,7 @@ func TestAggregateCatalogFixes(t *testing.T) {
 	now := time.Now()
 	// Serving platform with traits incl. billing/modalities.
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "p1", Label: "p1", BaseURL: "http://127.0.0.1:1", Kind: "openai",
+		RouteAddress: "p1", Label: "p1", BaseURL: "http://127.0.0.1:1", Kind: "openai",
 		Models:    `{"items":["up-model"],"traits":{"up-model":{"contextWindow":128000,"maxOutputTokens":8192,"reasoning":true,"toolCall":true,"efforts":["low","high"],"modalitiesInput":["text","image"],"modalitiesOutput":["text"],"billing":{"mode":"token","inputPerMillion":1.5,"outputPerMillion":2.5}}},"fetchedAt":1700000000000}`,
 		CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
@@ -521,7 +527,7 @@ func TestAggregateCatalogFixes(t *testing.T) {
 	}
 	// Platform with no credential: not published.
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "p2", Label: "p2", BaseURL: "http://127.0.0.1:1", Kind: "openai",
+		RouteAddress: "p2", Label: "p2", BaseURL: "http://127.0.0.1:1", Kind: "openai",
 		Models: `{"items":["um"]}`, CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatal(err)

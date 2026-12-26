@@ -13,7 +13,10 @@ import {
   dropPlatform,
   ensurePlatform,
   expectSamePage,
+  expectActionColumnCentered,
   upstreamById,
+  platformExists,
+  publishedModel,
   listUpstreams,
   markPage,
   openPlatforms,
@@ -68,7 +71,10 @@ test('平台页：新库不自动建模拟客户端；按目录建出 qoder 后�
     const row = rowOf(screen, 'Qoder（全球区）');
     await expect(row).toBeVisible();
     await expect(row).toContainText('qoder');
+    // 新契约：插件目录由宿主经 catalogRefresh 填进内存缓存，建行不调 models 钩子；
+    // qoder 声明禁止手动刷新，且建行时未触发启动自动刷新，因此这里是 0 个模型。
     await expect(row).toContainText('0 个模型');
+    await expect(row.getByRole('button', { name: '刷新模型目录' })).toHaveCount(0);
     // 模拟客户端的地址与额度归代码，面板不摆这几格 —— 摆出来等于让人以为能填。
     await expect(row).not.toContainText('额度插件');
     await expect(row).not.toContainText('地址');
@@ -77,12 +83,12 @@ test('平台页：新库不自动建模拟客户端；按目录建出 qoder 后�
   }
 });
 
-test('新增平台弹窗：类型下拉只有三种方言；没有平台 id 输入；建完列表立刻多一行', async ({
+test('新增平台弹窗：类型是 API 开放平台 + 插件 kind；按协议填 base，单 base 自动默认协议，建完列表立刻多一行', async ({
   app,
   screen,
   browser,
 }) => {
-  await dropPlatform('e2e-dialog-example').catch(() => {});
+  await dropPlatform('e2e-dialog').catch(() => {});
   await app.open();
   await openPlatforms(screen, browser);
 
@@ -91,50 +97,61 @@ test('新增平台弹窗：类型下拉只有三种方言；没有平台 id 输�
     const dialog = screen.getByRole('dialog', { name: '新增平台' });
     await expect(dialog).toBeVisible();
     await expect(
-      dialog.getByText('先创建平台行；平台 id 由地址生成，用作请求路径的一部分。'),
+      dialog.getByText('先创建平台行；路由地址由上游地址生成，是请求时使用的地址。'),
     ).toBeVisible();
-    // 平台 id 不再是能填的格子（开放平台也由地址生成）。
-    await expect(dialog.getByLabel('平台 id')).toHaveCount(0);
+    // 路由地址在新增弹窗里不摆输入框（由上游地址生成，建成后在编辑弹窗里改）。
+    await expect(dialog.getByLabel('路由地址')).toHaveCount(0);
     await expect(dialog.getByLabel('额度插件')).toHaveCount(0);
-    await expect(dialog.getByLabel('地址')).toBeVisible();
+    // 地址这一格拆成两格协议 base（responses / messages），不再有单格「地址」。
+    await expect(dialog.getByLabel('地址')).toHaveCount(0);
+    const respBase = dialog.getByLabel('OpenAI 兼容地址（responses）');
+    const msgBase = dialog.getByLabel('Anthropic 兼容地址（messages）');
+    await expect(respBase).toBeVisible();
+    await expect(msgBase).toBeVisible();
 
-    // 类型下拉来自服务端 ListPlatformKinds：只有三种方言，没有厂商类型或模拟客户端预置。
+    // 类型下拉来自服务端 ListPlatformKinds：API 开放平台（kind=api）恒在，
+    // 插件平台 kind 来自启用插件的 manifest platforms[]；旧方言名不再是类型。
     await dialog.getByRole('combobox', { name: '类型' }).click();
-    for (const label of ['OpenAI 兼容', 'Anthropic 兼容', 'Responses 兼容']) {
-      await expect(screen.getByRole('option', { name: label })).toBeVisible();
+    await expect(screen.getByRole('option', { name: 'API 开放平台' })).toBeVisible();
+    for (const legacy of ['OpenAI 兼容', 'Anthropic 兼容', 'Responses 兼容']) {
+      await expect(screen.getByRole('option', { name: legacy, exact: true })).toHaveCount(0);
     }
-    await expect(screen.getByRole('option')).toHaveCount(3);
-    await expect(
-      screen.getByRole('option', { name: 'MiniMax Code' }),
-    ).toHaveCount(0);
-    await screen.getByRole('option', { name: 'Responses 兼容' }).click();
+    await screen.getByRole('option', { name: 'API 开放平台' }).click();
     await expect(dialog.getByRole('combobox', { name: '类型' })).toContainText(
-      'Responses 兼容',
+      'API 开放平台',
     );
 
     await dialog.getByLabel('名字').fill('E2E 探针站');
-    await dialog.getByLabel('地址').fill('https://e2e-dialog.example/v1');
+    await respBase.fill('https://e2e-dialog.example/v1');
+    // 只填一个 base：前端自动把它设为默认协议并明说，不要求用户再选。
+    await expect(dialog.getByText('只填了一个地址，自动设为默认协议：responses')).toBeVisible();
+    await expect(msgBase).toHaveValue('');
 
     // 记住「这一页没刷新过」：改完立刻生效的断言，不能靠刷新混过去。
     await markPage(browser);
     // 底部「加上」在 900px 视口外时走键盘提交（同回填用例）。
-    await dialog.getByLabel('地址').focus();
+    await respBase.focus();
     await submitDialogByKeyboard(browser, '加上');
     await expect(dialog).toBeHidden();
 
-    // 列表立刻多一行（没刷新、没重进页面），id 由地址生成。
+    // 列表立刻多一行（没刷新、没重进页面），id 由地址生成且去掉域名后缀：
+    // e2e-dialog.example 只留 e2e-dialog，不再是 e2e-dialog-example。
     const row = rowOf(screen, 'E2E 探针站');
     await expect(row).toBeVisible();
-    await expect(row).toContainText('e2e-dialog-example');
+    await expect(row).toContainText('e2e-dialog');
+    await expect(row).not.toContainText('e2e-dialog-example');
     await expectSamePage(browser);
 
-    // 库里真是选中的那一种，地址与名字也落下了。
-    const created = await upstreamById('e2e-dialog-example');
-    expect(created?.kind).toBe('responses');
+    // 库里真是新契约形状：kind=api、协议在 bases 里、默认协议落 responses，
+    // baseUrl 是默认协议的 base（服务端兼容口径）。只看列表画出来不算数。
+    const created = await upstreamById('e2e-dialog');
+    expect(created?.kind).toBe('api');
     expect(created?.label).toBe('E2E 探针站');
+    expect(created?.bases).toEqual({ responses: 'https://e2e-dialog.example/v1' });
+    expect(created?.defaultProtocol).toBe('responses');
     expect(created?.baseUrl).toBe('https://e2e-dialog.example/v1');
   } finally {
-    await dropPlatform('e2e-dialog-example').catch(() => {});
+    await dropPlatform('e2e-dialog').catch(() => {});
   }
 });
 
@@ -243,6 +260,8 @@ test('删开放平台：确认框说清会连账号凭据一起清掉，删完�
   // 文案要说清删的是「连名下账号与凭据一起」、且回不来。
   await expect(confirm.getByText('一并清除', { exact: false })).toBeVisible();
   await expect(confirm.getByText('不可恢复', { exact: false })).toBeVisible();
+  // 没有主路由模型引用时，不该凭空列一段引用清单。
+  await expect(confirm.getByText('以下主路由模型配置了该平台')).toHaveCount(0);
 
   await confirm.getByRole('button', { name: '删除' }).click();
   await expect(confirm).toBeHidden();
@@ -256,6 +275,295 @@ test('删开放平台：确认框说清会连账号凭据一起清掉，删完�
 });
 
 /**
+ * 删平台与引用它的主路由模型：弹框把模型列出来让人知道哪些路由会变成「平台已停用」，
+ * 但确认只发 DeletePlatform —— 主路由模型归用户自己处置，不跟着一起删。
+ */
+test('删开放平台：确认框列出引用它的主路由模型但不说一并删除，确认后只删平台、模型仍在', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  const platform = 'e2e-delete-ref';
+  const label = 'E2E 删引用站';
+  const modelId = 'e2e-delete-ref-model';
+  const displayName = 'E2E 引用模型';
+  await dropPlatform(platform).catch(() => {});
+  await adminRpc('DeletePublishedModel', { id: modelId }).catch(() => {});
+  await seedOpenPlatform(platform, label);
+  await addAccount(platform, '引用站探针');
+  await adminRpc('SavePublishedModel', {
+    model: {
+      id: modelId,
+      displayName,
+      enabled: true,
+      strategy: 'single',
+      targets: [
+        { groupName: platform, upstreamModel: 'fake-model-a', weight: 1, enabled: true },
+      ],
+    },
+  });
+
+  try {
+    await app.open();
+    await openPlatforms(screen, browser);
+    await expect(rowOf(screen, label)).toBeVisible();
+
+    // 记下页面发出的 admin RPC 方法名：确认按钮只该发 DeletePlatform，
+    // 不该夹着一条 DeletePublishedModel。
+    await browser.evaluate(`(() => {
+      const original = window.fetch.bind(window);
+      window.__deleteRpcs = [];
+      window.fetch = async (input, init) => {
+        const url = typeof input === 'string' ? input : String((input && input.url) || '');
+        const parts = new URL(url, location.origin).pathname.split('/');
+        const method = parts[parts.length - 1];
+        if (method) window.__deleteRpcs.push(method);
+        return original(input, init);
+      };
+    })()`);
+
+    await markPage(browser);
+    await rowOf(screen, label).getByRole('button', { name: '删除' }).click();
+    const confirm = screen.getByRole('alertdialog');
+    await expect(confirm).toBeVisible();
+    await expect(confirm.getByText('以下主路由模型配置了该平台')).toBeVisible();
+    await expect(confirm).toContainText(modelId);
+    await expect(confirm).toContainText(displayName);
+    await expect(confirm).not.toContainText('将一并删除');
+
+    await confirm.getByRole('button', { name: '删除' }).click();
+    await expect(confirm).toBeHidden();
+    await expect(rowOf(screen, label)).toHaveCount(0);
+    await expectSamePage(browser);
+
+    const rpcs = await browser.evaluate<string[]>('window.__deleteRpcs || []');
+    expect(rpcs).toContain('DeletePlatform');
+    expect(rpcs).not.toContain('DeletePublishedModel');
+
+    // 服务端那边也真是这个结果：平台没了，模型与指向它的目标都还在。
+    expect(await platformExists(platform)).toBe(false);
+    const survived = await publishedModel(modelId);
+    expect(survived).toBeDefined();
+    expect(survived?.targets.some((t) => t.groupName === platform)).toBe(true);
+  } finally {
+    await adminRpc('DeletePublishedModel', { id: modelId }).catch(() => {});
+    await dropPlatform(platform).catch(() => {});
+  }
+});
+/**
+ * 编辑改路由地址能保存（报障钉子）：编辑弹窗的「路由地址」是可改的格子、
+ * 下方提示「请求的地址，修改后旧地址失效。」。改名提交时 UpdatePlatform 的
+ * id 必须带旧 id（后端按它定位平台）、newId 才带新值；带成新值时服务端会
+ * 报「平台不存在」、弹窗不关、列表还是旧 id。断言以产品可见结果为准：
+ * 弹窗关闭且无错误、列表立刻显示新 id（不刷新）、服务端新 id 在旧 id 不在。
+ */
+test('编辑平台改路由地址能保存：新 id 立刻出现在列表与服务端，旧 id 查不到', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  const oldId = 'e2e-old-route';
+  const newId = 'e2e-renamed-route';
+  await dropPlatform(newId).catch(() => {});
+  await dropPlatform(oldId).catch(() => {});
+  await seedOpenPlatform(oldId, 'E2E 改路由站');
+  // 同上：先铺一个账号，平台行才在列表里可见。
+  await addAccount(oldId, '改路由探针');
+  await app.open();
+  await openPlatforms(screen, browser);
+
+  try {
+    const row = rowOf(screen, 'E2E 改路由站');
+    await expect(row).toBeVisible();
+    await expect(row).toContainText(oldId);
+
+    await markPage(browser);
+    await row.getByRole('button', { name: '编辑' }).click();
+    const dialog = screen.getByRole('dialog', { name: '改平台 E2E 改路由站' });
+    await expect(dialog).toBeVisible();
+    // 字段已从「平台 id」改名「路由地址」，提示也换了新说法。
+    await expect(dialog.getByLabel('路由地址')).toHaveValue(oldId);
+    await expect(dialog.getByLabel('平台 id')).toHaveCount(0);
+    await expect(dialog.getByText('请求的地址，修改后旧地址失效。')).toBeVisible();
+    // 路由地址共用字段：只有一行标签，且下方预览摆完整地址 {origin}/{route}/v1。
+    expect(await dialog.getByText('路由地址', { exact: true }).count()).toBe(1);
+    const platformOrigin = String(await browser.evaluate<string>('window.location.origin'));
+    await expect(dialog.getByText(`${platformOrigin}/${oldId}/v1`, { exact: true })).toBeVisible();
+
+    await dialog.getByLabel('路由地址').fill(newId);
+    // 预览跟着输入走：换成新路由后完整地址同步变成 {origin}/<newId>/v1。
+    await expect(dialog.getByText(`${platformOrigin}/${newId}/v1`, { exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: '保存' }).click();
+    await expect(dialog).toBeHidden();
+    // 保存失败时服务端那句「平台不存在」会弹出来——弹窗关了也不许它出现。
+    await expect(screen.getByText(/平台不存在/)).toHaveCount(0);
+
+    // 列表立刻显示新 id（没刷新），旧 id 不再出现在这一行。
+    await expect(row).toContainText(newId);
+    await expect(row).not.toContainText(oldId);
+    await expectSamePage(browser);
+
+    // 服务端那边：新 id 的平台行在（名字不变），旧 id 查不到。
+    const renamed = await upstreamById(newId);
+    expect(renamed?.label).toBe('E2E 改路由站');
+    expect(await upstreamById(oldId)).toBeUndefined();
+  } finally {
+    await dropPlatform(newId).catch(() => {});
+    await dropPlatform(oldId).catch(() => {});
+  }
+});
+
+/**
+ * 分表回归（platform.primary_id + 独立 mcp_server 表）：UI 新建 model 平台、
+ * UI 新建 MCP 服务器并给它加账号（provider.platform 指向 MCP 的 route_address）
+ * 后回平台列表——带账号的 MCP 行绝不能被 ListUpstreams 聚合成平台行露出来
+ * （修复前正是「带 MCP 账号时」才聚合进来，只有账号行触发，原 MCP 不入列表
+ * 用例因为没给 MCP 加账号而漏掉）；再在 UI 上改该 model 平台的路由地址，
+ * 保存成功且名下账号随 primary_id 一起迁到新 route_address（后端按主键定位
+ * 才不会拿新值当定位键报「平台不存在」），MCP 服务器与它的账号不受误伤。
+ */
+test('分表隔离：带账号的 MCP 不进平台列表，改平台路由地址不误伤 MCP 服务器', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  const modelRoute = 'e2e-split-model';
+  const modelLabel = 'E2E 分表模型站';
+  const newRoute = 'e2e-split-renamed';
+  const mcpId = 'e2e-split-mcp';
+  const mcpLabel = 'E2E 分表 MCP 站';
+  const mcpUrl = 'https://e2e-split-mcp.example.com/mcp';
+  const mcpAlias = '分表 MCP 探针';
+  const modelAlias = '分表模型探针';
+  const dropMcp = () => adminRpc('DeleteMcpServer', { id: mcpId }).catch(() => {});
+  const listAccounts = async () =>
+    (
+      await adminRpc<{
+        accounts?: Array<{ id?: string; platform?: string; alias?: string }>;
+      }>('ListAccounts')
+    ).accounts ?? [];
+  await dropPlatform(newRoute).catch(() => {});
+  await dropPlatform(modelRoute).catch(() => {});
+  await dropMcp();
+  await app.open();
+  await openPlatforms(screen, browser);
+
+  try {
+    // ① UI 新建 model 平台（名字 + 上游地址，路由地址由地址生成）。
+    await screen.getByRole('button', { name: '新增平台' }).click();
+    const addPlatform = screen.getByRole('dialog', { name: '新增平台' });
+    await expect(addPlatform).toBeVisible();
+    await addPlatform.getByLabel('名字').fill(modelLabel);
+    await addPlatform.getByLabel('OpenAI 兼容地址（responses）').fill('https://e2e-split-model.example/v1');
+    await addPlatform.getByLabel('OpenAI 兼容地址（responses）').focus();
+    await submitDialogByKeyboard(browser, '加上');
+    await expect(addPlatform).toBeHidden();
+    await expect(rowOf(screen, modelLabel)).toBeVisible();
+    await expect(rowOf(screen, modelLabel)).toContainText(modelRoute);
+    const modelAccountId = await addAccount(modelRoute, modelAlias);
+
+    // ② UI 新建 MCP 服务器，再给它加账号并写 key（provider 行指向 MCP route）。
+    await screen.getByRole('link', { name: 'MCP' }).click();
+    await expect(screen.getByRole('heading', { name: 'MCP 服务器' })).toBeVisible();
+    await screen.getByRole('button', { name: '新增 MCP 服务器' }).click();
+    const addMcp = screen.getByRole('dialog', { name: '新增 MCP 服务器' });
+    await expect(addMcp).toBeVisible();
+    await addMcp.getByLabel('路由地址').fill(mcpId);
+    await addMcp.getByLabel('名字').fill(mcpLabel);
+    await addMcp.getByLabel('地址').fill(mcpUrl);
+    const authSelect = addMcp.getByRole('combobox', { name: '认证方式' });
+    await authSelect.click();
+    await screen.getByRole('option', { name: 'API Key', exact: true }).click();
+    await expect(authSelect).toContainText('API Key');
+    await addMcp.getByRole('button', { name: '保存' }).click();
+    await expect(addMcp).toBeHidden();
+    await expect(rowOf(screen, mcpLabel)).toBeVisible();
+    const mcpAccountId = await addAccount(mcpId, mcpAlias);
+    await setAccountKey(mcpAccountId, ACCOUNT_KEY);
+    // provider 行真的挂在 MCP route_address 下（触发聚合的那一行存在）。
+    const accountsBefore = await listAccounts();
+    expect(accountsBefore.find((a) => a.id === mcpAccountId)?.platform).toBe(mcpId);
+    expect(accountsBefore.find((a) => a.id === modelAccountId)?.platform).toBe(modelRoute);
+
+    // ③ 平台列表：只有 model 平台，MCP 的名字/route/地址一概不出现（UI 与服务端两边）。
+    // 先整页刷新再断言：SPA 内跳转可能吃 React Query 缓存（那份是加 MCP 账号之前
+    // 的列表），刷新后列表只能来自服务端现算的 ListUpstreams。
+    await screen.getByRole('link', { name: '平台' }).click();
+    await expect(screen.getByRole('heading', { name: '平台' })).toBeVisible();
+    await browser.reload();
+    await expect(screen.getByRole('heading', { name: '平台' })).toBeVisible();
+    await expect(rowOf(screen, modelLabel)).toBeVisible();
+    await expect(screen.getByRole('row').filter({ hasText: mcpId })).toHaveCount(0);
+    await expect(screen.getByRole('row').filter({ hasText: mcpLabel })).toHaveCount(0);
+    await expect(screen.getByRole('row').filter({ hasText: mcpUrl })).toHaveCount(0);
+    const upstreamsBefore = await listUpstreams();
+    expect(upstreamsBefore.some((item) => item.id === mcpId)).toBe(false);
+    expect(upstreamsBefore.some((item) => item.label === mcpLabel)).toBe(false);
+    expect(upstreamsBefore.some((item) => item.id === modelRoute)).toBe(true);
+
+    // MCP 页上它还在（数据没丢，是平台列表不读 mcp_server 表）。
+    await screen.getByRole('link', { name: 'MCP' }).click();
+    await expect(screen.getByRole('heading', { name: 'MCP 服务器' })).toBeVisible();
+    await expect(rowOf(screen, mcpLabel)).toBeVisible();
+
+    // ④ UI 改 model 平台的路由地址：保存无「平台不存在」、列表即时换新值、
+    // 重开编辑弹窗显示新路由地址；名下账号迁到新 route（旧地址失效、新地址生效）。
+    await screen.getByRole('link', { name: '平台' }).click();
+    await expect(screen.getByRole('heading', { name: '平台' })).toBeVisible();
+    const modelRow = rowOf(screen, modelLabel);
+    await expect(modelRow).toBeVisible();
+    await markPage(browser);
+    await modelRow.getByRole('button', { name: '编辑' }).click();
+    const editDialog = screen.getByRole('dialog', { name: `改平台 ${modelLabel}` });
+    await expect(editDialog).toBeVisible();
+    await expect(editDialog.getByLabel('路由地址')).toHaveValue(modelRoute);
+    await editDialog.getByLabel('路由地址').fill(newRoute);
+    await editDialog.getByRole('button', { name: '保存' }).click();
+    await expect(editDialog).toBeHidden();
+    await expect(screen.getByText(/平台不存在/)).toHaveCount(0);
+    await expect(rowOf(screen, modelLabel)).toContainText(newRoute);
+    await expect(rowOf(screen, modelLabel)).not.toContainText(modelRoute);
+    await expectSamePage(browser);
+    await rowOf(screen, modelLabel).getByRole('button', { name: '编辑' }).click();
+    const reopened = screen.getByRole('dialog', { name: `改平台 ${modelLabel}` });
+    await expect(reopened).toBeVisible();
+    await expect(reopened.getByLabel('路由地址')).toHaveValue(newRoute);
+    await reopened.getByRole('button', { name: '取消' }).click();
+    await expect(reopened).toBeHidden();
+    // 服务端：新 route 在、旧 route 查不到，账号已随行迁到新 route。
+    expect((await upstreamById(newRoute))?.label).toBe(modelLabel);
+    expect(await upstreamById(modelRoute)).toBeUndefined();
+    const accountsAfter = await listAccounts();
+    expect(accountsAfter.find((a) => a.id === modelAccountId)?.platform).toBe(newRoute);
+    // 两表隔离：改平台路由没有误伤 MCP——它的账号还挂在自己的 route_address 下。
+    expect(accountsAfter.find((a) => a.id === mcpAccountId)?.platform).toBe(mcpId);
+    const upstreamsAfter = await listUpstreams();
+    expect(upstreamsAfter.some((item) => item.id === mcpId)).toBe(false);
+
+    // ⑤ MCP 页仍能看到该服务器与账号（改路由之后再验一遍，证明没被连带清掉）。
+    await screen.getByRole('link', { name: 'MCP' }).click();
+    await expect(screen.getByRole('heading', { name: 'MCP 服务器' })).toBeVisible();
+    const mcpRow = rowOf(screen, mcpLabel);
+    await expect(mcpRow).toBeVisible();
+    await expect(mcpRow).toContainText(mcpId);
+    await expect(mcpRow).toContainText(mcpUrl);
+    await browser.reload();
+    await expect(screen.getByRole('heading', { name: 'MCP 服务器' })).toBeVisible();
+    await expect(rowOf(screen, mcpLabel).getByRole('cell').nth(3)).toContainText('就绪');
+    await rowOf(screen, mcpLabel).getByRole('button', { name: /^账号/ }).click();
+    const accountsDialog = screen.getByRole('dialog', { name: 'MCP 账号' });
+    await expect(accountsDialog).toBeVisible();
+    await expect(accountsDialog.getByText(mcpAlias)).toBeVisible();
+    await browser.keyboard.press('Escape');
+    await expect(accountsDialog).toBeHidden();
+  } finally {
+    await dropPlatform(newRoute).catch(() => {});
+    await dropPlatform(modelRoute).catch(() => {});
+    await dropMcp();
+  }
+});
+
+/**
  * 新建平台闭环（BUG 回填钉子）：UI 路径新建带名字（label）+ 两条注入头，
  * 关窗后整页刷新、重开编辑，名字框与两条头行必须都在。
  * 根因曾在 Go 侧 ListUpstreams 组装漏 Label/Headers（2eec493 修）：那时
@@ -263,7 +571,7 @@ test('删开放平台：确认框说清会连账号凭据一起清掉，删完�
  * 还在内存里，断言会假绿；刷新后弹窗的值只能来自服务端 ListUpstreams。
  */
 test('新建平台重开编辑：名字与两条注入头都回填（刷新后从服务端读回）', async ({ app, screen, browser }) => {
-  await dropPlatform('e2e-reopen-example').catch(() => {});
+  await dropPlatform('e2e-reopen').catch(() => {});
   await app.open();
   await openPlatforms(screen, browser);
 
@@ -272,7 +580,7 @@ test('新建平台重开编辑：名字与两条注入头都回填（刷新后�
     const add = screen.getByRole('dialog', { name: '新增平台' });
     await expect(add).toBeVisible();
     await add.getByLabel('名字').fill('E2E 重开站');
-    await add.getByLabel('地址').fill('https://e2e-reopen.example/v1');
+    await add.getByLabel('OpenAI 兼容地址（responses）').fill('https://e2e-reopen.example/v1');
     await add.getByRole('button', { name: '增加' }).click();
     await add.getByLabel('头名 1').fill('x-e2e-one');
     await add.getByLabel('头值 1').fill('{session-id}');
@@ -292,12 +600,14 @@ test('新建平台重开编辑：名字与两条注入头都回填（刷新后�
     await expect(screen.getByRole('heading', { name: '平台' })).toBeVisible();
     const row = rowOf(screen, 'E2E 重开站');
     await expect(row).toBeVisible();
-    await expect(row).toContainText('e2e-reopen-example');
+    await expect(row).toContainText('e2e-reopen');
+    await expect(row).not.toContainText('e2e-reopen-example');
 
     await row.getByRole('button', { name: '编辑' }).click();
     const dialog = screen.getByRole('dialog', { name: '改平台 E2E 重开站' });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByLabel('名字')).toHaveValue('E2E 重开站');
+    await expect(dialog.getByLabel('路由地址')).toHaveValue('e2e-reopen');
     await expect(dialog.getByLabel('头名 1')).toHaveValue('x-e2e-one');
     await expect(dialog.getByLabel('头值 1')).toHaveValue('{session-id}');
     await expect(dialog.getByLabel('头名 2')).toHaveValue('x-e2e-two');
@@ -306,14 +616,17 @@ test('新建平台重开编辑：名字与两条注入头都回填（刷新后�
     await expect(dialog).toBeHidden();
 
     // 服务端那一份也是这两条头、这个自动生成的 id。
-    const saved = await upstreamById('e2e-reopen-example');
+    const saved = await upstreamById('e2e-reopen');
     expect(saved?.label).toBe('E2E 重开站');
+    expect(saved?.kind).toBe('api');
+    expect(saved?.bases).toEqual({ responses: 'https://e2e-reopen.example/v1' });
+    expect(saved?.defaultProtocol).toBe('responses');
     expect(saved?.headers).toEqual([
       { name: 'x-e2e-one', value: '{session-id}' },
       { name: 'x-e2e-two', value: 'second-value' },
     ]);
   } finally {
-    await dropPlatform('e2e-reopen-example').catch(() => {});
+    await dropPlatform('e2e-reopen').catch(() => {});
   }
 });
 
@@ -322,7 +635,7 @@ test('新建平台重开编辑：名字与两条注入头都回填（刷新后�
  * 编辑清掉再保存、重开为空。
  */
 test('模型接口 URL：填了重开在、不填重开为空、清掉重开为空', async ({ app, screen, browser }) => {
-  await dropPlatform('e2e-models-url-example').catch(() => {});
+  await dropPlatform('e2e-models-url').catch(() => {});
   await app.open();
   await openPlatforms(screen, browser);
 
@@ -332,7 +645,7 @@ test('模型接口 URL：填了重开在、不填重开为空、清掉重开为�
     const add = screen.getByRole('dialog', { name: '新增平台' });
     await expect(add).toBeVisible();
     await add.getByLabel('名字').fill('E2E 模型接口站');
-    await add.getByLabel('地址').fill('https://e2e-models-url.example/v1');
+    await add.getByLabel('OpenAI 兼容地址（responses）').fill('https://e2e-models-url.example/v1');
     await add.getByLabel('模型接口 URL').fill('https://e2e-models-url.example/custom-models');
     await add.getByLabel('模型接口 URL').focus();
     await submitDialogByKeyboard(browser, '加上');
@@ -342,7 +655,8 @@ test('模型接口 URL：填了重开在、不填重开为空、清掉重开为�
     await expect(screen.getByRole('heading', { name: '平台' })).toBeVisible();
     let row = rowOf(screen, 'E2E 模型接口站');
     await expect(row).toBeVisible();
-    await expect(row).toContainText('e2e-models-url-example');
+    await expect(row).toContainText('e2e-models-url');
+    await expect(row).not.toContainText('e2e-models-url-example');
     await row.getByRole('button', { name: '编辑' }).click();
     let dialog = screen.getByRole('dialog');
     await expect(dialog).toBeVisible();
@@ -365,7 +679,7 @@ test('模型接口 URL：填了重开在、不填重开为空、清掉重开为�
     await expect(dialog.getByLabel('模型接口 URL')).toHaveValue('');
     await dialog.getByRole('button', { name: '取消' }).click();
     await expect(dialog).toBeHidden();
-    await dropPlatform('e2e-models-url-example').catch(() => {});
+    await dropPlatform('e2e-models-url').catch(() => {});
     await browser.reload();
     await expect(screen.getByRole('heading', { name: '平台' })).toBeVisible();
     await expect(rowOf(screen, 'E2E 模型接口站')).toHaveCount(0);
@@ -375,7 +689,7 @@ test('模型接口 URL：填了重开在、不填重开为空、清掉重开为�
     const addEmpty = screen.getByRole('dialog', { name: '新增平台' });
     await expect(addEmpty).toBeVisible();
     await addEmpty.getByLabel('名字').fill('E2E 模型接口站');
-    await addEmpty.getByLabel('地址').fill('https://e2e-models-url.example/v1');
+    await addEmpty.getByLabel('OpenAI 兼容地址（responses）').fill('https://e2e-models-url.example/v1');
     await addEmpty.getByLabel('模型接口 URL').focus();
     await submitDialogByKeyboard(browser, '加上');
     await expect(addEmpty).toBeHidden();
@@ -384,7 +698,8 @@ test('模型接口 URL：填了重开在、不填重开为空、清掉重开为�
     await expect(screen.getByRole('heading', { name: '平台' })).toBeVisible();
     row = rowOf(screen, 'E2E 模型接口站');
     await expect(row).toBeVisible();
-    await expect(row).toContainText('e2e-models-url-example');
+    await expect(row).toContainText('e2e-models-url');
+    await expect(row).not.toContainText('e2e-models-url-example');
     await row.getByRole('button', { name: '编辑' }).click();
     dialog = screen.getByRole('dialog');
     await expect(dialog).toBeVisible();
@@ -392,7 +707,7 @@ test('模型接口 URL：填了重开在、不填重开为空、清掉重开为�
     await dialog.getByRole('button', { name: '取消' }).click();
     await expect(dialog).toBeHidden();
   } finally {
-    await dropPlatform('e2e-models-url-example').catch(() => {});
+    await dropPlatform('e2e-models-url').catch(() => {});
   }
 });
 
@@ -452,12 +767,13 @@ test('刷新模型目录后 facts 行更新：模型数与更新时间都来自�
 
     // 点「刷新模型目录」（UI 操作，不是直调 RPC）。
     await row.getByRole('button', { name: '刷新模型目录' }).click();
-    // 成功那句由面板按拉回来的条数说（upstreams.refreshedModels）。
-    await expect(row).toContainText('刷新：已刷新，2 个模型');
+    // 成功不另说一句：目录与更新时间本身就是回执，刚拉完显示「刚才」。
+    await expect(row).not.toContainText('刷新：');
+    await expect(row).not.toContainText('已刷新');
     // facts 行：目录与时刻都更新（i18n openPlatforms.modelsCount / modelsUpdatedAt）。
     await expect(row.getByText('2 个模型', { exact: true })).toBeVisible();
+    await expect(row).toContainText('更新时间：刚才');
     await expect(row).not.toContainText('更新时间：—');
-    // 假上游真的收到了一次 GET /v1/models：刷新不是面板自己编的数。
     const calls = upstream.hits.filter((hit) => hit.path === '/v1/models');
     expect(calls).toHaveLength(1);
   } finally {
@@ -468,10 +784,10 @@ test('刷新模型目录后 facts 行更新：模型数与更新时间都来自�
 
 /**
  * 报障钉子（插件不认领）：启用额度插件后，平台行要挂上它——额度不看方言，
- * kind=responses 的平台只要地址对上插件声明的地址就认领。认领结果（额度面
+ * api 平台（bases.responses、默认协议 responses）只要地址对上插件声明的地址就认领。认领结果（额度面
  * 出现在行上）与插件列表页挂上的平台都断言。
  */
-test('启用插件后平台认领：kind=responses 的平台在额度页与插件页都生效', async ({
+test('启用插件后平台认领：api 平台（responses 默认协议）在额度页与插件页都生效', async ({
   app,
   screen,
   browser,
@@ -483,8 +799,9 @@ test('启用插件后平台认领：kind=responses 的平台在额度页与插�
     await seedPlatform({
       id: platform,
       label: 'E2E responses 站',
-      kind: 'responses',
-      baseUrl: QINIU_BASE_URL,
+      kind: 'api',
+      bases: { responses: QINIU_BASE_URL },
+      defaultProtocol: 'responses',
     });
     const account = await addAccount(platform, 'responses 探针');
     await adminRpc('SetProviderKeys', {
@@ -509,7 +826,7 @@ test('启用插件后平台认领：kind=responses 的平台在额度页与插�
     // 插件列表页：这家插件匹配到的平台里有它且带账号 → 行上标「已生效」。
     await screen.getByRole('link', { name: '插件列表' }).click();
     await expect(screen.getByRole('heading', { name: '插件列表' })).toBeVisible();
-    await expect(screen.getByRole('listitem', { name: '插件 七牛云' })).toContainText(
+    await expect(screen.getByRole('listitem', { name: '插件 七牛云资源包' })).toContainText(
       '已生效',
     );
   } finally {
@@ -519,10 +836,11 @@ test('启用插件后平台认领：kind=responses 的平台在额度页与插�
 });
 
 /**
- * 报障钉子（报错不可见）：刷新失败时，平台行下面要看得见错误行——含状态码
- * 与请求 URL（服务端给的话，面板原样显示在行内，不弹 toast 说一遍）。
+/**
+ * 报障钉子（失败可见）：刷新失败时弹出错误提示——含状态码、请求 URL
+ * （服务端给的话），平台行内不再另挂一行。
  */
-test('刷新失败：错误行可见，含状态码 401 与请求 URL', async ({ app, screen, browser }) => {
+test('刷新失败：弹框报错，含状态码 401 与请求 URL', async ({ app, screen, browser }) => {
   const upstream = await startEphemeralUpstream(catalogAnswer({ status: 401 }));
   const platform = 'e2e-refresh-error';
   try {
@@ -541,12 +859,13 @@ test('刷新失败：错误行可见，含状态码 401 与请求 URL', async ({
     await expect(row).toBeVisible();
 
     await row.getByRole('button', { name: '刷新模型目录' }).click();
-    // 错误行可见：服务端给的那句（无法获取模型目录（URL）：… HTTP 401）原样显示在行内。
-    await expect(row.getByText(/刷新：无法获取模型目录/)).toBeVisible();
-    await expect(row.getByText(/401/)).toBeVisible();
-    await expect(row).toContainText('401');
-    // 请求 URL 也在错误行里：排查时对着日志认的就是这一条。
-    await expect(row).toContainText(upstream.base);
+    // 错误提示可见：服务端给的那句（无法获取模型目录（URL）：… HTTP 401）原样弹出。
+    await expect(screen.getByText(/无法获取模型目录/)).toBeVisible();
+    await expect(screen.getByText(/401/)).toBeVisible();
+    const alertText = await browser.evaluate<string>('document.body.innerText');
+    expect(alertText).toContain(upstream.base);
+    await expect(row).not.toContainText('刷新：');
+    await expect(row).not.toContainText('401');
   } finally {
     await upstream.close();
     await dropPlatform(platform).catch(() => {});
@@ -597,5 +916,35 @@ test('手动刷新只更新平台目录：未发布的平台模型不出现在�
   } finally {
     await upstream.close();
     await dropPlatform(platform).catch(() => {});
+  }
+});
+
+/**
+ * 操作列居中回归（sticky 列）：修复前平台表操作列整体靠右。这条量表头与按钮组
+ * 在列内的中心偏移与容器计算样式，并同时钉住居中之后仍是 sticky right-0——
+ * 横向滚动时操作列不该跑走。列宽贴着按钮走（w-max）时几何本身分不出左右，
+ * 所以按钮那半还要看容器样式（flex 必须 justify-center），不许几何冒充。
+ */
+test('平台表 sticky 操作列居中：表头与操作按钮居中且仍 sticky', async ({
+  app,
+  screen,
+  browser,
+}) => {
+  await dropPlatform('e2e-actions-center').catch(() => {});
+  await seedOpenPlatform('e2e-actions-center', 'E2E 操作列站');
+  // 零账号行在列表里不可见（见本文件其他用例的注释），先铺账号再量这一行。
+  await addAccount('e2e-actions-center', '操作列探针');
+  try {
+    await app.open();
+    await openPlatforms(screen, browser);
+    const row = rowOf(screen, 'E2E 操作列站');
+    await expect(row).toBeVisible();
+    await expect(row.getByRole('button', { name: '编辑' })).toBeEnabled();
+    await expectActionColumnCentered(browser, {
+      rowText: 'E2E 操作列站',
+      expectSticky: true,
+    });
+  } finally {
+    await dropPlatform('e2e-actions-center').catch(() => {});
   }
 });

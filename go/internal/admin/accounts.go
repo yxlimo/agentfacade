@@ -70,6 +70,8 @@ type accountStore interface {
 	DeleteProviderCredentials(ctx context.Context, id string) (int, error)
 	DeleteCooldown(ctx context.Context, providerID string) error
 	DeleteCache(ctx context.Context, id string) (int, error)
+	ListCacheByPrefix(ctx context.Context, prefix string) ([]store.CacheRow, error)
+	DeletePluginStoreByAccount(ctx context.Context, id string) (int64, error)
 	GetSecret(ctx context.Context, id string) (store.SecretRow, bool, error)
 	ListSecrets(ctx context.Context, prefix string) ([]store.SecretRow, error)
 	UpsertSecret(ctx context.Context, id, kind, data string) error
@@ -147,6 +149,19 @@ func (s *service) AddAccount(
 		isOpen = found
 	}
 	if !isPlugin && !isOpen {
+		// MCP accounts hang off an mcp_server route_address, not a model
+		// platform row: accept the server route as a valid platform text
+		if ml, ok := s.deps.Providers.(interface {
+			GetMcpServer(ctx context.Context, id string) (store.McpServerRow, bool, error)
+		}); ok {
+			_, found, err := ml.GetMcpServer(ctx, platform)
+			if err != nil {
+				return nil, connect.NewError(connect.CodeInternal, err)
+			}
+			isOpen = found
+		}
+	}
+	if !isPlugin && !isOpen {
 		known, err := s.knownPlatformIDs(ctx, st)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err)
@@ -210,6 +225,17 @@ func (s *service) knownPlatformIDs(ctx context.Context, st accountStore) ([]stri
 	}
 	for _, id := range openIDs {
 		add(id)
+	}
+	if ml, ok := s.deps.Providers.(interface {
+		ListMcpServers(ctx context.Context) ([]store.McpServerRow, error)
+	}); ok {
+		servers, err := ml.ListMcpServers(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, srv := range servers {
+			add(srv.ID)
+		}
 	}
 	return ids, nil
 }
@@ -337,13 +363,14 @@ func (s *service) SetAccountEnabled(
 
 // forgetAccountRecords deletes everything an account carried except its
 // provider row (TS forgetAccountRecords, manage.ts:50-72): every secret
-// under the session:/key:/account: prefixes, the login cache rows carrying
-// the account id, the cooldown row, the account's derived quota cache row
-// (quota:<id>), and the account's rows in the in-memory health snapshot
-// (both the platform kind bucket and every plugin bucket — logout/delete is
-// a thorough delete, so derived state must not linger or bleed into a later
-// login). usage_event / request logs stay. Returns the number of secret
-// rows removed.
+// under the session:/key:/account: prefixes, the account-scoped plugin cache
+// rows (cache id prefix "<id>:"), the login cache rows carrying the account
+// id, the cooldown row, the account's derived quota cache row (quota:<id>),
+// every plugin_store row scoped to the account, and the account's rows in
+// the in-memory health snapshot (both the platform kind bucket and every
+// plugin bucket — logout/delete is a thorough delete, so derived state must
+// not linger or bleed into a later login). usage_event / request logs stay.
+// Returns the number of secret rows removed.
 func (s *service) forgetAccountRecords(ctx context.Context, st accountStore, id string) (int, error) {
 	// Login sessions live in cache rows (login:<loginId>) whose payload
 	// carries the account id, so they must be scanned here rather than
@@ -355,6 +382,27 @@ func (s *service) forgetAccountRecords(ctx context.Context, st accountStore, id 
 	removed, err := st.DeleteProviderCredentials(ctx, id)
 	if err != nil {
 		return removed, err
+	}
+	// Every plugin_store row scoped to this account goes with the
+	// credentials: plugin-level ('0') rows and other accounts' rows stay,
+	// because a plugin's shared state must outlive one account's logout
+	if _, err := st.DeletePluginStoreByAccount(ctx, id); err != nil {
+		return removed, err
+	}
+	// Legacy account-scoped cache rows (`<accountId>:<key>`) from the old
+	// shared cache space go too, so no retired plugin session can be
+	// resurrected from a stale cache copy. The trailing ':' keeps an
+	// account id that is a prefix of another (`acct-1` vs `acct-10`) from
+	// touching it, and platform-scoped cache rows (`catalog:*`, `quota:*`,
+	// `login:*`) never share that prefix
+	cacheRows, err := st.ListCacheByPrefix(ctx, id+":")
+	if err != nil {
+		return removed, err
+	}
+	for _, row := range cacheRows {
+		if _, err := st.DeleteCache(ctx, row.ID); err != nil {
+			return removed, err
+		}
 	}
 	// Credentials are gone, so the in-memory snapshot rows are already stale;
 	// drop them now even if a later delete fails so a half-deleted account
@@ -524,20 +572,6 @@ type credentialSlot struct {
 	Inference bool
 }
 
-// inferWithOf resolves which form carries inference for a kind, from the
-// plugin manifests the host scanned (Manifest.InferWith). Preset kinds
-// whose plugins are not scanned fall back to the TS registry words.
-func inferWithOf(kind string) string {
-	switch strings.ToLower(strings.TrimSpace(kind)) {
-	case "minimax", "qoder", "workbuddy", "zcode":
-		return "session"
-	case "sensenova", "intern-ai", "tokenrhythm", "qiniu", "xinghuo", "openai", "anthropic", "responses":
-		return "api_key"
-	default:
-		return ""
-	}
-}
-
 // slotKey is the secrets-row suffix for a positional key field (TS
 // providerSecretId(accountId, suffix)): "" is the session row.
 func sessionSecretID(accountID string) string {
@@ -567,16 +601,14 @@ type credentialView struct {
 	UpdatedAt  int64
 }
 
-// accountCredentials reads every declared slot of one account. Without a
-// plugin registry on this face, the slot list is the fixed part of each
-// kind's CredentialPlan:
+// accountCredentials reads every declared slot of one account. The inference
+// slot's form comes from the scanned plugin manifests through
+// inferWithForRow (the same resolver pipeline uses for routing reachability):
 //
-//   - session kinds (minimax/qoder/workbuddy/zcode): the session row,
-//     always listed (sessionSlot alwaysList).
-//   - openai/anthropic/responses and the key-shaped open platforms
-//     (qiniu/sensenova/intern-ai/tokenrhythm): the inference key row
-//     (:key) plus one row per quota-plugin field the host registered for
-//     the platform's base_url (always listed, form "cookie").
+//   - session form: the session row, always listed (sessionSlot alwaysList).
+//   - api_key form: the inference key row (:key) plus one row per
+//     quota-plugin field the host registered for the platform's base_url
+//     (always listed, form "cookie").
 //
 // A slot with no stored value is skipped, except always-listed slots
 // (session rows, quota-plugin fields), matching TS credentialsOf.
@@ -588,35 +620,46 @@ type credentialView struct {
 // write path this RPC face owns; per-kind readers land with the
 // credential-view order.
 func (s *service) accountCredentials(ctx context.Context, st accountStore, row store.ProviderRow) ([]credentialView, error) {
-	kind := s.kindOfMergedRow(row.Platform, row.Kind)
 	infer := s.inferWithForRow(row)
-	if infer == "" {
-		infer = inferWithOf(kind)
-	}
+	// An oauth-mode MCP server's accounts authenticate with the core
+	// OAuth session only: projecting the api_key inference slot there
+	// would tell the panel (and the agent account view) that a key can
+	// log this account in, which the proxy would never send
+	_, isMCPOAuth := mcpOAuthServerForPlatform(ctx, st, row.Platform)
 	var slots []credentialSlot
-	switch infer {
-	case "session":
+	if isMCPOAuth {
 		slots = []credentialSlot{{
 			ID: sessionSecretID(row.ID), Form: "session", Label: "登录会话", Inference: true,
 		}}
-		// Session kinds may also carry quota-plugin fields? TS says no:
-		// their plans are sessionOnlyPlan (one session slot). Keep it so.
-	case "api_key":
-		slots = []credentialSlot{{
-			ID: keySecretID(row.ID, "key"), Form: "api_key", Label: "推理 Key", Inference: true,
-		}}
+	} else {
+		switch infer {
+		case "session":
+			slots = []credentialSlot{{
+				ID: sessionSecretID(row.ID), Form: "session", Label: "登录会话", Inference: true,
+			}}
+			// Session kinds may also carry quota-plugin fields? TS says no:
+			// their plans are sessionOnlyPlan (one session slot). Keep it so.
+		case "api_key":
+			slots = []credentialSlot{{
+				ID: keySecretID(row.ID, "key"), Form: "api_key", Label: "推理 Key", Inference: true,
+			}}
+		}
 	}
-	if _, hasLogin := s.loginPluginIDForRow(row); hasLogin && infer != "session" {
+	if _, hasLogin := s.loginPluginIDForRow(row); hasLogin && infer != "session" && !isMCPOAuth {
 		slots = append(slots, credentialSlot{
 			ID: sessionSecretID(row.ID), Form: "session", Label: "登录会话",
 		})
 	}
 	// Quota-plugin fields for open platforms ride along after the
 	// inference key, in manifest order (openPlatformPlan.fieldSlots).
-	for _, f := range s.quotaFieldsOf(row) {
-		slots = append(slots, credentialSlot{
-			ID: keySecretID(row.ID, f.Name), Form: "cookie", Label: f.Label,
-		})
+	// Oauth-mode MCP accounts carry exactly the session slot, so the
+	// quota fields never join them
+	if !isMCPOAuth {
+		for _, f := range s.quotaFieldsOf(row) {
+			slots = append(slots, credentialSlot{
+				ID: keySecretID(row.ID, f.Name), Form: "cookie", Label: f.Label,
+			})
+		}
 	}
 	if len(slots) == 0 {
 		return nil, nil
@@ -656,7 +699,8 @@ func readSlot(ctx context.Context, st accountStore, row store.ProviderRow, slot 
 		v.Generation = int(firstInt64(data, "generation"))
 		v.ExpiresAt = firstInt64(data, "expiresAtMs")
 		v.LastOkAt = firstInt64(data, "refreshedAtMs", "obtainedAtMs", "loginAtMs")
-		if v.ExpiresAt > 0 && v.ExpiresAt <= time.Now().UnixMilli() {
+		// An expired access token is still usable when a refresh token remains, because the proxy can recover the session by refreshing and clears it only when refresh fails
+		if v.ExpiresAt > 0 && v.ExpiresAt <= time.Now().UnixMilli() && strings.TrimSpace(firstString(data, "refreshToken")) == "" {
 			v.Status = statusExpired
 		} else {
 			v.Status = statusUsable
@@ -730,7 +774,7 @@ func (s *service) accountDetail(acc *adminv1.Account, creds, inference []credent
 			return "没有推理用的凭据（只有额度 Cookie）"
 		}
 	}
-	if inferWithOf(s.kindOfAccount(acc)) == "session" {
+	if s.inferWithOfKind(s.kindOfAccount(acc)) == "session" {
 		return "还没登录"
 	}
 	return "还没配推理 Key"
@@ -759,7 +803,11 @@ type quotaFieldDecl struct {
 // yields no fields — the inference key stands alone, exactly as
 // openPlatformPlan does without a platform row.
 func (s *service) quotaFieldsOf(row store.ProviderRow) []quotaFieldDecl {
-	if s.deps.Plugins == nil || row.BaseURL == "" {
+	rowBase := row.BaseURL
+	if res, err := store.ResolvePlatformProtocol(row.PlatformRow(), ""); err == nil && res.BaseURL != "" {
+		rowBase = res.BaseURL
+	}
+	if s.deps.Plugins == nil || rowBase == "" {
 		return nil
 	}
 	for _, p := range s.deps.Plugins.List() {
@@ -768,7 +816,7 @@ func (s *service) quotaFieldsOf(row store.ProviderRow) []quotaFieldDecl {
 			continue
 		}
 		for _, base := range q.BaseURLs {
-			if !baseURLMatches(row.BaseURL, base) {
+			if !baseURLMatches(rowBase, base) {
 				continue
 			}
 			var out []quotaFieldDecl
@@ -783,17 +831,6 @@ func (s *service) quotaFieldsOf(row store.ProviderRow) []quotaFieldDecl {
 		}
 	}
 	return nil
-}
-
-// noKeyKinds are the kinds whose CredentialPlan takes no key at all
-// (sessionOnlyPlan; fields() == []). minimax is the one with a noKeyNote
-// (credentials.ts: "只改 key 那几格" + shared.ts sessionOnlyPlan) — its
-// rejection names the reason; the others report the generic fact.
-var noKeyKinds = map[string]bool{
-	"minimax":   true,
-	"qoder":     true,
-	"workbuddy": true,
-	"zcode":     true,
 }
 
 // SetProviderKeys writes one account's key slots by position (TS
@@ -835,18 +872,33 @@ func (s *service) SetProviderKeys(
 		// convention): resolve the kind through the loaded plugin manifest
 		// or the platform row itself.
 		if m, ok := s.manifestForPlatform(upstreamID); ok {
-			kind, platformID = strings.ToLower(strings.TrimSpace(m.Kind)), m.ID
-			infer = strings.ToLower(strings.TrimSpace(m.InferWith))
+			kind, platformID = m.FirstKind(), m.ID
+			infer = strings.ToLower(strings.TrimSpace(m.InferWithForKind(kind)))
 		} else if prow, ok2, err2 := st.GetPlatform(ctx, upstreamID); err2 != nil {
 			return nil, connect.NewError(connect.CodeInternal, err2)
 		} else if ok2 {
 			kind = strings.ToLower(strings.TrimSpace(prow.Kind))
-			platformID = prow.ID
+			platformID = prow.RouteAddress
+			row.Kind = kind
 			row.BaseURL = prow.BaseURL
+			row.PluginID = prow.PluginID
+			row.PluginIDs = prow.PluginIDs
+		} else if ml, ok3 := s.deps.Providers.(interface {
+			GetMcpServer(ctx context.Context, id string) (store.McpServerRow, bool, error)
+		}); ok3 {
+			// An MCP server route is not a model platform row: resolve the
+			// kind from the independent mcp_server table instead
+			if srv, found3, err3 := ml.GetMcpServer(ctx, upstreamID); err3 != nil {
+				return nil, connect.NewError(connect.CodeInternal, err3)
+			} else if found3 {
+				kind = "mcp"
+				platformID = srv.ID
+				row.BaseURL = srv.URL
+			}
 		}
 	}
 	if infer == "" {
-		infer = inferWithOf(kind)
+		infer = s.inferWithForRow(row)
 	}
 
 	// Dynamic-field kinds (open platforms: inference key + plugin
@@ -871,15 +923,8 @@ func (s *service) SetProviderKeys(
 		return connect.NewResponse(&adminv1.SetProviderKeysResponse{Count: int32(count)}), nil
 	}
 
-	if noKeyKinds[kind] || infer == "session" {
-		note := ""
-		if kind == "minimax" {
-			note = "it logs in, there is no key to write"
-		}
-		detail := fmt.Sprintf("account %s is %s: it has no api key to write", upstreamID, kind)
-		if note != "" {
-			detail = fmt.Sprintf("account %s is %s: %s", upstreamID, kind, note)
-		}
+	if infer == "session" {
+		detail := fmt.Sprintf("account %s is %s: it logs in, there is no key to write", upstreamID, kind)
 		return nil, adminErr(codeAccountTakesNoKey, connect.CodeFailedPrecondition, detail)
 	}
 	if !found {
@@ -942,11 +987,11 @@ func writeSecretValue(ctx context.Context, st accountStore, id, kind, field, val
 
 // ── TestCredential / RefreshCredential ────────────────────────────────────
 
-// pluginCaller is the pluginrt call face Test/Refresh forward to.
-// *pluginrt.Host satisfies it (CallForAccount binds host.store to the
-// account for the call).
+// pluginCaller is the pluginrt call face hooks forward to.
+// *pluginrt.Host satisfies it (CallHook binds host.store to the account
+// for the call and builds ctx host-side).
 type pluginCaller interface {
-	CallForAccount(ctx context.Context, pluginID, accountID, hook string, args any) (json.RawMessage, error)
+	CallHook(ctx context.Context, pluginID, accountID, hook string, input any) (json.RawMessage, error)
 }
 
 // credentialRef is a parsed credential id (TS parseCredentialId,
@@ -1039,7 +1084,7 @@ func (s *service) testCredential(ctx context.Context, id string) (bool, string) 
 		return res.Ok, scrubCredentialText(res.Message, target.values())
 	}
 	// No kind hook: open-platform shape (inference key / quota field).
-	if target.row.Kind != "" && inferWithOf(target.row.Kind) == "api_key" {
+	if s.inferWithForRow(target.row) == "api_key" {
 		return s.testOpenPlatformCredential(ctx, st, target, id)
 	}
 	return false, fmt.Sprintf("这个账号不支持测试凭据：%s", target.row.ID)
@@ -1144,7 +1189,7 @@ func (s *service) callPluginCredential(
 	}
 	found := false
 	for _, p := range s.deps.Plugins.List() {
-		if p.Manifest.Kind == pluginID || p.Manifest.ID == pluginID {
+		if _, isEntry := p.Manifest.PlatformEntryForKind(pluginID); isEntry || p.Manifest.ID == pluginID {
 			found = true
 			break
 		}
@@ -1152,14 +1197,10 @@ func (s *service) callPluginCredential(
 	if !found {
 		return pluginCredentialResult{}, false, nil
 	}
-	args := map[string]any{
-		"accountId": target.row.ID,
-		"id":        target.row.ID,
-		"platform":  target.row.Platform,
-		"kind":      target.row.Kind,
-		"form":      target.form,
+	input := map[string]any{
+		"form": target.form,
 	}
-	raw, err := caller.CallForAccount(ctx, pluginID, target.row.ID, "credential."+op, args)
+	raw, err := caller.CallHook(s.callCtxForRow(ctx, target.row), pluginID, target.row.ID, "credential."+op, input)
 	if err != nil {
 		return pluginCredentialResult{}, true, err
 	}
@@ -1285,12 +1326,7 @@ func (s *service) testQuotaCredential(
 	if pluginID == "" {
 		return false, "这个平台没有额度插件，这段凭据没有可以问的接口"
 	}
-	raw, err := caller.CallForAccount(ctx, pluginID, target.row.ID, "quotaProbe", map[string]any{
-		"accountId": target.row.ID,
-		"id":        target.row.ID,
-		"platform":  target.row.Platform,
-		"baseUrl":   strings.TrimSpace(target.row.BaseURL),
-	})
+	raw, err := caller.CallHook(s.callCtxForRow(ctx, target.row), pluginID, target.row.ID, "quotaProbe", map[string]any{})
 	if err != nil {
 		return false, scrubCredentialText(err.Error(), values)
 	}

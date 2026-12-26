@@ -22,6 +22,8 @@ import {
 import {
   Table,
   TableBody,
+  TableActionCell,
+  TableActionHead,
   TableCell,
   TableHead,
   TableHeader,
@@ -83,13 +85,6 @@ function hasValue(item: ConfigItem): boolean {
     return true
   }
   return Boolean(item.value) && item.value !== SECRET_MASK
-}
-
-/** 界面上只露前 4 后 4：完整 KEY 只在复制和写库时用。 */
-export function maskGatewayApiKey(key: string): string {
-  if (!key) return ''
-  if (key.length <= 8) return '•'.repeat(key.length)
-  return `${key.slice(0, 4)}${'•'.repeat(12)}${key.slice(-4)}`
 }
 
 /**
@@ -174,8 +169,11 @@ export function ConfigItemsTable({
   const gatewayKey = useGatewayApiKey(hasRequireApiKey)
   const setGatewayKey = useSetGatewayApiKey()
   const generateGatewayKey = useGenerateGatewayApiKey()
-  const apiKey = gatewayKey.data?.apiKey?.trim() ?? ''
-  const apiKeyConfigured = apiKey !== ''
+  // 服务端只存哈希：Get 只回 configured，api_key 恒空。完整 KEY 只在本次保存成功后
+  // 于本会话界面显示一次（justSavedApiKey），刷新即不再回显。
+  const [justSavedApiKey, setJustSavedApiKey] = useState('')
+  const apiKeyConfigured =
+    gatewayKey.data?.configured === true || justSavedApiKey !== ''
   const [apiDialogOpen, setApiDialogOpen] = useState(false)
   const [apiDraft, setApiDraft] = useState('')
   const [apiProblem, setApiProblem] = useState<string | null>(null)
@@ -206,6 +204,7 @@ export function ConfigItemsTable({
 
   const closeApiDialog = () => {
     setApiDialogOpen(false)
+    setApiDraft('')
     setApiProblem(null)
     setEnableAfterApiKey(false)
   }
@@ -228,9 +227,6 @@ export function ConfigItemsTable({
     try {
       await setGatewayKey.mutateAsync({ apiKey: value })
       const enable = enableAfterApiKey
-      setApiDialogOpen(false)
-      setApiProblem(null)
-      setEnableAfterApiKey(false)
       if (enable) {
         await setConfig.mutateAsync({
           key: 'REQUIRE_API_KEY',
@@ -238,6 +234,11 @@ export function ConfigItemsTable({
           clear: false,
         })
       }
+      setJustSavedApiKey(value)
+      setApiDraft('')
+      setApiDialogOpen(false)
+      setApiProblem(null)
+      setEnableAfterApiKey(false)
     } catch {
       // 错误 toast 已在 api 层报过；弹框留着，用户改完还能再存。
     } finally {
@@ -256,9 +257,9 @@ export function ConfigItemsTable({
   }
 
   const copyApiKey = async () => {
-    if (!apiKey) return
+    if (!justSavedApiKey) return
     try {
-      await navigator.clipboard.writeText(apiKey)
+      await navigator.clipboard.writeText(justSavedApiKey)
       toast.success(t('configPage.apiKeyCopied'))
     } catch {
       toast.error(t('configPage.apiKeyCopyFailed'))
@@ -300,11 +301,9 @@ export function ConfigItemsTable({
         </TableCell>
         <TableCell>
           {gatewayKey.isSuccess ? (
-            apiKeyConfigured ? (
+            justSavedApiKey ? (
               <div className='flex items-center gap-2'>
-                <span className='font-mono text-xs'>
-                  {maskGatewayApiKey(apiKey)}
-                </span>
+                <span className='font-mono text-xs break-all'>{justSavedApiKey}</span>
                 <Button
                   variant='ghost'
                   size='sm'
@@ -315,6 +314,8 @@ export function ConfigItemsTable({
                   <Copy />
                 </Button>
               </div>
+            ) : apiKeyConfigured ? (
+              <span className='text-xs'>—</span>
             ) : (
               <span className='text-xs'>{t('configPage.notSet')}</span>
             )
@@ -337,7 +338,7 @@ export function ConfigItemsTable({
             <Badge variant='outline'>{t('configPage.unknown')}</Badge>
           )}
         </TableCell>
-        <TableCell className='text-right'>
+        <TableActionCell>
           <Button
             variant='outline'
             size='sm'
@@ -349,7 +350,7 @@ export function ConfigItemsTable({
                 : 'configPage.apiKeyFill'
             )}
           </Button>
-        </TableCell>
+        </TableActionCell>
       </TableRow>
     )
   }
@@ -423,7 +424,7 @@ export function ConfigItemsTable({
             : t('configPage.unknown')}
         </Badge>
       </TableCell>
-      <TableCell className='text-right'>
+      <TableActionCell>
         {item.key === 'REQUIRE_API_KEY' ? (
           <Switch
             checked={item.value === 'true'}
@@ -432,7 +433,7 @@ export function ConfigItemsTable({
             onCheckedChange={onRequireApiKeyChange}
           />
         ) : (
-          <div className='flex justify-end gap-2'>
+          <div className='flex justify-center gap-2'>
             <Button
               variant='outline'
               size='sm'
@@ -470,7 +471,7 @@ export function ConfigItemsTable({
             ) : null}
           </div>
         )}
-      </TableCell>
+      </TableActionCell>
       </TableRow>
       {item.key === 'REQUIRE_API_KEY' ? renderApiKeyRow(item) : null}
     </Fragment>
@@ -484,9 +485,9 @@ export function ConfigItemsTable({
             <TableHead>{t('configPage.setting')}</TableHead>
             <TableHead>{t('configPage.currentValue')}</TableHead>
             <TableHead>{t('configPage.source')}</TableHead>
-            <TableHead className='text-right'>
+            <TableActionHead>
               {t('configPage.actions')}
-            </TableHead>
+            </TableActionHead>
           </TableRow>
         </TableHeader>
         <TableBody>{items.map((item) => renderItemRow(item))}</TableBody>

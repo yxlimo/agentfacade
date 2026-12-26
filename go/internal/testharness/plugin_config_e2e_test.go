@@ -13,7 +13,6 @@ package testharness_test
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -45,7 +44,7 @@ func writeSynthPlugin(t *testing.T, root, id, src string) {
 
 // pluginCfgSeedSession writes a plugin session both to the secrets table (routing
 // availability reads session:provider:<acct>) and to the account-scoped cache
-// slot the plugin host.store reads (host.store.get("session:provider:<acct>")
+// slot the plugin host.store reads (host.store.secrets.get("session:provider:<acct>")
 // maps to cache row "<acct>:session:provider:<acct>").
 func pluginCfgSeedSession(t *testing.T, ctx context.Context, st *store.Store, accountID, sessionJSON string) {
 	t.Helper()
@@ -60,7 +59,7 @@ func pluginCfgSeedSession(t *testing.T, ctx context.Context, st *store.Store, ac
 
 func pluginCfgSeedActivePlugin(t *testing.T, ctx context.Context, st *store.Store, id, kind string) {
 	t.Helper()
-	manifest := fmt.Sprintf(`{"id":%q,"kind":%q}`, id, kind)
+	manifest := fmt.Sprintf(`{"id":%q,"kind":%q,"configFields":[{"key":"SYNTH_API_BASE","label":"API Base","type":"string"}]}`, id, kind)
 	if err := st.UpsertPluginRow(ctx, store.PluginRow{
 		ID: id, Source: "dir:" + id, State: "active",
 		Manifest: manifest, UpdatedAt: time.Now(),
@@ -87,26 +86,30 @@ func pluginCfgUsageEvent(t *testing.T, dataDir string) store.UsageEventRow {
 	return out
 }
 
-const pluginCfgForwardJS = `export const manifest = { id: "synthcfg", api: "^1", kind: "anthropic", label: "Synth Cfg", login: "key" };
-export async function forward(req, emit) {
+const pluginCfgForwardJS = `export const manifest = { id: "synthcfg", api: "^1", kind: "anthropic", label: "Synth Cfg", login: "key", configFields: [{ key: "SYNTH_API_BASE", label: "API Base", type: "string" }] };
+export async function handle(ctx, call) {
   const base = await host.config.get("SYNTH_API_BASE");
   if (!base) throw new Error("missing SYNTH_API_BASE");
-  const accountId = String(req?.accountId ?? req?.accountRef ?? "");
-  const session = await host.store.get("session:provider:" + accountId);
+  const accountId = String(ctx?.account?.id ?? "");
+  const session = await host.store.secrets.get("session:provider:" + accountId);
   const token = session?.token ?? session?.accessToken ?? "";
-  const res = await host.http.fetch(base + "/synth/forward", {
+  const res = await fetch(base + "/synth/forward", {
     method: "POST",
     headers: { "content-type": "application/json", "authorization": "Bearer " + token },
-    body: JSON.stringify({ model: req?.model ?? "", messages: req?.messages ?? [] }),
+    body: JSON.stringify({ model: call?.modelId ?? "", messages: call?.body?.messages ?? [] }),
   });
   if (res.status !== 200) {
-    emit({ Kind: 12, Text: "upstream failed", Code: "api_error", Status: res.status });
-    return { status: res.status };
+    return Response.json({ type: "error", error: { type: "api_error", message: "upstream failed" } }, { status: res.status });
   }
-  emit({ Kind: 1, Text: "cfg-ok" });
-  emit({ Kind: 11, Usage: { Input: 10, Output: 5, CacheRead: 5, CacheWrite: 2 } });
-  emit({ Kind: 10, Stop: "stop" });
-  return { status: 200 };
+  return Response.json({
+    id: "msg_synth",
+    type: "message",
+    role: "assistant",
+    model: call?.modelId ?? "",
+    content: [{ type: "text", text: "cfg-ok" }],
+    stop_reason: "end_turn",
+    usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 5, cache_creation_input_tokens: 2 },
+  }, { status: 200 });
 }
 `
 
@@ -134,10 +137,12 @@ func TestE2EPluginConfigForwardCachedUsage(t *testing.T) {
 	}}, func(ctx context.Context, st *store.Store) {
 		pluginCfgSeedActivePlugin(t, ctx, st, "synthcfg", "anthropic")
 		pluginCfgSeedSession(t, ctx, st, "synthcfg-acct", session)
+		if err := st.SetConfigValue(ctx, "SYNTH_API_BASE", up.URL()); err != nil {
+			t.Fatalf("seed SYNTH_API_BASE config: %v", err)
+		}
 	})
 	gw := e2eGateway(t, dataDir, map[string]string{
 		"FACADE_PLUGINS_DIR": root,
-		"SYNTH_API_BASE":     up.URL(),
 	})
 	defer gw.Stop()
 
@@ -168,14 +173,14 @@ func TestE2EPluginConfigForwardCachedUsage(t *testing.T) {
 	if ev.PromptTokens != 17 || ev.CompletionTokens != 5 || !ev.Ok {
 		t.Fatalf("usage_event = %+v, want prompt_tokens=17 completion=5 ok=true", ev)
 	}
-	if ev.Client != "Anthropic 兼容" {
+	if ev.Client != "API 开放平台" {
 		t.Fatalf("usage_event client = %q, want Anthropic 兼容", ev.Client)
 	}
 }
 
-const pluginCfgBenefitsJS = `export const manifest = { id: "synthben", api: "^1", kind: "openai", label: "Synth Benefits" };
-export async function benefits(accountRef) {
-  const upstream = String(accountRef?.accountId ?? "");
+const pluginCfgBenefitsJS = `export const manifest = { id: "synthben", api: "^1", kind: "openai", label: "Synth Benefits", configFields: [{ key: "SYNTH_BENEFITS_BASE", label: "Benefits Base", type: "string" }] };
+export async function benefits(ctx) {
+  const upstream = String(ctx.account?.id ?? "");
   const base = await host.config.get("SYNTH_BENEFITS_BASE");
   if (!base) return { upstream, ok: false, credits: 0, report: ["missing SYNTH_BENEFITS_BASE"] };
   const res = await host.http.fetch(base + "/benefits/claim", { method: "POST" });
@@ -190,89 +195,3 @@ export async function benefits(accountRef) {
 // against a local fake (SYNTH_BENEFITS_BASE), claims today's check-in and
 // reports success on /health benefits.lastOutcome with a non-empty ISO
 // lastRunAt.
-func TestE2EBenefitsSuccessViaFakeUpstream(t *testing.T) {
-	up := fakeupstream.StartWithHandler(t, func(req fakeupstream.CapturedRequest) *fakeupstream.Response {
-		if req.Path == "/benefits/claim" {
-			return &fakeupstream.Response{Status: 200, Body: `{"credits":10}`}
-		}
-		return &fakeupstream.Response{Status: 404, Body: `{"error":"unexpected path"}`}
-	})
-	root := t.TempDir()
-	writeSynthPlugin(t, root, "synthben", pluginCfgBenefitsJS)
-	dataDir := t.TempDir()
-	e2eSeedPlatforms(t, dataDir, []e2ePlatform{{
-		id: "synthben", label: "Synth Benefits", kind: "openai", baseURL: up.URL(),
-		models: `{"items":["m"]}`,
-	}}, func(ctx context.Context, st *store.Store) {
-		pluginCfgSeedActivePlugin(t, ctx, st, "synthben", "openai")
-	})
-	gw := e2eGateway(t, dataDir, map[string]string{
-		"FACADE_PLUGINS_DIR":  root,
-		"PERIODIC_ENABLED":    "true",
-		"BENEFITS_DISABLED":   "false",
-		"SYNTH_BENEFITS_BASE": up.URL(),
-	})
-	defer gw.Stop()
-
-	deadline := time.Now().Add(10 * time.Second)
-	var lastBody []byte
-	var outcome map[string]any
-	for {
-		status, _, body := doJSON(t, http.MethodGet, gw.Base+"/health", nil, nil)
-		lastBody = body
-		if status == http.StatusOK {
-			m := decodeObj(t, body)
-			if b, ok := m["benefits"].(map[string]any); ok {
-				if list, ok := b["lastOutcome"].([]any); ok {
-					for _, raw := range list {
-						o, _ := raw.(map[string]any)
-						if o["upstream"] == "synthben-acct" && o["ok"] == true {
-							outcome = o
-							break
-						}
-					}
-				}
-			}
-		}
-		if outcome != nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("no successful synthben-acct benefit outcome in /health after 10s; last body: %s\n--- child log ---\n%s", lastBody, gw.Log())
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-
-	m := decodeObj(t, lastBody)
-	benefits, _ := m["benefits"].(map[string]any)
-	lastRunAt, _ := benefits["lastRunAt"].(string)
-	if strings.TrimSpace(lastRunAt) == "" {
-		t.Fatalf("/health benefits.lastRunAt = %q, want non-empty ISO (body %s)", lastRunAt, lastBody)
-	}
-	parsed, err := time.Parse(time.RFC3339, lastRunAt)
-	if err != nil || parsed.IsZero() {
-		t.Fatalf("/health benefits.lastRunAt = %q, want parseable ISO 8601: %v", lastRunAt, err)
-	}
-	if outcome["signedIn"] != true {
-		t.Fatalf("benefit outcome = %v, want signedIn true", outcome)
-	}
-	if credits, _ := outcome["credits"].(float64); credits != 10 {
-		t.Fatalf("benefit outcome credits = %v, want 10 from fake claim response", outcome["credits"])
-	}
-	report, _ := outcome["report"].([]any)
-	joined := ""
-	for _, r := range report {
-		joined += fmt.Sprint(r) + "|"
-	}
-	if !strings.Contains(joined, "签到 +10 点") {
-		t.Fatalf("benefit outcome report = %v, want the fake claim report line", outcome["report"])
-	}
-	paths := map[string]int{}
-	for _, r := range up.Requests() {
-		paths[r.Path]++
-	}
-	if paths["/benefits/claim"] == 0 {
-		rawPaths, _ := json.Marshal(paths)
-		t.Fatalf("fake upstream paths = %s, want /benefits/claim", rawPaths)
-	}
-}

@@ -19,7 +19,7 @@ export const manifest = { id: "sleepsyn", api: "^1", kind: "testsyn", label: "Sl
 
 let calls = 0;
 
-export async function sleepEcho(args) {
+export async function sleepEcho(ctx, args) {
   const started = host.now();
   await host.sleep(args.ms);
   return {
@@ -31,7 +31,7 @@ export async function sleepEcho(args) {
   };
 }
 
-export async function sleepArg(args) {
+export async function sleepArg(ctx, args) {
   try {
     if (args && args.missing) {
       await host.sleep();
@@ -52,7 +52,7 @@ export async function sleepArg(args) {
   }
 }
 
-export async function interruptSleep(args) {
+export async function interruptSleep(ctx, args) {
   calls += 1;
   await host.sleep(args.ms);
   return { calls };
@@ -70,14 +70,14 @@ export const loginFlow = {
   async begin() {
     return { method: "device", expiresAtMs: host.now() + 30000, state: { ok: true } };
   },
-  async poll(hostArg, ctx, ticket) {
-    const ms = Number(ticket && ticket.pollIntervalMs) || 20;
+  async poll(ctx, input) {
+    const ms = Number(input.ticket && input.ticket.pollIntervalMs) || 20;
     await host.sleep(ms);
     calls += 1;
     if (calls < 2) return { state: "pending" };
     return { state: "approved", session: { rounds: calls } };
   },
-  async commit(hostArg, ctx, session) {
+  async commit(ctx, input) {
     return "session:testsyn:acct";
   },
 };
@@ -115,7 +115,7 @@ func decodeHookMap(t *testing.T, raw json.RawMessage, what string) map[string]an
 func TestHostSleepResolvesWithinDeadline(t *testing.T) {
 	h := newSyntheticSleepHost(t, time.Second)
 	started := time.Now()
-	raw, err := h.Call(context.Background(), "sleepsyn", "sleepEcho", map[string]any{"ms": 30})
+	raw, err := h.CallHook(context.Background(), "sleepsyn", "", "sleepEcho", map[string]any{"ms": 30})
 	if err != nil {
 		t.Fatalf("sleepEcho: %v", err)
 	}
@@ -127,8 +127,10 @@ func TestHostSleepResolvesWithinDeadline(t *testing.T) {
 	if m["hasSleep"] != true {
 		t.Fatalf("sleepEcho hasSleep = %v, want true", m["hasSleep"])
 	}
-	if m["hasSetTimeout"] != false || m["hasSetInterval"] != false {
-		t.Fatalf("sleepEcho globals setTimeout=%v setInterval=%v, want both absent", m["hasSetTimeout"], m["hasSetInterval"])
+	// The event loop installs the Node timer globals by design (fetch and
+	// timers settle there); host.sleep stays the bounded wait primitive.
+	if m["hasSetTimeout"] != true || m["hasSetInterval"] != true {
+		t.Fatalf("sleepEcho globals setTimeout=%v setInterval=%v, want both present (event loop timers)", m["hasSetTimeout"], m["hasSetInterval"])
 	}
 	if elapsed < 25*time.Millisecond {
 		t.Fatalf("sleepEcho returned in %v, want >=25ms (real host.sleep wait)", elapsed)
@@ -154,7 +156,7 @@ func TestHostSleepRejectsInvalidArguments(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			raw, err := h.Call(context.Background(), "sleepsyn", "sleepArg", tc.args)
+			raw, err := h.CallHook(context.Background(), "sleepsyn", "", "sleepArg", tc.args)
 			if err != nil {
 				t.Fatalf("sleepArg(%s): %v", tc.name, err)
 			}
@@ -173,7 +175,7 @@ func TestHostSleepRejectsInvalidArguments(t *testing.T) {
 func TestHostSleepRejectsBeyondCallDeadline(t *testing.T) {
 	h := newSyntheticSleepHost(t, 120*time.Millisecond)
 	started := time.Now()
-	raw, err := h.Call(context.Background(), "sleepsyn", "sleepArg", map[string]any{"ms": 5000})
+	raw, err := h.CallHook(context.Background(), "sleepsyn", "", "sleepArg", map[string]any{"ms": 5000})
 	if err != nil {
 		t.Fatalf("sleepArg(over limit): %v", err)
 	}
@@ -193,7 +195,7 @@ func TestHostSleepRejectsBeyondCallDeadline(t *testing.T) {
 func TestHostSleepContextTimeoutDiscardsRuntimeAndNextCallWorks(t *testing.T) {
 	h := newSyntheticSleepHost(t, 80*time.Millisecond)
 	started := time.Now()
-	_, err := h.Call(context.Background(), "sleepsyn", "interruptSleep", map[string]any{"ms": 5000})
+	_, err := h.CallHook(context.Background(), "sleepsyn", "", "interruptSleep", map[string]any{"ms": 5000})
 	if err == nil {
 		t.Fatal("interruptSleep with 5000ms under 80ms timeout succeeded, want context deadline error")
 	}
@@ -208,7 +210,7 @@ func TestHostSleepContextTimeoutDiscardsRuntimeAndNextCallWorks(t *testing.T) {
 	// The interrupted runtime must be discarded: the fresh runtime's module
 	// counter starts at 0, so callCount returns 1 (reuse would keep calls=1
 	// from interruptSleep and return 2).
-	raw, err := h.Call(context.Background(), "sleepsyn", "callCount", nil)
+	raw, err := h.CallHook(context.Background(), "sleepsyn", "", "callCount", nil)
 	if err != nil {
 		t.Fatalf("callCount after interrupt: %v", err)
 	}
@@ -217,7 +219,7 @@ func TestHostSleepContextTimeoutDiscardsRuntimeAndNextCallWorks(t *testing.T) {
 		t.Fatalf("callCount after interrupt = %v, want 1 (interrupted runtime must not be reused)", m["calls"])
 	}
 	// The next real call on the fresh runtime works normally.
-	raw, err = h.Call(context.Background(), "sleepsyn", "sleepEcho", map[string]any{"ms": 5})
+	raw, err = h.CallHook(context.Background(), "sleepsyn", "", "sleepEcho", map[string]any{"ms": 5})
 	if err != nil {
 		t.Fatalf("sleepEcho after interrupt: %v", err)
 	}
@@ -234,7 +236,7 @@ func TestHostSleepContextCancelDiscardsRuntimeAndNextCallWorks(t *testing.T) {
 		cancel()
 	}()
 	started := time.Now()
-	_, err := h.Call(ctx, "sleepsyn", "interruptSleep", map[string]any{"ms": 5000})
+	_, err := h.CallHook(ctx, "sleepsyn", "", "interruptSleep", map[string]any{"ms": 5000})
 	if err == nil {
 		t.Fatal("interruptSleep with canceled ctx succeeded, want context canceled error")
 	}
@@ -246,7 +248,7 @@ func TestHostSleepContextCancelDiscardsRuntimeAndNextCallWorks(t *testing.T) {
 		!strings.Contains(err.Error(), "host.sleep") {
 		t.Fatalf("canceled sleep error = %v, want context canceled reason", err)
 	}
-	raw, err := h.Call(context.Background(), "sleepsyn", "callCount", nil)
+	raw, err := h.CallHook(context.Background(), "sleepsyn", "", "callCount", nil)
 	if err != nil {
 		t.Fatalf("callCount after cancel: %v", err)
 	}
@@ -259,7 +261,7 @@ func TestHostSleepContextCancelDiscardsRuntimeAndNextCallWorks(t *testing.T) {
 func TestGenericLoginFlowPollSingleRoundPending(t *testing.T) {
 	h := newSyntheticSleepHost(t, 2*time.Second)
 	ctx := context.Background()
-	beginRaw, err := h.Call(context.Background(), "sleepsyn", "loginFlow.begin", map[string]any{"accountId": "acct"})
+	beginRaw, err := h.CallHook(context.Background(), "sleepsyn", "", "loginFlow.begin", map[string]any{"accountId": "acct"})
 	if err != nil {
 		t.Fatalf("loginFlow.begin: %v", err)
 	}
@@ -270,9 +272,9 @@ func TestGenericLoginFlowPollSingleRoundPending(t *testing.T) {
 		"state":          begin["state"],
 		"pollIntervalMs": 20,
 	}
-	ctxArg := map[string]any{"accountId": "acct", "id": "acct"}
+	pollInput := map[string]any{"ticket": ticket}
 	started := time.Now()
-	raw, err := h.CallMulti(ctx, "sleepsyn", "acct", "loginFlow.poll", nil, ctxArg, ticket)
+	raw, err := h.CallHook(ctx, "sleepsyn", "acct", "loginFlow.poll", pollInput)
 	if err != nil {
 		t.Fatalf("loginFlow.poll (round 1): %v", err)
 	}
@@ -284,7 +286,7 @@ func TestGenericLoginFlowPollSingleRoundPending(t *testing.T) {
 	if elapsed < 15*time.Millisecond {
 		t.Fatalf("poll round 1 returned in %v, want >=15ms (waited one pollIntervalMs via host.sleep)", elapsed)
 	}
-	raw, err = h.CallMulti(ctx, "sleepsyn", "acct", "loginFlow.poll", nil, ctxArg, ticket)
+	raw, err = h.CallHook(ctx, "sleepsyn", "acct", "loginFlow.poll", pollInput)
 	if err != nil {
 		t.Fatalf("loginFlow.poll (round 2): %v", err)
 	}

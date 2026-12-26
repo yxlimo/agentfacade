@@ -14,7 +14,44 @@ const RESERVED_IDS = ['v1', 'admin', 'health', 'healthz', 'metrics']
 
 /** 平台 id 的字面：小写字母与数字开头，后面是它们与连字符（与 lib/platform/open-platforms.ts 同一份）。 */
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,30}$/
+/** 复合域名后缀：去掉这两段，例如 example.co.uk、example.com.cn。 */
+const COMPOUND_SUFFIXES = new Set([
+  'com.cn', 'net.cn', 'org.cn', 'gov.cn', 'edu.cn', 'ac.cn',
+  'co.uk', 'org.uk', 'ac.uk', 'gov.uk',
+  'com.au', 'net.au', 'org.au', 'co.au',
+  'co.jp', 'or.jp', 'ne.jp', 'ac.jp',
+  'co.kr', 'or.kr', 'ac.kr',
+  'com.br', 'com.tw', 'com.hk', 'com.sg', 'co.nz', 'com.mx',
+  'co.in', 'com.ar', 'com.tr', 'co.za',
+])
 
+/**
+ * 去掉域名后缀，只留主机名里有区分意义的部分。
+ *
+ * IP 与 localhost 原样保留；www 已在调用前去掉。最后一段是字母域名后缀
+ * （.com/.ai/.vip/.cn 等）就去掉，复合后缀（.co.uk/.com.cn 等）去两段；
+ * 没有点的主机名（intranet 之类）不误删。
+ */
+function stripDomainSuffix(host: string): string {
+  if (!host || host === 'localhost') return host
+  if (/^(\d{1,3}\.){3}\d{1,3}$/.test(host)) return host
+  if (host.includes(':')) return host
+  const parts = host.split('.').filter(Boolean)
+  if (parts.length <= 1) return host
+  const last = parts[parts.length - 1]
+  const lastTwo = parts.slice(-2).join('.')
+  const secondLast = parts[parts.length - 2]
+  if (
+    COMPOUND_SUFFIXES.has(lastTwo) ||
+    (/^(com|net|org|co|ac|gov)$/.test(secondLast) && /^[a-z]{2}$/.test(last))
+  ) {
+    return parts.slice(0, -2).join('.')
+  }
+  if (/^[a-z]{2,24}$/.test(last)) {
+    return parts.slice(0, -1).join('.')
+  }
+  return host
+}
 
 /**
  * 从平台地址生成一个能用的平台 id。
@@ -39,6 +76,7 @@ export function platformIdFromBaseUrl(
     host = ''
   }
   if (host.startsWith('www.')) host = host.slice(4)
+  host = stripDomainSuffix(host)
   let stem = host
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
@@ -149,4 +187,55 @@ export function platformProblems(input: {
     if (baseUrl) problems.baseUrl = baseUrl
   }
   return problems
+}
+
+/** API 开放平台支持的协议 key：responses 是 OpenAI 兼容，messages 是 Anthropic 兼容。 */
+export const PROTOCOL_KEYS = ['responses', 'messages'] as const
+
+export type ProtocolKey = (typeof PROTOCOL_KEYS)[number]
+
+/** 两个协议 base 输入框的草稿原文。 */
+export type BasesDraft = Record<ProtocolKey, string>
+
+/** 协议是否有效：只收已知的两个 key。 */
+export function isProtocolKey(value: string): value is ProtocolKey {
+  return (PROTOCOL_KEYS as readonly string[]).includes(value)
+}
+
+/** 草稿里填了的 base（去空白、丢掉空的那个 key）。 */
+export function filledBases(draft: BasesDraft): Partial<Record<ProtocolKey, string>> {
+  const out: Partial<Record<ProtocolKey, string>> = {}
+  for (const key of PROTOCOL_KEYS) {
+    const value = draft[key].trim()
+    if (value) out[key] = value
+  }
+  return out
+}
+
+/**
+ * 这份 bases 的默认协议。
+ *
+ * 选中的那个还在 bases 里就用选中的；只填了一个时自动用那一个；
+ * 两个都填了又没选、或者选中的那个已经被删掉，就返回空串（必须让用户选）。
+ */
+export function resolveDefaultProtocol(
+  bases: Partial<Record<ProtocolKey, string>>,
+  chosen: string
+): string {
+  const keys = Object.keys(bases)
+  if (chosen && keys.includes(chosen)) return chosen
+  if (keys.length === 1) return keys[0]
+  return ''
+}
+
+/** bases 那两格提交前有什么不对。都对返回 null。 */
+export function basesProblem(draft: BasesDraft): string | null {
+  const bases = filledBases(draft)
+  const keys = Object.keys(bases)
+  if (keys.length === 0) return i18n.t('openPlatforms.basesMissing')
+  for (const key of keys as ProtocolKey[]) {
+    const problem = baseUrlProblem(bases[key] ?? '')
+    if (problem) return problem
+  }
+  return null
 }

@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
-	"time"
 
 	"connectrpc.com/connect"
 
@@ -86,7 +86,7 @@ func pluginCheckinEnabledOf(ctx context.Context, st any, pluginID string) bool {
 // pluginrt (capabilitiesOf); unknown words are dropped.
 func capabilityToProto(c pluginrt.Capability) (adminv1.PluginCapability, bool) {
 	switch c {
-	case pluginrt.CapForward:
+	case pluginrt.CapHandle:
 		return adminv1.PluginCapability_PLUGIN_CAPABILITY_FORWARD, true
 	case pluginrt.CapQuota:
 		return adminv1.PluginCapability_PLUGIN_CAPABILITY_QUOTA, true
@@ -98,6 +98,12 @@ func capabilityToProto(c pluginrt.Capability) (adminv1.PluginCapability, bool) {
 		return adminv1.PluginCapability_PLUGIN_CAPABILITY_MODELS, true
 	case pluginrt.CapBenefits:
 		return adminv1.PluginCapability_PLUGIN_CAPABILITY_BENEFITS, true
+	case pluginrt.CapMcpTransform:
+		return adminv1.PluginCapability_PLUGIN_CAPABILITY_MCP_TRANSFORM, true
+	case pluginrt.CapWebSearch:
+		return adminv1.PluginCapability_PLUGIN_CAPABILITY_WEB_SEARCH, true
+	case pluginrt.CapActions:
+		return adminv1.PluginCapability_PLUGIN_CAPABILITY_ACTIONS, true
 	}
 	return adminv1.PluginCapability_PLUGIN_CAPABILITY_UNSPECIFIED, false
 }
@@ -126,6 +132,9 @@ func (s *service) pluginToProto(ctx context.Context, row store.PluginRow, platfo
 	p := &adminv1.Plugin{
 		Id:    row.ID,
 		State: pluginStateToProto(row.State),
+		// The row source is the install truth (dir:<name> or the git
+		// canonical form); the panel renders update affordances from it
+		Source: row.Source,
 		// 签到开关按 config 表的持久值现算（缺省 true，重启仍生效）。
 		CheckinEnabled: pluginCheckinEnabledOf(ctx, s.deps.Providers, row.ID),
 	}
@@ -135,8 +144,8 @@ func (s *service) pluginToProto(ctx context.Context, row store.PluginRow, platfo
 			if cand.Manifest.ID != row.ID {
 				continue
 			}
-			if cand.Manifest.Label != "" {
-				label = cand.Manifest.Label
+			if cand.Manifest.DisplayLabel() != "" {
+				label = cand.Manifest.DisplayLabel()
 			}
 			if st, ok := s.deps.Plugins.PluginStateOf(row.ID); ok {
 				// The registry word is the live one: a failed compile
@@ -155,6 +164,9 @@ func (s *service) pluginToProto(ctx context.Context, row store.PluginRow, platfo
 					}
 				}
 			}
+			for _, a := range cand.Manifest.Actions {
+				p.Actions = append(p.Actions, &adminv1.PluginAction{Id: a.ID, Label: a.Label})
+			}
 			break
 		}
 	}
@@ -163,21 +175,21 @@ func (s *service) pluginToProto(ctx context.Context, row store.PluginRow, platfo
 	}
 	// Fall back to the stored manifest's label when the Host has no
 	// entry (plugin dir vanished, DB row outlived it).
-	if p.Label == "" {
+	if label == "" && row.Manifest != "" {
 		var m struct {
 			Label string `json:"label"`
 		}
-		if row.Manifest != "" && json.Unmarshal([]byte(row.Manifest), &m) == nil && m.Label != "" {
-			label = m.Label
+		if json.Unmarshal([]byte(row.Manifest), &m) == nil {
+			label = strings.TrimSpace(m.Label)
 		}
 	}
 	p.Label = label
 	for _, pr := range platforms {
-		if !slices.Contains(pr.PluginIDs, row.ID) {
+		if pr.PluginID != row.ID && !slices.Contains(pr.PluginIDs, row.ID) {
 			continue
 		}
 		p.Platforms = append(p.Platforms, &adminv1.PluginPlatform{
-			PlatformId: pr.ID,
+			PlatformId: pr.RouteAddress,
 			Label:      pr.Label,
 			BaseUrl:    pr.BaseURL,
 		})
@@ -208,51 +220,12 @@ func (s *service) ListPlugins(
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	for _, row := range rows {
+		if IsBuiltinPluginRow(row) {
+			continue
+		}
 		out.Plugins = append(out.Plugins, s.pluginToProto(ctx, row, platforms))
 	}
 	return connect.NewResponse(out), nil
-}
-
-// SeedPluginPlatforms plants a FORWARD plugin's platform row from its
-// manifest (design §2.3): id/label/kind/region come from the plugin itself,
-// so a plugin loaded from any source (local directory or git) seeds its own
-// platform without a host-side preset/kind table. A row that already exists
-// is claimed, never duplicated. Pure-quota plugins own no rows and callers
-// do not invoke this.
-func SeedPluginPlatforms(ctx context.Context, st PluginStore, m pluginrt.Manifest) error {
-	pluginID := strings.TrimSpace(m.ID)
-	if pluginID == "" {
-		return nil
-	}
-	row, found, err := st.GetPlatformFull(ctx, pluginID)
-	if err != nil {
-		return fmt.Errorf("admin: seed platform %s: %w", pluginID, err)
-	}
-	if found {
-		if !slices.Contains(row.PluginIDs, pluginID) {
-			if err := st.ClaimPlatformPlugin(ctx, pluginID, pluginID); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	label := strings.TrimSpace(m.Label)
-	if label == "" {
-		label = pluginID
-	}
-	region := ""
-	if len(m.Regions) > 0 {
-		region = strings.TrimSpace(m.Regions[0])
-	}
-	now := time.Now()
-	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: pluginID, Label: label, BaseURL: "", Models: emptyModelsJSON(),
-		TraitsFromCommon: true, Kind: strings.TrimSpace(m.Kind), Region: region,
-		Headers: "[]", CreatedAt: now, UpdatedAt: now, PluginIDs: []string{pluginID},
-	}); err != nil {
-		return fmt.Errorf("admin: seed platform %s: %w", pluginID, err)
-	}
-	return nil
 }
 
 // SetPluginState is the one switch face (design §2.3):
@@ -301,27 +274,22 @@ func (s *service) SetPluginState(
 			// Fall back to the stored manifest (Host entry may be failed).
 			_ = json.Unmarshal([]byte(row.Manifest), &manifest)
 		}
-		hasForward := false
-		if s.deps.Plugins != nil {
-			for _, c := range s.deps.Plugins.CapabilitiesOf(id) {
-				if c == pluginrt.CapForward {
-					hasForward = true
-					break
-				}
-			}
+		// A webSearch provider id that collides with a built-in or another
+		// active plugin must never be enabled: the directory would carry two
+		// meanings for one configured id. The row stays off and the reason
+		// names both ids so the panel can show why the switch refused.
+		if providerID, conflict := s.webSearchProviderConflict(id, manifest); conflict {
+			slog.Warn("plugin web-search provider conflict on enable", "plugin", id, "provider", providerID)
+			return connect.NewResponse(&adminv1.SetPluginStateResponse{
+				Ok:      false,
+				Message: fmt.Sprintf("插件 %s 的搜索 provider %s 冲突：provider id %s 已被占用，与已有 provider 冲突", id, providerID, providerID),
+				Plugin:  s.pluginToProto(ctx, row, nil),
+			}), nil
 		}
-		if hasForward {
-			if manifest.ID == "" {
-				manifest.ID = id
-			}
-			if err := SeedPluginPlatforms(ctx, st, manifest); err != nil {
-				return connect.NewResponse(&adminv1.SetPluginStateResponse{
-					Ok:      false,
-					Message: err.Error(),
-					Plugin:  s.pluginToProto(ctx, row, nil),
-				}), nil
-			}
-		}
+		// Enabling a plugin never writes platform rows: rows are
+		// user-created against the plugin's platforms[] entries, and
+		// enablement only changes the ListPlatformKinds projection
+		// plus capability matching below.
 		if s.deps.Plugins != nil {
 			if err := s.deps.Plugins.SetPluginEnabled(ctx, id, true); err != nil {
 				return connect.NewResponse(&adminv1.SetPluginStateResponse{
@@ -362,6 +330,9 @@ func (s *service) SetPluginState(
 			Plugin:  s.pluginToProto(ctx, row, nil),
 		}), nil
 	}
+	// Plugin state changes never write provider rows: a webSearch plugin's
+	// provider appears in the template catalogue only while the plugin is
+	// active, and any added row stays stored but invisible while it is off.
 	platforms, _ := st.ListPlatforms(ctx)
 	return connect.NewResponse(&adminv1.SetPluginStateResponse{
 		Ok:     true,

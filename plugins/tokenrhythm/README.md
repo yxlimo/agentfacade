@@ -10,10 +10,9 @@
 
 - 插件代码只在 Go 宿主进程的 moejs 运行时里执行；Node 测试**不 import**
   `index.js`，也不手写 `host` 桩。
-- 测试只依赖测试包 `agentfacade-plugin-test-sdk`（本仓库内经
-  `test/harness.mjs` 相对 import `../../../tools/plugin-test-sdk/index.mjs`；
-  独立仓库把 devDependency 指向发布包，并设置
-  `AGENTFACADE_PLUGIN_TEST_BIN=/path/to/agentfacade-plugin-test`）。
+- 测试只依赖测试包 `agentfacade-plugin-test-sdk`：`test/harness.mjs` 按包名导入，
+  `package.json` 声明为 devDependency；不在插件里写宿主源码相对路径。独立仓库安装
+  该包并设置 `AGENTFACADE_PLUGIN_TEST_BIN=/path/to/agentfacade-plugin-test`。
 - 测试不跨插件相对 import，不访问外网；假上游全部监听 `127.0.0.1`。
 - 文件布局：`index.js`（插件入口）、`package.json`（`npm test` 脚本与 SDK
   devDependency）、`test/harness.mjs`（SDK 薄封装）、`test/*.e2e.mjs`（真实运行时
@@ -66,23 +65,23 @@ store/config/clock；插件在真实 Go `pluginrt` / moejs 运行时里执行，
 |---|---|---|
 | id | "tokenrhythm" | 旧 TS 版/lib/tokenrhythm/index.ts:11（PlatformPlugin.id） |
 | api | "^1" | 方案 §3 |
-| label | "TokenRhythm" | 方案 §3 |
-| login | "password" | 旧 TS 版/lib/tokenrhythm/accounts.ts:343（tokenRhythmLoginFlow.method） |
-| inferWith | "api_key" | 旧 TS 版/lib/kinds/compatible-platform.ts:168（开放平台工厂 inferWith） |
-| defaultBaseUrl | "https://tokenrhythm.studio/v1" | 旧 TS 版/lib/tokenrhythm/config.ts:20（INFER_BASE 默认值） |
-| allowedHosts | ["tokenrhythm.studio"] | config.ts:14（API_BASE 默认 origin；钱包接口实际请求域） |
+| quota.inferWith | "api_key" | 旧 TS 版/lib/kinds/compatible-platform.ts:168（开放平台工厂 inferWith；无自有 kind 的 quota-only 插件由 quota 面承载） |
+| quota.allowedHosts | ["tokenrhythm.studio"] | config.ts:14（API_BASE 默认 origin；钱包接口实际请求域） |
 | quota.id | "tokenrhythm-wallet" | 旧 TS 版/lib/tokenrhythm/quota-plugin-id.ts:7 |
 | quota.baseUrls | ["https://tokenrhythm.studio/v1"] | 旧 TS 版/lib/tokenrhythm/quota-plugin.ts:92 |
 | quota.label | "TokenRhythm 钱包" | quota-plugin.ts:91 |
 | quota.fields | [] | quota-plugin.ts:93（查额度用会话，不另填凭据段） |
 | configGroups | 同 TS config-group.ts | 旧 TS 版/lib/tokenrhythm/config-group.ts:11-15 |
 
-kind 不导出：开放平台四家无自有 kind（方案 §3），缺省走 openai。
+无自有 kind：开放平台无自有 kind（方案 §3），缺省走 openai；不声明
+`platforms[]`（宿主契约：条目必带 kind，纯 quota 面不注册平台行）。登录方法词
+`password`（tokenrhythm/accounts.ts:343）由 loginFlow 导出自带（method），
+不再经平台条目声明；推理默认地址在 quota.baseUrls（config.ts:20 INFER_BASE）。
 
 ## 钩子
 
-- quotaProbe(accountRef) — TS QuotaPlugin.probe 的平移。入参收 {accountId, platform?}，
-  也收 {id}（TS ProviderRow）；apiKeyRef 不读（钱包只认会话）。
+- quotaProbe(ctx, input) — TS QuotaPlugin.probe 的平移。账号认 `ctx.account.id`，
+  平台认 `ctx.platform`；apiKeyRef 不读（钱包只认会话）。
 - loginFlow {begin, submit, commit} — TS tokenRhythmLoginFlow 平移。
   submit 只换会话不写会话；commit 才落 store 并返回 session 行键。
 

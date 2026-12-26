@@ -21,7 +21,8 @@
 //	response  {"id": <any>, "ok": true,  "result": <any>}
 //	          {"id": <any>, "ok": false, "error": {"code": "...", "message": "..."}}
 //
-// Methods: load, call, callStream, store.get, store.set, config.get,
+// Methods: load, call, callStream, store.account.get/set/list/delete, store.plugin.get/set/list/delete,
+// store.secrets.get/set/delete, config.get,
 // config.set, clock.set, clock.advance, logs, shutdown. See
 // docs/architecture/plugin-testing.md for the full protocol and examples.
 package main
@@ -37,11 +38,11 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
-	"agentfacade/internal/ir"
 	"agentfacade/internal/pluginrt"
 )
 
@@ -193,12 +194,30 @@ func (s *session) dispatch(method string, params json.RawMessage) (any, *rpcErro
 		return s.load(params)
 	case "call":
 		return s.call(params)
-	case "callStream":
-		return s.callStream(params)
-	case "store.get":
-		return s.storeGet(params)
-	case "store.set":
-		return s.storeSet(params)
+	case "callHandle":
+		return s.callHandle(params)
+	case "store.account.get":
+		return s.storeAccountGet(params)
+	case "store.account.set":
+		return s.storeAccountSet(params)
+	case "store.account.list":
+		return s.storeAccountList(params)
+	case "store.account.delete":
+		return s.storeAccountDelete(params)
+	case "store.plugin.get":
+		return s.storePluginGet(params)
+	case "store.plugin.set":
+		return s.storePluginSet(params)
+	case "store.plugin.list":
+		return s.storePluginList(params)
+	case "store.plugin.delete":
+		return s.storePluginDelete(params)
+	case "store.secrets.get":
+		return s.storeSecretsGet(params)
+	case "store.secrets.set":
+		return s.storeSecretsSet(params)
+	case "store.secrets.delete":
+		return s.storeSecretsDelete(params)
 	case "config.get":
 		return s.configGet(params)
 	case "config.set":
@@ -231,11 +250,21 @@ func invalidParams(format string, args ...any) *rpcError {
 // --- load ---
 
 type loadParams struct {
-	Dir           string                                `json:"dir"`
-	Config        map[string]json.RawMessage            `json:"config"`
-	Store         map[string]map[string]json.RawMessage `json:"store"`
-	CallTimeoutMs *int64                                `json:"callTimeoutMs"`
-	NowMs         *int64                                `json:"nowMs"`
+	Dir           string                     `json:"dir"`
+	Config        map[string]json.RawMessage `json:"config"`
+	Store         *storePreload              `json:"store"`
+	CallTimeoutMs *int64                     `json:"callTimeoutMs"`
+	NowMs         *int64                     `json:"nowMs"`
+}
+
+// storePreload is the load-time store seeding (task 02): account rows
+// per account id, plugin-level rows, and secrets rows by key. It is
+// applied after the plugin is identified, because plugin_store rows
+// are scoped by the plugin id the scan discovers
+type storePreload struct {
+	Account map[string]map[string]json.RawMessage `json:"account"`
+	Plugin  map[string]json.RawMessage            `json:"plugin"`
+	Secrets map[string]json.RawMessage            `json:"secrets"`
 }
 
 type pluginInfo struct {
@@ -266,13 +295,8 @@ func (s *session) load(raw json.RawMessage) (any, *rpcError) {
 	for k, v := range p.Config {
 		s.cfg.set(k, v)
 	}
-	for account, entries := range p.Store {
-		for k, v := range entries {
-			if err := s.store.Set(context.Background(), account, k, v); err != nil {
-				return nil, invalidParams("load: store %q/%q: %v", account, k, err)
-			}
-		}
-	}
+	// Store preload is applied after the scan below, once the plugin
+	// id is known (plugin_store rows are scoped by it)
 	if p.CallTimeoutMs != nil {
 		s.callTimeout = time.Duration(*p.CallTimeoutMs) * time.Millisecond
 	}
@@ -318,6 +342,11 @@ func (s *session) load(raw json.RawMessage) (any, *rpcError) {
 	}
 	s.host = h
 	s.primaryID = matched.Manifest.ID
+	if p.Store != nil {
+		if rerr := s.applyStorePreload(p.Store, matched.Manifest.ID); rerr != nil {
+			return nil, rerr
+		}
+	}
 
 	caps := h.CapabilitiesOf(matched.Manifest.ID)
 	if caps == nil {
@@ -347,12 +376,36 @@ func containsPath(paths []string, dir string) bool {
 
 // --- call / callStream ---
 
+// platformWire is the optional per-call platform binding (params.platform):
+// tests bind it to exercise the same ctx.platform surface production
+type platformWire struct {
+	PlatformID   string   `json:"platformId"`
+	Kind         string   `json:"kind"`
+	Label        string   `json:"label"`
+	BaseURL      string   `json:"baseUrl"`
+	AllowedHosts []string `json:"allowedHosts"`
+}
+
+func (p *platformWire) platformContext() *pluginrt.PlatformContext {
+	if p == nil {
+		return nil
+	}
+	return &pluginrt.PlatformContext{
+		PlatformID:   p.PlatformID,
+		Kind:         p.Kind,
+		Label:        p.Label,
+		BaseURL:      p.BaseURL,
+		AllowedHosts: append([]string(nil), p.AllowedHosts...),
+		Enabled:      true,
+	}
+}
+
 type callParams struct {
 	PluginID  string          `json:"pluginId"`
 	Hook      string          `json:"hook"`
 	AccountID string          `json:"accountId"`
-	Args      json.RawMessage `json:"args"`
-	MultiArgs json.RawMessage `json:"multiArgs"`
+	Platform  *platformWire   `json:"platform"`
+	Input     json.RawMessage `json:"input"`
 }
 
 func (s *session) resolvePlugin(id string) (string, *rpcError) {
@@ -381,25 +434,11 @@ func (s *session) call(raw json.RawMessage) (any, *rpcError) {
 		return nil, rerr
 	}
 	ctx := context.Background()
-	var out json.RawMessage
-	var err error
-
-	multiRaw := bytes.TrimSpace(p.MultiArgs)
-	if len(multiRaw) > 0 && string(multiRaw) != "null" {
-		var items []json.RawMessage
-		if jerr := json.Unmarshal(multiRaw, &items); jerr != nil {
-			return nil, invalidParams("call: params.multiArgs must be an array: %v", jerr)
-		}
-		args := make([]any, len(items))
-		for i, item := range items {
-			args[i] = item
-		}
-		out, err = s.host.CallMulti(ctx, pluginID, p.AccountID, p.Hook, args...)
-	} else if p.AccountID != "" {
-		out, err = s.host.CallForAccount(ctx, pluginID, p.AccountID, p.Hook, rawArg(p.Args))
-	} else {
-		out, err = s.host.Call(ctx, pluginID, p.Hook, rawArg(p.Args))
+	if pc := p.Platform.platformContext(); pc != nil {
+		ctx = pluginrt.WithCall(ctx, pluginrt.CallContext{Platform: pc})
 	}
+
+	out, err := s.host.CallHook(ctx, pluginID, p.AccountID, p.Hook, rawArg(p.Input))
 	if err != nil {
 		return nil, &rpcError{Code: "hook_error", Message: err.Error()}
 	}
@@ -409,8 +448,8 @@ func (s *session) call(raw json.RawMessage) (any, *rpcError) {
 	return out, nil
 }
 
-// rawArg preserves the difference between an absent args field (nil: pass no
-// argument) and an explicit JSON null (pass JS null).
+// rawArg preserves the difference between an absent input field (nil:
+// JS null input) and an explicit JSON null.
 func rawArg(raw json.RawMessage) any {
 	if len(raw) == 0 {
 		return nil
@@ -418,21 +457,30 @@ func rawArg(raw json.RawMessage) any {
 	return raw
 }
 
-type callStreamParams struct {
+type callHandleParams struct {
 	PluginID  string          `json:"pluginId"`
 	AccountID string          `json:"accountId"`
+	Platform  *platformWire   `json:"platform"`
+	ModelID   string          `json:"modelId"`
+	Dialect   string          `json:"dialect"`
 	Req       json.RawMessage `json:"req"`
-	Body      string          `json:"body"`
 }
 
-type callStreamResult struct {
-	Events []ir.Event `json:"events"`
+type callHandleResult struct {
+	Status  int               `json:"status"`
+	Headers map[string]string `json:"headers"`
+	Body    string            `json:"body"`
 }
 
-func (s *session) callStream(raw json.RawMessage) (any, *rpcError) {
-	var p callStreamParams
+// callHandle drives the plugin's handle(ctx, call) hook. req is the call
+// body (the standard dialect request object; a JSON string form is
+// unwrapped the way the old callStream req accepted one). The reply is
+// returned as status + headers + body text — dialect decoding stays the
+// caller's job, exactly as the pipeline does it in production.
+func (s *session) callHandle(raw json.RawMessage) (any, *rpcError) {
+	var p callHandleParams
 	if err := decodeParams(raw, &p); err != nil {
-		return nil, invalidParams("callStream: %v", err)
+		return nil, invalidParams("callHandle: %v", err)
 	}
 	pluginID, rerr := s.resolvePlugin(p.PluginID)
 	if rerr != nil {
@@ -444,48 +492,115 @@ func (s *session) callStream(raw json.RawMessage) (any, *rpcError) {
 		if trimmedReq[0] == '"' {
 			var inner string
 			if jerr := json.Unmarshal(trimmedReq, &inner); jerr != nil {
-				return nil, invalidParams("callStream: params.req string: %v", jerr)
+				return nil, invalidParams("callHandle: params.req string: %v", jerr)
 			}
 			reqBytes = []byte(inner)
 		} else {
 			reqBytes = trimmedReq
 		}
 		if len(reqBytes) > 0 && !json.Valid(reqBytes) {
-			return nil, invalidParams("callStream: params.req is not valid JSON")
+			return nil, invalidParams("callHandle: params.req is not valid JSON")
 		}
 	}
+	modelID := p.ModelID
+	if modelID == "" && len(reqBytes) > 0 {
+		var obj struct {
+			Model string `json:"model"`
+		}
+		if err := json.Unmarshal(reqBytes, &obj); err == nil {
+			modelID = obj.Model
+		}
+	}
+	dialectName := p.Dialect
+	if dialectName == "" {
+		dialectName = "chat"
+	}
 	ctx := context.Background()
-	if p.AccountID != "" {
+	if pc := p.Platform.platformContext(); pc != nil {
+		cc := pluginrt.CallContext{Platform: pc}
+		if p.AccountID != "" {
+			cc.Account = &pluginrt.CallAccount{ID: p.AccountID}
+		}
+		ctx = pluginrt.WithCall(ctx, cc)
+	} else if p.AccountID != "" {
 		ctx = pluginrt.WithAccount(ctx, p.AccountID)
 	}
-	events := []ir.Event{}
-	err := s.host.CallStream(ctx, pluginID, reqBytes, strings.NewReader(p.Body), func(ev ir.Event) error {
-		events = append(events, ev)
-		return nil
+	res, err := s.host.CallHandle(ctx, pluginID, pluginrt.HandleCall{
+		ModelID: modelID,
+		Dialect: dialectName,
+		Body:    reqBytes,
 	})
 	if err != nil {
-		return nil, &rpcError{Code: "stream_error", Message: err.Error()}
+		return nil, &rpcError{Code: "handle_error", Message: err.Error()}
 	}
-	return callStreamResult{Events: events}, nil
+	defer func() { _ = res.Close() }()
+	bodyBytes, rerr2 := io.ReadAll(res.Body)
+	if rerr2 != nil {
+		return nil, &rpcError{Code: "handle_error", Message: rerr2.Error()}
+	}
+	return callHandleResult{Status: res.Status, Headers: res.Headers, Body: string(bodyBytes)}, nil
 }
 
 // --- store / config / clock / logs ---
 
 type storeParams struct {
+	PluginID  string          `json:"pluginId"`
 	AccountID string          `json:"accountId"`
 	Key       string          `json:"key"`
 	Value     json.RawMessage `json:"value"`
+	Prefix    string          `json:"prefix"`
+	Kind      string          `json:"kind"`
 }
 
-func (s *session) storeGet(raw json.RawMessage) (any, *rpcError) {
+// applyStorePreload seeds the memStore from load params under the
+// identified plugin id: account rows per account, plugin-level rows
+// under the empty account, secrets rows by key
+func (s *session) applyStorePreload(pre *storePreload, pluginID string) *rpcError {
+	ctx := context.Background()
+	for account, entries := range pre.Account {
+		for k, v := range entries {
+			if _, err := s.store.Set(ctx, pluginID, account, k, v, nil); err != nil {
+				return invalidParams("load: store account %q/%q: %v", account, k, err)
+			}
+		}
+	}
+	for k, v := range pre.Plugin {
+		if _, err := s.store.Set(ctx, pluginID, "", k, v, nil); err != nil {
+			return invalidParams("load: store plugin %q: %v", k, err)
+		}
+	}
+	for k, v := range pre.Secrets {
+		if _, err := s.store.SecretSet(ctx, k, "secret", v); err != nil {
+			return invalidParams("load: store secrets %q: %v", k, err)
+		}
+	}
+	return nil
+}
+
+func (s *session) storeRPCPluginID(p storeParams) (string, *rpcError) {
+	return s.resolvePlugin(p.PluginID)
+}
+
+func storeRPCValue(v json.RawMessage) json.RawMessage {
+	if len(bytes.TrimSpace(v)) == 0 {
+		return json.RawMessage("null")
+	}
+	return v
+}
+
+func (s *session) storeAccountGet(raw json.RawMessage) (any, *rpcError) {
 	var p storeParams
 	if err := decodeParams(raw, &p); err != nil {
-		return nil, invalidParams("store.get: %v", err)
+		return nil, invalidParams("store.account.get: %v", err)
 	}
 	if p.Key == "" {
-		return nil, invalidParams("store.get: params.key must be a non-empty string")
+		return nil, invalidParams("store.account.get: params.key must be a non-empty string")
 	}
-	v, err := s.store.Get(context.Background(), p.AccountID, p.Key)
+	pluginID, rerr := s.storeRPCPluginID(p)
+	if rerr != nil {
+		return nil, rerr
+	}
+	v, err := s.store.Get(context.Background(), pluginID, p.AccountID, p.Key)
 	if err != nil {
 		return nil, &rpcError{Code: "store_error", Message: err.Error()}
 	}
@@ -495,22 +610,195 @@ func (s *session) storeGet(raw json.RawMessage) (any, *rpcError) {
 	return v, nil
 }
 
-func (s *session) storeSet(raw json.RawMessage) (any, *rpcError) {
+func (s *session) storeAccountSet(raw json.RawMessage) (any, *rpcError) {
 	var p storeParams
 	if err := decodeParams(raw, &p); err != nil {
-		return nil, invalidParams("store.set: %v", err)
+		return nil, invalidParams("store.account.set: %v", err)
 	}
 	if p.Key == "" {
-		return nil, invalidParams("store.set: params.key must be a non-empty string")
+		return nil, invalidParams("store.account.set: params.key must be a non-empty string")
 	}
-	v := p.Value
-	if len(bytes.TrimSpace(v)) == 0 {
-		v = json.RawMessage("null")
+	pluginID, rerr := s.storeRPCPluginID(p)
+	if rerr != nil {
+		return nil, rerr
 	}
-	if err := s.store.Set(context.Background(), p.AccountID, p.Key, v); err != nil {
+	v := storeRPCValue(p.Value)
+	next, err := s.store.Set(context.Background(), pluginID, p.AccountID, p.Key, v, nil)
+	if err != nil {
 		return nil, &rpcError{Code: "store_error", Message: err.Error()}
 	}
+	return next, nil
+}
+
+func (s *session) storeAccountList(raw json.RawMessage) (any, *rpcError) {
+	var p storeParams
+	if err := decodeParams(raw, &p); err != nil {
+		return nil, invalidParams("store.account.list: %v", err)
+	}
+	pluginID, rerr := s.storeRPCPluginID(p)
+	if rerr != nil {
+		return nil, rerr
+	}
+	keys, err := s.store.List(context.Background(), pluginID, p.AccountID, p.Prefix)
+	if err != nil {
+		return nil, &rpcError{Code: "store_error", Message: err.Error()}
+	}
+	if keys == nil {
+		keys = []string{}
+	}
+	return keys, nil
+}
+
+func (s *session) storeAccountDelete(raw json.RawMessage) (any, *rpcError) {
+	var p storeParams
+	if err := decodeParams(raw, &p); err != nil {
+		return nil, invalidParams("store.account.delete: %v", err)
+	}
+	if p.Key == "" {
+		return nil, invalidParams("store.account.delete: params.key must be a non-empty string")
+	}
+	pluginID, rerr := s.storeRPCPluginID(p)
+	if rerr != nil {
+		return nil, rerr
+	}
+	deleted, err := s.store.Delete(context.Background(), pluginID, p.AccountID, p.Key)
+	if err != nil {
+		return nil, &rpcError{Code: "store_error", Message: err.Error()}
+	}
+	return deleted, nil
+}
+
+func (s *session) storePluginGet(raw json.RawMessage) (any, *rpcError) {
+	var p storeParams
+	if err := decodeParams(raw, &p); err != nil {
+		return nil, invalidParams("store.plugin.get: %v", err)
+	}
+	if p.Key == "" {
+		return nil, invalidParams("store.plugin.get: params.key must be a non-empty string")
+	}
+	pluginID, rerr := s.storeRPCPluginID(p)
+	if rerr != nil {
+		return nil, rerr
+	}
+	v, err := s.store.Get(context.Background(), pluginID, "", p.Key)
+	if err != nil {
+		return nil, &rpcError{Code: "store_error", Message: err.Error()}
+	}
+	if len(v) == 0 {
+		return json.RawMessage("null"), nil
+	}
 	return v, nil
+}
+
+func (s *session) storePluginSet(raw json.RawMessage) (any, *rpcError) {
+	var p storeParams
+	if err := decodeParams(raw, &p); err != nil {
+		return nil, invalidParams("store.plugin.set: %v", err)
+	}
+	if p.Key == "" {
+		return nil, invalidParams("store.plugin.set: params.key must be a non-empty string")
+	}
+	pluginID, rerr := s.storeRPCPluginID(p)
+	if rerr != nil {
+		return nil, rerr
+	}
+	v := storeRPCValue(p.Value)
+	next, err := s.store.Set(context.Background(), pluginID, "", p.Key, v, nil)
+	if err != nil {
+		return nil, &rpcError{Code: "store_error", Message: err.Error()}
+	}
+	return next, nil
+}
+
+func (s *session) storePluginList(raw json.RawMessage) (any, *rpcError) {
+	var p storeParams
+	if err := decodeParams(raw, &p); err != nil {
+		return nil, invalidParams("store.plugin.list: %v", err)
+	}
+	pluginID, rerr := s.storeRPCPluginID(p)
+	if rerr != nil {
+		return nil, rerr
+	}
+	keys, err := s.store.List(context.Background(), pluginID, "", p.Prefix)
+	if err != nil {
+		return nil, &rpcError{Code: "store_error", Message: err.Error()}
+	}
+	if keys == nil {
+		keys = []string{}
+	}
+	return keys, nil
+}
+
+func (s *session) storePluginDelete(raw json.RawMessage) (any, *rpcError) {
+	var p storeParams
+	if err := decodeParams(raw, &p); err != nil {
+		return nil, invalidParams("store.plugin.delete: %v", err)
+	}
+	if p.Key == "" {
+		return nil, invalidParams("store.plugin.delete: params.key must be a non-empty string")
+	}
+	pluginID, rerr := s.storeRPCPluginID(p)
+	if rerr != nil {
+		return nil, rerr
+	}
+	deleted, err := s.store.Delete(context.Background(), pluginID, "", p.Key)
+	if err != nil {
+		return nil, &rpcError{Code: "store_error", Message: err.Error()}
+	}
+	return deleted, nil
+}
+
+func (s *session) storeSecretsGet(raw json.RawMessage) (any, *rpcError) {
+	var p storeParams
+	if err := decodeParams(raw, &p); err != nil {
+		return nil, invalidParams("store.secrets.get: %v", err)
+	}
+	if p.Key == "" {
+		return nil, invalidParams("store.secrets.get: params.key must be a non-empty string")
+	}
+	v, err := s.store.SecretGet(context.Background(), p.Key)
+	if err != nil {
+		return nil, &rpcError{Code: "store_error", Message: err.Error()}
+	}
+	if len(v) == 0 {
+		return json.RawMessage("null"), nil
+	}
+	return v, nil
+}
+
+func (s *session) storeSecretsSet(raw json.RawMessage) (any, *rpcError) {
+	var p storeParams
+	if err := decodeParams(raw, &p); err != nil {
+		return nil, invalidParams("store.secrets.set: %v", err)
+	}
+	if p.Key == "" {
+		return nil, invalidParams("store.secrets.set: params.key must be a non-empty string")
+	}
+	v := storeRPCValue(p.Value)
+	kind := p.Kind
+	if kind == "" {
+		kind = "secret"
+	}
+	next, err := s.store.SecretSet(context.Background(), p.Key, kind, v)
+	if err != nil {
+		return nil, &rpcError{Code: "store_error", Message: err.Error()}
+	}
+	return next, nil
+}
+
+func (s *session) storeSecretsDelete(raw json.RawMessage) (any, *rpcError) {
+	var p storeParams
+	if err := decodeParams(raw, &p); err != nil {
+		return nil, invalidParams("store.secrets.delete: %v", err)
+	}
+	if p.Key == "" {
+		return nil, invalidParams("store.secrets.delete: params.key must be a non-empty string")
+	}
+	deleted, err := s.store.SecretDelete(context.Background(), p.Key)
+	if err != nil {
+		return nil, &rpcError{Code: "store_error", Message: err.Error()}
+	}
+	return deleted, nil
 }
 
 type configParams struct {
@@ -602,22 +890,60 @@ func (s *session) configGetForPlugin(ctx context.Context, pluginID, key string) 
 
 // --- injectable store / config / clock ---
 
+type memSecret struct {
+	kind  string
+	value json.RawMessage
+}
+
+// memStore is the in-memory StoreIface for the test runner: plugin_store
+// rows scoped by plugin+account (empty account lands under '0', as in
+// the real store) and secrets rows kept apart by key. Set serializes the
+// whole read-compute-write under setMu, mirroring the production store's
+// BEGIN IMMEDIATE transaction, so a concurrent writer cannot slip between
+// an updater's read and its write. The updater re-enters JS on the calling
+// goroutine, but the host layer rejects re-entrant host.store calls from
+// inside an updater before they reach this store, so holding setMu across
+// the callback cannot self-deadlock through the JS path; the map lock mu
+// stays short-lived so plain reads during an updater still proceed
 type memStore struct {
-	mu   sync.Mutex
-	data map[string]map[string]json.RawMessage
+	mu      sync.Mutex
+	setMu   sync.Mutex
+	data    map[string]map[string]map[string]json.RawMessage
+	secrets map[string]memSecret
 }
 
 func newMemStore() *memStore {
-	return &memStore{data: map[string]map[string]json.RawMessage{}}
+	return &memStore{
+		data:    map[string]map[string]map[string]json.RawMessage{},
+		secrets: map[string]memSecret{},
+	}
 }
 
-func (m *memStore) Get(_ context.Context, accountID, key string) (json.RawMessage, error) {
+func memAccount(accountID string) string {
+	if accountID == "" {
+		return "0"
+	}
+	return accountID
+}
+
+func (m *memStore) bucketLocked(pluginID, accountID string) map[string]json.RawMessage {
+	byAccount := m.data[pluginID]
+	if byAccount == nil {
+		byAccount = map[string]map[string]json.RawMessage{}
+		m.data[pluginID] = byAccount
+	}
+	entries := byAccount[memAccount(accountID)]
+	if entries == nil {
+		entries = map[string]json.RawMessage{}
+		byAccount[memAccount(accountID)] = entries
+	}
+	return entries
+}
+
+func (m *memStore) Get(_ context.Context, pluginID, accountID, key string) (json.RawMessage, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	entries := m.data[accountID]
-	if entries == nil {
-		return nil, nil
-	}
+	entries := m.data[pluginID][memAccount(accountID)]
 	v, ok := entries[key]
 	if !ok {
 		return nil, nil
@@ -625,20 +951,102 @@ func (m *memStore) Get(_ context.Context, accountID, key string) (json.RawMessag
 	return append(json.RawMessage(nil), v...), nil
 }
 
-func (m *memStore) Set(_ context.Context, accountID, key string, v json.RawMessage) error {
-	if len(v) == 0 {
-		v = json.RawMessage("null")
+func (m *memStore) Set(_ context.Context, pluginID, accountID, key string, v json.RawMessage, updater func(current json.RawMessage) (json.RawMessage, error)) (json.RawMessage, error) {
+	next := v
+	// Serialize the whole read-compute-write (see the memStore comment):
+	// setMu, not mu, is held across the updater so the map stays readable
+	m.setMu.Lock()
+	defer m.setMu.Unlock()
+	if updater != nil {
+		m.mu.Lock()
+		cur := append(json.RawMessage(nil), m.data[pluginID][memAccount(accountID)][key]...)
+		m.mu.Unlock()
+		if len(cur) == 0 {
+			cur = json.RawMessage("null")
+		}
+		computed, err := updater(cur)
+		if err != nil {
+			return nil, err
+		}
+		next = computed
 	}
-	if !json.Valid(v) {
-		return fmt.Errorf("store value for %q is not valid JSON", key)
+	if len(next) == 0 {
+		next = json.RawMessage("null")
+	}
+	if !json.Valid(next) {
+		return nil, fmt.Errorf("store value for %q is not valid JSON", key)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.data[accountID] == nil {
-		m.data[accountID] = map[string]json.RawMessage{}
+	m.bucketLocked(pluginID, accountID)[key] = append(json.RawMessage(nil), next...)
+	return append(json.RawMessage(nil), next...), nil
+}
+
+func (m *memStore) List(_ context.Context, pluginID, accountID, prefix string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []string{}
+	for key := range m.data[pluginID][memAccount(accountID)] {
+		if strings.HasPrefix(key, prefix) {
+			out = append(out, key)
+		}
 	}
-	m.data[accountID][key] = append(json.RawMessage(nil), v...)
-	return nil
+	sort.Strings(out)
+	return out, nil
+}
+
+func (m *memStore) Delete(_ context.Context, pluginID, accountID, key string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	entries := m.data[pluginID][memAccount(accountID)]
+	if _, ok := entries[key]; !ok {
+		return false, nil
+	}
+	delete(entries, key)
+	return true, nil
+}
+
+func (m *memStore) SecretGet(_ context.Context, key string) (json.RawMessage, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	sec, ok := m.secrets[key]
+	if !ok {
+		return nil, nil
+	}
+	return append(json.RawMessage(nil), sec.value...), nil
+}
+
+func (m *memStore) SecretSet(_ context.Context, key, kind string, v json.RawMessage) (json.RawMessage, error) {
+	trimmed := json.RawMessage(strings.TrimSpace(string(v)))
+	if len(trimmed) == 0 {
+		trimmed = json.RawMessage("null")
+	}
+	if !json.Valid(trimmed) {
+		return nil, fmt.Errorf("store value for %q is not valid JSON", key)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	// Null (after trimming, as in production) clears the row instead of
+	// storing a "null" credential the panel would read as live
+	if string(trimmed) == "null" {
+		delete(m.secrets, key)
+		return json.RawMessage("null"), nil
+	}
+	if kind == "" {
+		kind = "secret"
+	}
+	m.secrets[key] = memSecret{kind: kind, value: append(json.RawMessage(nil), trimmed...)}
+	return append(json.RawMessage(nil), trimmed...), nil
+}
+
+func (m *memStore) SecretDelete(_ context.Context, key string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.secrets[key]; !ok {
+		return false, nil
+	}
+	delete(m.secrets, key)
+	return true, nil
 }
 
 type configStore struct {

@@ -47,7 +47,11 @@ describe('平台模型 id 的目录', () => {
     renderWithClient({
       client,
       children: (
-        <ModelPicker groupName='minimax' value='' onChange={() => {}} />
+        <ModelPicker
+          groupName='minimax'
+          value='MiniMax-M3'
+          onChange={() => {}}
+        />
       ),
     })
 
@@ -57,6 +61,13 @@ describe('平台模型 id 的目录', () => {
     })
     expect(
       screen.queryByText('这个平台没有目录，手填模型 id。')
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('目录里有这个模型。')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('models.pickerKnown')
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('This model is in the catalog.')
     ).not.toBeInTheDocument()
   })
 

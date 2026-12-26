@@ -63,6 +63,17 @@ func (c *inferenceCapture) count() int {
 	return len(c.reqs)
 }
 
+// manifestHasLoginEntry reports whether any platform entry of the
+// manifest declares a login flow.
+func manifestHasLoginEntry(m pluginrt.Manifest) bool {
+	for _, e := range m.Platforms {
+		if e.Login != "" {
+			return true
+		}
+	}
+	return false
+}
+
 type inferenceFakePlugins struct {
 	plugins []pluginrt.Plugin
 }
@@ -70,7 +81,7 @@ type inferenceFakePlugins struct {
 func (f *inferenceFakePlugins) List() []pluginrt.Plugin { return f.plugins }
 func (f *inferenceFakePlugins) CapabilitiesOf(id string) []pluginrt.Capability {
 	for _, p := range f.plugins {
-		if p.Manifest.ID == id && p.Manifest.Login != "" {
+		if p.Manifest.ID == id && manifestHasLoginEntry(p.Manifest) {
 			return []pluginrt.Capability{pluginrt.CapLogin}
 		}
 	}
@@ -85,7 +96,7 @@ func seedInferencePlatformAccount(t *testing.T, st *store.Store, ctx context.Con
 	t.Helper()
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: platID, Label: platID, BaseURL: baseURL, Kind: kind, Models: "[]",
+		RouteAddress: platID, Label: platID, BaseURL: baseURL, Kind: kind, Models: "[]",
 		PluginIDs: pluginIDs, CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("insert platform %s: %v", platID, err)
@@ -122,7 +133,7 @@ func TestListCredentialsCarriesInferenceFlag(t *testing.T) {
 	fake := &inferenceFakePlugins{plugins: []pluginrt.Plugin{{
 		State: pluginrt.StateActive,
 		Manifest: pluginrt.Manifest{
-			ID: "quotaplat", Kind: "openai",
+			ID: "quotaplat", Platforms: []pluginrt.PlatformEntry{{Kind: "openai"}},
 			Quota: &pluginrt.QuotaManifest{
 				ID: "q", Label: "Q", BaseURLs: []string{base},
 				Fields: []json.RawMessage{json.RawMessage(`{"name":"ck","label":"额度 Cookie"}`)},
@@ -364,7 +375,7 @@ func TestTestAccountInferenceRejectsInvalidInputs(t *testing.T) {
 	fake := &inferenceFakePlugins{plugins: []pluginrt.Plugin{{
 		State: pluginrt.StateActive,
 		Manifest: pluginrt.Manifest{
-			ID: "rejplat", Kind: "openai", Login: "device",
+			ID: "rejplat", Platforms: []pluginrt.PlatformEntry{{Kind: "openai", Login: "device"}},
 			Quota: &pluginrt.QuotaManifest{
 				ID: "q", Label: "Q", BaseURLs: []string{base},
 				Fields: []json.RawMessage{json.RawMessage(`{"name":"ck","label":"额度 Cookie"}`)},
@@ -470,10 +481,28 @@ type inferenceSecretStore struct {
 	st *store.Store
 }
 
-func (s inferenceSecretStore) Get(ctx context.Context, _, key string) (json.RawMessage, error) {
-	if !strings.HasPrefix(key, "session:provider:") && !strings.HasPrefix(key, "key:provider:") {
-		return nil, nil
+// The sim plugin reads its session from host.store.secrets; the
+// plugin_store face is empty and writes are no-ops in this fake
+func (s inferenceSecretStore) Get(context.Context, string, string, string) (json.RawMessage, error) {
+	return nil, nil
+}
+
+func (s inferenceSecretStore) Set(_ context.Context, _, _, _ string, v json.RawMessage, _ func(current json.RawMessage) (json.RawMessage, error)) (json.RawMessage, error) {
+	if len(v) == 0 {
+		return json.RawMessage("null"), nil
 	}
+	return v, nil
+}
+
+func (s inferenceSecretStore) List(context.Context, string, string, string) ([]string, error) {
+	return nil, nil
+}
+
+func (s inferenceSecretStore) Delete(context.Context, string, string, string) (bool, error) {
+	return false, nil
+}
+
+func (s inferenceSecretStore) SecretGet(ctx context.Context, key string) (json.RawMessage, error) {
 	rec, found, err := s.st.GetSecret(ctx, key)
 	if err != nil || !found {
 		return nil, err
@@ -481,35 +510,43 @@ func (s inferenceSecretStore) Get(ctx context.Context, _, key string) (json.RawM
 	return json.RawMessage(rec.Data), nil
 }
 
-func (s inferenceSecretStore) Set(context.Context, string, string, json.RawMessage) error { return nil }
+func (s inferenceSecretStore) SecretSet(_ context.Context, _, _ string, v json.RawMessage) (json.RawMessage, error) {
+	if len(v) == 0 {
+		return json.RawMessage("null"), nil
+	}
+	return v, nil
+}
+
+func (s inferenceSecretStore) SecretDelete(context.Context, string) (bool, error) {
+	return false, nil
+}
 
 func TestTestAccountInferencePluginForwardUsesAccountSession(t *testing.T) {
 	plugDir := t.TempDir()
 	pluginSrc := `export const manifest = {
   id: "simtest", api: "^1", version: "1.0.0",
-  kind: "simtest", label: "Sim Test", inferWith: "session",
-  defaultBaseUrl: "http://127.0.0.1:9"
+  platforms: [{ kind: "simtest", label: "Sim Test", inferWith: "session", defaultBaseUrl: "http://127.0.0.1:9" }]
 };
-export async function forward(req, emit) {
-  const session = await globalThis.host.store.get("session:provider:" + req.accountId);
+export async function handle(ctx, call) {
+  const accountId = ctx.account && ctx.account.id;
+  const session = await globalThis.host.store.secrets.get("session:provider:" + accountId);
   if (!session || session.accessToken !== "session-token-acct-a") {
-    throw new Error("wrong account/session for " + req.accountId);
+    throw new Error("wrong account/session for " + accountId);
   }
-  if (req.model === "sim-fail") {
+  if (call.modelId === "sim-fail") {
     throw new Error("upstream rejected accessToken=session-token-acct-a refresh_token=refresh-token-acct-a");
   }
-  if (req.model !== "sim-model") throw new Error("wrong model " + req.model);
-  if (req.maxTokens > 64) throw new Error("maxTokens too big " + req.maxTokens);
-  const text = req.input && req.input[0] && req.input[0].Parts && req.input[0].Parts[0] && req.input[0].Parts[0].Text;
-  if (text !== "hello sim") throw new Error("wrong prompt " + text);
-  const chat = req.messages && req.messages[0];
+  if (call.modelId !== "sim-model") throw new Error("wrong model " + call.modelId);
+  const body = call.body || {};
+  if ((body.max_tokens || 0) > 64) throw new Error("maxTokens too big " + body.max_tokens);
+  const chat = body.messages && body.messages[0];
   if (!chat || chat.role !== "user" || chat.content !== "hello sim") {
-    throw new Error("missing chat messages " + JSON.stringify(req.messages));
+    throw new Error("missing chat messages " + JSON.stringify(body.messages));
   }
-  emit({ Kind: 1, Text: "sim-pong" });
-  emit({ Kind: 11, Usage: { Input: 5, Output: 2 } });
-  emit({ Kind: 10, Stop: "stop" });
-  return { status: 200 };
+  return new Response(JSON.stringify({
+    choices: [{ message: { role: "assistant", content: "sim-pong" } }],
+    usage: { prompt_tokens: 5, completion_tokens: 2 },
+  }), { status: 200, headers: { "content-type": "application/json" } });
 }
 `
 	if err := os.WriteFile(filepath.Join(plugDir, "index.js"), []byte(pluginSrc), 0o644); err != nil {

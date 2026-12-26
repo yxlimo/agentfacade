@@ -19,12 +19,16 @@ func cleanEnv(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	for k, v := range map[string]string{
-		"FACADE_DATA_DIR":  "",
-		"FACADE_PORT":      "",
-		"ROUTER_PORT":      "",
-		"FACADE_HOST":      "",
-		"FACADE_LOG_LEVEL": "",
-		"HOME":             home,
+		"FACADE_DATA_DIR":           "",
+		"FACADE_PORT":               "",
+		"ROUTER_PORT":               "",
+		"FACADE_HOST":               "",
+		"FACADE_LOG_LEVEL":          "",
+		"FACADE_MASTER_KEY":         "",
+		"FACADE_MASTER_KEY_VERSION": "",
+		"FACADE_MASTER_KEY_V1":      "",
+		"FACADE_MASTER_KEY_V2":      "",
+		"HOME":                      home,
 	} {
 		t.Setenv(k, v)
 	}

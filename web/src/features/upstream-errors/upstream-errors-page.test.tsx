@@ -109,4 +109,39 @@ describe('错误统计页的请求参数', () => {
 
     window.history.pushState({}, '', '/')
   })
+  it('未带 window 时默认请求 24h，空结果按空态渲染而不是吞掉请求', async () => {
+    const requests: { window: string; limit: number; offset: number; upstreamStatus: number }[] = []
+    const client = mockAdminClient({
+      ListUpstreamErrors: (input) => {
+        requests.push({
+          window: input.window ?? '',
+          limit: input.limit ?? 0,
+          offset: input.offset ?? 0,
+          upstreamStatus: input.upstreamStatus ?? 0,
+        })
+        return create(ListUpstreamErrorsResponseSchema, {
+          groups: [],
+          byStatus: [],
+          total: 0n,
+        })
+      },
+    })
+    window.history.pushState({}, '', '/errors')
+    const queryClient = makeTestQueryClient()
+    const router = createAppRouter(queryClient)
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AdminClientProvider client={client}>
+          <RouterProvider router={router} />
+        </AdminClientProvider>
+      </QueryClientProvider>
+    )
+
+    await screen.findByText('这段时间没有上游拒绝的记录')
+    expect(requests).toEqual([
+      { window: '24h', limit: 50, offset: 0, upstreamStatus: 0 },
+    ])
+    window.history.pushState({}, '', '/')
+  })
 })

@@ -24,7 +24,7 @@ func historySeedTarget(t *testing.T, st *store.Store, id, kind, baseURL string) 
 	ctx := context.Background()
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: id, Label: id, BaseURL: baseURL, Kind: kind,
+		RouteAddress: id, Label: id, BaseURL: baseURL, Kind: kind,
 		Models:    `{"items":["m"]}`,
 		CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
@@ -934,8 +934,8 @@ func TestResponsesHistoryFallbackRecordsOnlySuccessfulTarget(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("status = %d (%s), want 200 after fallback", status, body)
 	}
-	if len(failUp.Requests()) != 1 || len(okUp.Requests()) != 1 {
-		t.Fatalf("requests fail=%d ok=%d, want 1 each", len(failUp.Requests()), len(okUp.Requests()))
+	if len(failUp.Requests()) != 3 || len(okUp.Requests()) != 1 {
+		t.Fatalf("requests fail=%d ok=%d, want fail=3 (first + 2 transient retries) ok=1", len(failUp.Requests()), len(okUp.Requests()))
 	}
 	rec.mu.Lock()
 	rows := append([]store.ResponseSessionRow(nil), rec.upserts...)

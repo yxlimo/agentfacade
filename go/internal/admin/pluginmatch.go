@@ -19,7 +19,7 @@ package admin
 //
 // 地址条件删掉、用例②须变红（变异点在 platformMatchesPlugin 的地址腿）。
 //
-// 能力面由 Host 的 CapabilitiesOf 归一（导出名 → CapForward/CapQuota），
+// 能力面由 Host 的 CapabilitiesOf 归一（导出名 → CapHandle/CapQuota），
 // 本文件不另行判面。插件未登记在 Host（编译失败的插件仍在 Host.List 里、
 // State=failed，manifest 字段可读）时同样参与匹配——匹配写的是关系落盘，
 // 不是启停裁决；UsePlugin 的 StateOff 拒绝读登记态不变（派单第 6 条）。
@@ -27,10 +27,10 @@ package admin
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"slices"
 	"strings"
 
+	"agentfacade/internal/pipeline"
 	"agentfacade/internal/pluginrt"
 	"agentfacade/internal/store"
 )
@@ -68,10 +68,18 @@ func matchPlatformPlugins(lister PluginLister, row store.PlatformRow) []string {
 // backfill and the create-side auto-fill. Static-by-face: caps is the
 // plugin's normalized capability set (from CapabilitiesOf).
 func platformMatchesPlugin(row store.PlatformRow, m pluginrt.Manifest, caps []pluginrt.Capability) bool {
+	// Owner rows match unconditionally on capability: a plugin that
+	// only declares platforms[] (no forward or quota hook) still owns
+	// the rows created from its entries, so the owner id always lands
+	// in plugin_ids. The ACTIVE gate in matchPlatformPlugins still
+	// applies, and backfill keeps the owner for OFF plugins separately
+	if row.PluginID != "" && row.PluginID == m.ID {
+		return true
+	}
 	hasForward, hasQuota := false, false
 	for _, c := range caps {
 		switch c {
-		case pluginrt.CapForward:
+		case pluginrt.CapHandle:
 			hasForward = true
 		case pluginrt.CapQuota:
 			hasQuota = true
@@ -85,16 +93,20 @@ func platformMatchesPlugin(row store.PlatformRow, m pluginrt.Manifest, caps []pl
 			}
 		}
 	}
-	// FORWARD 面：行 id 就是插件 id（插件按 manifest 播种的行），或地址命中插件
-	// 声明的 defaultBaseUrl（地址族匹配时仍要求 kind 与 manifest.kind 一致，
-	// manifest 是动态来源，不查宿主写死的 kind 表）。
+	// FORWARD 面：行 kind 命中某 platforms[] 条目且行地址命中该条目的
+	// defaultBaseUrl；插件预置行 id 命中同样认领
 	if hasForward {
-		if row.ID == m.ID {
+		if row.RouteAddress == m.ID {
 			return true
 		}
-		if m.Kind != "" && row.Kind == m.Kind &&
-			m.DefaultBaseURL != "" && baseURLMatches(row.BaseURL, m.DefaultBaseURL) {
-			return true
+		if entry, ok := m.PlatformEntryForKind(row.Kind); ok {
+			base := row.BaseURL
+			if res, err := store.ResolvePlatformProtocol(row, ""); err == nil && res.BaseURL != "" {
+				base = res.BaseURL
+			}
+			if entry.DefaultBaseURL != "" && baseURLMatches(base, entry.DefaultBaseURL) {
+				return true
+			}
 		}
 	}
 	return false
@@ -106,24 +118,7 @@ func platformMatchesPlugin(row store.PlatformRow, m pluginrt.Manifest, caps []pl
 // to verbatim string equality. This is the one address comparison for
 // both faces — no prefix matching, no host-only matching.
 func baseURLMatches(rowBase, declared string) bool {
-	a := strings.TrimSpace(rowBase)
-	b := strings.TrimSpace(declared)
-	if a == "" || b == "" {
-		return false
-	}
-	au, aerr := url.Parse(a)
-	bu, berr := url.Parse(b)
-	if aerr != nil || berr != nil || au.Scheme == "" || bu.Scheme == "" {
-		return a == b
-	}
-	norm := func(u *url.URL) string {
-		p := u.Path
-		if len(p) > 1 {
-			p = strings.TrimRight(p, "/")
-		}
-		return p
-	}
-	return au.Scheme+"://"+au.Host == bu.Scheme+"://"+bu.Host && norm(au) == norm(bu)
+	return pipeline.BaseURLMatches(rowBase, declared)
 }
 
 // backfillPlatformPluginIDs 是写时机②（倒挂）：插件加载/启用时扫一遍
@@ -138,26 +133,36 @@ func backfillPlatformPluginIDs(ctx context.Context, st pluginStore, lister Plugi
 		return err
 	}
 	for _, row := range rows {
-		matched := matchPlatformPlugins(lister, row)
-		if pluginOwnsPlatformID(lister, row.ID) {
-			// A plugin-owned row belongs to that plugin structurally, even when
-			// the plugin is OFF. Keep its owner id attached so plugin_ids never
-			// collapses to [] (which the panel reads as a user-created row and
-			// never hides); the OFF plugin's state hides the row instead.
+		matched := canonicalPluginIDs(lister, matchPlatformPlugins(lister, row))
+		ownerID := canonicalPluginID(lister, strings.TrimSpace(row.PluginID))
+		if ownerID != "" {
+			// A plugin-registered row belongs to its owner structurally,
+			// even when the plugin is OFF. Keep its owner id attached so
+			// plugin_ids never collapses to [] (which the panel reads as
+			// a user-created row and never hides); the OFF plugin's
+			// state hides the row instead.
 			ids := matched
-			if !slices.Contains(ids, row.ID) {
-				ids = append(append([]string{}, ids...), row.ID)
+			if !slices.Contains(ids, ownerID) {
+				ids = append(append([]string{}, ids...), ownerID)
 			}
 			if !sameStringList(row.PluginIDs, ids) {
-				if err := st.SetPlatformPluginIDs(ctx, row.ID, ids); err != nil {
-					return fmt.Errorf("admin: reconcile platform %s plugins: %w", row.ID, err)
+				if err := st.SetPlatformPluginIDs(ctx, row.RouteAddress, ids); err != nil {
+					return fmt.Errorf("admin: reconcile platform %s plugins: %w", row.RouteAddress, err)
 				}
 			}
 			continue
 		}
+		// Keep stored ids trimmed and deduplicated so explicit plugin ids stay
+		// attached when the owning plugin is OFF
+		ids := canonicalPluginIDs(lister, row.PluginIDs)
 		for _, pid := range matched {
-			if err := claimIfMissing(ctx, st, row, pid); err != nil {
-				return err
+			if !slices.Contains(ids, pid) {
+				ids = append(ids, pid)
+			}
+		}
+		if !sameStringList(row.PluginIDs, ids) {
+			if err := st.SetPlatformPluginIDs(ctx, row.RouteAddress, ids); err != nil {
+				return fmt.Errorf("admin: reconcile platform %s plugins: %w", row.RouteAddress, err)
 			}
 		}
 	}
@@ -192,8 +197,8 @@ func claimIfMissing(ctx context.Context, st pluginStore, row store.PlatformRow, 
 	if slices.Contains(row.PluginIDs, pid) {
 		return nil
 	}
-	if err := st.ClaimPlatformPlugin(ctx, row.ID, pid); err != nil {
-		return fmt.Errorf("admin: match platform %s plugin %s: %w", row.ID, pid, err)
+	if err := st.ClaimPlatformPlugin(ctx, row.RouteAddress, pid); err != nil {
+		return fmt.Errorf("admin: match platform %s plugin %s: %w", row.RouteAddress, pid, err)
 	}
 	return nil
 }

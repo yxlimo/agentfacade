@@ -42,10 +42,10 @@ const testQuotaPluginJS = `export const manifest = {
 let calls = 0;
 let lastBaseUrl = "";
 
-export async function quotaProbe(accountRef) {
+export async function quotaProbe(ctx) {
   calls += 1;
-  lastBaseUrl = String(accountRef?.baseUrl ?? "");
-  const accountId = String(accountRef?.accountId ?? accountRef?.id ?? "");
+  lastBaseUrl = String(ctx.platform?.baseUrl ?? "");
+  const accountId = String(ctx.account?.id ?? "");
   if (accountId === "acct-throw") {
     throw new Error("boom");
   }
@@ -55,11 +55,11 @@ export async function quotaProbe(accountRef) {
   return {
     state: "ok",
     message: "资源包：1 项",
-    message: "资源包：1 项",
+    message: "资源包：1 项 base=" + lastBaseUrl,
     recoverAt: null,
     views: [
       {
-        upstreamId: String(accountRef?.platform ?? ""),
+        upstreamId: String(ctx.platform?.platformId ?? ""),
         accountId,
         balance: {
           available: 70, total: 100, used: 30,
@@ -103,14 +103,14 @@ func setupQuotaRefresh(t *testing.T) (*service, *pluginrt.Host, *store.Store) {
 
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "testquota", Label: "测试平台", BaseURL: "https://testquota.example/v1",
+		RouteAddress: "testquota", Label: "测试平台", BaseURL: "https://testquota.example/v1",
 		Kind: "openai", CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("insert platform: %v", err)
 	}
 	// 对不上任何插件的地址（没有额度接口的对照账号）。
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "noplatform", Label: "没插件的站", BaseURL: "https://no-plugin.example/v1",
+		RouteAddress: "noplatform", Label: "没插件的站", BaseURL: "https://no-plugin.example/v1",
 		Kind: "openai", CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("insert platform: %v", err)
@@ -134,7 +134,7 @@ func setupQuotaRefresh(t *testing.T) (*service, *pluginrt.Host, *store.Store) {
 
 func probeCalls(t *testing.T, host *pluginrt.Host) int {
 	t.Helper()
-	raw, err := host.Call(context.Background(), "testquota", "callCount", nil)
+	raw, err := host.CallHook(context.Background(), "testquota", "", "callCount", nil)
 	if err != nil {
 		t.Fatalf("callCount: %v", err)
 	}
@@ -157,7 +157,7 @@ func quotaRowOf(t *testing.T, quotas []*adminv1.UpstreamQuota, accountID string)
 }
 
 func TestQuotaRefreshWritesSnapshot(t *testing.T) {
-	svc, host, st := setupQuotaRefresh(t)
+	svc, _, st := setupQuotaRefresh(t)
 	ctx := context.Background()
 
 	svc.RefreshAllQuotas(ctx)
@@ -184,16 +184,11 @@ func TestQuotaRefreshWritesSnapshot(t *testing.T) {
 	if probe := quotaProbeOf(ctx, st, "acct-noplugin"); probe != nil {
 		t.Fatalf("对不上插件的账号不该有快照：%+v", probe)
 	}
-	raw, err := host.Call(ctx, "testquota", "lastBaseUrlValue", nil)
-	if err != nil {
-		t.Fatalf("lastBaseUrlValue: %v", err)
-	}
-	var gotBase string
-	if err := json.Unmarshal(raw, &gotBase); err != nil {
-		t.Fatalf("decode lastBaseUrlValue %q: %v", string(raw), err)
-	}
-	if gotBase != "https://testquota.example/v1" {
-		t.Fatalf("quotaProbe accountRef.baseUrl = %q, want platform base_url", gotBase)
+	// The probe reply carries the baseUrl the plugin was handed: module
+	// state no longer crosses pooled runtimes (platform-bucketed pools),
+	// so the reply is the only reliable witness.
+	if !strings.Contains(probe.Message, "base=https://testquota.example/v1") {
+		t.Fatalf("quotaProbe ctx.platform.baseUrl not in reply message: %q", probe.Message)
 	}
 }
 
@@ -250,12 +245,14 @@ func (f *fakeQuotaPlugins) SetPluginEnabled(ctx context.Context, id string, enab
 }
 func (f *fakeQuotaPlugins) HasHook(pluginID, hook string) bool { return true }
 
-func (f *fakeQuotaPlugins) CallForAccount(
+func (f *fakeQuotaPlugins) CallHook(
 	ctx context.Context, pluginID, accountID, hook string, args any,
 ) (json.RawMessage, error) {
 	f.calls++
 	f.lastPluginID = pluginID
-	if m, ok := args.(map[string]any); ok {
+	if cc, ok := pluginrt.CallContextFromContext(ctx); ok && cc.Platform != nil {
+		f.lastArgs = map[string]any{"baseUrl": cc.Platform.BaseURL}
+	} else if m, ok := args.(map[string]any); ok {
 		f.lastArgs = m
 	}
 	return json.RawMessage(`{"state":"ok","message":"ok","views":[],"recoverAt":null}`), nil

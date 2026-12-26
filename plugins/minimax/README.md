@@ -6,19 +6,20 @@
 
 MiniMax Code 插件（TS 平移源：`旧 TS 版/lib/minimax/`）：`kind=minimax`、
 设备码登录（`login=device`）、推理凭据即会话（`inferWith=session`）、
-`policies=["single","fallback"]`；导出 `manifest` / `models` / `loginFlow` /
-`quotaProbe` / `health` / `credential` / `startup` / `forward` / `forwardStream` /
-`benefits`，能力面为 `forward` / `quota` / `credential` / `login` / `models` /
-`benefits`。
+`policies=["single","fallback"]`；导出 `manifest` / `catalogRefresh` / `loginFlow` /
+`quotaProbe` / `health` / `credential` / `startup` / `handle` /
+`benefits`，能力面为 `handle` / `quota` / `credential` / `login` / `models` /
+`benefits`。请求入口 `handle(ctx, call)`（ctx 在前、call 在后）经全局 `fetch`
+发上游并把标准 `Response` 原样交回宿主；manifest 平台条目声明上游方言
+`dialect: "anthropic"`。
 
 ## 边界
 
 - 插件代码只在 Go 宿主进程的 moejs 运行时里执行；Node 测试**不 import**
   `index.js`，也不手写 `host` 桩。
-- 测试只依赖测试包 `agentfacade-plugin-test-sdk`（本仓库内经
-  `test/harness.mjs` 相对 import `../../../tools/plugin-test-sdk/index.mjs`；
-  独立仓库把 devDependency 指向发布包，并设置
-  `AGENTFACADE_PLUGIN_TEST_BIN=/path/to/agentfacade-plugin-test`）。
+- 测试只依赖测试包 `agentfacade-plugin-test-sdk`：`test/harness.mjs` 按包名导入，
+  `package.json` 声明为 devDependency；不在插件里写宿主源码相对路径。独立仓库安装
+  该包并设置 `AGENTFACADE_PLUGIN_TEST_BIN=/path/to/agentfacade-plugin-test`。
 - 测试不跨插件相对 import，不访问外网；假上游全部监听 `127.0.0.1`。
 - 文件布局：`index.js`（插件入口）、`package.json`（`npm test` 脚本与 SDK
   devDependency）、`test/harness.mjs`（SDK 薄封装）、`test/*.e2e.mjs`（真实运行时
@@ -58,9 +59,11 @@ store/config/clock；插件在真实 Go `pluginrt` / moejs 运行时里执行，
 
 ## 覆盖
 
-- `test/manifest.e2e.mjs`：manifest 面（`kind`/`login=device`/`inferWith=session`/
-  `policies`/`defaultBaseUrl`/`allowedHosts`/`configGroups`、不声明 `quota` 块）与
-  能力面；`models` 静态目录（MiniMax-M3 / MiniMax-M3.1-Flash）。
+- `test/manifest.e2e.mjs`：manifest 面（`platforms[0]` 条目的
+  `kind`/`login=device`/`inferWith=session`/`policies`/`defaultBaseUrl`/
+  `allowedHosts`/`modelRefreshIntervalMs`/`manualModelRefreshDisabled`、
+  顶层无单值注册面、`configGroups`、不声明 `quota` 块）与
+  能力面；`catalogRefresh` 无状态静态目录（MiniMax-M3 / MiniMax-M3.1-Flash）。
 - `test/login.e2e.mjs`：设备码登录 `begin → poll pending → poll approved → commit`
   落库；`slow_down` 的单轮 `host.sleep` 语义；`denied`/`expired` 映射；上游拒绝
   错误；`MINIMAX_OAUTH_ORIGIN` 尾部斜杠与空串回落。
@@ -68,7 +71,7 @@ store/config/clock；插件在真实 Go `pluginrt` / moejs 运行时里执行，
   （`yy`/`x-timestamp`/`x-signature`）；耗尽 → `no_quota`；无会话 `missing`；
   401 → `unauthorized` 与过期会话刷新；`health` / `credential` / `startup` 面。
 - `test/benefits.e2e.mjs`：签到领取与已签到；配置空串回落代码默认。
-- `test/forward.e2e.mjs`：`forward` / `forwardStream` 的 Anthropic 目标请求体、
-  流式帧翻译、401/402/50110 拒绝翻译、无会话报错。
+- `test/forward.e2e.mjs`：`handle(ctx, call)` 的 Anthropic 目标请求体、
+  上游 `Response` 直通（状态/头/正文）、流式 SSE 字节流直通、401 拒绝重登、无会话报错。
 - `fixtures/`：`quota.json`、`quota_exhausted.json`、`login.json`、
   `benefits.json`、`forward_message.json`、`forward_stream.sse`（全部为编造样本）。

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   formatCompact,
+  formatBytes,
   formatCount,
   formatDate,
   formatDateTime,
@@ -108,6 +109,12 @@ describe('时间的单位', () => {
   it('延时按毫秒算', () => {
     expect(formatMillis(500n)).toBe('500 毫秒')
     expect(formatMillis(1500n)).toBe('1.5 秒')
+  })
+  it('返回内容大小按字节写', () => {
+    expect(formatBytes(512)).toBe('512 B')
+    expect(formatBytes(1024)).toBe('1 KB')
+    expect(formatBytes(2048)).toBe('2 KB')
+    expect(formatBytes(1024 * 1024)).toBe('1 MB')
   })
 
   it('2099-12-31 是「永不过期」，倒计时不给天数', () => {

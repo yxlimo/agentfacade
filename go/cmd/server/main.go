@@ -48,7 +48,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strconv"
@@ -61,10 +60,13 @@ import (
 	"agentfacade/internal/dialect"
 	"agentfacade/internal/httpapi"
 	"agentfacade/internal/logx"
+	"agentfacade/internal/mcp"
+	"agentfacade/internal/mcpoauth"
 	"agentfacade/internal/pipeline"
 	"agentfacade/internal/pluginrt"
 	"agentfacade/internal/routing"
 	"agentfacade/internal/store"
+	"agentfacade/internal/webaccess"
 )
 
 const (
@@ -95,6 +97,13 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 	if err != nil {
 		return err
 	}
+	// The internal MCP token exists only in memory for this process
+	// lifetime because the gateway key is stored solely as a hash, so
+	// the chat MCP client has no plaintext gateway key to present
+	internalToken, err := newInternalMCPToken()
+	if err != nil {
+		return fmt.Errorf("mint internal mcp token: %w", err)
+	}
 
 	up := pipeline.Upstream{
 		Base:    cfg.upstreamBase,
@@ -108,6 +117,12 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 	// candidates; the env upstream stays as the single-candidate
 	// fallback when no provider row resolves. Store failure degrades
 	// to env-only routing rather than refusing to serve.
+	// The master key resolves before the store opens so a malformed
+	// FACADE_MASTER_KEY or a world-readable master.key refuses startup
+	// instead of degrading into a store that would fall back to plaintext
+	if _, err := store.LoadKeyring(cfg.dataDir); err != nil {
+		return fmt.Errorf("load secret master key: %w", err)
+	}
 	st, err := store.Open(cfg.dataDir)
 	if err != nil {
 		log.Warn("store open failed; env-only routing", "error", err.Error())
@@ -119,6 +134,11 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 			st = nil
 		}
 	}
+	if st != nil {
+		if serr := admin.CleanupLegacyBuiltinWebTools(context.Background(), st); serr != nil {
+			log.Warn("legacy builtin plugin cleanup failed", "error", serr.Error())
+		}
+	}
 	fallback := pipeline.Target{BaseURL: cfg.upstreamBase, Dialect: cfg.upstreamDialect, Path: cfg.upstreamPath, APIKey: cfg.upstreamAPIKey, Weight: 1}
 	catalog := &pipeline.Catalog{Fallback: &fallback}
 	if st != nil {
@@ -128,6 +148,14 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 		catalog.Pins = st
 	}
 
+	var webConfig webaccess.Config
+	webOpts := webaccess.Options{Logger: log}
+	if st != nil {
+		webConfig = st
+		webOpts.ProviderStates = webToolProviderStateLister{st: st}
+	}
+	webOpts.Config = webConfig
+	webTools := webaccess.NewService(webOpts)
 	// Plugin host startup assembly （设计 §2.3，顺序固定）:
 	//   ① 扫本地 plugins/ 登记 plugin 表（新行 source=dir:<目录名>、state=off、
 	//      manifest=清单原文；已有行只更新 source/manifest，不覆盖用户开关）
@@ -145,6 +173,7 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 		AllowInternal: true, // local upstreams in dev/smoke; prod allowlist tightens later
 	}
 	hostOpts.ConfigGet = pluginConfigGet(st, func() *pluginrt.Host { return host })
+	hostOpts.SecretConfigKeys = webaccess.SecretConfigKeys()
 	var tableStates map[string]pluginrt.State
 	if st != nil {
 		// GAP-3: plugins read their account-scoped state through
@@ -155,12 +184,24 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 		hostOpts.PluginStates = tableStates
 	}
 	host = pluginrt.NewHost(pluginsDirs(cfg.dataDir), hostOpts)
-	pipe := &pipeline.Pipe{Upstream: up, Host: host}
+	pipe := &pipeline.Pipe{Upstream: up, Host: host, Search: pipeline.NewWebAccessSearcher(webTools)}
 	extraPluginPaths := pluginSourcePaths(context.Background(), cfg.dataDir, st, log)
 	if serr := host.ScanWithPaths(context.Background(), extraPluginPaths); serr != nil {
 		log.Warn("plugin scan failed; static forwarding only", "error", serr.Error())
 	} else {
 		log.Info("plugins scanned", "count", len(host.List()))
+		// Plugin search providers join the directory through a live bridge
+		// function, so enabling, disabling or reloading a webSearch plugin is
+		// visible to the very next web_search call without a restart.
+		bridge := newPluginSearchBridge(host, log)
+		webTools.SetPluginProviders(bridge.Providers)
+		for _, pid := range bridge.QuarantineConflicts(context.Background()) {
+			if st != nil {
+				if err := st.SetPluginRowState(context.Background(), pid, string(pluginrt.StateOff)); err != nil {
+					log.Warn("plugin web-search conflict row state persist failed", "plugin", pid, "error", err.Error())
+				}
+			}
+		}
 	}
 	// Catalog wiring: the host answers forward-existence (a platform row
 	// whose plugin only exports quota/login must stay on the static
@@ -175,55 +216,116 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 	}
 	if st != nil {
 		registerScannedPlugins(context.Background(), st, host, pluginsDirs(cfg.dataDir), cfg.dataDir, log)
-		pruneSeededPlatformsWithoutForward(context.Background(), st, host, log)
-		seedActivePluginPlatforms(context.Background(), st, host, log)
 		if err := admin.BackfillPlatformPluginIDs(context.Background(), st, host); err != nil {
 			log.Warn("platform plugin backfill failed", "error", err.Error())
 		}
 	}
+	// One shared core OAuth service: the admin login face begins and
+	// polls oauth-mode MCP logins through it, and the MCP proxy reads
+	// headers and refreshes through the same instance, so session
+	// writes and reads can never disagree about the storage spelling
+	// MCP_OAUTH_* keys resolve env > DB config, the order the plugin
+	// host's config.get used, and resolve per call so a settings change
+	// applies without a restart
+	var mcpOAuthStore mcpoauth.Store
+	if st != nil {
+		mcpOAuthStore = st
+	}
+	mcpOAuthSvc := mcpoauth.NewService(mcpoauth.Options{
+		// The handoff-only loopback fallback carries the listen port explicitly
+		// because some authorization servers reject a portless redirect URI
+		LoopbackRedirectURI: fmt.Sprintf("http://localhost:%d/mcp/oauth/callback", cfg.port),
+		Store:               mcpOAuthStore,
+		Config: func(ctx context.Context, key string) string {
+			if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+				return v
+			}
+			if st != nil {
+				if v, found, err := st.GetConfigValue(ctx, key); err == nil && found {
+					return v
+				}
+			}
+			return ""
+		},
+	})
 	svc := admin.NewService(admin.Server{
 		Token:     token,
 		Providers: st,
 		Plugins:   host,
 		Catalog:   catalog,
+		MCPOAuth:  mcpOAuthSvc,
+		WebTools:  webTools,
 	})
 	// 发布目录播种（catalog_refresh.go）：库里已有的平台目录先挂上
 	// Published（平台 id + 每个完整模型名 → 该平台账号 Targets），
 	// 启动轮询再刷新。失败只打 WARN（SeedCatalogAtStartup 内部记）。
 	svc.SeedCatalogAtStartup(context.Background())
+	// Retained startup hook after plugin scan and registration. The
+	// one-time added-rows migration (fresh defaults, placeholder cleanup,
+	// legacy config) already ran inside Migrate above, so this writes no
+	// provider rows; it stays as the post-registration checkpoint.
+	if st != nil {
+		if err := svc.SeedWebToolProviderCatalogueAtStartup(context.Background()); err != nil {
+			log.Warn("web tool provider startup hook failed", "error", err.Error())
+		}
+	}
 	adminPath, adminHandler := admin.NewServerForService(svc)
+	// MCP proxy reads platforms/accounts through the same store as the
+	// gateway. Build a typed nil when the store is disabled so the proxy
+	// answers upstream_unavailable instead of panicking.
+	var mcpStore mcp.Store
+	if st != nil {
+		mcpStore = st
+	}
+	// The MCP proxy authenticates oauth servers through the gateway-core
+	// OAuth service and the public callback leg is answered by the
+	// admin service, which owns the pending login cache
+	mcpProxy := mcp.NewProxy(mcpStore, log, nil)
+	mcpProxy.MCPOAuth = mcpOAuthSvc
+	if host != nil {
+		mcpProxy.Transforms = host
+	}
 	srv := &httpapi.Server{
-		Pipe:                     pipe,
-		Upstream:                 up,
-		Routing:                  catalog,
-		Models:                   modelsListerOf(svc),
-		AggregateModels:          aggregateListerOf(svc),
-		AdminToken:               token,
-		PanelDist:                panelDistDir(),
-		RoutingSelector:          routingSelectorOf(st, log),
-		Usage:                    usageRecorderOf(st),
-		ResponseSessions:         responseSessionStoreOf(st),
-		Logger:                   log,
-		ResponseHistoryEnabledOf: func(context.Context) bool { return responsesHistoryCacheEnabledOf(st) },
-		// /health wiring: store rows feed the platform/account tables;
-		// admin's runtime-equivalent read face (benefits lastRun, quota
-		// probes, credential slots, snapshot round state) comes through
-		// the adapter; auth mirrors TS requireApiKey(). Nil Store/Admin
-		// answer honest empties.
-		Store:           st,
-		Admin:           healthAdminOf(svc),
-		RequireAPIKeyOf: func(context.Context) bool { return requireAPIKeyOf(st) },
-		GatewayAPIKeysOf: func(ctx context.Context) []string {
+		Pipe:                       pipe,
+		Upstream:                   up,
+		Routing:                    catalog,
+		Models:                     modelsListerOf(svc),
+		AggregateModels:            aggregateListerOf(svc),
+		AdminToken:                 token,
+		MCP:                        mcpProxy,
+		MCPOAuthCallback:           svc.HandleMCPOAuthCallback,
+		MCPOAuthActiveCallbackPath: mcpOAuthSvc.ActiveCallbackPath,
+		McpServers:                 mcpServerListerOf(st),
+		WebTools:                   webTools,
+		PanelDist:                  panelDistDir(),
+		RoutingSelector:            routingSelectorOf(st, log),
+		Usage:                      usageRecorderOf(st),
+		ExternalSessions:           externalSessionRecorderOf(st),
+		ResponseSessions:           responseSessionStoreOf(st),
+		Logger:                     log,
+		ResponseHistoryEnabledOf:   func(context.Context) bool { return responsesHistoryCacheEnabledOf(st) },
+		Store:                      st,
+		RequireAPIKeyOf:            func(context.Context) bool { return requireAPIKeyOf(st) },
+		GatewayAPIKeyVerifierOf: func(ctx context.Context, token string) bool {
 			if st == nil {
-				return nil
+				return false
 			}
-			return admin.GatewayAPIKeys(ctx, st)
+			return admin.VerifyGatewayAPIKey(ctx, st, token)
 		},
-		HealthCacheMaxAgeMs: healthCacheIntervalOf(st).Milliseconds(),
+		InternalMCPTokenOf: func(context.Context) string { return internalToken },
 		// Routing injection point: catalog candidates + Selector
 		// resolve per request in httpapi; the static Upstream above
 		// stays as the no-catalog/no-candidate fallback.
 	}
+	chatService := newAgentChatService(
+		svc, st, host, webTools, catalog, pipe, routingSelectorOf(st, log), up,
+		cfg.dataDir, cfg.port, internalToken, log,
+	)
+	srv.Chat = chatService
+	srv.SelfMCP = chatService.SelfMCPHandler()
+	srv.ChatCompact = chatService.CompactHandler()
+	srv.ChatSessions = chatService.SessionsHandler()
+	srv.ChatCacheKeep = chatService.CacheKeepHandler()
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, adminPath) && !strings.HasSuffix(r.URL.Path, "/__harness_probe__") {
 			adminHandler.ServeHTTP(w, r)
@@ -237,6 +339,11 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+
+	// Plugin lifecycle startup sweep (TS bootstrap): plugin registration and
+	// catalog seeding are complete; hydrate each active plugin's enabled
+	// accounts in the background so ListenAndServe is never blocked.
+	svc.StartPluginLifecycles(ctx)
 	defer stop()
 
 	// Periodic quota snapshot sweeper (TS periodic's snapshot step): one
@@ -271,6 +378,14 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 		})
 		defer stopPeriodic()
 		log.Info("periodic runner started")
+	}
+	// Chat cache keep heartbeats (task #28): kept sessions replay their
+	// context through the model path on the cache-keep interval so the
+	// upstream prompt cache stays warm. Stops with the process ctx.
+	if st != nil {
+		stopCacheKeep := chatService.StartCacheKeepScheduler(ctx)
+		defer stopCacheKeep()
+		log.Info("chat cache keep scheduler started")
 	}
 	errCh := make(chan error, 1)
 	go func() {
@@ -576,70 +691,69 @@ func pluginsDirs(dataDir string) []string {
 }
 
 // pluginStoreOf adapts the plugin host.store face to the gateway store
-// (GAP-3): host.store.get(key) reads cache row "<accountID>:<key>" for
-// plugin-private keys (salt, claims, catalog snapshots), while the
-// secret-shaped ids plugins use for credentials (`session:provider:*`,
-// `key:provider:*`) are mirrored into the secrets table the admin panel
-// and routing read. Get prefers the secrets row for those ids and falls
-// back to the legacy cache copy; Set updates both (a JSON null clears
-// the secrets row, matching plugin clearSession); non-secret keys stay
-// cache-only. The row id keeps different accounts' same-named keys
-// apart; Get of a missing row resolves empty (hostapi maps empty to
-// null).
+// (task 02): Get/Set/List/Delete read and write only the plugin_store
+// table scoped by pluginID+accountID, while SecretGet/SecretSet/
+// SecretDelete read and write only the secrets table by key. No key
+// shape is inspected and nothing is mirrored between the two: a plugin
+// that wants a credential in secrets (where the panel and routing read
+// it) writes it through host.store.secrets explicitly, with the kind
+// it passes (default "secret" from the hostapi layer)
 type pluginStore struct{ st *store.Store }
 
 func pluginStoreOf(st *store.Store) pluginrt.StoreIface { return pluginStore{st: st} }
 
-func pluginSecretKindOf(key string) string {
-	switch {
-	case strings.HasPrefix(key, "session:provider:"):
-		return "session"
-	case strings.HasPrefix(key, "key:provider:"):
-		if strings.HasSuffix(key, ":key") {
-			return "key"
-		}
-		return "account"
-	default:
-		return ""
-	}
-}
-
-func (s pluginStore) Get(ctx context.Context, accountID, key string) (json.RawMessage, error) {
-	if pluginSecretKindOf(key) != "" {
-		sec, ok, err := s.st.GetSecret(ctx, key)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			return json.RawMessage(sec.Data), nil
-		}
-	}
-	row, ok, err := s.st.GetCache(ctx, accountScopedKey(accountID, key))
+func (s pluginStore) Get(ctx context.Context, pluginID, accountID, key string) (json.RawMessage, error) {
+	value, ok, err := s.st.GetPluginStore(ctx, pluginID, accountID, key)
 	if err != nil || !ok {
 		return nil, err
 	}
-	return json.RawMessage(row.Data), nil
+	return json.RawMessage(value), nil
 }
 
-func (s pluginStore) Set(ctx context.Context, accountID, key string, v json.RawMessage) error {
-	if kind := pluginSecretKindOf(key); kind != "" {
-		trimmed := strings.TrimSpace(string(v))
-		if trimmed == "" || trimmed == "null" {
-			if _, err := s.st.DeleteSecret(ctx, key); err != nil {
-				return err
-			}
-		} else if err := s.st.SetSecret(ctx, key, kind, trimmed); err != nil {
-			return err
+func (s pluginStore) Set(ctx context.Context, pluginID, accountID, key string, v json.RawMessage, updater func(current json.RawMessage) (json.RawMessage, error)) (json.RawMessage, error) {
+	return s.st.SetPluginStore(ctx, pluginID, accountID, key, v, updater)
+}
+
+func (s pluginStore) List(ctx context.Context, pluginID, accountID, prefix string) ([]string, error) {
+	return s.st.ListPluginStore(ctx, pluginID, accountID, prefix)
+}
+
+func (s pluginStore) Delete(ctx context.Context, pluginID, accountID, key string) (bool, error) {
+	return s.st.DeletePluginStore(ctx, pluginID, accountID, key)
+}
+
+func (s pluginStore) SecretGet(ctx context.Context, key string) (json.RawMessage, error) {
+	sec, ok, err := s.st.GetSecret(ctx, key)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return json.RawMessage(sec.Data), nil
+}
+
+// SecretSet writes the secrets row whole under the caller-supplied
+// kind. A null value clears the row: plugins historically cleared a
+// session by writing null, and the panel must never read a "null"
+// session row as a live credential
+func (s pluginStore) SecretSet(ctx context.Context, key, kind string, v json.RawMessage) (json.RawMessage, error) {
+	trimmed := strings.TrimSpace(string(v))
+	if trimmed == "" || trimmed == "null" {
+		if _, err := s.st.DeleteSecret(ctx, key); err != nil {
+			return nil, err
 		}
+		return json.RawMessage("null"), nil
 	}
-	return s.st.SetCache(ctx, accountScopedKey(accountID, key), string(v))
+	if err := s.st.SetSecret(ctx, key, kind, trimmed); err != nil {
+		return nil, err
+	}
+	return json.RawMessage(trimmed), nil
 }
 
-func accountScopedKey(accountID, key string) string {
-	if accountID == "" {
-		return key
+func (s pluginStore) SecretDelete(ctx context.Context, key string) (bool, error) {
+	n, err := s.st.DeleteSecret(ctx, key)
+	if err != nil {
+		return false, err
 	}
-	return accountID + ":" + key
+	return n > 0, nil
 }
 
 // routingSelectorOf wires the binary's routing selector (GAP-2).
@@ -800,6 +914,15 @@ func responseSessionStoreOf(st *store.Store) httpapi.ResponseSessionStore {
 	return st
 }
 
+// externalSessionRecorderOf avoids a typed-nil *store.Store sitting in the
+// httpapi.ExternalSessionRecorder interface (same nil-store rule as above).
+func externalSessionRecorderOf(st *store.Store) httpapi.ExternalSessionRecorder {
+	if st == nil {
+		return nil
+	}
+	return st
+}
+
 func (u usageStore) RecordUsage(ctx context.Context, row store.UsageRow) error {
 	return u.st.RecordUsage(ctx, row)
 }
@@ -821,80 +944,6 @@ func pluginTableStates(ctx context.Context, st *store.Store) map[string]pluginrt
 		out[r.ID] = pluginrt.State(r.State)
 	}
 	return out
-}
-
-// pruneSeededPlatformsWithoutForward removes the platform row earlier
-// versions planted for a plugin that no longer exports forward (a
-// FORWARD plugin gets a seeded row from its manifest; once forward is
-// removed the row is an orphan blank platform). Only the exact seeded
-// shape is removed — blank base_url/kind, no accounts, plugin_ids empty
-// or [pluginID] — so a user-created platform that happens to share the
-// plugin id (opencode-go) is kept.
-func pruneSeededPlatformsWithoutForward(ctx context.Context, st *store.Store, host *pluginrt.Host, log *slog.Logger) {
-	rows, err := st.ListPlatforms(ctx)
-	if err != nil {
-		log.Warn("platform rows read failed", "error", err.Error())
-		return
-	}
-	byID := make(map[string]store.PlatformRow, len(rows))
-	for _, row := range rows {
-		byID[row.ID] = row
-	}
-	providers, err := st.ListProviders(ctx)
-	if err != nil {
-		log.Warn("providers read failed", "error", err.Error())
-		return
-	}
-	accountCount := map[string]int{}
-	for _, p := range providers {
-		accountCount[p.Platform]++
-	}
-	for _, pl := range host.List() {
-		id := pl.Manifest.ID
-		if id == "" {
-			continue
-		}
-		hasForward := false
-		for _, c := range host.CapabilitiesOf(id) {
-			if c == pluginrt.CapForward {
-				hasForward = true
-				break
-			}
-		}
-		if hasForward {
-			continue
-		}
-		row, ok := byID[id]
-		if !ok {
-			continue
-		}
-		if strings.TrimSpace(row.BaseURL) != "" || strings.TrimSpace(row.Kind) != "" {
-			continue
-		}
-		if len(row.PluginIDs) > 0 {
-			owned := false
-			for _, pid := range row.PluginIDs {
-				if pid == id {
-					owned = true
-					break
-				}
-			}
-			if !owned {
-				continue
-			}
-		}
-		if accountCount[id] > 0 {
-			continue
-		}
-		deleted, err := st.DeletePlatformRow(ctx, id)
-		if err != nil {
-			log.Warn("seeded platform prune failed", "platform", id, "error", err.Error())
-			continue
-		}
-		if deleted {
-			log.Info("pruned seeded platform row for non-forward plugin", "platform", id)
-		}
-	}
 }
 
 // registerScannedPlugins writes one plugin row per scanned plugin
@@ -927,8 +976,11 @@ func registerScannedPlugins(ctx context.Context, st *store.Store, host *pluginrt
 			continue
 		}
 		source := pluginSourceOf(pl.Path)
-		if ex, ok := existing[id]; ok && strings.HasPrefix(ex.Source, "github:") {
-			if dir, ok := githubCheckoutDir(dataDir, ex.Source); ok && filepath.Clean(dir) == filepath.Clean(pl.Path) {
+		// A git plugin keeps its stored source verbatim (legacy github:
+		// rows included) when the scanned directory is exactly the plugin
+		// directory its source resolves to, subpath included
+		if ex, ok := existing[id]; ok {
+			if dir, ok := githubPluginDir(dataDir, ex.Source); ok && filepath.Clean(dir) == filepath.Clean(pl.Path) {
 				source = ex.Source
 			}
 		}
@@ -990,52 +1042,23 @@ func resolveDirSource(name string, roots []string, dataDir string) (string, bool
 	return "", false
 }
 
-// githubCheckoutDir maps github:<owner>/<repo> to the local checkout path.
-func githubCheckoutDir(dataDir, source string) (string, bool) {
-	repo := strings.TrimPrefix(strings.TrimSpace(source), "github:")
-	repo = strings.TrimSuffix(repo, ".git")
-	parts := strings.Split(repo, "/")
-	if len(parts) != 2 || parts[0] == "" || parts[1] == "" || strings.Contains(repo, "..") {
+// githubPluginDir maps a git plugin source to the directory the host loads
+// the plugin from: the checkout plus the source's subpath
+func githubPluginDir(dataDir, source string) (string, bool) {
+	src, err := admin.ParsePluginGitSource(source)
+	if err != nil {
 		return "", false
 	}
-	return filepath.Join(dataDir, "plugins", "github", parts[0], parts[1]), true
+	return src.PluginDir(dataDir), true
 }
 
-// ensureGithubPluginCheckout clones/reuses the checkout for a github:<owner>/<repo>
-// plugin source. FACADE_GIT_BASE_URL overrides https://github.com/ for tests
-// and mirrors.
+// ensureGithubPluginCheckout clones/reuses the checkout for a git plugin
+// source and answers its plugin directory; the clone-and-swap machinery
+// lives in admin (EnsurePluginGitCheckout) because the install/update RPCs
+// drive the same flow, and FACADE_GIT_BASE_URL still overrides the remote
+// base for tests and mirrors
 func ensureGithubPluginCheckout(ctx context.Context, dataDir, source string) (string, error) {
-	dest, ok := githubCheckoutDir(dataDir, source)
-	if !ok {
-		return "", fmt.Errorf("invalid github plugin source %q", source)
-	}
-	if st, err := os.Stat(filepath.Join(dest, ".git")); err == nil && st.IsDir() {
-		return dest, nil
-	}
-	if err := os.RemoveAll(dest); err != nil {
-		return "", err
-	}
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-		return "", err
-	}
-	base := strings.TrimSpace(os.Getenv("FACADE_GIT_BASE_URL"))
-	if base == "" {
-		base = "https://github.com/"
-	}
-	if !strings.HasSuffix(base, "/") {
-		base += "/"
-	}
-	repo := strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(source), "github:"), ".git")
-	url := base + repo + ".git"
-	cloneCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(cloneCtx, "git", "clone", "--depth", "1", url, dest)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		_ = os.RemoveAll(dest)
-		return "", fmt.Errorf("git clone %s: %w: %s", url, err, strings.TrimSpace(string(out)))
-	}
-	return dest, nil
+	return admin.EnsurePluginGitCheckout(ctx, dataDir, source)
 }
 
 // pluginSourcePaths resolves the plugin table's dir:/github: sources into
@@ -1066,7 +1089,7 @@ func pluginSourcePaths(ctx context.Context, dataDir string, st *store.Store, log
 	for _, row := range rows {
 		src := strings.TrimSpace(row.Source)
 		switch {
-		case strings.HasPrefix(src, "github:"):
+		case admin.IsPluginGitSource(src):
 			p, err := ensureGithubPluginCheckout(ctx, dataDir, src)
 			if err != nil {
 				log.Warn("github plugin checkout failed", "plugin", row.ID, "source", src, "error", err.Error())
@@ -1096,48 +1119,39 @@ func pluginSourcePaths(ctx context.Context, dataDir string, st *store.Store, log
 	return paths
 }
 
-// seedActivePluginPlatforms plants platform rows for every enabled plugin
-// that declares a platform (step \u2463), using each plugin's manifest.
-func seedActivePluginPlatforms(ctx context.Context, st *store.Store, host *pluginrt.Host, log *slog.Logger) {
-	for _, pl := range host.List() {
-		if pl.State != pluginrt.StateActive {
-			continue
-		}
-		hasForward := false
-		for _, c := range host.CapabilitiesOf(pl.Manifest.ID) {
-			if c == pluginrt.CapForward {
-				hasForward = true
-				break
-			}
-		}
-		if !hasForward {
-			continue
-		}
-		if err := admin.SeedPluginPlatforms(ctx, st, pl.Manifest); err != nil {
-			log.Warn("plugin seed failed", "plugin", pl.Manifest.ID, "error", err.Error())
-		}
-	}
+// pluginConfigGet builds host.config.get for the plugin host: DB config
+// table > unset (nil). Keys are scoped to the plugin's own vendor section,
+// mirroring each plugin manifest's configGroups declaration: a plugin never
+// reads another vendor's settings. Values are returned JSON-encoded strings
+// (hostapi rt.ParseJSON expects a JSON value) and resolved on each call, so
+// config changes are visible to the next request.
+// webToolProviderStateLister adapts the store rows to the webaccess
+// dispatch read face. The table is the only state source: env and config
+// keys never override it.
+type webToolProviderStateLister struct {
+	st *store.Store
 }
 
-// pluginConfigGet builds host.config.get for the plugin host: env > DB
-// config table > unset (nil), matching TS readEnvValue/config resolve order
-// (empty env counts as unset; a DB row wins over nothing). Keys are scoped
-// to the plugin's own vendor section, mirroring each plugin manifest's
-// configGroups declaration: a plugin never reads another vendor's settings.
-// Values are returned JSON-encoded strings (hostapi rt.ParseJSON expects a
-// JSON value) and resolved on each call, so env and DB changes are visible to
-// the next request.
+func (l webToolProviderStateLister) ListProviderStates(ctx context.Context) ([]webaccess.ProviderState, error) {
+	rows, err := l.st.ListWebToolProviders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]webaccess.ProviderState, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, webaccess.ProviderState{
+			ID:        r.ID,
+			Enabled:   r.Enabled,
+			Aggregate: r.Aggregate,
+			SortOrder: r.SortOrder,
+		})
+	}
+	return out, nil
+}
 func pluginConfigGet(st *store.Store, hostOf func() *pluginrt.Host) func(ctx context.Context, pluginID, key string) (json.RawMessage, error) {
 	return func(ctx context.Context, pluginID, key string) (json.RawMessage, error) {
-		if !pluginConfigKeyAllowed(manifestOfHost(hostOf(), pluginID), key) {
+		if !pluginConfigKeyAllowed(hostOf(), pluginID, key) {
 			return nil, nil
-		}
-		if v, ok := os.LookupEnv(key); ok && v != "" {
-			b, err := json.Marshal(v)
-			if err != nil {
-				return nil, err
-			}
-			return json.RawMessage(b), nil
 		}
 		if st != nil {
 			v, found, err := st.GetConfigValue(ctx, key)
@@ -1168,27 +1182,64 @@ func manifestOfHost(host *pluginrt.Host, pluginID string) pluginrt.Manifest {
 	return pluginrt.Manifest{}
 }
 
-// pluginConfigKeyAllowed applies one plugin manifest's configGroups
-// declaration. A plugin that declares no configGroups stays unrestricted
-// (matching the old “no vendor section” default).
-func pluginConfigKeyAllowed(manifest pluginrt.Manifest, key string) bool {
-	if len(manifest.ConfigGroups) == 0 {
-		return true
+// pluginConfigKeyAllowed decides whether the host may resolve key for
+// pluginID through the ConfigGet callback. This callback serves two
+// callers with opposite needs: host.config.get (JS-visible, gated again
+// inside pluginrt) and host-side auth injection, which must resolve the
+// plugin's own declared secret fields while JS never may. The pluginrt
+// gate blocks JS from secrets before this callback runs, so letting a
+// plugin's own declared fields through here is what keeps injection
+// working without handing the value to plugin code.
+//
+// Only keys declared in the plugin's configFields resolve (injection needs
+// the secret ones; undeclared keys never resolve).
+//
+// Past the plugin's own whitelist, the host-wide secret registry still
+// applies: a key another loaded plugin declares secret, or a built-in
+// gateway provider key (webaccess.SecretConfigKeys), never resolves — even
+// when a plugin declares the same key in its own configFields/auth, because
+// host-side auth injection would otherwise let a plugin exfiltrate the
+// gateway credential to its allowedHosts. Only a plugin's own distinct
+// fields resolve for its own auth injection.
+func pluginConfigKeyAllowed(host *pluginrt.Host, pluginID, key string) bool {
+	if strings.TrimSpace(key) == "" {
+		return false
 	}
-	for _, raw := range manifest.ConfigGroups {
-		var rule struct {
-			Prefix string `json:"prefix"`
-			Key    string `json:"key"`
-		}
-		if json.Unmarshal(raw, &rule) != nil {
-			continue
-		}
-		if rule.Prefix != "" && strings.HasPrefix(key, rule.Prefix) {
-			return true
-		}
-		if rule.Key != "" && key == rule.Key {
-			return true
+	manifest := manifestOfHost(host, pluginID)
+	declared := false
+	for _, field := range manifest.ConfigFields {
+		if field.Key == key {
+			declared = true
+			break
 		}
 	}
-	return false
+	if !declared {
+		return false
+	}
+	// Global secret registry: other plugins' declared secrets and the
+	// built-in gateway provider keys are never resolvable cross-plugin,
+	// even for a legacy plugin whose own whitelist is unrestricted.
+	if host != nil {
+		for _, p := range host.List() {
+			if p.Manifest.ID == pluginID {
+				continue
+			}
+			for _, field := range p.Manifest.ConfigFields {
+				if field.Secret && field.Key == key {
+					return false
+				}
+			}
+			for _, rule := range p.Manifest.Auth {
+				if rule.Field == key {
+					return false
+				}
+			}
+		}
+	}
+	for _, secretKey := range webaccess.SecretConfigKeys() {
+		if secretKey == key {
+			return false
+		}
+	}
+	return true
 }

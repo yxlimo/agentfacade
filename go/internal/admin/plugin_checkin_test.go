@@ -167,8 +167,8 @@ func newCheckinFakePlugins() *checkinFakePlugins {
 
 func (f *checkinFakePlugins) List() []pluginrt.Plugin {
 	return []pluginrt.Plugin{
-		{Manifest: pluginrt.Manifest{ID: "plugin-a", Kind: "plugin-a"}, State: pluginrt.StateActive},
-		{Manifest: pluginrt.Manifest{ID: "plugin-b", Kind: "plugin-b"}, State: pluginrt.StateActive},
+		{Manifest: pluginrt.Manifest{ID: "plugin-a", Platforms: []pluginrt.PlatformEntry{{Kind: "plugin-a"}}}, State: pluginrt.StateActive},
+		{Manifest: pluginrt.Manifest{ID: "plugin-b", Platforms: []pluginrt.PlatformEntry{{Kind: "plugin-b"}}}, State: pluginrt.StateActive},
 	}
 }
 
@@ -184,7 +184,7 @@ func (f *checkinFakePlugins) SetPluginEnabled(context.Context, string, bool) err
 	return nil
 }
 
-func (f *checkinFakePlugins) CallForAccount(
+func (f *checkinFakePlugins) CallHook(
 	_ context.Context, pluginID, accountID, hook string, _ any,
 ) (json.RawMessage, error) {
 	if hook == "benefits" {

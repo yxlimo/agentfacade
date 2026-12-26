@@ -49,11 +49,12 @@ test("quotaProbe: ok state returns balance + tokenPlan views and signed upstream
       {
         config: { MINIMAX_API_BASE: upstream.url },
         nowMs: NOW,
-        store: { "mm-acct": { "session:provider:mm-acct": sessionObject() } },
+        store: { secrets: { "session:provider:mm-acct": sessionObject() } },
       },
       async (session) => {
-        const probe = await session.call("quotaProbe", { accountId: "mm-acct", platform: "minimax" }, {
+        const probe = await session.call("quotaProbe", {}, {
           accountId: "mm-acct",
+          platform: { platformId: "minimax" },
         });
         assert.equal(probe.state, "ok");
         assert.equal(probe.message, "MiniMax 额度已取到");
@@ -154,7 +155,7 @@ test("quotaProbe: exhausted plan becomes no_quota; health keeps probe shapes", a
       {
         config: { MINIMAX_API_BASE: upstream.url },
         nowMs: NOW,
-        store: { "mm-acct": { "session:provider:mm-acct": sessionObject() } },
+        store: { secrets: { "session:provider:mm-acct": sessionObject() } },
       },
       async (session) => {
         const probe = await session.call("quotaProbe", { accountId: "mm-acct" }, {
@@ -230,7 +231,7 @@ test("quotaProbe maps a 401 to unauthorized and an expired session to refresh ok
       {
         config: { MINIMAX_API_BASE: upstream.url },
         nowMs: NOW,
-        store: { "mm-acct": { "session:provider:mm-acct": sessionObject() } },
+        store: { secrets: { "session:provider:mm-acct": sessionObject() } },
       },
       async (session) => {
         const probe = await session.call("quotaProbe", { accountId: "mm-acct" }, {

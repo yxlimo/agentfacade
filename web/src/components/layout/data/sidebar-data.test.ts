@@ -18,4 +18,15 @@ describe('侧边栏与路由', () => {
   it('签到页的路由文件已经删掉', () => {
     expect(existsSync('src/routes/_authenticated/checkin.tsx')).toBe(false)
   })
+
+  it('聊天入口一直在侧边栏里', () => {
+    const items = sidebarData.navGroups.flatMap((group) => group.items)
+    expect(items).toContainEqual(
+      expect.objectContaining({
+        title: 'shell.navChat',
+        url: '/chat',
+      })
+    )
+    expect(existsSync('src/routes/_authenticated/chat.tsx')).toBe(true)
+  })
 })

@@ -393,3 +393,44 @@ test('1024 视口：账号子表里的动作按钮也可见、可点', async ({
 
   await dropPlatform('e2e-accounts');
 });
+
+test('展开选中的平台行：模型按钮悬浮有底色反馈', async ({ app, screen, browser }) => {
+  await seedPlatform({ id: 'e2e-row-hover', label: 'E2E 悬浮站', kind: 'openai' });
+  await app.open();
+  await openAdminPage(screen, browser, { link: '平台', heading: '平台' });
+
+  const row = screen.getByRole('row').filter({ hasText: 'E2E 悬浮站' });
+  await expect(row).toBeVisible();
+  await row.getByRole('button', { name: '展开 e2e-row-hover 的账号与凭据' }).click();
+  await expect(row).toHaveAttribute('data-state', 'selected');
+
+  const read = async () =>
+    browser.evaluate<{ bg: string; x: number; y: number } | null>(`(() => {
+      const row = Array.from(document.querySelectorAll('tr[data-state="selected"]'))
+        .find((tr) => (tr.textContent || '').includes('E2E 悬浮站'));
+      if (!row) return null;
+      const button = Array.from(row.querySelectorAll('button')).find((b) =>
+        ((b.getAttribute('aria-label') || b.getAttribute('title') || b.textContent || '').includes('个模型')));
+      if (!button) return null;
+      const rect = button.getBoundingClientRect();
+      return {
+        bg: getComputedStyle(button).backgroundColor,
+        x: rect.left + rect.width / 2,
+        y: rect.top + rect.height / 2,
+      };
+    })()`);
+
+  const idle = await read();
+  expect(idle, '选中行没有模型按钮').not.toBeNull();
+  await browser.mouse.move(idle!.x, idle!.y);
+  // 等 transition-colors 走完再读最终底色。
+  await browser.evaluate<null>('new Promise((r) => setTimeout(() => r(null), 300))');
+  const hovered = await read();
+  expect(hovered, '选中行没有模型按钮').not.toBeNull();
+  expect(
+    hovered!.bg,
+    `悬浮前后底色相同：${idle!.bg}`,
+  ).not.toBe(idle!.bg);
+
+  await dropPlatform('e2e-row-hover');
+});

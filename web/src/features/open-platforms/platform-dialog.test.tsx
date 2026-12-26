@@ -30,13 +30,9 @@ const kinds: PlatformKindList = {
   status: 'ready',
   kinds: [
     create(PlatformKindSchema, {
-      kind: 'openai',
-      label: 'OpenAI 兼容',
-      defaultBaseUrl: '',
-    }),
-    create(PlatformKindSchema, {
-      kind: 'anthropic',
-      label: 'Anthropic 兼容',
+      kind: 'api',
+      label: 'API 开放平台',
+      category: 'open',
       defaultBaseUrl: '',
     }),
   ],
@@ -52,49 +48,34 @@ const allKinds: PlatformKindList = {
   status: 'ready',
   kinds: [
     create(PlatformKindSchema, {
-      kind: 'openai',
-      label: 'OpenAI 兼容',
-      category: 'dialect',
-    }),
-    create(PlatformKindSchema, {
-      kind: 'anthropic',
-      label: 'Anthropic 兼容',
-      category: 'dialect',
+      kind: 'api',
+      label: 'API 开放平台',
+      category: 'open',
     }),
     create(PlatformKindSchema, {
       kind: 'minimax',
       label: 'MiniMax Code',
-      category: 'simulated',
-      presetId: 'minimax',
-      region: 'cn',
+      category: 'plugin',
     }),
     create(PlatformKindSchema, {
       kind: 'qoder',
       label: 'Qoder（全球区）',
-      category: 'simulated',
-      presetId: 'qoder',
-      region: 'global',
+      category: 'plugin',
     }),
     create(PlatformKindSchema, {
-      kind: 'qoder',
+      kind: 'qoder-cn',
       label: 'Qoder（中国区）',
-      category: 'simulated',
-      presetId: 'qoder-cn',
-      region: 'cn',
+      category: 'plugin',
     }),
     create(PlatformKindSchema, {
-      kind: 'workbuddy',
+      kind: 'workbuddy-cn',
       label: 'WorkBuddy（中国区）',
-      category: 'simulated',
-      presetId: 'workbuddy-cn',
-      region: 'cn',
+      category: 'plugin',
     }),
     create(PlatformKindSchema, {
-      kind: 'workbuddy',
+      kind: 'workbuddy-global',
       label: 'WorkBuddy（国际区）',
-      category: 'simulated',
-      presetId: 'workbuddy-global',
-      region: 'global',
+      category: 'plugin',
     }),
   ],
 }
@@ -160,9 +141,13 @@ function expectDistinctValues(list: PlatformKindList) {
 /** 表里的一个开放平台。 */
 const platform = create(UpstreamSchema, {
   id: 'my-gateway',
-  kind: 'openai',
+  primaryId: 7n,
+  kind: 'api',
   label: '我的中转站',
   baseUrl: 'https://api.example.com/v1',
+  bases: { responses: 'https://api.example.com/v1' },
+  defaultProtocol: 'responses',
+  platformEnabled: true,
   models: ['gpt-4o', 'claude-3'],
   pluginIds: [],
   accounts: [],
@@ -190,26 +175,28 @@ describe('平台弹窗交出去的那一单', () => {
     expect(submitted).toHaveLength(1)
     // 逐字段对：整单就这几格。
     expect(submitted[0]).toEqual({
-      id: 'my-gateway',
+      primaryId: 7n,
       label: '我的中转站',
-      baseUrl: 'https://api.example.com/v1',
       modelsUrl: '',
       headers: [],
     })
-    // 多一格都不行：没改方言就不带 kind（optional presence）。
+    // 多一格都不行：没改 kind 就不带 kind（optional presence），
+    // 没动 bases 就整组不带（没给 = 别动这一格），没动平台开关也不带 enabled。
     expect(submitted[0]).not.toHaveProperty('kind')
+    expect(submitted[0]).not.toHaveProperty('bases')
+    expect(submitted[0]).not.toHaveProperty('defaultProtocol')
+    expect(submitted[0]).not.toHaveProperty('enabled')
     // 模型目录不由用户管：这一单里没有目录那几格（逐键对，不靠名字猜）。
     expect(Object.keys(submitted[0] as object).sort()).toEqual([
-      'baseUrl',
       'headers',
-      'id',
       'label',
       'modelsUrl',
+      'primaryId',
     ])
   })
 
 
-  it('改开放平台：方言是可操作的 Select，改选后提交带新 kind', async () => {
+  it('改开放平台：kind 下拉禁用显示当前 kind，提交不带 kind', async () => {
     const user = userEvent.setup({ delay: null })
     const submitted: unknown[] = []
     render(
@@ -225,15 +212,13 @@ describe('平台弹窗交出去的那一单', () => {
     )
 
     const kind = screen.getByRole('combobox', { name: '类型' })
-    expect(kind).toHaveTextContent('OpenAI 兼容')
-    await user.click(kind)
-    await user.click(
-      await screen.findByRole('option', { name: 'Anthropic 兼容' })
-    )
+    expect(kind).toHaveTextContent('API 开放平台')
+    // 改平台时 kind 不可改：下拉禁用，点不开选项。
+    expect(kind).toBeDisabled()
     await user.click(screen.getByRole('button', { name: '保存' }))
 
     expect(submitted).toHaveLength(1)
-    expect(submitted[0]).toHaveProperty('kind', 'anthropic')
+    expect(submitted[0]).not.toHaveProperty('kind')
   })
 
   it('改开放平台：当前 kind 不在清单里时以下拉当前值兜底，不空着', () => {
@@ -263,14 +248,17 @@ describe('平台弹窗交出去的那一单', () => {
     )
   })
 
-  it('切到另一个平台编辑：方言草稿重置成新平台的 kind，不串上一个的值', async () => {
+  it('切到另一个平台编辑：bases 草稿重置成新平台的值，不串上一个的值', async () => {
     const user = userEvent.setup({ delay: null })
     const submitted: unknown[] = []
     const other = create(UpstreamSchema, {
       id: 'other-gateway',
-      kind: 'openai',
+      kind: 'api',
       label: '另一个中转站',
-      baseUrl: 'https://api.example.com/v1',
+      baseUrl: 'https://other.example.com/v1',
+      bases: { responses: 'https://other.example.com/v1' },
+      defaultProtocol: 'responses',
+      platformEnabled: true,
       models: [],
       pluginIds: [],
       accounts: [],
@@ -287,20 +275,85 @@ describe('平台弹窗交出去的那一单', () => {
       />
     )
     const { rerender } = render(dialog(platform))
-    const kind = screen.getByRole('combobox', { name: '类型' })
-    await user.click(kind)
-    await user.click(
-      await screen.findByRole('option', { name: 'Anthropic 兼容' })
-    )
-    expect(kind).toHaveTextContent('Anthropic 兼容')
+    const responses = screen.getByLabelText('OpenAI 兼容地址（responses）')
+    await user.clear(responses)
+    await user.type(responses, 'https://changed.example.com/v1')
+    expect(responses).toHaveValue('https://changed.example.com/v1')
 
     rerender(dialog(other))
-    expect(screen.getByRole('combobox', { name: '类型' })).toHaveTextContent(
-      'OpenAI 兼容'
+    expect(screen.getByLabelText('OpenAI 兼容地址（responses）')).toHaveValue(
+      'https://other.example.com/v1'
     )
     await user.click(screen.getByRole('button', { name: '保存' }))
-    expect(submitted[0]).not.toHaveProperty('kind')
+    expect(submitted[0]).not.toHaveProperty('bases')
   })
+  it('编辑平台改路由地址：payload 的 primaryId 不变，routeAddress 是新值', async () => {
+    const user = userEvent.setup({ delay: null })
+    const submitted: unknown[] = []
+
+    render(
+      <PlatformDialog
+        open
+        platform={platform}
+        existing={[]}
+        kinds={kinds}
+        pending={false}
+        onSubmit={(input) => submitted.push(input)}
+        onOpenChange={() => {}}
+      />
+    )
+
+    expect(screen.getByText('请求的地址，修改后旧地址失效。')).toBeInTheDocument()
+    expect(screen.getAllByText('路由地址')).toHaveLength(1)
+    expect(
+      screen.getByText(`${window.location.origin}/my-gateway/v1`)
+    ).toBeInTheDocument()
+    const routing = screen.getByLabelText('路由地址')
+    await user.clear(routing)
+    await user.type(routing, 'renamed-gateway')
+    expect(
+      screen.getByText(`${window.location.origin}/renamed-gateway/v1`)
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText(`${window.location.origin}/my-gateway/v1`)
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '保存' }))
+
+    expect(submitted).toEqual([
+      {
+        primaryId: 7n,
+        routeAddress: 'renamed-gateway',
+        label: '我的中转站',
+
+        modelsUrl: '',
+        headers: [],
+      },
+    ])
+  })
+
+  it('编辑平台不改路由地址：不带 routeAddress', async () => {
+    const user = userEvent.setup({ delay: null })
+    const submitted: unknown[] = []
+
+    render(
+      <PlatformDialog
+        open
+        platform={platform}
+        existing={[]}
+        kinds={kinds}
+        pending={false}
+        onSubmit={(input) => submitted.push(input)}
+        onOpenChange={() => {}}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: '保存' }))
+
+    expect(submitted).toHaveLength(1)
+    expect(submitted[0]).not.toHaveProperty('routeAddress')
+    expect(submitted[0]).toMatchObject({ primaryId: 7n })
+  })
+
   it('新增平台：带 kind，别的格不带', async () => {
     const user = userEvent.setup({ delay: null })
     const submitted: unknown[] = []
@@ -318,16 +371,18 @@ describe('平台弹窗交出去的那一单', () => {
 
     await user.type(screen.getByLabelText('名字'), '我的中转站')
     // 地址是必填的一格：空着保存按钮是灰的，请求不发（这是提交前的拦截）。
-    await user.type(screen.getByLabelText('地址'), 'https://api.example.com/v1')
+    await user.type(screen.getByLabelText('OpenAI 兼容地址（responses）'), 'https://api.example.com/v1')
     await user.click(screen.getByRole('button', { name: '加上' }))
 
     expect(submitted).toEqual([
       {
-        id: 'api-example-com',
+        id: 'api-example',
         label: '我的中转站',
         // 清单到手后默认选第一条。
-        kind: 'openai',
+        kind: 'api',
         baseUrl: 'https://api.example.com/v1',
+        bases: { responses: 'https://api.example.com/v1' },
+        defaultProtocol: 'responses',
         modelsUrl: '',
         headers: [],
       },
@@ -351,35 +406,38 @@ describe('新增平台：类型只来方言', () => {
     )
     return submitted
   }
-
-  it('类型下拉只有方言：插件注册平台不是能建的一类', async () => {
+  it('类型下拉照清单渲染：API 开放平台与插件平台 kind 都在', async () => {
     const user = userEvent.setup({ delay: null })
     renderAdd()
 
     await user.click(screen.getByRole('combobox', { name: '类型' }))
 
     expect(
-      await screen.findByRole('option', { name: 'OpenAI 兼容' })
+      await screen.findByRole('option', { name: 'API 开放平台' })
     ).toBeInTheDocument()
+    // 下拉照服务端清单：API 开放平台 + 每个插件平台的一项，顺序照服务端。
     expect(screen.getAllByRole('option').map((item) => item.textContent)).toEqual([
-      'OpenAI 兼容',
-      'Anthropic 兼容',
+      'API 开放平台',
+      'MiniMax Code',
+      'Qoder（全球区）',
+      'Qoder（中国区）',
+      'WorkBuddy（中国区）',
+      'WorkBuddy（国际区）',
     ])
-    // 插件注册的平台是播种出来的行，不在这一张下拉里。
-    expect(
-      screen.queryByRole('option', { name: 'MiniMax Code' })
-    ).not.toBeInTheDocument()
+    // kind 清单里没有 region 这一格：选项文本里不按区域分组（kind 本身区分）。
+    expect(screen.queryByRole('option', { name: /区域|地区/ })).not.toBeInTheDocument()
   })
 
-  it('选到方言：地址、模板列表照旧，id 那一格不摆', async () => {
+  it('选到 API 开放平台：两个协议地址都在、模板列表照旧，id 那一格不摆', async () => {
     const user = userEvent.setup({ delay: null })
     renderAdd()
 
-    await pickKind(user, 'OpenAI 兼容')
+    await pickKind(user, 'API 开放平台')
 
     // id 由地址生成，界面上没有这一格。
-    expect(screen.queryByLabelText('平台 id')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('地址')).toBeInTheDocument()
+    expect(screen.queryByLabelText('路由地址')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('OpenAI 兼容地址（responses）')).toBeInTheDocument()
+    expect(screen.getByLabelText('Anthropic 兼容地址（messages）')).toBeInTheDocument()
     // 搜模板框为空时不摆候选；输入关键字才列出来。
     expect(
       screen.queryByRole('group', { name: '模板列表' })
@@ -415,7 +473,7 @@ describe('改一个模拟客户端', () => {
     // 两族 kind 会重名：这一行说的是预置名，不是 raw kind。
     expect(screen.getByText('类型：MiniMax Code')).toBeInTheDocument()
     // 这两格的值都是空串：摆出来只会让人以为要填。
-    expect(screen.queryByLabelText('地址')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('OpenAI 兼容地址（responses）')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('额度插件')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('模型接口 URL')).not.toBeInTheDocument()
     // 插件注册平台的方言固定，没有可改的 Select。
@@ -439,7 +497,7 @@ describe('改一个模拟客户端', () => {
     expect(submitted[0]).not.toHaveProperty('quotaPlugin')
     expect(submitted[0]).not.toHaveProperty('modelsUrl')
     expect(submitted[0]).toEqual({
-      id: 'minimax',
+      primaryId: 0n,
       label: '我的 MiniMax',
     })
   })
@@ -475,7 +533,7 @@ describe('改一个模拟客户端', () => {
     // 清单还没到手：认不出是哪一条预置，只看这一行自己说不说得清（族的问题，
     // 与「表里有没有这一行」无关）。地址与额度插件那两格从一开始就不摆。
     const { rerender } = render(dialog({ status: 'pending' }))
-    expect(screen.queryByLabelText('地址')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('OpenAI 兼容地址（responses）')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('额度插件')).not.toBeInTheDocument()
 
     // 清单到手：类型那一行说得出来了，名字不许被目录里的预置名盖掉。
@@ -488,13 +546,13 @@ describe('改一个模拟客户端', () => {
     // 整单对：多一格都不行（baseUrl / quotaPlugin 在模拟客户端这一族不出现）。
     expect(submitted).toEqual([
       {
-        id: 'minimax',
+        primaryId: 0n,
         label: '我的 MiniMax',
       },
     ])
   })
 
-  it('开放平台改名字：地址带上现在的值', async () => {
+  it('开放平台改名字：没动 bases 整组不带，地址不单独带', async () => {
     const user = userEvent.setup({ delay: null })
     const submitted: unknown[] = []
 
@@ -519,9 +577,9 @@ describe('改一个模拟客户端', () => {
     // 开放平台的地址本来就摆在界面上：整单提交带的是现在的值。插件不是
     // 弹窗里的一格（按地址匹配）：任何族都没有这个控件。
     expect(submitted[0]).toEqual({
-      id: 'my-gateway',
+      primaryId: 7n,
       label: '新的名字',
-      baseUrl: 'https://api.example.com/v1',
+
       modelsUrl: '',
       headers: [],
     })
@@ -558,7 +616,7 @@ describe('改平台时怎么判是不是模拟客户端', () => {
 
     // 控制组：开放平台的地址格不能被误判成模拟客户端藏起来；插件没有
     // 控件（按地址匹配，不是能选的一格）。
-    expect(screen.getByLabelText('地址')).toHaveValue(
+    expect(screen.getByLabelText('OpenAI 兼容地址（responses）')).toHaveValue(
       'https://api.example.com/v1'
     )
     expect(screen.queryByLabelText('额度插件')).not.toBeInTheDocument()
@@ -567,7 +625,7 @@ describe('改平台时怎么判是不是模拟客户端', () => {
   it('清单取不到：模拟客户端（挂着 dialect 插件）不摆地址', () => {
     renderEdit(simulatedPlatform)
 
-    expect(screen.queryByLabelText('地址')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('OpenAI 兼容地址（responses）')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('额度插件')).not.toBeInTheDocument()
   })
 
@@ -575,7 +633,7 @@ describe('改平台时怎么判是不是模拟客户端', () => {
     // repeated 字段 wire 缺失即空：老形状行按开放行摆地址（有意偏离旧「缺格当播种」）。
     renderEdit(platformWithoutOpenFlag())
 
-    expect(screen.getByLabelText('地址')).toBeInTheDocument()
+    expect(screen.getByLabelText('OpenAI 兼容地址（responses）')).toBeInTheDocument()
     expect(screen.queryByLabelText('额度插件')).not.toBeInTheDocument()
   })
 
@@ -639,11 +697,9 @@ describe('换一条类型：草稿里那几格跟着走', () => {
         kinds: [
           ...allKinds.kinds,
           create(PlatformKindSchema, {
-            kind: 'qoder',
+            kind: 'qoder-cn',
             label: 'Qoder（中国区）副本',
-            category: 'simulated',
-            presetId: 'qoder-cn',
-            region: 'cn',
+            category: 'plugin',
           }),
         ],
       })
@@ -654,10 +710,10 @@ describe('换一条类型：草稿里那几格跟着走', () => {
     const user = userEvent.setup({ delay: null })
     renderAdd()
 
-    await pickKind(user, 'OpenAI 兼容')
+    await pickKind(user, 'API 开放平台')
     await user.type(screen.getByLabelText('名字'), '我的中转站')
 
-    await pickKind(user, 'Anthropic 兼容')
+    await pickKind(user, 'MiniMax Code')
 
     // 用户敲过的名字是用户的值：换一条类型不许盖掉。
     expect(screen.getByLabelText('名字')).toHaveValue('我的中转站')
@@ -684,12 +740,12 @@ describe('换一条类型：草稿里那几格跟着走', () => {
     // 清单还没到手：认不出是哪一条预置，但平台那一行自己说得清楚（表里有行、
     // 不是开放平台）。不靠清单说话，模拟客户端的两格从头就不摆。
     const { rerender } = render(dialog({ status: 'pending' }))
-    expect(screen.queryByLabelText('地址')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('OpenAI 兼容地址（responses）')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('额度插件')).not.toBeInTheDocument()
 
     // 清单到手：还是那样，两格不会忽然冒出来。
     rerender(dialog(allKinds))
-    expect(screen.queryByLabelText('地址')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('OpenAI 兼容地址（responses）')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('额度插件')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '保存' }))
@@ -749,7 +805,7 @@ describe('正常操作点不出的错：提交前就拦住', () => {
   async function fillValid(user: ReturnType<typeof userEvent.setup>) {
     await user.type(screen.getByLabelText('名字'), '另一个中转站')
     await user.type(
-      screen.getByLabelText('地址'),
+      screen.getByLabelText('OpenAI 兼容地址（responses）'),
       'https://api.example.com/v1'
     )
   }
@@ -758,11 +814,11 @@ describe('正常操作点不出的错：提交前就拦住', () => {
     const user = userEvent.setup({ delay: null })
     const submitted = renderEdit()
 
-    const id = screen.getByLabelText('平台 id')
+    const id = screen.getByLabelText('路由地址')
     await user.clear(id)
     await user.type(id, 'qoder')
 
-    expect(screen.getByText('这个平台 id 已经被占用')).toBeInTheDocument()
+    expect(screen.getByText('这个路由地址已经被占用')).toBeInTheDocument()
     // 那一格自己指着这句话：红边框之外还说得出来。
     expect(id).toHaveAttribute('aria-invalid', 'true')
     const button = screen.getByRole('button', { name: '保存' })
@@ -776,7 +832,7 @@ describe('正常操作点不出的错：提交前就拦住', () => {
     await user.clear(id)
     await user.type(id, 'my-gateway')
     expect(
-      screen.queryByText('这个平台 id 已经被占用')
+      screen.queryByText('这个路由地址已经被占用')
     ).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '保存' })).toBeEnabled()
   })
@@ -785,12 +841,12 @@ describe('正常操作点不出的错：提交前就拦住', () => {
     const user = userEvent.setup({ delay: null })
     const submitted = renderEdit()
 
-    const id = screen.getByLabelText('平台 id')
+    const id = screen.getByLabelText('路由地址')
     await user.clear(id)
     await user.type(id, 'My_Gateway')
 
     expect(
-      screen.getByText('平台 id 只能用小写字母、数字和连字符')
+      screen.getByText('路由地址只能用小写字母、数字和连字符')
     ).toBeInTheDocument()
     const button = screen.getByRole('button', { name: '保存' })
     expect(button).toBeDisabled()
@@ -803,7 +859,7 @@ describe('正常操作点不出的错：提交前就拦住', () => {
     const submitted = renderAdd()
 
     await user.type(screen.getByLabelText('名字'), '少了协议')
-    await user.type(screen.getByLabelText('地址'), 'api.example.com/v1')
+    await user.type(screen.getByLabelText('OpenAI 兼容地址（responses）'), 'api.example.com/v1')
 
     expect(
       screen.getByText('地址不是以 http:// 或 https:// 开头的完整网址')
@@ -812,10 +868,10 @@ describe('正常操作点不出的错：提交前就拦住', () => {
     expect(submitted).toEqual([])
 
     // 补上协议就是完整网址：拦不住了。
-    await user.type(screen.getByLabelText('地址'), 'X')
-    await user.clear(screen.getByLabelText('地址'))
+    await user.type(screen.getByLabelText('OpenAI 兼容地址（responses）'), 'X')
+    await user.clear(screen.getByLabelText('OpenAI 兼容地址（responses）'))
     await user.type(
-      screen.getByLabelText('地址'),
+      screen.getByLabelText('OpenAI 兼容地址（responses）'),
       'https://api.example.com/v1'
     )
     expect(screen.getByRole('button', { name: '加上' })).toBeEnabled()
@@ -825,11 +881,11 @@ describe('正常操作点不出的错：提交前就拦住', () => {
     const user = userEvent.setup({ delay: null })
     const submitted = renderEdit()
 
-    const id = screen.getByLabelText('平台 id')
+    const id = screen.getByLabelText('路由地址')
     await user.clear(id)
     await user.type(id, 'qoder-2')
 
-    expect(screen.getByText('这个 id 已经是账号名')).toBeInTheDocument()
+    expect(screen.getByText('这个路由地址已经是账号名')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
     expect(submitted).toEqual([])
   })
@@ -843,12 +899,14 @@ describe('正常操作点不出的错：提交前就拦住', () => {
 
     expect(submitted).toEqual([
       {
-        id: 'api-example-com',
+        id: 'api-example',
         label: '另一个中转站',
         baseUrl: 'https://api.example.com/v1',
         modelsUrl: '',
         headers: [],
-        kind: 'openai',
+        kind: 'api',
+        bases: { responses: 'https://api.example.com/v1' },
+        defaultProtocol: 'responses',
       },
     ])
   })
@@ -863,16 +921,16 @@ describe('正常操作点不出的错：提交前就拦住', () => {
     expect(screen.queryByText('地址没有填')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '加上' })).toBeDisabled()
     // 新增不摆 id 输入框：它由地址生成。
-    expect(screen.queryByLabelText('平台 id')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('路由地址')).not.toBeInTheDocument()
     expect(screen.getByLabelText('名字')).toHaveAttribute('aria-invalid', 'true')
-    expect(screen.getByLabelText('地址')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('OpenAI 兼容地址（responses）')).toHaveAttribute('aria-invalid', 'true')
 
     // 填满一格，那一格的红框就消失。
     await user.type(
-      screen.getByLabelText('地址'),
+      screen.getByLabelText('OpenAI 兼容地址（responses）'),
       'https://api.example.com/v1'
     )
-    expect(screen.getByLabelText('地址')).not.toHaveAttribute('aria-invalid')
+    expect(screen.getByLabelText('OpenAI 兼容地址（responses）')).not.toHaveAttribute('aria-invalid')
     expect(screen.getByLabelText('名字')).toHaveAttribute('aria-invalid', 'true')
     expect(screen.getByRole('button', { name: '加上' })).toBeDisabled()
   })
@@ -925,9 +983,9 @@ describe('自动填充模型参数', () => {
     await user.click(screen.getByRole('button', { name: '保存' }))
 
     expect(submitted[0]).toEqual({
-      id: 'my-gateway',
+      primaryId: 7n,
       label: '我的中转站',
-      baseUrl: 'https://api.example.com/v1',
+
       modelsUrl: '',
       headers: [],
       traitsFromCommon: true,
@@ -1006,19 +1064,19 @@ const vendorKinds: PlatformKindList = {
     create(PlatformKindSchema, {
       kind: 'openai',
       label: 'OpenAI 兼容',
-      category: 'dialect',
+      category: 'open',
       defaultBaseUrl: '',
     }),
     create(PlatformKindSchema, {
       kind: 'qiniu',
       label: '七牛云',
-      category: 'dialect',
+      category: 'open',
       defaultBaseUrl: 'https://api.qnaigc.com/v1',
     }),
     create(PlatformKindSchema, {
       kind: 'xinghuo',
       label: '讯飞星火',
-      category: 'dialect',
+      category: 'open',
       defaultBaseUrl: 'https://maas-api.cn-huabei-1.xf-yun.com/v2',
     }),
   ],
@@ -1040,41 +1098,47 @@ describe('新建平台：按类型预填地址', () => {
     return submitted
   }
 
-  it('选七牛云：地址按这一类预填，插件没有控件', async () => {
+  it('选七牛云：不预填地址，自己填 responses 后自动默认', async () => {
     const user = userEvent.setup({ delay: null })
     const submitted = renderAdd()
 
     await pickKind(user, '七牛云')
 
-    expect(screen.getByLabelText('地址')).toHaveValue(
-      'https://api.qnaigc.com/v1'
-    )
+    // 类型不再替用户填地址：两个协议格都是空的。
+    expect(screen.getByLabelText('OpenAI 兼容地址（responses）')).toHaveValue('')
+    expect(screen.getByLabelText('Anthropic 兼容地址（messages）')).toHaveValue('')
     // 插件按地址自动匹配：弹窗里没有选插件的控件。
     expect(screen.queryByLabelText('额度插件')).not.toBeInTheDocument()
 
     await user.type(screen.getByLabelText('名字'), '我的七牛')
+    await user.type(
+      screen.getByLabelText('OpenAI 兼容地址（responses）'),
+      'https://api.qnaigc.com/v1'
+    )
     await user.click(screen.getByRole('button', { name: '加上' }))
 
     expect(submitted).toEqual([
       {
-        id: 'api-qnaigc-com',
+        id: 'api-qnaigc',
         label: '我的七牛',
         kind: 'qiniu',
         baseUrl: 'https://api.qnaigc.com/v1',
+        bases: { responses: 'https://api.qnaigc.com/v1' },
+        defaultProtocol: 'responses',
         modelsUrl: '',
         headers: [],
       },
     ])
   })
 
-  it('选讯飞星火：地址按这一类预填', async () => {
+  it('选讯飞星火：地址空着，不按类型预填', async () => {
     const user = userEvent.setup({ delay: null })
     renderAdd()
 
     await pickKind(user, '讯飞星火')
 
-    expect(screen.getByLabelText('地址')).toHaveValue(
-      'https://maas-api.cn-huabei-1.xf-yun.com/v2'
+    expect(screen.getByLabelText('OpenAI 兼容地址（responses）')).toHaveValue(
+      ''
     )
     expect(screen.queryByLabelText('额度插件')).not.toBeInTheDocument()
   })
@@ -1085,7 +1149,7 @@ describe('新建平台：按类型预填地址', () => {
 
     await pickKind(user, 'OpenAI 兼容')
 
-    expect(screen.getByLabelText('地址')).toHaveValue('')
+    expect(screen.getByLabelText('OpenAI 兼容地址（responses）')).toHaveValue('')
     expect(screen.queryByLabelText('额度插件')).not.toBeInTheDocument()
   })
 })
@@ -1134,7 +1198,7 @@ describe('注入头', () => {
       />
     )
     await user.type(screen.getByLabelText('名字'), '我的中转站')
-    await user.type(screen.getByLabelText('地址'), 'https://api.example.com/v1')
+    await user.type(screen.getByLabelText('OpenAI 兼容地址（responses）'), 'https://api.example.com/v1')
 
     await user.click(screen.getByRole('button', { name: '增加' }))
     await user.type(screen.getByLabelText('头名 1'), 'x-first')
@@ -1196,6 +1260,8 @@ describe('注入头', () => {
     expect(screen.getByLabelText('名字')).toHaveValue('我的中转站')
     // 父组件在 Radix 关窗回调里先把 editingPlatform 清掉（open 变 false 同批）。
     rerender(dialog(true, undefined))
+    expect(screen.getByRole('heading', { name: '改平台 我的中转站' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '新增平台' })).toBeNull()
     rerender(dialog(false, undefined))
     // 立刻重开同一行编辑（真实链路：点列表行「编辑」）。
     rerender(dialog(true, platformWithHeaders()))
@@ -1353,7 +1419,7 @@ describe('模型接口 URL', () => {
     )
 
     await user.type(screen.getByLabelText('名字'), '我的中转站')
-    await user.type(screen.getByLabelText('地址'), 'https://api.example.com/v1')
+    await user.type(screen.getByLabelText('OpenAI 兼容地址（responses）'), 'https://api.example.com/v1')
     await user.type(screen.getByLabelText('模型接口 URL'), customModelsUrl)
     await user.click(screen.getByRole('button', { name: '加上' }))
 
@@ -1428,5 +1494,127 @@ describe('模型接口 URL', () => {
     expect(submitted).toHaveLength(1)
     expect(submitted[0]).toHaveProperty('modelsUrl', '')
   })
+
+describe('协议 bases 与默认协议', () => {
+  it('两个 base 都填：必须选默认协议才能保存，选了之后请求体带 bases 与 default_protocol', async () => {
+    const user = userEvent.setup({ delay: null })
+    const submitted: unknown[] = []
+    render(
+      <PlatformDialog
+        open
+        existing={[]}
+        kinds={kinds}
+        pending={false}
+        onSubmit={(input) => submitted.push(input)}
+        onOpenChange={() => {}}
+      />
+    )
+
+    await user.type(screen.getByLabelText('名字'), '双协议平台')
+    await user.type(
+      screen.getByLabelText('OpenAI 兼容地址（responses）'),
+      'https://api.example.com/v1'
+    )
+    await user.type(
+      screen.getByLabelText('Anthropic 兼容地址（messages）'),
+      'https://api.example.com/anthropic'
+    )
+
+    // 两个都填了还没选默认协议：明确说要选，保存按钮灰着。
+    expect(screen.getByText('请选择默认协议')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '加上' })).toBeDisabled()
+
+    await user.click(screen.getByRole('combobox', { name: '默认协议' }))
+    await user.click(await screen.findByRole('option', { name: 'messages' }))
+    expect(screen.getByRole('button', { name: '加上' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: '加上' }))
+
+    expect(submitted).toHaveLength(1)
+    expect(submitted[0]).toMatchObject({
+      kind: 'api',
+      bases: {
+        responses: 'https://api.example.com/v1',
+        messages: 'https://api.example.com/anthropic',
+      },
+      defaultProtocol: 'messages',
+    })
+  })
+
+  it('只填一个 base：自动设为默认协议并显示，不用选', async () => {
+    const user = userEvent.setup({ delay: null })
+    const submitted: unknown[] = []
+    render(
+      <PlatformDialog
+        open
+        existing={[]}
+        kinds={kinds}
+        pending={false}
+        onSubmit={(input) => submitted.push(input)}
+        onOpenChange={() => {}}
+      />
+    )
+
+    await user.type(screen.getByLabelText('名字'), '单协议平台')
+    await user.type(
+      screen.getByLabelText('Anthropic 兼容地址（messages）'),
+      'https://api.example.com/anthropic'
+    )
+
+    expect(
+      screen.getByText('只填了一个地址，自动设为默认协议：messages')
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '加上' }))
+
+    expect(submitted).toHaveLength(1)
+    expect(submitted[0]).toMatchObject({
+      bases: { messages: 'https://api.example.com/anthropic' },
+      defaultProtocol: 'messages',
+    })
+    expect((submitted[0] as { bases: object }).bases).not.toHaveProperty('responses')
+  })
+
+  it('编辑改 bases 与平台开关：请求带展开的 bases、default_protocol 与 enabled', async () => {
+    const user = userEvent.setup({ delay: null })
+    const submitted: unknown[] = []
+    render(
+      <PlatformDialog
+        open
+        platform={platform}
+        existing={[]}
+        kinds={kinds}
+        pending={false}
+        onSubmit={(input) => submitted.push(input)}
+        onOpenChange={() => {}}
+      />
+    )
+
+    // 加上 messages 这一格、把 responses 改掉，并关掉平台开关。
+    await user.clear(screen.getByLabelText('OpenAI 兼容地址（responses）'))
+    await user.type(
+      screen.getByLabelText('OpenAI 兼容地址（responses）'),
+      'https://new.example.com/v1'
+    )
+    await user.type(
+      screen.getByLabelText('Anthropic 兼容地址（messages）'),
+      'https://new.example.com/anthropic'
+    )
+    await user.click(screen.getByRole('combobox', { name: '默认协议' }))
+    await user.click(await screen.findByRole('option', { name: 'responses' }))
+    await user.click(screen.getByRole('switch', { name: '启用这个平台' }))
+    expect(screen.getByRole('switch', { name: '启用这个平台' })).not.toBeChecked()
+
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    expect(submitted).toHaveLength(1)
+    expect(submitted[0]).toMatchObject({
+      primaryId: 7n,
+      bases: {
+        responses: 'https://new.example.com/v1',
+        messages: 'https://new.example.com/anthropic',
+      },
+      defaultProtocol: 'responses',
+      enabled: false,
+    })
+  })
+})
 
 })

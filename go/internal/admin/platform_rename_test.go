@@ -67,11 +67,11 @@ func snapshotPlatformState(t *testing.T, st *store.Store) platformState {
 	}
 	overrides := map[string][]store.OverrideRow{}
 	for _, p := range platforms {
-		rows, err := st.ListOverrides(ctx, p.ID)
+		rows, err := st.ListOverrides(ctx, p.RouteAddress)
 		if err != nil {
-			t.Fatalf("ListOverrides(%s): %v", p.ID, err)
+			t.Fatalf("ListOverrides(%s): %v", p.RouteAddress, err)
 		}
-		overrides[p.ID] = rows
+		overrides[p.RouteAddress] = rows
 	}
 	usage, err := st.ListUsageEvents(ctx, "", "", 0, 0, 0)
 	if err != nil {
@@ -121,7 +121,8 @@ func TestUpdatePlatformRename(t *testing.T) {
 
 	newID := "plat-new"
 	resp, err := svc.UpdatePlatform(ctx, connect.NewRequest(&adminv1.UpdatePlatformRequest{
-		Id: "plat-old", NewId: &newID, Label: "新名字",
+		PrimaryId: primaryIDOf(t, st, "plat-old"),
+		Id:        "plat-old", RouteAddress: &newID, Label: "新名字",
 	}))
 	if err != nil {
 		t.Fatalf("UpdatePlatform(改名): %v", err)
@@ -171,19 +172,18 @@ func TestUpdatePlatformWithoutNewID(t *testing.T) {
 	seedPlatformWithKey(t, st, "plat-same", "https://example.com/v1", "")
 
 	cases := []struct {
-		name  string
-		newID *string
+		name         string
+		routeAddress *string
 	}{
 		{"nil", nil},
-		{"empty", strPtr("")},
-		{"blank", strPtr("   ")},
 		{"same", strPtr("plat-same")},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			label := "label-" + c.name
 			resp, err := svc.UpdatePlatform(ctx, connect.NewRequest(&adminv1.UpdatePlatformRequest{
-				Id: "plat-same", NewId: c.newID, Label: label,
+				PrimaryId: primaryIDOf(t, st, "plat-same"),
+				Id:        "plat-same", RouteAddress: c.routeAddress, Label: label,
 			}))
 			if err != nil {
 				t.Fatalf("UpdatePlatform: %v", err)
@@ -208,6 +208,7 @@ func TestUpdatePlatformRenameValidation(t *testing.T) {
 		want  connect.Code
 		seed  func(t *testing.T, st *store.Store)
 	}{
+		{name: "empty", newID: "", want: connect.CodeInvalidArgument},
 		{name: "invalid", newID: "Bad_ID", want: connect.CodeInvalidArgument},
 		{name: "reserved", newID: "admin", want: connect.CodeInvalidArgument},
 		{
@@ -229,7 +230,7 @@ func TestUpdatePlatformRenameValidation(t *testing.T) {
 				t.Helper()
 				now := time.Now()
 				if err := st.InsertPlatform(context.Background(), store.PlatformRow{
-					ID: "plat-taken", Label: "Taken", BaseURL: "https://taken.example/v1",
+					RouteAddress: "plat-taken", Label: "Taken", BaseURL: "https://taken.example/v1",
 					Models: emptyModelsJSON(), TraitsFromCommon: true, Kind: "openai",
 					Headers: "[]", CreatedAt: now, UpdatedAt: now,
 				}); err != nil {
@@ -250,7 +251,8 @@ func TestUpdatePlatformRenameValidation(t *testing.T) {
 			before := snapshotPlatformState(t, st)
 			newID := c.newID
 			_, err := svc.UpdatePlatform(ctx, connect.NewRequest(&adminv1.UpdatePlatformRequest{
-				Id: "plat-keep", NewId: &newID, Label: "改名",
+				PrimaryId: primaryIDOf(t, st, "plat-keep"),
+				Id:        "plat-keep", RouteAddress: &newID, Label: "改名",
 			}))
 			if err == nil {
 				t.Fatalf("new_id %q 应被拒", c.newID)
@@ -277,7 +279,8 @@ func TestUpdatePlatformRenameRejectedForPlugin(t *testing.T) {
 	before := snapshotPlatformState(t, st)
 	newID := "synth-other"
 	_, err := svc.UpdatePlatform(ctx, connect.NewRequest(&adminv1.UpdatePlatformRequest{
-		Id: "synth-fwd", NewId: &newID, Label: "改名",
+		PrimaryId: primaryIDOf(t, st, "synth-fwd"),
+		Id:        "synth-fwd", RouteAddress: &newID, Label: "改名",
 	}))
 	if err == nil {
 		t.Fatalf("插件注册的平台改名应被拒")
@@ -299,8 +302,8 @@ func TestUpdatePlatformRenameRejectedForOrphanPluginRow(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: "synth-gone", Label: "Gone", BaseURL: "", Models: emptyModelsJSON(),
-		TraitsFromCommon: true, Kind: "", Headers: "[]",
+		RouteAddress: "synth-gone", Label: "Gone", BaseURL: "", Models: emptyModelsJSON(),
+		TraitsFromCommon: true, Kind: "synthfwd", Headers: "[]",
 		CreatedAt: now, UpdatedAt: now,
 		PluginIDs: []string{"synth-gone"},
 	}); err != nil {
@@ -309,7 +312,8 @@ func TestUpdatePlatformRenameRejectedForOrphanPluginRow(t *testing.T) {
 	before := snapshotPlatformState(t, st)
 	newID := "synth-renamed"
 	_, err := svc.UpdatePlatform(ctx, connect.NewRequest(&adminv1.UpdatePlatformRequest{
-		Id: "synth-gone", NewId: &newID, Label: "改名",
+		PrimaryId: primaryIDOf(t, st, "synth-gone"),
+		Id:        "synth-gone", RouteAddress: &newID, Label: "改名",
 	}))
 	if err == nil {
 		t.Fatalf("插件不在当前列表但行仍挂着插件 id 时，改名应被拒")

@@ -32,37 +32,56 @@ type synthPluginSpec struct {
 	Policies       []string
 	AllowedHosts   []string
 	Quota          *pluginrt.QuotaManifest
-	Body           string
+	// Platforms, when set, replaces the flat Kind-derived single entry
+	// (one plugin backing several platform rows, WorkBuddy-style).
+	Platforms []pluginrt.PlatformEntry
+	// Actions declares manifest.actions for InvokePluginAction fixtures.
+	Actions      []pluginrt.ActionManifest
+	ConfigGroups []map[string]string
+	ConfigFields []pluginrt.ConfigFieldManifest
+	Body         string
 }
 
 func (s synthPluginSpec) source() string {
 	m := map[string]any{"id": s.ID, "api": "^1"}
-	if s.Kind != "" {
-		m["kind"] = s.Kind
-	}
 	if s.Label != "" {
 		m["label"] = s.Label
 	}
-	if s.Login != "" {
-		m["login"] = s.Login
+	if s.Kind != "" {
+		// The spec's flat kind/login fields land on the single platform
+		// entry; regions left the taxonomy and are not emitted.
+		entry := map[string]any{"kind": s.Kind}
+		if s.Login != "" {
+			entry["login"] = s.Login
+		}
+		if s.InferWith != "" {
+			entry["inferWith"] = s.InferWith
+		}
+		if s.DefaultBaseURL != "" {
+			entry["defaultBaseUrl"] = s.DefaultBaseURL
+		}
+		if len(s.Policies) > 0 {
+			entry["policies"] = s.Policies
+		}
+		if len(s.AllowedHosts) > 0 {
+			entry["allowedHosts"] = s.AllowedHosts
+		}
+		m["platforms"] = []any{entry}
 	}
-	if s.InferWith != "" {
-		m["inferWith"] = s.InferWith
-	}
-	if s.DefaultBaseURL != "" {
-		m["defaultBaseUrl"] = s.DefaultBaseURL
-	}
-	if len(s.Regions) > 0 {
-		m["regions"] = s.Regions
-	}
-	if len(s.Policies) > 0 {
-		m["policies"] = s.Policies
-	}
-	if len(s.AllowedHosts) > 0 {
-		m["allowedHosts"] = s.AllowedHosts
+	if len(s.Platforms) > 0 {
+		m["platforms"] = s.Platforms
 	}
 	if s.Quota != nil {
 		m["quota"] = s.Quota
+	}
+	if len(s.ConfigGroups) > 0 {
+		m["configGroups"] = s.ConfigGroups
+	}
+	if len(s.ConfigFields) > 0 {
+		m["configFields"] = s.ConfigFields
+	}
+	if len(s.Actions) > 0 {
+		m["actions"] = s.Actions
 	}
 	raw, err := json.Marshal(m)
 	if err != nil {
@@ -120,14 +139,13 @@ func synthRootOfHost(t *testing.T, host *pluginrt.Host) string {
 	return filepath.Dir(list[0].Path)
 }
 
-const synthForwardBody = `export async function forward(req, emit) {
-  emit({ Kind: 1, Text: "synth-fwd" });
-  return { status: 200 };
+const synthForwardBody = `export async function handle(ctx, call) {
+  return new Response(JSON.stringify({ text: "synth-fwd" }), { status: 200 });
 }
 `
 
 const synthQuotaBody = `
-export async function quotaProbe(accountRef) {
+export async function quotaProbe(ctx) {
   return { state: "ok", message: "ok", views: [], recoverAt: null };
 }
 
@@ -139,8 +157,8 @@ export const loginFlow = {
   async poll() {
     return { state: "pending" };
   },
-  async commit(hostArg, ctx) {
-    return "session:provider:" + ((ctx && ctx.accountId) || "acct");
+  async commit(ctx) {
+    return "session:provider:" + (ctx.account?.id || "acct");
   },
 };
 `
@@ -174,18 +192,26 @@ func synthQuotaSpec() synthPluginSpec {
 }
 
 func synthRegionalSpecs() []synthPluginSpec {
-	mk := func(id, kind, label, region, base string) synthPluginSpec {
-		return synthPluginSpec{
-			ID: id, Kind: kind, Label: label,
-			Regions: []string{region}, Policies: []string{"single", "fallback"},
-			DefaultBaseURL: base, Body: synthForwardBody,
+	// One plugin backs several platform rows (WorkBuddy-style): each
+	// entry kind is globally unique, regions are gone from the taxonomy.
+	mk := func(id, label string, entries []pluginrt.PlatformEntry) synthPluginSpec {
+		return synthPluginSpec{ID: id, Label: label, Platforms: entries, Body: synthForwardBody}
+	}
+	entry := func(kind, base string) pluginrt.PlatformEntry {
+		return pluginrt.PlatformEntry{
+			Kind: kind, DefaultBaseURL: base,
+			Policies: []string{"single", "fallback"},
 		}
 	}
 	return []synthPluginSpec{
-		mk("synth-region-global", "synthregion", "Synth Region", "global", "https://global.synth-region.example/v1"),
-		mk("synth-region-cn", "synthregion", "Synth Region CN", "cn", "https://cn.synth-region.example/v1"),
-		mk("synth-alt-global", "synthalt", "Synth Alt", "global", "https://global.synth-alt.example/v1"),
-		mk("synth-alt-cn", "synthalt", "Synth Alt CN", "cn", "https://cn.synth-alt.example/v1"),
+		mk("synth-region", "Synth Region", []pluginrt.PlatformEntry{
+			entry("synthregion-global", "https://global.synth-region.example/v1"),
+			entry("synthregion-cn", "https://cn.synth-region.example/v1"),
+		}),
+		mk("synth-alt", "Synth Alt", []pluginrt.PlatformEntry{
+			entry("synthalt-global", "https://global.synth-alt.example/v1"),
+			entry("synthalt-cn", "https://cn.synth-alt.example/v1"),
+		}),
 	}
 }
 
@@ -301,7 +327,7 @@ func TestListPluginsColdStartAllOff(t *testing.T) {
 		t.Fatal("缺 synth-fwd")
 	}
 	if !hasCap(fwd, adminv1.PluginCapability_PLUGIN_CAPABILITY_FORWARD) {
-		t.Fatal("synth-fwd 应含 FORWARD（导出 forward）")
+		t.Fatal("synth-fwd 应含 FORWARD（导出 handle）")
 	}
 	// 合成额度插件导出 quotaProbe + loginFlow：QUOTA+LOGIN，无 FORWARD。
 	q := pluginByID(plugins, "synth-quota")
@@ -315,12 +341,12 @@ func TestListPluginsColdStartAllOff(t *testing.T) {
 		t.Fatal("synth-quota 应含 LOGIN（loginFlow 导出）")
 	}
 	if hasCap(q, adminv1.PluginCapability_PLUGIN_CAPABILITY_FORWARD) {
-		t.Fatal("synth-quota 不应含 FORWARD（未导出 forward/forwardStream）")
+		t.Fatal("synth-quota 不应含 FORWARD（未导出 handle）")
 	}
 	if st, ok := host.PluginStateOf("synth-fwd"); !ok || st != pluginrt.StateOff {
 		t.Fatalf("Host 登记态应为 off，实 %q", st)
 	}
-	if !host.HasHook("synth-fwd", "forward") {
+	if !host.HasHook("synth-fwd", "handle") {
 		t.Fatal("off 插件的导出面仍可读（能力面）——HasHook 应为真")
 	}
 	// 选路拒绝：off 的 forward 插件不走插件路。
@@ -330,9 +356,9 @@ func TestListPluginsColdStartAllOff(t *testing.T) {
 	}
 }
 
-// TestSetPluginStateActiveSeedsAndSurvivesRestart: ACTIVE 播种 platform 行
-// （plugin_ids 含插件 id）、重启后登记态从表恢复为 active。
-func TestSetPluginStateActiveSeedsAndSurvivesRestart(t *testing.T) {
+// TestSetPluginStateActiveDoesNotSeedAndSurvivesRestart: ACTIVE 不再播种
+// platform 行（行只由用户经 AddPlatform 建），重启后登记态从表恢复为 active。
+func TestSetPluginStateActiveDoesNotSeedAndSurvivesRestart(t *testing.T) {
 	svc, host, st := seedPluginTable(t)
 	ctx := context.Background()
 
@@ -345,13 +371,18 @@ func TestSetPluginStateActiveSeedsAndSurvivesRestart(t *testing.T) {
 	if !resp.Msg.GetOk() {
 		t.Fatalf("启用 synth-fwd 应 ok，message=%q", resp.Msg.GetMessage())
 	}
-	// 播种断言：platform 表 synth-fwd 行 plugin_ids 含插件 id。
+	// No seeding: enabling writes no platform row.
+	if _, found, err := st.GetPlatformFull(ctx, "synth-fwd"); err != nil || found {
+		t.Fatalf("启用不应播种平台行: found=%v err=%v", found, err)
+	}
+	// The user-created row lands with plugin_id + attachment.
+	addPluginRowViaAPI(t, svc, ctx, "synth-fwd", "synthfwd")
 	row, found, err := st.GetPlatformFull(ctx, "synth-fwd")
 	if err != nil || !found {
-		t.Fatalf("synth-fwd 平台行应已播种: found=%v err=%v", found, err)
+		t.Fatalf("synth-fwd 平台行应已建: found=%v err=%v", found, err)
 	}
-	if !slices.Contains(row.PluginIDs, "synth-fwd") {
-		t.Fatalf("播种行 plugin_ids 应含 synth-fwd，实 %v", row.PluginIDs)
+	if row.PluginID != "synth-fwd" || !slices.Contains(row.PluginIDs, "synth-fwd") {
+		t.Fatalf("建行 plugin_id/plugin_ids = %q/%v，应含 synth-fwd", row.PluginID, row.PluginIDs)
 	}
 	// 登记态同步：Host 已转 active，选路放行。
 	if state, _ := host.PluginStateOf("synth-fwd"); state != pluginrt.StateActive {
@@ -398,13 +429,23 @@ func TestSetPluginStateActiveSeedsAndSurvivesRestart(t *testing.T) {
 	if _, found, _ := st.GetPlatformFull(ctx, "synth-fwd"); !found {
 		t.Fatal("停用不删平台行：synth-fwd 行应仍在库里")
 	}
-	// 后端全量返回：ListUpstreams 仍能看到该行（带 plugin_ids）。
+	// OFF 插件名下平台行留在库里，ListUpstreams 也仍返回该行；plugin_registered
+	// 为 true，面板据插件态把它从额度/平台列表隐藏。
 	ups, err := svc.ListUpstreams(ctx, connect.NewRequest(&adminv1.ListUpstreamsRequest{}))
 	if err != nil {
 		t.Fatalf("ListUpstreams: %v", err)
 	}
-	if len(ups.Msg.GetUpstreams()) == 0 {
-		t.Fatal("ListUpstreams 应仍返回已播种的平台行")
+	foundOff := false
+	for _, up := range ups.Msg.GetUpstreams() {
+		if up.GetId() == "synth-fwd" {
+			foundOff = true
+			if !up.GetPluginRegistered() {
+				t.Fatal("OFF 插件的平台行应标为 plugin_registered=true，面板据此隐藏")
+			}
+		}
+	}
+	if !foundOff {
+		t.Fatal("停用不删平台行：ListUpstreams 仍应返回 synth-fwd 行")
 	}
 }
 

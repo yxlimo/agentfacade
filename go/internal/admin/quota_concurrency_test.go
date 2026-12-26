@@ -26,7 +26,7 @@ type probePoolProbe struct {
 	hold   time.Duration
 }
 
-func (p *probePoolProbe) CallForAccount(
+func (p *probePoolProbe) CallHook(
 	ctx context.Context, pluginID, accountID, hook string, args any,
 ) (json.RawMessage, error) {
 	p.mu.Lock()
@@ -56,7 +56,7 @@ func TestQuotaProbeConcurrencyIsBounded(t *testing.T) {
 	probe := &probePoolProbe{hold: 20 * time.Millisecond}
 	now := time.Now()
 	platform := store.PlatformRow{
-		ID: "testquota", Label: "测试平台", BaseURL: "https://testquota.example/v1",
+		RouteAddress: "testquota", Label: "测试平台", BaseURL: "https://testquota.example/v1",
 		Kind: "openai", CreatedAt: now, UpdatedAt: now,
 	}
 	rows := make([]store.ProviderRow, 0, accounts)
@@ -90,7 +90,7 @@ func TestQuotaProbePanicIsContainedPerAccount(t *testing.T) {
 	probe := &panicOnAccountProbe{panicID: "acct-bad"}
 	now := time.Now()
 	platform := store.PlatformRow{
-		ID: "testquota", Label: "测试平台", BaseURL: "https://testquota.example/v1",
+		RouteAddress: "testquota", Label: "测试平台", BaseURL: "https://testquota.example/v1",
 		Kind: "openai", CreatedAt: now, UpdatedAt: now,
 	}
 	rows := []store.ProviderRow{
@@ -121,7 +121,7 @@ type panicOnAccountProbe struct {
 	goodCalls int
 }
 
-func (p *panicOnAccountProbe) CallForAccount(
+func (p *panicOnAccountProbe) CallHook(
 	ctx context.Context, pluginID, accountID, hook string, args any,
 ) (json.RawMessage, error) {
 	if accountID == p.panicID {

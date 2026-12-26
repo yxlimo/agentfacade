@@ -44,7 +44,7 @@ func newFakePeriodicPlugins(kind string) *fakePeriodicPlugins {
 
 func (f *fakePeriodicPlugins) List() []pluginrt.Plugin {
 	return []pluginrt.Plugin{{
-		Manifest: pluginrt.Manifest{ID: f.kind, Kind: f.kind},
+		Manifest: pluginrt.Manifest{ID: f.kind, Platforms: []pluginrt.PlatformEntry{{Kind: f.kind}}},
 		State:    pluginrt.StateActive,
 	}}
 }
@@ -62,7 +62,7 @@ func (f *fakePeriodicPlugins) SetPluginEnabled(ctx context.Context, id string, e
 }
 func (f *fakePeriodicPlugins) HasHook(pluginID, hook string) bool { return true }
 
-func (f *fakePeriodicPlugins) CallForAccount(
+func (f *fakePeriodicPlugins) CallHook(
 	ctx context.Context, pluginID, accountID, hook string, args any,
 ) (json.RawMessage, error) {
 	f.counts[hook]++
@@ -180,21 +180,19 @@ func TestPeriodicBenefitsStepRunsOncePerInterval(t *testing.T) {
 	}
 }
 
-// TestPeriodicRefreshStepCallsHookOnlyNearExpiry covers step 1: a
-// session inside its kind's refresh buffer triggers the plugin's
-// refreshSession hook; a session far from expiry does not.
-func TestPeriodicRefreshStepCallsHookOnlyNearExpiry(t *testing.T) {
-	fake := newFakePeriodicPlugins("qoder")
+// TestPeriodicRefreshStepDelegatesToPluginHook covers step 1: the host
+// calls refreshSession for every enabled account with a session when the
+// plugin exports the hook, regardless of kind; the plugin owns its
+// refresh buffer policy. Accounts without a session are skipped.
+func TestPeriodicRefreshStepDelegatesToPluginHook(t *testing.T) {
+	fake := newFakePeriodicPlugins("custom-kind")
 	svc, st := setupPeriodicService(t, fake)
 	ctx := context.Background()
 	now := time.Now().UnixMilli()
 
-	// 临期：expiresAtMs 在 1 小时后（qoder buffer 默认 24h —— 临期）。
-	addProvider(t, st, "acct-near", "qoder", "qoder")
-	setSessionSecret(t, st, "acct-near", now+int64(time.Hour/time.Millisecond))
-	// 未临期：expiresAtMs 在 100 天后（远超 24h buffer）。
-	addProvider(t, st, "acct-far", "qoder", "qoder")
-	setSessionSecret(t, st, "acct-far", now+int64(100*24*time.Hour/time.Millisecond))
+	addProvider(t, st, "acct-session", "custom-kind", "custom-kind")
+	setSessionSecret(t, st, "acct-session", now+int64(100*24*time.Hour/time.Millisecond))
+	addProvider(t, st, "acct-no-session", "custom-kind", "custom-kind")
 
 	p := newPeriodicRunner(svc, periodicOptions{
 		benefitsInterval: time.Hour,
@@ -206,25 +204,114 @@ func TestPeriodicRefreshStepCallsHookOnlyNearExpiry(t *testing.T) {
 	p.tick(ctx)
 	called := fake.count("refreshSession") - before
 	if called != 1 {
-		t.Fatalf("一跳应只对临期账号触发 refreshSession（临期 1 个、远期 0 个），实触发 %d 次", called)
+		t.Fatalf("一跳应只对有会话的账号触发 refreshSession，实触发 %d 次", called)
 	}
-	// Which account was refreshed: the counting fake records per hook
-	// only; the near-expiry gate is proven by the far account's secret
-	// still being the one we seeded (untouched), while the near one was
-	// replaced by the hook's answer.
-	near, found, err := st.GetSecret(ctx, sessionSecretID("acct-near"))
+	sec, found, err := st.GetSecret(ctx, sessionSecretID("acct-session"))
 	if err != nil || !found {
-		t.Fatalf("near 会话读不到：found=%v err=%v", found, err)
+		t.Fatalf("会话读不到：found=%v err=%v", found, err)
 	}
-	if !strings.Contains(near.Data, "new-access") {
-		t.Fatalf("临期账号的会话应被 refreshSession 钩子的答复替换，实 %q", near.Data)
+	if !strings.Contains(sec.Data, "new-access") {
+		t.Fatalf("会话应被 refreshSession 钩子的答复替换，实 %q", sec.Data)
 	}
-	far, found, err := st.GetSecret(ctx, sessionSecretID("acct-far"))
-	if err != nil || !found {
-		t.Fatalf("far 会话读不到：found=%v err=%v", found, err)
+}
+
+// TestPeriodicRefreshStepCoversMultiPlatformKinds pins that plugin
+// kinds introduced by multi-platform manifests (qoder-cn, workbuddy-ai)
+// inherit their plugin family's refresh buffer and refreshSession hook.
+func TestPeriodicRefreshStepCoversMultiPlatformKinds(t *testing.T) {
+	for _, kind := range []string{"qoder-cn", "workbuddy-ai"} {
+		t.Run(kind, func(t *testing.T) {
+			fake := newFakePeriodicPlugins(kind)
+			svc, st := setupPeriodicService(t, fake)
+			ctx := context.Background()
+			now := time.Now().UnixMilli()
+			addProvider(t, st, "acct-"+kind, kind, kind)
+			setSessionSecret(t, st, "acct-"+kind, now+int64(time.Hour/time.Millisecond))
+			p := newPeriodicRunner(svc, periodicOptions{
+				benefitsInterval: time.Hour,
+				claimInterval:    time.Hour,
+				scanInterval:     time.Hour,
+				cooldownInterval: time.Hour,
+			})
+			p.tick(ctx)
+			if got := fake.count("refreshSession"); got != 1 {
+				t.Fatalf("%s 临期账号应触发 refreshSession 一次，实 %d 次", kind, got)
+			}
+			sec, found, err := st.GetSecret(ctx, sessionSecretID("acct-"+kind))
+			if err != nil || !found || !strings.Contains(sec.Data, "new-access") {
+				t.Fatalf("%s 会话应被刷新答复替换，found=%v err=%v data=%q", kind, found, err, sec.Data)
+			}
+		})
 	}
-	if strings.Contains(far.Data, "new-access") {
-		t.Fatalf("未临期账号的会话不该被换，实 %q", far.Data)
+}
+
+type multiKindJobPlugins struct {
+	calls map[string]int
+}
+
+func (f *multiKindJobPlugins) List() []pluginrt.Plugin {
+	return []pluginrt.Plugin{{
+		Manifest: pluginrt.Manifest{
+			ID: "multijob",
+			Platforms: []pluginrt.PlatformEntry{
+				{Kind: "multijob-a"},
+				{Kind: "multijob-b"},
+			},
+		},
+		State: pluginrt.StateActive,
+	}}
+}
+func (f *multiKindJobPlugins) CapabilitiesOf(string) []pluginrt.Capability { return nil }
+func (f *multiKindJobPlugins) PluginStateOf(string) (pluginrt.State, bool) {
+	return pluginrt.StateActive, true
+}
+func (f *multiKindJobPlugins) SetPluginEnabled(context.Context, string, bool) error { return nil }
+func (f *multiKindJobPlugins) HasHook(pluginID, hook string) bool {
+	return pluginID == "multijob" && hook == "jobs"
+}
+func (f *multiKindJobPlugins) CallHook(_ context.Context, pluginID, accountID, hook string, _ any) (json.RawMessage, error) {
+	if pluginID == "multijob" && hook == "jobs.run" {
+		f.calls[accountID]++
+	}
+	return json.RawMessage(`null`), nil
+}
+
+func TestPeriodicClaimStepCoversEveryPlatformOfMultiPlatformPlugin(t *testing.T) {
+	fake := &multiKindJobPlugins{calls: map[string]int{}}
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	ctx := context.Background()
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	now := time.Now()
+	if err := st.InsertPlatform(ctx, store.PlatformRow{
+		RouteAddress: "multijob-a", Label: "A", Kind: "multijob-a", PluginID: "multijob",
+		PluginIDs: []string{"multijob"}, Enabled: true, Models: "[]", CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("insert platform a: %v", err)
+	}
+	if err := st.InsertPlatform(ctx, store.PlatformRow{
+		RouteAddress: "multijob-b", Label: "B", Kind: "multijob-b", PluginID: "multijob",
+		PluginIDs: []string{"multijob"}, Enabled: true, Models: "[]", CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("insert platform b: %v", err)
+	}
+	addProvider(t, st, "acct-a", "multijob-a", "multijob-a")
+	addProvider(t, st, "acct-b", "multijob-b", "multijob-b")
+	svc := &service{deps: Server{Token: "test", Providers: st, Plugins: fake}}
+	p := newPeriodicRunner(svc, periodicOptions{
+		benefitsInterval: time.Hour,
+		claimInterval:    time.Hour,
+		scanInterval:     time.Hour,
+		cooldownInterval: time.Hour,
+	})
+	p.tick(ctx)
+	if fake.calls["acct-a"] != 1 || fake.calls["acct-b"] != 1 {
+		t.Fatalf("多平台插件两个平台行的账号都应跑 jobs.run，实 %v", fake.calls)
 	}
 }
 

@@ -37,6 +37,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"agentfacade/internal/pipeline"
+	"agentfacade/internal/pluginrt"
 	"agentfacade/internal/store"
 )
 
@@ -60,12 +61,24 @@ type catalogPullState struct {
 	sf       singleflight.Group
 	attempts map[string]time.Time
 	failed   map[string]bool
+	// catalogs is the host-owned per-platform in-memory model catalogue.
+	// Plugin platforms keep their hook results here instead of writing
+	// platform.models, so every read face and forward injection shares
+	// one authoritative copy
+	catalogs map[string]hostCatalogEntry
+}
+
+// hostCatalogEntry is one platform's host-owned catalogue snapshot
+type hostCatalogEntry struct {
+	models    []catalogModel
+	fetchedAt int64 // epoch ms
 }
 
 func newCatalogPullState() *catalogPullState {
 	return &catalogPullState{
 		attempts: map[string]time.Time{},
 		failed:   map[string]bool{},
+		catalogs: map[string]hostCatalogEntry{},
 	}
 }
 
@@ -100,7 +113,7 @@ const catalogNotAskedAgain = "刚刚查询过上游，暂不重复查询"
 // outcome (and a WARN log for the automatic faces).
 func (s *service) pullPlatformCatalog(ctx context.Context, st platformStore, row store.PlatformRow, force bool) catalogOutcome {
 	stg := s.catalogPullOf()
-	id := row.ID
+	id := row.RouteAddress
 
 	stg.mu.Lock()
 	if !force {
@@ -138,7 +151,7 @@ func (s *service) pullPlatformCatalog(ctx context.Context, st platformStore, row
 // the joiners see it escape: the round as a whole never throws.
 func (s *service) pullCatalogRound(ctx context.Context, st platformStore, row store.PlatformRow) (out catalogOutcome) {
 	stg := s.catalogPullOf()
-	id := row.ID
+	id := row.RouteAddress
 	markFailed := func() {
 		stg.mu.Lock()
 		stg.failed[id] = true
@@ -151,41 +164,79 @@ func (s *service) pullCatalogRound(ctx context.Context, st platformStore, row st
 			out = catalogOutcome{ok: false, message: fmt.Sprintf("模型目录拉取异常：%v", r)}
 		}
 	}()
-	ids, traits, msg, ok := s.fetchPlatformModels(ctx, st, row)
+	var models []catalogModel
+	var msg string
+	var ok bool
+	if row.PluginID != "" || s.isPluginKind(row.Kind) {
+		models, msg, ok = s.fetchPluginCatalogModels(ctx, st, row)
+	} else {
+		var ids []string
+		var traits map[string]modelTraits
+		ids, traits, msg, ok = s.fetchPlatformModels(ctx, st, row)
+		if ok && len(ids) == 0 {
+			// 空目录不盖掉能用的那份（TS fetchOpenPlatformModels 空清单当拉不到）。
+			ok = false
+			msg = "无法获取模型目录"
+		}
+		if ok {
+			cur := parsePlatformModels(row.Models)
+			merged := mergeModelTraits(cur.Traits, ids, traits)
+			now := time.Now()
+			next := platformModelsJSON{Items: ids, Traits: merged, FetchedAt: now.UnixMilli()}
+			raw, _ := json.Marshal(next)
+			updatedAt := now
+			if slices.Equal(cur.Items, ids) && sameTraits(merged, cur.Traits) {
+				updatedAt = row.UpdatedAt // 目录没变：updated_at 不动（手动面的原语义）
+			}
+			if err := st.UpdatePlatformModels(ctx, id, string(raw), updatedAt); err != nil {
+				markFailed()
+				slog.Warn("[OPEN-PLATFORM] 模型目录没写回", "platform", id, "error", err.Error())
+				return catalogOutcome{ok: false, message: fmt.Sprintf("模型目录没写回：%s", err.Error())}
+			}
+			models = dialectCatalogModels(parsePlatformModels(string(raw)))
+		}
+	}
 	if !ok {
 		markFailed()
 		return catalogOutcome{ok: false, message: msg}
 	}
-	if len(ids) == 0 {
-		// 空目录不盖掉能用的那份（TS fetchOpenPlatformModels 空清单当拉不到）。
+	if len(models) == 0 {
 		markFailed()
 		return catalogOutcome{ok: false, message: "无法获取模型目录"}
 	}
-	cur := parsePlatformModels(row.Models)
-	merged := mergeModelTraits(cur.Traits, ids, traits)
 	now := time.Now()
-	next := platformModelsJSON{Items: ids, Traits: merged, FetchedAt: now.UnixMilli()}
-	raw, _ := json.Marshal(next)
-	updatedAt := now
-	if slices.Equal(cur.Items, ids) && sameTraits(merged, cur.Traits) {
-		updatedAt = row.UpdatedAt // 目录没变：updated_at 不动（手动面的原语义）
-	}
-	if err := st.UpdatePlatformModels(ctx, id, string(raw), updatedAt); err != nil {
-		markFailed()
-		slog.Warn("[OPEN-PLATFORM] 模型目录没写回", "platform", id, "error", err.Error())
-		return catalogOutcome{ok: false, message: fmt.Sprintf("模型目录没写回：%s", err.Error())}
-	}
 	stg.mu.Lock()
+	stg.catalogs[id] = hostCatalogEntry{models: cloneCatalogModels(models), fetchedAt: now.UnixMilli()}
 	stg.failed[id] = false
 	stg.mu.Unlock()
 	s.reseedCatalog(ctx, st)
-	return catalogOutcome{ok: true, message: fmt.Sprintf("已获取 %d 个模型", len(ids))}
+	successMsg := fmt.Sprintf("已获取 %d 个模型", len(models))
+	if msg != "" {
+		// Partial per-account failures are folded into the success answer
+		successMsg = msg
+	}
+	return catalogOutcome{ok: true, message: successMsg}
+}
+
+// catalogTTLOf resolves the automatic refresh TTL for one platform row. A
+// plugin manifest may shorten or lengthen it per platform kind
+func (s *service) catalogTTLOf(row store.PlatformRow) time.Duration {
+	if row.PluginID != "" || s.isPluginKind(row.Kind) {
+		if entry, _, ok := s.platformManifestEntry(row); ok && entry.ModelRefreshIntervalMs > 0 {
+			return time.Duration(entry.ModelRefreshIntervalMs) * time.Millisecond
+		}
+	}
+	return openPlatformCatalogTTL
 }
 
 // catalogStaleOf is TS openPlatformCatalogStale: now - fetchedAt >= TTL.
-func catalogStaleOf(row store.PlatformRow, now time.Time) bool {
+// An empty host catalogue has fetchedAt=0, so the first sweep always pulls
+func (s *service) catalogStaleOf(row store.PlatformRow, now time.Time) bool {
 	fetchedAt := parsePlatformModels(row.Models).FetchedAt
-	return now.UnixMilli()-fetchedAt >= openPlatformCatalogTTL.Milliseconds()
+	if entry, ok := s.hostCatalogOf(row.RouteAddress); ok {
+		fetchedAt = entry.fetchedAt
+	}
+	return now.UnixMilli()-fetchedAt >= s.catalogTTLOf(row).Milliseconds()
 }
 
 // RefreshStaleCatalogs runs one automatic catalogue round (TS
@@ -206,16 +257,335 @@ func (s *service) RefreshStaleCatalogs(ctx context.Context) {
 	}
 	now := time.Now()
 	for _, row := range rows {
-		if s.isPluginKind(row.Kind) {
-			continue
-		}
-		if !catalogStaleOf(row, now) {
+		if !s.catalogStaleOf(row, now) {
 			continue
 		}
 		if out := s.pullPlatformCatalog(ctx, st, row, false); !out.ok {
-			slog.Warn("[OPEN-PLATFORM] 目录没拉到", "platform", row.ID, "message", out.message)
+			slog.Warn("[OPEN-PLATFORM] 目录没拉到", "platform", row.RouteAddress, "message", out.message)
 		}
 	}
+}
+
+// refreshStalePluginCatalogs pulls only plugin-owned platform rows, letting
+// startup lifecycle fill the host catalogue without triggering open-platform
+// upstream requests (the sweeper owns those)
+func (s *service) refreshStalePluginCatalogs(ctx context.Context) {
+	st := s.platformStoreOf()
+	if st == nil {
+		return
+	}
+	rows, err := st.ListPlatforms(ctx)
+	if err != nil {
+		slog.Warn("[PLUGIN] 目录平台行读不到，跳过自动拉", "error", err.Error())
+		return
+	}
+	now := time.Now()
+	for _, row := range rows {
+		if row.PluginID == "" && !s.isPluginKind(row.Kind) {
+			continue
+		}
+		if !s.catalogStaleOf(row, now) {
+			continue
+		}
+		if out := s.pullPlatformCatalog(ctx, st, row, false); !out.ok {
+			slog.Warn("[PLUGIN] 目录没拉到", "platform", row.RouteAddress, "message", out.message)
+		}
+	}
+}
+
+// hostCatalogOf returns a defensive copy of one platform's host-owned
+// catalogue snapshot
+func (s *service) hostCatalogOf(platformID string) (hostCatalogEntry, bool) {
+	if s == nil {
+		return hostCatalogEntry{}, false
+	}
+	s.catalogMu.Lock()
+	stg := s.catalogState
+	s.catalogMu.Unlock()
+	if stg == nil {
+		return hostCatalogEntry{}, false
+	}
+	stg.mu.Lock()
+	entry, ok := stg.catalogs[platformID]
+	stg.mu.Unlock()
+	if !ok {
+		return hostCatalogEntry{}, false
+	}
+	entry.models = cloneCatalogModels(entry.models)
+	return entry, true
+}
+
+func (s *service) hostCatalogIDsOf(platformID string) []string {
+	entry, ok := s.hostCatalogOf(platformID)
+	if !ok {
+		return []string{}
+	}
+	return catalogModelIDs(entry.models)
+}
+
+// catalogIDsForResponse reads one platform's current catalogue IDs after a
+// refresh: the host memory cache for plugin platforms, the platform row for
+// open platforms whose upstream pull writes back to the database
+func (s *service) catalogIDsForResponse(ctx context.Context, st platformStore, row store.PlatformRow) []string {
+	if row.PluginID != "" || s.isPluginKind(row.Kind) {
+		return s.hostCatalogIDsOf(row.RouteAddress)
+	}
+	if fresh, found, err := st.GetPlatformFull(ctx, row.RouteAddress); err == nil && found {
+		return append([]string(nil), parsePlatformModels(fresh.Models).Items...)
+	}
+	return append([]string(nil), parsePlatformModels(row.Models).Items...)
+}
+
+func cloneCatalogModels(models []catalogModel) []catalogModel {
+	if models == nil {
+		return nil
+	}
+	return append([]catalogModel(nil), models...)
+}
+
+// platformManifestEntry resolves the active plugin's manifest platform entry
+// for one platform row, by owning plugin id first and by kind word second
+func (s *service) platformManifestEntry(row store.PlatformRow) (pluginrt.PlatformEntry, string, bool) {
+	if s == nil || s.deps.Plugins == nil {
+		return pluginrt.PlatformEntry{}, "", false
+	}
+	kind := strings.ToLower(strings.TrimSpace(row.Kind))
+	owner := strings.TrimSpace(row.PluginID)
+	var fallback *pluginrt.Plugin
+	for _, p := range s.deps.Plugins.List() {
+		if owner != "" && p.Manifest.ID == owner {
+			e, ok := p.Manifest.PlatformEntryForKind(kind)
+			return e, p.Manifest.ID, ok
+		}
+		if kind != "" {
+			if _, ok := p.Manifest.PlatformEntryForKind(kind); ok && fallback == nil {
+				cp := p
+				fallback = &cp
+			}
+		}
+	}
+	if fallback == nil {
+		return pluginrt.PlatformEntry{}, "", false
+	}
+	if st, known := s.deps.Plugins.PluginStateOf(fallback.Manifest.ID); known && st != pluginrt.StateActive {
+		return pluginrt.PlatformEntry{}, "", false
+	}
+	e, ok := fallback.Manifest.PlatformEntryForKind(kind)
+	return e, fallback.Manifest.ID, ok
+}
+
+// manualRefreshDisabledOf reports whether the host must reject manual
+// RefreshPlatformModels for this plugin platform. Open platforms always allow
+// manual refresh
+func (s *service) manualRefreshDisabledOf(row store.PlatformRow) bool {
+	if row.PluginID == "" && !s.isPluginKind(row.Kind) {
+		return false
+	}
+	if entry, _, ok := s.platformManifestEntry(row); ok && entry.ManualModelRefreshDisabled {
+		return true
+	}
+	caller := s.pluginLifecycleCaller()
+	return s.pluginForRowHook(row, store.ProviderRow{}, caller, "catalogRefresh") == ""
+}
+
+// fetchPluginCatalogModels drives one plugin platform's catalogRefresh hook,
+// returning the full CatalogModel array the hook reports. Multiple enabled
+// accounts are merged and deduplicated; with no enabled account the hook runs
+// once with no account bound so static or fallback catalogues still publish
+func (s *service) fetchPluginCatalogModels(ctx context.Context, st platformStore, row store.PlatformRow) ([]catalogModel, string, bool) {
+	caller := s.pluginLifecycleCaller()
+	pluginID := s.pluginForRowHook(row, store.ProviderRow{}, caller, "catalogRefresh")
+	if pluginID == "" {
+		return nil, fmt.Sprintf("插件未导出 catalogRefresh，无法刷新 %s 的目录", row.RouteAddress), false
+	}
+	providers, err := st.ListProviders(ctx)
+	if err != nil {
+		return nil, scrubCredentialText(fmt.Sprintf("无法获取模型目录：%s", err.Error()), nil), false
+	}
+	var accounts []store.ProviderRow
+	for _, p := range providers {
+		if p.Platform == row.RouteAddress && p.Enabled && p.PlatformEnabledOrDefault() {
+			accounts = append(accounts, p)
+		}
+	}
+	call := func(callCtx context.Context, acctID string) ([]catalogModel, error) {
+		raw, err := caller.CallHook(callCtx, pluginID, acctID, "catalogRefresh", map[string]any{"force": true})
+		if err != nil {
+			return nil, err
+		}
+		return parseCatalogModelsJSON(raw), nil
+	}
+	if len(accounts) == 0 {
+		callCtx := s.callCtxForRow(ctx, syntheticPluginCatalogRow(row))
+		models, err := call(callCtx, "")
+		if err != nil {
+			msg := scrubCredentialText(err.Error(), nil)
+			return nil, "插件目录刷新失败：" + msg, false
+		}
+		if len(models) == 0 {
+			return nil, "无法获取模型目录", false
+		}
+		return dedupeCatalogModels(models), "", true
+	}
+	var out []catalogModel
+	seen := map[string]bool{}
+	var failures []string
+	for _, acct := range accounts {
+		callCtx := s.callCtxForRow(ctx, acct)
+		models, err := call(callCtx, acct.ID)
+		if err != nil {
+			msg := scrubCredentialText(err.Error(), nil)
+			failures = append(failures, fmt.Sprintf("%s: %s", acct.ID, msg))
+			slog.Warn("[PLUGIN] catalogRefresh failed", "plugin", pluginID, "account", acct.ID, "error", msg)
+			continue
+		}
+		if len(models) == 0 {
+			failures = append(failures, fmt.Sprintf("%s: 空目录", acct.ID))
+			continue
+		}
+		for _, m := range models {
+			key := strings.ToLower(m.ID)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			out = append(out, m)
+		}
+	}
+	if len(out) == 0 {
+		return nil, "插件目录刷新失败：" + strings.Join(failures, "；"), false
+	}
+	msg := fmt.Sprintf("已获取 %d 个模型", len(out))
+	if len(failures) > 0 {
+		msg = fmt.Sprintf("部分账号目录刷新失败：%s", strings.Join(failures, "；"))
+	}
+	return out, msg, true
+}
+
+func dedupeCatalogModels(models []catalogModel) []catalogModel {
+	out := make([]catalogModel, 0, len(models))
+	seen := map[string]bool{}
+	for _, m := range models {
+		key := strings.ToLower(m.ID)
+		if key == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, m)
+	}
+	return out
+}
+
+// parseCatalogModelsJSON decodes one catalogRefresh hook reply into the full
+// CatalogModel shape, normalizing the two credits/billing spellings plugins
+// use so every read face sees both
+func parseCatalogModelsJSON(raw []byte) []catalogModel {
+	var arr []struct {
+		ID              string        `json:"id"`
+		DisplayName     string        `json:"displayName"`
+		ContextWindow   *int64        `json:"contextWindow"`
+		MaxOutputTokens *int64        `json:"maxOutputTokens"`
+		Reasoning       *bool         `json:"reasoning"`
+		ToolCall        *bool         `json:"toolCall"`
+		EffortOptions   []string      `json:"effortOptions"`
+		Billing         *billingShape `json:"billing"`
+		Credits         *float64      `json:"credits"`
+		ModalitiesIn    []string      `json:"modalitiesInput"`
+		ModalitiesOut   []string      `json:"modalitiesOutput"`
+	}
+	if err := json.Unmarshal(raw, &arr); err != nil {
+		return nil
+	}
+	out := make([]catalogModel, 0, len(arr))
+	for _, m := range arr {
+		if m.ID == "" {
+			continue
+		}
+		display := m.DisplayName
+		if display == "" {
+			display = m.ID
+		}
+		cm := catalogModel{
+			ID: m.ID, DisplayName: display, ContextWindow: m.ContextWindow,
+			MaxOutputTokens: m.MaxOutputTokens, Reasoning: m.Reasoning,
+			ToolCall: m.ToolCall, EffortOptions: append([]string(nil), m.EffortOptions...),
+			Billing: m.Billing, Credits: m.Credits,
+		}
+		// Plugins report a multiplier either as legacy top-level credits or
+		// as billing.credits; publish both shapes so the panel billing row
+		// is visible regardless of which one the plugin emitted
+		if cm.Credits != nil && cm.Billing == nil {
+			credits := *cm.Credits
+			cm.Billing = &billingShape{Mode: "multiplier", Credits: &credits}
+		}
+		if cm.Billing != nil && cm.Credits == nil && cm.Billing.Credits != nil {
+			credits := *cm.Billing.Credits
+			cm.Credits = &credits
+		}
+		if m.EffortOptions != nil && cm.EffortOptions == nil {
+			cm.EffortOptions = []string{}
+		}
+		if m.ModalitiesIn != nil {
+			cm.ModalitiesIn = append([]string{}, m.ModalitiesIn...)
+		}
+		if m.ModalitiesOut != nil {
+			cm.ModalitiesOut = append([]string{}, m.ModalitiesOut...)
+		}
+		out = append(out, cm)
+	}
+	return out
+}
+
+// HostCatalogModelOf resolves the host-owned catalog entry for the model a
+// plugin forward is about to send, giving the plugin the complete CatalogModel
+// and maxOutputTokens without reading its own memory
+func (s *service) HostCatalogModelOf(ctx context.Context, pluginID, accountID, model string) (json.RawMessage, *int64) {
+	if s == nil || model == "" {
+		return nil, nil
+	}
+	preferred := ""
+	if st := s.platformStoreOf(); st != nil && accountID != "" {
+		if row, found, err := st.GetProvider(ctx, accountID); err == nil && found {
+			preferred = row.Platform
+		}
+	}
+	s.catalogMu.Lock()
+	stg := s.catalogState
+	s.catalogMu.Unlock()
+	if stg == nil {
+		return nil, nil
+	}
+	stg.mu.Lock()
+	snap := make(map[string]hostCatalogEntry, len(stg.catalogs))
+	for k, v := range stg.catalogs {
+		snap[k] = v
+	}
+	stg.mu.Unlock()
+	marshal := func(m catalogModel) (json.RawMessage, *int64) {
+		raw, err := json.Marshal(m)
+		if err != nil {
+			return nil, nil
+		}
+		return raw, m.MaxOutputTokens
+	}
+	if preferred != "" {
+		if entry, ok := snap[preferred]; ok {
+			if m, found := catalogModelFor(entry.models, model); found {
+				return marshal(m)
+			}
+		}
+	}
+	keys := make([]string, 0, len(snap))
+	for k := range snap {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if m, found := catalogModelFor(snap[k].models, model); found {
+			return marshal(m)
+		}
+	}
+	return nil, nil
 }
 
 // ── 发布目录播种 ──
@@ -227,8 +597,10 @@ type CatalogSeeder interface {
 	SetSeededPublished(m map[string][]pipeline.Target)
 }
 
-// declaredModelsByPlatform mirrors TS declaredModels: upstream model names
-// explicitly declared by enabled aggregate targets per platform.
+// declaredModelsByPlatform mirrors TS declaredModels: upstream model
+// names explicitly declared by enabled aggregate targets per platform
+// under the effective-target caliber, so schedule models declare
+// through rules plus fallback and stored schedule targets never count
 func (s *service) declaredModelsByPlatform(ctx context.Context, st modelsStore) (map[string][]string, error) {
 	out := map[string][]string{}
 	if st == nil {
@@ -239,8 +611,11 @@ func (s *service) declaredModelsByPlatform(ctx context.Context, st modelsStore) 
 		return nil, err
 	}
 	for _, m := range rows {
-		for _, t := range m.Targets {
-			if !t.Enabled {
+		if !m.Enabled {
+			continue
+		}
+		for _, t := range effectiveTargetsOf(m) {
+			if !t.Enabled || t.TargetModel != "" || t.Group == "" || t.UpstreamModel == "" {
 				continue
 			}
 			out[t.Group] = appendUniqueModel(out[t.Group], t.UpstreamModel)
@@ -255,7 +630,7 @@ func (s *service) declaredModelsByPlatform(ctx context.Context, st modelsStore) 
 func SeedPublishedCatalog(ctx context.Context, rows []store.PlatformRow, providers []store.ProviderRow, seeder CatalogSeeder) map[string][]pipeline.Target {
 	idsByPlatform := map[string][]string{}
 	for _, row := range rows {
-		idsByPlatform[row.ID] = parsePlatformModels(row.Models).Items
+		idsByPlatform[row.RouteAddress] = parsePlatformModels(row.Models).Items
 	}
 	return SeedPublishedCatalogWithIDs(ctx, rows, providers, idsByPlatform, seeder)
 }
@@ -271,15 +646,15 @@ func SeedPublishedCatalogWithIDs(ctx context.Context, rows []store.PlatformRow, 
 	}
 	out := map[string][]pipeline.Target{}
 	for _, row := range rows {
-		ids := idsByPlatform[row.ID]
+		ids := idsByPlatform[row.RouteAddress]
 		if len(ids) == 0 {
 			continue
 		}
-		targets := seeder.TargetsForProviders(ctx, byPlatform[row.ID])
+		targets := seeder.TargetsForProviders(ctx, byPlatform[row.RouteAddress])
 		if len(targets) == 0 {
 			continue
 		}
-		out[row.ID] = append(out[row.ID], targets...)
+		out[row.RouteAddress] = append(out[row.RouteAddress], targets...)
 		for _, id := range ids {
 			if strings.TrimSpace(id) == "" {
 				continue
@@ -320,19 +695,19 @@ func (s *service) reseedCatalog(ctx context.Context, st platformStore) {
 	for _, row := range plats {
 		var ids []string
 		if ms != nil {
-			models, merr := s.effectivePlatformCatalog(ctx, ms, row, byPlatform[row.ID])
+			models, merr := s.effectivePlatformCatalog(ctx, ms, row, byPlatform[row.RouteAddress])
 			if merr != nil {
-				slog.Warn("[OPEN-PLATFORM] 目录播种：模型覆盖读不到", "platform", row.ID, "error", merr.Error())
-				models, _ = s.effectivePlatformCatalog(ctx, nil, row, byPlatform[row.ID])
+				slog.Warn("[OPEN-PLATFORM] 目录播种：模型覆盖读不到", "platform", row.RouteAddress, "error", merr.Error())
+				models, _ = s.effectivePlatformCatalog(ctx, nil, row, byPlatform[row.RouteAddress])
 			}
 			ids = catalogModelIDs(models)
 		} else {
 			ids = parsePlatformModels(row.Models).Items
 		}
-		for _, id := range declared[row.ID] {
+		for _, id := range declared[row.RouteAddress] {
 			ids = appendUniqueModel(ids, id)
 		}
-		idsByPlatform[row.ID] = ids
+		idsByPlatform[row.RouteAddress] = ids
 	}
 	s.deps.Catalog.SetSeededPublished(SeedPublishedCatalogWithIDs(ctx, plats, providers, idsByPlatform, s.deps.Catalog))
 }
@@ -431,10 +806,10 @@ func (s *service) ListSeededModels(ctx context.Context) []PublishedModelInfo {
 		parsed := parsePlatformModels(p.Models)
 		var models []catalogModel
 		if ms != nil {
-			computed, cerr := s.effectivePlatformCatalog(ctx, ms, p, byPlatform[p.ID])
+			computed, cerr := s.effectivePlatformCatalog(ctx, ms, p, byPlatform[p.RouteAddress])
 			if cerr != nil {
-				slog.Warn("[OPEN-PLATFORM] /v1/models 模型覆盖读不到", "platform", p.ID, "error", cerr.Error())
-				computed, _ = s.effectivePlatformCatalog(ctx, nil, p, byPlatform[p.ID])
+				slog.Warn("[OPEN-PLATFORM] /v1/models 模型覆盖读不到", "platform", p.RouteAddress, "error", cerr.Error())
+				computed, _ = s.effectivePlatformCatalog(ctx, nil, p, byPlatform[p.RouteAddress])
 			}
 			models = computed
 		} else {
@@ -445,7 +820,7 @@ func (s *service) ListSeededModels(ctx context.Context) []PublishedModelInfo {
 				continue
 			}
 			seen[m.ID] = true
-			info := PublishedModelInfo{ID: m.ID, Display: m.DisplayName, OwnedBy: p.ID, Created: parsed.FetchedAt / 1000}
+			info := PublishedModelInfo{ID: m.ID, Display: m.DisplayName, OwnedBy: p.RouteAddress, Created: parsed.FetchedAt / 1000}
 			if info.Display == "" {
 				info.Display = m.ID
 			}
@@ -455,13 +830,13 @@ func (s *service) ListSeededModels(ctx context.Context) []PublishedModelInfo {
 			}
 			out = append(out, info)
 		}
-		for _, id := range declared[p.ID] {
+		for _, id := range declared[p.RouteAddress] {
 			id = strings.TrimSpace(id)
 			if id == "" || seen[id] {
 				continue
 			}
 			seen[id] = true
-			out = append(out, PublishedModelInfo{ID: id, Display: id, OwnedBy: p.ID, Created: parsed.FetchedAt / 1000})
+			out = append(out, PublishedModelInfo{ID: id, Display: id, OwnedBy: p.RouteAddress, Created: parsed.FetchedAt / 1000})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })

@@ -1,17 +1,19 @@
 import { create } from '@bufbuild/protobuf'
+import { Code, ConnectError } from '@connectrpc/connect'
 import { describe, expect, it } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import {
-  BalanceSummarySchema,
-  BenefitStatusSchema,
-  GetBenefitStatusResponseSchema,
   GetSystemStatusResponseSchema,
   GetUsageSummaryResponseSchema,
-  UpstreamQuotaSchema,
-  UpstreamSchema,
+  ListMcpServersResponseSchema,
+  ListUpstreamsResponseSchema,
+  ListWebToolProvidersResponseSchema,
+  McpServerSchema,
   UsageSummarySchema,
+  UpstreamSchema,
+  WebToolProviderSchema,
 } from '@/gen/agentfacade/admin/v1/admin_pb'
 import { AdminClientProvider } from '@/features/auth/client-provider'
 import { createAppRouter } from '@/router'
@@ -22,7 +24,7 @@ import { makeTestQueryClient } from '@/test/render'
  * 总览页。
  *
  * 总览不跨种类求和：余额（钱）、积分（点数）、套餐额度（百分比）单位不同，
- * 加起来没有意义。所以这里没有「可用余额」这一栏。
+ * 加起来没有意义。所以这里没有「可用余额」这一栏，也没有平台明细面板。
  */
 function renderOverview(client: ReturnType<typeof mockAdminClient>) {
   const queryClient = makeTestQueryClient()
@@ -36,40 +38,29 @@ function renderOverview(client: ReturnType<typeof mockAdminClient>) {
   )
 }
 
+function statusAndUsage() {
+  return {
+    GetSystemStatus: () =>
+      create(GetSystemStatusResponseSchema, {
+        version: '1.0.0',
+        uptimeSec: 3600n,
+        publishedModelCount: 3,
+        upstreams: [],
+      }),
+    GetUsageSummary: () =>
+      create(GetUsageSummaryResponseSchema, {
+        total: create(UsageSummarySchema, {
+          requests: 12n,
+          succeeded: 10n,
+          failed: 2n,
+        }),
+      }),
+  }
+}
+
 describe('总览页', () => {
   it('没有「可用余额」这一栏', async () => {
-    const client = mockAdminClient({
-      GetSystemStatus: () =>
-        create(GetSystemStatusResponseSchema, {
-          version: '1.0.0',
-          uptimeSec: 3600n,
-          publishedModelCount: 3,
-          upstreams: [
-            create(UpstreamSchema, {
-              id: 'tokenrhythm',
-              label: 'TokenRhythm',
-              enabled: true,
-              modelCount: 2,
-              quota: create(UpstreamQuotaSchema, {
-                upstreamId: 'tokenrhythm',
-                accountId: 'tokenrhythm:1',
-                balance: create(BalanceSummarySchema, {
-                  available: 42.5,
-                  unit: 'CNY',
-                }),
-              }),
-            }),
-          ],
-        }),
-      GetUsageSummary: () =>
-        create(GetUsageSummaryResponseSchema, {
-          total: create(UsageSummarySchema, {
-            requests: 12n,
-            succeeded: 10n,
-            failed: 2n,
-          }),
-        }),
-    })
+    const client = mockAdminClient(statusAndUsage())
 
     renderOverview(client)
 
@@ -80,125 +71,80 @@ describe('总览页', () => {
       { timeout: 5000 }
     )
 
-    // 那一栏没了。
     expect(screen.queryByText('可用余额')).not.toBeInTheDocument()
-    // 也没有把点数和钱加起来的那种数。
     expect(screen.queryAllByText(/1,?242\.50/)).toHaveLength(0)
 
-    // 别的几栏还在。
     expect(screen.getAllByText('今日请求').length).toBeGreaterThan(0)
     expect(screen.getAllByText('主路由模型').length).toBeGreaterThan(0)
     expect(screen.getAllByText('运行时长').length).toBeGreaterThan(0)
   })
 
-  it('上游列表里的额度分种类显示，不求和', async () => {
+  it('统计面板显示已启用平台数、MCP 数量与搜索源数量', async () => {
     const client = mockAdminClient({
-      GetSystemStatus: () =>
-        create(GetSystemStatusResponseSchema, {
-          version: '1.0.0',
-          uptimeSec: 3600n,
-          publishedModelCount: 3,
+      ...statusAndUsage(),
+      ListUpstreams: () =>
+        create(ListUpstreamsResponseSchema, {
           upstreams: [
-            create(UpstreamSchema, {
-              id: 'tokenrhythm',
-              label: 'TokenRhythm',
-              enabled: true,
-                quota: create(UpstreamQuotaSchema, {
-                  upstreamId: 'tokenrhythm',
-                  accountId: 'tokenrhythm:1',
-                  balance: create(BalanceSummarySchema, {
-                    available: 1200,
-                    unit: 'credits',
-                  }),
-                }),
-            }),
-            create(UpstreamSchema, {
-              id: 'tokenrhythm-money',
-              label: 'TokenRhythm 余额',
-              enabled: true,
-              quota: create(UpstreamQuotaSchema, {
-                upstreamId: 'tokenrhythm-money',
-                accountId: 'tokenrhythm-money:1',
-                balance: create(BalanceSummarySchema, {
-                  available: 42.5,
-                  unit: 'CNY',
-                }),
-              }),
-            }),
+            create(UpstreamSchema, { id: 'a', label: 'A', enabled: true }),
+            create(UpstreamSchema, { id: 'b', label: 'B', enabled: false }),
+            create(UpstreamSchema, { id: 'c', label: 'C', enabled: true }),
           ],
         }),
-      GetUsageSummary: () =>
-        create(GetUsageSummaryResponseSchema, {
-          total: create(UsageSummarySchema, {
-            requests: 1n,
-            succeeded: 1n,
-            failed: 0n,
-          }),
+      ListMcpServers: () =>
+        create(ListMcpServersResponseSchema, {
+          servers: [
+            create(McpServerSchema, { id: 'mcp-1', label: 'MCP 1' }),
+            create(McpServerSchema, { id: 'mcp-2', label: 'MCP 2' }),
+          ],
+        }),
+      ListWebToolProviders: () =>
+        create(ListWebToolProvidersResponseSchema, {
+          providers: [
+            create(WebToolProviderSchema, { id: 'tavily', label: 'Tavily' }),
+            create(WebToolProviderSchema, {
+              id: 'brave',
+              label: 'Brave',
+              enabled: false,
+            }),
+          ],
         }),
     })
 
     renderOverview(client)
 
-    await screen.findByRole(
-      'heading',
-      { name: '总览' },
-      { timeout: 5000 }
-    )
+    const statsCard = (await screen.findByText('数量')).closest(
+      '[data-slot="card"]'
+    ) as HTMLElement
+    expect(
+      within(statsCard).getByText('已启用平台').parentElement
+    ).toHaveTextContent('2')
+    expect(within(statsCard).getByText('MCP').parentElement).toHaveTextContent('2')
+    expect(
+      within(statsCard).getByText('搜索源').parentElement
+    ).toHaveTextContent('2')
 
-    // 侧边栏里也有一个「余额」，所以这里按「至少有一个」来断言。
-    expect(screen.getAllByText('余额').length).toBeGreaterThan(0)
-    expect(screen.getByText('1,200 点')).toBeInTheDocument()
-    expect(screen.getByText('¥42.50')).toBeInTheDocument()
+    // 平台明细面板、每日签到都已移出总览。
+    expect(screen.queryByText('每日签到')).not.toBeInTheDocument()
+    expect(screen.queryByText('TokenRhythm')).not.toBeInTheDocument()
   })
 
-  it('最上方是每日签到统一区', async () => {
+  it('统计取数失败时显示错误，不假装成 0', async () => {
     const client = mockAdminClient({
-      GetSystemStatus: () =>
-        create(GetSystemStatusResponseSchema, {
-          version: '1.0.0',
-          uptimeSec: 3600n,
-          publishedModelCount: 3,
-          upstreams: [],
-        }),
-      GetUsageSummary: () =>
-        create(GetUsageSummaryResponseSchema, {
-          total: create(UsageSummarySchema, {
-            requests: 1n,
-            succeeded: 1n,
-            failed: 0n,
-          }),
-        }),
-      GetBenefitStatus: () =>
-        create(GetBenefitStatusResponseSchema, {
-          benefits: [
-            create(BenefitStatusSchema, {
-              upstreamId: 'minimax',
-              summary: '签到成功',
-              lines: [],
-              checkedAt: 0n,
-              credits: 12,
-              ok: true,
-            }),
-          ],
-        }),
+      ...statusAndUsage(),
+      ListUpstreams: () =>
+        create(ListUpstreamsResponseSchema, { upstreams: [] }),
+      ListMcpServers: () =>
+        create(ListMcpServersResponseSchema, { servers: [] }),
+      ListWebToolProviders: () => {
+        throw new ConnectError('搜索源读取失败', Code.Internal)
+      },
     })
 
     renderOverview(client)
 
-    await screen.findByRole(
-      'heading',
-      { name: '总览' },
-      { timeout: 5000 }
-    )
-
-    const checkin = await screen.findAllByText('每日签到')
-    expect(checkin.length).toBeGreaterThan(0)
-    // 签到区排在今日请求之前。
-    const request = screen.getAllByText('今日请求')[0]
-    expect(
-      checkin[0].compareDocumentPosition(request) &
-        Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy()
-    expect(screen.getByText('+12 点')).toBeInTheDocument()
+    await screen.findByText(/搜索源读取失败/, {}, { timeout: 5000 })
+    await waitFor(() => {
+      expect(screen.getByText('已启用平台').parentElement).toHaveTextContent('0')
+    })
   })
 })

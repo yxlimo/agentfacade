@@ -108,6 +108,17 @@ export function formatCount(value: bigint | number | undefined | null): string {
   return numberFormat().format(n)
 }
 
+/** 字节数：B / KB / MB。 */
+export function formatBytes(value: bigint | number | undefined | null): string {
+  if (value === undefined || value === null) return '0 B'
+  const n = typeof value === 'bigint' ? Number(value) : value
+  if (!Number.isFinite(n)) return '0 B'
+  const abs = Math.abs(n)
+  if (abs < 1024) return `${numberFormat().format(Math.round(n))} B`
+  if (abs < 1024 * 1024) return `${trim(n / 1024)} KB`
+  return `${trim(n / (1024 * 1024))} MB`
+}
+
 /**
  * 一个大数，缩写成 K / M / B。
  *

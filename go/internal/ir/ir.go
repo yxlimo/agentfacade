@@ -207,4 +207,10 @@ type Usage struct {
 	CacheWrite   int
 	CacheWrite1h int // the 1h-TTL portion of CacheWrite (Anthropic 2x billing split; 0 and unknowable when TTL is unreported)
 	Reasoning    int // reasoning tokens (Responses usage.output_tokens_details.reasoning_tokens same口径)
+	// InputExcludesCache marks Input as the miss-only side (Anthropic's
+	// input_tokens): accounting adds CacheRead+CacheWrite to get the total.
+	// OpenAI-shaped decoders leave it false because Input already includes
+	// cached tokens. Carried on the event so a plugin's upstream usage shape
+	// survives the pipeline without the host guessing from plugin/kind names.
+	InputExcludesCache bool
 }

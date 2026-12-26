@@ -38,7 +38,7 @@ function sessionObject() {
 }
 
 function storeWithSession() {
-  return { [ACCOUNT]: { [SESSION_KEY]: sessionObject() } };
+  return { secrets: { [SESSION_KEY]: sessionObject() } };
 }
 
 function configFor(upstream) {
@@ -48,8 +48,9 @@ function configFor(upstream) {
 function probe(session) {
   return session.call(
     "quotaProbe",
-    { accountId: ACCOUNT, platform: "intern-ai" },
-    { accountId: ACCOUNT },
+    {},
+    // identity rides the SDK opts into ctx because hook input carries none
+    { accountId: ACCOUNT, platform: { platformId: "intern-ai" } },
   );
 }
 
@@ -260,7 +261,7 @@ test("quotaProbe: 401 → unauthorized and clears the stored session", async () 
         );
         assert.deepEqual(result.views, []);
         // Session was cleared; packs are not requested after a 401.
-        assert.equal(await session.storeGet(SESSION_KEY, ACCOUNT), null);
+        assert.equal(await session.storeSecretsGet(SESSION_KEY), null);
         assert.equal(upstream.requests.length, 1);
         await assertLogsClean(session, [TOKEN]);
       },

@@ -45,21 +45,21 @@ vi.mock('sonner', () => ({
   Toaster: () => null,
 }))
 
-/** 一个插件注册的平台：表里有行，地址与目录由插件提供。 */
+/** 一个插件注册的平台：表里有行，地址由插件提供，目录由宿主刷新。 */
 function platform(
   overrides: Partial<MessageInitShape<typeof UpstreamSchema>> = {}
 ) {
   const base: MessageInitShape<typeof UpstreamSchema> = {
     id: 'minimax',
+    primaryId: 3n,
     kind: 'minimax',
     label: 'MiniMax Code',
-    region: 'cn',
     state: UpstreamState.READY,
     policy: ProviderPolicy.SINGLE,
     policies: [ProviderPolicy.SINGLE],
     accountCount: 1,
     hasEnabledAccount: true,
-    // 播种出来的平台行归 dialect 插件：plugin_ids 非空，能改能删，目录归插件。
+    // 播种出来的平台行归 dialect 插件：plugin_ids 非空，能改能删；目录由宿主刷新，除非 manualRefreshDisabled。
     pluginIds: ['minimax'],
     pluginRegistered: true,
     accounts: [
@@ -84,7 +84,6 @@ function openPlatform(
     id: 'my-gateway',
     kind: 'openai',
     label: '我的中转站',
-    region: '',
     state: UpstreamState.READY,
     policy: ProviderPolicy.SINGLE,
     policies: [ProviderPolicy.SINGLE],
@@ -92,7 +91,7 @@ function openPlatform(
     hasEnabledAccount: false,
     baseUrl: 'https://api.example.com/v1',
     pluginIds: [],
-    // 开放平台的目录归上游：卡片上有「刷新模型目录」。能改能删。
+    // 开放平台与插件平台都可刷新：这一格为 false 时卡片上有「刷新模型目录」。
     accounts: [],
   }
   return create(UpstreamSchema, Object.assign(base, overrides))
@@ -124,9 +123,9 @@ function codeOnly(
  * 建平台时能选的类型（服务端登记的那一张）：
  *
  *   开放平台（openai）         从上游拉目录
- *   模拟客户端（minimax）      不拉（目录归代码）
+ *   模拟客户端（minimax）      插件平台，同样可刷新
  *
- * 两族都得在：卡片上摆不摆「刷新模型目录」看的就是这一类拉不拉。
+ * 两族都得在：刷新按钮不再看这一类，只看 manualRefreshDisabled。
  */
 function platformKinds() {
   return [
@@ -138,7 +137,6 @@ function platformKinds() {
     create(PlatformKindSchema, {
       kind: 'minimax',
       label: 'MiniMax Code',
-      presetId: 'minimax',
       category: 'plugin',
     }),
   ]
@@ -217,7 +215,6 @@ describe('上游页的平台列表', () => {
         id: 'qoder-cn',
         kind: 'qoder',
         label: 'Qoder（中国区）',
-        region: 'cn',
         accountCount: 2,
         accounts: [],
       }),
@@ -235,6 +232,25 @@ describe('上游页的平台列表', () => {
     // 账号数不再单列展示。
     expect(screen.queryByText('2')).not.toBeInTheDocument()
     expect(screen.queryByText('账号')).not.toBeInTheDocument()
+  })
+
+  it('新增平台右边有打开聊天的图标链接，带平台预置提示词并排在新增按钮之后', async () => {
+    const client = clientWith([platform()])
+
+    renderWithClient({ client, children: <UpstreamsPage /> })
+
+    expect(await screen.findByText('MiniMax Code')).toBeInTheDocument()
+    const link = screen.getByRole('link', { name: '打开聊天' })
+    expect(link).toHaveAttribute('title', '打开聊天')
+    const url = new URL(link.getAttribute('href')!, 'http://localhost')
+    expect(url.pathname.endsWith('/chat')).toBe(true)
+    expect(url.searchParams.get('prompt')).toBe('帮我新增一个平台：')
+
+    const addButton = screen.getByRole('button', { name: /新增平台/ })
+    expect(
+      addButton.compareDocumentPosition(link) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
   })
   it('插件停用（state=OFF）：其播种行不渲染，用户自建行照常渲染', async () => {
     // platform() 的 pluginIds=['minimax']，登记表里把 minimax 置 off：该行应被 platformVisibleFor 藏掉；
@@ -369,6 +385,9 @@ describe('上游页的平台列表', () => {
     expect(actionHead.className).toContain('right-0')
     expect(actionHead.className).toContain('bg-inherit')
     expect(actionHead.className).not.toContain('bg-background')
+    expect(actionHead.className).toContain('text-center')
+    expect(actionHead.className).not.toContain('text-right')
+    expect(actionHead).toHaveAttribute('data-slot', 'table-action-head')
 
     const row = rowOf('MiniMax Code')
     expect(row.className).toContain('bg-card')
@@ -379,6 +398,12 @@ describe('上游页的平台列表', () => {
     expect(actionCell.className).toContain('bg-inherit')
     expect(actionCell.className).toContain('[&_button:hover]:bg-foreground/10')
     expect(actionCell.className).not.toContain('bg-background')
+    expect(actionCell.className).toContain('text-center')
+    expect(actionCell.className).not.toContain('text-right')
+    expect(actionCell).toHaveAttribute('data-slot', 'table-action-cell')
+    const actionContainer = actionCell.querySelector(':scope > div')
+    expect(actionContainer?.className).toContain('justify-center')
+    expect(actionContainer?.className).not.toContain('justify-end')
     expect(actionCell.className).not.toContain('group-hover')
 
     await user.click(
@@ -389,8 +414,8 @@ describe('上游页的平台列表', () => {
     const selectedActionCell = within(expandedRow).getAllByRole('cell').slice(-1)[0]
     expect(selectedActionCell.className).toContain('bg-inherit')
     const detailRow = screen
-      .getByText(/每日签到/)
-      .closest('tr') as HTMLElement
+      .getByText('账号')
+      .closest('[data-slot="table-expanded-row"]') as HTMLElement
     expect(detailRow.className).toContain(
       'bg-[color-mix(in_oklab,var(--muted)_30%,var(--card))]'
     )
@@ -429,37 +454,23 @@ describe('上游页的平台列表', () => {
     expect(screen.getByText('未登录')).toBeInTheDocument()
   })
 
-  it('平台行：服务端说有账号可领时显示活动名，0 时什么都不显示', async () => {
+  it('平台行：不显示领取徽章（领取是插件页的事）', async () => {
     const client = clientWith([
       platform({
         id: 'with-name',
         label: '活动平台',
-        claimableAccounts: 2,
-        claimableLabel: 'ZCODE WEEKEND BUILD',
       }),
       platform({
         id: 'no-name',
         label: '无名活动平台',
-        claimableAccounts: 1,
-        claimableLabel: '',
-      }),
-      platform({
-        id: 'none',
-        label: '不可领平台',
-        claimableAccounts: 0,
-        claimableLabel: '',
       }),
     ])
 
     renderWithClient({ client, children: <UpstreamsPage /> })
 
-    expect(
-      await screen.findByText('有额度可领：ZCODE WEEKEND BUILD')
-    ).toBeInTheDocument()
-    expect(screen.getByText('有额度可领')).toBeInTheDocument()
-    const noneRow = screen.getByText('不可领平台').closest('tr')
-    if (!noneRow) throw new Error('找不到那一行')
-    expect(within(noneRow).queryByText(/有额度可领/)).not.toBeInTheDocument()
+    expect(await screen.findByText('活动平台')).toBeInTheDocument()
+    expect(screen.queryByText(/有额度可领/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/领取额度/)).not.toBeInTheDocument()
   })
 
   it('界面上不提「重启后生效」：开关是热的', async () => {
@@ -854,7 +865,7 @@ describe('平台的编辑与删除入口', () => {
     window.history.replaceState(null, '', '/')
   })
 
-  it('模拟客户端平台：能改能删，没有刷新模型目录，也没有地址与额度插件', async () => {
+  it('模拟客户端平台：能改能删，有刷新模型目录，也没有地址与额度插件', async () => {
     const client = clientWith([platform()])
 
     renderWithClient({ client, children: <UpstreamsPage /> })
@@ -865,10 +876,10 @@ describe('平台的编辑与删除入口', () => {
     // 表里有它这一行，所以能改能删。
     expect(within(row).getByRole('button', { name: '编辑' })).toBeInTheDocument()
     expect(within(row).getByRole('button', { name: '删除' })).toBeInTheDocument()
-    // 目录归代码，不从上游拉：没有刷新那一格。
+    // 目录由宿主刷新：普通插件平台也有刷新那一格。
     expect(
-      within(row).queryByRole('button', { name: '刷新模型目录' })
-    ).not.toBeInTheDocument()
+      within(row).getByRole('button', { name: '刷新模型目录' })
+    ).toBeInTheDocument()
     // 地址与额度插件两格不摆。
     expect(within(row).queryByText(/https?:\/\//)).not.toBeInTheDocument()
     expect(within(row).queryByText(/额度插件/)).not.toBeInTheDocument()
@@ -905,9 +916,9 @@ describe('平台的编辑与删除入口', () => {
     ).toBeInTheDocument()
   })
 
-  it('刷新模型目录只看是不是开放平台：模拟客户端没有，开放平台都有', async () => {
-    // 目录归谁由平台的族决定：方言族（开放平台）一律从上游拉，模拟客户端的目录
-    // 归代码。判据只有「是不是开放平台」这一条。
+  it('刷新模型目录只看 manualRefreshDisabled：插件平台、开放平台都有，禁止手动刷新的没有', async () => {
+    // 目录由宿主刷新，插件平台与开放平台都摆这个按钮；只有服务端这一格
+    // 为 true 的行不摆（不是禁用，是不渲染）。
     const client = clientWith([
       platform({
         id: 'minimax',
@@ -923,6 +934,18 @@ describe('平台的编辑与删除入口', () => {
         id: 'opencode-go',
         kind: 'opencode',
         label: '自建中转',
+      }),
+      platform({
+        id: 'no-refresh-plugin',
+        kind: 'norefresh',
+        label: '禁止刷新的插件平台',
+        manualRefreshDisabled: true,
+      }),
+      openPlatform({
+        id: 'no-refresh-open',
+        kind: 'openai',
+        label: '禁止刷新的开放平台',
+        manualRefreshDisabled: true,
       }),
     ])
 
@@ -940,9 +963,20 @@ describe('平台的编辑与删除入口', () => {
     expect(
       within(rowOf('七牛')).getByRole('button', { name: '刷新模型目录' })
     ).toBeInTheDocument()
-    // 模拟客户端：目录归代码，没有这个按钮。
+    // 普通插件平台：宿主接管刷新，也有这个按钮。
     expect(
-      within(rowOf('MiniMax Code')).queryByRole('button', {
+      within(rowOf('MiniMax Code')).getByRole('button', {
+        name: '刷新模型目录',
+      })
+    ).toBeInTheDocument()
+    // manualRefreshDisabled：插件平台与开放平台都不渲染这个按钮。
+    expect(
+      within(rowOf('禁止刷新的插件平台')).queryByRole('button', {
+        name: '刷新模型目录',
+      })
+    ).not.toBeInTheDocument()
+    expect(
+      within(rowOf('禁止刷新的开放平台')).queryByRole('button', {
         name: '刷新模型目录',
       })
     ).not.toBeInTheDocument()
@@ -969,14 +1003,14 @@ describe('平台的编辑与删除入口', () => {
   it('编辑模拟客户端：改名字能存，地址不带值', async () => {
     const user = userEvent.setup({ delay: null })
     const sent: {
-      id: string
+      primaryId: bigint
       label: string
       baseUrl: string
     }[] = []
     const client = clientWith([platform()], {
       UpdatePlatform: (input) => {
         sent.push({
-          id: input.id ?? '',
+          primaryId: input.primaryId ?? 0n,
           label: input.label ?? '',
           baseUrl: input.baseUrl ?? '',
         })
@@ -1004,7 +1038,7 @@ describe('平台的编辑与删除入口', () => {
     await waitFor(() => {
       expect(sent).toEqual([
         {
-          id: 'minimax',
+          primaryId: 3n,
           label: '改过的名字',
           // 面板不往地址那一格放值。注意：合同里 string 没有 presence 位，
           // 落在这条 RPC 上「没带」与「带空串」是同一个字节 —— 面板那一侧
@@ -1143,7 +1177,7 @@ describe('上一次提交的失败不串到下一次打开', () => {
     // 自然没有服务端失败的 alert。先把必填填满，让请求真发出去，
     // 服务端才回「这个 id 已经有了」。
     await user.type(within(first).getByLabelText('名字'), '重名平台')
-    await user.type(within(first).getByLabelText('地址'), 'https://api.example.com/v1')
+    await user.type(within(first).getByLabelText('OpenAI 兼容地址（responses）'), 'https://api.example.com/v1')
     await user.click(within(first).getByRole('button', { name: '加上' }))
     expect(await within(first).findByRole('alert')).toHaveTextContent(
       '这个 id 已经有了'
@@ -1195,7 +1229,8 @@ describe('上一次提交的失败不串到下一次打开', () => {
   })
 })
 
-describe('删平台之前先扫主路由引用', () => {  beforeEach(() => {
+describe('删平台：提示引用模型但不删模型', () => {
+  beforeEach(() => {
     toastSuccess.mockClear()
     toastError.mockClear()
     window.history.replaceState(null, '', '/')
@@ -1245,7 +1280,7 @@ describe('删平台之前先扫主路由引用', () => {  beforeEach(() => {
     })
   })
 
-  it('有模型指向它：弹框里列出来，确认后先删模型再删平台', async () => {
+  it('有模型指向它：弹框列出模型，确认后只发 DeletePlatform', async () => {
     const user = userEvent.setup({ delay: null })
     const sent: string[] = []
     const client = clientWith([openPlatform()], {
@@ -1273,23 +1308,26 @@ describe('删平台之前先扫主路由引用', () => {  beforeEach(() => {
     await waitFor(() => expect(deleteButton()).toBeEnabled())
     await user.click(deleteButton())
 
-    // 弹框里把那个模型列出来：id 与显示名。
+    // 弹框里把那个模型列出来：id 与显示名，但不说要删它。
     const confirm = await screen.findByRole('alertdialog')
     expect(within(confirm).getByText('gpt-4o')).toBeInTheDocument()
     expect(within(confirm).getByText(/GPT-4o/)).toBeInTheDocument()
     expect(
-      within(confirm).getByText(/以下主路由模型将一并删除/)
+      within(confirm).getByText(/以下主路由模型配置了该平台/)
     ).toBeInTheDocument()
+    expect(
+      within(confirm).queryByText(/将一并删除/)
+    ).not.toBeInTheDocument()
 
     await user.click(within(confirm).getByRole('button', { name: '删除' }))
 
     await waitFor(() => {
-      // 顺序：先删模型，再删平台。
-      expect(sent).toEqual(['model:gpt-4o', 'platform:my-gateway'])
+      // 只删平台，不碰主路由模型。
+      expect(sent).toEqual(['platform:my-gateway'])
     })
   })
 
-  it('有两个模型指向它：两个都删掉，再删平台', async () => {
+  it('有两个模型指向它：两个都列出来，确认后只发 DeletePlatform', async () => {
     const user = userEvent.setup({ delay: null })
     const sent: string[] = []
     const client = clientWith([openPlatform()], {
@@ -1327,11 +1365,7 @@ describe('删平台之前先扫主路由引用', () => {  beforeEach(() => {
     await user.click(within(confirm).getByRole('button', { name: '删除' }))
 
     await waitFor(() => {
-      expect(sent).toEqual([
-        'model:gpt-4o',
-        'model:claude-3',
-        'platform:my-gateway',
-      ])
+      expect(sent).toEqual(['platform:my-gateway'])
     })
   })
 
@@ -1370,187 +1404,6 @@ describe('删平台之前先扫主路由引用', () => {  beforeEach(() => {
       expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     })
     expect(sent).toEqual([])
-  })
-
-  it('模型删失败：停在半路，不删平台，失败显示出来', async () => {
-    const user = userEvent.setup({ delay: null })
-    const sent: string[] = []
-    const client = clientWith([openPlatform()], {
-      ListPublishedModels: () =>
-        create(ListPublishedModelsResponseSchema, {
-          models: [publishedModel('gpt-4o', 'my-gateway', 'GPT-4o')],
-        }),
-      DeletePublishedModel: (input) => {
-        sent.push(`model:${input.id ?? ''}`)
-        return create(DeletePublishedModelResponseSchema, {
-          ok: false,
-          message: '这个模型正被别的路由用着',
-        })
-      },
-      DeletePlatform: (input) => {
-        sent.push(`platform:${input.id ?? ''}`)
-        return create(DeletePlatformResponseSchema)
-      },
-    })
-
-    renderWithClient({ client, children: <UpstreamsPage /> })
-
-    await screen.findByText('我的中转站')
-    // 扫描还没回来之前删除入口是禁用的：等它开。
-    await waitFor(() => expect(deleteButton()).toBeEnabled())
-    await user.click(deleteButton())
-
-    const confirm = await screen.findByRole('alertdialog')
-    await user.click(within(confirm).getByRole('button', { name: '删除' }))
-
-    // 失败显示出来。
-    expect(
-      await within(confirm).findByText(/这个模型正被别的路由用着/)
-    ).toBeInTheDocument()
-    // 平台没删。
-    expect(sent).toEqual(['model:gpt-4o'])
-  })
-
-  it('删到一半失败：已经删掉的不再重试，剩下的是下一个', async () => {
-    const user = userEvent.setup({ delay: null })
-    const sent: string[] = []
-    // claude-3 第一次删不掉，gpt-4o 删得掉。
-    let claudeFails = true
-    const client = clientWith([openPlatform()], {
-      ListPublishedModels: () =>
-        create(ListPublishedModelsResponseSchema, {
-          models: [
-            publishedModel('gpt-4o', 'my-gateway', 'GPT-4o'),
-            publishedModel('claude-3', 'my-gateway', 'Claude 3'),
-          ],
-        }),
-      DeletePublishedModel: (input) => {
-        sent.push(`model:${input.id ?? ''}`)
-        if ((input.id ?? '') === 'claude-3' && claudeFails) {
-          claudeFails = false
-          return create(DeletePublishedModelResponseSchema, {
-            ok: false,
-            message: '这个模型正被别的路由用着',
-          })
-        }
-        return create(DeletePublishedModelResponseSchema, {
-          ok: true,
-          message: '已删除',
-        })
-      },
-      DeletePlatform: (input) => {
-        sent.push(`platform:${input.id ?? ''}`)
-        return create(DeletePlatformResponseSchema)
-      },
-    })
-
-    renderWithClient({ client, children: <UpstreamsPage /> })
-
-    await screen.findByText('我的中转站')
-    await waitFor(() => expect(deleteButton()).toBeEnabled())
-    await user.click(deleteButton())
-
-    const confirm = await screen.findByRole('alertdialog')
-    await user.click(within(confirm).getByRole('button', { name: '删除' }))
-
-    // 第一个删掉了，第二个失败：平台没删。
-    await waitFor(() => {
-      expect(sent).toEqual(['model:gpt-4o', 'model:claude-3'])
-    })
-    expect(
-      await within(confirm).findByText(/这个模型正被别的路由用着/)
-    ).toBeInTheDocument()
-
-    // 再试一次：只删还没删掉的那一个（gpt-4o 已经没了，不再动它）。
-    await user.click(within(confirm).getByRole('button', { name: '删除' }))
-
-    await waitFor(() => {
-      expect(sent).toEqual([
-        'model:gpt-4o',
-        'model:claude-3',
-        'model:claude-3',
-        'platform:my-gateway',
-      ])
-    })
-  })
-
-  it('删到一半失败：取消后重开，只删还没删掉的那个', async () => {
-    const user = userEvent.setup({ delay: null })
-    const sent: string[] = []
-    // claude-3 第一次删不掉（第二次能删掉），gpt-4o 删得掉。
-    let claudeFails = true
-    const client = clientWith([openPlatform()], {
-      // 名单一直带着 gpt-4o：模拟模型删掉之后、重取回来之前的那段时间
-      // （面板手上还是旧名单）。
-      ListPublishedModels: () =>
-        create(ListPublishedModelsResponseSchema, {
-          models: [
-            publishedModel('gpt-4o', 'my-gateway', 'GPT-4o'),
-            publishedModel('claude-3', 'my-gateway', 'Claude 3'),
-          ],
-        }),
-      DeletePublishedModel: (input) => {
-        sent.push(`model:${input.id ?? ''}`)
-        if ((input.id ?? '') === 'claude-3' && claudeFails) {
-          claudeFails = false
-          return create(DeletePublishedModelResponseSchema, {
-            ok: false,
-            message: '这个模型正被别的路由用着',
-          })
-        }
-        return create(DeletePublishedModelResponseSchema, {
-          ok: true,
-          message: '已删除',
-        })
-      },
-      DeletePlatform: (input) => {
-        sent.push(`platform:${input.id ?? ''}`)
-        return create(DeletePlatformResponseSchema)
-      },
-    })
-
-    renderWithClient({ client, children: <UpstreamsPage /> })
-
-    await screen.findByText('我的中转站')
-    await waitFor(() => expect(deleteButton()).toBeEnabled())
-    await user.click(deleteButton())
-
-    const confirm = await screen.findByRole('alertdialog')
-    await user.click(within(confirm).getByRole('button', { name: '删除' }))
-
-    // 第一个删掉了，第二个失败：弹框留着。
-    await waitFor(() => {
-      expect(sent).toEqual(['model:gpt-4o', 'model:claude-3'])
-    })
-    expect(
-      await within(confirm).findByText(/这个模型正被别的路由用着/)
-    ).toBeInTheDocument()
-
-    // 取消，再点开：已经删掉的那个不该再回到队列里。
-    await user.click(within(confirm).getByRole('button', { name: '取消' }))
-    await waitFor(() => {
-      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    })
-    await user.click(deleteButton())
-
-    const again = await screen.findByRole('alertdialog')
-    // 弹框里列的应该只有还没删掉的那几个（确认之后弹框就关了，先记下来）。
-    const listed = within(again)
-      .queryAllByText(/^(gpt-4o|claude-3)$/)
-      .map((node) => node.textContent)
-
-    await user.click(within(again).getByRole('button', { name: '删除' }))
-
-    // 只发还没删掉的那个：gpt-4o 不再发一遍。
-    await waitFor(() => {
-      expect(sent).toEqual([
-        'model:gpt-4o',
-        'model:claude-3',
-        'model:claude-3',
-        'platform:my-gateway',
-      ])
-    })
-    expect(listed).toEqual(['claude-3'])
   })
 
   it('主路由模型列表还在查：删除入口不可用', async () => {

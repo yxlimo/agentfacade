@@ -31,7 +31,6 @@ function platform(
     id,
     kind: 'minimax',
     label,
-    region: 'cn',
     state: UpstreamState.READY,
     policy: ProviderPolicy.SINGLE,
     policies: [ProviderPolicy.SINGLE],
@@ -72,7 +71,7 @@ function clientWith(upstreams: Upstream[]) {
       create(ListPublishedModelsResponseSchema, { models: [] }),
     ListPlatformKinds: () =>
       create(ListPlatformKindsResponseSchema, {
-        kinds: [create(PlatformKindSchema, { kind: 'minimax', label: 'MiniMax Code', presetId: 'minimax', category: 'simulated' })],
+        kinds: [create(PlatformKindSchema, { kind: 'minimax', label: 'MiniMax Code', category: 'plugin' })],
       }),
   })
 }

@@ -140,6 +140,13 @@ export default {
             PANEL_E2E_TARGET: process.env.PANEL_E2E_TARGET ?? 'go',
             PANEL_E2E_GO_BIN: process.env.PANEL_E2E_GO_BIN ?? '',
             PANEL_E2E_UPSTREAM_PORT: String(UPSTREAM_PORT),
+            // 缓存保持心跳间隔：外部 session 的 E2E 要真的等到一次心跳，默认
+            // 240s 太慢；后端下限 10s，测试内最多等待 30s。
+            // Git 插件下载/更新的远程基址：从运行环境透传给网关进程，
+            // 空时 panel-e2e-app.sh 落到 file://$DATA_DIR/git-repos/（本地裸仓库）。
+            FACADE_GIT_BASE_URL: process.env.FACADE_GIT_BASE_URL ?? '',
+            FACADE_CHAT_CACHE_KEEP_INTERVAL_MS:
+              process.env.FACADE_CHAT_CACHE_KEEP_INTERVAL_MS ?? '10000',
           },
           startupTimeout: 60_000,
           log: `${OUTPUT}/logs/app.log`,

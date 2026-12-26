@@ -42,8 +42,8 @@ describe('i18n 词典', () => {
 
   it('en 复数：count 1 走 _one，其它走 _other', async () => {
     await i18n.changeLanguage('en')
-    expect(i18n.t('overview.models', { count: 1 })).toBe('1 model')
-    expect(i18n.t('overview.models', { count: 3 })).toBe('3 models')
+    expect(i18n.t('errors.totalGroups', { count: 1 })).toBe('1 group')
+    expect(i18n.t('errors.totalGroups', { count: 3 })).toBe('3 groups')
     expect(
       i18n.t('usage.requestsTimes', { count: 2, in: '10', out: '20' })
     ).toBe('2 requests · in 10 / out 20')

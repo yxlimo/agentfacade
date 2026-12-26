@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Plus } from 'lucide-react'
 import type { Upstream } from '@/gen/agentfacade/admin/v1/admin_pb'
-import { ExpandableRow } from '@/components/expandable-row'
 import {
   LevelsField,
   splitLevels,
@@ -184,6 +183,8 @@ export function PlatformModelsDialog({
   const list = rows ?? []
   /** 目录里现在这份（每次渲染现成的那份，不存副本）。 */
   const catalogModels = catalog.data?.models ?? []
+  /** 这个平台配了哪些协议 base：模型协议那一格只能从这里选（外加「跟随默认」）。 */
+  const protocolOptions = Object.keys(platform.bases ?? {})
   /**
    * 目录里那条模型报的档位。
    *
@@ -282,6 +283,14 @@ export function PlatformModelsDialog({
       ...target,
       toolCall: value,
       touched: touchField(target.touched, 'toolCall'),
+    }))
+
+  /** 改「协议」那一格：空串 = 跟随平台默认协议。 */
+  const patchProtocol = (value: string) =>
+    patch((target) => ({
+      ...target,
+      protocol: value,
+      touched: touchField(target.touched, 'protocol'),
     }))
 
   /**
@@ -517,7 +526,7 @@ export function PlatformModelsDialog({
             </div>
 
             {row && base ? (
-              // 换一条模型就重挂一遍：展开的那一块（计费）回到默认收起。
+              // 换一条模型就重挂一遍：各格回到这一条刚摆出来的样子。
               <ModelFields
                 key={row.key}
                 row={row}
@@ -525,6 +534,9 @@ export function PlatformModelsDialog({
                 problemId={(field) => problemIds.get(field)}
                 onChangeText={patchText}
                 onChangeToolCall={patchToolCall}
+                protocolOptions={protocolOptions}
+                platformDefaultProtocol={platform.defaultProtocol ?? ''}
+                onChangeProtocol={patchProtocol}
                 onChangeThinking={patchThinking}
                 onChangeEfforts={patchEfforts}
                 onChangeBillingCurrency={patchBillingCurrency}
@@ -577,8 +589,11 @@ function ModelFields({
   row,
   billing,
   problemId,
+  protocolOptions,
+  platformDefaultProtocol,
   onChangeText,
   onChangeToolCall,
+  onChangeProtocol,
   onChangeThinking,
   onChangeEfforts,
   onChangeBillingCurrency,
@@ -588,8 +603,13 @@ function ModelFields({
   billing: ModelBilling | undefined
   /** 这一格的错误在界面上的位置：传给 aria-describedby。 */
   problemId: (field: ProblemField) => string | undefined
+  /** 平台已配置的协议 key（来自平台 bases）：协议那一格的可选项。 */
+  protocolOptions: string[]
+  /** 平台默认协议名（摆「跟随平台默认」时带上它）；空 = 平台没报默认。 */
+  platformDefaultProtocol: string
   onChangeText: (field: EditableText, value: string) => void
   onChangeToolCall: (value: TriState) => void
+  onChangeProtocol: (value: string) => void
   onChangeThinking: (value: ThinkingMode) => void
   onChangeEfforts: (levels: string[]) => void
   onChangeBillingCurrency: (value: string) => void
@@ -719,6 +739,43 @@ function ModelFields({
             </SelectContent>
           </Select>
         </div>
+        <div className='grid gap-1'>
+          <Label htmlFor='model-protocol'>
+            {t('openPlatforms.protocolLabel')}
+          </Label>
+          <Select
+            value={row.protocol === '' ? '__default__' : row.protocol}
+            onValueChange={(value) =>
+              onChangeProtocol(value === '__default__' ? '' : value)
+            }
+          >
+            <SelectTrigger
+              id='model-protocol'
+              aria-label={t('openPlatforms.protocolLabel')}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value='__default__'>
+                {platformDefaultProtocol
+                  ? t('openPlatforms.protocolDefaultNamed', {
+                      protocol: platformDefaultProtocol,
+                    })
+                  : t('openPlatforms.protocolDefault')}
+              </SelectItem>
+              {protocolOptions.map((key) => (
+                <SelectItem key={key} value={key}>
+                  {key}
+                </SelectItem>
+              ))}
+              {row.protocol &&
+              row.protocol !== '' &&
+              !protocolOptions.includes(row.protocol) ? (
+                <SelectItem value={row.protocol}>{row.protocol}</SelectItem>
+              ) : null}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
       {/*
@@ -737,35 +794,18 @@ function ModelFields({
       )}
 
       {/*
-        计费那一块在最下面、默认收起：多数模型不动它，展开之后才填。展开时摆的是
-        同一条人工计费里的全部格 —— 单价、缓存维持与倍率都能同时填，不再按方式
-        二选一。
+        计费那一块直接摆开在最下面：目录报的价已经预填在格子里，倍率也在里面，
+        不用先点开才能改。单价、缓存维持与倍率同时摆着，不再按方式二选一。
       */}
-      <ExpandableRow
-        id='model-billing'
-        regionLabel={t('openPlatforms.billingModeLabel')}
-        indicator='down'
-        content={({ contentProps }) => (
-          <div {...contentProps} className='grid gap-2 py-2'>
-            <BillingFields
-              row={row}
-              problemId={problemId}
-              onChangeText={onChangeText}
-              onChangeCurrency={onChangeBillingCurrency}
-            />
-          </div>
-        )}
-        trigger={({ triggerProps, chevron }) => (
-          <button
-            type='button'
-            {...triggerProps}
-            className='flex w-full items-center gap-2 py-1 text-left text-sm font-medium hover:bg-accent'
-          >
-            {chevron}
-            {t('openPlatforms.billingModeLabel')}
-          </button>
-        )}
-      />
+      <div className='grid gap-2'>
+        <p className='text-sm font-medium'>{t('openPlatforms.billingModeLabel')}</p>
+        <BillingFields
+          row={row}
+          problemId={problemId}
+          onChangeText={onChangeText}
+          onChangeCurrency={onChangeBillingCurrency}
+        />
+      </div>
     </div>
   )
 }

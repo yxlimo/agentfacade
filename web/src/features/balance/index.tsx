@@ -10,22 +10,30 @@ import { balanceKeys, useRefreshBalance } from '@/features/balance/api'
 import { PlatformQuotaRow } from '@/features/balance/platform-row'
 import { usePlugins } from '@/features/open-platforms/api'
 import { upstreamKeys, useUpstreams } from '@/features/upstreams/api'
-import { platformPluginFacts } from '@/lib/server-data'
+import { platformPluginFacts, platformVisibleFor, pluginsById } from '@/lib/server-data'
+import { PluginState, type Plugin } from '@/gen/agentfacade/admin/v1/admin_pb'
 import { useOrderedPlatforms } from '@/lib/platform-order'
 import type { Upstream } from '@/gen/agentfacade/admin/v1/admin_pb'
 
 /**
- * 这一家能不能拿到额度：看平台有没有登记额度插件。
+/**
+ * 这一家能不能拿到额度：平台按插件渲染态可见，且额度插件处于启用态。
  *
- * 不是看现在有没有额度数据 —— 还没问、用尽了、插件暂时答不出来，都仍然要
- * 展示这一行。判据只有「额度能力」这一条：按地址登记的插件，或者挂在
- * plugin_ids 里、带 QUOTA 能力的插件。
+ * 判据是「额度能力」加「启用中」：还没问、用尽了、插件暂时答不出来，都仍然要
+ * 展示这一行；停用插件名下的平台行不展示额度。
  */
-function hasQuotaCapability(upstream: Upstream, plugins: Parameters<
-  typeof platformPluginFacts
->[1]): boolean {
-  if (upstream.quotaPluginId.trim() !== '') return true
-  return platformPluginFacts(upstream, plugins).quotaPlugin !== undefined
+function hasQuotaCapability(
+  upstream: Upstream,
+  plugins: readonly Plugin[]
+): boolean {
+  if (!platformVisibleFor(upstream, plugins)) return false
+  const quotaPluginId = upstream.quotaPluginId.trim()
+  if (quotaPluginId !== '') {
+    const plugin = pluginsById(plugins).get(quotaPluginId)
+    return plugin === undefined || plugin.state !== PluginState.OFF
+  }
+  const quotaPlugin = platformPluginFacts(upstream, plugins).quotaPlugin
+  return quotaPlugin !== undefined && quotaPlugin.state !== PluginState.OFF
 }
 
 /**

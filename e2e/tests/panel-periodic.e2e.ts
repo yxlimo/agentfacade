@@ -6,8 +6,8 @@
 //   1. 令牌快到期就换（kind.refresh）           —— 黑盒不可达，由 admin 包单测钉（periodic_test）
 //   2. 今天没签到就签到（benefits.runOnce）      —— 本套件 harness 关着（见下「签到自动」）
 //   3. 各平台自己的定时活（只有 ZCode 领取）      —— 黑盒不可达，由 admin 包单测钉（periodic_test）
-//   4. 扫余额（snapshot 步的 quota 探测）         —— 面板可见面已由 panel-balance.e2e.ts 钉
-//   5. 读一次状态（健康快照）                      —— 面板可见面已由 panel-balance.e2e.ts 钉
+//   4. 扫余额（snapshot 步的 quota 探测）         —— 插件侧由 plugins/*/test 钉
+//   5. 读一次状态（健康快照）                      —— 插件侧由 plugins/*/test 钉
 //   6. 清过期的冷却行                             —— 面板上没有对应行，不在本文件断言
 //
 // 为什么第 1、3 步不在这里硬造 UI 断言：这两步的产物是网关进程内的令牌与
@@ -20,8 +20,8 @@
 // 一律不跑」），所以自动步在这一轮里根本不会触发——断「等自动步触发后面板
 // 显示已签到」等到超时也等不到，且那红是 harness 配置造成的、不是产品行为
 // 的证据。故本文件不写签到自动的 UI 等待断言；签到页的可见面（手动「立即
-// 签到」跑完显示已签到、摘要三态）由 panel-checkin.e2e.ts 钉，那条走的是
-// RunBenefitNow 的手动路径。第 2 步的自动触发由 admin 包单测钉
+// 签到」跑完显示已签到、摘要三态）不在此处重复，插件侧由 plugins/*/test 钉。
+// 第 2 步的自动触发由 admin 包单测钉
 // （periodic_test 调后台一轮断言签到结论落进 lastRun）。将来若 harness
 // 打开 PERIODIC_ENABLED，这条注释要改成真的自动等待断言（等轮询上限后
 // 签到行显示「今日已签到」），不要默默把它当已覆盖。

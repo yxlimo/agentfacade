@@ -9,11 +9,11 @@ test("manifest: identity, password login, wallet quota declaration and config gr
     assert.equal(plugin.id, "tokenrhythm");
     assert.equal(plugin.state, "active");
     assert.equal(plugin.manifest.api, "^1");
-    assert.equal(plugin.manifest.label, "TokenRhythm");
-    assert.equal(plugin.manifest.login, "password");
-    assert.equal(plugin.manifest.inferWith, "api_key");
-    assert.equal(plugin.manifest.defaultBaseUrl, "https://tokenrhythm.studio/v1");
-    assert.deepEqual(plugin.manifest.allowedHosts, ["tokenrhythm.studio"]);
+    // 无自有 kind：无 platforms[] 注册面；inferWith/allowedHosts 在 quota 面，
+    // login 方法词由 loginFlow 导出自带（password）。
+    assert.equal(plugin.manifest.platforms, undefined, "quota-only plugin declares no platforms[]");
+    assert.equal(plugin.manifest.quota.inferWith, "api_key");
+    assert.deepEqual(plugin.manifest.quota.allowedHosts, ["tokenrhythm.studio"]);
     assert.equal(plugin.manifest.quota.id, "tokenrhythm-wallet");
     assert.deepEqual(plugin.manifest.quota.baseUrls, ["https://tokenrhythm.studio/v1"]);
     assert.equal(plugin.manifest.quota.label, "TokenRhythm 钱包");

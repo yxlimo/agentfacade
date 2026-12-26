@@ -304,30 +304,11 @@ async function checkRuns(tag: string): Promise<string> {
     if (health["status"] !== "ok") {
       throw new CheckFailure("/health 的 status 不是 ok，是 " + JSON.stringify(health["status"]));
     }
-    // 镜像健康检查有两种形状：TS 镜像报富快照（dialects、providers），
-    // Go 镜像只报 status（go/internal/httpapi 的 health 写死 {"status":"ok"}，
-    // 那是定版形状，它的单测就断言这个形状）。按形状分流，不在 Go 镜像上
-    // 假装富快照存在。
-    const rich = "dialects" in health;
-    if (rich) {
-      const dialects = health["dialects"];
-      if (!Array.isArray(dialects) || dialects.length === 0) {
-        throw new CheckFailure("/health 没有报出 dialects");
-      }
-      // 空库启动是合法的：平台行不再由启动时播种，面板自建。所以这里只要求
-      // 字段是数组，不要求它非空 —— 否则每次全新实例的镜像验证都会红。
-      const providers = health["providers"];
-      if (!Array.isArray(providers)) {
-        throw new CheckFailure("/health 没有报出 providers");
-      }
-    }
     const panel = await get("http://127.0.0.1:" + port + "/admin/");
     if (panel.status !== 200) {
       throw new CheckFailure("镜像里的面板没有被服务起来：GET /admin/ 返回 " + panel.status);
     }
-    return "容器起来了：/health 正常" +
-      (rich ? "，dialects 与 providers 都在" : "（Go 镜像健康检查只报 status，未要求 dialects/platforms 富快照）") +
-      "，/admin/ 返回 200";
+    return "容器起来了：/health 正常，/admin/ 返回 200";
   } finally {
     // 收尾不留东西：容器与临时目录都删掉。
     tryRun(CLI, ["rm", "-f", name]);

@@ -11,7 +11,7 @@ const SK = "c2VjcmV0LWV4YW1wbGU=";
 
 function storeWithSecrets(ak = AK, sk = SK) {
   return {
-    [ACCOUNT]: {
+    secrets: {
       [`key:provider:${ACCOUNT}:access_key`]: { value: ak },
       [`key:provider:${ACCOUNT}:secret_key`]: { value: sk },
     },
@@ -42,8 +42,8 @@ test("quotaProbe：GetCodingPlanUsage 签名命中 volc-sdk-golang 对拍向量�
       async (session) => {
         const probe = await session.call(
           "quotaProbe",
-          { accountId: ACCOUNT, platform: "volcengine-ark", baseUrl: `${upstream.url}/api/coding/v3` },
-          { accountId: ACCOUNT },
+          {},
+          { accountId: ACCOUNT, platform: { platformId: "volcengine-ark", baseUrl: `${upstream.url}/api/coding/v3` } },
         );
         assert.equal(probe.state, "ok");
         assert.equal(probe.message, "");
@@ -154,8 +154,8 @@ test("quotaProbe：默认 /api/v3 平台地址也会探测两种套餐，AK/SK �
       async (session) => {
         const probe = await session.call(
           "quotaProbe",
-          { accountId: ACCOUNT, platform: "volcengine-ark", baseUrl: `${upstream.url}/api/v3` },
-          { accountId: ACCOUNT },
+          {},
+          { accountId: ACCOUNT, platform: { platformId: "volcengine-ark", baseUrl: `${upstream.url}/api/v3` } },
         );
         assert.equal(probe.state, "ok");
         assert.deepEqual(

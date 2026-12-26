@@ -5,8 +5,8 @@
 //   quota-plugin.ts  资源包视图、probe 的状态归约（missing/unauthorized/…）
 //   quota.ts         门户信封解析、资源包字段映射、失败归类（不抛）
 //   account.ts       门户 cookie 的 store 键（pluginFieldOf 的行）
-// IO 只经宿主原语：host.http.fetch / host.store / host.log / host.now / host.uuid。
-// 本模块不碰 fetch/process/require 全局，不直接发 HTTP、不 direct 连库。
+// IO 只经宿主原语：fetch（返回标准 Response）/ host.store / host.log / host.now / host.uuid。
+// 本模块不碰 process/require 全局，不直接连库。
 //
 // 插件契约（方案 §3）：manifest + 钩子。开放平台无自有 kind（缺省走
 // openai），本插件只填 quota 数据面；kind 字段不导出（缺省即没有）。
@@ -26,16 +26,10 @@
 export const manifest = {
   id: "qiniu",
   api: "^1",
-  version: "1.0.0",
-  // TS index.ts qiniuPlugin.id；label 取 quota label 同名口径（见 README 出处表）。
-  label: "七牛云",
-  // 登录链：TS 无 login 链（apply 只登记 quota），manifest 不声明 login。
-  // 推理凭据：api_key（openai kind 工厂 inferWith）。
-  inferWith: "api_key",
-  // 推理端点默认值：TS config.ts QINIU_INFER_BASE "https://api.qnaigc.com/v1"。
-  defaultBaseUrl: "https://api.qnaigc.com/v1",
-  // 实际请求的域：推理 api.qnaigc.com + 门户 portal.qiniu.com（TS config.ts 两地址）。
-  allowedHosts: ["api.qnaigc.com", "portal.qiniu.com"],
+  version: "1.1.0",
+  // 开放平台无自有 kind（缺省走 openai）：不声明 platforms[]（宿主契约：
+  // platforms 条目必带 kind，纯 quota 面插件不注册平台行）。inferWith 与
+  // allowedHosts 由 quota 面承载；无登录链。
   // §3 表：quota.probe 的声明面（id/baseUrls/label/fields）。
   quota: {
     // TS quota-plugin-id.ts QINIU_QUOTA_PLUGIN_ID（与平台 id 同字面，来源不同）。
@@ -46,7 +40,14 @@ export const manifest = {
     // TS fields（quota-plugin.ts:85）：门户 cookie 一段。name 是 store 键后缀
     // （account.ts QINIU_ACCOUNT_FIELD="account"），label 是面板名字。
     fields: [{ name: "account", label: "额度 Cookie", secret: true }],
+    // 推理凭据：api_key（openai kind 工厂 inferWith）。
+    inferWith: "api_key",
+    // 实际请求的域：推理 api.qnaigc.com + 门户 portal.qiniu.com（TS config.ts 两地址）。
+    allowedHosts: ["api.qnaigc.com", "portal.qiniu.com"],
   },
+  configFields: [
+    { key: "QINIU_PORTAL_BASE", label: "门户地址", type: "string" },
+  ],
 };
 
 // ---------------------------------------------------------------------------
@@ -107,7 +108,9 @@ function retryAfterOf(headers) {
 // ---------------------------------------------------------------------------
 
 async function storeGet(host, key) {
-  const v = await host.store.get(key);
+  // The only key this plugin reads is its provider credential, which
+  // lives in host.store.secrets under kind account
+  const v = await host.store.secrets.get(key);
   if (v == null) return null;
   if (typeof v === "string") {
     try {
@@ -170,7 +173,7 @@ async function fetchQiniuQuota(host, cookie, endpointBase = PORTAL_BASE) {
   }
   const url = new URL(`${RESPACK_PATH}?page=1&page_size=10`, endpointBase).toString();
   try {
-    const res = await host.http.fetch(url, {
+    const res = await fetch(url, {
       headers: {
         Cookie: credential,
         Accept: "*/*",
@@ -193,7 +196,7 @@ async function fetchQiniuQuota(host, cookie, endpointBase = PORTAL_BASE) {
       }
       return { ok: false, reason: "unknown", status, message: `门户返回 HTTP ${status}`, retryAfterMs: null };
     }
-    const text = String(res.bodyText ?? "");
+    const text = await res.text();
     let body = null;
     try {
       body = text ? JSON.parse(text) : null;
@@ -280,17 +283,27 @@ function makeProbe(state, message, extra = {}) {
 // 钩子面
 // ---------------------------------------------------------------------------
 
-// host 在模块求值期不存在（§3：钩子经宿主分发时注入）。这里用一个模块级
-// 绑定：宿主在分发前调 __bindHost(host)。桩与真宿主都走这一个口；
+// host 是宿主安装的全局原语对象，钩子调用期直接读 globalThis.host；
 // 未绑定的调用直接归 unknown 并记日志，不 reject（同 tokenrhythm 已定形）。
-let boundHost = null;
-
-export function __bindHost(host) {
-  boundHost = host;
+function currentHost() {
+  const g = globalThis.host;
+  return g && typeof g === "object" ? g : null;
 }
 
-function currentHost() {
-  return boundHost;
+function acctOfCtx(ctx, input) {
+  // identity comes only from the host-bound ctx because input is caller data
+  const accountId = String(ctx?.account?.id ?? "");
+  const platformId = String(ctx?.platform?.platformId ?? "");
+  return {
+    accountId,
+    id: accountId,
+    platform: platformId,
+    upstreamId: platformId,
+    kind: ctx?.platform?.kind ?? "",
+    baseUrl: ctx?.platform?.baseUrl ?? "",
+    label: ctx?.platform?.label ?? "",
+    region: input?.region,
+  };
 }
 
 async function cfgString(host, key, dflt) {
@@ -318,18 +331,17 @@ async function portalBaseOf(host) {
   return String(raw).replace(/\/+$/, "");
 }
 
-function accountRefOf(accountRef) {
-  const accountId = String(accountRef?.accountId ?? accountRef?.id ?? "");
-  const upstreamId = String(accountRef?.platform ?? accountRef?.upstreamId ?? accountId);
+function acctOf(acct) {
+  const accountId = String(acct?.accountId ?? acct?.id ?? "");
+  const upstreamId = String(acct?.platform ?? acct?.upstreamId ?? accountId);
   return { accountId, upstreamId };
 }
 
-// TS QuotaPlugin.probe(account)：入参至少要 { id }。任务契约写
-// { accountId, apiKeyRef? }——apiKeyRef 本插件不读（门户只认 cookie，推理 key
-// 在门户上没有用），两种入参都收：优先 accountId，其次 id。
-export async function quotaProbe(accountRef) {
+// TS QuotaPlugin.probe(account)：账号身份走 ctx.account.id，平台走
+// ctx.platform；input 不带身份字段。
+export async function quotaProbe(ctx, input) {
   const host = currentHost();
-  const { accountId, upstreamId } = accountRefOf(accountRef);
+  const { accountId, upstreamId } = acctOf(acctOfCtx(ctx, input));
   if (!host) {
     return makeProbe("unknown", "宿主未绑定 host，无法查询资源包");
   }

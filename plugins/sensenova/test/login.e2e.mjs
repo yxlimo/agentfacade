@@ -85,7 +85,7 @@ test("password login: begin → submit (full 4-step chain) → commit writes ses
         callTimeoutMs: 5000,
       },
       async (session) => {
-        const begin = await session.callMulti("loginFlow.begin", [null, CTX], {
+        const begin = await session.call("loginFlow.begin", {}, {
           accountId: "sn-acct",
         });
         assert.equal(begin.method, "password");
@@ -94,11 +94,7 @@ test("password login: begin → submit (full 4-step chain) → commit writes ses
         assert.equal(begin.expiresAtMs, NOW + 5 * 60_000);
         assert.match(begin.message, /填写账号与密码/);
 
-        const submitted = await session.callMulti(
-          "loginFlow.submit",
-          [null, CTX, { username: USER, password: PASSWORD }],
-          { accountId: "sn-acct" },
-        );
+        const submitted = await session.call("loginFlow.submit", { username: USER, password: PASSWORD }, { accountId: "sn-acct" });
         assert.equal(submitted.hasKey, false);
         assert.equal(submitted.session.accessToken, ACCESS);
         assert.equal(submitted.session.refreshToken, REFRESH);
@@ -107,7 +103,7 @@ test("password login: begin → submit (full 4-step chain) → commit writes ses
         assert.equal(submitted.session.username, USER);
         assert.equal(submitted.session.cookie, "sna_sess=s1");
         // not persisted until commit
-        assert.equal(await session.storeGet("session:provider:sn-acct", "sn-acct"), null);
+        assert.equal(await session.storeSecretsGet("session:provider:sn-acct"), null);
 
         // Step 1: OAuth2 entry query shape
         assert.equal(state.authQuery.client_id, "nova");
@@ -139,19 +135,15 @@ test("password login: begin → submit (full 4-step chain) → commit writes ses
         assert.ok(state.tokenBody.code_verifier.length >= 40);
         assert.equal(sha256Base64Url(state.tokenBody.code_verifier), state.challenge);
 
-        const credentialId = await session.callMulti(
-          "loginFlow.commit",
-          [null, CTX, submitted],
-          { accountId: "sn-acct" },
-        );
+        const credentialId = await session.call("loginFlow.commit", { session: submitted.session }, { accountId: "sn-acct" });
         assert.equal(credentialId, "session:provider:sn-acct");
-        const stored = await session.storeGet("session:provider:sn-acct", "sn-acct");
+        const stored = await session.storeSecretsGet("session:provider:sn-acct");
         assert.equal(stored.accessToken, ACCESS);
         assert.equal(stored.refreshToken, REFRESH);
         assert.equal(stored.username, USER);
         assert.equal(stored.cookie, "sna_sess=s1");
         // credential record: password is never retained by the panel path
-        const cred = await session.storeGet("key:provider:sn-acct:account", "sn-acct");
+        const cred = await session.storeSecretsGet("key:provider:sn-acct:account");
         assert.deepEqual(cred, { user: USER, password: "", apiKey: null });
 
         await assertLogsClean(session, [ACCESS, REFRESH, PASSWORD]);
@@ -207,7 +199,7 @@ test("password login: stored credentials are used when input empty; apiKey prese
         nowMs: NOW,
         callTimeoutMs: 5000,
         store: {
-          "sn-acct": {
+          secrets: {
             "key:provider:sn-acct:account": {
               user: "bob",
               password: "stored-pw-not-real",
@@ -217,7 +209,7 @@ test("password login: stored credentials are used when input empty; apiKey prese
         },
       },
       async (session) => {
-        const submitted = await session.callMulti("loginFlow.submit", [null, CTX, {}], {
+        const submitted = await session.call("loginFlow.submit", {}, {
           accountId: "sn-acct",
         });
         assert.equal(submitted.hasKey, true);
@@ -227,10 +219,10 @@ test("password login: stored credentials are used when input empty; apiKey prese
         assert.equal(state.iamBody.challenge, "lc-9");
         assert.equal(state.tokenBody.code, "CODE-2");
 
-        await session.callMulti("loginFlow.commit", [null, CTX, submitted], {
+        await session.call("loginFlow.commit", { session: submitted.session }, {
           accountId: "sn-acct",
         });
-        const cred = await session.storeGet("key:provider:sn-acct:account", "sn-acct");
+        const cred = await session.storeSecretsGet("key:provider:sn-acct:account");
         assert.deepEqual(cred, { user: "bob", password: "", apiKey: "sk-user-key" });
       },
     );
@@ -282,64 +274,44 @@ test("password login failures: missing creds, IAM rejection, missing redirect/co
       },
       async (session) => {
         await assert.rejects(
-          session.callMulti("loginFlow.submit", [null, CTX, {}], { accountId: "sn-acct" }),
+          session.call("loginFlow.submit", {}, { accountId: "sn-acct" }),
           /没有配置 SenseNova 的账号密码/,
         );
 
         state.iamStatus = 403;
         await assert.rejects(
-          session.callMulti(
-            "loginFlow.submit",
-            [null, CTX, { username: "u", password: "p" }],
-            { accountId: "sn-acct" },
-          ),
+          session.call("loginFlow.submit", { username: "u", password: "p" }, { accountId: "sn-acct" }),
           /登录失败：没有权限（HTTP 403）：bad creds/,
         );
 
         state.iamStatus = 200;
         await assert.rejects(
-          session.callMulti(
-            "loginFlow.submit",
-            [null, CTX, { username: "u", password: "p" }],
-            { accountId: "sn-acct" },
-          ),
+          session.call("loginFlow.submit", { username: "u", password: "p" }, { accountId: "sn-acct" }),
           /身份服务没有返回继续登录的地址/,
         );
 
         state.iamStatus = 0;
         state.noLocation = true;
         await assert.rejects(
-          session.callMulti(
-            "loginFlow.submit",
-            [null, CTX, { username: "u", password: "p" }],
-            { accountId: "sn-acct" },
-          ),
+          session.call("loginFlow.submit", { username: "u", password: "p" }, { accountId: "sn-acct" }),
           /OAuth2 的入口没有给出跳转地址/,
         );
 
         state.noLocation = false;
         state.noCode = true;
         await assert.rejects(
-          session.callMulti(
-            "loginFlow.submit",
-            [null, CTX, { username: "u", password: "p" }],
-            { accountId: "sn-acct" },
-          ),
+          session.call("loginFlow.submit", { username: "u", password: "p" }, { accountId: "sn-acct" }),
           /走完登录流程没有拿到授权码/,
         );
 
         state.noCode = false;
         await assert.rejects(
-          session.callMulti(
-            "loginFlow.submit",
-            [null, CTX, { username: "u", password: "p" }],
-            { accountId: "sn-acct" },
-          ),
+          session.call("loginFlow.submit", { username: "u", password: "p" }, { accountId: "sn-acct" }),
           /换 token 失败/,
         );
 
         // nothing was stored along any failed attempt
-        assert.equal(await session.storeGet("session:provider:sn-acct", "sn-acct"), null);
+        assert.equal(await session.storeSecretsGet("session:provider:sn-acct"), null);
       },
     );
   } finally {
@@ -387,11 +359,7 @@ test("importToken: pasted browser cookie goes through OAuth2 authorization to to
         callTimeoutMs: 5000,
       },
       async (session) => {
-        const out = await session.callMulti(
-          "loginFlow.importToken",
-          [null, CTX, "sna_sess=s1; oauth2=abc"],
-          { accountId: "sn-acct" },
-        );
+        const out = await session.call("loginFlow.importToken", { token: "sna_sess=s1; oauth2=abc" }, { accountId: "sn-acct" });
         assert.deepEqual(out, {
           ok: true,
           message: "Cookie 已导入。",
@@ -401,7 +369,7 @@ test("importToken: pasted browser cookie goes through OAuth2 authorization to to
         assert.equal(state.authCookie, "sna_sess=s1; oauth2=abc");
         assert.equal(state.tokenBody.code, "SNA-COOKIE-CODE");
         assert.ok(String(state.tokenBody.code_verifier ?? "").length > 0);
-        const stored = await session.storeGet("session:provider:sn-acct", "sn-acct");
+        const stored = await session.storeSecretsGet("session:provider:sn-acct");
         assert.equal(stored.accessToken, ACCESS);
         assert.equal(stored.refreshToken, REFRESH);
         assert.match(stored.cookie, /sna_sess=s1/);

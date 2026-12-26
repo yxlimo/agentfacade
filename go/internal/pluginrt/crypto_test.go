@@ -3,13 +3,12 @@ package pluginrt
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"encoding/hex"
+	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"agentfacade/internal/ir"
 )
 
 func TestCryptoSHA256Base64URL(t *testing.T) {
@@ -63,13 +62,14 @@ func TestCryptoRandomBytes(t *testing.T) {
 // .toString("base64url") (plugin PKCE challenge paths).
 const cryptoPluginSrc = `
 export const manifest = { id: "cryptotest", api: "^1", kind: "cryptotest", label: "CryptoTest", login: "key" };
-export async function forward(req, emit) {
+export async function handle(ctx, call) {
+  const req = call.body;
   const c = host.crypto;
   const rb = c.randomBytes(req.n);
   const s = c.sha256(req.text);
   const h = c.hmacSha256(req.hkey, req.hmsg);
   const hb = c.hmacSha256(new Uint8Array(req.hkb), req.hmsg);
-  emit({ Kind: 1, Text: JSON.stringify({
+  return new Response(JSON.stringify({
     rb: String(rb),
     s: String(s),
     rbToString: rb.toString("base64url"),
@@ -82,8 +82,7 @@ export async function forward(req, emit) {
     hmb: String(hb),
     hmbToString: hb.toString("base64url"),
     hmbType: typeof hb
-  }) });
-  return { status: 200 };
+  }), { status: 200 });
 }
 `
 
@@ -100,31 +99,35 @@ func TestHostCryptoJSContract(t *testing.T) {
 	if err := h.Scan(context.Background()); err != nil {
 		t.Fatalf("scan: %v", err)
 	}
-	var got []string
-	status, err := h.CallForward(context.Background(), "cryptotest", []byte(`{"text":"abc","n":50,"hkey":"key","hmsg":"The quick brown fox jumps over the lazy dog","hkb":[1,2,3]}`),
-		func(ev ir.Event) error { got = append(got, ev.Text); return nil })
+	res, err := h.CallHandle(context.Background(), "cryptotest", HandleCall{
+		ModelID: "m", Dialect: "chat",
+		Body: []byte(`{"text":"abc","n":50,"hkey":"key","hmsg":"The quick brown fox jumps over the lazy dog","hkb":[1,2,3]}`),
+	})
 	if err != nil {
-		t.Fatalf("CallForward: %v", err)
+		t.Fatalf("CallHandle: %v", err)
 	}
-	if status != 200 {
-		t.Fatalf("CallForward status = %d, want 200", status)
+	if res.Status != 200 {
+		t.Fatalf("CallHandle status = %d, want 200", res.Status)
 	}
-	if len(got) != 1 {
-		t.Fatalf("events = %d (%v), want 1", len(got), got)
+	rawBody, err := io.ReadAll(res.Body)
+	_ = res.Close()
+	if err != nil {
+		t.Fatalf("read handle body: %v", err)
 	}
+	got := []string{string(rawBody)}
 	var out struct {
-		RB         string `json:"rb"`
-		S          string `json:"s"`
-		RBToString string `json:"rbToString"`
-		SToString  string `json:"sToString"`
-		RBType     string `json:"rbType"`
-		SHA256Type string `json:"shaType"`
-		HM         string `json:"hm"`
-		HMToString string `json:"hmToString"`
-		HMType     string `json:"hmType"`
-		HMB        string `json:"hmb"`
+		RB          string `json:"rb"`
+		S           string `json:"s"`
+		RBToString  string `json:"rbToString"`
+		SToString   string `json:"sToString"`
+		RBType      string `json:"rbType"`
+		SHA256Type  string `json:"shaType"`
+		HM          string `json:"hm"`
+		HMToString  string `json:"hmToString"`
+		HMType      string `json:"hmType"`
+		HMB         string `json:"hmb"`
 		HMBToString string `json:"hmbToString"`
-		HMBType    string `json:"hmbType"`
+		HMBType     string `json:"hmbType"`
 	}
 	if err := json.Unmarshal([]byte(got[0]), &out); err != nil {
 		t.Fatalf("decode plugin output %q: %v", got[0], err)

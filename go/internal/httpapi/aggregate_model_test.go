@@ -56,7 +56,7 @@ func seedAggPlatform(t *testing.T, st *store.Store, id, baseURL string, weight i
 	ctx := context.Background()
 	now := time.Now()
 	if err := st.InsertPlatform(ctx, store.PlatformRow{
-		ID: id, Label: id, BaseURL: baseURL, Kind: "openai",
+		RouteAddress: id, Label: id, BaseURL: baseURL, Kind: "openai",
 		Models:    `{"items":["seed-model"]}`,
 		CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
@@ -90,8 +90,12 @@ func aggChatFake(t *testing.T, reply string) *fakeupstream.Server {
 }
 
 func newAggregateGateway(t *testing.T, st *store.Store, base string) *httptest.Server {
+	return newAggregateGatewayWithHooks(t, st, base, nil)
+}
+
+func newAggregateGatewayWithHooks(t *testing.T, st *store.Store, base string, hooks pipeline.PluginHookChecker) *httptest.Server {
 	t.Helper()
-	catalog := &pipeline.Catalog{Providers: st, Platforms: st, Aggregates: st, Keys: st}
+	catalog := &pipeline.Catalog{Providers: st, Platforms: st, Aggregates: st, Keys: st, Hooks: hooks}
 	upst := pipeline.Upstream{Base: base, Dialect: dialect.DialectChat}
 	svc := admin.NewService(admin.Server{Providers: st})
 	srv := &Server{
@@ -314,8 +318,8 @@ func TestAggregateFallbackDegradesToNextWeightTarget(t *testing.T) {
 	if !strings.Contains(string(body), "b-ok") {
 		t.Fatalf("reply = %s, want second target's text", body)
 	}
-	if n := len(broken.Requests()); n != 1 {
-		t.Fatalf("broken upstream got %d requests, want 1 attempt", n)
+	if n := len(broken.Requests()); n != 3 {
+		t.Fatalf("broken upstream got %d requests, want 3 attempts (first + 2 transient retries before degrade)", n)
 	}
 	if n := len(healthy.Requests()); n != 1 {
 		t.Fatalf("healthy upstream got %d requests, want 1", n)

@@ -32,81 +32,39 @@ import (
 // 钉住共享表本身，并验证 httpapi 的 fallback 计数对表内每个 kind 都一致：
 // 新增 TS simulated / open-platform kind 时只改 kinds 包就不会再漂移。
 
-func TestPlatformModelCountFallbackMatchesKindRegistry(t *testing.T) {
-	for _, k := range kinds.All() {
-		plat := store.PlatformRow{ID: "p", Kind: k, Models: `{"items":["a","b"]}`}
-		if got := platformModelCountFallback(plat, []string{"c"}); got != 3 {
-			t.Fatalf("kind %q fallback models = %d, want 3 (2 stored + 1 declared)", k, got)
-		}
-		// Mixed-case / padded kind canonicalizes the same way.
-		plat.Kind = "  " + strings.ToUpper(k) + " "
-		if got := platformModelCountFallback(plat, nil); got != 2 {
-			t.Fatalf("kind %q (uppercase) fallback models = %d, want 2", k, got)
-		}
-	}
-	// Unknown and empty kinds stay unrecognized with zero models.
-	if got := platformModelCountFallback(store.PlatformRow{Kind: "not-a-kind", Models: `{"items":["a"]}`}, nil); got != 0 {
-		t.Fatalf("unknown kind fallback models = %d, want 0", got)
-	}
-	if got := platformModelCountFallback(store.PlatformRow{Kind: "", Models: `{"items":["a"]}`}, nil); got != 0 {
-		t.Fatalf("empty kind fallback models = %d, want 0", got)
-	}
-}
-
 func TestKindRegistryInvariants(t *testing.T) {
-	// TS kindOf exact lookup: the seven kinds registered by TS platform
-	// modules (openai/anthropic/responses/minimax/qoder/workbuddy/zcode).
-	wantRegistered := []string{"openai", "anthropic", "responses", "minimax", "qoder", "workbuddy", "zcode"}
-	all := kinds.All()
-	if len(all) != len(wantRegistered) {
-		t.Fatalf("kinds.All() = %v, want the 7 TS registered kinds %v", all, wantRegistered)
+	// Exactly one open kind word: api. Protocols are a separate axis:
+	// chat/messages/responses with their dialects, never kinds.
+	if !kinds.IsOpenPlatform("api") {
+		t.Fatalf("api must be the open platform kind")
 	}
-	seen := map[string]bool{}
-	for _, k := range all {
-		if seen[k] {
-			t.Fatalf("kind %q listed twice in kinds.All()", k)
-		}
-		seen[k] = true
-		if !kinds.IsRegistered(k) {
-			t.Fatalf("kind %q in All() but IsRegistered false", k)
-		}
-	}
-	for _, k := range wantRegistered {
-		if !seen[k] {
-			t.Fatalf("expected kind %q missing from registry", k)
-		}
-	}
-	// TS kindOf is an exact registry lookup: no trim/lowercase, empty is null.
-	if kinds.IsRegistered("") || kinds.IsRegistered("OpenAI") || kinds.IsRegistered(" qoder ") {
-		t.Fatalf("IsRegistered must mirror TS kindOf exact lookup")
-	}
-	// Go legacy compatibility: empty kind still canonicalises to openai for
-	// dialect/default behavior, and Go-known legacy gemini/vendor rows stay
-	// usable through IsKnown (never via IsRegistered).
-	if !kinds.IsKnown("") || kinds.Dialect("") != "openai" {
-		t.Fatalf("empty kind compatibility: IsKnown=%v Dialect=%q, want true/openai", kinds.IsKnown(""), kinds.Dialect(""))
-	}
-	for _, k := range []string{"gemini", "sensenova", "intern-ai", "tokenrhythm", "qiniu", "xinghuo"} {
-		if kinds.IsRegistered(k) {
-			t.Fatalf("legacy Go kind %q must not satisfy TS kindOf/IsRegistered", k)
-		}
-		if !kinds.IsKnown(k) {
-			t.Fatalf("legacy Go kind %q should stay accepted by IsKnown", k)
-		}
-	}
-	// TS openPlatform=true for the three compatible-platform dialect kinds.
-	for _, k := range []string{"openai", "anthropic", "responses"} {
-		if !kinds.IsOpenPlatform(k) {
-			t.Fatalf("kind %q must be openPlatform", k)
-		}
-	}
-	for _, k := range []string{"minimax", "qoder", "workbuddy", "zcode", "qiniu"} {
+	for _, k := range []string{"openai", "anthropic", "responses", "minimax", "qoder", "workbuddy", "zcode", "qiniu", ""} {
 		if kinds.IsOpenPlatform(k) {
 			t.Fatalf("kind %q must not be openPlatform", k)
 		}
 	}
-	if kinds.IsRegistered("bogus") {
-		t.Fatalf("bogus kind must not be registered")
+	// Protocols are a separate axis living in the store: bases keys map
+	// onto wire dialects there, never through kind words.
+	if store.ProtocolDialect("chat") != "chat" || store.ProtocolDialect("messages") != "anthropic" || store.ProtocolDialect("responses") != "responses" {
+		t.Fatalf("protocol dialects must map chat->chat, messages->anthropic, responses->responses")
+	}
+	if store.ProtocolDialect("openai") != "chat" {
+		t.Fatalf("dialect word openai must not be a protocol; unknown keys ride chat")
+	}
+	// IsKnown: api plus legacy plugin-kind words stay recognized so old
+	// rows keep working; empty and bogus words do not.
+	for _, k := range []string{"api", "workbuddy", "minimax", "qoder", "zcode", "sensenova", "intern-ai", "tokenrhythm", "qiniu", "xinghuo", "gemini"} {
+		if !kinds.IsKnown(k) {
+			t.Fatalf("legacy kind %q should stay accepted by IsKnown", k)
+		}
+	}
+	if kinds.IsKnown("") {
+		t.Fatalf("empty/bogus kinds must not be known")
+	}
+	// The taxonomy is open: an unregistered plugin kind word is still a
+	// kind word (exact-match against loaded manifests happens elsewhere).
+	if !kinds.IsKnown("some-plugin-kind") {
+		t.Fatalf("any non-empty kind word must be known")
 	}
 }
 
@@ -350,29 +308,28 @@ func (c *captureUsage) RecordAggregateUsage(ctx context.Context, e store.Aggrega
 }
 
 func TestUsageEventClientLabelAndUpstreamModel(t *testing.T) {
-	for kind, want := range map[string]string{
-		"openai": "开放平台（OpenAI 兼容）", "anthropic": "Anthropic 兼容", "responses": "Responses 兼容",
-		"minimax": "MiniMax Code", "qoder": "Qoder", "workbuddy": "WorkBuddy", "zcode": "ZCode",
-	} {
-		if got, ok := kinds.Label(kind); !ok || got != want {
-			t.Fatalf("kinds.Label(%q) = %q/%v, want %q/true", kind, got, ok, want)
-		}
+	// Only the api kind has a host-known label; dialect words and plugin
+	// kinds take no label from the host registry.
+	if got, ok := kinds.Label("api"); !ok || got != "API 开放平台" {
+		t.Fatalf("kinds.Label(api) = %q/%v, want API 开放平台/true", got, ok)
 	}
-	if _, ok := kinds.Label("qiniu"); ok {
-		t.Fatal("legacy vendor kind must not have a TS kind label")
+	for _, k := range []string{"openai", "anthropic", "responses", "minimax", "qoder", "workbuddy", "zcode", "qiniu"} {
+		if _, ok := kinds.Label(k); ok {
+			t.Fatalf("kind %q must not have a host kind label", k)
+		}
 	}
 
 	rec := &captureUsage{}
 	s := &Server{Usage: rec}
 	ctx := context.Background()
 	s.recordAttempt(ctx, usageMeta{Agent: "pi", RequestedModel: "plat-prefix/model-x"},
-		pipeline.Target{PlatformID: "plat-prefix", PlatformKind: "openai", Dialect: dialect.DialectChat},
+		pipeline.Target{PlatformID: "plat-prefix", PlatformKind: "api", Dialect: dialect.DialectChat},
 		time.Now(), 200, nil, tokenTotals{})
 	if len(rec.rows) != 1 {
 		t.Fatalf("rows = %d, want 1", len(rec.rows))
 	}
 	row := rec.rows[0]
-	if row.Client != "开放平台（OpenAI 兼容）" {
+	if row.Client != "API 开放平台" {
 		t.Fatalf("client = %q, want kind label openai", row.Client)
 	}
 	if row.ProviderID != "plat-prefix" || row.Model != "model-x" {
@@ -389,7 +346,7 @@ func TestUsageEventClientLabelAndUpstreamModel(t *testing.T) {
 	if len(rec2.rows) != 1 || len(rec2.aggs) != 1 {
 		t.Fatalf("rows/aggs = %d/%d, want 1/1", len(rec2.rows), len(rec2.aggs))
 	}
-	if rec2.rows[0].Client != "Anthropic 兼容" || rec2.rows[0].Ok || rec2.rows[0].Status != 402 {
+	if rec2.rows[0].Client != "plat-g" || rec2.rows[0].Ok || rec2.rows[0].Status != 402 {
 		t.Fatalf("aggregate failure row = %+v, want client Anthropic 兼容 / ok=false / 402", rec2.rows[0])
 	}
 	if rec2.aggs[0].Ok || rec2.aggs[0].Group != "plat-g" || rec2.aggs[0].UpstreamModel != "up-m" {
@@ -420,16 +377,13 @@ func TestPluginForwardQueuedHealthAndUsage(t *testing.T) {
 
 	var queued atomic.Bool
 	queued.Store(true)
-	const pluginJS = `export const manifest = { id: "qplug", api: "^1", kind: "openai", label: "Queued Plug", login: "key" };
-export async function forward(req, emit) {
+	const pluginJS = `export const manifest = { id: "qplug", api: "^1", kind: "openai", label: "Queued Plug", login: "key", configFields: [{ key: "SYNTH_QUEUED", label: "Queued", type: "boolean" }] };
+export async function handle(ctx, call) {
   const isQueued = await host.config.get("SYNTH_QUEUED");
   if (isQueued === true) {
-    emit({ Kind: 12, Text: "模型排队中，请稍后重试", Code: "queued", Status: 429 });
-    return { status: 429 };
+    return new Response(null, { status: 429, headers: { "x-agentfacade-queued": "1", "x-agentfacade-upstream-message": "model queued" } });
   }
-  emit({ Kind: 1, Text: "qd-ok" });
-  emit({ Kind: 10, Stop: "stop" });
-  return { status: 200 };
+  return Response.json({ id: "qd", object: "chat.completion", model: call.modelId, choices: [{ index: 0, message: { role: "assistant", content: "qd-ok" }, finish_reason: "stop" }] }, { status: 200 });
 }
 `
 	dir := t.TempDir()
@@ -456,8 +410,8 @@ export async function forward(req, emit) {
 	if err := host.Scan(ctx); err != nil {
 		t.Fatalf("scan plugin: %v", err)
 	}
-	if !host.HasHook("qplug", "forward") {
-		t.Fatal("plugin must export forward")
+	if !host.HasHook("qplug", "handle") {
+		t.Fatal("plugin must export handle")
 	}
 
 	st, hctx := newHealthFixStore(t)
@@ -468,13 +422,11 @@ export async function forward(req, emit) {
 	}
 	usage := &captureUsage{}
 	s := &Server{
-		Pipe:                &pipeline.Pipe{Host: host},
-		Upstream:            pipeline.Upstream{Base: "https://fplat.example", Dialect: dialect.DialectChat},
-		Routing:             replyPluginCatalog("qplug", "qplat"),
-		Store:               st,
-		Admin:               healthFixAdmin(st),
-		Usage:               usage,
-		HealthCacheMaxAgeMs: 300000,
+		Pipe:     &pipeline.Pipe{Host: host},
+		Upstream: pipeline.Upstream{Base: "https://fplat.example", Dialect: dialect.DialectChat},
+		Routing:  replyPluginCatalog("qplug", "qplat"),
+		Store:    st,
+		Usage:    usage,
 	}
 	gw := httptest.NewServer(s.Handler())
 	defer gw.Close()
@@ -484,11 +436,8 @@ export async function forward(req, emit) {
 		status, _, body := doReq(t, http.MethodPost, gw.URL+"/v1/chat/completions", reqBody, nil)
 		return status, string(body)
 	}
-	if state, _, _ := healthStateOf(t, gw.URL, "qplat"); state != "ready" {
-		t.Fatalf("baseline state = %q, want ready", state)
-	}
 	status, body := post()
-	if status != http.StatusTooManyRequests || !strings.Contains(body, "排队") {
+	if status != http.StatusTooManyRequests || !strings.Contains(body, "model queued") {
 		t.Fatalf("queued request = %d (%s), want 429 failure with queue text", status, body)
 	}
 	if len(usage.rows) != 1 {
@@ -499,7 +448,7 @@ export async function forward(req, emit) {
 		t.Fatalf("first queued usage row = %+v, want failed status 429/upstream 429/error", first)
 	}
 	status, body = post()
-	if status != http.StatusTooManyRequests || !strings.Contains(body, "排队") {
+	if status != http.StatusTooManyRequests || !strings.Contains(body, "model queued") {
 		t.Fatalf("second queued request = %d (%s), want 429 queue reply", status, body)
 	}
 	if len(usage.rows) != 2 {
@@ -509,11 +458,8 @@ export async function forward(req, emit) {
 	if last.Ok || last.Status != 429 || last.UpstreamStatus != 429 || last.Error == "" {
 		t.Fatalf("queued usage row = %+v, want failed status 429/upstream 429/error", last)
 	}
-	if last.Client != "开放平台（OpenAI 兼容）" || last.ProviderID != "qplat" || last.Model != "seed-model" {
+	if last.Client != "qplat" || last.ProviderID != "qplat" || last.Model != "seed-model" {
 		t.Fatalf("queued usage attribution = client %q provider %q model %q, want openai/qplat/seed-model", last.Client, last.ProviderID, last.Model)
-	}
-	if state, _, _ := healthStateOf(t, gw.URL, "qplat"); state != "queued" {
-		t.Fatalf("state after two queued requests = %q, want queued", state)
 	}
 	queued.Store(false)
 	status, body = post()
@@ -523,8 +469,5 @@ export async function forward(req, emit) {
 	last = usage.rows[len(usage.rows)-1]
 	if !last.Ok || last.Status != 200 {
 		t.Fatalf("success usage row = %+v, want ok/200", last)
-	}
-	if state, _, _ := healthStateOf(t, gw.URL, "qplat"); state != "ready" {
-		t.Fatalf("state after success = %q, want ready", state)
 	}
 }
