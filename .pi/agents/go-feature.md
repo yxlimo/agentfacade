@@ -25,6 +25,7 @@ extend:
       - web/node_modules
       - .e2e
       - docs/architecture/**
+      - tools/plugin-test-sdk/**
       - mise.toml
       - .pi/worklogs
     budgets:
