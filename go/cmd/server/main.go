@@ -110,6 +110,12 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 	// candidates; the env upstream stays as the single-candidate
 	// fallback when no provider row resolves. Store failure degrades
 	// to env-only routing rather than refusing to serve.
+	// The master key resolves before the store opens so a malformed
+	// FACADE_MASTER_KEY or a world-readable master.key refuses startup
+	// instead of degrading into a store that would fall back to plaintext
+	if _, err := store.LoadKeyring(cfg.dataDir); err != nil {
+		return fmt.Errorf("load secret master key: %w", err)
+	}
 	st, err := store.Open(cfg.dataDir)
 	if err != nil {
 		log.Warn("store open failed; env-only routing", "error", err.Error())
@@ -293,11 +299,11 @@ func run(log *slog.Logger, appCfg *config.Config) error {
 		ResponseHistoryEnabledOf:   func(context.Context) bool { return responsesHistoryCacheEnabledOf(st) },
 		Store:                      st,
 		RequireAPIKeyOf:            func(context.Context) bool { return requireAPIKeyOf(st) },
-		GatewayAPIKeysOf: func(ctx context.Context) []string {
+		GatewayAPIKeyVerifierOf: func(ctx context.Context, token string) bool {
 			if st == nil {
-				return nil
+				return false
 			}
-			return admin.GatewayAPIKeys(ctx, st)
+			return admin.VerifyGatewayAPIKey(ctx, st, token)
 		},
 		// Routing injection point: catalog candidates + Selector
 		// resolve per request in httpapi; the static Upstream above

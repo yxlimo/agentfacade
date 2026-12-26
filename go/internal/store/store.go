@@ -22,6 +22,9 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"agentfacade/internal/config"
+	"agentfacade/internal/secretcrypto"
 )
 
 //go:embed schema.sql
@@ -31,11 +34,18 @@ var schemaSQL string
 // TS's schemaVersion/setSchemaVersion idiom (migrate-platforms.ts): the
 // version only ever moves up, and a second Migrate is a no-op for tables
 // (IF NOT EXISTS) and never rewrites an already-set version downwards.
-const SchemaVersion = 5
+const SchemaVersion = 6
 
 // Store wraps the single SQLite connection.
 type Store struct {
 	db *sql.DB
+	// keyring seals and opens every secrets row, because transparent
+	// encryption at the store boundary keeps plaintext out of the database
+	// file without every caller having to know the envelope format
+	keyring *secretcrypto.Keyring
+	// dataDir anchors the database file path so post-migration cleanup can
+	// prove the rewritten file no longer carries plaintext pages
+	dataDir string
 }
 
 // Open creates dataDir (0700) and agentfacade.db (0600) if missing, and
@@ -44,6 +54,23 @@ type Store struct {
 // the pragmas because database/sql pools connections; MaxOpenConns(1)
 // keeps the single-writer file coherent (TS has exactly one connection).
 func Open(dataDir string) (*Store, error) {
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return nil, fmt.Errorf("store: create data dir: %w", err)
+	}
+	keyring, err := config.LoadSecretKeyring(dataDir)
+	if err != nil {
+		return nil, fmt.Errorf("store: load secret master key: %w", err)
+	}
+	return OpenWithKeyring(dataDir, keyring)
+}
+
+// OpenWithKeyring is Open with an explicit keyring, so tests and rotation
+// tooling can open the same database under a chosen pair of key versions
+// instead of depending on the process environment
+func OpenWithKeyring(dataDir string, keyring *secretcrypto.Keyring) (*Store, error) {
+	if keyring == nil {
+		return nil, fmt.Errorf("store: nil secret keyring")
+	}
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, fmt.Errorf("store: create data dir: %w", err)
 	}
@@ -57,7 +84,10 @@ func Open(dataDir string) (*Store, error) {
 			return nil, fmt.Errorf("store: create db file: %w", err)
 		}
 	}
-	dsn := "file:" + file + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)"
+	// secure_delete makes deleted content zero-filled on this connection so
+	// plaintext pages retired by the secrets migration cannot linger in
+	// free pages after the rows themselves are rewritten as ciphertext
+	dsn := "file:" + file + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)&_pragma=secure_delete(ON)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("store: open: %w", err)
@@ -67,7 +97,17 @@ func Open(dataDir string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("store: ping: %w", err)
 	}
-	return &Store{db: db}, nil
+	if abs, err := filepath.Abs(dataDir); err == nil {
+		dataDir = abs
+	}
+	return &Store{db: db, keyring: keyring, dataDir: dataDir}, nil
+}
+
+// LoadKeyring resolves the master keyring for a data directory from the
+// environment or the master.key file, so the server can fail closed on a
+// malformed master key before it serves anything
+func LoadKeyring(dataDir string) (*secretcrypto.Keyring, error) {
+	return config.LoadSecretKeyring(dataDir)
 }
 
 // Migrate creates every table/index idempotently and records the schema
@@ -121,6 +161,23 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if err := s.migrateWebToolProviderRows(ctx, v == 0); err != nil {
 			return fmt.Errorf("store: migrate web_tool_provider added-rows v2: %w", err)
 		}
+	}
+	// Secrets encryption columns (schema v6) must exist before the
+	// plaintext migration scans rows, because an older database carries
+	// the four-column shape and the migration rewrites rows in place
+	for _, decl := range []string{
+		"enc_version INTEGER NOT NULL DEFAULT 0",
+		"key_version INTEGER NOT NULL DEFAULT 1",
+		"nonce BLOB",
+		"wrapped_dek BLOB",
+		"dek_nonce BLOB",
+	} {
+		if err := s.ensureColumn(ctx, "secrets", decl); err != nil {
+			return fmt.Errorf("store: migrate secrets encryption column: %w", err)
+		}
+	}
+	if err := s.migrateSecretsEncryption(ctx); err != nil {
+		return fmt.Errorf("store: migrate secrets encryption: %w", err)
 	}
 	if err := s.backfillSessionNames(ctx); err != nil {
 		return fmt.Errorf("store: migrate session_name backfill: %w", err)
@@ -1319,73 +1376,107 @@ func (s *Store) ListPlatformIDs(ctx context.Context) ([]string, error) {
 }
 
 // SecretRow mirrors one secrets-table row (TS SecretRow, secrets.ts): Data
-// is the stored JSON text verbatim; decoding it is the caller's job (TS
-// getSecret parses and narrows; a broken row reads as no secret).
+// is the decrypted JSON text; decoding it is the caller's job (TS getSecret
+// parses and narrows; a broken row reads as no secret). EncVersion and
+// KeyVersion report the stored envelope state after any lazy migration the
+// read triggered, so callers can tell encrypted rows from legacy plaintext
 type SecretRow struct {
 	ID        string
 	Kind      string
 	Data      string
 	UpdatedAt time.Time
+	// EncVersion is 1 for envelope-encrypted rows and 0 for legacy
+	// plaintext or gateway_key HMAC rows
+	EncVersion int
+	// KeyVersion is the master key version the row was sealed under
+	KeyVersion int
 }
 
 // UpsertSecret writes one secret row whole (TS setSecret): id + kind +
-// JSON-text data, updated_at = now.
+// JSON-text data, updated_at = now. The plaintext is sealed under the
+// current keyring before it reaches the database file.
 func (s *Store) UpsertSecret(ctx context.Context, id, kind, data string) error {
-	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO secrets (id, kind, data, updated_at) VALUES (?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, data = excluded.data,
-			updated_at = excluded.updated_at`,
-		id, kind, data, time.Now().UTC().UnixMilli())
-	if err != nil {
+	if err := s.writeSecret(ctx, id, kind, data, time.Now().UTC().UnixMilli()); err != nil {
 		return fmt.Errorf("store: upsert secret %q: %w", id, err)
 	}
 	return nil
 }
 
-// GetSecret reads one secret row by id; false when absent. A row whose
-// Data is empty reads as absent, matching TS getSecret's `!row?.data`.
+// GetSecret reads one secret row by id and decrypts it transparently; false
+// when absent. A row whose plaintext Data is empty reads as absent, matching
+// TS getSecret's `!row?.data`. A legacy plaintext row is migrated to an
+// encrypted row on read so unmigrated databases heal without a restart.
 func (s *Store) GetSecret(ctx context.Context, id string) (SecretRow, bool, error) {
-	var r SecretRow
-	var updatedAt int64
-	err := s.db.QueryRowContext(ctx,
-		"SELECT id, kind, data, updated_at FROM secrets WHERE id = ?", id).Scan(
-		&r.ID, &r.Kind, &r.Data, &updatedAt)
-	if err == sql.ErrNoRows {
-		return SecretRow{}, false, nil
+	raw, found, err := s.readRawSecret(ctx, id)
+	if err != nil || !found {
+		return SecretRow{}, false, err
 	}
+	plain, err := s.openSecretRow(raw)
 	if err != nil {
 		return SecretRow{}, false, fmt.Errorf("store: get secret %q: %w", id, err)
 	}
-	if r.Data == "" {
+	if plain == "" {
 		return SecretRow{}, false, nil
 	}
-	r.UpdatedAt = time.UnixMilli(updatedAt).UTC()
-	return r, true, nil
+	encVersion := raw.EncVersion
+	keyVersion := raw.KeyVersion
+	if raw.EncVersion == 0 && raw.Kind != gatewayKeyKind && raw.ID != gatewayKeysSecretID {
+		if merr := s.writeSecretRows(ctx, []rawSecretRow{raw}); merr == nil {
+			encVersion = secretEncVersion
+			if s.keyring != nil {
+				keyVersion = s.keyring.CurrentVersion()
+			}
+		} else {
+			slog.Warn("store: lazy secret migration failed", "secret_id", raw.ID, "error", merr.Error())
+		}
+	}
+	return SecretRow{
+		ID:         raw.ID,
+		Kind:       raw.Kind,
+		Data:       plain,
+		UpdatedAt:  time.UnixMilli(raw.UpdatedAt).UTC(),
+		EncVersion: encVersion,
+		KeyVersion: keyVersion,
+	}, true, nil
 }
 
 // ListSecrets returns every secret whose id starts with prefix, ordered by
-// id (TS listSecrets). The prefix match is a substr comparison, not LIKE,
-// so a '%' or '_' inside an account id cannot widen the match.
+// id (TS listSecrets), each row transparently decrypted. The prefix match
+// is a substr comparison, not LIKE, so a '%' or '_' inside an account id
+// cannot widen the match.
 func (s *Store) ListSecrets(ctx context.Context, prefix string) ([]SecretRow, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, kind, data, updated_at FROM secrets
+		SELECT id, kind, data, updated_at, enc_version, key_version, nonce, wrapped_dek, dek_nonce FROM secrets
 		WHERE substr(id, 1, ?) = ? ORDER BY id`, len(prefix), prefix)
 	if err != nil {
 		return nil, fmt.Errorf("store: list secrets %q: %w", prefix, err)
 	}
 	defer rows.Close()
-	out := []SecretRow{}
+	rawRows := []rawSecretRow{}
 	for rows.Next() {
-		var r SecretRow
-		var updatedAt int64
-		if err := rows.Scan(&r.ID, &r.Kind, &r.Data, &updatedAt); err != nil {
+		raw, err := scanRawSecret(rows)
+		if err != nil {
 			return nil, fmt.Errorf("store: scan secret: %w", err)
 		}
-		r.UpdatedAt = time.UnixMilli(updatedAt).UTC()
-		out = append(out, r)
+		rawRows = append(rawRows, raw)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("store: list secrets %q: %w", prefix, err)
+	}
+	out := []SecretRow{}
+	for _, raw := range rawRows {
+		plain, err := s.openSecretRow(raw)
+		if err != nil {
+			return nil, fmt.Errorf("store: list secrets %q: %w", raw.ID, err)
+		}
+		out = append(out, SecretRow{
+			ID:         raw.ID,
+			Kind:       raw.Kind,
+			Data:       plain,
+			UpdatedAt:  time.UnixMilli(raw.UpdatedAt).UTC(),
+			EncVersion: raw.EncVersion,
+			KeyVersion: raw.KeyVersion,
+		})
 	}
 	return out, nil
 }
@@ -1403,14 +1494,11 @@ func (s *Store) DeleteSecret(ctx context.Context, id string) (int, error) {
 	return int(n), nil
 }
 
-// SetSecret writes one secret row whole (TS setSecret). An empty data
-// reads back as absent (GetSecret), matching TS's `!row?.data` check.
+// SetSecret writes one secret row whole (TS setSecret), sealing the data
+// before it reaches disk. An empty data reads back as absent (GetSecret),
+// matching TS's `!row?.data` check.
 func (s *Store) SetSecret(ctx context.Context, id, kind, data string) error {
-	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO secrets (id, kind, data, updated_at) VALUES (?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, data = excluded.data, updated_at = excluded.updated_at`,
-		id, kind, data, time.Now().UTC().UnixMilli())
-	if err != nil {
+	if err := s.writeSecret(ctx, id, kind, data, time.Now().UTC().UnixMilli()); err != nil {
 		return fmt.Errorf("store: set secret %q: %w", id, err)
 	}
 	return nil

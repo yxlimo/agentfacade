@@ -88,6 +88,32 @@ func LoadOrCreateMasterKeyFile(path string) ([]byte, error) {
 	return loadOrCreateMasterKeyFile(path, GenerateMasterKey, writeMasterKeyContent)
 }
 
+// LoadMasterKeyFile reads an existing master key file without creating one,
+// because rotation keeps previous key versions in sidecar files that must
+// fail closed when absent instead of silently generating a fresh key that
+// decrypts nothing
+func LoadMasterKeyFile(path string) ([]byte, error) {
+	if strings.TrimSpace(path) == "" {
+		return nil, errors.New("secretcrypto: master key file path is empty")
+	}
+	// A racing creator can leave a briefly empty file, so retry briefly
+	// rather than reporting a corrupt key for a healthy first boot
+	for attempt := 0; ; attempt++ {
+		key, notExist, err := readExistingMasterKeyFile(path)
+		if err == nil && !notExist {
+			return key, nil
+		}
+		if errors.Is(err, errMasterKeyFileEmpty) && attempt < 100 {
+			time.Sleep(10 * time.Millisecond)
+			continue
+		}
+		if notExist {
+			return nil, fmt.Errorf("secretcrypto: master key file %s does not exist", path)
+		}
+		return nil, err
+	}
+}
+
 // loadOrCreateMasterKeyFile receives its RNG and writer as parameters so tests
 // can prove existing-file reads skip generation and write failures clean up
 // without any mutable package-level state in production code

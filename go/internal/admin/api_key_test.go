@@ -41,6 +41,14 @@ func setGatewayKey(t *testing.T, svc *service, key string) (*connect.Response[ad
 	return svc.SetGatewayAPIKey(context.Background(), connect.NewRequest(&adminv1.SetGatewayAPIKeyRequest{ApiKey: key}))
 }
 
+func verifyGatewayKey(t *testing.T, st *store.Store, candidate string) bool {
+	t.Helper()
+	return VerifyGatewayAPIKey(context.Background(), st, candidate)
+}
+
+// TestGatewayAPIKeyRoundTrip pins the HMAC storage contract: the saved key
+// verifies, the readout never returns plaintext, and the stored row holds
+// only the hmac-sha256:v1 hash under kind=gateway_key
 func TestGatewayAPIKeyRoundTrip(t *testing.T) {
 	svc, st := newGatewayKeySvc(t)
 	if got := getGatewayKey(t, svc); got != "" {
@@ -55,8 +63,14 @@ func TestGatewayAPIKeyRoundTrip(t *testing.T) {
 	if !resp.Msg.GetOk() {
 		t.Fatal("SetGatewayAPIKey ok = false, want true")
 	}
-	if got := getGatewayKey(t, svc); got != key {
-		t.Fatalf("GetGatewayAPIKey = %q, want %q", got, key)
+	if got := getGatewayKey(t, svc); got != "" {
+		t.Fatalf("GetGatewayAPIKey = %q, want empty (hash-only storage)", got)
+	}
+	if !verifyGatewayKey(t, st, key) {
+		t.Fatal("VerifyGatewayAPIKey(saved key) = false, want true")
+	}
+	if verifyGatewayKey(t, st, key+"x") {
+		t.Fatal("VerifyGatewayAPIKey(wrong key) = true, want false")
 	}
 
 	rec, found, err := st.GetSecret(context.Background(), gatewayKeysSecretID)
@@ -66,16 +80,19 @@ func TestGatewayAPIKeyRoundTrip(t *testing.T) {
 	if !found {
 		t.Fatal("keys:clients secret row missing after SetGatewayAPIKey")
 	}
-	if rec.Kind != "key" {
-		t.Fatalf("secret kind = %q, want key", rec.Kind)
+	if rec.Kind != gatewayKeyKind {
+		t.Fatalf("secret kind = %q, want %q", rec.Kind, gatewayKeyKind)
 	}
-	if want := `{"keys":{"default":"` + key + `"}}`; rec.Data != want {
-		t.Fatalf("secret data = %s, want %s", rec.Data, want)
+	if strings.Contains(rec.Data, key) {
+		t.Fatal("stored gateway payload contains the plaintext key")
+	}
+	if !strings.Contains(rec.Data, "hmac-sha256:v1:") {
+		t.Fatalf("stored gateway payload = %s, want an hmac-sha256:v1 hash", rec.Data)
 	}
 }
 
 func TestGatewayAPIKeyRejectsEmpty(t *testing.T) {
-	svc, _ := newGatewayKeySvc(t)
+	svc, st := newGatewayKeySvc(t)
 	for _, raw := range []string{"", "   \t\n"} {
 		_, err := setGatewayKey(t, svc, raw)
 		if err == nil {
@@ -90,38 +107,71 @@ func TestGatewayAPIKeyRejectsEmpty(t *testing.T) {
 		}
 	}
 	if got := getGatewayKey(t, svc); got != "" {
-		t.Fatalf("empty Set changed stored key to %q", got)
+		t.Fatalf("empty Set changed stored key readout to %q", got)
+	}
+	if verifyGatewayKey(t, st, "") {
+		t.Fatal("VerifyGatewayAPIKey(empty) = true, want false")
 	}
 }
 
+// TestGatewayAPIKeyLegacyReadCompatibility pins the transition: a legacy
+// plaintext payload written through the secret API still verifies every
+// named key until the store migration converts it to hashes, after which
+// verification keeps working but the plaintext is gone from the row
 func TestGatewayAPIKeyLegacyReadCompatibility(t *testing.T) {
 	ctx := context.Background()
 	svc, st := newGatewayKeySvc(t)
 	cases := []struct {
 		name string
 		data string
-		want string
+		want []string
 	}{
-		{"default preferred", `{"keys":{"zeta":"kz","default":"kd","alpha":"ka"}}`, "kd"},
-		{"sorted first fallback", `{"keys":{"zeta":"kz","alpha":"ka","beta":"kb"}}`, "ka"},
-		{"single legacy", `{"keys":{"admin":"only"}}`, "only"},
-		{"empty keys", `{"keys":{}}`, ""},
-		{"invalid json", `not-json`, ""},
+		{"default preferred", `{"keys":{"zeta":"kz","default":"kd","alpha":"ka"}}`, []string{"kd", "ka", "kz"}},
+		{"sorted first fallback", `{"keys":{"zeta":"kz","alpha":"ka","beta":"kb"}}`, []string{"ka", "kb", "kz"}},
+		{"single legacy", `{"keys":{"admin":"only"}}`, []string{"only"}},
+		{"empty keys", `{"keys":{}}`, nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := st.UpsertSecret(ctx, gatewayKeysSecretID, "key", tc.data); err != nil {
 				t.Fatalf("UpsertSecret: %v", err)
 			}
-			if got := getGatewayKey(t, svc); got != tc.want {
-				t.Fatalf("GetGatewayAPIKey = %q, want %q", got, tc.want)
+			if got := getGatewayKey(t, svc); got != "" {
+				t.Fatalf("GetGatewayAPIKey = %q, want empty", got)
+			}
+			for _, want := range tc.want {
+				if !verifyGatewayKey(t, st, want) {
+					t.Fatalf("VerifyGatewayAPIKey(%q) = false for legacy payload %s", want, tc.data)
+				}
+			}
+			if verifyGatewayKey(t, st, "not-a-stored-key") {
+				t.Fatalf("VerifyGatewayAPIKey accepted a wrong key for payload %s", tc.data)
+			}
+
+			if _, err := st.ReencryptSecrets(ctx); err != nil {
+				t.Fatalf("ReencryptSecrets: %v", err)
+			}
+			rec, found, err := st.GetSecret(ctx, gatewayKeysSecretID)
+			if err != nil || !found {
+				t.Fatalf("GetSecret after migration: found=%v err=%v", found, err)
+			}
+			if rec.Kind != gatewayKeyKind {
+				t.Fatalf("kind after migration = %q, want %q", rec.Kind, gatewayKeyKind)
+			}
+			for _, want := range tc.want {
+				if strings.Contains(rec.Data, want) {
+					t.Fatalf("migrated payload still contains plaintext %q: %s", want, rec.Data)
+				}
+				if !verifyGatewayKey(t, st, want) {
+					t.Fatalf("VerifyGatewayAPIKey(%q) = false after hash migration", want)
+				}
 			}
 		})
 	}
 }
 
 func TestGenerateGatewayAPIKeyFormatAndNoWrite(t *testing.T) {
-	svc, _ := newGatewayKeySvc(t)
+	svc, st := newGatewayKeySvc(t)
 	ctx := context.Background()
 	const stored = "oc-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	if _, err := setGatewayKey(t, svc, stored); err != nil {
@@ -139,8 +189,8 @@ func TestGenerateGatewayAPIKeyFormatAndNoWrite(t *testing.T) {
 	if got == stored {
 		t.Fatal("GenerateGatewayAPIKey returned the stored key; want a fresh random candidate")
 	}
-	if after := getGatewayKey(t, svc); after != stored {
-		t.Fatalf("GenerateGatewayAPIKey changed stored key to %q, want %q", after, stored)
+	if !verifyGatewayKey(t, st, stored) {
+		t.Fatal("GenerateGatewayAPIKey changed the stored key")
 	}
 	resp2, err := svc.GenerateGatewayAPIKey(ctx, connect.NewRequest(&adminv1.GenerateGatewayAPIKeyRequest{}))
 	if err != nil {

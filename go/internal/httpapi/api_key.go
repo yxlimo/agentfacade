@@ -50,11 +50,21 @@ func gatewayTokenValid(token string, keys []string) bool {
 func (s *Server) requireGatewayAPIKey(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if s.requireAPIKey(r.Context()) {
-			var keys []string
-			if s.GatewayAPIKeysOf != nil {
-				keys = s.GatewayAPIKeysOf(r.Context())
+			token := extractGatewayToken(r.Header)
+			valid := false
+			if s.GatewayAPIKeyVerifierOf != nil {
+				// The verifier compares against the stored hash inside
+				// the store, so the plaintext credential never has to
+				// be materialized here just to be compared
+				valid = s.GatewayAPIKeyVerifierOf(r.Context(), token)
+			} else {
+				var keys []string
+				if s.GatewayAPIKeysOf != nil {
+					keys = s.GatewayAPIKeysOf(r.Context())
+				}
+				valid = gatewayTokenValid(token, keys)
 			}
-			if !gatewayTokenValid(extractGatewayToken(r.Header), keys) {
+			if !valid {
 				writeErr(w, http.StatusUnauthorized, "authentication_error", "invalid api key")
 				return
 			}

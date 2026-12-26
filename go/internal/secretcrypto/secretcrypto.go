@@ -82,6 +82,16 @@ func NewKeyring(currentVersion int, keys map[int][]byte) (*Keyring, error) {
 	return &Keyring{currentVersion: currentVersion, keys: copied}, nil
 }
 
+// CurrentVersion returns the key version new envelopes are sealed under, so
+// storage migration can tell current rows from rows awaiting rewrap after a
+// rotation without sealing a probe value
+func (k *Keyring) CurrentVersion() int {
+	if k == nil {
+		return 0
+	}
+	return k.currentVersion
+}
+
 // validateContext rejects unknown purposes and separator characters in id or
 // kind, because the AAD joins those fields with a literal pipe and an
 // embedded pipe would let two different records produce identical AAD

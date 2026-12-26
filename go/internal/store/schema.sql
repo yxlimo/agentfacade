@@ -5,11 +5,17 @@
 -- 列名/类型/默认值/主键与 TS 逐一对应；行内注释即来源行号。
 
 -- 来源：schema.ts:11-18
+-- data holds base64 ciphertext when enc_version=1 (schema v6); enc_version=0 rows are legacy plaintext awaiting migration or gateway_key HMAC rows
 CREATE TABLE IF NOT EXISTS secrets (
-  id         TEXT PRIMARY KEY,
-  kind       TEXT NOT NULL,
-  data       TEXT NOT NULL,
-  updated_at INTEGER NOT NULL
+  id          TEXT PRIMARY KEY,
+  kind        TEXT NOT NULL,
+  data        TEXT NOT NULL,
+  updated_at  INTEGER NOT NULL,
+  enc_version INTEGER NOT NULL DEFAULT 0,
+  key_version INTEGER NOT NULL DEFAULT 1,
+  nonce       BLOB,
+  wrapped_dek BLOB,
+  dek_nonce   BLOB
 );
 -- 来源：schema.ts:19-25
 CREATE TABLE IF NOT EXISTS locks (

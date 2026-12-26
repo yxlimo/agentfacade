@@ -529,15 +529,11 @@ func newAgentChatService(
 	var cacheKeepFace agentchat.CacheKeepStore
 	var externalFace agentchat.ExternalSessionStore
 	var secretLister admin.AgentSecretLister
-	var gatewayKeys func(context.Context) []string
 	if st != nil {
 		storeFace = st
 		cacheKeepFace = st
 		externalFace = st
 		secretLister = st
-		gatewayKeys = func(ctx context.Context) []string {
-			return admin.GatewayAPIKeys(ctx, st)
-		}
 	}
 	requireKey := func(ctx context.Context) bool {
 		return requireAPIKeyOf(st)
@@ -565,22 +561,22 @@ func newAgentChatService(
 		},
 		RequireAPIKey: requireKey,
 		GatewayAPIKeyOf: func(ctx context.Context) string {
-			if gatewayKeys == nil {
-				return ""
-			}
-			for _, k := range gatewayKeys(ctx) {
-				if strings.TrimSpace(k) != "" {
-					return k
-				}
-			}
+			// The gateway key exists only as a one-way hash since the
+			// secrets encryption migration, so no plaintext is available
+			// for the internal MCP client to present; with the API-key
+			// gate on, self-MCP calls need a separate internal credential
+			// (tracked as a follow-up, not a silent plaintext fallback)
 			return ""
 		},
 		// The MCP callback target is fixed here, never taken from the request
 		MCPBaseURL: agentChatMCPBaseURL(port),
 	}
-	if gatewayKeys != nil {
+	if st != nil {
+		// Gateway keys contribute no scrub values any more because only
+		// their hashes are stored and a hash in a log line is not a leak
+		// of the credential a caller presented
 		service.CredentialValues = func(ctx context.Context) []string {
-			return admin.AgentCredentialValues(ctx, secretLister, gatewayKeys(ctx))
+			return admin.AgentCredentialValues(ctx, secretLister, nil)
 		}
 	}
 	if host != nil {

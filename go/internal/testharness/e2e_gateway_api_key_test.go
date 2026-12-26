@@ -79,8 +79,8 @@ func TestE2EGatewayAPIKeyFlow(t *testing.T) {
 		t.Fatalf("GenerateGatewayAPIKey wrote stored key %q, want still empty", got)
 	}
 	setKey(key)
-	if got := getKey(); got != key {
-		t.Fatalf("GetGatewayAPIKey after set = %q, want %q", got, key)
+	if got := getKey(); got != "" {
+		t.Fatalf("GetGatewayAPIKey after set = %q, want empty (hash-only storage; the chat checks below prove the key verifies)", got)
 	}
 
 	// 2) 默认关闭（公开模式）：无 key 200 且假上游收到请求。
@@ -145,8 +145,8 @@ func TestE2EGatewayAPIKeyFlow(t *testing.T) {
 	// 4) 改 key：旧 key 401，新 key 200。
 	newKey := "oc-" + strings.Repeat("b", 40)
 	setKey(newKey)
-	if got := getKey(); got != newKey {
-		t.Fatalf("GetGatewayAPIKey after rotation = %q, want %q", got, newKey)
+	if got := getKey(); got != "" {
+		t.Fatalf("GetGatewayAPIKey after rotation = %q, want empty (hash-only storage)", got)
 	}
 	status, _ = chatReq(map[string]string{"Authorization": "Bearer " + key})
 	if status != http.StatusUnauthorized {
@@ -169,8 +169,11 @@ func TestE2EGatewayAPIKeyFlow(t *testing.T) {
 	if !regexp.MustCompile(`^oc-[0-9a-f]{40}$`).MatchString(gen2.Msg.GetApiKey()) {
 		t.Fatalf("second generated key = %q, want oc- + 40 lowercase hex", gen2.Msg.GetApiKey())
 	}
-	if got := getKey(); got != newKey {
-		t.Fatalf("GenerateGatewayAPIKey changed stored key to %q, want %q", got, newKey)
+	if got := getKey(); got != "" {
+		t.Fatalf("GetGatewayAPIKey after second generate = %q, want empty (hash-only storage)", got)
+	}
+	if status, _ = chatReq(map[string]string{"Authorization": "Bearer " + newKey}); status != 200 {
+		t.Fatalf("stored key after second generate = %d, want 200 (generate must not rotate)", status)
 	}
 
 	// 6) 关闭 REQUIRE_API_KEY 后无 key 200。

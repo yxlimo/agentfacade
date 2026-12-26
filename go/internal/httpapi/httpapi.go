@@ -205,6 +205,11 @@ type Server struct {
 	// request (TS loadKeys() keys:clients secret), so panel key edits apply
 	// to the next request. Nil/empty means no accepted key while the gate is on.
 	GatewayAPIKeysOf func(ctx context.Context) []string
+	// GatewayAPIKeyVerifierOf, when set, verifies a presented token
+	// against the stored one-way gateway key hash per request, so the
+	// plaintext credential never leaves the store; it takes precedence
+	// over GatewayAPIKeysOf which remains for test doubles
+	GatewayAPIKeyVerifierOf func(ctx context.Context, token string) bool
 }
 
 // ModelInfo is one /v1/models entry's facts (TS catalog-entry
