@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
 	"time"
@@ -31,7 +32,21 @@ const (
 	// secretEncVersion is the envelope version written for sealed rows;
 	// version 0 is reserved for legacy plaintext and gateway HMAC rows
 	secretEncVersion = 1
+	// pendingCleanupConfigKey is the durable marker, stored in the config
+	// table in the same transaction as a secrets migration commit, that
+	// tells the next startup a VACUUM cleanup is still owed because a
+	// crash between commit and cleanup would otherwise leave retired
+	// plaintext pages on disk forever once no row needs rewriting again
+	pendingCleanupConfigKey = "secrets.pending_cleanup"
 )
+
+// isGatewayHashRow reports whether r is the one row allowed to hold an
+// unsealed HMAC payload, because widening the bypass to any row carrying
+// the gateway_key kind would let arbitrary credentials land as plaintext
+// that no migration ever seals
+func isGatewayHashRow(r rawSecretRow) bool {
+	return r.ID == gatewayKeysSecretID && r.Kind == gatewayKeyKind
+}
 
 // rawSecretRow is one secrets row exactly as stored, before any decryption
 type rawSecretRow struct {
@@ -64,7 +79,22 @@ func scanRawSecret(sc secretScanner) (rawSecretRow, error) {
 }
 
 func (s *Store) readRawSecret(ctx context.Context, id string) (rawSecretRow, bool, error) {
-	raw, err := scanRawSecret(s.db.QueryRowContext(ctx,
+	return readRawSecretFrom(ctx, s.db, id)
+}
+
+// secretQuerier abstracts *sql.DB and *sql.Tx for the reads that must run
+// inside the migration transaction itself, because a snapshot taken before
+// BEGIN can be overtaken by a concurrent write that the migration then
+// overwrites with stale plaintext
+type secretQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+// readRawSecretFrom reads one row through q so the caller decides whether
+// the read shares the migration transaction or stands alone
+func readRawSecretFrom(ctx context.Context, q secretQuerier, id string) (rawSecretRow, bool, error) {
+	raw, err := scanRawSecret(q.QueryRowContext(ctx,
 		"SELECT "+rawSecretCols+" FROM secrets WHERE id = ?", id))
 	if err == sql.ErrNoRows {
 		return rawSecretRow{}, false, nil
@@ -75,8 +105,10 @@ func (s *Store) readRawSecret(ctx context.Context, id string) (rawSecretRow, boo
 	return raw, true, nil
 }
 
-func (s *Store) readAllRawSecrets(ctx context.Context) ([]rawSecretRow, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+rawSecretCols+" FROM secrets ORDER BY id")
+// readAllRawSecretsFrom reads every row through q in id order so a
+// migration can hold one snapshot for its whole transaction
+func readAllRawSecretsFrom(ctx context.Context, q secretQuerier) ([]rawSecretRow, error) {
+	rows, err := q.QueryContext(ctx, "SELECT "+rawSecretCols+" FROM secrets ORDER BY id")
 	if err != nil {
 		return nil, fmt.Errorf("store: read secrets: %w", err)
 	}
@@ -95,11 +127,62 @@ func (s *Store) readAllRawSecrets(ctx context.Context) ([]rawSecretRow, error) {
 	return out, nil
 }
 
-// purposeForSecret maps a row kind to its purpose subkey, because deriving
+// setPendingCleanup records the owed VACUUM cleanup through ex, so placing
+// it inside the migration transaction makes the marker commit atomically
+// with the rewritten rows and survive a crash before the cleanup runs
+func setPendingCleanup(ctx context.Context, ex secretExecer) error {
+	_, err := ex.ExecContext(ctx, `
+		INSERT INTO config (key, value, updated_at) VALUES (?, '1', ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+		pendingCleanupConfigKey, time.Now().UTC().UnixMilli())
+	if err != nil {
+		return fmt.Errorf("store: mark secrets cleanup pending: %w", err)
+	}
+	return nil
+}
+
+// pendingCleanup reports whether an earlier migration committed its rows
+// but crashed before the post-commit cleanup could run
+func pendingCleanupPending(ctx context.Context, q secretQuerier) (bool, error) {
+	var value string
+	err := q.QueryRowContext(ctx, "SELECT value FROM config WHERE key = ?", pendingCleanupConfigKey).Scan(&value)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("store: read secrets cleanup marker: %w", err)
+	}
+	return value != "" && value != "0", nil
+}
+
+// clearPendingCleanup removes the marker after the cleanup it owed has
+// completed, because leaving it behind would make every later startup pay
+// for a VACUUM nothing still needs
+func (s *Store) clearPendingCleanup(ctx context.Context) error {
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM config WHERE key = ?", pendingCleanupConfigKey); err != nil {
+		return fmt.Errorf("store: clear secrets cleanup marker: %w", err)
+	}
+	return nil
+}
+
+// runPendingCleanup performs the owed post-migration cleanup and only then
+// clears its marker, because clearing first would lose the debt on a crash
+// between the clear and the VACUUM
+func (s *Store) runPendingCleanup(ctx context.Context) error {
+	if err := s.cleanupAfterSecretsMigration(ctx); err != nil {
+		return err
+	}
+	return s.clearPendingCleanup(ctx)
+}
+
+// purposeForSecret maps a row to its purpose subkey, because deriving
 // independent subkeys per kind keeps one kind's leak from exposing another
+// Only the gateway row id itself earns the gateway purpose, because a
+// stray row carrying the gateway_key kind is an ordinary secret that must
+// be sealed like any other rather than trusted as a hash payload
 func purposeForSecret(id, kind string) secretcrypto.Purpose {
 	switch {
-	case kind == gatewayKeyKind || id == gatewayKeysSecretID:
+	case id == gatewayKeysSecretID:
 		return secretcrypto.PurposeGatewayKey
 	case kind == "session":
 		return secretcrypto.PurposeSession
@@ -128,10 +211,13 @@ func (s *Store) requireKeyring() error {
 }
 
 // openSecretRow decrypts one stored row, returning legacy plaintext and
-// gateway HMAC payloads verbatim because those rows predate sealing or
+// the gateway HMAC payload verbatim because those rows predate sealing or
 // hold a one-way hash that must never be treated as ciphertext
+// The verbatim gateway bypass applies only to the exact gateway row, since
+// any other row carrying the gateway_key kind is an ordinary secret whose
+// plaintext must never be trusted as already hashed
 func (s *Store) openSecretRow(r rawSecretRow) (string, error) {
-	if r.Kind == gatewayKeyKind {
+	if isGatewayHashRow(r) {
 		return r.Data, nil
 	}
 	switch r.EncVersion {
@@ -192,10 +278,17 @@ func execUpsertSecret(ctx context.Context, ex secretExecer, r rawSecretRow) erro
 	return nil
 }
 
-// writeSecret seals plaintext and upserts the row, or stores a gateway
-// HMAC payload verbatim because a hash must not be sealed as a credential
+// writeSecret seals plaintext and upserts the row, or stores the gateway
+// row's HMAC payload verbatim because a hash must not be sealed as a
+// credential
+// The verbatim path is limited to the gateway row id itself, because any
+// other id carrying the gateway_key kind would otherwise park a plaintext
+// credential in a row migration skips forever
 func (s *Store) writeSecret(ctx context.Context, id, kind, data string, updatedAt int64) error {
 	if kind == gatewayKeyKind {
+		if id != gatewayKeysSecretID {
+			return fmt.Errorf("store: secret %q: gateway_key kind is only allowed for %q", id, gatewayKeysSecretID)
+		}
 		keyVersion := 1
 		if s.keyring != nil {
 			keyVersion = s.keyring.CurrentVersion()
@@ -216,23 +309,41 @@ func (s *Store) writeSecret(ctx context.Context, id, kind, data string, updatedA
 	})
 }
 
-// writeSecretRows re-seals the given rows under the current key version in
-// one transaction, preserving each row's kind and updated_at because a
-// migration rewrite must not look like a caller write
+// writeSecretRows re-seals the rows named by rows under the current key
+// version in one transaction, preserving each stored row's kind and
+// updated_at because a migration rewrite must not look like a caller write
+// Each row is re-read inside the transaction rather than trusting the
+// caller's snapshot, because a concurrent SetSecret landing between the
+// snapshot and this rewrite would otherwise be overwritten by the stale
+// plaintext the snapshot carried
+// The pending-cleanup marker is set in the same transaction before commit
+// and the VACUUM cleanup runs right after, so a lazy migration cannot leave
+// retired plaintext in the file with no debt recorded for the next startup
 func (s *Store) writeSecretRows(ctx context.Context, rows []rawSecretRow) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("store: begin secret migration: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	for _, r := range rows {
+	changed := 0
+	for _, hint := range rows {
+		if hint.ID == gatewayKeysSecretID {
+			continue
+		}
+		r, found, err := readRawSecretFrom(ctx, tx, hint.ID)
+		if err != nil {
+			return err
+		}
+		if !found {
+			continue
+		}
 		plain, err := s.openSecretRow(r)
 		if err != nil {
 			return err
 		}
 		env, err := s.sealSecret(r.ID, r.Kind, plain)
 		if err != nil {
-			return err
+			return fmt.Errorf("store: reseal secret %q: %w", r.ID, err)
 		}
 		if err := execUpsertSecret(ctx, tx, rawSecretRow{
 			ID: r.ID, Kind: r.Kind, Data: base64.StdEncoding.EncodeToString(env.Ciphertext),
@@ -241,11 +352,47 @@ func (s *Store) writeSecretRows(ctx context.Context, rows []rawSecretRow) error 
 		}); err != nil {
 			return err
 		}
+		changed++
+	}
+	if changed > 0 {
+		if err := setPendingCleanup(ctx, tx); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: commit secret migration: %w", err)
 	}
+	if changed > 0 {
+		if err := s.runPendingCleanup(ctx); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// lazyMigrateSecretRow seals one legacy plaintext row on read and reports
+// the envelope state to surface afterwards, because GetSecret and
+// ListSecrets must heal rows identically or the same row would read as
+// migrated through one face and legacy through the other
+// A row that cannot be sealed yet, such as a kind carrying the AAD
+// separator, fails open for the read: the plaintext is still returned with
+// its legacy envelope state and a warning naming the secret, because the
+// seal retry on the next read is what lets the row heal itself once its
+// data is repaired instead of wedging every read behind one bad row
+func (s *Store) lazyMigrateSecretRow(ctx context.Context, raw rawSecretRow) (int, int) {
+	encVersion := raw.EncVersion
+	keyVersion := raw.KeyVersion
+	if raw.EncVersion == 0 && raw.ID != gatewayKeysSecretID {
+		if merr := s.writeSecretRows(ctx, []rawSecretRow{raw}); merr == nil {
+			encVersion = secretEncVersion
+			if s.keyring != nil {
+				keyVersion = s.keyring.CurrentVersion()
+			}
+		} else {
+			slog.Warn("store: lazy secret migration failed", "secret_id", raw.ID, "error", merr.Error())
+		}
+	}
+	return encVersion, keyVersion
 }
 
 // migrateSecretsEncryption is the startup leg of ReencryptSecrets
@@ -260,26 +407,37 @@ func (s *Store) migrateSecretsEncryption(ctx context.Context) error {
 // leave some rows readable only by a key the operator may be retiring
 // A failure anywhere rolls the whole transaction back so the database
 // never holds a half-migrated mix of plaintext and ciphertext rows
-// After a successful rewrite the WAL is checkpointed away and the file is
-// rebuilt with VACUUM because retired plaintext pages would otherwise
-// survive in free pages long after the rows changed
+// Rows are read through the transaction itself rather than before BEGIN,
+// because a pre-transaction snapshot could be overtaken by a concurrent
+// SetSecret whose newer value the rewrite would then overwrite
+// The pending-cleanup marker is written in the same transaction before
+// commit when any row changed, and after commit the WAL is checkpointed
+// away and the file rebuilt with VACUUM because retired plaintext pages
+// would otherwise survive in free pages long after the rows changed
+// A pending marker left by an interrupted earlier run forces the same
+// cleanup on this run even when no row changes this time, because changed
+// rows are exactly what an interrupted run no longer has left to offer
 func (s *Store) ReencryptSecrets(ctx context.Context) (int, error) {
 	if err := s.requireKeyring(); err != nil {
 		return 0, err
 	}
 	current := s.keyring.CurrentVersion()
-	rows, err := s.readAllRawSecrets(ctx)
-	if err != nil {
-		return 0, err
-	}
-	changed := 0
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, fmt.Errorf("store: begin secrets re-encryption: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	rows, err := readAllRawSecretsFrom(ctx, tx)
+	if err != nil {
+		return 0, err
+	}
+	pendingBefore, err := pendingCleanupPending(ctx, tx)
+	if err != nil {
+		return 0, err
+	}
+	changed := 0
 	for _, r := range rows {
-		if r.Kind == gatewayKeyKind {
+		if isGatewayHashRow(r) {
 			continue
 		}
 		if r.ID == gatewayKeysSecretID {
@@ -290,6 +448,9 @@ func (s *Store) ReencryptSecrets(ctx context.Context) (int, error) {
 			values := decodeGatewayKeyValues(plain)
 			hashes := make(map[string]string, len(values))
 			for name, value := range values {
+				if strings.TrimSpace(name) == "" || strings.TrimSpace(value) == "" {
+					continue
+				}
 				if strings.HasPrefix(value, "hmac-sha256:v1:") {
 					hashes[name] = value
 					continue
@@ -322,7 +483,7 @@ func (s *Store) ReencryptSecrets(ctx context.Context) (int, error) {
 		}
 		env, err := s.sealSecret(r.ID, r.Kind, plain)
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf("store: reseal secret %q: %w", r.ID, err)
 		}
 		if err := execUpsertSecret(ctx, tx, rawSecretRow{
 			ID: r.ID, Kind: r.Kind, Data: base64.StdEncoding.EncodeToString(env.Ciphertext),
@@ -333,11 +494,16 @@ func (s *Store) ReencryptSecrets(ctx context.Context) (int, error) {
 		}
 		changed++
 	}
+	if changed > 0 {
+		if err := setPendingCleanup(ctx, tx); err != nil {
+			return 0, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("store: commit secrets re-encryption: %w", err)
 	}
-	if changed > 0 {
-		if err := s.cleanupAfterSecretsMigration(ctx); err != nil {
+	if changed > 0 || pendingBefore {
+		if err := s.runPendingCleanup(ctx); err != nil {
 			return changed, err
 		}
 	}
@@ -367,16 +533,38 @@ type gatewayKeyPayload struct {
 }
 
 // decodeGatewayKeyValues reads named key values from a stored gateway
-// payload, tolerating a bare single value for rows written outside the
-// JSON shape because dropping a credential on a parse miss would lock out
-// every caller at once
+// payload with explicit shapes for every historical spelling, because a
+// parse miss that falls back to treating the raw payload as a credential
+// would hash garbage into a working key nobody should be able to present
+// An empty payload, an empty JSON object, an empty keys map, and any
+// unparseable JSON-looking value all decode to no values, which both the
+// verifier and the migration treat as no credential rather than an error
+// Only a bare non-JSON string keeps the legacy single-key tolerance,
+// because rows written outside the JSON shape hold that one value whole
 func decodeGatewayKeyValues(data string) map[string]string {
-	if strings.TrimSpace(data) == "" {
+	trimmed := strings.TrimSpace(data)
+	if trimmed == "" {
 		return map[string]string{}
 	}
-	var p gatewayKeyPayload
-	if err := json.Unmarshal([]byte(data), &p); err == nil && p.Keys != nil {
+	if strings.HasPrefix(trimmed, "{") {
+		var p gatewayKeyPayload
+		if err := json.Unmarshal([]byte(trimmed), &p); err != nil {
+			return map[string]string{}
+		}
+		if p.Keys == nil {
+			return map[string]string{}
+		}
 		return p.Keys
+	}
+	if strings.HasPrefix(trimmed, "\"") {
+		var single string
+		if err := json.Unmarshal([]byte(trimmed), &single); err != nil || strings.TrimSpace(single) == "" {
+			return map[string]string{}
+		}
+		return map[string]string{"default": single}
+	}
+	if strings.HasPrefix(trimmed, "[") {
+		return map[string]string{}
 	}
 	return map[string]string{"default": data}
 }
@@ -419,7 +607,7 @@ func (s *Store) VerifyGatewayAPIKey(ctx context.Context, candidate string) (bool
 	}
 	matched := false
 	for _, value := range decodeGatewayKeyValues(plain) {
-		if value == "" {
+		if strings.TrimSpace(value) == "" {
 			continue
 		}
 		if strings.HasPrefix(value, "hmac-sha256:v1:") {

@@ -56,12 +56,10 @@ func TestLoadDefaults(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 	want := &Config{
-		DataDir:              filepath.Join(home, ".agentfacade"),
-		Host:                 "0.0.0.0",
-		Port:                 6450,
-		LogLevel:             "info",
-		MasterKeyVersion:     1,
-		MasterKeyOldVersions: map[int]string{},
+		DataDir:  filepath.Join(home, ".agentfacade"),
+		Host:     "0.0.0.0",
+		Port:     6450,
+		LogLevel: "info",
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Fatalf("defaults mismatch (-want +got):\n%s", diff)

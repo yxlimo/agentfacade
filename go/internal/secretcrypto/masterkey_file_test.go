@@ -137,6 +137,30 @@ func TestLoadOrCreateMasterKeyFileWriteFailureCleansUp(t *testing.T) {
 	}
 }
 
+// TestLoadMasterKeyFileRefusesMissingAndEmpty pins the fail-closed sidecar
+// read: an empty path, a missing file, and a zero-length file all refuse
+// instead of yielding a key, because rotation sidecars must never degrade
+// into a freshly generated key that decrypts nothing
+func TestLoadMasterKeyFileRefusesMissingAndEmpty(t *testing.T) {
+	if _, err := LoadMasterKeyFile(""); err == nil {
+		t.Fatal("LoadMasterKeyFile accepted an empty path, want error")
+	}
+	if _, err := LoadMasterKeyFile("   "); err == nil {
+		t.Fatal("LoadMasterKeyFile accepted a whitespace-only path, want error")
+	}
+	missing := filepath.Join(t.TempDir(), "master.key.v9")
+	if _, err := LoadMasterKeyFile(missing); err == nil || !strings.Contains(err.Error(), "does not exist") {
+		t.Fatalf("missing sidecar err = %v, want does-not-exist refusal", err)
+	}
+	empty := filepath.Join(t.TempDir(), "master.key.v9")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatalf("seed empty sidecar: %v", err)
+	}
+	if _, err := LoadMasterKeyFile(empty); err == nil || !strings.Contains(err.Error(), "empty") {
+		t.Fatalf("empty sidecar err = %v, want empty-file refusal", err)
+	}
+}
+
 func TestLoadOrCreateMasterKeyFileConcurrentCreatorsConverge(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "master.key")
 	const workers = 8

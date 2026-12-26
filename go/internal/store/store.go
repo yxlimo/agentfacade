@@ -1418,18 +1418,7 @@ func (s *Store) GetSecret(ctx context.Context, id string) (SecretRow, bool, erro
 	if plain == "" {
 		return SecretRow{}, false, nil
 	}
-	encVersion := raw.EncVersion
-	keyVersion := raw.KeyVersion
-	if raw.EncVersion == 0 && raw.Kind != gatewayKeyKind && raw.ID != gatewayKeysSecretID {
-		if merr := s.writeSecretRows(ctx, []rawSecretRow{raw}); merr == nil {
-			encVersion = secretEncVersion
-			if s.keyring != nil {
-				keyVersion = s.keyring.CurrentVersion()
-			}
-		} else {
-			slog.Warn("store: lazy secret migration failed", "secret_id", raw.ID, "error", merr.Error())
-		}
-	}
+	encVersion, keyVersion := s.lazyMigrateSecretRow(ctx, raw)
 	return SecretRow{
 		ID:         raw.ID,
 		Kind:       raw.Kind,
@@ -1469,13 +1458,20 @@ func (s *Store) ListSecrets(ctx context.Context, prefix string) ([]SecretRow, er
 		if err != nil {
 			return nil, fmt.Errorf("store: list secrets %q: %w", raw.ID, err)
 		}
+		// An empty plaintext reads as absent here exactly as in
+		// GetSecret, because listing a row the single-read face denies
+		// would surface a credential-shaped row with no value in it
+		if plain == "" {
+			continue
+		}
+		encVersion, keyVersion := s.lazyMigrateSecretRow(ctx, raw)
 		out = append(out, SecretRow{
 			ID:         raw.ID,
 			Kind:       raw.Kind,
 			Data:       plain,
 			UpdatedAt:  time.UnixMilli(raw.UpdatedAt).UTC(),
-			EncVersion: raw.EncVersion,
-			KeyVersion: raw.KeyVersion,
+			EncVersion: encVersion,
+			KeyVersion: keyVersion,
 		})
 	}
 	return out, nil

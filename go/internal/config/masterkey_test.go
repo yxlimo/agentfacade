@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"agentfacade/internal/secretcrypto"
@@ -151,28 +152,142 @@ func TestSecretKeyringRotationVersions(t *testing.T) {
 	}
 }
 
-// TestLoadParsesMasterKeyEnv pins that Load surfaces the master key fields
-// (and refuses a malformed version) so server startup fails at config time
-func TestLoadParsesMasterKeyEnv(t *testing.T) {
+// TestLoadIgnoresMasterKeyEnv pins the single-source rule: Config.Load no
+// longer parses the master key environment at all, so a malformed rotation
+// setting cannot be silently clamped or dropped by a second parser that
+// production never consults
+// LoadSecretKeyring is the only validator, and it must refuse the same
+// malformed version Load now ignores, because omitting the production
+// resolver is exactly how a mistyped version would seal under the wrong
+// key version instead of failing startup
+func TestLoadIgnoresMasterKeyEnv(t *testing.T) {
 	cleanEnv(t)
 	t.Setenv("FACADE_MASTER_KEY", b64(testMasterKey(26)))
 	t.Setenv("FACADE_MASTER_KEY_VERSION", "3")
 	t.Setenv("FACADE_MASTER_KEY_V1", b64(testMasterKey(27)))
-	got, err := Load()
-	if err != nil {
+	if _, err := Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got.MasterKey != b64(testMasterKey(26)) {
-		t.Fatalf("MasterKey field = %q, want the env value", got.MasterKey)
-	}
-	if got.MasterKeyVersion != 3 {
-		t.Fatalf("MasterKeyVersion = %d, want 3", got.MasterKeyVersion)
-	}
-	if got.MasterKeyOldVersions[1] != b64(testMasterKey(27)) {
-		t.Fatalf("MasterKeyOldVersions = %v, want v1 from env", got.MasterKeyOldVersions)
-	}
 	t.Setenv("FACADE_MASTER_KEY_VERSION", "bogus")
-	if _, err := Load(); err == nil {
-		t.Fatal("Load succeeded with a malformed FACADE_MASTER_KEY_VERSION")
+	if _, err := Load(); err != nil {
+		t.Fatalf("Load with bogus master version: %v", err)
+	}
+	if _, err := LoadSecretKeyring(t.TempDir()); err == nil {
+		t.Fatal("LoadSecretKeyring succeeded with a malformed FACADE_MASTER_KEY_VERSION")
+	}
+	t.Setenv("FACADE_MASTER_KEY_VERSION", "0")
+	if _, err := LoadSecretKeyring(t.TempDir()); err == nil {
+		t.Fatal("LoadSecretKeyring succeeded with FACADE_MASTER_KEY_VERSION=0, want refusal instead of clamp to 1")
+	}
+}
+
+// TestLoadSecretKeyringMalformedOldVersionNames pins that a non-empty
+// FACADE_MASTER_KEY_V<n> variable with a malformed suffix or a version
+// below 1 fails startup naming the variable, because silently skipping it
+// would orphan every secret sealed under the version the operator thinks
+// is loaded
+func TestLoadSecretKeyringMalformedOldVersionNames(t *testing.T) {
+	cases := []struct {
+		name string
+		env  string
+	}{
+		{"version zero", "FACADE_MASTER_KEY_V0"},
+		{"version negative", "FACADE_MASTER_KEY_V-1"},
+		{"alphabetic suffix", "FACADE_MASTER_KEY_Vabc"},
+		{"empty suffix", "FACADE_MASTER_KEY_V"},
+		{"overflow version", "FACADE_MASTER_KEY_V99999999999999999999"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("FACADE_MASTER_KEY", b64(testMasterKey(51)))
+			t.Setenv("FACADE_MASTER_KEY_VERSION", "")
+			t.Setenv("FACADE_MASTER_KEY_V1", "")
+			t.Setenv(tc.env, b64(testMasterKey(52)))
+			_, err := LoadSecretKeyring(t.TempDir())
+			if err == nil {
+				t.Fatalf("LoadSecretKeyring succeeded with malformed %s, want refusal", tc.env)
+			}
+			if !strings.Contains(err.Error(), tc.env) {
+				t.Fatalf("error %q does not name %s", err, tc.env)
+			}
+		})
+	}
+}
+
+// TestLoadSecretKeyringSidecarConflicts pins the sidecar semantics: a
+// master.key.v<n> file naming any loaded version, current included, must
+// carry the same key or startup refuses, because two different keys for
+// one version means one of them orphans the rows sealed under the other
+// A v0 sidecar is refused outright because no envelope can address it
+func TestLoadSecretKeyringSidecarConflicts(t *testing.T) {
+	writeSidecar := func(t *testing.T, dir, name string, key []byte) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(b64(key)+"\n"), 0o600); err != nil {
+			t.Fatalf("seed %s: %v", name, err)
+		}
+	}
+	t.Run("current version sidecar conflict", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Setenv("FACADE_MASTER_KEY", "")
+		t.Setenv("FACADE_MASTER_KEY_VERSION", "2")
+		t.Setenv("FACADE_MASTER_KEY_V1", "")
+		t.Setenv("FACADE_MASTER_KEY_V2", "")
+		writeSidecar(t, dir, "master.key", testMasterKey(61))
+		writeSidecar(t, dir, "master.key.v2", testMasterKey(62))
+		if _, err := LoadSecretKeyring(dir); err == nil || !strings.Contains(err.Error(), "conflicting keys for version 2") {
+			t.Fatalf("conflicting current sidecar err = %v, want version 2 conflict", err)
+		}
+	})
+	t.Run("current version sidecar agreeing dedupes", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Setenv("FACADE_MASTER_KEY", "")
+		t.Setenv("FACADE_MASTER_KEY_VERSION", "2")
+		t.Setenv("FACADE_MASTER_KEY_V1", "")
+		t.Setenv("FACADE_MASTER_KEY_V2", "")
+		writeSidecar(t, dir, "master.key", testMasterKey(61))
+		writeSidecar(t, dir, "master.key.v2", testMasterKey(61))
+		kr, err := LoadSecretKeyring(dir)
+		if err != nil {
+			t.Fatalf("agreeing current sidecar: %v", err)
+		}
+		if kr.CurrentVersion() != 2 {
+			t.Fatalf("CurrentVersion = %d, want 2", kr.CurrentVersion())
+		}
+	})
+	t.Run("env and sidecar old version conflict", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Setenv("FACADE_MASTER_KEY", b64(testMasterKey(63)))
+		t.Setenv("FACADE_MASTER_KEY_VERSION", "2")
+		t.Setenv("FACADE_MASTER_KEY_V1", b64(testMasterKey(64)))
+		t.Setenv("FACADE_MASTER_KEY_V2", "")
+		writeSidecar(t, dir, "master.key.v1", testMasterKey(65))
+		if _, err := LoadSecretKeyring(dir); err == nil || !strings.Contains(err.Error(), "conflicting keys for version 1") {
+			t.Fatalf("env/sidecar conflict err = %v, want version 1 conflict", err)
+		}
+	})
+	t.Run("v0 sidecar refused", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Setenv("FACADE_MASTER_KEY", b64(testMasterKey(66)))
+		t.Setenv("FACADE_MASTER_KEY_VERSION", "")
+		t.Setenv("FACADE_MASTER_KEY_V1", "")
+		t.Setenv("FACADE_MASTER_KEY_V2", "")
+		writeSidecar(t, dir, "master.key.v0", testMasterKey(67))
+		if _, err := LoadSecretKeyring(dir); err == nil || !strings.Contains(err.Error(), "master.key.v0") {
+			t.Fatalf("v0 sidecar err = %v, want refusal naming the file", err)
+		}
+	})
+}
+
+// TestBuildSecretKeyringRejectsVersionBelowOne pins that a manually built
+// version of 0 or negative is refused instead of being clamped to 1,
+// because clamping would seal new rows under a version nobody configured
+func TestBuildSecretKeyringRejectsVersionBelowOne(t *testing.T) {
+	for _, version := range []int{0, -1} {
+		if _, err := buildSecretKeyring(t.TempDir(), b64(testMasterKey(71)), version, nil); err == nil {
+			t.Fatalf("buildSecretKeyring version %d succeeded, want refusal", version)
+		}
+	}
+	if _, err := buildSecretKeyring(t.TempDir(), b64(testMasterKey(71)), 0, map[int]string{0: b64(testMasterKey(72))}); err == nil {
+		t.Fatal("buildSecretKeyring accepted an old-version map keyed by 0, want refusal")
 	}
 }
