@@ -1,12 +1,11 @@
 package agentchat
 
-// self_mcp.go exposes the panel chat tool registry as the gateway's own
-// built-in MCP server at /mcp/agentfacade. The entry contract mirrors the
-// /mcp/{server} proxy (Content-Type/Accept negotiation, modern 2026-07-28
-// headers, legacy initialize/session era, notification 202) but the tools
-// run locally through the same registry snapshot the chat loop builds, so a
-// harness registers one server and gets the gateway's own tools.
-
+// self_mcp.go exposes the gateway's own MCP management tools at
+// /mcp/agentfacade. The entry contract mirrors the /mcp/{server} proxy
+// (Content-Type/Accept negotiation, modern 2026-07-28 headers, legacy
+// initialize/session era, notification 202) but the tools run locally through
+// a registry of gateway MCP tools, never external upstream catalogs. Native
+// chat web tools are deliberately absent: web is not an MCP category.
 import (
 	"bytes"
 	"context"
@@ -484,7 +483,8 @@ func (s *Service) lookupSelfMCPSession(id string) bool {
 
 // selfMCPRegistry builds only the gateway's own tools for /mcp/agentfacade.
 // It never goes through the chat loop's aggregate registry, so registered
-// external MCP servers are neither listed nor called from this entry.
+// external MCP servers and native web tools are neither listed nor called
+// from this entry.
 func (s *Service) selfMCPRegistry(ctx context.Context, r *http.Request) (*Registry, func(string) string, error) {
 	values := []string{}
 	if s.CredentialValues != nil {
@@ -492,7 +492,6 @@ func (s *Service) selfMCPRegistry(ctx context.Context, r *http.Request) (*Regist
 	}
 	scrub := s.defaultScrubber(values)
 	reg := newRegistry()
-	s.registerWebTools(ctx, reg)
 	if s.Store != nil {
 		client, err := s.buildMCPClient(r, scrub)
 		if err != nil {

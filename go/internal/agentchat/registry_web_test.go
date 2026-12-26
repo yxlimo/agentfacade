@@ -3,6 +3,8 @@ package agentchat
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -237,5 +239,71 @@ func TestMCPListServersReturnsOnlyRealServers(t *testing.T) {
 	}
 	if strings.Contains(body, "builtin") || strings.Contains(body, "web-tools") {
 		t.Fatalf("mcp_list_servers result mentions a web/builtin server: %s", body)
+	}
+}
+
+// TestWebToolsStayChatNativeAndCallableOutsideMCP pins the boundary after the
+// web tools were removed from /mcp/agentfacade: the chat registry still owns
+// web_search/web_fetch as Kind "web", the system prompt still guides their use,
+// and a chat tool call still reaches WebAccess.
+func TestWebToolsStayChatNativeAndCallableOutsideMCP(t *testing.T) {
+	web := &fakeWeb{searchAvailable: true, fetchAvailable: true}
+	model := &fakeModel{}
+	model.fn = func(_ context.Context, call int, _ []byte, _ map[string][]string, sink func(ir.Event) error) error {
+		if call == 1 {
+			for _, ev := range toolCallEvent("c-web", "web_search", `{"query":"q"}`) {
+				if err := sink(ev); err != nil {
+					return err
+				}
+			}
+			return sink(ir.Event{Kind: ir.KStop, Stop: "tool_calls"})
+		}
+		return textDeltaSink(sink, "done")
+	}
+	svc := &Service{
+		Models:    model,
+		Admin:     &fakeAdmin{info: map[string]ModelInfo{"m": {Exists: true, SupportsTools: true}}},
+		WebAccess: web,
+		OutputDir: t.TempDir(),
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/admin/chat/stream", nil)
+	chatReg, _, err := svc.buildRegistry(context.Background(), req, nil, func(s string) string { return s })
+	if err != nil {
+		t.Fatalf("buildRegistry: %v", err)
+	}
+	for _, name := range []string{"web_search", "web_fetch"} {
+		tool, ok := chatReg.byName[name]
+		if !ok || tool.Kind != "web" {
+			t.Fatalf("chat registry tool %s = %+v (ok=%v), want Kind web", name, tool, ok)
+		}
+	}
+	if prompt := chatSystemPrompt(chatReg); !strings.Contains(prompt, "web_fetch") {
+		t.Fatalf("chat system prompt lost web guidance: %s", prompt)
+	}
+
+	selfReg, _, err := svc.selfMCPRegistry(context.Background(), req)
+	if err != nil {
+		t.Fatalf("selfMCPRegistry: %v", err)
+	}
+	for _, name := range []string{"web_search", "web_fetch"} {
+		if _, ok := selfReg.byName[name]; ok {
+			t.Fatalf("self MCP registry still exposes %s", name)
+		}
+	}
+
+	res := postChat(t, svc, map[string]any{
+		"model":    "m",
+		"messages": []any{map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "search"}}}},
+	}, nil)
+	if res.status != http.StatusOK {
+		t.Fatalf("status=%d body=%s", res.status, res.body)
+	}
+	if got := web.searchCalls.Load(); got != 1 {
+		t.Fatalf("chat web_search executions = %d, want 1", got)
+	}
+	results := eventsOf(res.events, "tool_result")
+	if len(results) != 1 || results[0].Data["result"] != "search-result" {
+		t.Fatalf("chat web_search tool_result = %v, want search-result", results)
 	}
 }

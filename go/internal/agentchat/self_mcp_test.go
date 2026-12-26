@@ -106,7 +106,7 @@ func selfMCPToolNames(t *testing.T, rr *httptest.ResponseRecorder) map[string]bo
 	return names
 }
 
-func TestSelfMCPModernToolsListExposesChatRegistry(t *testing.T) {
+func TestSelfMCPModernToolsListExcludesWebTools(t *testing.T) {
 	svc, _, _ := selfMCPSvc()
 	handler := svc.SelfMCPHandler()
 
@@ -116,7 +116,6 @@ func TestSelfMCPModernToolsListExposesChatRegistry(t *testing.T) {
 	}
 	names := selfMCPToolNames(t, rr)
 	for _, want := range []string{
-		"web_search", "web_fetch",
 		"mcp_list_servers", "mcp_add_server", "mcp_update_server", "mcp_delete_server",
 		"mcp_list_accounts", "mcp_add_account", "mcp_begin_login", "mcp_get_login_status", "mcp_cancel_login",
 		"plugin_list", "plugin_reload", "list_platforms", "list_upstream_errors",
@@ -125,16 +124,19 @@ func TestSelfMCPModernToolsListExposesChatRegistry(t *testing.T) {
 			t.Fatalf("tools/list missing %s: %v", want, names)
 		}
 	}
-	if names["read_output_file"] {
-		t.Fatalf("tools/list must not expose chat-only read_output_file: %v", names)
+	for _, unwanted := range []string{"web_search", "web_fetch", "read_output_file"} {
+		if names[unwanted] {
+			t.Fatalf("tools/list must not expose %s: %v", unwanted, names)
+		}
 	}
 }
 
 func TestSelfMCPToolsCallRunsRegistryExecute(t *testing.T) {
-	svc, _, web := selfMCPSvc()
+	svc, admin, web := selfMCPSvc()
+	admin.platforms = []PlatformView{{PrimaryID: 3, ID: "p-1", State: "READY"}}
 	handler := svc.SelfMCPHandler()
 
-	params := `{"name":"web_search","arguments":{"query":"mcp"},` + selfMCPModernMeta() + `}`
+	params := `{"name":"list_platforms","arguments":{},` + selfMCPModernMeta() + `}`
 	rr := selfMCPModern(t, handler, "tools/call", params)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body=%s", rr.Code, rr.Body.String())
@@ -153,23 +155,26 @@ func TestSelfMCPToolsCallRunsRegistryExecute(t *testing.T) {
 	if err := json.Unmarshal(env.Result, &result); err != nil {
 		t.Fatalf("call result: %v", err)
 	}
-	if len(result.Content) != 1 || result.Content[0].Type != "text" || result.Content[0].Text != "search-result" {
-		t.Fatalf("call result = %+v, want one text block search-result", result)
+	if len(result.Content) != 1 || result.Content[0].Type != "text" || !strings.Contains(result.Content[0].Text, `"p-1"`) {
+		t.Fatalf("call result = %+v, want one text block listing p-1", result)
 	}
 	if result.IsError {
 		t.Fatalf("call isError = true, want false")
 	}
-	if web.searchCalls.Load() != 1 {
-		t.Fatalf("web_search executions = %d, want 1", web.searchCalls.Load())
+	if admin.platformCalls != 1 {
+		t.Fatalf("list_platforms executions = %d, want 1", admin.platformCalls)
 	}
 
-	for _, bad := range []string{"read_output_file", "no_such_tool"} {
+	for _, bad := range []string{"web_search", "web_fetch", "read_output_file", "no_such_tool"} {
 		params := `{"name":"` + bad + `","arguments":{},` + selfMCPModernMeta() + `}`
 		rr := selfMCPModern(t, handler, "tools/call", params)
 		env := decodeSelfMCP(t, rr)
 		if env.Error == nil || env.Error.Code != -32602 {
 			t.Fatalf("call %s: error = %+v, want JSON-RPC -32602; body=%s", bad, env.Error, rr.Body.String())
 		}
+	}
+	if web.searchCalls.Load() != 0 || web.fetchCalls.Load() != 0 {
+		t.Fatalf("self MCP executed web tools: search=%d fetch=%d, want 0/0", web.searchCalls.Load(), web.fetchCalls.Load())
 	}
 }
 
@@ -351,7 +356,6 @@ func TestSelfMCPExcludesExternalUpstreamTools(t *testing.T) {
 		t.Fatalf("tools/list leaked external MCP tool mcp__gh__echo: %v", names)
 	}
 	for _, want := range []string{
-		"web_search", "web_fetch",
 		"mcp_list_servers", "plugin_list",
 		"list_mcp_resources", "read_mcp_resource", "list_platforms", "list_upstream_errors",
 	} {
@@ -359,8 +363,10 @@ func TestSelfMCPExcludesExternalUpstreamTools(t *testing.T) {
 			t.Fatalf("tools/list missing gateway tool %s: %v", want, names)
 		}
 	}
-	if names["read_output_file"] {
-		t.Fatalf("tools/list exposed chat-only read_output_file: %v", names)
+	for _, unwanted := range []string{"web_search", "web_fetch", "read_output_file", "mcp__gh__echo"} {
+		if names[unwanted] {
+			t.Fatalf("tools/list exposed non-MCP tool %s: %v", unwanted, names)
+		}
 	}
 	if got := upstreamCalls.Load(); got != 0 {
 		t.Fatalf("external upstream calls during self MCP tools/list = %d, want 0", got)
