@@ -31,7 +31,7 @@ export const webSearch = {
     const res = await fetch(`${base}/search`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ q: undefined, numResults: input?.numResults }),
+      body: JSON.stringify({ q: input?.query, numResults: input?.numResults }),
       signal: ctx?.signal,
     });
     const status = Number(res.status ?? 0);
