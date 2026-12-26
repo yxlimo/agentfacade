@@ -13,6 +13,8 @@ extend:
     write:
       - e2e/tests/**
       - e2e/fixtures/**
+      - e2e/e2e.config.ts
+      - e2e/panel-e2e-app.sh
       - e2e/.e2e
       - tests/**
       - .e2e
@@ -51,7 +53,7 @@ extend:
 
 ## 硬约束
 
-- 只改 `e2e/tests/**`、`e2e/fixtures/**`（新增编造的 fixture 时只放合成值）与必要的 `mise.toml` 测试接线；不改生产代码、不改 `web/src/**`。
+- 只改 `e2e/tests/**`、`e2e/fixtures/**`、`e2e/e2e.config.ts`、`e2e/panel-e2e-app.sh`（新增编造的 fixture 时只放合成值）与必要的 `mise.toml` 测试接线；不改生产代码、不改 `web/src/**`。
 - 不部署、不推送、不合并、不改 `main`；在自己 worktree 分支上持续提交并写 `.pi/worklogs/<任务>.md`。
 - 不访问外网、不调真实上游；假上游用测试内 HTTP server 或 e2e 现有 helper，所有样例凭据用 `sk-TESTONLY...` / `example.com` 并标 `privacy:allow`。
 - 断言「应该发生什么」：请求经过真实入口、上游收到什么、面板显示什么、服务端状态什么；不要只断言元素存在或进程没崩。
