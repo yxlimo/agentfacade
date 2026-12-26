@@ -392,6 +392,12 @@ const FOREIGN_IDENTITIES = [
     pattern: /^(\s*)You are Claude Code(?:,\s*Anthropic[’']s (?:official )?CLI for Claude)?\.?/i,
     replacement: `$1${DEFAULT_SYSTEM}`,
   },
+  {
+    // pi 客户端默认 preamble 开场句（dist/core/system-prompt.js 原文）：网页聊天
+    // 无 system 时插件填 DEFAULT_SYSTEM 能过、pi 带自身身份句发出被渠道校验拒。
+    pattern: /^(\s*)You are a coding assistant running inside pi, a coding agent harness\.?/i,
+    replacement: `$1${DEFAULT_SYSTEM}`,
+  },
 ];
 function rewriteIdentity(content) {
   let out = content;

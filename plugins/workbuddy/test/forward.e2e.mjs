@@ -508,4 +508,44 @@ for (const P of PLATFORMS) {
       await upstream.close();
     }
   });
+
+  test(`handle [kind=${P.kind}]: pi client identity opening rewritten to default system`, async () => {
+    const upstream = await startFakeUpstream(async (req) => {
+      if (req.method === "POST" && req.url === "/v2/chat/completions") {
+        return { status: 200, headers: { "content-type": "text/event-stream" }, body: OK_SSE };
+      }
+      return { status: 404, body: { error: "unexpected_path" } };
+    });
+    try {
+      await withPlugin(
+        { nowMs: NOW, store: seedStore(P), config: platformConfig(P, upstream.url) },
+        async (session) => {
+          const res = await session.callMulti(
+            "handle",
+            handleArgs(P, ACCOUNT, {
+              model: CHAT_MODEL,
+              stream: false,
+              messages: [
+                {
+                  role: "system",
+                  content:
+                    "You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.",
+                },
+                { role: "user", content: "hi" },
+              ],
+            }),
+            { accountId: ACCOUNT },
+          );
+          assert.equal(res.status, 200);
+          const body = parseJsonBody(upstream.requests[0]);
+          assert.equal(
+            body.messages[0].content,
+            "You are CodeBuddy Code. Help users inspect files, run commands, and modify code.",
+          );
+        },
+      );
+    } finally {
+      await upstream.close();
+    }
+  });
 }
