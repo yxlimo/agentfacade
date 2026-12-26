@@ -485,12 +485,19 @@ type Plugin struct {
 	Path string
 }
 
-// StoreIface is the account-scoped key/value store behind host.store.
-// Implementations decrypt at rest; plugins only ever see their own
-// account's values (bound per call, see CallForAccount).
+// StoreIface is the store behind host.store (task 02). Get/Set/List/
+// Delete address the plugin_store table scoped by pluginID+accountID;
+// SecretGet/SecretSet/SecretDelete address the secrets table by key
+// alone. Set with an updater runs the read-modify-write inside one
+// store transaction; the hostapi layer supplies the JS updater
 type StoreIface interface {
-	Get(ctx context.Context, accountID, key string) (json.RawMessage, error)
-	Set(ctx context.Context, accountID, key string, v json.RawMessage) error
+	Get(ctx context.Context, pluginID, accountID, key string) (json.RawMessage, error)
+	Set(ctx context.Context, pluginID, accountID, key string, v json.RawMessage, updater func(current json.RawMessage) (json.RawMessage, error)) (json.RawMessage, error)
+	List(ctx context.Context, pluginID, accountID, prefix string) ([]string, error)
+	Delete(ctx context.Context, pluginID, accountID, key string) (bool, error)
+	SecretGet(ctx context.Context, key string) (json.RawMessage, error)
+	SecretSet(ctx context.Context, key, kind string, v json.RawMessage) (json.RawMessage, error)
+	SecretDelete(ctx context.Context, key string) (bool, error)
 }
 
 // HostOptions configures a Host. The zero value is usable: 30s call
@@ -1108,7 +1115,7 @@ func (h *Host) Call(ctx context.Context, pluginID, hook string, args any) (json.
 // This is the account-binding access point: runtimes are pooled, so the
 // account is installed on the pooled runtime's holder for the duration
 // of the call and cleared afterwards; a plugin can never name another
-// account — host.store.get/set take only a key.
+// account — host.store.account.* take only a key.
 func (h *Host) CallForAccount(ctx context.Context, pluginID, accountID, hook string, args any) (json.RawMessage, error) {
 	return h.call(ctx, pluginID, accountID, hook, args, 0)
 }

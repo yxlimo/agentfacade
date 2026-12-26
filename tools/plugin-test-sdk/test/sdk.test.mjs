@@ -36,11 +36,11 @@ export async function sleepNow(args) {
 }
 
 export async function readStore(args) {
-  return { value: await host.store.get(args.key) };
+  return { value: await host.store.account.get(args.key) };
 }
 
 export async function writeStore(args) {
-  const value = await host.store.set(args.key, args.value);
+  const value = await host.store.account.set(args.key, args.value);
   return { value };
 }
 
@@ -118,7 +118,11 @@ test("SDK e2e: spawn -> load -> call/callMulti -> store/config -> clock -> logs 
     session = await startPluginTest({
       dir: relativeDir,
       config: { greeting: { hello: "world" } },
-      store: { acctA: { preloaded: { n: 1 } } },
+      store: {
+        account: { acctA: { preloaded: { n: 1 } } },
+        plugin: { members: ["seed"] },
+        secrets: { "session:provider:acctA": { tok: "seeded" } },
+      },
       nowMs: 1700000000000,
       callTimeoutMs: 5000,
     });
@@ -142,10 +146,11 @@ test("SDK e2e: spawn -> load -> call/callMulti -> store/config -> clock -> logs 
     assert.equal(multi.c, "s");
 
     // store: preloaded, transparent JSON, plugin-side host.store uses accountId
-    assert.deepEqual(await session.storeGet("preloaded", "acctA"), { n: 1 });
-    assert.equal(await session.storeGet("missing", "acctA"), null);
-    await session.storeSet("k2", { nested: [1, 2] }, "acctA");
-    assert.deepEqual(await session.storeGet("k2", "acctA"), { nested: [1, 2] });
+    // store: preloaded, transparent JSON, plugin-side host.store uses accountId
+    assert.deepEqual(await session.storeAccountGet("preloaded", "acctA"), { n: 1 });
+    assert.equal(await session.storeAccountGet("missing", "acctA"), null);
+    await session.storeAccountSet("k2", { nested: [1, 2] }, "acctA");
+    assert.deepEqual(await session.storeAccountGet("k2", "acctA"), { nested: [1, 2] });
 
     const readStore = await session.call("readStore", { key: "preloaded" }, { accountId: "acctA" });
     assert.deepEqual(readStore.value, { n: 1 });
@@ -157,7 +162,23 @@ test("SDK e2e: spawn -> load -> call/callMulti -> store/config -> clock -> logs 
       { accountId: "acctA" },
     );
     assert.deepEqual(writeStore.value, { fromPlugin: true });
-    assert.deepEqual(await session.storeGet("k3", "acctA"), { fromPlugin: true });
+    assert.deepEqual(await session.storeAccountGet("k3", "acctA"), { fromPlugin: true });
+
+    // store namespaces stay separate and the legacy flat methods are gone
+    assert.equal(session.storeGet, undefined);
+    assert.equal(session.storeSet, undefined);
+    assert.deepEqual(await session.storePluginGet("members"), ["seed"]);
+    assert.deepEqual(await session.storeSecretsGet("session:provider:acctA"), { tok: "seeded" });
+    assert.equal(await session.storeAccountGet("session:provider:acctA", "acctA"), null);
+    assert.equal(await session.storePluginGet("session:provider:acctA"), null);
+    await session.storeSecretsSet("session:provider:acctA", { tok: "rotated" }, "session");
+    assert.deepEqual(await session.storeSecretsGet("session:provider:acctA"), { tok: "rotated" });
+    assert.equal(await session.storeAccountGet("session:provider:acctA", "acctA"), null);
+    assert.deepEqual(await session.storePluginList("mem"), ["members"]);
+    assert.equal(await session.storePluginDelete("members"), true);
+    assert.equal(await session.storePluginGet("members"), null);
+    assert.equal(await session.storeSecretsDelete("session:provider:acctA"), true);
+    assert.equal(await session.storeSecretsGet("session:provider:acctA"), null);
 
     // config: injected values reach host.config.get; configSet updates them
     assert.deepEqual(await session.configGet("greeting"), { hello: "world" });

@@ -216,13 +216,10 @@ const upstream = await startFakeUpstream(async (req) => ({
 - 插件加载后修改配置，下一次 `host.config.get` 立即生效。
 
 ### 4.2 存储（store）
-
-- 内存实现（不落盘）；
-- `startPluginTest({ store: { [accountId]: { [key]: value } } })` 预置；
-- 插件里的 `host.store.get/set` 按当前 hook 绑定的 `accountId` 取作用域；
-  `call` / `callMulti` 的 `opts.accountId` 决定绑定哪个账号，不传为 `""`；
-- session 的 `storeGet(key, accountId?)` / `storeSet(key, value, accountId?)`
-  直接读写同一内存 store，缺失返回 `null`，JSON 值透明往返。
+- 内存实现（不落盘），与生产侧同构的三命名空间；
+- `startPluginTest({ store: { account: { [accountId]: { [key]: value } }, plugin: { [key]: value }, secrets: { [key]: value } } })` 预置；
+- 插件里的 `host.store.account.*` 按当前 hook 绑定的 `accountId` 取作用域（`call` / `callMulti` 的 `opts.accountId` 决定绑定，不传为 `""`），`host.store.plugin.*` 按插件作用域，`host.store.secrets.*` 按 `key` 读凭据行，三者互不串扰；`account`/`plugin` 的 `set` 支持同步 updater 读-改-写；
+- session 的 `storeAccountGet/Set/List/Delete`、`storePluginGet/Set/List/Delete`、`storeSecretsGet/Set/Delete` 直接读写同一内存 store，缺失返回 `null`，JSON 值透明往返。
 
 ### 4.3 时钟（clock）
 

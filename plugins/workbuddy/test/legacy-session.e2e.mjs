@@ -60,10 +60,10 @@ for (const P of PLATFORMS) {
         {
           nowMs: NOW,
           store: {
-            [ACCOUNT]: {
+            account: { [ACCOUNT]: {
               "session:workbuddy:cn": legacyCn,
               "session:workbuddy:global": legacyGlobal,
-            },
+            } },
           },
           config: platformConfig(P, upstream.url),
         },
@@ -123,9 +123,9 @@ for (const P of PLATFORMS) {
 
           // 没有拿旧 token 打过上游，也没有把旧行复制进新行。
           assert.equal(upstream.requests.length, 0);
-          assert.equal(await session.storeGet(`session:provider:${ACCOUNT}`, ACCOUNT), null);
-          assert.deepEqual(await session.storeGet("session:workbuddy:cn", ACCOUNT), legacyCn);
-          assert.deepEqual(await session.storeGet("session:workbuddy:global", ACCOUNT), legacyGlobal);
+          assert.equal(await session.storeSecretsGet(`session:provider:${ACCOUNT}`), null);
+          assert.deepEqual(await session.storeAccountGet("session:workbuddy:cn", ACCOUNT), legacyCn);
+          assert.deepEqual(await session.storeAccountGet("session:workbuddy:global", ACCOUNT), legacyGlobal);
         },
       );
     } finally {
@@ -148,10 +148,14 @@ for (const P of PLATFORMS) {
         {
           nowMs: NOW,
           store: {
-            [ACCOUNT]: {
+            secrets: {
               [`session:provider:${ACCOUNT}`]: seedSession(P),
-              "session:workbuddy:cn": legacySession(PLATFORMS[0]),
-              "session:workbuddy:global": legacySession(PLATFORMS[1]),
+            },
+            account: {
+              [ACCOUNT]: {
+                "session:workbuddy:cn": legacySession(PLATFORMS[0]),
+                "session:workbuddy:global": legacySession(PLATFORMS[1]),
+              },
             },
           },
           config: platformConfig(P, upstream.url),

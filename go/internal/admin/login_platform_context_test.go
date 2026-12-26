@@ -27,7 +27,7 @@ function observedPlatform() {
 export const loginFlow = {
   method: "password",
   async begin(hostArg, ctx) {
-    await host.store.set("observed:begin", observedPlatform());
+    await host.store.account.set("observed:begin", observedPlatform());
     return {
       method: "device",
       authorizationUrl: "https://verify.example/device",
@@ -38,7 +38,7 @@ export const loginFlow = {
     };
   },
   async poll(hostArg, ctx, ticket) {
-    await host.store.set("observed:poll", observedPlatform());
+    await host.store.account.set("observed:poll", observedPlatform());
     const mode = await host.config.get("SYNTH_POLL_MODE");
     if (mode === "approved") {
       return { state: "approved", session: { accessToken: "ctx-access-token" } };
@@ -46,25 +46,25 @@ export const loginFlow = {
     return { state: "pending" };
   },
   async commit(hostArg, ctx, session) {
-    await host.store.set("observed:commit", observedPlatform());
+    await host.store.account.set("observed:commit", observedPlatform());
     const id = "session:provider:" + ctx.accountId;
-    await host.store.set(id, session);
+    await host.store.secrets.set(id, session, "session");
     return id;
   },
   async submit(hostArg, ctx, input) {
-    await host.store.set("observed:submit", observedPlatform());
+    await host.store.account.set("observed:submit", observedPlatform());
     return { accessToken: "ctx-pw-token", username: input.username };
   },
   async exchangeCode(hostArg, ctx, code) {
-    await host.store.set("observed:exchangeCode", observedPlatform());
+    await host.store.account.set("observed:exchangeCode", observedPlatform());
     const id = "session:provider:" + ctx.accountId;
-    await host.store.set(id, { accessToken: "code:" + code });
+    await host.store.secrets.set(id, { accessToken: "code:" + code }, "session");
     return { ok: true, message: "凭据已更新。", credentialId: id };
   },
   async importToken(hostArg, ctx, token) {
-    await host.store.set("observed:importToken", observedPlatform());
+    await host.store.account.set("observed:importToken", observedPlatform());
     const id = "session:provider:" + ctx.accountId;
-    await host.store.set(id, { accessToken: token });
+    await host.store.secrets.set(id, { accessToken: token }, "session");
     return { ok: true, message: "凭据已导入。", credentialId: id };
   },
 };

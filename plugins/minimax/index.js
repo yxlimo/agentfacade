@@ -444,15 +444,29 @@ function retryAfterMsOf(headers, bodyText) {
 // ---------------------------------------------------------------------------
 // 会话与凭据（TS oauth/session.ts + auth.ts 的插件面；file 模式见偏离条2）
 // ---------------------------------------------------------------------------
+// The wrapper chooses the namespace by key shape: session and
+// provider-key ids are credentials and belong in host.store.secrets
+// (kind session/key/account), other state stays in account
+function secretKindOf(key) {
+  if (typeof key !== "string") return "";
+  if (key.startsWith("session:provider:")) return "session";
+  if (key.startsWith("key:provider:")) return key.endsWith(":key") ? "key" : "account";
+  return "";
+}
+
 async function storeGet(host, key) {
-  if (!host?.store?.get) return null;
-  const v = await host.store.get(key);
+  const kind = secretKindOf(key);
+  if (kind ? !host?.store?.secrets?.get : !host?.store?.account?.get) return null;
+  const v = kind ? await host.store.secrets.get(key) : await host.store.account.get(key);
   if (v == null) return null;
   if (typeof v === "string") return parseJson(v);
   return v;
 }
+
 async function storeSet(host, key, value) {
-  await host.store.set(key, value);
+  const kind = secretKindOf(key);
+  if (kind) await host.store.secrets.set(key, value, kind);
+  else await host.store.account.set(key, value);
 }
 async function loadSession(host, accountId) {
   const raw = await storeGet(host, sessionKey(accountId));
@@ -1257,7 +1271,7 @@ export const loginFlow = {
   },
   async commit(hostArg, ctx, session) {
     const host = resolveHostArg(hostArg);
-    if (!host?.store?.set) throw new MinimaxError("宿主未提供 host.store，无法保存会话", "config", 500);
+    if (!host?.store?.secrets?.set) throw new MinimaxError("宿主未提供 host.store，无法保存会话", "config", 500);
     const accountId = String(ctx?.accountId ?? ctx?.id ?? "minimax");
     await saveSession(host, session, accountId);
     // TS commit 回 providerSecretId(accountId)（无后缀即 session 行键）。

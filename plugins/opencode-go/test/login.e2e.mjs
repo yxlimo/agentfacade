@@ -126,7 +126,7 @@ test("loginFlow.poll 单轮 pending → approved，commit 才落库", async () =
         );
         assert.equal(pending.state, "pending");
         assert.equal(
-          await session.storeGet(SESSION_KEY, ACCOUNT),
+          await session.storeSecretsGet(SESSION_KEY),
           null,
           "poll 本身不落 store",
         );
@@ -145,7 +145,7 @@ test("loginFlow.poll 单轮 pending → approved，commit 才落库", async () =
         assert.equal(approved.session.loginAtMs, NOW);
         assert.equal(approved.session.refreshedAtMs, NOW);
         assert.equal(approved.session.expiresAtMs, NOW + 3600_000);
-        assert.equal(await session.storeGet(SESSION_KEY, ACCOUNT), null);
+        assert.equal(await session.storeSecretsGet(SESSION_KEY), null);
 
         const tokenReqs = upstream.requests.filter(
           (r) => r.url === "/console/auth/device/token",
@@ -167,7 +167,7 @@ test("loginFlow.poll 单轮 pending → approved，commit 才落库", async () =
           { accountId: ACCOUNT },
         );
         assert.equal(key, SESSION_KEY);
-        const saved = await session.storeGet(SESSION_KEY, ACCOUNT);
+        const saved = await session.storeSecretsGet(SESSION_KEY);
         assert.equal(saved.accessToken, "og-at-fake");
         assert.equal(saved.refreshToken, "og-rt-fake");
         assert.equal(saved.orgId, "org-fake");

@@ -58,7 +58,7 @@ test("catalogRefresh: stateless static catalogue repeatable with full fields", a
     assert.deepEqual(second, first, "stateless hook returns the same catalogue across accounts and opts");
     assert.ok(Array.isArray(first));
     assert.equal(first.length, 2);
-    assert.equal(await session.storeGet("models:minimax", "mm-acct"), null, "no catalogue written to store");
+    assert.equal(await session.storeAccountGet("models:minimax", "mm-acct"), null, "no catalogue written to store");
     const m3 = first.find((m) => m.id === "MiniMax-M3");
     assert.ok(m3, "MiniMax-M3 listed");
     assert.equal(m3.displayName, "MiniMax-M3");

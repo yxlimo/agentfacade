@@ -34,7 +34,7 @@ function seedSession(P, overrides = {}) {
   };
 }
 function seedStore(P) {
-  return { [ACCOUNT]: { [`session:provider:${ACCOUNT}`]: seedSession(P) } };
+  return { secrets: { [`session:provider:${ACCOUNT}`]: seedSession(P) } };
 }
 
 function uuidFromDigest(digest) {

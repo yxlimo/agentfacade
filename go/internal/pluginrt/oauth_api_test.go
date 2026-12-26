@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -86,8 +87,8 @@ export const manifest = { id: "primitivesprobe", api: "^1", allowedHosts: ["127.
 export async function run(ctx) {
   const resp = await fetch(ctx.url);
   const fetched = { status: resp.status, body: await resp.text() };
-  await host.store.set("k", { v: 1 });
-  const stored = await host.store.get("k");
+  await host.store.account.set("k", { v: 1 });
+  const stored = await host.store.account.get("k");
   const cfg = host.config.get("CFG_KEY");
   const digest = host.crypto.sha256("abc");
   const now = host.now();
@@ -448,31 +449,128 @@ func TestHostOAuthLeavesTheExistingPrimitivesIntact(t *testing.T) {
 	}
 }
 
-// memProbeStore is an account-scoped in-memory store so the probe plugin's
-// host.store calls behave like production instead of reading back null.
+// memProbeStore is an in-memory StoreIface (plugin_store and secrets
+// kept apart) so probe plugins' host.store calls behave like production
+// instead of reading back null.
 type memProbeStore struct {
-	mu   sync.Mutex
-	data map[string]json.RawMessage
+	mu          sync.Mutex
+	data        map[string]json.RawMessage
+	secrets     map[string]json.RawMessage
+	secretKinds map[string]string
 }
 
-func (s *memProbeStore) Get(_ context.Context, accountID, key string) (json.RawMessage, error) {
+func (s *memProbeStore) ns(pluginID, accountID, key string) string {
+	if accountID == "" {
+		accountID = "0"
+	}
+	return pluginID + "|" + accountID + "|" + key
+}
+
+func (s *memProbeStore) Get(_ context.Context, pluginID, accountID, key string) (json.RawMessage, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	v := s.data[accountID+"|"+key]
+	v := s.data[s.ns(pluginID, accountID, key)]
 	if len(v) == 0 {
 		return nil, nil
 	}
 	return append(json.RawMessage(nil), v...), nil
 }
 
-func (s *memProbeStore) Set(_ context.Context, accountID, key string, v json.RawMessage) error {
+func (s *memProbeStore) Set(_ context.Context, pluginID, accountID, key string, v json.RawMessage, updater func(current json.RawMessage) (json.RawMessage, error)) (json.RawMessage, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.data == nil {
 		s.data = map[string]json.RawMessage{}
 	}
-	s.data[accountID+"|"+key] = append(json.RawMessage(nil), v...)
-	return nil
+	ns := s.ns(pluginID, accountID, key)
+	next := v
+	if updater != nil {
+		cur := s.data[ns]
+		if len(cur) == 0 {
+			cur = json.RawMessage("null")
+		}
+		// The updater re-enters JS on this goroutine and nested store
+		// calls may run before it returns, so the lock must not be held
+		// across the callback or the nested read deadlocks
+		s.mu.Unlock()
+		computed, err := updater(cur)
+		if err != nil {
+			return nil, err
+		}
+		next = computed
+		s.mu.Lock()
+	}
+	defer s.mu.Unlock()
+	if len(next) == 0 {
+		next = json.RawMessage("null")
+	}
+	s.data[ns] = append(json.RawMessage(nil), next...)
+	return append(json.RawMessage(nil), next...), nil
+}
+
+func (s *memProbeStore) List(_ context.Context, pluginID, accountID, prefix string) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	nsPrefix := s.ns(pluginID, accountID, "")
+	out := []string{}
+	for k := range s.data {
+		if strings.HasPrefix(k, nsPrefix) {
+			key := strings.TrimPrefix(k, nsPrefix)
+			if strings.HasPrefix(key, prefix) {
+				out = append(out, key)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+func (s *memProbeStore) Delete(_ context.Context, pluginID, accountID, key string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ns := s.ns(pluginID, accountID, key)
+	if _, ok := s.data[ns]; !ok {
+		return false, nil
+	}
+	delete(s.data, ns)
+	return true, nil
+}
+
+func (s *memProbeStore) SecretGet(_ context.Context, key string) (json.RawMessage, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v := s.secrets[key]
+	if len(v) == 0 {
+		return nil, nil
+	}
+	return append(json.RawMessage(nil), v...), nil
+}
+
+func (s *memProbeStore) SecretSet(_ context.Context, key, kind string, v json.RawMessage) (json.RawMessage, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.secrets == nil {
+		s.secrets = map[string]json.RawMessage{}
+	}
+	if len(v) == 0 || string(v) == "null" {
+		delete(s.secrets, key)
+		return json.RawMessage("null"), nil
+	}
+	s.secrets[key] = append(json.RawMessage(nil), v...)
+	if s.secretKinds == nil {
+		s.secretKinds = map[string]string{}
+	}
+	s.secretKinds[key] = kind
+	return append(json.RawMessage(nil), v...), nil
+}
+
+func (s *memProbeStore) SecretDelete(_ context.Context, key string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.secrets[key]; !ok {
+		return false, nil
+	}
+	delete(s.secrets, key)
+	return true, nil
 }
 
 func urlEncode(s string) string {

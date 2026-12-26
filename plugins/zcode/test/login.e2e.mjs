@@ -150,7 +150,7 @@ test("loginFlow.poll pending → approved，commit 才落库", async () => {
           { accountId: ACCOUNT },
         );
         assert.equal(pending.state, "pending");
-        assert.equal(await session.storeGet(SESSION_KEY, ACCOUNT), null);
+        assert.equal(await session.storeSecretsGet(SESSION_KEY), null);
 
         const approved = await session.callMulti(
           "loginFlow.poll",
@@ -168,7 +168,7 @@ test("loginFlow.poll pending → approved，commit 才落库", async () => {
         assert.equal(s.expiresAtMs, NOW + 7 * 24 * 3600 * 1000);
         assert.equal(typeof s.deviceId, "string");
         assert.ok(s.deviceId.length > 0);
-        assert.equal(await session.storeGet(SESSION_KEY, ACCOUNT), null);
+        assert.equal(await session.storeSecretsGet(SESSION_KEY), null);
 
         const pollReqs = upstream.requests.filter(
           (r) => r.url === "/api/v1/oauth/cli/poll/flow-1",
@@ -191,7 +191,7 @@ test("loginFlow.poll pending → approved，commit 才落库", async () => {
           { accountId: ACCOUNT },
         );
         assert.equal(key, SESSION_KEY);
-        const saved = await session.storeGet(SESSION_KEY, ACCOUNT);
+        const saved = await session.storeSecretsGet(SESSION_KEY);
         assert.equal(saved.token, "zc-token-fake");
         assert.equal(saved.deviceId, s.deviceId);
 

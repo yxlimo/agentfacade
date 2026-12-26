@@ -255,16 +255,27 @@ async function goStatusUrlOf(host) {
 // 会话格（设计 3.6 同形面条：会话格形状照 minimax session:provider:<账号>）
 // ---------------------------------------------------------------------------
 
+// The wrapper chooses the namespace by key shape: session ids are
+// credentials and belong in host.store.secrets, other state in account
+function secretKindOf(key) {
+  if (typeof key !== "string") return "";
+  if (key.startsWith("session:provider:")) return "session";
+  return "";
+}
+
 async function storeGet(host, key) {
-  if (!host?.store?.get) return null;
-  const v = await host.store.get(key);
+  const kind = secretKindOf(key);
+  if (kind ? !host?.store?.secrets?.get : !host?.store?.account?.get) return null;
+  const v = kind ? await host.store.secrets.get(key) : await host.store.account.get(key);
   if (v == null) return null;
   if (typeof v === "string") return parseJson(v);
   return v;
 }
 
 async function storeSet(host, key, value) {
-  await host.store.set(key, value);
+  const kind = secretKindOf(key);
+  if (kind) await host.store.secrets.set(key, value, kind);
+  else await host.store.account.set(key, value);
 }
 
 const hasSession = (raw) =>
@@ -438,7 +449,7 @@ export const loginFlow = {
   },
   async commit(hostArg, ctx, session) {
     const host = resolveHostArg(hostArg);
-    if (!host?.store?.set) throw new Error("宿主未提供 host.store，无法保存会话");
+    if (!host?.store?.secrets?.set) throw new Error("宿主未提供 host.store，无法保存会话");
     const accountId = String(ctx?.accountId ?? ctx?.id ?? "opencode-go");
     await saveSession(host, session, accountId);
     // TS commit 回 providerSecretId(accountId)（无后缀即 session 行键，minimax 同形状）。

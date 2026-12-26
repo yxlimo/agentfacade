@@ -78,7 +78,7 @@ for (const P of PLATFORMS) {
       await withPlugin(
         {
           nowMs: NOW,
-          store: { [ACCOUNT]: { [`session:provider:${ACCOUNT}`]: seedSession(P) } },
+          store: { secrets: { [`session:provider:${ACCOUNT}`]: seedSession(P) } },
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
@@ -192,7 +192,7 @@ for (const P of PLATFORMS) {
       await withPlugin(
         {
           nowMs: NOW,
-          store: { [ACCOUNT]: { [`session:provider:${ACCOUNT}`]: seedSession(P) } },
+          store: { secrets: { [`session:provider:${ACCOUNT}`]: seedSession(P) } },
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
@@ -231,7 +231,7 @@ for (const P of PLATFORMS) {
       await withPlugin(
         {
           nowMs: NOW,
-          store: { [ACCOUNT]: { [`session:provider:${ACCOUNT}`]: seedSession(P) } },
+          store: { secrets: { [`session:provider:${ACCOUNT}`]: seedSession(P) } },
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
@@ -261,7 +261,7 @@ for (const P of PLATFORMS) {
       await withPlugin(
         {
           nowMs: NOW,
-          store: { [ACCOUNT]: { [`session:provider:${ACCOUNT}`]: seedSession(P) } },
+          store: { secrets: { [`session:provider:${ACCOUNT}`]: seedSession(P) } },
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
@@ -289,7 +289,7 @@ for (const P of PLATFORMS) {
       await withPlugin(
         {
           nowMs: NOW,
-          store: { [ACCOUNT]: { [`session:provider:${ACCOUNT}`]: seedSession(P, { enterpriseId: "ent-edu", enterpriseName: "WorkBuddy 教育公益版" }) } },
+          store: { secrets: { [`session:provider:${ACCOUNT}`]: seedSession(P, { enterpriseId: "ent-edu", enterpriseName: "WorkBuddy 教育公益版" }) } },
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
@@ -323,7 +323,7 @@ for (const P of PLATFORMS) {
     });
     try {
       await withPlugin(
-        { nowMs: NOW, store: { [ACCOUNT]: { [`session:provider:${ACCOUNT}`]: seedSession(P) } }, config: platformConfig(P, upstream.url) },
+        { nowMs: NOW, store: { secrets: { [`session:provider:${ACCOUNT}`]: seedSession(P) } }, config: platformConfig(P, upstream.url) },
         async (session) => {
           const probe = await session.call("quotaProbe", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
           assert.equal(probe.state, "no_quota");
@@ -343,7 +343,7 @@ for (const P of PLATFORMS) {
         {
           nowMs: NOW,
           store: {
-            [ACCOUNT]: {
+            secrets: {
               [`session:provider:${ACCOUNT}`]: seedSession(P, { region: other.slot, kind: other.kind, domain: other.domain }),
             },
           },

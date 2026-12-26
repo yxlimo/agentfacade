@@ -20,7 +20,7 @@ function sessionWith(overrides = {}) {
 }
 
 function storeWith(session) {
-  return { [ACCOUNT]: { [SESSION_KEY]: session } };
+  return { secrets: { [SESSION_KEY]: session } };
 }
 
 test("catalogRefresh：无会话时公布默认三条目录（可重复调用、无落盘）", async () => {
@@ -70,7 +70,7 @@ test("catalogRefresh：无会话时公布默认三条目录（可重复调用、
         modalitiesOutput: ["text"],
       },
     ]);
-    assert.equal(await session.storeGet("models:zcode", ACCOUNT), null);
+    assert.equal(await session.storeAccountGet("models:zcode", ACCOUNT), null);
   });
 });
 
@@ -138,7 +138,7 @@ test("catalogRefresh：按账号额度桶 capabilities 过滤且跨账号不串�
 
 test("credential.test / refresh：有效、过期、未登录与无刷新通道", async () => {
   await withPlugin(
-    { store: { [ACCOUNT]: { [SESSION_KEY]: sessionWith() } }, nowMs: NOW },
+    { store: { secrets: { [SESSION_KEY]: sessionWith() } }, nowMs: NOW },
     async (session) => {
       const ok = await session.call(
         "credential.test",
@@ -163,7 +163,7 @@ test("credential.test / refresh：有效、过期、未登录与无刷新通道"
   await withPlugin(
     {
       store: {
-        [ACCOUNT]: {
+        secrets: {
           [SESSION_KEY]: sessionWith({ expiresAtMs: NOW - 1000 }),
         },
       },

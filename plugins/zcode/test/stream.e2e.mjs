@@ -5,7 +5,7 @@ import { startFakeUpstream, withPlugin } from "./harness.mjs";
 const NOW = Date.parse("2026-12-15T12:00:00.000Z");
 const ACCOUNT = "zc-acct";
 const STORE = {
-  [ACCOUNT]: {
+  secrets: {
     [`session:provider:${ACCOUNT}`]: {
       token: "zc-token-fake",
       userId: "user-fake",

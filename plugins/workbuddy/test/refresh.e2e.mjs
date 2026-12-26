@@ -37,7 +37,7 @@ for (const P of PLATFORMS) {
       await withPlugin(
         {
           nowMs: NOW,
-          store: { [ACCOUNT]: { [`session:provider:${ACCOUNT}`]: sessionSeed } },
+          store: { secrets: { [`session:provider:${ACCOUNT}`]: sessionSeed } },
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
@@ -65,7 +65,7 @@ for (const P of PLATFORMS) {
       await withPlugin(
         {
           nowMs: NOW,
-          store: { [ACCOUNT]: { [`session:provider:${ACCOUNT}`]: seedSession(P, NEW_REFRESH_TOKEN) } },
+          store: { secrets: { [`session:provider:${ACCOUNT}`]: seedSession(P, NEW_REFRESH_TOKEN) } },
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
@@ -90,7 +90,7 @@ for (const P of PLATFORMS) {
           assert.equal(header(req, "x-no-authorization"), "true");
           assert.equal(req.body, "{}");
 
-          const stored = await session.storeGet(`session:provider:${ACCOUNT}`, ACCOUNT);
+          const stored = await session.storeSecretsGet(`session:provider:${ACCOUNT}`);
           assert.equal(stored.accessToken, NEW_ACCESS_TOKEN);
           assert.equal(stored.refreshToken, NEW_REFRESH_TOKEN);
           assert.equal(stored.generation, 2);
@@ -116,7 +116,7 @@ for (const P of PLATFORMS) {
       await withPlugin(
         {
           nowMs: NOW,
-          store: { [ACCOUNT]: { [`session:provider:${ACCOUNT}`]: seedSession(P, NEW_REFRESH_TOKEN) } },
+          store: { secrets: { [`session:provider:${ACCOUNT}`]: seedSession(P, NEW_REFRESH_TOKEN) } },
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
@@ -154,7 +154,7 @@ for (const P of PLATFORMS) {
       await withPlugin(
         {
           nowMs: NOW,
-          store: { [ACCOUNT]: { [`session:provider:${ACCOUNT}`]: seedSession(P, NEW_REFRESH_TOKEN) } },
+          store: { secrets: { [`session:provider:${ACCOUNT}`]: seedSession(P, NEW_REFRESH_TOKEN) } },
           config: platformConfig(P, upstream.url),
         },
         async (session) => {

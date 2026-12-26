@@ -321,8 +321,19 @@ function describeThrow(error) {
 // store 原语（TS getSecret/setSecret readSession 的平移）
 // ---------------------------------------------------------------------------
 
+// The wrapper chooses the namespace by key shape: session and
+// provider-key ids are credentials and belong in host.store.secrets
+// (kind session/key/account), other state stays in account
+function secretKindOf(key) {
+  if (typeof key !== "string") return "";
+  if (key.startsWith("session:provider:")) return "session";
+  if (key.startsWith("key:provider:")) return key.endsWith(":key") ? "key" : "account";
+  return "";
+}
+
 async function storeGet(host, key) {
-  const v = await host.store.get(key);
+  const kind = secretKindOf(key);
+  const v = kind ? await host.store.secrets.get(key) : await host.store.account.get(key);
   if (v == null) return null;
   if (typeof v === "string") {
     try {
@@ -335,7 +346,9 @@ async function storeGet(host, key) {
 }
 
 async function storeSet(host, key, value) {
-  await host.store.set(key, value);
+  const kind = secretKindOf(key);
+  if (kind) await host.store.secrets.set(key, value, kind);
+  else await host.store.account.set(key, value);
 }
 
 // TS auth/session.ts loadSession：有 token 才算数。
@@ -357,7 +370,7 @@ async function saveSession(host, session) {
 
 async function clearSession(host, accountId) {
   try {
-    await host.store.set(sessionKey(accountId), null);
+    await host.store.secrets.delete(sessionKey(accountId));
   } catch {
     /* 没什么可清的了 */
   }

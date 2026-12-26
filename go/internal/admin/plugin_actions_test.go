@@ -217,7 +217,7 @@ export const loginFlow = {
   async submit(hostArg, ctx, input) { return { session: {} }; },
   async commit(hostArg, ctx, submitted) {
     const id = "session:provider:" + ctx.accountId;
-    await host.store.set(id, submitted);
+    await host.store.secrets.set(id, submitted, "session");
     return id;
   },
 };

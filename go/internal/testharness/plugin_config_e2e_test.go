@@ -44,7 +44,7 @@ func writeSynthPlugin(t *testing.T, root, id, src string) {
 
 // pluginCfgSeedSession writes a plugin session both to the secrets table (routing
 // availability reads session:provider:<acct>) and to the account-scoped cache
-// slot the plugin host.store reads (host.store.get("session:provider:<acct>")
+// slot the plugin host.store reads (host.store.secrets.get("session:provider:<acct>")
 // maps to cache row "<acct>:session:provider:<acct>").
 func pluginCfgSeedSession(t *testing.T, ctx context.Context, st *store.Store, accountID, sessionJSON string) {
 	t.Helper()
@@ -91,7 +91,7 @@ export async function handle(ctx, call) {
   const base = await host.config.get("SYNTH_API_BASE");
   if (!base) throw new Error("missing SYNTH_API_BASE");
   const accountId = String(ctx?.account?.id ?? "");
-  const session = await host.store.get("session:provider:" + accountId);
+  const session = await host.store.secrets.get("session:provider:" + accountId);
   const token = session?.token ?? session?.accessToken ?? "";
   const res = await fetch(base + "/synth/forward", {
     method: "POST",

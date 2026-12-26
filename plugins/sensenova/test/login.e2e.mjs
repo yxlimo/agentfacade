@@ -107,7 +107,7 @@ test("password login: begin → submit (full 4-step chain) → commit writes ses
         assert.equal(submitted.session.username, USER);
         assert.equal(submitted.session.cookie, "sna_sess=s1");
         // not persisted until commit
-        assert.equal(await session.storeGet("session:provider:sn-acct", "sn-acct"), null);
+        assert.equal(await session.storeSecretsGet("session:provider:sn-acct"), null);
 
         // Step 1: OAuth2 entry query shape
         assert.equal(state.authQuery.client_id, "nova");
@@ -145,13 +145,13 @@ test("password login: begin → submit (full 4-step chain) → commit writes ses
           { accountId: "sn-acct" },
         );
         assert.equal(credentialId, "session:provider:sn-acct");
-        const stored = await session.storeGet("session:provider:sn-acct", "sn-acct");
+        const stored = await session.storeSecretsGet("session:provider:sn-acct");
         assert.equal(stored.accessToken, ACCESS);
         assert.equal(stored.refreshToken, REFRESH);
         assert.equal(stored.username, USER);
         assert.equal(stored.cookie, "sna_sess=s1");
         // credential record: password is never retained by the panel path
-        const cred = await session.storeGet("key:provider:sn-acct:account", "sn-acct");
+        const cred = await session.storeSecretsGet("key:provider:sn-acct:account");
         assert.deepEqual(cred, { user: USER, password: "", apiKey: null });
 
         await assertLogsClean(session, [ACCESS, REFRESH, PASSWORD]);
@@ -207,7 +207,7 @@ test("password login: stored credentials are used when input empty; apiKey prese
         nowMs: NOW,
         callTimeoutMs: 5000,
         store: {
-          "sn-acct": {
+          secrets: {
             "key:provider:sn-acct:account": {
               user: "bob",
               password: "stored-pw-not-real",
@@ -230,7 +230,7 @@ test("password login: stored credentials are used when input empty; apiKey prese
         await session.callMulti("loginFlow.commit", [null, CTX, submitted], {
           accountId: "sn-acct",
         });
-        const cred = await session.storeGet("key:provider:sn-acct:account", "sn-acct");
+        const cred = await session.storeSecretsGet("key:provider:sn-acct:account");
         assert.deepEqual(cred, { user: "bob", password: "", apiKey: "sk-user-key" });
       },
     );
@@ -339,7 +339,7 @@ test("password login failures: missing creds, IAM rejection, missing redirect/co
         );
 
         // nothing was stored along any failed attempt
-        assert.equal(await session.storeGet("session:provider:sn-acct", "sn-acct"), null);
+        assert.equal(await session.storeSecretsGet("session:provider:sn-acct"), null);
       },
     );
   } finally {
@@ -401,7 +401,7 @@ test("importToken: pasted browser cookie goes through OAuth2 authorization to to
         assert.equal(state.authCookie, "sna_sess=s1; oauth2=abc");
         assert.equal(state.tokenBody.code, "SNA-COOKIE-CODE");
         assert.ok(String(state.tokenBody.code_verifier ?? "").length > 0);
-        const stored = await session.storeGet("session:provider:sn-acct", "sn-acct");
+        const stored = await session.storeSecretsGet("session:provider:sn-acct");
         assert.equal(stored.accessToken, ACCESS);
         assert.equal(stored.refreshToken, REFRESH);
         assert.match(stored.cookie, /sna_sess=s1/);

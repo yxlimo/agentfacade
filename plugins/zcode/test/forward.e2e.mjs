@@ -26,7 +26,7 @@ function sessionWith(overrides = {}) {
 }
 
 function storeWith() {
-  return { [ACCOUNT]: { [SESSION_KEY]: sessionWith() } };
+  return { secrets: { [SESSION_KEY]: sessionWith() } };
 }
 
 function handleArgs(call) {

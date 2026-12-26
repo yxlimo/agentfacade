@@ -210,12 +210,12 @@ export const loginFlow = {
   },
   async commit(_hostArg, ctx, session) {
     const key = "session:provider:" + ctx.accountId;
-    await host.store.set(key, session);
+    await host.store.secrets.set(key, session, "session");
     return key;
   },
 };
 export async function mcpAuthHeaders(_hostArg, ctx) {
-  const session = await host.store.get("session:provider:" + ctx.accountId);
+  const session = await host.store.secrets.get("session:provider:" + ctx.accountId);
   if (!session) return { state: "missing", headers: {} };
   return { state: "ready", headers: { Authorization: "Bearer " + session.accessToken } };
 };
@@ -261,7 +261,7 @@ func TestMCPOAuthCallbackDrivesNextPollToApprovedSession(t *testing.T) {
 	if got := status.Msg.GetSession().GetStatus(); got != "pending" {
 		t.Fatalf("status before callback = %q, want pending", got)
 	}
-	if hostStore.get("synth-acct", "session:provider:synth-acct") != nil {
+	if hostStore.secret("session:provider:synth-acct") != nil {
 		t.Fatal("pending poll must not store a session")
 	}
 
@@ -283,7 +283,7 @@ func TestMCPOAuthCallbackDrivesNextPollToApprovedSession(t *testing.T) {
 	if got := status.Msg.GetSession().GetStatus(); got != "approved" {
 		t.Fatalf("status after callback = %q, want approved (msg=%q)", got, status.Msg.GetSession().GetMessage())
 	}
-	stored := hostStore.get("synth-acct", "session:provider:synth-acct")
+	stored := hostStore.secret("session:provider:synth-acct")
 	if stored == nil {
 		t.Fatal("approved login must store the oauth session")
 	}

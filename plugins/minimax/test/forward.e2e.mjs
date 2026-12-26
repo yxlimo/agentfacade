@@ -40,7 +40,7 @@ test("handle: builds the Anthropic target request and returns the upstream Respo
       {
         config: { MINIMAX_API_BASE: upstream.url },
         nowMs: NOW,
-        store: { "mm-acct": { "session:provider:mm-acct": sessionObject() } },
+        store: { secrets: { "session:provider:mm-acct": sessionObject() } },
       },
       async (session) => {
         const { args, opts } = handleCall("mm-acct", {
@@ -89,7 +89,7 @@ test("handle: anthropic dialect passes explicit max_tokens and keeps passthrough
       {
         config: { MINIMAX_API_BASE: upstream.url },
         nowMs: NOW,
-        store: { "mm-acct": { "session:provider:mm-acct": sessionObject() } },
+        store: { secrets: { "session:provider:mm-acct": sessionObject() } },
       },
       async (session) => {
         const { args, opts } = handleCall("mm-acct", {
@@ -133,9 +133,10 @@ test("handle: 401 rejects with relogin hint; 402 rejection passes through untouc
       {
         config: { MINIMAX_API_BASE: upstream.url },
         nowMs: NOW,
-        store: {
-          "mm-acct": { "session:provider:mm-acct": sessionObject() },
-          "mm-bad": { "session:provider:mm-bad": sessionObject({ accessToken: "rejected-token" }) },
+        store: { secrets: {
+          "session:provider:mm-acct": sessionObject(),
+          "session:provider:mm-bad": sessionObject({ accessToken: "rejected-token" }),
+          },
         },
       },
       async (session) => {
@@ -191,7 +192,7 @@ test("handle: streaming request passes the raw SSE byte stream through", async (
       {
         config: { MINIMAX_API_BASE: upstream.url },
         nowMs: NOW,
-        store: { "mm-acct": { "session:provider:mm-acct": sessionObject() } },
+        store: { secrets: { "session:provider:mm-acct": sessionObject() } },
       },
       async (session) => {
         const { args, opts } = handleCall("mm-acct", {

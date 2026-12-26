@@ -677,70 +677,69 @@ func pluginsDirs(dataDir string) []string {
 }
 
 // pluginStoreOf adapts the plugin host.store face to the gateway store
-// (GAP-3): host.store.get(key) reads cache row "<accountID>:<key>" for
-// plugin-private keys (salt, claims, catalog snapshots), while the
-// secret-shaped ids plugins use for credentials (`session:provider:*`,
-// `key:provider:*`) are mirrored into the secrets table the admin panel
-// and routing read. Get prefers the secrets row for those ids and falls
-// back to the legacy cache copy; Set updates both (a JSON null clears
-// the secrets row, matching plugin clearSession); non-secret keys stay
-// cache-only. The row id keeps different accounts' same-named keys
-// apart; Get of a missing row resolves empty (hostapi maps empty to
-// null).
+// (task 02): Get/Set/List/Delete read and write only the plugin_store
+// table scoped by pluginID+accountID, while SecretGet/SecretSet/
+// SecretDelete read and write only the secrets table by key. No key
+// shape is inspected and nothing is mirrored between the two: a plugin
+// that wants a credential in secrets (where the panel and routing read
+// it) writes it through host.store.secrets explicitly, with the kind
+// it passes (default "secret" from the hostapi layer)
 type pluginStore struct{ st *store.Store }
 
 func pluginStoreOf(st *store.Store) pluginrt.StoreIface { return pluginStore{st: st} }
 
-func pluginSecretKindOf(key string) string {
-	switch {
-	case strings.HasPrefix(key, "session:provider:"):
-		return "session"
-	case strings.HasPrefix(key, "key:provider:"):
-		if strings.HasSuffix(key, ":key") {
-			return "key"
-		}
-		return "account"
-	default:
-		return ""
-	}
-}
-
-func (s pluginStore) Get(ctx context.Context, accountID, key string) (json.RawMessage, error) {
-	if pluginSecretKindOf(key) != "" {
-		sec, ok, err := s.st.GetSecret(ctx, key)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			return json.RawMessage(sec.Data), nil
-		}
-	}
-	row, ok, err := s.st.GetCache(ctx, accountScopedKey(accountID, key))
+func (s pluginStore) Get(ctx context.Context, pluginID, accountID, key string) (json.RawMessage, error) {
+	value, ok, err := s.st.GetPluginStore(ctx, pluginID, accountID, key)
 	if err != nil || !ok {
 		return nil, err
 	}
-	return json.RawMessage(row.Data), nil
+	return json.RawMessage(value), nil
 }
 
-func (s pluginStore) Set(ctx context.Context, accountID, key string, v json.RawMessage) error {
-	if kind := pluginSecretKindOf(key); kind != "" {
-		trimmed := strings.TrimSpace(string(v))
-		if trimmed == "" || trimmed == "null" {
-			if _, err := s.st.DeleteSecret(ctx, key); err != nil {
-				return err
-			}
-		} else if err := s.st.SetSecret(ctx, key, kind, trimmed); err != nil {
-			return err
+func (s pluginStore) Set(ctx context.Context, pluginID, accountID, key string, v json.RawMessage, updater func(current json.RawMessage) (json.RawMessage, error)) (json.RawMessage, error) {
+	return s.st.SetPluginStore(ctx, pluginID, accountID, key, v, updater)
+}
+
+func (s pluginStore) List(ctx context.Context, pluginID, accountID, prefix string) ([]string, error) {
+	return s.st.ListPluginStore(ctx, pluginID, accountID, prefix)
+}
+
+func (s pluginStore) Delete(ctx context.Context, pluginID, accountID, key string) (bool, error) {
+	return s.st.DeletePluginStore(ctx, pluginID, accountID, key)
+}
+
+func (s pluginStore) SecretGet(ctx context.Context, key string) (json.RawMessage, error) {
+	sec, ok, err := s.st.GetSecret(ctx, key)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return json.RawMessage(sec.Data), nil
+}
+
+// SecretSet writes the secrets row whole under the caller-supplied
+// kind. A null value clears the row: plugins historically cleared a
+// session by writing null, and the panel must never read a "null"
+// session row as a live credential
+func (s pluginStore) SecretSet(ctx context.Context, key, kind string, v json.RawMessage) (json.RawMessage, error) {
+	trimmed := strings.TrimSpace(string(v))
+	if trimmed == "" || trimmed == "null" {
+		if _, err := s.st.DeleteSecret(ctx, key); err != nil {
+			return nil, err
 		}
+		return json.RawMessage("null"), nil
 	}
-	return s.st.SetCache(ctx, accountScopedKey(accountID, key), string(v))
+	if err := s.st.SetSecret(ctx, key, kind, trimmed); err != nil {
+		return nil, err
+	}
+	return json.RawMessage(trimmed), nil
 }
 
-func accountScopedKey(accountID, key string) string {
-	if accountID == "" {
-		return key
+func (s pluginStore) SecretDelete(ctx context.Context, key string) (bool, error) {
+	n, err := s.st.DeleteSecret(ctx, key)
+	if err != nil {
+		return false, err
 	}
-	return accountID + ":" + key
+	return n > 0, nil
 }
 
 // routingSelectorOf wires the binary's routing selector (GAP-2).

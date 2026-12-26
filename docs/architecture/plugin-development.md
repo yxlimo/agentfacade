@@ -52,7 +52,9 @@ fetch(input, init) -> Promise<Response>   // 标准 Web fetch，受 manifest all
 host.oauth.pkce() / discoverProtectedResource(opts) / discoverAuthorizationServer(opts)
   / registerClient(opts) / authorizationUrl(opts) / exchangeCode(opts) / refresh(opts)
   / deviceAuthorize(opts) / deviceAccessToken(opts) -> Promise<...>
-host.store.get(key) / host.store.set(key, value) -> Promise<json|null|value>
+host.store.account.get(key) / set(key, value | updater) / list(prefix) / delete(key)
+host.store.plugin.get(key) / set(key, value | updater) / list(prefix) / delete(key)
+host.store.secrets.get(key) / set(key, value, kind) / delete(key) -> Promise<json|null|value|keys|bool>
 host.config.get(key) -> json|null
 host.platform() -> {platformId, kind, label, baseUrl, allowedHosts} | null
 host.log.debug/info/warn/error(msg, ...fields)
@@ -69,7 +71,10 @@ host.crypto.randomBytes(n) -> base64url（n 字节）
 - 每次钩子调用都有调用时限（默认 30 秒）；`host.sleep(ms)` 超过剩余时限、负数、
   NaN/Infinity 或参数个数不对都会拒绝。不要伪造 `setTimeout`，轮询逻辑一次调用只等
   一轮并把等待交给宿主继续轮询。
-- `host.store` 的账号作用域由宿主按调用绑定，JS 只传 `key`，不能访问别的账号。
+- `host.store` 分三个命名空间：`account` 按当前 hook 绑定的账号作用域（宿主绑定，JS 只传 `key`，不能访问别的账号），
+  存账号级状态（如盐、领取快照、目录缓存）；`plugin` 按插件作用域存插件级状态（学习集合等）；`secrets` 按 `key`
+  全局存凭据行（`session:provider:*`、`key:provider:*`、cookie 凭据等），`set` 必须带 kind（`session` / `key` / `account` / `secret`），传 `null` 即删除。
+  `account`/`plugin` 的 `set` 可传同步 updater 函数做读-改-写：宿主在同一事务内读现值、调用 updater、写回，updater 抛错或返回 Promise 则拒绝且不落盘。旧的扁平 `host.store.get/set` 已删除。
 - `host.config.get(key)`：只放行 manifest `configFields` 中声明的非 secret 键；secret 字段与未声明键（包括 `configGroups` 前缀命中的键）一律返回 `null`。`manifest.auth` 的密钥值只在宿主侧注入出站请求，插件拿不到原文；响应体、响应头与错误文本中的密钥回显会被脱敏。
 - 生产环境的 `fetch` 只允许 https 且受 manifest `allowedHosts` 约束，支持
   `redirect: "manual"`；测试运行器打开 `AllowInternal` 以访问本地 `127.0.0.1` 假上游。

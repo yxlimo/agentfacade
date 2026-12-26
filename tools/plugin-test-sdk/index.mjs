@@ -65,7 +65,7 @@ export function resolvePluginTestCli() {
  * options:
  *   dir           plugin directory (required, resolved to an absolute path)
  *   config        JSON object injected into host.config.get
- *   store         JSON object { [accountId]: { [key]: value } } preloaded
+ *   store         namespaced preload { account: { [accountId]: { [key]: value } }, plugin: { [key]: value }, secrets: { [key]: value } }
  *   callTimeoutMs per-hook call timeout in milliseconds
  *   nowMs         initial injected clock value (epoch ms)
  */
@@ -354,21 +354,82 @@ export async function startPluginTest(options = {}) {
         const params = { hook, multiArgs: argsArray };
         return request("call", putOpts(params, opts));
       },
-      async storeGet(key, accountId) {
+      async storeAccountGet(key, accountId) {
         if (typeof key !== "string" || key === "") {
-          throw new TypeError("storeGet(key, accountId?): key must be a non-empty string");
+          throw new TypeError("storeAccountGet(key, accountId?): key must be a non-empty string");
         }
-        return request("store.get", { accountId: accountId ?? "", key });
+        return request("store.account.get", { accountId: accountId ?? "", key });
       },
-      async storeSet(key, value, accountId) {
+      async storeAccountSet(key, value, accountId) {
         if (typeof key !== "string" || key === "") {
-          throw new TypeError("storeSet(key, value, accountId?): key must be a non-empty string");
+          throw new TypeError("storeAccountSet(key, value, accountId?): key must be a non-empty string");
         }
-        return request("store.set", {
+        return request("store.account.set", {
           accountId: accountId ?? "",
           key,
           value: value === undefined ? null : value,
         });
+      },
+      async storeAccountList(prefix, accountId) {
+        if (prefix !== undefined && typeof prefix !== "string") {
+          throw new TypeError("storeAccountList(prefix?, accountId?): prefix must be a string");
+        }
+        return request("store.account.list", { accountId: accountId ?? "", prefix: prefix ?? "" });
+      },
+      async storeAccountDelete(key, accountId) {
+        if (typeof key !== "string" || key === "") {
+          throw new TypeError("storeAccountDelete(key, accountId?): key must be a non-empty string");
+        }
+        return request("store.account.delete", { accountId: accountId ?? "", key });
+      },
+      async storePluginGet(key) {
+        if (typeof key !== "string" || key === "") {
+          throw new TypeError("storePluginGet(key): key must be a non-empty string");
+        }
+        return request("store.plugin.get", { key });
+      },
+      async storePluginSet(key, value) {
+        if (typeof key !== "string" || key === "") {
+          throw new TypeError("storePluginSet(key, value): key must be a non-empty string");
+        }
+        return request("store.plugin.set", {
+          key,
+          value: value === undefined ? null : value,
+        });
+      },
+      async storePluginList(prefix) {
+        if (prefix !== undefined && typeof prefix !== "string") {
+          throw new TypeError("storePluginList(prefix?): prefix must be a string");
+        }
+        return request("store.plugin.list", { prefix: prefix ?? "" });
+      },
+      async storePluginDelete(key) {
+        if (typeof key !== "string" || key === "") {
+          throw new TypeError("storePluginDelete(key): key must be a non-empty string");
+        }
+        return request("store.plugin.delete", { key });
+      },
+      async storeSecretsGet(key) {
+        if (typeof key !== "string" || key === "") {
+          throw new TypeError("storeSecretsGet(key): key must be a non-empty string");
+        }
+        return request("store.secrets.get", { key });
+      },
+      async storeSecretsSet(key, value, kind) {
+        if (typeof key !== "string" || key === "") {
+          throw new TypeError("storeSecretsSet(key, value, kind?): key must be a non-empty string");
+        }
+        return request("store.secrets.set", {
+          key,
+          kind: kind ?? "",
+          value: value === undefined ? null : value,
+        });
+      },
+      async storeSecretsDelete(key) {
+        if (typeof key !== "string" || key === "") {
+          throw new TypeError("storeSecretsDelete(key): key must be a non-empty string");
+        }
+        return request("store.secrets.delete", { key });
       },
       async configGet(key) {
         if (typeof key !== "string" || key === "") {

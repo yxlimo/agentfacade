@@ -481,10 +481,28 @@ type inferenceSecretStore struct {
 	st *store.Store
 }
 
-func (s inferenceSecretStore) Get(ctx context.Context, _, key string) (json.RawMessage, error) {
-	if !strings.HasPrefix(key, "session:provider:") && !strings.HasPrefix(key, "key:provider:") {
-		return nil, nil
+// The sim plugin reads its session from host.store.secrets; the
+// plugin_store face is empty and writes are no-ops in this fake
+func (s inferenceSecretStore) Get(context.Context, string, string, string) (json.RawMessage, error) {
+	return nil, nil
+}
+
+func (s inferenceSecretStore) Set(_ context.Context, _, _, _ string, v json.RawMessage, _ func(current json.RawMessage) (json.RawMessage, error)) (json.RawMessage, error) {
+	if len(v) == 0 {
+		return json.RawMessage("null"), nil
 	}
+	return v, nil
+}
+
+func (s inferenceSecretStore) List(context.Context, string, string, string) ([]string, error) {
+	return nil, nil
+}
+
+func (s inferenceSecretStore) Delete(context.Context, string, string, string) (bool, error) {
+	return false, nil
+}
+
+func (s inferenceSecretStore) SecretGet(ctx context.Context, key string) (json.RawMessage, error) {
 	rec, found, err := s.st.GetSecret(ctx, key)
 	if err != nil || !found {
 		return nil, err
@@ -492,7 +510,16 @@ func (s inferenceSecretStore) Get(ctx context.Context, _, key string) (json.RawM
 	return json.RawMessage(rec.Data), nil
 }
 
-func (s inferenceSecretStore) Set(context.Context, string, string, json.RawMessage) error { return nil }
+func (s inferenceSecretStore) SecretSet(_ context.Context, _, _ string, v json.RawMessage) (json.RawMessage, error) {
+	if len(v) == 0 {
+		return json.RawMessage("null"), nil
+	}
+	return v, nil
+}
+
+func (s inferenceSecretStore) SecretDelete(context.Context, string) (bool, error) {
+	return false, nil
+}
 
 func TestTestAccountInferencePluginForwardUsesAccountSession(t *testing.T) {
 	plugDir := t.TempDir()
@@ -502,7 +529,7 @@ func TestTestAccountInferencePluginForwardUsesAccountSession(t *testing.T) {
 };
 export async function handle(ctx, call) {
   const accountId = ctx.account && ctx.account.id;
-  const session = await globalThis.host.store.get("session:provider:" + accountId);
+  const session = await globalThis.host.store.secrets.get("session:provider:" + accountId);
   if (!session || session.accessToken !== "session-token-acct-a") {
     throw new Error("wrong account/session for " + accountId);
   }

@@ -18,7 +18,7 @@ function configFor(upstream) {
 }
 
 function storeWith(cookie) {
-  return { [ACCOUNT]: { [CREDENTIAL_KEY]: { value: cookie } } };
+  return { secrets: { [CREDENTIAL_KEY]: { value: cookie } } };
 }
 
 test("quotaProbe：资源包视图、出站 Cookie/UA 与门户路径", async () => {

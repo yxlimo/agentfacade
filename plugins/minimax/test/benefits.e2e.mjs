@@ -51,7 +51,7 @@ test("benefits: claims today's signin and reports points/streak", async () => {
         // MINIMAX_APP_VERSION / MINIMAX_OS_NAME left unset → code defaults.
         config: { MINIMAX_API_BASE: upstream.url },
         nowMs: NOW,
-        store: { "mm-acct": { "session:provider:mm-acct": sessionObject() } },
+        store: { secrets: { "session:provider:mm-acct": sessionObject() } },
       },
       async (session) => {
         const result = await session.call("benefits", { accountId: "mm-acct" }, {
@@ -105,7 +105,7 @@ test("benefits: already signed in reports no claim request; config overrides app
           MINIMAX_OS_NAME: "FakeOS",
         },
         nowMs: NOW,
-        store: { "mm-acct": { "session:provider:mm-acct": sessionObject() } },
+        store: { secrets: { "session:provider:mm-acct": sessionObject() } },
       },
       async (session) => {
         const result = await session.call("benefits", { accountId: "mm-acct" }, {

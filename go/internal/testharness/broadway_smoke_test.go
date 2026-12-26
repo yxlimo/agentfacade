@@ -289,14 +289,15 @@ func TestSmokeChatEntryForwardsShape(t *testing.T) {
 	}
 }
 
-// quotaProbe 经宿主 host.store 读账号凭据：空 store 时确定性答案是
-// missing，写入账号作用域的凭据缓存行后同一钩子回答 ok——钉住宿主注入
-// host.store（与 binary 的 pluginStoreOf 同键形）与调用期作用域。
+// quotaProbe reads the account credential through host.store.secrets:
+// an empty store deterministically answers missing, seeding the secret
+// row makes the same hook answer ok — pinning host injection and the
+// secrets namespace scope.
 func TestSmokeQuotaProbeViaHostStore(t *testing.T) {
 	const pluginJS = `export const manifest = { id: "quotaprobeplug", api: "^1", label: "Quota Probe Plug" };
 export async function quotaProbe(accountRef) {
   const acct = String(accountRef?.accountId ?? accountRef?.id ?? "");
-  const cred = await host.store.get("cred:provider:" + acct);
+  const cred = await host.store.secrets.get("cred:provider:" + acct);
   if (!cred) return { state: "missing", message: "还没有账号密码", views: [], recoverAt: null };
   return { state: "ok", message: "ok", views: [], recoverAt: null };
 }
@@ -326,7 +327,7 @@ export async function quotaProbe(accountRef) {
 	if state, msg := call(); state != "missing" {
 		t.Fatalf("quotaProbe with empty host store = %q (%q), want missing", state, msg)
 	}
-	if err := st.st.SetCache(context.Background(), "acct-1:cred:provider:acct-1", `{"password":"pw-test-not-real"}`); err != nil {
+	if err := st.st.SetSecret(context.Background(), "cred:provider:acct-1", "secret", `{"password":"pw-test-not-real"}`); err != nil {
 		t.Fatalf("seed credential cache: %v", err)
 	}
 	if state, msg := call(); state != "ok" {
@@ -506,9 +507,10 @@ func TestSmokePolicyExpiryFirstReorders(t *testing.T) {
 
 // ── GAP-1/2/3 目标口径（三条修复后改断言，真二进制面） ──────────────────────
 
-// quotaTestStore 是进程内 host 的 store 面：与 binary 的
-// pluginStoreOf（cmd/server）同键形——cache 行 "<account>:<key>"。
-// 空库即真实形状：无凭据键 → 插件判 missing。
+// quotaTestStore is the in-process host store face backed by the real
+// store: plugin_store rows scoped by plugin+account, secrets rows by
+// key apart. Empty store is the real shape: no credential key means
+// the plugin judges missing.
 type quotaTestStore struct{ st *store.Store }
 
 func quotaTestStoreOf(t *testing.T) *quotaTestStore {
@@ -524,24 +526,54 @@ func quotaTestStoreOf(t *testing.T) *quotaTestStore {
 	return &quotaTestStore{st: st}
 }
 
-func (s *quotaTestStore) Get(ctx context.Context, accountID, key string) (json.RawMessage, error) {
-	id := key
-	if accountID != "" {
-		id = accountID + ":" + key
-	}
-	row, ok, err := s.st.GetCache(ctx, id)
+func (s *quotaTestStore) Get(ctx context.Context, pluginID, accountID, key string) (json.RawMessage, error) {
+	value, ok, err := s.st.GetPluginStore(ctx, pluginID, accountID, key)
 	if err != nil || !ok {
 		return nil, err
 	}
-	return json.RawMessage(row.Data), nil
+	return json.RawMessage(value), nil
 }
 
-func (s *quotaTestStore) Set(ctx context.Context, accountID, key string, v json.RawMessage) error {
-	id := key
-	if accountID != "" {
-		id = accountID + ":" + key
+func (s *quotaTestStore) Set(ctx context.Context, pluginID, accountID, key string, v json.RawMessage, updater func(current json.RawMessage) (json.RawMessage, error)) (json.RawMessage, error) {
+	return s.st.SetPluginStore(ctx, pluginID, accountID, key, v, updater)
+}
+
+func (s *quotaTestStore) List(ctx context.Context, pluginID, accountID, prefix string) ([]string, error) {
+	return s.st.ListPluginStore(ctx, pluginID, accountID, prefix)
+}
+
+func (s *quotaTestStore) Delete(ctx context.Context, pluginID, accountID, key string) (bool, error) {
+	return s.st.DeletePluginStore(ctx, pluginID, accountID, key)
+}
+
+func (s *quotaTestStore) SecretGet(ctx context.Context, key string) (json.RawMessage, error) {
+	sec, ok, err := s.st.GetSecret(ctx, key)
+	if err != nil || !ok {
+		return nil, err
 	}
-	return s.st.SetCache(ctx, id, string(v))
+	return json.RawMessage(sec.Data), nil
+}
+
+func (s *quotaTestStore) SecretSet(ctx context.Context, key, kind string, v json.RawMessage) (json.RawMessage, error) {
+	trimmed := strings.TrimSpace(string(v))
+	if trimmed == "" || trimmed == "null" {
+		if _, err := s.st.DeleteSecret(ctx, key); err != nil {
+			return nil, err
+		}
+		return json.RawMessage("null"), nil
+	}
+	if err := s.st.SetSecret(ctx, key, kind, trimmed); err != nil {
+		return nil, err
+	}
+	return json.RawMessage(trimmed), nil
+}
+
+func (s *quotaTestStore) SecretDelete(ctx context.Context, key string) (bool, error) {
+	n, err := s.st.DeleteSecret(ctx, key)
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
 }
 
 // seedGatewayStore 在 dir 建库并种行后关库（网关自己再开）。

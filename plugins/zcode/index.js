@@ -377,10 +377,20 @@ async function messagesUrlOf(host) {
 // ---------------------------------------------------------------------------
 // 会话与凭据（TS auth.ts 的插件面）
 // ---------------------------------------------------------------------------
+// The wrapper chooses the namespace by key shape: session ids are
+// credentials and belong in host.store.secrets; salt:device and the
+// claim conclusions are account state and stay in account
+function secretKindOf(key) {
+  if (typeof key !== "string") return "";
+  if (key.startsWith("session:provider:")) return "session";
+  return "";
+}
+
 async function storeGet(host, key) {
-  if (!host?.store?.get) return null;
+  const kind = secretKindOf(key);
+  if (kind ? !host?.store?.secrets?.get : !host?.store?.account?.get) return null;
   try {
-    const v = await host.store.get(key);
+    const v = kind ? await host.store.secrets.get(key) : await host.store.account.get(key);
     if (v == null) return null;
     if (typeof v === "string") return parseJson(v);
     return v;
@@ -389,8 +399,14 @@ async function storeGet(host, key) {
   }
 }
 async function storeSet(host, key, value) {
-  if (!host?.store?.set) return;
-  await host.store.set(key, value);
+  const kind = secretKindOf(key);
+  if (kind) {
+    if (!host?.store?.secrets?.set) return;
+    await host.store.secrets.set(key, value, kind);
+  } else {
+    if (!host?.store?.account?.set) return;
+    await host.store.account.set(key, value);
+  }
 }
 // TS loadSession 的有效性：有 token，且 expiresAtMs 为 0（不知道）或未过期。
 async function loadSession(host, accountId) {
@@ -2256,7 +2272,7 @@ export const loginFlow = {
   },
   async commit(hostArg, ctx, session) {
     const host = resolveHostArg(hostArg);
-    if (!host?.store?.set) throw new ZcodeError("宿主未提供 host.store，无法保存会话", "config", 500);
+    if (!host?.store?.secrets?.set) throw new ZcodeError("宿主未提供 host.store，无法保存会话", "config", 500);
     const accountId = String(ctx?.accountId ?? ctx?.id ?? "zcode");
     await storeSet(host, sessionKey(accountId), session);
     return sessionKey(accountId);

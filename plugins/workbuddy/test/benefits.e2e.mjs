@@ -91,7 +91,7 @@ for (const P of PLATFORMS) {
       await withPlugin(
         {
           nowMs: NOW,
-          store: { [ACCOUNT]: { [`session:provider:${ACCOUNT}`]: seedSession(P) } },
+          store: { secrets: { [`session:provider:${ACCOUNT}`]: seedSession(P) } },
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
@@ -145,7 +145,7 @@ for (const P of PLATFORMS) {
         async (session) => {
           const result = await session.call("startup.ensure", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
           assert.equal(result, "logged-in");
-          const stored = await session.storeGet(`session:provider:${ACCOUNT}`, ACCOUNT);
+          const stored = await session.storeSecretsGet(`session:provider:${ACCOUNT}`);
           assert.equal(stored.accessToken, LOGIN_ACCESS_TOKEN);
           assert.equal(stored.refreshToken, P.loginRefreshToken);
           assert.equal(stored.uid, "u-wb-login");
@@ -169,7 +169,7 @@ for (const P of PLATFORMS) {
       await withPlugin(
         {
           nowMs: NOW,
-          store: { [ACCOUNT]: { [`session:provider:${ACCOUNT}`]: seedSession(P) } },
+          store: { secrets: { [`session:provider:${ACCOUNT}`]: seedSession(P) } },
           config: platformConfig(P, upstream.url),
         },
         async (session) => {

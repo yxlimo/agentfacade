@@ -107,7 +107,7 @@ test("device login: begin → poll pending → poll approved → commit writes t
         assert.equal(tokenForm.client_id, "mcode-public");
         assert.ok(tokenForm.code_verifier.length > 0);
         // pending poll must not write the store
-        assert.equal(await session.storeGet("session:provider:mm-acct", "mm-acct"), null);
+        assert.equal(await session.storeSecretsGet("session:provider:mm-acct"), null);
 
         state.mode = "approved";
         const second = await session.callMulti("loginFlow.poll", [null, CTX, ticket], {
@@ -122,7 +122,7 @@ test("device login: begin → poll pending → poll approved → commit writes t
         assert.equal(second.session.region, "cn");
         assert.deepEqual(second.session.scopes, ["agent.default"]);
         // still not stored until commit
-        assert.equal(await session.storeGet("session:provider:mm-acct", "mm-acct"), null);
+        assert.equal(await session.storeSecretsGet("session:provider:mm-acct"), null);
 
         const credentialId = await session.callMulti(
           "loginFlow.commit",
@@ -130,7 +130,7 @@ test("device login: begin → poll pending → poll approved → commit writes t
           { accountId: "mm-acct" },
         );
         assert.equal(credentialId, "session:provider:mm-acct");
-        const stored = await session.storeGet("session:provider:mm-acct", "mm-acct");
+        const stored = await session.storeSecretsGet("session:provider:mm-acct");
         assert.equal(stored.accessToken, "mm-at-not-real");
         assert.equal(stored.refreshToken, "mm-rt-not-real");
 

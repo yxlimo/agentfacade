@@ -34,8 +34,8 @@ export function multi(a, b, c) {
 }
 
 export async function storeRoundTrip(args) {
-  await host.store.set(args.key, args.value);
-  const got = await host.store.get(args.key);
+  await host.store.account.set(args.key, args.value);
+  const got = await host.store.account.get(args.key);
   return { got };
 }
 
@@ -187,9 +187,13 @@ func TestPluginTestCLIProtocol(t *testing.T) {
 
 	input := ndjsonLines(
 		map[string]any{"id": 1, "method": "load", "params": map[string]any{
-			"dir":           pluginDir,
-			"config":        map[string]any{"greeting": map[string]any{"hello": "world"}},
-			"store":         map[string]any{"acctA": map[string]any{"preloaded": map[string]any{"n": 1}}},
+			"dir":    pluginDir,
+			"config": map[string]any{"greeting": map[string]any{"hello": "world"}},
+			"store": map[string]any{
+				"account": map[string]any{"acctA": map[string]any{"preloaded": map[string]any{"n": 1}}},
+				"plugin":  map[string]any{"members": []any{"seed"}},
+				"secrets": map[string]any{"session:provider:acctA": map[string]any{"tok": "seeded"}},
+			},
 			"callTimeoutMs": 5000,
 			"nowMs":         1700000000000,
 		}},
@@ -197,16 +201,16 @@ func TestPluginTestCLIProtocol(t *testing.T) {
 		map[string]any{"id": 3, "method": "call", "params": map[string]any{
 			"hook": "multi", "multiArgs": []any{nil, map[string]any{"a": 1}, "s"}, "accountId": "acctA",
 		}},
-		map[string]any{"id": 4, "method": "store.set", "params": map[string]any{
+		map[string]any{"id": 4, "method": "store.account.set", "params": map[string]any{
 			"accountId": "acctA", "key": "k1", "value": map[string]any{"nested": []any{1, 2}},
 		}},
-		map[string]any{"id": 5, "method": "store.get", "params": map[string]any{"accountId": "acctA", "key": "k1"}},
+		map[string]any{"id": 5, "method": "store.account.get", "params": map[string]any{"accountId": "acctA", "key": "k1"}},
 		map[string]any{"id": 6, "method": "call", "params": map[string]any{
 			"hook": "storeRoundTrip", "args": map[string]any{"key": "k1", "value": map[string]any{"fromPlugin": true}}, "accountId": "acctA",
 		}},
-		map[string]any{"id": 7, "method": "store.get", "params": map[string]any{"accountId": "acctA", "key": "k1"}},
-		map[string]any{"id": 8, "method": "store.get", "params": map[string]any{"accountId": "acctA", "key": "preloaded"}},
-		map[string]any{"id": 9, "method": "store.get", "params": map[string]any{"accountId": "acctA", "key": "missing"}},
+		map[string]any{"id": 7, "method": "store.account.get", "params": map[string]any{"accountId": "acctA", "key": "k1"}},
+		map[string]any{"id": 8, "method": "store.account.get", "params": map[string]any{"accountId": "acctA", "key": "preloaded"}},
+		map[string]any{"id": 9, "method": "store.account.get", "params": map[string]any{"accountId": "acctA", "key": "missing"}},
 		map[string]any{"id": 10, "method": "config.get", "params": map[string]any{"key": "greeting"}},
 		map[string]any{"id": 11, "method": "config.set", "params": map[string]any{"key": "greeting", "value": "hi"}},
 		map[string]any{"id": 12, "method": "call", "params": map[string]any{"hook": "readConfig", "args": map[string]any{"key": "greeting"}}},
@@ -482,4 +486,69 @@ func TestPluginTestCLIRealClockMode(t *testing.T) {
 		t.Fatalf("real clock now = %v, want within [%d,%d]", nowRes["now"], before, after)
 	}
 	_ = mustOK(t, responses, "3")
+}
+
+// TestPluginTestCLIStoreNamespaces pins the task-02 RPC surface: the
+// account/plugin/secrets namespaces are separate, preloads seed all
+// three, and the legacy store.get/store.set methods are gone
+func TestPluginTestCLIStoreNamespaces(t *testing.T) {
+	pluginDir := writeSyntheticPlugin(t, "syncli", synCLISource)
+	tmpRoot := t.TempDir()
+	t.Setenv("TMPDIR", tmpRoot)
+
+	input := ndjsonLines(
+		map[string]any{"id": 1, "method": "load", "params": map[string]any{
+			"dir": pluginDir,
+			"store": map[string]any{
+				"account": map[string]any{"acctA": map[string]any{"k": "acct-val"}},
+				"plugin":  map[string]any{"members": []any{"seed"}},
+				"secrets": map[string]any{"session:provider:acctA": map[string]any{"tok": "seeded"}},
+			},
+		}},
+		map[string]any{"id": 2, "method": "store.plugin.get", "params": map[string]any{"key": "members"}},
+		map[string]any{"id": 3, "method": "store.secrets.get", "params": map[string]any{"key": "session:provider:acctA"}},
+		map[string]any{"id": 4, "method": "store.account.get", "params": map[string]any{"accountId": "acctA", "key": "session:provider:acctA"}},
+		map[string]any{"id": 5, "method": "store.plugin.set", "params": map[string]any{"key": "members", "value": []any{"seed", "x"}}},
+		map[string]any{"id": 6, "method": "store.plugin.list", "params": map[string]any{"prefix": "mem"}},
+		map[string]any{"id": 7, "method": "store.secrets.set", "params": map[string]any{"key": "session:provider:acctB", "value": map[string]any{"tok": "b"}, "kind": "session"}},
+		map[string]any{"id": 8, "method": "store.plugin.get", "params": map[string]any{"key": "session:provider:acctB"}},
+		map[string]any{"id": 9, "method": "store.secrets.delete", "params": map[string]any{"key": "session:provider:acctA"}},
+		map[string]any{"id": 10, "method": "store.get", "params": map[string]any{"key": "k"}},
+		map[string]any{"id": 11, "method": "store.set", "params": map[string]any{"key": "k", "value": 1}},
+		map[string]any{"id": 12, "method": "shutdown"},
+	)
+	responses, _ := runSession(t, input)
+	_ = mustOK(t, responses, "1")
+
+	members := decodeAny(t, mustOK(t, responses, "2"), "store.plugin.get preload")
+	if arr, _ := members.([]any); len(arr) != 1 || arr[0] != "seed" {
+		t.Fatalf("plugin preload = %v, want [seed]", members)
+	}
+	secret := decodeMap(t, mustOK(t, responses, "3"), "store.secrets.get preload")
+	if secret["tok"] != "seeded" {
+		t.Fatalf("secrets preload = %v, want tok=seeded", secret)
+	}
+	if v := decodeAny(t, mustOK(t, responses, "4"), "account view of secret key"); v != nil {
+		t.Fatalf("account namespace saw secrets row: %v, want null", v)
+	}
+	_ = mustOK(t, responses, "5")
+	listRaw := mustOK(t, responses, "6")
+	var keys []string
+	if err := json.Unmarshal(listRaw, &keys); err != nil || len(keys) != 1 || keys[0] != "members" {
+		t.Fatalf("store.plugin.list = %s err=%v, want [members]", listRaw, err)
+	}
+	_ = mustOK(t, responses, "7")
+	if v := decodeAny(t, mustOK(t, responses, "8"), "plugin view of secret key"); v != nil {
+		t.Fatalf("plugin namespace saw secrets row: %v, want null", v)
+	}
+	if v := decodeAny(t, mustOK(t, responses, "9"), "store.secrets.delete"); v != true {
+		t.Fatalf("secrets delete = %v, want true", v)
+	}
+	for _, id := range []string{"10", "11"} {
+		resp := responses[id]
+		if resp.OK || resp.Error == nil || resp.Error.Code != "method_not_found" {
+			t.Fatalf("legacy store method id=%s response = %+v, want method_not_found", id, resp)
+		}
+	}
+	_ = mustOK(t, responses, "12")
 }

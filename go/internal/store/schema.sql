@@ -18,10 +18,20 @@ CREATE TABLE IF NOT EXISTS locks (
   at     INTEGER NOT NULL
 );
 -- 来源：schema.ts:26-32
-CREATE TABLE IF NOT EXISTS cache (
+CREATE TABLE IF NOT EXISTS cache_entry (
   id   TEXT PRIMARY KEY,
   data TEXT NOT NULL,
   at   INTEGER NOT NULL
+);
+-- plugin_store（任务 02）：插件经 host.store.account/plugin 读写的一行一键，
+-- plugin_id+account_id+key 唯一定位（account_id 空落 '0' 即插件级）
+CREATE TABLE IF NOT EXISTS plugin_store (
+  plugin_id  TEXT NOT NULL,
+  account_id TEXT NOT NULL DEFAULT '0',
+  key        TEXT NOT NULL,
+  value      TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (plugin_id, account_id, key)
 );
 -- 来源：schema.ts:33-39
 CREATE TABLE IF NOT EXISTS config (

@@ -31,7 +31,7 @@ var schemaSQL string
 // TS's schemaVersion/setSchemaVersion idiom (migrate-platforms.ts): the
 // version only ever moves up, and a second Migrate is a no-op for tables
 // (IF NOT EXISTS) and never rewrites an already-set version downwards.
-const SchemaVersion = 4
+const SchemaVersion = 5
 
 // Store wraps the single SQLite connection.
 type Store struct {
@@ -73,6 +73,12 @@ func Open(dataDir string) (*Store, error) {
 // Migrate creates every table/index idempotently and records the schema
 // version row (PRAGMA user_version) if it is behind.
 func (s *Store) Migrate(ctx context.Context) error {
+	// The cache -> cache_entry rename must land before schemaSQL runs:
+	// schemaSQL would otherwise create an empty cache_entry that then
+	// blocks the rename of the old cache table holding quota rows
+	if err := s.migrateCacheRename(ctx); err != nil {
+		return fmt.Errorf("store: migrate cache_entry rename: %w", err)
+	}
 	if _, err := s.db.ExecContext(ctx, schemaSQL); err != nil {
 		return fmt.Errorf("store: migrate schema: %w", err)
 	}
@@ -123,6 +129,41 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := s.db.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", SchemaVersion)); err != nil {
 			return fmt.Errorf("store: write schema version: %w", err)
 		}
+	}
+	return nil
+}
+
+// tableExists reports whether a table is present in sqlite_master
+func (s *Store) tableExists(ctx context.Context, name string) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name = ?", name).Scan(&n)
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
+// migrateCacheRename renames the legacy cache table to cache_entry exactly
+// once: an old database has cache and no cache_entry, a migrated (or new)
+// database already has cache_entry, so a second Migrate is a no-op. The
+// plugin_store table itself is created by schemaSQL (IF NOT EXISTS)
+func (s *Store) migrateCacheRename(ctx context.Context) error {
+	hasCache, err := s.tableExists(ctx, "cache")
+	if err != nil {
+		return fmt.Errorf("store: check cache table: %w", err)
+	}
+	if !hasCache {
+		return nil
+	}
+	hasEntry, err := s.tableExists(ctx, "cache_entry")
+	if err != nil {
+		return fmt.Errorf("store: check cache_entry table: %w", err)
+	}
+	if hasEntry {
+		return nil
+	}
+	if _, err := s.db.ExecContext(ctx, "ALTER TABLE cache RENAME TO cache_entry"); err != nil {
+		return fmt.Errorf("store: rename cache to cache_entry: %w", err)
 	}
 	return nil
 }
@@ -3123,7 +3164,7 @@ type CacheRow struct {
 func (s *Store) GetCache(ctx context.Context, id string) (CacheRow, bool, error) {
 	var r CacheRow
 	var at int64
-	err := s.db.QueryRowContext(ctx, "SELECT id, data, at FROM cache WHERE id = ?", id).Scan(&r.ID, &r.Data, &at)
+	err := s.db.QueryRowContext(ctx, "SELECT id, data, at FROM cache_entry WHERE id = ?", id).Scan(&r.ID, &r.Data, &at)
 	if err == sql.ErrNoRows {
 		return CacheRow{}, false, nil
 	}
@@ -3138,7 +3179,7 @@ func (s *Store) GetCache(ctx context.Context, id string) (CacheRow, bool, error)
 // (TS listCached prefix scan).
 func (s *Store) ListCacheByPrefix(ctx context.Context, prefix string) ([]CacheRow, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, data, at FROM cache
+		SELECT id, data, at FROM cache_entry
 		WHERE substr(id, 1, ?) = ? ORDER BY id`, len(prefix), prefix)
 	if err != nil {
 		return nil, fmt.Errorf("store: list cache %q: %w", prefix, err)
@@ -3163,7 +3204,7 @@ func (s *Store) ListCacheByPrefix(ctx context.Context, prefix string) ([]CacheRo
 // SetCache writes one cache row whole (TS setCached).
 func (s *Store) SetCache(ctx context.Context, id, data string) error {
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO cache (id, data, at) VALUES (?, ?, ?)
+		INSERT INTO cache_entry (id, data, at) VALUES (?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET data = excluded.data, at = excluded.at`,
 		id, data, time.Now().UTC().UnixMilli())
 	if err != nil {
@@ -3174,7 +3215,7 @@ func (s *Store) SetCache(ctx context.Context, id, data string) error {
 
 // DeleteCache removes one cache row (TS deleteCached).
 func (s *Store) DeleteCache(ctx context.Context, id string) (int, error) {
-	res, err := s.db.ExecContext(ctx, "DELETE FROM cache WHERE id = ?", id)
+	res, err := s.db.ExecContext(ctx, "DELETE FROM cache_entry WHERE id = ?", id)
 	if err != nil {
 		return 0, fmt.Errorf("store: delete cache %q: %w", id, err)
 	}
@@ -3183,6 +3224,144 @@ func (s *Store) DeleteCache(ctx context.Context, id string) (int, error) {
 		return 0, fmt.Errorf("store: delete cache %q: %w", id, err)
 	}
 	return int(n), nil
+}
+
+// ── plugin_store（任务 02：插件经 host.store.account/plugin 读写） ──
+
+// pluginStoreAccount normalizes an empty account id to the plugin-level
+// sentinel '0' so plugin-scoped rows share one account slot
+func pluginStoreAccount(accountID string) string {
+	if accountID == "" {
+		return "0"
+	}
+	return accountID
+}
+
+// GetPluginStore reads one plugin_store value; found=false when absent
+// (a missing key is not an error, matching cache reads)
+func (s *Store) GetPluginStore(ctx context.Context, pluginID, accountID, key string) (string, bool, error) {
+	var value string
+	err := s.db.QueryRowContext(ctx,
+		"SELECT value FROM plugin_store WHERE plugin_id = ? AND account_id = ? AND key = ?",
+		pluginID, pluginStoreAccount(accountID), key).Scan(&value)
+	if err == sql.ErrNoRows {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("store: get plugin store %q/%q/%q: %w", pluginID, accountID, key, err)
+	}
+	return value, true, nil
+}
+
+// SetPluginStore writes one plugin_store value in a single write
+// transaction. With updater == nil it stores v whole. With an updater it
+// reads the current value inside the same BEGIN IMMEDIATE transaction
+// (missing reads as JSON null), lets the updater compute the next value,
+// and writes that back; any failure rolls the transaction back so a
+// failed read-modify-write never partially lands. No lock or version
+// column is added: the single-writer file plus IMMEDIATE serializes
+// concurrent updaters, so two updaters on one collection key both land
+func (s *Store) SetPluginStore(ctx context.Context, pluginID, accountID, key string, v json.RawMessage, updater func(current json.RawMessage) (json.RawMessage, error)) (json.RawMessage, error) {
+	accountID = pluginStoreAccount(accountID)
+	// A dedicated pooled connection owned for the whole write: BEGIN
+	// IMMEDIATE takes the reserved write lock before the read, so a
+	// concurrent updater cannot slip between this read and write (a
+	// deferred BeginTx would only upgrade on the write itself), and the
+	// one reserved connection keeps every statement on that transaction
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("store: set plugin store %q/%q/%q: conn: %w", pluginID, accountID, key, err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		return nil, fmt.Errorf("store: set plugin store %q/%q/%q: begin immediate: %w", pluginID, accountID, key, err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			// Best-effort rollback on a background context: the call ctx
+			// may already be canceled, which is exactly when rollback
+			// still has to land
+			_, _ = conn.ExecContext(context.Background(), "ROLLBACK")
+		}
+	}()
+	next := v
+	if updater != nil {
+		var current string
+		err := conn.QueryRowContext(ctx,
+			"SELECT value FROM plugin_store WHERE plugin_id = ? AND account_id = ? AND key = ?",
+			pluginID, accountID, key).Scan(&current)
+		var curRaw json.RawMessage
+		switch {
+		case err == sql.ErrNoRows:
+			curRaw = json.RawMessage("null")
+		case err != nil:
+			return nil, fmt.Errorf("store: set plugin store %q/%q/%q: read current: %w", pluginID, accountID, key, err)
+		default:
+			curRaw = json.RawMessage(current)
+		}
+		computed, uerr := updater(curRaw)
+		if uerr != nil {
+			return nil, fmt.Errorf("store: set plugin store %q/%q/%q: updater: %w", pluginID, accountID, key, uerr)
+		}
+		next = computed
+	}
+	if len(next) == 0 {
+		next = json.RawMessage("null")
+	}
+	if _, err := conn.ExecContext(ctx, `
+		INSERT INTO plugin_store (plugin_id, account_id, key, value, updated_at) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(plugin_id, account_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+		pluginID, accountID, key, string(next), time.Now().UTC().UnixMilli()); err != nil {
+		return nil, fmt.Errorf("store: set plugin store %q/%q/%q: %w", pluginID, accountID, key, err)
+	}
+	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
+		return nil, fmt.Errorf("store: set plugin store %q/%q/%q: commit: %w", pluginID, accountID, key, err)
+	}
+	committed = true
+	return next, nil
+}
+
+// ListPluginStore returns the keys under plugin_id+account_id starting
+// with prefix, ascending; the prefix match is a substr comparison scoped
+// to the one plugin and account, never LIKE
+func (s *Store) ListPluginStore(ctx context.Context, pluginID, accountID, prefix string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT key FROM plugin_store
+		WHERE plugin_id = ? AND account_id = ? AND substr(key, 1, ?) = ?
+		ORDER BY key ASC`, pluginID, pluginStoreAccount(accountID), len(prefix), prefix)
+	if err != nil {
+		return nil, fmt.Errorf("store: list plugin store %q/%q/%q: %w", pluginID, accountID, prefix, err)
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, fmt.Errorf("store: scan plugin store: %w", err)
+		}
+		out = append(out, key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: list plugin store %q/%q/%q: %w", pluginID, accountID, prefix, err)
+	}
+	return out, nil
+}
+
+// DeletePluginStore removes one plugin_store row; the bool reports
+// whether a row was actually removed (RowsAffected)
+func (s *Store) DeletePluginStore(ctx context.Context, pluginID, accountID, key string) (bool, error) {
+	res, err := s.db.ExecContext(ctx,
+		"DELETE FROM plugin_store WHERE plugin_id = ? AND account_id = ? AND key = ?",
+		pluginID, pluginStoreAccount(accountID), key)
+	if err != nil {
+		return false, fmt.Errorf("store: delete plugin store %q/%q/%q: %w", pluginID, accountID, key, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("store: delete plugin store %q/%q/%q: %w", pluginID, accountID, key, err)
+	}
+	return n > 0, nil
 }
 
 func parseEffortOptionsCol(v sql.NullString) []string {

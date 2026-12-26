@@ -11,7 +11,7 @@ const SK = "c2VjcmV0LWV4YW1wbGU=";
 
 function storeWithSecrets(ak = AK, sk = SK) {
   return {
-    [ACCOUNT]: {
+    secrets: {
       [`key:provider:${ACCOUNT}:access_key`]: { value: ak },
       [`key:provider:${ACCOUNT}:secret_key`]: { value: sk },
     },

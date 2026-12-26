@@ -168,7 +168,8 @@ async function cfgString(host, key, dflt) {
 
 async function storeGetJson(host, key) {
   try {
-    const v = await host?.store?.get?.(key);
+    // Both keys this reads are provider credentials in host.store.secrets
+    const v = await host?.store?.secrets?.get?.(key);
     if (v == null) return null;
     if (typeof v === "string") {
       const parsed = parseJson(v);

@@ -168,14 +168,14 @@ test("submit: full SSO chain → RSA secret → authCode → exchange → sessio
         assert.deepEqual(jsonBody(state.exchangeReq), { code: "sso-auth-code-1" });
 
         // Store: session and credentials landed under the account.
-        const storedSession = await session.storeGet(SESSION_KEY, ACCOUNT);
+        const storedSession = await session.storeSecretsGet(SESSION_KEY);
         assert.deepEqual(storedSession, {
           token: TOKEN,
           ssoUid: "sso-uid-from-token",
           obtainedAtMs: NOW,
           username: USER,
         });
-        const storedCreds = await session.storeGet(CREDENTIAL_KEY, ACCOUNT);
+        const storedCreds = await session.storeSecretsGet(CREDENTIAL_KEY);
         assert.deepEqual(storedCreds, {
           user: USER,
           password: PASSWORD,
@@ -242,7 +242,7 @@ test("submit: stored credentials are used when input is empty; stored discoveryK
         nowMs: NOW,
         callTimeoutMs: 5000,
         store: {
-          [ACCOUNT]: {
+          secrets: {
             [CREDENTIAL_KEY]: {
               user: USER,
               password: PASSWORD,
@@ -263,7 +263,7 @@ test("submit: stored credentials are used when input is empty; stored discoveryK
           decryptSecret(jsonBody(state.loginReq).password),
           `${USER}||${PASSWORD}${Math.floor(NOW / 1000)}`,
         );
-        const storedCreds = await session.storeGet(CREDENTIAL_KEY, ACCOUNT);
+        const storedCreds = await session.storeSecretsGet(CREDENTIAL_KEY);
         assert.deepEqual(storedCreds, {
           user: USER,
           password: PASSWORD,
@@ -364,7 +364,7 @@ test("submit failures: missing credentials, rejected login, captcha, missing coo
             tc.name,
           );
           // A failed submit must not write a session.
-          assert.equal(await session.storeGet(SESSION_KEY, ACCOUNT), null);
+          assert.equal(await session.storeSecretsGet(SESSION_KEY), null);
           await assertLogsClean(session, [TOKEN, PASSWORD, SSO_COOKIE]);
         },
       );
@@ -387,7 +387,7 @@ test("importToken: saves the pasted token without network; preserves existing se
       credentialId: SESSION_KEY,
       accountId: ACCOUNT,
     });
-    assert.deepEqual(await session.storeGet(SESSION_KEY, ACCOUNT), {
+    assert.deepEqual(await session.storeSecretsGet(SESSION_KEY), {
       token: TOKEN,
       ssoUid: "sso-uid-from-token",
       obtainedAtMs: NOW,
@@ -402,7 +402,7 @@ test("importToken: saves the pasted token without network; preserves existing se
     {
       nowMs: NOW,
       store: {
-        [ACCOUNT]: {
+        secrets: {
           [SESSION_KEY]: {
             token: "old-token",
             ssoUid: "old-uid",
@@ -424,7 +424,7 @@ test("importToken: saves the pasted token without network; preserves existing se
         { accountId: ACCOUNT },
       );
       assert.equal(imported.message, "凭据已导入，推理用的 key 已就绪。");
-      assert.deepEqual(await session.storeGet(SESSION_KEY, ACCOUNT), {
+      assert.deepEqual(await session.storeSecretsGet(SESSION_KEY), {
         token: TOKEN,
         ssoUid: "old-uid",
         obtainedAtMs: 111,
@@ -453,7 +453,7 @@ test("exchangeCode: code → Discovery token → session stored; key-ready messa
           accountId: ACCOUNT,
         });
         assert.deepEqual(jsonBody(state.exchangeReq), { code: "sso-auth-code-1" });
-        assert.deepEqual(await session.storeGet(SESSION_KEY, ACCOUNT), {
+        assert.deepEqual(await session.storeSecretsGet(SESSION_KEY), {
           token: TOKEN,
           ssoUid: "sso-uid-from-token",
           obtainedAtMs: NOW,
@@ -476,7 +476,7 @@ test("exchangeCode: code → Discovery token → session stored; key-ready messa
         nowMs: NOW,
         callTimeoutMs: 5000,
         store: {
-          [ACCOUNT]: {
+          secrets: {
             [CREDENTIAL_KEY]: {
               user: USER,
               password: PASSWORD,
@@ -514,7 +514,7 @@ test("exchangeCode: code → Discovery token → session stored; key-ready messa
             }),
           /Discovery 子站换 token 失败/,
         );
-        assert.equal(await session.storeGet(SESSION_KEY, ACCOUNT), null);
+        assert.equal(await session.storeSecretsGet(SESSION_KEY), null);
       },
     );
   } finally {

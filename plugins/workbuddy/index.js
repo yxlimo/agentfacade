@@ -778,17 +778,29 @@ function logError(host, msg) {
 // ---------------------------------------------------------------------------
 // 会话与凭据（TS auth/session.ts + auth/refresh.ts 的插件面）
 // ---------------------------------------------------------------------------
+// The wrapper chooses the namespace by key shape: session and
+// provider-key ids are credentials and belong in host.store.secrets
+// (kind session/key/account), salt and other state stays in account
+function secretKindOf(key) {
+  if (typeof key !== "string") return "";
+  if (key.startsWith("session:provider:")) return "session";
+  if (key.startsWith("key:provider:")) return key.endsWith(":key") ? "key" : "account";
+  return "";
+}
+
 async function storeGet(host, key) {
-  if (!host?.store?.get) return null;
-  const v = await host.store.get(key);
+  const kind = secretKindOf(key);
+  if (kind ? !host?.store?.secrets?.get : !host?.store?.account?.get) return null;
+  const v = kind ? await host.store.secrets.get(key) : await host.store.account.get(key);
   if (v == null) return null;
   if (typeof v === "string") return parseJson(v);
   return v;
 }
 async function storeSet(host, key, value) {
-  await host.store.set(key, value);
+  const kind = secretKindOf(key);
+  if (kind) await host.store.secrets.set(key, value, kind);
+  else await host.store.account.set(key, value);
 }
-// TS account/session.ts stampOf/newer（写会话的戳守卫，见偏离条 4）。
 function stampOf(session) {
   if (!session || typeof session !== "object") return [0, 0];
   const login = Number(session.loginAtMs ?? session.obtainedAtMs ?? 0);
@@ -2384,7 +2396,7 @@ export const loginFlow = {
   },
   async commit(hostArg, ctx, session) {
     const host = resolveHostArg(hostArg);
-    if (!host?.store?.set) throw new WbError("宿主未提供 host.store，无法保存会话", "config", 500);
+    if (!host?.store?.secrets?.set) throw new WbError("宿主未提供 host.store，无法保存会话", "config", 500);
     const accountId = accountIdOf(ctx);
     await saveSession(host, session, accountId, { force: true });
     return sessionKey(accountId);

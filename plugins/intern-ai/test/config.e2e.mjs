@@ -170,7 +170,7 @@ test("INTERN_AI_DISCOVERY_BASE: trailing-slash override routes exchange and quot
         },
         nowMs: NOW,
         callTimeoutMs: 5000,
-        store: { [ACCOUNT]: { [`session:provider:${ACCOUNT}`]: sessionRecord } },
+        store: { secrets: { [`session:provider:${ACCOUNT}`]: sessionRecord } },
       },
       async (session) => {
         // exchangeCode → Discovery token exchange on fake A.

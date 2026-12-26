@@ -61,7 +61,7 @@ for (const P of PLATFORMS) {
       await withPlugin(
         {
           nowMs: NOW,
-          store: { [ACCOUNT]: { [`session:provider:${ACCOUNT}`]: seedSession(P) } },
+          store: { secrets: { [`session:provider:${ACCOUNT}`]: seedSession(P) } },
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
@@ -137,8 +137,8 @@ for (const P of PLATFORMS) {
           );
           assert.deepEqual(second, first);
           assert.equal(upstream.requests.length, 2);
-          assert.equal(await session.storeGet("workbuddy:catalog:cn", ACCOUNT), null);
-          assert.equal(await session.storeGet("workbuddy:catalog:global", ACCOUNT), null);
+          assert.equal(await session.storeAccountGet("workbuddy:catalog:cn", ACCOUNT), null);
+          assert.equal(await session.storeAccountGet("workbuddy:catalog:global", ACCOUNT), null);
         },
       );
     } finally {
@@ -171,9 +171,13 @@ for (const P of PLATFORMS) {
         {
           nowMs: NOW,
           store: {
-            [ACCOUNT]: {
+            secrets: {
               [`session:provider:${ACCOUNT}`]: seedSession(P),
-              [P.slot === "cn" ? "workbuddy:catalog:cn" : "workbuddy:catalog:global"]: { models: storedModels, at: NOW },
+            },
+            account: {
+              [ACCOUNT]: {
+                [P.slot === "cn" ? "workbuddy:catalog:cn" : "workbuddy:catalog:global"]: { models: storedModels, at: NOW },
+              },
             },
           },
           config: platformConfig(P, upstream.url),
@@ -228,7 +232,7 @@ for (const P of PLATFORMS) {
     });
     try {
       await withPlugin(
-        { nowMs: NOW, store: { [ACCOUNT]: { [`session:provider:${ACCOUNT}`]: seedSession(P) } }, config: platformConfig(P, upstream.url) },
+        { nowMs: NOW, store: { secrets: { [`session:provider:${ACCOUNT}`]: seedSession(P) } }, config: platformConfig(P, upstream.url) },
         async (session) => {
           const published = await session.call("catalogRefresh", platformCtx(P, ACCOUNT), { accountId: ACCOUNT });
           const byId = new Map(published.map((m) => [m.id, m]));
@@ -265,7 +269,7 @@ for (const P of PLATFORMS) {
       await withPlugin(
         {
           nowMs: NOW,
-          store: { [ACCOUNT]: { [`session:provider:${ACCOUNT}`]: seedSession(P, { enterpriseId: "ent-edu", enterpriseName: "WorkBuddy 教育公益版" }) } },
+          store: { secrets: { [`session:provider:${ACCOUNT}`]: seedSession(P, { enterpriseId: "ent-edu", enterpriseName: "WorkBuddy 教育公益版" }) } },
           config: platformConfig(P, upstream.url),
         },
         async (session) => {
@@ -311,7 +315,7 @@ for (const P of PLATFORMS) {
       await withPlugin(
         {
           nowMs: NOW,
-          store: { [ACCOUNT]: { [`session:provider:${ACCOUNT}`]: seedSession(P) } },
+          store: { secrets: { [`session:provider:${ACCOUNT}`]: seedSession(P) } },
           config: platformConfig(P, upstream.url),
         },
         async (session) => {

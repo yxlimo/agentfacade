@@ -30,7 +30,7 @@ function sessionWith(overrides = {}) {
 }
 
 function storeWith(session = sessionWith()) {
-  return { [ACCOUNT]: { [SESSION_KEY]: session } };
+  return { secrets: { [SESSION_KEY]: session } };
 }
 
 function claimOkBody(planId = "plan-123") {
@@ -85,7 +85,7 @@ test("jobs.run：投放 → 领取 → 落快照，二次运行按 claimedKeys �
         );
         assert.equal(ret, null);
 
-        const snapshot = await session.storeGet(CLAIM_KEY, ACCOUNT);
+        const snapshot = await session.storeAccountGet(CLAIM_KEY, ACCOUNT);
         assert.equal(snapshot.state, "claimed");
         assert.equal(snapshot.at, NOW);
         assert.equal(snapshot.planId, "plan-123");
@@ -150,7 +150,7 @@ test("jobs.run：投放 → 领取 → 落快照，二次运行按 claimedKeys �
           r.url.startsWith(TOUCH_PATH),
         );
         assert.equal(touches.length, 2);
-        const snap2 = await session.storeGet(CLAIM_KEY, ACCOUNT);
+        const snap2 = await session.storeAccountGet(CLAIM_KEY, ACCOUNT);
         assert.equal(snap2.state, "claimed");
         const logs2 = JSON.stringify(await session.logs());
         assert.ok(logs2.includes("这个投放已经领过（网关记得），不再重复领取"));
@@ -220,7 +220,7 @@ test("jobs.run：多个投放取 priority 最高的那个", async () => {
         );
         const claim = upstream.requests.find((r) => r.url === CLAIM_PATH);
         assert.deepEqual(JSON.parse(claim.body), { plan_id: "plan-high" });
-        const snap = await session.storeGet(CLAIM_KEY, ACCOUNT);
+        const snap = await session.storeAccountGet(CLAIM_KEY, ACCOUNT);
         assert.equal(snap.planId, "plan-high");
         assert.equal(snap.campaignId, "camp-high");
         assert.equal(snap.planName, "套餐-plan-high");
@@ -251,7 +251,7 @@ test("jobs.run：ZCODE_AUTO_CLAIM=false 不发请求；无会话 / 缺设备标�
         );
         assert.equal(ret, null);
         assert.equal(upstream.requests.length, 0);
-        assert.equal(await session.storeGet(CLAIM_KEY, ACCOUNT), null);
+        assert.equal(await session.storeAccountGet(CLAIM_KEY, ACCOUNT), null);
       },
     );
   } finally {
@@ -276,7 +276,7 @@ test("jobs.run：ZCODE_AUTO_CLAIM=false 不发请求；无会话 / 缺设备标�
         );
         assert.equal(ret, null);
         assert.equal(upstream2.requests.length, 0);
-        assert.equal(await session.storeGet(CLAIM_KEY, ACCOUNT), null);
+        assert.equal(await session.storeAccountGet(CLAIM_KEY, ACCOUNT), null);
         const logs = JSON.stringify(await session.logs());
         assert.ok(logs.includes("state=missing"));
         assert.ok(logs.includes("本地没有会话"));
@@ -306,7 +306,7 @@ test("jobs.run：ZCODE_AUTO_CLAIM=false 不发请求；无会话 / 缺设备标�
           { accountId: ACCOUNT },
         );
         assert.equal(upstream3.requests.length, 0);
-        const snap = await session.storeGet(CLAIM_KEY, ACCOUNT);
+        const snap = await session.storeAccountGet(CLAIM_KEY, ACCOUNT);
         assert.equal(snap.state, "missing_device");
         const logs = JSON.stringify(await session.logs());
         assert.ok(logs.includes("state=missing_device"));
@@ -424,9 +424,13 @@ test("actions.claimStatus：无会话、投放+验证码配置、已领标记、
     touchReply = { status: 200, body: fixtureJson("touch-deliveries.json") };
     // 已领过的投放带 claimed 标记，整体不可领。
     const claimedStore = {
-      [ACCOUNT]: {
+      secrets: {
         [SESSION_KEY]: sessionWith(),
-        [CLAIM_OK_KEY]: ["camp-1|plan-123"],
+      },
+      account: {
+        [ACCOUNT]: {
+          [CLAIM_OK_KEY]: ["camp-1|plan-123"],
+        },
       },
     };
     await withPlugin(
@@ -584,10 +588,10 @@ test("actions.claimManual：参数校验、no_offer、claimed 落两套记忆、
         assert.equal(claimReq.headers["x-device-mid"], "device-fake");
         assert.equal(claimReq.headers["x-aliyun-captcha-verify-param"] !== undefined, true);
 
-        assert.deepEqual(await session.storeGet(CLAIM_OK_KEY, ACCOUNT), [
+        assert.deepEqual(await session.storeAccountGet(CLAIM_OK_KEY, ACCOUNT), [
           "camp-1|plan-123",
         ]);
-        const snap = await session.storeGet(CLAIM_KEY, ACCOUNT);
+        const snap = await session.storeAccountGet(CLAIM_KEY, ACCOUNT);
         assert.equal(snap.state, "claimed");
         assert.equal(snap.planId, "plan-123");
         assert.equal(snap.campaignId, "camp-1");
@@ -692,7 +696,7 @@ test("actions.claimManual：captcha_rejected / 终态码 already / claim 401", a
           assert.equal(r.effectiveAtMs, null);
           assert.equal(r.message, tc.message);
           assert.equal(r.upstreamMessage, tc.upstreamMessage);
-          const snap = await session.storeGet(CLAIM_KEY, ACCOUNT);
+          const snap = await session.storeAccountGet(CLAIM_KEY, ACCOUNT);
           assert.equal(snap.state, tc.state);
         },
       );

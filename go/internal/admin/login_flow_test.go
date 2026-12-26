@@ -13,6 +13,7 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -26,38 +27,148 @@ import (
 	"agentfacade/internal/store"
 )
 
-// loginFlowMemStore is a StoreIface capturing what plugin hooks write through
-// host.store (the production host binds it to the cache table).
+// loginFlowMemStore is an in-memory StoreIface capturing what plugin
+// hooks write through host.store: plugin_store rows scoped by
+// plugin+account, and secrets rows by key kept apart
 type loginFlowMemStore struct {
-	mu sync.Mutex
-	m  map[string]json.RawMessage
+	mu      sync.Mutex
+	m       map[string]json.RawMessage
+	secrets map[string]json.RawMessage
 }
 
 func newLoginFlowMemStore() *loginFlowMemStore {
-	return &loginFlowMemStore{m: map[string]json.RawMessage{}}
+	return &loginFlowMemStore{
+		m:       map[string]json.RawMessage{},
+		secrets: map[string]json.RawMessage{},
+	}
 }
 
-func (s *loginFlowMemStore) Get(_ context.Context, accountID, key string) (json.RawMessage, error) {
+func loginFlowAccountKey(pluginID, accountID, key string) string {
+	if accountID == "" {
+		accountID = "0"
+	}
+	return pluginID + "\x00" + accountID + "\x00" + key
+}
+
+func (s *loginFlowMemStore) Get(_ context.Context, pluginID, accountID, key string) (json.RawMessage, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	v, ok := s.m[accountID+"\x00"+key]
+	v, ok := s.m[loginFlowAccountKey(pluginID, accountID, key)]
 	if !ok {
 		return nil, nil
 	}
 	return append(json.RawMessage(nil), v...), nil
 }
 
-func (s *loginFlowMemStore) Set(_ context.Context, accountID, key string, v json.RawMessage) error {
+func (s *loginFlowMemStore) Set(_ context.Context, pluginID, accountID, key string, v json.RawMessage, updater func(current json.RawMessage) (json.RawMessage, error)) (json.RawMessage, error) {
+	next := v
+	if updater != nil {
+		s.mu.Lock()
+		cur := append(json.RawMessage(nil), s.m[loginFlowAccountKey(pluginID, accountID, key)]...)
+		s.mu.Unlock()
+		if len(cur) == 0 {
+			cur = json.RawMessage("null")
+		}
+		computed, err := updater(cur)
+		if err != nil {
+			return nil, err
+		}
+		next = computed
+	}
+	if len(next) == 0 {
+		next = json.RawMessage("null")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.m[accountID+"\x00"+key] = append(json.RawMessage(nil), v...)
-	return nil
+	s.m[loginFlowAccountKey(pluginID, accountID, key)] = append(json.RawMessage(nil), next...)
+	return append(json.RawMessage(nil), next...), nil
 }
 
+func (s *loginFlowMemStore) List(_ context.Context, pluginID, accountID, prefix string) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ns := pluginID + "\x00"
+	if accountID == "" {
+		accountID = "0"
+	}
+	ns += accountID + "\x00"
+	out := []string{}
+	for k := range s.m {
+		if strings.HasPrefix(k, ns) {
+			key := strings.TrimPrefix(k, ns)
+			if strings.HasPrefix(key, prefix) {
+				out = append(out, key)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+func (s *loginFlowMemStore) Delete(_ context.Context, pluginID, accountID, key string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := loginFlowAccountKey(pluginID, accountID, key)
+	if _, ok := s.m[k]; !ok {
+		return false, nil
+	}
+	delete(s.m, k)
+	return true, nil
+}
+
+func (s *loginFlowMemStore) SecretGet(_ context.Context, key string) (json.RawMessage, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.secrets[key]
+	if !ok {
+		return nil, nil
+	}
+	return append(json.RawMessage(nil), v...), nil
+}
+
+func (s *loginFlowMemStore) SecretSet(_ context.Context, key, _ string, v json.RawMessage) (json.RawMessage, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(v) == 0 || string(v) == "null" {
+		delete(s.secrets, key)
+		return json.RawMessage("null"), nil
+	}
+	s.secrets[key] = append(json.RawMessage(nil), v...)
+	return append(json.RawMessage(nil), v...), nil
+}
+
+func (s *loginFlowMemStore) SecretDelete(_ context.Context, key string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.secrets[key]; !ok {
+		return false, nil
+	}
+	delete(s.secrets, key)
+	return true, nil
+}
+
+// secret reads a secrets row the way the login assertions need it
+func (s *loginFlowMemStore) secret(key string) json.RawMessage {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append(json.RawMessage(nil), s.secrets[key]...)
+}
+
+// get reads an account-namespace row across plugins, for observed:*
+// assertions whose synthetic plugin ids vary per fixture
 func (s *loginFlowMemStore) get(accountID, key string) json.RawMessage {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return append(json.RawMessage(nil), s.m[accountID+"\x00"+key]...)
+	if accountID == "" {
+		accountID = "0"
+	}
+	suffix := "\x00" + accountID + "\x00" + key
+	for k, v := range s.m {
+		if strings.HasSuffix(k, suffix) {
+			return append(json.RawMessage(nil), v...)
+		}
+	}
+	return nil
 }
 
 const synthDeviceLoginBody = `
@@ -93,7 +204,7 @@ export const loginFlow = {
   },
   async commit(hostArg, ctx, session) {
     const id = "session:provider:" + ctx.accountId;
-    await host.store.set(id, session);
+    await host.store.secrets.set(id, session, "session");
     return id;
   },
 };
@@ -117,7 +228,7 @@ export const loginFlow = {
   },
   async commit(hostArg, ctx, submitted) {
     const id = "session:provider:" + ctx.accountId;
-    await host.store.set(id, submitted);
+    await host.store.secrets.set(id, submitted, "session");
     return id;
   },
 };
@@ -131,17 +242,17 @@ export const loginFlow = {
   },
   async commit(hostArg, ctx, session) {
     const id = "session:provider:" + ctx.accountId;
-    await host.store.set(id, session);
+    await host.store.secrets.set(id, session, "session");
     return id;
   },
   async exchangeCode(hostArg, ctx, code) {
     const id = "session:provider:" + ctx.accountId;
-    await host.store.set(id, { accessToken: "code:" + code, loginId: String(ctx.loginId ?? ""), ticket: ctx.ticket ?? null });
+    await host.store.secrets.set(id, { accessToken: "code:" + code, loginId: String(ctx.loginId ?? ""), ticket: ctx.ticket ?? null }, "session");
     return { ok: true, message: "凭据已更新。", credentialId: id };
   },
   async importToken(hostArg, ctx, token) {
     const id = "session:provider:" + ctx.accountId;
-    await host.store.set(id, { accessToken: token });
+    await host.store.secrets.set(id, { accessToken: token }, "session");
     return { ok: true, message: "凭据已导入。", credentialId: id };
   },
 };
@@ -237,7 +348,7 @@ func TestGetLoginStatusDeviceFlowApproved(t *testing.T) {
 	if got := status1.Msg.GetSession().GetStatus(); got != "pending" {
 		t.Fatalf("status after pending poll = %q, want pending", got)
 	}
-	if hostStore.get("dev-acct", "session:provider:dev-acct") != nil {
+	if hostStore.secret("session:provider:dev-acct") != nil {
 		t.Fatal("pending poll must not save a session")
 	}
 
@@ -258,7 +369,7 @@ func TestGetLoginStatusDeviceFlowApproved(t *testing.T) {
 		t.Fatalf("approved credential = %+v, want session credential row", appr.GetCredential())
 	}
 	// commit wrote the plugin's own host.store copy…
-	commitCopy := hostStore.get("dev-acct", "session:provider:dev-acct")
+	commitCopy := hostStore.secret("session:provider:dev-acct")
 	if len(commitCopy) == 0 || !strings.Contains(string(commitCopy), "synth-access-token") {
 		t.Fatalf("plugin commit host.store copy = %s, want session with the approved token", commitCopy)
 	}
@@ -380,7 +491,7 @@ func TestLoginPasswordFlowClosesPendingAndValidates(t *testing.T) {
 	if !resp.Msg.GetOk() || resp.Msg.GetMessage() != "登录完成。" {
 		t.Fatalf("LoginWithPassword = ok:%v msg:%q, want ok 登录完成。", resp.Msg.GetOk(), resp.Msg.GetMessage())
 	}
-	hostSess := hostStore.get("pw-acct", "session:provider:pw-acct")
+	hostSess := hostStore.secret("session:provider:pw-acct")
 	if !strings.Contains(string(hostSess), "pw-access-token") {
 		t.Fatalf("synth-password host.store session = %s, want access token", hostSess)
 	}
@@ -485,7 +596,7 @@ func TestExchangeCodeAndImportTokenCapabilityDispatch(t *testing.T) {
 	if !strings.Contains(ex.Msg.GetMessage(), "凭据已更新") {
 		t.Fatalf("exchange message = %q, want plugin outcome message", ex.Msg.GetMessage())
 	}
-	sessRaw := hostStore.get("tok-acct", "session:provider:tok-acct")
+	sessRaw := hostStore.secret("session:provider:tok-acct")
 	if len(sessRaw) == 0 || !strings.Contains(string(sessRaw), "AUTH-CODE-1") {
 		t.Fatalf("exchange stored session = %s, want submitted code in token", sessRaw)
 	}
@@ -515,7 +626,7 @@ func TestExchangeCodeAndImportTokenCapabilityDispatch(t *testing.T) {
 	if err != nil || !ex2.Msg.GetOk() {
 		t.Fatalf("ExchangeLoginCode with loginId: err=%v ok=%v msg=%q", err, ex2.Msg.GetOk(), ex2.Msg.GetMessage())
 	}
-	gotSession := string(hostStore.get("tok-acct", "session:provider:tok-acct"))
+	gotSession := string(hostStore.secret("session:provider:tok-acct"))
 	if !strings.Contains(gotSession, `"loginId":"`+loginA+`"`) ||
 		!strings.Contains(gotSession, `"ticket":{"ticket":"tok-begin-ticket"}`) {
 		t.Fatalf("exchange session = %s, want loginId %q and begin ticket", gotSession, loginA)
@@ -531,7 +642,7 @@ func TestExchangeCodeAndImportTokenCapabilityDispatch(t *testing.T) {
 	if !im.Msg.GetOk() || !strings.Contains(im.Msg.GetMessage(), "凭据已导入") {
 		t.Fatalf("ImportLoginToken = ok:%v msg:%q, want hook success", im.Msg.GetOk(), im.Msg.GetMessage())
 	}
-	imported := hostStore.get("tok-acct", "session:provider:tok-acct")
+	imported := hostStore.secret("session:provider:tok-acct")
 	if len(imported) == 0 || !strings.Contains(string(imported), "import-token-1") {
 		t.Fatalf("imported session = %s, want the backfilled token", imported)
 	}

@@ -38,7 +38,7 @@ function sessionObject() {
 }
 
 function storeWithSession() {
-  return { [ACCOUNT]: { [SESSION_KEY]: sessionObject() } };
+  return { secrets: { [SESSION_KEY]: sessionObject() } };
 }
 
 function configFor(upstream) {
@@ -260,7 +260,7 @@ test("quotaProbe: 401 → unauthorized and clears the stored session", async () 
         );
         assert.deepEqual(result.views, []);
         // Session was cleared; packs are not requested after a 401.
-        assert.equal(await session.storeGet(SESSION_KEY, ACCOUNT), null);
+        assert.equal(await session.storeSecretsGet(SESSION_KEY), null);
         assert.equal(upstream.requests.length, 1);
         await assertLogsClean(session, [TOKEN]);
       },

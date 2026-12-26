@@ -2,7 +2,9 @@
 // single global is `host`:
 //
 //	host.oauth.pkce() / discoverProtectedResource(opts) / ... -> Promise<...>
-//	host.store.get(key) / host.store.set(key, value)     -> Promise<json|null>
+//	host.store.account.get/set/list/delete(key, ...)     -> Promise<json|null|keys|bool>
+//	host.store.plugin.get/set/list/delete(key, ...)      -> Promise<json|null|keys|bool>
+//	host.store.secrets.get/set/delete(key, value?, kind?) -> Promise<json|null|bool>
 //	host.config.get(key)                                 -> json|null
 //	host.log.info/warn/error/debug(msg, ...fields)
 //	host.now() -> epoch ms; host.uuid() -> string
@@ -21,12 +23,16 @@
 // store is promise-returning; the IO runs on the JS goroutine and the
 // promise is settled before the host function returns (moejs v0.1.1
 // settlers are bound to the runtime's goroutine — see the note on
-// promise()). store.get of a missing key resolves null; store.set
-// resolves the value written.
+// promise()). A get of a missing key resolves null; a set resolves the
+// value written (for the updater form, the value the updater returned).
 //
-// The account for store is bound by the host per call (callHolder): the
-// JS surface takes only a key, so a plugin cannot address another
-// account. Calls made outside a host Call (top level) fail store/config.
+// The store namespaces are bound by the host per call (callHolder):
+// account.* scopes to the current call's account (empty account falls
+// to the plugin-level '0' slot in the store), plugin.* scopes to the
+// plugin itself, and secrets.* addresses the secrets table by key
+// alone — no key shape is inspected and nothing is mirrored between
+// namespaces. A plugin can never name another account. Calls made
+// outside a host Call (top level) fail store/config.
 package pluginrt
 
 import (
@@ -183,12 +189,45 @@ func (h *Host) hostObject(c *callHolder) map[string]any {
 			})
 		}),
 		"store": map[string]any{
-			"get": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
-				return c.storeGet(r, args)
-			}),
-			"set": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
-				return c.storeSet(r, args)
-			}),
+			"account": map[string]any{
+				"get": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
+					return c.storeGet(r, args, c.accountID)
+				}),
+				"set": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
+					return c.storeSet(r, args, c.accountID)
+				}),
+				"list": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
+					return c.storeList(r, args, c.accountID)
+				}),
+				"delete": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
+					return c.storeDelete(r, args, c.accountID)
+				}),
+			},
+			"plugin": map[string]any{
+				"get": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
+					return c.storeGet(r, args, "")
+				}),
+				"set": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
+					return c.storeSet(r, args, "")
+				}),
+				"list": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
+					return c.storeList(r, args, "")
+				}),
+				"delete": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
+					return c.storeDelete(r, args, "")
+				}),
+			},
+			"secrets": map[string]any{
+				"get": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
+					return c.secretGet(r, args)
+				}),
+				"set": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
+					return c.secretSet(r, args)
+				}),
+				"delete": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
+					return c.secretDelete(r, args)
+				}),
+			},
 		},
 		"config": map[string]any{
 			"get": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
@@ -835,13 +874,13 @@ func isNonPublicIP(ip net.IP) bool {
 
 // --- host.store ---
 
-func (c *callHolder) storeGet(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) {
+func (c *callHolder) storeGet(r *moejs.Realm, args []moejs.Value, accountID string) (moejs.Value, error) {
 	return c.promise(r, func() (moejs.Value, error) {
 		key, err := storeKey(args)
 		if err != nil {
 			return moejs.Null(), err
 		}
-		v, err := c.store().Get(c.callCtx(), c.accountID, key)
+		v, err := c.store().Get(c.callCtx(), c.pluginID(), accountID, key)
 		if err != nil {
 			return moejs.Null(), err
 		}
@@ -852,38 +891,189 @@ func (c *callHolder) storeGet(r *moejs.Realm, args []moejs.Value) (moejs.Value, 
 	})
 }
 
-func (c *callHolder) storeSet(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) {
+// storeSet implements set(key, value) and set(key, updater) for the
+// account/plugin namespaces: a function second argument is handed to
+// the store as its in-transaction updater, anything else stores whole
+func (c *callHolder) storeSet(r *moejs.Realm, args []moejs.Value, accountID string) (moejs.Value, error) {
 	return c.promise(r, func() (moejs.Value, error) {
 		key, err := storeKey(args)
 		if err != nil {
 			return moejs.Null(), err
 		}
 		v := moejs.Arg(args, 1)
-		var raw []byte
-		if v.IsString() || v.IsNumber() || v.IsBool() || v.IsNull() {
-			// Scalars store as their JSON encoding (parseable on get).
-			b, err := c.rt.AppendJSON(nil, v)
-			if err != nil {
-				return moejs.Null(), err
-			}
-			raw = b
+		var raw json.RawMessage
+		var updater func(current json.RawMessage) (json.RawMessage, error)
+		if v.IsObject() && v.AsObject().IsCallable() {
+			updater = c.storeUpdater(v)
 		} else {
 			b, err := c.rt.AppendJSON(nil, v)
 			if err != nil {
-				return moejs.Null(), fmt.Errorf("host.store.set: value is not JSON: %w", err)
+				return moejs.Null(), fmt.Errorf("host.store: value is not JSON: %w", err)
 			}
 			raw = b
 		}
-		if err := c.store().Set(c.callCtx(), c.accountID, key, json.RawMessage(raw)); err != nil {
+		next, err := c.store().Set(c.callCtx(), c.pluginID(), accountID, key, raw, updater)
+		if err != nil {
 			return moejs.Null(), err
 		}
-		return c.rt.ParseJSON(raw)
+		if len(next) == 0 {
+			next = json.RawMessage("null")
+		}
+		return c.rt.ParseJSON(next)
+	})
+}
+
+func (c *callHolder) storeList(r *moejs.Realm, args []moejs.Value, accountID string) (moejs.Value, error) {
+	return c.promise(r, func() (moejs.Value, error) {
+		prefix := ""
+		if a := moejs.Arg(args, 0); a.IsString() {
+			prefix = a.AsString().GoString()
+		} else if len(args) > 0 && !a.IsUndefined() {
+			return moejs.Null(), errors.New("host.store: list prefix must be a string")
+		}
+		keys, err := c.store().List(c.callCtx(), c.pluginID(), accountID, prefix)
+		if err != nil {
+			return moejs.Null(), err
+		}
+		if keys == nil {
+			keys = []string{}
+		}
+		return c.rt.FromGo(keys)
+	})
+}
+
+func (c *callHolder) storeDelete(r *moejs.Realm, args []moejs.Value, accountID string) (moejs.Value, error) {
+	return c.promise(r, func() (moejs.Value, error) {
+		key, err := storeKey(args)
+		if err != nil {
+			return moejs.Null(), err
+		}
+		deleted, err := c.store().Delete(c.callCtx(), c.pluginID(), accountID, key)
+		if err != nil {
+			return moejs.Null(), err
+		}
+		return moejs.Bool(deleted), nil
+	})
+}
+
+// storeUpdater adapts a JS updater function to the store's
+// read-modify-write callback. The callback must be synchronous: it is
+// invoked through CallFunction inside the store transaction, so an
+// async updater (which returns a Promise), a thrown error, or a
+// non-JSON return fails the whole set and the store rolls back
+func (c *callHolder) storeUpdater(fn moejs.Value) func(current json.RawMessage) (json.RawMessage, error) {
+	return func(current json.RawMessage) (json.RawMessage, error) {
+		cur := current
+		if len(cur) == 0 {
+			cur = json.RawMessage("null")
+		}
+		curVal, err := c.rt.ParseJSON(cur)
+		if err != nil {
+			return nil, fmt.Errorf("host.store: current value is not JSON: %w", err)
+		}
+		res, err := c.rt.CallFunction(fn, moejs.Undefined(), curVal)
+		if err != nil {
+			return nil, err
+		}
+		if res.IsUndefined() {
+			return nil, errors.New("host.store: updater must return a JSON value (got undefined)")
+		}
+		if isPromiseValue(c.rt, res) {
+			return nil, errors.New("host.store: updater must be synchronous (got a Promise)")
+		}
+		raw, err := c.rt.AppendJSON(nil, res)
+		if err != nil {
+			return nil, fmt.Errorf("host.store: updater return value is not JSON: %w", err)
+		}
+		return raw, nil
+	}
+}
+
+// isPromiseValue reports whether v is a JS Promise: a thenable whose
+// constructor is Promise. A plain data object that merely carries a
+// then method is not a Promise and falls through to the JSON check
+func isPromiseValue(rt *moejs.Runtime, v moejs.Value) bool {
+	if !v.IsObject() || v.IsNull() {
+		return false
+	}
+	thenVal, err := rt.Get(v, "then")
+	if err != nil || !thenVal.IsObject() || !thenVal.AsObject().IsCallable() {
+		return false
+	}
+	ctor, err := rt.Get(v, "constructor")
+	if err != nil || !ctor.IsObject() {
+		return true
+	}
+	name, err := rt.Get(ctor, "name")
+	if err != nil || !name.IsString() {
+		return true
+	}
+	return name.AsString().GoString() == "Promise"
+}
+
+func (c *callHolder) secretGet(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) {
+	return c.promise(r, func() (moejs.Value, error) {
+		key, err := storeKey(args)
+		if err != nil {
+			return moejs.Null(), err
+		}
+		v, err := c.store().SecretGet(c.callCtx(), key)
+		if err != nil {
+			return moejs.Null(), err
+		}
+		if len(v) == 0 {
+			return moejs.Null(), nil
+		}
+		return c.rt.ParseJSON(v)
+	})
+}
+
+// secretSet implements secrets.set(key, value, kind?): the kind is
+// whatever the plugin passes (default "secret"); the host never guesses
+// a kind from the key shape and never touches plugin_store
+func (c *callHolder) secretSet(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) {
+	return c.promise(r, func() (moejs.Value, error) {
+		key, err := storeKey(args)
+		if err != nil {
+			return moejs.Null(), err
+		}
+		v := moejs.Arg(args, 1)
+		b, err := c.rt.AppendJSON(nil, v)
+		if err != nil {
+			return moejs.Null(), fmt.Errorf("host.store.secrets.set: value is not JSON: %w", err)
+		}
+		kind := "secret"
+		if k := moejs.Arg(args, 2); k.IsString() && k.AsString().GoString() != "" {
+			kind = k.AsString().GoString()
+		}
+		next, err := c.store().SecretSet(c.callCtx(), key, kind, json.RawMessage(b))
+		if err != nil {
+			return moejs.Null(), err
+		}
+		if len(next) == 0 {
+			next = json.RawMessage("null")
+		}
+		return c.rt.ParseJSON(next)
+	})
+}
+
+func (c *callHolder) secretDelete(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) {
+	return c.promise(r, func() (moejs.Value, error) {
+		key, err := storeKey(args)
+		if err != nil {
+			return moejs.Null(), err
+		}
+		deleted, err := c.store().SecretDelete(c.callCtx(), key)
+		if err != nil {
+			return moejs.Null(), err
+		}
+		return moejs.Bool(deleted), nil
 	})
 }
 
 func (c *callHolder) store() StoreIface {
 	if c.host.opts.Store == nil {
-		// Disabled store: gets miss, sets throw via errStoreOff below.
+		// Disabled store: reads miss, writes throw via errStore below.
 		return errStore{}
 	}
 	return c.host.opts.Store
@@ -891,11 +1081,26 @@ func (c *callHolder) store() StoreIface {
 
 type errStore struct{}
 
-func (errStore) Get(ctx context.Context, accountID, key string) (json.RawMessage, error) {
+func (errStore) Get(_ context.Context, _, _, _ string) (json.RawMessage, error) {
 	return nil, nil
 }
-func (errStore) Set(ctx context.Context, accountID, key string, v json.RawMessage) error {
-	return errors.New("host.store: no store configured on this host")
+func (errStore) Set(_ context.Context, _, _, _ string, _ json.RawMessage, _ func(current json.RawMessage) (json.RawMessage, error)) (json.RawMessage, error) {
+	return nil, errors.New("host.store: no store configured on this host")
+}
+func (errStore) List(_ context.Context, _, _, _ string) ([]string, error) {
+	return nil, nil
+}
+func (errStore) Delete(_ context.Context, _, _, _ string) (bool, error) {
+	return false, nil
+}
+func (errStore) SecretGet(_ context.Context, _ string) (json.RawMessage, error) {
+	return nil, nil
+}
+func (errStore) SecretSet(_ context.Context, _, _ string, _ json.RawMessage) (json.RawMessage, error) {
+	return nil, errors.New("host.store: no store configured on this host")
+}
+func (errStore) SecretDelete(_ context.Context, _ string) (bool, error) {
+	return false, nil
 }
 
 func storeKey(args []moejs.Value) (string, error) {

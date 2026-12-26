@@ -31,7 +31,7 @@ test("quotaProbe ok: pool views, windows, and the console request shape", async 
       {
         config: { SENSENOVA_PLATFORM_BASE: upstream.url, SENSENOVA_IAM_BASE: upstream.url },
         nowMs: NOW,
-        store: { "sn-acct": { "session:provider:sn-acct": sessionObject() } },
+        store: { secrets: { "session:provider:sn-acct": sessionObject() } },
       },
       async (session) => {
         const probe = await session.call(
@@ -104,7 +104,7 @@ test("quotaProbe no_quota: reports exhausted pools and recoverAt", async () => {
       {
         config: { SENSENOVA_PLATFORM_BASE: upstream.url, SENSENOVA_IAM_BASE: upstream.url },
         nowMs: NOW,
-        store: { "sn-acct": { "session:provider:sn-acct": sessionObject() } },
+        store: { secrets: { "session:provider:sn-acct": sessionObject() } },
       },
       async (session) => {
         const probe = await session.call("quotaProbe", { accountId: "sn-acct" }, {
@@ -155,7 +155,7 @@ test("quotaProbe unauthorized: 401 clears the stored session; 403 maps unauthori
       {
         config: { SENSENOVA_PLATFORM_BASE: upstream.url, SENSENOVA_IAM_BASE: upstream.url },
         nowMs: NOW,
-        store: { "sn-acct": { "session:provider:sn-acct": sessionObject() } },
+        store: { secrets: { "session:provider:sn-acct": sessionObject() } },
       },
       async (session) => {
         const probe = await session.call("quotaProbe", { accountId: "sn-acct" }, {
@@ -164,21 +164,21 @@ test("quotaProbe unauthorized: 401 clears the stored session; 403 maps unauthori
         assert.equal(probe.state, "unauthorized");
         assert.match(probe.message, /会话已过期或没带对（HTTP 401）：token expired/);
         assert.equal(
-          await session.storeGet("session:provider:sn-acct", "sn-acct"),
+          await session.storeSecretsGet("session:provider:sn-acct"),
           null,
           "401 clears the console session from the store",
         );
         await assertLogsClean(session, [TOKEN, REFRESH]);
 
         // 403 does not clear a fresh session
-        await session.storeSet("session:provider:sn-acct", sessionObject(), "sn-acct");
+        await session.storeSecretsSet("session:provider:sn-acct", sessionObject(), "session");
         state.status = 403;
         const forbidden = await session.call("quotaProbe", { accountId: "sn-acct" }, {
           accountId: "sn-acct",
         });
         assert.equal(forbidden.state, "unauthorized");
         assert.match(forbidden.message, /没有权限（HTTP 403）：no access/);
-        assert.notEqual(await session.storeGet("session:provider:sn-acct", "sn-acct"), null);
+        assert.notEqual(await session.storeSecretsGet("session:provider:sn-acct"), null);
       },
     );
   } finally {
@@ -197,7 +197,7 @@ test("quotaProbe rate_limited: Retry-After header becomes recoverAt", async () =
       {
         config: { SENSENOVA_PLATFORM_BASE: upstream.url, SENSENOVA_IAM_BASE: upstream.url },
         nowMs: NOW,
-        store: { "sn-acct": { "session:provider:sn-acct": sessionObject() } },
+        store: { secrets: { "session:provider:sn-acct": sessionObject() } },
       },
       async (session) => {
         const probe = await session.call("quotaProbe", { accountId: "sn-acct" }, {
@@ -224,7 +224,7 @@ test("quotaProbe business code and 5xx map to unknown with clear messages", asyn
       {
         config: { SENSENOVA_PLATFORM_BASE: upstream.url, SENSENOVA_IAM_BASE: upstream.url },
         nowMs: NOW,
-        store: { "sn-acct": { "session:provider:sn-acct": sessionObject() } },
+        store: { secrets: { "session:provider:sn-acct": sessionObject() } },
       },
       async (session) => {
         const coded = await session.call("quotaProbe", { accountId: "sn-acct" }, {

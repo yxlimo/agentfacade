@@ -75,7 +75,7 @@ for (const P of PLATFORMS) {
     const upstream = await loginUpstream(P, state);
     try {
       await withPlugin(
-        { nowMs: NOW, config: loginConfig(P, upstream), store: { [ACCOUNT]: {} } },
+        { nowMs: NOW, config: loginConfig(P, upstream), store: { account: { [ACCOUNT]: {} } } },
         async (session) => {
           const begin = await session.callMulti(
             "loginFlow.begin",
@@ -158,7 +158,7 @@ for (const P of PLATFORMS) {
             { accountId: ACCOUNT },
           );
           assert.equal(key, `session:provider:${ACCOUNT}`);
-          const stored = await session.storeGet(`session:provider:${ACCOUNT}`, ACCOUNT);
+          const stored = await session.storeSecretsGet(`session:provider:${ACCOUNT}`);
           assert.equal(stored.accessToken, ACCESS_TOKEN);
           assert.equal(stored.refreshToken, P.refreshToken);
           assert.equal(stored.region, P.slot);
@@ -281,7 +281,7 @@ for (const P of PLATFORMS) {
       ],
     );
     try {
-      await withPlugin({ nowMs: NOW, config: loginConfig(P, upstream), store: { [ACCOUNT]: {} } }, async (session) => {
+      await withPlugin({ nowMs: NOW, config: loginConfig(P, upstream), store: { account: { [ACCOUNT]: {} } } }, async (session) => {
         const sess = await pollApproved(session);
         assert.equal(sess.enterpriseId, "ent-edu");
         assert.equal(sess.enterpriseName, "WorkBuddy 教育公益版");
@@ -291,7 +291,7 @@ for (const P of PLATFORMS) {
         assert.ok(header(accountsReq, "x-domain").length > 0);
         const key = await session.callMulti("loginFlow.commit", [null, platformCtx(P, ACCOUNT), sess], { accountId: ACCOUNT });
         assert.equal(key, `session:provider:${ACCOUNT}`);
-        const stored = await session.storeGet(`session:provider:${ACCOUNT}`, ACCOUNT);
+        const stored = await session.storeSecretsGet(`session:provider:${ACCOUNT}`);
         assert.equal(stored.enterpriseId, "ent-edu");
         assert.equal(stored.enterpriseName, "WorkBuddy 教育公益版");
         await session.callMulti("handle", [
@@ -314,7 +314,7 @@ for (const P of PLATFORMS) {
       [],
     );
     try {
-      await withPlugin({ nowMs: NOW, config: loginConfig(P, upstream), store: { [ACCOUNT]: {} } }, async (session) => {
+      await withPlugin({ nowMs: NOW, config: loginConfig(P, upstream), store: { account: { [ACCOUNT]: {} } } }, async (session) => {
         const sess = await pollApproved(session);
         assert.equal(sess.enterpriseId, "ent-direct");
         assert.equal(sess.enterpriseName, "Direct Org");
@@ -331,7 +331,7 @@ for (const P of PLATFORMS) {
       [{ enterpriseId: "ent-nouid", enterpriseName: "No Uid Org", type: "enterprise" }],
     );
     try {
-      await withPlugin({ nowMs: NOW, config: loginConfig(P, upstream), store: { [ACCOUNT]: {} } }, async (session) => {
+      await withPlugin({ nowMs: NOW, config: loginConfig(P, upstream), store: { account: { [ACCOUNT]: {} } } }, async (session) => {
         const sess = await pollApproved(session);
         assert.equal(sess.enterpriseId, undefined, "empty uid must never match accounts-list entries that also lack uid");
       });
@@ -346,7 +346,7 @@ for (const P of PLATFORMS) {
       [{ uid: "u-wb-login", enterpriseId: "ent-should-not-pick", enterpriseName: "Nope", type: "enterprise" }],
     );
     try {
-      await withPlugin({ nowMs: NOW, config: loginConfig(P, upstream), store: { [ACCOUNT]: {} } }, async (session) => {
+      await withPlugin({ nowMs: NOW, config: loginConfig(P, upstream), store: { account: { [ACCOUNT]: {} } } }, async (session) => {
         const sess = await pollApproved(session);
         assert.equal(sess.enterpriseId, undefined);
         assert.ok(!upstream.requests.some((r) => r.url.startsWith("/v2/plugin/accounts")), "personal login must not call accounts list");
@@ -371,7 +371,7 @@ test("loginFlow global platform-bound: bare ctx + opts.platform -> global endpoi
   const P = PLATFORMS.find((x) => x.slot === "global");
   const upstream = await loginUpstream(P, { mode: "pending" });
   try {
-    await withPlugin({ nowMs: NOW, config: loginConfig(P, upstream), store: { [ACCOUNT]: {} } }, async (session) => {
+    await withPlugin({ nowMs: NOW, config: loginConfig(P, upstream), store: { account: { [ACCOUNT]: {} } } }, async (session) => {
       const ctx = { accountId: ACCOUNT, id: ACCOUNT };
       const platform = { platformId: "workbuddy-ai", kind: "workbuddy-ai", label: "WorkBuddy（国际区）", baseUrl: "https://www.workbuddy.ai", allowedHosts: [] };
       const begin = await session.callMulti("loginFlow.begin", [null, ctx], { accountId: ACCOUNT, platform });

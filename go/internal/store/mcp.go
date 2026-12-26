@@ -259,7 +259,7 @@ func (s *Store) RenameMcpServer(ctx context.Context, primaryID int64, r McpServe
 		newID   string
 		newData string
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT id, data FROM cache")
+	rows, err := tx.QueryContext(ctx, "SELECT id, data FROM cache_entry")
 	if err != nil {
 		return fmt.Errorf("store: rename mcp server %q -> %q cache: %w", oldID, r.ID, err)
 	}
@@ -303,7 +303,7 @@ func (s *Store) RenameMcpServer(ctx context.Context, primaryID int64, r McpServe
 	}
 	rows.Close()
 	for _, rn := range renames {
-		if _, err := tx.ExecContext(ctx, "UPDATE cache SET id = ?, data = ? WHERE id = ?", rn.newID, rn.newData, rn.oldID); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE cache_entry SET id = ?, data = ? WHERE id = ?", rn.newID, rn.newData, rn.oldID); err != nil {
 			return fmt.Errorf("store: rename mcp server %q -> %q cache: %w", oldID, r.ID, err)
 		}
 	}
@@ -378,7 +378,7 @@ func (s *Store) DeleteMcpServer(ctx context.Context, id string) (bool, error) {
 		}
 	}
 
-	cacheRows, err := tx.QueryContext(ctx, "SELECT id, data FROM cache")
+	cacheRows, err := tx.QueryContext(ctx, "SELECT id, data FROM cache_entry")
 	if err != nil {
 		return false, fmt.Errorf("store: delete mcp server %q cache: %w", id, err)
 	}
@@ -399,7 +399,7 @@ func (s *Store) DeleteMcpServer(ctx context.Context, id string) (bool, error) {
 	}
 	cacheRows.Close()
 	for _, cacheID := range cacheIDs {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM cache WHERE id = ?", cacheID); err != nil {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM cache_entry WHERE id = ?", cacheID); err != nil {
 			return false, fmt.Errorf("store: delete mcp server %q cache: %w", id, err)
 		}
 	}

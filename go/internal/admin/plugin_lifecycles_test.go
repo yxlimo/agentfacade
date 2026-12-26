@@ -25,7 +25,7 @@ function pinfo() {
 }
 export const startup = {
   async ensure(accountRef) {
-    await host.store.set("observed:ensure:" + accountRef.accountId, {
+    await host.store.account.set("observed:ensure:" + accountRef.accountId, {
       accountId: accountRef.accountId, id: accountRef.id, platform: pinfo()
     });
     const mode = await host.config.get("SYNTH_ENSURE_MODE");
@@ -33,20 +33,20 @@ export const startup = {
     return "present";
   },
   async describe(accountRef) {
-    await host.store.set("observed:describe:" + accountRef.accountId, { accountId: accountRef.accountId, id: accountRef.id });
+    await host.store.account.set("observed:describe:" + accountRef.accountId, { accountId: accountRef.accountId, id: accountRef.id });
     const mode = await host.config.get("SYNTH_DESCRIBE_MODE");
     if (mode === "fail") throw new Error("describe boom");
     return "expires in 30 min";
   },
   async afterLogin(accountRef) {
-    await host.store.set("observed:afterLogin:" + accountRef.accountId, {
+    await host.store.account.set("observed:afterLogin:" + accountRef.accountId, {
       accountId: accountRef.accountId, id: accountRef.id, platform: pinfo()
     });
   },
 };
 export async function catalogRefresh(accountRef, opts) {
   const acct = accountRef && typeof accountRef.accountId === "string" ? accountRef.accountId : "";
-  await host.store.set("observed:refresh:" + acct, {
+  await host.store.account.set("observed:refresh:" + acct, {
     accountId: acct, id: accountRef && accountRef.id,
     force: !!(opts && opts.force === true), platform: pinfo()
   });
@@ -64,7 +64,7 @@ export async function catalogRefresh(accountRef, opts) {
 }
 export async function models(accountRef) {
   const acct = accountRef && typeof accountRef.accountId === "string" ? accountRef.accountId : "";
-  await host.store.set("observed:models:" + acct, { accountId: acct });
+  await host.store.account.set("observed:models:" + acct, { accountId: acct });
   return [{ id: "stale-from-models", displayName: "Stale" }];
 }
 export const loginFlow = {
@@ -81,7 +81,7 @@ export const loginFlow = {
   },
   async commit(hostArg, ctx, session) {
     const id = "session:provider:" + ctx.accountId;
-    await host.store.set(id, session);
+    await host.store.secrets.set(id, session, "session");
     return id;
   },
   async submit(hostArg, ctx, input) {
@@ -89,12 +89,12 @@ export const loginFlow = {
   },
   async exchangeCode(hostArg, ctx, code) {
     const id = "session:provider:" + ctx.accountId;
-    await host.store.set(id, { accessToken: "code:" + code });
+    await host.store.secrets.set(id, { accessToken: "code:" + code }, "session");
     return { ok: true, message: "凭据已更新。", credentialId: id };
   },
   async importToken(hostArg, ctx, token) {
     const id = "session:provider:" + ctx.accountId;
-    await host.store.set(id, { accessToken: token });
+    await host.store.secrets.set(id, { accessToken: token }, "session");
     return { ok: true, message: "凭据已导入。", credentialId: id };
   },
 };
@@ -103,7 +103,7 @@ export const loginFlow = {
 const synthLifecycleNoHookBody = `
 export const startup = {
   async ensure(accountRef) {
-    await host.store.set("observed:ensure:" + accountRef.accountId, true);
+    await host.store.account.set("observed:ensure:" + accountRef.accountId, true);
     return "present";
   },
 };
@@ -350,7 +350,7 @@ func TestPluginStartupBindsPlatformAndHostRefreshFillsCatalog(t *testing.T) {
 
 	// Manual refresh pierces the freshness window and dispatches catalogRefresh
 
-	if err := hostStore.Set(ctx, "lc-acct-1", "observed:refresh:lc-acct-1", json.RawMessage(`null`)); err != nil {
+	if _, err := hostStore.Set(ctx, "synth-lifecycle", "lc-acct-1", "observed:refresh:lc-acct-1", json.RawMessage(`null`), nil); err != nil {
 		t.Fatalf("reset observation: %v", err)
 	}
 	resp, err := svc.RefreshPlatformModels(ctx, connect.NewRequest(&adminv1.RefreshPlatformModelsRequest{PlatformId: "synth-lc"}))

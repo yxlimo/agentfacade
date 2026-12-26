@@ -54,8 +54,8 @@ for (const p of PLATFORMS) {
         { accountId: "wb-acct" },
       );
       assert.deepEqual(again, models, "stateless hook repeats identically");
-      assert.equal(await session.storeGet("workbuddy:catalog:cn", "wb-acct"), null);
-      assert.equal(await session.storeGet("workbuddy:catalog:global", "wb-acct"), null);
+      assert.equal(await session.storeAccountGet("workbuddy:catalog:cn", "wb-acct"), null);
+      assert.equal(await session.storeAccountGet("workbuddy:catalog:global", "wb-acct"), null);
       assert.ok(Array.isArray(models));
       assert.equal(models.length, 16, `${p.kind} fallback table has 16 published models`);
       const ids = models.map((m) => m.id);

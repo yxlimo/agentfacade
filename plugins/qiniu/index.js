@@ -108,7 +108,9 @@ function retryAfterOf(headers) {
 // ---------------------------------------------------------------------------
 
 async function storeGet(host, key) {
-  const v = await host.store.get(key);
+  // The only key this plugin reads is its provider credential, which
+  // lives in host.store.secrets under kind account
+  const v = await host.store.secrets.get(key);
   if (v == null) return null;
   if (typeof v === "string") {
     try {
