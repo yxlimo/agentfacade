@@ -9,6 +9,7 @@
 // pluginId/platform/account binding and the abort signal. There is no
 // ctx.fetch: plugins use the global fetch, which the host routes through
 // its controlled transport with the current call's context.
+// call intentionally carries no signal because ctx.signal is the sole cancellation source
 //
 // Response.body arrives in one of three shapes:
 //
@@ -175,9 +176,9 @@ const jsHelpersSource = `(() => {
   const beginSignal = () => { currentController = new AbortController(); return currentController.signal; };
   const abortSignal = () => { if (currentController) currentController.abort(); };
   const makeCtx = (pluginId, platform, account, signal) => ({pluginId: pluginId, platform: platform, account: account, signal: signal});
-  const makeCall = (modelId, dialect, body, signal) => ({modelId: modelId, dialect: dialect, body: body, signal: signal});
+  const makeHandleCall = (modelId, dialect, body) => ({modelId: modelId, dialect: dialect, body: body});
   const watchSettle = (promise, cb) => { promise.then((v) => cb(true, v), (e) => cb(false, e)); };
-  return {headersToObject, pumpNext, pumpCancel, beginSignal, abortSignal, makeCtx, makeCall, watchSettle};
+  return {headersToObject, pumpNext, pumpCancel, beginSignal, abortSignal, makeCtx, makeHandleCall, watchSettle};
 })()`
 
 // jsHelpers is the evaluated helper table for one runtime.
@@ -188,7 +189,7 @@ type jsHelpers struct {
 	beginSignal     moejs.Value
 	abortSignal     moejs.Value
 	makeCtx         moejs.Value
-	makeCall        moejs.Value
+	makeHandleCall  moejs.Value
 	watchSettle     moejs.Value
 }
 
@@ -212,7 +213,7 @@ func installJSHelpers(rt *moejs.Runtime) (jsHelpers, error) {
 	out.beginSignal = get("beginSignal")
 	out.abortSignal = get("abortSignal")
 	out.makeCtx = get("makeCtx")
-	out.makeCall = get("makeCall")
+	out.makeHandleCall = get("makeHandleCall")
 	out.watchSettle = get("watchSettle")
 	return out, nil
 }
@@ -588,8 +589,8 @@ func (h *Host) CallHandle(ctx context.Context, pluginID string, call HandleCall)
 			finish(true)
 			return nil, fmt.Errorf("pluginrt: plugin %q handle ctx: %w", pluginID, aerr)
 		}
-		callVal, aerr = pr.rt.CallFunction(pr.helpers.makeCall, moejs.Undefined(),
-			moejs.String(call.ModelID), moejs.String(call.Dialect), bodyVal, signalVal)
+		callVal, aerr = pr.rt.CallFunction(pr.helpers.makeHandleCall, moejs.Undefined(),
+			moejs.String(call.ModelID), moejs.String(call.Dialect), bodyVal)
 		if aerr != nil {
 			finish(true)
 			return nil, fmt.Errorf("pluginrt: plugin %q handle call: %w", pluginID, aerr)

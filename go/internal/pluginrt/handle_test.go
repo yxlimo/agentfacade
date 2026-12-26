@@ -74,7 +74,7 @@ func TestCallHandleObjectBodyAndCtxCallEcho(t *testing.T) {
 export async function handle(ctx, call) {
   return {
     status: 201,
-    headers: { "x-echo-model": call.modelId, "x-echo-body-model": String(call.body.model), "x-echo-dialect": call.dialect, "x-echo-account": String(ctx.account && ctx.account.id), "x-echo-platform": String(ctx.platform && ctx.platform.platformId), "x-echo-signal": String(!!call.signal && call.signal === ctx.signal) },
+    headers: { "x-echo-model": call.modelId, "x-echo-body-model": String(call.body.model), "x-echo-dialect": call.dialect, "x-echo-account": String(ctx.account && ctx.account.id), "x-echo-platform": String(ctx.platform && ctx.platform.platformId), "x-echo-signal": String(!!ctx.signal && ctx.signal.aborted === false), "x-call-has-signal": String("signal" in call) },
     body: { choices: [{ message: { content: "pong" } }] },
   };
 }`
@@ -95,7 +95,7 @@ export async function handle(ctx, call) {
 	}
 	wantHeaders := map[string]string{
 		"x-echo-model": "m-1", "x-echo-body-model": "m-1", "x-echo-dialect": "anthropic",
-		"x-echo-account": "acct-1", "x-echo-platform": "plat-1", "x-echo-signal": "true",
+		"x-echo-account": "acct-1", "x-echo-platform": "plat-1", "x-echo-signal": "true", "x-call-has-signal": "false",
 	}
 	for k, want := range wantHeaders {
 		if got := res.Headers[k]; got != want {
@@ -211,10 +211,10 @@ func TestCallHandleSignalCancellationReachesPlugin(t *testing.T) {
 export async function handle(ctx, call) {
   const enc = new TextEncoder();
   const NL = String.fromCharCode(10);
-  const signal = call.signal;
+  const signal = ctx.signal;
   const stream = new ReadableStream({
     start(c) {
-      c.enqueue(enc.encode("before" + NL + "init:" + String(signal.aborted) + NL));
+      c.enqueue(enc.encode("before" + NL + "init:" + String(signal.aborted) + NL + "callhas:" + String("signal" in call) + NL));
       const wait = new Promise((resolve) => {
         signal.addEventListener("abort", () => {
           try { c.enqueue(enc.encode("listener-fired:" + String(signal.aborted) + NL)); } catch (e) {}
@@ -239,8 +239,8 @@ export async function handle(ctx, call) {
 
 	buf := make([]byte, 64)
 	n, err := res.Body.Read(buf)
-	if err != nil || !strings.HasPrefix(string(buf[:n]), "before\ninit:false") {
-		t.Fatalf("first chunk = %q err=%v, want before/init:false", buf[:n], err)
+	if err != nil || !strings.HasPrefix(string(buf[:n]), "before\ninit:false\ncallhas:false") {
+		t.Fatalf("first chunk = %q err=%v, want before/init:false/callhas:false", buf[:n], err)
 	}
 	cancel()
 	done := make(chan string, 1)
