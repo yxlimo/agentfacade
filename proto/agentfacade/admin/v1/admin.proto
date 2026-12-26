@@ -1148,6 +1148,8 @@ message Plugin {
   bool builtin = 8;
   // 插件声明的自定义动作（manifest.actions）；无动作面为空。
   repeated PluginAction actions = 9;
+  // 插件来源：dir:<name> 或 github/<owner>/<repo>[/<subpath>][@<ref>]。
+  string source = 10;
 }
 
 // 一个用到某个插件的平台行。
@@ -1170,6 +1172,29 @@ message SetPluginStateResponse {
   bool ok = 1;
   string message = 2;
   Plugin plugin = 3;
+}
+
+message InstallPluginFromGitRequest {
+  // 前端输入的 GitHub URL 或 github/... 简写。
+  string url = 1;
+}
+
+message InstallPluginFromGitResponse {
+  bool ok = 1;
+  string message = 2;
+  Plugin plugin = 3;
+}
+
+message UpdatePluginFromGitRequest {
+  string plugin_id = 1;
+}
+
+message UpdatePluginFromGitResponse {
+  bool ok = 1;
+  string message = 2;
+  Plugin plugin = 3;
+  string revision = 4;
+  bool changed = 5;
 }
 
 message SetPluginCheckinEnabledRequest {
@@ -1926,6 +1951,8 @@ service AdminService {
   rpc RefreshPlatformModels(RefreshPlatformModelsRequest) returns (RefreshPlatformModelsResponse);
   rpc ListPlugins(ListPluginsRequest) returns (ListPluginsResponse);
   rpc SetPluginState(SetPluginStateRequest) returns (SetPluginStateResponse);
+  rpc InstallPluginFromGit(InstallPluginFromGitRequest) returns (InstallPluginFromGitResponse);
+  rpc UpdatePluginFromGit(UpdatePluginFromGitRequest) returns (UpdatePluginFromGitResponse);
   // 每个插件自己的签到开关（PLUGIN_CHECKIN:<pluginID> 配置行）。
   rpc SetPluginCheckinEnabled(SetPluginCheckinEnabledRequest) returns (SetPluginCheckinEnabledResponse);
   // 建平台时的「用哪一类适配器」下拉。

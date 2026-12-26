@@ -152,6 +152,12 @@ const (
 	// AdminServiceSetPluginStateProcedure is the fully-qualified name of the AdminService's
 	// SetPluginState RPC.
 	AdminServiceSetPluginStateProcedure = "/agentfacade.admin.v1.AdminService/SetPluginState"
+	// AdminServiceInstallPluginFromGitProcedure is the fully-qualified name of the AdminService's
+	// InstallPluginFromGit RPC.
+	AdminServiceInstallPluginFromGitProcedure = "/agentfacade.admin.v1.AdminService/InstallPluginFromGit"
+	// AdminServiceUpdatePluginFromGitProcedure is the fully-qualified name of the AdminService's
+	// UpdatePluginFromGit RPC.
+	AdminServiceUpdatePluginFromGitProcedure = "/agentfacade.admin.v1.AdminService/UpdatePluginFromGit"
 	// AdminServiceSetPluginCheckinEnabledProcedure is the fully-qualified name of the AdminService's
 	// SetPluginCheckinEnabled RPC.
 	AdminServiceSetPluginCheckinEnabledProcedure = "/agentfacade.admin.v1.AdminService/SetPluginCheckinEnabled"
@@ -264,6 +270,8 @@ type AdminServiceClient interface {
 	RefreshPlatformModels(context.Context, *connect.Request[v1.RefreshPlatformModelsRequest]) (*connect.Response[v1.RefreshPlatformModelsResponse], error)
 	ListPlugins(context.Context, *connect.Request[v1.ListPluginsRequest]) (*connect.Response[v1.ListPluginsResponse], error)
 	SetPluginState(context.Context, *connect.Request[v1.SetPluginStateRequest]) (*connect.Response[v1.SetPluginStateResponse], error)
+	InstallPluginFromGit(context.Context, *connect.Request[v1.InstallPluginFromGitRequest]) (*connect.Response[v1.InstallPluginFromGitResponse], error)
+	UpdatePluginFromGit(context.Context, *connect.Request[v1.UpdatePluginFromGitRequest]) (*connect.Response[v1.UpdatePluginFromGitResponse], error)
 	// 每个插件自己的签到开关（PLUGIN_CHECKIN:<pluginID> 配置行）。
 	SetPluginCheckinEnabled(context.Context, *connect.Request[v1.SetPluginCheckinEnabledRequest]) (*connect.Response[v1.SetPluginCheckinEnabledResponse], error)
 	// 建平台时的「用哪一类适配器」下拉。
@@ -532,6 +540,18 @@ func NewAdminServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(adminServiceMethods.ByName("SetPluginState")),
 			connect.WithClientOptions(opts...),
 		),
+		installPluginFromGit: connect.NewClient[v1.InstallPluginFromGitRequest, v1.InstallPluginFromGitResponse](
+			httpClient,
+			baseURL+AdminServiceInstallPluginFromGitProcedure,
+			connect.WithSchema(adminServiceMethods.ByName("InstallPluginFromGit")),
+			connect.WithClientOptions(opts...),
+		),
+		updatePluginFromGit: connect.NewClient[v1.UpdatePluginFromGitRequest, v1.UpdatePluginFromGitResponse](
+			httpClient,
+			baseURL+AdminServiceUpdatePluginFromGitProcedure,
+			connect.WithSchema(adminServiceMethods.ByName("UpdatePluginFromGit")),
+			connect.WithClientOptions(opts...),
+		),
 		setPluginCheckinEnabled: connect.NewClient[v1.SetPluginCheckinEnabledRequest, v1.SetPluginCheckinEnabledResponse](
 			httpClient,
 			baseURL+AdminServiceSetPluginCheckinEnabledProcedure,
@@ -713,6 +733,8 @@ type adminServiceClient struct {
 	refreshPlatformModels        *connect.Client[v1.RefreshPlatformModelsRequest, v1.RefreshPlatformModelsResponse]
 	listPlugins                  *connect.Client[v1.ListPluginsRequest, v1.ListPluginsResponse]
 	setPluginState               *connect.Client[v1.SetPluginStateRequest, v1.SetPluginStateResponse]
+	installPluginFromGit         *connect.Client[v1.InstallPluginFromGitRequest, v1.InstallPluginFromGitResponse]
+	updatePluginFromGit          *connect.Client[v1.UpdatePluginFromGitRequest, v1.UpdatePluginFromGitResponse]
 	setPluginCheckinEnabled      *connect.Client[v1.SetPluginCheckinEnabledRequest, v1.SetPluginCheckinEnabledResponse]
 	listPlatformKinds            *connect.Client[v1.ListPlatformKindsRequest, v1.ListPlatformKindsResponse]
 	listModelOverrides           *connect.Client[v1.ListModelOverridesRequest, v1.ListModelOverridesResponse]
@@ -929,6 +951,16 @@ func (c *adminServiceClient) SetPluginState(ctx context.Context, req *connect.Re
 	return c.setPluginState.CallUnary(ctx, req)
 }
 
+// InstallPluginFromGit calls agentfacade.admin.v1.AdminService.InstallPluginFromGit.
+func (c *adminServiceClient) InstallPluginFromGit(ctx context.Context, req *connect.Request[v1.InstallPluginFromGitRequest]) (*connect.Response[v1.InstallPluginFromGitResponse], error) {
+	return c.installPluginFromGit.CallUnary(ctx, req)
+}
+
+// UpdatePluginFromGit calls agentfacade.admin.v1.AdminService.UpdatePluginFromGit.
+func (c *adminServiceClient) UpdatePluginFromGit(ctx context.Context, req *connect.Request[v1.UpdatePluginFromGitRequest]) (*connect.Response[v1.UpdatePluginFromGitResponse], error) {
+	return c.updatePluginFromGit.CallUnary(ctx, req)
+}
+
 // SetPluginCheckinEnabled calls agentfacade.admin.v1.AdminService.SetPluginCheckinEnabled.
 func (c *adminServiceClient) SetPluginCheckinEnabled(ctx context.Context, req *connect.Request[v1.SetPluginCheckinEnabledRequest]) (*connect.Response[v1.SetPluginCheckinEnabledResponse], error) {
 	return c.setPluginCheckinEnabled.CallUnary(ctx, req)
@@ -1089,6 +1121,8 @@ type AdminServiceHandler interface {
 	RefreshPlatformModels(context.Context, *connect.Request[v1.RefreshPlatformModelsRequest]) (*connect.Response[v1.RefreshPlatformModelsResponse], error)
 	ListPlugins(context.Context, *connect.Request[v1.ListPluginsRequest]) (*connect.Response[v1.ListPluginsResponse], error)
 	SetPluginState(context.Context, *connect.Request[v1.SetPluginStateRequest]) (*connect.Response[v1.SetPluginStateResponse], error)
+	InstallPluginFromGit(context.Context, *connect.Request[v1.InstallPluginFromGitRequest]) (*connect.Response[v1.InstallPluginFromGitResponse], error)
+	UpdatePluginFromGit(context.Context, *connect.Request[v1.UpdatePluginFromGitRequest]) (*connect.Response[v1.UpdatePluginFromGitResponse], error)
 	// 每个插件自己的签到开关（PLUGIN_CHECKIN:<pluginID> 配置行）。
 	SetPluginCheckinEnabled(context.Context, *connect.Request[v1.SetPluginCheckinEnabledRequest]) (*connect.Response[v1.SetPluginCheckinEnabledResponse], error)
 	// 建平台时的「用哪一类适配器」下拉。
@@ -1353,6 +1387,18 @@ func NewAdminServiceHandler(svc AdminServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(adminServiceMethods.ByName("SetPluginState")),
 		connect.WithHandlerOptions(opts...),
 	)
+	adminServiceInstallPluginFromGitHandler := connect.NewUnaryHandler(
+		AdminServiceInstallPluginFromGitProcedure,
+		svc.InstallPluginFromGit,
+		connect.WithSchema(adminServiceMethods.ByName("InstallPluginFromGit")),
+		connect.WithHandlerOptions(opts...),
+	)
+	adminServiceUpdatePluginFromGitHandler := connect.NewUnaryHandler(
+		AdminServiceUpdatePluginFromGitProcedure,
+		svc.UpdatePluginFromGit,
+		connect.WithSchema(adminServiceMethods.ByName("UpdatePluginFromGit")),
+		connect.WithHandlerOptions(opts...),
+	)
 	adminServiceSetPluginCheckinEnabledHandler := connect.NewUnaryHandler(
 		AdminServiceSetPluginCheckinEnabledProcedure,
 		svc.SetPluginCheckinEnabled,
@@ -1569,6 +1615,10 @@ func NewAdminServiceHandler(svc AdminServiceHandler, opts ...connect.HandlerOpti
 			adminServiceListPluginsHandler.ServeHTTP(w, r)
 		case AdminServiceSetPluginStateProcedure:
 			adminServiceSetPluginStateHandler.ServeHTTP(w, r)
+		case AdminServiceInstallPluginFromGitProcedure:
+			adminServiceInstallPluginFromGitHandler.ServeHTTP(w, r)
+		case AdminServiceUpdatePluginFromGitProcedure:
+			adminServiceUpdatePluginFromGitHandler.ServeHTTP(w, r)
 		case AdminServiceSetPluginCheckinEnabledProcedure:
 			adminServiceSetPluginCheckinEnabledHandler.ServeHTTP(w, r)
 		case AdminServiceListPlatformKindsProcedure:
@@ -1774,6 +1824,14 @@ func (UnimplementedAdminServiceHandler) ListPlugins(context.Context, *connect.Re
 
 func (UnimplementedAdminServiceHandler) SetPluginState(context.Context, *connect.Request[v1.SetPluginStateRequest]) (*connect.Response[v1.SetPluginStateResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentfacade.admin.v1.AdminService.SetPluginState is not implemented"))
+}
+
+func (UnimplementedAdminServiceHandler) InstallPluginFromGit(context.Context, *connect.Request[v1.InstallPluginFromGitRequest]) (*connect.Response[v1.InstallPluginFromGitResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentfacade.admin.v1.AdminService.InstallPluginFromGit is not implemented"))
+}
+
+func (UnimplementedAdminServiceHandler) UpdatePluginFromGit(context.Context, *connect.Request[v1.UpdatePluginFromGitRequest]) (*connect.Response[v1.UpdatePluginFromGitResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("agentfacade.admin.v1.AdminService.UpdatePluginFromGit is not implemented"))
 }
 
 func (UnimplementedAdminServiceHandler) SetPluginCheckinEnabled(context.Context, *connect.Request[v1.SetPluginCheckinEnabledRequest]) (*connect.Response[v1.SetPluginCheckinEnabledResponse], error) {

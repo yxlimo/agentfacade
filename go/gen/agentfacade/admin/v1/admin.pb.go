@@ -7185,7 +7185,9 @@ type Plugin struct {
 	// 内置插件（随网关发行，不可停用或删除）。
 	Builtin bool `protobuf:"varint,8,opt,name=builtin,proto3" json:"builtin,omitempty"`
 	// 插件声明的自定义动作（manifest.actions）；无动作面为空。
-	Actions       []*PluginAction `protobuf:"bytes,9,rep,name=actions,proto3" json:"actions,omitempty"`
+	Actions []*PluginAction `protobuf:"bytes,9,rep,name=actions,proto3" json:"actions,omitempty"`
+	// 插件来源：dir:<name> 或 github/<owner>/<repo>[/<subpath>][@<ref>]。
+	Source        string `protobuf:"bytes,10,opt,name=source,proto3" json:"source,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7281,6 +7283,13 @@ func (x *Plugin) GetActions() []*PluginAction {
 		return x.Actions
 	}
 	return nil
+}
+
+func (x *Plugin) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
 }
 
 // 一个用到某个插件的平台行。
@@ -7536,6 +7545,231 @@ func (x *SetPluginStateResponse) GetPlugin() *Plugin {
 	return nil
 }
 
+type InstallPluginFromGitRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 前端输入的 GitHub URL 或 github/... 简写。
+	Url           string `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InstallPluginFromGitRequest) Reset() {
+	*x = InstallPluginFromGitRequest{}
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[101]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InstallPluginFromGitRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InstallPluginFromGitRequest) ProtoMessage() {}
+
+func (x *InstallPluginFromGitRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[101]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InstallPluginFromGitRequest.ProtoReflect.Descriptor instead.
+func (*InstallPluginFromGitRequest) Descriptor() ([]byte, []int) {
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{101}
+}
+
+func (x *InstallPluginFromGitRequest) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+type InstallPluginFromGitResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	Message       string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	Plugin        *Plugin                `protobuf:"bytes,3,opt,name=plugin,proto3" json:"plugin,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InstallPluginFromGitResponse) Reset() {
+	*x = InstallPluginFromGitResponse{}
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[102]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InstallPluginFromGitResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InstallPluginFromGitResponse) ProtoMessage() {}
+
+func (x *InstallPluginFromGitResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[102]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InstallPluginFromGitResponse.ProtoReflect.Descriptor instead.
+func (*InstallPluginFromGitResponse) Descriptor() ([]byte, []int) {
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{102}
+}
+
+func (x *InstallPluginFromGitResponse) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *InstallPluginFromGitResponse) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *InstallPluginFromGitResponse) GetPlugin() *Plugin {
+	if x != nil {
+		return x.Plugin
+	}
+	return nil
+}
+
+type UpdatePluginFromGitRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	PluginId      string                 `protobuf:"bytes,1,opt,name=plugin_id,json=pluginId,proto3" json:"plugin_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdatePluginFromGitRequest) Reset() {
+	*x = UpdatePluginFromGitRequest{}
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[103]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdatePluginFromGitRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdatePluginFromGitRequest) ProtoMessage() {}
+
+func (x *UpdatePluginFromGitRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[103]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdatePluginFromGitRequest.ProtoReflect.Descriptor instead.
+func (*UpdatePluginFromGitRequest) Descriptor() ([]byte, []int) {
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{103}
+}
+
+func (x *UpdatePluginFromGitRequest) GetPluginId() string {
+	if x != nil {
+		return x.PluginId
+	}
+	return ""
+}
+
+type UpdatePluginFromGitResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	Message       string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	Plugin        *Plugin                `protobuf:"bytes,3,opt,name=plugin,proto3" json:"plugin,omitempty"`
+	Revision      string                 `protobuf:"bytes,4,opt,name=revision,proto3" json:"revision,omitempty"`
+	Changed       bool                   `protobuf:"varint,5,opt,name=changed,proto3" json:"changed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdatePluginFromGitResponse) Reset() {
+	*x = UpdatePluginFromGitResponse{}
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[104]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdatePluginFromGitResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdatePluginFromGitResponse) ProtoMessage() {}
+
+func (x *UpdatePluginFromGitResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[104]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdatePluginFromGitResponse.ProtoReflect.Descriptor instead.
+func (*UpdatePluginFromGitResponse) Descriptor() ([]byte, []int) {
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{104}
+}
+
+func (x *UpdatePluginFromGitResponse) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *UpdatePluginFromGitResponse) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *UpdatePluginFromGitResponse) GetPlugin() *Plugin {
+	if x != nil {
+		return x.Plugin
+	}
+	return nil
+}
+
+func (x *UpdatePluginFromGitResponse) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+func (x *UpdatePluginFromGitResponse) GetChanged() bool {
+	if x != nil {
+		return x.Changed
+	}
+	return false
+}
+
 type SetPluginCheckinEnabledRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 插件 id（manifest.id）。必须已登记且带 BENEFITS 能力。
@@ -7548,7 +7782,7 @@ type SetPluginCheckinEnabledRequest struct {
 
 func (x *SetPluginCheckinEnabledRequest) Reset() {
 	*x = SetPluginCheckinEnabledRequest{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[101]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[105]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7560,7 +7794,7 @@ func (x *SetPluginCheckinEnabledRequest) String() string {
 func (*SetPluginCheckinEnabledRequest) ProtoMessage() {}
 
 func (x *SetPluginCheckinEnabledRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[101]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[105]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7573,7 +7807,7 @@ func (x *SetPluginCheckinEnabledRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetPluginCheckinEnabledRequest.ProtoReflect.Descriptor instead.
 func (*SetPluginCheckinEnabledRequest) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{101}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{105}
 }
 
 func (x *SetPluginCheckinEnabledRequest) GetPluginId() string {
@@ -7602,7 +7836,7 @@ type SetPluginCheckinEnabledResponse struct {
 
 func (x *SetPluginCheckinEnabledResponse) Reset() {
 	*x = SetPluginCheckinEnabledResponse{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[102]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[106]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7614,7 +7848,7 @@ func (x *SetPluginCheckinEnabledResponse) String() string {
 func (*SetPluginCheckinEnabledResponse) ProtoMessage() {}
 
 func (x *SetPluginCheckinEnabledResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[102]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[106]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7627,7 +7861,7 @@ func (x *SetPluginCheckinEnabledResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetPluginCheckinEnabledResponse.ProtoReflect.Descriptor instead.
 func (*SetPluginCheckinEnabledResponse) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{102}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{106}
 }
 
 func (x *SetPluginCheckinEnabledResponse) GetOk() bool {
@@ -7668,7 +7902,7 @@ type PlatformKind struct {
 
 func (x *PlatformKind) Reset() {
 	*x = PlatformKind{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[103]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[107]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7680,7 +7914,7 @@ func (x *PlatformKind) String() string {
 func (*PlatformKind) ProtoMessage() {}
 
 func (x *PlatformKind) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[103]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[107]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7693,7 +7927,7 @@ func (x *PlatformKind) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlatformKind.ProtoReflect.Descriptor instead.
 func (*PlatformKind) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{103}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{107}
 }
 
 func (x *PlatformKind) GetKind() string {
@@ -7732,7 +7966,7 @@ type ListPlatformKindsRequest struct {
 
 func (x *ListPlatformKindsRequest) Reset() {
 	*x = ListPlatformKindsRequest{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[104]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[108]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7744,7 +7978,7 @@ func (x *ListPlatformKindsRequest) String() string {
 func (*ListPlatformKindsRequest) ProtoMessage() {}
 
 func (x *ListPlatformKindsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[104]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[108]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7757,7 +7991,7 @@ func (x *ListPlatformKindsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPlatformKindsRequest.ProtoReflect.Descriptor instead.
 func (*ListPlatformKindsRequest) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{104}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{108}
 }
 
 type ListPlatformKindsResponse struct {
@@ -7769,7 +8003,7 @@ type ListPlatformKindsResponse struct {
 
 func (x *ListPlatformKindsResponse) Reset() {
 	*x = ListPlatformKindsResponse{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[105]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[109]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7781,7 +8015,7 @@ func (x *ListPlatformKindsResponse) String() string {
 func (*ListPlatformKindsResponse) ProtoMessage() {}
 
 func (x *ListPlatformKindsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[105]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[109]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7794,7 +8028,7 @@ func (x *ListPlatformKindsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPlatformKindsResponse.ProtoReflect.Descriptor instead.
 func (*ListPlatformKindsResponse) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{105}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{109}
 }
 
 func (x *ListPlatformKindsResponse) GetKinds() []*PlatformKind {
@@ -7817,7 +8051,7 @@ type GetBalanceRequest struct {
 
 func (x *GetBalanceRequest) Reset() {
 	*x = GetBalanceRequest{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[106]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[110]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7829,7 +8063,7 @@ func (x *GetBalanceRequest) String() string {
 func (*GetBalanceRequest) ProtoMessage() {}
 
 func (x *GetBalanceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[106]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[110]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7842,7 +8076,7 @@ func (x *GetBalanceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetBalanceRequest.ProtoReflect.Descriptor instead.
 func (*GetBalanceRequest) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{106}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{110}
 }
 
 func (x *GetBalanceRequest) GetUpstreamId() string {
@@ -7869,7 +8103,7 @@ type GetBalanceResponse struct {
 
 func (x *GetBalanceResponse) Reset() {
 	*x = GetBalanceResponse{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[107]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[111]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7881,7 +8115,7 @@ func (x *GetBalanceResponse) String() string {
 func (*GetBalanceResponse) ProtoMessage() {}
 
 func (x *GetBalanceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[107]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[111]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7894,7 +8128,7 @@ func (x *GetBalanceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetBalanceResponse.ProtoReflect.Descriptor instead.
 func (*GetBalanceResponse) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{107}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{111}
 }
 
 func (x *GetBalanceResponse) GetQuotas() []*UpstreamQuota {
@@ -7919,7 +8153,7 @@ type UsageSummary struct {
 
 func (x *UsageSummary) Reset() {
 	*x = UsageSummary{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[108]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[112]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7931,7 +8165,7 @@ func (x *UsageSummary) String() string {
 func (*UsageSummary) ProtoMessage() {}
 
 func (x *UsageSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[108]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[112]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7944,7 +8178,7 @@ func (x *UsageSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageSummary.ProtoReflect.Descriptor instead.
 func (*UsageSummary) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{108}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{112}
 }
 
 func (x *UsageSummary) GetRequests() int64 {
@@ -8008,7 +8242,7 @@ type GetUsageSummaryRequest struct {
 
 func (x *GetUsageSummaryRequest) Reset() {
 	*x = GetUsageSummaryRequest{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[109]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[113]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8020,7 +8254,7 @@ func (x *GetUsageSummaryRequest) String() string {
 func (*GetUsageSummaryRequest) ProtoMessage() {}
 
 func (x *GetUsageSummaryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[109]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[113]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8033,7 +8267,7 @@ func (x *GetUsageSummaryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetUsageSummaryRequest.ProtoReflect.Descriptor instead.
 func (*GetUsageSummaryRequest) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{109}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{113}
 }
 
 func (x *GetUsageSummaryRequest) GetUpstreamId() string {
@@ -8081,7 +8315,7 @@ type GetUsageSummaryResponse struct {
 
 func (x *GetUsageSummaryResponse) Reset() {
 	*x = GetUsageSummaryResponse{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[110]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[114]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8093,7 +8327,7 @@ func (x *GetUsageSummaryResponse) String() string {
 func (*GetUsageSummaryResponse) ProtoMessage() {}
 
 func (x *GetUsageSummaryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[110]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[114]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8106,7 +8340,7 @@ func (x *GetUsageSummaryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetUsageSummaryResponse.ProtoReflect.Descriptor instead.
 func (*GetUsageSummaryResponse) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{110}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{114}
 }
 
 func (x *GetUsageSummaryResponse) GetTotal() *UsageSummary {
@@ -8189,7 +8423,7 @@ type UsageBucket struct {
 
 func (x *UsageBucket) Reset() {
 	*x = UsageBucket{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[111]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[115]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8201,7 +8435,7 @@ func (x *UsageBucket) String() string {
 func (*UsageBucket) ProtoMessage() {}
 
 func (x *UsageBucket) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[111]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[115]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8214,7 +8448,7 @@ func (x *UsageBucket) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageBucket.ProtoReflect.Descriptor instead.
 func (*UsageBucket) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{111}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{115}
 }
 
 func (x *UsageBucket) GetKey() string {
@@ -8246,7 +8480,7 @@ type ListUsageEventsRequest struct {
 
 func (x *ListUsageEventsRequest) Reset() {
 	*x = ListUsageEventsRequest{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[112]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[116]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8258,7 +8492,7 @@ func (x *ListUsageEventsRequest) String() string {
 func (*ListUsageEventsRequest) ProtoMessage() {}
 
 func (x *ListUsageEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[112]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[116]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8271,7 +8505,7 @@ func (x *ListUsageEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListUsageEventsRequest.ProtoReflect.Descriptor instead.
 func (*ListUsageEventsRequest) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{112}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{116}
 }
 
 func (x *ListUsageEventsRequest) GetLimit() int32 {
@@ -8345,7 +8579,7 @@ type UsageEvent struct {
 
 func (x *UsageEvent) Reset() {
 	*x = UsageEvent{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[113]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[117]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8357,7 +8591,7 @@ func (x *UsageEvent) String() string {
 func (*UsageEvent) ProtoMessage() {}
 
 func (x *UsageEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[113]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[117]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8370,7 +8604,7 @@ func (x *UsageEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageEvent.ProtoReflect.Descriptor instead.
 func (*UsageEvent) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{113}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{117}
 }
 
 func (x *UsageEvent) GetId() int64 {
@@ -8508,7 +8742,7 @@ type ListUsageEventsResponse struct {
 
 func (x *ListUsageEventsResponse) Reset() {
 	*x = ListUsageEventsResponse{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[114]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[118]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8520,7 +8754,7 @@ func (x *ListUsageEventsResponse) String() string {
 func (*ListUsageEventsResponse) ProtoMessage() {}
 
 func (x *ListUsageEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[114]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[118]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8533,7 +8767,7 @@ func (x *ListUsageEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListUsageEventsResponse.ProtoReflect.Descriptor instead.
 func (*ListUsageEventsResponse) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{114}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{118}
 }
 
 func (x *ListUsageEventsResponse) GetEvents() []*UsageEvent {
@@ -8564,7 +8798,7 @@ type UpstreamErrorGroup struct {
 
 func (x *UpstreamErrorGroup) Reset() {
 	*x = UpstreamErrorGroup{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[115]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[119]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8576,7 +8810,7 @@ func (x *UpstreamErrorGroup) String() string {
 func (*UpstreamErrorGroup) ProtoMessage() {}
 
 func (x *UpstreamErrorGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[115]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[119]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8589,7 +8823,7 @@ func (x *UpstreamErrorGroup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpstreamErrorGroup.ProtoReflect.Descriptor instead.
 func (*UpstreamErrorGroup) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{115}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{119}
 }
 
 func (x *UpstreamErrorGroup) GetUpstreamId() string {
@@ -8653,7 +8887,7 @@ type UpstreamErrorStatusTotal struct {
 
 func (x *UpstreamErrorStatusTotal) Reset() {
 	*x = UpstreamErrorStatusTotal{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[116]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[120]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8665,7 +8899,7 @@ func (x *UpstreamErrorStatusTotal) String() string {
 func (*UpstreamErrorStatusTotal) ProtoMessage() {}
 
 func (x *UpstreamErrorStatusTotal) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[116]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[120]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8678,7 +8912,7 @@ func (x *UpstreamErrorStatusTotal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpstreamErrorStatusTotal.ProtoReflect.Descriptor instead.
 func (*UpstreamErrorStatusTotal) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{116}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{120}
 }
 
 func (x *UpstreamErrorStatusTotal) GetUpstreamStatus() int32 {
@@ -8711,7 +8945,7 @@ type ListUpstreamErrorsRequest struct {
 
 func (x *ListUpstreamErrorsRequest) Reset() {
 	*x = ListUpstreamErrorsRequest{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[117]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[121]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8723,7 +8957,7 @@ func (x *ListUpstreamErrorsRequest) String() string {
 func (*ListUpstreamErrorsRequest) ProtoMessage() {}
 
 func (x *ListUpstreamErrorsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[117]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[121]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8736,7 +8970,7 @@ func (x *ListUpstreamErrorsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListUpstreamErrorsRequest.ProtoReflect.Descriptor instead.
 func (*ListUpstreamErrorsRequest) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{117}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{121}
 }
 
 func (x *ListUpstreamErrorsRequest) GetWindow() string {
@@ -8781,7 +9015,7 @@ type ListUpstreamErrorsResponse struct {
 
 func (x *ListUpstreamErrorsResponse) Reset() {
 	*x = ListUpstreamErrorsResponse{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[118]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[122]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8793,7 +9027,7 @@ func (x *ListUpstreamErrorsResponse) String() string {
 func (*ListUpstreamErrorsResponse) ProtoMessage() {}
 
 func (x *ListUpstreamErrorsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[118]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[122]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8806,7 +9040,7 @@ func (x *ListUpstreamErrorsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListUpstreamErrorsResponse.ProtoReflect.Descriptor instead.
 func (*ListUpstreamErrorsResponse) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{118}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{122}
 }
 
 func (x *ListUpstreamErrorsResponse) GetGroups() []*UpstreamErrorGroup {
@@ -8873,7 +9107,7 @@ type PublishedModel struct {
 
 func (x *PublishedModel) Reset() {
 	*x = PublishedModel{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[119]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[123]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8885,7 +9119,7 @@ func (x *PublishedModel) String() string {
 func (*PublishedModel) ProtoMessage() {}
 
 func (x *PublishedModel) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[119]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[123]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8898,7 +9132,7 @@ func (x *PublishedModel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublishedModel.ProtoReflect.Descriptor instead.
 func (*PublishedModel) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{119}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{123}
 }
 
 func (x *PublishedModel) GetId() string {
@@ -9027,7 +9261,7 @@ type ModelMetadata struct {
 
 func (x *ModelMetadata) Reset() {
 	*x = ModelMetadata{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[120]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[124]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9039,7 +9273,7 @@ func (x *ModelMetadata) String() string {
 func (*ModelMetadata) ProtoMessage() {}
 
 func (x *ModelMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[120]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[124]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9052,7 +9286,7 @@ func (x *ModelMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelMetadata.ProtoReflect.Descriptor instead.
 func (*ModelMetadata) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{120}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{124}
 }
 
 func (x *ModelMetadata) GetContextWindow() int32 {
@@ -9122,7 +9356,7 @@ type PublishedTarget struct {
 
 func (x *PublishedTarget) Reset() {
 	*x = PublishedTarget{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[121]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[125]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9134,7 +9368,7 @@ func (x *PublishedTarget) String() string {
 func (*PublishedTarget) ProtoMessage() {}
 
 func (x *PublishedTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[121]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[125]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9147,7 +9381,7 @@ func (x *PublishedTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublishedTarget.ProtoReflect.Descriptor instead.
 func (*PublishedTarget) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{121}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{125}
 }
 
 func (x *PublishedTarget) GetGroupName() string {
@@ -9255,7 +9489,7 @@ type ScheduleRule struct {
 
 func (x *ScheduleRule) Reset() {
 	*x = ScheduleRule{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[122]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[126]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9267,7 +9501,7 @@ func (x *ScheduleRule) String() string {
 func (*ScheduleRule) ProtoMessage() {}
 
 func (x *ScheduleRule) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[122]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[126]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9280,7 +9514,7 @@ func (x *ScheduleRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScheduleRule.ProtoReflect.Descriptor instead.
 func (*ScheduleRule) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{122}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{126}
 }
 
 func (x *ScheduleRule) GetWeekdays() []int32 {
@@ -9319,7 +9553,7 @@ type ListPublishedModelsRequest struct {
 
 func (x *ListPublishedModelsRequest) Reset() {
 	*x = ListPublishedModelsRequest{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[123]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[127]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9331,7 +9565,7 @@ func (x *ListPublishedModelsRequest) String() string {
 func (*ListPublishedModelsRequest) ProtoMessage() {}
 
 func (x *ListPublishedModelsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[123]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[127]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9344,7 +9578,7 @@ func (x *ListPublishedModelsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPublishedModelsRequest.ProtoReflect.Descriptor instead.
 func (*ListPublishedModelsRequest) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{123}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{127}
 }
 
 type ListPublishedModelsResponse struct {
@@ -9356,7 +9590,7 @@ type ListPublishedModelsResponse struct {
 
 func (x *ListPublishedModelsResponse) Reset() {
 	*x = ListPublishedModelsResponse{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[124]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[128]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9368,7 +9602,7 @@ func (x *ListPublishedModelsResponse) String() string {
 func (*ListPublishedModelsResponse) ProtoMessage() {}
 
 func (x *ListPublishedModelsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[124]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[128]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9381,7 +9615,7 @@ func (x *ListPublishedModelsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPublishedModelsResponse.ProtoReflect.Descriptor instead.
 func (*ListPublishedModelsResponse) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{124}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{128}
 }
 
 func (x *ListPublishedModelsResponse) GetModels() []*PublishedModel {
@@ -9401,7 +9635,7 @@ type SavePublishedModelRequest struct {
 
 func (x *SavePublishedModelRequest) Reset() {
 	*x = SavePublishedModelRequest{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[125]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[129]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9413,7 +9647,7 @@ func (x *SavePublishedModelRequest) String() string {
 func (*SavePublishedModelRequest) ProtoMessage() {}
 
 func (x *SavePublishedModelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[125]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[129]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9426,7 +9660,7 @@ func (x *SavePublishedModelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SavePublishedModelRequest.ProtoReflect.Descriptor instead.
 func (*SavePublishedModelRequest) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{125}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{129}
 }
 
 func (x *SavePublishedModelRequest) GetModel() *PublishedModel {
@@ -9445,7 +9679,7 @@ type SavePublishedModelResponse struct {
 
 func (x *SavePublishedModelResponse) Reset() {
 	*x = SavePublishedModelResponse{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[126]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[130]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9457,7 +9691,7 @@ func (x *SavePublishedModelResponse) String() string {
 func (*SavePublishedModelResponse) ProtoMessage() {}
 
 func (x *SavePublishedModelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[126]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[130]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9470,7 +9704,7 @@ func (x *SavePublishedModelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SavePublishedModelResponse.ProtoReflect.Descriptor instead.
 func (*SavePublishedModelResponse) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{126}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{130}
 }
 
 func (x *SavePublishedModelResponse) GetId() string {
@@ -9489,7 +9723,7 @@ type DeletePublishedModelRequest struct {
 
 func (x *DeletePublishedModelRequest) Reset() {
 	*x = DeletePublishedModelRequest{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[127]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[131]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9501,7 +9735,7 @@ func (x *DeletePublishedModelRequest) String() string {
 func (*DeletePublishedModelRequest) ProtoMessage() {}
 
 func (x *DeletePublishedModelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[127]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[131]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9514,7 +9748,7 @@ func (x *DeletePublishedModelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletePublishedModelRequest.ProtoReflect.Descriptor instead.
 func (*DeletePublishedModelRequest) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{127}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{131}
 }
 
 func (x *DeletePublishedModelRequest) GetId() string {
@@ -9534,7 +9768,7 @@ type DeletePublishedModelResponse struct {
 
 func (x *DeletePublishedModelResponse) Reset() {
 	*x = DeletePublishedModelResponse{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[128]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[132]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9546,7 +9780,7 @@ func (x *DeletePublishedModelResponse) String() string {
 func (*DeletePublishedModelResponse) ProtoMessage() {}
 
 func (x *DeletePublishedModelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[128]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[132]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9559,7 +9793,7 @@ func (x *DeletePublishedModelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletePublishedModelResponse.ProtoReflect.Descriptor instead.
 func (*DeletePublishedModelResponse) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{128}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{132}
 }
 
 func (x *DeletePublishedModelResponse) GetOk() bool {
@@ -9584,7 +9818,7 @@ type GetBenefitStatusRequest struct {
 
 func (x *GetBenefitStatusRequest) Reset() {
 	*x = GetBenefitStatusRequest{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[129]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[133]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9596,7 +9830,7 @@ func (x *GetBenefitStatusRequest) String() string {
 func (*GetBenefitStatusRequest) ProtoMessage() {}
 
 func (x *GetBenefitStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[129]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[133]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9609,7 +9843,7 @@ func (x *GetBenefitStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetBenefitStatusRequest.ProtoReflect.Descriptor instead.
 func (*GetBenefitStatusRequest) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{129}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{133}
 }
 
 type BenefitStatus struct {
@@ -9638,7 +9872,7 @@ type BenefitStatus struct {
 
 func (x *BenefitStatus) Reset() {
 	*x = BenefitStatus{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[130]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[134]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9650,7 +9884,7 @@ func (x *BenefitStatus) String() string {
 func (*BenefitStatus) ProtoMessage() {}
 
 func (x *BenefitStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[130]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[134]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9663,7 +9897,7 @@ func (x *BenefitStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BenefitStatus.ProtoReflect.Descriptor instead.
 func (*BenefitStatus) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{130}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{134}
 }
 
 func (x *BenefitStatus) GetUpstreamId() string {
@@ -9731,7 +9965,7 @@ type GetBenefitStatusResponse struct {
 
 func (x *GetBenefitStatusResponse) Reset() {
 	*x = GetBenefitStatusResponse{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[131]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[135]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9743,7 +9977,7 @@ func (x *GetBenefitStatusResponse) String() string {
 func (*GetBenefitStatusResponse) ProtoMessage() {}
 
 func (x *GetBenefitStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[131]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[135]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9756,7 +9990,7 @@ func (x *GetBenefitStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetBenefitStatusResponse.ProtoReflect.Descriptor instead.
 func (*GetBenefitStatusResponse) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{131}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{135}
 }
 
 func (x *GetBenefitStatusResponse) GetBenefits() []*BenefitStatus {
@@ -9774,7 +10008,7 @@ type RunBenefitNowRequest struct {
 
 func (x *RunBenefitNowRequest) Reset() {
 	*x = RunBenefitNowRequest{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[132]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[136]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9786,7 +10020,7 @@ func (x *RunBenefitNowRequest) String() string {
 func (*RunBenefitNowRequest) ProtoMessage() {}
 
 func (x *RunBenefitNowRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[132]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[136]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9799,7 +10033,7 @@ func (x *RunBenefitNowRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunBenefitNowRequest.ProtoReflect.Descriptor instead.
 func (*RunBenefitNowRequest) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{132}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{136}
 }
 
 type RunBenefitNowResponse struct {
@@ -9812,7 +10046,7 @@ type RunBenefitNowResponse struct {
 
 func (x *RunBenefitNowResponse) Reset() {
 	*x = RunBenefitNowResponse{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[133]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[137]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9824,7 +10058,7 @@ func (x *RunBenefitNowResponse) String() string {
 func (*RunBenefitNowResponse) ProtoMessage() {}
 
 func (x *RunBenefitNowResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[133]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[137]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9837,7 +10071,7 @@ func (x *RunBenefitNowResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunBenefitNowResponse.ProtoReflect.Descriptor instead.
 func (*RunBenefitNowResponse) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{133}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{137}
 }
 
 func (x *RunBenefitNowResponse) GetOk() bool {
@@ -9863,7 +10097,7 @@ type ListModelsRequest struct {
 
 func (x *ListModelsRequest) Reset() {
 	*x = ListModelsRequest{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[134]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[138]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9875,7 +10109,7 @@ func (x *ListModelsRequest) String() string {
 func (*ListModelsRequest) ProtoMessage() {}
 
 func (x *ListModelsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[134]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[138]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9888,7 +10122,7 @@ func (x *ListModelsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListModelsRequest.ProtoReflect.Descriptor instead.
 func (*ListModelsRequest) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{134}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{138}
 }
 
 func (x *ListModelsRequest) GetUpstreamId() string {
@@ -9934,7 +10168,7 @@ type ModelBilling struct {
 
 func (x *ModelBilling) Reset() {
 	*x = ModelBilling{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[135]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[139]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9946,7 +10180,7 @@ func (x *ModelBilling) String() string {
 func (*ModelBilling) ProtoMessage() {}
 
 func (x *ModelBilling) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[135]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[139]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9959,7 +10193,7 @@ func (x *ModelBilling) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelBilling.ProtoReflect.Descriptor instead.
 func (*ModelBilling) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{135}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{139}
 }
 
 func (x *ModelBilling) GetMode() string {
@@ -10051,7 +10285,7 @@ type CatalogModel struct {
 
 func (x *CatalogModel) Reset() {
 	*x = CatalogModel{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[136]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[140]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10063,7 +10297,7 @@ func (x *CatalogModel) String() string {
 func (*CatalogModel) ProtoMessage() {}
 
 func (x *CatalogModel) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[136]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[140]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10076,7 +10310,7 @@ func (x *CatalogModel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CatalogModel.ProtoReflect.Descriptor instead.
 func (*CatalogModel) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{136}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{140}
 }
 
 func (x *CatalogModel) GetId() string {
@@ -10151,7 +10385,7 @@ type ListModelsResponse struct {
 
 func (x *ListModelsResponse) Reset() {
 	*x = ListModelsResponse{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[137]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[141]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10163,7 +10397,7 @@ func (x *ListModelsResponse) String() string {
 func (*ListModelsResponse) ProtoMessage() {}
 
 func (x *ListModelsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[137]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[141]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10176,7 +10410,7 @@ func (x *ListModelsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListModelsResponse.ProtoReflect.Descriptor instead.
 func (*ListModelsResponse) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{137}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{141}
 }
 
 func (x *ListModelsResponse) GetModels() []*CatalogModel {
@@ -10200,7 +10434,7 @@ type EffortList struct {
 
 func (x *EffortList) Reset() {
 	*x = EffortList{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[138]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[142]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10212,7 +10446,7 @@ func (x *EffortList) String() string {
 func (*EffortList) ProtoMessage() {}
 
 func (x *EffortList) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[138]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[142]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10225,7 +10459,7 @@ func (x *EffortList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EffortList.ProtoReflect.Descriptor instead.
 func (*EffortList) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{138}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{142}
 }
 
 func (x *EffortList) GetLevels() []string {
@@ -10276,7 +10510,7 @@ type ModelOverride struct {
 
 func (x *ModelOverride) Reset() {
 	*x = ModelOverride{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[139]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[143]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10288,7 +10522,7 @@ func (x *ModelOverride) String() string {
 func (*ModelOverride) ProtoMessage() {}
 
 func (x *ModelOverride) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[139]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[143]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10301,7 +10535,7 @@ func (x *ModelOverride) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelOverride.ProtoReflect.Descriptor instead.
 func (*ModelOverride) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{139}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{143}
 }
 
 func (x *ModelOverride) GetId() string {
@@ -10427,7 +10661,7 @@ type ListModelOverridesRequest struct {
 
 func (x *ListModelOverridesRequest) Reset() {
 	*x = ListModelOverridesRequest{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[140]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[144]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10439,7 +10673,7 @@ func (x *ListModelOverridesRequest) String() string {
 func (*ListModelOverridesRequest) ProtoMessage() {}
 
 func (x *ListModelOverridesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[140]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[144]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10452,7 +10686,7 @@ func (x *ListModelOverridesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListModelOverridesRequest.ProtoReflect.Descriptor instead.
 func (*ListModelOverridesRequest) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{140}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{144}
 }
 
 func (x *ListModelOverridesRequest) GetPlatformId() string {
@@ -10471,7 +10705,7 @@ type ListModelOverridesResponse struct {
 
 func (x *ListModelOverridesResponse) Reset() {
 	*x = ListModelOverridesResponse{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[141]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[145]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10483,7 +10717,7 @@ func (x *ListModelOverridesResponse) String() string {
 func (*ListModelOverridesResponse) ProtoMessage() {}
 
 func (x *ListModelOverridesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[141]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[145]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10496,7 +10730,7 @@ func (x *ListModelOverridesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListModelOverridesResponse.ProtoReflect.Descriptor instead.
 func (*ListModelOverridesResponse) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{141}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{145}
 }
 
 func (x *ListModelOverridesResponse) GetOverrides() []*ModelOverride {
@@ -10523,7 +10757,7 @@ type SetModelOverridesRequest struct {
 
 func (x *SetModelOverridesRequest) Reset() {
 	*x = SetModelOverridesRequest{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[142]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[146]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10535,7 +10769,7 @@ func (x *SetModelOverridesRequest) String() string {
 func (*SetModelOverridesRequest) ProtoMessage() {}
 
 func (x *SetModelOverridesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[142]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[146]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10548,7 +10782,7 @@ func (x *SetModelOverridesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetModelOverridesRequest.ProtoReflect.Descriptor instead.
 func (*SetModelOverridesRequest) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{142}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{146}
 }
 
 func (x *SetModelOverridesRequest) GetPlatformId() string {
@@ -10573,7 +10807,7 @@ type SetModelOverridesResponse struct {
 
 func (x *SetModelOverridesResponse) Reset() {
 	*x = SetModelOverridesResponse{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[143]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[147]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10585,7 +10819,7 @@ func (x *SetModelOverridesResponse) String() string {
 func (*SetModelOverridesResponse) ProtoMessage() {}
 
 func (x *SetModelOverridesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[143]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[147]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10598,7 +10832,7 @@ func (x *SetModelOverridesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetModelOverridesResponse.ProtoReflect.Descriptor instead.
 func (*SetModelOverridesResponse) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{143}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{147}
 }
 
 // 删一条人工条目。
@@ -10615,7 +10849,7 @@ type DeleteModelOverrideRequest struct {
 
 func (x *DeleteModelOverrideRequest) Reset() {
 	*x = DeleteModelOverrideRequest{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[144]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[148]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10627,7 +10861,7 @@ func (x *DeleteModelOverrideRequest) String() string {
 func (*DeleteModelOverrideRequest) ProtoMessage() {}
 
 func (x *DeleteModelOverrideRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[144]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[148]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10640,7 +10874,7 @@ func (x *DeleteModelOverrideRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteModelOverrideRequest.ProtoReflect.Descriptor instead.
 func (*DeleteModelOverrideRequest) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{144}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{148}
 }
 
 func (x *DeleteModelOverrideRequest) GetPlatformId() string {
@@ -10665,7 +10899,7 @@ type DeleteModelOverrideResponse struct {
 
 func (x *DeleteModelOverrideResponse) Reset() {
 	*x = DeleteModelOverrideResponse{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[145]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[149]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10677,7 +10911,7 @@ func (x *DeleteModelOverrideResponse) String() string {
 func (*DeleteModelOverrideResponse) ProtoMessage() {}
 
 func (x *DeleteModelOverrideResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[145]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[149]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10690,7 +10924,7 @@ func (x *DeleteModelOverrideResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteModelOverrideResponse.ProtoReflect.Descriptor instead.
 func (*DeleteModelOverrideResponse) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{145}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{149}
 }
 
 type TailLogRequest struct {
@@ -10704,7 +10938,7 @@ type TailLogRequest struct {
 
 func (x *TailLogRequest) Reset() {
 	*x = TailLogRequest{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[146]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[150]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10716,7 +10950,7 @@ func (x *TailLogRequest) String() string {
 func (*TailLogRequest) ProtoMessage() {}
 
 func (x *TailLogRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[146]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[150]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10729,7 +10963,7 @@ func (x *TailLogRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TailLogRequest.ProtoReflect.Descriptor instead.
 func (*TailLogRequest) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{146}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{150}
 }
 
 func (x *TailLogRequest) GetLines() int32 {
@@ -10755,7 +10989,7 @@ type TailLogResponse struct {
 
 func (x *TailLogResponse) Reset() {
 	*x = TailLogResponse{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[147]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[151]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10767,7 +11001,7 @@ func (x *TailLogResponse) String() string {
 func (*TailLogResponse) ProtoMessage() {}
 
 func (x *TailLogResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[147]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[151]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10780,7 +11014,7 @@ func (x *TailLogResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TailLogResponse.ProtoReflect.Descriptor instead.
 func (*TailLogResponse) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{147}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{151}
 }
 
 func (x *TailLogResponse) GetLines() []string {
@@ -10822,7 +11056,7 @@ type LoginSession struct {
 
 func (x *LoginSession) Reset() {
 	*x = LoginSession{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[148]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[152]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10834,7 +11068,7 @@ func (x *LoginSession) String() string {
 func (*LoginSession) ProtoMessage() {}
 
 func (x *LoginSession) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[148]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[152]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10847,7 +11081,7 @@ func (x *LoginSession) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoginSession.ProtoReflect.Descriptor instead.
 func (*LoginSession) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{148}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{152}
 }
 
 func (x *LoginSession) GetLoginId() string {
@@ -10945,7 +11179,7 @@ type BeginLoginRequest struct {
 
 func (x *BeginLoginRequest) Reset() {
 	*x = BeginLoginRequest{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[149]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[153]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10957,7 +11191,7 @@ func (x *BeginLoginRequest) String() string {
 func (*BeginLoginRequest) ProtoMessage() {}
 
 func (x *BeginLoginRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[149]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[153]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10970,7 +11204,7 @@ func (x *BeginLoginRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeginLoginRequest.ProtoReflect.Descriptor instead.
 func (*BeginLoginRequest) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{149}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{153}
 }
 
 func (x *BeginLoginRequest) GetUpstreamId() string {
@@ -10998,7 +11232,7 @@ type BeginLoginResponse struct {
 
 func (x *BeginLoginResponse) Reset() {
 	*x = BeginLoginResponse{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[150]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[154]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11010,7 +11244,7 @@ func (x *BeginLoginResponse) String() string {
 func (*BeginLoginResponse) ProtoMessage() {}
 
 func (x *BeginLoginResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[150]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[154]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11023,7 +11257,7 @@ func (x *BeginLoginResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeginLoginResponse.ProtoReflect.Descriptor instead.
 func (*BeginLoginResponse) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{150}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{154}
 }
 
 func (x *BeginLoginResponse) GetSession() *LoginSession {
@@ -11056,7 +11290,7 @@ type GetLoginStatusRequest struct {
 
 func (x *GetLoginStatusRequest) Reset() {
 	*x = GetLoginStatusRequest{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[151]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[155]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11068,7 +11302,7 @@ func (x *GetLoginStatusRequest) String() string {
 func (*GetLoginStatusRequest) ProtoMessage() {}
 
 func (x *GetLoginStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[151]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[155]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11081,7 +11315,7 @@ func (x *GetLoginStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetLoginStatusRequest.ProtoReflect.Descriptor instead.
 func (*GetLoginStatusRequest) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{151}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{155}
 }
 
 func (x *GetLoginStatusRequest) GetLoginId() string {
@@ -11102,7 +11336,7 @@ type GetLoginStatusResponse struct {
 
 func (x *GetLoginStatusResponse) Reset() {
 	*x = GetLoginStatusResponse{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[152]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[156]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11114,7 +11348,7 @@ func (x *GetLoginStatusResponse) String() string {
 func (*GetLoginStatusResponse) ProtoMessage() {}
 
 func (x *GetLoginStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[152]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[156]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11127,7 +11361,7 @@ func (x *GetLoginStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetLoginStatusResponse.ProtoReflect.Descriptor instead.
 func (*GetLoginStatusResponse) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{152}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{156}
 }
 
 func (x *GetLoginStatusResponse) GetSession() *LoginSession {
@@ -11160,7 +11394,7 @@ type CancelLoginRequest struct {
 
 func (x *CancelLoginRequest) Reset() {
 	*x = CancelLoginRequest{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[153]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[157]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11172,7 +11406,7 @@ func (x *CancelLoginRequest) String() string {
 func (*CancelLoginRequest) ProtoMessage() {}
 
 func (x *CancelLoginRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[153]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[157]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11185,7 +11419,7 @@ func (x *CancelLoginRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelLoginRequest.ProtoReflect.Descriptor instead.
 func (*CancelLoginRequest) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{153}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{157}
 }
 
 func (x *CancelLoginRequest) GetLoginId() string {
@@ -11205,7 +11439,7 @@ type CancelLoginResponse struct {
 
 func (x *CancelLoginResponse) Reset() {
 	*x = CancelLoginResponse{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[154]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[158]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11217,7 +11451,7 @@ func (x *CancelLoginResponse) String() string {
 func (*CancelLoginResponse) ProtoMessage() {}
 
 func (x *CancelLoginResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[154]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[158]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11230,7 +11464,7 @@ func (x *CancelLoginResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelLoginResponse.ProtoReflect.Descriptor instead.
 func (*CancelLoginResponse) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{154}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{158}
 }
 
 func (x *CancelLoginResponse) GetOk() bool {
@@ -11266,7 +11500,7 @@ type LoginWithPasswordRequest struct {
 
 func (x *LoginWithPasswordRequest) Reset() {
 	*x = LoginWithPasswordRequest{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[155]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[159]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11278,7 +11512,7 @@ func (x *LoginWithPasswordRequest) String() string {
 func (*LoginWithPasswordRequest) ProtoMessage() {}
 
 func (x *LoginWithPasswordRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[155]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[159]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11291,7 +11525,7 @@ func (x *LoginWithPasswordRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoginWithPasswordRequest.ProtoReflect.Descriptor instead.
 func (*LoginWithPasswordRequest) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{155}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{159}
 }
 
 func (x *LoginWithPasswordRequest) GetUpstreamId() string {
@@ -11362,7 +11596,7 @@ type LoginWithPasswordResponse struct {
 
 func (x *LoginWithPasswordResponse) Reset() {
 	*x = LoginWithPasswordResponse{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[156]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[160]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11374,7 +11608,7 @@ func (x *LoginWithPasswordResponse) String() string {
 func (*LoginWithPasswordResponse) ProtoMessage() {}
 
 func (x *LoginWithPasswordResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[156]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[160]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11387,7 +11621,7 @@ func (x *LoginWithPasswordResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoginWithPasswordResponse.ProtoReflect.Descriptor instead.
 func (*LoginWithPasswordResponse) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{156}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{160}
 }
 
 func (x *LoginWithPasswordResponse) GetOk() bool {
@@ -11433,7 +11667,7 @@ type ExchangeLoginCodeRequest struct {
 
 func (x *ExchangeLoginCodeRequest) Reset() {
 	*x = ExchangeLoginCodeRequest{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[157]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[161]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11445,7 +11679,7 @@ func (x *ExchangeLoginCodeRequest) String() string {
 func (*ExchangeLoginCodeRequest) ProtoMessage() {}
 
 func (x *ExchangeLoginCodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[157]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[161]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11458,7 +11692,7 @@ func (x *ExchangeLoginCodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExchangeLoginCodeRequest.ProtoReflect.Descriptor instead.
 func (*ExchangeLoginCodeRequest) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{157}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{161}
 }
 
 func (x *ExchangeLoginCodeRequest) GetUpstreamId() string {
@@ -11500,7 +11734,7 @@ type ExchangeLoginCodeResponse struct {
 
 func (x *ExchangeLoginCodeResponse) Reset() {
 	*x = ExchangeLoginCodeResponse{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[158]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[162]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11512,7 +11746,7 @@ func (x *ExchangeLoginCodeResponse) String() string {
 func (*ExchangeLoginCodeResponse) ProtoMessage() {}
 
 func (x *ExchangeLoginCodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[158]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[162]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11525,7 +11759,7 @@ func (x *ExchangeLoginCodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExchangeLoginCodeResponse.ProtoReflect.Descriptor instead.
 func (*ExchangeLoginCodeResponse) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{158}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{162}
 }
 
 func (x *ExchangeLoginCodeResponse) GetOk() bool {
@@ -11561,7 +11795,7 @@ type ImportLoginTokenRequest struct {
 
 func (x *ImportLoginTokenRequest) Reset() {
 	*x = ImportLoginTokenRequest{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[159]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[163]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11573,7 +11807,7 @@ func (x *ImportLoginTokenRequest) String() string {
 func (*ImportLoginTokenRequest) ProtoMessage() {}
 
 func (x *ImportLoginTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[159]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[163]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11586,7 +11820,7 @@ func (x *ImportLoginTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportLoginTokenRequest.ProtoReflect.Descriptor instead.
 func (*ImportLoginTokenRequest) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{159}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{163}
 }
 
 func (x *ImportLoginTokenRequest) GetUpstreamId() string {
@@ -11621,7 +11855,7 @@ type ImportLoginTokenResponse struct {
 
 func (x *ImportLoginTokenResponse) Reset() {
 	*x = ImportLoginTokenResponse{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[160]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[164]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11633,7 +11867,7 @@ func (x *ImportLoginTokenResponse) String() string {
 func (*ImportLoginTokenResponse) ProtoMessage() {}
 
 func (x *ImportLoginTokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[160]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[164]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11646,7 +11880,7 @@ func (x *ImportLoginTokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportLoginTokenResponse.ProtoReflect.Descriptor instead.
 func (*ImportLoginTokenResponse) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{160}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{164}
 }
 
 func (x *ImportLoginTokenResponse) GetOk() bool {
@@ -11686,7 +11920,7 @@ type InvokePluginActionRequest struct {
 
 func (x *InvokePluginActionRequest) Reset() {
 	*x = InvokePluginActionRequest{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[161]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[165]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11698,7 +11932,7 @@ func (x *InvokePluginActionRequest) String() string {
 func (*InvokePluginActionRequest) ProtoMessage() {}
 
 func (x *InvokePluginActionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[161]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[165]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11711,7 +11945,7 @@ func (x *InvokePluginActionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvokePluginActionRequest.ProtoReflect.Descriptor instead.
 func (*InvokePluginActionRequest) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{161}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{165}
 }
 
 func (x *InvokePluginActionRequest) GetPluginId() string {
@@ -11752,7 +11986,7 @@ type InvokePluginActionResponse struct {
 
 func (x *InvokePluginActionResponse) Reset() {
 	*x = InvokePluginActionResponse{}
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[162]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[166]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11764,7 +11998,7 @@ func (x *InvokePluginActionResponse) String() string {
 func (*InvokePluginActionResponse) ProtoMessage() {}
 
 func (x *InvokePluginActionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[162]
+	mi := &file_agentfacade_admin_v1_admin_proto_msgTypes[166]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11777,7 +12011,7 @@ func (x *InvokePluginActionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvokePluginActionResponse.ProtoReflect.Descriptor instead.
 func (*InvokePluginActionResponse) Descriptor() ([]byte, []int) {
-	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{162}
+	return file_agentfacade_admin_v1_admin_proto_rawDescGZIP(), []int{166}
 }
 
 func (x *InvokePluginActionResponse) GetOutputJson() string {
@@ -12333,7 +12567,7 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\x06secret\x18\x03 \x01(\bR\x06secret\"4\n" +
 	"\fPluginAction\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
-	"\x05label\x18\x02 \x01(\tR\x05label\"\xb8\x03\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\"\xd0\x03\n" +
 	"\x06Plugin\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x127\n" +
@@ -12343,7 +12577,9 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\x06fields\x18\x06 \x03(\v2&.agentfacade.admin.v1.QuotaPluginFieldR\x06fields\x12'\n" +
 	"\x0fcheckin_enabled\x18\a \x01(\bR\x0echeckinEnabled\x12\x18\n" +
 	"\abuiltin\x18\b \x01(\bR\abuiltin\x12<\n" +
-	"\aactions\x18\t \x03(\v2\".agentfacade.admin.v1.PluginActionR\aactions\"b\n" +
+	"\aactions\x18\t \x03(\v2\".agentfacade.admin.v1.PluginActionR\aactions\x12\x16\n" +
+	"\x06source\x18\n" +
+	" \x01(\tR\x06source\"b\n" +
 	"\x0ePluginPlatform\x12\x1f\n" +
 	"\vplatform_id\x18\x01 \x01(\tR\n" +
 	"platformId\x12\x14\n" +
@@ -12358,7 +12594,21 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\x16SetPluginStateResponse\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x124\n" +
-	"\x06plugin\x18\x03 \x01(\v2\x1c.agentfacade.admin.v1.PluginR\x06plugin\"W\n" +
+	"\x06plugin\x18\x03 \x01(\v2\x1c.agentfacade.admin.v1.PluginR\x06plugin\"/\n" +
+	"\x1bInstallPluginFromGitRequest\x12\x10\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\"~\n" +
+	"\x1cInstallPluginFromGitResponse\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\x124\n" +
+	"\x06plugin\x18\x03 \x01(\v2\x1c.agentfacade.admin.v1.PluginR\x06plugin\"9\n" +
+	"\x1aUpdatePluginFromGitRequest\x12\x1b\n" +
+	"\tplugin_id\x18\x01 \x01(\tR\bpluginId\"\xb3\x01\n" +
+	"\x1bUpdatePluginFromGitResponse\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\x124\n" +
+	"\x06plugin\x18\x03 \x01(\v2\x1c.agentfacade.admin.v1.PluginR\x06plugin\x12\x1a\n" +
+	"\brevision\x18\x04 \x01(\tR\brevision\x12\x18\n" +
+	"\achanged\x18\x05 \x01(\bR\achanged\"W\n" +
 	"\x1eSetPluginCheckinEnabledRequest\x12\x1b\n" +
 	"\tplugin_id\x18\x01 \x01(\tR\bpluginId\x12\x18\n" +
 	"\aenabled\x18\x02 \x01(\bR\aenabled\"\x81\x01\n" +
@@ -12821,7 +13071,7 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\fCheckinState\x12\x19\n" +
 	"\x15CHECKIN_STATE_UNKNOWN\x10\x00\x12\x18\n" +
 	"\x14CHECKIN_STATE_SIGNED\x10\x01\x12\x1c\n" +
-	"\x18CHECKIN_STATE_NOT_SIGNED\x10\x022\xc66\n" +
+	"\x18CHECKIN_STATE_NOT_SIGNED\x10\x022\xc18\n" +
 	"\fAdminService\x12n\n" +
 	"\x0fGetSystemStatus\x12,.agentfacade.admin.v1.GetSystemStatusRequest\x1a-.agentfacade.admin.v1.GetSystemStatusResponse\x12h\n" +
 	"\rRestartSystem\x12*.agentfacade.admin.v1.RestartSystemRequest\x1a+.agentfacade.admin.v1.RestartSystemResponse\x12h\n" +
@@ -12862,7 +13112,9 @@ const file_agentfacade_admin_v1_admin_proto_rawDesc = "" +
 	"\x0fDeleteMcpServer\x12,.agentfacade.admin.v1.DeleteMcpServerRequest\x1a-.agentfacade.admin.v1.DeleteMcpServerResponse\x12\x80\x01\n" +
 	"\x15RefreshPlatformModels\x122.agentfacade.admin.v1.RefreshPlatformModelsRequest\x1a3.agentfacade.admin.v1.RefreshPlatformModelsResponse\x12b\n" +
 	"\vListPlugins\x12(.agentfacade.admin.v1.ListPluginsRequest\x1a).agentfacade.admin.v1.ListPluginsResponse\x12k\n" +
-	"\x0eSetPluginState\x12+.agentfacade.admin.v1.SetPluginStateRequest\x1a,.agentfacade.admin.v1.SetPluginStateResponse\x12\x86\x01\n" +
+	"\x0eSetPluginState\x12+.agentfacade.admin.v1.SetPluginStateRequest\x1a,.agentfacade.admin.v1.SetPluginStateResponse\x12}\n" +
+	"\x14InstallPluginFromGit\x121.agentfacade.admin.v1.InstallPluginFromGitRequest\x1a2.agentfacade.admin.v1.InstallPluginFromGitResponse\x12z\n" +
+	"\x13UpdatePluginFromGit\x120.agentfacade.admin.v1.UpdatePluginFromGitRequest\x1a1.agentfacade.admin.v1.UpdatePluginFromGitResponse\x12\x86\x01\n" +
 	"\x17SetPluginCheckinEnabled\x124.agentfacade.admin.v1.SetPluginCheckinEnabledRequest\x1a5.agentfacade.admin.v1.SetPluginCheckinEnabledResponse\x12t\n" +
 	"\x11ListPlatformKinds\x12..agentfacade.admin.v1.ListPlatformKindsRequest\x1a/.agentfacade.admin.v1.ListPlatformKindsResponse\x12w\n" +
 	"\x12ListModelOverrides\x12/.agentfacade.admin.v1.ListModelOverridesRequest\x1a0.agentfacade.admin.v1.ListModelOverridesResponse\x12t\n" +
@@ -12903,7 +13155,7 @@ func file_agentfacade_admin_v1_admin_proto_rawDescGZIP() []byte {
 }
 
 var file_agentfacade_admin_v1_admin_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
-var file_agentfacade_admin_v1_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 167)
+var file_agentfacade_admin_v1_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 171)
 var file_agentfacade_admin_v1_admin_proto_goTypes = []any{
 	(UpstreamState)(0),                           // 0: agentfacade.admin.v1.UpstreamState
 	(ProviderPolicy)(0),                          // 1: agentfacade.admin.v1.ProviderPolicy
@@ -13016,72 +13268,76 @@ var file_agentfacade_admin_v1_admin_proto_goTypes = []any{
 	(*ListPluginsResponse)(nil),                  // 108: agentfacade.admin.v1.ListPluginsResponse
 	(*SetPluginStateRequest)(nil),                // 109: agentfacade.admin.v1.SetPluginStateRequest
 	(*SetPluginStateResponse)(nil),               // 110: agentfacade.admin.v1.SetPluginStateResponse
-	(*SetPluginCheckinEnabledRequest)(nil),       // 111: agentfacade.admin.v1.SetPluginCheckinEnabledRequest
-	(*SetPluginCheckinEnabledResponse)(nil),      // 112: agentfacade.admin.v1.SetPluginCheckinEnabledResponse
-	(*PlatformKind)(nil),                         // 113: agentfacade.admin.v1.PlatformKind
-	(*ListPlatformKindsRequest)(nil),             // 114: agentfacade.admin.v1.ListPlatformKindsRequest
-	(*ListPlatformKindsResponse)(nil),            // 115: agentfacade.admin.v1.ListPlatformKindsResponse
-	(*GetBalanceRequest)(nil),                    // 116: agentfacade.admin.v1.GetBalanceRequest
-	(*GetBalanceResponse)(nil),                   // 117: agentfacade.admin.v1.GetBalanceResponse
-	(*UsageSummary)(nil),                         // 118: agentfacade.admin.v1.UsageSummary
-	(*GetUsageSummaryRequest)(nil),               // 119: agentfacade.admin.v1.GetUsageSummaryRequest
-	(*GetUsageSummaryResponse)(nil),              // 120: agentfacade.admin.v1.GetUsageSummaryResponse
-	(*UsageBucket)(nil),                          // 121: agentfacade.admin.v1.UsageBucket
-	(*ListUsageEventsRequest)(nil),               // 122: agentfacade.admin.v1.ListUsageEventsRequest
-	(*UsageEvent)(nil),                           // 123: agentfacade.admin.v1.UsageEvent
-	(*ListUsageEventsResponse)(nil),              // 124: agentfacade.admin.v1.ListUsageEventsResponse
-	(*UpstreamErrorGroup)(nil),                   // 125: agentfacade.admin.v1.UpstreamErrorGroup
-	(*UpstreamErrorStatusTotal)(nil),             // 126: agentfacade.admin.v1.UpstreamErrorStatusTotal
-	(*ListUpstreamErrorsRequest)(nil),            // 127: agentfacade.admin.v1.ListUpstreamErrorsRequest
-	(*ListUpstreamErrorsResponse)(nil),           // 128: agentfacade.admin.v1.ListUpstreamErrorsResponse
-	(*PublishedModel)(nil),                       // 129: agentfacade.admin.v1.PublishedModel
-	(*ModelMetadata)(nil),                        // 130: agentfacade.admin.v1.ModelMetadata
-	(*PublishedTarget)(nil),                      // 131: agentfacade.admin.v1.PublishedTarget
-	(*ScheduleRule)(nil),                         // 132: agentfacade.admin.v1.ScheduleRule
-	(*ListPublishedModelsRequest)(nil),           // 133: agentfacade.admin.v1.ListPublishedModelsRequest
-	(*ListPublishedModelsResponse)(nil),          // 134: agentfacade.admin.v1.ListPublishedModelsResponse
-	(*SavePublishedModelRequest)(nil),            // 135: agentfacade.admin.v1.SavePublishedModelRequest
-	(*SavePublishedModelResponse)(nil),           // 136: agentfacade.admin.v1.SavePublishedModelResponse
-	(*DeletePublishedModelRequest)(nil),          // 137: agentfacade.admin.v1.DeletePublishedModelRequest
-	(*DeletePublishedModelResponse)(nil),         // 138: agentfacade.admin.v1.DeletePublishedModelResponse
-	(*GetBenefitStatusRequest)(nil),              // 139: agentfacade.admin.v1.GetBenefitStatusRequest
-	(*BenefitStatus)(nil),                        // 140: agentfacade.admin.v1.BenefitStatus
-	(*GetBenefitStatusResponse)(nil),             // 141: agentfacade.admin.v1.GetBenefitStatusResponse
-	(*RunBenefitNowRequest)(nil),                 // 142: agentfacade.admin.v1.RunBenefitNowRequest
-	(*RunBenefitNowResponse)(nil),                // 143: agentfacade.admin.v1.RunBenefitNowResponse
-	(*ListModelsRequest)(nil),                    // 144: agentfacade.admin.v1.ListModelsRequest
-	(*ModelBilling)(nil),                         // 145: agentfacade.admin.v1.ModelBilling
-	(*CatalogModel)(nil),                         // 146: agentfacade.admin.v1.CatalogModel
-	(*ListModelsResponse)(nil),                   // 147: agentfacade.admin.v1.ListModelsResponse
-	(*EffortList)(nil),                           // 148: agentfacade.admin.v1.EffortList
-	(*ModelOverride)(nil),                        // 149: agentfacade.admin.v1.ModelOverride
-	(*ListModelOverridesRequest)(nil),            // 150: agentfacade.admin.v1.ListModelOverridesRequest
-	(*ListModelOverridesResponse)(nil),           // 151: agentfacade.admin.v1.ListModelOverridesResponse
-	(*SetModelOverridesRequest)(nil),             // 152: agentfacade.admin.v1.SetModelOverridesRequest
-	(*SetModelOverridesResponse)(nil),            // 153: agentfacade.admin.v1.SetModelOverridesResponse
-	(*DeleteModelOverrideRequest)(nil),           // 154: agentfacade.admin.v1.DeleteModelOverrideRequest
-	(*DeleteModelOverrideResponse)(nil),          // 155: agentfacade.admin.v1.DeleteModelOverrideResponse
-	(*TailLogRequest)(nil),                       // 156: agentfacade.admin.v1.TailLogRequest
-	(*TailLogResponse)(nil),                      // 157: agentfacade.admin.v1.TailLogResponse
-	(*LoginSession)(nil),                         // 158: agentfacade.admin.v1.LoginSession
-	(*BeginLoginRequest)(nil),                    // 159: agentfacade.admin.v1.BeginLoginRequest
-	(*BeginLoginResponse)(nil),                   // 160: agentfacade.admin.v1.BeginLoginResponse
-	(*GetLoginStatusRequest)(nil),                // 161: agentfacade.admin.v1.GetLoginStatusRequest
-	(*GetLoginStatusResponse)(nil),               // 162: agentfacade.admin.v1.GetLoginStatusResponse
-	(*CancelLoginRequest)(nil),                   // 163: agentfacade.admin.v1.CancelLoginRequest
-	(*CancelLoginResponse)(nil),                  // 164: agentfacade.admin.v1.CancelLoginResponse
-	(*LoginWithPasswordRequest)(nil),             // 165: agentfacade.admin.v1.LoginWithPasswordRequest
-	(*LoginWithPasswordResponse)(nil),            // 166: agentfacade.admin.v1.LoginWithPasswordResponse
-	(*ExchangeLoginCodeRequest)(nil),             // 167: agentfacade.admin.v1.ExchangeLoginCodeRequest
-	(*ExchangeLoginCodeResponse)(nil),            // 168: agentfacade.admin.v1.ExchangeLoginCodeResponse
-	(*ImportLoginTokenRequest)(nil),              // 169: agentfacade.admin.v1.ImportLoginTokenRequest
-	(*ImportLoginTokenResponse)(nil),             // 170: agentfacade.admin.v1.ImportLoginTokenResponse
-	(*InvokePluginActionRequest)(nil),            // 171: agentfacade.admin.v1.InvokePluginActionRequest
-	(*InvokePluginActionResponse)(nil),           // 172: agentfacade.admin.v1.InvokePluginActionResponse
-	nil,                                          // 173: agentfacade.admin.v1.Upstream.BasesEntry
-	nil,                                          // 174: agentfacade.admin.v1.OpenPlatform.BasesEntry
-	nil,                                          // 175: agentfacade.admin.v1.PlatformBases.ItemsEntry
-	nil,                                          // 176: agentfacade.admin.v1.AddPlatformRequest.BasesEntry
+	(*InstallPluginFromGitRequest)(nil),          // 111: agentfacade.admin.v1.InstallPluginFromGitRequest
+	(*InstallPluginFromGitResponse)(nil),         // 112: agentfacade.admin.v1.InstallPluginFromGitResponse
+	(*UpdatePluginFromGitRequest)(nil),           // 113: agentfacade.admin.v1.UpdatePluginFromGitRequest
+	(*UpdatePluginFromGitResponse)(nil),          // 114: agentfacade.admin.v1.UpdatePluginFromGitResponse
+	(*SetPluginCheckinEnabledRequest)(nil),       // 115: agentfacade.admin.v1.SetPluginCheckinEnabledRequest
+	(*SetPluginCheckinEnabledResponse)(nil),      // 116: agentfacade.admin.v1.SetPluginCheckinEnabledResponse
+	(*PlatformKind)(nil),                         // 117: agentfacade.admin.v1.PlatformKind
+	(*ListPlatformKindsRequest)(nil),             // 118: agentfacade.admin.v1.ListPlatformKindsRequest
+	(*ListPlatformKindsResponse)(nil),            // 119: agentfacade.admin.v1.ListPlatformKindsResponse
+	(*GetBalanceRequest)(nil),                    // 120: agentfacade.admin.v1.GetBalanceRequest
+	(*GetBalanceResponse)(nil),                   // 121: agentfacade.admin.v1.GetBalanceResponse
+	(*UsageSummary)(nil),                         // 122: agentfacade.admin.v1.UsageSummary
+	(*GetUsageSummaryRequest)(nil),               // 123: agentfacade.admin.v1.GetUsageSummaryRequest
+	(*GetUsageSummaryResponse)(nil),              // 124: agentfacade.admin.v1.GetUsageSummaryResponse
+	(*UsageBucket)(nil),                          // 125: agentfacade.admin.v1.UsageBucket
+	(*ListUsageEventsRequest)(nil),               // 126: agentfacade.admin.v1.ListUsageEventsRequest
+	(*UsageEvent)(nil),                           // 127: agentfacade.admin.v1.UsageEvent
+	(*ListUsageEventsResponse)(nil),              // 128: agentfacade.admin.v1.ListUsageEventsResponse
+	(*UpstreamErrorGroup)(nil),                   // 129: agentfacade.admin.v1.UpstreamErrorGroup
+	(*UpstreamErrorStatusTotal)(nil),             // 130: agentfacade.admin.v1.UpstreamErrorStatusTotal
+	(*ListUpstreamErrorsRequest)(nil),            // 131: agentfacade.admin.v1.ListUpstreamErrorsRequest
+	(*ListUpstreamErrorsResponse)(nil),           // 132: agentfacade.admin.v1.ListUpstreamErrorsResponse
+	(*PublishedModel)(nil),                       // 133: agentfacade.admin.v1.PublishedModel
+	(*ModelMetadata)(nil),                        // 134: agentfacade.admin.v1.ModelMetadata
+	(*PublishedTarget)(nil),                      // 135: agentfacade.admin.v1.PublishedTarget
+	(*ScheduleRule)(nil),                         // 136: agentfacade.admin.v1.ScheduleRule
+	(*ListPublishedModelsRequest)(nil),           // 137: agentfacade.admin.v1.ListPublishedModelsRequest
+	(*ListPublishedModelsResponse)(nil),          // 138: agentfacade.admin.v1.ListPublishedModelsResponse
+	(*SavePublishedModelRequest)(nil),            // 139: agentfacade.admin.v1.SavePublishedModelRequest
+	(*SavePublishedModelResponse)(nil),           // 140: agentfacade.admin.v1.SavePublishedModelResponse
+	(*DeletePublishedModelRequest)(nil),          // 141: agentfacade.admin.v1.DeletePublishedModelRequest
+	(*DeletePublishedModelResponse)(nil),         // 142: agentfacade.admin.v1.DeletePublishedModelResponse
+	(*GetBenefitStatusRequest)(nil),              // 143: agentfacade.admin.v1.GetBenefitStatusRequest
+	(*BenefitStatus)(nil),                        // 144: agentfacade.admin.v1.BenefitStatus
+	(*GetBenefitStatusResponse)(nil),             // 145: agentfacade.admin.v1.GetBenefitStatusResponse
+	(*RunBenefitNowRequest)(nil),                 // 146: agentfacade.admin.v1.RunBenefitNowRequest
+	(*RunBenefitNowResponse)(nil),                // 147: agentfacade.admin.v1.RunBenefitNowResponse
+	(*ListModelsRequest)(nil),                    // 148: agentfacade.admin.v1.ListModelsRequest
+	(*ModelBilling)(nil),                         // 149: agentfacade.admin.v1.ModelBilling
+	(*CatalogModel)(nil),                         // 150: agentfacade.admin.v1.CatalogModel
+	(*ListModelsResponse)(nil),                   // 151: agentfacade.admin.v1.ListModelsResponse
+	(*EffortList)(nil),                           // 152: agentfacade.admin.v1.EffortList
+	(*ModelOverride)(nil),                        // 153: agentfacade.admin.v1.ModelOverride
+	(*ListModelOverridesRequest)(nil),            // 154: agentfacade.admin.v1.ListModelOverridesRequest
+	(*ListModelOverridesResponse)(nil),           // 155: agentfacade.admin.v1.ListModelOverridesResponse
+	(*SetModelOverridesRequest)(nil),             // 156: agentfacade.admin.v1.SetModelOverridesRequest
+	(*SetModelOverridesResponse)(nil),            // 157: agentfacade.admin.v1.SetModelOverridesResponse
+	(*DeleteModelOverrideRequest)(nil),           // 158: agentfacade.admin.v1.DeleteModelOverrideRequest
+	(*DeleteModelOverrideResponse)(nil),          // 159: agentfacade.admin.v1.DeleteModelOverrideResponse
+	(*TailLogRequest)(nil),                       // 160: agentfacade.admin.v1.TailLogRequest
+	(*TailLogResponse)(nil),                      // 161: agentfacade.admin.v1.TailLogResponse
+	(*LoginSession)(nil),                         // 162: agentfacade.admin.v1.LoginSession
+	(*BeginLoginRequest)(nil),                    // 163: agentfacade.admin.v1.BeginLoginRequest
+	(*BeginLoginResponse)(nil),                   // 164: agentfacade.admin.v1.BeginLoginResponse
+	(*GetLoginStatusRequest)(nil),                // 165: agentfacade.admin.v1.GetLoginStatusRequest
+	(*GetLoginStatusResponse)(nil),               // 166: agentfacade.admin.v1.GetLoginStatusResponse
+	(*CancelLoginRequest)(nil),                   // 167: agentfacade.admin.v1.CancelLoginRequest
+	(*CancelLoginResponse)(nil),                  // 168: agentfacade.admin.v1.CancelLoginResponse
+	(*LoginWithPasswordRequest)(nil),             // 169: agentfacade.admin.v1.LoginWithPasswordRequest
+	(*LoginWithPasswordResponse)(nil),            // 170: agentfacade.admin.v1.LoginWithPasswordResponse
+	(*ExchangeLoginCodeRequest)(nil),             // 171: agentfacade.admin.v1.ExchangeLoginCodeRequest
+	(*ExchangeLoginCodeResponse)(nil),            // 172: agentfacade.admin.v1.ExchangeLoginCodeResponse
+	(*ImportLoginTokenRequest)(nil),              // 173: agentfacade.admin.v1.ImportLoginTokenRequest
+	(*ImportLoginTokenResponse)(nil),             // 174: agentfacade.admin.v1.ImportLoginTokenResponse
+	(*InvokePluginActionRequest)(nil),            // 175: agentfacade.admin.v1.InvokePluginActionRequest
+	(*InvokePluginActionResponse)(nil),           // 176: agentfacade.admin.v1.InvokePluginActionResponse
+	nil,                                          // 177: agentfacade.admin.v1.Upstream.BasesEntry
+	nil,                                          // 178: agentfacade.admin.v1.OpenPlatform.BasesEntry
+	nil,                                          // 179: agentfacade.admin.v1.PlatformBases.ItemsEntry
+	nil,                                          // 180: agentfacade.admin.v1.AddPlatformRequest.BasesEntry
 }
 var file_agentfacade_admin_v1_admin_proto_depIdxs = []int32{
 	0,   // 0: agentfacade.admin.v1.Upstream.state:type_name -> agentfacade.admin.v1.UpstreamState
@@ -13090,11 +13346,11 @@ var file_agentfacade_admin_v1_admin_proto_depIdxs = []int32{
 	1,   // 3: agentfacade.admin.v1.Upstream.policy:type_name -> agentfacade.admin.v1.ProviderPolicy
 	1,   // 4: agentfacade.admin.v1.Upstream.policies:type_name -> agentfacade.admin.v1.ProviderPolicy
 	54,  // 5: agentfacade.admin.v1.Upstream.accounts:type_name -> agentfacade.admin.v1.Account
-	149, // 6: agentfacade.admin.v1.Upstream.model_overrides:type_name -> agentfacade.admin.v1.ModelOverride
+	153, // 6: agentfacade.admin.v1.Upstream.model_overrides:type_name -> agentfacade.admin.v1.ModelOverride
 	103, // 7: agentfacade.admin.v1.Upstream.quota_plugin_fields:type_name -> agentfacade.admin.v1.QuotaPluginField
 	83,  // 8: agentfacade.admin.v1.Upstream.headers:type_name -> agentfacade.admin.v1.HeaderTemplate
 	11,  // 9: agentfacade.admin.v1.Upstream.plugin:type_name -> agentfacade.admin.v1.PluginStatus
-	173, // 10: agentfacade.admin.v1.Upstream.bases:type_name -> agentfacade.admin.v1.Upstream.BasesEntry
+	177, // 10: agentfacade.admin.v1.Upstream.bases:type_name -> agentfacade.admin.v1.Upstream.BasesEntry
 	5,   // 11: agentfacade.admin.v1.PluginStatus.state:type_name -> agentfacade.admin.v1.PluginState
 	2,   // 12: agentfacade.admin.v1.CredentialStatus.status:type_name -> agentfacade.admin.v1.CredentialState
 	14,  // 13: agentfacade.admin.v1.UpstreamQuota.balance:type_name -> agentfacade.admin.v1.BalanceSummary
@@ -13118,11 +13374,11 @@ var file_agentfacade_admin_v1_admin_proto_depIdxs = []int32{
 	80,  // 31: agentfacade.admin.v1.ProviderKind.credential_fields:type_name -> agentfacade.admin.v1.CredentialField
 	79,  // 32: agentfacade.admin.v1.ListProviderKindsResponse.kinds:type_name -> agentfacade.admin.v1.ProviderKind
 	83,  // 33: agentfacade.admin.v1.OpenPlatform.headers:type_name -> agentfacade.admin.v1.HeaderTemplate
-	174, // 34: agentfacade.admin.v1.OpenPlatform.bases:type_name -> agentfacade.admin.v1.OpenPlatform.BasesEntry
+	178, // 34: agentfacade.admin.v1.OpenPlatform.bases:type_name -> agentfacade.admin.v1.OpenPlatform.BasesEntry
 	83,  // 35: agentfacade.admin.v1.HeaderTemplateList.items:type_name -> agentfacade.admin.v1.HeaderTemplate
-	175, // 36: agentfacade.admin.v1.PlatformBases.items:type_name -> agentfacade.admin.v1.PlatformBases.ItemsEntry
+	179, // 36: agentfacade.admin.v1.PlatformBases.items:type_name -> agentfacade.admin.v1.PlatformBases.ItemsEntry
 	83,  // 37: agentfacade.admin.v1.AddPlatformRequest.headers:type_name -> agentfacade.admin.v1.HeaderTemplate
-	176, // 38: agentfacade.admin.v1.AddPlatformRequest.bases:type_name -> agentfacade.admin.v1.AddPlatformRequest.BasesEntry
+	180, // 38: agentfacade.admin.v1.AddPlatformRequest.bases:type_name -> agentfacade.admin.v1.AddPlatformRequest.BasesEntry
 	82,  // 39: agentfacade.admin.v1.AddPlatformResponse.platform:type_name -> agentfacade.admin.v1.OpenPlatform
 	84,  // 40: agentfacade.admin.v1.UpdatePlatformRequest.headers:type_name -> agentfacade.admin.v1.HeaderTemplateList
 	85,  // 41: agentfacade.admin.v1.UpdatePlatformRequest.bases:type_name -> agentfacade.admin.v1.PlatformBases
@@ -13141,173 +13397,179 @@ var file_agentfacade_admin_v1_admin_proto_depIdxs = []int32{
 	105, // 54: agentfacade.admin.v1.ListPluginsResponse.plugins:type_name -> agentfacade.admin.v1.Plugin
 	5,   // 55: agentfacade.admin.v1.SetPluginStateRequest.state:type_name -> agentfacade.admin.v1.PluginState
 	105, // 56: agentfacade.admin.v1.SetPluginStateResponse.plugin:type_name -> agentfacade.admin.v1.Plugin
-	105, // 57: agentfacade.admin.v1.SetPluginCheckinEnabledResponse.plugin:type_name -> agentfacade.admin.v1.Plugin
-	113, // 58: agentfacade.admin.v1.ListPlatformKindsResponse.kinds:type_name -> agentfacade.admin.v1.PlatformKind
-	13,  // 59: agentfacade.admin.v1.GetBalanceResponse.quotas:type_name -> agentfacade.admin.v1.UpstreamQuota
-	118, // 60: agentfacade.admin.v1.GetUsageSummaryResponse.total:type_name -> agentfacade.admin.v1.UsageSummary
-	121, // 61: agentfacade.admin.v1.GetUsageSummaryResponse.by_upstream:type_name -> agentfacade.admin.v1.UsageBucket
-	121, // 62: agentfacade.admin.v1.GetUsageSummaryResponse.by_model:type_name -> agentfacade.admin.v1.UsageBucket
-	121, // 63: agentfacade.admin.v1.GetUsageSummaryResponse.by_day:type_name -> agentfacade.admin.v1.UsageBucket
-	121, // 64: agentfacade.admin.v1.GetUsageSummaryResponse.by_agent:type_name -> agentfacade.admin.v1.UsageBucket
-	121, // 65: agentfacade.admin.v1.GetUsageSummaryResponse.by_session:type_name -> agentfacade.admin.v1.UsageBucket
-	121, // 66: agentfacade.admin.v1.GetUsageSummaryResponse.by_parent_session:type_name -> agentfacade.admin.v1.UsageBucket
-	121, // 67: agentfacade.admin.v1.GetUsageSummaryResponse.by_agent_name:type_name -> agentfacade.admin.v1.UsageBucket
-	121, // 68: agentfacade.admin.v1.GetUsageSummaryResponse.by_subagent:type_name -> agentfacade.admin.v1.UsageBucket
-	121, // 69: agentfacade.admin.v1.GetUsageSummaryResponse.by_primary_route:type_name -> agentfacade.admin.v1.UsageBucket
-	118, // 70: agentfacade.admin.v1.UsageBucket.summary:type_name -> agentfacade.admin.v1.UsageSummary
-	123, // 71: agentfacade.admin.v1.ListUsageEventsResponse.events:type_name -> agentfacade.admin.v1.UsageEvent
-	125, // 72: agentfacade.admin.v1.ListUpstreamErrorsResponse.groups:type_name -> agentfacade.admin.v1.UpstreamErrorGroup
-	126, // 73: agentfacade.admin.v1.ListUpstreamErrorsResponse.by_status:type_name -> agentfacade.admin.v1.UpstreamErrorStatusTotal
-	7,   // 74: agentfacade.admin.v1.PublishedModel.unpublished_reason:type_name -> agentfacade.admin.v1.UnpublishedReason
-	131, // 75: agentfacade.admin.v1.PublishedModel.targets:type_name -> agentfacade.admin.v1.PublishedTarget
-	130, // 76: agentfacade.admin.v1.PublishedModel.effective:type_name -> agentfacade.admin.v1.ModelMetadata
-	132, // 77: agentfacade.admin.v1.PublishedModel.schedule_rules:type_name -> agentfacade.admin.v1.ScheduleRule
-	131, // 78: agentfacade.admin.v1.PublishedModel.schedule_fallback:type_name -> agentfacade.admin.v1.PublishedTarget
-	8,   // 79: agentfacade.admin.v1.PublishedTarget.blocker:type_name -> agentfacade.admin.v1.TargetBlocker
-	131, // 80: agentfacade.admin.v1.ScheduleRule.target:type_name -> agentfacade.admin.v1.PublishedTarget
-	129, // 81: agentfacade.admin.v1.ListPublishedModelsResponse.models:type_name -> agentfacade.admin.v1.PublishedModel
-	129, // 82: agentfacade.admin.v1.SavePublishedModelRequest.model:type_name -> agentfacade.admin.v1.PublishedModel
-	9,   // 83: agentfacade.admin.v1.BenefitStatus.checkin_state:type_name -> agentfacade.admin.v1.CheckinState
-	140, // 84: agentfacade.admin.v1.GetBenefitStatusResponse.benefits:type_name -> agentfacade.admin.v1.BenefitStatus
-	145, // 85: agentfacade.admin.v1.CatalogModel.billing:type_name -> agentfacade.admin.v1.ModelBilling
-	146, // 86: agentfacade.admin.v1.ListModelsResponse.models:type_name -> agentfacade.admin.v1.CatalogModel
-	148, // 87: agentfacade.admin.v1.ModelOverride.effort_options:type_name -> agentfacade.admin.v1.EffortList
-	149, // 88: agentfacade.admin.v1.ListModelOverridesResponse.overrides:type_name -> agentfacade.admin.v1.ModelOverride
-	149, // 89: agentfacade.admin.v1.SetModelOverridesRequest.overrides:type_name -> agentfacade.admin.v1.ModelOverride
-	12,  // 90: agentfacade.admin.v1.LoginSession.credential:type_name -> agentfacade.admin.v1.CredentialStatus
-	158, // 91: agentfacade.admin.v1.BeginLoginResponse.session:type_name -> agentfacade.admin.v1.LoginSession
-	158, // 92: agentfacade.admin.v1.GetLoginStatusResponse.session:type_name -> agentfacade.admin.v1.LoginSession
-	54,  // 93: agentfacade.admin.v1.LoginWithPasswordResponse.account:type_name -> agentfacade.admin.v1.Account
-	57,  // 94: agentfacade.admin.v1.LoginWithPasswordResponse.credential:type_name -> agentfacade.admin.v1.Credential
-	57,  // 95: agentfacade.admin.v1.ExchangeLoginCodeResponse.credential:type_name -> agentfacade.admin.v1.Credential
-	57,  // 96: agentfacade.admin.v1.ImportLoginTokenResponse.credential:type_name -> agentfacade.admin.v1.Credential
-	18,  // 97: agentfacade.admin.v1.AdminService.GetSystemStatus:input_type -> agentfacade.admin.v1.GetSystemStatusRequest
-	20,  // 98: agentfacade.admin.v1.AdminService.RestartSystem:input_type -> agentfacade.admin.v1.RestartSystemRequest
-	22,  // 99: agentfacade.admin.v1.AdminService.ListUpstreams:input_type -> agentfacade.admin.v1.ListUpstreamsRequest
-	24,  // 100: agentfacade.admin.v1.AdminService.SetAccountEnabled:input_type -> agentfacade.admin.v1.SetAccountEnabledRequest
-	26,  // 101: agentfacade.admin.v1.AdminService.ListConfig:input_type -> agentfacade.admin.v1.ListConfigRequest
-	29,  // 102: agentfacade.admin.v1.AdminService.SetConfig:input_type -> agentfacade.admin.v1.SetConfigRequest
-	34,  // 103: agentfacade.admin.v1.AdminService.ListWebToolProviders:input_type -> agentfacade.admin.v1.ListWebToolProvidersRequest
-	36,  // 104: agentfacade.admin.v1.AdminService.ListWebToolProviderTemplates:input_type -> agentfacade.admin.v1.ListWebToolProviderTemplatesRequest
-	38,  // 105: agentfacade.admin.v1.AdminService.AddWebToolProvider:input_type -> agentfacade.admin.v1.AddWebToolProviderRequest
-	40,  // 106: agentfacade.admin.v1.AdminService.RemoveWebToolProvider:input_type -> agentfacade.admin.v1.RemoveWebToolProviderRequest
-	42,  // 107: agentfacade.admin.v1.AdminService.SetWebToolProviderState:input_type -> agentfacade.admin.v1.SetWebToolProviderStateRequest
-	44,  // 108: agentfacade.admin.v1.AdminService.SetWebToolProviderOrder:input_type -> agentfacade.admin.v1.SetWebToolProviderOrderRequest
-	46,  // 109: agentfacade.admin.v1.AdminService.TestWebToolProvider:input_type -> agentfacade.admin.v1.TestWebToolProviderRequest
-	48,  // 110: agentfacade.admin.v1.AdminService.GetGatewayAPIKey:input_type -> agentfacade.admin.v1.GetGatewayAPIKeyRequest
-	50,  // 111: agentfacade.admin.v1.AdminService.SetGatewayAPIKey:input_type -> agentfacade.admin.v1.SetGatewayAPIKeyRequest
-	52,  // 112: agentfacade.admin.v1.AdminService.GenerateGatewayAPIKey:input_type -> agentfacade.admin.v1.GenerateGatewayAPIKeyRequest
-	55,  // 113: agentfacade.admin.v1.AdminService.ListAccounts:input_type -> agentfacade.admin.v1.ListAccountsRequest
-	58,  // 114: agentfacade.admin.v1.AdminService.ListCredentials:input_type -> agentfacade.admin.v1.ListCredentialsRequest
-	60,  // 115: agentfacade.admin.v1.AdminService.TestCredential:input_type -> agentfacade.admin.v1.TestCredentialRequest
-	62,  // 116: agentfacade.admin.v1.AdminService.TestAccountInference:input_type -> agentfacade.admin.v1.TestAccountInferenceRequest
-	75,  // 117: agentfacade.admin.v1.AdminService.LogoutAccount:input_type -> agentfacade.admin.v1.LogoutAccountRequest
-	64,  // 118: agentfacade.admin.v1.AdminService.RefreshCredential:input_type -> agentfacade.admin.v1.RefreshCredentialRequest
-	66,  // 119: agentfacade.admin.v1.AdminService.SetProviderKeys:input_type -> agentfacade.admin.v1.SetProviderKeysRequest
-	69,  // 120: agentfacade.admin.v1.AdminService.AddAccount:input_type -> agentfacade.admin.v1.AddAccountRequest
-	71,  // 121: agentfacade.admin.v1.AdminService.UpdateProvider:input_type -> agentfacade.admin.v1.UpdateProviderRequest
-	72,  // 122: agentfacade.admin.v1.AdminService.SetPlatformPolicy:input_type -> agentfacade.admin.v1.SetPlatformPolicyRequest
-	77,  // 123: agentfacade.admin.v1.AdminService.DeleteAccount:input_type -> agentfacade.admin.v1.DeleteAccountRequest
-	68,  // 124: agentfacade.admin.v1.AdminService.ListProviderKinds:input_type -> agentfacade.admin.v1.ListProviderKindsRequest
-	86,  // 125: agentfacade.admin.v1.AdminService.AddPlatform:input_type -> agentfacade.admin.v1.AddPlatformRequest
-	88,  // 126: agentfacade.admin.v1.AdminService.UpdatePlatform:input_type -> agentfacade.admin.v1.UpdatePlatformRequest
-	90,  // 127: agentfacade.admin.v1.AdminService.DeletePlatform:input_type -> agentfacade.admin.v1.DeletePlatformRequest
-	93,  // 128: agentfacade.admin.v1.AdminService.ListMcpServers:input_type -> agentfacade.admin.v1.ListMcpServersRequest
-	95,  // 129: agentfacade.admin.v1.AdminService.AddMcpServer:input_type -> agentfacade.admin.v1.AddMcpServerRequest
-	97,  // 130: agentfacade.admin.v1.AdminService.UpdateMcpServer:input_type -> agentfacade.admin.v1.UpdateMcpServerRequest
-	99,  // 131: agentfacade.admin.v1.AdminService.DeleteMcpServer:input_type -> agentfacade.admin.v1.DeleteMcpServerRequest
-	101, // 132: agentfacade.admin.v1.AdminService.RefreshPlatformModels:input_type -> agentfacade.admin.v1.RefreshPlatformModelsRequest
-	107, // 133: agentfacade.admin.v1.AdminService.ListPlugins:input_type -> agentfacade.admin.v1.ListPluginsRequest
-	109, // 134: agentfacade.admin.v1.AdminService.SetPluginState:input_type -> agentfacade.admin.v1.SetPluginStateRequest
-	111, // 135: agentfacade.admin.v1.AdminService.SetPluginCheckinEnabled:input_type -> agentfacade.admin.v1.SetPluginCheckinEnabledRequest
-	114, // 136: agentfacade.admin.v1.AdminService.ListPlatformKinds:input_type -> agentfacade.admin.v1.ListPlatformKindsRequest
-	150, // 137: agentfacade.admin.v1.AdminService.ListModelOverrides:input_type -> agentfacade.admin.v1.ListModelOverridesRequest
-	152, // 138: agentfacade.admin.v1.AdminService.SetModelOverrides:input_type -> agentfacade.admin.v1.SetModelOverridesRequest
-	154, // 139: agentfacade.admin.v1.AdminService.DeleteModelOverride:input_type -> agentfacade.admin.v1.DeleteModelOverrideRequest
-	116, // 140: agentfacade.admin.v1.AdminService.GetBalance:input_type -> agentfacade.admin.v1.GetBalanceRequest
-	119, // 141: agentfacade.admin.v1.AdminService.GetUsageSummary:input_type -> agentfacade.admin.v1.GetUsageSummaryRequest
-	122, // 142: agentfacade.admin.v1.AdminService.ListUsageEvents:input_type -> agentfacade.admin.v1.ListUsageEventsRequest
-	127, // 143: agentfacade.admin.v1.AdminService.ListUpstreamErrors:input_type -> agentfacade.admin.v1.ListUpstreamErrorsRequest
-	133, // 144: agentfacade.admin.v1.AdminService.ListPublishedModels:input_type -> agentfacade.admin.v1.ListPublishedModelsRequest
-	135, // 145: agentfacade.admin.v1.AdminService.SavePublishedModel:input_type -> agentfacade.admin.v1.SavePublishedModelRequest
-	137, // 146: agentfacade.admin.v1.AdminService.DeletePublishedModel:input_type -> agentfacade.admin.v1.DeletePublishedModelRequest
-	139, // 147: agentfacade.admin.v1.AdminService.GetBenefitStatus:input_type -> agentfacade.admin.v1.GetBenefitStatusRequest
-	142, // 148: agentfacade.admin.v1.AdminService.RunBenefitNow:input_type -> agentfacade.admin.v1.RunBenefitNowRequest
-	144, // 149: agentfacade.admin.v1.AdminService.ListModels:input_type -> agentfacade.admin.v1.ListModelsRequest
-	156, // 150: agentfacade.admin.v1.AdminService.TailLog:input_type -> agentfacade.admin.v1.TailLogRequest
-	159, // 151: agentfacade.admin.v1.AdminService.BeginLogin:input_type -> agentfacade.admin.v1.BeginLoginRequest
-	161, // 152: agentfacade.admin.v1.AdminService.GetLoginStatus:input_type -> agentfacade.admin.v1.GetLoginStatusRequest
-	163, // 153: agentfacade.admin.v1.AdminService.CancelLogin:input_type -> agentfacade.admin.v1.CancelLoginRequest
-	165, // 154: agentfacade.admin.v1.AdminService.LoginWithPassword:input_type -> agentfacade.admin.v1.LoginWithPasswordRequest
-	167, // 155: agentfacade.admin.v1.AdminService.ExchangeLoginCode:input_type -> agentfacade.admin.v1.ExchangeLoginCodeRequest
-	169, // 156: agentfacade.admin.v1.AdminService.ImportLoginToken:input_type -> agentfacade.admin.v1.ImportLoginTokenRequest
-	171, // 157: agentfacade.admin.v1.AdminService.InvokePluginAction:input_type -> agentfacade.admin.v1.InvokePluginActionRequest
-	19,  // 158: agentfacade.admin.v1.AdminService.GetSystemStatus:output_type -> agentfacade.admin.v1.GetSystemStatusResponse
-	21,  // 159: agentfacade.admin.v1.AdminService.RestartSystem:output_type -> agentfacade.admin.v1.RestartSystemResponse
-	23,  // 160: agentfacade.admin.v1.AdminService.ListUpstreams:output_type -> agentfacade.admin.v1.ListUpstreamsResponse
-	25,  // 161: agentfacade.admin.v1.AdminService.SetAccountEnabled:output_type -> agentfacade.admin.v1.SetAccountEnabledResponse
-	28,  // 162: agentfacade.admin.v1.AdminService.ListConfig:output_type -> agentfacade.admin.v1.ListConfigResponse
-	30,  // 163: agentfacade.admin.v1.AdminService.SetConfig:output_type -> agentfacade.admin.v1.SetConfigResponse
-	35,  // 164: agentfacade.admin.v1.AdminService.ListWebToolProviders:output_type -> agentfacade.admin.v1.ListWebToolProvidersResponse
-	37,  // 165: agentfacade.admin.v1.AdminService.ListWebToolProviderTemplates:output_type -> agentfacade.admin.v1.ListWebToolProviderTemplatesResponse
-	39,  // 166: agentfacade.admin.v1.AdminService.AddWebToolProvider:output_type -> agentfacade.admin.v1.AddWebToolProviderResponse
-	41,  // 167: agentfacade.admin.v1.AdminService.RemoveWebToolProvider:output_type -> agentfacade.admin.v1.RemoveWebToolProviderResponse
-	43,  // 168: agentfacade.admin.v1.AdminService.SetWebToolProviderState:output_type -> agentfacade.admin.v1.SetWebToolProviderStateResponse
-	45,  // 169: agentfacade.admin.v1.AdminService.SetWebToolProviderOrder:output_type -> agentfacade.admin.v1.SetWebToolProviderOrderResponse
-	47,  // 170: agentfacade.admin.v1.AdminService.TestWebToolProvider:output_type -> agentfacade.admin.v1.TestWebToolProviderResponse
-	49,  // 171: agentfacade.admin.v1.AdminService.GetGatewayAPIKey:output_type -> agentfacade.admin.v1.GetGatewayAPIKeyResponse
-	51,  // 172: agentfacade.admin.v1.AdminService.SetGatewayAPIKey:output_type -> agentfacade.admin.v1.SetGatewayAPIKeyResponse
-	53,  // 173: agentfacade.admin.v1.AdminService.GenerateGatewayAPIKey:output_type -> agentfacade.admin.v1.GenerateGatewayAPIKeyResponse
-	56,  // 174: agentfacade.admin.v1.AdminService.ListAccounts:output_type -> agentfacade.admin.v1.ListAccountsResponse
-	59,  // 175: agentfacade.admin.v1.AdminService.ListCredentials:output_type -> agentfacade.admin.v1.ListCredentialsResponse
-	61,  // 176: agentfacade.admin.v1.AdminService.TestCredential:output_type -> agentfacade.admin.v1.TestCredentialResponse
-	63,  // 177: agentfacade.admin.v1.AdminService.TestAccountInference:output_type -> agentfacade.admin.v1.TestAccountInferenceResponse
-	76,  // 178: agentfacade.admin.v1.AdminService.LogoutAccount:output_type -> agentfacade.admin.v1.LogoutAccountResponse
-	65,  // 179: agentfacade.admin.v1.AdminService.RefreshCredential:output_type -> agentfacade.admin.v1.RefreshCredentialResponse
-	67,  // 180: agentfacade.admin.v1.AdminService.SetProviderKeys:output_type -> agentfacade.admin.v1.SetProviderKeysResponse
-	70,  // 181: agentfacade.admin.v1.AdminService.AddAccount:output_type -> agentfacade.admin.v1.AddAccountResponse
-	74,  // 182: agentfacade.admin.v1.AdminService.UpdateProvider:output_type -> agentfacade.admin.v1.UpdateProviderResponse
-	73,  // 183: agentfacade.admin.v1.AdminService.SetPlatformPolicy:output_type -> agentfacade.admin.v1.SetPlatformPolicyResponse
-	78,  // 184: agentfacade.admin.v1.AdminService.DeleteAccount:output_type -> agentfacade.admin.v1.DeleteAccountResponse
-	81,  // 185: agentfacade.admin.v1.AdminService.ListProviderKinds:output_type -> agentfacade.admin.v1.ListProviderKindsResponse
-	87,  // 186: agentfacade.admin.v1.AdminService.AddPlatform:output_type -> agentfacade.admin.v1.AddPlatformResponse
-	89,  // 187: agentfacade.admin.v1.AdminService.UpdatePlatform:output_type -> agentfacade.admin.v1.UpdatePlatformResponse
-	91,  // 188: agentfacade.admin.v1.AdminService.DeletePlatform:output_type -> agentfacade.admin.v1.DeletePlatformResponse
-	94,  // 189: agentfacade.admin.v1.AdminService.ListMcpServers:output_type -> agentfacade.admin.v1.ListMcpServersResponse
-	96,  // 190: agentfacade.admin.v1.AdminService.AddMcpServer:output_type -> agentfacade.admin.v1.AddMcpServerResponse
-	98,  // 191: agentfacade.admin.v1.AdminService.UpdateMcpServer:output_type -> agentfacade.admin.v1.UpdateMcpServerResponse
-	100, // 192: agentfacade.admin.v1.AdminService.DeleteMcpServer:output_type -> agentfacade.admin.v1.DeleteMcpServerResponse
-	102, // 193: agentfacade.admin.v1.AdminService.RefreshPlatformModels:output_type -> agentfacade.admin.v1.RefreshPlatformModelsResponse
-	108, // 194: agentfacade.admin.v1.AdminService.ListPlugins:output_type -> agentfacade.admin.v1.ListPluginsResponse
-	110, // 195: agentfacade.admin.v1.AdminService.SetPluginState:output_type -> agentfacade.admin.v1.SetPluginStateResponse
-	112, // 196: agentfacade.admin.v1.AdminService.SetPluginCheckinEnabled:output_type -> agentfacade.admin.v1.SetPluginCheckinEnabledResponse
-	115, // 197: agentfacade.admin.v1.AdminService.ListPlatformKinds:output_type -> agentfacade.admin.v1.ListPlatformKindsResponse
-	151, // 198: agentfacade.admin.v1.AdminService.ListModelOverrides:output_type -> agentfacade.admin.v1.ListModelOverridesResponse
-	153, // 199: agentfacade.admin.v1.AdminService.SetModelOverrides:output_type -> agentfacade.admin.v1.SetModelOverridesResponse
-	155, // 200: agentfacade.admin.v1.AdminService.DeleteModelOverride:output_type -> agentfacade.admin.v1.DeleteModelOverrideResponse
-	117, // 201: agentfacade.admin.v1.AdminService.GetBalance:output_type -> agentfacade.admin.v1.GetBalanceResponse
-	120, // 202: agentfacade.admin.v1.AdminService.GetUsageSummary:output_type -> agentfacade.admin.v1.GetUsageSummaryResponse
-	124, // 203: agentfacade.admin.v1.AdminService.ListUsageEvents:output_type -> agentfacade.admin.v1.ListUsageEventsResponse
-	128, // 204: agentfacade.admin.v1.AdminService.ListUpstreamErrors:output_type -> agentfacade.admin.v1.ListUpstreamErrorsResponse
-	134, // 205: agentfacade.admin.v1.AdminService.ListPublishedModels:output_type -> agentfacade.admin.v1.ListPublishedModelsResponse
-	136, // 206: agentfacade.admin.v1.AdminService.SavePublishedModel:output_type -> agentfacade.admin.v1.SavePublishedModelResponse
-	138, // 207: agentfacade.admin.v1.AdminService.DeletePublishedModel:output_type -> agentfacade.admin.v1.DeletePublishedModelResponse
-	141, // 208: agentfacade.admin.v1.AdminService.GetBenefitStatus:output_type -> agentfacade.admin.v1.GetBenefitStatusResponse
-	143, // 209: agentfacade.admin.v1.AdminService.RunBenefitNow:output_type -> agentfacade.admin.v1.RunBenefitNowResponse
-	147, // 210: agentfacade.admin.v1.AdminService.ListModels:output_type -> agentfacade.admin.v1.ListModelsResponse
-	157, // 211: agentfacade.admin.v1.AdminService.TailLog:output_type -> agentfacade.admin.v1.TailLogResponse
-	160, // 212: agentfacade.admin.v1.AdminService.BeginLogin:output_type -> agentfacade.admin.v1.BeginLoginResponse
-	162, // 213: agentfacade.admin.v1.AdminService.GetLoginStatus:output_type -> agentfacade.admin.v1.GetLoginStatusResponse
-	164, // 214: agentfacade.admin.v1.AdminService.CancelLogin:output_type -> agentfacade.admin.v1.CancelLoginResponse
-	166, // 215: agentfacade.admin.v1.AdminService.LoginWithPassword:output_type -> agentfacade.admin.v1.LoginWithPasswordResponse
-	168, // 216: agentfacade.admin.v1.AdminService.ExchangeLoginCode:output_type -> agentfacade.admin.v1.ExchangeLoginCodeResponse
-	170, // 217: agentfacade.admin.v1.AdminService.ImportLoginToken:output_type -> agentfacade.admin.v1.ImportLoginTokenResponse
-	172, // 218: agentfacade.admin.v1.AdminService.InvokePluginAction:output_type -> agentfacade.admin.v1.InvokePluginActionResponse
-	158, // [158:219] is the sub-list for method output_type
-	97,  // [97:158] is the sub-list for method input_type
-	97,  // [97:97] is the sub-list for extension type_name
-	97,  // [97:97] is the sub-list for extension extendee
-	0,   // [0:97] is the sub-list for field type_name
+	105, // 57: agentfacade.admin.v1.InstallPluginFromGitResponse.plugin:type_name -> agentfacade.admin.v1.Plugin
+	105, // 58: agentfacade.admin.v1.UpdatePluginFromGitResponse.plugin:type_name -> agentfacade.admin.v1.Plugin
+	105, // 59: agentfacade.admin.v1.SetPluginCheckinEnabledResponse.plugin:type_name -> agentfacade.admin.v1.Plugin
+	117, // 60: agentfacade.admin.v1.ListPlatformKindsResponse.kinds:type_name -> agentfacade.admin.v1.PlatformKind
+	13,  // 61: agentfacade.admin.v1.GetBalanceResponse.quotas:type_name -> agentfacade.admin.v1.UpstreamQuota
+	122, // 62: agentfacade.admin.v1.GetUsageSummaryResponse.total:type_name -> agentfacade.admin.v1.UsageSummary
+	125, // 63: agentfacade.admin.v1.GetUsageSummaryResponse.by_upstream:type_name -> agentfacade.admin.v1.UsageBucket
+	125, // 64: agentfacade.admin.v1.GetUsageSummaryResponse.by_model:type_name -> agentfacade.admin.v1.UsageBucket
+	125, // 65: agentfacade.admin.v1.GetUsageSummaryResponse.by_day:type_name -> agentfacade.admin.v1.UsageBucket
+	125, // 66: agentfacade.admin.v1.GetUsageSummaryResponse.by_agent:type_name -> agentfacade.admin.v1.UsageBucket
+	125, // 67: agentfacade.admin.v1.GetUsageSummaryResponse.by_session:type_name -> agentfacade.admin.v1.UsageBucket
+	125, // 68: agentfacade.admin.v1.GetUsageSummaryResponse.by_parent_session:type_name -> agentfacade.admin.v1.UsageBucket
+	125, // 69: agentfacade.admin.v1.GetUsageSummaryResponse.by_agent_name:type_name -> agentfacade.admin.v1.UsageBucket
+	125, // 70: agentfacade.admin.v1.GetUsageSummaryResponse.by_subagent:type_name -> agentfacade.admin.v1.UsageBucket
+	125, // 71: agentfacade.admin.v1.GetUsageSummaryResponse.by_primary_route:type_name -> agentfacade.admin.v1.UsageBucket
+	122, // 72: agentfacade.admin.v1.UsageBucket.summary:type_name -> agentfacade.admin.v1.UsageSummary
+	127, // 73: agentfacade.admin.v1.ListUsageEventsResponse.events:type_name -> agentfacade.admin.v1.UsageEvent
+	129, // 74: agentfacade.admin.v1.ListUpstreamErrorsResponse.groups:type_name -> agentfacade.admin.v1.UpstreamErrorGroup
+	130, // 75: agentfacade.admin.v1.ListUpstreamErrorsResponse.by_status:type_name -> agentfacade.admin.v1.UpstreamErrorStatusTotal
+	7,   // 76: agentfacade.admin.v1.PublishedModel.unpublished_reason:type_name -> agentfacade.admin.v1.UnpublishedReason
+	135, // 77: agentfacade.admin.v1.PublishedModel.targets:type_name -> agentfacade.admin.v1.PublishedTarget
+	134, // 78: agentfacade.admin.v1.PublishedModel.effective:type_name -> agentfacade.admin.v1.ModelMetadata
+	136, // 79: agentfacade.admin.v1.PublishedModel.schedule_rules:type_name -> agentfacade.admin.v1.ScheduleRule
+	135, // 80: agentfacade.admin.v1.PublishedModel.schedule_fallback:type_name -> agentfacade.admin.v1.PublishedTarget
+	8,   // 81: agentfacade.admin.v1.PublishedTarget.blocker:type_name -> agentfacade.admin.v1.TargetBlocker
+	135, // 82: agentfacade.admin.v1.ScheduleRule.target:type_name -> agentfacade.admin.v1.PublishedTarget
+	133, // 83: agentfacade.admin.v1.ListPublishedModelsResponse.models:type_name -> agentfacade.admin.v1.PublishedModel
+	133, // 84: agentfacade.admin.v1.SavePublishedModelRequest.model:type_name -> agentfacade.admin.v1.PublishedModel
+	9,   // 85: agentfacade.admin.v1.BenefitStatus.checkin_state:type_name -> agentfacade.admin.v1.CheckinState
+	144, // 86: agentfacade.admin.v1.GetBenefitStatusResponse.benefits:type_name -> agentfacade.admin.v1.BenefitStatus
+	149, // 87: agentfacade.admin.v1.CatalogModel.billing:type_name -> agentfacade.admin.v1.ModelBilling
+	150, // 88: agentfacade.admin.v1.ListModelsResponse.models:type_name -> agentfacade.admin.v1.CatalogModel
+	152, // 89: agentfacade.admin.v1.ModelOverride.effort_options:type_name -> agentfacade.admin.v1.EffortList
+	153, // 90: agentfacade.admin.v1.ListModelOverridesResponse.overrides:type_name -> agentfacade.admin.v1.ModelOverride
+	153, // 91: agentfacade.admin.v1.SetModelOverridesRequest.overrides:type_name -> agentfacade.admin.v1.ModelOverride
+	12,  // 92: agentfacade.admin.v1.LoginSession.credential:type_name -> agentfacade.admin.v1.CredentialStatus
+	162, // 93: agentfacade.admin.v1.BeginLoginResponse.session:type_name -> agentfacade.admin.v1.LoginSession
+	162, // 94: agentfacade.admin.v1.GetLoginStatusResponse.session:type_name -> agentfacade.admin.v1.LoginSession
+	54,  // 95: agentfacade.admin.v1.LoginWithPasswordResponse.account:type_name -> agentfacade.admin.v1.Account
+	57,  // 96: agentfacade.admin.v1.LoginWithPasswordResponse.credential:type_name -> agentfacade.admin.v1.Credential
+	57,  // 97: agentfacade.admin.v1.ExchangeLoginCodeResponse.credential:type_name -> agentfacade.admin.v1.Credential
+	57,  // 98: agentfacade.admin.v1.ImportLoginTokenResponse.credential:type_name -> agentfacade.admin.v1.Credential
+	18,  // 99: agentfacade.admin.v1.AdminService.GetSystemStatus:input_type -> agentfacade.admin.v1.GetSystemStatusRequest
+	20,  // 100: agentfacade.admin.v1.AdminService.RestartSystem:input_type -> agentfacade.admin.v1.RestartSystemRequest
+	22,  // 101: agentfacade.admin.v1.AdminService.ListUpstreams:input_type -> agentfacade.admin.v1.ListUpstreamsRequest
+	24,  // 102: agentfacade.admin.v1.AdminService.SetAccountEnabled:input_type -> agentfacade.admin.v1.SetAccountEnabledRequest
+	26,  // 103: agentfacade.admin.v1.AdminService.ListConfig:input_type -> agentfacade.admin.v1.ListConfigRequest
+	29,  // 104: agentfacade.admin.v1.AdminService.SetConfig:input_type -> agentfacade.admin.v1.SetConfigRequest
+	34,  // 105: agentfacade.admin.v1.AdminService.ListWebToolProviders:input_type -> agentfacade.admin.v1.ListWebToolProvidersRequest
+	36,  // 106: agentfacade.admin.v1.AdminService.ListWebToolProviderTemplates:input_type -> agentfacade.admin.v1.ListWebToolProviderTemplatesRequest
+	38,  // 107: agentfacade.admin.v1.AdminService.AddWebToolProvider:input_type -> agentfacade.admin.v1.AddWebToolProviderRequest
+	40,  // 108: agentfacade.admin.v1.AdminService.RemoveWebToolProvider:input_type -> agentfacade.admin.v1.RemoveWebToolProviderRequest
+	42,  // 109: agentfacade.admin.v1.AdminService.SetWebToolProviderState:input_type -> agentfacade.admin.v1.SetWebToolProviderStateRequest
+	44,  // 110: agentfacade.admin.v1.AdminService.SetWebToolProviderOrder:input_type -> agentfacade.admin.v1.SetWebToolProviderOrderRequest
+	46,  // 111: agentfacade.admin.v1.AdminService.TestWebToolProvider:input_type -> agentfacade.admin.v1.TestWebToolProviderRequest
+	48,  // 112: agentfacade.admin.v1.AdminService.GetGatewayAPIKey:input_type -> agentfacade.admin.v1.GetGatewayAPIKeyRequest
+	50,  // 113: agentfacade.admin.v1.AdminService.SetGatewayAPIKey:input_type -> agentfacade.admin.v1.SetGatewayAPIKeyRequest
+	52,  // 114: agentfacade.admin.v1.AdminService.GenerateGatewayAPIKey:input_type -> agentfacade.admin.v1.GenerateGatewayAPIKeyRequest
+	55,  // 115: agentfacade.admin.v1.AdminService.ListAccounts:input_type -> agentfacade.admin.v1.ListAccountsRequest
+	58,  // 116: agentfacade.admin.v1.AdminService.ListCredentials:input_type -> agentfacade.admin.v1.ListCredentialsRequest
+	60,  // 117: agentfacade.admin.v1.AdminService.TestCredential:input_type -> agentfacade.admin.v1.TestCredentialRequest
+	62,  // 118: agentfacade.admin.v1.AdminService.TestAccountInference:input_type -> agentfacade.admin.v1.TestAccountInferenceRequest
+	75,  // 119: agentfacade.admin.v1.AdminService.LogoutAccount:input_type -> agentfacade.admin.v1.LogoutAccountRequest
+	64,  // 120: agentfacade.admin.v1.AdminService.RefreshCredential:input_type -> agentfacade.admin.v1.RefreshCredentialRequest
+	66,  // 121: agentfacade.admin.v1.AdminService.SetProviderKeys:input_type -> agentfacade.admin.v1.SetProviderKeysRequest
+	69,  // 122: agentfacade.admin.v1.AdminService.AddAccount:input_type -> agentfacade.admin.v1.AddAccountRequest
+	71,  // 123: agentfacade.admin.v1.AdminService.UpdateProvider:input_type -> agentfacade.admin.v1.UpdateProviderRequest
+	72,  // 124: agentfacade.admin.v1.AdminService.SetPlatformPolicy:input_type -> agentfacade.admin.v1.SetPlatformPolicyRequest
+	77,  // 125: agentfacade.admin.v1.AdminService.DeleteAccount:input_type -> agentfacade.admin.v1.DeleteAccountRequest
+	68,  // 126: agentfacade.admin.v1.AdminService.ListProviderKinds:input_type -> agentfacade.admin.v1.ListProviderKindsRequest
+	86,  // 127: agentfacade.admin.v1.AdminService.AddPlatform:input_type -> agentfacade.admin.v1.AddPlatformRequest
+	88,  // 128: agentfacade.admin.v1.AdminService.UpdatePlatform:input_type -> agentfacade.admin.v1.UpdatePlatformRequest
+	90,  // 129: agentfacade.admin.v1.AdminService.DeletePlatform:input_type -> agentfacade.admin.v1.DeletePlatformRequest
+	93,  // 130: agentfacade.admin.v1.AdminService.ListMcpServers:input_type -> agentfacade.admin.v1.ListMcpServersRequest
+	95,  // 131: agentfacade.admin.v1.AdminService.AddMcpServer:input_type -> agentfacade.admin.v1.AddMcpServerRequest
+	97,  // 132: agentfacade.admin.v1.AdminService.UpdateMcpServer:input_type -> agentfacade.admin.v1.UpdateMcpServerRequest
+	99,  // 133: agentfacade.admin.v1.AdminService.DeleteMcpServer:input_type -> agentfacade.admin.v1.DeleteMcpServerRequest
+	101, // 134: agentfacade.admin.v1.AdminService.RefreshPlatformModels:input_type -> agentfacade.admin.v1.RefreshPlatformModelsRequest
+	107, // 135: agentfacade.admin.v1.AdminService.ListPlugins:input_type -> agentfacade.admin.v1.ListPluginsRequest
+	109, // 136: agentfacade.admin.v1.AdminService.SetPluginState:input_type -> agentfacade.admin.v1.SetPluginStateRequest
+	111, // 137: agentfacade.admin.v1.AdminService.InstallPluginFromGit:input_type -> agentfacade.admin.v1.InstallPluginFromGitRequest
+	113, // 138: agentfacade.admin.v1.AdminService.UpdatePluginFromGit:input_type -> agentfacade.admin.v1.UpdatePluginFromGitRequest
+	115, // 139: agentfacade.admin.v1.AdminService.SetPluginCheckinEnabled:input_type -> agentfacade.admin.v1.SetPluginCheckinEnabledRequest
+	118, // 140: agentfacade.admin.v1.AdminService.ListPlatformKinds:input_type -> agentfacade.admin.v1.ListPlatformKindsRequest
+	154, // 141: agentfacade.admin.v1.AdminService.ListModelOverrides:input_type -> agentfacade.admin.v1.ListModelOverridesRequest
+	156, // 142: agentfacade.admin.v1.AdminService.SetModelOverrides:input_type -> agentfacade.admin.v1.SetModelOverridesRequest
+	158, // 143: agentfacade.admin.v1.AdminService.DeleteModelOverride:input_type -> agentfacade.admin.v1.DeleteModelOverrideRequest
+	120, // 144: agentfacade.admin.v1.AdminService.GetBalance:input_type -> agentfacade.admin.v1.GetBalanceRequest
+	123, // 145: agentfacade.admin.v1.AdminService.GetUsageSummary:input_type -> agentfacade.admin.v1.GetUsageSummaryRequest
+	126, // 146: agentfacade.admin.v1.AdminService.ListUsageEvents:input_type -> agentfacade.admin.v1.ListUsageEventsRequest
+	131, // 147: agentfacade.admin.v1.AdminService.ListUpstreamErrors:input_type -> agentfacade.admin.v1.ListUpstreamErrorsRequest
+	137, // 148: agentfacade.admin.v1.AdminService.ListPublishedModels:input_type -> agentfacade.admin.v1.ListPublishedModelsRequest
+	139, // 149: agentfacade.admin.v1.AdminService.SavePublishedModel:input_type -> agentfacade.admin.v1.SavePublishedModelRequest
+	141, // 150: agentfacade.admin.v1.AdminService.DeletePublishedModel:input_type -> agentfacade.admin.v1.DeletePublishedModelRequest
+	143, // 151: agentfacade.admin.v1.AdminService.GetBenefitStatus:input_type -> agentfacade.admin.v1.GetBenefitStatusRequest
+	146, // 152: agentfacade.admin.v1.AdminService.RunBenefitNow:input_type -> agentfacade.admin.v1.RunBenefitNowRequest
+	148, // 153: agentfacade.admin.v1.AdminService.ListModels:input_type -> agentfacade.admin.v1.ListModelsRequest
+	160, // 154: agentfacade.admin.v1.AdminService.TailLog:input_type -> agentfacade.admin.v1.TailLogRequest
+	163, // 155: agentfacade.admin.v1.AdminService.BeginLogin:input_type -> agentfacade.admin.v1.BeginLoginRequest
+	165, // 156: agentfacade.admin.v1.AdminService.GetLoginStatus:input_type -> agentfacade.admin.v1.GetLoginStatusRequest
+	167, // 157: agentfacade.admin.v1.AdminService.CancelLogin:input_type -> agentfacade.admin.v1.CancelLoginRequest
+	169, // 158: agentfacade.admin.v1.AdminService.LoginWithPassword:input_type -> agentfacade.admin.v1.LoginWithPasswordRequest
+	171, // 159: agentfacade.admin.v1.AdminService.ExchangeLoginCode:input_type -> agentfacade.admin.v1.ExchangeLoginCodeRequest
+	173, // 160: agentfacade.admin.v1.AdminService.ImportLoginToken:input_type -> agentfacade.admin.v1.ImportLoginTokenRequest
+	175, // 161: agentfacade.admin.v1.AdminService.InvokePluginAction:input_type -> agentfacade.admin.v1.InvokePluginActionRequest
+	19,  // 162: agentfacade.admin.v1.AdminService.GetSystemStatus:output_type -> agentfacade.admin.v1.GetSystemStatusResponse
+	21,  // 163: agentfacade.admin.v1.AdminService.RestartSystem:output_type -> agentfacade.admin.v1.RestartSystemResponse
+	23,  // 164: agentfacade.admin.v1.AdminService.ListUpstreams:output_type -> agentfacade.admin.v1.ListUpstreamsResponse
+	25,  // 165: agentfacade.admin.v1.AdminService.SetAccountEnabled:output_type -> agentfacade.admin.v1.SetAccountEnabledResponse
+	28,  // 166: agentfacade.admin.v1.AdminService.ListConfig:output_type -> agentfacade.admin.v1.ListConfigResponse
+	30,  // 167: agentfacade.admin.v1.AdminService.SetConfig:output_type -> agentfacade.admin.v1.SetConfigResponse
+	35,  // 168: agentfacade.admin.v1.AdminService.ListWebToolProviders:output_type -> agentfacade.admin.v1.ListWebToolProvidersResponse
+	37,  // 169: agentfacade.admin.v1.AdminService.ListWebToolProviderTemplates:output_type -> agentfacade.admin.v1.ListWebToolProviderTemplatesResponse
+	39,  // 170: agentfacade.admin.v1.AdminService.AddWebToolProvider:output_type -> agentfacade.admin.v1.AddWebToolProviderResponse
+	41,  // 171: agentfacade.admin.v1.AdminService.RemoveWebToolProvider:output_type -> agentfacade.admin.v1.RemoveWebToolProviderResponse
+	43,  // 172: agentfacade.admin.v1.AdminService.SetWebToolProviderState:output_type -> agentfacade.admin.v1.SetWebToolProviderStateResponse
+	45,  // 173: agentfacade.admin.v1.AdminService.SetWebToolProviderOrder:output_type -> agentfacade.admin.v1.SetWebToolProviderOrderResponse
+	47,  // 174: agentfacade.admin.v1.AdminService.TestWebToolProvider:output_type -> agentfacade.admin.v1.TestWebToolProviderResponse
+	49,  // 175: agentfacade.admin.v1.AdminService.GetGatewayAPIKey:output_type -> agentfacade.admin.v1.GetGatewayAPIKeyResponse
+	51,  // 176: agentfacade.admin.v1.AdminService.SetGatewayAPIKey:output_type -> agentfacade.admin.v1.SetGatewayAPIKeyResponse
+	53,  // 177: agentfacade.admin.v1.AdminService.GenerateGatewayAPIKey:output_type -> agentfacade.admin.v1.GenerateGatewayAPIKeyResponse
+	56,  // 178: agentfacade.admin.v1.AdminService.ListAccounts:output_type -> agentfacade.admin.v1.ListAccountsResponse
+	59,  // 179: agentfacade.admin.v1.AdminService.ListCredentials:output_type -> agentfacade.admin.v1.ListCredentialsResponse
+	61,  // 180: agentfacade.admin.v1.AdminService.TestCredential:output_type -> agentfacade.admin.v1.TestCredentialResponse
+	63,  // 181: agentfacade.admin.v1.AdminService.TestAccountInference:output_type -> agentfacade.admin.v1.TestAccountInferenceResponse
+	76,  // 182: agentfacade.admin.v1.AdminService.LogoutAccount:output_type -> agentfacade.admin.v1.LogoutAccountResponse
+	65,  // 183: agentfacade.admin.v1.AdminService.RefreshCredential:output_type -> agentfacade.admin.v1.RefreshCredentialResponse
+	67,  // 184: agentfacade.admin.v1.AdminService.SetProviderKeys:output_type -> agentfacade.admin.v1.SetProviderKeysResponse
+	70,  // 185: agentfacade.admin.v1.AdminService.AddAccount:output_type -> agentfacade.admin.v1.AddAccountResponse
+	74,  // 186: agentfacade.admin.v1.AdminService.UpdateProvider:output_type -> agentfacade.admin.v1.UpdateProviderResponse
+	73,  // 187: agentfacade.admin.v1.AdminService.SetPlatformPolicy:output_type -> agentfacade.admin.v1.SetPlatformPolicyResponse
+	78,  // 188: agentfacade.admin.v1.AdminService.DeleteAccount:output_type -> agentfacade.admin.v1.DeleteAccountResponse
+	81,  // 189: agentfacade.admin.v1.AdminService.ListProviderKinds:output_type -> agentfacade.admin.v1.ListProviderKindsResponse
+	87,  // 190: agentfacade.admin.v1.AdminService.AddPlatform:output_type -> agentfacade.admin.v1.AddPlatformResponse
+	89,  // 191: agentfacade.admin.v1.AdminService.UpdatePlatform:output_type -> agentfacade.admin.v1.UpdatePlatformResponse
+	91,  // 192: agentfacade.admin.v1.AdminService.DeletePlatform:output_type -> agentfacade.admin.v1.DeletePlatformResponse
+	94,  // 193: agentfacade.admin.v1.AdminService.ListMcpServers:output_type -> agentfacade.admin.v1.ListMcpServersResponse
+	96,  // 194: agentfacade.admin.v1.AdminService.AddMcpServer:output_type -> agentfacade.admin.v1.AddMcpServerResponse
+	98,  // 195: agentfacade.admin.v1.AdminService.UpdateMcpServer:output_type -> agentfacade.admin.v1.UpdateMcpServerResponse
+	100, // 196: agentfacade.admin.v1.AdminService.DeleteMcpServer:output_type -> agentfacade.admin.v1.DeleteMcpServerResponse
+	102, // 197: agentfacade.admin.v1.AdminService.RefreshPlatformModels:output_type -> agentfacade.admin.v1.RefreshPlatformModelsResponse
+	108, // 198: agentfacade.admin.v1.AdminService.ListPlugins:output_type -> agentfacade.admin.v1.ListPluginsResponse
+	110, // 199: agentfacade.admin.v1.AdminService.SetPluginState:output_type -> agentfacade.admin.v1.SetPluginStateResponse
+	112, // 200: agentfacade.admin.v1.AdminService.InstallPluginFromGit:output_type -> agentfacade.admin.v1.InstallPluginFromGitResponse
+	114, // 201: agentfacade.admin.v1.AdminService.UpdatePluginFromGit:output_type -> agentfacade.admin.v1.UpdatePluginFromGitResponse
+	116, // 202: agentfacade.admin.v1.AdminService.SetPluginCheckinEnabled:output_type -> agentfacade.admin.v1.SetPluginCheckinEnabledResponse
+	119, // 203: agentfacade.admin.v1.AdminService.ListPlatformKinds:output_type -> agentfacade.admin.v1.ListPlatformKindsResponse
+	155, // 204: agentfacade.admin.v1.AdminService.ListModelOverrides:output_type -> agentfacade.admin.v1.ListModelOverridesResponse
+	157, // 205: agentfacade.admin.v1.AdminService.SetModelOverrides:output_type -> agentfacade.admin.v1.SetModelOverridesResponse
+	159, // 206: agentfacade.admin.v1.AdminService.DeleteModelOverride:output_type -> agentfacade.admin.v1.DeleteModelOverrideResponse
+	121, // 207: agentfacade.admin.v1.AdminService.GetBalance:output_type -> agentfacade.admin.v1.GetBalanceResponse
+	124, // 208: agentfacade.admin.v1.AdminService.GetUsageSummary:output_type -> agentfacade.admin.v1.GetUsageSummaryResponse
+	128, // 209: agentfacade.admin.v1.AdminService.ListUsageEvents:output_type -> agentfacade.admin.v1.ListUsageEventsResponse
+	132, // 210: agentfacade.admin.v1.AdminService.ListUpstreamErrors:output_type -> agentfacade.admin.v1.ListUpstreamErrorsResponse
+	138, // 211: agentfacade.admin.v1.AdminService.ListPublishedModels:output_type -> agentfacade.admin.v1.ListPublishedModelsResponse
+	140, // 212: agentfacade.admin.v1.AdminService.SavePublishedModel:output_type -> agentfacade.admin.v1.SavePublishedModelResponse
+	142, // 213: agentfacade.admin.v1.AdminService.DeletePublishedModel:output_type -> agentfacade.admin.v1.DeletePublishedModelResponse
+	145, // 214: agentfacade.admin.v1.AdminService.GetBenefitStatus:output_type -> agentfacade.admin.v1.GetBenefitStatusResponse
+	147, // 215: agentfacade.admin.v1.AdminService.RunBenefitNow:output_type -> agentfacade.admin.v1.RunBenefitNowResponse
+	151, // 216: agentfacade.admin.v1.AdminService.ListModels:output_type -> agentfacade.admin.v1.ListModelsResponse
+	161, // 217: agentfacade.admin.v1.AdminService.TailLog:output_type -> agentfacade.admin.v1.TailLogResponse
+	164, // 218: agentfacade.admin.v1.AdminService.BeginLogin:output_type -> agentfacade.admin.v1.BeginLoginResponse
+	166, // 219: agentfacade.admin.v1.AdminService.GetLoginStatus:output_type -> agentfacade.admin.v1.GetLoginStatusResponse
+	168, // 220: agentfacade.admin.v1.AdminService.CancelLogin:output_type -> agentfacade.admin.v1.CancelLoginResponse
+	170, // 221: agentfacade.admin.v1.AdminService.LoginWithPassword:output_type -> agentfacade.admin.v1.LoginWithPasswordResponse
+	172, // 222: agentfacade.admin.v1.AdminService.ExchangeLoginCode:output_type -> agentfacade.admin.v1.ExchangeLoginCodeResponse
+	174, // 223: agentfacade.admin.v1.AdminService.ImportLoginToken:output_type -> agentfacade.admin.v1.ImportLoginTokenResponse
+	176, // 224: agentfacade.admin.v1.AdminService.InvokePluginAction:output_type -> agentfacade.admin.v1.InvokePluginActionResponse
+	162, // [162:225] is the sub-list for method output_type
+	99,  // [99:162] is the sub-list for method input_type
+	99,  // [99:99] is the sub-list for extension type_name
+	99,  // [99:99] is the sub-list for extension extendee
+	0,   // [0:99] is the sub-list for field type_name
 }
 
 func init() { file_agentfacade_admin_v1_admin_proto_init() }
@@ -13321,18 +13583,18 @@ func file_agentfacade_admin_v1_admin_proto_init() {
 	file_agentfacade_admin_v1_admin_proto_msgTypes[78].OneofWrappers = []any{}
 	file_agentfacade_admin_v1_admin_proto_msgTypes[85].OneofWrappers = []any{}
 	file_agentfacade_admin_v1_admin_proto_msgTypes[87].OneofWrappers = []any{}
-	file_agentfacade_admin_v1_admin_proto_msgTypes[119].OneofWrappers = []any{}
-	file_agentfacade_admin_v1_admin_proto_msgTypes[120].OneofWrappers = []any{}
-	file_agentfacade_admin_v1_admin_proto_msgTypes[135].OneofWrappers = []any{}
-	file_agentfacade_admin_v1_admin_proto_msgTypes[136].OneofWrappers = []any{}
+	file_agentfacade_admin_v1_admin_proto_msgTypes[123].OneofWrappers = []any{}
+	file_agentfacade_admin_v1_admin_proto_msgTypes[124].OneofWrappers = []any{}
 	file_agentfacade_admin_v1_admin_proto_msgTypes[139].OneofWrappers = []any{}
+	file_agentfacade_admin_v1_admin_proto_msgTypes[140].OneofWrappers = []any{}
+	file_agentfacade_admin_v1_admin_proto_msgTypes[143].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agentfacade_admin_v1_admin_proto_rawDesc), len(file_agentfacade_admin_v1_admin_proto_rawDesc)),
 			NumEnums:      10,
-			NumMessages:   167,
+			NumMessages:   171,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
