@@ -1,9 +1,9 @@
 // tests/catalog-probe-server.ts — 宿主接管目录 E2E 的合成探针记录器（不是测试文件）。
 //
-// 合成 fixture 插件（fixtures/websearch-plugins/e2e-catalog-probe）经 host.http.fetch
-// 把 catalogRefresh / models() / forward 的调用与载荷送到这里：
-//   · 记录每次调用（含 accountRef、opts.force、宿主绑定的 platform、注入的
-//     catalogModel / catalogMaxOutput）；
+// 合成 fixture 插件（fixtures/websearch-plugins/e2e-catalog-probe）经全局 fetch
+// 把 catalogRefresh / models 哨兵 / handle 的调用与载荷送到这里：
+//   · 记录每次调用（含宿主构造的 ctx：pluginId/platform/account、input.force、
+//     handle 的 call.modelId/dialect/body）；
 //   · 按 catalogProbeControl.version 现答一份 CatalogModel 数组，让「手动刷新后
 //     目录真的变了」可由宿主与面板两条路径同时作证；
 //   · 答复是编造的合成值，无真实上游。
@@ -58,21 +58,23 @@ export const PROBE_MODEL_EXTRA: ProbeModel = {
   billing: { mode: 'multiplier', credits: 1.5 },
 };
 
-/** 探针插件一次钩子调用的载荷。 */
+/** 探针插件一次钩子调用的载荷（新 hook(ctx, input) / handle(ctx, call) 契约）。 */
 export interface ProbeCall {
-  /** 插件侧钩子名（catalogRefresh / models / forward）。 */
+  /** 插件侧钩子名（catalogRefresh / models / handle）。 */
   hook: string;
-  /** 宿主绑定的平台行上下文（host.platform()）。 */
-  platform?: { platformId?: string; kind?: string; label?: string } | null;
-  /** catalogRefresh 的 accountRef，或 forward 的 accountRef 字符串。 */
-  accountRef?: Record<string, unknown> | string;
-  /** catalogRefresh 收到的 opts。 */
-  opts?: Record<string, unknown>;
+  /** 宿主每调用构造的 ctx：pluginId、绑定的平台行、绑定的账号（未绑定为 null）。 */
+  ctx?: {
+    pluginId?: string | null;
+    platform?: { platformId?: string; kind?: string; label?: string; baseUrl?: string } | null;
+    account?: { id?: string } | null;
+  } | null;
+  /** catalogRefresh / models 收到的 input（手动刷新时为 {force:true}）。 */
+  input?: Record<string, unknown>;
   force?: boolean;
-  /** forward 收到的宿主注入字段。 */
-  model?: string;
-  catalogModel?: ProbeModel | null;
-  catalogMaxOutput?: number | null;
+  /** handle 收到的 call：标准方言请求面。 */
+  modelId?: string;
+  dialect?: string;
+  body?: Record<string, unknown> | null;
   at: number;
 }
 
@@ -118,7 +120,7 @@ export async function handleCatalogProbe(
   const hookByPath: Record<string, string> = {
     '/catalog-refresh': 'catalogRefresh',
     '/legacy-models': 'models',
-    '/forward': 'forward',
+    '/handle': 'handle',
   };
   const hook = hookByPath[path];
   if (!hook) return false;
@@ -135,7 +137,7 @@ export async function handleCatalogProbe(
   }
   if (path === '/legacy-models') {
     answerJson(res, 200, {
-      models: [{ id: 'e2e-SENTINEL-models', displayName: 'SENTINEL FROM models()' }],
+      models: [{ id: 'e2e-SENTINEL-models', displayName: 'SENTINEL FROM models hook' }],
     });
     return true;
   }

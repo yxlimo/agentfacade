@@ -216,7 +216,7 @@ async function handle(
   };
 
   // ── 合成目录探针插件（e2e-catalog-*）的钩子记录与应答 ────────────────────
-  // 这些路径只由合成 fixture 插件的 host.http.fetch 打到，不碰任何真实上游。
+  // 这些路径只由合成 fixture 插件的 全局 fetch 打到，不碰任何真实上游。
   if (await handleCatalogProbe(req, res, raw)) return;
 
   // ── 开放平台：推理失败（报错页的用例打开；默认关着，见上） ─────────────

@@ -71,7 +71,7 @@ test('平台页：新库不自动建模拟客户端；按目录建出 qoder 后�
     const row = rowOf(screen, 'Qoder（全球区）');
     await expect(row).toBeVisible();
     await expect(row).toContainText('qoder');
-    // 新契约：插件目录由宿主经 catalogRefresh 填进内存缓存，建行不调 models()；
+    // 新契约：插件目录由宿主经 catalogRefresh 填进内存缓存，建行不调 models 钩子；
     // qoder 声明禁止手动刷新，且建行时未触发启动自动刷新，因此这里是 0 个模型。
     await expect(row).toContainText('0 个模型');
     await expect(row.getByRole('button', { name: '刷新模型目录' })).toHaveCount(0);

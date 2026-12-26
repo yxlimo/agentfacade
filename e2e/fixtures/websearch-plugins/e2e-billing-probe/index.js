@@ -21,8 +21,10 @@ export const manifest = {
   ],
 };
 
-// 无状态：宿主调 catalogRefresh 并把结果存进内存目录；不再导出 models()。
-export async function catalogRefresh(accountRef, opts) {
+// 无状态：宿主以 catalogRefresh(ctx, input) 调用并把结果存进内存目录；不再导出 models 钩子。
+export async function catalogRefresh(ctx, input) {
+  void ctx;
+  void input;
   return [
     {
       id: 'e2e-wb-0.69',

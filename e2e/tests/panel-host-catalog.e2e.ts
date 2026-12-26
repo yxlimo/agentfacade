@@ -1,16 +1,16 @@
 // tests/panel-host-catalog.e2e.ts — 宿主接管模型目录 + 插件无状态 catalogRefresh 的真实 E2E。
 //
 // 覆盖黑盒契约的五个面，全部经真实网关入口（面板按钮 / admin RPC / 客户端前门）：
-//   1. 手动 RefreshPlatformModels（面板按钮）触发一次 catalogRefresh(force=true)，
+//   1. 手动 RefreshPlatformModels（面板按钮）触发一次 catalogRefresh(ctx, {force:true})，
 //      宿主内存目录、ListModels 与面板模型数/元数据都来自插件返回的完整 CatalogModel；
-//      读取路径不调 models()，平台行 platform.models 不被插件写入；
+//      读取路径不调 models 钩子，平台行 platform.models 不被插件写入；
 //   2. manifest.manualModelRefreshDisabled 的平台手动刷新被拒、面板不渲染刷新按钮；
 //      开放平台与普通插件平台显示并可点刷新按钮；
 //   3. 独立网关重启：启动自动刷新无需任何手动 RPC 就能拉回目录；
 //   4. manifest.modelRefreshIntervalMs 覆盖自动刷新间隔（短周期平台反复刷新，
 //      默认 30min 的平台不跟着刷）；
-//   5. 非流式与流式推理的 forward 请求都收到宿主注入的 req.catalogModel 与
-//      req.catalogMaxOutput，由合成探针回显给假上游断言。
+//   5. 非流式与流式推理都经 handle(ctx, call)：ctx 带宿主绑定的平台/账号，
+//      call 只带标准 modelId/dialect/body（不再注入目录条目），由合成探针回显断言。
 //
 // 合成 fixture 插件在 fixtures/websearch-plugins/e2e-catalog-probe，全部样例凭据为
 // sk-TESTONLY* / example.com。
@@ -79,21 +79,31 @@ async function listModels(upstreamId: string): Promise<CatalogWire[]> {
 }
 
 function refreshHitsOf(platformId: string): ReturnType<typeof probeHits> {
-  return probeHits('catalogRefresh').filter((hit) => hit.platform?.platformId === platformId);
+  return probeHits('catalogRefresh').filter((hit) => hit.ctx?.platform?.platformId === platformId);
 }
 
-/** 宿主注入 forward / forwardStream 的完整字段断言。 */
-function expectInjectedCatalog(hit: {
-  catalogModel?: unknown;
-  catalogMaxOutput?: unknown;
-  model?: string;
-}): void {
-  expect(hit.model).toBe(PROBE_MODEL_FULL.id);
-  expect(hit.catalogMaxOutput).toBe(PROBE_MODEL_FULL.maxOutputTokens);
-  expect(hit.catalogModel).toEqual(PROBE_MODEL_FULL);
+/** handle(ctx, call) 的 ctx 绑定与标准 call 面断言（新契约：目录不再注入 call）。 */
+function expectHandleCall(
+  hit: ReturnType<typeof probeHits>[number],
+  expected: { platformId: string; accountId: string },
+): void {
+  expect(hit.ctx?.pluginId).toBe(PROBE_PLUGIN);
+  expect(hit.ctx?.platform?.platformId).toBe(expected.platformId);
+  expect(hit.ctx?.account?.id).toBe(expected.accountId);
+  expect(hit.modelId).toBe(PROBE_MODEL_FULL.id);
+  expect(hit.dialect).toBe('chat');
+  expect(hit.body?.model).toBe(PROBE_MODEL_FULL.id);
+  // call.body 只是标准方言请求对象：除 model/messages 外不带任何宿主额外字段；
+  // 流式请求多带一个 stream=true。
+  const bodyKeys = Object.keys(hit.body ?? {}).sort();
+  expect(bodyKeys).toContain('messages');
+  expect(bodyKeys).toContain('model');
+  for (const key of bodyKeys) {
+    expect(['messages', 'model', 'stream']).toContain(key);
+  }
 }
 
-test('宿主目录：面板手动刷新触发一次 catalogRefresh(force=true) 并更新模型数/元数据；禁刷平台拒绝且隐藏按钮', async ({
+test('宿主目录：面板手动刷新触发一次 catalogRefresh(ctx, {force:true}) 并更新模型数/元数据；禁刷平台拒绝且隐藏按钮', async ({
   app,
   screen,
   browser,
@@ -143,9 +153,11 @@ test('宿主目录：面板手动刷新触发一次 catalogRefresh(force=true) �
     await waitUntil(() => probeHits('catalogRefresh').length === 1);
     const first = probeHits('catalogRefresh')[0]!;
     expect(first.force).toBe(true);
-    expect(first.opts).toEqual({ force: true });
-    expect(first.platform?.platformId).toBe(MANUAL_PLATFORM);
-    expect(first.accountRef).toEqual({});
+    expect(first.input).toEqual({ force: true });
+    expect(first.ctx?.pluginId).toBe(PROBE_PLUGIN);
+    expect(first.ctx?.platform?.platformId).toBe(MANUAL_PLATFORM);
+    // 无账号平台刷新：ctx 不绑账号（null），不再有空对象形态的身份入参。
+    expect(first.ctx?.account ?? null).toBeNull();
     expect(probeHits('models')).toHaveLength(0);
 
     await expect(manualRow).toContainText('2 个模型');
@@ -197,7 +209,7 @@ test('宿主目录：面板手动刷新触发一次 catalogRefresh(force=true) �
   }
 });
 
-test('宿主注入：非流式与流式推理的 forward 请求都收到完整 catalogModel 与 catalogMaxOutput', async () => {
+test('handle(ctx, call)：非流式与流式推理的 ctx 绑定平台/账号且 call 只带标准请求面', async () => {
   catalogProbeControl.reset();
   const upstream = await startPanelUpstream();
   upstream.reset();
@@ -250,22 +262,17 @@ test('宿主注入：非流式与流式推理的 forward 请求都收到完整 c
     });
     pubIds.push(PUB_STR);
 
-    // 两个请求都经真网关前门 → 插件 forward，宿主在 req 里注入目录条目与最大输出。
+    // 两个请求都经真网关前门 → 插件 handle(ctx, call)：ctx 由宿主按命中行构造，call 只带标准面。
     const fwdRes = await clientChat({ model: PUB_FWD });
     expect(fwdRes.status).toBe(200);
-    expect(await fwdRes.text()).toContain('e2e-catalog-forward-ok');
-    expect(probeHits('forward')).toHaveLength(1);
-    expectInjectedCatalog(probeHits('forward')[0]!);
-    expect(probeHits('forward')[0]!.accountRef).toBe(fwdAccount);
-    expect(probeHits('forward')[0]!.platform?.platformId).toBe(FWD_PLATFORM);
-
+    expect(await fwdRes.text()).toContain('e2e-catalog-handle-ok');
+    expect(probeHits('handle')).toHaveLength(1);
+    expectHandleCall(probeHits('handle')[0]!, { platformId: FWD_PLATFORM, accountId: fwdAccount });
     const strRes = await clientChat({ model: PUB_STR, stream: true });
     expect(strRes.status).toBe(200);
-    expect(await strRes.text()).toContain('e2e-catalog-forward-ok');
-    expect(probeHits('forward')).toHaveLength(2);
-    expectInjectedCatalog(probeHits('forward')[1]!);
-    expect(probeHits('forward')[1]!.accountRef).toBe(strAccount);
-    expect(probeHits('forward')[1]!.platform?.platformId).toBe(STR_PLATFORM);
+    expect(await strRes.text()).toContain('e2e-catalog-handle-ok');
+    expect(probeHits('handle')).toHaveLength(2);
+    expectHandleCall(probeHits('handle')[1]!, { platformId: STR_PLATFORM, accountId: strAccount });
 
     expect(probeHits('models')).toHaveLength(0);
   } finally {
@@ -327,7 +334,7 @@ test('启动自动刷新与 modelRefreshIntervalMs：重启拉回宿主目录，
     }
     const bootHit = refreshHitsOf(bootPlatform)[0]!;
     expect(bootHit.force).toBe(true);
-    expect(bootHit.accountRef).toEqual({});
+    expect(bootHit.ctx?.account ?? null).toBeNull();
     expect(probeHits('models')).toHaveLength(0);
     const bootModels = await boot.rpc<{ models?: CatalogWire[] }>('ListModels', {
       upstreamId: bootPlatform,

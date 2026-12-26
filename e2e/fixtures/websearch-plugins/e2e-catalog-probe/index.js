@@ -3,9 +3,10 @@
 // 放在 websearch-plugins/ 下随 panel-e2e-app.sh 拷进每轮 $DATA_DIR/plugins 播种，
 // 默认登记态 off；用例经 SetPluginState 启用后验证：
 //   · manifest.platforms[] 的 modelRefreshIntervalMs / manualModelRefreshDisabled 由宿主读取；
-//   · catalogRefresh(accountRef, opts) 无状态返回完整 CatalogModel 数组，宿主写进内存目录；
-//   · 宿主读取路径不调 models()（这里的 models() 是哨兵，一被调就留痕并污染目录）；
-//   · forward 收到宿主注入的 req.catalogModel 与 req.catalogMaxOutput，回显给假上游断言。
+//   · catalogRefresh(ctx, input) 无状态返回完整 CatalogModel 数组，宿主写进内存目录；
+//   · 宿主读取路径不调 models 钩子（这里的 models 是哨兵，一被调就留痕并污染目录）；
+//   · handle(ctx, call) 收到宿主按平台/账号构造的 ctx 与标准 call（modelId/dialect/body），
+//     把 ctx 与 call 回显给探针记录器断言，并返回标准方言 Response。
 const PROBE_BASE_KEY = 'E2E_CATALOG_PROBE_BASE';
 const DEFAULT_PROBE = 'http://127.0.0.1:6820'; // privacy:allow — 本机假上游默认端口
 
@@ -64,27 +65,35 @@ function probeBase() {
   return String(configured || DEFAULT_PROBE).replace(/\/$/, '');
 }
 
-async function observe(hook, payload) {
-  const res = await host.http.fetch(`${probeBase()}/${hook}`, {
+async function observe(hook, ctx, payload) {
+  const res = await fetch(`${probeBase()}/${hook}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ hook, platform: host.platform(), ...payload }),
+    body: JSON.stringify({
+      hook,
+      ctx: {
+        pluginId: ctx?.pluginId ?? null,
+        platform: ctx?.platform ?? null,
+        account: ctx?.account ?? null,
+      },
+      ...payload,
+    }),
+    signal: ctx?.signal,
   });
   let body = null;
   try {
-    body = JSON.parse(String(res.bodyText ?? ''));
+    body = JSON.parse(await res.text());
   } catch {
     body = null;
   }
   return { status: Number(res.status ?? 0), body };
 }
 
-// 无状态：宿主持有目录缓存，插件每次按账号-ref 现算一份完整 CatalogModel 返回。
-export async function catalogRefresh(accountRef, opts) {
-  const out = await observe('catalog-refresh', {
-    accountRef: accountRef ?? {},
-    opts: opts ?? {},
-    force: !!(opts && opts.force === true),
+// 无状态：宿主持有目录缓存，插件每次按 ctx 的平台/账号上下文现算一份完整 CatalogModel 返回。
+export async function catalogRefresh(ctx, input) {
+  const out = await observe('catalog-refresh', ctx, {
+    input: input ?? {},
+    force: !!(input && input.force === true),
   });
   if (out.status !== 200 || !out.body || !Array.isArray(out.body.models)) {
     throw new Error('e2e catalog probe refresh failed: ' + out.status);
@@ -92,23 +101,50 @@ export async function catalogRefresh(accountRef, opts) {
   return out.body.models;
 }
 
-// 哨兵：新契约下宿主读路径不得调 models()。一旦被调，记录命中并给出假目录。
-export async function models(accountRef) {
-  await observe('legacy-models', { accountRef: accountRef ?? {} });
-  return [{ id: 'e2e-SENTINEL-models', displayName: 'SENTINEL FROM models()' }];
+// 哨兵：新契约下宿主读路径不得调 models 钩子。一旦被调，记录命中并给出假目录。
+export async function models(ctx, input) {
+  await observe('legacy-models', ctx, { input: input ?? {} });
+  return [{ id: 'e2e-SENTINEL-models', displayName: 'SENTINEL FROM models hook' }];
 }
 
-export async function forward(req, emit) {
-  const out = await observe('forward', {
-    model: req?.model ?? '',
-    accountRef: req?.accountRef ?? '',
-    catalogModel: req?.catalogModel ?? null,
-    catalogMaxOutput: req?.catalogMaxOutput ?? null,
+export async function handle(ctx, call) {
+  const out = await observe('handle', ctx, {
+    modelId: call?.modelId ?? '',
+    dialect: call?.dialect ?? '',
+    body: call?.body ?? null,
   });
   if (out.status !== 200) {
-    throw new Error('e2e catalog probe forward failed: ' + out.status);
+    throw new Error('e2e catalog probe handle failed: ' + out.status);
   }
-  emit({ Kind: 1, Text: 'e2e-catalog-forward-ok' });
-  emit({ Kind: 10 });
-  return { status: 200 };
+  const modelId = String(call?.modelId ?? call?.body?.model ?? '');
+  if (call?.body?.stream === true) {
+    const chunk = {
+      id: 'e2e-catalog-handle',
+      object: 'chat.completion.chunk',
+      created: 0,
+      model: modelId,
+      choices: [{ index: 0, delta: { role: 'assistant', content: 'e2e-catalog-handle-ok' }, finish_reason: null }],
+    };
+    return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+      status: 200,
+      headers: { 'content-type': 'text/event-stream' },
+    });
+  }
+  return new Response(
+    JSON.stringify({
+      id: 'e2e-catalog-handle',
+      object: 'chat.completion',
+      created: 0,
+      model: modelId,
+      choices: [
+        {
+          index: 0,
+          message: { role: 'assistant', content: 'e2e-catalog-handle-ok' },
+          finish_reason: 'stop',
+        },
+      ],
+      usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+    }),
+    { status: 200, headers: { 'content-type': 'application/json' } },
+  );
 }
