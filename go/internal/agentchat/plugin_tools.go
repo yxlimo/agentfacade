@@ -10,6 +10,7 @@ package agentchat
 // errors.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -275,8 +276,8 @@ func (s *Service) registerPluginTools(reg *Registry) {
 	if strings.TrimSpace(s.PluginDir) != "" {
 		reg.add(Tool{
 			Name:        "create_plugin",
-			Description: "Create a new local plugin directory under the plugins root and lock it as the target of plugin_fs_* calls through its plugin_id. Refuses an id that already exists; accepts no uploaded content.",
-			Schema:      json.RawMessage(`{"type":"object","properties":{"plugin_id":{"type":"string"}},"required":["plugin_id"]}`),
+			Description: "Create a new local plugin directory under the plugins root, write the required manifest JSON to manifest.json in it so the host registers the plugin as pending after a restart, and lock it as the target of plugin_fs_* calls through its plugin_id. Refuses an id that already exists; accepts no uploaded content beyond the manifest.",
+			Schema:      json.RawMessage(`{"type":"object","properties":{"plugin_id":{"type":"string"},"manifest":{"type":["object","string"],"description":"Required plugin manifest as a JSON object (or a JSON string containing an object); its id must equal plugin_id and its api must be a host-supported ^1 version; written verbatim-normalized to manifest.json"}},"required":["plugin_id","manifest"]}`),
 			Kind:        "plugin",
 			execute: func(ctx context.Context, args json.RawMessage) (string, bool) {
 				return s.execCreatePlugin(ctx, args)
@@ -372,6 +373,94 @@ func (s *Service) execPluginFS(ctx context.Context, bare string, args json.RawMe
 	return text, isErr
 }
 
+// parseCreatePluginManifest validates the required manifest argument and
+// returns its normalized bytes for manifest.json on disk. The manifest may
+// arrive as a JSON object or as a string holding one, because model tool
+// arguments are not always structured that way. Every caller field is kept
+// verbatim by round-tripping raw field values instead of a fixed struct, so
+// fields the host knows tomorrow are not dropped today.
+func parseCreatePluginManifest(raw json.RawMessage, pluginID string) ([]byte, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil, fmt.Errorf("manifest is required: pass a JSON object with id equal to plugin_id and a ^1 api version")
+	}
+	candidate := trimmed
+	if trimmed[0] == '"' {
+		var text string
+		if err := json.Unmarshal(trimmed, &text); err != nil {
+			return nil, fmt.Errorf("manifest must be a JSON object: %w", err)
+		}
+		text = strings.TrimSpace(text)
+		if text == "" {
+			return nil, fmt.Errorf("manifest is required: pass a JSON object with id equal to plugin_id and a ^1 api version")
+		}
+		candidate = []byte(text)
+	}
+	if len(candidate) == 0 || candidate[0] != '{' {
+		return nil, fmt.Errorf("manifest must be a JSON object")
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(candidate, &fields); err != nil {
+		return nil, fmt.Errorf("manifest must be a JSON object: %w", err)
+	}
+	if fields == nil {
+		return nil, fmt.Errorf("manifest must be a JSON object")
+	}
+	rawID, ok := fields["id"]
+	if !ok {
+		return nil, fmt.Errorf("manifest.id is required and must equal plugin_id %q", pluginID)
+	}
+	var manifestID string
+	if err := json.Unmarshal(rawID, &manifestID); err != nil {
+		return nil, fmt.Errorf("manifest.id must be a string equal to plugin_id %q", pluginID)
+	}
+	if manifestID != pluginID {
+		return nil, fmt.Errorf("manifest.id %q does not match plugin_id %q", manifestID, pluginID)
+	}
+	rawAPI, ok := fields["api"]
+	if !ok {
+		return nil, fmt.Errorf("manifest.api is required and must be a host-supported ^1 version")
+	}
+	var api string
+	if err := json.Unmarshal(rawAPI, &api); err != nil {
+		return nil, fmt.Errorf("manifest.api must be a string naming a host-supported ^1 version")
+	}
+	if err := checkCreatePluginAPIVersion(api); err != nil {
+		return nil, err
+	}
+	encoded, err := json.Marshal(fields)
+	if err != nil {
+		return nil, fmt.Errorf("manifest must be a JSON object: %w", err)
+	}
+	var buf bytes.Buffer
+	if err := json.Compact(&buf, encoded); err != nil {
+		return nil, fmt.Errorf("manifest must be a JSON object: %w", err)
+	}
+	buf.WriteByte('\n')
+	return buf.Bytes(), nil
+}
+
+// checkCreatePluginAPIVersion mirrors pluginrt's checkAPIVersion on purpose:
+// a manifest create_plugin writes now must be one the host scan accepts after
+// a restart, so the same ^1 major-line rule is applied here while empty stays
+// a refusal because create_plugin requires the field to be present.
+func checkCreatePluginAPIVersion(api string) error {
+	s := strings.TrimSpace(api)
+	if s == "" {
+		return fmt.Errorf("manifest.api is required and must be a host-supported ^1 version")
+	}
+	s = strings.TrimPrefix(s, "^")
+	s = strings.TrimPrefix(s, "~")
+	major := s
+	if i := strings.IndexAny(major, ".<>=! "); i >= 0 {
+		major = major[:i]
+	}
+	if major != "1" {
+		return fmt.Errorf("manifest.api %q is unsupported: host speaks ^1", api)
+	}
+	return nil
+}
+
 // execCreatePlugin creates the plugin directory and locks its toolset in
 // the same critical section, so a duplicate id can never create a second
 // root racing the first.
@@ -388,6 +477,19 @@ func (s *Service) execCreatePlugin(ctx context.Context, args json.RawMessage) (s
 	if strings.TrimSpace(s.PluginDir) == "" {
 		s.auditPluginOp("create", pluginID, "", 0, errors.New("tool error"))
 		return "plugin creation is not configured", true
+	}
+	// The manifest is validated before any directory exists so a refused
+	// create leaves neither a directory nor a cache entry behind and the
+	// host scan after a restart sees only manifests it would accept.
+	manifestRaw, hasManifest := obj["manifest"]
+	if !hasManifest {
+		s.auditPluginOp("create", pluginID, "", 0, errors.New("tool error"))
+		return "manifest is required: pass a JSON object with id equal to plugin_id and a ^1 api version", true
+	}
+	manifestBytes, err := parseCreatePluginManifest(manifestRaw, pluginID)
+	if err != nil {
+		s.auditPluginOp("create", pluginID, "", 0, errors.New("tool error"))
+		return err.Error(), true
 	}
 
 	s.pluginToolsetsMu.Lock()
@@ -419,8 +521,17 @@ func (s *Service) execCreatePlugin(ctx context.Context, args json.RawMessage) (s
 		s.auditPluginOp("create", pluginID, "", 0, errors.New("tool error"))
 		return "create plugin directory: " + err.Error(), true
 	}
+	// manifest.json is what lets the host scan register this directory as a
+	// pending plugin after a restart; without it the directory would be
+	// invisible once the in-process toolset cache is gone.
+	if err := os.WriteFile(filepath.Join(root, "manifest.json"), manifestBytes, 0o644); err != nil {
+		_ = os.RemoveAll(root)
+		s.auditPluginOp("create", pluginID, "", 0, errors.New("tool error"))
+		return "write plugin manifest: " + err.Error(), true
+	}
 	ts, err := newPluginToolset(root)
 	if err != nil {
+		_ = os.RemoveAll(root)
 		s.auditPluginOp("create", pluginID, "", 0, errors.New("tool error"))
 		return "create plugin directory: " + err.Error(), true
 	}

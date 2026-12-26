@@ -326,9 +326,9 @@ func TestCreatePluginLocksToolsetAndRejectsDuplicates(t *testing.T) {
 
 	byID := runPluginCalls(t, svc, []pluginCall{
 		{"bad", "create_plugin", map[string]any{"plugin_id": "../evil"}},
-		{"c1", "create_plugin", map[string]any{"plugin_id": "fresh"}},
-		{"c2", "create_plugin", map[string]any{"plugin_id": "fresh"}},
-		{"c3", "create_plugin", map[string]any{"plugin_id": "demo"}},
+		{"c1", "create_plugin", map[string]any{"plugin_id": "fresh", "manifest": map[string]any{"id": "fresh", "api": "^1"}}},
+		{"c2", "create_plugin", map[string]any{"plugin_id": "fresh", "manifest": map[string]any{"id": "fresh", "api": "^1"}}},
+		{"c3", "create_plugin", map[string]any{"plugin_id": "demo", "manifest": map[string]any{"id": "demo", "api": "^1"}}},
 		{"w1", "plugin_fs_write", map[string]any{"plugin_id": "fresh", "path": "index.js", "content": "export const v = 1;\n"}},
 		{"r1", "plugin_fs_read", map[string]any{"plugin_id": "fresh", "path": "index.js"}},
 	})
@@ -352,6 +352,177 @@ func TestCreatePluginLocksToolsetAndRejectsDuplicates(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(pluginDir, "fresh", "index.js"))
 	if err != nil || string(data) != "export const v = 2;\n" {
 		t.Fatalf("fresh/index.js = %q err=%v, want the cross-run overwrite", data, err)
+	}
+}
+
+func TestCreatePluginManifestValidationRejectsBadManifests(t *testing.T) {
+	pluginDir := filepath.Join(t.TempDir(), "plugins")
+	svc := &Service{
+		Models:    &fakeModel{},
+		Admin:     &fakeAdmin{},
+		Plugins:   &fakePluginOps{},
+		PluginDir: pluginDir,
+		OutputDir: t.TempDir(),
+	}
+	calls := []pluginCall{
+		{"missing", "create_plugin", map[string]any{"plugin_id": "m-missing"}},
+		{"emptyobj", "create_plugin", map[string]any{"plugin_id": "m-empty", "manifest": map[string]any{}}},
+		{"badjson", "create_plugin", map[string]any{"plugin_id": "m-badjson", "manifest": "not-json{"}},
+		{"array", "create_plugin", map[string]any{"plugin_id": "m-array", "manifest": []any{map[string]any{"id": "m-array", "api": "^1"}}}},
+		{"null", "create_plugin", map[string]any{"plugin_id": "m-null", "manifest": nil}},
+		{"strarray", "create_plugin", map[string]any{"plugin_id": "m-strarray", "manifest": `[{"id":"m-strarray","api":"^1"}]`}},
+		{"strnull", "create_plugin", map[string]any{"plugin_id": "m-strnull", "manifest": "null"}},
+		{"strempty", "create_plugin", map[string]any{"plugin_id": "m-strempty", "manifest": ""}},
+		{"idmissing", "create_plugin", map[string]any{"plugin_id": "m-idmissing", "manifest": map[string]any{"api": "^1"}}},
+		{"idmismatch", "create_plugin", map[string]any{"plugin_id": "m-idmismatch", "manifest": map[string]any{"id": "other", "api": "^1"}}},
+		{"idnum", "create_plugin", map[string]any{"plugin_id": "m-idnum", "manifest": map[string]any{"id": 7, "api": "^1"}}},
+		{"apimissing", "create_plugin", map[string]any{"plugin_id": "m-apimissing", "manifest": map[string]any{"id": "m-apimissing"}}},
+		{"api2", "create_plugin", map[string]any{"plugin_id": "m-api2", "manifest": map[string]any{"id": "m-api2", "api": "^2"}}},
+		{"apiempty", "create_plugin", map[string]any{"plugin_id": "m-apiempty", "manifest": map[string]any{"id": "m-apiempty", "api": ""}}},
+		{"apinum", "create_plugin", map[string]any{"plugin_id": "m-apinum", "manifest": map[string]any{"id": "m-apinum", "api": 1}}},
+		{"nummifest", "create_plugin", map[string]any{"plugin_id": "m-nummifest", "manifest": 42}},
+	}
+	byID := runPluginCalls(t, svc, calls)
+	for _, c := range calls {
+		expectToolErr(t, byID, c.id, "manifest")
+		svc.pluginToolsetsMu.Lock()
+		_, cached := svc.pluginToolsets[c.args.(map[string]any)["plugin_id"].(string)]
+		svc.pluginToolsetsMu.Unlock()
+		if cached {
+			t.Fatalf("call %s polluted the toolset cache with %v", c.id, c.args)
+		}
+	}
+	for _, c := range calls {
+		id := c.args.(map[string]any)["plugin_id"].(string)
+		if _, err := os.Stat(filepath.Join(pluginDir, id)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("rejected manifest for %s left a directory behind: err=%v", id, err)
+		}
+	}
+}
+
+func TestCreatePluginWritesManifestJSONAndPreservesFields(t *testing.T) {
+	pluginDir := filepath.Join(t.TempDir(), "plugins")
+	svc := &Service{
+		Models:    &fakeModel{},
+		Admin:     &fakeAdmin{},
+		Plugins:   &fakePluginOps{},
+		PluginDir: pluginDir,
+		OutputDir: t.TempDir(),
+	}
+	byID := runPluginCalls(t, svc, []pluginCall{
+		{"c1", "create_plugin", map[string]any{"plugin_id": "freshx", "manifest": map[string]any{
+			"id": "freshx", "api": "^1.0", "label": "Fresh X",
+			"custom": map[string]any{"nested": []any{1, 2, 3}, "flag": true},
+			"big":    json.Number("9007199254740993"),
+		}}},
+		{"c2", "create_plugin", map[string]any{"plugin_id": "strplug", "manifest": `{"id":"strplug","api":"1","extra_string":"kept"}`}},
+		{"r1", "plugin_fs_read", map[string]any{"plugin_id": "freshx", "path": "manifest.json"}},
+		{"r2", "plugin_fs_read", map[string]any{"plugin_id": "strplug", "path": "manifest.json"}},
+	})
+	expectToolOK(t, byID, "c1", `"plugin_id":"freshx"`, `"created":true`)
+	expectToolOK(t, byID, "c2", `"plugin_id":"strplug"`)
+	expectToolOK(t, byID, "r1", `"id":"freshx"`, "9007199254740993")
+	expectToolOK(t, byID, "r2", "extra_string", "kept")
+
+	data, err := os.ReadFile(filepath.Join(pluginDir, "freshx", "manifest.json"))
+	if err != nil {
+		t.Fatalf("read written manifest.json: %v", err)
+	}
+	content := string(data)
+	if !strings.HasSuffix(content, "\n") || strings.Count(content, "\n") != 1 {
+		t.Fatalf("manifest.json = %q, want compact JSON with one trailing newline", content)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		t.Fatalf("manifest.json is not a JSON object: %v (%s)", err, content)
+	}
+	for field, want := range map[string]string{
+		"id":    `"freshx"`,
+		"api":   `"^1.0"`,
+		"label": `"Fresh X"`,
+		"big":   "9007199254740993",
+	} {
+		if got := string(fields[field]); got != want {
+			t.Fatalf("manifest.json field %s = %s, want %s (full %s)", field, got, want, content)
+		}
+	}
+	var custom struct {
+		Nested []int `json:"nested"`
+		Flag   bool  `json:"flag"`
+	}
+	if err := json.Unmarshal(fields["custom"], &custom); err != nil || len(custom.Nested) != 3 || custom.Nested[0] != 1 || custom.Nested[2] != 3 || !custom.Flag {
+		t.Fatalf("manifest.json custom field = %s err=%v", fields["custom"], err)
+	}
+	strData, err := os.ReadFile(filepath.Join(pluginDir, "strplug", "manifest.json"))
+	if err != nil {
+		t.Fatalf("read string-manifest manifest.json: %v", err)
+	}
+	if !strings.Contains(string(strData), `"extra_string":"kept"`) || !strings.Contains(string(strData), `"api":"1"`) {
+		t.Fatalf("string manifest fields not preserved: %s", strData)
+	}
+}
+
+func TestCreatePluginManifestRegistersPendingAfterRestart(t *testing.T) {
+	root := t.TempDir()
+	pluginDir := filepath.Join(root, "plugins")
+	svc1 := &Service{
+		Models:    &fakeModel{},
+		Admin:     &fakeAdmin{},
+		Plugins:   &fakePluginOps{},
+		PluginDir: pluginDir,
+		OutputDir: t.TempDir(),
+	}
+	byID := runPluginCalls(t, svc1, []pluginCall{
+		{"c1", "create_plugin", map[string]any{"plugin_id": "restarted", "manifest": map[string]any{
+			"id": "restarted", "api": "^1", "label": "Restarted",
+		}}},
+	})
+	expectToolOK(t, byID, "c1", `"plugin_id":"restarted"`, `"created":true`)
+
+	// A fresh host scan is the restart: the directory must register from
+	// manifest.json alone, with no entry file and no create_plugin cache.
+	host := pluginrt.NewHost([]string{pluginDir}, pluginrt.HostOptions{})
+	ctx := context.Background()
+	if err := host.ScanWithPaths(ctx, nil); err != nil {
+		t.Fatalf("ScanWithPaths: %v", err)
+	}
+	var found *pluginrt.Plugin
+	scanned := host.List()
+	for i := range scanned {
+		if scanned[i].Manifest.ID == "restarted" {
+			found = &scanned[i]
+		}
+	}
+	if found == nil {
+		t.Fatalf("host scan did not register restarted plugin: %+v", host.List())
+	}
+	if found.State != pluginrt.StatePending {
+		t.Fatalf("restarted plugin state = %q (err=%v), want pending", found.State, found.Err)
+	}
+	if found.Path != filepath.Join(pluginDir, "restarted") {
+		t.Fatalf("restarted plugin path = %q, want the created directory", found.Path)
+	}
+
+	// A new chat service with an empty toolset cache reaches the plugin
+	// only through that host registration.
+	svc2 := &Service{
+		Models:    &fakeModel{},
+		Admin:     &fakeAdmin{},
+		Plugins:   HostPluginOps{Host: host},
+		PluginDir: pluginDir,
+		OutputDir: t.TempDir(),
+	}
+	byID = runPluginCalls(t, svc2, []pluginCall{
+		{"r1", "plugin_fs_read", map[string]any{"plugin_id": "restarted", "path": "manifest.json"}},
+		{"w1", "plugin_fs_write", map[string]any{"plugin_id": "restarted", "path": "hello.txt", "content": "after restart\n"}},
+		{"r2", "plugin_fs_read", map[string]any{"plugin_id": "restarted", "path": "hello.txt"}},
+	})
+	expectToolOK(t, byID, "r1", `"id":"restarted"`)
+	expectToolOK(t, byID, "w1")
+	expectToolOK(t, byID, "r2", "after restart")
+	data, err := os.ReadFile(filepath.Join(pluginDir, "restarted", "hello.txt"))
+	if err != nil || string(data) != "after restart\n" {
+		t.Fatalf("restarted/hello.txt = %q err=%v, want the post-restart write on disk", data, err)
 	}
 }
 
@@ -516,6 +687,32 @@ func TestPluginToolRegistryNamesAndSchemas(t *testing.T) {
 	grepTool := reg.byName["plugin_fs_grep"]
 	if !strings.Contains(string(grepTool.Schema), `"literal"`) {
 		t.Fatalf("grep schema has no literal switch: %s", grepTool.Schema)
+	}
+	createTool, hasCreate := reg.byName["create_plugin"]
+	if !hasCreate {
+		t.Fatalf("registry missing create_plugin")
+	}
+	if !strings.Contains(createTool.Description, "manifest.json") {
+		t.Fatalf("create_plugin description does not mention manifest.json: %q", createTool.Description)
+	}
+	var createSchema struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+		Required   []string                   `json:"required"`
+	}
+	if err := json.Unmarshal(createTool.Schema, &createSchema); err != nil {
+		t.Fatalf("create_plugin schema is not JSON: %v (%s)", err, createTool.Schema)
+	}
+	if _, ok := createSchema.Properties["manifest"]; !ok {
+		t.Fatalf("create_plugin schema has no manifest property: %s", createTool.Schema)
+	}
+	manifestRequired := false
+	for _, r := range createSchema.Required {
+		if r == "manifest" {
+			manifestRequired = true
+		}
+	}
+	if !manifestRequired {
+		t.Fatalf("create_plugin schema does not require manifest: %s", createTool.Schema)
 	}
 }
 
