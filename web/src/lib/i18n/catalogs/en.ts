@@ -1046,6 +1046,12 @@ export const en: Record<keyof typeof zh, string> = {
   'quotaPlugins.stateSaved': 'Saved',
   'quotaPlugins.setStateFailed': 'Could not change the plugin switch',
   'quotaPlugins.effective': 'Active',
+  'quotaPlugins.installFromGitLabel': 'GitHub plugin download URL',
+  'quotaPlugins.installFromGitPlaceholder':
+    'https://github.com/<user>/<repo>/tree/main/packages/<plugin_id>',
+  'quotaPlugins.installFromGitAction': 'Download',
+  'quotaPlugins.installFromGitFailed': 'Could not download the plugin',
+  'quotaPlugins.installFromGitSuccess': 'Plugin downloaded',
   'quotaPlugins.settingsLoading': 'Loading plugin settings…',
   'quotaPlugins.settingsAria': '{{label}} plugin settings',
   'quotaPlugins.settingsTitle': 'Edit {{label}}',

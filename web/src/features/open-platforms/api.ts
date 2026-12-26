@@ -13,6 +13,7 @@ import {
   ListModelOverridesRequestSchema,
   ListPlatformKindsRequestSchema,
   ListPluginsRequestSchema,
+  InstallPluginFromGitRequestSchema,
   SetPluginCheckinEnabledRequestSchema,
   SetPluginStateRequestSchema,
   ModelOverrideSchema,
@@ -75,6 +76,31 @@ export function useSetPluginState() {
   })
 }
 type PluginStateValue = (typeof PluginState)[keyof typeof PluginState]
+
+/**
+ * 从 GitHub 下载一个插件。
+ *
+ * 不在这里弹 toast：成功清空输入与成功话、失败的服务端原话都摆在输入框那一行
+ * （见插件列表页）。服务端回 ok=false 时把那句原话当失败抛出来，页面原样显示。
+ * 新插件按服务端返回是 off，面板不自己启用。
+ */
+export function useInstallPluginFromGit() {
+  const client = useAdminClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (url: string) => {
+      const result = await client.installPluginFromGit(
+        create(InstallPluginFromGitRequestSchema, { url: url.trim() })
+      )
+      assertOk(result, i18n.t('quotaPlugins.installFromGitFailed'))
+      return result
+    },
+    onSettled: () => {
+      // 下载成了一个新插件：插件页那份要重取。
+      invalidateServerData(queryClient, 'plugins')
+    },
+  })
+}
 
 /**
  * 开/关一个插件的签到。

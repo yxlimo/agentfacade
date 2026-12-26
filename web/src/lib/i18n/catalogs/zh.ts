@@ -1033,6 +1033,12 @@ export const zh = {
   'quotaPlugins.stateSaved': '已保存',
   'quotaPlugins.setStateFailed': '插件开关没改成',
   'quotaPlugins.effective': '已生效',
+  'quotaPlugins.installFromGitLabel': 'GitHub 插件下载地址',
+  'quotaPlugins.installFromGitPlaceholder':
+    'https://github.com/<user>/<repo>/tree/main/packages/<plugin_id>',
+  'quotaPlugins.installFromGitAction': '下载',
+  'quotaPlugins.installFromGitFailed': '插件没下载成',
+  'quotaPlugins.installFromGitSuccess': '插件已下载',
   'quotaPlugins.settingsLoading': '正在加载插件设置…',
   'quotaPlugins.settingsAria': '{{label}} 的插件设置',
   'quotaPlugins.settingsTitle': '编辑 {{label}}',

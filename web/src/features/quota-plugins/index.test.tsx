@@ -8,6 +8,7 @@ import {
   CheckinState,
   ConfigItemSchema,
   GetBenefitStatusResponseSchema,
+  InstallPluginFromGitResponseSchema,
   ListConfigResponseSchema,
   ListPluginsResponseSchema,
   ListUpstreamsResponseSchema,
@@ -121,6 +122,10 @@ type Options = {
   onSetPluginState?: (input: { pluginId?: string; state?: PluginState }) => void
   onSetCheckin?: (input: { pluginId?: string; enabled?: boolean }) => void
   beforeSetCheckin?: (input: { pluginId?: string; enabled?: boolean }) => void
+  onInstallFromGit?: (input: { url?: string }) => void
+  installOk?: boolean
+  installMessage?: string
+  downloadedPlugin?: Plugin
 }
 
 function benefit(
@@ -143,11 +148,16 @@ function benefit(
 function clientOf(options: Options) {
   let pluginListCalls = 0
   let checkinValue = false
+  let downloaded = false
   const client = mockAdminClient({
     ListPlugins: () => {
       pluginListCalls += 1
       return create(ListPluginsResponseSchema, {
-        plugins: options.plugins.map((entry) =>
+        plugins: [
+          ...(downloaded && options.downloadedPlugin
+            ? [options.downloadedPlugin]
+            : []),
+          ...options.plugins.map((entry) =>
           entry.capabilities.includes(PluginCapability.BENEFITS)
             ? create(PluginSchema, {
                 ...entry,
@@ -155,7 +165,8 @@ function clientOf(options: Options) {
                   checkinValue || entry.checkinEnabled,
               })
             : entry
-        ),
+          ),
+        ],
       })
     },
     ListUpstreams: () =>
@@ -172,6 +183,16 @@ function clientOf(options: Options) {
     SetPluginState: (input) => {
       options.onSetPluginState?.(input)
       return create(SetPluginStateResponseSchema, { ok: true })
+    },
+    InstallPluginFromGit: (input) => {
+      options.onInstallFromGit?.(input)
+      const ok = options.installOk ?? true
+      if (ok) downloaded = true
+      return create(InstallPluginFromGitResponseSchema, {
+        ok,
+        message: options.installMessage ?? (ok ? '下载完成' : '下载失败'),
+        plugin: ok ? options.downloadedPlugin : undefined,
+      })
     },
     GetBenefitStatus: () =>
       create(GetBenefitStatusResponseSchema, {
@@ -568,5 +589,82 @@ describe('插件列表页', () => {
     expect(
       screen.queryByRole('listitem', { name: '插件 Web 工具' })
     ).not.toBeInTheDocument()
+  })
+  it('顶部平铺 GitHub 输入框与下载按钮：提交后清空、刷新列表、新插件为 off，不误触发开关', async () => {
+    const user = userEvent.setup({ delay: null })
+    const sent: { url?: string }[] = []
+    const stateSent: unknown[] = []
+    const { client, pluginListCalls } = clientOf({
+      plugins: [plugin({ id: 'qiniu', label: '七牛云资源包' })],
+      downloadedPlugin: plugin({
+        id: 'new-plugin',
+        label: '新插件',
+        state: PluginState.OFF,
+      }),
+      onInstallFromGit: (input) => sent.push(input),
+      onSetPluginState: (input) => stateSent.push(input),
+    })
+
+    renderWithClient({ client, children: <QuotaPluginsPage /> })
+
+    const input = await screen.findByLabelText('GitHub 插件下载地址')
+    expect(input).toHaveAttribute(
+      'placeholder',
+      expect.stringContaining('https://github.com/<user>/<repo>')
+    )
+    expect(input.getAttribute('placeholder')).toContain(
+      'tree/main/packages/<plugin_id>'
+    )
+    const downloadButtons = screen.getAllByRole('button', { name: '下载' })
+    expect(downloadButtons).toHaveLength(1)
+    expect(downloadButtons[0]).toBeDisabled()
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    const callsBefore = pluginListCalls()
+    await user.type(input, '  https://github.com/example/new-plugin  ')
+    await user.click(downloadButtons[0])
+
+    await waitFor(() => {
+      expect(sent).toEqual([
+        expect.objectContaining({
+          url: 'https://github.com/example/new-plugin',
+        }),
+      ])
+    })
+    await waitFor(() => {
+      expect(input).toHaveValue('')
+    })
+    expect(await screen.findByText('下载完成')).toBeInTheDocument()
+    expect(pluginListCalls()).toBeGreaterThan(callsBefore)
+
+    const row = await screen.findByRole('listitem', {
+      name: '插件 新插件',
+    })
+    expect(
+      within(row).getByRole('switch', { name: '新插件 的开关' })
+    ).not.toBeChecked()
+    expect(stateSent).toEqual([])
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('下载失败时在输入框下方显示服务端 message 且不清空输入', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { client } = clientOf({
+      plugins: [plugin({ id: 'qiniu', label: '七牛云资源包' })],
+      installOk: false,
+      installMessage: '仓库里没有插件清单',
+    })
+
+    renderWithClient({ client, children: <QuotaPluginsPage /> })
+
+    const input = await screen.findByLabelText('GitHub 插件下载地址')
+    await user.type(input, 'github/example/missing')
+    await user.click(screen.getByRole('button', { name: '下载' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '仓库里没有插件清单'
+    )
+    expect(input).toHaveValue('github/example/missing')
+    expect(screen.queryByText('下载完成')).toBeNull()
   })
 })
