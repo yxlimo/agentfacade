@@ -12,7 +12,6 @@ import {
   SetGatewayAPIKeyResponseSchema,
 } from '@/gen/agentfacade/admin/v1/admin_pb'
 import { ConfigPage } from '@/features/config/index'
-import { maskGatewayApiKey } from '@/features/config/config-items'
 import { mockAdminClient } from '@/test/mock-transport'
 import { renderWithClient } from '@/test/render'
 
@@ -31,6 +30,9 @@ vi.mock('sonner', () => ({
 
 const API_KEY = 'oc-1234567890abcdef9f3a'
 const GENERATED_KEY = 'oc-fedcba09876543211234'
+// Get 在 api_key 字段返回的值（真实后端恒空串）：面板不许把它显示或复制出去，
+// 状态只看 configured。用一个与保存值不同的固定串，界面只要出现它就是回显复发。
+const SERVER_RETURNED_KEY = 'oc-00000000000000000000ffff'
 
 function requireApiKeyItem(value = 'false') {
   return create(ConfigItemSchema, {
@@ -65,16 +67,16 @@ beforeEach(() => {
   })
 })
 
-async function renderPage({
+function makeServer({
   configValue = 'false',
-  apiKey = '',
+  configured = false,
   generateKey = GENERATED_KEY,
 }: {
   configValue?: string
-  apiKey?: string
+  configured?: boolean
   generateKey?: string
 } = {}) {
-  const state = { configValue, apiKey }
+  const state = { configValue, configured }
   const sentConfig: { key?: string; value?: string; clear?: boolean }[] = []
   const sentKeys: string[] = []
   const events: string[] = []
@@ -88,12 +90,15 @@ async function renderPage({
       }),
     GetGatewayAPIKey: () => {
       getCalls++
-      return create(GetGatewayAPIKeyResponseSchema, { apiKey: state.apiKey })
+      return create(GetGatewayAPIKeyResponseSchema, {
+        apiKey: SERVER_RETURNED_KEY,
+        configured: state.configured,
+      })
     },
     SetGatewayAPIKey: (input) => {
       events.push('setApiKey')
       sentKeys.push(input.apiKey ?? '')
-      state.apiKey = input.apiKey ?? ''
+      state.configured = true
       return create(SetGatewayAPIKeyResponseSchema, { ok: true })
     },
     GenerateGatewayAPIKey: () => {
@@ -114,12 +119,8 @@ async function renderPage({
     },
   })
 
-  renderWithClient({ client, children: <ConfigPage /> })
-  const user = userEvent.setup({ delay: null })
-  await user.click(await screen.findByRole('tab', { name: /网关/ }))
-  await screen.findByText('是否开启 API KEY 验证')
   return {
-    user,
+    client,
     state,
     sentConfig,
     sentKeys,
@@ -129,25 +130,40 @@ async function renderPage({
   }
 }
 
+type Server = ReturnType<typeof makeServer>
+
+async function renderPage(server: Server) {
+  const rendered = renderWithClient({ client: server.client, children: <ConfigPage /> })
+  const user = userEvent.setup({ delay: null })
+  await user.click(await screen.findByRole('tab', { name: /网关/ }))
+  await screen.findByText('是否开启 API KEY 验证')
+  return { user, unmount: rendered.unmount, ...server }
+}
+
 describe('设置页的 API KEY', () => {
-  it('未配置时当前值与来源都说未设置，操作是填写', async () => {
-    const { getCalls } = await renderPage()
+  it('未配置时当前值与来源都说未设置，操作是填写，且不回显服务端返回的 key', async () => {
+    const page = await renderPage(makeServer())
+    await screen.findAllByText('未设置')
 
     const row = apiKeyRow()
     expect(within(row).getAllByText('未设置')).toHaveLength(2)
     expect(within(row).getByRole('button', { name: '填写' })).toBeInTheDocument()
     expect(within(row).queryByRole('button', { name: '修改' })).toBeNull()
-    expect(within(row).queryByText(/尚未配置 API KEY/)).toBeNull()
-    await waitFor(() => expect(getCalls()).toBeGreaterThan(0))
+    expect(within(row).queryByRole('button', { name: '复制 API KEY' })).toBeNull()
+    expect(screen.queryByText(SERVER_RETURNED_KEY)).toBeNull()
+    expect(screen.queryByText(/尚未配置 API KEY/)).toBeNull()
+    await waitFor(() => expect(page.getCalls()).toBeGreaterThan(0))
   })
 
-  it('已有 KEY 时显示掩码、已配置与修改，完整 KEY 不出现在界面上', async () => {
-    const { user } = await renderPage({ apiKey: API_KEY })
+  it('已配置（configured=true）时状态显示已配置，完整 KEY 不回显也没有复制入口', async () => {
+    const { user } = await renderPage(makeServer({ configured: true }))
+    await screen.findAllByText('已配置')
 
-    await screen.findByText(maskGatewayApiKey(API_KEY))
     const row = apiKeyRow()
+    expect(within(row).getAllByText('已配置')).toHaveLength(2)
+    expect(screen.queryByText(SERVER_RETURNED_KEY)).toBeNull()
     expect(screen.queryByText(API_KEY)).toBeNull()
-    expect(within(row).getByText('已配置')).toBeInTheDocument()
+    expect(within(row).queryByRole('button', { name: '复制 API KEY' })).toBeNull()
     expect(within(row).getByRole('button', { name: '修改' })).toBeInTheDocument()
     expect(screen.queryByText(/尚未配置 API KEY/)).toBeNull()
 
@@ -156,9 +172,17 @@ describe('设置页的 API KEY', () => {
     expect(screen.getByRole('textbox', { name: 'API KEY' })).toHaveValue('')
   })
 
-  it('手动填写后保存才写 SetGatewayAPIKey，界面按服务端返回更新', async () => {
-    const { user, sentKeys, sentConfig } = await renderPage()
+  it('已配置且开启验证时不给未配置警告', async () => {
+    await renderPage(makeServer({ configValue: 'true', configured: true }))
+    await waitFor(() => expect(screen.getAllByText('已配置').length).toBeGreaterThan(0))
+    expect(screen.queryByText('尚未配置 API KEY，所有调用都会被拒绝')).toBeNull()
+  })
+
+  it('手动填写保存只发 SetGatewayAPIKey，保存后本会话显示一次并刷新状态，输入清空', async () => {
+    const page = await renderPage(makeServer())
+    const { user, sentKeys, sentConfig } = page
     await screen.findAllByText('未设置')
+    const getCallsBeforeSave = page.getCalls()
 
     await user.click(screen.getByRole('button', { name: '填写' }))
     const input = screen.getByRole('textbox', { name: 'API KEY' }) as HTMLInputElement
@@ -166,38 +190,92 @@ describe('设置页的 API KEY', () => {
     expect(sentKeys).toEqual([])
 
     await user.click(screen.getByRole('button', { name: '保存' }))
-
     await waitFor(() => expect(sentKeys).toEqual([API_KEY]))
     expect(toastSuccess).toHaveBeenCalledWith('API KEY 已保存')
     expect(sentConfig).toEqual([])
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
-    await screen.findByText(maskGatewayApiKey(API_KEY))
+
+    // 保存后刷新了一次 Get，状态按服务端 configured 变成已配置
+    await waitFor(() => expect(page.getCalls()).toBeGreaterThan(getCallsBeforeSave))
     const row = apiKeyRow()
     expect(within(row).getByText('已配置')).toBeInTheDocument()
     expect(within(row).getByRole('button', { name: '修改' })).toBeInTheDocument()
-    expect(screen.queryByText(API_KEY)).toBeNull()
+    // 完整新 KEY 只在本会话显示这一次，服务端返回字段的值不出现
+    expect(await within(row).findByText(API_KEY)).toBeInTheDocument()
+    expect(screen.queryByText(SERVER_RETURNED_KEY)).toBeNull()
+    expect(within(row).getByRole('button', { name: '复制 API KEY' })).toBeInTheDocument()
+
+    // 输入已清空：重开弹框是空的
+    await user.click(within(row).getByRole('button', { name: '修改' }))
+    expect(await screen.findByRole('textbox', { name: 'API KEY' })).toHaveValue('')
+    await user.click(screen.getByRole('button', { name: '取消' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
-  it('生成只把候选值填进输入框，保存后才写入网关', async () => {
-    const { user, sentKeys, generateCalls } = await renderPage()
+  it('生成只把候选值填进输入框，保存后行内显示一次生成值', async () => {
+    const page = await renderPage(makeServer())
+    const { user, sentKeys } = page
     await screen.findAllByText('未设置')
 
     await user.click(screen.getByRole('button', { name: '填写' }))
     await user.click(screen.getByRole('button', { name: '生成' }))
 
-    await waitFor(() => expect(generateCalls()).toBe(1))
+    await waitFor(() => expect(page.generateCalls()).toBe(1))
     expect(screen.getByRole('textbox', { name: 'API KEY' })).toHaveValue(GENERATED_KEY)
     expect(sentKeys).toEqual([])
 
     await user.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(sentKeys).toEqual([GENERATED_KEY]))
-    await screen.findByText(maskGatewayApiKey(GENERATED_KEY))
+    await within(apiKeyRow()).findByText(GENERATED_KEY)
+    expect(screen.queryByText(SERVER_RETURNED_KEY)).toBeNull()
+  })
+
+  it('复制按钮复制的是本次保存显示的那把 KEY', async () => {
+    const page = await renderPage(makeServer())
+    const { user } = page
+    await screen.findAllByText('未设置')
+
+    await user.click(screen.getByRole('button', { name: '填写' }))
+    await user.type(screen.getByRole('textbox', { name: 'API KEY' }), API_KEY)
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await within(apiKeyRow()).findByText(API_KEY)
+
+    const copySpy = vi.spyOn(navigator.clipboard, 'writeText')
+    await user.click(
+      within(apiKeyRow()).getByRole('button', { name: '复制 API KEY' })
+    )
+
+    await waitFor(() => expect(copySpy).toHaveBeenCalledWith(API_KEY))
+    expect(toastSuccess).toHaveBeenCalledWith('已复制 API KEY')
+  })
+
+  it('刷新后不再回显完整 KEY，但 configured=true 仍显示已配置', async () => {
+    const server = makeServer()
+    const first = await renderPage(server)
+    await screen.findAllByText('未设置')
+
+    await first.user.click(screen.getByRole('button', { name: '填写' }))
+    await first.user.type(screen.getByRole('textbox', { name: 'API KEY' }), API_KEY)
+    await first.user.click(screen.getByRole('button', { name: '保存' }))
+    await within(apiKeyRow()).findByText(API_KEY)
+
+    first.unmount()
+
+    await renderPage(server)
+    await screen.findAllByText('已配置')
+    const row = apiKeyRow()
+    expect(within(row).getAllByText('已配置')).toHaveLength(2)
+    expect(screen.queryByText(API_KEY)).toBeNull()
+    expect(screen.queryByText(SERVER_RETURNED_KEY)).toBeNull()
+    expect(within(row).queryByRole('button', { name: '复制 API KEY' })).toBeNull()
+    expect(within(row).getByRole('button', { name: '修改' })).toBeInTheDocument()
   })
 
   it('空值（或全空白）保存时显示红框和错误，不发请求', async () => {
-    const { user, sentKeys } = await renderPage()
+    const page = await renderPage(makeServer())
+    const { user, sentKeys } = page
     await screen.findAllByText('未设置')
 
     await user.click(screen.getByRole('button', { name: '填写' }))
@@ -215,7 +293,8 @@ describe('设置页的 API KEY', () => {
   })
 
   it('没有 KEY 时打开 REQUIRE_API_KEY：先弹框，取消不开启', async () => {
-    const { user, sentConfig, sentKeys } = await renderPage()
+    const page = await renderPage(makeServer())
+    const { user, sentConfig, sentKeys } = page
     await screen.findAllByText('未设置')
 
     const toggle = screen.getByRole('switch', {
@@ -240,7 +319,8 @@ describe('设置页的 API KEY', () => {
   })
 
   it('没有 KEY 时打开 REQUIRE_API_KEY：保存 KEY 成功后再写 REQUIRE_API_KEY=true', async () => {
-    const { user, sentConfig, sentKeys, events } = await renderPage()
+    const page = await renderPage(makeServer())
+    const { user, sentConfig, sentKeys, events } = page
     await screen.findAllByText('未设置')
 
     await user.click(
@@ -250,7 +330,6 @@ describe('设置页的 API KEY', () => {
     expect(sentConfig).toEqual([])
 
     await user.click(screen.getByRole('button', { name: '保存' }))
-
     await waitFor(() => expect(sentKeys).toEqual([API_KEY]))
     await waitFor(() =>
       expect(sentConfig).toEqual([
@@ -263,13 +342,13 @@ describe('设置页的 API KEY', () => {
         screen.getByRole('switch', { name: '是否开启 API KEY 验证' })
       ).toHaveAttribute('aria-checked', 'true')
     })
+    await within(apiKeyRow()).findByText(API_KEY)
   })
 
   it('已有 KEY 时开关直接生效，不弹填写框', async () => {
-    const { user, sentConfig, sentKeys } = await renderPage({
-      apiKey: API_KEY,
-    })
-    await screen.findByText(maskGatewayApiKey(API_KEY))
+    const page = await renderPage(makeServer({ configured: true }))
+    const { user, sentConfig, sentKeys } = page
+    await screen.findAllByText('已配置')
 
     await user.click(
       screen.getByRole('switch', { name: '是否开启 API KEY 验证' })
@@ -290,11 +369,11 @@ describe('设置页的 API KEY', () => {
   })
 
   it('关闭开关直接写 false，不弹填写框', async () => {
-    const { user, sentConfig, sentKeys } = await renderPage({
-      configValue: 'true',
-      apiKey: API_KEY,
-    })
-    await screen.findByText(maskGatewayApiKey(API_KEY))
+    const page = await renderPage(
+      makeServer({ configValue: 'true', configured: true })
+    )
+    const { user, sentConfig, sentKeys } = page
+    await screen.findAllByText('已配置')
 
     const toggle = screen.getByRole('switch', {
       name: '是否开启 API KEY 验证',
@@ -311,21 +390,8 @@ describe('设置页的 API KEY', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('复制按钮把完整 KEY 写进剪贴板并提示已复制', async () => {
-    const { user } = await renderPage({ apiKey: API_KEY })
-    await screen.findByText(maskGatewayApiKey(API_KEY))
-
-    const copySpy = vi.spyOn(navigator.clipboard, 'writeText')
-    await user.click(
-      within(apiKeyRow()).getByRole('button', { name: '复制 API KEY' })
-    )
-
-    await waitFor(() => expect(copySpy).toHaveBeenCalledWith(API_KEY))
-    expect(toastSuccess).toHaveBeenCalledWith('已复制 API KEY')
-  })
-
   it('开启验证但没有 KEY 时在说明行给黄色警告', async () => {
-    await renderPage({ configValue: 'true', apiKey: '' })
+    await renderPage(makeServer({ configValue: 'true', configured: false }))
     const warning = await screen.findByText(
       '尚未配置 API KEY，所有调用都会被拒绝'
     )

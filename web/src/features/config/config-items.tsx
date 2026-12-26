@@ -87,13 +87,6 @@ function hasValue(item: ConfigItem): boolean {
   return Boolean(item.value) && item.value !== SECRET_MASK
 }
 
-/** 界面上只露前 4 后 4：完整 KEY 只在复制和写库时用。 */
-export function maskGatewayApiKey(key: string): string {
-  if (!key) return ''
-  if (key.length <= 8) return '•'.repeat(key.length)
-  return `${key.slice(0, 4)}${'•'.repeat(12)}${key.slice(-4)}`
-}
-
 /**
  * 这一项叫什么。
  *
@@ -176,8 +169,11 @@ export function ConfigItemsTable({
   const gatewayKey = useGatewayApiKey(hasRequireApiKey)
   const setGatewayKey = useSetGatewayApiKey()
   const generateGatewayKey = useGenerateGatewayApiKey()
-  const apiKey = gatewayKey.data?.apiKey?.trim() ?? ''
-  const apiKeyConfigured = apiKey !== ''
+  // 服务端只存哈希：Get 只回 configured，api_key 恒空。完整 KEY 只在本次保存成功后
+  // 于本会话界面显示一次（justSavedApiKey），刷新即不再回显。
+  const [justSavedApiKey, setJustSavedApiKey] = useState('')
+  const apiKeyConfigured =
+    gatewayKey.data?.configured === true || justSavedApiKey !== ''
   const [apiDialogOpen, setApiDialogOpen] = useState(false)
   const [apiDraft, setApiDraft] = useState('')
   const [apiProblem, setApiProblem] = useState<string | null>(null)
@@ -208,6 +204,7 @@ export function ConfigItemsTable({
 
   const closeApiDialog = () => {
     setApiDialogOpen(false)
+    setApiDraft('')
     setApiProblem(null)
     setEnableAfterApiKey(false)
   }
@@ -229,6 +226,8 @@ export function ConfigItemsTable({
     setApiBusy(true)
     try {
       await setGatewayKey.mutateAsync({ apiKey: value })
+      setJustSavedApiKey(value)
+      setApiDraft('')
       const enable = enableAfterApiKey
       setApiDialogOpen(false)
       setApiProblem(null)
@@ -258,9 +257,9 @@ export function ConfigItemsTable({
   }
 
   const copyApiKey = async () => {
-    if (!apiKey) return
+    if (!justSavedApiKey) return
     try {
-      await navigator.clipboard.writeText(apiKey)
+      await navigator.clipboard.writeText(justSavedApiKey)
       toast.success(t('configPage.apiKeyCopied'))
     } catch {
       toast.error(t('configPage.apiKeyCopyFailed'))
@@ -302,11 +301,9 @@ export function ConfigItemsTable({
         </TableCell>
         <TableCell>
           {gatewayKey.isSuccess ? (
-            apiKeyConfigured ? (
+            justSavedApiKey ? (
               <div className='flex items-center gap-2'>
-                <span className='font-mono text-xs'>
-                  {maskGatewayApiKey(apiKey)}
-                </span>
+                <span className='font-mono text-xs break-all'>{justSavedApiKey}</span>
                 <Button
                   variant='ghost'
                   size='sm'
@@ -317,6 +314,8 @@ export function ConfigItemsTable({
                   <Copy />
                 </Button>
               </div>
+            ) : apiKeyConfigured ? (
+              <span className='text-xs'>{t('configPage.apiKeyConfigured')}</span>
             ) : (
               <span className='text-xs'>{t('configPage.notSet')}</span>
             )
