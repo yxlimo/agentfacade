@@ -68,15 +68,10 @@ func ParseMasterKey(raw string) ([]byte, error) {
 // so the reader retries briefly instead of rejecting the winner's key
 var errMasterKeyFileEmpty = errors.New("secretcrypto: master key file is empty")
 
-// generateMasterKeyFunc exists so tests can prove that reading an existing
-// file never depends on the RNG, which a failing entropy source would
-// otherwise make unobservable without hardware fault injection
-var generateMasterKeyFunc = GenerateMasterKey
-
-// writeMasterKeyContentFunc exists so tests can force a write failure after
-// creation and prove the partial file is cleaned up, which a full disk or a
-// read-only filesystem would otherwise be needed to trigger
-var writeMasterKeyContentFunc = func(file *os.File, content string) error {
+// writeMasterKeyContent writes the encoded key to an already-created file
+// through the descriptor that createMasterKeyFile opened with O_EXCL, because
+// writing by path after creation would let a swapped path receive key material
+func writeMasterKeyContent(file *os.File, content string) error {
 	_, err := io.WriteString(file, content)
 	return err
 }
@@ -90,6 +85,13 @@ var writeMasterKeyContentFunc = func(file *os.File, content string) error {
 // generation, because generating before checking existence would make a
 // plain restart depend on the RNG for no reason
 func LoadOrCreateMasterKeyFile(path string) ([]byte, error) {
+	return loadOrCreateMasterKeyFile(path, GenerateMasterKey, writeMasterKeyContent)
+}
+
+// loadOrCreateMasterKeyFile receives its RNG and writer as parameters so tests
+// can prove existing-file reads skip generation and write failures clean up
+// without any mutable package-level state in production code
+func loadOrCreateMasterKeyFile(path string, generate func() ([]byte, error), write func(*os.File, string) error) ([]byte, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, errors.New("secretcrypto: master key file path is empty")
 	}
@@ -112,11 +114,11 @@ func LoadOrCreateMasterKeyFile(path string) ([]byte, error) {
 		if !notExist {
 			return nil, err
 		}
-		key, err = generateMasterKeyFunc()
+		key, err = generate()
 		if err != nil {
 			return nil, err
 		}
-		err = createMasterKeyFile(path, key)
+		err = createMasterKeyFile(path, key, write)
 		if err == nil {
 			return key, nil
 		}
@@ -206,13 +208,13 @@ func validateMasterKeyFileInfo(info fs.FileInfo) error {
 // A failed write or close removes the file this call just created, because
 // leaving an empty or truncated key file behind would poison every later
 // boot with a parse error that no restart can heal
-func createMasterKeyFile(path string, key []byte) error {
+func createMasterKeyFile(path string, key []byte, write func(*os.File, string) error) error {
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return fmt.Errorf("secretcrypto: create master key file: %w", err)
 	}
 	encoded := base64.StdEncoding.EncodeToString(key) + "\n"
-	if err := writeMasterKeyContentFunc(file, encoded); err != nil {
+	if err := write(file, encoded); err != nil {
 		_ = file.Close()
 		_ = os.Remove(path)
 		return fmt.Errorf("secretcrypto: write master key file: %w", err)

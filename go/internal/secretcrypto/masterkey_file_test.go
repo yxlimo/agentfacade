@@ -88,25 +88,33 @@ func TestLoadOrCreateMasterKeyFileExistingDoesNotDependOnRNG(t *testing.T) {
 	key := bytes.Repeat([]byte{0x55}, 32)
 	writeMasterKeyFixture(t, path, key, 0o600)
 
-	original := generateMasterKeyFunc
-	generateMasterKeyFunc = func() ([]byte, error) {
+	// A failing generator proves an existing file never depends on the RNG
+	// because any generation attempt would surface its error and be counted
+	generateCalls := 0
+	failingGenerate := func() ([]byte, error) {
+		generateCalls++
 		return nil, errors.New("injected rng failure")
 	}
-	defer func() { generateMasterKeyFunc = original }()
 
-	got, err := LoadOrCreateMasterKeyFile(path)
+	got, err := loadOrCreateMasterKeyFile(path, failingGenerate, writeMasterKeyContent)
 	if err != nil {
 		t.Fatalf("loading an existing file depended on the RNG: %v", err)
 	}
 	if !bytes.Equal(got, key) {
 		t.Error("existing file load returned a different key under failing RNG")
 	}
+	if generateCalls != 0 {
+		t.Errorf("existing file load called the generator %d times, want 0", generateCalls)
+	}
 
 	// The same failing RNG must still block creation of a missing file
 	// without leaving a partial file behind for the next boot to choke on
 	missing := filepath.Join(t.TempDir(), "master.key")
-	if _, err := LoadOrCreateMasterKeyFile(missing); err == nil {
+	if _, err := loadOrCreateMasterKeyFile(missing, failingGenerate, writeMasterKeyContent); err == nil {
 		t.Fatal("creation succeeded with a failing RNG, want error")
+	}
+	if generateCalls != 1 {
+		t.Errorf("missing file creation called the generator %d times, want 1", generateCalls)
 	}
 	if _, err := os.Stat(missing); !os.IsNotExist(err) {
 		t.Errorf("failed generation left a file behind, stat err = %v", err)
@@ -115,13 +123,13 @@ func TestLoadOrCreateMasterKeyFileExistingDoesNotDependOnRNG(t *testing.T) {
 
 func TestLoadOrCreateMasterKeyFileWriteFailureCleansUp(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "master.key")
-	original := writeMasterKeyContentFunc
-	writeMasterKeyContentFunc = func(file *os.File, content string) error {
+	// A failing writer proves the partial file is cleaned up because the
+	// injected error can only surface after the exclusive create succeeds
+	failingWrite := func(file *os.File, content string) error {
 		return errors.New("injected write failure")
 	}
-	defer func() { writeMasterKeyContentFunc = original }()
 
-	if _, err := LoadOrCreateMasterKeyFile(path); err == nil {
+	if _, err := loadOrCreateMasterKeyFile(path, GenerateMasterKey, failingWrite); err == nil {
 		t.Fatal("loader succeeded despite the injected write failure")
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
