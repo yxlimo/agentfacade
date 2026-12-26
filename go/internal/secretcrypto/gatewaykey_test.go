@@ -5,7 +5,9 @@ package secretcrypto
 
 import (
 	"encoding/hex"
-	"os"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -99,17 +101,54 @@ func TestVerifyGatewayKeySurvivesRotation(t *testing.T) {
 // TestVerifyUsesConstantTimeCompare guards the one property functional tests
 // cannot observe, because a timing side channel leaves no result difference
 // to assert and only the comparison primitive itself can be pinned
+// The check walks the parsed AST of VerifyGatewayKey looking for an actual
+// subtle.ConstantTimeCompare call over the got and want values, because a
+// comment or a dead string mentioning the primitive would satisfy a plain
+// text search while leaving the real comparison variable-time
 func TestVerifyUsesConstantTimeCompare(t *testing.T) {
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("cannot locate test source file")
 	}
-	source, err := os.ReadFile(filepath.Join(filepath.Dir(file), "gatewaykey.go"))
+	fset := token.NewFileSet()
+	parsed, err := parser.ParseFile(fset, filepath.Join(filepath.Dir(file), "gatewaykey.go"), nil, 0)
 	if err != nil {
-		t.Fatalf("read gatewaykey.go: %v", err)
+		t.Fatalf("parse gatewaykey.go: %v", err)
 	}
-	if !strings.Contains(string(source), "subtle.ConstantTimeCompare") {
-		t.Error("gatewaykey.go does not use subtle.ConstantTimeCompare")
+	var fn *ast.FuncDecl
+	for _, decl := range parsed.Decls {
+		if fd, isFunc := decl.(*ast.FuncDecl); isFunc && fd.Name.Name == "VerifyGatewayKey" {
+			fn = fd
+		}
+	}
+	if fn == nil {
+		t.Fatal("VerifyGatewayKey declaration not found in gatewaykey.go")
+	}
+	found := false
+	ast.Inspect(fn.Body, func(node ast.Node) bool {
+		call, isCall := node.(*ast.CallExpr)
+		if !isCall {
+			return true
+		}
+		selector, isSelector := call.Fun.(*ast.SelectorExpr)
+		if !isSelector || selector.Sel.Name != "ConstantTimeCompare" {
+			return true
+		}
+		pkg, isIdent := selector.X.(*ast.Ident)
+		if !isIdent || pkg.Name != "subtle" || len(call.Args) != 2 {
+			return true
+		}
+		first, firstOK := call.Args[0].(*ast.Ident)
+		second, secondOK := call.Args[1].(*ast.Ident)
+		if firstOK && secondOK {
+			if (first.Name == "got" && second.Name == "want") || (first.Name == "want" && second.Name == "got") {
+				found = true
+			}
+		}
+		return true
+	})
+	if !found {
+		t.Error("VerifyGatewayKey does not call subtle.ConstantTimeCompare(got, want)")
 	}
 }
 

@@ -63,6 +63,12 @@ func NewKeyring(currentVersion int, keys map[int][]byte) (*Keyring, error) {
 	}
 	copied := make(map[int][]byte, len(keys))
 	for version, key := range keys {
+		// Every stored version must be positive because envelopes record
+		// the key version they were sealed under and a zero or negative
+		// entry could never be addressed unambiguously after rotation
+		if version < 1 {
+			return nil, fmt.Errorf("secretcrypto: key version %d must be positive", version)
+		}
 		if len(key) != masterKeyLen {
 			return nil, fmt.Errorf("secretcrypto: key version %d must be %d bytes", version, masterKeyLen)
 		}
@@ -84,6 +90,11 @@ func validateContext(purpose Purpose, id, kind string) error {
 	case PurposeProviderKey, PurposeSession, PurposeAccountField, PurposeGatewayKey:
 	default:
 		return fmt.Errorf("secretcrypto: unknown purpose %q", string(purpose))
+	}
+	// Empty id or kind would make the AAD claim a record and field that do
+	// not exist, and two such records would share one AAD by construction
+	if id == "" || kind == "" {
+		return errors.New("secretcrypto: id and kind must not be empty")
 	}
 	if strings.ContainsAny(id, "|\n\r\x00") || strings.ContainsAny(kind, "|\n\r\x00") {
 		return errors.New("secretcrypto: id and kind must not contain a separator or control character")
